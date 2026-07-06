@@ -3,9 +3,9 @@ import { filterSshHosts } from '../../src/renderer/components/sidebar/sshHostFil
 import type { SshHost } from '@shared/machines'
 
 const hosts: SshHost[] = [
-  { alias: 'demo-vm-2', hostName: 'demo-vm-2', user: 'dev_example_com', port: 22 },
+  { alias: 'demo-vm-2', hostName: 'demo-vm-2', user: 'deploy_acme_io', port: 22 },
   { alias: 'prod-db', hostName: '10.0.0.4', user: 'ubuntu', port: 22 },
-  { alias: 'giq-stg', hostName: 'compute.7364', port: 22 },
+  { alias: 'acme-stg', hostName: 'compute.7364', port: 22 },
 ]
 
 describe('filterSshHosts', () => {

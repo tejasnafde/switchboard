@@ -50,12 +50,12 @@ One window. One project. Everything connected.
 │  Switchboa                                            │
 │ Projects │              CHAT (primary surface)              │
 │          │   ┌──────────────────────────────────────────┐   │
-│ acme-   │   │ Claude Code - Session: pipeline-fixes    │   │
+│ acme-    │   │ Claude Code - Session: pipeline-fixes    │   │
 │ analytics│   │ ─────────────────────────────────────────│   │
 │ ●        │   │ You: The staging promotion failed, here's│   │
 │          │   │ the error from the backend terminal ↗     │   │
-│ ssg-     │   │                                          │   │
-│ support   │   │ Claude: Looking at the dbt test output   │   │
+│ side-    │   │                                          │   │
+│ quests   │   │ Claude: Looking at the dbt test output   │   │
 │          │   │ you attached from pane [backend]...       │   │
 │ celliq   │   │                                          │   │
 │          │   └──────────────running   │ │ ▶ running   │ │ ▶ conn.   │ │
