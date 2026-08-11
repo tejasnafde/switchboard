@@ -12,6 +12,16 @@ const mk = (over: Partial<Machine>): Machine => ({
   sshPort: 22, remoteUser: null, sortOrder: 0, createdAt: 0, updatedAt: 0, ...over,
 })
 
+const iap = (): Machine => mk({
+  sshAlias: 'demo-vm-5',
+  sshHost: 'demo-vm-5',
+  sshUser: 'dev_example_com',
+  transportKind: 'gcloud-iap',
+  iapInstance: 'demo-vm-5',
+  iapProject: 'acme-product-prod',
+  iapZone: 'asia-south1-b',
+})
+
 // The remote command is wrapped through `printf %s '<b64>' | base64 -d | bash`
 // (asUserScript), including the login-user passthrough case, so decode it to
 // inspect the actual remote command.
@@ -21,6 +31,27 @@ const decode = (remote: string): string | null => {
 }
 
 describe('buildTunnelCommand', () => {
+  it('uses gcloud compute ssh for an IAP machine instead of the stale plain-ssh identity', () => {
+    const { command, args } = buildTunnelCommand(iap(), {
+      localPort: 7681,
+      remotePort: 8765,
+      remoteCommand: 'node server.js',
+    })
+
+    expect(command).toBe('gcloud')
+    expect(args.slice(0, 2)).toEqual(['compute', 'ssh'])
+    expect(args).toEqual(expect.arrayContaining([
+      'demo-vm-5',
+      '--zone', 'asia-south1-b',
+      '--project', 'acme-product-prod',
+      '--tunnel-through-iap',
+      '--command',
+    ]))
+    expect(args).not.toContain('dev_example_com@demo-vm-5')
+    expect(args.some((arg) => arg.includes('7681:127.0.0.1:8765'))).toBe(true)
+    expect(decode(args[args.indexOf('--command') + 1])?.endsWith('node server.js')).toBe(true)
+  })
+
   it('forwards localPort -> remotePort and runs the server command', () => {
     const { command, args } = buildTunnelCommand(mk({}), { localPort: 7681, remotePort: 8765, remoteCommand: 'node server.js' })
     expect(command).toBe('ssh')
