@@ -16,6 +16,8 @@ import {
   isBranchName,
   isUncertainCreateFailure,
   parseRepoArg,
+  repoArgCandidates,
+  repoPathRepositoryProblem,
   repositoryProblem,
 } from '../../src/shared/agent-pr-create'
 import { hostWriteDetail, hostWriteTitle, parseHostWriteResponse, type HostWriteCard } from '../../src/shared/agent-host-writes'
@@ -35,7 +37,7 @@ describe('arguments', () => {
   it('trims the title, keeps an empty description, and leaves the defaults to the tool', () => {
     expect(checkCreatePrArgs({ title: '  Add  jitter\n' })).toEqual({
       ok: true,
-      value: { title: 'Add jitter', description: '', sourceBranch: null, targetBranch: null, draft: false, repository: null, reviewers: [] },
+      value: { title: 'Add jitter', description: '', sourceBranch: null, targetBranch: null, draft: false, repository: null, reviewers: [], repoPath: null },
     })
   })
 
@@ -227,5 +229,31 @@ describe('where a bare bbpr runs', () => {
     expect(numbers).toEqual([1, 2, 6])
     expect(repoForDir).toHaveBeenCalledTimes(3)
     expect(await bbprNumbersInRepo([{ number: 1, runsIn: 'cwd' }], APP, repoForDir)).toEqual([])
+  })
+})
+
+describe('repoPath and the repository it names', () => {
+  const CORE: RepoRef = { host: 'bitbucket', owner: 'acme', name: 'core-api' }
+
+  it('takes repoPath as text, trimmed, and refuses anything else', () => {
+    const ok = checkCreatePrArgs({ title: 'T', repoPath: ' core ' })
+    expect(ok.ok && ok.value.repoPath).toBe('core')
+    const empty = checkCreatePrArgs({ title: 'T', repoPath: '' })
+    expect(empty.ok && empty.value.repoPath).toBeNull()
+    for (const repoPath of [3, 'a\u0000b', 'x'.repeat(1025)]) expect(checkCreatePrArgs({ title: 'T', repoPath }).ok).toBe(false)
+  })
+
+  it('requires a named repository to be exactly the remote of repoPath', () => {
+    expect(repoPathRepositoryProblem(null, CORE, 'core')).toBeNull()
+    expect(repoPathRepositoryProblem('ACME/core-api', CORE, 'core')).toBeNull()
+    expect(repoPathRepositoryProblem('https://bitbucket.org/acme/core-api', CORE, 'core')).toBeNull()
+    expect(repoPathRepositoryProblem('https://github.com/acme/core-api', CORE, 'core')).toContain('points at acme/core-api, not')
+    expect(repoPathRepositoryProblem('acme/studio', CORE, 'core')).toContain('The git remote of core points at acme/core-api, not "acme/studio"')
+  })
+
+  it('reads "owner/name" as either host, and a URL as its own', () => {
+    expect(repoArgCandidates('acme/core')).toEqual([{ host: 'github', owner: 'acme', name: 'core' }, { host: 'bitbucket', owner: 'acme', name: 'core' }])
+    expect(repoArgCandidates('git@bitbucket.org:acme/core.git')).toEqual([{ host: 'bitbucket', owner: 'acme', name: 'core' }])
+    expect(repoArgCandidates('not a repo')).toEqual([])
   })
 })
