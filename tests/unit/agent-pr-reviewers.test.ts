@@ -80,7 +80,9 @@ describe('resolveReviewers', () => {
 
   it('never takes a close candidate by a shared word or an email', () => {
     const team = [user('abrown', 'abrown', 'Alex Brown'), user('sj', 'sam.jones', 'Sam Jones', 'x@example.com')]
-    for (const name of ['Alex Kumar', 'acme reviewer']) {
+    const held = [user('alex', 'alex', 'alex'), user('acme', 'acme', 'acme')]
+    for (const name of ['Alex Kumar', 'acme reviewer', 'someone@example.com']) {
+      expect(resolveReviewers('github', [name], held, ME).ok, `held: ${name}`).toBe(false)
       const r = resolveReviewers('github', [name], [...team, ...GH], ME)
       expect(r.ok, name).toBe(false)
     }
