@@ -878,6 +878,9 @@ export class ProviderRegistry implements PeerToolHost {
         // A failed or blocked wake may have been written.
         this.hubWakes.poke(parentId)
       },
+      // Only children that count toward the cap: a failed start is not one of them.
+      finishedChildren: (parentId: string) =>
+        this.hubSettler.settleable(parentId).ready.filter((c) => isOpenChildPhase(c.phase)).length,
       remoteChildren: () => ({ flagOn: this.hubRemoteChildrenOn(), onVm: !!process.env.SWITCHBOARD_REMOTE }),
       machineEntries: () => this.remoteHubClients?.entries() ?? Promise.resolve([]),
       startRemoteChild: (machineId: string, request: HubRemoteStartRequest) => {
@@ -982,10 +985,17 @@ export class ProviderRegistry implements PeerToolHost {
   private async settleChildren(
     parentId: string,
     archiveParent: boolean,
+    childIds?: readonly string[],
   ): Promise<{ status: 'card' | 'done' | 'refused'; text: string }> {
     const root = resolveRootThreadId(parentId)
     const live = this.liveSessionId(root)
     const cwd = this.parentCwd(root)
+    // An archive needs every child gone; a settle of its own takes the ids it
+    // was given, or the finished children only.
+    const chosen = archiveParent ? { only: undefined, note: '' } : this.settleSelection(root, childIds)
+    if ('refused' in chosen) return { status: 'refused', text: chosen.refused }
+    const { only, note } = chosen
+    const withNote = (text: string) => (note ? `${text}\n${note}` : text)
     if (hubNeedsCard(this.chatRuntimeMode(live ?? root))) {
       // The plan awaits git: a second call meanwhile must not open a second card.
       if (this.settleCardsOpening.has(root))
@@ -1005,7 +1015,7 @@ export class ProviderRegistry implements PeerToolHost {
       this.settleCardsOpening.add(root)
       let view: HubSettleView
       try {
-        view = await this.hubSettler.plan(root, cwd, archiveParent)
+        view = await this.hubSettler.plan(root, cwd, archiveParent, only)
       } finally {
         this.settleCardsOpening.delete(root)
       }
@@ -1022,13 +1032,14 @@ export class ProviderRegistry implements PeerToolHost {
       if (!opened.ok) return { status: 'refused', text: opened.message }
       return {
         status: 'card',
-        text:
+        text: withNote(
           `Queued for the user's approval (card ${opened.requestId}). The children are settled when the user ` +
-          'approves; you get a message in this chat with the result. Do not send it again.',
+            'approves; you get a message in this chat with the result. Do not send it again.',
+        ),
       }
     }
-    const result = await this.hubSettler.run(root, cwd, 'auto')
-    if (!result.ok) return { status: 'refused', text: result.text }
+    const result = await this.hubSettler.run(root, cwd, 'auto', only)
+    if (!result.ok) return { status: 'refused', text: withNote(result.text) }
     const at = Date.now()
     const messageId = `hubsettle_${at}_${++this.savedMessageSeq}`
     const content = formatApprovalResultMarker({
@@ -1044,7 +1055,42 @@ export class ProviderRegistry implements PeerToolHost {
     } catch (err) {
       log.warn(`could not store the settle row of ${root}`, err)
     }
-    return { status: 'done', text: result.text }
+    return { status: 'done', text: withNote(result.text) }
+  }
+
+  /**
+   * Which children a `settle_children` call takes: the ids it names, else the
+   * finished ones. `note` names what it leaves open and why; a call that would
+   * settle nothing is refused with the same list, so the agent can name an id.
+   */
+  private settleSelection(
+    root: string,
+    childIds?: readonly string[],
+  ): { only: ReadonlySet<string>; note: string } | { refused: string } {
+    const listed = (rows: Array<{ title: string; why: string }>) => rows.map((r) => `${r.title} (${r.why})`).join('; ')
+    if (childIds?.length === 0)
+      return { refused: 'Give the childId of a child to settle, or leave childIds out to settle the finished ones.' }
+    if (childIds) {
+      const unsettled = new Set(listHubChildren(root).map((c) => c.childId))
+      const unknown = childIds.filter((id) => !unsettled.has(resolveRootThreadId(id)))
+      if (unknown.length > 0)
+        return {
+          refused: `Not a child of this chat, or already settled: ${unknown.join(', ')}. list_children shows the ids.`,
+        }
+      return { only: new Set(childIds.map((id) => resolveRootThreadId(id))), note: '' }
+    }
+    const { ready, skipped } = this.hubSettler.settleable(root)
+    if (ready.length === 0)
+      return {
+        refused:
+          skipped.length === 0
+            ? 'This chat has no children to settle.'
+            : `No child is finished, so none was settled: ${listed(skipped)}. Give settle_children the childId of one to end it anyway.`,
+      }
+    return {
+      only: new Set(ready.map((c) => c.childId)),
+      note: skipped.length > 0 ? `Left open: ${listed(skipped)}.` : '',
+    }
   }
 
   /**
@@ -4194,8 +4240,8 @@ export class ProviderRegistry implements PeerToolHost {
                 publish,
                 subagents: (id) => this.hubSubagents.countsOf(this.liveSessionId(id) ?? id),
                 move: (childId, targetId) => this.moveHubChild(chatId(), runtimeMode(), childId, targetId),
-                settle: async () => {
-                  const r = await this.settleChildren(chatId(), false)
+                settle: async (childIds) => {
+                  const r = await this.settleChildren(chatId(), false, childIds)
                   return toolText(r.text, r.status === 'refused')
                 },
                 interrupt: async (childId) => {
@@ -5972,6 +6018,9 @@ export class ProviderRegistry implements PeerToolHost {
           }
           targetEventGate.state = 'committed'
           switched = true
+          // The old account's usage limit is not this one's: the chat's
+          // Limited row goes, rather than naming an account it left.
+          this.limitResumer?.accountChanged(threadId)
 
           this.publish({
             type: 'session.provider',
@@ -6308,6 +6357,17 @@ export class ProviderRegistry implements PeerToolHost {
       if (this.hubStarter.parentOfOpenChild(childId) !== resolveRootThreadId(parentId))
         throw new Error('That is not an open child of this chat.')
       return this.resumeHubChild(childId)
+    })
+    // Settle one child from its row in the parent's list: the same settle, with that one id.
+    this.host.handle(ProviderChannels.HUB_SETTLE_CHILD, async (parentId: string, childId: string) => {
+      if (typeof parentId !== 'string' || typeof childId !== 'string' || !this.hubChildrenOn())
+        return { ok: false, message: 'Child chats are off.' }
+      const root = resolveRootThreadId(parentId)
+      const child = getHubChild(resolveRootThreadId(childId))
+      if (!child || child.parentId !== root || child.phase === 'settled')
+        throw new Error('That is not a child of this chat.')
+      const result = await this.hubSettler.run(root, this.parentCwd(root), 'user', new Set([child.childId]))
+      return { ok: result.ok, message: result.text }
     })
     this.host.handle(ProviderChannels.HUB_DELIVER_HELD_WAKES, (threadId: string) => {
       if (typeof threadId !== 'string' || !this.hubChildrenOn()) return

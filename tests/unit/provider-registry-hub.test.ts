@@ -1,5 +1,5 @@
 import { tmpdir } from 'node:os'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import './helpers/registry-session-mocks'
 
 vi.mock('../../src/main/db/provider-instances', () => ({
@@ -27,7 +27,13 @@ vi.mock('../../src/main/provider/remote-gate', async (importOriginal) => {
   return { ...actual, remoteProviderLoginPrompt: () => null }
 })
 
-const hubFlag = vi.hoisted(() => ({ on: true, remote: false, wakes: [] as Array<Record<string, unknown>> }))
+const hubFlag = vi.hoisted(() => ({
+  on: true,
+  remote: false,
+  wakes: [] as Array<Record<string, unknown>>,
+  // The newest update per child, which decides whether a settle with no ids takes it.
+  lastWakes: new Map<string, { kind: string; summary: string }>(),
+}))
 
 vi.mock('../../src/main/db/database', () => ({
   recordThreadSession: () => {},
@@ -72,7 +78,9 @@ vi.mock('../../src/main/db/database', () => ({
           },
         ]
       : [],
-  lastHubWakes: () => new Map(),
+  lastHubWakes: () => hubFlag.lastWakes,
+  getHubChild: (id: string) =>
+    id === 'child1' ? { childId: 'child1', parentId: 'parent1', title: 'Usage export', phase: 'open' } : null,
   listPendingHubWakes: () => [],
   listParentsWithPendingHubWakes: () => [],
   insertHubWake: (w: Record<string, unknown>) => hubFlag.wakes.push(w),
@@ -169,6 +177,10 @@ function setup(hubClients?: RemoteHubClients | null) {
   return { host, mcp }
 }
 
+afterEach(() => {
+  hubFlag.lastWakes = new Map()
+})
+
 describe('child chats in the registry', () => {
   it('refuses a user turn to an open child on both turn channels', async () => {
     const { host } = setup()
@@ -203,6 +215,8 @@ describe('child chats in the registry', () => {
 
   it('opens one settle card in ask mode, and an archive of the parent waits on it', async () => {
     const { host, mcp } = setup()
+    // The child reported, so a settle with no ids takes it.
+    hubFlag.lastWakes = new Map([['child1', { kind: 'report', summary: 'Done' }]])
     await host.invoke(ProviderChannels.START_SESSION, { threadId: 'parent1', provider: 'claude', cwd: tmpdir() })
     const settle = mcp.opened.get('parent1')!.tools.find((t) => t.name === 'settle_children')!
     const first = await settle.call({})
@@ -217,6 +231,58 @@ describe('child chats in the registry', () => {
     expect(await settleBeforeArchive('parent1')).toContain('Approve it, then archive the chat again')
     // A chat with no children archives as before.
     expect(await settleBeforeArchive('other')).toBeNull()
+  })
+
+  it('settles the finished children only, and refuses an id that is not this chat\u2019s', async () => {
+    const adapter = new Adapter()
+    const host = new FakeHost()
+    const mcp = fakeMcp()
+    new ProviderRegistry(host, new Map([['claude', adapter]]), undefined, undefined, mcp.server).registerIpcHandlers()
+    await host.invoke(ProviderChannels.START_SESSION, { threadId: 'parent1', provider: 'claude', cwd: tmpdir() })
+    await host.invoke(ProviderChannels.START_SESSION, { threadId: 'child1', provider: 'claude', cwd: tmpdir() })
+    const settle = mcp.opened.get('parent1')!.tools.find((t) => t.name === 'settle_children')!
+    adapter.onEvent({ type: 'status', threadId: 'child1', status: 'running' })
+
+    const working = await settle.call({})
+    expect(working.isError).toBe(true)
+    expect(JSON.stringify(working.content)).toContain('No child is finished')
+    expect(JSON.stringify(working.content)).toContain('it is working')
+    const unknown = await settle.call({ childIds: ['nope'] })
+    expect(unknown.isError).toBe(true)
+    expect(JSON.stringify(unknown.content)).toContain('Not a child of this chat')
+    // Named by id, the working child is settled all the same.
+    expect(JSON.stringify((await settle.call({ childIds: ['child1'] })).content)).toContain(
+      "Queued for the user's approval",
+    )
+    const card = host.emitted
+      .map((e) => e[1] as RuntimeEvent)
+      .find((e) => e?.type === 'request.opened' && e.toolName === 'settle_children')
+    expect(card).toMatchObject({ hubSettle: { rows: [{ childId: 'child1' }] } })
+  })
+
+  it('still settles a working child when the parent is archived', async () => {
+    const adapter = new Adapter()
+    const host = new FakeHost()
+    const mcp = fakeMcp()
+    new ProviderRegistry(host, new Map([['claude', adapter]]), undefined, undefined, mcp.server).registerIpcHandlers()
+    await host.invoke(ProviderChannels.START_SESSION, { threadId: 'parent1', provider: 'claude', cwd: tmpdir() })
+    await host.invoke(ProviderChannels.START_SESSION, { threadId: 'child1', provider: 'claude', cwd: tmpdir() })
+    adapter.onEvent({ type: 'status', threadId: 'child1', status: 'running' })
+
+    expect(await settleBeforeArchive('parent1')).toContain('Approve the settle card')
+    const card = host.emitted
+      .map((e) => e[1] as RuntimeEvent)
+      .find((e) => e?.type === 'request.opened' && e.toolName === 'settle_children')
+    // The finished-only rule is the agent's; an archive needs every child gone.
+    expect(card).toMatchObject({ hubSettle: { archiveParent: true, rows: [{ childId: 'child1' }] } })
+  })
+
+  it('refuses a settle of a child that is not this chat\u2019s, from the row button', async () => {
+    const { host } = setup()
+    await host.invoke(ProviderChannels.START_SESSION, { threadId: 'parent1', provider: 'claude', cwd: tmpdir() })
+    await expect(host.invoke(ProviderChannels.HUB_SETTLE_CHILD, 'parent1', 'other')).rejects.toThrow(
+      'not a child of this chat',
+    )
   })
 
   it('stores a report as a wake for the parent, pointing at the tool call', async () => {

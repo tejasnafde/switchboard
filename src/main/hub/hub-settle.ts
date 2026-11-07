@@ -1,6 +1,12 @@
 /**
  * Settle: a parent's children end, and with them the worktrees nobody needs.
  *
+ * Which children: the ids the caller names, else the finished ones
+ * (`settleable`): idle, with a report as their newest update. So a settle a
+ * parent asks for unasked never ends a child that is starting, working,
+ * holding queued messages or an open card, waiting on a usage limit, or that
+ * has not reported. An archive of the parent takes every child.
+ *
  * Per child: its start is cancelled, its turn, cards, queued messages and
  * auto-resume stop (`HubSettleHost.stop`, the `interrupt_child` path), then its
  * session and what is left of its agent's process tree. It moves to phase
@@ -30,6 +36,7 @@
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import {
+  autoSettleSkip,
   hubSettleResult,
   isOpenChildPhase,
   settleBlockers,
@@ -42,6 +49,7 @@ import {
   archiveConversation,
   getConversationById,
   getLimitResume,
+  lastHubWakes,
   listHubChildren,
   otherWorktreeUsers,
   updateHubChild,
@@ -111,11 +119,45 @@ export class HubSettler {
     private readonly io: HubSettleIo = { git: runGit },
   ) {}
 
-  /** What a settle of `parentId`'s unsettled children would do now, for the card. */
-  async plan(parentId: string, parentCwd: string, archiveParent: boolean): Promise<HubSettleView> {
-    const children = localChildren(parentId)
+  /** What a settle of `parentId`'s unsettled children would do now, for the card. `only`: just those children. */
+  async plan(
+    parentId: string,
+    parentCwd: string,
+    archiveParent: boolean,
+    only?: ReadonlySet<string>,
+  ): Promise<HubSettleView> {
+    const shown = (c: HubChildRow) => !only || only.has(c.childId)
+    const children = localChildren(parentId).filter(shown)
     const local = await Promise.all(children.map((c) => this.row(c, parentCwd)))
-    return { rows: [...local, ...this.remoteChildren(parentId).map((c) => this.remotePlanRow(c))], archiveParent }
+    const remote = this.remoteChildren(parentId).filter(shown)
+    return { rows: [...local, ...remote.map((c) => this.remotePlanRow(c))], archiveParent }
+  }
+
+  /**
+   * A settle with no child ids takes the finished children only: the rest
+   * stay open, each with why. A child on another machine is never taken
+   * unasked, since its state is read there.
+   */
+  settleable(parentId: string): { ready: HubChildRow[]; skipped: Array<{ title: string; why: string }> } {
+    const ready: HubChildRow[] = []
+    const skipped: Array<{ title: string; why: string }> = []
+    const wakes = lastHubWakes(parentId)
+    for (const child of localChildren(parentId)) {
+      const why = autoSettleSkip({
+        ...this.host.sessionFacts(child.childId),
+        starting: child.phase === 'starting',
+        resumeArmed: getLimitResume(child.childId)?.state === 'armed',
+        lastWake: wakes.get(child.childId)?.kind ?? null,
+      })
+      if (why) skipped.push({ title: child.title, why })
+      else ready.push(child)
+    }
+    for (const child of listHubChildren(parentId).filter((c) => c.machineId))
+      skipped.push({
+        title: child.title,
+        why: `it runs on ${this.host.remote?.machineName(child) ?? 'another machine'}; name its childId to settle it`,
+      })
+    return { ready, skipped }
   }
 
   /** Children on machines that settle them there. */
@@ -141,7 +183,7 @@ export class HubSettler {
   async run(
     parentId: string,
     parentCwd: string,
-    how: 'card' | 'auto',
+    how: 'card' | 'auto' | 'user',
     only?: ReadonlySet<string>,
     opts: HubSettleOptions = {},
   ): Promise<HubSettleResult> {
@@ -149,7 +191,9 @@ export class HubSettler {
     const shown = (c: HubChildRow) => !only || only.has(c.childId)
     const children = localChildren(parentId).filter(shown)
     const remoteChildren = this.remoteChildren(parentId).filter(shown)
-    const remote = remoteSettleRefusal(parentId, (c) => this.host.remote?.available(c) === true)
+    // Children this settle does not name are not its business: a settle of one
+    // child is not a failure because another machine cannot settle its own.
+    const remote = remoteSettleRefusal(parentId, (c) => this.host.remote?.available(c) === true, only)
     if (children.length === 0 && remoteChildren.length === 0)
       return remote ? { ok: false, text: remote } : { ok: true, text: 'This chat has no children to settle.', rows: [] }
     this.running.add(parentId)
@@ -400,13 +444,16 @@ function localChildren(parentId: string) {
 
 /**
  * The refusal that names a parent's open children on machines whose backend
- * cannot settle them (`available` false), or null. A settle that leaves them
+ * cannot settle them (`available` false), or null. `only`: just those children. A settle that leaves them
  * open is not a success, so an archive through it is refused too.
  */
 export function remoteSettleRefusal(
   parentId: string,
   available: (child: HubChildRow) => boolean = () => false,
+  only?: ReadonlySet<string>,
 ): string | null {
-  const open = listHubChildren(parentId).filter((c) => c.machineId && isOpenChildPhase(c.phase) && !available(c))
+  const open = listHubChildren(parentId).filter(
+    (c) => c.machineId && isOpenChildPhase(c.phase) && !available(c) && (!only || only.has(c.childId)),
+  )
   return open.length > 0 ? `${HUB_REMOTE_SETTLE_LATER_TEXT}: ${open.map((c) => c.title).join(', ')}.` : null
 }

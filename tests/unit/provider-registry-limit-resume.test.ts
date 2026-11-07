@@ -177,4 +177,33 @@ describe('auto-resume in the registry', () => {
     })
     registry.limitResumer?.dispose()
   })
+
+  it('stops showing the Limited row once a new turn works in the chat', async () => {
+    const host = new FakeHost()
+    const adapter = new Adapter()
+    const registry = new ProviderRegistry(
+      host,
+      new Map([['claude', adapter]]),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      true,
+    )
+    registry.registerIpcHandlers()
+    await host.invoke(ProviderChannels.START_SESSION, { threadId: 't2', provider: 'claude', cwd: tmpdir() })
+    adapter.onEvent({ type: 'status', threadId: 't2', status: 'running', newTurn: true })
+    const resetAt = Date.now() + 120_000
+    adapter.onEvent({ type: 'turn.completed', threadId: 't2', limit: { limitClass: 'usage_limit', resetAt } })
+    adapter.onEvent({ type: 'status', threadId: 't2', status: 'error' })
+    expect(await host.invoke(ProviderChannels.LIMIT_RESUME_GET, 't2')).toEqual({ kind: 'armed', resetAt })
+
+    // The chat runs again (another account, or the user sent a message).
+    adapter.onEvent({ type: 'status', threadId: 't2', status: 'running', newTurn: true })
+    expect(await host.invoke(ProviderChannels.LIMIT_RESUME_GET, 't2')).toEqual({ kind: 'none' })
+    registry.limitResumer?.dispose()
+  })
 })

@@ -535,6 +535,8 @@ export const ProviderChannels = {
   HUB_STOP_CHILDREN: 'provider:hub-stop-children',
   /** Resume one stopped open child: Switchboard's own turn, since a child hears no user message. */
   HUB_RESUME_CHILD: 'provider:hub-resume-child',
+  /** Settle one child from its row: `(parentId, childId)` → `{ ok, message }`. The same rules as `settle_children`. */
+  HUB_SETTLE_CHILD: 'provider:hub-settle-child',
   LIST_SKILLS: 'provider:list-skills',
   ANSWER_QUESTION: 'provider:answer-question',
   /**
