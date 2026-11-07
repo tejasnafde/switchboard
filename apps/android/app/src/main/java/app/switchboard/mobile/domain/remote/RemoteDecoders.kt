@@ -305,6 +305,7 @@ object RemoteDecoders {
         name = raw.stringRequired("name"),
         sessions = raw.required("sessions").array().values.map {
             val session = it.obj()
+            val fork = session.values["forkMetadata"] as? JsonObject
             SessionSummary(
                 id = session.stringRequired("id"),
                 source = session.stringRequired("source"),
@@ -319,11 +320,22 @@ object RemoteDecoders {
                 settledAt = session.long("settledAt"),
                 snooze = ChatSnooze.stateOf(session),
                 bridgeOrigin = BridgeOrigin.of(session.values["bridgeOrigin"]),
+                hub = sessionHub(session.values["hub"]),
+                statusLine = session.string("statusLine"),
+                forkParentId = fork?.string("parentConversationId"),
+                forkParentTitle = fork?.string("parentTitle"),
             )
         },
         workspaceId = raw.string("workspaceId"),
         raw = raw,
     )
+
+    /** `{ parentId }` on an open child, `{ openChildren }` on its parent; null from an older backend or with the flag off. */
+    private fun sessionHub(value: JsonValue?): SessionHub? {
+        val hub = value as? JsonObject ?: return null
+        hub.string("parentId")?.let { return SessionHub.Child(it) }
+        return hub.long("openChildren")?.let { SessionHub.Parent(it.toInt()) }
+    }
 
     private fun conversation(raw: JsonObject) = Conversation(
         id = raw.stringRequired("id"),

@@ -20,6 +20,8 @@ import {
   HOME_RECENT_PAGE_SIZE,
   canSettle,
   canSnooze,
+  childNeedsYou,
+  childSummary,
   homeRecents,
   homeRelativeTime,
   type HomeRecentRow,
@@ -214,6 +216,9 @@ export function HomeRecents({ onOpen }: { onOpen: (row: HomeRecentRow) => void }
 
 const NOTICE_MS = 5000
 
+/** VoiceOver's own way to the children of a family row. */
+const CHILDREN_ACTION = { name: 'children', label: 'Show or hide the children' }
+
 interface SnoozeSheetState {
   row: HomeRecentRow
   /** When the sheet opened: its clock-time presets keep this instant. */
@@ -247,6 +252,8 @@ export function RecentsList({
   onWake?: (row: HomeRecentRow) => void
 }) {
   const [shelfOpen, setShelfOpen] = useState(false)
+  // A parent is folded, unless one of its children waits for the user; a tap wins after that.
+  const [childrenOpen, setChildrenOpen] = useState<Record<string, boolean>>({})
   const now = new Date()
   return (
     <View>
@@ -282,33 +289,67 @@ export function RecentsList({
       ) : (
         page.items.map((row) => {
           const hint = onSnooze === undefined ? undefined : sheetHint(canSnooze(row), canSettle(row))
+          const key = `${row.connectionId}:${row.id}`
+          const summary = childSummary(row)
+          const open = childrenOpen[key] ?? childNeedsYou(row)
           return (
-            <SwipeToSnooze
-              key={`${row.connectionId}:${row.id}`}
-              enabled={hint !== undefined}
-              onSwipe={() => onSnooze?.(row)}
-            >
-              <Pressable
-                testID={`recent-${row.connectionId}:${row.id}`}
-                accessibilityRole="button"
-                accessibilityHint={hint}
-                onPress={() => onOpen(row)}
-                onLongPress={hint !== undefined ? () => onSnooze?.(row) : undefined}
-                style={({ pressed }) => [styles.row, pressed && styles.pressed]}
-              >
-                <View style={styles.body}>
-                  <Text style={[styles.title, row.woke && styles.titleWoke]} numberOfLines={1}>
-                    {row.title}
-                  </Text>
-                  <Text style={styles.meta} numberOfLines={1}>
-                    {`${row.projectName} · ${row.connectionLabel}`}
-                    {row.bridgeOrigin ? ` · ${bridgeOriginLabel(row.bridgeOrigin)}` : ''}
-                    {row.bridgeOrigin?.checks ? ` · ${bridgeChecksLabel(row.bridgeOrigin.checks)}` : ''}
-                  </Text>
-                </View>
-                <Trailing row={row} />
-              </Pressable>
-            </SwipeToSnooze>
+            <View key={key}>
+              <SwipeToSnooze enabled={hint !== undefined} onSwipe={() => onSnooze?.(row)}>
+                <Pressable
+                  testID={`recent-${key}`}
+                  accessibilityRole="button"
+                  accessibilityHint={hint}
+                  // The caret sits inside this accessible row, so VoiceOver cannot reach it; the
+                  // row carries the same toggle as an action of its own.
+                  accessibilityState={summary === null ? undefined : { expanded: open }}
+                  accessibilityActions={summary === null ? undefined : [CHILDREN_ACTION]}
+                  onAccessibilityAction={() => setChildrenOpen((state) => ({ ...state, [key]: !open }))}
+                  onPress={() => onOpen(row)}
+                  onLongPress={hint !== undefined ? () => onSnooze?.(row) : undefined}
+                  style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+                >
+                  <View style={styles.body}>
+                    <Text style={[styles.title, row.woke && styles.titleWoke]} numberOfLines={1}>
+                      {row.title}
+                    </Text>
+                    <Text style={styles.meta} numberOfLines={1}>
+                      {(summary === null ? '' : `${summary} · `) +
+                        `${row.projectName} · ${row.connectionLabel}` +
+                        (row.bridgeOrigin ? ` · ${bridgeOriginLabel(row.bridgeOrigin)}` : '') +
+                        (row.bridgeOrigin?.checks ? ` · ${bridgeChecksLabel(row.bridgeOrigin.checks)}` : '')}
+                    </Text>
+                  </View>
+                  {summary !== null && (
+                    <Pressable
+                      testID={`recent-children-${key}`}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Children of ${row.title}`}
+                      accessibilityState={{ expanded: open }}
+                      hitSlop={8}
+                      onPress={() => setChildrenOpen((state) => ({ ...state, [key]: !open }))}
+                    >
+                      <Ionicons name={open ? 'chevron-down' : 'chevron-forward'} size={14} color={colors.textDim} />
+                    </Pressable>
+                  )}
+                  <Trailing row={row} />
+                </Pressable>
+              </SwipeToSnooze>
+              {open &&
+                row.children.map((child) => (
+                  <Pressable
+                    key={`${child.connectionId}:${child.id}`}
+                    testID={`recent-child-${child.connectionId}:${child.id}`}
+                    accessibilityRole="button"
+                    onPress={() => onOpen(child)}
+                    style={({ pressed }) => [styles.row, styles.childRow, pressed && styles.pressed]}
+                  >
+                    <Text style={styles.childTitle} numberOfLines={1}>
+                      {child.title}
+                    </Text>
+                    <Trailing row={child} />
+                  </Pressable>
+                ))}
+            </View>
           )
         })
       )}
@@ -456,6 +497,8 @@ const styles = StyleSheet.create({
   moreText: { ...type.bodySm, color: colors.accent },
   pressed: { opacity: 0.55 },
   titleWoke: { fontFamily: fonts.displayBold },
+  childRow: { paddingLeft: space.lg, minHeight: HIT },
+  childTitle: { ...type.bodySm, color: colors.text, flex: 1 },
   woke: { color: colors.accent },
   notice: { ...type.bodySm, color: colors.amber, paddingBottom: space.xs, paddingHorizontal: 2 },
   undoRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingBottom: space.xs, paddingHorizontal: 2 },

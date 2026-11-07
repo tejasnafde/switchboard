@@ -31,6 +31,7 @@ import {
   type WakeReason,
 } from '@shared/chat-snooze'
 import { parseBridgeOriginMarker, type BridgeOriginMarker } from '@shared/bridge'
+import { hubChildrenSummary, nestHubChildren, type SessionHubField } from '@shared/hub'
 import type { FeedItem, ThreadState } from '../stores/chat'
 
 export const HOME_RECENT_PAGE_SIZE = 5
@@ -58,6 +59,8 @@ export interface RecentSession {
   wokePrSummary?: string | null
   /** Started or messaged through the Instinct bridge; absent on other chats and from an older backend. */
   bridgeOrigin?: BridgeOriginMarker
+  /** Child chats: its parent while it is an open child, its open child count while it has any. */
+  hub?: SessionHubField
 }
 
 /** A `provider:list-sessions` reply, with the `statusMark()` taken before asking. */
@@ -87,8 +90,14 @@ export interface HomeRecentRow extends RecentSession {
   snoozable: boolean
   /** Its machine takes Settle. */
   settleable?: boolean
-  /** Woke from a snooze and not opened since. */
+  /** Woke from a snooze and not opened since, itself or in one of its open children. */
   woke: boolean
+  /**
+   * Its open children, most urgent first. A child is never its own Recents row
+   * while its parent is in the list, so `status` and `startedAt` here are the
+   * family's: the most urgent state, and the newest activity.
+   */
+  children: HomeRecentRow[]
 }
 
 export interface HomeRecentsPage {
@@ -125,6 +134,7 @@ export function sessionsFromProjects(projects: Project[]): RecentSession[] {
         wokeReason: session.wokeReason,
         wokePrSummary: session.wokePrSummary,
         bridgeOrigin: parseBridgeOriginMarker(session.bridgeOrigin),
+        hub: session.hub,
       })
     }
   }
@@ -215,6 +225,7 @@ export function homeRecents(
         snoozable,
         settleable: machine.settle === true,
         woke: snoozable && isWoke({ snoozedAt: session.snoozedAt ?? null, wokeAt: session.wokeAt ?? null }),
+        children: [],
       }
     }),
   )
@@ -223,10 +234,14 @@ export function homeRecents(
     .sort((a, b) =>
       compareSnoozeWake({ snoozedUntil: a.snoozedUntil ?? null }, { snoozedUntil: b.snoozedUntil ?? null }),
     )
-  const rows = all
-    .filter((row) => !isShelved(row))
-    // A settled chat leaves the desktop's "Done recently" only, so it still shows while it works or waits.
-    .filter((row) => !((row.status === null || row.status === 'Done') && isSettled(row.settledAt)))
+  // An open child is reached through its parent, as the desktop sidebar reaches it. A snoozed or
+  // settled chat leaves first, so its children stay reachable on rows of their own.
+  const listed = all.filter(isListed)
+  const rows = machines.flatMap((machine) =>
+    nestHubChildren(listed.filter((row) => row.connectionId === machine.connectionId)).map(({ session, children }) =>
+      withChildren(session, children),
+    ),
+  )
   rows.sort(
     (a, b) =>
       (b.status ? PRIORITY[b.status] : 0) - (a.status ? PRIORITY[a.status] : 0) ||
@@ -234,6 +249,44 @@ export function homeRecents(
       b.startedAt - a.startedAt,
   )
   return { items: rows.slice(0, Math.max(0, limit)), total: rows.length, snoozed }
+}
+
+function rank(status: HomeRecentStatus | null): number {
+  return status ? PRIORITY[status] : 0
+}
+
+/** A parent carries its children: their order, the most urgent state of the family and its newest activity. */
+function withChildren(parent: HomeRecentRow, children: HomeRecentRow[]): HomeRecentRow {
+  if (children.length === 0) return parent
+  const ordered = [...children].sort((a, b) => rank(b.status) - rank(a.status) || b.startedAt - a.startedAt)
+  const status = ordered.reduce((best, child) => (rank(child.status) > rank(best) ? child.status : best), parent.status)
+  return {
+    ...parent,
+    children: ordered,
+    status,
+    startedAt: Math.max(parent.startedAt, ...ordered.map((child) => child.startedAt)),
+    woke: parent.woke || ordered.some((child) => child.woke),
+  }
+}
+
+/** "3 children · 1 needs you · 2 working", or null when the chat has no open children. */
+export function childSummary(row: Pick<HomeRecentRow, 'children'>): string | null {
+  return hubChildrenSummary({
+    total: row.children.length,
+    needsYou: row.children.filter((child) => child.status === 'Approval' || child.status === 'Input').length,
+    failed: row.children.filter((child) => child.status === 'Failed').length,
+    working: row.children.filter((child) => child.status === 'Working').length,
+  })
+}
+
+/** A child waits for the user: its parent opens its children on its own. */
+export function childNeedsYou(row: Pick<HomeRecentRow, 'children'>): boolean {
+  return row.children.some((child) => child.status === 'Approval' || child.status === 'Input')
+}
+
+/** Not in the Snoozed shelf, and not settled: a settled chat leaves "Done recently" only, so it still shows working. */
+function isListed(row: HomeRecentRow): boolean {
+  return !isShelved(row) && !((row.status === null || row.status === 'Done') && isSettled(row.settledAt))
 }
 
 function isShelved(row: HomeRecentRow): boolean {

@@ -19,6 +19,7 @@ function row(status: string | null, settleable = true): HomeRecentRow {
     snoozable: true,
     settleable,
     woke: false,
+    children: [],
   }
 }
 

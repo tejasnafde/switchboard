@@ -42,6 +42,51 @@ class RemoteProjectDecoderTest {
     }
 
     @Test
+    fun `project session carries its hub lineage, status line and fork parent`() {
+        val session = RemoteDecoders.projects(
+            JsonArray(
+                listOf(
+                    project(
+                        "hub" to obj("parentId" to JsonString("parent-1")),
+                        "statusLine" to JsonString("Ran the tests"),
+                        "forkMetadata" to obj(
+                            "parentConversationId" to JsonString("origin-1"),
+                            "parentTitle" to JsonString("Origin chat"),
+                        ),
+                    ),
+                ),
+            ),
+        ).single().sessions.single()
+
+        assertEquals(SessionHub.Child("parent-1"), session.hub)
+        assertEquals("parent-1", session.hubParentId)
+        assertEquals("Ran the tests", session.statusLine)
+        assertEquals("origin-1", session.forkParentId)
+        assertEquals("Origin chat", session.forkParentTitle)
+    }
+
+    @Test
+    fun `project session reads an open child count on a parent`() {
+        val session = RemoteDecoders.projects(
+            JsonArray(listOf(project("hub" to obj("openChildren" to JsonNumber("3"))))),
+        ).single().sessions.single()
+
+        assertEquals(SessionHub.Parent(3), session.hub)
+        assertNull(session.hubParentId)
+    }
+
+    @Test
+    fun `an older backend sends no hub, status line or fork fields`() {
+        val session = RemoteDecoders.projects(JsonArray(listOf(project()))).single().sessions.single()
+
+        assertNull(session.hub)
+        assertNull(session.hubParentId)
+        assertNull(session.statusLine)
+        assertNull(session.forkParentId)
+        assertNull(session.forkParentTitle)
+    }
+
+    @Test
     fun `conversation row carries the stored status line`() {
         fun row(vararg extra: Pair<String, JsonValue>) = RemoteDecoders.conversations(
             JsonArray(
