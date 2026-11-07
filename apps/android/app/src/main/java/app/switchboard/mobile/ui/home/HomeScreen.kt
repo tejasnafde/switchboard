@@ -44,6 +44,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -126,6 +127,8 @@ fun HomeScreen(
     onUndoSettle: () -> Unit = {},
 ) {
     var certificateRow by remember { mutableStateOf<ConnectionRowPresentation?>(null) }
+    // A parent is folded, unless one of its children waits for the user; a tap wins after that.
+    val childrenOpen = remember { mutableStateMapOf<String, Boolean>() }
     var removeRow by remember { mutableStateOf<ConnectionRowPresentation?>(null) }
     var shelfOpen by rememberSaveable { mutableStateOf(false) }
     Column(modifier = modifier.fillMaxSize()) {
@@ -173,12 +176,22 @@ fun HomeScreen(
                 }
             } else {
                 items(recents.items, key = { "${it.connectionId}:${it.threadId}" }) { row ->
+                    val key = "${row.connectionId}:${row.threadId}"
+                    val open = childrenOpen[key] ?: row.childNeedsYou
                     RecentRow(
                         row = row,
+                        expanded = open,
+                        onToggleChildren = { childrenOpen[key] = !open }.takeIf { row.children.isNotEmpty() },
                         onClick = { onRecent(row) },
-                        onSnooze = onSnooze?.takeIf { row.canSnooze || row.canSettle }?.let { open -> { open(row) } },
+                        onSnooze = onSnooze?.takeIf { row.canSnooze || row.canSettle }?.let { sheet -> { sheet(row) } },
                     )
                     HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                    if (open) {
+                        for (child in row.children) {
+                            HomeChildRow(row = child, onClick = { onRecent(child) })
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                        }
+                    }
                 }
                 if (recents.hasMore) {
                     item {
@@ -404,7 +417,14 @@ private fun HomeSectionHeader(
 
 /** A row of Recents. With [onSnooze], a long press or a leftward swipe opens its Snooze sheet; the row springs back. */
 @Composable
-private fun RecentRow(row: HomeRecentRow, onClick: () -> Unit, onSnooze: (() -> Unit)?) {
+private fun RecentRow(
+    row: HomeRecentRow,
+    onClick: () -> Unit,
+    onSnooze: (() -> Unit)?,
+    expanded: Boolean = false,
+    /** Folds the chat's children in and out; null when it has none. */
+    onToggleChildren: (() -> Unit)? = null,
+) {
     val density = LocalDensity.current
     val scope = rememberCoroutineScope()
     val currentOnSnooze by rememberUpdatedState(onSnooze)
@@ -454,7 +474,8 @@ private fun RecentRow(row: HomeRecentRow, onClick: () -> Unit, onSnooze: (() -> 
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = "${row.projectName} · ${row.connectionLabel}" +
+                text = (row.childSummary?.let { "$it · " } ?: "") +
+                    "${row.projectName} · ${row.connectionLabel}" +
                     (row.bridgeOrigin?.let { " · ${BridgeOrigin.label(it)}" } ?: "") +
                     (row.bridgeOrigin?.checks?.let { " · ${BridgeOrigin.checksLabel(it)}" } ?: ""),
                 color = TextDim,
@@ -464,6 +485,48 @@ private fun RecentRow(row: HomeRecentRow, onClick: () -> Unit, onSnooze: (() -> 
                 modifier = Modifier.padding(top = 3.dp),
             )
         }
+        if (onToggleChildren != null) {
+            IconButton(
+                onClick = onToggleChildren,
+                modifier = Modifier
+                    .size(40.dp)
+                    .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" },
+            ) {
+                Icon(
+                    imageVector = if (expanded) {
+                        Icons.Default.KeyboardArrowDown
+                    } else {
+                        Icons.AutoMirrored.Filled.KeyboardArrowRight
+                    },
+                    contentDescription = "Children of ${row.title}",
+                    tint = TextDim,
+                    modifier = Modifier.size(18.dp),
+                )
+            }
+        }
+        HomeRecentTrailing(row)
+    }
+}
+
+/** One open child under its parent: indented, one line, its own state. A tap opens the child chat. */
+@Composable
+private fun HomeChildRow(row: HomeRecentRow, onClick: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(min = 48.dp)
+            .clip(RoundedCornerShape(8.dp))
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(start = 22.dp, top = 8.dp, bottom = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = row.title,
+            style = MaterialTheme.typography.bodyMedium,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
         HomeRecentTrailing(row)
     }
 }

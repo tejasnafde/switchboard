@@ -832,19 +832,55 @@ export function withHubFields<T extends { id: string; hub?: SessionHubField }>(
 /**
  * Sidebar order with each open child under its parent, in the list's own
  * order. A child whose parent is not in the list (archived, another project)
- * stays at the top level.
+ * stays at the top level. A child of a child is listed under the furthest
+ * ancestor the list holds, so no row is lost when a child starts children
+ * of its own.
  */
 export function nestHubChildren<T extends { id: string; hub?: SessionHubField }>(
   sessions: readonly T[],
 ): Array<{ session: T; children: T[] }> {
-  const ids = new Set(sessions.map((s) => s.id))
-  const parentOf = (s: T) => (s.hub && 'parentId' in s.hub && ids.has(s.hub.parentId) ? s.hub.parentId : null)
-  const children = new Map<string, T[]>()
-  for (const s of sessions) {
-    const p = parentOf(s)
-    if (p) children.set(p, [...(children.get(p) ?? []), s])
+  const byId = new Map(sessions.map((s) => [s.id, s]))
+  const parentOf = (s: T) => (s.hub && 'parentId' in s.hub ? (byId.get(s.hub.parentId) ?? null) : null)
+  const rootOf = (s: T): T => {
+    const seen = new Set([s.id])
+    let root = s
+    let parent = parentOf(root)
+    // `seen` stops a lineage that points back at itself; it cannot be walked.
+    while (parent !== null && !seen.has(parent.id)) {
+      seen.add(parent.id)
+      root = parent
+      parent = parentOf(root)
+    }
+    return root
   }
-  return sessions.filter((s) => !parentOf(s)).map((session) => ({ session, children: children.get(session.id) ?? [] }))
+  const children = new Map<string, T[]>()
+  const top: T[] = []
+  for (const s of sessions) {
+    const root = rootOf(s)
+    if (root === s) top.push(s)
+    else children.set(root.id, [...(children.get(root.id) ?? []), s])
+  }
+  return top.map((session) => ({ session, children: children.get(session.id) ?? [] }))
+}
+
+/**
+ * The children line of a parent row in a chat list: "3 children", then only
+ * the counts that are not zero, for example
+ * "3 children · 1 needs you · 2 working". Null without open children.
+ * Android's twin is `HomePresenter.childSummary`.
+ */
+export function hubChildrenSummary(counts: {
+  total: number
+  needsYou: number
+  failed: number
+  working: number
+}): string | null {
+  if (counts.total <= 0) return null
+  const parts = [counts.total === 1 ? '1 child' : `${counts.total} children`]
+  if (counts.needsYou > 0) parts.push(`${counts.needsYou} needs you`)
+  if (counts.failed > 0) parts.push(`${counts.failed} failed`)
+  if (counts.working > 0) parts.push(`${counts.working} working`)
+  return parts.join(' · ')
 }
 
 export const CHILD_STATE_LABELS: Record<ChildState, string> = {

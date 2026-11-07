@@ -1,0 +1,63 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "phone-home-hub-parents",
+  "summary": "One Home row per hub parent on both phones. Native Android now decodes the session row fields the backend already sends and the decoder dropped: hub ({ parentId } on an open child, { openChildren } on its parent), statusLine, and the fork parent's id and title. Home Recents then applies the desktop sidebar's rule: an open child is never its own row while its parent is in the same list, so it is reached through the parent. A parent row's second line is a children summary (\"3 children . 1 needs you . 2 working\"), a caret folds its children in and out as indented one-line rows with their own state, and the parent opens on its own while a child waits for the user. The parent's state is the most urgent of itself and its open children, and its time is the newest activity in the family, so a parent waiting on its children no longer reads idle. The five-row Home page counts parents only, so working children can no longer push every other chat off Home. A child whose parent is not in the list (archived, another project, another machine), or whose parent is snoozed or settled out of the list, keeps its own row, and a child of a child is listed under the furthest parent the list holds. A snoozed child waits in the Snoozed shelf as any snoozed chat does, never under its parent. Because the parent row now stands for the family, its Snooze and Settle follow the family state: a parent whose child is working cannot be settled, and one whose child failed cannot be snoozed. The Expo app's Home Recents had the same defect and takes the same rule through the shared nestHubChildren and the new shared hubChildrenSummary. Nothing nests without the hub field, so an older backend and a desktop with the hub_children flag off keep today's flat list.",
+  "surfaces": {
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/remote/RemoteModels.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/remote/RemoteDecoders.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/thread/HubChildren.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/home/HomePresentation.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/home/HomeScreen.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/domain/remote/RemoteProjectDecoderTest.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/ui/home/HomePresentationTest.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/ui/home/HomeHubRowsTest.kt"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/lib/home-recents.ts",
+        "apps/mobile/src/components/HomeRecents.tsx",
+        "apps/mobile/src/lib/__tests__/home-recents-hub.test.ts",
+        "apps/mobile/src/components/__tests__/HomeRecents.test.tsx"
+      ]
+    },
+    "desktop": {
+      "status": "not_applicable",
+      "reason": "The desktop sidebar already nests open children under their parent (isHubChild in recent-sessions.ts and nestHubChildren in Sidebar.tsx); this change takes that rule to the two phones. The only desktop-visible file touched is src/shared/hub.ts, which gains the pure hubChildrenSummary helper that no desktop component calls."
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "No wire change. GET_PROJECTS already puts hub on each session row (withHubFields in src/shared/hub.ts, built from openHubChildren in src/main/ipc/app.ts), and statusLine and forkMetadata are already on SessionSummary. Android simply stopped dropping them. The new shared hubChildrenSummary is a pure string helper, not a contract."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No schema change and no migration. Android reads the hub field per reply and stores none of it. The Expo recents store already persists each machine's chat list; it now keeps the optional hub field with the rest of the row, which the next provider:list-sessions reply replaces, so a stale lineage cannot outlive one refresh and an older persisted list has no hub field at all."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No package identity, signing, deep link or update-channel change. The Expo side is JS only, so it ships on the existing OTA lane with no new native dependency and an unchanged fingerprint. Android ships in the next Play build. Both degrade to today's flat list against a backend that sends no hub field."
+    }
+  },
+  "verification": {
+    "automated": [
+      "npm run typecheck passed (main + renderer).",
+      "npx vitest run --maxWorkers=2 passed, with a new case in tests/unit/hub-client-view.test.ts for hubChildrenSummary (null without children, singular \"1 child\", and the counts that are zero left out).",
+      "npm test --prefix apps/mobile passed (68 suites, 403 tests). New: src/lib/__tests__/home-recents-hub.test.ts (nesting, the limit counting parents only, the family's most urgent state and newest activity, child order, an orphan child, a flat list without the hub field, and a same-id chat on another machine not taken for a child). Extended: src/components/__tests__/HomeRecents.test.tsx (the summary line, the caret opening the children, a tap on a child, and a parent opening on its own when a child needs the user).",
+      "cd apps/android && ./gradlew :app:testDebugUnitTest passed. New: HomeHubRowsTest (Robolectric render of a folded and an open parent at w411dp-h891dp-xxhdpi, the caret, and a tap on a child row). Extended: RemoteProjectDecoderTest (hub child, hub parent count, status line, fork parent, and an older backend that sends none of them) and HomePresentationTest (the same presentation cases as the Expo suite, plus a snoozed parent taking its children to the shelf).",
+      "npm run validate:feature-parity -- --base origin/main passed."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "No Android device or emulator and no iPhone: both Home lists were seen only through Robolectric and react-test-renderer, never on real hardware. Policy on this Mac forbids starting a simulator.",
+      "No live hub run: the rows were driven from built session lists and feeds, not from a desktop actually starting child chats.",
+      "The shared phone demo fixture still has no parent with children, so the Play store screenshots and the demo screens do not show the new rows. Adding one is plan PR 6; it changes a store screen and both demo players.",
+      "A child chat that runs on another machine still has no hub field in that machine's session list (plan defect D9), so it keeps its own top-level row. That needs the backend change of plan PR 8.",
+      "The project chat list (Android BrowseScreen, Expo ConversationsScreen) still hides open children with no expander; that is plan PR 4."
+    ]
+  }
+}

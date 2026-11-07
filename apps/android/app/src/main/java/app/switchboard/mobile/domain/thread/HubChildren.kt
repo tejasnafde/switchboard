@@ -293,9 +293,35 @@ object HubChildren {
      * The chat list's rule: a row whose hub parent is another row of the same
      * list is left out; a child whose parent is absent stays.
      */
-    fun <T> topLevel(rows: List<T>, id: (T) -> String, parentId: (T) -> String?): List<T> {
-        val ids = rows.mapTo(mutableSetOf(), id)
-        return rows.filterNot { row -> parentId(row)?.let { it in ids } == true }
+    fun <T> topLevel(rows: List<T>, id: (T) -> String, parentId: (T) -> String?): List<T> =
+        nest(rows, id, parentId).map { it.first }
+
+    /**
+     * The same rule, keeping each parent's children in the list's own order,
+     * and a child of a child under the furthest ancestor the list holds
+     * (`nestHubChildren` in src/shared/hub.ts).
+     */
+    fun <T> nest(rows: List<T>, id: (T) -> String, parentId: (T) -> String?): List<Pair<T, List<T>>> {
+        val byId = rows.associateBy(id)
+        fun parentOf(row: T): T? = parentId(row)?.let { byId[it] }
+        fun rootOf(row: T): T {
+            val seen = mutableSetOf(id(row))
+            var root = row
+            var parent = parentOf(root)
+            // `seen` stops a lineage that points back at itself; it cannot be walked.
+            while (parent != null && seen.add(id(parent))) {
+                root = parent
+                parent = parentOf(root)
+            }
+            return root
+        }
+        val children = mutableMapOf<String, MutableList<T>>()
+        val top = mutableListOf<T>()
+        for (row in rows) {
+            val root = rootOf(row)
+            if (root === row) top += row else children.getOrPut(id(root)) { mutableListOf() } += row
+        }
+        return top.map { it to (children[id(it)] ?: emptyList()) }
     }
 
     private const val LOCAL_MACHINE = "local"

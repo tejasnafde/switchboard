@@ -6,6 +6,7 @@ import app.switchboard.mobile.domain.remote.ChatSettle
 import app.switchboard.mobile.domain.remote.ChatSnooze
 import app.switchboard.mobile.domain.remote.Project
 import app.switchboard.mobile.domain.thread.FeedItem
+import app.switchboard.mobile.domain.thread.HubChildren
 import app.switchboard.mobile.ui.browse.BrowseThreadActivity
 import app.switchboard.mobile.ui.browse.BrowseThreadAttention
 
@@ -16,6 +17,11 @@ enum class HomeRecentStatus(val label: String) {
     Working("Working"),
     Failed("Failed"),
     Done("Done"),
+    ;
+
+    /** An open card or an unanswered question: the user must act before anything moves. */
+    val needsYou: Boolean
+        get() = this == Approval || this == Input || this == Plan
 }
 
 data class HomeMachineSnapshot(
@@ -54,7 +60,23 @@ data class HomeRecentRow(
     val settleable: Boolean = false,
     /** Started or messaged through the Instinct bridge. */
     val bridgeOrigin: BridgeOrigin.Marker? = null,
+    /** The hub parent of an open child chat; null for every other chat. */
+    val hubParentId: String? = null,
+    /**
+     * Its open children, most urgent first. A child is never its own Recents
+     * row while its parent is in the list, so [status] and [startedAt] here are
+     * the family's: the most urgent state, and the newest activity.
+     */
+    val children: List<HomeRecentRow> = emptyList(),
 ) {
+    /** "3 children · 1 needs you · 2 working", or null without open children. */
+    val childSummary: String?
+        get() = HomePresenter.childSummary(children)
+
+    /** A child waits for the user: its parent opens its children on its own. */
+    val childNeedsYou: Boolean
+        get() = children.any { it.status?.needsYou == true }
+
     /** Woke from a snooze and not opened since. */
     val woke: Boolean
         get() = snoozable && snooze.woke
@@ -180,13 +202,23 @@ object HomePresenter {
                         snooze = snooze,
                         settleable = machine.settle,
                         bridgeOrigin = session.bridgeOrigin,
+                        hubParentId = session.hubParentId,
                     )
                 }
             }
         }
         // A snoozed chat waits in the shelf whatever its live status, until it wakes.
-        val (shelved, rows) = all.partition { it.snooze.snoozed }
-        val sorted = rows.sortedWith(
+        val (shelved, listed) = all.partition { it.snooze.snoozed }
+        // An open child is reached through its parent, as the desktop sidebar reaches it. A snoozed
+        // or settled chat leaves first, so its children stay reachable on rows of their own.
+        val nested = machines.flatMap { machine ->
+            HubChildren.nest(
+                rows = listed.filter { it.connectionId == machine.connectionId },
+                id = HomeRecentRow::threadId,
+                parentId = HomeRecentRow::hubParentId,
+            ).map { (parent, children) -> withChildren(parent, children) }
+        }
+        val sorted = nested.sortedWith(
             compareByDescending<HomeRecentRow> { statusPriority(it.status) }
                 .thenByDescending(HomeRecentRow::woke)
                 .thenByDescending(HomeRecentRow::startedAt),
@@ -198,6 +230,34 @@ object HomePresenter {
                 ChatSnooze.compareSnoozeWake(a.snooze.snoozedUntil, b.snooze.snoozedUntil)
             },
         )
+    }
+
+    /** A parent carries its children: their order, the most urgent state of the family and its newest activity. */
+    private fun withChildren(parent: HomeRecentRow, children: List<HomeRecentRow>): HomeRecentRow {
+        if (children.isEmpty()) return parent
+        val ordered = children.sortedWith(
+            compareByDescending<HomeRecentRow> { statusPriority(it.status) }
+                .thenByDescending(HomeRecentRow::startedAt),
+        )
+        return parent.copy(
+            children = ordered,
+            status = (ordered.map(HomeRecentRow::status) + parent.status).maxByOrNull(::statusPriority),
+            startedAt = maxOf(parent.startedAt, ordered.maxOf(HomeRecentRow::startedAt)),
+        )
+    }
+
+    /** The children line of a parent row. Port of `hubChildrenSummary` in src/shared/hub.ts. */
+    fun childSummary(children: List<HomeRecentRow>): String? {
+        if (children.isEmpty()) return null
+        val needsYou = children.count { it.status?.needsYou == true }
+        val failed = children.count { it.status == HomeRecentStatus.Failed }
+        val working = children.count { it.status == HomeRecentStatus.Working }
+        return listOfNotNull(
+            if (children.size == 1) "1 child" else "${children.size} children",
+            needsYou.takeIf { it > 0 }?.let { "$it needs you" },
+            failed.takeIf { it > 0 }?.let { "$it failed" },
+            working.takeIf { it > 0 }?.let { "$it working" },
+        ).joinToString(" · ")
     }
 
     private fun status(

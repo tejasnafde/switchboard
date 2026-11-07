@@ -53,6 +53,18 @@ enum class ApprovalDecision(val wire: String) {
     Deny("deny"),
 }
 
+/**
+ * A session row's `hub` field (rules in `src/shared/hub.ts`, flag `hub_children`
+ * only). Absent from an older backend and from every chat with no hub lineage.
+ */
+sealed interface SessionHub {
+    /** An open child chat. A flat list reaches it through its parent's row, never on its own. */
+    data class Child(val parentId: String) : SessionHub
+
+    /** A chat with [openChildren] open children. */
+    data class Parent(val openChildren: Int) : SessionHub
+}
+
 data class SessionSummary(
     val id: String,
     val source: String,
@@ -70,7 +82,18 @@ data class SessionSummary(
     val snooze: ChatSnooze.State = ChatSnooze.State.None,
     /** Started or messaged through the Instinct bridge; null on other chats and from an older backend. */
     val bridgeOrigin: BridgeOrigin.Marker? = null,
-)
+    /** Its hub lineage: the parent of an open child, or the open child count of a parent. */
+    val hub: SessionHub? = null,
+    /** The last finished turn's preview line, stored by the backend. */
+    val statusLine: String? = null,
+    /** The chat this one was forked from, when it is a fork. */
+    val forkParentId: String? = null,
+    val forkParentTitle: String? = null,
+) {
+    /** The parent of an open child chat; null for every other chat. */
+    val hubParentId: String?
+        get() = (hub as? SessionHub.Child)?.parentId
+}
 
 data class MessageSearchResult(
     val messageId: String,

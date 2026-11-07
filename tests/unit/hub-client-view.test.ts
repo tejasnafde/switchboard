@@ -4,6 +4,7 @@ import {
   childStateLabel,
   type ChildState,
   hubChildCount,
+  hubChildrenSummary,
   hubChipText,
   hubNudgeContent,
   nestHubChildren,
@@ -48,6 +49,18 @@ describe('session rows and the sidebar', () => {
       ['p', ['c1', 'c2']],
       ['orphan', []],
     ])
+  })
+
+  it("names a parent row's children, dropping the counts that are zero", () => {
+    expect(hubChildrenSummary({ total: 0, needsYou: 0, failed: 0, working: 0 })).toBeNull()
+    expect(hubChildrenSummary({ total: 1, needsYou: 0, failed: 0, working: 1 })).toBe('1 child · 1 working')
+    expect(hubChildrenSummary({ total: 3, needsYou: 1, failed: 0, working: 2 })).toBe(
+      '3 children · 1 needs you · 2 working',
+    )
+    expect(hubChildrenSummary({ total: 2, needsYou: 0, failed: 1, working: 1 })).toBe(
+      '2 children · 1 failed · 1 working',
+    )
+    expect(hubChildrenSummary({ total: 2, needsYou: 0, failed: 0, working: 0 })).toBe('2 children')
   })
 
   it('leaves open children out of Recent: they are reached through the parent', () => {

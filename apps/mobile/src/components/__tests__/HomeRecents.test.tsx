@@ -21,6 +21,7 @@ function row(patch: Partial<HomeRecentRow>): HomeRecentRow {
     unread: 0,
     snoozable: false,
     woke: false,
+    children: [],
     ...patch,
   }
 }
@@ -53,6 +54,26 @@ it('shows title, project and machine, then the time or the status', () => {
   expect(texts).toContain('Approval')
   expect(view.countHostType('ActivityIndicator')).toBe(1)
   expect(texts).not.toContain('Show more')
+})
+
+it('shows a parent once, with its children under a caret', () => {
+  const child = row({ id: 'c1', title: 'Update the changelog', status: 'Working' })
+  const parent = row({ id: 'p', title: 'Ship the release', status: 'Working', children: [child] })
+  const { view, onOpen } = render({ items: [parent], total: 1, snoozed: [] })
+  expect(view.texts()).toContain('1 child · 1 working · repo · Studio Mac')
+  expect(view.texts()).not.toContain('Update the changelog')
+
+  act(() => view.root.findByProps({ testID: 'recent-children-mac:p' }).props.onPress())
+  expect(view.texts()).toContain('Update the changelog')
+  act(() => view.root.findByProps({ testID: 'recent-child-mac:c1' }).props.onPress())
+  expect(onOpen).toHaveBeenCalledWith(child)
+})
+
+it('opens a parent whose child waits for the user', () => {
+  const child = row({ id: 'c1', title: 'Update the changelog', status: 'Approval' })
+  const parent = row({ id: 'p', title: 'Ship the release', status: 'Approval', children: [child] })
+  const { view } = render({ items: [parent], total: 1, snoozed: [] })
+  expect(view.texts()).toContain('Update the changelog')
 })
 
 it('opens the chat on tap and offers Show more while rows remain', () => {

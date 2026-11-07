@@ -3,6 +3,7 @@ package app.switchboard.mobile.ui.home
 import app.switchboard.mobile.data.thread.ThreadState
 import app.switchboard.mobile.domain.remote.ChatSnooze
 import app.switchboard.mobile.domain.remote.Project
+import app.switchboard.mobile.domain.remote.SessionHub
 import app.switchboard.mobile.domain.remote.SessionSummary
 import app.switchboard.mobile.domain.thread.FeedItem
 import app.switchboard.mobile.protocol.JsonObject
@@ -522,6 +523,186 @@ class HomePresentationTest {
     private fun snoozed(until: Long?, pr: String? = null, rev: Long = 1) =
         ChatSnooze.State(snoozedUntil = until, snoozedAt = 10, snoozePr = pr, snoozeRev = rev)
 
+    @Test
+    fun `open children nest under their parent and never take a home slot`() {
+        val page = HomePresenter.recents(
+            machines = listOf(
+                machine(
+                    id = "mac",
+                    projects = listOf(
+                        project(
+                            "/repo",
+                            summary("parent", startedAt = 100),
+                            summary("child-approval", startedAt = 200, parentId = "parent"),
+                            summary("child-working-1", startedAt = 300, parentId = "parent"),
+                            summary("child-working-2", startedAt = 400, parentId = "parent"),
+                            summary("other-1", startedAt = 50),
+                            summary("other-2", startedAt = 40),
+                            summary("other-3", startedAt = 30),
+                            summary("other-4", startedAt = 20),
+                        ),
+                    ),
+                    states = mapOf("child-approval" to ThreadState(status = "idle", feed = listOf(approval("pending")))),
+                    activity = mapOf(
+                        "child-working-1" to BrowseThreadActivity(status = "running", unread = 0),
+                        "child-working-2" to BrowseThreadActivity(status = "running", unread = 0),
+                    ),
+                ),
+            ),
+            limit = 5,
+        )
+
+        assertEquals(
+            listOf("parent", "other-1", "other-2", "other-3", "other-4"),
+            page.items.map(HomeRecentRow::threadId),
+        )
+        assertEquals(5, page.total)
+        val parent = page.items.first()
+        assertEquals(HomeRecentStatus.Approval, parent.status)
+        assertEquals("3 children · 1 needs you · 2 working", parent.childSummary)
+        assertTrue(parent.childNeedsYou)
+        // The newest of the family, so a busy parent keeps its place by last activity.
+        assertEquals(400L, parent.startedAt)
+        assertEquals(
+            listOf("child-approval", "child-working-2", "child-working-1"),
+            parent.children.map(HomeRecentRow::threadId),
+        )
+    }
+
+    @Test
+    fun `a child whose parent is not listed keeps its own row`() {
+        val page = HomePresenter.recents(
+            machines = listOf(
+                machine(
+                    id = "mac",
+                    projects = listOf(project("/repo", summary("orphan", startedAt = 100, parentId = "elsewhere"))),
+                ),
+            ),
+            limit = 5,
+        )
+
+        assertEquals(listOf("orphan"), page.items.map(HomeRecentRow::threadId))
+        assertNull(page.items.single().childSummary)
+    }
+
+    @Test
+    fun `a chat on another machine with the same id is not taken for a child`() {
+        val page = HomePresenter.recents(
+            machines = listOf(
+                machine(id = "mac", projects = listOf(project("/repo", summary("parent", startedAt = 100)))),
+                machine(
+                    id = "vm",
+                    label = "Build VM",
+                    projects = listOf(project("/repo", summary("child", startedAt = 200, parentId = "parent"))),
+                ),
+            ),
+            limit = 5,
+        )
+
+        assertEquals(listOf("child", "parent"), page.items.map(HomeRecentRow::threadId))
+    }
+
+    @Test
+    fun `without a hub field the list is flat, as an older backend leaves it`() {
+        val page = HomePresenter.recents(
+            machines = listOf(
+                machine(
+                    id = "mac",
+                    projects = listOf(
+                        project("/repo", summary("parent", startedAt = 100), summary("child", startedAt = 200)),
+                    ),
+                ),
+            ),
+            limit = 5,
+        )
+
+        assertEquals(listOf("child", "parent"), page.items.map(HomeRecentRow::threadId))
+        assertTrue(page.items.all { it.children.isEmpty() })
+    }
+
+    @Test
+    fun `a snoozed or settled parent leaves its children their own rows`() {
+        val page = HomePresenter.recents(
+            machines = listOf(
+                machine(
+                    id = "mac",
+                    projects = listOf(
+                        project(
+                            "/repo",
+                            summary(
+                                "snoozed-parent",
+                                startedAt = 100,
+                                snooze = ChatSnooze.State(snoozedAt = 10, snoozedUntil = 9_000),
+                            ),
+                            summary("child-of-snoozed", startedAt = 200, parentId = "snoozed-parent"),
+                            summary("settled-parent", startedAt = 90, settledAt = 95),
+                            summary("child-of-settled", startedAt = 80, parentId = "settled-parent"),
+                        ),
+                    ),
+                    snooze = true,
+                ),
+            ),
+            limit = 5,
+        )
+
+        // Neither parent is listed, so nothing hides the children: each one keeps its own row.
+        assertEquals(listOf("child-of-snoozed", "child-of-settled"), page.items.map(HomeRecentRow::threadId))
+        assertEquals(listOf("snoozed-parent"), page.snoozed.map(HomeRecentRow::threadId))
+        assertTrue(page.snoozed.single().children.isEmpty())
+    }
+
+    @Test
+    fun `a snoozed child waits in the shelf instead of under its parent`() {
+        val page = HomePresenter.recents(
+            machines = listOf(
+                machine(
+                    id = "mac",
+                    projects = listOf(
+                        project(
+                            "/repo",
+                            summary("parent", startedAt = 100),
+                            summary(
+                                "child",
+                                startedAt = 200,
+                                parentId = "parent",
+                                snooze = ChatSnooze.State(snoozedAt = 10, snoozedUntil = 9_000),
+                            ),
+                        ),
+                    ),
+                    snooze = true,
+                ),
+            ),
+            limit = 5,
+        )
+
+        assertEquals(listOf("parent"), page.items.map(HomeRecentRow::threadId))
+        assertNull(page.items.single().childSummary)
+        assertEquals(listOf("child"), page.snoozed.map(HomeRecentRow::threadId))
+    }
+
+    @Test
+    fun `a child of a child is listed under the parent the list holds`() {
+        val page = HomePresenter.recents(
+            machines = listOf(
+                machine(
+                    id = "mac",
+                    projects = listOf(
+                        project(
+                            "/repo",
+                            summary("parent", startedAt = 100),
+                            summary("child", startedAt = 300, parentId = "parent"),
+                            summary("grandchild", startedAt = 200, parentId = "child"),
+                        ),
+                    ),
+                ),
+            ),
+            limit = 5,
+        )
+
+        assertEquals(listOf("parent"), page.items.map(HomeRecentRow::threadId))
+        assertEquals(listOf("child", "grandchild"), page.items.single().children.map(HomeRecentRow::threadId))
+    }
+
     private fun machine(
         id: String = "mac",
         label: String = "Studio Mac",
@@ -549,6 +730,7 @@ class HomePresentationTest {
         worktreePath: String? = null,
         settledAt: Long? = null,
         snooze: ChatSnooze.State = ChatSnooze.State.None,
+        parentId: String? = null,
     ) = SessionSummary(
         id = id,
         source = "codex",
@@ -562,6 +744,7 @@ class HomePresentationTest {
         worktreeBranch = worktreePath?.let { "sb/review" },
         settledAt = settledAt,
         snooze = snooze,
+        hub = parentId?.let { SessionHub.Child(it) },
     )
 
     private fun approval(state: String) = FeedItem.Approval(
