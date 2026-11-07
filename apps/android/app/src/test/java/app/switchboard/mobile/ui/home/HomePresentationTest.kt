@@ -681,6 +681,36 @@ class HomePresentationTest {
     }
 
     @Test
+    fun `a woken child marks the family row`() {
+        val page = HomePresenter.recents(
+            machines = listOf(
+                machine(
+                    id = "mac",
+                    projects = listOf(
+                        project(
+                            "/repo",
+                            summary("new-chat", startedAt = 500),
+                            summary("parent", startedAt = 100),
+                            summary(
+                                "child",
+                                startedAt = 200,
+                                parentId = "parent",
+                                snooze = ChatSnooze.State(snoozedAt = null, wokeAt = 20),
+                            ),
+                        ),
+                    ),
+                    snooze = true,
+                ),
+            ),
+            limit = 5,
+        )
+
+        // Woke sorts first in its status band, so the family is not pushed down by a newer idle chat.
+        assertEquals(listOf("parent", "new-chat"), page.items.map(HomeRecentRow::threadId))
+        assertTrue(page.items.first().woke)
+    }
+
+    @Test
     fun `a child of a child is listed under the parent the list holds`() {
         val page = HomePresenter.recents(
             machines = listOf(

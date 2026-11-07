@@ -90,7 +90,7 @@ export interface HomeRecentRow extends RecentSession {
   snoozable: boolean
   /** Its machine takes Settle. */
   settleable?: boolean
-  /** Woke from a snooze and not opened since. */
+  /** Woke from a snooze and not opened since, itself or in one of its open children. */
   woke: boolean
   /**
    * Its open children, most urgent first. A child is never its own Recents row
@@ -265,6 +265,7 @@ function withChildren(parent: HomeRecentRow, children: HomeRecentRow[]): HomeRec
     children: ordered,
     status,
     startedAt: Math.max(parent.startedAt, ...ordered.map((child) => child.startedAt)),
+    woke: parent.woke || ordered.some((child) => child.woke),
   }
 }
 

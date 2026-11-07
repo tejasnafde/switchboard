@@ -216,6 +216,9 @@ export function HomeRecents({ onOpen }: { onOpen: (row: HomeRecentRow) => void }
 
 const NOTICE_MS = 5000
 
+/** VoiceOver's own way to the children of a family row. */
+const CHILDREN_ACTION = { name: 'children', label: 'Show or hide the children' }
+
 interface SnoozeSheetState {
   row: HomeRecentRow
   /** When the sheet opened: its clock-time presets keep this instant. */
@@ -296,6 +299,11 @@ export function RecentsList({
                   testID={`recent-${key}`}
                   accessibilityRole="button"
                   accessibilityHint={hint}
+                  // The caret sits inside this accessible row, so VoiceOver cannot reach it; the
+                  // row carries the same toggle as an action of its own.
+                  accessibilityState={summary === null ? undefined : { expanded: open }}
+                  accessibilityActions={summary === null ? undefined : [CHILDREN_ACTION]}
+                  onAccessibilityAction={() => setChildrenOpen((state) => ({ ...state, [key]: !open }))}
                   onPress={() => onOpen(row)}
                   onLongPress={hint !== undefined ? () => onSnooze?.(row) : undefined}
                   style={({ pressed }) => [styles.row, pressed && styles.pressed]}

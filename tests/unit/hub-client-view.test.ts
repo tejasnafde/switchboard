@@ -51,6 +51,21 @@ describe('session rows and the sidebar', () => {
     ])
   })
 
+  it('lists a child of a child under the furthest parent, and leaves a cyclic lineage top level', () => {
+    const nested = nestHubChildren([
+      row('p'),
+      row('c', { parentId: 'p' }),
+      row('g', { parentId: 'c' }),
+      row('loop-a', { parentId: 'loop-b' }),
+      row('loop-b', { parentId: 'loop-a' }),
+    ])
+    expect(nested.map((n) => [n.session.id, n.children.map((c) => c.id)])).toEqual([
+      ['p', ['c', 'g']],
+      ['loop-a', []],
+      ['loop-b', []],
+    ])
+  })
+
   it("names a parent row's children, dropping the counts that are zero", () => {
     expect(hubChildrenSummary({ total: 0, needsYou: 0, failed: 0, working: 0 })).toBeNull()
     expect(hubChildrenSummary({ total: 1, needsYou: 0, failed: 0, working: 1 })).toBe('1 child · 1 working')

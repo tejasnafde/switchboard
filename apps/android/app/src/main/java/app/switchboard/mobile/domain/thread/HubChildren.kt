@@ -308,8 +308,9 @@ object HubChildren {
             val seen = mutableSetOf(id(row))
             var root = row
             var parent = parentOf(root)
-            // `seen` stops a lineage that points back at itself; it cannot be walked.
-            while (parent != null && seen.add(id(parent))) {
+            while (parent != null) {
+                // A lineage that points back at itself has no root: every chat in it stays top level.
+                if (!seen.add(id(parent))) return row
                 root = parent
                 parent = parentOf(root)
             }

@@ -68,6 +68,8 @@ data class HomeRecentRow(
      * the family's: the most urgent state, and the newest activity.
      */
     val children: List<HomeRecentRow> = emptyList(),
+    /** One of its open children woke from a snooze: the family row carries the mark. */
+    val childWoke: Boolean = false,
 ) {
     /** "3 children · 1 needs you · 2 working", or null without open children. */
     val childSummary: String?
@@ -77,9 +79,9 @@ data class HomeRecentRow(
     val childNeedsYou: Boolean
         get() = children.any { it.status?.needsYou == true }
 
-    /** Woke from a snooze and not opened since. */
+    /** Woke from a snooze and not opened since, itself or in one of its children. */
     val woke: Boolean
-        get() = snoozable && snooze.woke
+        get() = (snoozable && snooze.woke) || childWoke
 
     /** A chat that needs the user cannot be snoozed: the open card or the error would wake it at once. */
     val canSnooze: Boolean
@@ -243,6 +245,7 @@ object HomePresenter {
             children = ordered,
             status = (ordered.map(HomeRecentRow::status) + parent.status).maxByOrNull(::statusPriority),
             startedAt = maxOf(parent.startedAt, ordered.maxOf(HomeRecentRow::startedAt)),
+            childWoke = ordered.any(HomeRecentRow::woke),
         )
     }
 

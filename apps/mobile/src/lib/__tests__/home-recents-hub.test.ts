@@ -147,6 +147,28 @@ describe('open children on Home > Recents', () => {
     expect(ids(page.items[0].children)).toEqual(['child', 'grandchild'])
   })
 
+  it('carries a woken child to the family row', () => {
+    const woken = { snoozedAt: null, wokeAt: Date.now() }
+    const page = homeRecents(
+      [
+        {
+          ...machine([
+            session('new-chat', 500),
+            session('parent', 100),
+            { ...session('child', 200, 'parent'), ...woken },
+          ]),
+          snooze: true,
+        },
+      ],
+      {},
+      5,
+    )
+
+    // Woke sorts first in its status band, so the family is not pushed down by a newer idle chat.
+    expect(ids(page.items)).toEqual(['parent', 'new-chat'])
+    expect(page.items[0].woke).toBe(true)
+  })
+
   it('does not take a chat on another machine for a child', () => {
     const page = homeRecents(
       [machine([session('parent', 100)]), { ...machine([session('child', 200, 'parent')]), connectionId: 'vm' }],

@@ -844,12 +844,11 @@ export function nestHubChildren<T extends { id: string; hub?: SessionHubField }>
   const rootOf = (s: T): T => {
     const seen = new Set([s.id])
     let root = s
-    let parent = parentOf(root)
-    // `seen` stops a lineage that points back at itself; it cannot be walked.
-    while (parent !== null && !seen.has(parent.id)) {
+    for (let parent = parentOf(root); parent !== null; parent = parentOf(root)) {
+      // A lineage that points back at itself has no root: every chat in it stays top level.
+      if (seen.has(parent.id)) return s
       seen.add(parent.id)
       root = parent
-      parent = parentOf(root)
     }
     return root
   }

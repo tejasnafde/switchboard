@@ -2,7 +2,7 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "phone-home-hub-parents",
-  "summary": "One Home row per hub parent on both phones. Native Android now decodes the session row fields the backend already sends and the decoder dropped: hub ({ parentId } on an open child, { openChildren } on its parent), statusLine, and the fork parent's id and title. Home Recents then applies the desktop sidebar's rule: an open child is never its own row while its parent is in the same list, so it is reached through the parent. A parent row's second line is a children summary (\"3 children . 1 needs you . 2 working\"), a caret folds its children in and out as indented one-line rows with their own state, and the parent opens on its own while a child waits for the user. The parent's state is the most urgent of itself and its open children, and its time is the newest activity in the family, so a parent waiting on its children no longer reads idle. The five-row Home page counts parents only, so working children can no longer push every other chat off Home. A child whose parent is not in the list (archived, another project, another machine), or whose parent is snoozed or settled out of the list, keeps its own row, and a child of a child is listed under the furthest parent the list holds. A snoozed child waits in the Snoozed shelf as any snoozed chat does, never under its parent. Because the parent row now stands for the family, its Snooze and Settle follow the family state: a parent whose child is working cannot be settled, and one whose child failed cannot be snoozed. The Expo app's Home Recents had the same defect and takes the same rule through the shared nestHubChildren and the new shared hubChildrenSummary. Nothing nests without the hub field, so an older backend and a desktop with the hub_children flag off keep today's flat list.",
+  "summary": "One Home row per hub parent on both phones. Native Android now decodes the session row fields the backend already sends and the decoder dropped: hub ({ parentId } on an open child, { openChildren } on its parent), statusLine, and the fork parent's id and title. Home Recents then applies the desktop sidebar's rule: an open child is never its own row while its parent is in the same list, so it is reached through the parent. A parent row's second line is a children summary (\"3 children . 1 needs you . 2 working\"), a caret folds its children in and out as indented one-line rows with their own state, and the parent opens on its own while a child waits for the user. The parent's state is the most urgent of itself and its open children, and its time is the newest activity in the family, so a parent waiting on its children no longer reads idle. The five-row Home page counts parents only, so working children can no longer push every other chat off Home. A child whose parent is not in the list (archived, another project, another machine), or whose parent is snoozed or settled out of the list, keeps its own row, and a child of a child is listed under the furthest parent the list holds. A snoozed child waits in the Snoozed shelf as any snoozed chat does, never under its parent. Because the parent row now stands for the family, its Snooze and Settle follow the family state: a parent whose child is working cannot be settled, and one whose child failed cannot be snoozed. The Expo app's Home Recents had the same defect and takes the same rule through the shared nestHubChildren and the new shared hubChildrenSummary. Nothing nests without the hub field, so an older backend and a desktop with the hub_children flag off keep today's flat list. The desktop sidebar already nested open children under their parent, so it gains no new behaviour here, but it shares nestHubChildren: that helper dropped a child of a child from the list entirely, because the child's own parent was not top level, and it now lists such a row under the furthest parent the list holds. A lineage that points back at itself leaves every chat in it top level instead of dropping them all. No wire change: GET_PROJECTS already puts hub on each session row (withHubFields), and statusLine and forkMetadata are already on SessionSummary. Android simply stopped dropping them.",
   "surfaces": {
     "nativeAndroid": {
       "status": "implemented",
@@ -27,12 +27,18 @@
       ]
     },
     "desktop": {
-      "status": "not_applicable",
-      "reason": "The desktop sidebar already nests open children under their parent (isHubChild in recent-sessions.ts and nestHubChildren in Sidebar.tsx); this change takes that rule to the two phones. The only desktop-visible file touched is src/shared/hub.ts, which gains the pure hubChildrenSummary helper that no desktop component calls."
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/sidebar/Sidebar.tsx",
+        "tests/unit/hub-client-view.test.ts"
+      ]
     },
     "sharedBackendApi": {
-      "status": "not_applicable",
-      "reason": "No wire change. GET_PROJECTS already puts hub on each session row (withHubFields in src/shared/hub.ts, built from openHubChildren in src/main/ipc/app.ts), and statusLine and forkMetadata are already on SessionSummary. Android simply stopped dropping them. The new shared hubChildrenSummary is a pure string helper, not a contract."
+      "status": "implemented",
+      "evidence": [
+        "src/shared/hub.ts",
+        "tests/unit/hub-client-view.test.ts"
+      ]
     },
     "storageDataMigration": {
       "status": "not_applicable",
@@ -46,7 +52,7 @@
   "verification": {
     "automated": [
       "npm run typecheck passed (main + renderer).",
-      "npx vitest run --maxWorkers=2 passed, with a new case in tests/unit/hub-client-view.test.ts for hubChildrenSummary (null without children, singular \"1 child\", and the counts that are zero left out).",
+      "npx vitest run --maxWorkers=2 passed, with new cases in tests/unit/hub-client-view.test.ts for hubChildrenSummary (null without children, singular \"1 child\", and the counts that are zero left out) and for nestHubChildren (a child of a child listed under the furthest parent, and a cyclic lineage leaving every chat in it top level). The desktop sidebar reads the same helper; its own Recents and sidebar tests pass unchanged.",
       "npm test --prefix apps/mobile passed (68 suites, 403 tests). New: src/lib/__tests__/home-recents-hub.test.ts (nesting, the limit counting parents only, the family's most urgent state and newest activity, child order, an orphan child, a flat list without the hub field, and a same-id chat on another machine not taken for a child). Extended: src/components/__tests__/HomeRecents.test.tsx (the summary line, the caret opening the children, a tap on a child, and a parent opening on its own when a child needs the user).",
       "cd apps/android && ./gradlew :app:testDebugUnitTest passed. New: HomeHubRowsTest (Robolectric render of a folded and an open parent at w411dp-h891dp-xxhdpi, the caret, and a tap on a child row). Extended: RemoteProjectDecoderTest (hub child, hub parent count, status line, fork parent, and an older backend that sends none of them) and HomePresentationTest (the same presentation cases as the Expo suite, plus a snoozed parent taking its children to the shelf).",
       "npm run validate:feature-parity -- --base origin/main passed."
