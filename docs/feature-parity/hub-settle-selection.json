@@ -7,7 +7,6 @@
     "desktop": {
       "status": "implemented",
       "evidence": [
-        "src/shared/hub.ts",
         "src/main/hub/hub-settle.ts",
         "src/main/hub/hub-start.ts",
         "src/main/mcp/hub-tools.ts",
@@ -30,7 +29,9 @@
     "sharedBackendApi": {
       "status": "implemented",
       "evidence": [
+        "src/shared/hub.ts",
         "src/shared/ipc-channels.ts",
+        "src/main/hub/hub-settle.ts",
         "src/main/provider/provider-registry.ts",
         "src/main/mcp/AGENTS.md"
       ]

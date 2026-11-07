@@ -2,7 +2,7 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "limit-row-account-change",
-  "summary": "The chat's Limited row (flag limit_auto_resume) no longer shows a usage limit the chat has left behind. LimitResumer.view answers none once a turn has begun after the limit, and a profile switch calls accountChanged, which clears the limit mark, disarms the row as moved and tells every client. Clients read this one backend view, so the desktop banner and both phones clear together.",
+  "summary": "The chat's Limited row (flag limit_auto_resume) no longer shows a usage limit the chat has left behind. LimitResumer.view answers none once a turn has begun after the limit, and a profile switch calls accountChanged, which clears the limit mark, disarms the row as moved and tells every client. Clients read this one backend view, so the desktop banner and both phones clear together. Neither phone needed a change: each draws the state the backend answers (apps/mobile/src/components/LimitResumeRow.tsx, LimitResume.kt), so a cleared row leaves them too.",
   "surfaces": {
     "desktop": {
       "status": "implemented",
@@ -16,15 +16,21 @@
     },
     "reactNativeIos": {
       "status": "implemented",
-      "evidence": ["src/main/provider/limit-resume.ts"]
+      "evidence": [
+        "apps/mobile/src/components/LimitResumeRow.tsx"
+      ]
     },
     "nativeAndroid": {
       "status": "implemented",
-      "evidence": ["src/main/provider/limit-resume.ts"]
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/thread/LimitResume.kt"
+      ]
     },
     "sharedBackendApi": {
       "status": "implemented",
-      "evidence": ["src/main/provider/limit-resume.ts"]
+      "evidence": [
+        "src/main/provider/limit-resume.ts"
+      ]
     },
     "storageDataMigration": {
       "status": "not_applicable",
@@ -32,7 +38,9 @@
     },
     "updateRelease": {
       "status": "implemented",
-      "evidence": ["CHANGELOG.md"]
+      "evidence": [
+        "CHANGELOG.md"
+      ]
     }
   },
   "verification": {
