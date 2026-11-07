@@ -133,8 +133,17 @@ export const HUB_BRANCH_RE = /^[A-Za-z0-9._/-]{1,80}$/
 
 export const HUB_CHILD_DEPENDENCIES_SETTING = 'hub.childDependencies'
 export const HUB_DEPS_MODES: readonly HubDepsMode[] = ['link', 'clone', 'install', 'none']
-/** Fixed in v1, not a setting row. */
+/** Fixed in v1, not a setting row. Children that are starting or open count toward it. */
 export const HUB_OPEN_CHILDREN_MAX = 12
+
+/** The refusal at the cap: how many children are open, how many are finished, and how to end those. */
+export function hubOpenCapText(open: number, finished: number): string {
+  const how =
+    finished > 0
+      ? `${finished} of them ${finished === 1 ? 'is' : 'are'} finished: settle_children with no childIds ends those and leaves the rest open.`
+      : 'None of them is finished: give settle_children the childId of one to end it, or wait for a report.'
+  return `This chat has ${open} open children; at most ${HUB_OPEN_CHILDREN_MAX} may be open at once. ${how}`
+}
 
 export interface HubSettings {
   runningPerInstance: number
@@ -1017,6 +1026,39 @@ export function settleWorktree(c: {
   if (!c.clean) return keep('it has uncommitted or untracked files')
   if (!c.merged) return keep("its branch is not merged into this chat's branch")
   return { worktree: 'remove' }
+}
+
+/** What a child's newest update says about it, when that update is not a report. */
+const NOT_REPORTED: Partial<Record<HubWakeKind, string>> = {
+  question: 'it asked you something',
+  blocked: 'it is blocked',
+  failed: 'it failed',
+  stopped: 'it was stopped',
+  limited: 'it is waiting on a usage limit',
+}
+
+/**
+ * Why a settle with no child ids leaves this child open, or null when it may
+ * go. Only a child that is finished is settled unasked: idle, with nothing of
+ * its own still waiting, and its newest update a report. Anything else needs
+ * its childId. `lastWake` is the child's newest update, null when it has none
+ * or it ran again since (a stale one).
+ */
+export function autoSettleSkip(b: {
+  running: boolean
+  starting: boolean
+  cards: number
+  queued: number
+  resumeArmed: boolean
+  lastWake: HubWakeKind | null
+}): string | null {
+  if (b.starting) return 'it is still starting'
+  if (b.running) return 'it is working'
+  if (b.queued > 0) return `it has ${b.queued} queued message${b.queued === 1 ? '' : 's'}`
+  if (b.resumeArmed) return 'its auto-resume is armed'
+  if (b.cards > 0) return `it has ${b.cards} open card${b.cards === 1 ? '' : 's'}`
+  if (b.lastWake !== 'report') return (b.lastWake && NOT_REPORTED[b.lastWake]) ?? 'it has not reported yet'
+  return null
 }
 
 /** Each thing still open on a child, with what settle does about it. */

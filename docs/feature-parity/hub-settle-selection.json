@@ -1,0 +1,64 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "hub-settle-selection",
+  "summary": "settle_children (flag hub_children) takes an optional childIds list. With none it ends only the children that are finished, which means idle with a report as their newest update: a child that is still starting, working, holding queued messages or an open card, with an armed auto-resume, or whose newest update is not a report stays open, and the reply names each one and why; when none is finished the call is refused with the same list. With childIds it ends exactly those children, working ones too. An archive of the parent still settles every child. The open-children cap counts the children that are starting or open, and its refusal names how many of them are finished and how to settle them. The desktop's header children list gains a Settle button per row, which runs the same settle for that one child behind a confirm, over the new provider:hub-settle-child channel.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/hub/hub-settle.ts",
+        "src/main/hub/hub-start.ts",
+        "src/main/mcp/hub-tools.ts",
+        "src/main/provider/provider-registry.ts",
+        "src/renderer/components/hub/HubChildrenList.tsx",
+        "src/preload/index.ts",
+        "tests/unit/hub-settle.test.ts",
+        "tests/unit/provider-registry-hub.test.ts",
+        "tests/unit/hub-children-list.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The Expo app has no settle UI: its parent rows offer Open, Stop and Stop all only (see hub-children.json). The tool change is the agent's, and the Expo app shows a settle card's plain detail, which is built from the narrowed row list with no client change."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "Native Android has no settle UI either, for the same reason: it lists children with Open, Stop and Stop all. It renders a settle card's detail text, which the backend narrows for it."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/hub.ts",
+        "src/shared/ipc-channels.ts",
+        "src/main/hub/hub-settle.ts",
+        "src/main/provider/provider-registry.ts",
+        "src/main/mcp/AGENTS.md"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No column, row shape or stored value changes: the selection is read from the hub_children rows and the live session state at call time."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "CHANGELOG.md",
+        "docs/features.md"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/hub-settle.test.ts: autoSettleSkip's reason per blocker and per newest update, settleable takes the child that reported and skips the working, queued, limited, starting, silent, stopped and blocked ones, plan honours the given ids, and hubOpenCapText names the finished count.",
+      "tests/unit/provider-registry-hub.test.ts: settle_children with a working child refuses and names why, an unknown childId is refused, that same child settles when its id is given, an archive of the parent still settles it, and provider:hub-settle-child refuses a child of another chat.",
+      "tests/unit/hub-children-list.test.ts: every child row offers Settle."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "The Settle button was not clicked in the running desktop app: the flag hub_children is off by default and the row needs a live parent with children. The screenshot baselines of the children list were refreshed and read.",
+      "A child on another machine was not settled by id through this path; it is skipped by a settle with no ids, which is the narrowing, and the remote path itself is unchanged.",
+      "The \"Left open\" note of a partial settle is not asserted end to end; the list it joins is covered by settleable's own test."
+    ]
+  }
+}

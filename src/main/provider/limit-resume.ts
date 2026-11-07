@@ -167,6 +167,7 @@ export class LimitResumer {
           turnId: turnId ?? `turn_${this.now()}`,
           resetAt: limit?.resetAt ?? null,
           endedAt: this.now(),
+          armedSeq: this.turnSeq,
         })
         this.clearTimer(id)
         this.notify(id, false, true)
@@ -196,7 +197,15 @@ export class LimitResumer {
     // turn id, so the same reset moments later stands for the same turn.
     const resetAt = limit.resetAt
     const previous = this.limited.get(id)
-    if (previous && previous.resetAt === resetAt && this.now() - previous.endedAt < SAME_LIMIT_MS) return
+    if (previous && previous.resetAt === resetAt && this.now() - previous.endedAt < SAME_LIMIT_MS) {
+      // The same limit again. A turn ran in between (a retry you sent), so the
+      // mark counts from this end, or the row would stay hidden until the reset.
+      if (this.ranAfter(id, previous.armedSeq)) {
+        previous.armedSeq = this.turnSeq
+        this.notify(id, false)
+      }
+      return
+    }
     const limitedTurnId = turnId ?? `turn_${this.now()}`
     const mark = { turnId: limitedTurnId, resetAt, endedAt: this.now(), armedSeq: this.turnSeq }
     const decision = shouldArm({
@@ -238,7 +247,12 @@ export class LimitResumer {
    * exits on the limit), and it used to disarm the resume it had just armed.
    */
   onTurnStarted(threadId: string): void {
-    this.startedSeq.set(resolveRootThreadId(threadId), ++this.turnSeq)
+    const id = resolveRootThreadId(threadId)
+    const showed = this.view(id).kind !== 'none'
+    this.startedSeq.set(id, ++this.turnSeq)
+    // The chat works again, so its Limited row goes: clients are told, since
+    // nothing else tells them until the turn ends.
+    if (showed && this.view(id).kind === 'none') this.notify(id, false)
   }
 
   /** The adapter reported an error: a resume turn on its way counts as failed. */
@@ -273,12 +287,17 @@ export class LimitResumer {
     this.notify(id, false)
   }
 
-  /** What the chat's Limited row shows. */
+  /**
+   * What the chat's Limited row shows. A turn that began after the limit means
+   * the chat works again, so the row says nothing: a stale "Auto-resume off"
+   * outlived its limit on every surface that reads this.
+   */
   view(threadId: string): LimitState {
     if (!this.host.enabled()) return { kind: 'none' }
     const id = resolveRootThreadId(threadId)
     const row = getLimitResume(id)
     const current = this.limited.get(id)
+    if (this.ranAfter(id, current?.armedSeq)) return { kind: 'none' }
     // A restart forgets which chats are limited; an armed or given-up row still says so.
     if (!current) return row?.state === 'armed' || row?.state === 'gave_up' ? limitState(true, row) : { kind: 'none' }
     // Setting off: today's behaviour, the queue holds until you resume it.
@@ -295,6 +314,34 @@ export class LimitResumer {
     if (current) return current.turnId
     const row = getLimitResume(id)
     return row?.state === 'armed' || row?.state === 'gave_up' ? row.limitedTurnId : null
+  }
+
+  /**
+   * Whether the chat began a turn after the mark was made. A chat with no mark
+   * (a restart) counts from its first start, so an armed row from before does
+   * not outlive the turn that followed it.
+   */
+  private ranAfter(id: string, armedSeq: number | undefined): boolean {
+    const started = this.startedSeq.get(id)
+    return started !== undefined && started > (armedSeq ?? 0)
+  }
+
+  /**
+   * The chat runs on another account now (the user switched profile, or
+   * `move_child` moved it). The old account's limit says nothing about this
+   * one, so the row goes and clients are told.
+   */
+  accountChanged(threadId: string): void {
+    const id = resolveRootThreadId(threadId)
+    this.clearLimited(id)
+    this.disarm(id, 'moved')
+    // Disarm moves an armed row only; one that gave up is cleared the way a
+    // turn that ends without a limit clears it.
+    if (getLimitResume(id)?.state === 'gave_up') {
+      setLimitResumeStreak(id, 0, false)
+      this.clearTimer(id)
+      this.notify(id, false)
+    }
   }
 
   /** The chat went on another way (a move to another account): it is no longer limited. */

@@ -85,6 +85,11 @@ describe('the children list', () => {
     expect(html(view([child('a')]))).toContain('>Nudge<')
   })
 
+  it('offers Settle on every row, so one finished child can end without the others', () => {
+    const out = html(view([child('a'), child('b', { state: 'working', liveId: 'b' })]))
+    expect(out.match(/>Settle</g)).toHaveLength(2)
+  })
+
   it('shows nothing at all for a chat with no children and no updates', () => {
     expect(html(view([]))).toBe('')
   })

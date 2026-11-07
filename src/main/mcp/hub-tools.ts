@@ -61,7 +61,8 @@ export const HUB_INSTRUCTIONS = [
   'A child stopped by a usage limit resumes by itself at the reset; move_child can move it to another account of',
   'its agent now, and it moves a working child to an account with more room at the end of its current turn.',
   'When you move one, tell the user what you moved and why in your next message.',
-  'Once their work is merged, settle_children ends the children and removes their clean, merged worktrees.',
+  'Once their work is merged, settle_children ends the finished children and removes their clean, merged worktrees;',
+  'give it childIds to end exactly the children you name.',
 ].join(' ')
 
 /** Added to `HUB_INSTRUCTIONS` only for a chat that has `list_machines`. */
@@ -119,6 +120,10 @@ export function buildListMachinesTool(ctx: ListMachinesToolContext): McpTool {
   }
 }
 
+function isStringList(value: unknown): value is string[] {
+  return Array.isArray(value) && value.every((item) => typeof item === 'string')
+}
+
 async function gitRemoteUrls(cwd: string): Promise<string[]> {
   try {
     const { stdout } = await execFileP('git', ['-C', cwd, 'remote', '-v'], { timeout: 5_000 })
@@ -143,8 +148,8 @@ export interface HubMcpToolContext {
   interrupt(childId: string): Promise<McpToolResult>
   /** `move_child`: one of the calling parent's children goes on under another account of its agent. */
   move(childId: string, providerInstanceId: string): Promise<McpToolResult>
-  /** `settle_children`: ends the calling parent's children, through a card in ask mode. */
-  settle(): Promise<McpToolResult>
+  /** `settle_children`: ends the named children, or the finished ones, through a card in ask mode. */
+  settle(childIds?: readonly string[]): Promise<McpToolResult>
   /** The child's own Agent/Task calls. */
   subagents(childId: string): SubagentCounts
   gitStats?(cwd: string, base: string): Promise<GitStats | null>
@@ -457,12 +462,25 @@ export function buildHubMcpTools(ctx: HubMcpToolContext): McpTool[] {
         "End this chat's child chats once you have merged what you need: each child's session stops and it is",
         'archived, its dependency links go, and its worktree is removed when it is clean and its HEAD is in this',
         "chat's HEAD. A worktree with changes, untracked files or unmerged commits stays, and branches with commits",
-        'stay; nothing is pushed. In ask mode the user approves it on a card first; in other modes it runs at once. The reply',
-        'lists the worktrees removed and kept.',
+        'stay; nothing is pushed. With no childIds it ends only the children that are finished, which means idle with',
+        'a report as their newest update: one that is working, still starting, waiting on a usage limit, holding',
+        'queued messages or an open card, or that has not reported yet, stays open and the reply names it and why.',
+        'childIds ends exactly those children, working ones too. In ask mode the user approves',
+        'it on a card first; in other modes it runs at once. The reply lists the worktrees removed and kept.',
       ].join(' '),
-      inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+      inputSchema: {
+        type: 'object',
+        properties: {
+          childIds: {
+            type: 'array',
+            items: { type: 'string' },
+            description: 'The children to end, as list_children shows them. Default: every finished child.',
+          },
+        },
+        additionalProperties: false,
+      },
       annotations: { title: 'Settle child chats', readOnlyHint: false, destructiveHint: true, openWorldHint: false },
-      async call() {
+      async call(args) {
         const parent = ctx.parent()
         if (parent.mode === 'plan') {
           const reason = 'Plan mode does not settle child chats.'
@@ -475,7 +493,11 @@ export function buildHubMcpTools(ctx: HubMcpToolContext): McpTool[] {
           })
           return toolText(`${reason} Ask the user to leave plan mode first.`, true)
         }
-        return ctx.settle()
+        const childIds = args.childIds
+        if (childIds === undefined) return ctx.settle()
+        if (!isStringList(childIds))
+          return toolText('childIds must be a list of the child ids list_children shows.', true)
+        return ctx.settle(childIds)
       },
     },
   ]
