@@ -49,6 +49,7 @@ import { promisify } from 'node:util'
 import {
   HUB_MAIN_CHECKOUT_WARNING,
   HUB_OPEN_CHILDREN_MAX,
+  hubOpenCapText,
   HUB_REPORT_LINE,
   HUB_SETTINGS,
   grantedMode,
@@ -295,6 +296,8 @@ export interface HubStartHost {
   stopChild(childId: string): Promise<void>
   /** A child of `parentId` was added, changed phase or got a wake: clients read the parent's view again. */
   changed?(parentId: string): void
+  /** How many of the parent's children a settle with no ids would end: the cap refusal names them. Absent: not named. */
+  finishedChildren?(parentId: string): number
   /** Whether a task may name another machine: `hub_remote_children`, and whether this backend runs on a VM. Absent: off. */
   remoteChildren?(): { flagOn: boolean; onVm: boolean }
   /** Every other machine as the hub client knows it, descriptions read again when older than 60 s. */
@@ -429,6 +432,11 @@ export class HubStarter {
     return last?.kind === 'restart' && (lastMessageAt(threadFamilyIds(childId)) ?? 0) < last.createdAt
   }
 
+  /** How many children a settle with no ids would end now. Zero where the host cannot tell. */
+  private finishedChildren(parentId: string): number {
+    return this.host.finishedChildren?.(parentId) ?? 0
+  }
+
   /** The parent of an open child, or null. A failed read counts as no child: the database is down for every path then. */
   parentOfOpenChild(threadId: string): string | null {
     try {
@@ -465,7 +473,7 @@ export class HubStarter {
     if (openChildParentId(ctx.parentId)) return toolText('A child chat cannot start children of its own.', true)
     if (ctx.mode === 'plan')
       return toolText('Plan mode does not start child chats. Ask the user to leave plan mode first.', true)
-    const capProblem = openCapProblem(ctx.parentId, tasks.length)
+    const capProblem = openCapProblem(ctx.parentId, tasks.length, this.finishedChildren(ctx.parentId))
     if (capProblem) return toolText(capProblem, true)
 
     const remoteTask = tasks.findIndex((t) => remoteMachineId(t.machine) !== null)
@@ -593,7 +601,7 @@ export class HubStarter {
       )
     }
 
-    const lateCap = openCapProblem(ctx.parentId, tasks.length)
+    const lateCap = openCapProblem(ctx.parentId, tasks.length, this.finishedChildren(ctx.parentId))
     if (lateCap) return toolText(lateCap, true)
     createHubBatch({
       batchId,
@@ -619,7 +627,8 @@ export class HubStarter {
     const disk = await this.diskCheck(plan)
     const remoteProblems = await this.remoteApprovalProblems(plan)
     // After the last await, so a batch started meanwhile counts.
-    const problem = disk.problem ?? openCapProblem(batch.parentId, plan.children.length)
+    const problem =
+      disk.problem ?? openCapProblem(batch.parentId, plan.children.length, this.finishedChildren(batch.parentId))
     if (problem) {
       setHubBatchStatus(batchId, 'denied')
       return toolText(`${problem} No children were started.`, true)
@@ -1748,10 +1757,10 @@ interface RemoteFacts {
   upstream: string | null
 }
 
-function openCapProblem(parentId: string, adding: number): string | null {
+function openCapProblem(parentId: string, adding: number, finished: number): string | null {
   const open = listHubChildren(parentId).filter((c) => isOpenChildPhase(c.phase)).length
   if (open + adding <= HUB_OPEN_CHILDREN_MAX) return null
-  return `This chat has ${open} open children; at most ${HUB_OPEN_CHILDREN_MAX} may be open at once. Settle some first.`
+  return hubOpenCapText(open, finished)
 }
 
 function planDigest(parentId: string, plan: StoredPlan): string {

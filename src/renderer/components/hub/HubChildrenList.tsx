@@ -2,7 +2,8 @@
  * A parent's children, as the chat header's Hub chip shows them: a line with
  * the counts, this chat's own state and the updates waiting, then one row per
  * unsettled child with its state, its newest update, its account and tokens,
- * and Open, Resume, Nudge and Stop. Rows come from the backend's hub view, so
+ * and Open, Resume, Nudge, Stop and Settle. Rows come from the backend's hub
+ * view, so
  * every client shows the same states.
  *
  * It lives in the header popover and in the narrow header's "..." menu; it was
@@ -44,15 +45,14 @@ function stopChild(parent: HubChatRef, child: HubChildView): void {
     .catch((err: unknown) => log.warn('stopping a child failed', err))
 }
 
-/** A Resume the backend refused (no session, already working, no armed resume) says so, rather than doing nothing. */
+/** An action the backend refused, or that threw, says so rather than doing nothing. */
+function refused(title: string, body: string): void {
+  log.warn(`${title}: ${body}`)
+  void confirm({ title, body, confirmLabel: 'OK', notice: true })
+}
+
 function resumeRefused(child: HubChildView, message: string | undefined): void {
-  log.warn(`resuming ${child.chat.title} did nothing: ${message ?? 'no reason given'}`)
-  void confirm({
-    title: `${child.chat.title} did not resume`,
-    body: message ?? 'Switchboard could not start its next turn.',
-    confirmLabel: 'OK',
-    notice: true,
-  })
+  refused(`${child.chat.title} did not resume`, message ?? 'Switchboard could not start its next turn.')
 }
 
 function resumeChild(parent: HubChatRef, child: HubChildView): void {
@@ -62,6 +62,29 @@ function resumeChild(parent: HubChatRef, child: HubChildView): void {
       if (!result.ok) resumeRefused(child, result.message)
     })
     .catch((err: unknown) => resumeRefused(child, err instanceof Error ? err.message : String(err)))
+}
+
+/**
+ * Settle one child: it stops, it is archived, and its worktree goes only when
+ * it is clean and merged. The confirm names it, since the chat ends.
+ */
+async function settleChild(parent: HubChatRef, child: HubChildView): Promise<void> {
+  const ok = await confirm({
+    title: `Settle ${child.chat.title}?`,
+    body:
+      'It stops, it is archived, and its worktree is removed when it is clean and merged into this chat. ' +
+      'A branch with commits stays.',
+    confirmLabel: 'Settle',
+    destructive: true,
+  })
+  if (!ok) return
+  const title = `${child.chat.title} did not settle`
+  try {
+    const result = await window.api.provider.hubSettleChild(parent.familyIds, parent.id, child.chat.id)
+    if (!result.ok) refused(title, result.message)
+  } catch (err) {
+    refused(title, err instanceof Error ? err.message : String(err))
+  }
 }
 
 /** Every open child, with the parent's updates held until its next message or Show now. */
@@ -138,6 +161,9 @@ function ChildRow({ parent, child, onOpened }: { parent: HubChatRef; child: HubC
             Stop
           </button>
         )}
+        <button type="button" className={linkClass} onClick={() => void settleChild(parent, child)}>
+          Settle
+        </button>
       </div>
     </li>
   )

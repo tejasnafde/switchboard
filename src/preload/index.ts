@@ -918,6 +918,18 @@ const api = {
         parentId,
         childId,
       ),
+    /** Settle one child from its parent's list; routed like `hubResumeChild`. */
+    hubSettleChild: (
+      parentFamilyIds: readonly string[],
+      parentId: string,
+      childId: string,
+    ): Promise<{ ok: boolean; message: string }> =>
+      router.invokeOn(
+        routingTable.resolveThread(parentFamilyIds),
+        ProviderChannels.HUB_SETTLE_CHILD,
+        parentId,
+        childId,
+      ),
     /** Lift a parent's hold on its child updates and send them. */
     hubDeliverHeldWakes: (threadId: string): Promise<void> =>
       transport.invoke(ProviderChannels.HUB_DELIVER_HELD_WAKES, threadId),

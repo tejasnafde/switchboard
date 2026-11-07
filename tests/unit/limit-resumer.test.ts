@@ -404,4 +404,54 @@ describe('LimitResumer with child chats', () => {
     expect(resumer.view('c1')).toEqual({ kind: 'none' })
     expect(resumer.limitedTurnOf('c1')).toBeNull()
   })
+
+  it('clears the Limited row once the chat works again, on the next turn start', () => {
+    resumer.onTurnEnded('c1', limited(), 'turn1')
+    resumer.disarm('c1', 'cancel')
+    expect(resumer.view('c1')).toEqual({ kind: 'disarmed' })
+
+    resumer.onTurnStarted('c1')
+    expect(resumer.view('c1')).toEqual({ kind: 'none' })
+    // Nothing else tells the clients until that turn ends.
+    expect(host.changes.at(-1)).toEqual({ id: 'c1', state: { kind: 'none' }, resumed: false })
+  })
+
+  it('shows the row again when a retry meets the same limit', () => {
+    resumer.onTurnEnded('c1', limited(), 'turn1')
+    // You send a retry; while it works the chat is not limited.
+    resumer.onTurnStarted('c1')
+    expect(resumer.view('c1')).toEqual({ kind: 'none' })
+
+    // It ends on the same limit, which arms nothing new but limits the chat again.
+    vi.setSystemTime(T0 + 10_000)
+    resumer.onTurnEnded('c1', limited(), 'turn2')
+    expect(resumer.view('c1')).toEqual({ kind: 'armed', resetAt: RESET })
+    expect(host.changes.at(-1)).toEqual({ id: 'c1', state: { kind: 'armed', resetAt: RESET }, resumed: false })
+  })
+
+  it('clears a row that gave up when the chat changes account', () => {
+    armLimitResume({
+      conversationId: 'c1',
+      providerInstanceId: 'i1',
+      limitedTurnId: 't',
+      resetAt: RESET,
+      requestId: 'r',
+    })
+    setLimitResumeStreak('c1', 3, true)
+    expect(resumer.view('c1')).toEqual({ kind: 'gave_up' })
+
+    resumer.accountChanged('c1')
+    expect(resumer.view('c1')).toEqual({ kind: 'none' })
+    expect(host.changes.at(-1)).toEqual({ id: 'c1', state: { kind: 'none' }, resumed: false })
+  })
+
+  it('clears the Limited row of the account the chat left, and tells the clients', () => {
+    resumer.onTurnEnded('c1', limited(), 'turn1')
+    expect(resumer.view('c1')).toEqual({ kind: 'armed', resetAt: RESET })
+
+    resumer.accountChanged('c1')
+    expect(resumer.view('c1')).toEqual({ kind: 'none' })
+    expect(getLimitResume('c1')).toMatchObject({ state: 'disarmed', disarmReason: 'moved' })
+    expect(host.changes.at(-1)).toEqual({ id: 'c1', state: { kind: 'none' }, resumed: false })
+  })
 })

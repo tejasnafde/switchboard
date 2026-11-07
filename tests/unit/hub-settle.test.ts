@@ -9,7 +9,15 @@ import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { hubSettleDetail, hubSettleResult, settleBlockers, settleWorktree } from '../../src/shared/hub'
+import {
+  autoSettleSkip,
+  hubOpenCapText,
+  hubSettleDetail,
+  hubSettleResult,
+  settleBlockers,
+  settleWorktree,
+  type HubWakeKind,
+} from '../../src/shared/hub'
 import {
   addProject,
   armLimitResume,
@@ -17,6 +25,7 @@ import {
   createConversation,
   getHubChild,
   insertHubChild,
+  insertHubWake,
   isConversationArchived,
   listHubChildren,
   setConversationWorktree,
@@ -75,6 +84,11 @@ function child(childId: string, ordinal: number, projectPath: string, wt: string
     branch: wt ? `hub/${childId}` : null,
   })
   updateHubChild(childId, { phase: 'open' })
+}
+
+/** The child's newest update, as `report_to_hub` and the hub's own notes leave it. */
+function reported(childId: string, kind: HubWakeKind = 'report'): void {
+  insertHubWake({ id: `w_${childId}`, parentId: 'parent', childId, kind, summary: 'done', pointer: null })
 }
 
 function fakeHost(facts: Record<string, { running: boolean; cards: number; queued: number }> = {}) {
@@ -153,6 +167,89 @@ describe('settle rules', () => {
       'Settled 3 children. Branches with commits stay.\nWorktrees removed: A.\n' +
         'Worktrees kept: B (it has uncommitted or untracked files).',
     )
+  })
+})
+
+describe('which children a settle with no ids takes', () => {
+  it('skips a child that is not finished, and names why', () => {
+    const reported = { running: false, starting: false, cards: 0, queued: 0, resumeArmed: false, lastWake: 'report' }
+    expect(autoSettleSkip({ ...reported, lastWake: 'report' as const })).toBeNull()
+    expect(autoSettleSkip({ ...reported, lastWake: 'report' as const, running: true })).toBe('it is working')
+    expect(autoSettleSkip({ ...reported, lastWake: 'report' as const, starting: true })).toBe('it is still starting')
+    expect(autoSettleSkip({ ...reported, lastWake: 'report' as const, queued: 2 })).toBe('it has 2 queued messages')
+    expect(autoSettleSkip({ ...reported, lastWake: 'report' as const, resumeArmed: true })).toBe(
+      'its auto-resume is armed',
+    )
+    expect(autoSettleSkip({ ...reported, lastWake: 'report' as const, cards: 1 })).toBe('it has 1 open card')
+    // An idle child that has not reported is not finished either.
+    expect(autoSettleSkip({ ...reported, lastWake: null })).toBe('it has not reported yet')
+    expect(autoSettleSkip({ ...reported, lastWake: 'limited' as const })).toBe('it is waiting on a usage limit')
+    expect(autoSettleSkip({ ...reported, lastWake: 'failed' as const })).toBe('it failed')
+    expect(autoSettleSkip({ ...reported, lastWake: 'restart' as const })).toBe('it has not reported yet')
+  })
+
+  it('takes the finished children and leaves the working one, its limit and its queue open', () => {
+    const dir = repo()
+    child('done', 0, dir, null)
+    child('working', 1, dir, null)
+    child('queued', 2, dir, null)
+    child('limited', 3, dir, null)
+    child('starting', 4, dir, null)
+    child('silent', 5, dir, null)
+    updateHubChild('starting', { phase: 'starting' })
+    for (const id of ['done', 'working', 'queued', 'limited', 'starting'])
+      reported(id, id === 'limited' ? 'limited' : 'report')
+    armLimitResume({
+      conversationId: 'limited',
+      providerInstanceId: 'claude-default',
+      limitedTurnId: 't1',
+      resetAt: Date.now() + 60_000,
+      requestId: 'r1',
+    })
+    const { host } = fakeHost({
+      working: { running: true, cards: 0, queued: 0 },
+      queued: { running: false, cards: 0, queued: 3 },
+    })
+
+    const { ready, skipped } = new HubSettler(host).settleable('parent')
+    expect(ready.map((c) => c.childId)).toEqual(['done'])
+    expect(skipped).toEqual([
+      { title: 'Child working', why: 'it is working' },
+      { title: 'Child queued', why: 'it has 3 queued messages' },
+      { title: 'Child limited', why: 'its auto-resume is armed' },
+      { title: 'Child starting', why: 'it is still starting' },
+      { title: 'Child silent', why: 'it has not reported yet' },
+    ])
+  })
+
+  it('leaves a child that stopped or failed open, whatever its wake says', () => {
+    const dir = repo()
+    child('stopped', 0, dir, null)
+    child('blocked', 1, dir, null)
+    reported('stopped', 'stopped')
+    reported('blocked', 'blocked')
+    const { ready, skipped } = new HubSettler(fakeHost().host).settleable('parent')
+    expect(ready).toEqual([])
+    expect(skipped).toEqual([
+      { title: 'Child stopped', why: 'it was stopped' },
+      { title: 'Child blocked', why: 'it is blocked' },
+    ])
+  })
+
+  it('plans only the children it is given, so the rest stay open', async () => {
+    const dir = repo()
+    child('one', 0, dir, null)
+    child('two', 1, dir, null)
+    const view = await new HubSettler(fakeHost().host).plan('parent', dir, false, new Set(['two']))
+    expect(view.rows.map((r) => r.childId)).toEqual(['two'])
+  })
+
+  it('names the finished children in the cap refusal, and what to do with none', () => {
+    expect(hubOpenCapText(12, 11)).toBe(
+      'This chat has 12 open children; at most 12 may be open at once. 11 of them are finished: ' +
+        'settle_children with no childIds ends those and leaves the rest open.',
+    )
+    expect(hubOpenCapText(12, 0)).toContain('None of them is finished')
   })
 })
 

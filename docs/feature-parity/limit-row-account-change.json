@@ -1,0 +1,48 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "limit-row-account-change",
+  "summary": "The chat's Limited row (flag limit_auto_resume) no longer shows a usage limit the chat has left behind. LimitResumer.view answers none once a turn has begun after the limit, and a profile switch calls accountChanged, which clears the limit mark, disarms the row as moved and tells every client. Clients read this one backend view, so the desktop banner and both phones clear together.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/limit-resume.ts",
+        "src/main/provider/provider-registry.ts",
+        "src/renderer/components/chat/LimitResumeRow.tsx",
+        "tests/unit/limit-resumer.test.ts",
+        "tests/unit/provider-registry-limit-resume.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": ["src/main/provider/limit-resume.ts"]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": ["src/main/provider/limit-resume.ts"]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": ["src/main/provider/limit-resume.ts"]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "The limit_resumes row keeps its shape; a cleared row is written with the disarm reason moved, which the column already holds."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": ["CHANGELOG.md"]
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/limit-resumer.test.ts: the row clears on the next turn start after a disarm, and accountChanged clears it, writes the moved disarm reason and tells the clients.",
+      "tests/unit/provider-registry-limit-resume.test.ts: provider:limit-resume-get answers armed after a limited turn and none once the chat runs again."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "A real profile switch was not run in the app: limit_auto_resume is off by default and the switch needs two signed-in accounts. The phones read the same backend view and were not opened against it."
+    ]
+  }
+}
