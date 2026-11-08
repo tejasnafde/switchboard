@@ -94,14 +94,34 @@ jobs:
       # windows-latest runner. Three attempts with a short backoff is
       # enough to ride out the typical hiccup without masking a real
       # dependency error.
+      # Windows packages on windows-2022 while ci.yml tests on windows-latest,
+      # so it cannot read that cache (see above). It keeps one of its own,
+      # written below from a pristine `npm ci`, before electron-builder
+      # rebuilds the native modules into it. Worth its own entry now that the
+      # release waits for the Windows assets before it publishes.
+      - name: Restore the release build's own node_modules (Windows)
+        id: cache-node-modules-win
+        if: runner.os == 'Windows'
+        uses: actions/cache/restore@v4
+        with:
+          path: node_modules
+          key: node-modules-release-${{ inputs.os }}-${{ steps.setup-node.outputs.node-version }}-${{ hashFiles('package-lock.json', 'patches/**', 'scripts/install-hooks.mjs') }}
+
       - name: Install dependencies
-        if: steps.cache-node-modules.outputs.cache-hit != 'true'
+        if: steps.cache-node-modules.outputs.cache-hit != 'true' && steps.cache-node-modules-win.outputs.cache-hit != 'true'
         uses: nick-fields/retry@v3
         with:
           timeout_minutes: 10
           max_attempts: 3
           retry_wait_seconds: 15
           command: npm ci
+
+      - name: Keep that node_modules for the next release (Windows)
+        if: runner.os == 'Windows' && steps.cache-node-modules-win.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: node_modules
+          key: ${{ steps.cache-node-modules-win.outputs.cache-primary-key }}
 
       # The version comes from the tag, so main needs no version-bump PR. A
       # manual dispatch supplies its human-chosen version below.
