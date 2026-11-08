@@ -36,6 +36,8 @@ const conversations = new Map<
     settled_at?: number | null
     pending_handoff_from?: string | null
     title?: string | null
+    title_source?: string | null
+    title_request_id?: string | null
     follow_suggestions?: string | null
     follow_notice_dismissed?: number | null
     worked_worktrees?: string | null
@@ -158,11 +160,17 @@ vi.mock('better-sqlite3', () => {
             row.provider_instance_id = instanceId
             return { changes: 1 }
           }
-          if (/UPDATE conversations SET title = \?/.test(sql)) {
+          // A rename also records that a person asked for the name and drops
+          // any auto-title call that is out (`src/shared/chat-titles.ts`).
+          if (/UPDATE\s+conversations\s+SET title = \?, title_source = 'user'/.test(sql)) {
             const [title, , id, current] = args as [string, number, string, string]
             const row = conversations.get(id)
-            if (!row || row.title === current) return { changes: 0 }
+            if (!row) return { changes: 0 }
+            const unchanged = row.title === current && row.title_source === 'user' && row.title_request_id == null
+            if (unchanged) return { changes: 0 }
             row.title = title
+            row.title_source = 'user'
+            row.title_request_id = null
             return { changes: 1 }
           }
           if (/UPDATE conversations SET runtime_mode = \?/.test(sql)) {

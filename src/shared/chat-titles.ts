@@ -30,6 +30,9 @@ export const TITLE_MODEL_AUTO = 'auto'
 export const DEFAULT_TITLE_CLAUDE_MODEL = 'claude-haiku-5-5'
 export const DEFAULT_TITLE_CODEX_MODEL = 'gpt-6-luna'
 
+/** What Settings offers for `chat.titleModel`, and what the settings file accepts. */
+export const TITLE_MODEL_CHOICES = [TITLE_MODEL_AUTO, DEFAULT_TITLE_CLAUDE_MODEL, DEFAULT_TITLE_CODEX_MODEL] as const
+
 /** An account with less room than this in its 5-hour window is left alone. */
 export const TITLE_ACCOUNT_MAX_USED_PERCENT = 90
 

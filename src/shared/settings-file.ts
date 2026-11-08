@@ -34,6 +34,7 @@ import { FOLLOW_UP_DEFAULT_KEY } from './turn-delivery'
 import { SETTING_DEFAULT_RUNTIME_MODE } from './session-defaults'
 import { RUNTIME_MODES } from './provider-events'
 import { PEER_LINK_DURATION_CHOICES, PEER_LINK_DURATION_SETTING } from './peer-links'
+import { GENERATE_TITLES_SETTING, TITLE_MODEL_AUTO, TITLE_MODEL_CHOICES, TITLE_MODEL_SETTING } from './chat-titles'
 import {
   SCOPABLE_SETTINGS,
   SETTING_SESSION_ENV_MODE,
@@ -149,6 +150,8 @@ export const FILE_SETTINGS: readonly FileSetting[] = [
     'Show file diff cards in chat',
     scopable(SETTING_SHOW_FILE_DIFFS) as 'true' | 'false',
   ),
+  flagSetting(GENERATE_TITLES_SETTING, 'Generate chat titles', 'true'),
+  choiceSetting(TITLE_MODEL_SETTING, 'Model that writes titles', TITLE_MODEL_AUTO, TITLE_MODEL_CHOICES),
   flagSetting('tour.autoplay', 'Auto-open the tour after a release adds new features', 'true'),
 ]
 
