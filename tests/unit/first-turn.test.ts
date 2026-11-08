@@ -31,6 +31,20 @@ describe('firstTurnFromRows', () => {
     ).toEqual({ firstMessage: 'the scheduler drops a job', firstReply: 'Looking at the queue.' })
   })
 
+  it('reads what the user typed, not the handoff the backend put in front of it', () => {
+    const handed = [
+      'Conversation so far:',
+      'user: earlier work',
+      '',
+      'Respond to the latest user message, using the conversation above as context.',
+      '',
+      'the scheduler drops a job',
+    ].join('\n')
+    expect(firstTurnFromRows([{ role: 'user', content: handed }])).toEqual({
+      firstMessage: 'the scheduler drops a job',
+    })
+  })
+
   it('answers null when nobody typed anything', () => {
     expect(firstTurnFromRows([])).toBeNull()
     expect(firstTurnFromRows([{ role: 'assistant', content: 'hello' }])).toBeNull()

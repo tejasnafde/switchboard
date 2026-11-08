@@ -59,5 +59,18 @@ class ChatTitlesTest {
         assertEquals(ChatTitleStore.Title("Other", true), store.titleOf("vm", "agent_1"))
     }
 
+    @Test
+    fun `opening a chat drops the report it heard while that chat was closed`() {
+        val store = ChatTitleStore()
+        store.applyEvent("mac", ChatTitles.Event("agent_1", "Fix the sync jitter", ChatTitles.Source.Auto, false))
+        store.applyEvent("mac", ChatTitles.Event("agent_2", "Other chat", ChatTitles.Source.Auto, false))
+
+        store.forgetChat("mac", "agent_1")
+
+        assertNull(store.titleOf("mac", "agent_1"))
+        // Only that chat: the rest of the machine's reports stand.
+        assertEquals(ChatTitleStore.Title("Other chat", false), store.titleOf("mac", "agent_2"))
+    }
+
     private fun args(vararg fields: Pair<String, JsonValue>) = JsonArray(listOf(JsonObject(linkedMapOf(*fields))))
 }

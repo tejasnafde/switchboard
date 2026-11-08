@@ -435,7 +435,7 @@ describe('SqliteTurnAcceptanceStore', () => {
   it('rolls back completion when a message id belongs to another thread', () => {
     const db = atomicTurnDb()
     db.exec(`
-      INSERT INTO conversations VALUES ('thread-b', 'Other', NULL, 1, NULL, NULL, NULL, NULL, NULL, 0, NULL, NULL);
+      INSERT INTO conversations VALUES ('thread-b', 'Other', NULL, 1, NULL, NULL, NULL, NULL, NULL, 0, NULL, NULL, 'seed');
       INSERT INTO messages
         (id, conversation_id, role, content, timestamp)
       VALUES ('remote_origin-a', 'thread-b', 'user', 'other turn', 1);
@@ -613,7 +613,8 @@ function atomicTurnDb(): Database.Database {
         snooze_pr_mark TEXT,
         snooze_rev INTEGER NOT NULL DEFAULT 0,
         woke_at INTEGER,
-        woke_reason TEXT
+        woke_reason TEXT,
+        title_source TEXT NOT NULL DEFAULT 'seed'
     );
     CREATE TABLE messages (
       id TEXT PRIMARY KEY,
@@ -626,7 +627,7 @@ function atomicTurnDb(): Database.Database {
       display_body TEXT,
       pills_meta TEXT
     );
-    INSERT INTO conversations VALUES ('thread-a', 'New conversation', 'codex', 1, NULL, NULL, NULL, NULL, NULL, 0, NULL, NULL);
+    INSERT INTO conversations VALUES ('thread-a', 'New conversation', 'codex', 1, NULL, NULL, NULL, NULL, NULL, 0, NULL, NULL, 'seed');
   `)
   ensureTurnAcceptanceSchema(db)
   return db

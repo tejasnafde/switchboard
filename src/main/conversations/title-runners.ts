@@ -15,6 +15,7 @@ import {
   TITLE_MODEL_AUTO,
   type TitleAccountRoom,
 } from '@shared/chat-titles'
+import { applyContentText } from '@shared/content-stream'
 import type { RuntimeEvent } from '@shared/provider-events'
 import { listProviderInstances, getProviderInstanceFull } from '../db/provider-instances'
 import { createMainLogger } from '../logger'
@@ -31,6 +32,33 @@ const SESSION_WINDOW = 'session'
 
 /** What the title model is told when it reaches for a tool. */
 const NO_TOOLS = 'Answer with the title alone. No tool is available for this.'
+
+/**
+ * Every built-in tool, refused by name as well as by `canUseTool`.
+ *
+ * `canUseTool` is asked only about a call the CLI does not settle itself, and
+ * in plan mode it settles the read-only ones. Naming a chat must not read the
+ * user's files or reach the network, so the tools are taken away outright and
+ * the callback is the second lock.
+ */
+const DENIED_TOOLS = [
+  'Agent',
+  'Task',
+  'Bash',
+  'BashOutput',
+  'Edit',
+  'Glob',
+  'Grep',
+  'KillShell',
+  'NotebookEdit',
+  'NotebookRead',
+  'Read',
+  'SlashCommand',
+  'TodoWrite',
+  'WebFetch',
+  'WebSearch',
+  'Write',
+]
 
 export interface TitleModelChoice {
   /** `auto`, or a model id the owner picked in Settings. */
@@ -117,6 +145,7 @@ function claudeRunner(instanceId: string, model: string): TitleRunner {
           // or reach the network to name a chat: `canUseTool` denies the lot.
           permissionMode: 'plan',
           allowedTools: [],
+          disallowedTools: DENIED_TOOLS,
           canUseTool: async () => ({ behavior: 'deny' as const, message: NO_TOOLS }),
           ...(bin ? { pathToClaudeCodeExecutable: bin } : {}),
         },
@@ -160,14 +189,21 @@ function codexRunner(instanceId: string, model: string): TitleRunner {
       const instance = getProviderInstanceFull(instanceId)
       const adapter = new CodexAdapter()
       const threadId = `sb-title-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
-      let text = ''
-      let done: (() => void) | undefined
-      const ended = new Promise<void>((resolve) => {
-        done = resolve
+      // Codex streams text and can then send the whole message again, so the
+      // parts are folded by message id rather than concatenated.
+      const byMessage = new Map<string, string>()
+      let settle: ((err?: Error) => void) | undefined
+      const ended = new Promise<void>((resolve, reject) => {
+        settle = (err) => (err ? reject(err) : resolve())
       })
       const onEvent = (event: RuntimeEvent): void => {
-        if (event.type === 'content' && event.streamKind === 'assistant') text += event.text
-        if (event.type === 'turn.completed' || event.type === 'error') done?.()
+        if (event.type === 'content' && event.streamKind === 'assistant') {
+          byMessage.set(event.messageId, applyContentText(byMessage.get(event.messageId), event))
+        }
+        // A turn that failed names nothing: its text so far is half an answer,
+        // and taking it would keep that as the chat's name and try no further.
+        if (event.type === 'error') settle?.(new Error(event.message))
+        if (event.type === 'turn.completed') settle?.()
       }
       const started = adapter.startSession(
         {
@@ -183,9 +219,9 @@ function codexRunner(instanceId: string, model: string): TitleRunner {
       )
       try {
         await withTimeout(started, timeoutMs, 'codex title session')
-        await adapter.sendTurn(threadId, prompt, 'plan')
+        await withTimeout(adapter.sendTurn(threadId, prompt, 'plan'), timeoutMs, 'codex title send')
         await withTimeout(ended, timeoutMs, 'codex title')
-        return text
+        return [...byMessage.values()].join('')
       } finally {
         // The start is awaited again before the stop: a launch that was still
         // spawning when the timeout fired would otherwise finish afterwards

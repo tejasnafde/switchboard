@@ -8,6 +8,9 @@
  * throws: a title is a nicety, not part of the turn.
  */
 import { sanitizeModelTitle } from '@shared/chat-titles'
+import { createMainLogger } from '../logger'
+
+const log = createMainLogger('chat:title-attempts')
 
 export interface TitleRunner {
   /** Named in the log line, never a credential: "claude-haiku-5-5 on claude-work". */
@@ -48,11 +51,17 @@ export async function runTitleAttempts(
       try {
         const title = sanitizeModelTitle(await runner.run(prompt, opts.timeoutMs))
         if (title !== null) return { title, runner: runner.label, attempt }
-        opts.onProblem?.(runner.label, attempt, new Error('the answer named nothing'))
+        problem(opts, runner.label, attempt, new Error('the answer named nothing'))
       } catch (err) {
-        opts.onProblem?.(runner.label, attempt, err)
+        problem(opts, runner.label, attempt, err)
       }
     }
   }
   return null
+}
+
+/** Every try that comes to nothing is logged, whether or not the caller watches. */
+function problem(opts: TitleAttemptOptions, runner: string, attempt: number, err: unknown): void {
+  log.debug(`title try ${attempt} on ${runner} came to nothing`, err)
+  opts.onProblem?.(runner, attempt, err)
 }

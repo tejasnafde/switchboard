@@ -32,5 +32,18 @@ class ChatTitleStore {
         titles.update { all -> if (connectionId in all) all - connectionId else all }
     }
 
+    /**
+     * The chat screen opened with a title its list had just read. A report
+     * this phone heard while the chat was closed may be older than that, and
+     * nothing here can order the two, so it is dropped: a report that arrives
+     * after the screen opened is newer by arrival.
+     */
+    fun forgetChat(connectionId: String, conversationId: String) {
+        titles.update { all ->
+            val machine = all[connectionId] ?: return@update all
+            if (conversationId !in machine) all else all + (connectionId to (machine - conversationId))
+        }
+    }
+
     fun titleOf(connectionId: String, conversationId: String): Title? = titles.value[connectionId]?.get(conversationId)
 }

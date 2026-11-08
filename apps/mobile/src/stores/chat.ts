@@ -304,6 +304,8 @@ interface ChatState {
   setHeldTurns: (key: string, turns: readonly QueuedTurnSummary[]) => void
   /** The backend reported this chat's title (`app:conversation-titled`). */
   setTitle: (key: string, title: string, pending: boolean) => void
+  /** The chat screen opened with a title its list just read: forget an older report. */
+  forgetTitle: (key: string) => void
   /** Queued: coalesced and applied on the next flush tick. */
   ingest: (connectionId: string, event: RuntimeEvent) => void
   /** Unbatched single-event apply. Used by the flush path and by tests. */
@@ -917,6 +919,17 @@ export const useChatStore = create<ChatState>()(
       setTitle: (key, title, pending) =>
         set((s) =>
           s.threads[key] ? { threads: patchThread(s.threads, key, () => ({ title, titlePending: pending })) } : {},
+        ),
+
+      // A report this phone heard while the chat was closed may be older than
+      // the title the list has just read, and nothing on the phone can order
+      // the two. The screen opens on what the list read; a report after that
+      // is newer by arrival.
+      forgetTitle: (key) =>
+        set((s) =>
+          s.threads[key]?.title === undefined
+            ? {}
+            : { threads: patchThread(s.threads, key, () => ({ title: undefined, titlePending: false })) },
         ),
 
       setRuntimeMode: (key, mode) =>

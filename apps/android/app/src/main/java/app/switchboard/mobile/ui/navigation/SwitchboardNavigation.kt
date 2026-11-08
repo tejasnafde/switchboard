@@ -1606,7 +1606,8 @@ private fun ConnectedThreadRoute(
     val phoneLiveRun by runtime.phoneLiveRun.collectAsState()
     // The route's title is the one the list read, and this screen cannot read
     // it again. The broadcast says what the chat is called now, so it wins.
-    DisposableEffect(titleStore, lease.scope) {
+    DisposableEffect(titleStore, lease.scope, route.threadId) {
+        titleStore.forgetChat(route.connectionId, route.threadId)
         val subscription = lease.client.onConversationTitled { titleStore.applyEvent(route.connectionId, it) }
         onDispose(subscription::cancel)
     }

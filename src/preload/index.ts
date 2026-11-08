@@ -368,9 +368,13 @@ const api = {
       router.onWithSource<[ConversationSettledEvent]>(AppChannels.CONVERSATION_SETTLED, (machineId, event) =>
         callback({ ...event, machineId }),
       ),
-    /** A chat's title changed, or a model started writing one (`shared/chat-titles.ts`). */
-    onConversationTitled: (callback: (event: ConversationTitledEvent) => void) =>
-      router.on<[ConversationTitledEvent]>(AppChannels.CONVERSATION_TITLED, (event) => callback(event)),
+    /** A chat's title changed, or a model started writing one (`shared/chat-titles.ts`).
+     *  `machineId` is the backend that sent it, so one machine cannot rename
+     *  another machine's chat of the same id. */
+    onConversationTitled: (callback: (event: ConversationTitledEvent & { machineId: string }) => void) =>
+      router.onWithSource<[ConversationTitledEvent]>(AppChannels.CONVERSATION_TITLED, (machineId, event) =>
+        callback({ ...event, machineId }),
+      ),
     snoozeConversation: (id: string, request: SnoozeRequest): Promise<SnoozeResult> =>
       transport.invoke(AppChannels.SNOOZE_CONVERSATION, id, request),
     unsnoozeConversation: (id: string, expectRev?: number): Promise<{ ok: boolean; rev?: number }> =>

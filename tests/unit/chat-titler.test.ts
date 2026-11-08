@@ -19,6 +19,8 @@ const CHAT = 'agent_1700000000001'
 function titler(overrides: Partial<ChatTitlerDeps> = {}): { titler: ChatTitler; broadcasts: string[] } {
   const broadcasts: string[] = []
   const deps: ChatTitlerDeps = {
+    rootId: (id) => id,
+    settleMs: 0,
     firstTurn: () => ({ firstMessage: 'the scheduler drops a job when two fire at once', firstReply: 'Looking.' }),
     runners: async () => [runner('Fix the sync jitter')],
     settings: () => ({ enabled: true, model: 'auto' }),
@@ -41,9 +43,12 @@ function runner(...answers: Array<string | Error>): TitleRunner {
   }
 }
 
-/** The titler names the chat in the background; let its promise chain settle. */
+/**
+ * The titler holds a turn end for a moment (an error may follow it) and then
+ * names the chat in the background. Let both the timer and the promise chain run.
+ */
 async function settle(): Promise<void> {
-  for (let i = 0; i < 10; i++) await Promise.resolve()
+  for (let i = 0; i < 10; i++) await new Promise((resolve) => setTimeout(resolve, 0))
 }
 
 beforeEach(() => {
@@ -143,6 +148,34 @@ describe('a first turn that never finished', () => {
   })
 })
 
+describe('an error that follows the turn end', () => {
+  it('takes the naming back, because that turn failed', async () => {
+    const runners = vi.fn(async () => [runner('Fix the sync jitter')])
+    const { titler: t } = titler({ runners })
+    t.onChatSeeded(CHAT)
+    t.onTurnEnded(CHAT)
+    // Claude reports the error just after it ends the turn.
+    t.onFirstTurnLost(CHAT)
+    await settle()
+
+    expect(runners).not.toHaveBeenCalled()
+    expect(getConversationTitleState(CHAT)?.source).toBe('seed')
+  })
+})
+
+describe('the app closing', () => {
+  it('starts nothing that was still waiting', async () => {
+    const runners = vi.fn(async () => [runner('Fix the sync jitter')])
+    const { titler: t } = titler({ runners })
+    t.onChatSeeded(CHAT)
+    t.onTurnEnded(CHAT)
+    t.stop()
+    await settle()
+
+    expect(runners).not.toHaveBeenCalled()
+  })
+})
+
 describe('several chats started together', () => {
   it('writes at most TITLE_AT_ONCE titles at a time, and loses none', async () => {
     const ids = ['agent_a', 'agent_b', 'agent_c', 'agent_d']
@@ -177,6 +210,18 @@ describe('several chats started together', () => {
       await settle()
     }
     for (const id of ids) expect(getConversationTitleState(id)?.title).toBe('Fix the sync jitter')
+  })
+})
+
+describe('a live event carrying a rotated session id', () => {
+  it('names the chat row that id belongs to', async () => {
+    const rotated = '11111111-2222-3333-4444-555555555555'
+    const { titler: t } = titler({ rootId: (id) => (id === rotated ? CHAT : id) })
+    t.onChatSeeded(CHAT)
+    t.onTurnEnded(rotated)
+    await settle()
+
+    expect(getConversationTitleState(CHAT)).toMatchObject({ title: 'Fix the sync jitter', source: 'auto' })
   })
 })
 

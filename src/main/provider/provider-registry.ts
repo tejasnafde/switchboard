@@ -658,7 +658,8 @@ export class ProviderRegistry implements PeerToolHost {
     // Names a new chat from its first turn. It hears about that turn twice:
     // here, when the turn writes the chat's seed title, and at the turn's end.
     this.chatTitler = new ChatTitler({
-      firstTurn: (chatId) => firstTurnFromRows(getMessagesForConversation(resolveRootThreadId(chatId))),
+      rootId: (id) => resolveRootThreadId(id),
+      firstTurn: (chatId) => firstTurnFromRows(getMessagesForConversation(chatId)),
       runners: (choice) => titleRunners(choice),
       settings: () => ({
         enabled: generateTitlesChoice(getSetting(GENERATE_TITLES_SETTING)),
@@ -4666,8 +4667,6 @@ export class ProviderRegistry implements PeerToolHost {
     if (event.type === 'turn.completed') {
       this.limitResumer?.onTurnEnded(event.threadId, event.limit, event.turnId)
       this.hubStarter.onTurnEnded(event.threadId, event)
-      // Only a chat whose seed title this run wrote: its first turn just ended.
-      this.chatTitler.onTurnEnded(event.threadId)
     }
     if (event.type === 'status' && (event.status === 'stopped' || event.status === 'error')) {
       this.hubStarter.onTurnEnded(event.threadId)
@@ -4723,6 +4722,10 @@ export class ProviderRegistry implements PeerToolHost {
     if (event.type === 'turn.completed') {
       this.flushTurnMirror(event.threadId, true)
       void this.emitFileEdits(event.threadId, Date.now())
+      // After the mirror, so the title is written from a turn whose reply is
+      // stored. Claude can report an error just after a turn end, and Stop
+      // ends one too, so the titler waits a moment for that to arrive.
+      this.chatTitler.onTurnEnded(event.threadId)
     }
 
     // Provider-agnostic worktree-drift detection: all three adapters emit
@@ -6505,6 +6508,9 @@ export class ProviderRegistry implements PeerToolHost {
 
   async stopAll(): Promise<void> {
     this.stoppingAll = true
+    // A title is a nicety and the database is about to close: nothing waiting
+    // starts, so no late write fails against a closed database.
+    this.chatTitler.stop()
     for (const { span } of this.switchFirstEventSpans.values()) span.end({ outcome: 'shutdown' })
     this.switchFirstEventSpans.clear()
     for (const span of this.firstEventSpans.values()) span.end({ outcome: 'shutdown' })

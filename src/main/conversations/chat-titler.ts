@@ -32,7 +32,16 @@ export const TITLE_RETRIES = 2
  */
 export const TITLE_AT_ONCE = 2
 
+/**
+ * A turn end waits this long before the title is written. Claude can report an
+ * error just after it ends a turn, and Stop ends one too; both arrive within
+ * a tick or two, and neither names a chat.
+ */
+export const TITLE_SETTLE_MS = 1500
+
 export interface ChatTitlerDeps {
+  /** The chat row every id belongs to. A live event can carry a rotated session id. */
+  rootId: (id: string) => string
   /** The turn the title is written from. Null when the chat has no readable turn. */
   firstTurn: (chatId: string) => { firstMessage: string; firstReply?: string } | null
   /** Who to ask, in order. */
@@ -43,6 +52,7 @@ export interface ChatTitlerDeps {
   broadcast: (chatId: string) => void
   timeoutMs?: number
   retries?: number
+  settleMs?: number
   wait?: (ms: number) => Promise<void>
 }
 
@@ -53,12 +63,14 @@ export class ChatTitler {
   private readonly running = new Set<string>()
   /** Chats waiting for a turn at the models, oldest first. */
   private readonly waiting: string[] = []
+  /** Chats whose turn has just ended, held in case an error follows it. */
+  private readonly settling = new Set<string>()
 
   constructor(private readonly deps: ChatTitlerDeps) {}
 
   /** The backend has just written a chat's seed title: its first turn is this one. */
   onChatSeeded(chatId: string): void {
-    this.seeded.add(chatId)
+    this.seeded.add(this.deps.rootId(chatId))
   }
 
   /**
@@ -66,15 +78,33 @@ export class ChatTitler {
    * stopped. The chat keeps its seed. Naming it from a turn that failed, at
    * some later turn days from now, would rename a chat under the user.
    */
-  onFirstTurnLost(chatId: string): void {
+  onFirstTurnLost(id: string): void {
+    const chatId = this.deps.rootId(id)
     this.seeded.delete(chatId)
+    this.settling.delete(chatId)
+    const queued = this.waiting.indexOf(chatId)
+    if (queued >= 0) this.waiting.splice(queued, 1)
   }
 
   /** A turn ended. Names the chat when that turn was its first. */
-  onTurnEnded(chatId: string): void {
-    if (!this.seeded.delete(chatId) || this.running.has(chatId)) return
-    this.waiting.push(chatId)
-    this.pump()
+  onTurnEnded(id: string): void {
+    const chatId = this.deps.rootId(id)
+    if (!this.seeded.delete(chatId) || this.running.has(chatId) || this.settling.has(chatId)) return
+    // A moment for an error or a Stop that follows this end to take it back.
+    this.settling.add(chatId)
+    const timer = setTimeout(() => {
+      if (!this.settling.delete(chatId)) return
+      this.waiting.push(chatId)
+      this.pump()
+    }, this.deps.settleMs ?? TITLE_SETTLE_MS)
+    timer.unref?.()
+  }
+
+  /** The app is closing: nothing more is started, and nothing waits. */
+  stop(): void {
+    this.seeded.clear()
+    this.settling.clear()
+    this.waiting.length = 0
   }
 
   /** Starts as many waiting chats as the limit allows. */

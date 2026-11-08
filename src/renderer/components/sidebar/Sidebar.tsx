@@ -22,6 +22,7 @@ import {
   onSnoozeChange,
   settleChat,
   snoozeChat,
+  titleMachineMismatch,
   wakeChat,
   type SnoozeChoice,
 } from '../../services/chat-inbox'
@@ -439,6 +440,9 @@ export function Sidebar({ onSessionSelect, onOpenBeside, onNewChat, onPickNewCha
     // A rename on any client, and a model-written title landing. Unlike the
     // title an accepted turn reports, this says what the chat is called now.
     const offTitled = window.api.app.onConversationTitled((event) => {
+      // Two machines can hold a chat of the same id; only the one that owns
+      // this chat may rename it here.
+      if (titleMachineMismatch(event.machineId, event.conversationId)) return
       const fields = { title: event.title, titlePending: event.pending }
       setProjects((prev) => patchSession(prev, event.conversationId, fields))
       useMachineStore.getState().patchSnapshotSession(event.conversationId, fields)

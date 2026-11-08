@@ -417,6 +417,15 @@ export function applySettledEvent(event: ConversationSettledEvent & { machineId?
   })
 }
 
+/**
+ * True when a title broadcast came from a machine that does not hold this
+ * chat. A chat nobody lists yet (it was just created) reads as local, which is
+ * where a chat with no listed machine lives, so its own broadcast still lands.
+ */
+export function titleMachineMismatch(machineId: string, conversationId: string): boolean {
+  return machineId !== machineOf(conversationId)
+}
+
 /** A backend snooze broadcast: patch the lists; a snooze or wake undo of that chat at another revision is withdrawn. */
 export function applySnoozedEvent(event: ConversationSnoozedEvent & { machineId?: string }): void {
   const { conversationId: id, prSummary, title: _title, machineId: _machine, ...state } = event
