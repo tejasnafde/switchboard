@@ -33,12 +33,51 @@ jobs:
 
       - name: Setup Node
         uses: actions/setup-node@v4
+        id: setup-node
         with:
           # 22 (not 20) - `@electron/rebuild@4` and `node-abi@4` both
           # require >=22.12.0. Node 20 emits EBADENGINE warnings and
           # the CDN binary fetch flakes more often on the older runtime.
           node-version: '22.23.4'
           cache: 'npm'
+
+      # Electron and electron-builder keep their downloads (the Electron dist
+      # zip, winCodeSign, nsis, the icons bundle) in per-user cache dirs. The
+      # runner starts empty, so every build re-fetched them from the GitHub
+      # release CDN - which returned 503 for hours on 2026-11-08 and failed
+      # every build that day. $RUNNER_TEMP keeps the path native on Windows;
+      # $HOME in git-bash would hand node a /c/... path.
+      - name: Point the download caches at one directory
+        id: cache-paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "ELECTRON_CACHE=$RUNNER_TEMP/download-cache/electron" >> "$GITHUB_ENV"
+          echo "ELECTRON_BUILDER_CACHE=$RUNNER_TEMP/download-cache/electron-builder" >> "$GITHUB_ENV"
+          echo "electron=$(node -p "require('./package-lock.json').packages['node_modules/electron'].version")" >> "$GITHUB_OUTPUT"
+          echo "builder=$(node -p "require('./package-lock.json').packages['node_modules/electron-builder'].version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache the Electron and electron-builder downloads
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/download-cache
+          # Exact versions out of the lockfile: a new Electron or
+          # electron-builder must fetch its own binaries, not reuse a stale set.
+          key: electron-downloads-${{ inputs.os }}-${{ steps.cache-paths.outputs.electron }}-${{ steps.cache-paths.outputs.builder }}
+
+      # The node_modules ci.yml built for this lockfile on the same OS. Read
+      # only: this job never writes that cache, so what it restores was always
+      # produced by `npm ci` in a main CI run of the same tree. A miss just
+      # installs below. electron-builder rebuilds node-pty and better-sqlite3
+      # against the Electron ABI while packaging either way.
+      - name: Restore node_modules from main CI
+        id: cache-node-modules
+        uses: actions/cache/restore@v4
+        with:
+          path: |
+            node_modules
+            apps/mobile/node_modules
+          key: node-modules-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup-node.outputs.node-version }}-${{ hashFiles('package-lock.json', 'apps/mobile/package-lock.json', 'patches/**', 'apps/mobile/patches/**', 'scripts/install-hooks.mjs') }}
 
       # `npm ci` (NOT `npm install`) - deterministic, faster, and it
       # honors optionalDependencies for the host platform automatically.
@@ -51,19 +90,13 @@ jobs:
       # enough to ride out the typical hiccup without masking a real
       # dependency error.
       - name: Install dependencies
+        if: steps.cache-node-modules.outputs.cache-hit != 'true'
         uses: nick-fields/retry@v3
         with:
           timeout_minutes: 10
           max_attempts: 3
           retry_wait_seconds: 15
           command: npm ci
-
-      # `npm run build` runs the test gate first, and the root vitest suite
-      # imports pure logic out of apps/mobile, whose tsconfig extends
-      # `expo/tsconfig.base`. Same reason ci.yml installs it - the build cannot
-      # transform those files without it.
-      - name: Install mobile dependencies
-        run: npm ci --prefix apps/mobile
 
       # The version comes from the tag, so main needs no version-bump PR. A
       # manual dispatch supplies its human-chosen version below.
