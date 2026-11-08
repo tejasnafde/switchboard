@@ -43,6 +43,7 @@ import androidx.compose.ui.Modifier
 import app.switchboard.mobile.data.local.OfflineSnapshot
 import app.switchboard.mobile.data.remote.BrowseCoordinator
 import app.switchboard.mobile.data.remote.ChatSettleStore
+import app.switchboard.mobile.data.remote.ChatTitleStore
 import app.switchboard.mobile.data.remote.ChatSnoozeStore
 import app.switchboard.mobile.data.remote.HtmlLiveImages
 import app.switchboard.mobile.data.remote.NewSessionClock
@@ -221,6 +222,7 @@ private fun SwitchboardNavigationHost(
     val reviewsRegistry = remember { ReviewsCoordinatorRegistry() }
     val snoozeStore = remember { ChatSnoozeStore() }
     val settleStore = remember { ChatSettleStore() }
+    val titleStore = remember { ChatTitleStore() }
     val runtimeStatuses by (runtime?.statuses ?: EmptyRuntimeStatuses).collectAsState()
     val shareContext = LocalContext.current
     val visibleConnections = remember(connectionsState, runtimeStatuses) {
@@ -673,6 +675,7 @@ private fun SwitchboardNavigationHost(
                 route = route,
                 runtime = runtime,
                 snoozeStore = snoozeStore,
+                titleStore = titleStore,
                 status = runtimeStatuses[route.connectionId],
                 offlineSnapshot = offlineSnapshot,
                 reviewsRegistry = reviewsRegistry,
@@ -1263,6 +1266,7 @@ private fun ThreadRouteHost(
     route: AppRoute.Thread,
     runtime: RootNavigationRuntime?,
     snoozeStore: ChatSnoozeStore,
+    titleStore: ChatTitleStore,
     status: ConnectionRuntimeState?,
     offlineSnapshot: OfflineSnapshot?,
     reviewsRegistry: ReviewsCoordinatorRegistry,
@@ -1358,6 +1362,7 @@ private fun ThreadRouteHost(
         route = route,
         runtime = runtime,
         snoozeStore = snoozeStore,
+        titleStore = titleStore,
         lease = lease,
         offlineSnapshot = offlineSnapshot,
         reviewsRegistry = reviewsRegistry,
@@ -1376,6 +1381,7 @@ private fun ConnectedThreadRoute(
     route: AppRoute.Thread,
     runtime: RootNavigationRuntime,
     snoozeStore: ChatSnoozeStore,
+    titleStore: ChatTitleStore,
     lease: ReadyClientLease,
     offlineSnapshot: OfflineSnapshot?,
     reviewsRegistry: ReviewsCoordinatorRegistry,
@@ -1598,11 +1604,20 @@ private fun ConnectedThreadRoute(
         if (woke) snoozeStore.markWokeSeen(lease.client, route.threadId)
     }
     val phoneLiveRun by runtime.phoneLiveRun.collectAsState()
+    // The route's title is the one the list read, and this screen cannot read
+    // it again. The broadcast says what the chat is called now, so it wins.
+    DisposableEffect(titleStore, lease.scope) {
+        val subscription = lease.client.onConversationTitled { titleStore.applyEvent(route.connectionId, it) }
+        onDispose(subscription::cancel)
+    }
+    val liveTitles by titleStore.state.collectAsState()
+    val liveTitle = liveTitles[route.connectionId]?.get(route.threadId)
     CompositionLocalProvider(LocalHtmlLive provides htmlLive, LocalPhoneLiveRun provides phoneLiveRun) {
         ThreadSessionScreen(
             coordinator = coordinator,
             threadId = route.threadId,
-            title = route.title,
+            title = liveTitle?.text ?: route.title,
+            titlePending = liveTitle?.pending == true,
             backendLabel = route.connectionLabel,
             onBack = onBack,
             onImagesSelected = { sources -> runtime.addComposerImages(composerKey, sources, uploader) },

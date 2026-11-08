@@ -123,15 +123,20 @@ export function sanitizeModelTitle(raw: string): string | null {
 function unwrapJson(raw: string): string {
   const fenced = raw.replace(/^```[a-z]*\n?/i, '').replace(/```$/, '').trim()
   if (!fenced.startsWith('{')) return fenced
-  try {
-    const parsed: unknown = JSON.parse(fenced)
-    if (parsed && typeof parsed === 'object' && typeof (parsed as { title?: unknown }).title === 'string') {
-      return (parsed as { title: string }).title
-    }
-  } catch {
-    // Not JSON after all: the raw answer is the title.
+  const parsed = jsonOrNull(fenced)
+  if (parsed && typeof parsed === 'object' && typeof (parsed as { title?: unknown }).title === 'string') {
+    return (parsed as { title: string }).title
   }
   return fenced
+}
+
+/** Text that is not JSON is the ordinary answer, not a failure: it is the title itself. */
+function jsonOrNull(text: string): unknown {
+  try {
+    return JSON.parse(text)
+  } catch {
+    return null
+  }
 }
 
 function stripWrappingQuotes(text: string): string {

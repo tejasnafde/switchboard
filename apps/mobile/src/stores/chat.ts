@@ -191,6 +191,11 @@ export interface ThreadState {
   nextBeforeId?: string | null
   /** Restored from disk or invalidated by a gap; still visible during refresh. */
   cached?: boolean
+  /** The chat's title as the backend last reported it (`app:conversation-titled`).
+   *  That broadcast says what the chat is called now, so the last one wins. */
+  title?: string
+  /** A model is writing this chat's title. */
+  titlePending?: boolean
   /** Messages the backend holds until the running turn ends, by feed row id. Not cached. */
   heldTurns?: QueuedTurnsByMessage
   /** Bumped by every held-message event, so a re-list can tell it raced one. */
@@ -285,6 +290,8 @@ interface ChatState {
   seedPendingRequests: (key: string, pending: readonly PendingBlockingEvent[], revision: number) => boolean
   /** Replace the held messages with what the backend lists. */
   setHeldTurns: (key: string, turns: readonly QueuedTurnSummary[]) => void
+  /** The backend reported this chat's title (`app:conversation-titled`). */
+  setTitle: (key: string, title: string, pending: boolean) => void
   /** Queued: coalesced and applied on the next flush tick. */
   ingest: (connectionId: string, event: RuntimeEvent) => void
   /** Unbatched single-event apply. Used by the flush path and by tests. */
@@ -893,6 +900,12 @@ export const useChatStore = create<ChatState>()(
           activeKey: key,
           threads: key && s.threads[key] ? patchThread(s.threads, key, () => ({ unread: 0 })) : s.threads,
         })),
+
+      // Only a chat this phone has a feed for: a title must not add an empty thread to the cache.
+      setTitle: (key, title, pending) =>
+        set((s) =>
+          s.threads[key] ? { threads: patchThread(s.threads, key, () => ({ title, titlePending: pending })) } : {},
+        ),
 
       setRuntimeMode: (key, mode) =>
         set((s) => ({ threads: patchThread(s.threads, key, (t) => ({ runtimeMode: t.pickedMode ?? mode })) })),

@@ -392,6 +392,8 @@ export interface SessionSummary {
   hub?: import('./hub').SessionHubField
   /** The chat was started or messaged through the Instinct bridge, with its last stop state. Absent otherwise. */
   bridgeOrigin?: import('./bridge').BridgeOriginMarker
+  /** A model is writing this chat's title (`shared/chat-titles.ts`): the row shows what it has, dimmed. */
+  titlePending?: boolean
 }
 
 export interface Project {

@@ -12,6 +12,12 @@ import { AUTO_RESUME_AFTER_LIMIT_SETTING } from '@shared/limit-resume'
 import { HUB_RECONNECT_ON_LAUNCH_SETTING } from '@shared/hub'
 import { LABS_FLAGS } from '@shared/labs'
 import { BRIDGE_CHATS_AT_ONCE_DEFAULT, BRIDGE_CHATS_AT_ONCE_SETTING } from '@shared/bridge'
+import {
+  generateTitlesChoice,
+  GENERATE_TITLES_SETTING,
+  TITLE_MODEL_AUTO,
+  TITLE_MODEL_SETTING,
+} from '@shared/chat-titles'
 import { useLayoutStore } from '../../stores/layout-store'
 import { getStoreDefaultRuntimeMode, setStoreDefaultRuntimeMode } from '../../stores/agent-store'
 import { useThemeStore, type ThemeName } from '../../stores/theme-store'
@@ -89,6 +95,14 @@ const BINDINGS: Record<string, Binding> = {
     // The value the backend links with, so an unreadable row shows 30 minutes, not a blank select.
     read: async () => peerLinkDurationChoice(await window.api.settings.get(PEER_LINK_DURATION_SETTING)),
     write: (v) => window.api.settings.set(PEER_LINK_DURATION_SETTING, v),
+  },
+  [SETTING_ROW.generateTitles.id]: {
+    read: async () => String(generateTitlesChoice(await window.api.settings.get(GENERATE_TITLES_SETTING))),
+    write: (v) => window.api.settings.set(GENERATE_TITLES_SETTING, v),
+  },
+  [SETTING_ROW.titleModel.id]: {
+    read: async () => (await window.api.settings.get(TITLE_MODEL_SETTING)) || TITLE_MODEL_AUTO,
+    write: (v) => window.api.settings.set(TITLE_MODEL_SETTING, v),
   },
   [SETTING_ROW.envMode.id]: {
     read: () => getDefaultSessionEnvMode(),

@@ -5,6 +5,7 @@ import { HybridTransport } from './hybrid-transport'
 import { TransportRouter, shouldReplaceTransport } from './transport-router'
 import type { HistoryLoadOptions } from '@shared/phone-history-window'
 import type { ConversationSettledEvent } from '@shared/chat-settle'
+import type { ConversationTitledEvent } from '@shared/chat-titles'
 import type {
   ConversationSnoozedEvent,
   SnoozePresetSpec,
@@ -367,6 +368,9 @@ const api = {
       router.onWithSource<[ConversationSettledEvent]>(AppChannels.CONVERSATION_SETTLED, (machineId, event) =>
         callback({ ...event, machineId }),
       ),
+    /** A chat's title changed, or a model started writing one (`shared/chat-titles.ts`). */
+    onConversationTitled: (callback: (event: ConversationTitledEvent) => void) =>
+      router.on<[ConversationTitledEvent]>(AppChannels.CONVERSATION_TITLED, (event) => callback(event)),
     snoozeConversation: (id: string, request: SnoozeRequest): Promise<SnoozeResult> =>
       transport.invoke(AppChannels.SNOOZE_CONVERSATION, id, request),
     unsnoozeConversation: (id: string, expectRev?: number): Promise<{ ok: boolean; rev?: number }> =>

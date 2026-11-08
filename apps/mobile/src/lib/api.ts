@@ -69,6 +69,7 @@ import type { ProviderUsage } from '@shared/provider-usage'
 import type { PrConversation, PrDetail, PrListData, PrRef, PrResult, RepoRef } from '@shared/pull-requests'
 import type { PrWriteDone } from '@shared/pull-request-writes'
 import type { ConversationSettledEvent } from '@shared/chat-settle'
+import { parseConversationTitledEvent, type ConversationTitledEvent } from '@shared/chat-titles'
 import type { ForkConversationOutcome, ForkConversationRequest, ForkLineageMetadata } from '@shared/conversation-fork'
 import type {
   GetWorktreeCreationRequest,
@@ -597,6 +598,14 @@ export class SwitchboardClient {
   /** A chat was settled (or unsettled) on any client; `conversationId` is the root id. */
   onConversationSettled(handler: (event: ConversationSettledEvent) => void): () => void {
     return this.transport.on<[ConversationSettledEvent]>(AppChannels.CONVERSATION_SETTLED, (event) => handler(event))
+  }
+
+  /** A chat's title changed, or a model started writing one. Says what the chat is called now. */
+  onConversationTitled(handler: (event: ConversationTitledEvent) => void): () => void {
+    return this.transport.on<[unknown]>(AppChannels.CONVERSATION_TITLED, (raw) => {
+      const event = parseConversationTitledEvent(raw)
+      if (event) handler(event)
+    })
   }
 
   interrupt(threadId: string): Promise<InterruptResult | undefined> {

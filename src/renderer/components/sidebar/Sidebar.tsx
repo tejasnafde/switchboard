@@ -436,11 +436,20 @@ export function Sidebar({ onSessionSelect, onOpenBeside, onNewChat, onPickNewCha
       useMachineStore.getState().patchSnapshotSession(id, fields)
     })
     const offSnoozeBackend = window.api.app.onConversationSnoozed(applySnoozedEvent)
+    // A rename on any client, and a model-written title landing. Unlike the
+    // title an accepted turn reports, this says what the chat is called now.
+    const offTitled = window.api.app.onConversationTitled((event) => {
+      const fields = { title: event.title, titlePending: event.pending }
+      setProjects((prev) => patchSession(prev, event.conversationId, fields))
+      useMachineStore.getState().patchSnapshotSession(event.conversationId, fields)
+      useAgentStore.getState().setTitle(event.conversationId, event.title, event.pending)
+    })
     return () => {
       offLocal()
       offBackend()
       offSnoozeLocal()
       offSnoozeBackend()
+      offTitled()
     }
   }, [])
 

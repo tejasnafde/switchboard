@@ -24,6 +24,9 @@ export const ThreadHeaderTitle = memo(function ThreadHeaderTitle({
   onPress: () => void
 }) {
   const thread = useChatStore((s) => s.threads[key]) ?? emptyThread()
+  // The route's title is the one the list read; the broadcast is what the chat
+  // is called now, so it wins while this screen is up.
+  const shown = thread.title ?? title
   const subtitle = threadSubtitle({
     status: thread.status,
     cached: thread.cached,
@@ -34,13 +37,13 @@ export const ThreadHeaderTitle = memo(function ThreadHeaderTitle({
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${title}, ${subtitle}`}
+      accessibilityLabel={`${shown}, ${subtitle}`}
       accessibilityHint={usageOpen ? 'Hides usage' : 'Shows usage'}
       testID="thread-title"
       style={styles.wrap}
     >
-      <Text style={styles.title} numberOfLines={1}>
-        {title}
+      <Text style={[styles.title, thread.titlePending && styles.titlePending]} numberOfLines={1}>
+        {shown}
       </Text>
       <Text style={styles.subtitle} numberOfLines={1}>
         {subtitle}
@@ -52,5 +55,7 @@ export const ThreadHeaderTitle = memo(function ThreadHeaderTitle({
 const styles = StyleSheet.create({
   wrap: { minHeight: chat.target, justifyContent: 'center', maxWidth: 220 },
   title: { color: colors.text, fontFamily: fonts.display, fontSize: 18, lineHeight: 23 },
+  /** A model is writing this chat's title: what it has now is about to change. */
+  titlePending: { opacity: 0.55 },
   subtitle: { color: colors.textDim, ...type.meta },
 })

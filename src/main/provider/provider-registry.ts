@@ -669,7 +669,12 @@ export class ProviderRegistry implements PeerToolHost {
       new AtomicUserTurnSubmission({
         store: turnStore,
         publish: (event) => this.publish(event),
-        onChatSeeded: (chatId) => this.chatTitler.onChatSeeded(chatId),
+        onChatSeeded: (chatId) => {
+          this.chatTitler.onChatSeeded(chatId)
+          // The chat has a name for the first time: every client shows it now
+          // rather than at its next list read.
+          broadcastConversationTitle(this.host, chatId)
+        },
       })
     this.bus = new RuntimeEventBus()
     this.rendererUnsub = this.bus.subscribe((event) => this.forwardToRenderer(event))

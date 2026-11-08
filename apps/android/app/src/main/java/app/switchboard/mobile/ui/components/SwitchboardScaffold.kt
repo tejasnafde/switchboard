@@ -18,6 +18,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
@@ -31,6 +32,8 @@ fun SwitchboardScaffold(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    /** The title is about to change (a model is writing it), so it is shown faded. */
+    titleDimmed: Boolean = false,
     /** Makes the title block a button, for example to show the thread's usage. */
     onTitleClick: (() -> Unit)? = null,
     titleClickLabel: String? = null,
@@ -59,7 +62,9 @@ fun SwitchboardScaffold(
                     ) {
                         Text(
                             text = title,
-                            modifier = Modifier.semantics { heading() },
+                            modifier = Modifier
+                                .semantics { heading() }
+                                .alpha(if (titleDimmed) DIMMED_TITLE_ALPHA else 1f),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             style = MaterialTheme.typography.titleLarge,
@@ -106,3 +111,6 @@ fun SwitchboardTopBarAction(
         content = content,
     )
 }
+
+/** The same fade the desktop sidebar gives a title a model is still writing. */
+private const val DIMMED_TITLE_ALPHA = 0.55f

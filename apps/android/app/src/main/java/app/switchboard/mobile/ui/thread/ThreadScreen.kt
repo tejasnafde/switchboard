@@ -209,6 +209,8 @@ import java.util.Locale
 fun ThreadScreen(
     threadId: String,
     title: String,
+    /** A model is writing this chat's title: the header shows what it has, dimmed. */
+    titlePending: Boolean = false,
     backendLabel: String,
     loadState: ThreadLoadState,
     onRetry: () -> Unit,
@@ -370,6 +372,7 @@ fun ThreadScreen(
 
     SwitchboardScaffold(
         title = title,
+        titleDimmed = titlePending,
         subtitle = metadata?.let(ThreadChromePolicy::subtitle) ?: backendLabel,
         onTitleClick = usageLine?.let { { usageVisible = !usageVisible } },
         titleClickLabel = if (usageVisible) "Hide usage" else "Show usage",
