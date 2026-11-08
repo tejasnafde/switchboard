@@ -214,12 +214,24 @@ export function bridgeChatsAtOnce(stored: string | null | undefined): number | n
   return Math.max(1, count)
 }
 
-/** Why a start is refused at the limit: the limit, the chats holding it, and where to raise it. */
-export function bridgeChatsAtOnceRefusal(input: { limit: number; titles: string[] }): string {
-  const running = input.titles.length === 1 ? 'chat is' : 'chats are'
+/**
+ * Why a start is refused at the limit: the limit, the chats holding it, and
+ * where to raise it. `running` counts every chat that holds a slot; `titles`
+ * names only the ones the caller may see, so a chat in a project the owner no
+ * longer allows is counted as one more in another project.
+ */
+export function bridgeChatsAtOnceRefusal(input: { limit: number; running: number; titles: string[] }): string {
+  const hidden = Math.max(0, input.running - input.titles.length)
+  const more = `${hidden} in ${hidden === 1 ? 'another project' : 'other projects'}`
+  const list =
+    input.titles.length === 0
+      ? more
+      : hidden === 0
+        ? input.titles.join(', ')
+        : `${input.titles.join(', ')}, and ${more}`
   return (
     `This Mac runs ${input.limit} bridge ${input.limit === 1 ? 'chat' : 'chats'} at once. ` +
-    `${input.titles.length} ${running} running: ${input.titles.join(', ')}. ` +
+    `${input.running} ${input.running === 1 ? 'chat is' : 'chats are'} running: ${list}. ` +
     'Send to one of them, stop one, or raise Bridge chats at once in Settings > Labs.'
   )
 }

@@ -162,12 +162,21 @@ describe('how many bridge chats run at once', () => {
   })
 
   it('names the limit, the chats that hold it and the control', () => {
-    expect(bridgeChatsAtOnceRefusal({ limit: 1, titles: ['Fix the header'] })).toBe(
+    expect(bridgeChatsAtOnceRefusal({ limit: 1, running: 1, titles: ['Fix the header'] })).toBe(
       'This Mac runs 1 bridge chat at once. 1 chat is running: Fix the header. ' +
         'Send to one of them, stop one, or raise Bridge chats at once in Settings > Labs.',
     )
-    expect(bridgeChatsAtOnceRefusal({ limit: 3, titles: ['One', 'Two', 'Three'] })).toContain(
+    expect(bridgeChatsAtOnceRefusal({ limit: 3, running: 3, titles: ['One', 'Two', 'Three'] })).toContain(
       'This Mac runs 3 bridge chats at once. 3 chats are running: One, Two, Three.',
+    )
+  })
+
+  it('counts a chat it may not name, and names none when it may name none', () => {
+    expect(bridgeChatsAtOnceRefusal({ limit: 3, running: 3, titles: ['One'] })).toContain(
+      '3 chats are running: One, and 2 in other projects.',
+    )
+    expect(bridgeChatsAtOnceRefusal({ limit: 1, running: 1, titles: [] })).toContain(
+      '1 chat is running: 1 in another project.',
     )
   })
 })

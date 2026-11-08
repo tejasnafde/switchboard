@@ -58,6 +58,7 @@ import {
   getConversationById,
   getConversationExecutionRoot,
   getConversationForkMetadata,
+  getBridgeOrigin,
   getConversationProviderInstanceId,
   getDb,
   getSetting,
@@ -387,12 +388,25 @@ export class BridgeDeliveryService {
     // Checked and claimed with no await between, so two starts cannot both pass the limit.
     const limit = bridgeChatsAtOnce(getSetting(BRIDGE_CHATS_AT_ONCE_SETTING))
     const running = this.activeBridgeChats(machineId)
-    if (limit !== null && running.length >= limit)
+    if (limit !== null && running.length >= limit) {
+      // Every running chat holds a slot, but only the chats in projects the
+      // allowlist still holds are named: a chat in a project the owner stopped
+      // allowing is counted, not named, and never answers as the target.
+      const allowedProjects = new Set(this.reads.allowed(machineId).map((a) => a.policy.project_id))
+      const named = running.filter((id) => {
+        const origin = getBridgeOrigin(id)
+        return origin !== null && allowedProjects.has(origin.projectId)
+      })
       return fail(
-        bridgeError('policy_denied', bridgeChatsAtOnceRefusal({ limit, titles: running.map(chatTitle) }), {
-          target: { machine_id: machineId, chat_id: running[0] },
-        }),
+        bridgeError(
+          'policy_denied',
+          bridgeChatsAtOnceRefusal({ limit, running: running.length, titles: named.map(chatTitle) }),
+          {
+            target: named.length > 0 ? { machine_id: machineId, chat_id: named[0] } : { project_id: policy.project_id },
+          },
+        ),
       )
+    }
 
     const callId = callerCallId(caller)
     const chatId = `agent_${this.now()}_${randomBytes(4).toString('hex')}`

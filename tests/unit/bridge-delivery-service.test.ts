@@ -389,6 +389,26 @@ describe('start_chat', () => {
     expect(host.busyChats.size).toBe(6)
   })
 
+  it('counts a chat in a project the owner no longer allows, and does not name it', async () => {
+    setSetting(BRIDGE_CHATS_AT_ONCE_SETTING, '1')
+    const first = ok(await start())
+    host.busyChats.add(first.chat.chat_id)
+    // The owner takes the project off the allowlist while its chat still works.
+    setBridgeProjectAllowed(ALLOWED, false, MACHINE)
+    addProject(OTHER, 'Other')
+    setBridgeProjectAllowed(OTHER, true, MACHINE)
+    const refused = err(
+      await delivery.startChat(agent(), { project: 'Other', message: 'Second job', idempotency_key: key() }),
+    )
+    expect(refused.code).toBe('policy_denied')
+    expect(refused.message).toBe(
+      'This Mac runs 1 bridge chat at once. 1 chat is running: 1 in another project. ' +
+        'Send to one of them, stop one, or raise Bridge chats at once in Settings > Labs.',
+    )
+    // Nothing of the other project's chat is handed out.
+    expect(JSON.stringify(refused)).not.toContain(first.chat.chat_id)
+  })
+
   it('two starts at the limit do not both pass: the second is refused', async () => {
     setSetting(BRIDGE_CHATS_AT_ONCE_SETTING, '1')
     // Both calls are past the account read before either claims a slot.
