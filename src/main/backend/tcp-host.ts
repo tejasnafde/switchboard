@@ -16,6 +16,7 @@ import { readyCapabilities } from './flag-capabilities'
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import type { Server, Socket } from 'node:net'
 import { encodeFrame, decodeFrame, isReplayableEventChannel, type WsFrame } from '@shared/ws-protocol'
+import { clientAllowsEvent, eventCapability } from '@shared/client-capabilities'
 import { EventReplayBuffer, resumeFrom, type ReplayResult } from '@shared/event-replay-buffer'
 import {
   isChannelAllowed,
@@ -50,6 +51,9 @@ interface Client {
   buf: string
   authed: boolean
   clientScope: string
+  /** What this client said it reads, from its `hello`; empty until it says
+   *  so (`shared/client-capabilities`). */
+  capabilities: readonly string[]
 }
 
 export class TcpHost implements BackendHost {
@@ -81,6 +85,7 @@ export class TcpHost implements BackendHost {
         clientScope: this.token
           ? hashClientScope('legacy-tcp-token', this.token)
           : hashClientScope('trusted-tcp', 'local-trust-boundary'),
+        capabilities: [],
       }
       this.clients.add(client)
       log.info(`client connected (${this.clients.size} total)`)
@@ -204,7 +209,10 @@ export class TcpHost implements BackendHost {
     } else if (frame.k === 'ping') {
       this.write(client, { k: 'pong', t: frame.t })
     } else if (frame.k === 'hello') {
-      const result = resumeFrom(this.replay, this.epoch, frame)
+      client.capabilities = frame.capabilities ?? []
+      const result = resumeFrom(this.replay, this.epoch, frame, (_channel, gate) =>
+        clientAllowsEvent(client.capabilities, gate),
+      )
       if (result.frames.length > 0 || result.gap) {
         log.info(
           `client resumed from ${frame.since ?? 0}: ${result.gap ? 'gap, told to re-seed' : `replayed ${result.frames.length}`}`,
@@ -248,11 +256,16 @@ export class TcpHost implements BackendHost {
     if (!isChannelAllowed(this.deviceScopes, channel)) return
     const seq = isReplayableEventChannel(channel) ? ++this.seq : undefined
     const encoded = encodeFrame({ k: 'evt', ch: channel, args, seq })
-    if (seq !== undefined) this.replay.push(seq, encoded, channel)
+    // Gated on what each client advertised, as on the WebSocket host: an event
+    // an older phone cannot read must not reach it through the tunnel either.
+    const gate = eventCapability(channel, args)
+    if (seq !== undefined) this.replay.push(seq, encoded, channel, gate)
     const line = encoded + '\n'
     for (const client of this.clients) {
       // Unauthed sockets must never receive session events.
-      if (client.authed && !client.socket.destroyed) client.socket.write(line)
+      if (!client.authed || client.socket.destroyed) continue
+      if (!clientAllowsEvent(client.capabilities, gate)) continue
+      client.socket.write(line)
     }
   }
 

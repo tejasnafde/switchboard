@@ -213,6 +213,7 @@ import {
   type HubDescribeDeps,
 } from '../hub/hub-remote-describe'
 import type { RemoteHubClients } from '../hub/remote-hub-clients'
+import { HubChangeCoalescer } from '../hub/hub-change-coalescer'
 import { HubRemoteControl } from '../hub/hub-remote-control'
 import {
   HubRemoteChangeNotifier,
@@ -1485,10 +1486,17 @@ export class ProviderRegistry implements PeerToolHost {
     )
   }
 
-  /** Clients re-read the parent's view; `rows` also re-reads session lists, whose `hub` field moved. */
+  /**
+   * Clients re-read the parent's view; `rows` also re-reads session lists, whose
+   * `hub` field moved. The event itself is coalesced per parent
+   * (`HubChangeCoalescer`), since a working parent fires it many times a second
+   * and each one costs every client a read. The rest runs now: lineage edges
+   * decide whether a child may message its parent at all, so they must not lag
+   * behind the child they describe.
+   */
   private publishHubChange(parentId: string, rows = false): void {
     if (rows) this.syncLineageLinks()
-    this.bus.publish({ type: 'hub.children-changed', threadId: parentId })
+    this.hubChanges.changed(parentId)
     // A stub of another machine's hub: that desktop reads its view again.
     this.hubRemoteChanges.changed(parentId)
     if (rows) this.host.emit(AppChannels.CONVERSATIONS_CHANGED)
@@ -2207,6 +2215,11 @@ export class ProviderRegistry implements PeerToolHost {
   private hubOutbox: HubRemoteOutbox | null = null
   /** The desktop's calls to children on other machines; null until `setRemoteHubClients`. */
   private hubRemote: HubRemoteControl | null = null
+  /** `hub.children-changed`, coalesced per parent so a busy family sends one. */
+  private readonly hubChanges = new HubChangeCoalescer((parentId) =>
+    this.bus.publish({ type: 'hub.children-changed', threadId: parentId }),
+  )
+
   /** On a child machine: `hub-remote:children-changed` for the parent stubs that changed. */
   private readonly hubRemoteChanges = new HubRemoteChangeNotifier((ids) =>
     this.host.emit(HubRemoteChannels.CHILDREN_CHANGED, ids),
@@ -6447,6 +6460,7 @@ export class ProviderRegistry implements PeerToolHost {
     this.hubReaper.stop()
     this.hubStarter.dispose()
     this.hubOutbox?.dispose()
+    this.hubChanges.dispose()
     this.hubRemoteChanges.dispose()
     this.bridgeChecks.dispose()
     setBridgeCheckService(null)

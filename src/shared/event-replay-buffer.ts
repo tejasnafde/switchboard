@@ -27,6 +27,10 @@ interface Entry {
   bytes: number
   /** Kept so a replay can apply the same scope filter `emit` does. */
   channel: string
+  /** The client capability this frame needs, so a replay applies the same
+   *  gate `emit` does and a client that cannot read an event never gets it
+   *  through a resume instead (`shared/client-capabilities`). */
+  gate?: string
 }
 
 export class EventReplayBuffer {
@@ -52,9 +56,9 @@ export class EventReplayBuffer {
     return this.entries.length
   }
 
-  push(seq: number, encoded: string, channel: string): void {
+  push(seq: number, encoded: string, channel: string, gate?: string): void {
     const bytes = encoded.length
-    this.entries.push({ seq, encoded, bytes, channel })
+    this.entries.push({ seq, encoded, bytes, channel, gate })
     this.bytes += bytes
     // `length > 1` stops a frame larger than the whole budget from emptying the
     // buffer and still not fitting.
@@ -66,7 +70,7 @@ export class EventReplayBuffer {
   }
 
   /** Frames after `cursor` that `allow` accepts. */
-  since(cursor: number, allow: (channel: string) => boolean = () => true): ReplayResult {
+  since(cursor: number, allow: (channel: string, gate?: string) => boolean = () => true): ReplayResult {
     if (this.entries.length === 0) {
       return { frames: [], gap: false }
     }
@@ -75,7 +79,7 @@ export class EventReplayBuffer {
     const gap = cursor + 1 < this.oldestSeq
     const frames: string[] = []
     for (const entry of this.entries) {
-      if (entry.seq > cursor && allow(entry.channel)) frames.push(entry.encoded)
+      if (entry.seq > cursor && allow(entry.channel, entry.gate)) frames.push(entry.encoded)
     }
     return { frames, gap }
   }
@@ -101,7 +105,7 @@ export function resumeFrom(
   buffer: EventReplayBuffer,
   epoch: string,
   hello: { since?: number; epoch?: string },
-  allow?: (channel: string) => boolean,
+  allow?: (channel: string, gate?: string) => boolean,
 ): ReplayResult {
   const since = hello.since ?? 0
   if (hello.epoch !== epoch) return { frames: [], gap: since > 0 }

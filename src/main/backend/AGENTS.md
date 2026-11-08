@@ -185,6 +185,41 @@ current scopes, so a phone learns a grant without reconnecting. The IAP TCP
 host runs with `PHONE_SCOPES` and never holds `pr-write`. What a write must
 carry is in `src/main/pull-requests/AGENTS.md` (Phone writes).
 
+## Client capabilities (`hub_children_events_v1`)
+
+The mirror of the backend's own list: `hello` carries an optional
+`capabilities` (`shared/client-capabilities.ts`, `CLIENT_CAPABILITIES`), and a
+runtime event named in `GATED_EVENT_TYPES` reaches only a connection that
+advertised its capability. `WsHost` and the IAP `TcpHost` both apply it, in
+`emit` and in the replay (the buffer keeps each frame's gate next to its
+channel, so a resume is not a way around it). A malformed list reads as none,
+and `decodeFrame` never drops the frame for it: a resume must not fail over a
+cosmetic field. The list is read at every `hello`, so a client that updated in
+place advertises its new one on its next connect.
+
+This exists because a backend update reaches phones installed months earlier.
+`hub.children-changed` (2026-11-06) is the case that proved it: native Android
+0.5.25 had no branch for the type, so `ThreadStoreReducer` drew one
+"Unsupported runtime event" row per event, keyed by the frame's own sequence
+number, and a hub parent with open children grew that feed without bound until
+the app died about a minute after each send. A client that advertises nothing
+stops receiving the event; it still reads a parent's children when it opens the
+hub, it just does not learn of a change live.
+
+**A new event a client must understand goes in that map, not out on its own.**
+Name the capability, map the event types, and have each client advertise it in
+the release that learns to read them. The gate is the only thing that protects
+a phone that is already installed.
+
+`hub.children-changed` is also coalesced per parent, 500 ms trailing edge
+(`main/hub/hub-change-coalescer.ts`, `HUB_CHANGED_COALESCE_MS` in
+`shared/hub.ts`, the window `hub-remote:children-changed` already used):
+twenty call sites publish it and a working parent fires it many times a second,
+and every client re-reads the parent's view for each one. Trailing, because the
+event carries no state of its own and a reader asks for the view after it, so
+the last one must always go out. `publishHubChange` still syncs lineage edges
+at once: they decide whether a child may message its parent at all.
+
 ## Flag capabilities (`hub_children_v1`, `hub_remote_children_v1`, `agent_secret_request_v1`)
 
 A `ready` frame carries `readyCapabilities()` (`flag-capabilities.ts`): the
