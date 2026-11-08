@@ -191,6 +191,9 @@ export interface ThreadState {
   nextBeforeId?: string | null
   /** Restored from disk or invalidated by a gap; still visible during refresh. */
   cached?: boolean
+  /** The title the backend reported on an accepted turn. `shownConversationTitle`
+   *  decides when it is shown in place of the title a screen was opened with. */
+  title?: string
   /** Messages the backend holds until the running turn ends, by feed row id. Not cached. */
   heldTurns?: QueuedTurnsByMessage
   /** Bumped by every held-message event, so a re-list can tell it raced one. */
@@ -845,7 +848,23 @@ function applyEvent(
   activeKey: string | null,
 ): Record<string, ThreadState> {
   const key = threadKey(connectionId, event.threadId)
-  return patchThread(threads, key, (t) => reduceEvent(t, event, activeKey === key))
+  const title = eventConversationTitle(event)
+  return patchThread(threads, key, (t) => ({
+    ...reduceEvent(t, event, activeKey === key),
+    ...(title === undefined ? {} : { title }),
+  }))
+}
+
+/**
+ * The chat's title on an accepted turn. The backend titles a new chat as it
+ * accepts its first turn, so this is how a phone learns that title without
+ * waiting for its next list read - and without writing a title of its own,
+ * which would overwrite a rename made on another client.
+ */
+export function eventConversationTitle(event: RuntimeEvent): string | undefined {
+  if (event.type !== 'user.message') return undefined
+  const title = event.conversationTitle?.trim()
+  return title === undefined || title === '' ? undefined : title
 }
 
 function applyPending(

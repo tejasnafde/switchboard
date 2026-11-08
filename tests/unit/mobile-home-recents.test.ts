@@ -12,6 +12,7 @@ import {
   newestSessions,
   persistedRecents,
   sessionsFromProjects,
+  withTitle,
   type HomeMachine,
   type LiveStatuses,
 } from '../../apps/mobile/src/lib/home-recents'
@@ -246,5 +247,24 @@ describe('helpers', () => {
     expect(homeRelativeTime(eightDays, now)).toBe(
       new Date(eightDays).toLocaleDateString(undefined, { dateStyle: 'short' }),
     )
+  })
+})
+
+describe('withTitle', () => {
+  const rows = [
+    { id: 'a', title: 'New conversation', startedAt: 1, projectPath: '/p', projectName: 'p' },
+    { id: 'b', title: 'Sync work', startedAt: 2, projectPath: '/p', projectName: 'p' },
+  ]
+
+  it('names a chat the backend has just titled', () => {
+    expect(withTitle(rows, 'a', 'Fix the sync jitter')[0].title).toBe('Fix the sync jitter')
+  })
+
+  it('leaves a named chat alone, so a rename elsewhere survives', () => {
+    expect(withTitle(rows, 'b', 'Fix the sync jitter')).toBe(rows)
+  })
+
+  it('returns the same list when no row has that id', () => {
+    expect(withTitle(rows, 'c', 'Fix the sync jitter')).toBe(rows)
   })
 })

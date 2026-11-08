@@ -53,7 +53,14 @@ class BrowseThreadActivityIndex {
                 // A new turn: the previous turn's text no longer describes it,
                 // and a proposed plan is answered by it.
                 turnText -= key
-                before.copy(preview = null, attention = clearAttention(key, plansOnly = true) ?: before.attention)
+                // The backend titles a new chat as it accepts its first turn and
+                // reports that title here, so the list shows it at once.
+                val title = (event.raw.values["conversationTitle"] as? JsonString)?.value?.takeIf { it.isNotBlank() }
+                before.copy(
+                    preview = null,
+                    attention = clearAttention(key, plansOnly = true) ?: before.attention,
+                    title = title ?: before.title,
+                )
             }
             "content" -> {
                 val streamKind = (event.raw.values["streamKind"] as? JsonString)?.value

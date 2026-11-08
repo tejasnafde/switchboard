@@ -19,6 +19,8 @@ data class BrowseThreadActivity(
     val attention: BrowseThreadAttention = BrowseThreadAttention.Unknown,
     /** The current turn's digest, else its plain-text preview (`TurnPreview`). */
     val preview: String? = null,
+    /** The title the backend reported on an accepted turn, newer than the listed one. */
+    val title: String? = null,
 )
 
 data class BrowseProjectActivity(
@@ -37,6 +39,21 @@ data class BrowseProjectSection(
 
 object BrowseParityDecisions {
     const val UNGROUPED_WORKSPACE_KEY = "ungrouped"
+
+    /** The title a chat carries until its first turn is accepted (`generateTitle`). */
+    const val PLACEHOLDER_TITLE = "New conversation"
+
+    /**
+     * The title to show for a chat. The backend titles a chat as it accepts its
+     * first turn and reports that title on the turn, which reaches this phone
+     * before its next list read. It replaces the placeholder only: a title the
+     * list carries for a named chat is the newer one, since the backend reports
+     * a title once and every rename comes after it.
+     *
+     * Port of `shownConversationTitle` in src/shared/auto-title.ts.
+     */
+    fun conversationTitle(listed: String, live: String?): String =
+        if (live != null && (listed.isBlank() || listed == PLACEHOLDER_TITLE)) live else listed
 
     fun showProjectSearch(projectCount: Int, query: String): Boolean =
         projectCount > 6 || query.isNotBlank()

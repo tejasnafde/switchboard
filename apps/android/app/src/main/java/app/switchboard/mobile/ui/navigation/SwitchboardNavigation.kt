@@ -84,6 +84,7 @@ import app.switchboard.mobile.platform.google.GoogleAccountPresentation
 import app.switchboard.mobile.platform.google.GoogleCredentialImportResult
 import app.switchboard.mobile.platform.google.GoogleSignOutResult
 import app.switchboard.mobile.ui.browse.BrowseLoadState
+import app.switchboard.mobile.ui.browse.BrowseParityDecisions
 import app.switchboard.mobile.ui.browse.BrowseConversationRecord
 import app.switchboard.mobile.ui.browse.BrowseProjectRecord
 import app.switchboard.mobile.ui.browse.BrowseRequest
@@ -1598,11 +1599,15 @@ private fun ConnectedThreadRoute(
         if (woke) snoozeStore.markWokeSeen(lease.client, route.threadId)
     }
     val phoneLiveRun by runtime.phoneLiveRun.collectAsState()
+    // The route's title is the one the list was opened with. A chat started here
+    // is named by the backend as it accepts the first turn, which arrives after.
+    val liveActivity by remember(runtime, lease.scope) { runtime.browseActivity(lease.scope) }.collectAsState()
+    val shownTitle = BrowseParityDecisions.conversationTitle(route.title, liveActivity[route.threadId]?.title)
     CompositionLocalProvider(LocalHtmlLive provides htmlLive, LocalPhoneLiveRun provides phoneLiveRun) {
         ThreadSessionScreen(
             coordinator = coordinator,
             threadId = route.threadId,
-            title = route.title,
+            title = shownTitle,
             backendLabel = route.connectionLabel,
             onBack = onBack,
             onImagesSelected = { sources -> runtime.addComposerImages(composerKey, sources, uploader) },

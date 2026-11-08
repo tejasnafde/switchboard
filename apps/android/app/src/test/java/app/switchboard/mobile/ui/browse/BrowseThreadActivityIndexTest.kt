@@ -204,6 +204,33 @@ class BrowseThreadActivityIndexTest {
         assertEquals("idle", index.state(scope).value.getValue("thread").status)
     }
 
+    @Test
+    fun acceptedTurnCarriesTheTitleTheBackendGaveTheChat() {
+        val index = BrowseThreadActivityIndex()
+
+        index.onEvent(scope, event("user.message", "conversationTitle" to JsonString("Fix the sync jitter")))
+        assertEquals("Fix the sync jitter", index.state(scope).value.getValue("thread").title)
+
+        // Later turns report no title: the chat keeps the one it was given.
+        index.onEvent(scope, event("user.message"))
+        assertEquals("Fix the sync jitter", index.state(scope).value.getValue("thread").title)
+
+        index.onEvent(scope, event("user.message", "conversationTitle" to JsonString("  ")))
+        assertEquals("Fix the sync jitter", index.state(scope).value.getValue("thread").title)
+    }
+
+    @Test
+    fun aListedTitleWinsOverTheOneAnAcceptedTurnReported() {
+        assertEquals(
+            "Fix the sync jitter",
+            BrowseParityDecisions.conversationTitle("New conversation", "Fix the sync jitter"),
+        )
+        assertEquals("Fix the sync jitter", BrowseParityDecisions.conversationTitle("  ", "Fix the sync jitter"))
+        // A rename always comes after the one title the backend reports.
+        assertEquals("Sync work", BrowseParityDecisions.conversationTitle("Sync work", "Fix the sync jitter"))
+        assertEquals("New conversation", BrowseParityDecisions.conversationTitle("New conversation", null))
+    }
+
     private fun event(
         type: String,
         vararg fields: Pair<String, app.switchboard.mobile.protocol.JsonValue>,

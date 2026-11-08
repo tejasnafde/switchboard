@@ -187,6 +187,25 @@ describe('user.message echo', () => {
     expect(users).toHaveLength(1)
   })
 
+  it('keeps the title the backend reported with the accepted turn', () => {
+    const origin = 'm-456'
+    useChatStore.getState().addUserMessage(KEY, 'hello', undefined, echoMessageId(origin))
+    useChatStore.getState().ingestNow('c1', {
+      type: 'user.message',
+      threadId: 't1',
+      text: 'hello',
+      origin,
+      at: 3,
+      conversationTitle: 'Fix the sync jitter',
+    })
+    expect(useChatStore.getState().threads[KEY].title).toBe('Fix the sync jitter')
+  })
+
+  it('keeps no title when the turn reports none', () => {
+    useChatStore.getState().ingestNow('c1', { type: 'user.message', threadId: 't1', text: 'hello', at: 4 })
+    expect(useChatStore.getState().threads[KEY].title).toBeUndefined()
+  })
+
   it('shows the backend handoff marker before the turn, once, for its own send too', () => {
     const origin = 'm-789'
     useChatStore.getState().addUserMessage(KEY, 'next', undefined, echoMessageId(origin))

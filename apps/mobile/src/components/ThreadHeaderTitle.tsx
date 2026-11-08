@@ -5,6 +5,7 @@
  */
 import React, { memo } from 'react'
 import { Pressable, StyleSheet, Text } from 'react-native'
+import { shownConversationTitle } from '@shared/auto-title'
 import { chat, colors, fonts, type } from '../theme'
 import { emptyThread, useChatStore } from '../stores/chat'
 import { threadSubtitle } from '../lib/thread-chrome'
@@ -24,6 +25,9 @@ export const ThreadHeaderTitle = memo(function ThreadHeaderTitle({
   onPress: () => void
 }) {
   const thread = useChatStore((s) => s.threads[key]) ?? emptyThread()
+  // The route's title is the one the list was opened with. A chat the phone has
+  // just started is still the placeholder there; the backend named it on the turn.
+  const shown = shownConversationTitle(title, thread.title)
   const subtitle = threadSubtitle({
     status: thread.status,
     cached: thread.cached,
@@ -34,13 +38,13 @@ export const ThreadHeaderTitle = memo(function ThreadHeaderTitle({
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${title}, ${subtitle}`}
+      accessibilityLabel={`${shown}, ${subtitle}`}
       accessibilityHint={usageOpen ? 'Hides usage' : 'Shows usage'}
       testID="thread-title"
       style={styles.wrap}
     >
       <Text style={styles.title} numberOfLines={1}>
-        {title}
+        {shown}
       </Text>
       <Text style={styles.subtitle} numberOfLines={1}>
         {subtitle}

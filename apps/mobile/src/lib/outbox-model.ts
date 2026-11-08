@@ -39,7 +39,8 @@ export interface QueuedMessage {
   pendingHandoff?: boolean
   /** Unconfirmed delivery is retained without presenting the bubble as sent. */
   deliveryState?: 'ambiguous'
-  /** Generated from the first visible turn, applied only after acceptance. */
+  /** Generated from the first visible turn and sent with it as `autoTitleText`.
+   *  The backend decides whether to use it; this phone never writes the title. */
   titleCandidate?: string
   /** Queued by the user for after the running turn, instead of steering it. */
   whenIdle?: boolean

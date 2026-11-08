@@ -753,6 +753,38 @@ class HomePresentationTest {
         raw = JsonObject(linkedMapOf()),
     )
 
+    @Test
+    fun `a chat the backend has just titled shows that title before the next list read`() {
+        val rows = HomePresenter.recents(
+            machines = listOf(
+                machine(
+                    id = "mac",
+                    projects = listOf(project("/repo", summary("new", startedAt = 100, title = "New conversation"))),
+                    activity = mapOf("new" to BrowseThreadActivity(status = null, unread = 0, title = "Fix the sync jitter")),
+                ),
+            ),
+            limit = 5,
+        )
+
+        assertEquals("Fix the sync jitter", rows.items.single().title)
+    }
+
+    @Test
+    fun `a named chat keeps its listed title, so a rename is not undone`() {
+        val rows = HomePresenter.recents(
+            machines = listOf(
+                machine(
+                    id = "mac",
+                    projects = listOf(project("/repo", summary("named", startedAt = 100, title = "Sync work"))),
+                    activity = mapOf("named" to BrowseThreadActivity(status = null, unread = 0, title = "Fix the sync jitter")),
+                ),
+            ),
+            limit = 5,
+        )
+
+        assertEquals("Sync work", rows.items.single().title)
+    }
+
     private fun summary(
         id: String,
         startedAt: Long,
@@ -761,10 +793,11 @@ class HomePresentationTest {
         settledAt: Long? = null,
         snooze: ChatSnooze.State = ChatSnooze.State.None,
         parentId: String? = null,
+        title: String = "Title $id",
     ) = SessionSummary(
         id = id,
         source = "codex",
-        title = "Title $id",
+        title = title,
         startedAt = startedAt,
         messageCount = 1,
         filePath = "/tmp/$id.jsonl",
