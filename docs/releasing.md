@@ -173,6 +173,16 @@ anything in the native project (a module, a permission, an Info.plist key in
   App Store Connect held nothing. The dispatch now refuses a released marketing
   version before it spends a build number, and confirms after a real submission
   that Apple lists a newer build of the train.
+- **Raising `expo.version` cuts the OTA lane until the new binary is
+  installed.** `expo.version` is part of the fingerprint `runtimeVersion`:
+  `@expo/fingerprint` strips it only under the `ExpoConfigVersions` source
+  skip, and expo-updates does not ask for that skip. So the bump re-targets
+  every later OTA at a binary nobody has yet, and `mobile-ota.yml` keeps
+  publishing updates that reach no phone until the matching TestFlight or App
+  Store build is out. Plan the bump and the binary together: raise the version,
+  dispatch the build, then publish main's OTA again for the new runtime. The
+  advisory **iOS compatibility** check on the pull request reports the change
+  as "new iOS binary required" with `expoConfig` among its inputs.
 
 ### TestFlight dispatch
 

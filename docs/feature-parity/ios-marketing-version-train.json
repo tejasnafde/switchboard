@@ -10,7 +10,10 @@
     },
     "reactNativeIos": {
       "status": "implemented",
-      "evidence": ["apps/mobile/app.json", "apps/mobile/AGENTS.md"]
+      "evidence": [
+        "apps/mobile/app.json",
+        "apps/mobile/AGENTS.md"
+      ]
     },
     "nativeAndroid": {
       "status": "not_applicable",
@@ -31,7 +34,8 @@
         "scripts/ios-release.mjs",
         "tests/unit/ios-release.test.ts",
         "docs/releasing.md",
-        "apps/mobile/app.json"
+        "apps/mobile/app.json",
+        "apps/mobile/AGENTS.md"
       ]
     }
   },
@@ -39,13 +43,15 @@
     "automated": [
       "npx vitest run --maxWorkers=2 passed, including tests/unit/ios-release.test.ts, which pins that a released marketing version is refused, that a version still in preparation and one Apple has never seen are allowed, that uploads are ordered by instant rather than by the text Apple sends, that only an upload newer than the pre-submission one counts, that the wait gives up rather than reporting success, and that the App Store Connect token is key-bound and refuses an incomplete credential set.",
       "npm run typecheck passed for both the main and renderer projects.",
-      "The cause was read from Apple, not inferred: xcrun altool --validate-app on the build 9 IPA answered 409 STATE_ERROR.VALIDATION_ERROR with \"Invalid Pre-Release Train. The train version '0.4.2' is closed for new build submissions\", and GET /v1/apps/6824965919/appStoreVersions reports 0.4.2 as READY_FOR_SALE with build 8 attached. GET /v1/builds lists no build 9 at all."
+      "The cause was read from Apple, not inferred: xcrun altool --validate-app on the build 9 IPA answered 409 STATE_ERROR.VALIDATION_ERROR with \"Invalid Pre-Release Train. The train version '0.4.2' is closed for new build submissions\", and GET /v1/apps/6824965919/appStoreVersions reports 0.4.2 as READY_FOR_SALE with build 8 attached. GET /v1/builds lists no build 9 at all.",
+      "The App Store Connect reads were smoke-tested against live Apple from this branch: `train` passes on 0.4.3, refuses a 0.4.2 fixture (Apple answers appVersionState READY_FOR_DISTRIBUTION, which is why both state attributes are read), and `confirm` finds the real build 8 in the 0.4.2 train through the filtered query."
     ],
     "hardware": [],
     "notExercised": [
       "The closed-train refusal has not fired in CI: the version is raised in the same change, so the next dispatch reads an open 0.4.3 train. Its decision is covered by unit tests only.",
       "The post-submission wait is exercised by unit tests with an injected clock. Its real timing against Apple is unproven beyond the observation that build 8 appeared about a minute after EAS reported its submission finished.",
-      "No iPhone ran a 0.4.3 build in this change. The TestFlight build is a separate dispatch."
+      "No iPhone ran a 0.4.3 build in this change. The TestFlight build is a separate dispatch.",
+      "Raising expo.version re-targets the OTA lane, because the marketing version is part of the fingerprint runtimeVersion: expo-updates asks for no ExpoConfigVersions source skip, so @expo/fingerprint hashes it. Every OTA published from main after this merge reaches no installed phone until build 10 is out, and the orphaned update already published for runtime 52808e8b is replaced by one for build 10's runtime. Nothing that works today stops working, because the App Store build (runtime de3d14e8) was already outside main's runtime before this change. This was not measured by running fingerprint on both revisions; it is read from the installed @expo/fingerprint and expo-updates sources and from the advisory iOS compatibility check on the pull request."
     ]
   }
 }

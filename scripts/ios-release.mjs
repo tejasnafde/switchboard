@@ -65,22 +65,35 @@ const ASC_BASE_URL = 'https://api.appstoreconnect.apple.com'
  * delivery. EAS Submit reported FINISHED for such a refusal on 2026-11-08, so
  * the lane looked green while Apple held no build at all. Read the train before
  * a build number is spent.
+ *
+ * Apple is moving appStoreState to appVersionState and the two spell a released
+ * version differently, so both are read. A row with neither is a shape this
+ * script cannot judge, and it refuses rather than passing a train it did not
+ * actually check.
  */
-const RELEASED_APP_STORE_STATES = [
+const RELEASED_VERSION_STATES = [
   'READY_FOR_SALE',
+  'READY_FOR_DISTRIBUTION',
   'REPLACED_WITH_NEW_VERSION',
   'REMOVED_FROM_SALE',
   'DEVELOPER_REMOVED_FROM_SALE',
 ]
 
 export function closedTrainReason(marketingVersion, appStoreVersions) {
-  const released = appStoreVersions.find(
-    (version) =>
-      version?.attributes?.versionString === marketingVersion &&
-      RELEASED_APP_STORE_STATES.includes(version?.attributes?.appStoreState),
+  const rows = appStoreVersions.filter((version) => version.attributes?.versionString === marketingVersion)
+  const unreadable = rows.find((version) => !version.attributes?.appVersionState && !version.attributes?.appStoreState)
+  if (unreadable)
+    throw new Error(
+      `App Store Connect reported version ${marketingVersion} with no state attribute, so whether Apple still accepts builds of it could not be read. Check the version in App Store Connect before dispatching again.`,
+    )
+  const released = rows.find((version) =>
+    [version.attributes.appVersionState, version.attributes.appStoreState].some(
+      (state) => state && RELEASED_VERSION_STATES.includes(state),
+    ),
   )
   if (!released) return null
-  return `App Store version ${marketingVersion} is ${released.attributes.appStoreState}, so Apple has closed that pre-release train and refuses every further build of it. Raise expo.version in apps/mobile/app.json.`
+  const state = released.attributes.appVersionState ?? released.attributes.appStoreState
+  return `App Store version ${marketingVersion} is ${state}, so Apple has closed that pre-release train and refuses every further build of it. Raise expo.version in apps/mobile/app.json.`
 }
 
 /**
@@ -88,11 +101,12 @@ export function closedTrainReason(marketingVersion, appStoreVersions) {
  * rather than by text.
  */
 export function newestUploadedDate(builds) {
-  const dates = builds
-    .map((build) => build?.attributes?.uploadedDate)
-    .filter((date) => typeof date === 'string' && Number.isFinite(Date.parse(date)))
-    .sort((left, right) => Date.parse(left) - Date.parse(right))
-  return dates.at(-1) ?? ''
+  let newest = ''
+  for (const build of builds) {
+    const uploaded = build.attributes?.uploadedDate
+    if (uploaded && (!newest || Date.parse(uploaded) > Date.parse(newest))) newest = uploaded
+  }
+  return newest
 }
 
 export function acceptedNewBuild(before, after) {
@@ -103,21 +117,33 @@ export function acceptedNewBuild(before, after) {
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
 
 /**
- * Apple listed build 8 about a minute after EAS reported the submission
- * finished, so a single read right after submit proves nothing.
+ * Apple listed build 8 about a minute after EAS reported its submission
+ * finished, so a single read right after submit proves nothing, and a read that
+ * throws is Apple being unavailable rather than Apple holding no build. The
+ * caller gets the last read error so a failure can say which of the two it saw.
  */
-export async function waitForAcceptedBuild(before, readNewest, { attempts = 24, wait = sleep } = {}) {
+export async function waitForAcceptedBuild(before, readNewest, { attempts = 45, wait = sleep } = {}) {
+  let lastError = null
   for (let attempt = 0; attempt < attempts; attempt += 1) {
-    const newest = await readNewest()
-    if (acceptedNewBuild(before, newest)) return newest
+    try {
+      const newest = await readNewest()
+      lastError = null
+      if (acceptedNewBuild(before, newest)) return { uploadedDate: newest, lastError }
+    } catch (error) {
+      lastError = error
+    }
     if (attempt < attempts - 1) await wait(20_000)
   }
-  return ''
+  return { uploadedDate: '', lastError }
+}
+
+function assertAscCredentials(env) {
+  if (!env.ASC_API_KEY_PATH || !env.ASC_API_KEY_ID || !env.ASC_API_KEY_ISSUER_ID)
+    throw new Error('ASC submit credentials are incomplete')
 }
 
 export function appStoreConnectJwt(env, readKey, now = Date.now()) {
-  if (!env.ASC_API_KEY_PATH || !env.ASC_API_KEY_ID || !env.ASC_API_KEY_ISSUER_ID)
-    throw new Error('ASC submit credentials are incomplete')
+  assertAscCredentials(env)
   const issued = Math.floor(now / 1000)
   const encode = (value) => Buffer.from(JSON.stringify(value)).toString('base64url')
   const head = encode({ alg: 'ES256', kid: env.ASC_API_KEY_ID, typ: 'JWT' })
@@ -128,23 +154,43 @@ export function appStoreConnectJwt(env, readKey, now = Date.now()) {
   return `${head}.${body}.${signature}`
 }
 
-async function ascGet(path, token) {
+/**
+ * A token per request, because the confirm poll outlives any one of them.
+ */
+async function ascGet(path, env) {
+  const token = appStoreConnectJwt(env, (keyPath) => readFileSync(keyPath, 'utf8'))
   const response = await fetch(`${ASC_BASE_URL}${path}`, { headers: { authorization: `Bearer ${token}` } })
   if (!response.ok) throw new Error(`App Store Connect answered ${response.status} for ${path}`)
-  return response.json()
+  return (await response.json()).data ?? []
 }
 
+/**
+ * Both reads name the exact rows they want. An unfiltered page would put the
+ * answer behind Apple's paging, where a miss reads the same as an open train.
+ */
 function ascClient(env) {
-  const token = appStoreConnectJwt(env, (path) => readFileSync(path, 'utf8'))
+  assertAscCredentials(env)
+  const query = (pairs) =>
+    pairs.map(([key, value]) => `${encodeURIComponent(key)}=${encodeURIComponent(value)}`).join('&')
   return {
-    appStoreVersions: async () => (await ascGet(`/v1/apps/${ASC_APP_ID}/appStoreVersions?limit=20`, token)).data ?? [],
-    trainBuilds: async (marketingVersion) =>
-      (
-        await ascGet(
-          `/v1/builds?filter%5Bapp%5D=${ASC_APP_ID}&filter%5BpreReleaseVersion.version%5D=${encodeURIComponent(marketingVersion)}&sort=-uploadedDate&limit=20`,
-          token,
-        )
-      ).data ?? [],
+    appStoreVersions: (marketingVersion) =>
+      ascGet(
+        `/v1/apps/${ASC_APP_ID}/appStoreVersions?${query([
+          ['filter[versionString]', marketingVersion],
+          ['filter[platform]', 'IOS'],
+          ['limit', '20'],
+        ])}`,
+        env,
+      ),
+    trainBuilds: (marketingVersion) =>
+      ascGet(
+        `/v1/builds?${query([
+          ['filter[app]', ASC_APP_ID],
+          ['filter[preReleaseVersion.version]', marketingVersion],
+          ['limit', '200'],
+        ])}`,
+        env,
+      ),
   }
 }
 
@@ -172,7 +218,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     const marketingVersion = JSON.parse(readFileSync(resolve(cwd, 'app.json'), 'utf8')).expo.version
     const asc = ascClient(process.env)
     if (mode === 'train') {
-      const reason = closedTrainReason(marketingVersion, await asc.appStoreVersions())
+      const reason = closedTrainReason(marketingVersion, await asc.appStoreVersions(marketingVersion))
       if (reason) throw new Error(reason)
       appendFileSync(
         process.env.GITHUB_OUTPUT,
@@ -180,16 +226,16 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       )
     } else {
       const before = process.env.UPLOADED_BEFORE ?? ''
-      const after = await waitForAcceptedBuild(before, async () =>
+      const { uploadedDate, lastError } = await waitForAcceptedBuild(before, async () =>
         newestUploadedDate(await asc.trainBuilds(marketingVersion)),
       )
-      if (!after)
+      if (!uploadedDate)
         throw new Error(
-          `App Store Connect holds no new ${marketingVersion} build after the submission. EAS reporting a finished submission does not mean Apple accepted the upload; read the EAS submission and the Apple delivery before retrying.`,
+          `App Store Connect still lists no ${marketingVersion} build newer than the one the train held before this submission. The submission was made and its build number is spent, so do not dispatch again blind: Apple either refused the delivery, which EAS still reports as a finished submission, or has not listed the build yet.${lastError ? ` The last read of App Store Connect failed: ${lastError.message}` : ''}`,
         )
       appendFileSync(
         process.env.GITHUB_STEP_SUMMARY,
-        `App Store Connect accepted a ${marketingVersion} build at ${after}.\n`,
+        `App Store Connect accepted a ${marketingVersion} build at ${uploadedDate}.\n`,
       )
     }
   } else if (mode === 'build') {

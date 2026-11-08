@@ -137,15 +137,27 @@ describe('TestFlight dispatch', () => {
 })
 
 describe('App Store version train', () => {
-  const version = (versionString: string, appStoreState: string) => ({ attributes: { versionString, appStoreState } })
+  const version = (versionString: string, state: Record<string, string>) => ({
+    attributes: { versionString, ...state },
+  })
 
-  it('refuses a marketing version Apple has already released', () => {
-    expect(closedTrainReason('0.4.2', [version('0.4.2', 'READY_FOR_SALE')])).toContain('closed that pre-release train')
+  it('refuses a marketing version Apple has already released, under either state attribute', () => {
+    expect(closedTrainReason('0.4.2', [version('0.4.2', { appStoreState: 'READY_FOR_SALE' })])).toContain(
+      'closed that pre-release train',
+    )
+    expect(closedTrainReason('0.4.2', [version('0.4.2', { appVersionState: 'READY_FOR_DISTRIBUTION' })])).toContain(
+      'closed that pre-release train',
+    )
   })
 
   it('allows a marketing version that is still in preparation, and one Apple has never seen', () => {
-    expect(closedTrainReason('0.4.3', [version('0.4.3', 'PREPARE_FOR_SUBMISSION')])).toBeNull()
-    expect(closedTrainReason('0.4.3', [version('0.4.2', 'READY_FOR_SALE')])).toBeNull()
+    expect(closedTrainReason('0.4.3', [version('0.4.3', { appVersionState: 'PREPARE_FOR_SUBMISSION' })])).toBeNull()
+    expect(closedTrainReason('0.4.3', [version('0.4.2', { appStoreState: 'READY_FOR_SALE' })])).toBeNull()
+    expect(closedTrainReason('0.4.3', [])).toBeNull()
+  })
+
+  it('refuses rather than passing a version whose state it cannot read', () => {
+    expect(() => closedTrainReason('0.4.3', [version('0.4.3', {})])).toThrow('no state attribute')
   })
 
   it('orders uploads by instant, not by the text Apple sends', () => {
@@ -156,6 +168,7 @@ describe('App Store version train', () => {
         { attributes: {} },
       ]),
     ).toBe('2026-11-05T23:23:58-08:00')
+    expect(newestUploadedDate([])).toBe('')
   })
 
   it('counts only an upload newer than the one the train held before the submission', () => {
@@ -169,16 +182,41 @@ describe('App Store version train', () => {
     const waits: number[] = []
     const wait = async (ms: number) => void waits.push(ms)
     let reads = 0
-    const late = await waitForAcceptedBuild(
-      '2026-11-06T07:23:58Z',
-      async () => (++reads < 3 ? '2026-11-06T07:23:58Z' : '2026-11-08T09:02:00Z'),
-      { attempts: 4, wait },
-    )
-    expect(late).toBe('2026-11-08T09:02:00Z')
+    expect(
+      await waitForAcceptedBuild(
+        '2026-11-06T07:23:58Z',
+        async () => (++reads < 3 ? '2026-11-06T07:23:58Z' : '2026-11-08T09:02:00Z'),
+        { attempts: 4, wait },
+      ),
+    ).toEqual({ uploadedDate: '2026-11-08T09:02:00Z', lastError: null })
     expect(waits).toEqual([20_000, 20_000])
     expect(
       await waitForAcceptedBuild('2026-11-06T07:23:58Z', async () => '2026-11-06T07:23:58Z', { attempts: 2, wait }),
-    ).toBe('')
+    ).toEqual({ uploadedDate: '', lastError: null })
+  })
+
+  it('treats a failed read as Apple being unavailable, and reports the last one that failed', async () => {
+    const wait = async () => {}
+    let reads = 0
+    expect(
+      await waitForAcceptedBuild(
+        '2026-11-06T07:23:58Z',
+        async () => {
+          if (++reads < 3) throw new Error('503')
+          return '2026-11-08T09:02:00Z'
+        },
+        { attempts: 4, wait },
+      ),
+    ).toEqual({ uploadedDate: '2026-11-08T09:02:00Z', lastError: null })
+    const givenUp = await waitForAcceptedBuild(
+      '',
+      async () => {
+        throw new Error('503')
+      },
+      { attempts: 2, wait },
+    )
+    expect(givenUp.uploadedDate).toBe('')
+    expect((givenUp.lastError as Error).message).toBe('503')
   })
 
   it('signs a key-bound App Store Connect token and refuses an incomplete credential set', () => {

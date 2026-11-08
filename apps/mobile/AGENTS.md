@@ -21,7 +21,14 @@ remember anything. `appVersion` pinned to the version *string*, so adding a
 native module without bumping `version` shipped a bundle to an APK that lacked
 it. `.fingerprintignore` keeps generated (`/android`, `/ios`) and test-only
 paths out of the hash. Switching policy re-targets every future update, so
-APKs built before the switch need replacing once.
+APKs built before the switch need replacing once. **`expo.version` is in that
+hash too** (expo-updates asks for no `ExpoConfigVersions` source skip), so
+raising the marketing version is a native-level change: every later OTA goes
+to a runtime no installed binary has, and the OTA lane is dead until the new
+build ships. Raise it only together with a new iOS build, and publish main's
+OTA again for that build's runtime. Apple forces the bump as soon as a version
+is on sale, because it closes that version's pre-release train
+(`docs/releasing.md`, iOS App Store build).
 
 **Historical: Expo Android release builds.** This app no longer ships on
 Android, so the notes on verifying an Expo Android release build (cleartext
