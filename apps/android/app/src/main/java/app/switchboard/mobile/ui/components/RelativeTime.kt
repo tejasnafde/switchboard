@@ -1,7 +1,11 @@
 package app.switchboard.mobile.ui.components
 
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.produceState
 import java.text.DateFormat
 import java.util.Date
+import kotlinx.coroutines.delay
 
 /**
  * How long ago, short enough for the end of a chat row: "now", "5m", "3h",
@@ -19,4 +23,16 @@ fun relativeTime(at: Long, now: Long = System.currentTimeMillis()): String {
         elapsed < 604_800_000 -> "${elapsed / 86_400_000}d"
         else -> DateFormat.getDateInstance(DateFormat.SHORT).format(Date(atMs))
     }
+}
+
+/** A clock a list reads, so a relative time does not freeze at its first draw. */
+@Composable
+fun rememberNow(): Long {
+    val now by produceState(System.currentTimeMillis()) {
+        while (true) {
+            delay(30_000)
+            value = System.currentTimeMillis()
+        }
+    }
+    return now
 }

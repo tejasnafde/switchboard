@@ -48,19 +48,24 @@ object BrowseParityDecisions {
             project.path.contains(needle, ignoreCase = true)
     }
 
-    fun showConversationSearch(rows: List<BrowseConversationRow>, query: String): Boolean =
-        rows.size > 8 || query.isNotBlank()
+    /** Counts every chat, a nested child included: the list is long for the user either way. */
+    fun showConversationSearch(content: BrowseConversationsPresentation.Content, query: String): Boolean =
+        content.searchable.size > 8 || query.isNotBlank()
 
     /**
-     * A blank query keeps the nested list; a search ranks every chat flat
-     * (`ChatSearch`), children included, so a child is found by its own title.
+     * A blank query keeps the nested list; a search ranks every chat on its own
+     * (`ChatSearch`), children included, so a child is found by its own title
+     * and with its own state.
      */
-    fun searchConversations(rows: List<BrowseConversationRow>, projectName: String, query: String): List<BrowseConversationRow> =
+    fun searchConversations(
+        content: BrowseConversationsPresentation.Content,
+        projectName: String,
+        query: String,
+    ): List<BrowseConversationRow> =
         if (query.isBlank()) {
-            rows
+            content.rows
         } else {
-            val flat = rows.flatMap { listOf(it.copy(children = emptyList())) + it.children }
-            ChatSearch.rank(flat, query) { ChatSearch.Item(it.title, projectName, it.updatedAt) }
+            ChatSearch.rank(content.searchable, query) { ChatSearch.Item(it.title, projectName, it.updatedAt) }
         }
 
     fun sections(

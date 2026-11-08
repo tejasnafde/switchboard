@@ -46,7 +46,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -76,6 +75,7 @@ import app.switchboard.mobile.ui.components.InlineStatusProgress
 import app.switchboard.mobile.ui.components.SectionLabel
 import app.switchboard.mobile.ui.components.StatusTone
 import app.switchboard.mobile.ui.components.relativeTime
+import app.switchboard.mobile.ui.components.rememberNow
 import app.switchboard.mobile.ui.components.UnreadBadge
 import app.switchboard.mobile.domain.connection.ConnectionSecurity
 import app.switchboard.mobile.ui.connections.CertificateChangedSheet
@@ -92,7 +92,6 @@ import app.switchboard.mobile.ui.theme.GeistMono
 import app.switchboard.mobile.ui.theme.Red
 import app.switchboard.mobile.ui.theme.TextDim
 import kotlin.math.roundToInt
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -607,18 +606,6 @@ private fun HomeStatusMark(status: HomeRecentStatus) {
             modifier = Modifier.padding(start = 6.dp),
         )
     }
-}
-
-/** A clock the rows read, so a relative time does not freeze at its first draw. */
-@Composable
-private fun rememberNow(): Long {
-    val now by produceState(System.currentTimeMillis()) {
-        while (true) {
-            delay(30_000)
-            value = System.currentTimeMillis()
-        }
-    }
-    return now
 }
 
 /** A settle's notice with Undo, above the Recents rows. */

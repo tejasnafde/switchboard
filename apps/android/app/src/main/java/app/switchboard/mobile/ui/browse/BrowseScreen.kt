@@ -84,6 +84,7 @@ import app.switchboard.mobile.ui.components.StatusTone
 import app.switchboard.mobile.ui.components.SwitchboardEmptyState
 import app.switchboard.mobile.ui.components.UnreadBadge
 import app.switchboard.mobile.ui.components.relativeTime
+import app.switchboard.mobile.ui.components.rememberNow
 
 @Composable
 fun BrowseScreen(
@@ -329,7 +330,7 @@ private fun ConversationsSurface(
             // A parent is folded, unless one of its children waits for the user; a tap wins after that.
             val childrenOpen = remember { mutableStateMapOf<String, Boolean>() }
             val visible = remember(presentation.rows, projectName, query) {
-                BrowseParityDecisions.searchConversations(presentation.rows, projectName, query)
+                BrowseParityDecisions.searchConversations(presentation, projectName, query)
             }
             PullToRefreshBox(
                 isRefreshing = presentation.status.showProgress,
@@ -341,7 +342,7 @@ private fun ConversationsSurface(
                     contentPadding = PaddingValues(bottom = 24.dp),
                 ) {
                     item { BrowseStatusRow(presentation.status, onRetry) }
-                    if (BrowseParityDecisions.showConversationSearch(presentation.rows, query)) {
+                    if (BrowseParityDecisions.showConversationSearch(presentation, query)) {
                         item {
                             BrowseSearchField(
                                 value = query,
@@ -406,7 +407,12 @@ private fun ConversationGroupHeader(group: BrowseConversationGroup) {
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         SectionLabel(group.key.label)
-        Text(group.rows.size.toString(), color = TextDim, style = MaterialTheme.typography.labelSmall)
+        // Children count too: an open family draws more rows than the list holds.
+        Text(
+            group.rows.sumOf { 1 + it.children.size }.toString(),
+            color = TextDim,
+            style = MaterialTheme.typography.labelSmall,
+        )
     }
 }
 
@@ -508,7 +514,7 @@ private fun ConversationRow(
                 }
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        relativeTime(row.updatedAt),
+                        relativeTime(row.updatedAt, rememberNow()),
                         color = TextDim,
                         style = MaterialTheme.typography.labelSmall,
                     )
@@ -588,7 +594,7 @@ private fun ConversationChildRow(row: BrowseConversationRow, onClick: () -> Unit
         headlineContent = { Text(row.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         leadingContent = { ActivityDot(BrowseVisualPolicy.activityTone(row.status, row.unread, row.attention)) },
         trailingContent = {
-            Text(relativeTime(row.updatedAt), color = TextDim, style = MaterialTheme.typography.labelSmall)
+            Text(relativeTime(row.updatedAt, rememberNow()), color = TextDim, style = MaterialTheme.typography.labelSmall)
         },
         colors = ListItemDefaults.colors(containerColor = Surface),
         modifier = Modifier
@@ -775,5 +781,3 @@ private fun FullPageFailure(message: String, onRetry: () -> Unit) {
         )
     }
 }
-
-

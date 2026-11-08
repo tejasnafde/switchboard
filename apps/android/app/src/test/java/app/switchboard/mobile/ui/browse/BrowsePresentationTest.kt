@@ -139,7 +139,7 @@ class BrowsePresentationTest {
         assertTrue(hub.childNeedsYou)
         assertEquals(30, hub.updatedAt)
         // A search finds the child on its own.
-        assertEquals(listOf("child"), BrowseParityDecisions.searchConversations(content.rows, "Proj", "child").map { it.id })
+        assertEquals(listOf("child"), BrowseParityDecisions.searchConversations(content, "Proj", "child").map { it.id })
     }
 
     @Test

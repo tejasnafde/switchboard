@@ -163,7 +163,10 @@ sealed interface BrowseConversationsPresentation {
     data object Empty : BrowseConversationsPresentation
     data class Failure(val message: String) : BrowseConversationsPresentation
     data class Content(
+        /** One row per top-level chat, each carrying its open children. */
         val rows: List<BrowseConversationRow>,
+        /** Every chat on its own, with its own state: what a search ranks. */
+        val searchable: List<BrowseConversationRow>,
         val status: BrowseStatus,
     ) : BrowseConversationsPresentation
 }
@@ -241,7 +244,6 @@ object BrowsePresenter {
                 is BrowseLoadState.Failed -> BrowseConversationsPresentation.Failure(state.message)
             }
         }
-        val sorted = BrowseDecisions.sortConversations(visible.map { it.conversation })
         fun row(conversation: Conversation) = BrowseConversationRow(
             conversation = conversation,
             id = conversation.id,
@@ -256,13 +258,15 @@ object BrowsePresenter {
             preview = activity[conversation.id]?.preview ?: conversation.statusLine,
             attention = activity[conversation.id]?.attention ?: BrowseThreadAttention.Unknown,
         )
+        val flat = BrowseDecisions.sortConversations(visible.map { it.conversation }).map(::row)
         // An open child is reached through its parent, as Home and the desktop sidebar reach it.
-        val nested = HubChildren.nest(sorted, Conversation::id, Conversation::hubParentId)
-            .map { (parent, children) -> withChildren(row(parent), children.map(::row)) }
+        val nested = HubChildren.nest(flat, BrowseConversationRow::id) { it.conversation.hubParentId }
+            .map { (parent, children) -> withChildren(parent, children) }
             // A parent takes the newest activity in its family, so the order is read again.
             .sortedByDescending(BrowseConversationRow::updatedAt)
         return BrowseConversationsPresentation.Content(
             rows = nested,
+            searchable = flat,
             status = status(state, "conversations", visible.size),
         )
     }
