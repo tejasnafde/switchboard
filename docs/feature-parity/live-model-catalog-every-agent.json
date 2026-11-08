@@ -18,8 +18,7 @@
       "status": "implemented",
       "evidence": [
         "apps/mobile/src/screens/NewSessionScreen.tsx",
-        "apps/mobile/src/lib/api.ts",
-        "src/shared/models.ts"
+        "apps/mobile/src/lib/api.ts"
       ]
     },
     "nativeAndroid": {
