@@ -7,27 +7,23 @@ import React, { memo } from 'react'
 import { Pressable, StyleSheet, Text } from 'react-native'
 import { chat, colors, fonts, type } from '../theme'
 import { emptyThread, useChatStore } from '../stores/chat'
-import { threadHeaderTitle, threadSubtitle } from '../lib/thread-chrome'
+import { threadSubtitle } from '../lib/thread-chrome'
 
 export const ThreadHeaderTitle = memo(function ThreadHeaderTitle({
   threadKey: key,
   title,
-  openedAt,
   provider,
   usageOpen,
   onPress,
 }: {
   threadKey: string
   title: string
-  /** When the chat screen opened, so a title reported after it wins (`threadHeaderTitle`). */
-  openedAt: number
   /** The screen's provider, for a thread whose session has not reported one yet. */
   provider?: string
   usageOpen: boolean
   onPress: () => void
 }) {
   const thread = useChatStore((s) => s.threads[key]) ?? emptyThread()
-  const shown = threadHeaderTitle({ opened: title, live: thread.title, liveAt: thread.titleAt, openedAt })
   const subtitle = threadSubtitle({
     status: thread.status,
     cached: thread.cached,
@@ -38,13 +34,13 @@ export const ThreadHeaderTitle = memo(function ThreadHeaderTitle({
     <Pressable
       onPress={onPress}
       accessibilityRole="button"
-      accessibilityLabel={`${shown}, ${subtitle}`}
+      accessibilityLabel={`${title}, ${subtitle}`}
       accessibilityHint={usageOpen ? 'Hides usage' : 'Shows usage'}
       testID="thread-title"
       style={styles.wrap}
     >
       <Text style={styles.title} numberOfLines={1}>
-        {shown}
+        {title}
       </Text>
       <Text style={styles.subtitle} numberOfLines={1}>
         {subtitle}

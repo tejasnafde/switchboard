@@ -19,10 +19,6 @@ data class BrowseThreadActivity(
     val attention: BrowseThreadAttention = BrowseThreadAttention.Unknown,
     /** The current turn's digest, else its plain-text preview (`TurnPreview`). */
     val preview: String? = null,
-    /** The chat's title as the last accepted turn reported it. */
-    val title: String? = null,
-    /** When this phone received [title], by its own clock (`ThreadChromePolicy.title`). */
-    val titleAt: Long? = null,
 )
 
 data class BrowseProjectActivity(

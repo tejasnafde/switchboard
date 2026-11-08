@@ -204,28 +204,6 @@ class BrowseThreadActivityIndexTest {
         assertEquals("idle", index.state(scope).value.getValue("thread").status)
     }
 
-    @Test
-    fun anAcceptedTurnCarriesTheChatsTitleAndWhenItArrived() {
-        var now = 100L
-        val index = BrowseThreadActivityIndex { now }
-
-        index.onEvent(scope, event("user.message", "conversationTitle" to JsonString("Fix the sync jitter")))
-        assertEquals("Fix the sync jitter", index.state(scope).value.getValue("thread").title)
-        assertEquals(100L, index.state(scope).value.getValue("thread").titleAt)
-
-        // A turn that reports none, or a blank one, leaves the title and its time alone.
-        now = 200L
-        index.onEvent(scope, event("user.message"))
-        index.onEvent(scope, event("user.message", "conversationTitle" to JsonString("  ")))
-        assertEquals("Fix the sync jitter", index.state(scope).value.getValue("thread").title)
-        assertEquals(100L, index.state(scope).value.getValue("thread").titleAt)
-
-        // A rename on another client reaches this phone on the next accepted turn.
-        index.onEvent(scope, event("user.message", "conversationTitle" to JsonString("Sync work")))
-        assertEquals("Sync work", index.state(scope).value.getValue("thread").title)
-        assertEquals(200L, index.state(scope).value.getValue("thread").titleAt)
-    }
-
     private fun event(
         type: String,
         vararg fields: Pair<String, app.switchboard.mobile.protocol.JsonValue>,

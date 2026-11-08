@@ -10,21 +10,6 @@ object ThreadChromePolicy {
     fun showsTurnDuration(durationMs: Long?): Boolean =
         durationMs != null && durationMs >= TURN_DURATION_VISIBLE_MS
 
-    /**
-     * The chat header's title. The screen is opened with the title its list
-     * read, and that title cannot change while the screen is up. Every turn the
-     * backend accepts reports the chat's title as it stands, so a title
-     * reported after the screen opened is the later one: a chat named by its
-     * first turn, or renamed on another client. An older report is not, so the
-     * opened title stands.
-     *
-     * Port of `threadHeaderTitle` in apps/mobile/src/lib/thread-chrome.ts.
-     */
-    fun title(opened: String, live: String?, liveAt: Long?, openedAt: Long): String {
-        val reported = live?.trim()?.takeIf(String::isNotEmpty) ?: return opened
-        return if (liveAt != null && liveAt > openedAt) reported else opened
-    }
-
     /** Instance or provider, then status. The model is on the composer chip. */
     fun subtitle(metadata: ThreadMetadataPresentation): String {
         val status = when (metadata.status.lowercase(Locale.ROOT)) {

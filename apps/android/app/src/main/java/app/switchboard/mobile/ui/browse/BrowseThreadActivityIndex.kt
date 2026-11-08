@@ -10,10 +10,7 @@ import app.switchboard.mobile.protocol.RuntimeEventPayload
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 
-class BrowseThreadActivityIndex(
-    /** This phone's clock, stamped on a reported title so the chat header can rank it. */
-    private val clock: () -> Long = System::currentTimeMillis,
-) {
+class BrowseThreadActivityIndex {
     private val mutableByScope = mutableMapOf<TransportScope, MutableStateFlow<Map<String, BrowseThreadActivity>>>()
     private val unreadMarked = mutableSetOf<Pair<TransportScope, String>>()
     private val pendingAttention = mutableMapOf<Pair<TransportScope, String>, PendingAttention>()
@@ -56,16 +53,7 @@ class BrowseThreadActivityIndex(
                 // A new turn: the previous turn's text no longer describes it,
                 // and a proposed plan is answered by it.
                 turnText -= key
-                // Every accepted turn reports the chat's title as it stands, so a
-                // chat the backend has just named, or renamed on another client,
-                // is known here before this phone's next list read.
-                val title = (event.raw.values["conversationTitle"] as? JsonString)?.value?.takeIf { it.isNotBlank() }
-                before.copy(
-                    preview = null,
-                    attention = clearAttention(key, plansOnly = true) ?: before.attention,
-                    title = title ?: before.title,
-                    titleAt = if (title == null) before.titleAt else clock(),
-                )
+                before.copy(preview = null, attention = clearAttention(key, plansOnly = true) ?: before.attention)
             }
             "content" -> {
                 val streamKind = (event.raw.values["streamKind"] as? JsonString)?.value

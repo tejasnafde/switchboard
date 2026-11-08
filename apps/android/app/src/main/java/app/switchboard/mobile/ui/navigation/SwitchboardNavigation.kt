@@ -122,7 +122,6 @@ import app.switchboard.mobile.data.remote.MessageSearchState
 import app.switchboard.mobile.data.remote.ChatDetailsCoordinator
 import app.switchboard.mobile.data.remote.GitContextCoordinator
 import app.switchboard.mobile.data.remote.ConversationForkWire
-import app.switchboard.mobile.ui.thread.ThreadChromePolicy
 import app.switchboard.mobile.ui.thread.ThreadLoadState
 import app.switchboard.mobile.ui.thread.LocalHtmlLive
 import app.switchboard.mobile.ui.thread.LocalPhoneLiveRun
@@ -1599,17 +1598,11 @@ private fun ConnectedThreadRoute(
         if (woke) snoozeStore.markWokeSeen(lease.client, route.threadId)
     }
     val phoneLiveRun by runtime.phoneLiveRun.collectAsState()
-    // The route's title is the one the list read. A title an accepted turn reports
-    // after this screen opened is the later one (`ThreadChromePolicy.title`).
-    val liveActivity by remember(runtime, lease.scope) { runtime.browseActivity(lease.scope) }.collectAsState()
-    val openedAt = remember(route.connectionId, route.threadId) { System.currentTimeMillis() }
-    val liveTitle = liveActivity[route.threadId]
-    val shownTitle = ThreadChromePolicy.title(route.title, liveTitle?.title, liveTitle?.titleAt, openedAt)
     CompositionLocalProvider(LocalHtmlLive provides htmlLive, LocalPhoneLiveRun provides phoneLiveRun) {
         ThreadSessionScreen(
             coordinator = coordinator,
             threadId = route.threadId,
-            title = shownTitle,
+            title = route.title,
             backendLabel = route.connectionLabel,
             onBack = onBack,
             onImagesSelected = { sources -> runtime.addComposerImages(composerKey, sources, uploader) },

@@ -9,6 +9,9 @@ import { startWorkOnPrChat } from '../pr-chat'
 const mockRename = jest.fn(async () => undefined)
 const mockLink = jest.fn(async () => ({ ok: true as const }))
 const mockEnqueue = jest.fn(async (_queued: { titleCandidate?: string }) => undefined)
+const mockRenameFails = jest.fn(async () => {
+  throw new Error('backend refused')
+})
 
 jest.mock('../../stores/connections', () => ({
   getClient: () => ({ renameConversation: mockRename, linkPullRequest: mockLink }),
@@ -44,6 +47,19 @@ test('names the chat with the whole pull request title, before the first turn', 
   })
   expect(mockRename).toHaveBeenCalledWith('t1', PR.title)
   expect(mockRename.mock.invocationCallOrder[0]).toBeLessThan(mockEnqueue.mock.invocationCallOrder[0])
-  // The turn carries no title candidate: the chat already has its name.
-  expect(mockEnqueue).toHaveBeenCalledWith(expect.objectContaining({ titleCandidate: undefined }))
+  // The turn still carries the title: a rename that failed leaves the backend
+  // to name the chat, cut, rather than leaving it "New conversation".
+  expect(mockEnqueue).toHaveBeenCalledWith(expect.objectContaining({ titleCandidate: PR.title }))
+})
+
+test('leaves the backend to name the chat when the rename fails', async () => {
+  mockRename.mockImplementationOnce(mockRenameFails)
+  await startWorkOnPrChat({
+    connectionId: 'mac',
+    threadId: 't1',
+    pr: PR as never,
+    place: 'checkout',
+    text: 'Review this',
+  })
+  expect(mockEnqueue).toHaveBeenCalledWith(expect.objectContaining({ titleCandidate: PR.title }))
 })
