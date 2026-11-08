@@ -479,6 +479,19 @@ describe('auto-resume end to end', () => {
     adapter.bounce('c1')
     expect(getLimitResume('c1')?.state).toBe('armed')
 
+    // A notice Switchboard writes itself is not the agent working: a session
+    // resume that fails writes one for a turn the agent never ran.
+    await send('and again')
+    adapter.onEvent({
+      type: 'content',
+      threadId: 'c1',
+      messageId: `sys_retry_${Date.now()}`,
+      text: '(Could not resume the earlier session.)',
+      streamKind: 'reasoning',
+    })
+    adapter.end('c1')
+    expect(getLimitResume('c1')?.state).toBe('armed')
+
     await vi.advanceTimersByTimeAsync(10 * MIN + LIMIT_RESUME_FIRE_DELAY_MS)
     expect(resumeTurns()).toBe(1)
   })

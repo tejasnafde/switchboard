@@ -136,7 +136,13 @@ import {
 import { sessionDefaultsFor } from './session-defaults'
 import { QueuedTurnLedger } from './queued-turn-ledger'
 import { queuedTurnComposerText } from '@shared/queued-turns'
-import { echoMessageId, isRuntimeMode, REQUEST_EXPIRED, SESSION_START_STOPPED } from '@shared/provider-events'
+import {
+  echoMessageId,
+  isRuntimeMode,
+  isSwitchboardNotice,
+  REQUEST_EXPIRED,
+  SESSION_START_STOPPED,
+} from '@shared/provider-events'
 import { isReasoningEffort } from '@shared/provider-option-memory'
 import {
   canSteer,
@@ -4665,11 +4671,13 @@ export class ProviderRegistry implements PeerToolHost {
       this.reportCalls.delete(event.threadId)
     // Only the agent's own output: adapters announce `status: running` themselves before the CLI does anything.
     // The compaction notice is Switchboard's, not the agent's: its retry can still fail.
-    if ((event.type === 'content' && !isCompactingNotice(event.messageId)) || event.type === 'tool.started') {
+    if ((event.type === 'content' && !isCompactingNotice(event.messageId)) || event.type === 'tool.started')
       this.hubWakes.onActivity(event.threadId)
-      // The same output is what tells the auto-resume the chat runs again.
+    // The same output tells the auto-resume the chat runs again, minus every
+    // notice Switchboard writes itself: a failed session resume writes one
+    // (`sys_retry_`, `sys_migrate_`) for a turn the agent never ran.
+    if ((event.type === 'content' && !isSwitchboardNotice(event.messageId)) || event.type === 'tool.started')
       this.limitResumer?.onActivity(event.threadId)
-    }
     if (
       event.type === 'turn.completed' ||
       (event.type === 'status' && (event.status === 'stopped' || event.status === 'error'))

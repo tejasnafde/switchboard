@@ -43,6 +43,19 @@ class Host implements LimitResumeHost {
   reading = usage(false)
   sendOk = true
   sent: string[] = []
+  /** The chats whose session the fire asked for, and what the start makes of it. */
+  startCalls: string[] = []
+  startMakes: string | null = null
+  /** The registry's start publishes `status: running`, which calls this back. */
+  onStarted?: (threadId: string) => void
+  start = async (id: string) => {
+    this.startCalls.push(id)
+    if (this.startMakes) {
+      this.live = this.startMakes
+      this.onStarted?.(this.startMakes)
+    }
+    return this.startMakes
+  }
   changes: Array<{ id: string; state: LimitState; resumed: boolean; gaveUp?: boolean }> = []
   child?: LimitResumeHost['child']
   limited?: LimitResumeHost['limited']
@@ -305,6 +318,47 @@ describe('LimitResumer', () => {
     resumer.onSessionStarted('c1')
     await vi.advanceTimersByTimeAsync(0)
     expect(host.sent).toEqual(['c1', 'c1'])
+  })
+
+  it('starts the session of a chat that has none, and sends the resume through it', async () => {
+    resumer.onTurnEnded('c1', limited(), 'turn1')
+    host.live = null
+    host.startMakes = 'c1'
+    host.onStarted = (threadId) => resumer.onSessionStarted(threadId)
+    await vi.advanceTimersByTimeAsync(5 * MIN)
+    expect(host.startCalls).toEqual(['c1'])
+    expect(host.sent).toEqual(['c1'])
+    expect(getLimitResume('c1')?.state).toBe('fired')
+  })
+
+  it('keeps its timer, and starts nothing, when Resume now meets a closed window', async () => {
+    resumer.onTurnEnded('c1', limited(), 'turn1')
+    host.live = null
+    host.startMakes = 'c1'
+    host.onStarted = (threadId) => resumer.onSessionStarted(threadId)
+    host.reading = usage(true, T0 + 30 * MIN)
+
+    expect(await resumer.resumeNow('c1')).toEqual({ ok: false, message: 'The usage window is still closed.' })
+    // Nothing is spawned for a resume the checks refuse.
+    expect(host.startCalls).toEqual([])
+    expect(getLimitResume('c1')?.state).toBe('armed')
+
+    // The timer the arm set is still there, so the reset still resumes it.
+    host.reading = usage(false)
+    await vi.advanceTimersByTimeAsync(5 * MIN)
+    expect(host.sent).toEqual(['c1'])
+  })
+
+  it('keeps a retry when the chat has no session and none can be started', async () => {
+    resumer.onTurnEnded('c1', limited(), 'turn1')
+    host.live = null
+    await vi.advanceTimersByTimeAsync(5 * MIN)
+    expect(host.sent).toEqual([])
+    expect(getLimitResume('c1')?.state).toBe('armed')
+
+    host.live = 'c1'
+    await vi.advanceTimersByTimeAsync(5 * MIN)
+    expect(host.sent).toEqual(['c1'])
   })
 
   it('does not fire on another account than the one that hit the limit', async () => {
