@@ -1,0 +1,48 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "bridge-chats-at-once",
+  "summary": "The Instinct bridge (staged flag instinct_bridge, off by default) refused start_chat while any bridge chat was busy on the Mac: 'Bridge work is already running on this machine. Send to that chat, or stop it first.' One job at a time was the first trial's rule, and the owner asked for more. Settings > Labs now has the row Bridge chats at once with 1, 3, 5 and No limit, default 3, stored in the per-Mac backend settings row bridge.chatsAtOnce (BRIDGE_CHATS_AT_ONCE_SETTING in src/shared/bridge.ts, under the admin-only 'bridge.' prefix, so a phone credential cannot widen it). bridgeChatsAtOnce reads the row and answers null for 'none' and the default 3 for an absent or unreadable row, so an existing install that never set it runs three. BridgeDeliveryService.activeBridgeChats counts the chats holding a slot on this machine (a start in flight, plus every bridge-origin chat the host reports busy or starting, each chat counted once), and start_chat refuses with policy_denied only at or above the limit. bridgeChatsAtOnceRefusal writes the refusal: the limit, how many chats are running with their titles, and 'raise Bridge chats at once in Settings > Labs'. The count and the claim (startsInFlight.set, after the synchronous bridge_calls reservation) have no await between them, so two concurrent starts cannot both pass at the limit. Nothing else in the bridge changed: an idle bridge chat holds no slot, send_to_chat and stop_chat are untouched, Stop all bridge work still covers every bridge-origin chat, and the relay enforces no per-machine job count (it has a token-bucket rate limit only), so it needed no change.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/bridge/delivery-service.ts",
+        "src/renderer/components/settings/settings-rows.ts",
+        "src/renderer/components/settings/LabsPage.tsx",
+        "src/renderer/components/settings/setting-values.ts",
+        "tests/unit/bridge-delivery-service.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The bridge runs on the desktop only. A phone starts no bridge chat and shows no bridge setting; its only bridge-related view is the stop label on a chat row, which this change does not touch."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "Same as iOS: the bridge and its Labs settings are desktop only, and the Android bridge-origin stop label is unchanged."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": ["src/shared/bridge.ts", "src/main/mcp/AGENTS.md"]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No column, table or wire field is added. The limit is one row in the existing settings table, written only when the owner picks a value; an absent row reads as the default 3, so an upgraded install keeps working with no write."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": ["CHANGELOG.md", "docs/features.md"]
+    }
+  },
+  "verification": {
+    "automated": [
+      "npx vitest run tests/unit/bridge-delivery-service.test.ts: the limit at 1 (the second start is refused and sends into the running chat still go in), the exact refusal text, the default 3 for an install that never set the row (three starts pass, the fourth is refused, and freeing one idle chat lets it start), 'none' (six chats start), and two concurrent starts at the limit (one accepted, one policy_denied, one session started)",
+      "npm run typecheck",
+      "npx vitest run --maxWorkers=2",
+      "npm run validate:feature-parity -- --base origin/main"
+    ],
+    "hardware": [],
+    "notExercised": []
+  }
+}

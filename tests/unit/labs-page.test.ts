@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import type { LabsFlagState } from '../../src/shared/labs'
+import { BRIDGE_CHATS_AT_ONCE_SETTING } from '../../src/shared/bridge'
 import type { BridgeDeviceStatus } from '../../src/shared/bridge'
 import { LabsPage } from '../../src/renderer/components/settings/LabsPage'
 import { bridgeSetupSteps } from '../../src/renderer/components/settings/bridge-setup-model'
@@ -426,7 +427,16 @@ describe('Labs page', () => {
     expect(row('labsInfo.phoneLivePages').textContent).toContain('Set on each phone')
     expect(row('labsInfo.snooze').textContent).toContain('Always on')
     // One per labs row, plus the stop panel's Relay details.
-    expect(container.querySelectorAll('details')).toHaveLength(11)
+    expect(container.querySelectorAll('details')).toHaveLength(12)
+  })
+
+  it('picks how many bridge chats run at once, with 3 chats on an install that never set the row', async () => {
+    await mount()
+    const picker = () => row(BRIDGE_CHATS_AT_ONCE_SETTING).querySelector<HTMLButtonElement>('[role="combobox"]')!
+    expect(picker().textContent).toContain('3 chats')
+    rows.set(BRIDGE_CHATS_AT_ONCE_SETTING, 'none')
+    await unmountAndMount()
+    expect(picker().textContent).toContain('No limit')
   })
 
   it('saves a switch to its labs row and shows it after a reload', async () => {

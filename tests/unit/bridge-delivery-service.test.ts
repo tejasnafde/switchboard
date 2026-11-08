@@ -4,8 +4,8 @@
  * send and stop, idempotent replay and conflict, the mode cap, agent and
  * model choices, an agent the project stops allowing mid-call, queue and
  * steer fallback (compaction, an ACP agent),
- * dormant and rotated chats, archived and child chats, the one active
- * bridge group, stop during a start, a stop that kills the chat's measured
+ * dormant and rotated chats, archived and child chats, how many bridge chats
+ * may run at once, stop during a start, a stop that kills the chat's measured
  * check, and a crash after the provider took the turn (the retry finds the
  * same message id and sends nothing).
  */
@@ -44,6 +44,8 @@ import {
   getConversationRuntimeMode,
   getDb,
   getMessagesForConversation,
+  getSetting,
+  setSetting,
   listBridgeCheckRuns,
   listBridgeProjectPolicies,
   projectBridgeCheckRun,
@@ -66,7 +68,11 @@ import { FakeHost } from './helpers/bridge-delivery-host'
 import { buildBridgeTools } from '../../src/main/mcp/bridge-tools'
 import type { PendingBlockingEvent } from '../../src/shared/pending-requests'
 import { SESSION_START_STOPPED, type RuntimeMode } from '../../src/shared/provider-events'
-import type { BridgeAccountView, StoredBridgeProjectPolicy } from '../../src/shared/bridge'
+import {
+  BRIDGE_CHATS_AT_ONCE_SETTING,
+  type BridgeAccountView,
+  type StoredBridgeProjectPolicy,
+} from '../../src/shared/bridge'
 import type { BridgeAccountDeps } from '../../src/main/bridge/accounts'
 
 const MACHINE = 'hub-test-machine'
@@ -340,19 +346,56 @@ describe('start_chat', () => {
     })
   })
 
-  it('allows one active bridge group per machine; sends into that chat still go in', async () => {
+  it('holds the limit at one chat; sends into that chat still go in', async () => {
+    setSetting(BRIDGE_CHATS_AT_ONCE_SETTING, '1')
     const first = ok(await start())
     host.busyChats.add(first.chat.chat_id)
-    expect(err(await start({ message: 'Second job' }))).toMatchObject({
-      code: 'policy_denied',
-      target: { chat_id: first.chat.chat_id },
-    })
+    const refused = err(await start({ message: 'Second job' }))
+    expect(refused).toMatchObject({ code: 'policy_denied', target: { chat_id: first.chat.chat_id } })
+    // The refusal names the limit, the chat that holds it, and the control.
+    const title = getConversationById(first.chat.chat_id)!.title
+    expect(refused.message).toBe(
+      `This Mac runs 1 bridge chat at once. 1 chat is running: ${title}. ` +
+        'Send to one of them, stop one, or raise Bridge chats at once in Settings > Labs.',
+    )
     host.live.get(first.chat.chat_id)!.midTurn = true
     expect(
       ok(await delivery.sendToChat(agent(), { chat: first.chat, message: 'Also this', idempotency_key: key() })),
     ).toMatchObject({ state: 'accepted', delivery: { requested: 'queue', actual: 'queue' } })
     host.busyChats.clear()
     expect(ok(await start({ message: 'Second job' })).state).toBe('accepted')
+  })
+
+  it('an install that never set the row runs three bridge chats at once, and refuses the fourth', async () => {
+    expect(getSetting(BRIDGE_CHATS_AT_ONCE_SETTING)).toBeNull()
+    for (let i = 0; i < 3; i++) {
+      const started = ok(await start({ message: `Job ${i}` }))
+      host.busyChats.add(started.chat.chat_id)
+    }
+    const refused = err(await start({ message: 'Fourth job' }))
+    expect(refused.code).toBe('policy_denied')
+    expect(refused.message).toContain('This Mac runs 3 bridge chats at once. 3 chats are running:')
+    // An idle bridge chat holds no slot.
+    host.busyChats.delete([...host.busyChats][0])
+    expect(ok(await start({ message: 'Fourth job' })).state).toBe('accepted')
+  })
+
+  it('No limit starts as many bridge chats as asked', async () => {
+    setSetting(BRIDGE_CHATS_AT_ONCE_SETTING, 'none')
+    for (let i = 0; i < 6; i++) {
+      const started = ok(await start({ message: `Job ${i}` }))
+      host.busyChats.add(started.chat.chat_id)
+    }
+    expect(host.busyChats.size).toBe(6)
+  })
+
+  it('two starts at the limit do not both pass: the second is refused', async () => {
+    setSetting(BRIDGE_CHATS_AT_ONCE_SETTING, '1')
+    // Both calls are past the account read before either claims a slot.
+    const outcomes = await Promise.all([start({ message: 'One' }), start({ message: 'Two' })])
+    expect(outcomes.filter((r) => r.ok)).toHaveLength(1)
+    expect(err(outcomes.find((r) => !r.ok)!)).toMatchObject({ code: 'policy_denied' })
+    expect(host.starts).toHaveLength(1)
   })
 
   it('a stop during the start fences it: the first message never goes out', async () => {

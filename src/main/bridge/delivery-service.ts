@@ -21,6 +21,9 @@ import { realpathSync } from 'node:fs'
 import { sep } from 'node:path'
 import {
   bridgeChatModeRefusal,
+  bridgeChatsAtOnce,
+  bridgeChatsAtOnceRefusal,
+  BRIDGE_CHATS_AT_ONCE_SETTING,
   bridgeError,
   bridgeInputHash,
   bridgeStartModeRefusal,
@@ -57,6 +60,7 @@ import {
   getConversationForkMetadata,
   getConversationProviderInstanceId,
   getDb,
+  getSetting,
   listBridgeOrigins,
   readBridgeStopRecord,
   recordBridgeOrigin,
@@ -373,15 +377,14 @@ export class BridgeDeliveryService {
           },
         ),
       )
-    // Checked and claimed with no await between, so two starts cannot both pass.
-    const running = this.activeBridgeChat(machineId)
-    if (running)
+    // Checked and claimed with no await between, so two starts cannot both pass the limit.
+    const limit = bridgeChatsAtOnce(getSetting(BRIDGE_CHATS_AT_ONCE_SETTING))
+    const running = this.activeBridgeChats(machineId)
+    if (limit !== null && running.length >= limit)
       return fail(
-        bridgeError(
-          'policy_denied',
-          'Bridge work is already running on this machine. Send to that chat, or stop it first.',
-          { target: { machine_id: machineId, chat_id: running } },
-        ),
+        bridgeError('policy_denied', bridgeChatsAtOnceRefusal({ limit, titles: running.map(chatTitle) }), {
+          target: { machine_id: machineId, chat_id: running[0] },
+        }),
       )
 
     const callId = callerCallId(caller)
@@ -1108,14 +1111,13 @@ export class BridgeDeliveryService {
     return { stopped, unconfirmed }
   }
 
-  /** The first trial runs one bridge origin group per machine: a start in flight or a busy bridge chat. */
-  private activeBridgeChat(machineId: string): string | null {
-    const starting = this.startsInFlight.values().next()
-    if (!starting.done) return starting.value
-    const busy = listBridgeOrigins(machineId).find(
-      (o) => this.host.busy(o.conversationId) || this.host.starting(o.conversationId),
-    )
-    return busy?.conversationId ?? null
+  /** The bridge chats holding a slot on this machine: a start in flight, or a busy bridge chat. */
+  private activeBridgeChats(machineId: string): string[] {
+    const starting = [...this.startsInFlight.values()]
+    const busy = listBridgeOrigins(machineId)
+      .map((o) => o.conversationId)
+      .filter((id) => !starting.includes(id) && (this.host.busy(id) || this.host.starting(id)))
+    return [...starting, ...busy]
   }
 }
 
@@ -1137,6 +1139,11 @@ function agentNotAllowed(choices: AgentType[], target: BridgeChatRef | { project
 
 function planDenied(): BridgeError {
   return bridgeError('policy_denied', 'This chat is in plan mode, so it cannot start or message chats.')
+}
+
+/** The chat's name for a refusal; a chat that is still starting may have none yet. */
+function chatTitle(chatId: string): string {
+  return getConversationById(chatId)?.title ?? chatId
 }
 
 function killedError(target: BridgeChatRef | { project_id: string } | null): BridgeError {

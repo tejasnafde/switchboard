@@ -184,6 +184,39 @@ export function bridgeStartModeRefusal(input: { requested: unknown; cap: Runtime
   )
 }
 
+/**
+ * How many bridge-started chats may be busy at once on one Mac.
+ *
+ * A per-Mac backend settings row, set in Settings > Labs. `'none'` is no
+ * limit; anything else is a count. The row is under the admin-only `bridge.`
+ * prefix, so a phone credential cannot widen it.
+ */
+export const BRIDGE_CHATS_AT_ONCE_SETTING = 'bridge.chatsAtOnce'
+export const BRIDGE_CHATS_AT_ONCE_DEFAULT = '3'
+export const BRIDGE_CHATS_AT_ONCE_CHOICES: ReadonlyArray<{ value: string; label: string }> = [
+  { value: '1', label: '1 chat' },
+  { value: '3', label: '3 chats' },
+  { value: '5', label: '5 chats' },
+  { value: 'none', label: 'No limit' },
+]
+
+/** The stored row as a count; null is no limit. An empty or unreadable row is the default. */
+export function bridgeChatsAtOnce(stored: string | null | undefined): number | null {
+  if (stored === 'none') return null
+  const count = Number(stored)
+  return Number.isInteger(count) && count > 0 ? count : Number(BRIDGE_CHATS_AT_ONCE_DEFAULT)
+}
+
+/** Why a start is refused at the limit: the limit, the chats holding it, and where to raise it. */
+export function bridgeChatsAtOnceRefusal(input: { limit: number; titles: string[] }): string {
+  const running = input.titles.length === 1 ? 'chat is' : 'chats are'
+  return (
+    `This Mac runs ${input.limit} bridge ${input.limit === 1 ? 'chat' : 'chats'} at once. ` +
+    `${input.titles.length} ${running} running: ${input.titles.join(', ')}. ` +
+    'Send to one of them, stop one, or raise Bridge chats at once in Settings > Labs.'
+  )
+}
+
 /** A policy whose default mode is above its cap, or has an unknown mode, is not stored. */
 export function bridgePolicyModesValid(policy: Pick<BridgeProjectPolicy, 'default_mode' | 'maximum_mode'>): boolean {
   const cap = modeRank(policy.maximum_mode)
