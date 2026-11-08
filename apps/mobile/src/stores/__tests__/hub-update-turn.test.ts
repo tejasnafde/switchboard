@@ -67,3 +67,18 @@ test('a turn that is only child updates shows no bubble', () => {
   })
   expect(useChatStore.getState().threads[threadKey('mac', 't1')]?.items ?? []).toHaveLength(0)
 })
+
+test('a replayed turn whose rows are all generated adds them once', () => {
+  const notice = [
+    '<task-notification>',
+    '<task-id>t1</task-id>',
+    '<status>completed</status>',
+    '<summary>Ran "npm test"</summary>',
+    '</task-notification>',
+  ].join('\n')
+  const event = { type: 'user.message' as const, threadId: 't1', text: notice, at: 3, origin: 'desktop-3' }
+  useChatStore.getState().ingestNow('mac', event)
+  useChatStore.getState().ingestNow('mac', event)
+  const items = useChatStore.getState().threads[threadKey('mac', 't1')]?.items ?? []
+  expect(items.map((i) => i.kind)).toEqual(['synthetic'])
+})

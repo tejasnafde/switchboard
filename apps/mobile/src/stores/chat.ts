@@ -496,9 +496,11 @@ function reduceEvent(t: ThreadState, event: RuntimeEvent, isActive: boolean): Pa
         ...(pillsMeta ? { pillsMeta } : {}),
       }
       // Same rule as the history load: provider text with no typed display body
-      // splits into its own rows, so hub updates leave the bubble.
+      // splits into its own rows, so hub updates leave the bubble. Upserted by
+      // id: a turn left with synthetic rows alone has none under the echo id,
+      // so a replay of the event would otherwise append them twice.
       const rows = event.displayBody === undefined ? splitTranscriptUserItem(item) : [item]
-      return { items: [...t.items, ...marker, ...rows] }
+      return { items: rows.reduce(upsertItem, [...t.items, ...marker]) }
     }
     case 'task.notification': {
       if (t.items.some((i) => i.id === event.messageId)) return {}
