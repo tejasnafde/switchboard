@@ -54,16 +54,17 @@ describe('Desktop release compatibility gate', () => {
     expect(workflow).not.toContain('verify_windows:')
   })
 
-  it('releases every merge main CI passes, and nothing a fork or a failure produced', () => {
+  // On the merge, not after CI concludes: packaging and CI overlap, which is
+  // what #565 bought. `publish` still needs the CI pass either way.
+  it('plans a release on every push to main, and packages beside CI', () => {
     const workflow = readFileSync(resolve('.github/workflows/release.yml'), 'utf8')
-    expect(workflow).toMatch(/workflow_run:\n    workflows: \[CI\]\n    types: \[completed\]/)
-    expect(workflow).toContain("github.event.workflow_run.conclusion == 'success'")
-    expect(workflow).toContain("github.event.workflow_run.event == 'push'")
-    expect(workflow).toContain("github.event.workflow_run.head_branch == 'main'")
-    expect(workflow).toContain('github.event.workflow_run.head_repository.full_name == github.repository')
-    // The planner reads the commit CI passed, never the newer head of main.
-    expect(workflow).toContain('RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}')
-    expect(workflow).toContain('ref: ${{ github.event.workflow_run.head_sha || github.sha }}')
+    expect(workflow).toMatch(/push:\n    branches: \[main\]/)
+    expect(workflow).not.toContain('workflow_run:\n')
+    expect(workflow).toContain("if: github.ref == 'refs/heads/main'")
+    expect(workflow).toContain('RELEASE_SHA: ${{ github.sha }}')
+    // A tag push brings its own tag, and may land on a commit no CI run saw.
+    expect(workflow).toContain("WAIT_FOR_CI: ${{ github.ref == 'refs/heads/main' }}")
+    expect(workflow).toContain("if: github.ref_type != 'tag'")
   })
 
   // One release at a time is also how merges coalesce: GitHub cancels the run

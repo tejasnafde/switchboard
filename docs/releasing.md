@@ -267,12 +267,19 @@ A desktop release is a tag on `main`. There is no version-bump pull request:
 before it builds, so the artifacts, the update manifests and `app.getVersion()`
 all carry the tag's version while `main` keeps whatever it had.
 
-**Nobody runs a release.** Every merge that main CI passes releases itself with
-the next patch version. `release.yml` listens for a successful `ci.yml` run on
-a push to `main`, takes the latest release and raises its patch, packages both
-platforms into a hidden draft, and publishes once both platforms' assets
-verify. The only judgement left is a minor or major version, which is a manual
-dispatch.
+**Nobody runs a release.** Every merge releases itself with the next patch
+version. `release.yml` runs on the push to `main`, takes the latest release and
+raises its patch, packages both platforms into a hidden draft while main CI
+runs beside it, and publishes once CI has passed on that commit and both
+platforms' assets verify. The only judgement left is a minor or major version,
+which is a manual dispatch.
+
+It starts on the merge rather than after CI concludes on purpose. Both orders
+publish only with a CI pass on the exact commit (`ci_wait`, then `publish`),
+but this one overlaps packaging with CI instead of queueing behind it, which is
+about seven minutes. The cost is a packaging run whose commit then fails CI:
+nothing publishes and nothing is tagged, but the hidden draft and its assets
+stay for you to delete.
 
 What that means day to day:
 
@@ -351,7 +358,7 @@ green run means it was checked:
 |---|---|
 | `ci_status` | For a merge: takes the commit CI passed, the next free patch version, and the CHANGELOG entries since the last tag, and decides whether anything merged can change the app. For a dispatch: resolves and pins main, rejects an existing tag, and requires main push CI to have passed or to be running on that SHA. Tag pushes look up CI on the tagged commit. |
 | `gate` | Calls `ci.yml` only when no run of it ever saw the commit (a tag pushed from a branch). A run that passed, or one still going, is watched instead; a second copy of the suite proves nothing. |
-| `ci_wait` | Watches that run while the builds package, and fails if it does not pass. Only `publish` needs it. A main push run is never cancelled by the next merge (`ci.yml` concurrency), so the record for the released commit survives. |
+| `ci_wait` | Watches main CI while the builds package, and fails if it does not pass. Only `publish` needs it, which is what lets packaging start on the merge. A main push run is never cancelled by the next merge (`ci.yml` concurrency), so the record for the released commit survives. |
 | `prepare_release` | Creates one hidden draft for both builds to upload into, pinned to the verified SHA. Dry runs create none. |
 | `build_mac`, `build_win` | `release-build.yml` once per OS, in parallel. Each sets the chosen dispatch or tag version, runs `build:ci` (build plus the packaged-app smoke test; typecheck and tests already passed on this commit) and publishes into the draft only for a real release. Dry runs retain Actions artifacts. |
 | `publish` | Once BOTH builds end and main CI has passed on the commit: asserts the macOS assets and `latest-mac.yml`, then the Windows assets and `latest.yml` (`scripts/verify-release-assets.sh`), creates the tag on that SHA, then publishes the release and marks it Latest. |

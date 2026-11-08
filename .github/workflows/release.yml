@@ -22,16 +22,21 @@
 name: Release
 
 on:
+  # Every merge releases itself, with the next patch version. A merge that
+  # cannot change the packaged app releases nothing.
+  #
+  # On the merge, not on `workflow_run` after CI passes. Both only publish with
+  # a CI pass on the exact commit - `publish` requires it either way, and
+  # `ci_wait` is what waits for it - but this one packages WHILE CI runs
+  # instead of after it, which is the seven minutes PR #565 bought. Waiting for
+  # the CI conclusion to start the build would hand them straight back.
+  #
+  # The cost is a packaging run whose commit then fails CI: nothing publishes,
+  # nothing is tagged, and a hidden draft is left for the operator to delete.
   push:
+    branches: [main]
     tags:
       - 'v*'
-  # Every merge that main CI passes releases itself, with the next patch
-  # version. The safety gate is the trigger: this fires only on a successful
-  # run of CI for a push to main, which is the proof `publish` already asked
-  # for. A merge that cannot change the packaged app releases nothing.
-  workflow_run:
-    workflows: [CI]
-    types: [completed]
   # A manual release is for a minor or major version, and for recovery. Dry
   # runs package the CI-verified main tree without creating tags or publishing.
   workflow_dispatch:
@@ -78,14 +83,6 @@ jobs:
   ci_status:
     name: Main CI on this commit
     runs-on: ubuntu-latest
-    # A run of CI that passed, on a push to main, in this repository. Anything
-    # else (a pull request run, a fork, a failure) plans nothing.
-    if: >-
-      github.event_name != 'workflow_run'
-      || (github.event.workflow_run.conclusion == 'success'
-          && github.event.workflow_run.event == 'push'
-          && github.event.workflow_run.head_branch == 'main'
-          && github.event.workflow_run.head_repository.full_name == github.repository)
     outputs:
       green: ${{ steps.check.outputs.green }}
       ci_run_id: ${{ steps.check.outputs.ci_run_id }}
@@ -97,21 +94,17 @@ jobs:
       release: ${{ steps.auto.outputs.release != 'false' }}
     steps:
       - uses: actions/checkout@v4
-        with:
-          # A workflow_run checks out the default branch head by default, which
-          # can already be a newer merge than the one CI passed.
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
       - uses: actions/setup-node@v4
         with:
           node-version: '22.23.4'
       - name: Plan the release this merge earns
         id: auto
-        if: github.event_name == 'workflow_run'
+        if: github.ref == 'refs/heads/main'
         run: node scripts/desktop-release.mjs
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASE_MODE: auto
-          RELEASE_SHA: ${{ github.event.workflow_run.head_sha }}
+          RELEASE_SHA: ${{ github.sha }}
           RELEASE_NOTES_FILE: ${{ runner.temp }}/release-notes.md
       - name: Plan immutable main release
         id: plan
@@ -124,7 +117,7 @@ jobs:
           DRY_RUN: ${{ inputs.dry_run }}
           RELEASE_NOTES_FILE: ${{ runner.temp }}/release-notes.md
       - name: Carry the release notes to the draft
-        if: github.event_name != 'push'
+        if: github.ref_type != 'tag'
         uses: actions/upload-artifact@v4
         with:
           name: release-notes
@@ -140,14 +133,24 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           SHA: ${{ steps.plan.outputs.sha || github.sha }}
+          WAIT_FOR_CI: ${{ github.ref == 'refs/heads/main' }}
         run: |
           set -euo pipefail
-          n=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&status=success&event=push&per_page=1" --jq '.total_count')
+          # This run starts in the same second as the merge, so CI's own run
+          # can take a moment to appear. Waiting for it is what keeps `gate`
+          # from starting a second copy of the whole suite. Only on main: a tag
+          # push can land on a commit no run of ci.yml ever saw, and that is
+          # what `gate` is for.
+          for _ in $(seq 1 24); do
+            n=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&status=success&event=push&per_page=1" --jq '.total_count')
+            # Newest unfinished push run on the same commit, if there is one.
+            id=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&event=push&per_page=100" \
+              --jq '[.workflow_runs[] | select(.status != "completed")] | first | .id // ""')
+            if [ "$n" -gt 0 ] || [ -n "$id" ] || [ "$WAIT_FOR_CI" != true ]; then break; fi
+            sleep 5
+          done
           echo "green=$([ "$n" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "successful ci.yml runs on $SHA: $n"
-          # Newest unfinished push run on the same commit, if there is one.
-          id=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&event=push&per_page=100" \
-            --jq '[.workflow_runs[] | select(.status != "completed")] | first | .id // ""')
           echo "ci_run_id=$id" >> "$GITHUB_OUTPUT"
           echo "unfinished ci.yml run on $SHA: ${id:-none}"
 
@@ -216,7 +219,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - name: Take the release notes this merge wrote
-        if: github.event_name != 'push'
+        if: github.ref_type != 'tag'
         uses: actions/download-artifact@v4
         continue-on-error: true
         with:
@@ -337,7 +340,7 @@ jobs:
       # failure in this pipeline leaves a tag behind. A draft release holds its
       # tag name without the tag existing, which is what lets this wait.
       - name: Create the tag on the CI-verified SHA
-        if: github.event_name != 'push'
+        if: github.ref_type != 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.ci_status.outputs.tag }}
