@@ -11,8 +11,8 @@ import { createServer, connect, type Server, type Socket } from 'node:net'
 import type { AddressInfo } from 'node:net'
 import { TcpHost } from '../../src/main/backend/tcp-host'
 import { currentBackendRequestContext } from '../../src/main/backend/request-context'
-import { TerminalChannels } from '../../src/shared/ipc-channels'
-import { BACKEND_CAPABILITIES } from '../../src/shared/ws-protocol'
+import { ProviderChannels, TerminalChannels } from '../../src/shared/ipc-channels'
+import { BACKEND_CAPABILITIES, encodeFrame } from '../../src/shared/ws-protocol'
 import type { DeviceScope } from '../../src/shared/device-auth'
 
 // Every listener, host and socket (both ends) a test opened: several tests open two.
@@ -332,4 +332,76 @@ it('answers a heartbeat probe after authenticating', async () => {
   expect(ready.capabilities).toContain('heartbeat_v1')
   socket.write(JSON.stringify({ k: 'ping', t: 7 }) + '\n')
   expect(await r.next()).toEqual({ k: 'pong', t: 7 })
+})
+
+/**
+ * The same gate the WebSocket host applies, hand-written a second time here
+ * because the tunnel is NDJSON: an event an older phone cannot read must not
+ * reach it over IAP either, live or through a replay.
+ */
+describe('TcpHost client capability gate', () => {
+  const hubChange = { type: 'hub.children-changed', threadId: 'parent-1' }
+  const content = { type: 'content', threadId: 'parent-1', messageId: 'm1', text: 'hi' }
+  const typeOf = (frame: unknown): string => String((frame as { args: [{ type?: unknown }] }).args[0].type)
+
+  /**
+   * Dials, says hello, and returns once the host has answered `ready`. A replay
+   * is written BEFORE that marker, so its events are collected on the way.
+   */
+  async function hello(
+    port: number,
+    capabilities?: string[],
+    since?: number,
+    epoch?: string,
+  ): Promise<{
+    socket: Socket
+    r: ReturnType<typeof reader>
+    ready: { epoch: string; seq: number }
+    replayed: string[]
+  }> {
+    const { socket, r } = await dial(port)
+    socket.write(encodeFrame({ k: 'hello', since, epoch, capabilities }) + '\n')
+    const replayed: string[] = []
+    for (;;) {
+      const frame = (await r.next()) as { k: string; epoch: string; seq: number }
+      if (frame.k === 'ready') return { socket, r, ready: frame, replayed }
+      expect(frame.k).toBe('evt')
+      replayed.push(typeOf(frame))
+    }
+  }
+
+  it('sends a gated event to a client that advertises it', async () => {
+    const { host, port } = await boot()
+    const { r } = await hello(port, ['hub_children_events_v1'])
+    host.emit(ProviderChannels.EVENT, hubChange)
+    host.emit(ProviderChannels.EVENT, content)
+    expect(typeOf(await r.next())).toBe('hub.children-changed')
+    expect(typeOf(await r.next())).toBe('content')
+  })
+
+  it('holds it from a client that advertises nothing, and sends everything else', async () => {
+    const { host, port } = await boot()
+    const { r } = await hello(port)
+    host.emit(ProviderChannels.EVENT, hubChange)
+    host.emit(ProviderChannels.EVENT, content)
+    // The gated event is never written, so the next frame is the one after it.
+    expect(typeOf(await r.next())).toBe('content')
+  })
+
+  it('applies the same gate to a replay, so a resume is not a way in', async () => {
+    const { host, port } = await boot()
+    // One event first: a cursor of 0 is ambiguous and answers `gap` instead.
+    host.emit(ProviderChannels.EVENT, content)
+    const first = await hello(port)
+    const cursor = first.ready.seq
+    first.socket.destroy()
+    host.emit(ProviderChannels.EVENT, hubChange)
+    host.emit(ProviderChannels.EVENT, content)
+
+    const silent = await hello(port, undefined, cursor, first.ready.epoch)
+    expect(silent.replayed).toEqual(['content'])
+
+    const reader2 = await hello(port, ['hub_children_events_v1'], cursor, first.ready.epoch)
+    expect(reader2.replayed).toEqual(['hub.children-changed', 'content'])
+  })
 })

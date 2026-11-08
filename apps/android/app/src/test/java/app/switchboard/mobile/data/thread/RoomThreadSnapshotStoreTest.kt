@@ -31,9 +31,10 @@ class RoomThreadSnapshotStoreTest {
     fun `unsequenced notices remain distinct when the cache trims its event journal`() {
         val store = RoomThreadSnapshotStore(FakeCacheDao(), QueuedExecutor())
         store.save("mac", "thread-1", thread("saved"))
-        val raw = app.switchboard.mobile.protocol.JsonCodec.parse("""{"type":"provider.future","threadId":"thread-1"}""") as app.switchboard.mobile.protocol.JsonObject
+        // A malformed event, since an event this build does not know draws no row at all.
+        val raw = app.switchboard.mobile.protocol.JsonCodec.parse("""{"type":"content","threadId":"thread-1"}""") as app.switchboard.mobile.protocol.JsonObject
         val scope = app.switchboard.mobile.platform.protocol.TransportScope("device", "mac", 1)
-        val payload = app.switchboard.mobile.protocol.RuntimeEventPayload("provider.future", "thread-1", app.switchboard.mobile.protocol.RuntimeEventKind.Extension, raw)
+        val payload = app.switchboard.mobile.protocol.RuntimeEventPayload("content", "thread-1", app.switchboard.mobile.protocol.RuntimeEventKind.Known, raw)
         store.onRuntimeEvent(scope, payload)
         store.onRuntimeEvent(scope, payload)
         assertEquals(2, store.get("mac", "thread-1")!!.feed.filterIsInstance<FeedItem.RawNotice>().size)

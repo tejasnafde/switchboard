@@ -255,6 +255,33 @@
     }
   },
   {
+    "id": "hub-update-two-children",
+    "content": "[[sb:hub-update]] {\"entries\":[{\"childId\":\"agent_1\",\"title\":\"Parser fix\",\"kind\":\"report\",\"summary\":\"Split the blocks out; tests green.\"},{\"childId\":\"agent_2\",\"title\":\"Event handling\",\"kind\":\"question\",\"summary\":\"Which header should the event refresh?\"}]}",
+    "expected": {
+      "kind": "notice",
+      "title": "Updates from child chats (2)",
+      "body": "Parser fix · Reported: Split the blocks out; tests green.\nEvent handling · Asked a question: Which header should the event refresh?"
+    }
+  },
+  {
+    "id": "hub-update-one-child",
+    "content": "[[sb:hub-update]] {\"entries\":[{\"childId\":\"agent_1\",\"title\":\"Parser fix\",\"kind\":\"blocked\",\"summary\":\"Needs the branch name.\"}]}",
+    "expected": {
+      "kind": "notice",
+      "title": "Update from a child chat",
+      "body": "Parser fix · Blocked: Needs the branch name."
+    }
+  },
+  {
+    "id": "hub-update-unknown-kind",
+    "content": "[[sb:hub-update]] {\"entries\":[{\"childId\":\"agent_1\",\"title\":\"Parser fix\",\"kind\":\"gossip\",\"summary\":\"x\"}]}",
+    "expected": {
+      "kind": "notice",
+      "title": "Switchboard notice",
+      "body": ""
+    }
+  },
+  {
     "id": "error-row",
     "content": "Error: Claude Code exited with code 1",
     "expected": {

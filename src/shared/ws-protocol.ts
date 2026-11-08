@@ -17,6 +17,7 @@
  *    would silently discard every subsequent event. A changed epoch means
  *    "start over".
  */
+import { decodeClientCapabilities } from './client-capabilities'
 import { parseDeviceIdentity, type DeviceIdentity } from './device-identity'
 import { isDeviceScope, type DeviceScope } from './device-auth'
 
@@ -141,8 +142,13 @@ export type WsFrame =
   | { k: 'snd'; ch: string; args: unknown[] }
   /** `seq` is absent on non-replayable channels - there is nothing to resume. */
   | { k: 'evt'; ch: string; args: unknown[]; seq?: number }
-  /** Client → server, first frame after open. Requests replay from `since`. */
-  | { k: 'hello'; since?: number; epoch?: string }
+  /**
+   * Client → server, first frame after open. Requests replay from `since`.
+   * `capabilities` is what this client reads (`shared/client-capabilities`);
+   * a gated event goes only to a connection that names it. An older client
+   * sends none, which is why a new event must be gated rather than assumed.
+   */
+  | { k: 'hello'; since?: number; epoch?: string; capabilities?: string[] }
   /**
    * Server → client, answering `hello`. `gap` means the requested `since` had
    * already been evicted (or the epoch changed), so the client must re-seed
@@ -210,7 +216,10 @@ export function decodeFrame(data: string): WsFrame | null {
     case 'hello': {
       const since = typeof frame.since === 'number' ? frame.since : undefined
       const epoch = typeof frame.epoch === 'string' ? frame.epoch : undefined
-      return { k: 'hello', since, epoch }
+      // A malformed list reads as none, like an older client: never drop the
+      // frame for it, or a resume would be refused over a cosmetic field.
+      const capabilities = decodeClientCapabilities(frame.capabilities)
+      return { k: 'hello', since, epoch, capabilities }
     }
     case 'ready':
       if (

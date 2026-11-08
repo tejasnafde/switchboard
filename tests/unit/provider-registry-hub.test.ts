@@ -91,6 +91,7 @@ vi.mock('../../src/main/db/database', () => ({
 
 import { ProviderRegistry, settleBeforeArchive } from '../../src/main/provider/provider-registry'
 import { COMPACTING_NOTICE, compactingNoticeId } from '../../src/main/provider/claude-prompt-too-long'
+import { HUB_CHANGED_COALESCE_MS } from '../../src/shared/hub'
 import { ProviderChannels } from '../../src/shared/ipc-channels'
 import type { BackendHost } from '../../src/main/backend/host'
 import type { ProviderAdapter, ProviderSession, SessionStartOpts } from '../../src/main/provider/types'
@@ -391,12 +392,17 @@ describe('the hub view', () => {
     const events: RuntimeEvent[] = []
     registry.bus.subscribe((e) => events.push(e))
     await host.invoke(ProviderChannels.START_SESSION, { threadId: 'child1', provider: 'claude', cwd: tmpdir() })
+    const hubChanges = (): RuntimeEvent[] => events.filter((e) => e.type === 'hub.children-changed')
     adapter.onEvent({ type: 'status', threadId: 'child1', status: 'running' })
-    // Claude repeats running on each tool call: only the change counts.
+    // Coalesced per parent: nothing goes out inside the window, and the event
+    // lands after it. This is what fails if the publish is ever inlined again.
+    expect(hubChanges()).toEqual([])
+    await vi.waitFor(() => expect(hubChanges()).toHaveLength(1))
+    // Claude repeats running on each tool call: only the change counts. The
+    // repeat gets its own window, so nothing here is the coalescer's doing.
     adapter.onEvent({ type: 'status', threadId: 'child1', status: 'running' })
-    expect(events.filter((e) => e.type === 'hub.children-changed')).toEqual([
-      { type: 'hub.children-changed', threadId: 'parent1' },
-    ])
+    await new Promise((resolve) => setTimeout(resolve, HUB_CHANGED_COALESCE_MS * 2))
+    expect(hubChanges()).toEqual([{ type: 'hub.children-changed', threadId: 'parent1' }])
     const parent = await host.invoke<HubChatView>(ProviderChannels.HUB_LIST_CHILDREN, 'parent1')
     expect(parent.children[0].state).toBe('working')
     expect(parent.state).toBe('waiting')

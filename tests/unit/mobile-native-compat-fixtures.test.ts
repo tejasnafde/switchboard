@@ -160,6 +160,7 @@ describe('native protocol goldens', () => {
       'auth-session',
       'auth-session-device',
       'hello-resume',
+      'hello-capabilities',
       'ready-resumed',
       'request-send-turn',
       'response-success',

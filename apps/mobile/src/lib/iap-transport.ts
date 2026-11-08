@@ -23,6 +23,7 @@ import {
   IAP_SUBPROTOCOL,
   type IapTarget,
 } from '@shared/iap-tunnel'
+import { CLIENT_CAPABILITIES } from '@shared/client-capabilities'
 import { encodeFrame, decodeFrame, type WsFrame } from '@shared/ws-protocol'
 import type { Transport } from '@shared/transport'
 import { createLogger } from '@shared/logger'
@@ -132,7 +133,14 @@ export class IapTransport implements Transport {
       if (this.backendToken) {
         this.sendLine(JSON.stringify({ k: 'auth', token: this.backendToken, resume: true }))
       }
-      this.sendLine(encodeFrame({ k: 'hello', since: this.lastSeq, epoch: this.epoch ?? undefined }))
+      this.sendLine(
+        encodeFrame({
+          k: 'hello',
+          since: this.lastSeq,
+          epoch: this.epoch ?? undefined,
+          capabilities: [...CLIENT_CAPABILITIES],
+        }),
+      )
       this.readyTimer = setTimeout(() => {
         log.warn('backend did not answer hello, treating it as unable to replay')
         this.settle(null)

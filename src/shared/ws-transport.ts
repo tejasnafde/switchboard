@@ -18,6 +18,7 @@
  *    (a verdict - stop and wait for the user to change something), so a UI can
  *    say "token rejected" instead of spinning on "connecting".
  */
+import { CLIENT_CAPABILITIES } from './client-capabilities'
 import { encodeFrame, decodeFrame, type WsFrame } from './ws-protocol'
 import type { DeviceIdentity } from './device-identity'
 import type { DeviceScope } from './device-auth'
@@ -334,7 +335,14 @@ export class WsTransport implements Transport {
       if (this.auth) this.rawSend(encodeFrame({ k: 'auth', ...this.auth }))
       // Guarded: a throw here would skip onStateChange and the outbox flush
       // below, leaving the UI on "connecting" with this.open already true.
-      this.rawSend(encodeFrame({ k: 'hello', since: this.lastSeq, epoch: this.epoch ?? undefined }))
+      this.rawSend(
+        encodeFrame({
+          k: 'hello',
+          since: this.lastSeq,
+          epoch: this.epoch ?? undefined,
+          capabilities: [...CLIENT_CAPABILITIES],
+        }),
+      )
       this.onStateChange?.('connected')
       for (const frame of this.outbox.splice(0)) {
         sock.send(frame.encoded)

@@ -59,6 +59,19 @@ object SystemMarkers {
     private const val APPROVAL_RESULT_PREFIX = "[[sb:approval-result]]"
     private const val HANDOFF_PREFIX = "[[sb:context-handoff]]"
     private const val MERGE_BACK_PREFIX = "[[sb:merge-back]]"
+    private const val HUB_UPDATE_PREFIX = "[[sb:hub-update]]"
+
+    /** Port of `WAKE_KIND_LABELS` in src/shared/hub.ts. */
+    private val WAKE_KIND_LABELS = mapOf(
+        "report" to "Reported",
+        "question" to "Asked a question",
+        "blocked" to "Blocked",
+        "failed" to "Failed",
+        "stopped" to "Stopped",
+        "limited" to "Limited",
+        "resumed" to "Resumed",
+        "restart" to "Restarted",
+    )
 
     private val REASONS = setOf("link-budget", "link-expired", "link-removed")
     private val OUTCOME_LABELS = mapOf(
@@ -90,6 +103,7 @@ object SystemMarkers {
         undelivered(content)?.let { return SystemRowView.Undelivered(it) }
         approvalResult(content)?.let { return it }
         mergeBack(content)?.let { return it }
+        hubUpdate(content)?.let { return it }
         rotation(content)?.let { return SystemRowView.Notice(it, "") }
         if (content.startsWith(HANDOFF_PREFIX)) {
             return SystemRowView.Notice("Context handoff", content.removePrefix(HANDOFF_PREFIX).trim())
@@ -223,6 +237,30 @@ object SystemMarkers {
     private fun mergeBack(content: String): SystemRowView.Notice? {
         val row = mergeBackRow(content) ?: return null
         return SystemRowView.Notice(title(row), details(row).joinToString("\n"))
+    }
+
+    /**
+     * Child updates delivered to a parent (`[[sb:hub-update]]`): the desktop's
+     * heading and one line per child, never the transcript paths the agent's
+     * own turn carries. Port of `hubUpdateRowTitle` and `hubUpdateRowLines`.
+     */
+    private fun hubUpdate(content: String): SystemRowView.Notice? {
+        val raw = payload(content, HUB_UPDATE_PREFIX) ?: return null
+        val entries = raw.values["entries"] as? JsonArray ?: return null
+        val lines = entries.values.map { entry ->
+            val e = entry as? JsonObject ?: return null
+            val title = e.str("title") ?: return null
+            val summary = e.str("summary") ?: return null
+            val label = WAKE_KIND_LABELS[e.str("kind")] ?: return null
+            if (e.str("childId") == null) return null
+            "$title · $label: $summary"
+        }
+        val heading = if (lines.size == 1) {
+            "Update from a child chat"
+        } else {
+            "Updates from child chats (${lines.size})"
+        }
+        return SystemRowView.Notice(heading, lines.joinToString("\n"))
     }
 
     private fun rotation(content: String): String? {

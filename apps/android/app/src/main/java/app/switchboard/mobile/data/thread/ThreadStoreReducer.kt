@@ -15,10 +15,13 @@ import app.switchboard.mobile.domain.thread.ThreadEventScope
 import app.switchboard.mobile.domain.thread.ThreadRuntimeEvent
 import app.switchboard.mobile.domain.thread.ThreadSnapshot
 import app.switchboard.mobile.domain.thread.UserMessageVisibility
+import app.switchboard.mobile.platform.log.SbLog
 import app.switchboard.mobile.protocol.JsonBoolean
 import app.switchboard.mobile.protocol.JsonNull
 import app.switchboard.mobile.protocol.JsonObject
 import app.switchboard.mobile.protocol.JsonString
+
+private const val LOG_SCOPE = "thread:reducer"
 
 data class ThreadKey(
     val connectionId: String,
@@ -313,6 +316,9 @@ object ThreadStoreReducer {
                             event.at,
                             event.images,
                             event.pillsMeta,
+                            // Same rule as the history load: provider text with no
+                            // typed display body splits into its own rows.
+                            fromTranscript = event.displayBody == null,
                         ),
                     ),
                 )
@@ -615,10 +621,15 @@ object ThreadStoreReducer {
             }
             return thread.copy(feed = upsert(feed, row))
         }
+        // An event this build does not know (a newer backend, e.g.
+        // hub.children-changed) is not chat content: it is logged, never drawn.
+        if (event is ThreadRuntimeEvent.Extension) {
+            SbLog.d(LOG_SCOPE, "unsupported runtime event ${event.type}")
+            return thread
+        }
         val text = when (event) {
             is ThreadRuntimeEvent.Malformed -> "Malformed ${event.type}: ${event.error}"
-            is ThreadRuntimeEvent.Extension -> "Unsupported runtime event: ${event.type}"
-            is ThreadRuntimeEvent.Known -> error("Known event cannot be a raw notice")
+            else -> error("Only a malformed event can be a raw notice")
         }
         return thread.copy(
             feed = upsert(
