@@ -20,20 +20,18 @@ export async function planDesktopRelease(version, api, expectedSha = '') {
   const tag = `v${version}`
   const tags = await api(`git/matching-refs/tags/${tag}`)
   if (tags.some(({ ref }) => ref === `refs/tags/${tag}`)) throw new Error(`Tag ${tag} already exists`)
+  // Main CI must have STARTED on this commit, not finished: the platform
+  // builds run beside it and only the publish job waits for it to pass
+  // (release.yml's ci_wait). A commit whose CI already failed, or never ran at
+  // all, still fails the dispatch here rather than after nine minutes of
+  // packaging.
   const { workflow_runs: runs } = await api(
-    `actions/workflows/ci.yml/runs?head_sha=${sha}&branch=main&event=push&status=success&per_page=100`,
+    `actions/workflows/ci.yml/runs?head_sha=${sha}&branch=main&event=push&per_page=100`,
   )
-  if (
-    !runs.some(
-      (run) =>
-        run.head_sha === sha &&
-        run.head_branch === 'main' &&
-        run.event === 'push' &&
-        run.status === 'completed' &&
-        run.conclusion === 'success',
-    )
-  ) {
-    throw new Error(`Main CI has not succeeded on ${sha}; retry after it passes`)
+  const own = runs.filter((run) => run.head_sha === sha && run.head_branch === 'main' && run.event === 'push')
+  const passed = own.some((run) => run.status === 'completed' && run.conclusion === 'success')
+  if (!passed && !own.some((run) => run.status !== 'completed')) {
+    throw new Error(`Main CI has not started on ${sha}, or it failed there; retry once it is running`)
   }
   return { sha, version, tag }
 }
