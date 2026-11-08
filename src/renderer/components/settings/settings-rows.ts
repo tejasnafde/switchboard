@@ -505,6 +505,7 @@ const ROWS = {
     defaultLabel: '3 chats',
     options: BRIDGE_CHATS_AT_ONCE_CHOICES,
     labs: {
+      warning: 'Chats in one project share its folder, so two of them can change the same files at the same time.',
       where: 'This Mac only',
       when: 'applies to the next start',
       more: [

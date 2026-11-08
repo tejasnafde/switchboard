@@ -200,11 +200,18 @@ export const BRIDGE_CHATS_AT_ONCE_CHOICES: ReadonlyArray<{ value: string; label:
   { value: 'none', label: 'No limit' },
 ]
 
-/** The stored row as a count; null is no limit. An empty or unreadable row is the default. */
+/**
+ * The stored row as a count; null is no limit. A row that is not a whole
+ * number, which includes an empty or missing row, reads as the default. A
+ * whole number below 1 reads as 1: a row that asks for less than the owner
+ * can choose never widens the bridge.
+ */
 export function bridgeChatsAtOnce(stored: string | null | undefined): number | null {
   if (stored === 'none') return null
-  const count = Number(stored)
-  return Number.isInteger(count) && count > 0 ? count : Number(BRIDGE_CHATS_AT_ONCE_DEFAULT)
+  // Number('') and Number(null) are 0, which would read a missing row as a limit.
+  const count = Number(stored?.trim() || NaN)
+  if (!Number.isInteger(count)) return Number(BRIDGE_CHATS_AT_ONCE_DEFAULT)
+  return Math.max(1, count)
 }
 
 /** Why a start is refused at the limit: the limit, the chats holding it, and where to raise it. */

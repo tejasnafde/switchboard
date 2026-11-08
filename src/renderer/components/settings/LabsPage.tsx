@@ -126,7 +126,9 @@ function LabsRow({
     const el = ref.current
     if (!highlighted || !el) return
     el.scrollIntoView({ block: 'center' })
-    ;(el.querySelector<HTMLElement>('[role="switch"]:not(:disabled), summary') ?? el).focus({ preventScroll: true })
+    ;(
+      el.querySelector<HTMLElement>('[role="switch"]:not(:disabled), [role="combobox"]:not(:disabled), summary') ?? el
+    ).focus({ preventScroll: true })
   }, [highlighted])
 
   const id = (part: string) => `${def.id.replace(/\W/g, '-')}-${part}`

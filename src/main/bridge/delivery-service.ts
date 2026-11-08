@@ -75,6 +75,7 @@ import {
   type BridgeOriginSource,
 } from '../db/database'
 import { getProviderInstanceFull } from '../db/provider-instances'
+import { maskStoredText } from '../db/secret-mask'
 import { turnAcceptanceStateByOrigin } from '../db/turn-acceptance'
 import { createMainLogger } from '../logger'
 import type { SessionStartOpts } from '../provider/types'
@@ -101,6 +102,8 @@ async function noteBridgeCallBaseline(chatId: string, cwd: string | null): Promi
 }
 
 export const BRIDGE_MESSAGE_MAX_CHARS = 20_000
+/** As the read service caps a title; nothing caps a stored one. */
+const BRIDGE_TITLE_MAX_CHARS = 200
 const IDEMPOTENCY_KEY_MAX_CHARS = 200
 const ORIGIN_PREFIX = 'bridge-'
 /** The chat row id of a queued bridge message starts with this. */
@@ -283,6 +286,10 @@ function insideRoot(path: string | null | undefined, root: string): boolean {
 }
 
 const fail = (error: BridgeError): { ok: false; error: BridgeError } => ({ ok: false, error })
+
+function cap(text: string, max: number): string {
+  return text.length <= max ? text : `${text.slice(0, max - 3)}...`
+}
 
 export class BridgeDeliveryService {
   /** Calls running in this process: a retry of one answers `dispatching`. */
@@ -1141,9 +1148,14 @@ function planDenied(): BridgeError {
   return bridgeError('policy_denied', 'This chat is in plan mode, so it cannot start or message chats.')
 }
 
-/** The chat's name for a refusal; a chat that is still starting may have none yet. */
+/**
+ * The chat's name for a refusal, masked and capped as every other bridge
+ * answer names a chat: the chats that hold the limit can be in projects this
+ * caller may not read. A chat whose row is not stored yet is named by its id.
+ */
 function chatTitle(chatId: string): string {
-  return getConversationById(chatId)?.title ?? chatId
+  const title = getConversationById(chatId)?.title
+  return title ? cap(maskStoredText(chatId, title), BRIDGE_TITLE_MAX_CHARS) : chatId
 }
 
 function killedError(target: BridgeChatRef | { project_id: string } | null): BridgeError {
