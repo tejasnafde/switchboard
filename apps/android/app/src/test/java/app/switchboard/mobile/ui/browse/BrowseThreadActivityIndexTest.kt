@@ -205,30 +205,25 @@ class BrowseThreadActivityIndexTest {
     }
 
     @Test
-    fun acceptedTurnCarriesTheTitleTheBackendGaveTheChat() {
-        val index = BrowseThreadActivityIndex()
+    fun anAcceptedTurnCarriesTheChatsTitleAndWhenItArrived() {
+        var now = 100L
+        val index = BrowseThreadActivityIndex { now }
 
         index.onEvent(scope, event("user.message", "conversationTitle" to JsonString("Fix the sync jitter")))
         assertEquals("Fix the sync jitter", index.state(scope).value.getValue("thread").title)
+        assertEquals(100L, index.state(scope).value.getValue("thread").titleAt)
 
-        // Later turns report no title: the chat keeps the one it was given.
+        // A turn that reports none, or a blank one, leaves the title and its time alone.
+        now = 200L
         index.onEvent(scope, event("user.message"))
-        assertEquals("Fix the sync jitter", index.state(scope).value.getValue("thread").title)
-
         index.onEvent(scope, event("user.message", "conversationTitle" to JsonString("  ")))
         assertEquals("Fix the sync jitter", index.state(scope).value.getValue("thread").title)
-    }
+        assertEquals(100L, index.state(scope).value.getValue("thread").titleAt)
 
-    @Test
-    fun aListedTitleWinsOverTheOneAnAcceptedTurnReported() {
-        assertEquals(
-            "Fix the sync jitter",
-            BrowseParityDecisions.conversationTitle("New conversation", "Fix the sync jitter"),
-        )
-        assertEquals("Fix the sync jitter", BrowseParityDecisions.conversationTitle("  ", "Fix the sync jitter"))
-        // A rename always comes after the one title the backend reports.
-        assertEquals("Sync work", BrowseParityDecisions.conversationTitle("Sync work", "Fix the sync jitter"))
-        assertEquals("New conversation", BrowseParityDecisions.conversationTitle("New conversation", null))
+        // A rename on another client reaches this phone on the next accepted turn.
+        index.onEvent(scope, event("user.message", "conversationTitle" to JsonString("Sync work")))
+        assertEquals("Sync work", index.state(scope).value.getValue("thread").title)
+        assertEquals(200L, index.state(scope).value.getValue("thread").titleAt)
     }
 
     private fun event(

@@ -51,6 +51,28 @@ export function threadSubtitle(input: {
   return [who, STATUS_LABEL[input.status] ?? input.status].filter(Boolean).join(' · ')
 }
 
+/**
+ * The chat header's title. The screen is opened with the title its list read,
+ * and that title cannot change while the screen is up. Every turn the backend
+ * accepts reports the chat's title as it stands, so a title reported after the
+ * screen opened is the later one: a chat named by its first turn, or renamed on
+ * another client. An older report is not, so the opened title stands.
+ *
+ * Same rule as Android's `ThreadChromePolicy.title`.
+ */
+export function threadHeaderTitle(input: {
+  opened: string
+  live?: string
+  /** When this phone received the live title, by its own clock. */
+  liveAt?: number
+  /** When the screen opened, by the same clock. */
+  openedAt: number
+}): string {
+  const live = input.live?.trim()
+  if (!live || input.liveAt === undefined || input.liveAt <= input.openedAt) return input.opened
+  return live
+}
+
 export interface ThreadUsage {
   usedTokens?: number
   maxTokens?: number | null

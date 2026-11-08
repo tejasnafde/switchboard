@@ -9,6 +9,18 @@ import org.junit.Test
 
 class ThreadChromePolicyTest {
     @Test
+    fun `the header takes a title reported after the screen opened`() {
+        // A chat the backend named on its first turn, or renamed on another client.
+        assertEquals("Fix the sync jitter", ThreadChromePolicy.title("New conversation", "Fix the sync jitter", 200L, 100L))
+        // Reported before this screen opened: the list read it, and the opened title stands.
+        assertEquals("Sync work", ThreadChromePolicy.title("Sync work", "Fix the sync jitter", 50L, 100L))
+        // Nothing reported.
+        assertEquals("Sync work", ThreadChromePolicy.title("Sync work", null, null, 100L))
+        assertEquals("Sync work", ThreadChromePolicy.title("Sync work", "  ", 200L, 100L))
+        assertEquals("Sync work", ThreadChromePolicy.title("Sync work", "Fix the sync jitter", null, 100L))
+    }
+
+    @Test
     fun `archive is available only when the provider is safely inactive`() {
         assertTrue(ThreadArchivePolicy.canArchive("idle", archiving = false))
         assertTrue(ThreadArchivePolicy.canArchive("ready", archiving = false))

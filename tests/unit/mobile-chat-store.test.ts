@@ -187,7 +187,7 @@ describe('user.message echo', () => {
     expect(users).toHaveLength(1)
   })
 
-  it('keeps the title the backend reported with the accepted turn', () => {
+  it('keeps the title the backend reported with the accepted turn, and when it arrived', () => {
     const origin = 'm-456'
     useChatStore.getState().addUserMessage(KEY, 'hello', undefined, echoMessageId(origin))
     useChatStore.getState().ingestNow('c1', {
@@ -199,6 +199,7 @@ describe('user.message echo', () => {
       conversationTitle: 'Fix the sync jitter',
     })
     expect(useChatStore.getState().threads[KEY].title).toBe('Fix the sync jitter')
+    expect(useChatStore.getState().threads[KEY].titleAt).toBeGreaterThan(0)
   })
 
   it('keeps no title when the turn reports none', () => {

@@ -27,7 +27,6 @@ import {
   sessionsFromProjects,
   withSettled,
   withSnoozeEvent,
-  withTitle,
   type LiveStatuses,
   type RecentSession,
 } from '../lib/home-recents'
@@ -53,8 +52,6 @@ interface RecentsState {
   refresh: (connectionId: string) => Promise<void>
   /** The machine settled or unsettled a chat: patch its row, or read the list again when none matches. */
   applySettled: (connectionId: string, event: ConversationSettledEvent) => void
-  /** The backend titled a chat as it accepted a turn: show that title now. */
-  applyTitle: (connectionId: string, conversationId: string, title: string) => void
   /** The machine left connected: its reply no longer describes it. */
   dropLive: (connectionId: string) => void
   /** The machine was unpaired. */
@@ -173,13 +170,6 @@ export const useRecentsStore = create<RecentsState>()(
         if (patched) set((s) => ({ sessions: { ...s.sessions, [connectionId]: patched } }))
         // No row matched, or a read that is still out would put the old settledAt back.
         if (!patched || newestReadOut(connectionId)) void get().refresh(connectionId)
-      },
-
-      applyTitle: (connectionId, conversationId, title) => {
-        const list = get().sessions[connectionId]
-        if (!list) return
-        const next = withTitle(list, conversationId, title)
-        if (next !== list) set((s) => ({ sessions: { ...s.sessions, [connectionId]: next } }))
       },
 
       dropLive: (connectionId) => {

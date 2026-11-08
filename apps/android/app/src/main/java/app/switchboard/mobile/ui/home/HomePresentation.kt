@@ -7,7 +7,6 @@ import app.switchboard.mobile.domain.remote.ChatSnooze
 import app.switchboard.mobile.domain.remote.Project
 import app.switchboard.mobile.domain.thread.FeedItem
 import app.switchboard.mobile.domain.thread.HubChildren
-import app.switchboard.mobile.ui.browse.BrowseParityDecisions
 import app.switchboard.mobile.ui.browse.BrowseThreadActivity
 import app.switchboard.mobile.ui.browse.BrowseThreadAttention
 
@@ -191,8 +190,7 @@ object HomePresenter {
                         connectionId = machine.connectionId,
                         connectionLabel = machine.connectionLabel,
                         threadId = session.id,
-                        title = BrowseParityDecisions.conversationTitle(session.title, activity?.title)
-                            .ifBlank { "Untitled chat" },
+                        title = session.title.ifBlank { "Untitled chat" },
                         projectPath = project.path,
                         projectName = project.name,
                         provider = session.agentType?.takeIf(String::isNotBlank)

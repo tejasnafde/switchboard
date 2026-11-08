@@ -2,25 +2,26 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "phone-chat-title-sync",
-  "summary": "A phone no longer writes a chat title of its own, and both phones take the title the backend reports on an accepted turn. The Expo outbox used to call renameConversation with the title it had generated once the backend accepted the turn. That write has no guard, so a rename made on another client while the send was in flight was overwritten. The backend already names a new chat inside the transaction that accepts its first turn (completeUserTurn, guarded by title = 'New conversation') and reports that title back on the accepted turn, so the phone's write was never needed. One shared rule now decides what each surface shows: shownConversationTitle in src/shared/auto-title.ts takes the live title only where the listed one is blank or the placeholder, since the backend names a chat once and every rename comes after. The Expo chat store keeps the reported title per thread and the chat header shows it, Home > Recents patches its cached row through the same rule, and native Android decodes conversationTitle into BrowseThreadActivity, which names the chat on the conversation list, on Home and in the chat header through BrowseParityDecisions.conversationTitle, the Kotlin port of the shared rule.",
+  "summary": "A phone no longer writes a chat title after a turn, and both phones take the title the backend reports on an accepted turn. The Expo outbox called renameConversation with its own candidate title once the backend accepted a turn. That write has no guard, so a rename made on another client while the send was in flight was overwritten, and the backend already names a new chat inside the transaction that accepts its first turn. Every accepted turn reports the chat's title as it stands (readCanonicalUserTurn reads c.title onto the user.message event), so the phones now read it instead of writing one. Both chat headers show it through one rule: the screen is opened with the title its list read and cannot refresh it, so a title reported after the screen opened is the later one and wins, and an older one does not. The rule is threadHeaderTitle in apps/mobile/src/lib/thread-chrome.ts, ported to Kotlin as ThreadChromePolicy.title; each phone stamps a reported title with its own clock, never the backend's, so the two times compare. Both chat lists keep reading their own titles, since each re-reads on focus and after a rename. One phone write stays, moved: a Work on PR chat is named with the pull request's title before its first turn, where the backend's title = 'New conversation' guard keeps it, because the auto-title would cut it to 50 characters and drop its code spans.",
   "surfaces": {
     "desktop": {
       "status": "not_applicable",
-      "reason": "No desktop behaviour change. The desktop reducer (provider-event-reducer.ts) already applies conversationTitle from the accepted turn and emits the rename, and no desktop path wrote a title after acceptance. src/shared/auto-title.ts gains NEW_CONVERSATION_TITLE and shownConversationTitle; generateTitle now returns that constant for an empty message, which is the same string it returned before."
+      "reason": "No desktop behaviour change. The desktop reducer (src/renderer/components/chat/provider-event-reducer.ts) already applies conversationTitle from the accepted turn to its live store, which its own renames also write, so it needs no rule to rank the two."
     },
     "reactNativeIos": {
       "status": "implemented",
       "evidence": [
         "apps/mobile/src/stores/outbox.ts",
         "apps/mobile/src/stores/chat.ts",
-        "apps/mobile/src/stores/connections.ts",
-        "apps/mobile/src/stores/recents.ts",
-        "apps/mobile/src/lib/home-recents.ts",
+        "apps/mobile/src/lib/thread-chrome.ts",
         "apps/mobile/src/lib/outbox-model.ts",
+        "apps/mobile/src/lib/pr-chat.ts",
         "apps/mobile/src/components/ThreadHeaderTitle.tsx",
+        "apps/mobile/src/screens/ThreadScreen.tsx",
         "apps/mobile/src/stores/__tests__/outbox-title.test.ts",
-        "tests/unit/mobile-chat-store.test.ts",
-        "tests/unit/mobile-home-recents.test.ts"
+        "apps/mobile/src/lib/__tests__/pr-chat-title.test.ts",
+        "tests/unit/mobile-thread-chrome.test.ts",
+        "tests/unit/mobile-chat-store.test.ts"
       ]
     },
     "nativeAndroid": {
@@ -28,23 +29,19 @@
       "evidence": [
         "apps/android/app/src/main/java/app/switchboard/mobile/ui/browse/BrowseThreadActivityIndex.kt",
         "apps/android/app/src/main/java/app/switchboard/mobile/ui/browse/BrowseParityDecisions.kt",
-        "apps/android/app/src/main/java/app/switchboard/mobile/ui/browse/BrowseModels.kt",
-        "apps/android/app/src/main/java/app/switchboard/mobile/ui/home/HomePresentation.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadChromePolicy.kt",
         "apps/android/app/src/main/java/app/switchboard/mobile/ui/navigation/SwitchboardNavigation.kt",
         "apps/android/app/src/test/java/app/switchboard/mobile/ui/browse/BrowseThreadActivityIndexTest.kt",
-        "apps/android/app/src/test/java/app/switchboard/mobile/ui/home/HomePresentationTest.kt"
+        "apps/android/app/src/test/java/app/switchboard/mobile/ui/thread/ThreadChromePolicyTest.kt"
       ]
     },
     "sharedBackendApi": {
-      "status": "implemented",
-      "evidence": [
-        "src/shared/auto-title.ts",
-        "tests/unit/auto-title.test.ts"
-      ]
+      "status": "not_applicable",
+      "reason": "No backend or wire change. conversationTitle is an existing optional field on the user.message event and on the accepted-turn result, written by readCanonicalUserTurn in src/main/db/turn-acceptance.ts; both phones only read it. The rename channel is unchanged."
     },
     "storageDataMigration": {
       "status": "not_applicable",
-      "reason": "No schema change and no migration. The conversations table and the accepted-turn wire shape are untouched: conversationTitle is an existing optional field on the user.message event, and both phones only read it. The Expo chat cache gains an optional title per thread; a cached thread written by an older build has none and reads as the listed title, and an older build ignores the field."
+      "reason": "No schema change and no migration. The Expo chat cache gains an optional title and titleAt per thread; a thread cached by an older build has neither, and the header rule then shows the title the screen was opened with, which is the behaviour before this change. An older build ignores both fields. Android holds its copy in memory only, per transport generation."
     },
     "updateRelease": {
       "status": "not_applicable",
@@ -53,16 +50,15 @@
   },
   "verification": {
     "automated": [
-      "npm run typecheck passed (main + renderer).",
-      "npx vitest run --maxWorkers=2 passed. New cases: auto-title.test.ts (shownConversationTitle takes a live title over the placeholder and a blank, keeps a named title and keeps the listed title with no live one), mobile-chat-store.test.ts (an accepted turn's conversationTitle is kept on the thread, and a turn without one leaves no title), mobile-home-recents.test.ts (withTitle names a placeholder row, leaves a named row alone and returns the same list for an unknown id).",
-      "npm test --prefix apps/mobile passed, including the new outbox-title.test.ts: an accepted first turn sends its candidate as autoTitleText and calls renameConversation never.",
-      "cd apps/android && ./gradlew testDebugUnitTest passed for BrowseThreadActivityIndexTest (an accepted turn carries the title, a later turn with none keeps it, a blank one is ignored, and the listed title wins over the reported one), HomePresentationTest (a just-titled chat shows that title, a named chat keeps its listed title) and BrowseConversationGroupsTest.",
-      "npx tsc --noEmit -p apps/mobile passed."
+      "npm run typecheck passed (main + renderer). npx tsc --noEmit -p apps/mobile passed.",
+      "npx vitest run --maxWorkers=2 passed before the rework and the touched files passed after it: mobile-thread-chrome.test.ts (threadHeaderTitle takes a title reported after the screen opened, keeps the opened title for an older or absent report and for a blank one) and mobile-chat-store.test.ts (an accepted turn's conversationTitle is kept with the time it arrived, and a turn without one leaves no title).",
+      "npm test --prefix apps/mobile passed before the rework (70 suites, 411 tests); after it the two new suites pass: outbox-title.test.ts (an accepted first turn sends its candidate as autoTitleText and calls renameConversation never) and pr-chat-title.test.ts (a Work on PR chat is named with the whole pull request title before its first turn, and that turn carries no candidate).",
+      "Android unit tests ran green before the rework (BrowseThreadActivityIndexTest, HomePresentationTest, BrowseConversationGroupsTest). The reworked Kotlin was not run locally, by the owner's instruction to keep the Mac free tonight: the Native Android CI job on this pull request runs testDebugUnitTest, lintDebug and the assemble steps."
     ],
     "hardware": [],
     "notExercised": [
-      "No iPhone and no Android device or emulator was available: the chat header and the two lists were checked by unit tests only.",
-      "No live two-client race was run end to end. The removed write is proven absent by the jest test, not by renaming a chat on a desktop while a phone send is in flight."
+      "No iPhone, Android device or emulator was available: both chat headers were checked by unit tests only.",
+      "No live two-client race was run end to end. The removed write is proven absent by a unit test, not by renaming a chat on a desktop while a phone send is in flight."
     ]
   }
 }

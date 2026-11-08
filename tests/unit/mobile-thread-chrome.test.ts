@@ -2,10 +2,33 @@ import { describe, expect, it } from 'vitest'
 import {
   settingsChipLabel,
   showsTurnDuration,
+  threadHeaderTitle,
   threadSubtitle,
   usageAccessibilityLabel,
   usageLine,
 } from '../../apps/mobile/src/lib/thread-chrome'
+
+describe('phone chat header title', () => {
+  it('takes a title reported after the screen opened', () => {
+    // A chat the backend named on its first turn, or renamed on another client.
+    expect(
+      threadHeaderTitle({ opened: 'New conversation', live: 'Fix the sync jitter', liveAt: 200, openedAt: 100 }),
+    ).toBe('Fix the sync jitter')
+  })
+
+  it('keeps the opened title when the report is older than the screen', () => {
+    // The list read that title after the report, so it is the later one.
+    expect(threadHeaderTitle({ opened: 'Sync work', live: 'Fix the sync jitter', liveAt: 50, openedAt: 100 })).toBe(
+      'Sync work',
+    )
+  })
+
+  it('keeps the opened title when nothing was reported', () => {
+    expect(threadHeaderTitle({ opened: 'Sync work', openedAt: 100 })).toBe('Sync work')
+    expect(threadHeaderTitle({ opened: 'Sync work', live: '  ', liveAt: 200, openedAt: 100 })).toBe('Sync work')
+    expect(threadHeaderTitle({ opened: 'Sync work', live: 'Fix it', openedAt: 100 })).toBe('Sync work')
+  })
+})
 
 describe('phone chat header subtitle', () => {
   it('names the profile, then the status, without the model', () => {

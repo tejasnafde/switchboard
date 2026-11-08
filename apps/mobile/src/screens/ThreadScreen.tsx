@@ -336,6 +336,10 @@ export default function ThreadScreen({ route, navigation }: Props) {
     if (prLinks.length === 0) setPrSheetOpen(false)
   }, [prLinks.length])
 
+  // When this chat opened, so the header can tell a title reported after it from
+  // the one the list read before it.
+  const openedAt = useRef(Date.now()).current
+
   // The title subscribes to the store itself, so this runs only when its inputs change.
   useEffect(() => {
     navigation.setOptions({
@@ -343,6 +347,7 @@ export default function ThreadScreen({ route, navigation }: Props) {
         <ThreadHeaderTitle
           threadKey={key}
           title={children}
+          openedAt={openedAt}
           provider={provider}
           usageOpen={usageOpen}
           onPress={toggleUsage}
@@ -355,7 +360,7 @@ export default function ThreadScreen({ route, navigation }: Props) {
         </View>
       ),
     })
-  }, [navigation, key, provider, usageOpen, toggleUsage, prLinks, openPrSheet, canShowDetails, openDetails])
+  }, [navigation, key, openedAt, provider, usageOpen, toggleUsage, prLinks, openPrSheet, canShowDetails, openDetails])
 
   const unlinkPr = useCallback(
     (link: PrLink) => {

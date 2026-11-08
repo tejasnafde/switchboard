@@ -84,7 +84,6 @@ import app.switchboard.mobile.platform.google.GoogleAccountPresentation
 import app.switchboard.mobile.platform.google.GoogleCredentialImportResult
 import app.switchboard.mobile.platform.google.GoogleSignOutResult
 import app.switchboard.mobile.ui.browse.BrowseLoadState
-import app.switchboard.mobile.ui.browse.BrowseParityDecisions
 import app.switchboard.mobile.ui.browse.BrowseConversationRecord
 import app.switchboard.mobile.ui.browse.BrowseProjectRecord
 import app.switchboard.mobile.ui.browse.BrowseRequest
@@ -123,6 +122,7 @@ import app.switchboard.mobile.data.remote.MessageSearchState
 import app.switchboard.mobile.data.remote.ChatDetailsCoordinator
 import app.switchboard.mobile.data.remote.GitContextCoordinator
 import app.switchboard.mobile.data.remote.ConversationForkWire
+import app.switchboard.mobile.ui.thread.ThreadChromePolicy
 import app.switchboard.mobile.ui.thread.ThreadLoadState
 import app.switchboard.mobile.ui.thread.LocalHtmlLive
 import app.switchboard.mobile.ui.thread.LocalPhoneLiveRun
@@ -1599,10 +1599,12 @@ private fun ConnectedThreadRoute(
         if (woke) snoozeStore.markWokeSeen(lease.client, route.threadId)
     }
     val phoneLiveRun by runtime.phoneLiveRun.collectAsState()
-    // The route's title is the one the list was opened with. A chat started here
-    // is named by the backend as it accepts the first turn, which arrives after.
+    // The route's title is the one the list read. A title an accepted turn reports
+    // after this screen opened is the later one (`ThreadChromePolicy.title`).
     val liveActivity by remember(runtime, lease.scope) { runtime.browseActivity(lease.scope) }.collectAsState()
-    val shownTitle = BrowseParityDecisions.conversationTitle(route.title, liveActivity[route.threadId]?.title)
+    val openedAt = remember(route.connectionId, route.threadId) { System.currentTimeMillis() }
+    val liveTitle = liveActivity[route.threadId]
+    val shownTitle = ThreadChromePolicy.title(route.title, liveTitle?.title, liveTitle?.titleAt, openedAt)
     CompositionLocalProvider(LocalHtmlLive provides htmlLive, LocalPhoneLiveRun provides phoneLiveRun) {
         ThreadSessionScreen(
             coordinator = coordinator,

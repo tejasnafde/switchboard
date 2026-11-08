@@ -21,7 +21,6 @@
  */
 import type { Project } from '@shared/types'
 import { formatRelativeTime } from '@shared/format'
-import { shownConversationTitle } from '@shared/auto-title'
 import { withoutDemo } from '@shared/phone-demo/phone-demo'
 import { canSettleStatus, isSettled } from '@shared/chat-settle'
 import {
@@ -154,15 +153,6 @@ export function withSettled(
 ): RecentSession[] | null {
   if (!sessions.some((session) => session.id === conversationId)) return null
   return sessions.map((session) => (session.id === conversationId ? { ...session, settledAt } : session))
-}
-
-/** The backend's title for one chat, applied to a machine's cached rows. */
-export function withTitle(sessions: RecentSession[], conversationId: string, title: string): RecentSession[] {
-  const row = sessions.find((session) => session.id === conversationId)
-  if (!row) return sessions
-  const shown = shownConversationTitle(row.title, title)
-  if (shown === row.title) return sessions
-  return sessions.map((session) => (session.id === conversationId ? { ...session, title: shown } : session))
 }
 
 /** The `max` most recently started chats. */

@@ -33,7 +33,7 @@ import {
   saveConnectionToken,
 } from '../lib/secrets'
 import { noticeTurnCompletion, usePushStore } from './push'
-import { eventConversationTitle, useChatStore } from './chat'
+import { useChatStore } from './chat'
 import { useSavedProjectsStore } from './saved-projects'
 import { useRecentsStore } from './recents'
 import { acknowledgeAcceptedOrigin, drain as drainOutbox } from './outbox'
@@ -159,10 +159,6 @@ function attachClient(id: string, client: SwitchboardClient): void {
         log.warn('could not reconcile an accepted queued message', err),
       )
     }
-    // The backend titles a new chat as it accepts its first turn and reports
-    // that title here, so Home shows it without waiting for its next list read.
-    const title = eventConversationTitle(event)
-    if (title !== undefined) useRecentsStore.getState().applyTitle(id, event.threadId, title)
     useChatStore.getState().ingest(id, event)
     noticeTurnCompletion(id, event)
   })

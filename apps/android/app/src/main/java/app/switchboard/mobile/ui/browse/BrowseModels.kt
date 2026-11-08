@@ -236,10 +236,7 @@ object BrowsePresenter {
                 BrowseConversationRow(
                     conversation = conversation,
                     id = conversation.id,
-                    title = BrowseParityDecisions.conversationTitle(
-                        conversation.title,
-                        activity[conversation.id]?.title,
-                    ),
+                    title = conversation.title,
                     agentType = conversation.agentType,
                     updatedAt = conversation.updatedAt,
                     availableOffline = offlineIndex.contains(conversation.id),

@@ -5,29 +5,29 @@
  */
 import React, { memo } from 'react'
 import { Pressable, StyleSheet, Text } from 'react-native'
-import { shownConversationTitle } from '@shared/auto-title'
 import { chat, colors, fonts, type } from '../theme'
 import { emptyThread, useChatStore } from '../stores/chat'
-import { threadSubtitle } from '../lib/thread-chrome'
+import { threadHeaderTitle, threadSubtitle } from '../lib/thread-chrome'
 
 export const ThreadHeaderTitle = memo(function ThreadHeaderTitle({
   threadKey: key,
   title,
+  openedAt,
   provider,
   usageOpen,
   onPress,
 }: {
   threadKey: string
   title: string
+  /** When the chat screen opened, so a title reported after it wins (`threadHeaderTitle`). */
+  openedAt: number
   /** The screen's provider, for a thread whose session has not reported one yet. */
   provider?: string
   usageOpen: boolean
   onPress: () => void
 }) {
   const thread = useChatStore((s) => s.threads[key]) ?? emptyThread()
-  // The route's title is the one the list was opened with. A chat the phone has
-  // just started is still the placeholder there; the backend named it on the turn.
-  const shown = shownConversationTitle(title, thread.title)
+  const shown = threadHeaderTitle({ opened: title, live: thread.title, liveAt: thread.titleAt, openedAt })
   const subtitle = threadSubtitle({
     status: thread.status,
     cached: thread.cached,
