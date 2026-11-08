@@ -90,6 +90,7 @@ import {
   setHubParentHeld,
   getHubChild,
   updateHubChild,
+  getMessagesForConversation,
   resolveRootThreadId,
   rewriteSystemMarker,
   getDb,
@@ -199,6 +200,11 @@ import {
   START_CHILDREN_TOOL,
 } from '../mcp/hub-tools'
 import { chatSnoozer } from '../conversations/chat-snooze'
+import { ChatTitler } from '../conversations/chat-titler'
+import { broadcastConversationTitle } from '../conversations/chat-title-broadcast'
+import { firstTurnFromRows } from '../conversations/first-turn'
+import { titleRunners } from '../conversations/title-runners'
+import { generateTitlesChoice, GENERATE_TITLES_SETTING, TITLE_MODEL_AUTO, TITLE_MODEL_SETTING } from '@shared/chat-titles'
 import { HubSettler, isHubSettlePlan, remoteSettleRefusal, type HubSettleHost } from '../hub/hub-settle'
 import { buildVisualPreviewTool, VisualPreviewTurnCounter, visualPreviewRenderer } from '../mcp/visual-preview-tool'
 import { agentVisualPreviewEnabled, VISUAL_PREVIEW_INSTRUCTIONS } from '@shared/visual-preview'
@@ -644,11 +650,26 @@ export class ProviderRegistry implements PeerToolHost {
             ...GENERIC_ACP_AGENTS.map((agent) => [agent, new AcpAdapter(genericAcpLaunchConfig(agent))] as const),
           ]))
     const turnStore = new SqliteTurnAcceptanceStore(() => getDb())
+    // Names a new chat from its first turn. It hears about that turn twice:
+    // here, when the turn writes the chat's seed title, and at the turn's end.
+    this.chatTitler = new ChatTitler({
+      firstTurn: (chatId) => firstTurnFromRows(getMessagesForConversation(resolveRootThreadId(chatId))),
+      runners: (choice) => titleRunners(choice),
+      settings: () => ({
+        enabled: generateTitlesChoice(getSetting(GENERATE_TITLES_SETTING)),
+        model: getSetting(TITLE_MODEL_SETTING) ?? TITLE_MODEL_AUTO,
+      }),
+      broadcast: (chatId) => {
+        broadcastConversationTitle(this.host, chatId)
+        this.host.emit(AppChannels.CONVERSATIONS_CHANGED)
+      },
+    })
     this.atomicTurnSubmission =
       atomicTurnSubmission ??
       new AtomicUserTurnSubmission({
         store: turnStore,
         publish: (event) => this.publish(event),
+        onChatSeeded: (chatId) => this.chatTitler.onChatSeeded(chatId),
       })
     this.bus = new RuntimeEventBus()
     this.rendererUnsub = this.bus.subscribe((event) => this.forwardToRenderer(event))
@@ -2156,6 +2177,8 @@ export class ProviderRegistry implements PeerToolHost {
   private readonly secretStore: SecretStore | null
   /** Auto-resume after a usage limit; null in tests that inject adapters. */
   readonly limitResumer: LimitResumer | null
+  /** Names a new chat from its first turn (`conversations/chat-titler.ts`). */
+  private readonly chatTitler: ChatTitler
   /** Starts child chats (`start_children`) and holds their run slots. */
   readonly hubStarter: HubStarter
   /** Ends a parent's children (`settle_children`, an archive of the parent). */
@@ -4630,6 +4653,8 @@ export class ProviderRegistry implements PeerToolHost {
     if (event.type === 'turn.completed') {
       this.limitResumer?.onTurnEnded(event.threadId, event.limit, event.turnId)
       this.hubStarter.onTurnEnded(event.threadId, event)
+      // Only a chat whose seed title this run wrote: its first turn just ended.
+      this.chatTitler.onTurnEnded(event.threadId)
     }
     if (event.type === 'status' && (event.status === 'stopped' || event.status === 'error'))
       this.hubStarter.onTurnEnded(event.threadId)

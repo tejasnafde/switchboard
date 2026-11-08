@@ -147,3 +147,32 @@ function cutAtWord(title: string, max: number): string {
   const lastSpace = cutHere.lastIndexOf(' ')
   return (lastSpace > max * 0.5 ? cutHere.slice(0, lastSpace) : cutHere).trim()
 }
+
+/**
+ * A chat's title changed, or a model started writing one.
+ *
+ * Unlike the title an accepted turn reports, this says what the chat is called
+ * NOW: it is sent at the moment of the change, so the last one a client sees
+ * is the current one. A replayed turn cannot undo it, because a client takes a
+ * title only from this and from its own list reads.
+ */
+export interface ConversationTitledEvent {
+  conversationId: string
+  title: string
+  source: TitleSource
+  /** A model is writing a title for this chat; its row may be shown as pending. */
+  pending: boolean
+}
+
+export function parseConversationTitledEvent(raw: unknown): ConversationTitledEvent | null {
+  if (!raw || typeof raw !== 'object') return null
+  const event = raw as Record<string, unknown>
+  if (typeof event.conversationId !== 'string' || event.conversationId === '') return null
+  if (typeof event.title !== 'string') return null
+  return {
+    conversationId: event.conversationId,
+    title: event.title,
+    source: isTitleSource(event.source) ? event.source : 'seed',
+    pending: event.pending === true,
+  }
+}

@@ -37,6 +37,8 @@ export const AppChannels = {
   UNSETTLE_CONVERSATION: 'app:unsettle-conversation',
   /** backend → clients push: `ConversationSettledEvent` after a settle, an unsettle or a merged PR's settle. */
   CONVERSATION_SETTLED: 'app:conversation-settled',
+  /** backend → clients push: `ConversationTitledEvent` whenever a chat's title changes, and while one is being written. */
+  CONVERSATION_TITLED: 'app:conversation-titled',
   /** (id, SnoozeRequest) → SnoozeResult: hide a chat from Recents until a time or a PR event (`shared/chat-snooze.ts`). */
   SNOOZE_CONVERSATION: 'app:snooze-conversation',
   /** (id, expectRev?) → { ok, rev? }: Wake and Undo. Ends the snooze with no Woke marker; `rev` is the revision after it. */

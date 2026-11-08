@@ -9,6 +9,7 @@ import { historyWindow, type HistoryLoadOptions } from '@shared/phone-history-wi
 import { imagesByReference } from '@shared/history-image-refs'
 import { toolCallsByPreview } from '@shared/history-tool-previews'
 import { rememberHistoryImage, rememberedHistoryImage } from '../conversations/history-images'
+import { broadcastConversationTitle } from '../conversations/chat-title-broadcast'
 import { historyTail } from '@shared/turn-activity'
 import { parseFollowSuggestionMode } from '@shared/follow-suggestions'
 import { createMainLogger as createLogger } from '../logger'
@@ -888,8 +889,13 @@ export function registerAppHandlers(host: BackendHost, deps: AppHandlerDependenc
   // Rename a conversation
   host.handle(AppChannels.RENAME_CONVERSATION, (id: string, title: string) => {
     const changed = updateConversationTitle(id, title)
-    log.info(`conversation renamed: ${id} → ${title}`)
-    if (changed) host.emit(AppChannels.CONVERSATIONS_CHANGED)
+    log.info(`conversation renamed: ${id}`)
+    if (changed) {
+      host.emit(AppChannels.CONVERSATIONS_CHANGED)
+      // The name the user asked for, with `source: 'user'`, so every client
+      // shows it at once and an auto title that lands later is already dropped.
+      broadcastConversationTitle(host, id)
+    }
     return { ok: true }
   })
 
