@@ -1,5 +1,15 @@
+import { generateKeyPairSync } from 'node:crypto'
 import { describe, expect, it } from 'vitest'
-import { planIosRelease, buildAndSubmitIos, iosSubmitProfile } from '../../scripts/ios-release.mjs'
+import {
+  acceptedNewBuild,
+  appStoreConnectJwt,
+  buildAndSubmitIos,
+  closedTrainReason,
+  iosSubmitProfile,
+  newestUploadedDate,
+  planIosRelease,
+  waitForAcceptedBuild,
+} from '../../scripts/ios-release.mjs'
 
 const sha = 'a'.repeat(40)
 const id = '12345678-1234-1234-1234-123456789abc'
@@ -123,5 +133,66 @@ describe('TestFlight dispatch', () => {
       ),
     ).rejects.toThrow('timeout')
     expect(calls).toEqual(['submit:status', 'build', 'submit'])
+  })
+})
+
+describe('App Store version train', () => {
+  const version = (versionString: string, appStoreState: string) => ({ attributes: { versionString, appStoreState } })
+
+  it('refuses a marketing version Apple has already released', () => {
+    expect(closedTrainReason('0.4.2', [version('0.4.2', 'READY_FOR_SALE')])).toContain('closed that pre-release train')
+  })
+
+  it('allows a marketing version that is still in preparation, and one Apple has never seen', () => {
+    expect(closedTrainReason('0.4.3', [version('0.4.3', 'PREPARE_FOR_SUBMISSION')])).toBeNull()
+    expect(closedTrainReason('0.4.3', [version('0.4.2', 'READY_FOR_SALE')])).toBeNull()
+  })
+
+  it('orders uploads by instant, not by the text Apple sends', () => {
+    expect(
+      newestUploadedDate([
+        { attributes: { uploadedDate: '2026-11-05T23:23:58-08:00' } },
+        { attributes: { uploadedDate: '2026-11-06T06:00:00Z' } },
+        { attributes: {} },
+      ]),
+    ).toBe('2026-11-05T23:23:58-08:00')
+  })
+
+  it('counts only an upload newer than the one the train held before the submission', () => {
+    expect(acceptedNewBuild('2026-11-06T07:23:58Z', '2026-11-08T09:02:00Z')).toBe(true)
+    expect(acceptedNewBuild('2026-11-06T07:23:58Z', '2026-11-06T07:23:58Z')).toBe(false)
+    expect(acceptedNewBuild('2026-11-06T07:23:58Z', '')).toBe(false)
+    expect(acceptedNewBuild('', '2026-11-08T09:02:00Z')).toBe(true)
+  })
+
+  it('waits for Apple to list the upload, then gives up rather than reporting success', async () => {
+    const waits: number[] = []
+    const wait = async (ms: number) => void waits.push(ms)
+    let reads = 0
+    const late = await waitForAcceptedBuild(
+      '2026-11-06T07:23:58Z',
+      async () => (++reads < 3 ? '2026-11-06T07:23:58Z' : '2026-11-08T09:02:00Z'),
+      { attempts: 4, wait },
+    )
+    expect(late).toBe('2026-11-08T09:02:00Z')
+    expect(waits).toEqual([20_000, 20_000])
+    expect(
+      await waitForAcceptedBuild('2026-11-06T07:23:58Z', async () => '2026-11-06T07:23:58Z', { attempts: 2, wait }),
+    ).toBe('')
+  })
+
+  it('signs a key-bound App Store Connect token and refuses an incomplete credential set', () => {
+    const key = generateKeyPairSync('ec', { namedCurve: 'prime256v1' }).privateKey.export({
+      type: 'pkcs8',
+      format: 'pem',
+    }) as string
+    const env = { ASC_API_KEY_PATH: '/private/key.p8', ASC_API_KEY_ID: 'key-id', ASC_API_KEY_ISSUER_ID: 'issuer' }
+    const token = appStoreConnectJwt(env, () => key, 1_762_592_400_000)
+    const parts = token.split('.')
+    const [head, body] = parts.slice(0, 2).map((part) => JSON.parse(Buffer.from(part, 'base64url').toString()))
+    expect(head).toEqual({ alg: 'ES256', kid: 'key-id', typ: 'JWT' })
+    expect(body).toEqual({ iss: 'issuer', iat: 1_762_592_400, exp: 1_762_593_300, aud: 'appstoreconnect-v1' })
+    expect(parts).toHaveLength(3)
+    expect(() => appStoreConnectJwt({ ...env, ASC_API_KEY_ID: '' }, () => key)).toThrow('incomplete')
   })
 })

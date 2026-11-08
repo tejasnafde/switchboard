@@ -165,6 +165,14 @@ anything in the native project (a module, a permission, an Info.plist key in
 - `ITSAppUsesNonExemptEncryption` is `false` (system TLS only), so no build
   asks the export compliance question. `supportsTablet` is `false`: iPads run
   the iPhone app in compatibility mode and need no iPad screenshots.
+- **Raise `expo.version` as soon as its App Store version is released.** Apple
+  closes a pre-release train the moment the App Store version carrying that
+  `CFBundleShortVersionString` goes on sale, and then refuses every further
+  build of it at delivery with `Invalid Pre-Release Train`. EAS still reported
+  that submission as FINISHED on 2026-11-08, so iOS build 9 looked shipped and
+  App Store Connect held nothing. The dispatch now refuses a released marketing
+  version before it spends a build number, and confirms after a real submission
+  that Apple lists a newer build of the train.
 
 ### TestFlight dispatch
 
@@ -187,6 +195,13 @@ profile, project and bundle identity. App Store review remains a separate
 manual action. Do not rerun a build or submission with an unknown outcome until
 its EAS dashboard state is checked; the workflow does not retry either command.
 GitHub may replace a pending dispatch in the concurrency group.
+
+The run reads App Store Connect twice with the same key. Before the build it
+refuses a marketing version Apple has already released. After a real submission
+it waits up to eight minutes for Apple to list a build of that train newer than
+the one the train held beforehand, and fails the run when none arrives: a
+finished EAS submission is not proof that Apple accepted the upload. A failure
+there does not undo the submission, so read App Store Connect before retrying.
 
 Secrets: existing `EXPO_TOKEN`, `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`,
 `APPLE_API_ISSUER` and `APPLE_TEAM_ID`. No new secret is required. The private

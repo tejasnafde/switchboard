@@ -79,6 +79,14 @@ jobs:
           umask 077
           mkdir -p "$RUNNER_TEMP/sb-ios-asc"
           printf '%s' "$ASC_P8" > "$RUNNER_TEMP/sb-ios-asc/key.p8"
+      - name: Refuse a closed App Store version train
+        id: train
+        run: node automation/scripts/ios-release.mjs train source/apps/mobile
+        env:
+          ASC_API_KEY_PATH: ${{ runner.temp }}/sb-ios-asc/key.p8
+          ASC_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          ASC_API_KEY_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER }}
+          DRY_RUN: ${{ inputs.dry_run }}
       - name: Build store IPA and optionally submit this exact build to TestFlight
         run: node automation/scripts/ios-release.mjs build source/apps/mobile
         env:
@@ -94,6 +102,15 @@ jobs:
           EXPO_APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
           EXPO_APPLE_TEAM_TYPE: COMPANY_OR_ORGANIZATION
           EXPO_NO_CAPABILITY_SYNC: '1'
+      - name: Confirm App Store Connect holds the submitted build
+        if: ${{ !inputs.dry_run }}
+        run: node automation/scripts/ios-release.mjs confirm source/apps/mobile
+        env:
+          ASC_API_KEY_PATH: ${{ runner.temp }}/sb-ios-asc/key.p8
+          ASC_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          ASC_API_KEY_ISSUER_ID: ${{ secrets.APPLE_API_ISSUER }}
+          DRY_RUN: ${{ inputs.dry_run }}
+          UPLOADED_BEFORE: ${{ steps.train.outputs.uploaded_before }}
       - name: Delete the temporary ASC key
         if: always()
         run: rm -rf "$RUNNER_TEMP/sb-ios-asc"
