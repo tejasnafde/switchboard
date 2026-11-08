@@ -281,8 +281,8 @@ object BrowsePresenter {
             compareByDescending<BrowseConversationRow> { ChatStatusRank.of(ChatStatusRank.from(it.status, it.attention)) }
                 .thenByDescending(BrowseConversationRow::updatedAt),
         )
-        val strongest = ordered
-            .plus(parent)
+        // The parent leads the list, so an equal rank keeps the parent's own words.
+        val strongest = listOf(parent).plus(ordered)
             .maxByOrNull { ChatStatusRank.of(ChatStatusRank.from(it.status, it.attention)) }
             ?: parent
         return parent.copy(
@@ -364,6 +364,15 @@ object BrowseRowPolicy {
         else -> "${row.sessionCount} chats"
     }
 
+    /** What an open card or a failure asks of the user, or null while nothing does. */
+    fun attentionLabel(row: BrowseConversationRow): String? = when {
+        row.status.isFailureStatus() -> row.status
+        row.attention == BrowseThreadAttention.Approval -> "Waiting on your approval"
+        row.attention == BrowseThreadAttention.Input -> "Waiting on your answer"
+        row.attention == BrowseThreadAttention.Plan -> "Plan ready for your review"
+        else -> null
+    }
+
     /**
      * The agent whose mark a row draws. A chat imported from Cursor is stored
      * as claude-code with a Cursor origin, so its mark would name the wrong
@@ -381,11 +390,7 @@ object BrowseRowPolicy {
         } else {
             agentLabel(row.agentType)
         },
-        when {
-            row.status.isFailureStatus() -> row.status
-            row.attention == BrowseThreadAttention.Approval -> "Waiting on your approval"
-            row.attention == BrowseThreadAttention.Input -> "Waiting on your answer"
-            row.attention == BrowseThreadAttention.Plan -> "Plan ready for your review"
+        attentionLabel(row) ?: when {
             !row.preview.isNullOrBlank() -> row.preview
             row.unread > 0 -> "${row.unread} unread"
             !row.status.isNullOrBlank() -> row.status

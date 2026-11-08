@@ -372,7 +372,12 @@ private fun ConversationsSurface(
                             HorizontalDivider(modifier = Modifier.padding(start = 52.dp))
                             if (open) {
                                 for (child in row.children) {
-                                    ConversationChildRow(row = child, onClick = { onSessionTap(child) })
+                                    ConversationChildRow(
+                                        row = child,
+                                        onClick = { onSessionTap(child) },
+                                        onLongClick = { renaming = child },
+                                    )
+                                    RenameErrorSlot(renameErrors[child.id])
                                     HorizontalDivider(modifier = Modifier.padding(start = 52.dp))
                                 }
                             }
@@ -479,7 +484,11 @@ private fun ConversationRow(
         headlineContent = { Text(row.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         // A chat with no activity cue and an agent its mark already names has
         // nothing to say on a second line, so it gets none.
-        supportingContent = (row.childSummary ?: BrowseRowPolicy.conversationSupportingLabel(row))
+        supportingContent = (
+            row.childSummary
+                ?.let { summary -> listOfNotNull(BrowseRowPolicy.attentionLabel(row), summary).joinToString(" · ") }
+                ?: BrowseRowPolicy.conversationSupportingLabel(row)
+            )
             .takeIf(String::isNotBlank)
             ?.let { label -> { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
         leadingContent = {
@@ -588,8 +597,13 @@ private fun ActivityDot(tone: BrowseActivityTone) {
 }
 
 /** One open child under its parent: indented, one line, its own state. */
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun ConversationChildRow(row: BrowseConversationRow, onClick: () -> Unit) {
+private fun ConversationChildRow(
+    row: BrowseConversationRow,
+    onClick: () -> Unit,
+    onLongClick: () -> Unit,
+) {
     ListItem(
         headlineContent = { Text(row.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
         leadingContent = { ActivityDot(BrowseVisualPolicy.activityTone(row.status, row.unread, row.attention)) },
@@ -602,8 +616,19 @@ private fun ConversationChildRow(row: BrowseConversationRow, onClick: () -> Unit
             .padding(start = 32.dp)
             .semantics(mergeDescendants = true) {
                 contentDescription = BrowseAccessibilityPolicy.conversationDescription(row.title, row.agentType)
+                stateDescription = BrowseAccessibilityPolicy.conversationState(
+                    row.availableOffline,
+                    row.unread,
+                    BrowseRowPolicy.attentionLabel(row) ?: row.status,
+                )
             }
-            .clickable(role = Role.Button, onClickLabel = "Open ${row.title}", onClick = onClick),
+            .combinedClickable(
+                role = Role.Button,
+                onClickLabel = "Open ${row.title}",
+                onLongClickLabel = "Rename ${row.title}",
+                onClick = onClick,
+                onLongClick = onLongClick,
+            ),
     )
 }
 
