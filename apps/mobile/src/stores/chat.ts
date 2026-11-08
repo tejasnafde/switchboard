@@ -192,7 +192,8 @@ export interface ThreadState {
   /** Restored from disk or invalidated by a gap; still visible during refresh. */
   cached?: boolean
   /** The chat's title as the backend last reported it (`app:conversation-titled`).
-   *  That broadcast says what the chat is called now, so the last one wins. */
+   *  That broadcast says what the chat is called now, so the last one wins.
+   *  This run only: it is never cached (`prunePersistedThreads`). */
   title?: string
   /** A model is writing this chat's title. */
   titlePending?: boolean
@@ -226,7 +227,18 @@ export function prunePersistedThreads(
     .slice(0, maxThreads)
   const out: Record<string, ThreadState> = {}
   for (const [key, thread] of keep) {
-    const { heldTurns: _held, heldRevision: _revision, historyMessages: _history, ...rest } = thread
+    // The title and its pending mark are this run's: a broadcast says what the
+    // chat is called NOW, and a cached one would beat the next list read, which
+    // is the newer of the two on a cold start. Native Android holds its copy in
+    // memory only for the same reason.
+    const {
+      heldTurns: _held,
+      heldRevision: _revision,
+      historyMessages: _history,
+      title: _title,
+      titlePending: _titlePending,
+      ...rest
+    } = thread
     out[key] = {
       ...rest,
       // The tail, because a feed renders newest-last and that is what the user

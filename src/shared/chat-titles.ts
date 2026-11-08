@@ -64,6 +64,13 @@ export const TITLE_REPLY_BUDGET = 1000
 /** Longest title a model may write. A longer answer is cut at a word boundary. */
 export const TITLE_MAX_LENGTH = 60
 
+/**
+ * Most words a title may have. A model that answers with a sentence has not
+ * written a title, and the answer is refused rather than cut into one: a title
+ * is written once and never asked for again, so half a sentence would stay.
+ */
+export const TITLE_MAX_WORDS = 12
+
 const PROMPT_HEADER = [
   'Write a title for this chat between a user and a coding agent.',
   '',
@@ -110,17 +117,25 @@ export function sanitizeModelTitle(raw: string): string | null {
     .map((part) => part.trim())
     .find((part) => part.length > 0)
   if (line === undefined) return null
-  let title = stripWrappingQuotes(line)
-    .replace(/^(?:title|chat title)\s*[:-]\s*/i, '')
-    .replace(/\s+/g, ' ')
-    .trim()
+  let title = stripWrappingQuotes(line).replace(LABEL, '').replace(/\s+/g, ' ').trim()
   title = stripWrappingQuotes(title)
     .replace(/[.\s]+$/, '')
     .trim()
   if (title === '' || title.toLowerCase() === 'new conversation') return null
   if (!/[\p{L}\p{N}]/u.test(title)) return null
+  // A sentence is not a title, and neither is a refusal. Both are refused
+  // whole: the chat keeps its seed, which at least came from the user's words.
+  if (title.split(' ').length > TITLE_MAX_WORDS) return null
+  if (REFUSAL.test(title)) return null
   return cutAtWord(title, TITLE_MAX_LENGTH)
 }
+
+/** What a model puts in front of a title it was asked to give alone. */
+const LABEL = /^(?:(?:here(?:'|\u2019)?s|here is)\s+(?:a|the|your)\s+)?(?:chat\s+)?title\s*[:-]\s*/i
+
+/** A model that will not answer says so in its first words. */
+const REFUSAL =
+  /^(?:i(?:'|\u2019)?m sorry|i am sorry|sorry|i can(?:'|\u2019)?t|i cannot|i(?:'|\u2019)?m unable|as an ai)\b/i
 
 function unwrapJson(raw: string): string {
   const fenced = raw

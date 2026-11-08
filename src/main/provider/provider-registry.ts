@@ -4659,15 +4659,21 @@ export class ProviderRegistry implements PeerToolHost {
     if (event.type === 'error' && (followsTurnEnd || this.isTurnInFlight(event.threadId)))
       chatSnoozer()?.onEvent(event.threadId, { kind: 'error', at: Date.now() })
     // After the event itself, so clients see the turn end before its Limited row.
-    if (event.type === 'error') this.limitResumer?.onError(event.threadId)
+    if (event.type === 'error') {
+      this.limitResumer?.onError(event.threadId)
+      this.chatTitler.onFirstTurnLost(event.threadId)
+    }
     if (event.type === 'turn.completed') {
       this.limitResumer?.onTurnEnded(event.threadId, event.limit, event.turnId)
       this.hubStarter.onTurnEnded(event.threadId, event)
       // Only a chat whose seed title this run wrote: its first turn just ended.
       this.chatTitler.onTurnEnded(event.threadId)
     }
-    if (event.type === 'status' && (event.status === 'stopped' || event.status === 'error'))
+    if (event.type === 'status' && (event.status === 'stopped' || event.status === 'error')) {
       this.hubStarter.onTurnEnded(event.threadId)
+      // A first turn that never finished names no chat, now or later.
+      this.chatTitler.onFirstTurnLost(event.threadId)
+    }
     // A session that stops running may free a run slot a limited child waits for.
     if (event.type === 'status' && statusChanged && event.status !== 'running') this.limitResumer?.slotFreed()
     // A turn began: only a turn begun after the arm disarms an auto-resume.

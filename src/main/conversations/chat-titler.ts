@@ -25,6 +25,13 @@ const log = createMainLogger('chat:titler')
 export const TITLE_TIMEOUT_MS = 25_000
 export const TITLE_RETRIES = 2
 
+/**
+ * Titles written at once. Each one is a model call and, for Codex, a child
+ * process, so a person who starts eight chats in a row must not start eight
+ * of those together on a laptop. The rest wait their turn; none is dropped.
+ */
+export const TITLE_AT_ONCE = 2
+
 export interface ChatTitlerDeps {
   /** The turn the title is written from. Null when the chat has no readable turn. */
   firstTurn: (chatId: string) => { firstMessage: string; firstReply?: string } | null
@@ -44,6 +51,8 @@ export class ChatTitler {
   private readonly seeded = new Set<string>()
   /** Calls in flight, so a second turn end cannot start a second call. */
   private readonly running = new Set<string>()
+  /** Chats waiting for a turn at the models, oldest first. */
+  private readonly waiting: string[] = []
 
   constructor(private readonly deps: ChatTitlerDeps) {}
 
@@ -52,13 +61,38 @@ export class ChatTitler {
     this.seeded.add(chatId)
   }
 
+  /**
+   * The chat's first turn ended without finishing: it errored, or the session
+   * stopped. The chat keeps its seed. Naming it from a turn that failed, at
+   * some later turn days from now, would rename a chat under the user.
+   */
+  onFirstTurnLost(chatId: string): void {
+    this.seeded.delete(chatId)
+  }
+
   /** A turn ended. Names the chat when that turn was its first. */
   onTurnEnded(chatId: string): void {
     if (!this.seeded.delete(chatId) || this.running.has(chatId)) return
-    void this.name(chatId).catch((err: unknown) => {
-      // A title is a nicety: a failure here leaves the chat on its seed.
-      log.warn(`naming ${chatId} failed`, err)
-    })
+    this.waiting.push(chatId)
+    this.pump()
+  }
+
+  /** Starts as many waiting chats as the limit allows. */
+  private pump(): void {
+    while (this.running.size < TITLE_AT_ONCE) {
+      const chatId = this.waiting.shift()
+      if (chatId === undefined) return
+      this.running.add(chatId)
+      void this.name(chatId)
+        .catch((err: unknown) => {
+          // A title is a nicety: a failure here leaves the chat on its seed.
+          log.warn(`naming ${chatId} failed`, err)
+        })
+        .finally(() => {
+          this.running.delete(chatId)
+          this.pump()
+        })
+    }
   }
 
   private async name(chatId: string): Promise<void> {
@@ -69,7 +103,6 @@ export class ChatTitler {
 
     const requestId = randomUUID()
     if (!beginAutoTitle(chatId, requestId)) return
-    this.running.add(chatId)
     // The row reads as pending from here, so a client can show it as such.
     this.deps.broadcast(chatId)
     const span = perfSpan('chat.title', { chatId })
@@ -95,7 +128,6 @@ export class ChatTitler {
       span.end({ outcome: 'failed' })
       throw err
     } finally {
-      this.running.delete(chatId)
       this.deps.broadcast(chatId)
     }
   }

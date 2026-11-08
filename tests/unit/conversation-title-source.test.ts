@@ -113,6 +113,21 @@ describe('a rotated session id', () => {
   })
 })
 
+describe('a claim left by a crash', () => {
+  it('is cleared when the database opens, so the chat can be named again', () => {
+    const db = createMigratedDb()
+    addProject(PROJECT, 'sb-title-source')
+    createConversation(CHAT, PROJECT, 'claude-code')
+    beginAutoTitle(CHAT, 'req-1')
+
+    // The next launch: the call that held the claim died with its process.
+    migrate(db)
+
+    expect(getConversationTitleState(CHAT)?.requestId).toBeNull()
+    expect(beginAutoTitle(CHAT, 'req-2')).toBe(true)
+  })
+})
+
 describe('a database written before these columns', () => {
   it('migrates, keeps every title, and reads each chat as a seed', () => {
     const db = createMigratedDb()

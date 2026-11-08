@@ -40,6 +40,9 @@ export function projectManagedRootSessions(
       worktreeCreationId: conversation.worktree_creation_id ?? null,
       worktreeRecovery: retainedWorktreeRecovery(conversation),
       statusLine: conversation.status_line ?? null,
+      // A model is writing this chat's title right now, so a client that opens
+      // or reloads mid-write shows it as pending rather than as settled.
+      titlePending: conversation.title_request_id != null,
       settledAt: conversation.settled_at ?? null,
       snoozedUntil: conversation.snoozed_until ?? null,
       snoozedAt: conversation.snoozed_at ?? null,

@@ -10,7 +10,7 @@ import {
   getConversationTitleState,
   updateConversationTitle,
 } from '../../src/main/db/database'
-import { ChatTitler, type ChatTitlerDeps } from '../../src/main/conversations/chat-titler'
+import { ChatTitler, TITLE_AT_ONCE, type ChatTitlerDeps } from '../../src/main/conversations/chat-titler'
 import type { TitleRunner } from '../../src/main/conversations/title-attempts'
 
 const PROJECT = '/tmp/sb-titler'
@@ -126,6 +126,57 @@ describe('a chat seeded this run', () => {
     await settle()
 
     expect(getConversationTitleState(CHAT)).toMatchObject({ title: 'Sync work', source: 'user', requestId: null })
+  })
+})
+
+describe('a first turn that never finished', () => {
+  it('names nothing, then or at any later turn', async () => {
+    const runners = vi.fn(async () => [runner('Fix the sync jitter')])
+    const { titler: t } = titler({ runners })
+    t.onChatSeeded(CHAT)
+    t.onFirstTurnLost(CHAT)
+    t.onTurnEnded(CHAT)
+    await settle()
+
+    expect(runners).not.toHaveBeenCalled()
+    expect(getConversationTitleState(CHAT)?.source).toBe('seed')
+  })
+})
+
+describe('several chats started together', () => {
+  it('writes at most TITLE_AT_ONCE titles at a time, and loses none', async () => {
+    const ids = ['agent_a', 'agent_b', 'agent_c', 'agent_d']
+    for (const id of ids) createConversation(id, PROJECT, 'claude-code', 'seed')
+    let running = 0
+    let highest = 0
+    const release: Array<() => void> = []
+    const { titler: t } = titler({
+      runners: async () => [
+        {
+          label: 'slow',
+          run: async () => {
+            running += 1
+            highest = Math.max(highest, running)
+            await new Promise<void>((resolve) => release.push(resolve))
+            running -= 1
+            return 'Fix the sync jitter'
+          },
+        },
+      ],
+    })
+    for (const id of ids) {
+      t.onChatSeeded(id)
+      t.onTurnEnded(id)
+    }
+    await settle()
+    expect(highest).toBe(TITLE_AT_ONCE)
+
+    // Letting each one finish starts the next, until every chat is named.
+    for (let i = 0; i < ids.length; i++) {
+      release.shift()?.()
+      await settle()
+    }
+    for (const id of ids) expect(getConversationTitleState(id)?.title).toBe('Fix the sync jitter')
   })
 })
 

@@ -665,6 +665,10 @@ export function migrate(db: Database.Database): void {
   ]) {
     if (!convCols.some((c) => c.name === name)) db.exec(`ALTER TABLE conversations ADD COLUMN ${name} ${type}`)
   }
+  // A claim belongs to one run: the call that held it died with the process
+  // that made it. Left behind, it would read as a title still being written
+  // and no later call could ever claim that chat again.
+  db.exec('UPDATE conversations SET title_request_id = NULL WHERE title_request_id IS NOT NULL')
 
   db.exec(`
     CREATE TABLE IF NOT EXISTS machines (

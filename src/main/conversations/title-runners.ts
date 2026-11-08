@@ -29,6 +29,9 @@ const log = createMainLogger('chat:title-runners')
 /** A 5-hour window, as the usage readings name it. */
 const SESSION_WINDOW = 'session'
 
+/** What the title model is told when it reaches for a tool. */
+const NO_TOOLS = 'Answer with the title alone. No tool is available for this.'
+
 export interface TitleModelChoice {
   /** `auto`, or a model id the owner picked in Settings. */
   model: string
@@ -108,10 +111,13 @@ function claudeRunner(instanceId: string, model: string): TitleRunner {
           cwd: homedir(),
           env,
           model,
-          // The model is asked for words. Plan mode denies every write tool,
-          // and an empty tool list leaves it nothing to call in the first place.
+          // The model is asked for words about text it was given, so it may
+          // call nothing at all. `permissionMode` alone would still allow the
+          // read-only tools, which here would read the user's home directory
+          // or reach the network to name a chat: `canUseTool` denies the lot.
           permissionMode: 'plan',
           allowedTools: [],
+          canUseTool: async () => ({ behavior: 'deny' as const, message: NO_TOOLS }),
           ...(bin ? { pathToClaudeCodeExecutable: bin } : {}),
         },
       })
@@ -163,27 +169,28 @@ function codexRunner(instanceId: string, model: string): TitleRunner {
         if (event.type === 'content' && event.streamKind === 'assistant') text += event.text
         if (event.type === 'turn.completed' || event.type === 'error') done?.()
       }
+      const started = adapter.startSession(
+        {
+          threadId,
+          provider: 'codex',
+          cwd: homedir(),
+          model,
+          runtimeMode: 'plan',
+          instanceId,
+          ...(instance ? { resolvedEnv: resolveInstanceEnv(instance), resolvedOauthDir: instance.oauthDir } : {}),
+        },
+        onEvent,
+      )
       try {
-        await withTimeout(
-          adapter.startSession(
-            {
-              threadId,
-              provider: 'codex',
-              cwd: homedir(),
-              model,
-              runtimeMode: 'plan',
-              instanceId,
-              ...(instance ? { resolvedEnv: resolveInstanceEnv(instance), resolvedOauthDir: instance.oauthDir } : {}),
-            },
-            onEvent,
-          ),
-          timeoutMs,
-          'codex title session',
-        )
+        await withTimeout(started, timeoutMs, 'codex title session')
         await adapter.sendTurn(threadId, prompt, 'plan')
         await withTimeout(ended, timeoutMs, 'codex title')
         return text
       } finally {
+        // The start is awaited again before the stop: a launch that was still
+        // spawning when the timeout fired would otherwise finish afterwards
+        // and leave an app-server nobody owns.
+        await started.catch(() => undefined)
         await adapter.stopSession(threadId).catch((err: unknown) => {
           log.debug('stopping the throwaway title session failed', err)
         })

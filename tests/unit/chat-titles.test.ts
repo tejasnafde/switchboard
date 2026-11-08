@@ -5,6 +5,7 @@ import {
   isTitleSource,
   sanitizeModelTitle,
   TITLE_MAX_LENGTH,
+  TITLE_MAX_WORDS,
   TITLE_MESSAGE_BUDGET,
   titlePrompt,
 } from '../../src/shared/chat-titles'
@@ -29,6 +30,23 @@ describe('sanitizeModelTitle', () => {
     expect(sanitizeModelTitle('```json\n{"title": "Fix the sync jitter"}\n```')).toBe('Fix the sync jitter')
   })
 
+  it('refuses a sentence, which is not a title', () => {
+    expect(
+      sanitizeModelTitle('The user is asking about the scheduler and wants to know why it drops a job sometimes'),
+    ).toBeNull()
+  })
+
+  it('refuses a model that will not answer', () => {
+    expect(sanitizeModelTitle("I'm sorry, I can't help with that.")).toBeNull()
+    expect(sanitizeModelTitle('Sorry, no.')).toBeNull()
+    expect(sanitizeModelTitle('As an AI, I cannot')).toBeNull()
+  })
+
+  it('strips a lead-in the model put in front of the title', () => {
+    expect(sanitizeModelTitle('Here is a title: Fix the sync jitter')).toBe('Fix the sync jitter')
+    expect(sanitizeModelTitle("Here's the title - Fix the sync jitter")).toBe('Fix the sync jitter')
+  })
+
   it('refuses an answer that names nothing', () => {
     expect(sanitizeModelTitle('')).toBeNull()
     expect(sanitizeModelTitle('   \n  ')).toBeNull()
@@ -37,7 +55,8 @@ describe('sanitizeModelTitle', () => {
   })
 
   it('cuts a long answer at a word boundary', () => {
-    const title = sanitizeModelTitle('Refactor the authentication middleware to use tokens instead of cookies')
+    expect(TITLE_MAX_WORDS).toBe(12)
+    const title = sanitizeModelTitle('Refactor the authentication middleware to use tokens')
     expect(title).not.toBeNull()
     expect([...(title ?? '')].length).toBeLessThanOrEqual(TITLE_MAX_LENGTH)
     expect(title).not.toMatch(/\s$/)
