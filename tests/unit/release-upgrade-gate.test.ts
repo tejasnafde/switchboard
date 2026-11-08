@@ -60,10 +60,16 @@ describe('Desktop release compatibility gate', () => {
     const workflow = readFileSync(resolve('.github/workflows/release.yml'), 'utf8')
     expect(workflow).toMatch(/push:\n    branches: \[main\]/)
     expect(workflow).not.toContain('workflow_run:\n')
-    expect(workflow).toContain("if: github.ref == 'refs/heads/main'")
+    // Pushes only: a dispatch runs on main too, and the automatic plan would
+    // take a requested minor or major version back down to a patch.
+    expect(workflow).toContain("if: github.event_name == 'push' && github.ref == 'refs/heads/main'")
     expect(workflow).toContain('RELEASE_SHA: ${{ github.sha }}')
+    // A merge to main is a push too, so the tag-named version step cannot be
+    // keyed on the event: `npm version main` would fail the build.
+    const build = readFileSync(resolve('.github/workflows/release-build.yml'), 'utf8')
+    expect(build).toMatch(/Set the version from the tag\n        if: github\.ref_type == 'tag'/)
     // A tag push brings its own tag, and may land on a commit no CI run saw.
-    expect(workflow).toContain("WAIT_FOR_CI: ${{ github.ref == 'refs/heads/main' }}")
+    expect(workflow).toContain("WAIT_FOR_CI: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}")
     expect(workflow).toContain("if: github.ref_type != 'tag'")
   })
 

@@ -56,6 +56,19 @@ describe('release notes from the changelog', () => {
     expect(newChangelogEntries(same, same)).toBe('')
   })
 
+  // A wrapped entry compared line by line loses its subject and publishes the
+  // continuation on its own.
+  it('compares whole entries, not single lines', () => {
+    const before = changelog('### Fixed\n- **Old.** First line.\n  Second line.')
+    const after = changelog('### Fixed\n- **Old.** First line.\n  Second line, rewritten.')
+    expect(newChangelogEntries(before, after)).toBe('### Fixed\n- **Old.** First line.\n  Second line, rewritten.')
+  })
+
+  it('leaves a wrapped entry out when nothing in it changed', () => {
+    const same = changelog('### Fixed\n- **Old.** First line.\n  Second line.')
+    expect(newChangelogEntries(same, same)).toBe('')
+  })
+
   it('keeps entries written before any heading', () => {
     expect(newChangelogEntries(changelog(''), changelog('- **Loose.** No heading.'))).toBe('- **Loose.** No heading.')
   })
@@ -155,6 +168,27 @@ describe('the plan a merge earns', () => {
     const files = Array.from({ length: 300 }, (_, index) => `docs/${index}.md`)
     const gh = github({ files })
     expect((await planContinuousRelease({ api: gh.api, sha, readChangelog: gh.readChangelog })).release).toBe(true)
+  })
+
+  // Only the destination of a rename is listed as `filename`, so a packaged
+  // file moved into docs/ would read as a documentation-only merge.
+  it('reads both ends of a rename', async () => {
+    const gh = github({})
+    const api = async (path: string) =>
+      path.startsWith('compare/')
+        ? { files: [{ filename: 'docs/shell.md', previous_filename: 'resources/shell/profile.sh' }] }
+        : gh.api(path)
+    expect((await planContinuousRelease({ api, sha, readChangelog: gh.readChangelog })).release).toBe(true)
+  })
+
+  it('counts comparison entries, not the paths a rename doubles', async () => {
+    const files = Array.from({ length: 299 }, (_, index) => ({
+      filename: `docs/${index}.md`,
+      previous_filename: `docs/old-${index}.md`,
+    }))
+    const gh = github({})
+    const api = async (path: string) => (path.startsWith('compare/') ? { files } : gh.api(path))
+    expect((await planContinuousRelease({ api, sha, readChangelog: gh.readChangelog })).release).toBe(false)
   })
 
   it('never reuses a tag left by an abandoned release', async () => {

@@ -97,9 +97,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22.23.4'
+      # The merge path only. A dispatch runs on main too, and its outputs are
+      # read first below, so this planner would quietly take a requested minor
+      # or major version back down to a patch.
       - name: Plan the release this merge earns
         id: auto
-        if: github.ref == 'refs/heads/main'
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         run: node scripts/desktop-release.mjs
         env:
           GH_TOKEN: ${{ github.token }}
@@ -133,7 +136,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           SHA: ${{ steps.plan.outputs.sha || github.sha }}
-          WAIT_FOR_CI: ${{ github.ref == 'refs/heads/main' }}
+          WAIT_FOR_CI: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         run: |
           set -euo pipefail
           # This run starts in the same second as the merge, so CI's own run

@@ -125,8 +125,12 @@ jobs:
 
       # The version comes from the tag, so main needs no version-bump PR. A
       # manual dispatch supplies its human-chosen version below.
+      #
+      # `ref_type`, not `event_name == 'push'`: the caller's event is a push
+      # for a merge to main as well now, and `GITHUB_REF_NAME` is `main` there,
+      # which `npm version` would refuse. A merge passes its version in.
       - name: Set the version from the tag
-        if: github.event_name == 'push'
+        if: github.ref_type == 'tag'
         shell: bash
         run: npm version "${GITHUB_REF_NAME#v}" --no-git-tag-version --allow-same-version
 

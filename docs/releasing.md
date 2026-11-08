@@ -515,10 +515,13 @@ a real `.zip` / `.exe`.
 Each of these was once a bullet an operator was asked to remember. They are
 listed here as rationale, not as steps to perform.
 
-- **Every merge that passes CI is released.** `release.yml` runs on a
-  successful `ci.yml` run for a push to `main`, and also accepts a manual
-  dispatch with a human-chosen version and direct `v*` tag pushes for
-  recovery. A release that nobody has to start is a release nobody forgets.
+- **Every merge that changes the app is released.** `release.yml` runs on the
+  push to `main`, packages beside CI, and publishes only once CI has passed on
+  that commit. A merge that cannot change the packaged app is skipped, and a
+  release queued behind another is replaced by the next one rather than run
+  twice. It also accepts a manual dispatch with a human-chosen version, and
+  direct `v*` tag pushes for recovery. A release that nobody has to start is a
+  release nobody forgets.
 - **The version must match the tag** (sans `v`). `release-build.yml` sets it
   from the tag on the runner (`npm version <tag> --no-git-tag-version`), so the
   two cannot differ and `main` needs no bump commit.

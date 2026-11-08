@@ -38,26 +38,35 @@ export function unreleasedSection(changelog) {
  * this release adds. Sub-headings are kept only when something new sits under
  * them.
  */
-export function newChangelogEntries(before, after) {
-  const previous = new Set(
-    unreleasedSection(before)
-      .split('\n')
-      .map((line) => line.trim())
-      .filter(Boolean),
-  )
+/**
+ * The entries of one Unreleased section, each as its whole text: a bullet plus
+ * the lines that continue it. Comparing single lines would drop a wrapped
+ * entry's subject while keeping its continuation.
+ */
+function changelogGroups(section) {
   const groups = []
-  for (const line of unreleasedSection(after).split('\n')) {
+  for (const line of section.split('\n')) {
     const text = line.trim()
     if (!text) continue
     if (/^###\s/.test(text)) {
       groups.push({ heading: line, entries: [] })
       continue
     }
-    if (previous.has(text)) continue
     if (groups.length === 0) groups.push({ heading: null, entries: [] })
-    groups[groups.length - 1].entries.push(line)
+    const entries = groups[groups.length - 1].entries
+    // A line that does not open a bullet continues the one above it.
+    if (/^[-*]\s/.test(text) || entries.length === 0) entries.push(line)
+    else entries[entries.length - 1] += `\n${line}`
   }
   return groups
+}
+
+export function newChangelogEntries(before, after) {
+  const previous = new Set(
+    changelogGroups(unreleasedSection(before)).flatMap(({ entries }) => entries.map((entry) => entry.trim())),
+  )
+  return changelogGroups(unreleasedSection(after))
+    .map(({ heading, entries }) => ({ heading, entries: entries.filter((entry) => !previous.has(entry.trim())) }))
     .filter((group) => group.entries.length > 0)
     .map((group) => [group.heading, ...group.entries].filter((line) => line !== null).join('\n'))
     .join('\n\n')
@@ -110,10 +119,13 @@ export async function planContinuousRelease({ api, sha, readChangelog }) {
   const tags = refs.map(({ ref }) => ref.replace('refs/tags/', ''))
   const version = nextPatchVersion(latest, tags)
   const comparison = await api(`compare/${latest}...${sha}`)
-  const files = (comparison.files ?? []).map(({ filename }) => filename)
+  const changed = comparison.files ?? []
+  // Both ends of a rename: a packaged file moved into docs/ leaves the app
+  // without it, and only the destination would say so.
+  const files = changed.flatMap(({ filename, previous_filename: from }) => (from ? [filename, from] : [filename]))
   // The compare API stops listing at 300 files. Releasing is the safe side of
   // a list this long: it cannot be a documentation-only merge.
-  const release = files.length >= 300 || desktopAffected(files)
+  const release = changed.length >= 300 || desktopAffected(files)
   const entries = release ? newChangelogEntries(await readChangelog(latest), await readChangelog(sha)) : ''
   // A GitHub release body stops at 125,000 characters; this repo writes long
   // entries, so cut well before that and say where the rest is.
@@ -139,15 +151,19 @@ const githubApi = async (path) =>
     }),
   )
 
+// The raw media type, not the JSON one: that empties `content` for a file over
+// 1 MB, and this CHANGELOG is 400 KB and grows with every merge.
 const readChangelogAt = async (ref) =>
-  Buffer.from(
-    execFileSync(
-      'gh',
-      ['api', `repos/${process.env.GITHUB_REPOSITORY}/contents/CHANGELOG.md?ref=${ref}`, '--jq', '.content'],
-      { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
-    ).trim(),
-    'base64',
-  ).toString('utf8')
+  execFileSync(
+    'gh',
+    [
+      'api',
+      '-H',
+      'Accept: application/vnd.github.raw',
+      `repos/${process.env.GITHUB_REPOSITORY}/contents/CHANGELOG.md?ref=${ref}`,
+    ],
+    { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 },
+  )
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href && process.env.RELEASE_MODE === 'auto') {
   const plan = await planContinuousRelease({
