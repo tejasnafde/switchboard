@@ -7,17 +7,17 @@
     "desktop": {
       "status": "implemented",
       "evidence": [
-        "src/shared/storage-usage.ts",
         "src/main/storage/storage-usage.ts",
         "src/main/ipc/storage.ts",
-        "src/renderer/components/settings/settings-rows.ts",
         "src/main/ipc/ide.ts",
         "src/preload/index.ts",
         "src/renderer/components/settings/StoragePanel.tsx",
         "src/renderer/components/settings/storage-panel-model.ts",
+        "src/renderer/components/settings/settings-rows.ts",
         "src/renderer/components/SettingsPage.tsx",
         "tests/unit/storage-usage.test.ts",
-        "tests/unit/storage-panel-model.test.ts"
+        "tests/unit/storage-panel-model.test.ts",
+        "e2e/snapshots/settings-dark-darwin.png"
       ]
     },
     "reactNativeIos": {
@@ -52,7 +52,15 @@
       "npx vitest run tests/unit/storage-panel-model.test.ts: Clear for a cache, Remove for a download, nothing for the database and the logs; an empty folder disables its action; an unmeasured folder says so; the catalogue order is kept; the total adds only measured rows; a Clear confirm promises no size, because a row measures more than Clear empties; and each confirm names what stays and that a removed download is fetched again.",
       "npx vitest run tests/unit/settings-rows.test.ts tests/unit/settings-page-render.test.ts: the eleven Settings pages in navigation order, and the Storage page renders exactly its two indexed rows."
     ],
-    "hardware": [],
-    "notExercised": []
+    "hardware": [
+      "Packaged macOS build (electron-builder --mac --dir, ad-hoc signed) started from a copy of the owner's real 1.35 GB database in /tmp/sb-bridge-pkg, with push tokens, device sessions and the pairing code deleted from the copy. The app opened only the copy (lsof named /private/tmp/sb-bridge-pkg/data/switchboard.db; the real file was held only by the owner's own running app), the migration ran without error, and the sidebar listed its 79 projects.",
+      "Settings > Storage measured the real folders: Chats and history 1.3 GB, Editor data 5.8 MB, App cache 1.1 MB, Editor 0 B, Dictation 0 B, Logs 24 KB, '1.3 GB in all'. A screenshot is in /tmp/sb-bridge-pkg/shots/storage-page.png.",
+      "Clear on Editor data freed 512,000 bytes and Clear on App cache freed 507,904 bytes. Files planted in Partitions/ide/Local Storage and Partitions/ide/IndexedDB before the run were still there afterwards with their contents, and the database folder was byte-for-byte the same size. Clearing or removing an item id that is not a cache or a download ('database') was refused with 'That is not something Switchboard can free here.'"
+    ],
+    "notExercised": [
+      "The Storage page has no screenshot regression test. Its figures are the real sizes of the folders of whatever data directory the app runs on, which differ on every run, so the page cannot go into the pinned screens suite without a fixture that fakes the measurements. The packaged run above is the visual evidence instead.",
+      "Remove was not run against a real code-server or whisper download: neither was installed in the test data directory (both measured 0 B), and downloading 819 MB of editor to delete it again was not worth the time. The deletion path is covered by the unit tests, which assert the exact folder it deletes.",
+      "No embedded editor was open during the Clear, so the stop-the-editor-first step ran against no live editor. Its only effect in that case is nothing."
+    ]
   }
 }

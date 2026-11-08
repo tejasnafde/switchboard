@@ -7,17 +7,13 @@
     "desktop": {
       "status": "implemented",
       "evidence": [
-        "src/shared/file-diff-storage.ts",
-        "src/shared/provider-events.ts",
-        "src/shared/types.ts",
         "src/main/provider/provider-registry.ts",
-        "src/main/bridge/check-service.ts",
         "src/main/provider/checkpoint-tracker.ts",
+        "src/main/bridge/check-service.ts",
         "src/renderer/components/chat/FileDiffCard.tsx",
         "src/renderer/components/chat/provider-event-reducer.ts",
         "src/renderer/components/settings/settings-rows.ts",
         "src/renderer/components/settings/setting-values.ts",
-        "src/shared/settings-file.ts",
         "tests/unit/file-diff-storage.test.ts",
         "tests/unit/file-diff-storage-registry.test.ts",
         "tests/unit/file-diff-card-omitted.test.ts"
@@ -56,17 +52,19 @@
         "src/shared/provider-events.ts",
         "src/shared/types.ts",
         "src/shared/file-diff-storage.ts",
-        "tests/unit/file-diff-storage-registry.test.ts",
-        "src/main/provider/checkpoint-tracker.ts"
+        "src/shared/settings-file.ts",
+        "src/shared/device-auth.ts",
+        "src/main/provider/checkpoint-tracker.ts",
+        "tests/unit/file-diff-storage-registry.test.ts"
       ]
     },
     "storageDataMigration": {
       "status": "implemented",
       "evidence": [
-        "src/main/provider/provider-registry.ts",
-        "src/shared/settings-file.ts",
+        "src/main/db/messages.ts",
         "tests/unit/file-diff-storage-registry.test.ts",
-        "tests/unit/settings-file.test.ts"
+        "tests/unit/settings-file.test.ts",
+        "tests/unit/file-diff-storage.test.ts"
       ]
     },
     "updateRelease": {
@@ -74,7 +72,8 @@
       "evidence": [
         "apps/mobile/src/lib/file-groups.ts",
         "apps/android/app/src/main/java/app/switchboard/mobile/domain/thread/FileDiffStorage.kt",
-        "src/shared/provider-events.ts"
+        "docs/features.md",
+        "CHANGELOG.md"
       ]
     }
   },
@@ -87,10 +86,16 @@
       "npm test --prefix apps/mobile (file-edit-item.test.tsx): the counted row shows the notice and the counts and offers no Review.",
       "Android ./gradlew testDebugUnitTest in CI: the counted row keeps its counts and has no diff lines, the history decoder keeps an absent field as null without dropping the card, the live event decoder reads the field optionally, and a cached row survives a round trip."
     ],
-    "hardware": [],
+    "hardware": [
+      "Packaged macOS build on a copy of the owner's real 1.35 GB database (same run as settings-storage.json). With the setting on, a real turn that edited src/api/auth.ts in a disposable git project published a card with 109 and 333 bytes of content, no omission and no noRevert, and the mirrored database row held the same two contents.",
+      "With the setting off, the same edit published and stored oldContent '' and newContent '', diffOmitted {reason setting, addedLines 11, removedLines 4, countsExact true}, noRevert 'unknown', and wroteIt still true. The card in the chat read 'src/api/auth.ts modified +11 -4' over 'File diffs are off in Settings > Storage. Switchboard kept the path and the line counts of this edit, so there is no diff to read and no revert.', with no Keep all and no Reject all (/tmp/sb-bridge-pkg/shots/chat-pkg_keep_off.png).",
+      "Existing stored diffs survived the upgrade untouched: the database held 9,425 cards with a fileDiff before the run and 9,427 after (the two the run made), no pre-existing row gained a diffOmitted field, and the 570 rows whose two contents are both empty were already 570 in the pristine database.",
+      "A card stored while the setting was on still reviewed and reverted after the setting went off: its hunks, Keep all, Reject all and Revert hunk all rendered (/tmp/sb-bridge-pkg/shots/chat-pkg_keep_on2.png), and Reject all wrote the original file back to disk and set the stored card's status to 'rejected'."
+    ],
     "notExercised": [
       "An older phone build that has never heard of diffOmitted was not run against a desktop with the setting off. By reading both decoders (apps/mobile/src/lib/thread-history.ts and Android RemoteDecoders.kt plus ThreadEventDecoder.kt), such a build keeps the card, reads the empty contents as a zero-line diff, shows '+0 -0' with no Review, and honours noRevert 'unknown'. It never crashes and never offers a revert it cannot do, but it does not show the notice.",
-      "The Android slice was written and reviewed but not compiled locally: this machine's Gradle window is 01:00 to 08:00 IST. CI builds and runs its unit tests."
+      "The Android slice was written and reviewed but not compiled locally: this machine's Gradle window is 01:00 to 08:00 IST. CI builds and runs its unit tests.",
+      "The phones were not run against this build. No iPhone or Android device was available, and the Android slice was not compiled locally (this machine's Gradle window is 01:00 to 08:00 IST); CI builds it and runs its unit tests."
     ]
   }
 }
