@@ -649,3 +649,17 @@ describe('a refusal leaves a line in the log', () => {
     expect(getBridgeCall(f.call_id as string)).toBeNull()
   })
 })
+
+describe('the refusal log names the tool once the frame named one', () => {
+  it('names it for a bad stop generation, and names none for a frame it could not read', () => {
+    const named = parseBridgeCommand({ ...frame('send_to_chat'), stop_generation: 'soon' })
+    expect(named).toMatchObject({ ok: false, tool: 'send_to_chat', code: 'invalid_request' })
+    const unread = parseBridgeCommand({ ...frame('send_to_chat'), tool: 'not_a_tool' })
+    expect(unread).toMatchObject({ ok: false, tool: null, code: 'invalid_request' })
+    expect(parseBridgeCommand({ ...frame('send_to_chat'), wire_version: 9 })).toMatchObject({
+      ok: false,
+      tool: null,
+      code: 'unsupported_version',
+    })
+  })
+})

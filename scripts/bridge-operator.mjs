@@ -4,11 +4,13 @@
 //   node scripts/bridge-operator.mjs enroll <machine_id> <label> <public_key_file|->
 //   node scripts/bridge-operator.mjs revoke <machine_id>
 //   node scripts/bridge-operator.mjs list
-//   node scripts/bridge-operator.mjs audit [since] [until] [limit]
+//   node scripts/bridge-operator.mjs audit [since=<when>] [until=<when>] [limit=<n>]
 //                                          the call log, newest first: each call's
 //                                          outcome and, for a refusal, the code and
-//                                          the message the caller was given. The
-//                                          times take an ISO time or epoch ms.
+//                                          the message the caller was given. A when
+//                                          is an ISO time or epoch milliseconds, and
+//                                          each part is optional, so `audit limit=10`
+//                                          reads the last ten calls.
 //   node scripts/bridge-operator.mjs stop-status            stop generation, kill and each machine's stop state
 //   node scripts/bridge-operator.mjs kill                   stop bridge work on every machine and refuse new work
 //   node scripts/bridge-operator.mjs clear-kill             allow new bridge work again (the generation stays)
@@ -124,6 +126,8 @@ async function request(method, path, body) {
   return parsed
 }
 
+const AUDIT_ARGUMENTS = new Set(['since', 'until', 'limit'])
+
 /** The stop commands take no arguments: the relay keeps one stop state for all machines. */
 const STOP_COMMANDS = {
   'stop-status': ['GET', '/operator/stop'],
@@ -153,14 +157,13 @@ async function main() {
   } else if (command === 'list') {
     console.log(JSON.stringify(await request('GET', '/operator/devices'), null, 2))
   } else if (command === 'audit') {
-    const [since, until, limit] = args
     const query = new URLSearchParams()
-    for (const [name, value] of [
-      ['since', since],
-      ['until', until],
-      ['limit', limit],
-    ])
-      if (value) query.set(name, value)
+    for (const argument of args) {
+      const at = argument.indexOf('=')
+      const name = at === -1 ? '' : argument.slice(0, at)
+      if (!AUDIT_ARGUMENTS.has(name)) fail(`usage: audit [since=<when>] [until=<when>] [limit=<n>]`)
+      query.set(name, argument.slice(at + 1))
+    }
     const suffix = query.size === 0 ? '' : `?${query}`
     console.log(JSON.stringify(await request('GET', `/operator/audit${suffix}`), null, 2))
   } else if (Object.hasOwn(STOP_COMMANDS, command ?? '')) {
@@ -168,7 +171,8 @@ async function main() {
     console.log(JSON.stringify(await request(method, path), null, 2))
   } else {
     fail(
-      'usage: enroll <machine_id> <label> <public_key_file|-> | revoke <machine_id> | list | audit [since] [until] [limit] | ' +
+      'usage: enroll <machine_id> <label> <public_key_file|-> | revoke <machine_id> | list | ' +
+        'audit [since=<when>] [until=<when>] [limit=<n>] | ' +
         'stop-status | kill | clear-kill | revoke-assistant-key',
     )
   }
