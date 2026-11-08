@@ -12,6 +12,7 @@
  *    FIN and both ends otherwise stay "connected" until a request times out.
  */
 import { timeBackendHandler } from './perf-handler'
+import { clientAllowsEvent, eventCapability } from '@shared/client-capabilities'
 import { readyCapabilities } from './flag-capabilities'
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { WebSocketServer, type ServerOptions, type WebSocket } from 'ws'
@@ -107,6 +108,10 @@ interface ClientState {
   address?: string
   /** When this connection last refreshed its session's lastSeenAt. */
   touchedAt: number
+  /** What this client said it reads, from its `hello`. Empty until it says
+   *  so, and empty for every client that predates the field, which is what
+   *  keeps a gated event away from a phone that cannot handle it. */
+  capabilities: readonly string[]
 }
 
 /**
@@ -208,6 +213,7 @@ export class WsHost implements BackendHost {
         clientScope,
         address: req.socket?.remoteAddress,
         touchedAt: 0,
+        capabilities: [],
       })
       log.info(`client connected (${this.clients.size} total)`)
       if (legacyScopes === null) {
@@ -477,13 +483,23 @@ export class WsHost implements BackendHost {
     // credential AND the same scope filter a live emit applies. Without the
     // credential check an unauthenticated socket could learn the epoch from one
     // `ready` and be replayed the whole buffer with the next.
-    const scopes = this.clients.get(socket)?.scopes
-    if (!scopes) {
+    const state = this.clients.get(socket)
+    // Recorded before the credential check, and on every hello: the list is not
+    // privileged, and a hello that arrives before the auth is answered would
+    // otherwise leave the connection advertising nothing for its whole life.
+    if (state) state.capabilities = frame.capabilities ?? []
+    if (!state?.scopes) {
       log.warn('refused a resume request from an unauthenticated client')
       return
     }
+    const scopes = state.scopes
     const requested = frame.since ?? 0
-    const result = resumeFrom(this.replay, this.epoch, frame, (channel) => isChannelAllowed(scopes, channel))
+    const result = resumeFrom(
+      this.replay,
+      this.epoch,
+      frame,
+      (channel, gate) => isChannelAllowed(scopes, channel) && clientAllowsEvent(state.capabilities, gate),
+    )
     // Replay BEFORE the ready marker: the client releases held frames on ready,
     // so anything after it is applied out of order and then swallowed by the
     // duplicate guard. Nothing is sent on a gap - the client re-seeds anyway.
@@ -534,13 +550,17 @@ export class WsHost implements BackendHost {
     // resume look like a gap.
     const seq = replayable ? ++this.seq : undefined
     const encoded = encodeFrame({ k: 'evt', ch: channel, args, seq })
-    if (replayable && seq !== undefined) this.replay.push(seq, encoded, channel)
+    // An event an older client cannot read is gated on what it advertised, so a
+    // desktop update never sends a phone something it will mishandle.
+    const gate = eventCapability(channel, args)
+    if (replayable && seq !== undefined) this.replay.push(seq, encoded, channel, gate)
     // Authenticated clients only. A socket that has not presented a credential
     // must not receive chat or terminal output during its auth grace window -
     // the mobile endpoint binds 0.0.0.0, so that window is open to the LAN.
     for (const [socket, state] of this.clients) {
       if (!state.scopes) continue
       if (!isChannelAllowed(state.scopes, channel)) continue
+      if (!clientAllowsEvent(state.capabilities, gate)) continue
       if (socket.readyState === socket.OPEN) socket.send(encoded)
     }
   }

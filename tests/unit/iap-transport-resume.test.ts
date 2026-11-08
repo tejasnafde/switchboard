@@ -5,6 +5,7 @@
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { IapFrameParser, encodeIapData } from '@shared/iap-tunnel'
+import { CLIENT_CAPABILITIES } from '@shared/client-capabilities'
 import { BACKEND_CAPABILITIES } from '@shared/ws-protocol'
 import { IapTransport, type IapResumeState } from '../../apps/mobile/src/lib/iap-transport'
 
@@ -92,7 +93,7 @@ describe('IapTransport resume', () => {
     const { relay } = tunnel({ since: 7, epoch: 'e1' }, 's3cret')
     expect(relay.sent.slice(0, 2)).toEqual([
       { k: 'auth', token: 's3cret', resume: true },
-      { k: 'hello', since: 7, epoch: 'e1' },
+      { k: 'hello', since: 7, epoch: 'e1', capabilities: [...CLIENT_CAPABILITIES] },
     ])
   })
 
@@ -105,7 +106,7 @@ describe('IapTransport resume', () => {
     expect(a.transport.isAlive()).toBe(false)
 
     const b = tunnel(a.transport.resumeState())
-    expect(b.relay.sent[0]).toEqual({ k: 'hello', since: 2, epoch: 'e1' })
+    expect(b.relay.sent[0]).toEqual({ k: 'hello', since: 2, epoch: 'e1', capabilities: [...CLIENT_CAPABILITIES] })
     // A live frame beats the replay onto the wire; it must still land last.
     b.relay.line(evt(4, 4))
     b.relay.line(evt(2, 2))

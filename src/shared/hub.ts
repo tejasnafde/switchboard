@@ -133,6 +133,12 @@ export const HUB_BRANCH_RE = /^[A-Za-z0-9._/-]{1,80}$/
 
 export const HUB_CHILD_DEPENDENCIES_SETTING = 'hub.childDependencies'
 export const HUB_DEPS_MODES: readonly HubDepsMode[] = ['link', 'clone', 'install', 'none']
+/**
+ * `hub.children-changed` is published at most this often per parent, trailing
+ * edge. The same window `hub-remote:children-changed` uses.
+ */
+export const HUB_CHANGED_COALESCE_MS = 500
+
 /** Fixed in v1, not a setting row. Children that are starting or open count toward it. */
 export const HUB_OPEN_CHILDREN_MAX = 12
 
