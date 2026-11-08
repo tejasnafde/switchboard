@@ -65,13 +65,18 @@ jobs:
           # electron-builder must fetch its own binaries, not reuse a stale set.
           key: electron-downloads-${{ inputs.os }}-${{ steps.cache-paths.outputs.electron }}-${{ steps.cache-paths.outputs.builder }}
 
-      # The node_modules ci.yml built for this lockfile on the same OS. Read
-      # only: this job never writes that cache, so what it restores was always
-      # produced by `npm ci` in a main CI run of the same tree. A miss just
-      # installs below. electron-builder rebuilds node-pty and better-sqlite3
-      # against the Electron ABI while packaging either way.
+      # The node_modules ci.yml built for this lockfile. Read only: this job
+      # never writes that cache, so what it restores was always produced by
+      # `npm ci` in a main CI run of the same tree. A miss just installs below.
+      #
+      # macOS only, because the cache key carries the OS and the architecture
+      # but not the image: ci.yml tests Windows on `windows-latest` and this
+      # job packages on `windows-2022` (release.yml says why), and a native
+      # module that ever fell back to a source build would cross images
+      # silently. Both run macOS on `macos-15`.
       - name: Restore node_modules from main CI
         id: cache-node-modules
+        if: runner.os == 'macOS'
         uses: actions/cache/restore@v4
         with:
           path: |
