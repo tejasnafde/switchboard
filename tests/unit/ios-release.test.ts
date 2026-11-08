@@ -178,25 +178,49 @@ describe('App Store version train', () => {
     expect(acceptedNewBuild('', '2026-11-08T09:02:00Z')).toBe(true)
   })
 
+  const fakeClock = () => {
+    let elapsed = 0
+    return {
+      now: () => elapsed,
+      waits: [] as number[],
+      wait(this: { waits: number[] }, ms: number) {
+        this.waits.push(ms)
+        elapsed += ms
+        return Promise.resolve()
+      },
+    }
+  }
+
   it('waits for Apple to list the upload, then gives up rather than reporting success', async () => {
-    const waits: number[] = []
-    const wait = async (ms: number) => void waits.push(ms)
+    const clock = fakeClock()
+    const wait = (ms: number) => clock.wait.call(clock, ms)
     let reads = 0
     expect(
       await waitForAcceptedBuild(
         '2026-11-06T07:23:58Z',
         async () => (++reads < 3 ? '2026-11-06T07:23:58Z' : '2026-11-08T09:02:00Z'),
-        { attempts: 4, wait },
+        { deadlineMs: 300_000, wait, now: clock.now },
       ),
     ).toEqual({ uploadedDate: '2026-11-08T09:02:00Z', lastError: null })
-    expect(waits).toEqual([20_000, 20_000])
+    expect(clock.waits).toEqual([20_000, 20_000])
+  })
+
+  it('gives up on the deadline, not on a count of reads', async () => {
+    const clock = fakeClock()
+    const wait = (ms: number) => clock.wait.call(clock, ms)
     expect(
-      await waitForAcceptedBuild('2026-11-06T07:23:58Z', async () => '2026-11-06T07:23:58Z', { attempts: 2, wait }),
+      await waitForAcceptedBuild('2026-11-06T07:23:58Z', async () => '2026-11-06T07:23:58Z', {
+        deadlineMs: 60_000,
+        wait,
+        now: clock.now,
+      }),
     ).toEqual({ uploadedDate: '', lastError: null })
+    expect(clock.waits).toEqual([20_000, 20_000, 20_000])
   })
 
   it('treats a failed read as Apple being unavailable, and reports the last one that failed', async () => {
-    const wait = async () => {}
+    const clock = fakeClock()
+    const wait = (ms: number) => clock.wait.call(clock, ms)
     let reads = 0
     expect(
       await waitForAcceptedBuild(
@@ -205,15 +229,16 @@ describe('App Store version train', () => {
           if (++reads < 3) throw new Error('503')
           return '2026-11-08T09:02:00Z'
         },
-        { attempts: 4, wait },
+        { deadlineMs: 300_000, wait, now: clock.now },
       ),
     ).toEqual({ uploadedDate: '2026-11-08T09:02:00Z', lastError: null })
+    const later = fakeClock()
     const givenUp = await waitForAcceptedBuild(
       '',
       async () => {
         throw new Error('503')
       },
-      { attempts: 2, wait },
+      { deadlineMs: 20_000, wait: (ms: number) => later.wait.call(later, ms), now: later.now },
     )
     expect(givenUp.uploadedDate).toBe('')
     expect((givenUp.lastError as Error).message).toBe('503')

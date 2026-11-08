@@ -121,10 +121,17 @@ const sleep = (ms) => new Promise((done) => setTimeout(done, ms))
  * finished, so a single read right after submit proves nothing, and a read that
  * throws is Apple being unavailable rather than Apple holding no build. The
  * caller gets the last read error so a failure can say which of the two it saw.
+ * The bound is elapsed time, not a count of reads: a read that hangs must not
+ * push the answer past the job's own timeout.
  */
-export async function waitForAcceptedBuild(before, readNewest, { attempts = 45, wait = sleep } = {}) {
+export async function waitForAcceptedBuild(
+  before,
+  readNewest,
+  { deadlineMs = 15 * 60_000, wait = sleep, now = Date.now } = {},
+) {
+  const until = now() + deadlineMs
   let lastError = null
-  for (let attempt = 0; attempt < attempts; attempt += 1) {
+  for (;;) {
     try {
       const newest = await readNewest()
       lastError = null
@@ -132,9 +139,9 @@ export async function waitForAcceptedBuild(before, readNewest, { attempts = 45, 
     } catch (error) {
       lastError = error
     }
-    if (attempt < attempts - 1) await wait(20_000)
+    if (now() >= until) return { uploadedDate: '', lastError }
+    await wait(20_000)
   }
-  return { uploadedDate: '', lastError }
 }
 
 function assertAscCredentials(env) {
@@ -154,19 +161,49 @@ export function appStoreConnectJwt(env, readKey, now = Date.now()) {
   return `${head}.${body}.${signature}`
 }
 
+const TRANSIENT_ASC_STATUSES = [429, 500, 502, 503, 504]
+
+class TransientAscError extends Error {}
+
 /**
- * A token per request, because the confirm poll outlives any one of them.
+ * A token per request, because the confirm poll outlives any one of them, and a
+ * deadline per request, because a connection Apple accepts and never answers
+ * would otherwise hold the step until the job itself is killed.
  */
-async function ascGet(path, env) {
+async function ascRead(path, env) {
   const token = appStoreConnectJwt(env, (keyPath) => readFileSync(keyPath, 'utf8'))
-  const response = await fetch(`${ASC_BASE_URL}${path}`, { headers: { authorization: `Bearer ${token}` } })
-  if (!response.ok) throw new Error(`App Store Connect answered ${response.status} for ${path}`)
-  return (await response.json()).data ?? []
+  let response
+  try {
+    response = await fetch(`${ASC_BASE_URL}${path}`, {
+      headers: { authorization: `Bearer ${token}` },
+      signal: AbortSignal.timeout(30_000),
+    })
+  } catch (error) {
+    throw new TransientAscError(`App Store Connect did not answer ${path}: ${error.message}`)
+  }
+  if (response.ok) return (await response.json()).data ?? []
+  const answer = `App Store Connect answered ${response.status} for ${path}`
+  if (TRANSIENT_ASC_STATUSES.includes(response.status)) throw new TransientAscError(answer)
+  throw new Error(answer)
+}
+
+/** A 5xx, a 429 or a dropped connection is Apple being busy, not an answer. */
+async function ascGet(path, env, { attempts = 3, wait = sleep } = {}) {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await ascRead(path, env)
+    } catch (error) {
+      if (attempt >= attempts || !(error instanceof TransientAscError)) throw error
+      await wait(5_000)
+    }
+  }
 }
 
 /**
  * Both reads name the exact rows they want. An unfiltered page would put the
  * answer behind Apple's paging, where a miss reads the same as an open train.
+ * The builds read also asks Apple for the newest first, so the one page it
+ * takes holds the newest upload even on a train with more rows than the page.
  */
 function ascClient(env) {
   assertAscCredentials(env)
@@ -187,6 +224,7 @@ function ascClient(env) {
         `/v1/builds?${query([
           ['filter[app]', ASC_APP_ID],
           ['filter[preReleaseVersion.version]', marketingVersion],
+          ['sort', '-uploadedDate'],
           ['limit', '200'],
         ])}`,
         env,

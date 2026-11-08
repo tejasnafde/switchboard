@@ -180,9 +180,14 @@ anything in the native project (a module, a permission, an Info.plist key in
   every later OTA at a binary nobody has yet, and `mobile-ota.yml` keeps
   publishing updates that reach no phone until the matching TestFlight or App
   Store build is out. Plan the bump and the binary together: raise the version,
-  dispatch the build, then publish main's OTA again for the new runtime. The
-  advisory **iOS compatibility** check on the pull request reports the change
-  as "new iOS binary required" with `expoConfig` among its inputs.
+  dispatch the build, then publish main's OTA again for the new runtime.
+  **Read the new binary's `runtimeVersion` from its EAS build before you
+  publish**, and compare it with what the update targets. A native change that
+  merges after the build's SHA moves main's fingerprint, so an OTA published
+  from current main can miss the binary that was just shipped. When they
+  differ, build again or publish from the binary's own SHA. The advisory **iOS
+  compatibility** check on the pull request reports the change as "new iOS
+  binary required" with `expoConfig` among its inputs.
 
 ### TestFlight dispatch
 
@@ -208,9 +213,11 @@ GitHub may replace a pending dispatch in the concurrency group.
 
 The run reads App Store Connect twice with the same key. Before the build it
 refuses a marketing version Apple has already released. After a real submission
-it waits up to eight minutes for Apple to list a build of that train newer than
-the one the train held beforehand, and fails the run when none arrives: a
-finished EAS submission is not proof that Apple accepted the upload. A failure
+it reads every 20 seconds for 15 minutes of elapsed time, until Apple lists a
+build of that train newer than the one the train held beforehand, and fails the
+run when none arrives: a finished EAS submission is not proof that Apple
+accepted the upload. Each read gives up after 30 seconds and a 429 or 5xx is
+retried, so neither a slow Apple nor one bad response decides the outcome. A failure
 there does not undo the submission, so read App Store Connect before retrying.
 
 Secrets: existing `EXPO_TOKEN`, `APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`,
