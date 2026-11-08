@@ -6,17 +6,18 @@ describe('ciScope', () => {
     expect(ciScope(['docs/plans/x.md', 'AGENTS.md', 'docs/mocks/landing.html'])).toEqual({
       code: false,
       visual: false,
+      desktop: false,
     })
   })
 
   it('runs tests but not screenshots for Android, mobile and script changes', () => {
-    expect(ciScope(['apps/android/app/build.gradle.kts'])).toEqual({ code: true, visual: false })
-    expect(ciScope(['apps/mobile/src/lib/composer.ts'])).toEqual({ code: true, visual: false })
-    expect(ciScope(['scripts/ci-scope.mjs'])).toEqual({ code: true, visual: false })
+    expect(ciScope(['apps/android/app/build.gradle.kts'])).toEqual({ code: true, visual: false, desktop: false })
+    expect(ciScope(['apps/mobile/src/lib/composer.ts'])).toEqual({ code: true, visual: false, desktop: false })
+    expect(ciScope(['scripts/ci-scope.mjs'])).toEqual({ code: true, visual: false, desktop: false })
   })
 
   it('runs everything for a desktop source change, even beside docs', () => {
-    expect(ciScope(['README.md', 'src/renderer/App.tsx'])).toEqual({ code: true, visual: true })
+    expect(ciScope(['README.md', 'src/renderer/App.tsx'])).toEqual({ code: true, visual: true, desktop: true })
   })
 
   it('treats workflow files as code, since unit tests read them', () => {

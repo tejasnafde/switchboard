@@ -22,17 +22,30 @@
 name: Release
 
 on:
+  # Every merge releases itself, with the next patch version. A merge that
+  # cannot change the packaged app releases nothing.
+  #
+  # On the merge, not on `workflow_run` after CI passes. Both only publish with
+  # a CI pass on the exact commit - `publish` requires it either way, and
+  # `ci_wait` is what waits for it - but this one packages WHILE CI runs
+  # instead of after it, which is the seven minutes PR #565 bought. Waiting for
+  # the CI conclusion to start the build would hand them straight back.
+  #
+  # The cost is a packaging run whose commit then fails CI: nothing publishes,
+  # nothing is tagged, and a hidden draft is left for the operator to delete.
   push:
+    branches: [main]
     tags:
       - 'v*'
-  # A manual release keeps version choice with the operator. Dry runs package
-  # the CI-verified main tree without creating tags or publishing.
+  # A manual release is for a minor or major version, and for recovery. Dry
+  # runs package the CI-verified main tree without creating tags or publishing.
   workflow_dispatch:
     inputs:
       version:
-        description: Human-chosen desktop version (X.Y.Z, no v). Always releases immutable main.
+        description: Desktop version (X.Y.Z, no v). Empty takes the next patch, as a merge does.
         type: string
-        required: true
+        required: false
+        default: ''
       expected_sha:
         description: SHA from the reviewed dry run. Required for a real release; main must still match.
         type: string
@@ -42,7 +55,12 @@ on:
         type: boolean
         default: true
 
-# Serialize releases, including dry runs, without cancelling packaging midway.
+# One desktop release at a time, which is also how merges coalesce now that
+# every one of them triggers a release. GitHub holds a new run pending while
+# another in the same group runs, and cancels whichever run was ALREADY
+# pending, so three merges during one release publish the first and the third
+# and skip the middle one. Packaging is never cancelled midway, and the run
+# that goes next re-reads the latest release, so it takes the next free patch.
 concurrency:
   group: release-desktop
   cancel-in-progress: false
@@ -68,15 +86,29 @@ jobs:
     outputs:
       green: ${{ steps.check.outputs.green }}
       ci_run_id: ${{ steps.check.outputs.ci_run_id }}
-      sha: ${{ steps.plan.outputs.sha || github.sha }}
-      version: ${{ steps.plan.outputs.version }}
-      tag: ${{ steps.plan.outputs.tag || github.ref_name }}
-      publish: ${{ github.event_name == 'push' || !inputs.dry_run }}
+      sha: ${{ steps.auto.outputs.sha || steps.plan.outputs.sha || github.sha }}
+      version: ${{ steps.auto.outputs.version || steps.plan.outputs.version }}
+      tag: ${{ steps.auto.outputs.tag || steps.plan.outputs.tag || github.ref_name }}
+      publish: ${{ github.event_name != 'workflow_dispatch' || !inputs.dry_run }}
+      # Empty for a tag push or a dispatch, which always release.
+      release: ${{ steps.auto.outputs.release != 'false' }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
           node-version: '22.23.4'
+      # The merge path only. A dispatch runs on main too, and its outputs are
+      # read first below, so this planner would quietly take a requested minor
+      # or major version back down to a patch.
+      - name: Plan the release this merge earns
+        id: auto
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: node scripts/desktop-release.mjs
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_MODE: auto
+          RELEASE_SHA: ${{ github.sha }}
+          RELEASE_NOTES_FILE: ${{ runner.temp }}/release-notes.md
       - name: Plan immutable main release
         id: plan
         if: github.event_name == 'workflow_dispatch'
@@ -86,6 +118,15 @@ jobs:
           VERSION: ${{ inputs.version }}
           EXPECTED_SHA: ${{ inputs.expected_sha }}
           DRY_RUN: ${{ inputs.dry_run }}
+          RELEASE_NOTES_FILE: ${{ runner.temp }}/release-notes.md
+      - name: Carry the release notes to the draft
+        if: github.ref_type != 'tag'
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/release-notes.md
+          if-no-files-found: ignore
+          retention-days: 7
       # Two facts about main CI on this exact commit: has it already passed,
       # and is a run of it still going. A run still going is the normal case
       # now - the release is dispatched straight after the merge, so the
@@ -95,14 +136,24 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           SHA: ${{ steps.plan.outputs.sha || github.sha }}
+          WAIT_FOR_CI: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}
         run: |
           set -euo pipefail
-          n=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&status=success&event=push&per_page=1" --jq '.total_count')
+          # This run starts in the same second as the merge, so CI's own run
+          # can take a moment to appear. Waiting for it is what keeps `gate`
+          # from starting a second copy of the whole suite. Only on main: a tag
+          # push can land on a commit no run of ci.yml ever saw, and that is
+          # what `gate` is for.
+          for _ in $(seq 1 24); do
+            n=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&status=success&event=push&per_page=1" --jq '.total_count')
+            # Newest unfinished push run on the same commit, if there is one.
+            id=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&event=push&per_page=100" \
+              --jq '[.workflow_runs[] | select(.status != "completed")] | first | .id // ""')
+            if [ "$n" -gt 0 ] || [ -n "$id" ] || [ "$WAIT_FOR_CI" != true ]; then break; fi
+            sleep 5
+          done
           echo "green=$([ "$n" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "successful ci.yml runs on $SHA: $n"
-          # Newest unfinished push run on the same commit, if there is one.
-          id=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&event=push&per_page=100" \
-            --jq '[.workflow_runs[] | select(.status != "completed")] | first | .id // ""')
           echo "ci_run_id=$id" >> "$GITHUB_OUTPUT"
           echo "unfinished ci.yml run on $SHA: ${id:-none}"
 
@@ -112,7 +163,7 @@ jobs:
     # Main CI already passed on this exact commit: running it again proves
     # nothing. Nor does it when a run of it is still going - `ci_wait` watches
     # that one instead of starting a second copy of the whole suite.
-    if: needs.ci_status.outputs.green != 'true' && needs.ci_status.outputs.ci_run_id == ''
+    if: needs.ci_status.outputs.release == 'true' && needs.ci_status.outputs.green != 'true' && needs.ci_status.outputs.ci_run_id == ''
     uses: ./.github/workflows/ci.yml
 
   # The proof that main CI passed on this commit, waited for in parallel with
@@ -121,7 +172,7 @@ jobs:
   ci_wait:
     name: Main CI must pass before publish
     needs: ci_status
-    if: needs.ci_status.outputs.green != 'true' && needs.ci_status.outputs.ci_run_id != ''
+    if: needs.ci_status.outputs.release == 'true' && needs.ci_status.outputs.green != 'true' && needs.ci_status.outputs.ci_run_id != ''
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
@@ -165,9 +216,18 @@ jobs:
   prepare_release:
     name: Prepare draft release
     needs: [ci_status, gate]
-    if: always() && needs.ci_status.result == 'success' && (needs.gate.result == 'success' || needs.gate.result == 'skipped')
+    if: >-
+      always() && needs.ci_status.result == 'success' && needs.ci_status.outputs.release == 'true'
+      && (needs.gate.result == 'success' || needs.gate.result == 'skipped')
     runs-on: ubuntu-latest
     steps:
+      - name: Take the release notes this merge wrote
+        if: github.ref_type != 'tag'
+        uses: actions/download-artifact@v4
+        continue-on-error: true
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/notes
       - name: Create one hidden release target
         if: needs.ci_status.outputs.publish == 'true'
         env:
@@ -189,6 +249,18 @@ jobs:
           else
             win_note="Windows: unsigned. If SmartScreen warns, choose More info, then Run anyway."
           fi
+          notes="$RUNNER_TEMP/notes/release-notes.md"
+          body="$RUNNER_TEMP/release-body.md"
+          # The CHANGELOG entries this release adds, when the planner found
+          # any. main keeps its Unreleased section: a workflow cannot commit to
+          # it, so the notes carry what that section gained since the last tag.
+          if [ -s "$notes" ]; then
+            cat "$notes" > "$body"
+            printf '\n\n' >> "$body"
+          else
+            printf 'Switchboard %s\n\n' "$TAG" > "$body"
+          fi
+          printf '%s\n%s\n' "$mac_note" "$win_note" >> "$body"
           if draft=$(gh release view "$TAG" --repo "$REPO" --json isDraft --jq .isDraft); then
             if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ] && [ "$GITHUB_RUN_ATTEMPT" = 1 ]; then
               echo "::error::A draft already exists for this version; inspect and remove it before a new dispatch"
@@ -197,10 +269,7 @@ jobs:
             [ "$draft" = true ] || { echo "::error::Release is already public; refusing to overwrite it"; exit 1; }
             echo "Release $TAG already exists; reusing its draft for this rerun."
           else
-            gh release create "$TAG" --repo "$REPO" --draft --target "$SHA" --title "$TAG" --notes "Switchboard $TAG
-
-          $mac_note
-          $win_note"
+            gh release create "$TAG" --repo "$REPO" --draft --target "$SHA" --title "$TAG" --notes-file "$body"
           fi
 
   build_mac:
@@ -234,13 +303,14 @@ jobs:
   # Asset names match what electron-builder produces (the Windows installer
   # name is hyphenated).
   #
-  # macOS publishes the release as soon as its own assets check out. Windows
-  # uploads into the same release when its slower build finishes, and its
-  # manifest is checked then; until latest.yml lands, Windows clients simply
-  # see no update yet.
+  # BOTH platforms are asserted before the release becomes visible. Publishing
+  # as soon as macOS verified left v0.9.138 as Latest for an hour with no
+  # Windows assets, so every Windows client saw a release it could not install
+  # and no update. The cost is that the release waits for the slower Windows
+  # build, about 2 minutes behind macOS.
   publish:
-    name: Verify macOS assets and publish
-    needs: [ci_status, gate, ci_wait, build_mac]
+    name: Verify both platforms and publish
+    needs: [ci_status, gate, ci_wait, build_mac, build_win]
     # Dry runs package without publishing, so there are no release assets to
     # check. Everything a user can see is behind this job, so this is where
     # main CI has to have passed on the exact commit: `green` from the start,
@@ -250,6 +320,7 @@ jobs:
       always()
       && needs.ci_status.outputs.publish == 'true'
       && needs.build_mac.result == 'success'
+      && needs.build_win.result == 'success'
       && (needs.ci_status.outputs.green == 'true'
           || needs.ci_wait.result == 'success'
           || needs.gate.result == 'success')
@@ -263,12 +334,16 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash scripts/verify-release-assets.sh "${{ needs.ci_status.outputs.tag }}" "${{ github.repository }}" mac
+      - name: Assert the Windows assets and manifest
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/verify-release-assets.sh "${{ needs.ci_status.outputs.tag }}" "${{ github.repository }}" win
       # The last thing before the release becomes visible: the tag names a
-      # commit whose CI has passed and whose macOS assets have verified, so no
+      # commit whose CI has passed and whose assets have both verified, so no
       # failure in this pipeline leaves a tag behind. A draft release holds its
       # tag name without the tag existing, which is what lets this wait.
       - name: Create the tag on the CI-verified SHA
-        if: github.event_name == 'workflow_dispatch'
+        if: github.ref_type != 'tag'
         env:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ needs.ci_status.outputs.tag }}
@@ -288,18 +363,3 @@ jobs:
           TAG: ${{ needs.ci_status.outputs.tag }}
           REPO: ${{ github.repository }}
         run: gh release edit "$TAG" --repo "$REPO" --draft=false --latest
-
-  verify_windows:
-    name: Verify Windows assets
-    needs: [ci_status, build_win, publish]
-    if: always() && needs.ci_status.outputs.publish == 'true' && needs.build_win.result == 'success' && needs.publish.result == 'success'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.ci_status.outputs.sha }}
-      - name: Assert the Windows assets and manifest
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: bash scripts/verify-release-assets.sh "${{ needs.ci_status.outputs.tag }}" "${{ github.repository }}" win
