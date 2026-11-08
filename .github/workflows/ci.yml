@@ -242,10 +242,19 @@ jobs:
   # Probed on macos-14 before landing: two runs matched each other exactly and
   # matched baselines generated on a developer Mac within tolerance. The same
   # baselines pass on macos-15 once the Dock is hidden (step below).
+  #
+  # One job per theme. The phase relaunches the app several times for each of
+  # them and shares nothing between them, so one job took 6 min 49 s where
+  # three take about a third of that. Not a required check, so the three names
+  # can change without touching branch protection.
   visual:
-    name: Visual regressions (macOS)
+    name: Visual regressions (${{ matrix.theme }})
     needs: scope
     if: ${{ !cancelled() && needs.scope.outputs.visual != 'false' }}
+    strategy:
+      fail-fast: false
+      matrix:
+        theme: [Dark, Light, Translucent]
     runs-on: macos-15
     timeout-minutes: 20
 
@@ -307,10 +316,11 @@ jobs:
         run: npm run test:e2e:visual
         env:
           SB_VISUAL_SCOPE: screens
+          SB_VISUAL_THEMES: ${{ matrix.theme }}
 
       - name: Upload actual and diff PNGs
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: visual-regressions
+          name: visual-regressions-${{ matrix.theme }}
           path: e2e/artifacts/visual

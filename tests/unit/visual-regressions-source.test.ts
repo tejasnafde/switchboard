@@ -119,7 +119,11 @@ describe('visual regression harness safety', () => {
     expect(source).toContain('const FOOTER_WIDTHS = [360, 680, 1200]')
     expect(source).toContain('snapScreen(win, `composer-footer-${width}`, theme, composer)')
     const run = source.slice(source.indexOf('async function runThemeScreens'))
-    expect(run).toMatch(/for \(const theme of THEMES\) \{\s*fixture\.restore\(\)/)
+    // activeThemes is THEMES, or the one theme a CI job was given.
+    expect(run).toMatch(/for \(const theme of activeThemes\) \{\s*fixture\.restore\(\)/)
+    expect(source).toContain('const activeThemes = requestedThemes.length ? requestedThemes : THEMES')
+    // A job that compares nothing must not pass.
+    expect(source).toContain("if (scope !== 'behaviour' && screensCompared === 0)")
   })
 
   it('freezes what varies between runs before capturing', () => {
