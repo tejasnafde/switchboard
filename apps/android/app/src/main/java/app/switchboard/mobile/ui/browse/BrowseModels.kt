@@ -132,9 +132,21 @@ data class BrowseConversationRow(
     val originSource: String? = null,
     val preview: String? = null,
     val attention: BrowseThreadAttention = BrowseThreadAttention.Unknown,
-    /** An open child whose parent is listed too: the desktop nests it, so the list leaves it out until a search. */
-    val underListedParent: Boolean = false,
-)
+    /**
+     * Its open children, most urgent first. A child is never a row of its own
+     * while its parent is in the list, so [status], [attention] and [unread]
+     * here are the family's, as they are on Home.
+     */
+    val children: List<BrowseConversationRow> = emptyList(),
+) {
+    /** "3 children · 1 needs you · 2 working", or null without open children. */
+    val childSummary: String?
+        get() = BrowsePresenter.childSummary(children)
+
+    /** A child waits for the user: its parent opens its children on its own. */
+    val childNeedsYou: Boolean
+        get() = children.any { ChatStatusRank.from(it.status, it.attention)?.needsYou == true }
+}
 
 sealed interface BrowseProjectsPresentation {
     data object Loading : BrowseProjectsPresentation
@@ -229,28 +241,63 @@ object BrowsePresenter {
                 is BrowseLoadState.Failed -> BrowseConversationsPresentation.Failure(state.message)
             }
         }
-        val all = visible.map { it.conversation }
-        val topLevelIds = HubChildren.topLevel(all, Conversation::id, Conversation::hubParentId).mapTo(mutableSetOf(), Conversation::id)
-        val sorted = BrowseDecisions.sortConversations(all)
+        val sorted = BrowseDecisions.sortConversations(visible.map { it.conversation })
+        fun row(conversation: Conversation) = BrowseConversationRow(
+            conversation = conversation,
+            id = conversation.id,
+            title = conversation.title,
+            agentType = conversation.agentType,
+            updatedAt = conversation.updatedAt,
+            availableOffline = offlineIndex.contains(conversation.id),
+            unread = activity[conversation.id]?.unread ?: 0,
+            status = activity[conversation.id]?.status,
+            originSource = conversation.originSource,
+            // Live turn text wins; the stored line covers a chat not seen live.
+            preview = activity[conversation.id]?.preview ?: conversation.statusLine,
+            attention = activity[conversation.id]?.attention ?: BrowseThreadAttention.Unknown,
+        )
+        // An open child is reached through its parent, as Home and the desktop sidebar reach it.
+        val nested = HubChildren.nest(sorted, Conversation::id, Conversation::hubParentId)
+            .map { (parent, children) -> withChildren(row(parent), children.map(::row)) }
+            // A parent takes the newest activity in its family, so the order is read again.
+            .sortedByDescending(BrowseConversationRow::updatedAt)
         return BrowseConversationsPresentation.Content(
-            rows = sorted.map { conversation ->
-                BrowseConversationRow(
-                    conversation = conversation,
-                    id = conversation.id,
-                    title = conversation.title,
-                    agentType = conversation.agentType,
-                    updatedAt = conversation.updatedAt,
-                    availableOffline = offlineIndex.contains(conversation.id),
-                    unread = activity[conversation.id]?.unread ?: 0,
-                    status = activity[conversation.id]?.status,
-                    originSource = conversation.originSource,
-                    // Live turn text wins; the stored line covers a chat not seen live.
-                    preview = activity[conversation.id]?.preview ?: conversation.statusLine,
-                    attention = activity[conversation.id]?.attention ?: BrowseThreadAttention.Unknown,
-                    underListedParent = conversation.id !in topLevelIds,
-                )
-            },
+            rows = nested,
             status = status(state, "conversations", visible.size),
+        )
+    }
+
+    /** A parent carries its children: their order, and the most urgent state of the family. */
+    private fun withChildren(
+        parent: BrowseConversationRow,
+        children: List<BrowseConversationRow>,
+    ): BrowseConversationRow {
+        if (children.isEmpty()) return parent
+        val ordered = children.sortedWith(
+            compareByDescending<BrowseConversationRow> { ChatStatusRank.of(ChatStatusRank.from(it.status, it.attention)) }
+                .thenByDescending(BrowseConversationRow::updatedAt),
+        )
+        val strongest = ordered
+            .plus(parent)
+            .maxByOrNull { ChatStatusRank.of(ChatStatusRank.from(it.status, it.attention)) }
+            ?: parent
+        return parent.copy(
+            children = ordered,
+            status = strongest.status,
+            attention = strongest.attention,
+            unread = parent.unread + ordered.sumOf { it.unread.coerceAtLeast(0) },
+            updatedAt = maxOf(parent.updatedAt, ordered.maxOf(BrowseConversationRow::updatedAt)),
+        )
+    }
+
+    /** The children line of a parent row, in the words Home uses. */
+    fun childSummary(children: List<BrowseConversationRow>): String? {
+        val states = children.map { ChatStatusRank.from(it.status, it.attention) }
+        return HubChildren.summary(
+            total = children.size,
+            needsYou = states.count { it?.needsYou == true },
+            failed = states.count { it == HomeRecentStatus.Failed },
+            working = states.count { it == HomeRecentStatus.Working },
         )
     }
 

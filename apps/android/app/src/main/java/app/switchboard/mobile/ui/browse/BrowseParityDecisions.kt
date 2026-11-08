@@ -48,14 +48,20 @@ object BrowseParityDecisions {
             project.path.contains(needle, ignoreCase = true)
     }
 
-    /** Also shown in a short list that leaves a child out: search is the way to it. */
     fun showConversationSearch(rows: List<BrowseConversationRow>, query: String): Boolean =
-        rows.size > 8 || query.isNotBlank() || rows.any(BrowseConversationRow::underListedParent)
+        rows.size > 8 || query.isNotBlank()
 
-    /** A blank query keeps the list as it is; otherwise the Go to chat ranking (`ChatSearch`). */
+    /**
+     * A blank query keeps the nested list; a search ranks every chat flat
+     * (`ChatSearch`), children included, so a child is found by its own title.
+     */
     fun searchConversations(rows: List<BrowseConversationRow>, projectName: String, query: String): List<BrowseConversationRow> =
-        if (query.isBlank()) rows.filterNot(BrowseConversationRow::underListedParent)
-        else ChatSearch.rank(rows, query) { ChatSearch.Item(it.title, projectName, it.updatedAt) }
+        if (query.isBlank()) {
+            rows
+        } else {
+            val flat = rows.flatMap { listOf(it.copy(children = emptyList())) + it.children }
+            ChatSearch.rank(flat, query) { ChatSearch.Item(it.title, projectName, it.updatedAt) }
+        }
 
     fun sections(
         projects: List<Project>,

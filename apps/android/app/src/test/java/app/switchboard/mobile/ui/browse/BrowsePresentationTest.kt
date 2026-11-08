@@ -113,7 +113,7 @@ class BrowsePresentationTest {
     }
 
     @Test
-    fun anOpenChildIsLeftOutUnderItsListedParentUntilASearchAndAnOrphanChildStays() {
+    fun anOpenChildSitsUnderItsListedParentAndAnOrphanChildStaysATopLevelRow() {
         val content = BrowsePresenter.conversations(
             BrowseLoadState.Ready(
                 listOf(
@@ -124,9 +124,21 @@ class BrowsePresentationTest {
                 cached = false,
             ),
             OfflineBrowseIndex.empty(),
+            activity = mapOf(
+                "child" to BrowseThreadActivity(status = "idle", unread = 2, attention = BrowseThreadAttention.Approval),
+            ),
         ) as BrowseConversationsPresentation.Content
 
-        assertEquals(listOf("orphan", "hub"), BrowseParityDecisions.searchConversations(content.rows, "Proj", "").map { it.id })
+        // The family's newest activity is the child's, so the parent leads the list.
+        assertEquals(listOf("hub", "orphan"), content.rows.map { it.id })
+        val hub = content.rows.first()
+        assertEquals(listOf("child"), hub.children.map { it.id })
+        assertEquals("1 child · 1 needs you", hub.childSummary)
+        assertEquals(BrowseThreadAttention.Approval, hub.attention)
+        assertEquals(2, hub.unread)
+        assertTrue(hub.childNeedsYou)
+        assertEquals(30, hub.updatedAt)
+        // A search finds the child on its own.
         assertEquals(listOf("child"), BrowseParityDecisions.searchConversations(content.rows, "Proj", "child").map { it.id })
     }
 

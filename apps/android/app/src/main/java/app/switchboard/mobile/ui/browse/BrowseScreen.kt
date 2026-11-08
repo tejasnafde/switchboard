@@ -37,6 +37,7 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.material3.pulltorefresh.PullToRefreshBox
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -58,9 +59,9 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Search
 import app.switchboard.mobile.domain.remote.AcpAgents
@@ -82,8 +83,7 @@ import app.switchboard.mobile.ui.components.SectionLabel
 import app.switchboard.mobile.ui.components.StatusTone
 import app.switchboard.mobile.ui.components.SwitchboardEmptyState
 import app.switchboard.mobile.ui.components.UnreadBadge
-import java.text.DateFormat
-import java.util.Date
+import app.switchboard.mobile.ui.components.relativeTime
 
 @Composable
 fun BrowseScreen(
@@ -326,6 +326,8 @@ private fun ConversationsSurface(
         is BrowseConversationsPresentation.Content -> {
             var query by rememberSaveable { mutableStateOf("") }
             var renaming by remember { mutableStateOf<BrowseConversationRow?>(null) }
+            // A parent is folded, unless one of its children waits for the user; a tap wins after that.
+            val childrenOpen = remember { mutableStateMapOf<String, Boolean>() }
             val visible = remember(presentation.rows, projectName, query) {
                 BrowseParityDecisions.searchConversations(presentation.rows, projectName, query)
             }
@@ -356,13 +358,23 @@ private fun ConversationsSurface(
                             item(key = "group:${group.key}") { ConversationGroupHeader(group) }
                         }
                         items(group.rows, key = BrowseConversationRow::id) { row ->
+                            val open = childrenOpen[row.id] ?: row.childNeedsYou
                             ConversationRow(
                                 row = row,
+                                expanded = open,
+                                onToggleChildren = { childrenOpen[row.id] = !open }
+                                    .takeIf { row.children.isNotEmpty() },
                                 onClick = { onSessionTap(row) },
                                 onLongClick = { renaming = row },
                             )
                             RenameErrorSlot(renameErrors[row.id])
                             HorizontalDivider(modifier = Modifier.padding(start = 52.dp))
+                            if (open) {
+                                for (child in row.children) {
+                                    ConversationChildRow(row = child, onClick = { onSessionTap(child) })
+                                    HorizontalDivider(modifier = Modifier.padding(start = 52.dp))
+                                }
+                            }
                         }
                     }
                 }
@@ -452,14 +464,16 @@ private fun ProjectRow(row: BrowseProjectRow, onClick: () -> Unit) {
 @Composable
 private fun ConversationRow(
     row: BrowseConversationRow,
+    expanded: Boolean,
+    onToggleChildren: (() -> Unit)?,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
 ) {
     ListItem(
-        headlineContent = { Text(row.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        headlineContent = { Text(row.title, maxLines = 2, overflow = TextOverflow.Ellipsis) },
         // A chat with no activity cue and an agent its mark already names has
         // nothing to say on a second line, so it gets none.
-        supportingContent = BrowseRowPolicy.conversationSupportingLabel(row)
+        supportingContent = (row.childSummary ?: BrowseRowPolicy.conversationSupportingLabel(row))
             .takeIf(String::isNotBlank)
             ?.let { label -> { Text(label, maxLines = 1, overflow = TextOverflow.Ellipsis) } },
         leadingContent = {
@@ -472,14 +486,34 @@ private fun ConversationRow(
             }
         },
         trailingContent = {
-            Column(horizontalAlignment = Alignment.End) {
-                Text(
-                    remember(row.updatedAt) { formatTimestamp(row.updatedAt) },
-                    color = TextDim,
-                    style = MaterialTheme.typography.labelSmall,
-                )
-                if (row.unread > 0) UnreadBadge(row.unread, Modifier.padding(top = 5.dp))
-                else Icon(Icons.Default.KeyboardArrowRight, contentDescription = null, tint = TextDim)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (onToggleChildren != null) {
+                    IconButton(
+                        onClick = onToggleChildren,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .semantics { stateDescription = if (expanded) "Expanded" else "Collapsed" },
+                    ) {
+                        Icon(
+                            imageVector = if (expanded) {
+                                Icons.Default.KeyboardArrowDown
+                            } else {
+                                Icons.AutoMirrored.Filled.KeyboardArrowRight
+                            },
+                            contentDescription = "Children of ${row.title}",
+                            tint = TextDim,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                Column(horizontalAlignment = Alignment.End) {
+                    Text(
+                        relativeTime(row.updatedAt),
+                        color = TextDim,
+                        style = MaterialTheme.typography.labelSmall,
+                    )
+                    if (row.unread > 0) UnreadBadge(row.unread, Modifier.padding(top = 5.dp), size = 20.dp)
+                }
             }
         },
         colors = ListItemDefaults.colors(containerColor = Surface),
@@ -544,6 +578,26 @@ private fun ActivityDot(tone: BrowseActivityTone) {
             .clip(CircleShape)
             .background(color)
             .clearAndSetSemantics {},
+    )
+}
+
+/** One open child under its parent: indented, one line, its own state. */
+@Composable
+private fun ConversationChildRow(row: BrowseConversationRow, onClick: () -> Unit) {
+    ListItem(
+        headlineContent = { Text(row.title, maxLines = 1, overflow = TextOverflow.Ellipsis) },
+        leadingContent = { ActivityDot(BrowseVisualPolicy.activityTone(row.status, row.unread, row.attention)) },
+        trailingContent = {
+            Text(relativeTime(row.updatedAt), color = TextDim, style = MaterialTheme.typography.labelSmall)
+        },
+        colors = ListItemDefaults.colors(containerColor = Surface),
+        modifier = Modifier
+            .heightIn(min = 48.dp)
+            .padding(start = 32.dp)
+            .semantics(mergeDescendants = true) {
+                contentDescription = BrowseAccessibilityPolicy.conversationDescription(row.title, row.agentType)
+            }
+            .clickable(role = Role.Button, onClickLabel = "Open ${row.title}", onClick = onClick),
     )
 }
 
@@ -722,5 +776,4 @@ private fun FullPageFailure(message: String, onRetry: () -> Unit) {
     }
 }
 
-private fun formatTimestamp(updatedAt: Long): String =
-    DateFormat.getDateTimeInstance(DateFormat.SHORT, DateFormat.SHORT).format(Date(updatedAt))
+

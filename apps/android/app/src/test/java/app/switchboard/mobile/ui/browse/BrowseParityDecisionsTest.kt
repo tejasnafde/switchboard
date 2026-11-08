@@ -22,12 +22,21 @@ class BrowseParityDecisionsTest {
     }
 
     @Test
-    fun `conversation search appears after eight, or when the list leaves a child out`() {
+    fun `conversation search appears after eight chats, or once the user types`() {
         assertFalse(BrowseParityDecisions.showConversationSearch(rows(8), ""))
         assertTrue(BrowseParityDecisions.showConversationSearch(rows(9), ""))
         assertTrue(BrowseParityDecisions.showConversationSearch(rows(1), "x"))
-        val withHiddenChild = rows(3).mapIndexed { i, row -> row.copy(underListedParent = i == 2) }
-        assertTrue(BrowseParityDecisions.showConversationSearch(withHiddenChild, ""))
+    }
+
+    @Test
+    fun `a search ranks the children too, each on its own`() {
+        val listed = rows(2)
+        val parent = listed[0].copy(children = listOf(listed[1].copy(title = "Update the changelog")))
+
+        val found = BrowseParityDecisions.searchConversations(listOf(parent), "repo", "changelog")
+
+        assertEquals(listOf("Update the changelog"), found.map(BrowseConversationRow::title))
+        assertEquals(listOf(parent), BrowseParityDecisions.searchConversations(listOf(parent), "repo", ""))
     }
 
     private fun rows(n: Int) = (1..n).map { i ->
