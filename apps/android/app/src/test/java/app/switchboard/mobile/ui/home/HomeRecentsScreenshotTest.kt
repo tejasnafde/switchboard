@@ -65,6 +65,7 @@ class HomeRecentsScreenshotTest {
     fun drawsOneRowOfEveryState() {
         assumeTrue("set SB_UI_SHOTS_DIR to render", outDir != null)
         File(outDir!!).mkdirs()
+        // In the order HomePresenter ranks them: an open card, a failure, work, then idle.
         val rows = listOf(
             row(
                 "approval",
@@ -72,6 +73,13 @@ class HomeRecentsScreenshotTest {
                 HomeRecentStatus.Approval,
                 minutesAgo = 2,
                 statusLine = "Waiting to run npm test -- src/billing",
+            ),
+            row(
+                "failed",
+                "Add pagination to the orders table",
+                HomeRecentStatus.Failed,
+                minutesAgo = 48,
+                statusLine = "The build could not resolve react-query",
             ),
             row(
                 "parent",
@@ -83,13 +91,6 @@ class HomeRecentsScreenshotTest {
                     row("child-1", "Update the changelog", HomeRecentStatus.Working, minutesAgo = 6),
                     row("child-2", "Re-render the store screenshots", HomeRecentStatus.Working, minutesAgo = 9),
                 ),
-            ),
-            row(
-                "failed",
-                "Add pagination to the orders table",
-                HomeRecentStatus.Failed,
-                minutesAgo = 48,
-                statusLine = "The build could not resolve react-query",
             ),
             row(
                 "unread",
