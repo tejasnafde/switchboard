@@ -123,7 +123,7 @@ describe('visual regression harness safety', () => {
     expect(run).toMatch(/for \(const theme of activeThemes\) \{\s*fixture\.restore\(\)/)
     expect(source).toContain('const activeThemes = requestedThemes.length ? requestedThemes : THEMES')
     // A job that compares nothing must not pass.
-    expect(source).toContain('if (scope !== \'behaviour\' && screensCompared === 0)')
+    expect(source).toContain("if (scope !== 'behaviour' && screensCompared === 0)")
   })
 
   it('freezes what varies between runs before capturing', () => {
