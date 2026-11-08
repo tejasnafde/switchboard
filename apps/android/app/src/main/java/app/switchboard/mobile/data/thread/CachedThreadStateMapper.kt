@@ -6,6 +6,7 @@ import app.switchboard.mobile.data.local.CachedThreadEntity
 import app.switchboard.mobile.domain.remote.MessageImage
 import app.switchboard.mobile.domain.thread.DriftSuggestion
 import app.switchboard.mobile.domain.thread.FeedItem
+import app.switchboard.mobile.domain.thread.FileDiffStorage
 import app.switchboard.mobile.domain.thread.HostWriteCards
 import app.switchboard.mobile.domain.thread.SecretRequestCards
 import app.switchboard.mobile.domain.thread.QuestionOption
@@ -151,6 +152,8 @@ object CachedThreadStateMapper {
                 changeKind = value.string("changeKind") ?: "modify",
                 oldContent = value.string("oldContent").orEmpty(),
                 newContent = value.string("newContent").orEmpty(),
+                // Absent in a cache an older build wrote, which reads back as a full card.
+                diffOmitted = FileDiffStorage.decode(value.values["diffOmitted"]),
             )
 
             "retry" -> FeedItem.Retry(

@@ -172,8 +172,8 @@ export class CheckpointTracker {
         if (this.startsNext.delete(threadId)) this.keepBaseline(threadId)
       }
       return res.files.map((f) => {
-        const noRevert =
-          f.noRevert ?? (entry.written.has(pathKey(resolve(entry.repoRoot, f.relPath))) ? undefined : 'outside')
+        const wroteIt = entry.written.has(pathKey(resolve(entry.repoRoot, f.relPath)))
+        const noRevert = f.noRevert ?? (wroteIt ? undefined : 'outside')
         return {
           type: 'file.edited',
           threadId,
@@ -184,6 +184,7 @@ export class CheckpointTracker {
           changeKind: f.changeKind,
           oldContent: f.oldContent,
           newContent: f.newContent,
+          wroteIt,
           ...(noRevert ? { noRevert } : {}),
         }
       })

@@ -1,0 +1,58 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "settings-storage",
+  "summary": "A Settings > Storage page that measures what Switchboard keeps in its user data folder on this machine (the database, the embedded editor's webview cache, the app window's cache, the downloaded editor, the downloaded dictation program and models, and the logs), with a Refresh. Two actions make it smaller: Clear empties an Electron session's caches only (session.clearCache, clearCodeCaches and clearStorageData restricted to the cachestorage and shadercache storages), and Remove deletes a download that its feature fetches again on demand (the editor and the dictation files). Each action is behind confirm() and reports what it freed. The editor's cache and the editor download stop every embedded editor first, so nothing reads the partition while it is emptied and the editor opens again as before. Every call names an item of the shared STORAGE_ITEMS catalogue, never a path, and the database folder is measured but accepted by neither action.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/storage-usage.ts",
+        "src/main/storage/storage-usage.ts",
+        "src/main/ipc/storage.ts",
+        "src/renderer/components/settings/settings-rows.ts",
+        "src/main/ipc/ide.ts",
+        "src/preload/index.ts",
+        "src/renderer/components/settings/StoragePanel.tsx",
+        "src/renderer/components/settings/storage-panel-model.ts",
+        "src/renderer/components/SettingsPage.tsx",
+        "tests/unit/storage-usage.test.ts",
+        "tests/unit/storage-panel-model.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The page measures and frees folders of the desktop machine's own user data directory (its SQLite file, its Electron session caches, its code-server and whisper downloads). A phone has none of those folders and no Electron session, and the three storage: channels are admin-scoped in shared/device-auth.ts, so a phone holding only the chat scope cannot call them at all. There is nothing on the phone for this feature to show."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "Same reason as the Expo client: the sizes and the caches belong to the desktop machine, and the storage: channel prefix is admin-scoped so a paired phone is refused. Android's own app storage is managed by the system settings, not by this page."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/ipc-channels.ts",
+        "src/shared/storage-usage.ts",
+        "src/shared/device-auth.ts",
+        "tests/unit/storage-usage.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No schema change, no migration and no new stored row. The page reads folder sizes with the app's existing size probe (main/worktree-inspect.ts) and never opens, reads or writes the database. Clear goes through Electron session APIs rather than the file system, and Remove deletes only the code-server and whisper download folders, which both features recreate by downloading. An older database and a newer one behave identically because nothing is stored."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "Desktop-only renderer and main-process code. No package identity, bundle id, signing, update feed, userData path or deep-link change, and no wire-protocol change that an older or newer client has to negotiate. The three new channels are additive: a client that does not call them is unaffected, and a phone is refused by the existing scope check rather than by a capability."
+    }
+  },
+  "verification": {
+    "automated": [
+      "npx vitest run tests/unit/storage-usage.test.ts: every catalogued folder is measured under the user data dir, a row that measures several folders adds them, an absent folder reads as nothing without a probe, a folder that could not be measured leaves the row and the saving unknown rather than zero, Clear reaches the session and deletes no folder, Clear measures only the folders it empties and not the editor settings beside them, Clear and Remove stop every embedded editor first for the editor rows and leave it alone for the others, a session that threw is reported rather than claimed as a success, and no action ever names the database folder.",
+      "npx vitest run tests/unit/storage-panel-model.test.ts: Clear for a cache, Remove for a download, nothing for the database and the logs; an empty folder disables its action; an unmeasured folder says so; the catalogue order is kept; the total adds only measured rows; a Clear confirm promises no size, because a row measures more than Clear empties; and each confirm names what stays and that a removed download is fetched again.",
+      "npx vitest run tests/unit/settings-rows.test.ts tests/unit/settings-page-render.test.ts: the eleven Settings pages in navigation order, and the Storage page renders exactly its two indexed rows."
+    ],
+    "hardware": [],
+    "notExercised": []
+  }
+}

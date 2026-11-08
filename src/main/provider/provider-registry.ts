@@ -332,6 +332,7 @@ import {
 } from './remote-gate'
 import type { AgentType, FileDiffAttachment, ToolCall } from '@shared/types'
 import { fileDiffRowId, storedToolText, toolInputText, toolRowId } from '@shared/turn-activity'
+import { keepFileDiffsFromSetting, omitFileDiffContent, SETTING_KEEP_FILE_DIFFS } from '@shared/file-diff-storage'
 import { storedTaskNoticeId, taskNotificationText } from '@shared/synthetic-message'
 import type {
   ProviderAdapter,
@@ -2523,6 +2524,7 @@ export class ProviderRegistry implements PeerToolHost {
       newContent: event.newContent,
       status: 'pending',
       ...(event.noRevert ? { noRevert: event.noRevert } : {}),
+      ...(event.diffOmitted ? { diffOmitted: event.diffOmitted } : {}),
     }
     const chars = fileDiff.oldContent.length + fileDiff.newContent.length
     if (chars > MIRRORED_FILE_DIFF_MAX_CHARS) {
@@ -4888,6 +4890,20 @@ export class ProviderRegistry implements PeerToolHost {
     return inflight
   }
 
+  /**
+   * Whether a changed-file card keeps both file versions. A settings read
+   * that fails keeps them: losing the review is worse than keeping bytes the
+   * user asked not to keep, and the next turn reads the row again.
+   */
+  private keepFileDiffs(): boolean {
+    try {
+      return keepFileDiffsFromSetting(getSetting(SETTING_KEEP_FILE_DIFFS))
+    } catch (err) {
+      log.warn(`could not read ${SETTING_KEEP_FILE_DIFFS}; diffs are kept: ${err}`)
+      return true
+    }
+  }
+
   private async emitFileEdits(threadId: string, turnEndedAt: number): Promise<void> {
     try {
       // Notebook hygiene: checkpoint diffs the mirror system already covers
@@ -4898,11 +4914,16 @@ export class ProviderRegistry implements PeerToolHost {
         notebookManager.explainsFileEdit(ev),
       )
       const maskedPaths: string[] = []
+      // One read per turn, not per file: the setting cannot change mid-loop.
+      const keepDiffs = this.keepFileDiffs()
       for (const edit of [...events, ...notebookManager.drainTurnEdits(threadId)]) {
         const { event: ev, masked } = this.secretRedaction.mask(edit)
         if (masked?.path) maskedPaths.push(masked.path)
-        this.mirrorFileEdit(ev, turnEndedAt)
-        this.bus.publish(ev)
+        // Counted before it is stored or sent, so the live card and the stored
+        // one say the same thing and no client holds contents the user turned off.
+        const published = keepDiffs ? ev : { ...ev, ...omitFileDiffContent(ev) }
+        this.mirrorFileEdit(published, turnEndedAt)
+        this.bus.publish(published)
       }
       if (maskedPaths.length > 0) this.noteSecretMasked(threadId, { where: 'diff' }, maskedPaths)
     } catch (err) {

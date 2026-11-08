@@ -116,6 +116,7 @@ export function historyToItems(messages: ChatMessage[]): FeedItem[] {
         changeKind: diff.changeKind,
         oldContent: diff.oldContent,
         newContent: diff.newContent,
+        ...(diff.diffOmitted ? { diffOmitted: diff.diffOmitted } : {}),
       })
     }
   }

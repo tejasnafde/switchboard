@@ -9,6 +9,7 @@ import app.switchboard.mobile.data.local.CachedThreadEntity
 import app.switchboard.mobile.data.local.CachedThreadWithFeed
 import app.switchboard.mobile.data.local.OfflineSnapshot
 import app.switchboard.mobile.domain.thread.FeedItem
+import app.switchboard.mobile.domain.thread.FileDiffStorage
 import app.switchboard.mobile.domain.thread.ThreadEventDecoder
 import app.switchboard.mobile.domain.thread.ThreadEventScope
 import app.switchboard.mobile.platform.protocol.TransportScope
@@ -328,6 +329,7 @@ object ThreadSnapshotCacheCodec {
             "changeKind" to JsonString(item.changeKind),
             "oldContent" to JsonString(item.oldContent),
             "newContent" to JsonString(item.newContent),
+            "diffOmitted" to item.diffOmitted?.let(FileDiffStorage::encode),
         )
 
         is FeedItem.Drift -> jsonObject(

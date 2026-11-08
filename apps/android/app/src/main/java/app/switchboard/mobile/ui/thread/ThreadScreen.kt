@@ -134,6 +134,7 @@ import app.switchboard.mobile.domain.outbox.QueuedTurn
 import app.switchboard.mobile.domain.remote.ApprovalDecision
 import app.switchboard.mobile.domain.thread.AgentDigest
 import app.switchboard.mobile.domain.thread.FeedItem
+import app.switchboard.mobile.domain.thread.FileDiffStorage
 import app.switchboard.mobile.domain.thread.HostWriteCards
 import app.switchboard.mobile.domain.thread.SecretInstructionPart
 import app.switchboard.mobile.domain.thread.SecretRequestCard
@@ -3089,6 +3090,13 @@ private fun FileEditRow(
                     modifier = Modifier.padding(start = 12.dp),
                 )
             }
+        }
+        if (row.diffOmitted != null) {
+            Text(
+                FileDiffStorage.OMITTED_NOTICE,
+                color = TextDim,
+                style = MaterialTheme.typography.labelSmall,
+            )
         }
         if (expanded) {
             Column(

@@ -732,7 +732,7 @@ object LoadedSessionSnapshotMapper {
                         add(
                             FeedItem.FileEdit(
                                 "f-${diff.fileEditId}", diff.fileEditId, diff.repoRoot, diff.relPath,
-                                diff.changeKind, diff.oldContent, diff.newContent,
+                                diff.changeKind, diff.oldContent, diff.newContent, diff.diffOmitted,
                             ),
                         )
                     }

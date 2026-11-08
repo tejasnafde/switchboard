@@ -31,6 +31,7 @@
  * Pure: the IO, watching and guards live in `main/settings-file.ts`.
  */
 import { FOLLOW_UP_DEFAULT_KEY } from './turn-delivery'
+import { KEEP_FILE_DIFFS_DEFAULT, SETTING_KEEP_FILE_DIFFS } from './file-diff-storage'
 import { SETTING_DEFAULT_RUNTIME_MODE } from './session-defaults'
 import { RUNTIME_MODES } from './provider-events'
 import { PEER_LINK_DURATION_CHOICES, PEER_LINK_DURATION_SETTING } from './peer-links'
@@ -148,6 +149,11 @@ export const FILE_SETTINGS: readonly FileSetting[] = [
     SETTING_SHOW_FILE_DIFFS,
     'Show file diff cards in chat',
     scopable(SETTING_SHOW_FILE_DIFFS) as 'true' | 'false',
+  ),
+  flagSetting(
+    SETTING_KEEP_FILE_DIFFS,
+    'Keep the two file versions behind each diff card',
+    KEEP_FILE_DIFFS_DEFAULT ? 'true' : 'false',
   ),
   flagSetting('tour.autoplay', 'Auto-open the tour after a release adds new features', 'true'),
 ]

@@ -87,6 +87,7 @@ describe('CheckpointTracker', () => {
         changeKind: 'modify',
         oldContent: 'old\n',
         newContent: 'new\n',
+        wroteIt: true,
       },
       {
         type: 'file.edited',
@@ -98,6 +99,7 @@ describe('CheckpointTracker', () => {
         changeKind: 'add',
         oldContent: '',
         newContent: 'added\n',
+        wroteIt: true,
       },
     ])
   })

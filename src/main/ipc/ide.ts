@@ -92,6 +92,8 @@ export type IdePublicStatus = IdeStatus | 'downloading'
 
 /** One stop per registration: a reopened window registers again. */
 const ideStops = new Set<() => void>()
+/** The same stop, but it also tells the window. Not used on the way out. */
+const ideStopsWithNotice = new Set<() => void>()
 let ideShuttingDown = false
 
 /** Quit: stop every code-server this process started, and start no more. */
@@ -103,6 +105,18 @@ export function shutdownIde(): void {
 /** The quit never happened (an update that did not start): allow booting again. */
 export function resumeIdeAfterAbortedQuit(): void {
   ideShuttingDown = false
+}
+
+/**
+ * Stop every embedded editor this process started, without the latch
+ * `shutdownIde` sets for a quit. Settings > Storage calls it before it
+ * empties the editor's partition: dropping the cache under a live workbench
+ * is what leaves a half-loaded page, and the editor starts again on its next
+ * open. Stopping one already stopped does nothing, so a registration left
+ * behind by a closed window is harmless.
+ */
+export function stopIdeServers(): void {
+  for (const stop of ideStopsWithNotice) stop()
 }
 
 export function registerIdeHandlers(host: BackendHost): void {
@@ -254,4 +268,9 @@ export function registerIdeHandlers(host: BackendHost): void {
   })
 
   ideStops.add(() => runtime?.manager.stop())
+  ideStopsWithNotice.add(() => {
+    if (!runtime) return
+    runtime.manager.stop()
+    pushStatus('stopped')
+  })
 }

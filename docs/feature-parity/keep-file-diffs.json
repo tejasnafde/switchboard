@@ -1,0 +1,96 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "keep-file-diffs",
+  "summary": "A Settings > Storage switch, \"Keep file diffs\", on by default. It decides whether a changed-file card keeps the two file versions it was built from. Those two versions are the largest thing a chat stores (186 MB of one 1.35 GB database in the 2026-11-09 audit) and they are what makes a card reviewable, since the per-hunk view and Reject are rebuilt from them. With the switch off, a NEW edit is counted rather than kept: the backend measures how many lines moved, then publishes and stores the card with empty contents, noRevert 'unknown' and a new optional diffOmitted field holding the counts. One transform runs at the single place the registry publishes a card, so the live card and the stored card are the same and a reload cannot show more than the chat did. Cards stored earlier are untouched and still review and revert. Every client says where the diff went in the same words: 'File diffs are off in Settings > Storage.' Attribution of a change to the chat that made it no longer rides on the absence of noRevert: the checkpoint states it outright on the event (wroteIt), which the Instinct bridge reads.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/file-diff-storage.ts",
+        "src/shared/provider-events.ts",
+        "src/shared/types.ts",
+        "src/main/provider/provider-registry.ts",
+        "src/main/bridge/check-service.ts",
+        "src/main/provider/checkpoint-tracker.ts",
+        "src/renderer/components/chat/FileDiffCard.tsx",
+        "src/renderer/components/chat/provider-event-reducer.ts",
+        "src/renderer/components/settings/settings-rows.ts",
+        "src/renderer/components/settings/setting-values.ts",
+        "src/shared/settings-file.ts",
+        "tests/unit/file-diff-storage.test.ts",
+        "tests/unit/file-diff-storage-registry.test.ts",
+        "tests/unit/file-diff-card-omitted.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/stores/chat.ts",
+        "apps/mobile/src/lib/thread-history.ts",
+        "apps/mobile/src/lib/file-groups.ts",
+        "apps/mobile/src/screens/FileEditItem.tsx",
+        "apps/mobile/src/screens/__tests__/file-edit-item.test.tsx",
+        "tests/unit/mobile-file-groups.test.ts"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/thread/FileDiffStorage.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/remote/RemoteDecoders.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/thread/ThreadEventDecoder.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/data/thread/CachedThreadStateMapper.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/FileDiffPresentation.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadPresentation.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadScreen.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/ui/thread/ThreadPresentationTest.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/domain/remote/RemoteHistoryDecoderTest.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/domain/thread/ThreadEventDecoderTest.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/data/thread/CachedThreadStateMapperTest.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/provider-events.ts",
+        "src/shared/types.ts",
+        "src/shared/file-diff-storage.ts",
+        "tests/unit/file-diff-storage-registry.test.ts",
+        "src/main/provider/checkpoint-tracker.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/provider-registry.ts",
+        "src/shared/settings-file.ts",
+        "tests/unit/file-diff-storage-registry.test.ts",
+        "tests/unit/settings-file.test.ts"
+      ]
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/lib/file-groups.ts",
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/thread/FileDiffStorage.kt",
+        "src/shared/provider-events.ts"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "npx vitest run tests/unit/file-diff-storage.test.ts: the setting defaults to keeping diffs and reads only the two values it writes; the counts are measured before the contents are dropped and are marked approximate for a file too large to align; the counted card drops both contents, keeps the path, repo root, change kind and status, and is marked noRevert 'unknown' even when the checkpoint had already found another reason.",
+      "npx vitest run tests/unit/file-diff-storage-registry.test.ts: driving a real git checkpoint through ProviderRegistry, the setting on sends and stores both versions, the setting off sends and stores empty contents with the real counts and noRevert 'unknown', the counted event still says whose tools wrote the file, and the mirrored database row holds no file content.",
+      "npx vitest run tests/unit/file-diff-card-omitted.test.ts: the desktop card names the file and the lines it moved, says where the diff went, marks approximate counts as approximate, and offers neither Keep all nor Reject all, while a kept card still offers them.",
+      "npx vitest run tests/unit/mobile-file-groups.test.ts: a counted row reads its counts from the stored omission rather than from the empty contents, has nothing to expand, and still adds into its turn's 'Changed N files' total.",
+      "npm test --prefix apps/mobile (file-edit-item.test.tsx): the counted row shows the notice and the counts and offers no Review.",
+      "Android ./gradlew testDebugUnitTest in CI: the counted row keeps its counts and has no diff lines, the history decoder keeps an absent field as null without dropping the card, the live event decoder reads the field optionally, and a cached row survives a round trip."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "An older phone build that has never heard of diffOmitted was not run against a desktop with the setting off. By reading both decoders (apps/mobile/src/lib/thread-history.ts and Android RemoteDecoders.kt plus ThreadEventDecoder.kt), such a build keeps the card, reads the empty contents as a zero-line diff, shows '+0 -0' with no Review, and honours noRevert 'unknown'. It never crashes and never offers a revert it cannot do, but it does not show the notice.",
+      "The Android slice was written and reviewed but not compiled locally: this machine's Gradle window is 01:00 to 08:00 IST. CI builds and runs its unit tests."
+    ]
+  }
+}

@@ -113,6 +113,32 @@ class ThreadEventDecoderTest {
     }
 
     @Test
+    fun fileEditedDecodesTheOmittedCountsAndABackendThatKeepsDiffsSendsNone() {
+        fun payload(vararg extra: Pair<String, JsonValue>) = (
+            ThreadEventDecoder.decode(
+                event(
+                    "file.edited", "turnId" to s("turn-1"), "fileEditId" to s("edit-1"), "repoRoot" to s("/repo"),
+                    "relPath" to s("a.kt"), "changeKind" to s("modify"), "oldContent" to s(""), "newContent" to s(""),
+                    *extra,
+                ),
+            ) as ThreadRuntimeEvent.Known
+            ).payload as ThreadEventPayload.FileEdited
+
+        assertEquals(
+            FileDiffOmission(addedLines = 12, removedLines = 3, countsExact = false),
+            payload(
+                "diffOmitted" to obj(
+                    "reason" to s("setting"),
+                    "addedLines" to n(12),
+                    "removedLines" to n(3),
+                    "countsExact" to b(false),
+                ),
+            ).diffOmitted,
+        )
+        assertEquals(null, payload().diffOmitted)
+    }
+
+    @Test
     fun subagentFieldsDecodeAndOlderPayloadsKeepTheirDefaults() {
         fun payload(raw: JsonObject) = (ThreadEventDecoder.decode(raw) as ThreadRuntimeEvent.Known).payload
 
