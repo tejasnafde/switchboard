@@ -3,7 +3,7 @@
  * title, what happened and its summary, and "Open in child". The agent got
  * the same update as a turn, which the chat does not show.
  */
-import { hubWakeKindLabel, type HubChatRef, type HubUpdateRowEntry } from '@shared/hub'
+import { hubUpdateRowTitle, hubWakeKindLabel, type HubChatRef, type HubUpdateRowEntry } from '@shared/hub'
 import { useHubStore } from '../../stores/hub-store'
 import { Button } from '../ui/button'
 import { openHubChat } from './hub-actions'
@@ -36,9 +36,7 @@ export function HubUpdateRow({
       data-testid="hub-update-row"
       className="mx-4 my-2 rounded-[8px] border border-[var(--border)] px-3 py-2 text-[12px] text-[var(--text-secondary)]"
     >
-      <div className="font-[600] text-[var(--text-primary)]">
-        {entries.length === 1 ? 'Update from a child chat' : `Updates from child chats (${entries.length})`}
-      </div>
+      <div className="font-[600] text-[var(--text-primary)]">{hubUpdateRowTitle(entries)}</div>
       <ul className="m-0 mt-1 list-none p-0">
         {entries.map((e, i) => (
           <li key={`${e.childId}-${i}`} className="flex flex-wrap items-start gap-x-[8px] py-[2px]">

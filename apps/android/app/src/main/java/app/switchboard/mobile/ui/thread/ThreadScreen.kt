@@ -1956,8 +1956,9 @@ private fun ContentStatus(status: ThreadContentStatus, onRetry: () -> Unit) {
     )
 }
 
+/** Internal, not private: the render tests draw real rows with it. */
 @Composable
-private fun ThreadRow(
+internal fun ThreadRow(
     row: ThreadRowPresentation,
     backendLabel: String,
     selections: QuestionSelections,

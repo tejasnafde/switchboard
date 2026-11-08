@@ -27,7 +27,7 @@ import type { OverageScope } from '@shared/claude-rate-limit'
 import { applyContentText, mergeContentChunks } from '@shared/content-stream'
 import { echoMessageId, expiredRequestNotice } from '@shared/provider-events'
 import { transcriptShowsTaskNotification, type SyntheticUserPart } from '@shared/synthetic-message'
-import { splitLegacyCachedItems, systemRowItem, userBubbleBody } from '../lib/thread-history'
+import { splitLegacyCachedItems, splitTranscriptUserItem, systemRowItem, userBubbleBody } from '../lib/thread-history'
 import {
   applyQueuedTurnEvent,
   queuedRowRemoved,
@@ -38,7 +38,6 @@ import type { QueuedTurnSummary } from '@shared/turn-delivery'
 import type { HostWriteCard } from '@shared/agent-host-writes'
 import type { CodexPermissionView } from '@shared/codex-permission-request'
 import { isSecretCardId, type SecretRequestCard } from '@shared/agent-secret-request'
-import { approvalResultLabel, parseApprovalResultMarker } from '@shared/agent-approval-cards'
 import type { PeerUndelivered } from '@shared/peer-links'
 import { parseMergeBackMarker, type MergeBackRow } from '@shared/merge-back'
 import { withoutDemo } from '@shared/phone-demo/phone-demo'
@@ -488,20 +487,20 @@ function reduceEvent(t: ThreadState, event: RuntimeEvent, isActive: boolean): Pa
       const images = event.images?.map((image) => image.url)
       // Context-only text is hidden, but images sent with it still show.
       if (text === null && !images?.length) return marker.length ? { items: [...t.items, ...marker] } : {}
-      return {
-        items: [
-          ...t.items,
-          ...marker,
-          {
-            kind: 'user',
-            id,
-            text: text ?? '',
-            at: event.at,
-            images: images?.length ? images : undefined,
-            ...(pillsMeta ? { pillsMeta } : {}),
-          },
-        ],
+      const item = {
+        kind: 'user' as const,
+        id,
+        text: text ?? '',
+        at: event.at,
+        images: images?.length ? images : undefined,
+        ...(pillsMeta ? { pillsMeta } : {}),
       }
+      // Same rule as the history load: provider text with no typed display body
+      // splits into its own rows, so hub updates leave the bubble. Upserted by
+      // id: a turn left with synthetic rows alone has none under the echo id,
+      // so a replay of the event would otherwise append them twice.
+      const rows = event.displayBody === undefined ? splitTranscriptUserItem(item) : [item]
+      return { items: rows.reduce(upsertItem, [...t.items, ...marker]) }
     }
     case 'task.notification': {
       if (t.items.some((i) => i.id === event.messageId)) return {}
@@ -792,12 +791,9 @@ function reduceEvent(t: ThreadState, event: RuntimeEvent, isActive: boolean): Pa
           ),
         }
       }
-      if (t.items.some((i) => i.id === event.messageId)) return {}
-      const row = parseApprovalResultMarker(event.content)
-      if (!row) return {}
-      return {
-        items: [...t.items, { kind: 'notice', id: event.messageId, text: `${approvalResultLabel(row)}: ${row.text}` }],
-      }
+      // Every stored system row rides this event, a parent's child updates
+      // included, so it takes the row a reload builds: same rule, same `h-` id.
+      return { items: upsertItem(t.items, systemRowItem(event.messageId, event.content)) }
     }
     // A link refused a message, or the user sent a kept one: same id as the
     // history row, so a reload and a live event land on one row.

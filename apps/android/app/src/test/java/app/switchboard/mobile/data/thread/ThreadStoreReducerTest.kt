@@ -19,6 +19,8 @@ import app.switchboard.mobile.protocol.JsonNumber
 import app.switchboard.mobile.protocol.JsonObject
 import app.switchboard.mobile.protocol.JsonString
 import app.switchboard.mobile.protocol.JsonValue
+import app.switchboard.mobile.ui.thread.ThreadPresenter
+import app.switchboard.mobile.ui.thread.ThreadRowPresentation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -422,16 +424,14 @@ class ThreadStoreReducerTest {
     }
 
     @Test
-    fun unknownAndMalformedEventsAppendVisibleRawNotices() {
+    fun aMalformedEventAppendsAVisibleRawNoticeAndAnUnknownOneDoesNot() {
         var state = reduce(ThreadStoreState(), ThreadAction.Activate("mac-a", 1))
         state = ingest(state, "mac-a", 1, 1, event("provider.future", "payload" to n(3)))
         state = ingest(state, "mac-a", 1, 2, event("content", "text" to s("bad")))
 
         val notices = state.thread("mac-a", "thread-1")!!.feed.filterIsInstance<FeedItem.RawNotice>()
-        assertEquals(2, notices.size)
-        assertEquals("provider.future", notices[0].eventType)
-        assertEquals(n(3), notices[0].raw.values["payload"])
-        assertTrue(notices[1].text.contains("Malformed content"))
+        assertEquals(1, notices.size)
+        assertTrue(notices.single().text.contains("Malformed content"))
     }
 
     @Test
@@ -751,12 +751,13 @@ class ThreadStoreReducerTest {
     fun replayedErrorAndNoticeEventsDoNotDuplicateFeedIds() {
         var state = reduce(ThreadStoreState(), ThreadAction.Activate("mac-a", 1))
         val failure = event("error", "message" to s("boom"), "turnId" to s("turn-1"))
-        val unknown = event("totally.new.event", "payload" to s("x"))
+        // Malformed, not unknown: an event this build does not know draws no row.
+        val malformed = event("content", "text" to s("bad"))
 
         state = ingest(state, "mac-a", 1, 1, failure)
         state = ingest(state, "mac-a", 1, 1, failure)
-        state = ingest(state, "mac-a", 1, 2, unknown)
-        state = ingest(state, "mac-a", 1, 2, unknown)
+        state = ingest(state, "mac-a", 1, 2, malformed)
+        state = ingest(state, "mac-a", 1, 2, malformed)
 
         val feed = state.thread("mac-a", "thread-1")!!.feed
         assertEquals(feed.size, feed.map { it.id }.toSet().size)
@@ -862,6 +863,34 @@ class ThreadStoreReducerTest {
 
         state = ingest(state, "mac-a", 1, 3, event("merge-back.row", "messageId" to s("mergeback_mb1"), "content" to JsonNull, "at" to n(3)))
         assertTrue(state.thread("mac-a", "thread-1")!!.feed.none { it.id == "h-mergeback_mb1" })
+    }
+
+    @Test
+    fun aParentTurnCarryingChildUpdatesKeepsOnlyWhatTheUserTyped() {
+        var state = reduce(ThreadStoreState(), ThreadAction.Activate("mac-a", 1))
+        val turn = listOf(
+            "<switchboard-hub-update>",
+            "Parser fix (reported): Split the blocks out.",
+            "read_child { childId: \"agent_1\", at: \"call_7\" }",
+            "transcript: /Users/me/.claude/projects/a.jsonl",
+            "</switchboard-hub-update>",
+            "",
+            "thanks, now ship it",
+        ).joinToString("\n")
+        state = ingest(state, "mac-a", 1, 1, event("user.message", "text" to s(turn), "at" to n(1), "origin" to s("desktop-1")))
+
+        val user = state.thread("mac-a", "thread-1")!!.feed.single() as FeedItem.User
+        assertTrue(user.fromTranscript)
+        val row = ThreadPresenter.rows(user).single() as ThreadRowPresentation.User
+        assertEquals("thanks, now ship it", row.source.text)
+    }
+
+    @Test
+    fun anEventThisBuildDoesNotKnowDrawsNoRow() {
+        var state = reduce(ThreadStoreState(), ThreadAction.Activate("mac-a", 1))
+        state = ingest(state, "mac-a", 1, 1, event("hub.children-changed"))
+
+        assertEquals(emptyList<FeedItem>(), state.thread("mac-a", "thread-1")!!.feed)
     }
 
     private fun ingestUnsequenced(state: ThreadStoreState, connectionId: String, generation: Long, raw: JsonObject) =

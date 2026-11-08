@@ -6,6 +6,7 @@
  */
 import { approvalResultLabel, parseApprovalResultMarker } from './agent-approval-cards'
 import { secretResultLine } from './agent-secret-request'
+import { hubUpdateRowLines, hubUpdateRowTitle, parseHubUpdateMarker } from './hub'
 import { LIMIT_RESUME_MARKER_PREFIX } from './limit-resume'
 import { mergeBackRowDetails, mergeBackRowTitle, parseMergeBackMarker } from './merge-back'
 import { parseUndeliveredMarker, type PeerUndelivered } from './peer-links'
@@ -65,6 +66,11 @@ export function systemRowView(content: string): SystemRowView {
   const mergeBack = parseMergeBackMarker(content)
   if (mergeBack)
     return { kind: 'notice', title: mergeBackRowTitle(mergeBack), body: mergeBackRowDetails(mergeBack).join('\n') }
+  // Child updates delivered to a parent: the desktop's heading and one line
+  // per child, never the transcript paths the agent's own turn carries.
+  const hubUpdate = parseHubUpdateMarker(content)
+  if (hubUpdate)
+    return { kind: 'notice', title: hubUpdateRowTitle(hubUpdate), body: hubUpdateRowLines(hubUpdate).join('\n') }
   const rotation = parseRotationMarker(content)
   if (rotation) return { kind: 'notice', title: rotationMarkerText(rotation), body: '' }
   // The profile-restart handoff has no `<from> → <to>`, only a sentence.
