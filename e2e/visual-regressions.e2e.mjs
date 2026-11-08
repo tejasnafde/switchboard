@@ -425,6 +425,19 @@ async function closeApp() {
 // ─── Theme screens ───────────────────────────────────────────────────────
 
 const THEMES = ['Dark', 'Light', 'Translucent']
+// One theme per CI job (SB_VISUAL_THEMES=Dark). The screens phase relaunches
+// the app several times for each theme and nothing is shared between them, so
+// three jobs finish in about a third of the wall clock of one.
+const requestedThemes = (process.env.SB_VISUAL_THEMES ?? '')
+  .split(',')
+  .map((name) => name.trim())
+  .filter(Boolean)
+const unknownTheme = requestedThemes.find((name) => !THEMES.includes(name))
+if (unknownTheme) {
+  console.error(`SB_VISUAL_THEMES must list ${THEMES.join(', ')} (got ${unknownTheme})`)
+  process.exit(1)
+}
+const activeThemes = requestedThemes.length ? requestedThemes : THEMES
 const SCREEN_SIZE = { width: 1280, height: 720 }
 const FINISHED_CHAT = 'Debug auth callback'
 const RUNNING_CHAT = 'Compare retry strategies'
@@ -1746,7 +1759,7 @@ async function captureRemoteHubScreens(fixture, theme) {
 
 async function runThemeScreens() {
   const fixture = await prepareScreensFixture()
-  for (const theme of THEMES) {
+  for (const theme of activeThemes) {
     fixture.restore()
     const { instance, win } = await launchSwitchboard({ userData: fixture.userData, demo: true })
     win.on('pageerror', (error) => console.error(`renderer error: ${error.message}`))
