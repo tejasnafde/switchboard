@@ -142,7 +142,10 @@ describe('a limit stays on its own turn', () => {
     expect(events.filter((e) => e.type === 'turn.completed')).toHaveLength(1)
   })
 
-  it('claude: a rejection while idle carries no limit', () => {
+  // Until 2026-11-08 this end carried no limit: a rejection the CLI sent with
+  // no turn of ours running still holds the chat's queue, and the child it
+  // hit read "Failed: Claude Code rate limit reached ..." with nothing armed.
+  it('claude: a rejection while idle carries the limit too', () => {
     const events: RuntimeEvent[] = []
     const active = { ...claudeActive((e) => events.push(e)), turnStartedAt: null }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -150,7 +153,7 @@ describe('a limit stays on its own turn', () => {
       type: 'rate_limit_event',
       rate_limit_info: { status: 'rejected', resetsAt: 1761045600 },
     })
-    expect(lastTurnEnd(events)?.limit).toBeUndefined()
+    expect(lastTurnEnd(events)?.limit).toEqual({ limitClass: 'usage_limit', resetAt: 1761045600_000 })
   })
 
   it('codex: a late limit error of a stopped turn does not mark the running one', () => {

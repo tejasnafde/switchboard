@@ -1611,6 +1611,15 @@ export class ProviderRegistry implements PeerToolHost {
       instanceOf: (threadId) => this.sessionDescriptors.get(threadId)?.instanceId ?? null,
       archived: (conversationId) => isConversationArchived(conversationId),
       usage: async (instanceId) => (await import('./usage')).fetchInstanceUsage(instanceId),
+      start: async (conversationId) => {
+        // Only an open child of this machine: a chat the user closed stays
+        // closed, and a child elsewhere is its own machine's to start.
+        if (!this.hubChildrenOn()) return null
+        const child = getHubChild(conversationId)
+        if (!child || child.phase !== 'open' || child.machineId) return null
+        await this.resumeReapedChild(conversationId, conversationId)
+        return this.liveSessionId(conversationId)
+      },
       sendResume: (threadId) => this.sendLimitResume(threadId),
       changed: (conversationId, state, resumed, gaveUp) => {
         this.publishLimitResume(conversationId, state, resumed, gaveUp)
@@ -4656,8 +4665,11 @@ export class ProviderRegistry implements PeerToolHost {
       this.reportCalls.delete(event.threadId)
     // Only the agent's own output: adapters announce `status: running` themselves before the CLI does anything.
     // The compaction notice is Switchboard's, not the agent's: its retry can still fail.
-    if ((event.type === 'content' && !isCompactingNotice(event.messageId)) || event.type === 'tool.started')
+    if ((event.type === 'content' && !isCompactingNotice(event.messageId)) || event.type === 'tool.started') {
       this.hubWakes.onActivity(event.threadId)
+      // The same output is what tells the auto-resume the chat runs again.
+      this.limitResumer?.onActivity(event.threadId)
+    }
     if (
       event.type === 'turn.completed' ||
       (event.type === 'status' && (event.status === 'stopped' || event.status === 'error'))

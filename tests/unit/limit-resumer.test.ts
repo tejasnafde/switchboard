@@ -201,13 +201,26 @@ describe('LimitResumer', () => {
     expect(resumer.view('c1')).toEqual({ kind: 'none' })
   })
 
-  it('a turn that ends normally before the reset disarms the row', async () => {
+  it('a turn that works before the reset disarms the row', async () => {
     resumer.onTurnEnded('c1', limited(), 'turn1')
     resumer.onTurnStarted('c1')
+    resumer.onActivity('c1')
     resumer.onTurnEnded('c1', undefined, 'turn2')
     expect(getLimitResume('c1')).toMatchObject({ state: 'disarmed', disarmReason: 'ran' })
     await vi.advanceTimersByTimeAsync(10 * MIN)
     expect(host.sent).toEqual([])
+  })
+
+  // A message to a limited chat (its parent's, or a task notification of its
+  // own) begins a turn the closed window ends at once, with nothing in it.
+  it('stays armed when a turn begins while the window is closed and does nothing', async () => {
+    resumer.onTurnEnded('c1', limited(), 'turn1')
+    resumer.onTurnStarted('c1')
+    resumer.onTurnEnded('c1', undefined, 'turn2')
+    expect(getLimitResume('c1')).toMatchObject({ state: 'armed' })
+    expect(resumer.view('c1')).toEqual({ kind: 'armed', resetAt: RESET })
+    await vi.advanceTimersByTimeAsync(70 * MIN)
+    expect(host.sent).toEqual(['c1'])
   })
 
   it('stays armed when the limited turn itself ends again, and resumes at the reset', async () => {
@@ -405,12 +418,14 @@ describe('LimitResumer with child chats', () => {
     expect(resumer.limitedTurnOf('c1')).toBeNull()
   })
 
-  it('clears the Limited row once the chat works again, on the next turn start', () => {
+  it('clears the Limited row once the chat works again, on its first output', () => {
     resumer.onTurnEnded('c1', limited(), 'turn1')
     resumer.disarm('c1', 'cancel')
     expect(resumer.view('c1')).toEqual({ kind: 'disarmed' })
 
     resumer.onTurnStarted('c1')
+    expect(resumer.view('c1')).toEqual({ kind: 'disarmed' })
+    resumer.onActivity('c1')
     expect(resumer.view('c1')).toEqual({ kind: 'none' })
     // Nothing else tells the clients until that turn ends.
     expect(host.changes.at(-1)).toEqual({ id: 'c1', state: { kind: 'none' }, resumed: false })
@@ -420,6 +435,7 @@ describe('LimitResumer with child chats', () => {
     resumer.onTurnEnded('c1', limited(), 'turn1')
     // You send a retry; while it works the chat is not limited.
     resumer.onTurnStarted('c1')
+    resumer.onActivity('c1')
     expect(resumer.view('c1')).toEqual({ kind: 'none' })
 
     // It ends on the same limit, which arms nothing new but limits the chat again.

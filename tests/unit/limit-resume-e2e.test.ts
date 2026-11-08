@@ -99,7 +99,7 @@ const TMP = process.cwd()
 const fixture = (name: string) => cases.find((c) => c.name === name)!
 
 /** The `limit` the real adapter puts on the turn end for these frames. */
-function classify(provider: 'claude' | 'codex', frames: object[]): TurnLimit | undefined {
+function classify(provider: 'claude' | 'codex', frames: object[], idle = false): TurnLimit | undefined {
   const events: RuntimeEvent[] = []
   const onEvent = (e: RuntimeEvent) => events.push(e)
   if (provider === 'claude') {
@@ -121,7 +121,7 @@ function classify(provider: 'claude' | 'codex', frames: object[]): TurnLimit | u
       currentMessageId: null,
       currentReasoningMessageId: null,
       partialMessageText: new Map<string, string>(),
-      turnStartedAt: Date.now(),
+      turnStartedAt: idle ? null : Date.now(),
       queuedTurns: [],
       skills: [],
       lastKnownModel: null,
@@ -153,14 +153,16 @@ function classify(provider: 'claude' | 'codex', frames: object[]): TurnLimit | u
   return events.filter((e) => e.type === 'turn.completed').at(-1)?.limit
 }
 
+const claudeRejection = (resetAt: number) => [
+  {
+    type: 'rate_limit_event',
+    rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', resetsAt: Math.floor(resetAt / 1000) },
+  },
+]
 /** The Claude rejection fixture with its reset moved to `resetAt`. */
-const claudeLimitAt = (resetAt: number) =>
-  classify('claude', [
-    {
-      type: 'rate_limit_event',
-      rate_limit_info: { status: 'rejected', rateLimitType: 'five_hour', resetsAt: Math.floor(resetAt / 1000) },
-    },
-  ])
+const claudeLimitAt = (resetAt: number) => classify('claude', claudeRejection(resetAt))
+/** The same rejection, arriving when no turn of ours was running. */
+const claudeIdleLimitAt = (resetAt: number) => classify('claude', claudeRejection(resetAt), true)
 
 class FakeHost implements BackendHost {
   private readonly handlers = new Map<string, (...args: unknown[]) => unknown>()
@@ -223,6 +225,18 @@ class FakeAdapter implements ProviderAdapter {
     this.started.push(message)
     if (queuedId) this.onEvent({ type: 'turn.dequeued', threadId, messageId: queuedId, reason: 'started' })
     this.onEvent({ type: 'status', threadId, status: 'running' })
+  }
+  /** A turn the agent began itself (a background task notification), which ends with nothing in it. */
+  bounce(threadId: string): void {
+    this.running = true
+    this.onEvent({ type: 'status', threadId, status: 'running', newTurn: true })
+    this.running = false
+    this.onEvent({ type: 'turn.completed', threadId })
+    this.onEvent({ type: 'status', threadId, status: 'idle' })
+  }
+  /** The agent writes something: the one sign that the chat works again. */
+  say(threadId: string, text = 'working'): void {
+    this.onEvent({ type: 'content', threadId, messageId: 'm1', text, streamKind: 'assistant' })
   }
   /** The running turn ends, on `limit` or normally, with the events in the order the real adapters send them. */
   end(threadId: string, limit?: TurnLimit): void {
@@ -438,6 +452,68 @@ describe('auto-resume end to end', () => {
     adapter.onEvent({ type: 'turn.completed', threadId: 'c1', turnId: 'turn-exit' })
     adapter.onEvent({ type: 'status', threadId: 'c1', status: 'error' })
     expect(getLimitResume('c1')?.state).toBe('armed')
+
+    await vi.advanceTimersByTimeAsync(10 * MIN + LIMIT_RESUME_FIRE_DELAY_MS)
+    expect(resumeTurns()).toBe(1)
+  })
+
+  // 2026-11-08, child "Dynamic model lists": limited on its first turn, then
+  // its parent messaged it. That message began a turn the closed window ended
+  // at once, with no output, and the end disarmed the armed resume as `ran`.
+  it('a message that arrives while the window is still closed leaves the resume armed', async () => {
+    const resetAt = Date.UTC(2026, 9, 27, 12, 0)
+    vi.setSystemTime(resetAt - 10 * MIN)
+    boot()
+    await startChat()
+    await limitedTurnWithQueue(claudeLimitAt(resetAt))
+    expect(getLimitResume('c1')?.state).toBe('armed')
+
+    // The parent's message: a turn begins and ends with nothing in it.
+    await send('from the parent')
+    adapter.end('c1')
+    expect(getLimitResume('c1')).toMatchObject({ state: 'armed' })
+    expect(await limitState()).toEqual({ kind: 'armed', resetAt })
+
+    // A turn the agent began itself (a background task notification) is no
+    // different: nothing came of it either.
+    adapter.bounce('c1')
+    expect(getLimitResume('c1')?.state).toBe('armed')
+
+    await vi.advanceTimersByTimeAsync(10 * MIN + LIMIT_RESUME_FIRE_DELAY_MS)
+    expect(resumeTurns()).toBe(1)
+  })
+
+  it('a turn that works before the reset still disarms the row', async () => {
+    const resetAt = Date.UTC(2026, 9, 27, 12, 0)
+    vi.setSystemTime(resetAt - 10 * MIN)
+    boot()
+    await startChat()
+    await limitedTurnWithQueue(claudeLimitAt(resetAt))
+
+    await send('try again')
+    adapter.say('c1')
+    expect(await limitState()).toEqual({ kind: 'none' })
+    adapter.end('c1')
+    expect(getLimitResume('c1')).toMatchObject({ state: 'disarmed', disarmReason: 'ran' })
+
+    await vi.advanceTimersByTimeAsync(10 * MIN + LIMIT_RESUME_FIRE_DELAY_MS)
+    expect(resumeTurns()).toBe(0)
+  })
+
+  // 2026-11-08, child "Faster CI and releases": the limit came as an error
+  // message with no turn of ours running, so the end carried no limit, the
+  // chat read "Failed: Claude Code rate limit reached ..." and nothing armed.
+  it('a rejection that no turn was running for arms the resume all the same', async () => {
+    const resetAt = Date.UTC(2026, 9, 27, 12, 0)
+    vi.setSystemTime(resetAt - 10 * MIN)
+    boot()
+    await startChat()
+    const limit = claudeIdleLimitAt(resetAt)
+    expect(limit).toEqual({ limitClass: 'usage_limit', resetAt })
+
+    adapter.onEvent({ type: 'turn.completed', threadId: 'c1', limit })
+    expect(getLimitResume('c1')).toMatchObject({ state: 'armed', resetAt })
+    expect(await limitState()).toEqual({ kind: 'armed', resetAt })
 
     await vi.advanceTimersByTimeAsync(10 * MIN + LIMIT_RESUME_FIRE_DELAY_MS)
     expect(resumeTurns()).toBe(1)
