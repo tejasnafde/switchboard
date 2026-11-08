@@ -1,0 +1,65 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "android-chat-status-rank",
+  "summary": "One status vocabulary and one order for every phone chat list, and a row that says what happened last. Home Recents gave any unread idle chat a green 'Done', so every chat the user had not opened read as finished and the label carried nothing; Home also ranked Working above Failed while the project list ranked a failure first, so one chat could read as a different state on two screens. ChatStatusRank (Android) and home-recents.ts (Expo) now hold the single order: Approval, then Input or Plan, then Failed, then Working, then idle. Unread is no longer a state: a row draws its unread count as a badge beside a short relative time, and an unread chat still sorts above a read idle one. A Home row's second line is now the agent's last-turn line (live turn text first, else the stored statusLine), falling back to the children summary rule and then to the project and machine. A Working row shows how long the turn has been running, on a clock that ticks while the screen is open. Titles take two lines and rows that need the user or hold unread messages take medium weight.",
+  "surfaces": {
+    "desktop": {
+      "status": "not_applicable",
+      "reason": "The desktop sidebar already shows the status line, a relative time and an unread mark on every row, and it never labels an unread idle chat Done. No desktop file changes."
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/lib/home-recents.ts",
+        "apps/mobile/src/components/HomeRecents.tsx",
+        "apps/mobile/src/components/__tests__/HomeRecents.test.tsx",
+        "tests/unit/mobile-home-recents.test.ts"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/home/ChatStatusRank.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/home/HomePresentation.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/home/HomeScreen.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/components/UnreadBadge.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/browse/BrowseModels.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/browse/BrowseParityDecisions.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/ui/home/ChatStatusRankTest.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/ui/home/HomePresentationTest.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/ui/home/HomeHubRowsTest.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/ui/home/HomeRecentsScreenshotTest.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "Presentation only. The statusLine field is already decoded from the existing session rows (GET_PROJECTS), and no channel, argument or capability changes."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No stored data. The status is derived per run from live events and the provider:list-sessions reply, and the unread count comes from the activity index, so an installed app shows the new rows as soon as it lists chats."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "CHANGELOG.md"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "ChatStatusRankTest: the order Approval, Input or Plan, Failed, Working, idle; a wire status plus an open card read as one status; a project takes its most urgent chat's state; the project chat list groups by the same rank",
+      "HomePresentationTest: an unread idle chat keeps its count and no state, and still sorts above an older read chat; a row carries the last turn line, live text before the stored one; a parent badge counts its children's unread messages; the ordering case now ranks Failed above Working",
+      "HomeHubRowsTest: a parent row's second line is its children summary",
+      "tests/unit/mobile-home-recents.test.ts and apps/mobile jest HomeRecents.test.tsx: the same order on the Expo list, and the unread pill beside the time",
+      "CI (Native Android CI): ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease compileDebugAndroidTestKotlin",
+      "CI artifact ui-screenshots: HomeRecentsScreenshotTest draws Home with one row of every state, read before the merge"
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Not run on a phone. Gradle does not run on the author's machine, so every Android test and the screenshot came from CI.",
+      "The elapsed time ticks every 30 seconds while Home is open; a row open for less than that still shows its first value."
+    ]
+  }
+}

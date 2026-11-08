@@ -56,6 +56,15 @@ it('shows title, project and machine, then the time or the status', () => {
   expect(texts).not.toContain('Show more')
 })
 
+it('draws the unread count beside the time, never a finished state', () => {
+  const { view } = render({ items: [row({ unread: 3 })], total: 1, snoozed: [] })
+
+  const texts = view.texts()
+  expect(texts).toContain('3')
+  expect(texts).toContain('3m')
+  expect(texts).not.toContain('Done')
+})
+
 it('shows a parent once, with its children under a caret', () => {
   const child = row({ id: 'c1', title: 'Update the changelog', status: 'Working' })
   const parent = row({ id: 'p', title: 'Ship the release', status: 'Working', children: [child] })
@@ -144,7 +153,7 @@ describe('Snooze', () => {
     expect(shelfOnly.view.texts()).toEqual(['Recents', 'chevron-forward', 'Snoozed 1'])
   })
 
-  it('marks a woken row with a bold title and Woke in place of the time', () => {
+  it('marks a woken row with a bold title and Woke above its time', () => {
     const { view } = renderSnooze({
       items: [row({ woke: true, snoozable: true }), row({ id: 't2', title: 'Other' })],
       total: 2,
@@ -183,9 +192,9 @@ describe('Snooze', () => {
 })
 
 describe('Settle', () => {
-  it('opens the sheet on a Done or idle row of a backend with Settle, and not on a working one without Snooze', () => {
+  it('opens the sheet on an idle row of a backend with Settle, and not on a working one without Snooze', () => {
     const idle = row({ settleable: true })
-    const done = row({ id: 'd', status: 'Done', settleable: true })
+    const done = row({ id: 'd', unread: 2, settleable: true })
     const onSnooze = jest.fn()
     const view = renderComponent(
       <RecentsList

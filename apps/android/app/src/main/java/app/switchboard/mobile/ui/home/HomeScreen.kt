@@ -46,6 +46,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -74,6 +75,7 @@ import app.switchboard.mobile.ui.components.InlineStatus
 import app.switchboard.mobile.ui.components.InlineStatusProgress
 import app.switchboard.mobile.ui.components.SectionLabel
 import app.switchboard.mobile.ui.components.StatusTone
+import app.switchboard.mobile.ui.components.UnreadBadge
 import app.switchboard.mobile.domain.connection.ConnectionSecurity
 import app.switchboard.mobile.ui.connections.CertificateChangedSheet
 import app.switchboard.mobile.ui.connections.ConnectionRow
@@ -86,12 +88,12 @@ import app.switchboard.mobile.ui.demo.TryDemoButton
 import app.switchboard.mobile.ui.theme.Accent
 import app.switchboard.mobile.ui.theme.Amber
 import app.switchboard.mobile.ui.theme.GeistMono
-import app.switchboard.mobile.ui.theme.Green
 import app.switchboard.mobile.ui.theme.Red
 import app.switchboard.mobile.ui.theme.TextDim
 import java.text.DateFormat
 import java.util.Date
 import kotlin.math.roundToInt
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -469,15 +471,20 @@ private fun RecentRow(
             Text(
                 text = row.title,
                 style = MaterialTheme.typography.titleMedium,
-                fontWeight = if (row.woke) FontWeight.Bold else null,
-                maxLines = 1,
+                fontWeight = if (row.woke || row.status?.needsYou == true || row.unread > 0) {
+                    FontWeight.Medium
+                } else {
+                    null
+                },
+                maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
             )
             Text(
-                text = (row.childSummary?.let { "$it · " } ?: "") +
-                    "${row.projectName} · ${row.connectionLabel}" +
-                    (row.bridgeOrigin?.let { " · ${BridgeOrigin.label(it)}" } ?: "") +
-                    (row.bridgeOrigin?.checks?.let { " · ${BridgeOrigin.checksLabel(it)}" } ?: ""),
+                text = row.childSummary
+                    ?: row.statusLine
+                    ?: ("${row.projectName} · ${row.connectionLabel}" +
+                        (row.bridgeOrigin?.let { " · ${BridgeOrigin.label(it)}" } ?: "") +
+                        (row.bridgeOrigin?.checks?.let { " · ${BridgeOrigin.checksLabel(it)}" } ?: "")),
                 color = TextDim,
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 1,
@@ -534,36 +541,47 @@ private fun HomeChildRow(row: HomeRecentRow, onClick: () -> Unit) {
 @Composable
 private fun HomeRecentTrailing(row: HomeRecentRow) {
     val status = row.status
-    if (row.woke && (status == null || status == HomeRecentStatus.Done)) {
-        Text(
-            text = "Woke",
-            color = Accent,
-            fontFamily = GeistMono,
-            fontSize = 11.sp,
-            modifier = Modifier.padding(start = 12.dp),
-        )
-        return
+    Column(
+        horizontalAlignment = Alignment.End,
+        modifier = Modifier.padding(start = 12.dp),
+    ) {
+        if (status != null) {
+            HomeStatusMark(status)
+        } else if (row.woke) {
+            Text(
+                text = "Woke",
+                color = Accent,
+                fontFamily = GeistMono,
+                fontSize = 11.sp,
+            )
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(top = if (status != null || row.woke) 4.dp else 0.dp),
+        ) {
+            if (row.unread > 0) {
+                UnreadBadge(row.unread, modifier = Modifier.padding(end = 6.dp), size = 20.dp)
+            }
+            Text(
+                // Relative and short, and on a Working row the time the turn has taken.
+                text = homeRelativeTime(row.startedAt, rememberNow()),
+                color = TextDim,
+                fontFamily = GeistMono,
+                fontSize = 11.sp,
+            )
+        }
     }
-    if (status == null) {
-        Text(
-            text = homeRelativeTime(row.startedAt),
-            color = TextDim,
-            fontFamily = GeistMono,
-            fontSize = 11.sp,
-            modifier = Modifier.padding(start = 12.dp),
-        )
-        return
-    }
+}
+
+/** The state dot, a spinner while a turn runs, and the state word. */
+@Composable
+private fun HomeStatusMark(status: HomeRecentStatus) {
     val color = when (status) {
         HomeRecentStatus.Approval, HomeRecentStatus.Input, HomeRecentStatus.Plan -> Amber
         HomeRecentStatus.Working -> Accent
         HomeRecentStatus.Failed -> Red
-        HomeRecentStatus.Done -> Green
     }
-    Row(
-        modifier = Modifier.padding(start = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
         if (status == HomeRecentStatus.Working) {
             CircularProgressIndicator(
                 modifier = Modifier.size(10.dp),
@@ -586,6 +604,18 @@ private fun HomeRecentTrailing(row: HomeRecentRow) {
             modifier = Modifier.padding(start = 6.dp),
         )
     }
+}
+
+/** A clock the rows read, so an elapsed time does not freeze at its first draw. */
+@Composable
+private fun rememberNow(): Long {
+    val now by produceState(System.currentTimeMillis()) {
+        while (true) {
+            delay(30_000)
+            value = System.currentTimeMillis()
+        }
+    }
+    return now
 }
 
 /** A settle's notice with Undo, above the Recents rows. */

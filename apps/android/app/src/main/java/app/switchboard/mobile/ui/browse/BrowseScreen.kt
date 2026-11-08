@@ -81,6 +81,7 @@ import app.switchboard.mobile.ui.components.InlineStatusProgress
 import app.switchboard.mobile.ui.components.SectionLabel
 import app.switchboard.mobile.ui.components.StatusTone
 import app.switchboard.mobile.ui.components.SwitchboardEmptyState
+import app.switchboard.mobile.ui.components.UnreadBadge
 import java.text.DateFormat
 import java.util.Date
 
@@ -544,20 +545,6 @@ private fun ActivityDot(tone: BrowseActivityTone) {
             .background(color)
             .clearAndSetSemantics {},
     )
-}
-
-@Composable
-private fun UnreadBadge(unread: Int, modifier: Modifier = Modifier) {
-    Box(
-        modifier = modifier
-            .size(24.dp)
-            .clip(CircleShape)
-            .background(Accent)
-            .clearAndSetSemantics {},
-        contentAlignment = Alignment.Center,
-    ) {
-        Text(unread.coerceAtMost(99).toString(), color = MaterialTheme.colorScheme.onPrimary, style = MaterialTheme.typography.labelSmall)
-    }
 }
 
 @Composable
