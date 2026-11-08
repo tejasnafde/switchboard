@@ -8,10 +8,8 @@
       "status": "implemented",
       "evidence": [
         "src/main/bridge/command-dispatch.ts",
-        "src/shared/bridge.ts",
-        "scripts/bridge-operator.mjs",
-        "tests/unit/bridge-command-dispatch.test.ts",
-        "src/main/mcp/AGENTS.md"
+        "src/main/mcp/AGENTS.md",
+        "tests/unit/bridge-command-dispatch.test.ts"
       ]
     },
     "reactNativeIos": {
@@ -26,9 +24,9 @@
       "status": "implemented",
       "evidence": [
         "src/shared/bridge.ts",
-        "tn07-site PR #28 (workers/bridge-relay/src/calls.js, devices.js, index.js, README.md)",
-        "tn07-site PR #29 (workers/bridge-relay/src/calls.js, README.md)"
-      ]
+        "src/main/bridge/command-dispatch.ts"
+      ],
+      "notes": "The relay half of this wire lives in the tn07-site repository and is deployed by its own CI: PR #28 (workers/bridge-relay/src/calls.js, devices.js, index.js, README.md) and PR #29 (workers/bridge-relay/src/calls.js, README.md), both merged and deployed before this one. scripts/bridge-operator.mjs gained the audit command that reads the new operator route."
     },
     "storageDataMigration": {
       "status": "not_applicable",
