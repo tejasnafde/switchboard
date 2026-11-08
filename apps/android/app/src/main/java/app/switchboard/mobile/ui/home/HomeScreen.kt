@@ -560,10 +560,14 @@ private fun HomeRecentTrailing(row: HomeRecentRow) {
             modifier = Modifier.padding(top = if (status != null || row.woke) 4.dp else 0.dp),
         ) {
             if (row.unread > 0) {
-                UnreadBadge(row.unread, modifier = Modifier.padding(end = 6.dp), size = 20.dp)
+                UnreadBadge(
+                    row.unread,
+                    modifier = Modifier.padding(end = 6.dp),
+                    size = 20.dp,
+                    description = if (row.unread == 1) "1 unread" else "${row.unread} unread",
+                )
             }
             Text(
-                // Relative and short, and on a Working row the time the turn has taken.
                 text = homeRelativeTime(row.startedAt, rememberNow()),
                 color = TextDim,
                 fontFamily = GeistMono,
@@ -606,7 +610,7 @@ private fun HomeStatusMark(status: HomeRecentStatus) {
     }
 }
 
-/** A clock the rows read, so an elapsed time does not freeze at its first draw. */
+/** A clock the rows read, so a relative time does not freeze at its first draw. */
 @Composable
 private fun rememberNow(): Long {
     val now by produceState(System.currentTimeMillis()) {

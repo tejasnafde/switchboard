@@ -65,11 +65,22 @@ it('draws the unread count beside the time, never a finished state', () => {
   expect(texts).not.toContain('Done')
 })
 
+it('says what the agent did last in place of the project and machine', () => {
+  const { view } = render({
+    items: [row({ statusLine: 'Rounded every total to two decimals' })],
+    total: 1,
+    snoozed: [],
+  })
+
+  expect(view.texts()).toContain('Rounded every total to two decimals')
+  expect(view.texts()).not.toContain('repo · Studio Mac')
+})
+
 it('shows a parent once, with its children under a caret', () => {
   const child = row({ id: 'c1', title: 'Update the changelog', status: 'Working' })
   const parent = row({ id: 'p', title: 'Ship the release', status: 'Working', children: [child] })
   const { view, onOpen } = render({ items: [parent], total: 1, snoozed: [] })
-  expect(view.texts()).toContain('1 child · 1 working · repo · Studio Mac')
+  expect(view.texts()).toContain('1 child · 1 working')
   expect(view.texts()).not.toContain('Update the changelog')
 
   act(() => view.root.findByProps({ testID: 'recent-children-mac:p' }).props.onPress())

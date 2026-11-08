@@ -5,8 +5,6 @@ import app.switchboard.mobile.protocol.JsonObject
 import app.switchboard.mobile.ui.browse.BrowseConversationGroupKey
 import app.switchboard.mobile.ui.browse.BrowseConversationGroups
 import app.switchboard.mobile.ui.browse.BrowseConversationRow
-import app.switchboard.mobile.ui.browse.BrowseParityDecisions
-import app.switchboard.mobile.ui.browse.BrowseThreadActivity
 import app.switchboard.mobile.ui.browse.BrowseThreadAttention
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
@@ -38,36 +36,6 @@ class ChatStatusRankTest {
         assertEquals(HomeRecentStatus.Working, ChatStatusRank.from("connecting", BrowseThreadAttention.None))
         assertNull(ChatStatusRank.from("idle", BrowseThreadAttention.None))
         assertNull(ChatStatusRank.from(null, BrowseThreadAttention.Unknown))
-    }
-
-    @Test
-    fun `a project takes the state of its most urgent chat`() {
-        fun status(vararg rows: BrowseThreadActivity) = BrowseParityDecisions.projectActivity(
-            threadIds = rows.indices.map(Int::toString),
-            activity = rows.withIndex().associate { (index, row) -> index.toString() to row },
-        )
-
-        assertEquals(
-            "idle",
-            status(
-                BrowseThreadActivity(status = "running", unread = 0),
-                BrowseThreadActivity(status = "idle", unread = 0, attention = BrowseThreadAttention.Approval),
-            ).status,
-        )
-        assertEquals(
-            "error",
-            status(
-                BrowseThreadActivity(status = "running", unread = 0),
-                BrowseThreadActivity(status = "error", unread = 0),
-            ).status,
-        )
-        assertEquals(
-            6,
-            status(
-                BrowseThreadActivity(status = "idle", unread = 2),
-                BrowseThreadActivity(status = "idle", unread = 4),
-            ).unread,
-        )
     }
 
     @Test

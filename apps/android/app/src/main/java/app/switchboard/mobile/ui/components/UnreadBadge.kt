@@ -17,16 +17,26 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.switchboard.mobile.ui.theme.Accent
 
-/** The unread count of a chat row, on Home and in a project chat list. */
+/**
+ * The unread count of a chat row, on Home and in a project chat list. It is
+ * silent to TalkBack unless [description] names it: a row that already carries
+ * the count in its own state description would otherwise read it twice.
+ */
 @Composable
-fun UnreadBadge(unread: Int, modifier: Modifier = Modifier, size: Dp = 24.dp) {
+fun UnreadBadge(unread: Int, modifier: Modifier = Modifier, size: Dp = 24.dp, description: String? = null) {
     val count = unread.coerceAtMost(99)
     Box(
         modifier = modifier
             .size(size)
             .clip(CircleShape)
             .background(Accent)
-            .semantics { contentDescription = if (count == 1) "1 unread" else "$count unread" },
+            .then(
+                if (description == null) {
+                    Modifier.clearAndSetSemantics {}
+                } else {
+                    Modifier.semantics { contentDescription = description }
+                },
+            ),
         contentAlignment = Alignment.Center,
     ) {
         Text(

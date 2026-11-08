@@ -4,7 +4,6 @@ import app.switchboard.mobile.domain.remote.BrowseDecisions
 import app.switchboard.mobile.domain.remote.ChatSearch
 import app.switchboard.mobile.domain.remote.Project
 import app.switchboard.mobile.domain.remote.Workspace
-import app.switchboard.mobile.ui.home.ChatStatusRank
 
 enum class BrowseThreadAttention {
     Unknown,
@@ -83,19 +82,28 @@ object BrowseParityDecisions {
         }
     }
 
-    /** The project's most urgent chat, by the one order every list uses ([ChatStatusRank]). */
+    /**
+     * A project row's badge: the strongest live status string of its chats. It
+     * names a transport state too ("connecting", "offline"), which the chat
+     * status vocabulary does not hold, so it keeps its own order.
+     */
     fun projectActivity(
         threadIds: List<String>,
         activity: Map<String, BrowseThreadActivity>,
     ): BrowseProjectActivity {
         val rows = threadIds.mapNotNull(activity::get)
         return BrowseProjectActivity(
-            status = rows.maxWithOrNull(
-                compareBy<BrowseThreadActivity> { ChatStatusRank.of(ChatStatusRank.from(it.status, it.attention)) }
-                    // Nothing is urgent: a row that still names a state beats one that names none.
-                    .thenBy { if (it.status.isNullOrBlank()) 0 else 1 },
-            )?.status,
+            status = rows.maxByOrNull { statusPriority(it.status) }?.status,
             unread = rows.sumOf { it.unread.coerceAtLeast(0) },
         )
+    }
+
+    private fun statusPriority(status: String?): Int = when (status) {
+        "error", "failed" -> 5
+        "running", "streaming", "working" -> 4
+        "starting", "connecting", "waiting", "queued" -> 3
+        "idle", "completed" -> 2
+        "offline", "disconnected" -> 1
+        else -> 0
     }
 }

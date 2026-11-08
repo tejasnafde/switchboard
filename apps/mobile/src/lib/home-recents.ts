@@ -59,6 +59,8 @@ export interface RecentSession {
   wokeAt?: number | null
   wokeReason?: WakeReason | null
   wokePrSummary?: string | null
+  /** What the agent did on its last turn, stored by the backend. */
+  statusLine?: string | null
   /** Started or messaged through the Instinct bridge; absent on other chats and from an older backend. */
   bridgeOrigin?: BridgeOriginMarker
   /** Child chats: its parent while it is an open child, its open child count while it has any. */
@@ -135,6 +137,7 @@ export function sessionsFromProjects(projects: Project[]): RecentSession[] {
         wokeAt: session.wokeAt,
         wokeReason: session.wokeReason,
         wokePrSummary: session.wokePrSummary,
+        statusLine: session.statusLine,
         bridgeOrigin: parseBridgeOriginMarker(session.bridgeOrigin),
         hub: session.hub,
       })
@@ -197,13 +200,13 @@ export function recentStatus(
     case 'thinking':
     case 'streaming':
     case 'working':
+    case 'connecting':
+    case 'retrying':
       return 'Working'
     case 'error':
     case 'failed':
       return 'Failed'
     default:
-      // Unread is a count the row draws, not a state: a finished turn you have
-      // not read is still idle.
       return null
   }
 }
@@ -269,6 +272,7 @@ function withChildren(parent: HomeRecentRow, children: HomeRecentRow[]): HomeRec
     ...parent,
     children: ordered,
     status,
+    unread: parent.unread + ordered.reduce((total, child) => total + Math.max(0, child.unread), 0),
     startedAt: Math.max(parent.startedAt, ...ordered.map((child) => child.startedAt)),
     woke: parent.woke || ordered.some((child) => child.woke),
   }

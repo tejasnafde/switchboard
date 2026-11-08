@@ -313,10 +313,11 @@ export function RecentsList({
                       {row.title}
                     </Text>
                     <Text style={styles.meta} numberOfLines={1}>
-                      {(summary === null ? '' : `${summary} · `) +
+                      {summary ??
+                        row.statusLine ??
                         `${row.projectName} · ${row.connectionLabel}` +
-                        (row.bridgeOrigin ? ` · ${bridgeOriginLabel(row.bridgeOrigin)}` : '') +
-                        (row.bridgeOrigin?.checks ? ` · ${bridgeChecksLabel(row.bridgeOrigin.checks)}` : '')}
+                          (row.bridgeOrigin ? ` · ${bridgeOriginLabel(row.bridgeOrigin)}` : '') +
+                          (row.bridgeOrigin?.checks ? ` · ${bridgeChecksLabel(row.bridgeOrigin.checks)}` : '')}
                     </Text>
                   </View>
                   {summary !== null && (
