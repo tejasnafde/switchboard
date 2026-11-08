@@ -1,5 +1,6 @@
 package app.switchboard.mobile.platform.protocol
 
+import app.switchboard.mobile.protocol.CLIENT_CAPABILITIES
 import app.switchboard.mobile.protocol.ConnectionPhase
 import app.switchboard.mobile.protocol.Credential
 import app.switchboard.mobile.protocol.DeviceIdentityPayload
@@ -77,7 +78,7 @@ class WsCoordinatorTest {
         call.listener.onText(
             WsProtocol.encode(WsFrame.Authed.Success(session = null, scopes = listOf("provider"))),
         )
-        assertEquals(WsFrame.Hello(null), WsProtocol.decode(call.socket.sent.last()))
+        assertEquals(WsFrame.Hello(null, CLIENT_CAPABILITIES), WsProtocol.decode(call.socket.sent.last()))
         assertFalse(fixture.coordinator.isApplicationSendAllowed)
 
         call.listener.onText(
@@ -160,7 +161,7 @@ class WsCoordinatorTest {
         old.listener.onOpen(old.socket)
 
         assertEquals(
-            listOf(WsFrame.Hello(null)),
+            listOf(WsFrame.Hello(null, CLIENT_CAPABILITIES)),
             old.socket.sent.mapNotNull(WsProtocol::decode),
         )
         assertFalse(fixture.coordinator.isApplicationSendAllowed)
@@ -419,7 +420,7 @@ class WsCoordinatorTest {
             WsProtocol.encode(WsFrame.Authed.Success(session = null, scopes = listOf("provider"))),
         )
         assertEquals(
-            WsFrame.Hello(ResumeCursor("epoch-a", 40)),
+            WsFrame.Hello(ResumeCursor("epoch-a", 40), CLIENT_CAPABILITIES),
             WsProtocol.decode(call.socket.sent.last()),
         )
 
@@ -656,7 +657,10 @@ class WsCoordinatorTest {
             WsProtocol.encode(WsFrame.Authed.Success(session = null, scopes = listOf("provider"))),
         )
         // The redial resumes from the saved cursor, so the backend replays what was missed.
-        assertEquals(WsFrame.Hello(ResumeCursor("epoch-a", 0)), WsProtocol.decode(second.socket.sent.last()))
+        assertEquals(
+            WsFrame.Hello(ResumeCursor("epoch-a", 0), CLIENT_CAPABILITIES),
+            WsProtocol.decode(second.socket.sent.last()),
+        )
     }
 
     @Test

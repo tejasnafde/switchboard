@@ -1,5 +1,18 @@
 package app.switchboard.mobile.protocol
 
+/**
+ * What this build reads, sent in the `hello` frame. The backend drops a
+ * gated runtime event for a client that does not name its capability, so an
+ * app shipped before the event existed is never sent it
+ * (`src/shared/client-capabilities.ts`, and Client capabilities in
+ * `src/main/backend/AGENTS.md`).
+ *
+ * `hub_children_events_v1`: this build consumes `hub.children-changed` and
+ * does not draw it in the chat. 0.5.25 did draw it, one unbounded card per
+ * event, which killed the app in a hub parent with open children.
+ */
+val CLIENT_CAPABILITIES = listOf("hub_children_events_v1")
+
 data class ResumeCursor(
     val epoch: String?,
     val sequence: Long?,
@@ -39,6 +52,8 @@ sealed interface WsFrame {
 
     data class Hello(
         val resume: ResumeCursor?,
+        /** What this client reads; empty is what every build before it sent. */
+        val capabilities: List<String> = emptyList(),
     ) : WsFrame
 
     data class Ready(
@@ -115,6 +130,9 @@ fun WsFrame.toJson(): JsonObject {
             "k" to JsonString("hello"),
             "since" to resume?.sequence?.let(::number),
             "epoch" to resume?.epoch?.let(::JsonString),
+            "capabilities" to capabilities.takeIf { it.isNotEmpty() }?.let { names ->
+                JsonArray(names.map(::JsonString))
+            },
         )
         is WsFrame.Ready -> jsonObject(
             "k" to JsonString("ready"),
@@ -194,6 +212,12 @@ object WsProtocol {
                 val epoch = frame.stringOrNull("epoch")
                 WsFrame.Hello(
                     if (since == null && epoch == null) null else ResumeCursor(epoch, since),
+                    // Anything that is not a list of names reads as none, never as a
+                    // bad frame: the backend does the same, since a resume must not
+                    // fail over a cosmetic field.
+                    capabilities = (frame.values["capabilities"] as? JsonArray)
+                        ?.values.orEmpty()
+                        .mapNotNull { (it as? JsonString)?.value },
                 )
             }
             "ready" -> WsFrame.Ready(
