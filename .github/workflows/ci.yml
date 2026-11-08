@@ -87,15 +87,31 @@ jobs:
           fi
 
   test:
-    name: Test (${{ matrix.os }})
+    name: Test (${{ matrix.os }} ${{ matrix.shard }}/${{ matrix.shards }})
     # Cross-platform matrix so Windows-only test breakage is caught at PR
     # time rather than during the release pipeline (where a failure blocks
     # artifact publish for everyone). macos-15 = Apple Silicon runner -
     # required for the per-platform claude-agent-sdk binary.
+    #
+    # The unit suite is split across runners with `vitest --shard`. It set the
+    # clock: 3 min 09 s of the Windows leg's 5 min 35 s on 2026-11-08. Shard
+    # counts differ per OS on purpose. Windows is the slowest and gets three;
+    # macOS keeps one, because this plan allows five concurrent macOS jobs and
+    # the three screenshot jobs already take three of them.
+    #
+    # Everything that is not the unit suite (formatting, knip, the mobile
+    # suite, typecheck, the build and the quit smoke) runs on shard 1 only, so
+    # no runner repeats it.
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, macos-15, windows-latest]
+        include:
+          - { os: ubuntu-latest, shard: 1, shards: 2 }
+          - { os: ubuntu-latest, shard: 2, shards: 2 }
+          - { os: macos-15, shard: 1, shards: 1 }
+          - { os: windows-latest, shard: 1, shards: 3 }
+          - { os: windows-latest, shard: 2, shards: 3 }
+          - { os: windows-latest, shard: 3, shards: 3 }
     needs: scope
     # Runs even when scope failed: its outputs are then empty, so every step
     # below runs. Only an explicit code=false skips them.
@@ -161,17 +177,17 @@ jobs:
 
       # Pinned oxfmt (.oxfmtrc.json). Fix locally with `npm run format`.
       - name: Formatting
-        if: needs.scope.outputs.code != 'false' && matrix.os == 'ubuntu-latest'
+        if: needs.scope.outputs.code != 'false' && matrix.os == 'ubuntu-latest' && matrix.shard == 1
         run: npm run format:check
 
       # Unused files and dependencies, and imports of packages that are only
       # there transitively (knip.jsonc). Unused exports are left out on purpose.
       - name: Dead files and dependency drift
-        if: needs.scope.outputs.code != 'false' && matrix.os == 'ubuntu-latest'
+        if: needs.scope.outputs.code != 'false' && matrix.os == 'ubuntu-latest' && matrix.shard == 1
         run: npx --yes knip@6.40.0 --include files,dependencies,unlisted,binaries,unresolved
 
       - name: Typecheck
-        if: needs.scope.outputs.code != 'false'
+        if: needs.scope.outputs.code != 'false' && matrix.shard == 1
         run: npm run typecheck
 
       # vitest's own default leaves one core idle (numCpus - 1) to keep a
@@ -179,7 +195,7 @@ jobs:
       # for, so use every core.
       - name: Unit tests
         if: needs.scope.outputs.code != 'false'
-        run: npm test -- --maxWorkers=100%
+        run: npm test -- --shard=${{ matrix.shard }}/${{ matrix.shards }} --maxWorkers=100%
         env:
           # The Apple TLS interop test must not skip on the macOS runner.
           SB_REQUIRE_SWIFTC: ${{ runner.os == 'macOS' && '1' || '' }}
@@ -194,7 +210,7 @@ jobs:
       # the tests reach `@shared/*` outside the package, so babel looks its
       # runtime helpers up from the root node_modules.
       - name: Mobile component tests
-        if: needs.scope.outputs.code != 'false' && matrix.os == 'ubuntu-latest'
+        if: needs.scope.outputs.code != 'false' && matrix.os == 'ubuntu-latest' && matrix.shard == 1
         run: npm test --prefix apps/mobile
 
       # `build:ci`, not `build`. The `prebuild` lifecycle hook chains
@@ -206,7 +222,7 @@ jobs:
       # The postbuild boot smoke launches 5 times on Windows (see
       # scripts/smoke-test.mjs); a crash leaves a minidump for the upload below.
       - name: Build
-        if: needs.scope.outputs.code != 'false'
+        if: needs.scope.outputs.code != 'false' && matrix.shard == 1
         run: npm run build:ci
         env:
           SB_SMOKE_CRASH_DIR: ${{ runner.temp }}/smoke-dumps
@@ -215,13 +231,13 @@ jobs:
       # bit, so every PTY fails with "posix_spawnp failed" unless it is rebuilt
       # (the visual job runs `npm run rebuild`; packaging rebuilds too).
       - name: Make node-pty's prebuilt spawn-helper executable (macOS)
-        if: needs.scope.outputs.code != 'false' && runner.os == 'macOS'
+        if: needs.scope.outputs.code != 'false' && runner.os == 'macOS' && matrix.shard == 1
         run: chmod +x node_modules/node-pty/prebuilds/darwin-*/spawn-helper
 
       # A real startup (PTYs, watchers, database) then a user-style quit, five
       # times: the teardown order, and the Windows quit crash, only show there.
       - name: Quit smoke
-        if: needs.scope.outputs.code != 'false'
+        if: needs.scope.outputs.code != 'false' && matrix.shard == 1
         run: node scripts/smoke-quit.mjs
         env:
           SB_SMOKE_CRASH_DIR: ${{ runner.temp }}/smoke-dumps
@@ -230,9 +246,39 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: smoke-dumps-${{ matrix.os }}
+          name: smoke-dumps-${{ matrix.os }}-${{ matrix.shard }}
           path: ${{ runner.temp }}/smoke-dumps
           if-no-files-found: ignore
+
+  # The three required status checks. The shards above carry the OS and the
+  # shard in their name, so these keep the names branch protection asks for
+  # ("Test (ubuntu-latest)", "Test (macos-15)", "Test (windows-latest)"), and a
+  # change to the shard counts never has to be matched by a protection edit.
+  #
+  # `needs.test.result` is the whole matrix, so one failed shard fails all
+  # three names. That is on purpose: it cannot report green for an OS whose
+  # shard failed, and the failed shard itself says which one it was.
+  test-required:
+    name: Test (${{ matrix.os }})
+    needs: test
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    strategy:
+      matrix:
+        os: [ubuntu-latest, macos-15, windows-latest]
+    steps:
+      - name: Require every shard
+        env:
+          RESULT: ${{ needs.test.result }}
+        run: |
+          set -euo pipefail
+          # A skipped matrix (scope said this change needs no code job) counts
+          # as passed, exactly as the single job it replaced did.
+          case "$RESULT" in
+            success | skipped) echo "test shards: $RESULT" ;;
+            *) echo "::error::test shards: $RESULT"; exit 1 ;;
+          esac
 
   # Screenshot regression tests: eight screens in Dark, Light and Translucent
   # against e2e/snapshots/*-darwin.png (see e2e/visual-regressions.e2e.mjs).
