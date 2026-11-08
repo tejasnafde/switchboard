@@ -19,6 +19,8 @@ import app.switchboard.mobile.protocol.JsonNumber
 import app.switchboard.mobile.protocol.JsonObject
 import app.switchboard.mobile.protocol.JsonString
 import app.switchboard.mobile.protocol.JsonValue
+import app.switchboard.mobile.ui.thread.ThreadPresenter
+import app.switchboard.mobile.ui.thread.ThreadRowPresentation
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
@@ -862,6 +864,34 @@ class ThreadStoreReducerTest {
 
         state = ingest(state, "mac-a", 1, 3, event("merge-back.row", "messageId" to s("mergeback_mb1"), "content" to JsonNull, "at" to n(3)))
         assertTrue(state.thread("mac-a", "thread-1")!!.feed.none { it.id == "h-mergeback_mb1" })
+    }
+
+    @Test
+    fun aParentTurnCarryingChildUpdatesKeepsOnlyWhatTheUserTyped() {
+        var state = reduce(ThreadStoreState(), ThreadAction.Activate("mac-a", 1))
+        val turn = listOf(
+            "<switchboard-hub-update>",
+            "Parser fix (reported): Split the blocks out.",
+            "read_child { childId: \"agent_1\", at: \"call_7\" }",
+            "transcript: /Users/me/.claude/projects/a.jsonl",
+            "</switchboard-hub-update>",
+            "",
+            "thanks, now ship it",
+        ).joinToString("\n")
+        state = ingest(state, "mac-a", 1, 1, event("user.message", "text" to s(turn), "at" to n(1), "origin" to s("desktop-1")))
+
+        val user = state.thread("mac-a", "thread-1")!!.feed.single() as FeedItem.User
+        assertTrue(user.fromTranscript)
+        val row = ThreadPresenter.rows(user).single() as ThreadRowPresentation.User
+        assertEquals("thanks, now ship it", row.source.text)
+    }
+
+    @Test
+    fun anEventThisBuildDoesNotKnowDrawsNoRow() {
+        var state = reduce(ThreadStoreState(), ThreadAction.Activate("mac-a", 1))
+        state = ingest(state, "mac-a", 1, 1, event("hub.children-changed"))
+
+        assertEquals(emptyList<FeedItem>(), state.thread("mac-a", "thread-1")!!.feed)
     }
 
     private fun ingestUnsequenced(state: ThreadStoreState, connectionId: String, generation: Long, raw: JsonObject) =

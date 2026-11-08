@@ -1,0 +1,66 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "phone-hub-update-rendering",
+  "summary": "Two rendering defects found live on the native Android app (2026-11-08) in a hub parent chat. (1) Held child updates ride in front of what the user typed as <switchboard-hub-update> blocks. Both phones split those blocks off history rows but not off the live user.message event, so a turn from another client drew the whole wrapper, read_child lines and transcript paths inside the user's own bubble. Android now flags a live user turn with no displayBody as transcript text, the same rule its history load uses, and Expo runs the live turn through splitTranscriptUserItem; only what the sender typed stays in the bubble. (2) The stored [[sb:hub-update]] row that carries the updates was a marker no phone knew, so both drew the neutral \"Switchboard notice\". systemRowView (and its Kotlin port) now reads it into the desktop's heading plus one line per child (title, what happened, summary), with no transcript paths. iOS also dropped that row live: the backend publishes it on the approval.result event, and the Expo handler kept only an approval marker, so the card appeared on a reload alone. An unknown marker on that event now takes the shared system row, under the same h-<messageId> id the reload uses. Also: Android drew every runtime event it does not know as a raw notice in the transcript, which is how hub.children-changed (new in PR #546) showed as \"Unsupported event\" with its JSON; such an event is now logged and skipped. The header already refreshes from that event through ThreadSessionCoordinator, and Expo already ignored unknown events.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/hub/HubUpdateRow.tsx"
+      ],
+      "reason": "Unchanged behaviour: the desktop already split the blocks and drew its own hub update row. It now takes the row's heading from the shared helper the phones use, so the three surfaces cannot drift."
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/stores/chat.ts",
+        "apps/mobile/src/stores/__tests__/hub-update-turn.test.ts"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/data/thread/ThreadStoreReducer.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/thread/SystemMarkers.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/data/thread/ThreadStoreReducerTest.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/ui/thread/HubUpdateTurnRenderTest.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/system-markers.ts",
+        "src/shared/hub.ts",
+        "tests/fixtures/system-marker-cases.json",
+        "tests/unit/system-markers.test.ts"
+      ],
+      "reason": "Render-time rules only. No wire change: the blocks, the stored row and hub.children-changed are all unchanged, and the clients only read them differently."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Nothing new is stored and nothing stored is rewritten. The turn text and the [[sb:hub-update]] row keep their shape; both phones split and read them at render time, so old rows and old caches show the new rendering."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "CHANGELOG.md"
+      ],
+      "reason": "Native Android ships in its next APK (no versionName or versionCode bump here); the Expo change is JS only and ships over OTA to iOS; desktop in the next desktop release. No package identity, signing, deep link or update-feed change."
+    }
+  },
+  "verification": {
+    "automated": [
+      "npx vitest run tests/unit/system-markers.test.ts: the three new hub-update fixture cases pass, and Android's SystemMarkersFixturesTest runs the same file.",
+      "npm test --prefix apps/mobile src/stores/__tests__/hub-update-turn.test.ts and npx tsc --noEmit in apps/mobile.",
+      "npm run typecheck and npx vitest run at the repo root.",
+      "cd apps/android && ./gradlew testDebugUnitTest lintDebug (JDK 21): the two new ThreadStoreReducerTest cases and HubUpdateTurnRenderTest, which writes build/hub-update-shots/parent-turn.png."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "No device or emulator: nothing was run on a phone, and connectedDebugAndroidTest was not run.",
+      "No live hub: the turn and marker shapes come from src/main/hub/hub-wakes.ts and shared/hub.ts, not from a captured parent chat.",
+      "Expo's ThreadScreen has no jest coverage for the feed, so the iOS bubble is covered by the store test and typecheck only."
+    ]
+  }
+}

@@ -525,6 +525,16 @@ const WAKE_KIND_LABELS: Record<HubWakeKind, string> = {
 
 export const hubWakeKindLabel = (kind: HubWakeKind): string => WAKE_KIND_LABELS[kind]
 
+/** The heading of the update row, on every surface. */
+export function hubUpdateRowTitle(entries: readonly HubUpdateRowEntry[]): string {
+  return entries.length === 1 ? 'Update from a child chat' : `Updates from child chats (${entries.length})`
+}
+
+/** One line per child for a surface that has no layout of its own (the phones). */
+export function hubUpdateRowLines(entries: readonly HubUpdateRowEntry[]): string[] {
+  return entries.map((e) => `${e.title} · ${hubWakeKindLabel(e.kind)}: ${e.summary}`)
+}
+
 // ─── Wrappers ───────────────────────────────────────────────────
 
 export const HUB_BRIEF_OPEN = '<switchboard-hub-brief>'

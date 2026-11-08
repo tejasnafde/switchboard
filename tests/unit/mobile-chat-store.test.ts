@@ -344,7 +344,8 @@ describe('an approval card that closed later', () => {
     expect(items().filter((i) => i.kind === 'notice')).toEqual([
       {
         kind: 'notice',
-        id: 'apr_sbmcp_9',
+        // The id a reload gives the stored row, so the two never both show.
+        id: 'h-apr_sbmcp_9',
         text: 'Re-run a failed check · Done · Sent to the agent: Re-running integration.',
       },
     ])
