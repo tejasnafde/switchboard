@@ -1,0 +1,137 @@
+/**
+ * Claude Code deletes a session JSONL after `cleanupPeriodDays`, and
+ * Switchboard's own history is then the only copy. These are the rules the
+ * rebuilt transcript has to keep: it parses back to the same conversation,
+ * every tool call is paired, it anchors a fork, and it never overwrites a
+ * transcript that exists.
+ */
+import { describe, expect, it, beforeEach, afterEach } from 'vitest'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
+import { dirname, join } from 'path'
+import type { ChatMessage } from '../../src/shared/types'
+import { buildClaudeTranscript, writeClaudeTranscript } from '../../src/main/provider/claude-transcript-rebuild'
+import { claudeSessionResumePath } from '../../src/main/provider/claude-session-migrate'
+import { JsonlParser } from '../../src/main/agent/jsonl-parser'
+import { assembleClaudeForkAtEvent } from '../../src/main/agent/jsonl-truncate'
+
+const SESSION = '11111111-2222-4333-8444-555555555555'
+const CWD = '/tmp/rebuilt-project'
+const T0 = Date.parse('2026-10-01T10:00:00.000Z')
+
+const history: ChatMessage[] = [
+  { id: 'aaaaaaaa-2222-4333-8444-555555555555', role: 'user', content: 'List the files.', timestamp: T0 },
+  {
+    id: 'bbbbbbbb-2222-4333-8444-555555555555',
+    role: 'assistant',
+    content: 'Looking now.',
+    timestamp: T0 + 1_000,
+    toolCalls: [{ id: 'toolu_1', name: 'Bash', input: '{\n  "command": "ls"\n}', output: 'notes.txt' }],
+  },
+  { id: 'row-2', role: 'assistant', content: 'One file: notes.txt.', timestamp: T0 + 2_000 },
+  { id: 'row-3', role: 'system', content: 'Context handoff: Codex → Claude', timestamp: T0 + 3_000 },
+  { id: 'row-4', role: 'user', content: 'Thanks.', timestamp: T0 + 4_000 },
+]
+
+function lines(content: string): Array<Record<string, any>> {
+  return content
+    .split('\n')
+    .filter(Boolean)
+    .map((line) => JSON.parse(line))
+}
+
+describe('buildClaudeTranscript', () => {
+  it('replays the conversation as Claude Code JSONL', () => {
+    const parsed = lines(buildClaudeTranscript(history, { sessionId: SESSION, cwd: CWD }))
+    expect(parsed.map((line) => line.type)).toEqual(['user', 'assistant', 'user', 'assistant', 'user'])
+    expect(parsed.every((line) => line.sessionId === SESSION && line.cwd === CWD)).toBe(true)
+    // A system row is a Switchboard marker, not a turn the agent ever saw.
+    expect(parsed.at(-1).message.content).toBe('Thanks.')
+  })
+
+  it('links every line to the one before it', () => {
+    const parsed = lines(buildClaudeTranscript(history, { sessionId: SESSION, cwd: CWD }))
+    expect(parsed[0].parentUuid).toBeNull()
+    for (let i = 1; i < parsed.length; i++) expect(parsed[i].parentUuid).toBe(parsed[i - 1].uuid)
+  })
+
+  it('follows each tool call with its own result', () => {
+    const parsed = lines(buildClaudeTranscript(history, { sessionId: SESSION, cwd: CWD }))
+    const call = parsed[1].message.content.find((block: Record<string, unknown>) => block.type === 'tool_use')
+    expect(call).toMatchObject({ id: 'toolu_1', name: 'Bash', input: { command: 'ls' } })
+    expect(parsed[2].message.content).toEqual([{ type: 'tool_result', tool_use_id: 'toolu_1', content: 'notes.txt' }])
+  })
+
+  it('records a call whose result was never stored, so the pair still closes', () => {
+    const open: ChatMessage[] = [
+      {
+        id: 'row-open',
+        role: 'assistant',
+        content: '',
+        timestamp: T0,
+        toolCalls: [{ id: 'toolu_open', name: 'Read', input: 'not json' }],
+      },
+    ]
+    const parsed = lines(buildClaudeTranscript(open, { sessionId: SESSION, cwd: CWD }))
+    expect(parsed[0].message.content).toEqual([
+      { type: 'tool_use', id: 'toolu_open', name: 'Read', input: { input: 'not json' } },
+    ])
+    expect(parsed[1].message.content[0].content).toBe('(result not recorded)')
+  })
+
+  it('parses back to the same conversation', () => {
+    const replayed: ChatMessage[] = []
+    const parser = new JsonlParser((message) => replayed.push(message), 'claude-code')
+    parser.feed(buildClaudeTranscript(history, { sessionId: SESSION, cwd: CWD }))
+    parser.flush()
+    expect(replayed.map((m) => [m.role, m.content])).toEqual([
+      ['user', 'List the files.'],
+      ['assistant', 'Looking now.'],
+      ['assistant', 'One file: notes.txt.'],
+      ['user', 'Thanks.'],
+    ])
+    expect(replayed[1].toolCalls).toMatchObject([{ id: 'toolu_1', name: 'Bash' }])
+  })
+
+  it('keeps a row id that is a Claude event id, so a fork still anchors on it', () => {
+    const content = buildClaudeTranscript(history, { sessionId: SESSION, cwd: CWD })
+    const anchored = assembleClaudeForkAtEvent([content], 'bbbbbbbb-2222-4333-8444-555555555555')
+    expect(anchored.anchorFound).toBe(true)
+    expect(anchored.keptVisibleCount).toBe(2)
+  })
+
+  it('writes nothing for a history with no replayable turn', () => {
+    expect(buildClaudeTranscript([history[3]], { sessionId: SESSION, cwd: CWD })).toBe('')
+  })
+})
+
+describe('writeClaudeTranscript', () => {
+  let dir: string
+
+  beforeEach(() => {
+    dir = mkdtempSync(join(tmpdir(), 'sb-rebuild-'))
+  })
+
+  afterEach(() => {
+    rmSync(dir, { recursive: true, force: true })
+  })
+
+  it('writes at the path --resume reads', () => {
+    expect(writeClaudeTranscript({ messages: history, sessionId: SESSION, cwd: CWD, dir })).toBe(true)
+    const path = claudeSessionResumePath(dir, SESSION, CWD)
+    expect(lines(readFileSync(path, 'utf8'))).toHaveLength(5)
+  })
+
+  it('never overwrites a transcript that exists', () => {
+    const path = claudeSessionResumePath(dir, SESSION, CWD)
+    mkdirSync(dirname(path), { recursive: true })
+    writeFileSync(path, 'the real transcript\n')
+    expect(writeClaudeTranscript({ messages: history, sessionId: SESSION, cwd: CWD, dir })).toBe(false)
+    expect(readFileSync(path, 'utf8')).toBe('the real transcript\n')
+  })
+
+  it('reports a history it cannot replay instead of writing an empty file', () => {
+    expect(writeClaudeTranscript({ messages: [history[3]], sessionId: SESSION, cwd: CWD, dir })).toBe(false)
+    expect(() => readFileSync(claudeSessionResumePath(dir, SESSION, CWD), 'utf8')).toThrow()
+  })
+})

@@ -89,6 +89,14 @@ export interface SessionStartOpts {
    * message it sends with it, so the agent does not continue blind.
    */
   portableHistory?: () => Promise<string | null>
+  /**
+   * Write the chat's stored history out as a provider transcript for
+   * `sessionId` and report whether it landed (registry-populated, Claude
+   * only). An adapter calls it when the session it should resume has no
+   * transcript left, so the chat keeps its own session id instead of
+   * continuing blind. See `claude-transcript-rebuild.ts`.
+   */
+  rebuildTranscript?: (sessionId: string) => Promise<boolean>
 }
 
 export interface ProviderSession {

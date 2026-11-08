@@ -323,6 +323,7 @@ import {
 import { hostWriteTitle, parseHostWriteResponse, type HostWriteResponse } from '@shared/agent-host-writes'
 import { approvalChoiceOnly } from '@shared/host-write-phone'
 import { defaultClaudeDir, prepareClaudeProfileSwitch } from './claude-session-migrate'
+import { writeClaudeTranscript } from './claude-transcript-rebuild'
 import { prepareCodexProfileSwitch } from './codex-session-migrate'
 import {
   remoteBlockedProviderLabel,
@@ -5174,6 +5175,22 @@ export class ProviderRegistry implements PeerToolHost {
   }
 
   /**
+   * Write this chat's stored history out as the Claude transcript the CLI
+   * deleted (see `claude-transcript-rebuild.ts`), so the chat resumes its own
+   * session id. False when it could not be written; the caller falls back to
+   * a new session carrying `portableHistory`.
+   */
+  private async rebuildClaudeTranscript(
+    threadId: string,
+    sessionId: string,
+    cwd: string,
+    dir: string | null | undefined,
+  ): Promise<boolean> {
+    const { messages } = await loadConversationHistory(resolveRootThreadId(threadId), '')
+    return writeClaudeTranscript({ messages, sessionId, cwd, dir: dir ?? defaultClaudeDir() })
+  }
+
+  /**
    * The visible conversation as a handoff preamble, for an adapter whose
    * native session could not be resumed. Leaves out the unanswered user
    * messages it is about to send as themselves.
@@ -5673,6 +5690,8 @@ export class ProviderRegistry implements PeerToolHost {
           const enrichedOpts: SessionStartOpts = {
             ...opts,
             portableHistory: () => this.portableHistory(opts.threadId, opts.provider),
+            rebuildTranscript: (sessionId) =>
+              this.rebuildClaudeTranscript(opts.threadId, sessionId, opts.cwd, enrichedOpts.resolvedOauthDir),
             instanceId: resolvedInstanceId,
             resolvedEnv,
             resolvedOauthDir,
