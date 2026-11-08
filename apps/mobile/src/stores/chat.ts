@@ -862,7 +862,7 @@ function applyEvent(
  * chat the backend has just named, and a rename made on another client, without
  * writing a title of its own and without waiting for its next list read.
  */
-export function eventConversationTitle(event: RuntimeEvent): string | undefined {
+function eventConversationTitle(event: RuntimeEvent): string | undefined {
   if (event.type !== 'user.message') return undefined
   const title = event.conversationTitle?.trim()
   return title === undefined || title === '' ? undefined : title
