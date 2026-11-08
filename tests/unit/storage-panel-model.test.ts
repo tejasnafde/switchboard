@@ -2,6 +2,7 @@
  * What Settings > Storage shows for each row: its size, whether it offers an
  * action, and what its confirm says before anything is freed.
  */
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { STORAGE_ITEMS, type StorageUsage } from '../../src/shared/storage-usage'
 import {
@@ -18,7 +19,7 @@ function usage(bytes: Partial<Record<string, number | null>> = {}): StorageUsage
     measuredAt: 0,
     items: STORAGE_ITEMS.map((item) => ({
       id: item.id,
-      paths: item.folders.map((folder) => `/data/${folder.join('/')}`),
+      paths: item.folders.map((folder) => join('/data', ...folder)),
       bytes: item.id in bytes ? (bytes[item.id] ?? null) : 1024,
     })),
   }

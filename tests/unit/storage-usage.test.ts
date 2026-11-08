@@ -7,6 +7,7 @@
  * needed. What matters here is that the actions reach the session caches and
  * never the database folder.
  */
+import { join, sep } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { STORAGE_ITEMS, type ClearableStorageId } from '../../src/shared/storage-usage'
 import {
@@ -17,7 +18,9 @@ import {
   type StorageDeps,
 } from '../../src/main/storage/storage-usage'
 
-const USER_DATA = '/tmp/sb-storage-test'
+// join, not a template, so the expected paths use this platform's separator.
+const USER_DATA = join('/tmp', 'sb-storage-test')
+const under = (...segments: string[]) => join(USER_DATA, ...segments)
 
 function deps(
   over: Partial<StorageDeps> = {},
@@ -53,7 +56,7 @@ describe('measureStorage', () => {
     const usage = await measureStorage(deps())
     expect(usage.items.map((i) => i.id)).toEqual(STORAGE_ITEMS.map((i) => i.id))
     expect(usage.userDataPath).toBe(USER_DATA)
-    for (const item of usage.items) for (const p of item.paths) expect(p.startsWith(`${USER_DATA}/`)).toBe(true)
+    for (const item of usage.items) for (const p of item.paths) expect(p.startsWith(USER_DATA + sep)).toBe(true)
     // 1 KiB per folder, and a row may measure several.
     const expected = STORAGE_ITEMS.map((spec) => spec.folders.length * 1024)
     expect(usage.items.map((i) => i.bytes)).toEqual(expected)
@@ -113,8 +116,8 @@ describe('clearStorageCache', () => {
       },
     })
     await clearStorageCache(d, 'ideCache')
-    expect(measured).not.toContain(`${USER_DATA}/Partitions/ide`)
-    expect(measured).toContain(`${USER_DATA}/Partitions/ide/Cache`)
+    expect(measured).not.toContain(under('Partitions', 'ide'))
+    expect(measured).toContain(under('Partitions', 'ide', 'Cache'))
   })
 
   it('leaves the saving unknown when a folder could not be measured', async () => {
@@ -158,14 +161,14 @@ describe('removeStorageFeature', () => {
   it('deletes the download folder and reports its size as freed', async () => {
     const d = deps({ size: async () => 8192 })
     expect(await removeStorageFeature(d, 'whisper')).toEqual({ ok: true, freedBytes: 8192 })
-    expect(d.removed).toEqual([`${USER_DATA}/whisper`])
+    expect(d.removed).toEqual([under('whisper')])
   })
 
   it('stops the editor before it deletes the editor download', async () => {
     const d = deps()
     expect((await removeStorageFeature(d, 'codeServer')).ok).toBe(true)
     expect(d.ideStops).toBe(1)
-    expect(d.removed).toEqual([`${USER_DATA}/code-server`])
+    expect(d.removed).toEqual([under('code-server')])
   })
 
   it('leaves the editor alone when it removes the dictation download', async () => {
