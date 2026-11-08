@@ -111,7 +111,10 @@ async function finishAccepted(message: QueuedMessage): Promise<void> {
   const client = getClient(message.connectionId)
   if (!client) throw new Error('Backend not connected during acceptance cleanup')
   if (message.pendingHandoff) await client.setPendingHandoff(message.threadId, null)
-  if (message.titleCandidate) await client.renameConversation(message.threadId, message.titleCandidate)
+  // No rename here. The backend titles a new chat inside the same transaction
+  // that accepts its first turn, and it sends that title back on the accepted
+  // turn. A rename from this phone has no such guard, so it would overwrite a
+  // title another client set while this send was in flight.
   await forget(message.messageId)
 }
 

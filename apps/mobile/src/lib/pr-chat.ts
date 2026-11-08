@@ -56,6 +56,14 @@ export async function startWorkOnPrChat(input: {
       if (!result.ok) log.warn('linking the pull request to the new chat was refused', { message: result.message })
     })
     .catch((err: unknown) => log.warn('linking the pull request to the new chat failed', err))
+  // Named before the first turn, so the backend's auto-title leaves it alone
+  // (it only names a chat still called "New conversation") and the pull
+  // request's title is kept whole rather than cut to 50 characters. The chat is
+  // seconds old and was created here, so no other client can have named it:
+  // this is the one place a phone sets a title.
+  await client?.renameConversation(input.threadId, input.pr.title).catch((err: unknown) => {
+    log.warn('naming the new Work on PR chat failed; its first turn names it instead', err)
+  })
   const pill = { id: newReviewPillId(), ...workOnPrPill(input.pr, input.place) }
   const key = threadKey(input.connectionId, input.threadId)
   const turn = buildTurn({
@@ -63,6 +71,8 @@ export async function startWorkOnPrChat(input: {
     threadId: input.threadId,
     text: input.text,
     runtimeMode: input.runtimeMode,
+    // Carried whether or not the rename landed: when it did not, this is what
+    // names the chat, cut to 50 characters, instead of leaving it unnamed.
     titleCandidate: input.pr.title,
     reviewPill: pill,
   })
