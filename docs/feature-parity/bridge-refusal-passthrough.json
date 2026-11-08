@@ -1,0 +1,59 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "bridge-refusal-passthrough",
+  "summary": "The Instinct bridge (staged flag instinct_bridge, off by default) told the owner's assistant the wrong thing about a refusal. On 2026-11-09 the owner asked Instinct to message a chat in Full access, in a project capped at Auto; the right answer was mode_not_allowed with the sentence naming Settings > Labs, and Instinct reported that Switchboard showed the MacBook as unavailable. The relay's call log (new, below) shows that Instinct never reached send_to_chat: it was still looking for the chat, and list_recent_chats and two search_chats all answered partial with the Mac in unavailable_machines while the Mac was online and answering each leg in under a second. The cause was a key name. BridgeReadService answers a list under chats, the name the desktop's own MCP tools use, and the relay merged a fan-out leg on frame.result.rows, which no desktop has ever sent, so every leg found no array, counted as a machine that did not answer and left the list empty; the same mismatch meant a one-machine list never got machine_id and machine stamped on its chats. The relay now reads and answers chats on both paths (tn07-site PR #29). Three more defects hid a real refusal. The relay kept its own list of the codes a desktop may answer with (DESKTOP_ERROR_CODES) and was missing cursor_expired, idempotency_conflict, machine_offline and request_retired while holding a chat_not_found the desktop never sends, so each missing code arrived as internal_error, whose retry advice is same_key rather than ask_owner. It dropped the hint fields a refusal carries (choices, agent_choices, model_choices, account_choices, bytes, limit), so ambiguous_target arrived with no choices. And it rewrote error.retry to ask_owner unless it was same_key or new_key, including for invalid_request, which the caller must fix itself. On a fan-out, a machine that answered with a refusal was pushed into unavailable_machines; a refusal and a response timeout now go in machine_errors as {machine_id, machine, code, message} and only a machine no frame could leave for is unavailable, with partial true for either (tn07-site PR #28). The desktop side adds the record that was missing: BridgeCommandDispatcher logs every refusal as 'relay command refused' with the tool, the call id and the code, because a policy refusal (every one sendToChat makes through chatRefusal) returns before reserveBridgeCall and so writes no bridge_calls row, which is why nothing on the Mac explained the incident. DESKTOP_BRIDGE_ERROR_CODES and RELAY_ONLY_BRIDGE_ERROR_CODES in src/shared/bridge.ts partition BRIDGE_ERROR_CODES, so the list the relay must mirror has one name and a test fails if a new code belongs to neither half. GET /operator/audit on the relay, reached by scripts/bridge-operator.mjs audit [since] [until] [limit], reads the relay's call log with each outcome and, for a refusal, the code and the message the caller was given; it carries no message, title or chat body because the relay stores none. No tool gains an argument, a target or a permission: the relay forwards more of what the desktop already sent.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/bridge/command-dispatch.ts",
+        "src/shared/bridge.ts",
+        "scripts/bridge-operator.mjs",
+        "tests/unit/bridge-command-dispatch.test.ts",
+        "src/main/mcp/AGENTS.md"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The bridge runs on the desktop only. A phone makes no bridge call and reads no bridge error; its only bridge-related view is the origin label on a chat row, which this change does not touch."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "Same as iOS: the bridge and its error wire are desktop only, and the Android bridge-origin label is unchanged."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/bridge.ts",
+        "tn07-site PR #28 (workers/bridge-relay/src/calls.js, devices.js, index.js, README.md)",
+        "tn07-site PR #29 (workers/bridge-relay/src/calls.js, README.md)"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No column, table or stored shape changes. The relay reads its existing audit and calls tables for the new operator route and writes nothing new; the desktop adds one log line and no row."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "CHANGELOG.md"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "npx vitest run tests/unit/bridge-command-dispatch.test.ts: each refusal send_to_chat and start_chat can answer with, by code and by the exact sentence the owner reads (mode_not_allowed on the chat's own mode and on a mode asked for at start, project_not_allowed for a chat it cannot find, agent_unavailable with agent_choices, policy_denied on the chat limit with the chat that holds the slot, ambiguous_target with its choices, chat_archived, child_read_only, bridge_disabled, machine_offline while the Mac quits, invalid_request with retry none), that every one of them is a code the relay passes through, and that BRIDGE_ERROR_CODES is exactly the desktop half plus the relay half",
+      "npx vitest run tests/unit/bridge-command-dispatch.test.ts: a refusal writes the 'relay command refused' line with the tool, the call id and the code, and writes no bridge_calls row",
+      "node --test test/bridge-relay.test.mjs (tn07-site PRs #28 and #29): all 16 refusal codes keep their code, message, retry advice, hint fields, machine and target through the relay and are recorded as rejected:<code>; a start_chat mode refusal keeps its sentence; an unknown code becomes internal_error with desktop_code and the message; a refusal never reads as offline while a closed socket does; a fan-out refusal is in machine_errors and not in unavailable_machines; a fan-out merges the exact shape BridgeReadService.searchChats answers with and reports no machine as unavailable; a one-machine list stamps the machine on those chats; the operator audit returns the rows, the refusal code and message, and holds its key check, window, limit and cap",
+      "npm run typecheck",
+      "npx vitest run --maxWorkers=2",
+      "npm run validate:feature-parity -- --base origin/main"
+    ],
+    "hardware": [],
+    "notExercised": [
+      "The live 2026-11-09 call was not replayed against the deployed relay: a replay would message a real chat. What the relay answered that minute was read from its own call log through the new operator route instead, and the path is covered end to end by the relay test, which drives a desktop socket through the real dispatch and result code with the shapes the desktop service returns.",
+      "No phone was involved: the bridge wire never reaches one."
+    ]
+  }
+}

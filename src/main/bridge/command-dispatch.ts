@@ -149,7 +149,9 @@ export class BridgeCommandDispatcher {
     }
     const { command } = parsed
     try {
-      return { callId: command.call_id, ...(await this.execute(command)) }
+      const answer = { callId: command.call_id, ...(await this.execute(command)) }
+      if (answer.error) logRefusal(command.tool, command.call_id, answer.error.code)
+      return answer
     } catch (err) {
       // The detail stays in the log: an error message can name a local path.
       log.warn('relay command failed', { tool: command.tool, callId: command.call_id, err: String(err) })
@@ -293,8 +295,19 @@ export class BridgeCommandDispatcher {
   }
 
   private refuse(callId: string, error: BridgeError): BridgeCommandAnswer {
+    // A frame this desktop could not read names no tool it can be trusted on.
+    logRefusal(null, callId, error.code)
     return { callId, ...this.deny(error) }
   }
+}
+
+/**
+ * A refusal this desktop made before it reserved the call, which is every one
+ * the policy makes, writes no `bridge_calls` row. This line is then the only
+ * record of what the relay was told.
+ */
+function logRefusal(tool: string | null, callId: string, code: BridgeErrorCode): void {
+  log.info('relay command refused', { tool, callId, code })
 }
 
 function badLimit(): BridgeError {
