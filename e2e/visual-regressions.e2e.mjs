@@ -523,6 +523,7 @@ async function snapAsIs(screen, theme, target, mask = []) {
     maxChangedRatio: SCREEN_MAX_CHANGED_RATIO,
   })
   if (error) screenFailures.push(error)
+  screensCompared += 1
 }
 
 /**
@@ -2134,9 +2135,16 @@ function keepFailureArtifacts() {
 }
 
 const screenFailures = []
+// A job that compares nothing must not report a pass. One theme per CI job
+// makes that worth checking: a theme name that stops matching would otherwise
+// leave a green run that looked at no screen at all.
+let screensCompared = 0
 try {
   if (scope !== 'screens') await runBehaviourChecks()
   if (scope !== 'behaviour') await runThemeScreens()
+  if (scope !== 'behaviour' && screensCompared === 0) {
+    throw new Error(`No screen was compared (themes: ${activeThemes.join(', ')})`)
+  }
   if (screenFailures.length) {
     throw new Error(
       `${screenFailures.length} screen(s) changed; actual + diff PNGs in ${artifactDir}\n  ${screenFailures.join('\n  ')}`,
