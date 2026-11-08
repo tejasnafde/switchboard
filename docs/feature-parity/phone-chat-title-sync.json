@@ -51,8 +51,8 @@
   "verification": {
     "automated": [
       "npm run typecheck passed (main + renderer). npx tsc --noEmit -p apps/mobile passed.",
-      "npx vitest run --maxWorkers=2 passed before the rework and the touched files passed after it: mobile-thread-chrome.test.ts (threadHeaderTitle takes a title reported after the screen opened, keeps the opened title for an older or absent report and for a blank one) and mobile-chat-store.test.ts (an accepted turn's conversationTitle is kept with the time it arrived, and a turn without one leaves no title).",
-      "npm test --prefix apps/mobile passed before the rework (70 suites, 411 tests); after it the two new suites pass: outbox-title.test.ts (an accepted first turn sends its candidate as autoTitleText and calls renameConversation never) and pr-chat-title.test.ts (a Work on PR chat is named with the whole pull request title before its first turn, and that turn carries no candidate).",
+      "The touched vitest files passed (--maxWorkers=1; the full suite runs in CI): mobile-thread-chrome.test.ts (threadHeaderTitle takes a title reported after the screen opened, keeps the opened title for an older or absent report and for a blank one) and mobile-chat-store.test.ts (an accepted turn's conversationTitle is kept with the time it arrived, and a turn without one leaves no title).",
+      "npm test --prefix apps/mobile passed before the rework (70 suites, 411 tests); after it the two new suites pass (the full suite runs in CI): outbox-title.test.ts (an accepted first turn sends its candidate as autoTitleText and calls renameConversation never) and pr-chat-title.test.ts (a Work on PR chat is named with the whole pull request title before its first turn, and that turn carries no candidate).",
       "Android unit tests ran green before the rework (BrowseThreadActivityIndexTest, HomePresentationTest, BrowseConversationGroupsTest). The reworked Kotlin was not run locally, by the owner's instruction to keep the Mac free tonight: the Native Android CI job on this pull request runs testDebugUnitTest, lintDebug and the assemble steps."
     ],
     "hardware": [],
