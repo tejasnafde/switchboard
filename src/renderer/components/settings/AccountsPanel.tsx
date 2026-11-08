@@ -382,7 +382,12 @@ function AccountCard({
   // The card only labels a model, so it reads what the backend already knows
   // and starts nothing; opening the model menu is what asks the agent.
   const [browsedModels, setBrowsedModels] = useState(false)
-  const catalog = useModelCatalog(instance.agentType, instance.id, browsedModels ? 'probe' : 'cached')
+  const catalog = useModelCatalog(
+    instance.agentType,
+    instance.id,
+    browsedModels ? 'probe' : 'cached',
+    instance.updatedAt,
+  )
   // "Covers", not "equals": a live Claude catalog lists aliases, so the row
   // that stands for the saved id is the one to label it and tick.
   const covering = model ? catalog.models.find((m) => coversFor(instance.agentType)(m, model)) : undefined
@@ -646,18 +651,22 @@ function AccountMenu({
             >
               ‹ Default model for new {agentLabel(instance.agentType)} chats
             </button>
-            {catalog.models.map((m) => (
-              <button
-                key={m.id}
-                type="button"
-                className={menuItemClass}
-                aria-pressed={m.id === coveringModelId}
-                onClick={pick(() => onSetModel(m.id))}
-              >
-                {m.label}
-                {m.id === coveringModelId && <span aria-hidden="true">✓</span>}
-              </button>
-            ))}
+            {/* An agent can report dozens of models, so the list scrolls
+                rather than running off the screen past the Refresh. */}
+            <div className="max-h-[min(50vh,320px)] overflow-y-auto">
+              {catalog.models.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  className={menuItemClass}
+                  aria-pressed={m.id === coveringModelId}
+                  onClick={pick(() => onSetModel(m.id))}
+                >
+                  {m.label}
+                  {m.id === coveringModelId && <span aria-hidden="true">✓</span>}
+                </button>
+              ))}
+            </div>
             <button
               type="button"
               className={cn(menuItemClass, 'text-[var(--text-secondary)]')}

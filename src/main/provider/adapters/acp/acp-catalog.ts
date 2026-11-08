@@ -41,7 +41,10 @@ export function acpCatalogModels(
   response: AcpCatalogSource | null | undefined,
   config: AcpLaunchConfig,
 ): ModelOption[] {
-  const listed = legacyModelCatalog(response) ?? modelsFromConfigOptions(response?.configOptions)?.models ?? []
+  // An agent that sends `models` with nothing in it has still not named a
+  // model, so the config option is read in that case too.
+  const named = legacyModelCatalog(response)
+  const listed = named?.length ? named : (modelsFromConfigOptions(response?.configOptions)?.models ?? [])
   const seen = new Set<string>()
   return listed.flatMap((model) => {
     if (seen.has(model.modelId)) return []
@@ -117,8 +120,9 @@ export async function probeAcpCatalog(config: AcpLaunchConfig, opts: AcpProbeOpt
     child.on('error', (err) => reject(new Error(`${config.label} could not start: ${err.message}`)))
     child.on('close', (code) => reject(new Error(`${config.label} exited (code ${code}) before listing its models`)))
   })
-  // Nothing awaits it once the handshake wins, and an exit after that is expected.
-  died.catch(() => {})
+  // Nothing awaits it once the handshake wins, and the exit after that is the
+  // probe's own kill, so this only keeps the rejection from going unhandled.
+  died.catch((err: unknown) => log.debug(`${config.provider} probe child ended`, err))
   try {
     const stream = ndJsonStream(
       Writable.toWeb(child.stdin) as WritableStream<Uint8Array>,
@@ -130,7 +134,9 @@ export async function probeAcpCatalog(config: AcpLaunchConfig, opts: AcpProbeOpt
         (async () => {
           await connection.initialize({
             protocolVersion: 1,
-            clientCapabilities: { fs: { readTextFile: true, writeTextFile: true } },
+            // The probe answers no file request (it never prompts), so it does
+            // not claim it can: an agent told otherwise could wait on one.
+            clientCapabilities: { fs: { readTextFile: false, writeTextFile: false } },
           })
           return connection.newSession({ cwd, mcpServers: [] })
         })(),

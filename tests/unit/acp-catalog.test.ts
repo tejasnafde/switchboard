@@ -72,6 +72,25 @@ describe('acpCatalogModels', () => {
     expect(models).toEqual([{ id: 'local/one', label: 'local/one', tier: 'balanced' }])
   })
 
+  it('reads the config option when the agent sends an empty `models` list', () => {
+    const models = acpCatalogModels(
+      {
+        models: { availableModels: [] },
+        configOptions: [
+          {
+            id: 'model',
+            category: 'model',
+            type: 'select',
+            currentValue: 'mistral/devstral-3',
+            options: [{ value: 'mistral/devstral-3', name: 'Devstral 3' }],
+          },
+        ],
+      } as never,
+      gemini,
+    )
+    expect(models.map((m) => m.id)).toEqual(['mistral/devstral-3'])
+  })
+
   it('answers an empty list when the agent reports no catalog', () => {
     expect(acpCatalogModels({}, gemini)).toEqual([])
     expect(acpCatalogModels(null, gemini)).toEqual([])

@@ -328,14 +328,18 @@ export function ChatInput({
   // The ask takes seconds and the picker can change agent or account while it
   // runs, so the answer is dropped unless it is still for the same account.
   const [refreshingModels, setRefreshingModels] = useState(false)
-  const askedForRef = useRef(modelsCacheKey)
+  // The chat as well as the account: the same account on another machine
+  // answers with that machine's models, so a refresh for this chat must not
+  // land in the next one.
+  const refreshKey = `${modelsCacheKey}:${sessionId ?? ''}`
+  const askedForRef = useRef(refreshKey)
   useEffect(() => {
-    askedForRef.current = modelsCacheKey
-    // The spinner belongs to the account that was asked, not to this one.
+    askedForRef.current = refreshKey
+    // The spinner belongs to the chat that was asked, not to this one.
     setRefreshingModels(false)
-  }, [modelsCacheKey])
+  }, [refreshKey])
   const refreshModels = useCallback(() => {
-    const askedFor = modelsCacheKey
+    const askedFor = refreshKey
     setRefreshingModels(true)
     window.api.provider
       .listCatalog?.({ threadId: sessionId ?? undefined, agentType, instanceId, force: true })
@@ -347,7 +351,7 @@ export function ChatInput({
       .finally(() => {
         if (askedFor === askedForRef.current) setRefreshingModels(false)
       })
-  }, [agentType, sessionId, instanceId, modelsCacheKey, persistDynamicModels])
+  }, [agentType, sessionId, instanceId, refreshKey, persistDynamicModels])
 
   // Provider catalogs only exist after startup, so fetch when the first turn
   // activates the session.

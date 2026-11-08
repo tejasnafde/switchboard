@@ -6321,8 +6321,14 @@ export class ProviderRegistry implements PeerToolHost {
         if (process.env.SB_DEMO_ADAPTER === '1') return demoCatalog(req.agentType)
         // `cached`: answer from what is already known and never start a CLI.
         // Settings lists every account at once, and starting each one's agent
-        // to label a menu is exactly what the agent rules forbid.
-        if (req.cached === true) return peekCatalog(req.agentType, req.instanceId, req.remoteConfigDir) ?? []
+        // to label a menu is exactly what the agent rules forbid. An hour-old
+        // answer is still the agent's own, and a better label than the list
+        // this build shipped, so a cache-only read takes a stale entry too.
+        if (req.cached === true)
+          return peekCatalog(req.agentType, req.instanceId, req.remoteConfigDir, { stale: true }) ?? []
+        // No ACP agent runs on a remote machine, so none is started there to
+        // list its models either.
+        if (process.env.SWITCHBOARD_REMOTE && remoteBlockedProviderLabel(providerKindFor(req.agentType))) return []
         return probeCatalog(req.agentType, req.instanceId, req.remoteConfigDir, { force: req.force === true })
       },
     )

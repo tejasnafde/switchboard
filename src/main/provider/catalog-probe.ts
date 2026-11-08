@@ -224,15 +224,21 @@ function probeTarget(
   }
 }
 
-/** A cached catalog if one is fresh; never spawns. Seeds a session's first turn. */
+/**
+ * A cached catalog if one is fresh; never spawns. Seeds a session's first
+ * turn. `stale` takes an older entry too, for a reader that only labels what
+ * is already picked and would otherwise fall back to the shipped list.
+ */
 export function peekCatalog(
   agentType: AgentProvider,
   instanceId?: string | null,
   remoteConfigDir?: string,
+  opts?: { stale?: boolean },
 ): ModelOption[] | undefined {
   try {
     const hit = loadedCache().get(probeTarget(agentType, instanceId, remoteConfigDir).key)
-    return hit && Date.now() - hit.at < TTL_MS ? hit.models : undefined
+    if (!hit) return undefined
+    return opts?.stale || Date.now() - hit.at < TTL_MS ? hit.models : undefined
   } catch (err) {
     log.warn('catalog peek failed', err)
     return undefined

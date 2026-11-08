@@ -33,10 +33,16 @@ export function useModelCatalog(
   agentType: AgentType,
   instanceId?: string | null,
   mode: ModelCatalogMode = 'probe',
+  /**
+   * Changes when the account's own row does (its `updatedAt`). Edited
+   * credentials can answer with other models, and the backend has already
+   * forgotten the old catalog, so the read starts again.
+   */
+  revision?: number,
 ): ModelCatalog {
   // The account the list belongs to travels with it: a slow answer for the
   // account the user just left must never land in the one they are on.
-  const account = `${agentType}:${instanceId ?? ''}`
+  const account = `${agentType}:${instanceId ?? ''}:${revision ?? 0}`
   const [answer, setAnswer] = useState<{ account: string; models: ModelOption[] } | null>(null)
   const [loadingFor, setLoadingFor] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
@@ -49,7 +55,10 @@ export function useModelCatalog(
       // for one, so it is never answered from the cache.
       .listCatalog?.({ agentType, instanceId, force: attempt > 0, cached: mode === 'cached' && attempt === 0 })
       .then((catalog) => {
-        if (cancelled || !catalog?.length) return
+        // An answer with no models is an answer: the backend dropped that
+        // account's catalog, so this falls back to the shipped list instead
+        // of going on offering what the agent no longer reports.
+        if (cancelled || !catalog) return
         setAnswer({ account, models: catalog })
       })
       .catch((err: unknown) => log.warn('catalog read failed, keeping the shipped list', err))
@@ -62,6 +71,6 @@ export function useModelCatalog(
   }, [account, agentType, instanceId, mode, attempt])
 
   const refresh = useCallback(() => setAttempt((n) => n + 1), [])
-  const live = answer?.account === account ? answer.models : null
+  const live = answer?.account === account && answer.models.length > 0 ? answer.models : null
   return { models: live ?? modelsForAgent(agentType), live: live !== null, loading: loadingFor === account, refresh }
 }
