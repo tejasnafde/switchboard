@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import type { LabsFlagState } from '../../src/shared/labs'
+import { BRIDGE_CHATS_AT_ONCE_SETTING } from '../../src/shared/bridge'
 import type { BridgeDeviceStatus } from '../../src/shared/bridge'
 import { LabsPage } from '../../src/renderer/components/settings/LabsPage'
 import { bridgeSetupSteps } from '../../src/renderer/components/settings/bridge-setup-model'
@@ -74,6 +75,15 @@ const STOP = {
 }
 
 beforeEach(() => {
+  // cmdk, inside the Combobox of the bridge chat limit row, observes its list.
+  vi.stubGlobal(
+    'ResizeObserver',
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  )
   deviceStatus.mockResolvedValue({ ...DEVICE, enabled: false, state: 'off' })
   bridgeChecks.mockResolvedValue({ enabled: true, projects: [] })
   stopStatus.mockResolvedValue(STOP)
@@ -114,6 +124,7 @@ afterEach(() => {
   act(() => root.unmount())
   container.remove()
   vi.clearAllMocks()
+  vi.unstubAllGlobals()
 })
 
 function Harness() {
@@ -426,7 +437,29 @@ describe('Labs page', () => {
     expect(row('labsInfo.phoneLivePages').textContent).toContain('Set on each phone')
     expect(row('labsInfo.snooze').textContent).toContain('Always on')
     // One per labs row, plus the stop panel's Relay details.
-    expect(container.querySelectorAll('details')).toHaveLength(11)
+    expect(container.querySelectorAll('details')).toHaveLength(12)
+  })
+
+  it('picks how many bridge chats run at once, with 3 chats on an install that never set the row', async () => {
+    await mount()
+    const picker = () => row(BRIDGE_CHATS_AT_ONCE_SETTING).querySelector<HTMLButtonElement>('[role="combobox"]')!
+    expect(picker().textContent).toContain('3 chats')
+    rows.set(BRIDGE_CHATS_AT_ONCE_SETTING, 'none')
+    await unmountAndMount()
+    expect(picker().textContent).toContain('No limit')
+  })
+
+  // The picker itself is a Radix popover, which jsdom cannot open; its pick
+  // calls this binding, and a row with no binding drops the write in silence.
+  it('writes a picked bridge chat limit to its row', async () => {
+    let write!: (id: string, value: string) => void
+    function Probe() {
+      write = useSettingValues().set
+      return null
+    }
+    await act(async () => root.render(createElement(Probe)))
+    await act(async () => write(BRIDGE_CHATS_AT_ONCE_SETTING, 'none'))
+    expect(set).toHaveBeenCalledWith(BRIDGE_CHATS_AT_ONCE_SETTING, 'none')
   })
 
   it('saves a switch to its labs row and shows it after a reload', async () => {

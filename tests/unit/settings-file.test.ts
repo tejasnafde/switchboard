@@ -52,7 +52,8 @@ describe('settings.json allow-list', () => {
   })
 
   it('offers the same choices as the rows', () => {
-    for (const row of SETTING_ROWS.filter((r) => r.options)) {
+    // Labs rows stay out of the file, as the row list above says.
+    for (const row of SETTING_ROWS.filter((r) => r.options && r.page !== 'labs')) {
       expect([...fileSetting(ROW_KEYS[row.id])!.choices!].sort(), row.id).toEqual(
         row.options!.map((o) => o.value).sort(),
       )

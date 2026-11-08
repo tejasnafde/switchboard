@@ -23,6 +23,11 @@ import { formatPeerLinkDuration, parsePeerLinkDuration, PEER_LINK_DURATION_CHOIC
 import { AUTO_RESUME_AFTER_LIMIT_SETTING, LIMIT_AUTO_RESUME_ENABLED } from '@shared/limit-resume'
 import { HUB_RECONNECT_ON_LAUNCH_SETTING, HUB_REMOTE_CHILDREN_ENABLED } from '@shared/hub'
 import { labsFlag, type LabsFlagId } from '@shared/labs'
+import {
+  BRIDGE_CHATS_AT_ONCE_CHOICES,
+  BRIDGE_CHATS_AT_ONCE_DEFAULT,
+  BRIDGE_CHATS_AT_ONCE_SETTING,
+} from '@shared/bridge'
 
 export type SettingsPageId =
   | 'general'
@@ -489,6 +494,27 @@ const ROWS = {
       ],
     },
   ),
+  labsBridgeChatsAtOnce: {
+    id: BRIDGE_CHATS_AT_ONCE_SETTING,
+    page: 'labs',
+    section: 'Assistant',
+    label: 'Bridge chats at once',
+    description:
+      'How many chats the bridge may have running on this Mac at the same time. A start past the limit is refused and names the chats that hold it.',
+    defaultValue: BRIDGE_CHATS_AT_ONCE_DEFAULT,
+    defaultLabel: '3 chats',
+    options: BRIDGE_CHATS_AT_ONCE_CHOICES,
+    labs: {
+      warning: 'Chats in one project share its folder, so two of them can change the same files at the same time.',
+      where: 'This Mac only',
+      when: 'applies to the next start',
+      more: [
+        'A chat counts while it starts or while its agent works. An idle chat holds no slot.',
+        'Each chat runs with your own access, so more at once means more unattended work.',
+        'Stop all bridge work still stops every bridge chat, whatever the limit is.',
+      ],
+    },
+  },
   labsPhoneLivePages: {
     id: 'labsInfo.phoneLivePages',
     page: 'labs',

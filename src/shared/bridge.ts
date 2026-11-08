@@ -184,6 +184,58 @@ export function bridgeStartModeRefusal(input: { requested: unknown; cap: Runtime
   )
 }
 
+/**
+ * How many bridge-started chats may be busy at once on one Mac.
+ *
+ * A per-Mac backend settings row, set in Settings > Labs. `'none'` is no
+ * limit; anything else is a count. The row is under the admin-only `bridge.`
+ * prefix, so a phone credential cannot widen it.
+ */
+export const BRIDGE_CHATS_AT_ONCE_SETTING = 'bridge.chatsAtOnce'
+export const BRIDGE_CHATS_AT_ONCE_DEFAULT = '3'
+export const BRIDGE_CHATS_AT_ONCE_CHOICES: ReadonlyArray<{ value: string; label: string }> = [
+  { value: '1', label: '1 chat' },
+  { value: '3', label: '3 chats' },
+  { value: '5', label: '5 chats' },
+  { value: 'none', label: 'No limit' },
+]
+
+/**
+ * The stored row as a count; null is no limit. A row that is not a whole
+ * number, which includes an empty or missing row, reads as the default. A
+ * whole number below 1 reads as 1: a row that asks for less than the owner
+ * can choose never widens the bridge.
+ */
+export function bridgeChatsAtOnce(stored: string | null | undefined): number | null {
+  if (stored === 'none') return null
+  // Number('') and Number(null) are 0, which would read a missing row as a limit.
+  const count = Number(stored?.trim() || NaN)
+  if (!Number.isInteger(count)) return Number(BRIDGE_CHATS_AT_ONCE_DEFAULT)
+  return Math.max(1, count)
+}
+
+/**
+ * Why a start is refused at the limit: the limit, the chats holding it, and
+ * where to raise it. `running` counts every chat that holds a slot; `titles`
+ * names only the ones the caller may see, so a chat in a project the owner no
+ * longer allows is counted as one more in another project.
+ */
+export function bridgeChatsAtOnceRefusal(input: { limit: number; running: number; titles: string[] }): string {
+  const hidden = Math.max(0, input.running - input.titles.length)
+  const more = `${hidden} in ${hidden === 1 ? 'another project' : 'other projects'}`
+  const list =
+    input.titles.length === 0
+      ? more
+      : hidden === 0
+        ? input.titles.join(', ')
+        : `${input.titles.join(', ')}, and ${more}`
+  return (
+    `This Mac runs ${input.limit} bridge ${input.limit === 1 ? 'chat' : 'chats'} at once. ` +
+    `${input.running} ${input.running === 1 ? 'chat is' : 'chats are'} running: ${list}. ` +
+    'Send to one of them, stop one, or raise Bridge chats at once in Settings > Labs.'
+  )
+}
+
 /** A policy whose default mode is above its cap, or has an unknown mode, is not stored. */
 export function bridgePolicyModesValid(policy: Pick<BridgeProjectPolicy, 'default_mode' | 'maximum_mode'>): boolean {
   const cap = modeRank(policy.maximum_mode)

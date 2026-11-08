@@ -1,5 +1,7 @@
 /**
- * Settings > Labs: one row per staged flag. The switch shows the flag's
+ * Settings > Labs: one row per staged flag, and the value rows that belong
+ * with them (Bridge chats at once, a Combobox over `def.options`). The switch
+ * shows the flag's
  * effective state: forced on by its env var (disabled, nothing to reset), off
  * while the flag it needs is off (disabled, the stored row kept), else the
  * stored `labs.<flag>` row it writes through `setting-values.ts`.
@@ -9,6 +11,7 @@ import { labsFlag, type LabsFlagId, type LabsFlagState } from '@shared/labs'
 import { SETTING_ROW, labsWhen, type SettingRowDef } from './settings-rows'
 import { SETTINGS_CHANGED_ELSEWHERE } from '../../services/settings-file-sync'
 import { Switch } from '../ui/switch'
+import { Combobox } from '../ui/combobox'
 import { BridgeSetupPanel } from './BridgeSetupPanel'
 import { BridgeProjectsPanel } from './BridgeProjectsPanel'
 import { BridgeChecksPanel } from './BridgeChecksPanel'
@@ -123,7 +126,9 @@ function LabsRow({
     const el = ref.current
     if (!highlighted || !el) return
     el.scrollIntoView({ block: 'center' })
-    ;(el.querySelector<HTMLElement>('[role="switch"]:not(:disabled), summary') ?? el).focus({ preventScroll: true })
+    ;(
+      el.querySelector<HTMLElement>('[role="switch"]:not(:disabled), [role="combobox"]:not(:disabled), summary') ?? el
+    ).focus({ preventScroll: true })
   }, [highlighted])
 
   const id = (part: string) => `${def.id.replace(/\W/g, '-')}-${part}`
@@ -163,7 +168,18 @@ function LabsRow({
           {meta.join(' · ')}
         </div>
       </div>
-      {flag ? (
+      {def.options ? (
+        <Combobox
+          searchable={false}
+          aria-label={def.label}
+          aria-describedby={describedBy}
+          value={stored ?? def.defaultValue ?? ''}
+          disabled={stored === undefined}
+          onValueChange={(next) => set(def.id, next)}
+          options={[...def.options]}
+          className="shrink-0"
+        />
+      ) : flag ? (
         <div className="flex h-[18px] flex-none items-center gap-2.5">
           <span
             aria-hidden="true"

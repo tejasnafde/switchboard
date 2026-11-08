@@ -11,6 +11,7 @@ import { SETTING_DEFAULT_RUNTIME_MODE, isRuntimeMode } from '@shared/session-def
 import { AUTO_RESUME_AFTER_LIMIT_SETTING } from '@shared/limit-resume'
 import { HUB_RECONNECT_ON_LAUNCH_SETTING } from '@shared/hub'
 import { LABS_FLAGS } from '@shared/labs'
+import { BRIDGE_CHATS_AT_ONCE_DEFAULT, BRIDGE_CHATS_AT_ONCE_SETTING } from '@shared/bridge'
 import { useLayoutStore } from '../../stores/layout-store'
 import { getStoreDefaultRuntimeMode, setStoreDefaultRuntimeMode } from '../../stores/agent-store'
 import { useThemeStore, type ThemeName } from '../../stores/theme-store'
@@ -63,6 +64,10 @@ const BINDINGS: Record<string, Binding> = {
       await window.api.settings.set('ide.idleTtlMinutes', String(n))
       window.dispatchEvent(new Event('sb-ide-settings-changed'))
     },
+  },
+  [SETTING_ROW.labsBridgeChatsAtOnce.id]: {
+    read: async () => (await window.api.settings.get(BRIDGE_CHATS_AT_ONCE_SETTING)) ?? BRIDGE_CHATS_AT_ONCE_DEFAULT,
+    write: (v) => window.api.settings.set(BRIDGE_CHATS_AT_ONCE_SETTING, v),
   },
   [SETTING_ROW.analytics.id]: {
     read: async () => flag(await isAnalyticsEnabled()),
