@@ -184,7 +184,7 @@ object ConnectionStateMachine {
                 when (val credential = event.credential) {
                     is Credential.LegacySharedToken -> ConnectionTransition(
                         state.copy(phase = ConnectionPhase.AwaitingReady),
-                        listOf(ConnectionEffect.Send(WsFrame.Hello(state.resumeCursor))),
+                        listOf(ConnectionEffect.Send(WsFrame.Hello(state.resumeCursor, CLIENT_CAPABILITIES))),
                     )
                     is Credential.Session -> ConnectionTransition(
                         state.copy(phase = ConnectionPhase.Authenticating),
@@ -252,7 +252,7 @@ object ConnectionStateMachine {
                 }
                 val effects = buildList {
                     frame.session?.let { add(ConnectionEffect.PersistSession(it)) }
-                    add(ConnectionEffect.Send(WsFrame.Hello(state.resumeCursor)))
+                    add(ConnectionEffect.Send(WsFrame.Hello(state.resumeCursor, CLIENT_CAPABILITIES)))
                 }
                 ConnectionTransition(
                     state.copy(phase = ConnectionPhase.AwaitingReady),

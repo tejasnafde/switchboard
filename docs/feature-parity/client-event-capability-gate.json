@@ -2,7 +2,7 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "client-event-capability-gate",
-  "summary": "A client now tells the backend what it reads: the hello frame carries an optional capabilities list (shared/client-capabilities), and both network hosts (WsHost and the IAP TcpHost) send a gated runtime event only to a connection that names its capability, live and on a replay. One event is gated today, hub.children-changed, behind hub_children_events_v1. It exists because a backend update reaches phones installed months earlier: native Android 0.5.25 had no case for that type, so its feed reducer drew one Unsupported runtime event card per event, each with a fresh id from the frame's sequence number, and a hub parent with open children grew that feed without bound until the app died about a minute after a send. The gate protects every phone already installed, with no store release: a client that advertises nothing stops receiving the event and still sees a parent's children when it opens the hub, it just does not learn of a change live. In the same change the event is coalesced per parent on a 500 ms trailing edge (HubChangeCoalescer, the window hub-remote:children-changed already used), because twenty call sites publish it and a working parent fired it many times a second, costing every client a view read each time. One rollout cost is deliberate and must be released with it: a client built before this change advertises nothing, so it stops receiving hub.children-changed the moment the desktop updates. On an installed iPhone build, and on an older desktop dialling a newer headless backend, the hub children strip then stays as it was until the user opens the hub again. Publish the iOS OTA with this desktop release to close that window; native Android closes it in 0.5.26.",
+  "summary": "A client now tells the backend what it reads: the hello frame carries an optional capabilities list (shared/client-capabilities), and both network hosts (WsHost and the IAP TcpHost) send a gated runtime event only to a connection that names its capability, live and on a replay. One event is gated today, hub.children-changed, behind hub_children_events_v1. It exists because a backend update reaches phones installed months earlier: native Android 0.5.25 had no case for that type, so its feed reducer drew one Unsupported runtime event card per event, each with a fresh id from the frame's sequence number, and a hub parent with open children grew that feed without bound until the app died about a minute after a send. The gate protects every phone already installed, with no store release: a client that advertises nothing stops receiving the event and still sees a parent's children when it opens the hub, it just does not learn of a change live. In the same change the event is coalesced per parent on a 500 ms trailing edge (HubChangeCoalescer, the window hub-remote:children-changed already used), because twenty call sites publish it and a working parent fired it many times a second, costing every client a view read each time. One rollout cost is deliberate and must be released with it: a client built before this change advertises nothing, so it stops receiving hub.children-changed the moment the desktop updates. On an installed iPhone build, and on an older desktop dialling a newer headless backend, the hub children strip then stays as it was until the user opens the hub again. Publish the iOS OTA with this desktop release to close that window; native Android closes it in 0.5.26. Native Android advertises it too since 0.5.26: `CLIENT_CAPABILITIES` in WsProtocol.kt, sent by both hello paths in ConnectionStateMachine. The unbounded card itself is already gone on that side, because the reducer logs and skips an unknown runtime event (a394b851), so the capability is what gives an updated phone its live hub refresh back. A new golden, hello-capabilities in tests/fixtures/mobile-native/protocol/ws-frames.json, holds the two codecs to the same bytes.",
   "surfaces": {
     "desktop": {
       "status": "implemented",
@@ -23,9 +23,14 @@
       ]
     },
     "nativeAndroid": {
-      "status": "staged",
-      "flag": "hub_children_events_v1",
-      "followUpRelease": "native Android 0.5.26"
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/protocol/WsProtocol.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/protocol/ConnectionStateMachine.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/protocol/WsProtocolCodecTest.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/protocol/ConnectionStateMachineTest.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/platform/protocol/WsCoordinatorTest.kt"
+      ]
     },
     "sharedBackendApi": {
       "status": "implemented",
@@ -65,17 +70,18 @@
       "tests/unit/ws-host-client-capabilities.test.ts: over real sockets, a client advertising the capability gets hub.children-changed and content; a client advertising nothing gets content only; what this build advertises keeps the event; and a resume applies the same gate, so the silent client replays content only while the advertising one replays both, neither with a gap.",
       "tests/unit/hub-change-coalescer.test.ts: a burst of 50 becomes one change after the window; a second change inside the window pushes the send to the end of it, so the last state always goes out; each parent keeps its own entry and a new window opens after a flush; dispose drops what waits.",
       "tests/unit/provider-registry-hub.test.ts: a child's status change publishes hub.children-changed for its parent after the coalesce window, and a repeated running status in its own later window publishes nothing more.",
-      "tests/unit/iap-transport-resume.test.ts: the IAP client's hello carries the advertised list with its cursor and epoch, on the first dial and on a reconnect."
+      "tests/unit/iap-transport-resume.test.ts: the IAP client's hello carries the advertised list with its cursor and epoch, on the first dial and on a reconnect.",
+      "tests/unit/mobile-native-compat-fixtures.test.ts and WsProtocolCodecTest.kt: the hello-capabilities golden decodes and re-encodes byte for byte in TypeScript and in Kotlin, so the frame cannot drift between them. ConnectionStateMachineTest and WsCoordinatorTest assert both hello paths carry CLIENT_CAPABILITIES."
     ],
     "hardware": [],
     "notExercised": [
       "The owner's native Android 0.5.25 build was not run against the gated backend: the crash was read from the desktop log, the stored user turn and the Android source at its release commit, not reproduced on the phone.",
-      "No Android Gradle or Robolectric test ran for this change. The Android client's own advertisement and its reducer fix are a separate branch for 0.5.26.",
       "The IAP path was not exercised against a real tunnelled VM; its coverage is the transport unit test only.",
       "The coalesce window was not measured against a live hub parent with open children: the 500 ms figure is the one hub-remote:children-changed already uses.",
       "An iPhone build from before this change was not run against the gated backend: its hub children strip is expected to stop refreshing live until the OTA lands, and that was reasoned from the code, not observed.",
       "An older desktop dialling a newer headless backend over WsTransport has the same gap and was not tried.",
-      "Two other runtime event types native Android 0.5.25 cannot read, limit-resume.changed and session.execution-root-changed, are NOT gated here: both are low frequency, so neither can grow a feed the way hub.children-changed did, but that build still draws a stray notice row for each. The Android 0.5.26 change bounds them at one row per type."
+      "Two other runtime event types native Android 0.5.25 cannot read, limit-resume.changed and session.execution-root-changed, are NOT gated here: both are low frequency, so neither can grow a feed the way hub.children-changed did, but that build still draws a stray notice row for each. The Android 0.5.26 change bounds them at one row per type.",
+      "The Android change was not compiled or run locally: Gradle is allowed on this machine only between 01:00 and 08:00 IST, so the Kotlin edits rest on Android CI alone. Nothing was run on a handset."
     ]
   }
 }

@@ -43,6 +43,18 @@
     }
   },
   {
+    "name": "hello-capabilities",
+    "wire": "{\"k\":\"hello\",\"since\":40,\"epoch\":\"epoch-a\",\"capabilities\":[\"hub_children_events_v1\"]}",
+    "expected": {
+      "k": "hello",
+      "since": 40,
+      "epoch": "epoch-a",
+      "capabilities": [
+        "hub_children_events_v1"
+      ]
+    }
+  },
+  {
     "name": "ready-resumed",
     "wire": "{\"k\":\"ready\",\"epoch\":\"epoch-a\",\"seq\":42,\"replayed\":2,\"gap\":false}",
     "expected": {

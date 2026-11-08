@@ -61,7 +61,7 @@ class ConnectionStateMachineTest {
         assertEquals(ConnectionPhase.AwaitingReady, authed.state.phase)
         assertFalse(authed.state.outboxEligible)
         assertEquals(
-            listOf(ConnectionEffect.Send(WsFrame.Hello(selected.resumeCursor))),
+            listOf(ConnectionEffect.Send(WsFrame.Hello(selected.resumeCursor, CLIENT_CAPABILITIES))),
             authed.effects,
         )
 
@@ -97,7 +97,7 @@ class ConnectionStateMachineTest {
         assertEquals(ConnectionPhase.AwaitingReady, opened.state.phase)
         assertFalse(opened.state.outboxEligible)
         assertEquals(
-            listOf(ConnectionEffect.Send(WsFrame.Hello(selected.resumeCursor))),
+            listOf(ConnectionEffect.Send(WsFrame.Hello(selected.resumeCursor, CLIENT_CAPABILITIES))),
             opened.effects,
         )
 
