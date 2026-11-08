@@ -23,7 +23,7 @@ function github({
 const success = { head_sha: sha, head_branch: 'main', event: 'push', status: 'completed', conclusion: 'success' }
 
 describe('desktop release dispatch', () => {
-  it('pins main once and requires successful main push CI on that exact SHA', async () => {
+  it('pins main once and requires main push CI on that exact SHA', async () => {
     const gh = github({ runs: [success] })
     expect(await planDesktopRelease('0.9.128', gh.api)).toEqual({ sha, version: '0.9.128', tag: 'v0.9.128' })
     expect(gh.calls.filter((path) => path === 'commits/main')).toHaveLength(1)
@@ -52,10 +52,23 @@ describe('desktop release dispatch', () => {
       [{ ...success, event: 'pull_request' }],
       [{ ...success, head_branch: 'feature' }],
       [{ ...success, conclusion: 'failure' }],
-      [{ ...success, status: 'in_progress' }],
+      [{ ...success, conclusion: 'cancelled' }],
+      [{ ...success, head_sha: 'b'.repeat(40), status: 'in_progress', conclusion: null }],
     ].map((runs) => ({ runs })),
-  )('refuses missing or unrelated successful CI: %j', async ({ runs }) => {
+  )('refuses missing, unrelated or already failed CI: %j', async ({ runs }) => {
     await expect(planDesktopRelease('0.9.128', github({ runs }).api)).rejects.toThrow('CI')
+  })
+  // The release is dispatched straight after the merge, so main CI is usually
+  // still running on the commit. release.yml's publish job waits for it.
+  it.each([
+    [{ ...success, status: 'in_progress', conclusion: null }],
+    [{ ...success, status: 'queued', conclusion: null }],
+    [
+      { ...success, conclusion: 'failure' },
+      { ...success, status: 'in_progress', conclusion: null },
+    ],
+  ])('accepts main CI still running on that SHA: %j', async (...runs) => {
+    expect((await planDesktopRelease('0.9.128', github({ runs }).api)).sha).toBe(sha)
   })
   it('rejects main moving since the reviewed dry run', async () => {
     await expect(planDesktopRelease('0.9.128', github({ runs: [success] }).api, 'b'.repeat(40))).rejects.toThrow(

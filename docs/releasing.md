@@ -247,11 +247,23 @@ gh workflow run release.yml --ref main -f version=0.9.128 -F dry_run=true
 After reviewing that run, dispatch again on `main` with `dry_run=false` and
 `expected_sha` set to the SHA in its summary. A changed main requires a new dry run.
 The operator supplies the reviewed SHA; the workflow validates that it matches current main, but does not attest that a human reviewed a dry run.
-The workflow resolves main once to an immutable SHA, requires successful
-push CI on that SHA, and refuses an existing `v<version>` tag or a version no newer than the latest desktop release. If CI is still
-running it fails closed; retry after CI passes. It never follows a newer merge
+The workflow resolves main once to an immutable SHA, and refuses an existing `v<version>` tag or a version no newer than the latest desktop release.
+It never follows a newer merge
 partway through a release. Tag creation is atomic, and all desktop release runs are
 serialized without cancelling an active release. GitHub can replace a pending run when another is queued; check the run conclusion. No version-bump PR is needed.
+
+**Dispatch it as soon as the merge lands.** Main CI does not have to be green
+first; it has to have started. The platform builds then package beside it
+instead of after it, which is about seven minutes of the wall clock (measured
+2026-11-08: merge to published macOS release 17 min 44 s before, with CI and
+packaging back to back). What a user can see is unchanged: the builds upload
+into a hidden draft, and `publish` creates the tag and makes the release
+visible only once main CI has passed on that exact commit. A commit whose CI
+has already failed, or that no CI run ever saw, still fails the dispatch.
+
+If main CI fails on the commit, the run stops at `publish`: no tag and no
+visible release, but the hidden draft and its assets stay. Delete that draft
+before dispatching the same version again.
 
 A branch dry run reports both the workflow revision and the packaged main SHA.
 Repeat it on main after merge before using that SHA for a real release.
@@ -260,6 +272,7 @@ The default GitHub token creates the tag and the same run directly invokes
 the existing release jobs. It does not depend on a token-created tag triggering
 another workflow. For a failure after tag creation, re-run only the failed jobs: the tag must
 still point at the validated SHA. A fresh dispatch refuses that tag.
+Only `publish` creates it, so a release that fails before that point leaves no tag.
 Direct tag pushes remain supported for recovery; cancel an accidental run
 before deleting its draft release, then deleting or replacing its tag. Never
 reuse a draft containing assets from another commit. Direct tag pushes
@@ -275,11 +288,12 @@ green run means it was checked:
 
 | Job | Enforces |
 |---|---|
-| `ci_status` | Resolves and pins main for dispatch, rejects an existing tag, and requires successful main push CI. Tag pushes look up CI on the tagged commit. |
-| `gate` | Calls `ci.yml` only when `ci_status` found none (a tag on a commit whose CI never ran or failed). Main CI already passed on a normal release commit, and running it again proves nothing. |
-| `prepare_release` | A real dispatch creates the tag on the verified SHA, then creates one hidden draft for both builds to upload into. Dry runs create neither. |
+| `ci_status` | Resolves and pins main for dispatch, rejects an existing tag, and requires main push CI to have passed or to be running on that SHA. Tag pushes look up CI on the tagged commit. |
+| `gate` | Calls `ci.yml` only when no run of it ever saw the commit (a tag pushed from a branch). A run that passed, or one still going, is watched instead; a second copy of the suite proves nothing. |
+| `ci_wait` | Watches that run while the builds package, and fails if it does not pass. Only `publish` needs it. A main push run is never cancelled by the next merge (`ci.yml` concurrency), so the record for the released commit survives. |
+| `prepare_release` | Creates one hidden draft for both builds to upload into, pinned to the verified SHA. Dry runs create none. |
 | `build_mac`, `build_win` | `release-build.yml` once per OS, in parallel. Each sets the chosen dispatch or tag version, runs `build:ci` (build plus the packaged-app smoke test; typecheck and tests already passed on this commit) and publishes into the draft only for a real release. Dry runs retain Actions artifacts. |
-| `publish` | As soon as the macOS build ends: asserts the macOS assets and `latest-mac.yml` (`scripts/verify-release-assets.sh mac`), then publishes the release. It does not wait for Windows. |
+| `publish` | Once the macOS build ends and main CI has passed on the commit: creates the tag on that SHA, asserts the macOS assets and `latest-mac.yml` (`scripts/verify-release-assets.sh mac`), then publishes the release. It does not wait for Windows. |
 | `verify_windows` | When the slower Windows build ends: asserts its assets and `latest.yml` on the already published release. Until `latest.yml` lands, Windows clients see no update yet. |
 
 The only judgment left to a human is the version: **a patch bump for iterative
@@ -440,8 +454,11 @@ listed here as rationale, not as steps to perform.
   from the tag on the runner (`npm version <tag> --no-git-tag-version`), so the
   two cannot differ and `main` needs no bump commit.
 - **CI must pass the tagged tree.** `ci_status` finds a successful `ci.yml` run
-  on the exact commit, or the `gate` job runs `ci.yml` itself. A tag pushed from
-  a branch whose CI never ran cannot publish.
+  on the exact commit, `ci_wait` waits for the one still running on it, or the
+  `gate` job runs `ci.yml` itself. A tag pushed from a branch whose CI never ran
+  cannot publish. The builds may start before that proof arrives, because they
+  write only into a hidden draft; `publish` is where it is required, and all
+  three ways of proving it being skipped does not count as a pass.
 - **No screen changed by accident.** `ci.yml`'s `visual` job compares the
   screen fixtures across the supported themes with committed baselines, and the `gate` job
   runs `ci.yml` (or `ci_status` found it passed), so a release cannot ship a

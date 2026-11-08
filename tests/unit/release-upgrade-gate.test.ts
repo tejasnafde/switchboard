@@ -29,7 +29,7 @@ describe('Desktop release compatibility gate', () => {
     expect(prepareAt).toBeLessThan(buildAt)
     expect(workflow).toContain('gh release create "$TAG" --repo "$REPO" --draft')
     expect(workflow).toContain('needs: [ci_status, prepare_release]')
-    expect(publishJob).toContain('needs: [ci_status, build_mac]')
+    expect(publishJob).toContain('needs: [ci_status, gate, ci_wait, build_mac]')
     expect(publishJob.indexOf('verify-release-assets.sh')).toBeGreaterThan(-1)
     expect(publishJob.indexOf('gh release edit "$TAG" --repo "$REPO" --draft=false --latest')).toBeGreaterThan(
       publishJob.indexOf('verify-release-assets.sh'),
@@ -39,11 +39,36 @@ describe('Desktop release compatibility gate', () => {
     )
   })
 
-  it('skips the release Gate only when main CI already passed on the same commit', () => {
+  // The builds start while main CI is still running, so the tag - the only
+  // part of a dispatch that outlives a failed release - is created by the
+  // publish job, after the CI proof and the asset check.
+  it('creates the tag in the publish job and nowhere earlier', () => {
     const workflow = readFileSync(resolve('.github/workflows/release.yml'), 'utf8')
+    const publishJob = workflow.slice(workflow.indexOf('\n  publish:'), workflow.indexOf('\n  verify_windows:'))
+    const create = 'gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$SHA"'
+
+    expect(workflow.split(create)).toHaveLength(2)
+    expect(publishJob).toContain(create)
+    expect(publishJob.indexOf(create)).toBeLessThan(publishJob.indexOf('verify-release-assets.sh'))
+  })
+
+  it('publishes only with a main CI pass on the same commit, from the gate, the wait or an earlier run', () => {
+    const workflow = readFileSync(resolve('.github/workflows/release.yml'), 'utf8')
+    const publishJob = workflow.slice(workflow.indexOf('\n  publish:'), workflow.indexOf('\n  verify_windows:'))
     expect(workflow).toContain('actions/workflows/ci.yml/runs?head_sha=$SHA&status=success')
-    expect(workflow).toContain("if: needs.ci_status.outputs.green != 'true'")
+    // A full second CI suite runs only for a commit no run of ci.yml ever saw.
+    expect(workflow).toContain("if: needs.ci_status.outputs.green != 'true' && needs.ci_status.outputs.ci_run_id == ''")
+    expect(workflow).toContain("if: needs.ci_status.outputs.green != 'true' && needs.ci_status.outputs.ci_run_id != ''")
     expect(workflow).toContain("(needs.gate.result == 'success' || needs.gate.result == 'skipped')")
+    // Skipped is not passed: with no proof of any kind, publish does not run.
+    expect(publishJob).toContain("(needs.ci_status.outputs.green == 'true'")
+    expect(publishJob).toContain("|| needs.ci_wait.result == 'success'")
+    expect(publishJob).toContain("|| needs.gate.result == 'success')")
+  })
+
+  it('never cancels a main CI run, because a release publishes against it', () => {
+    const ci = readFileSync(resolve('.github/workflows/ci.yml'), 'utf8')
+    expect(ci).toContain("cancel-in-progress: ${{ github.event_name != 'push' }}")
   })
 
   it('takes the version from the tag, so main needs no version-bump pull request', () => {

@@ -5,6 +5,13 @@
 # hidden draft first, both builders upload into it, and verification publishes
 # the macOS release after its assets pass verification; Windows follows.
 #
+# The dispatch is made right after the merge, while main CI is still running on
+# the merge commit: packaging and CI then overlap instead of running one after
+# the other, which took about seven minutes off the wall clock. Nothing is
+# weaker for it. The builds write only into a hidden draft, and the `publish`
+# job - the first thing a user could see - runs only once main CI has passed on
+# that exact commit. The tag is created there too, not before.
+#
 # We do NOT run on every push - release-only avoids burning CI minutes
 # on every commit while still catching regressions when a tag goes out.
 # A separate `ci.yml` (not in this commit) covers per-PR typecheck/test.
@@ -53,13 +60,14 @@ jobs:
   # The gate that used to be a line in docs/releasing.md ("make sure main is
   # green on CI"). A tag can be pushed at any moment, including from a branch
   # whose CI never ran, so the ordering has to be a property of the pipeline
-  # rather than of whoever cut the release. Costs a few minutes and re-covers
-  # the ubuntu leg that the build matrix (macos + windows) does not.
+  # rather than of whoever cut the release. It also re-covers the ubuntu leg
+  # that the build matrix (macos + windows) does not.
   ci_status:
     name: Main CI on this commit
     runs-on: ubuntu-latest
     outputs:
       green: ${{ steps.check.outputs.green }}
+      ci_run_id: ${{ steps.check.outputs.ci_run_id }}
       sha: ${{ steps.plan.outputs.sha || github.sha }}
       version: ${{ steps.plan.outputs.version }}
       tag: ${{ steps.plan.outputs.tag || github.ref_name }}
@@ -78,6 +86,10 @@ jobs:
           VERSION: ${{ inputs.version }}
           EXPECTED_SHA: ${{ inputs.expected_sha }}
           DRY_RUN: ${{ inputs.dry_run }}
+      # Two facts about main CI on this exact commit: has it already passed,
+      # and is a run of it still going. A run still going is the normal case
+      # now - the release is dispatched straight after the merge, so the
+      # builds start beside CI and only `publish` waits for it (`ci_wait`).
       - id: check
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -88,13 +100,56 @@ jobs:
           n=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&status=success&per_page=1" --jq '.total_count')
           echo "green=$([ "$n" -gt 0 ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
           echo "successful ci.yml runs on $SHA: $n"
+          # Newest unfinished push run on the same commit, if there is one.
+          id=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&event=push&per_page=100" \
+            --jq '[.workflow_runs[] | select(.status != "completed")] | first | .id // ""')
+          echo "ci_run_id=$id" >> "$GITHUB_OUTPUT"
+          echo "unfinished ci.yml run on $SHA: ${id:-none}"
 
   gate:
     name: Gate
     needs: ci_status
-    # Main CI already passed on this exact commit: running it again proves nothing.
-    if: needs.ci_status.outputs.green != 'true'
+    # Main CI already passed on this exact commit: running it again proves
+    # nothing. Nor does it when a run of it is still going - `ci_wait` watches
+    # that one instead of starting a second copy of the whole suite.
+    if: needs.ci_status.outputs.green != 'true' && needs.ci_status.outputs.ci_run_id == ''
     uses: ./.github/workflows/ci.yml
+
+  # The proof that main CI passed on this commit, waited for in parallel with
+  # the platform builds instead of before them. `publish` needs it; nothing
+  # else does, so nothing a user can see depends on a build that started early.
+  ci_wait:
+    name: Main CI must pass before publish
+    needs: ci_status
+    if: needs.ci_status.outputs.green != 'true' && needs.ci_status.outputs.ci_run_id != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Watch the run on this commit
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          SHA: ${{ needs.ci_status.outputs.sha }}
+          RUN_ID: ${{ needs.ci_status.outputs.ci_run_id }}
+        run: |
+          set -euo pipefail
+          while true; do
+            # Any successful ci.yml run on the commit ends the wait, so a
+            # re-run that replaces the watched one still counts.
+            n=$(gh api "repos/$REPO/actions/workflows/ci.yml/runs?head_sha=$SHA&status=success&per_page=1" --jq '.total_count')
+            if [ "$n" -gt 0 ]; then
+              echo "main CI passed on $SHA"
+              exit 0
+            fi
+            state=$(gh api "repos/$REPO/actions/runs/$RUN_ID" --jq '.status + " " + (.conclusion // "none")')
+            case "$state" in
+              completed*)
+                echo "::error::main CI on $SHA finished ${state#completed }, so nothing publishes"
+                exit 1
+                ;;
+            esac
+            sleep 20
+          done
 
   # electron-builder starts several uploads concurrently inside each platform
   # job. If no Release exists, those uploads can race one another to create it;
@@ -107,26 +162,12 @@ jobs:
     if: always() && needs.ci_status.result == 'success' && (needs.gate.result == 'success' || needs.gate.result == 'skipped')
     runs-on: ubuntu-latest
     steps:
-      - name: Create the tag on the CI-verified SHA
-        if: github.event_name == 'workflow_dispatch' && !inputs.dry_run
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ needs.ci_status.outputs.tag }}
-          SHA: ${{ needs.ci_status.outputs.sha }}
-        run: |
-          set -euo pipefail
-          # A failed-job rerun can reuse the tag on the same immutable SHA.
-          existing=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq ".[] | select(.ref == \"refs/tags/$TAG\") | .object.sha")
-          if [ -n "$existing" ]; then
-            [ "$existing" = "$SHA" ] || { echo '::error::Tag points at another SHA'; exit 1; }
-          else
-            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$SHA"
-          fi
       - name: Create one hidden release target
         if: needs.ci_status.outputs.publish == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: ${{ needs.ci_status.outputs.tag }}
+          SHA: ${{ needs.ci_status.outputs.sha }}
           REPO: ${{ github.repository }}
           MAC_SIGNED: ${{ secrets.MAC_CSC_LINK != '' }}
           WIN_SIGNED: ${{ secrets.WIN_CSC_LINK != '' }}
@@ -150,7 +191,7 @@ jobs:
             [ "$draft" = true ] || { echo "::error::Release is already public; refusing to overwrite it"; exit 1; }
             echo "Release $TAG already exists; reusing its draft for this rerun."
           else
-            gh release create "$TAG" --repo "$REPO" --draft --title "$TAG" --notes "Switchboard $TAG
+            gh release create "$TAG" --repo "$REPO" --draft --target "$SHA" --title "$TAG" --notes "Switchboard $TAG
 
           $mac_note
           $win_note"
@@ -193,15 +234,43 @@ jobs:
   # see no update yet.
   publish:
     name: Verify macOS assets and publish
-    needs: [ci_status, build_mac]
-    # Dry runs package without publishing, so there are no release assets to check.
-    if: always() && needs.ci_status.outputs.publish == 'true' && needs.build_mac.result == 'success'
+    needs: [ci_status, gate, ci_wait, build_mac]
+    # Dry runs package without publishing, so there are no release assets to
+    # check. Everything a user can see is behind this job, so this is where
+    # main CI has to have passed on the exact commit: `green` from the start,
+    # or the run `ci_wait` watched, or the `gate` suite for a tag whose commit
+    # CI never saw. All three skipped means no proof, so nothing publishes.
+    if: >-
+      always()
+      && needs.ci_status.outputs.publish == 'true'
+      && needs.build_mac.result == 'success'
+      && (needs.ci_status.outputs.green == 'true'
+          || needs.ci_wait.result == 'success'
+          || needs.gate.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ needs.ci_status.outputs.sha }}
+      # The tag is created here, not before the builds: it names a commit whose
+      # CI has passed and whose macOS assets are about to be verified. A draft
+      # release holds its tag name without the tag existing.
+      - name: Create the tag on the CI-verified SHA
+        if: github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.ci_status.outputs.tag }}
+          SHA: ${{ needs.ci_status.outputs.sha }}
+        run: |
+          set -euo pipefail
+          # A failed-job rerun can reuse the tag on the same immutable SHA.
+          existing=$(gh api "repos/$GITHUB_REPOSITORY/git/matching-refs/tags/$TAG" --jq ".[] | select(.ref == \"refs/tags/$TAG\") | .object.sha")
+          if [ -n "$existing" ]; then
+            [ "$existing" = "$SHA" ] || { echo '::error::Tag points at another SHA'; exit 1; }
+          else
+            gh api "repos/$GITHUB_REPOSITORY/git/refs" -f "ref=refs/tags/$TAG" -f "sha=$SHA"
+          fi
       - name: Assert the macOS assets and manifest
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
