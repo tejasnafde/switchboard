@@ -1,0 +1,203 @@
+/**
+ * The models that write a chat title, and the accounts they run on.
+ *
+ * A title is worth one small call and nothing more, so each runner starts a
+ * throwaway session, sends one prompt, takes the text and stops. Nothing it
+ * does touches the chat it is naming: no session of that chat, no tool, no
+ * file. Plan mode is used throughout, which denies every write tool, because
+ * the model is asked for words and nothing else.
+ */
+import { homedir } from 'node:os'
+import {
+  DEFAULT_TITLE_CLAUDE_MODEL,
+  DEFAULT_TITLE_CODEX_MODEL,
+  pickTitleAccount,
+  type TitleAccountRoom,
+} from '@shared/chat-titles'
+import type { RuntimeEvent } from '@shared/provider-events'
+import { listProviderInstances, getProviderInstanceFull } from '../db/provider-instances'
+import { createMainLogger } from '../logger'
+import { buildClaudeCliEnv, findClaudeBin } from '../provider/adapters/claude-adapter'
+import { CodexAdapter } from '../provider/adapters/codex-adapter'
+import { resolveInstanceEnv } from '../provider/instance-env'
+import { fetchInstanceUsage } from '../provider/usage'
+import type { TitleRunner } from './title-attempts'
+
+const log = createMainLogger('chat:title-runners')
+
+/** A 5-hour window, as the usage readings name it. */
+const SESSION_WINDOW = 'session'
+
+export interface TitleModelChoice {
+  /** `auto`, or a model id the owner picked in Settings. */
+  model: string
+}
+
+/**
+ * Who to ask, in order. The Claude account with the most 5-hour room comes
+ * first (`pickTitleAccount`), then a cheap Codex model on the Codex account
+ * Switchboard would start a chat with. An account that cannot be read is
+ * still offered: the call itself is the test, and a failure costs the seed
+ * title only.
+ */
+export async function titleRunners(choice: TitleModelChoice): Promise<TitleRunner[]> {
+  const runners: TitleRunner[] = []
+  const claudeId = await pickClaudeAccount()
+  if (claudeId !== null) {
+    runners.push(claudeRunner(claudeId, claudeTitleModel(choice.model)))
+  }
+  const codexId = enabledInstances('codex')[0]?.id
+  if (codexId !== undefined) runners.push(codexRunner(codexId, codexTitleModel(choice.model)))
+  return runners
+}
+
+function claudeTitleModel(chosen: string): string {
+  return chosen.startsWith('claude-') ? chosen : DEFAULT_TITLE_CLAUDE_MODEL
+}
+
+function codexTitleModel(chosen: string): string {
+  return chosen.startsWith('gpt-') ? chosen : DEFAULT_TITLE_CODEX_MODEL
+}
+
+function enabledInstances(agentType: 'claude-code' | 'codex'): Array<{ id: string }> {
+  return listProviderInstances().filter((row) => row.enabled && row.agentType === agentType)
+}
+
+async function pickClaudeAccount(): Promise<string | null> {
+  const instances = enabledInstances('claude-code')
+  if (instances.length === 0) return null
+  const rooms: TitleAccountRoom[] = await Promise.all(
+    instances.map(async (instance) => ({
+      instanceId: instance.id,
+      usedPercent: await sessionRoom(instance.id),
+    })),
+  )
+  return pickTitleAccount(rooms)
+}
+
+/**
+ * The account's 5-hour window, or null when nothing can say. Read in the
+ * background: nobody is at the Mac for this, so it answers from the cache and
+ * never spawns a CLI or reads past the keychain cache, which would be a
+ * password prompt for a title.
+ */
+async function sessionRoom(instanceId: string): Promise<number | null> {
+  try {
+    const usage = await fetchInstanceUsage(instanceId, { background: true })
+    if (usage.status !== 'ok') return null
+    return usage.windows.find((window) => window.kind === SESSION_WINDOW)?.usedPercent ?? null
+  } catch (err) {
+    log.debug(`usage for ${instanceId} is unreadable, so its room is unknown`, err)
+    return null
+  }
+}
+
+function claudeRunner(instanceId: string, model: string): TitleRunner {
+  return {
+    label: `${model} on ${instanceId}`,
+    run: async (prompt, timeoutMs) => {
+      const sdk = await import('@anthropic-ai/claude-agent-sdk')
+      const bin = findClaudeBin()
+      const instance = getProviderInstanceFull(instanceId)
+      const env = instance ? resolveInstanceEnv(instance) : buildClaudeCliEnv()
+      const query = sdk.query({
+        prompt,
+        options: {
+          cwd: homedir(),
+          env,
+          model,
+          // The model is asked for words. Plan mode denies every write tool,
+          // and an empty tool list leaves it nothing to call in the first place.
+          permissionMode: 'plan',
+          allowedTools: [],
+          ...(bin ? { pathToClaudeCodeExecutable: bin } : {}),
+        },
+      })
+      try {
+        return await withTimeout(readClaudeText(query), timeoutMs, 'claude title')
+      } finally {
+        query.close()
+      }
+    },
+  }
+}
+
+async function readClaudeText(query: AsyncIterable<unknown>): Promise<string> {
+  let text = ''
+  for await (const message of query) {
+    const record = message as { type?: string; result?: unknown; message?: { content?: unknown } }
+    if (record.type === 'assistant') text += claudeAssistantText(record.message?.content)
+    if (record.type === 'result') {
+      if (typeof record.result === 'string' && record.result.trim() !== '') return record.result
+      break
+    }
+  }
+  return text
+}
+
+function claudeAssistantText(content: unknown): string {
+  if (!Array.isArray(content)) return ''
+  return content
+    .map((block) => {
+      const part = block as { type?: string; text?: unknown }
+      return part.type === 'text' && typeof part.text === 'string' ? part.text : ''
+    })
+    .join('')
+}
+
+function codexRunner(instanceId: string, model: string): TitleRunner {
+  return {
+    label: `${model} on ${instanceId}`,
+    run: async (prompt, timeoutMs) => {
+      const instance = getProviderInstanceFull(instanceId)
+      const adapter = new CodexAdapter()
+      const threadId = `sb-title-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`
+      let text = ''
+      let done: (() => void) | undefined
+      const ended = new Promise<void>((resolve) => {
+        done = resolve
+      })
+      const onEvent = (event: RuntimeEvent): void => {
+        if (event.type === 'content' && event.streamKind === 'assistant') text += event.text
+        if (event.type === 'turn.completed' || event.type === 'error') done?.()
+      }
+      try {
+        await withTimeout(
+          adapter.startSession(
+            {
+              threadId,
+              provider: 'codex',
+              cwd: homedir(),
+              model,
+              runtimeMode: 'plan',
+              instanceId,
+              ...(instance ? { resolvedEnv: resolveInstanceEnv(instance), resolvedOauthDir: instance.oauthDir } : {}),
+            },
+            onEvent,
+          ),
+          timeoutMs,
+          'codex title session',
+        )
+        await adapter.sendTurn(threadId, prompt, 'plan')
+        await withTimeout(ended, timeoutMs, 'codex title')
+        return text
+      } finally {
+        await adapter.stopSession(threadId).catch((err: unknown) => {
+          log.debug('stopping the throwaway title session failed', err)
+        })
+      }
+    },
+  }
+}
+
+function withTimeout<T>(promise: Promise<T>, ms: number, what: string): Promise<T> {
+  let timer: NodeJS.Timeout | undefined
+  return Promise.race([
+    promise.finally(() => {
+      if (timer) clearTimeout(timer)
+    }),
+    new Promise<T>((_, reject) => {
+      timer = setTimeout(() => reject(new Error(`${what} timed out after ${ms} ms`)), ms)
+    }),
+  ])
+}

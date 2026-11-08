@@ -1,0 +1,107 @@
+/**
+ * Names a new chat from its first turn.
+ *
+ * The backend already seeds a title as it accepts that turn: the first words
+ * of the message. This replaces the seed with a short title a cheap model
+ * writes from the first message and the first reply, once that turn ends.
+ *
+ * Three rules hold it in place, and all three live in SQL (`db/conversations`):
+ * only a chat still on its seed is asked about, only one call is out per chat
+ * (its request id), and a rename always wins, because it clears that id and a
+ * result with no claim is dropped. A chat whose turn is older than this run is
+ * never touched: the chat has to have been seeded here, which only its own
+ * first turn does. So no old chat is ever renamed.
+ */
+import { randomUUID } from 'node:crypto'
+import { generateTitlesChoice, titlePrompt, TITLE_MODEL_AUTO } from '@shared/chat-titles'
+import { beginAutoTitle, cancelAutoTitle, finishAutoTitle } from '../db/conversations'
+import { createMainLogger } from '../logger'
+import { perfSpan } from '../perf'
+import { runTitleAttempts, type TitleRunner } from './title-attempts'
+
+const log = createMainLogger('chat:titler')
+
+/** One call gets this long to answer, and two more tries after the first. */
+export const TITLE_TIMEOUT_MS = 25_000
+export const TITLE_RETRIES = 2
+
+export interface ChatTitlerDeps {
+  /** The turn the title is written from. Null when the chat has no readable turn. */
+  firstTurn: (chatId: string) => { firstMessage: string; firstReply?: string } | null
+  /** Who to ask, in order. */
+  runners: (choice: { model: string }) => Promise<TitleRunner[]>
+  /** Settings > Chat & agents. */
+  settings: () => { enabled: boolean; model: string }
+  /** The chat's title changed: tell every client. */
+  broadcast: (chatId: string) => void
+  timeoutMs?: number
+  retries?: number
+  wait?: (ms: number) => Promise<void>
+}
+
+export class ChatTitler {
+  /** Chats this run seeded, so only a chat's own first turn starts a call. */
+  private readonly seeded = new Set<string>()
+  /** Calls in flight, so a second turn end cannot start a second call. */
+  private readonly running = new Set<string>()
+
+  constructor(private readonly deps: ChatTitlerDeps) {}
+
+  /** The backend has just written a chat's seed title: its first turn is this one. */
+  onChatSeeded(chatId: string): void {
+    this.seeded.add(chatId)
+  }
+
+  /** Nothing is owed to this chat any more (it was archived, or the app is closing). */
+  forget(chatId: string): void {
+    this.seeded.delete(chatId)
+  }
+
+  /** A turn ended. Names the chat when that turn was its first. */
+  onTurnEnded(chatId: string): void {
+    if (!this.seeded.delete(chatId) || this.running.has(chatId)) return
+    void this.name(chatId).catch((err: unknown) => {
+      // A title is a nicety: a failure here leaves the chat on its seed.
+      log.warn(`naming ${chatId} failed`, err)
+    })
+  }
+
+  private async name(chatId: string): Promise<void> {
+    const settings = this.deps.settings()
+    if (!generateTitlesChoice(String(settings.enabled))) return
+    const turn = this.deps.firstTurn(chatId)
+    if (!turn || turn.firstMessage.trim() === '') return
+
+    const requestId = randomUUID()
+    if (!beginAutoTitle(chatId, requestId)) return
+    this.running.add(chatId)
+    // The row reads as pending from here, so a client can show it as such.
+    this.deps.broadcast(chatId)
+    const span = perfSpan('chat.title', { chatId })
+    try {
+      const runners = await this.deps.runners({ model: settings.model || TITLE_MODEL_AUTO })
+      const result = await runTitleAttempts(runners, titlePrompt(turn), {
+        timeoutMs: this.deps.timeoutMs ?? TITLE_TIMEOUT_MS,
+        retries: this.deps.retries ?? TITLE_RETRIES,
+        ...(this.deps.wait ? { wait: this.deps.wait } : {}),
+        onProblem: (runner, attempt, err) => log.debug(`title try ${attempt} on ${runner} came to nothing`, err),
+      })
+      if (result === null) {
+        cancelAutoTitle(chatId, requestId)
+        log.info(`no model named ${chatId}; it keeps its seed title`)
+        span.end({ outcome: 'none' })
+        return
+      }
+      const applied = finishAutoTitle(chatId, requestId, result.title)
+      span.end({ outcome: applied ? 'named' : 'superseded', runner: result.runner, attempt: result.attempt })
+      if (!applied) log.info(`${chatId} was renamed while its title was being written; the rename stands`)
+    } catch (err) {
+      cancelAutoTitle(chatId, requestId)
+      span.end({ outcome: 'failed' })
+      throw err
+    } finally {
+      this.running.delete(chatId)
+      this.deps.broadcast(chatId)
+    }
+  }
+}

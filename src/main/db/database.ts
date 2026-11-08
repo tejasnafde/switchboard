@@ -654,6 +654,18 @@ export function migrate(db: Database.Database): void {
     'CREATE INDEX IF NOT EXISTS idx_conversations_snoozed ON conversations(snoozed_until) WHERE snoozed_at IS NOT NULL',
   )
 
+  // Where a chat's title came from, and the auto-title call that is out for it
+  // (`src/shared/chat-titles.ts`). A row written before these columns reads as
+  // `seed`, which is what its title is: the first words of its first message.
+  // Nothing retitles such a row, since only a chat's own first turn starts a
+  // call, so the default costs an old chat nothing.
+  for (const [name, type] of [
+    ['title_source', "TEXT NOT NULL DEFAULT 'seed'"],
+    ['title_request_id', 'TEXT'],
+  ]) {
+    if (!convCols.some((c) => c.name === name)) db.exec(`ALTER TABLE conversations ADD COLUMN ${name} ${type}`)
+  }
+
   db.exec(`
     CREATE TABLE IF NOT EXISTS machines (
       id          TEXT PRIMARY KEY,
