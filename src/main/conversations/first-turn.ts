@@ -25,7 +25,8 @@ export function firstTurnFromRows(rows: readonly FirstTurnRow[]): FirstTurn | nu
   if (index === -1) return null
   const firstReply = rows
     .slice(index + 1)
-    .find((row) => row.role === 'assistant' && typed(row.content))?.content.trim()
+    .find((row) => row.role === 'assistant' && typed(row.content))
+    ?.content.trim()
   return { firstMessage: rows[index].content.trim(), ...(firstReply ? { firstReply } : {}) }
 }
 

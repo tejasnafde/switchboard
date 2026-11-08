@@ -35,9 +35,7 @@ describe('broadcastConversationTitle', () => {
   it('names the chat, where the title came from, and whether one is being written', () => {
     const h = host()
     broadcastConversationTitle(h, CHAT)
-    expect(h.sent).toEqual([
-      { conversationId: CHAT, title: 'Fix the sync jitter', source: 'seed', pending: false },
-    ])
+    expect(h.sent).toEqual([{ conversationId: CHAT, title: 'Fix the sync jitter', source: 'seed', pending: false }])
 
     beginAutoTitle(CHAT, 'req-1')
     broadcastConversationTitle(h, CHAT)

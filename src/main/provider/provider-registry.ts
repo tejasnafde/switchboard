@@ -204,7 +204,12 @@ import { ChatTitler } from '../conversations/chat-titler'
 import { broadcastConversationTitle } from '../conversations/chat-title-broadcast'
 import { firstTurnFromRows } from '../conversations/first-turn'
 import { titleRunners } from '../conversations/title-runners'
-import { generateTitlesChoice, GENERATE_TITLES_SETTING, TITLE_MODEL_AUTO, TITLE_MODEL_SETTING } from '@shared/chat-titles'
+import {
+  generateTitlesChoice,
+  GENERATE_TITLES_SETTING,
+  TITLE_MODEL_AUTO,
+  TITLE_MODEL_SETTING,
+} from '@shared/chat-titles'
 import { HubSettler, isHubSettlePlan, remoteSettleRefusal, type HubSettleHost } from '../hub/hub-settle'
 import { buildVisualPreviewTool, VisualPreviewTurnCounter, visualPreviewRenderer } from '../mcp/visual-preview-tool'
 import { agentVisualPreviewEnabled, VISUAL_PREVIEW_INSTRUCTIONS } from '@shared/visual-preview'

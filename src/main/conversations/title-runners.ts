@@ -12,6 +12,7 @@ import {
   DEFAULT_TITLE_CLAUDE_MODEL,
   DEFAULT_TITLE_CODEX_MODEL,
   pickTitleAccount,
+  TITLE_MODEL_AUTO,
   type TitleAccountRoom,
 } from '@shared/chat-titles'
 import type { RuntimeEvent } from '@shared/provider-events'
@@ -34,29 +35,30 @@ export interface TitleModelChoice {
 }
 
 /**
- * Who to ask, in order. The Claude account with the most 5-hour room comes
- * first (`pickTitleAccount`), then a cheap Codex model on the Codex account
- * Switchboard would start a chat with. An account that cannot be read is
- * still offered: the call itself is the test, and a failure costs the seed
- * title only.
+ * Who to ask, in order.
+ *
+ * On `auto`: the Claude account with the most 5-hour room first
+ * (`pickTitleAccount`), then a cheap Codex model on the Codex account
+ * Switchboard would start a chat with. A model the owner picked in Settings is
+ * the only one asked, on the same account rule, so picking one is a decision
+ * and not a preference. An account whose usage cannot be read is still
+ * offered: the call itself is the test, and a failure costs the seed title
+ * only.
  */
 export async function titleRunners(choice: TitleModelChoice): Promise<TitleRunner[]> {
   const runners: TitleRunner[] = []
-  const claudeId = await pickClaudeAccount()
-  if (claudeId !== null) {
-    runners.push(claudeRunner(claudeId, claudeTitleModel(choice.model)))
+  const wantsCodex = choice.model.startsWith('gpt-')
+  if (!wantsCodex) {
+    const claudeId = await pickClaudeAccount()
+    const model = choice.model.startsWith('claude-') ? choice.model : DEFAULT_TITLE_CLAUDE_MODEL
+    if (claudeId !== null) runners.push(claudeRunner(claudeId, model))
   }
-  const codexId = enabledInstances('codex')[0]?.id
-  if (codexId !== undefined) runners.push(codexRunner(codexId, codexTitleModel(choice.model)))
+  if (wantsCodex || choice.model === TITLE_MODEL_AUTO) {
+    const codexId = enabledInstances('codex')[0]?.id
+    const model = wantsCodex ? choice.model : DEFAULT_TITLE_CODEX_MODEL
+    if (codexId !== undefined) runners.push(codexRunner(codexId, model))
+  }
   return runners
-}
-
-function claudeTitleModel(chosen: string): string {
-  return chosen.startsWith('claude-') ? chosen : DEFAULT_TITLE_CLAUDE_MODEL
-}
-
-function codexTitleModel(chosen: string): string {
-  return chosen.startsWith('gpt-') ? chosen : DEFAULT_TITLE_CODEX_MODEL
 }
 
 function enabledInstances(agentType: 'claude-code' | 'codex'): Array<{ id: string }> {

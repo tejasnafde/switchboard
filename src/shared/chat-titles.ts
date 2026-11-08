@@ -114,14 +114,19 @@ export function sanitizeModelTitle(raw: string): string | null {
     .replace(/^(?:title|chat title)\s*[:-]\s*/i, '')
     .replace(/\s+/g, ' ')
     .trim()
-  title = stripWrappingQuotes(title).replace(/[.\s]+$/, '').trim()
+  title = stripWrappingQuotes(title)
+    .replace(/[.\s]+$/, '')
+    .trim()
   if (title === '' || title.toLowerCase() === 'new conversation') return null
   if (!/[\p{L}\p{N}]/u.test(title)) return null
   return cutAtWord(title, TITLE_MAX_LENGTH)
 }
 
 function unwrapJson(raw: string): string {
-  const fenced = raw.replace(/^```[a-z]*\n?/i, '').replace(/```$/, '').trim()
+  const fenced = raw
+    .replace(/^```[a-z]*\n?/i, '')
+    .replace(/```$/, '')
+    .trim()
   if (!fenced.startsWith('{')) return fenced
   const parsed = jsonOrNull(fenced)
   if (parsed && typeof parsed === 'object' && typeof (parsed as { title?: unknown }).title === 'string') {
