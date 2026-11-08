@@ -424,16 +424,14 @@ class ThreadStoreReducerTest {
     }
 
     @Test
-    fun unknownAndMalformedEventsAppendVisibleRawNotices() {
+    fun aMalformedEventAppendsAVisibleRawNoticeAndAnUnknownOneDoesNot() {
         var state = reduce(ThreadStoreState(), ThreadAction.Activate("mac-a", 1))
         state = ingest(state, "mac-a", 1, 1, event("provider.future", "payload" to n(3)))
         state = ingest(state, "mac-a", 1, 2, event("content", "text" to s("bad")))
 
         val notices = state.thread("mac-a", "thread-1")!!.feed.filterIsInstance<FeedItem.RawNotice>()
-        assertEquals(2, notices.size)
-        assertEquals("provider.future", notices[0].eventType)
-        assertEquals(n(3), notices[0].raw.values["payload"])
-        assertTrue(notices[1].text.contains("Malformed content"))
+        assertEquals(1, notices.size)
+        assertTrue(notices.single().text.contains("Malformed content"))
     }
 
     @Test
@@ -753,12 +751,13 @@ class ThreadStoreReducerTest {
     fun replayedErrorAndNoticeEventsDoNotDuplicateFeedIds() {
         var state = reduce(ThreadStoreState(), ThreadAction.Activate("mac-a", 1))
         val failure = event("error", "message" to s("boom"), "turnId" to s("turn-1"))
-        val unknown = event("totally.new.event", "payload" to s("x"))
+        // Malformed, not unknown: an event this build does not know draws no row.
+        val malformed = event("content", "text" to s("bad"))
 
         state = ingest(state, "mac-a", 1, 1, failure)
         state = ingest(state, "mac-a", 1, 1, failure)
-        state = ingest(state, "mac-a", 1, 2, unknown)
-        state = ingest(state, "mac-a", 1, 2, unknown)
+        state = ingest(state, "mac-a", 1, 2, malformed)
+        state = ingest(state, "mac-a", 1, 2, malformed)
 
         val feed = state.thread("mac-a", "thread-1")!!.feed
         assertEquals(feed.size, feed.map { it.id }.toSet().size)
