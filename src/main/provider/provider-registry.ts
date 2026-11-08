@@ -6306,13 +6306,24 @@ export class ProviderRegistry implements PeerToolHost {
 
     this.host.handle(
       ProviderChannels.LIST_CATALOG,
-      async (req: { threadId?: string; agentType: string; instanceId?: string | null; remoteConfigDir?: string }) => {
+      async (req: {
+        threadId?: string
+        agentType: string
+        instanceId?: string | null
+        remoteConfigDir?: string
+        force?: boolean
+        cached?: boolean
+      }) => {
         if (!isAgentProvider(req?.agentType)) return []
         // The probe starts the real CLI with this machine's credentials, so the
         // demo adapter's recordings and screenshots would list whatever models
         // that account has. The demo has a fixed one instead.
         if (process.env.SB_DEMO_ADAPTER === '1') return demoCatalog(req.agentType)
-        return probeCatalog(req.agentType, req.instanceId, req.remoteConfigDir)
+        // `cached`: answer from what is already known and never start a CLI.
+        // Settings lists every account at once, and starting each one's agent
+        // to label a menu is exactly what the agent rules forbid.
+        if (req.cached === true) return peekCatalog(req.agentType, req.instanceId, req.remoteConfigDir) ?? []
+        return probeCatalog(req.agentType, req.instanceId, req.remoteConfigDir, { force: req.force === true })
       },
     )
 

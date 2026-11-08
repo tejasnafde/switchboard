@@ -15,6 +15,7 @@ import {
   type HubDepsMode,
   type HubWakeKind,
 } from './hub'
+import { coversFor } from './model-reconcile'
 import { modelsForAgent } from './models'
 import { peerMessageTooLarge } from './peer-messaging'
 import { isNetworkCloneUrl, isSafeCloneUrl } from './project-clone'
@@ -101,6 +102,12 @@ export interface HubDescribeFacts {
   runningSlotKeys: readonly string[]
   runningPerInstance: number
   minFreeGiB?: number
+  /**
+   * The model ids to list for an agent. The desktop passes what the agent
+   * itself last reported here (`knownModels`); without it the shipped
+   * fallback is listed.
+   */
+  modelsFor?: (agent: AgentType) => readonly string[]
 }
 
 /**
@@ -117,7 +124,7 @@ export function buildHubMachineDescription(f: HubDescribeFacts): HubMachineDescr
     agents.push({
       agent,
       accounts: accounts.map((i) => ({ instanceId: i.id, name: i.displayName })),
-      models: modelsForAgent(agent).map((m) => m.id),
+      models: [...(f.modelsFor?.(agent) ?? modelsForAgent(agent).map((m) => m.id))],
     })
     for (const i of accounts) {
       runSlots.push({
@@ -402,7 +409,9 @@ export function planRemoteTask(t: {
     return refuse(`${label} has no login on ${name}. Log in there first (claude, codex login, opencode auth login).`)
   const account = t.account ? agent.accounts.find((c) => c.instanceId === t.account) : agent.accounts[0]
   if (!account) return refuse(`${name} has no ${label} account ${t.account}. Call list_machines.`)
-  if (t.model && !agent.models.includes(t.model))
+  // The same covers rule the pickers use: a Claude catalog lists aliases, so
+  // an explicit id that `sonnet` stands for is a model that machine has.
+  if (t.model && !agent.models.some((id) => coversFor(t.agent)({ id, label: id, tier: 'balanced' }, t.model!)))
     return refuse(`${name} has no ${label} model ${t.model}. Call list_machines.`)
   if (t.location === 'project')
     return refuse('a child on another machine works in a worktree; location project is refused there.')

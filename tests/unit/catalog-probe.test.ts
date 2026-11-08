@@ -2,9 +2,11 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
+import { OPENCODE_MODELS } from '../../src/shared/models'
 
 const execFile = vi.fn()
 const resolveProviderInstance = vi.fn()
+const probeAcpCatalog = vi.fn()
 
 const dataDir = mkdtempSync(join(tmpdir(), 'sb-catalog-'))
 const cacheFile = join(dataDir, 'data', 'model-catalog.json')
@@ -41,6 +43,12 @@ vi.mock('../../src/main/provider/adapters/opencode/env', () => ({
 }))
 vi.mock('../../src/main/provider/adapters/opencode/version', () => ({ assertSupportedOpencode: async () => {} }))
 vi.mock('../../src/main/provider/instance-env', () => ({ resolveInstanceEnv: () => ({}) }))
+vi.mock('../../src/main/provider/adapters/acp/agents', () => ({
+  genericAcpLaunchConfig: (agent: string) => ({ provider: agent }),
+}))
+vi.mock('../../src/main/provider/adapters/acp/acp-catalog', () => ({
+  probeAcpCatalog: (...args: unknown[]) => probeAcpCatalog(...args),
+}))
 const codexEnvs: Array<Record<string, string>> = []
 vi.mock('../../src/main/provider/usage/codex-usage', () => ({
   CodexProbeSession: class {
@@ -55,7 +63,8 @@ vi.mock('../../src/main/provider/usage/codex-usage', () => ({
   },
 }))
 
-const { probeCatalog, peekCatalog, invalidateCatalog } = await import('../../src/main/provider/catalog-probe')
+const { probeCatalog, peekCatalog, invalidateCatalog, knownModels } =
+  await import('../../src/main/provider/catalog-probe')
 
 function answer(stdout: string) {
   execFile.mockImplementationOnce(
@@ -67,6 +76,7 @@ afterAll(() => rmSync(dataDir, { recursive: true, force: true }))
 
 beforeEach(() => {
   execFile.mockReset()
+  probeAcpCatalog.mockReset()
   resolveProviderInstance.mockReset()
   resolveProviderInstance.mockReturnValue({ id: 'opencode-default', env: {} })
   invalidateCatalog()
@@ -160,11 +170,67 @@ describe('probeCatalog', () => {
     fresh.invalidateCatalog()
   })
 
+  it('asks a generic ACP agent for its models with the account it runs as', async () => {
+    resolveProviderInstance.mockReturnValue({ id: 'gemini-work', env: { GEMINI_API_KEY: 'k' } })
+    probeAcpCatalog.mockResolvedValue([{ id: 'gemini-3.1-pro', label: 'Gemini 3.1 Pro', tier: 'max' }])
+    expect((await probeCatalog('gemini', 'gemini-work')).map((m) => m.id)).toEqual(['gemini-3.1-pro'])
+    expect(probeAcpCatalog.mock.calls[0][0]).toEqual({ provider: 'gemini' })
+    expect(probeAcpCatalog.mock.calls[0][1]).toMatchObject({
+      instanceId: 'gemini-work',
+      overlay: { GEMINI_API_KEY: 'k' },
+    })
+  })
+
+  it('leaves a generic ACP agent on its shipped list when the probe fails', async () => {
+    resolveProviderInstance.mockReturnValue({ id: 'cline-default', env: {} })
+    probeAcpCatalog.mockRejectedValue(new Error('Cline not found'))
+    expect(await probeCatalog('cline', 'cline-default')).toEqual([])
+  })
+
+  it('force asks the agent again instead of answering from a fresh cache', async () => {
+    answer('google/one\n')
+    await probeCatalog('opencode', undefined)
+    answer('google/two\n')
+    expect((await probeCatalog('opencode', undefined, undefined, { force: true })).map((m) => m.id)).toEqual([
+      'google/two',
+    ])
+    expect(execFile).toHaveBeenCalledTimes(2)
+  })
+
   it('invalidateCatalog forgets the disk cache too', async () => {
     answer('google/gemini-2.5-flash\n')
     await probeCatalog('opencode', undefined)
     expect(existsSync(cacheFile)).toBe(true)
     invalidateCatalog()
     expect(existsSync(cacheFile)).toBe(false)
+  })
+})
+
+describe('knownModels', () => {
+  it('answers the shipped list, and never starts an agent, with nothing cached', () => {
+    expect(knownModels('opencode').map((m) => m.id)).toEqual(OPENCODE_MODELS.map((m) => m.id))
+    expect(execFile).not.toHaveBeenCalled()
+    expect(probeAcpCatalog).not.toHaveBeenCalled()
+  })
+
+  it('answers what the agent last reported, however old that read is', async () => {
+    answer('google/one\n')
+    await probeCatalog('opencode', undefined)
+    expect(knownModels('opencode').map((m) => m.id)).toEqual(['google/one'])
+    expect(execFile).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the last catalog when a forced refresh fails, and drops it when the agent lists none', async () => {
+    answer('google/one\n')
+    await probeCatalog('opencode', undefined)
+    execFile.mockImplementationOnce((_b: string, _a: string[], _o: unknown, cb: (e: Error | null) => void) =>
+      cb(new Error('opencode is busy')),
+    )
+    expect(await probeCatalog('opencode', undefined, undefined, { force: true })).toEqual([])
+    expect(knownModels('opencode').map((m) => m.id)).toEqual(['google/one'])
+
+    answer('')
+    expect(await probeCatalog('opencode', undefined, undefined, { force: true })).toEqual([])
+    expect(knownModels('opencode').map((m) => m.id)).toEqual(OPENCODE_MODELS.map((m) => m.id))
   })
 })

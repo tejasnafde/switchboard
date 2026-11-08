@@ -14,10 +14,22 @@ class NewSessionDecisionsTest {
             NewSessionDecisions.providers.map { it.kind },
         )
         assertEquals(
-            listOf("claude-fable-5", "claude-opus-5", "claude-opus-4-8", "claude-opus-4-7", "claude-sonnet-5", "claude-sonnet-4-6", "claude-haiku-4-5"),
+            listOf(
+                "claude-fable-5-1",
+                "claude-fable-5",
+                "claude-opus-5-5",
+                "claude-opus-5",
+                "claude-opus-4-8",
+                "claude-opus-4-7",
+                "claude-sonnet-5-5",
+                "claude-sonnet-5",
+                "claude-sonnet-4-6",
+                "claude-haiku-5-5",
+                "claude-haiku-4-5",
+            ),
             NewSessionDecisions.models(ProviderKind.Claude).map { it.id },
         )
-        assertEquals("gpt-5.6-sol", NewSessionDecisions.models(ProviderKind.Codex).first().id)
+        assertEquals("gpt-6.1-sol", NewSessionDecisions.models(ProviderKind.Codex).first().id)
         assertEquals("nvidia-nim/z-ai/glm-5.1", NewSessionDecisions.models(ProviderKind.OpenCode).first().id)
     }
 

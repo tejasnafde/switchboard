@@ -282,16 +282,19 @@ describe('start_chat', () => {
     expect(err(await start({ agent: 'gemini' }))).toMatchObject({ code: 'agent_unavailable' })
     const model = err(await start({ agent: 'codex', model: 'gpt-0' }))
     expect(model.code).toBe('agent_unavailable')
-    expect(model.model_choices).toContain('gpt-5.5')
+    expect(model.model_choices).toContain('gpt-6.1-terra')
     expect(host.starts).toHaveLength(0)
-    expect(ok(await start({ agent: 'codex', model: 'gpt-5.5' }))).toMatchObject({ agent: 'codex', model: 'gpt-5.5' })
+    expect(ok(await start({ agent: 'codex', model: 'gpt-6.1-terra' }))).toMatchObject({
+      agent: 'codex',
+      model: 'gpt-6.1-terra',
+    })
   })
 
   it('does not use a policy default model made for another agent', async () => {
     const [policy] = listBridgeProjectPolicies()
-    saveBridgeProjectPolicy({ ...policy, default_model: 'gpt-5.5' })
+    saveBridgeProjectPolicy({ ...policy, default_model: 'gpt-6.1-terra' })
     expect(ok(await start()).model).toBeNull()
-    expect(ok(await start({ agent: 'codex' })).model).toBe('gpt-5.5')
+    expect(ok(await start({ agent: 'codex' })).model).toBe('gpt-6.1-terra')
   })
 
   it('checks the flag and the allowlist again after the start awaited', async () => {

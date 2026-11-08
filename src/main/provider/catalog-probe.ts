@@ -13,12 +13,12 @@
  * starting every provider's CLI (over a second each). An entry older than the
  * hour is still answered, and a probe refreshes it behind the reply.
  */
-import { isGenericAcpAgent } from '@shared/acp-agents'
+import { isGenericAcpAgent, type GenericAcpAgent } from '@shared/acp-agents'
 import { execFile } from 'child_process'
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs'
 import { homedir } from 'os'
 import { dirname, join } from 'path'
-import { formatOpencodeModelLabel, inferModelTier, type ModelOption } from '@shared/models'
+import { formatOpencodeModelLabel, inferModelTier, modelsForAgent, type ModelOption } from '@shared/models'
 import type { AgentProvider } from '@shared/types'
 import { resolveProviderInstance } from '../db/provider-instances'
 import { createMainLogger } from '../logger'
@@ -28,6 +28,8 @@ import { buildCodexCliEnv, findCodexPath, parseCodexModels } from './adapters/co
 import { buildOpencodeEnv, findOpencodePath } from './adapters/opencode/env'
 import { assertSupportedOpencode } from './adapters/opencode/version'
 import { opencodeModelsArgs } from './adapters/opencode/cli-args'
+import { genericAcpLaunchConfig } from './adapters/acp/agents'
+import { probeAcpCatalog } from './adapters/acp/acp-catalog'
 import { applyCredentialHome } from './credential-home'
 import { applyEnvOverlay } from './env-overlay'
 import { resolveInstanceEnv } from './instance-env'
@@ -39,6 +41,12 @@ const log = createMainLogger('provider:catalog-probe')
 
 const TTL_MS = 60 * 60_000
 const PROBE_TIMEOUT_MS = 20_000
+/**
+ * An ACP agent is probed by starting it and opening one session, which on a
+ * first run can mean a node or uv cold start, so it gets longer than the
+ * one-request probes.
+ */
+const ACP_PROBE_TIMEOUT_MS = 45_000
 
 type CacheEntry = { models: ModelOption[]; at: number }
 let cache: Map<string, CacheEntry> | null = null
@@ -155,10 +163,27 @@ async function probeOpencode(instanceEnv: Record<string, string>): Promise<Model
   })
 }
 
+/**
+ * A generic ACP agent names its models only in a `session/new` reply, so the
+ * probe opens one session with the account's own launch config and
+ * credentials and reads the catalog out of it.
+ */
+async function probeGenericAcp(agentType: GenericAcpAgent, target: ProbeTarget): Promise<ModelOption[]> {
+  const overlay: Record<string, string> = {}
+  applyEnvOverlay(overlay, target.instanceEnv)
+  return probeAcpCatalog(genericAcpLaunchConfig(agentType), {
+    instanceId: target.instanceId,
+    overlay,
+    timeoutMs: ACP_PROBE_TIMEOUT_MS,
+  })
+}
+
 interface ProbeTarget {
   key: string
   env: Record<string, string>
   instanceEnv: Record<string, string>
+  /** The account the probe runs as, null when the agent has no row here. */
+  instanceId: string | null
 }
 
 /**
@@ -175,7 +200,7 @@ function probeTarget(
     const dir = remoteProviderConfigDir(agentType, remoteConfigDir)
     const env = agentType === 'claude-code' ? buildClaudeCliEnv() : buildCodexCliEnv()
     applyCredentialHome(env, agentType, dir)
-    return { key: `${agentType}:dir:${dir}`, env, instanceEnv: {} }
+    return { key: `${agentType}:dir:${dir}`, env, instanceEnv: {}, instanceId: null }
   }
   let instance: ReturnType<typeof resolveProviderInstance> = null
   try {
@@ -191,7 +216,12 @@ function probeTarget(
       : agentType === 'claude-code'
         ? buildClaudeCliEnv()
         : { ...(process.env as Record<string, string>) }
-  return { key: `${agentType}:${instance?.id ?? 'default'}`, env, instanceEnv: instance?.env ?? {} }
+  return {
+    key: `${agentType}:${instance?.id ?? 'default'}`,
+    env,
+    instanceEnv: instance?.env ?? {},
+    instanceId: instance?.id ?? null,
+  }
 }
 
 /** A cached catalog if one is fresh; never spawns. Seeds a session's first turn. */
@@ -212,16 +242,21 @@ export function peekCatalog(
 /**
  * Live catalog for an instance, or [] when it cannot be probed (no binary,
  * signed out). A stale cached catalog is answered at once while a probe
- * refreshes it.
+ * refreshes it. `force` is the picker's Refresh: it ignores the cached
+ * answer and waits for the agent itself, so a model added minutes ago shows
+ * up without waiting out the hour.
  */
 export function probeCatalog(
   agentType: AgentProvider,
   instanceId?: string | null,
   remoteConfigDir?: string,
+  opts?: { force?: boolean },
 ): Promise<ModelOption[]> {
   const target = probeTarget(agentType, instanceId, remoteConfigDir)
   const key = target.key
-  const hit = loadedCache().get(key)
+  // A probe already running IS a live read, so a forced refresh joins it
+  // rather than starting the agent a second time.
+  const hit = opts?.force ? undefined : loadedCache().get(key)
   if (hit && Date.now() - hit.at < TTL_MS) return Promise.resolve(hit.models)
   const running = inFlight.get(key)
   if (running) return hit ? Promise.resolve(hit.models) : running
@@ -229,23 +264,25 @@ export function probeCatalog(
   const started = generation
   const task = (async () => {
     try {
-      // A generic ACP agent lists its models only inside a session, so
-      // there is nothing to probe ahead of one.
       const models =
         agentType === 'claude-code'
           ? await probeClaude(target.env)
           : agentType === 'codex'
             ? await probeCodex(target.env)
             : isGenericAcpAgent(agentType)
-              ? []
+              ? await probeGenericAcp(agentType, target)
               : await probeOpencode(target.instanceEnv)
       // An empty answer is not cached, so the next ask retries, and it drops
       // a stale entry (signed out, CLI removed).
       if (started === generation) storeProbe(key, models)
       return models
     } catch (err) {
+      // A probe that THREW proves nothing about the account's models (the
+      // CLI was busy, the machine was offline), so the last catalog it did
+      // report is kept. Only an agent that answered with no models at all
+      // drops it. Without that, one Refresh at a bad moment dropped the
+      // bridge and the hub back to the shipped list.
       log.warn(`catalog probe failed for ${key}: ${err instanceof Error ? err.message : String(err)}`)
-      if (started === generation) storeProbe(key, [])
       return []
     } finally {
       if (started === generation) inFlight.delete(key)
@@ -253,6 +290,34 @@ export function probeCatalog(
   })()
   inFlight.set(key, task)
   return hit ? Promise.resolve(hit.models) : task
+}
+
+/**
+ * The models to offer where nothing may block and there is no chat (the
+ * bridge's agent list, a hub machine description): the last catalog this
+ * machine read, however old, else the shipped fallback.
+ *
+ * It never starts an agent. These callers answer a tool call, and a cold
+ * cache would make them wait on several CLIs booting. Every picker that
+ * opens (`LIST_CATALOG`) fills the same cache, so the answer here follows
+ * the live list by one read.
+ *
+ * A caller that refuses a model against this list follows the agent by one
+ * read, never more: the first picker or phone that asks makes it live.
+ */
+export function knownModels(
+  agentType: AgentProvider,
+  instanceId?: string | null,
+  remoteConfigDir?: string,
+): ModelOption[] {
+  let cached: CacheEntry | undefined
+  try {
+    cached = loadedCache().get(probeTarget(agentType, instanceId, remoteConfigDir).key)
+  } catch (err) {
+    log.warn('catalog lookup failed, answering the shipped list', err)
+    return modelsForAgent(agentType)
+  }
+  return cached && cached.models.length > 0 ? cached.models : modelsForAgent(agentType)
 }
 
 /** Forget every cached catalog, e.g. after an instance's credentials change. */

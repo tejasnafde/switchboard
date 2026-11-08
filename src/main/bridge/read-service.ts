@@ -25,7 +25,7 @@ import {
   type BridgeError,
   type BridgeEvidence,
 } from '@shared/bridge'
-import { modelsForAgent } from '@shared/models'
+import { knownModels } from '../provider/catalog-probe'
 import { MESSAGE_SEARCH_LIMIT, SNIPPET_MARK_CLOSE, SNIPPET_MARK_OPEN } from '@shared/message-search'
 import type { PendingBlockingEvent } from '@shared/pending-requests'
 import type { ProviderSessionStatus, RuntimeEvent } from '@shared/provider-events'
@@ -443,7 +443,7 @@ export class BridgeReadService {
           agent,
           label: agentLabel(agent),
           available: canStart,
-          models: modelsForAgent(agent).map((m) => ({ id: m.id, name: m.label })),
+          models: knownModels(agent).map((m) => ({ id: m.id, name: m.label })),
           accounts,
           would_pick: chooseBridgeAccount(accounts),
         }

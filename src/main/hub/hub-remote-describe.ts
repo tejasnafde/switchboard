@@ -15,6 +15,7 @@ import { arch, homedir, platform } from 'node:os'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { HubRemoteChannels } from '@shared/ipc-channels'
+import { knownModels } from '../provider/catalog-probe'
 import {
   buildHubMachineDescription,
   HUB_DESCRIBE_MAX_PROJECTS,
@@ -88,6 +89,7 @@ export async function describeThisMachine(deps: HubDescribeDeps): Promise<HubMac
     openChildren: listOpenHubChildren().length,
     runningSlotKeys: deps.runningSlotKeys(),
     runningPerInstance: settings.runningPerInstance,
+    modelsFor: (agent) => knownModels(agent).map((m) => m.id),
     minFreeGiB: settings.minFreeGiB,
   })
   span.end({ agents: description.agents.length, projects: description.projects.length })

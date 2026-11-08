@@ -42,11 +42,11 @@ describe('searchModels', () => {
   })
 
   it('keeps the catalog order between equal scores', () => {
-    expect(ids('sonnet')).toEqual(['claude-sonnet-5', 'claude-sonnet-4-6'])
+    expect(ids('sonnet')).toEqual(['claude-sonnet-5-5', 'claude-sonnet-5', 'claude-sonnet-4-6'])
   })
 
   it('finds a model by a word of its id', () => {
-    expect(ids('flash', OPENCODE_MODELS)[0]).toBe('google/gemini-2.5-flash')
+    expect(ids('flash', OPENCODE_MODELS)[0]).toBe('google/gemini-3.8-flash')
   })
 
   it('returns nothing when no model matches', () => {

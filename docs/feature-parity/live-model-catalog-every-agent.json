@@ -1,0 +1,77 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "live-model-catalog-every-agent",
+  "summary": "Every agent's model list is read from the agent itself, not from a list compiled at release time. The pre-session probe (provider:list-catalog) now covers the generic ACP agents too - Gemini CLI, Mistral Vibe, Cline, GitHub Copilot CLI and a local ACP command - by opening one session/new with the account's own launch config and reading the catalog it reports, next to Claude's supportedModels(), Codex's model/list and `opencode models`. The model picker and Settings > Accounts gained a Refresh that asks the agent again past the hour-long cache (a probe that fails keeps the last catalog instead of dropping the surfaces back to the shipped list); Settings > Accounts, the Add agent dialog, the bridge list_agents tool, agent chat starts and a hub machine description all read the same answer, so no surface shows a different list. Settings reads the catalog with `cached: true`, which answers from what the backend already knows and starts no CLI for a page that lists every account; opening an account's model menu is what asks its agent. A saved default model the agent no longer lists is kept and labelled \"(not offered now)\" instead of being swapped. The shipped fallback catalogs were re-read from the installed CLIs on 2026-11-08 (Codex gpt-6.1-sol/gpt-6-astra/gpt-6.1-terra/gpt-6-sol/gpt-6-luna, Claude's 5.5 and Fable 5.1 ids, current OpenCode Gemini ids); older ids stay listed so a chat pinned to one is never unpinned.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/hooks/useModelCatalog.ts",
+        "src/renderer/components/chat/UnifiedProviderPicker.tsx",
+        "src/renderer/components/chat/ChatInput.tsx",
+        "src/renderer/components/settings/AccountsPanel.tsx",
+        "src/renderer/components/settings/AddAgentDialog.tsx"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/screens/NewSessionScreen.tsx",
+        "apps/mobile/src/lib/api.ts",
+        "src/shared/models.ts"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/remote/NewSessionDecisions.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/domain/remote/NewSessionDecisionsTest.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/domain/remote/NewSessionDecisionsCatalogFixtureTest.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/adapters/acp/acp-catalog.ts",
+        "src/main/provider/catalog-probe.ts",
+        "src/main/provider/provider-registry.ts",
+        "src/main/bridge/read-service.ts",
+        "src/main/bridge/delivery-service.ts",
+        "src/main/hub/hub-remote-describe.ts",
+        "src/shared/hub-remote.ts",
+        "src/preload/index.ts",
+        "tests/unit/acp-catalog.test.ts",
+        "tests/unit/acp-catalog-probe.test.ts",
+        "tests/unit/catalog-probe.test.ts",
+        "tests/unit/model-catalog-live-shapes.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No stored shape changes. The backend cache file <userData>/data/model-catalog.json keeps its format, a Refresh only writes a newer entry into it, and a saved default model id is never rewritten."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "src/preload/index.ts",
+        "src/main/provider/provider-registry.ts"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "npx vitest run tests/unit/acp-catalog.test.ts tests/unit/acp-catalog-probe.test.ts tests/unit/catalog-probe.test.ts tests/unit/model-catalog-live-shapes.test.ts tests/unit/model-catalog-fixture.test.ts --maxWorkers=2",
+      "npm run typecheck",
+      "npx vitest run --maxWorkers=2",
+      "npm run validate:feature-parity -- --base origin/main",
+      "Android: the CI Gradle jobs run NewSessionDecisionsTest and NewSessionDecisionsCatalogFixtureTest against the regenerated tests/fixtures/model-catalog.json."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "The ACP probe against a real agent binary: none of gemini, vibe-acp, cline or copilot is installed on this machine, so the spawn half (initialize + session/new + kill) was not run live. Its parsing half is unit-tested against recorded session/new replies in both shapes, and it reuses the launch configs the chat adapter already spawns with.",
+      "The phones have no Refresh button of their own. They re-ask provider:list-catalog each time the New Session screen opens, and the backend cache a desktop Refresh replaces is the same one they read, so a refresh on the desktop reaches them on their next open.",
+      "An older backend without the `force` field: it ignores the unknown field and answers from its cache, so Refresh degrades to a normal read."
+    ]
+  }
+}

@@ -1,10 +1,22 @@
 {
   "claude-code": [
     {
+      "id": "claude-fable-5-1",
+      "label": "Claude Fable 5.1",
+      "tier": "max",
+      "short": "Fable 5.1"
+    },
+    {
       "id": "claude-fable-5",
       "label": "Claude Fable 5",
       "tier": "max",
       "short": "Fable 5"
+    },
+    {
+      "id": "claude-opus-5-5",
+      "label": "Claude Opus 5.5",
+      "tier": "max",
+      "short": "Opus 5.5"
     },
     {
       "id": "claude-opus-5",
@@ -25,6 +37,12 @@
       "short": "Opus 4.7"
     },
     {
+      "id": "claude-sonnet-5-5",
+      "label": "Claude Sonnet 5.5",
+      "tier": "balanced",
+      "short": "Sonnet 5.5"
+    },
+    {
       "id": "claude-sonnet-5",
       "label": "Claude Sonnet 5",
       "tier": "balanced",
@@ -37,6 +55,12 @@
       "short": "Sonnet 4.6"
     },
     {
+      "id": "claude-haiku-5-5",
+      "label": "Claude Haiku 5.5",
+      "tier": "fast",
+      "short": "Haiku 5.5"
+    },
+    {
       "id": "claude-haiku-4-5",
       "label": "Claude Haiku 4.5",
       "tier": "fast",
@@ -44,6 +68,36 @@
     }
   ],
   "codex": [
+    {
+      "id": "gpt-6.1-sol",
+      "label": "GPT-6.1-Sol",
+      "tier": "max",
+      "short": "GPT-6.1-Sol"
+    },
+    {
+      "id": "gpt-6-astra",
+      "label": "GPT-6-Astra",
+      "tier": "max",
+      "short": "GPT-6-Astra"
+    },
+    {
+      "id": "gpt-6.1-terra",
+      "label": "GPT-6.1 Terra",
+      "tier": "balanced",
+      "short": "GPT-6.1 Terra"
+    },
+    {
+      "id": "gpt-6-sol",
+      "label": "GPT-6-Sol",
+      "tier": "max",
+      "short": "GPT-6-Sol"
+    },
+    {
+      "id": "gpt-6-luna",
+      "label": "GPT-6-Luna",
+      "tier": "fast",
+      "short": "GPT-6-Luna"
+    },
     {
       "id": "gpt-5.6-sol",
       "label": "GPT-5.6-Sol",
@@ -61,30 +115,6 @@
       "label": "GPT-5.6-Luna",
       "tier": "fast",
       "short": "GPT-5.6-Luna"
-    },
-    {
-      "id": "gpt-5.5",
-      "label": "GPT-5.5",
-      "tier": "balanced",
-      "short": "GPT-5.5"
-    },
-    {
-      "id": "gpt-5.4",
-      "label": "GPT-5.4",
-      "tier": "balanced",
-      "short": "GPT-5.4"
-    },
-    {
-      "id": "gpt-5.4-mini",
-      "label": "GPT-5.4-Mini",
-      "tier": "fast",
-      "short": "GPT-5.4-Mini"
-    },
-    {
-      "id": "gpt-5.2",
-      "label": "GPT-5.2",
-      "tier": "balanced",
-      "short": "GPT-5.2"
     }
   ],
   "opencode": [
@@ -113,40 +143,40 @@
       "short": "DeepSeek V3.2 (NVIDIA, free)"
     },
     {
-      "id": "google/gemini-2.5-pro",
-      "label": "Gemini 2.5 Pro",
+      "id": "google/gemini-4-argon",
+      "label": "Gemini 4 Argon",
+      "tier": "balanced",
+      "short": "Gemini 4 Argon"
+    },
+    {
+      "id": "google/gemini-3.1-pro-preview",
+      "label": "Gemini 3.1 Pro (preview)",
       "tier": "max",
-      "short": "Gemini 2.5 Pro"
+      "short": "Gemini 3.1 Pro (preview)"
     },
     {
-      "id": "google/gemini-2.5-flash",
-      "label": "Gemini 2.5 Flash",
-      "tier": "balanced",
-      "short": "Gemini 2.5 Flash"
-    },
-    {
-      "id": "google/gemini-2.0-flash-exp",
-      "label": "Gemini 2.0 Flash (exp)",
+      "id": "google/gemini-3.8-flash",
+      "label": "Gemini 3.8 Flash",
       "tier": "fast",
-      "short": "Gemini 2.0 Flash (exp)"
+      "short": "Gemini 3.8 Flash"
     },
     {
-      "id": "google/gemini-2.0-flash-thinking-exp",
-      "label": "Gemini 2.0 Flash Thinking",
-      "tier": "balanced",
-      "short": "Gemini 2.0 Flash Thinking"
-    },
-    {
-      "id": "google/gemini-1.5-pro",
-      "label": "Gemini 1.5 Pro",
-      "tier": "balanced",
-      "short": "Gemini 1.5 Pro"
-    },
-    {
-      "id": "google/gemini-1.5-flash",
-      "label": "Gemini 1.5 Flash",
+      "id": "google/gemini-3.5-flash",
+      "label": "Gemini 3.5 Flash",
       "tier": "fast",
-      "short": "Gemini 1.5 Flash"
+      "short": "Gemini 3.5 Flash"
+    },
+    {
+      "id": "google/gemini-pro-latest",
+      "label": "Gemini Pro (latest)",
+      "tier": "max",
+      "short": "Gemini Pro (latest)"
+    },
+    {
+      "id": "google/gemini-flash-latest",
+      "label": "Gemini Flash (latest)",
+      "tier": "fast",
+      "short": "Gemini Flash (latest)"
     }
   ]
 }

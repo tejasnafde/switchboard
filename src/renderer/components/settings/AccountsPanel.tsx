@@ -26,7 +26,9 @@ import {
   defaultModelSettingKey,
   SETTING_DEFAULT_INSTANCE_ID,
 } from '@shared/session-defaults'
-import { defaultModelFor, modelsForAgent } from '@shared/models'
+import { defaultModelFor } from '@shared/models'
+import { coversFor } from '@shared/model-reconcile'
+import { useModelCatalog, type ModelCatalog } from '../../hooks/useModelCatalog'
 import { useProviderInstanceStore } from '../../stores/provider-instance-store'
 import type { ProviderInstanceUpsertInput } from '../../../preload'
 import { credentialHomeDisplay, defaultAuthModeForNewInstance } from '../../shared/provider-instance-display'
@@ -377,7 +379,17 @@ function AccountCard({
   }
 
   const home = credentialHomeDisplay(instance.effectiveOauthDir, instance.effectiveOauthDirSource)
-  const modelLabel = modelsForAgent(instance.agentType).find((m) => m.id === model)?.label ?? model
+  // The card only labels a model, so it reads what the backend already knows
+  // and starts nothing; opening the model menu is what asks the agent.
+  const [browsedModels, setBrowsedModels] = useState(false)
+  const catalog = useModelCatalog(instance.agentType, instance.id, browsedModels ? 'probe' : 'cached')
+  // "Covers", not "equals": a live Claude catalog lists aliases, so the row
+  // that stands for the saved id is the one to label it and tick.
+  const covering = model ? catalog.models.find((m) => coversFor(instance.agentType)(m, model)) : undefined
+  // A saved model the agent no longer lists is kept and named, never swapped
+  // behind the user's back; the menu is where they choose another.
+  const offered = !catalog.live || !model || covering !== undefined
+  const modelLabel = `${covering?.label ?? model}${offered ? '' : ' (not offered now)'}`
   const signedOut = usage?.status === 'unauthenticated'
   const failed = needsAttention(usage) && !signedOut
   const windows = usage?.status === 'ok' ? usage.windows : []
@@ -456,6 +468,9 @@ function AccountCard({
           model={model}
           onSetDefault={onSetDefault}
           onSetModel={onSetModel}
+          catalog={catalog}
+          coveringModelId={covering?.id}
+          onBrowseModels={() => setBrowsedModels(true)}
           onEdit={onEdit}
           onTest={() => void handleTest()}
           onRefresh={() => void loadUsage(instance.id, { force: true })}
@@ -570,6 +585,9 @@ function AccountMenu({
   instance,
   starred,
   model,
+  catalog,
+  coveringModelId,
+  onBrowseModels,
   onSetDefault,
   onSetModel,
   onEdit,
@@ -581,6 +599,11 @@ function AccountMenu({
   instance: ProviderInstance
   starred: boolean
   model: string
+  catalog: ModelCatalog
+  /** The catalog row that stands for the saved model, when one does. */
+  coveringModelId: string | undefined
+  /** The user opened the model list: from here on it is worth asking the agent. */
+  onBrowseModels: () => void
   onSetDefault: () => void
   onSetModel: (id: string) => void
   onEdit: () => void
@@ -623,18 +646,26 @@ function AccountMenu({
             >
               ‹ Default model for new {agentLabel(instance.agentType)} chats
             </button>
-            {modelsForAgent(instance.agentType).map((m) => (
+            {catalog.models.map((m) => (
               <button
                 key={m.id}
                 type="button"
                 className={menuItemClass}
-                aria-pressed={m.id === model}
+                aria-pressed={m.id === coveringModelId}
                 onClick={pick(() => onSetModel(m.id))}
               >
                 {m.label}
-                {m.id === model && <span aria-hidden="true">✓</span>}
+                {m.id === coveringModelId && <span aria-hidden="true">✓</span>}
               </button>
             ))}
+            <button
+              type="button"
+              className={cn(menuItemClass, 'text-[var(--text-secondary)]')}
+              disabled={catalog.loading}
+              onClick={() => catalog.refresh()}
+            >
+              {catalog.loading ? 'Asking the agent…' : 'Refresh model list'}
+            </button>
           </>
         ) : (
           <>
@@ -643,7 +674,14 @@ function AccountMenu({
                 Set as default
               </button>
             )}
-            <button type="button" className={menuItemClass} onClick={() => setModels(true)}>
+            <button
+              type="button"
+              className={menuItemClass}
+              onClick={() => {
+                setModels(true)
+                onBrowseModels()
+              }}
+            >
               Default model <span aria-hidden="true">›</span>
             </button>
             <button type="button" className={menuItemClass} onClick={pick(onEdit)}>

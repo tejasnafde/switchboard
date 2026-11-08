@@ -35,7 +35,8 @@ import {
   type BridgeErrorCode,
   type BridgeOperation,
 } from '@shared/bridge'
-import { modelsForAgent } from '@shared/models'
+import { coversFor } from '@shared/model-reconcile'
+import { knownModels } from '../provider/catalog-probe'
 import {
   echoMessageId,
   RUNTIME_MODES,
@@ -352,14 +353,20 @@ export class BridgeDeliveryService {
           agent_choices: choices,
         }),
       )
-    const models = modelsForAgent(agent).map((m) => m.id)
-    if (input.model !== undefined && !models.includes(input.model))
+    // What the agent itself last reported, else the shipped list. A Claude
+    // catalog is a list of aliases rather than every id it accepts, so the
+    // test is the shared `covers` rule, not an exact match.
+    const catalog = knownModels(agent)
+    const rowCovers = coversFor(agent)
+    const offers = (id: string) => catalog.length === 0 || catalog.some((row) => rowCovers(row, id))
+    const models = catalog.map((m) => m.id)
+    if (input.model !== undefined && !offers(input.model))
       return fail(
         bridgeError('agent_unavailable', `That model is not one ${agent} offers.`, { target, model_choices: models }),
       )
     // A policy default made for another agent is not used; the agent's own saved default applies.
     const fallback = policy.default_model
-    const model = input.model ?? (fallback && (models.length === 0 || models.includes(fallback)) ? fallback : null)
+    const model = input.model ?? (fallback && offers(fallback) ? fallback : null)
     const picked = await this.resolveAccount(agent, input.account, target)
     if (!picked.ok) return picked
     const account = picked.value

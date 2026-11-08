@@ -322,6 +322,33 @@ export function ChatInput({
     }
   }, [agentType, sessionId, instanceId, persistDynamicModels])
 
+  // The picker's Refresh: ask the agent itself again, past the backend's
+  // cached answer, for a model it started offering minutes ago. It also
+  // overrides a running session's list, which is what the user just asked for.
+  // The ask takes seconds and the picker can change agent or account while it
+  // runs, so the answer is dropped unless it is still for the same account.
+  const [refreshingModels, setRefreshingModels] = useState(false)
+  const askedForRef = useRef(modelsCacheKey)
+  useEffect(() => {
+    askedForRef.current = modelsCacheKey
+    // The spinner belongs to the account that was asked, not to this one.
+    setRefreshingModels(false)
+  }, [modelsCacheKey])
+  const refreshModels = useCallback(() => {
+    const askedFor = modelsCacheKey
+    setRefreshingModels(true)
+    window.api.provider
+      .listCatalog?.({ threadId: sessionId ?? undefined, agentType, instanceId, force: true })
+      .then((catalog) => {
+        if (askedFor !== askedForRef.current) return
+        if (catalog?.length) persistDynamicModels(catalog)
+      })
+      .catch((err: unknown) => log.warn('model refresh failed, keeping the current list', err))
+      .finally(() => {
+        if (askedFor === askedForRef.current) setRefreshingModels(false)
+      })
+  }, [agentType, sessionId, instanceId, modelsCacheKey, persistDynamicModels])
+
   // Provider catalogs only exist after startup, so fetch when the first turn
   // activates the session.
   const sessionIsActive = useAgentStore((s) => {
@@ -1934,6 +1961,8 @@ export function ChatInput({
               model={model ?? ''}
               onModelChange={onModelChange}
               dynamicModels={dynamicModels}
+              onRefreshModels={refreshModels}
+              refreshingModels={refreshingModels}
               resolvedModel={resolvedModel}
             />
           )
