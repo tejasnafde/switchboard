@@ -87,6 +87,8 @@
     "notExercised": [
       "NO PACKAGED BUILD YET. This change migrates stored data, so the shipping checklist requires a packaged test from a copy of the real database before it merges. It was not run: the owner asked for no packaged builds or Electron launches tonight. The pull request must not merge until it passes.",
       "No model has written a real title here. Both runners are unit-tested through a fake, and neither the Claude Agent SDK call nor the throwaway Codex app-server session has been run against a real account.",
+      "The Codex title session is not text-only. It runs in plan mode, so a tool must be read-only, but a read-only MCP server the user configured in their own Codex config would load inside it. Codex is the fallback and runs only when no Claude account answered; the Claude runner refuses every tool outright. Starting app-server with no MCP servers needs an adapter option that does not exist yet, and is the follow-up.",
+      "A snapshot import that replaces a stored title does not broadcast it, so an open phone header keeps the old title until its next list read. The import path is outside this change; the follow-up that adds Regenerate title touches the same broadcast.",
       "The account chooser was tested as a pure function; no live usage reading picked an account.",
       "No iPhone, Android device or emulator was available: both chat headers and the faded pending title were checked by unit tests and by reading the code.",
       "The Android unit tests were not run locally (no local Gradle tonight); the Native Android CI job runs them."
