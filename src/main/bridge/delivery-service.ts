@@ -21,6 +21,9 @@ import { realpathSync } from 'node:fs'
 import { sep } from 'node:path'
 import {
   bridgeChatModeRefusal,
+  bridgeChatsAtOnce,
+  bridgeChatsAtOnceRefusal,
+  BRIDGE_CHATS_AT_ONCE_SETTING,
   bridgeError,
   bridgeInputHash,
   bridgeStartModeRefusal,
@@ -55,8 +58,10 @@ import {
   getConversationById,
   getConversationExecutionRoot,
   getConversationForkMetadata,
+  getBridgeOrigin,
   getConversationProviderInstanceId,
   getDb,
+  getSetting,
   listBridgeOrigins,
   readBridgeStopRecord,
   recordBridgeOrigin,
@@ -71,6 +76,7 @@ import {
   type BridgeOriginSource,
 } from '../db/database'
 import { getProviderInstanceFull } from '../db/provider-instances'
+import { maskStoredText } from '../db/secret-mask'
 import { turnAcceptanceStateByOrigin } from '../db/turn-acceptance'
 import { createMainLogger } from '../logger'
 import type { SessionStartOpts } from '../provider/types'
@@ -97,6 +103,8 @@ async function noteBridgeCallBaseline(chatId: string, cwd: string | null): Promi
 }
 
 export const BRIDGE_MESSAGE_MAX_CHARS = 20_000
+/** As the read service caps a title; nothing caps a stored one. */
+const BRIDGE_TITLE_MAX_CHARS = 200
 const IDEMPOTENCY_KEY_MAX_CHARS = 200
 const ORIGIN_PREFIX = 'bridge-'
 /** The chat row id of a queued bridge message starts with this. */
@@ -280,6 +288,10 @@ function insideRoot(path: string | null | undefined, root: string): boolean {
 
 const fail = (error: BridgeError): { ok: false; error: BridgeError } => ({ ok: false, error })
 
+function cap(text: string, max: number): string {
+  return text.length <= max ? text : `${text.slice(0, max - 3)}...`
+}
+
 export class BridgeDeliveryService {
   /** Calls running in this process: a retry of one answers `dispatching`. */
   private readonly active = new Set<string>()
@@ -373,16 +385,28 @@ export class BridgeDeliveryService {
           },
         ),
       )
-    // Checked and claimed with no await between, so two starts cannot both pass.
-    const running = this.activeBridgeChat(machineId)
-    if (running)
+    // Checked and claimed with no await between, so two starts cannot both pass the limit.
+    const limit = bridgeChatsAtOnce(getSetting(BRIDGE_CHATS_AT_ONCE_SETTING))
+    const running = this.activeBridgeChats(machineId)
+    if (limit !== null && running.length >= limit) {
+      // Every running chat holds a slot, but only the chats in projects the
+      // allowlist still holds are named: a chat in a project the owner stopped
+      // allowing is counted, not named, and never answers as the target.
+      const allowedProjects = new Set(this.reads.allowed(machineId).map((a) => a.policy.project_id))
+      const named = running.filter((id) => {
+        const origin = getBridgeOrigin(id)
+        return origin !== null && allowedProjects.has(origin.projectId)
+      })
       return fail(
         bridgeError(
           'policy_denied',
-          'Bridge work is already running on this machine. Send to that chat, or stop it first.',
-          { target: { machine_id: machineId, chat_id: running } },
+          bridgeChatsAtOnceRefusal({ limit, running: running.length, titles: named.map(chatTitle) }),
+          {
+            target: named.length > 0 ? { machine_id: machineId, chat_id: named[0] } : { project_id: policy.project_id },
+          },
         ),
       )
+    }
 
     const callId = callerCallId(caller)
     const chatId = `agent_${this.now()}_${randomBytes(4).toString('hex')}`
@@ -1108,14 +1132,13 @@ export class BridgeDeliveryService {
     return { stopped, unconfirmed }
   }
 
-  /** The first trial runs one bridge origin group per machine: a start in flight or a busy bridge chat. */
-  private activeBridgeChat(machineId: string): string | null {
-    const starting = this.startsInFlight.values().next()
-    if (!starting.done) return starting.value
-    const busy = listBridgeOrigins(machineId).find(
-      (o) => this.host.busy(o.conversationId) || this.host.starting(o.conversationId),
-    )
-    return busy?.conversationId ?? null
+  /** The bridge chats holding a slot on this machine: a start in flight, or a busy bridge chat. */
+  private activeBridgeChats(machineId: string): string[] {
+    const starting = [...this.startsInFlight.values()]
+    const busy = listBridgeOrigins(machineId)
+      .map((o) => o.conversationId)
+      .filter((id) => !starting.includes(id) && (this.host.busy(id) || this.host.starting(id)))
+    return [...starting, ...busy]
   }
 }
 
@@ -1137,6 +1160,16 @@ function agentNotAllowed(choices: AgentType[], target: BridgeChatRef | { project
 
 function planDenied(): BridgeError {
   return bridgeError('policy_denied', 'This chat is in plan mode, so it cannot start or message chats.')
+}
+
+/**
+ * The chat's name for a refusal, masked and capped as every other bridge
+ * answer names a chat: the chats that hold the limit can be in projects this
+ * caller may not read. A chat whose row is not stored yet is named by its id.
+ */
+function chatTitle(chatId: string): string {
+  const title = getConversationById(chatId)?.title
+  return title ? cap(maskStoredText(chatId, title), BRIDGE_TITLE_MAX_CHARS) : chatId
 }
 
 function killedError(target: BridgeChatRef | { project_id: string } | null): BridgeError {
