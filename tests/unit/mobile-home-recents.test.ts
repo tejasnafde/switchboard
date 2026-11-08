@@ -12,6 +12,7 @@ import {
   newestSessions,
   persistedRecents,
   sessionsFromProjects,
+  withTitle,
   type HomeMachine,
   type LiveStatuses,
 } from '../../apps/mobile/src/lib/home-recents'
@@ -246,5 +247,22 @@ describe('helpers', () => {
     expect(homeRelativeTime(eightDays, now)).toBe(
       new Date(eightDays).toLocaleDateString(undefined, { dateStyle: 'short' }),
     )
+  })
+})
+
+describe('withTitle', () => {
+  const rows = [
+    { id: 'a', title: 'New conversation', startedAt: 1, projectPath: '/p', projectName: 'p' },
+    { id: 'b', title: 'Sync work', startedAt: 2, projectPath: '/p', projectName: 'p' },
+  ]
+
+  it('takes the title the backend reported, whatever the row carried', () => {
+    expect(withTitle(rows, 'a', 'Fix the sync jitter')[0].title).toBe('Fix the sync jitter')
+    expect(withTitle(rows, 'b', 'Renamed elsewhere')[1].title).toBe('Renamed elsewhere')
+  })
+
+  it('returns the same list when nothing changes', () => {
+    expect(withTitle(rows, 'b', 'Sync work')).toBe(rows)
+    expect(withTitle(rows, 'c', 'Fix the sync jitter')).toBe(rows)
   })
 })

@@ -52,11 +52,6 @@ export class ChatTitler {
     this.seeded.add(chatId)
   }
 
-  /** Nothing is owed to this chat any more (it was archived, or the app is closing). */
-  forget(chatId: string): void {
-    this.seeded.delete(chatId)
-  }
-
   /** A turn ended. Names the chat when that turn was its first. */
   onTurnEnded(chatId: string): void {
     if (!this.seeded.delete(chatId) || this.running.has(chatId)) return
