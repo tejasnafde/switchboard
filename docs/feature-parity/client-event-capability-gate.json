@@ -7,18 +7,19 @@
     "desktop": {
       "status": "implemented",
       "evidence": [
-        "src/shared/ws-transport.ts",
-        "src/shared/client-capabilities.ts",
-        "tests/unit/client-capabilities.test.ts",
-        "tests/unit/ws-host-client-capabilities.test.ts"
+        "src/main/backend/ws-host.ts",
+        "src/main/backend/tcp-host.ts",
+        "src/main/hub/hub-change-coalescer.ts",
+        "src/main/provider/provider-registry.ts",
+        "tests/unit/ws-host-client-capabilities.test.ts",
+        "tests/unit/tcp-host.test.ts",
+        "tests/unit/hub-change-coalescer.test.ts"
       ]
     },
     "reactNativeIos": {
       "status": "implemented",
       "evidence": [
-        "apps/mobile/src/lib/iap-transport.ts",
-        "src/shared/ws-transport.ts",
-        "tests/unit/iap-transport-resume.test.ts"
+        "apps/mobile/src/lib/iap-transport.ts"
       ]
     },
     "nativeAndroid": {
@@ -40,7 +41,10 @@
         "tests/unit/client-capabilities.test.ts",
         "tests/unit/ws-host-client-capabilities.test.ts",
         "tests/unit/hub-change-coalescer.test.ts",
-        "tests/unit/provider-registry-hub.test.ts"
+        "tests/unit/provider-registry-hub.test.ts",
+        "src/shared/ws-transport.ts",
+        "tests/unit/iap-transport-resume.test.ts",
+        "tests/unit/tcp-host.test.ts"
       ]
     },
     "storageDataMigration": {
