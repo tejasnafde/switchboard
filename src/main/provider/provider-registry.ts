@@ -361,7 +361,7 @@ import {
   planTurnHandoff,
   stripHandoffPreamble,
 } from '@shared/handoff'
-import { loadConversationHistory, transcriptPathOf } from '../conversations/history'
+import { loadConversationHistory, storedConversationMessages, transcriptPathOf } from '../conversations/history'
 import { peekCatalog, probeCatalog } from './catalog-probe'
 import { pendingRequestKey, type PendingBlockingEvent } from '@shared/pending-requests'
 import { turnPreviewLine } from '@shared/turn-preview'
@@ -5175,19 +5175,15 @@ export class ProviderRegistry implements PeerToolHost {
   }
 
   /**
-   * Write this chat's stored history out as the Claude transcript the CLI
-   * deleted (see `claude-transcript-rebuild.ts`), so the chat resumes its own
-   * session id. False when it could not be written; the caller falls back to
-   * a new session carrying `portableHistory`.
+   * Write this chat's stored rows out as the Claude transcript the CLI deleted
+   * (see `claude-transcript-rebuild.ts`), so the chat resumes its own session
+   * id. `dir` is the credential home the query will run under, which the
+   * adapter resolves. False when it could not be written; the caller falls
+   * back to a new session carrying `portableHistory`.
    */
-  private async rebuildClaudeTranscript(
-    threadId: string,
-    sessionId: string,
-    cwd: string,
-    dir: string | null | undefined,
-  ): Promise<boolean> {
-    const { messages } = await loadConversationHistory(resolveRootThreadId(threadId), '')
-    return writeClaudeTranscript({ messages, sessionId, cwd, dir: dir ?? defaultClaudeDir() })
+  private rebuildClaudeTranscript(threadId: string, sessionId: string, cwd: string, dir: string): boolean {
+    const messages = storedConversationMessages(resolveRootThreadId(threadId))
+    return writeClaudeTranscript({ messages, sessionId, cwd, dir })
   }
 
   /**
@@ -5690,8 +5686,8 @@ export class ProviderRegistry implements PeerToolHost {
           const enrichedOpts: SessionStartOpts = {
             ...opts,
             portableHistory: () => this.portableHistory(opts.threadId, opts.provider),
-            rebuildTranscript: (sessionId) =>
-              this.rebuildClaudeTranscript(opts.threadId, sessionId, opts.cwd, enrichedOpts.resolvedOauthDir),
+            rebuildTranscript: async (sessionId, dir) =>
+              this.rebuildClaudeTranscript(opts.threadId, sessionId, opts.cwd, dir),
             instanceId: resolvedInstanceId,
             resolvedEnv,
             resolvedOauthDir,

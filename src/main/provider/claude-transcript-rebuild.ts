@@ -36,9 +36,11 @@ const NO_USAGE = {
 }
 
 /**
- * A line's uuid is the row's id when the row carries a real Claude event id,
- * so "Fork from here" still anchors on it. Any other id gets a fresh uuid and
- * the row pairs by text and time instead.
+ * A line's uuid is the row's id when the row looks like a Claude event id, so
+ * "Fork from here" still anchors on it. Any other id gets a fresh uuid and the
+ * row pairs by text and time instead. A UUID-shaped id Switchboard minted
+ * itself passes too; that only means a fork can anchor on a line no real
+ * Claude session ever held, which is what the rebuilt file is anyway.
  */
 function lineUuid(messageId: string): string {
   return UUID_RE.test(messageId) ? messageId : randomUUID()
@@ -60,7 +62,9 @@ function toolResultBlock(call: ToolCall): Record<string, unknown> {
   return {
     type: 'tool_result',
     tool_use_id: call.id,
-    content: call.output ?? '(result not recorded)',
+    // `||`, not `??`: a call stored with no output at all is an empty string,
+    // and an empty content block is not a legal API message.
+    content: call.output || '(result not recorded)',
     ...(call.isError ? { is_error: true } : {}),
   }
 }
@@ -76,8 +80,17 @@ export function buildClaudeTranscript(
   const lines: string[] = []
   let parentUuid: string | null = null
   // Claude Code reads one API message out of the run of assistant lines that
-  // share a `message.id`, which is also what keeps same-role runs legal.
+  // share a `message.id`, which is how it writes a turn's own lines. User
+  // lines need no such pairing: the CLI's own transcripts hold runs of them
+  // (a tool_result line and the message typed while the tool ran).
   let assistantMessageId: string | null = null
+  // An API request cannot open on the agent, so nothing is written until the
+  // first user line. ponytail: a user row with no text of its own (an image
+  // on its own) is skipped rather than given a placeholder, because a line
+  // whose text is not the row's text shows the turn twice after the merge.
+  // The agent then sees the reply without its question; carrying images
+  // through the rebuild is the fix, not a placeholder.
+  let started = false
 
   const push = (uuid: string, event: Record<string, unknown>): void => {
     lines.push(
@@ -100,9 +113,11 @@ export function buildClaudeTranscript(
     if (message.role === 'user') {
       if (!message.content) continue
       assistantMessageId = null
+      started = true
       push(lineUuid(message.id), { type: 'user', message: { role: 'user', content: message.content }, timestamp })
       continue
     }
+    if (!started) continue
     const calls = message.toolCalls ?? []
     const content: Array<Record<string, unknown>> = []
     if (message.content) content.push({ type: 'text', text: message.content })

@@ -13,6 +13,7 @@ import type { ChatMessage } from '../../src/shared/types'
 import { buildClaudeTranscript, writeClaudeTranscript } from '../../src/main/provider/claude-transcript-rebuild'
 import { claudeSessionResumePath } from '../../src/main/provider/claude-session-migrate'
 import { JsonlParser } from '../../src/main/agent/jsonl-parser'
+import { mergeConversationMessages } from '../../src/main/agent/dedupe-messages'
 import { assembleClaudeForkAtEvent } from '../../src/main/agent/jsonl-truncate'
 
 const SESSION = '11111111-2222-4333-8444-555555555555'
@@ -64,19 +65,20 @@ describe('buildClaudeTranscript', () => {
 
   it('records a call whose result was never stored, so the pair still closes', () => {
     const open: ChatMessage[] = [
+      { id: 'row-ask', role: 'user', content: 'read it', timestamp: T0 },
       {
         id: 'row-open',
         role: 'assistant',
         content: '',
-        timestamp: T0,
+        timestamp: T0 + 1_000,
         toolCalls: [{ id: 'toolu_open', name: 'Read', input: 'not json' }],
       },
     ]
     const parsed = lines(buildClaudeTranscript(open, { sessionId: SESSION, cwd: CWD }))
-    expect(parsed[0].message.content).toEqual([
+    expect(parsed[1].message.content).toEqual([
       { type: 'tool_use', id: 'toolu_open', name: 'Read', input: { input: 'not json' } },
     ])
-    expect(parsed[1].message.content[0].content).toBe('(result not recorded)')
+    expect(parsed[2].message.content[0].content).toBe('(result not recorded)')
   })
 
   it('parses back to the same conversation', () => {
@@ -91,6 +93,52 @@ describe('buildClaudeTranscript', () => {
       ['user', 'Thanks.'],
     ])
     expect(replayed[1].toolCalls).toMatchObject([{ id: 'toolu_1', name: 'Bash' }])
+  })
+
+  it('shows each turn once when the rebuilt file is read back beside its rows', () => {
+    // The whole reason each line carries the row's own text. A decorated line
+    // pairs with the row neither by id nor by text, and the turn shows twice.
+    const parsed: ChatMessage[] = []
+    const parser = new JsonlParser((message) => parsed.push(message), 'claude-code')
+    parser.feed(buildClaudeTranscript(history, { sessionId: SESSION, cwd: CWD }))
+    parser.flush()
+    const merged = mergeConversationMessages(parsed, history)
+    expect(merged.map((m) => [m.role, m.content])).toEqual([
+      ['user', 'List the files.'],
+      ['assistant', 'Looking now.'],
+      ['assistant', 'One file: notes.txt.'],
+      ['system', 'Context handoff: Codex → Claude'],
+      ['user', 'Thanks.'],
+    ])
+  })
+
+  it('never opens on an agent line, which no API request may do', () => {
+    // A stored user row with no text of its own (an image on its own) is
+    // skipped, so the reply that answered it must be skipped too.
+    const imageFirst: ChatMessage[] = [
+      { id: 'row-img', role: 'user', content: '', timestamp: T0, images: [{ url: 'data:image/png;base64,AA' }] },
+      { id: 'row-reply', role: 'assistant', content: 'A screenshot.', timestamp: T0 + 1_000 },
+      { id: 'row-ask', role: 'user', content: 'And now?', timestamp: T0 + 2_000 },
+      { id: 'row-answer', role: 'assistant', content: 'Now this.', timestamp: T0 + 3_000 },
+    ]
+    const parsed = lines(buildClaudeTranscript(imageFirst, { sessionId: SESSION, cwd: CWD }))
+    expect(parsed.map((line) => line.type)).toEqual(['user', 'assistant'])
+    expect(parsed[0].message.content).toBe('And now?')
+  })
+
+  it('states a tool result that was stored empty, which no content block may be', () => {
+    const empty: ChatMessage[] = [
+      { id: 'row-u', role: 'user', content: 'touch a file', timestamp: T0 },
+      {
+        id: 'row-a',
+        role: 'assistant',
+        content: 'Done.',
+        timestamp: T0 + 1_000,
+        toolCalls: [{ id: 'toolu_empty', name: 'Bash', input: '{}', output: '' }],
+      },
+    ]
+    const parsed = lines(buildClaudeTranscript(empty, { sessionId: SESSION, cwd: CWD }))
+    expect(parsed[2].message.content[0].content).toBe('(result not recorded)')
   })
 
   it('keeps a row id that is a Claude event id, so a fork still anchors on it', () => {

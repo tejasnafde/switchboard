@@ -2,7 +2,7 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "expired-transcript-resume",
-  "summary": "Claude Code deletes a session JSONL after cleanupPeriodDays (30 by default), so a chat older than that holds a committed Claude session id whose transcript is gone and the next send used to start a blank session with no word to the user. Switchboard's stored history is then the only copy. When the committed claude-code segment has no transcript in any known profile, the adapter asks the backend to write that history back out as a Claude transcript at the path --resume reads (claude-transcript-rebuild.ts: one line per stored user and agent message, each tool call followed at once by its own tool_result, stored text kept byte for byte so a later load pairs the line with its row, a row id that is a real Claude event id kept as the line uuid so Fork from here still anchors on it, images left out). The file is only ever created, never overwritten, and the stored history is never changed. A rebuilt transcript resumes the same session id; a rebuild that writes nothing falls back to a new session whose first message carries the visible conversation, the fallback Codex and the ACP agents already use for a session their agent lost. Either way the chat gets one note: the transcript had expired and Switchboard rebuilt it, or the chat continues in a new session with its history as context.",
+  "summary": "Claude Code deletes a session JSONL after cleanupPeriodDays (30 by default), so a chat older than that holds a committed Claude session id whose transcript is gone and the next send used to start a blank session with no word to the user. Switchboard's stored rows are then the only copy. expiredClaudeSessionId reads only the typed claude-code segment, and declares the transcript gone only when no copy exists under any known config dir, disabled accounts included (a disabled account's transcript is merely out of reach, and a second file under a live session id would be ranked against the real one by size). The adapter then asks the backend to write the stored rows out as a Claude transcript at the path --resume reads, under the credential home the query will run under (resolvedCredentialHome, so an env-mode account whose CLAUDE_CONFIG_DIR lives in its own overlay is covered). The registry reads storedConversationMessages, not the client-facing loader, which masks saved secrets. claude-transcript-rebuild.ts writes one line per stored user and agent row: each tool call followed at once by its own tool_result (an output stored empty becomes a stated placeholder, since an empty content block is not legal), stored text kept byte for byte so a later load pairs the line with its row instead of showing the turn twice, nothing written before the first user line (an API request cannot open on the agent), a run of agent rows sharing one message.id as the CLI's own writer does, a row id that looks like a Claude event id kept as the line uuid so Fork from here still anchors on it, and images left out. The file is only ever created, never overwritten, and the stored rows are never changed. A rebuilt transcript resumes the same session id; a rebuild that writes nothing falls back to a new session whose first message carries the visible conversation, the fallback Codex and the ACP agents already use for a session their agent lost. Either way the chat gets one note: the transcript had expired and Switchboard rebuilt it, or the chat continues in a new session with its history as context.",
   "surfaces": {
     "desktop": {
       "status": "implemented",
@@ -26,7 +26,8 @@
       "evidence": [
         "src/main/provider/types.ts",
         "src/main/provider/provider-registry.ts",
-        "src/main/conversations/history.ts"
+        "src/main/conversations/history.ts",
+        "src/main/db/provider-instances.ts"
       ]
     },
     "storageDataMigration": {
@@ -40,13 +41,14 @@
   },
   "verification": {
     "automated": [
-      "tests/unit/claude-transcript-rebuild.test.ts: the rebuilt JSONL replays the conversation in order, leaves Switchboard's own system rows out, stamps every line with the session id and cwd, links each line to the one before it, follows each tool call with its own tool_result (a call whose result was never stored still closes with a stated placeholder, and an input that is not JSON is still carried), parses back through JsonlParser to the same messages and tool calls, anchors assembleClaudeForkAtEvent on a row whose id is a Claude event id, writes at claudeSessionResumePath, refuses to overwrite a transcript that exists, and writes no file for a history with nothing to replay.",
-      "tests/unit/claude-adapter-expired-transcript.test.ts: a chat whose committed session has no transcript resumes that same id once the rebuild lands and says so once (not again on the next turn); a rebuild that writes nothing, or that throws, starts a fresh session whose first message carries the visible conversation and says that instead."
+      "tests/unit/claude-transcript-rebuild.test.ts: the rebuilt JSONL replays the conversation in order, leaves Switchboard's own system rows out, stamps every line with the session id and cwd, links each line to the one before it, follows each tool call with its own tool_result (a result that was never stored, and one stored empty, both become a stated placeholder; an input that is not JSON is still carried), never opens on an agent line, parses back through JsonlParser and then through mergeConversationMessages beside its own rows with every turn shown exactly once, anchors assembleClaudeForkAtEvent on a row whose id is a Claude event id, writes at claudeSessionResumePath, refuses to overwrite a transcript that exists, and writes no file for a history with nothing to replay.",
+      "tests/unit/claude-adapter-expired-transcript.test.ts: a chat whose committed session has no transcript resumes that same id once the rebuild lands, asks for the rebuild under the resolved credential home, looks up only the claude-code segment, and says so once (not again on the next turn); a rebuild that writes nothing, or that throws, starts a fresh session whose first message carries the visible conversation and says that instead."
     ],
     "hardware": [],
     "notExercised": [
       "A live Claude Code resume of a rebuilt transcript against the API. The CLI accepts and loads the rebuilt file (claude --resume answers 'Not logged in' for it and 'No conversation found with session ID' for an id with no file, so the transcript check passes before auth), but completing the turn needs a signed-in account and was not run here.",
-      "A real expired chat in the packaged app. The packaged run checks the asar and a copy of the real database; it does not wait 30 days for Claude Code to delete a transcript."
+      "The packaged build. The Mac was under load and packaged runs were stopped for the night, so the packaged check of an expired chat is still outstanding.",
+      "A chat whose stored rows hold an image-only user turn. That turn is skipped rather than given a placeholder, so the agent reads the reply without its question; carrying images through the rebuild is the fix."
     ]
   }
 }

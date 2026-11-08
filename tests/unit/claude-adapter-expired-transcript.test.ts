@@ -7,8 +7,10 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RuntimeEvent } from '../../src/main/provider/types'
+import { resolvedCredentialHome } from '../../src/main/provider/credential-home'
 
 const EXPIRED = '11111111-2222-4333-8444-555555555555'
+const segmentLookups: string[] = []
 
 type Pushed = { message: { content: unknown } }
 const reads: Pushed[] = []
@@ -43,9 +45,17 @@ vi.mock('../../src/main/provider/managed-bin', async (importOriginal) => {
 vi.mock('../../src/main/db/database', () => ({
   recordThreadSession: vi.fn(),
   listSessionIdsForThread: () => [],
-  resolveResumeSegment: () => ({ provider_session_id: EXPIRED }),
+  resolveResumeSegment: (_id: string, provider: string) => {
+    segmentLookups.push(provider)
+    // An id this chat holds for another agent must never get a Claude
+    // transcript written under it, so only the claude-code segment answers.
+    return provider === 'claude-code' ? { provider_session_id: EXPIRED } : null
+  },
   resolveRootThreadId: (id: string) => id,
 }))
+
+// No account dirs beyond the mocked candidates, and no DB to read them from.
+vi.mock('../../src/main/db/provider-instances', () => ({ listOauthDirsForAgent: () => [] }))
 
 // No transcript anywhere: exactly what an expired session leaves behind.
 vi.mock('../../src/main/provider/claude-session-migrate', async (importOriginal) => {
@@ -91,6 +101,7 @@ function sentText(message: Pushed): string {
 beforeEach(() => {
   reads.length = 0
   resumeIds.length = 0
+  segmentLookups.length = 0
 })
 
 afterEach(() => {
@@ -101,12 +112,17 @@ describe('an expired Claude transcript', () => {
   it('resumes the same session id once the transcript is rebuilt', async () => {
     const rebuildTranscript = vi.fn(async () => true)
     const { events } = await startAndSend({ rebuildTranscript, portableHistory: async () => 'Conversation so far:' })
-    expect(rebuildTranscript).toHaveBeenCalledWith(EXPIRED)
+    // The dir is the credential home the query will run under, which the
+    // adapter resolves: the registry's `resolvedOauthDir` alone misses an
+    // env-mode account whose CLAUDE_CONFIG_DIR lives in its own overlay.
+    expect(rebuildTranscript).toHaveBeenCalledWith(EXPIRED, resolvedCredentialHome('claude-code', null, undefined))
     expect(resumeIds).toEqual([EXPIRED])
     expect(sentText(reads[0])).toBe('carry on')
     expect(noticeTexts(events)).toEqual([
       "(The agent's own transcript had expired; Switchboard rebuilt it from its history.)",
     ])
+    expect(segmentLookups).toContain('claude-code')
+    expect(segmentLookups.every((provider) => provider === 'claude-code')).toBe(true)
   })
 
   it('falls back to a new session carrying the visible conversation', async () => {

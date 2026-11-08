@@ -179,6 +179,22 @@ export async function transcriptPathOf(conversationId: string): Promise<string |
   return claudePath() ?? (await codexPath())
 }
 
+/**
+ * The chat's own stored rows, unmerged and UNMASKED, oldest first.
+ *
+ * For rebuilding a provider transcript the agent lost: that file is the one
+ * the agent reads back, so it has to hold what the agent was given, and each
+ * line has to match the row it came from or `mergeConversationMessages` pairs
+ * neither by id nor by text and the turn shows twice. `loadConversationHistory`
+ * is the client-facing read and masks a saved secret, so it is the wrong
+ * source here.
+ */
+export function storedConversationMessages(conversationId: string): ChatMessage[] {
+  return threadFamilyIds(conversationId)
+    .flatMap((id) => messageRowsToChatMessages(getMessagesForConversation(id)))
+    .sort((a, b) => a.timestamp - b.timestamp)
+}
+
 export async function loadConversationHistory(
   conversationId: string,
   _projectPath: string,

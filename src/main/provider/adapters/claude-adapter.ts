@@ -118,17 +118,30 @@ export function resolveResumePlacement(
 }
 
 /**
- * The Claude session this chat is committed to, whether or not its transcript
- * still exists. Only the typed `claude-code` segment: an id the chat holds for
- * another agent must never have a Claude transcript written under it.
+ * The Claude session this chat is committed to, when the CLI has deleted its
+ * transcript (`cleanupPeriodDays`, 30 by default) and Switchboard's own rows
+ * are the only copy left. Undefined when there is nothing to recover.
  *
- * Read when `resolveClaudeResumeId` found nothing, which then means exactly
- * one thing: the CLI deleted this session's JSONL (`cleanupPeriodDays`).
+ * Only the typed `claude-code` segment: an id the chat holds for another agent
+ * must never have a Claude transcript written under it.
+ *
+ * "`resolveClaudeResumeId` found nothing" is NOT the same question. Its dirs
+ * come from `claudeCandidateDirs`, which lists only ENABLED accounts, so a
+ * transcript under a disabled account is merely out of reach. Rebuilding one
+ * there would put a second file under the same session id, and
+ * `ensureClaudeSessionResumable` ranks copies by size, so the chat could flip
+ * between the real lineage and the rebuilt one once the account is on again.
+ * Every known dir is checked here, disabled accounts included.
  */
 export function expiredClaudeSessionId(threadId: string): string | undefined {
   try {
     const typedId = resolveResumeSegment(resolveRootThreadId(threadId), 'claude-code')?.provider_session_id
-    if (typedId && UUID_RE.test(typedId)) return typedId
+    if (!typedId || !UUID_RE.test(typedId)) return undefined
+    const dirs = new Set([...claudeCandidateDirs(), ...listOauthDirsForAgent('claude-code', { includeDisabled: true })])
+    for (const dir of dirs) {
+      if (listClaudeSessionCopies(dir, typedId).length > 0) return undefined
+    }
+    return typedId
   } catch (err) {
     log.debug('expiredClaudeSessionId failed - DB might not be ready yet', err)
   }
@@ -481,6 +494,8 @@ import {
   listClaudeSessionCopies,
 } from '../claude-session-migrate'
 import type { MigrateResult } from '../claude-session-migrate'
+import { resolvedCredentialHome } from '../credential-home'
+import { listOauthDirsForAgent } from '../../db/provider-instances'
 import { shapeQuestionAnswers } from './question-answers'
 import { TurnWatchdog, StderrTail, countToolBrackets } from '../turn-watchdog'
 import { SWITCHBOARD_MCP_SERVER_NAME, type SwitchboardMcpLaunch } from '../../mcp/switchboard-mcp-server'
@@ -766,10 +781,10 @@ export function prefixUserMessage(message: SDKUserMessage, preamble: string): vo
 }
 
 /** A rebuild that throws is a rebuild that did not happen: fall back, never fail the start. */
-async function rebuildExpiredTranscript(opts: SessionStartOpts, sessionId: string): Promise<boolean> {
+async function rebuildExpiredTranscript(opts: SessionStartOpts, sessionId: string, dir: string): Promise<boolean> {
   if (!opts.rebuildTranscript) return false
   try {
-    return await opts.rebuildTranscript(sessionId)
+    return await opts.rebuildTranscript(sessionId, dir)
   } catch (err) {
     log.warn(`could not rebuild the expired transcript for ${opts.threadId}`, err)
     return false
@@ -840,10 +855,14 @@ export class ClaudeAdapter implements ProviderAdapter {
     // older than that has a session id and no transcript. Switchboard's own
     // history is then the only copy: write it back out and resume the same
     // id, or carry it into a new session as context.
+    // The home the query will run under, which is what `--resume` reads: the
+    // instance's oauth_dir, else a CLAUDE_CONFIG_DIR in its own env overlay,
+    // else `~/.claude`. `resolvedOauthDir` alone misses the overlay case.
+    const claudeHome = resolvedCredentialHome('claude-code', opts.resolvedOauthDir, opts.resolvedEnv)
     const expiredId = resumeId ? undefined : expiredClaudeSessionId(opts.threadId)
     let expiredTranscriptNotice: string | undefined
     if (expiredId) {
-      const rebuilt = await rebuildExpiredTranscript(opts, expiredId)
+      const rebuilt = await rebuildExpiredTranscript(opts, expiredId, claudeHome)
       if (rebuilt) resumeId = expiredId
       expiredTranscriptNotice = rebuilt
         ? "(The agent's own transcript had expired; Switchboard rebuilt it from its history.)"
@@ -902,7 +921,9 @@ export class ClaudeAdapter implements ProviderAdapter {
       instanceEnv: opts.resolvedEnv ?? {},
       instanceOauthDir: opts.resolvedOauthDir ?? null,
       switchboardMcp: opts.switchboardMcp ?? null,
-      candidateOauthDirs: opts.candidateOauthDirs ?? [defaultClaudeDir()],
+      // `claudeHome` too: a rebuilt transcript lands there, and for an
+      // env-overlay home that dir is in no instance's `oauth_dir` column.
+      candidateOauthDirs: Array.from(new Set([...(opts.candidateOauthDirs ?? [defaultClaudeDir()]), claudeHome])),
       watchdog,
       stderrTail,
       stderrLog: new LogLines((text) => log.warn(`claude stderr: ${maskLog(text).slice(0, 500)}`)),
