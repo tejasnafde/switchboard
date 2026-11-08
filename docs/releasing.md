@@ -272,7 +272,7 @@ The default GitHub token creates the tag and the same run directly invokes
 the existing release jobs. It does not depend on a token-created tag triggering
 another workflow. For a failure after tag creation, re-run only the failed jobs: the tag must
 still point at the validated SHA. A fresh dispatch refuses that tag.
-Only `publish` creates it, so a release that fails before that point leaves no tag.
+Only `publish` creates it, and only after the assets verify, so a release that fails anywhere earlier leaves no tag.
 Direct tag pushes remain supported for recovery; cancel an accidental run
 before deleting its draft release, then deleting or replacing its tag. Never
 reuse a draft containing assets from another commit. Direct tag pushes
@@ -293,7 +293,7 @@ green run means it was checked:
 | `ci_wait` | Watches that run while the builds package, and fails if it does not pass. Only `publish` needs it. A main push run is never cancelled by the next merge (`ci.yml` concurrency), so the record for the released commit survives. |
 | `prepare_release` | Creates one hidden draft for both builds to upload into, pinned to the verified SHA. Dry runs create none. |
 | `build_mac`, `build_win` | `release-build.yml` once per OS, in parallel. Each sets the chosen dispatch or tag version, runs `build:ci` (build plus the packaged-app smoke test; typecheck and tests already passed on this commit) and publishes into the draft only for a real release. Dry runs retain Actions artifacts. |
-| `publish` | Once the macOS build ends and main CI has passed on the commit: creates the tag on that SHA, asserts the macOS assets and `latest-mac.yml` (`scripts/verify-release-assets.sh mac`), then publishes the release. It does not wait for Windows. |
+| `publish` | Once the macOS build ends and main CI has passed on the commit: asserts the macOS assets and `latest-mac.yml` (`scripts/verify-release-assets.sh mac`), creates the tag on that SHA, then publishes the release. It does not wait for Windows. |
 | `verify_windows` | When the slower Windows build ends: asserts its assets and `latest.yml` on the already published release. Until `latest.yml` lands, Windows clients see no update yet. |
 
 The only judgment left to a human is the version: **a patch bump for iterative

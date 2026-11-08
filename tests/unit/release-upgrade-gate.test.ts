@@ -40,8 +40,8 @@ describe('Desktop release compatibility gate', () => {
   })
 
   // The builds start while main CI is still running, so the tag - the only
-  // part of a dispatch that outlives a failed release - is created by the
-  // publish job, after the CI proof and the asset check.
+  // part of a dispatch that outlives a failed release - is created last of
+  // all, after the CI proof and after the macOS assets verify.
   it('creates the tag in the publish job and nowhere earlier', () => {
     const workflow = readFileSync(resolve('.github/workflows/release.yml'), 'utf8')
     const publishJob = workflow.slice(workflow.indexOf('\n  publish:'), workflow.indexOf('\n  verify_windows:'))
@@ -49,7 +49,11 @@ describe('Desktop release compatibility gate', () => {
 
     expect(workflow.split(create)).toHaveLength(2)
     expect(publishJob).toContain(create)
-    expect(publishJob.indexOf(create)).toBeLessThan(publishJob.indexOf('verify-release-assets.sh'))
+    // After the asset check, so a failed verification leaves no tag either.
+    expect(publishJob.indexOf(create)).toBeGreaterThan(publishJob.indexOf('verify-release-assets.sh'))
+    expect(publishJob.indexOf(create)).toBeLessThan(
+      publishJob.indexOf('gh release edit "$TAG" --repo "$REPO" --draft=false --latest'),
+    )
   })
 
   it('publishes only with a main CI pass on the same commit, from the gate, the wait or an earlier run', () => {
@@ -71,6 +75,10 @@ describe('Desktop release compatibility gate', () => {
   it('never cancels a main CI run, because a release publishes against it', () => {
     const ci = readFileSync(resolve('.github/workflows/ci.yml'), 'utf8')
     expect(ci).toContain("cancel-in-progress: ${{ github.event_name != 'push' }}")
+    // Per commit, so a later merge neither cancels this run nor queues behind it.
+    expect(ci).toContain(
+      "group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || '' }}",
+    )
   })
 
   it('takes the version from the tag, so main needs no version-bump pull request', () => {

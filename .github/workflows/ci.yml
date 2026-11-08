@@ -18,11 +18,14 @@ on:
 # the push-triggered run for the same ref and cancels it, so a release (or a
 # validation dispatch) on a branch wipes that branch's own CI record.
 #
-# A push to main is never cancelled, though: its run is the proof a release
-# publishes against (release.yml's ci_wait watches it), and the next merge
-# would otherwise destroy the record for the commit being released.
+# A push gets a group of its own, per commit. Its run is the proof a release
+# publishes against (release.yml's ci_wait watches it), and both other shapes
+# lose it: cancel-in-progress would let the next merge kill the run for the
+# commit being released, and one uncancelled group for the whole branch would
+# queue merges behind each other and cancel whichever run is merely pending
+# when a third merge lands.
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name == 'push' && github.sha || '' }}
   cancel-in-progress: ${{ github.event_name != 'push' }}
 
 jobs:
