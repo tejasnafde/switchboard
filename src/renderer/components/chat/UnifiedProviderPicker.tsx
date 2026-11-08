@@ -66,8 +66,12 @@ interface UnifiedProviderPickerProps {
   onInstanceChange: (id: string | undefined) => void
   model: string
   onModelChange: (model: string) => void
-  /** Dynamic model list (OpenCode CLI / Claude SDK; overrides static when provided). */
+  /** Dynamic model list (the agent's own catalog; overrides static when provided). */
   dynamicModels?: ModelOption[] | null
+  /** Ask the agent for its models again, past the backend's cached answer. */
+  onRefreshModels?: () => void
+  /** True while that ask is in flight. */
+  refreshingModels?: boolean
   /**
    * Model the backend resolved to when the user pinned nothing. Used for the
    * trigger label only, so an unpinned session names its real model instead of
@@ -86,6 +90,8 @@ export function UnifiedProviderPicker(props: UnifiedProviderPickerProps) {
     model,
     onModelChange,
     dynamicModels,
+    onRefreshModels,
+    refreshingModels,
     resolvedModel,
     wait,
   } = props
@@ -242,6 +248,8 @@ export function UnifiedProviderPicker(props: UnifiedProviderPickerProps) {
             onModelChange(m)
             setOpen(false)
           }}
+          onRefreshModels={onRefreshModels}
+          refreshingModels={refreshingModels}
         />
       </PopoverContent>
     </Popover>
@@ -271,6 +279,8 @@ interface PopoverProps {
   model: string
   models: ModelOption[]
   onModelChange: (m: string) => void
+  onRefreshModels?: () => void
+  refreshingModels?: boolean
 }
 
 const inputClass =
@@ -292,6 +302,8 @@ function UnifiedPickerPopover(props: PopoverProps) {
     model,
     models,
     onModelChange,
+    onRefreshModels,
+    refreshingModels,
   } = props
   const [query, setQuery] = useState('')
   const [customValue, setCustomValue] = useState('')
@@ -390,8 +402,8 @@ function UnifiedPickerPopover(props: PopoverProps) {
           )}
 
           <div className="flex min-w-0 flex-1 flex-col">
-            {/* Search */}
-            <div className="border-b border-[var(--border)] p-[6px]">
+            {/* Search, and the ask that re-reads the agent's own list */}
+            <div className="flex items-center gap-[6px] border-b border-[var(--border)] p-[6px]">
               <input
                 ref={searchRef}
                 value={query}
@@ -405,8 +417,32 @@ function UnifiedPickerPopover(props: PopoverProps) {
                 aria-controls={listId}
                 aria-activedescendant={!showCustom && rows.length > 0 ? optionId(activeIndex) : undefined}
                 onKeyDown={onSearchKeyDown}
-                className={cn(inputClass, 'w-full py-[4px] focus-visible:border-[var(--border-focus)]')}
+                className={cn(inputClass, 'min-w-0 flex-1 py-[4px] focus-visible:border-[var(--border-focus)]')}
               />
+              {onRefreshModels && (
+                <button
+                  type="button"
+                  title="Ask the agent for its models again"
+                  aria-label="Refresh models"
+                  disabled={refreshingModels}
+                  onClick={() => onRefreshModels()}
+                  className="inline-flex size-[22px] shrink-0 cursor-pointer items-center justify-center rounded-[4px] border border-[var(--border)] bg-[var(--bg-tertiary)] text-[var(--text-secondary)] outline-none hover:border-[var(--border-strong)] focus-visible:border-[var(--border-focus)] disabled:cursor-default disabled:opacity-60"
+                >
+                  {refreshingModels ? (
+                    <Spinner className="border-[var(--text-muted)] border-r-transparent" />
+                  ) : (
+                    <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true" fill="none">
+                      <path
+                        d="M13 8a5 5 0 1 1-1.6-3.7M13 2.5V5.5H10"
+                        stroke="currentColor"
+                        strokeWidth="1.4"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      />
+                    </svg>
+                  )}
+                </button>
+              )}
             </div>
 
             {/* Model list */}

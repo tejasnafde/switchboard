@@ -25,28 +25,38 @@ export interface ModelOption {
   defaultEffort?: ReasoningEffort
 }
 
-/** Pre-session list; `model.variants` replaces it once a session starts.
- *  Ids from the Claude Code binary (2.1.260). */
+/** Pre-session list; a live probe (`catalog-probe.ts`) and then
+ *  `model.variants` replace it once one answers. Transcribed from the Claude
+ *  Code binary (2.1.301) on 2026-11-08: the CLI lists family aliases, so the
+ *  ids each one resolved to are kept here, newest first. Older ids stay in
+ *  the list: `model-reconcile.ts` reads it as "ids this build knows are
+ *  real", and dropping one would quietly unpin a chat still set to it. */
 export const CLAUDE_MODELS: ModelOption[] = [
+  { id: 'claude-fable-5-1', label: 'Claude Fable 5.1', tier: 'max' },
   { id: 'claude-fable-5', label: 'Claude Fable 5', tier: 'max' },
+  { id: 'claude-opus-5-5', label: 'Claude Opus 5.5', tier: 'max' },
   { id: 'claude-opus-5', label: 'Claude Opus 5', tier: 'max' },
   { id: 'claude-opus-4-8', label: 'Claude Opus 4.8', tier: 'max' },
   { id: 'claude-opus-4-7', label: 'Claude Opus 4.7', tier: 'max' },
+  { id: 'claude-sonnet-5-5', label: 'Claude Sonnet 5.5', tier: 'balanced' },
   { id: 'claude-sonnet-5', label: 'Claude Sonnet 5', tier: 'balanced' },
   { id: 'claude-sonnet-4-6', label: 'Claude Sonnet 4.6', tier: 'balanced' },
+  { id: 'claude-haiku-5-5', label: 'Claude Haiku 5.5', tier: 'fast' },
   { id: 'claude-haiku-4-5', label: 'Claude Haiku 4.5', tier: 'fast' },
 ]
 
-/** The ONLY Codex list - this adapter never emits `model.variants`. Entries
- *  marked `visibility: list` in the codex binary's catalog (0.144.1). */
+/** Pre-session list for Codex, replaced by the `model/list` probe as soon as
+ *  one answers. Entries not marked hidden in the codex binary's own
+ *  `model/list` (codex-cli 0.163.0, read on 2026-11-08), in its order. */
 export const CODEX_MODELS: ModelOption[] = [
+  { id: 'gpt-6.1-sol', label: 'GPT-6.1-Sol', tier: 'max' },
+  { id: 'gpt-6-astra', label: 'GPT-6-Astra', tier: 'max' },
+  { id: 'gpt-6.1-terra', label: 'GPT-6.1 Terra', tier: 'balanced' },
+  { id: 'gpt-6-sol', label: 'GPT-6-Sol', tier: 'max' },
+  { id: 'gpt-6-luna', label: 'GPT-6-Luna', tier: 'fast' },
   { id: 'gpt-5.6-sol', label: 'GPT-5.6-Sol', tier: 'max' },
   { id: 'gpt-5.6-terra', label: 'GPT-5.6-Terra', tier: 'balanced' },
   { id: 'gpt-5.6-luna', label: 'GPT-5.6-Luna', tier: 'fast' },
-  { id: 'gpt-5.5', label: 'GPT-5.5', tier: 'balanced' },
-  { id: 'gpt-5.4', label: 'GPT-5.4', tier: 'balanced' },
-  { id: 'gpt-5.4-mini', label: 'GPT-5.4-Mini', tier: 'fast' },
-  { id: 'gpt-5.2', label: 'GPT-5.2', tier: 'balanced' },
 ]
 
 /**
@@ -63,26 +73,28 @@ export const OPENCODE_MODELS: ModelOption[] = [
   { id: 'nvidia-nim/moonshotai/kimi-k2.5', label: 'Kimi K2.5 (NVIDIA, free)', tier: 'max' },
   { id: 'nvidia-nim/minimaxai/minimax-m2.7', label: 'MiniMax M2.7 (NVIDIA, free)', tier: 'balanced' },
   { id: 'nvidia-nim/deepseek-ai/deepseek-v3_2', label: 'DeepSeek V3.2 (NVIDIA, free)', tier: 'balanced' },
-  // Google Gemini (requires GEMINI_API_KEY in Settings → Providers)
-  { id: 'google/gemini-2.5-pro', label: 'Gemini 2.5 Pro', tier: 'max' },
-  { id: 'google/gemini-2.5-flash', label: 'Gemini 2.5 Flash', tier: 'balanced' },
-  { id: 'google/gemini-2.0-flash-exp', label: 'Gemini 2.0 Flash (exp)', tier: 'fast' },
-  { id: 'google/gemini-2.0-flash-thinking-exp', label: 'Gemini 2.0 Flash Thinking', tier: 'balanced' },
-  { id: 'google/gemini-1.5-pro', label: 'Gemini 1.5 Pro', tier: 'balanced' },
-  { id: 'google/gemini-1.5-flash', label: 'Gemini 1.5 Flash', tier: 'fast' },
+  // Google Gemini (requires GEMINI_API_KEY in Settings → Providers).
+  // From `opencode models` on 2026-11-08.
+  { id: 'google/gemini-4-argon', label: 'Gemini 4 Argon', tier: 'balanced' },
+  { id: 'google/gemini-3.1-pro-preview', label: 'Gemini 3.1 Pro (preview)', tier: 'max' },
+  { id: 'google/gemini-3.8-flash', label: 'Gemini 3.8 Flash', tier: 'fast' },
+  { id: 'google/gemini-3.5-flash', label: 'Gemini 3.5 Flash', tier: 'fast' },
+  { id: 'google/gemini-pro-latest', label: 'Gemini Pro (latest)', tier: 'max' },
+  { id: 'google/gemini-flash-latest', label: 'Gemini Flash (latest)', tier: 'fast' },
 ]
 
 /**
  * Thinking-effort levels, weakest first. The union of what the agents accept:
- * Claude takes all five (per model), Codex `low` to `xhigh`. OpenCode carries
- * its effort in the model id instead (see `shared/effort.ts`).
+ * Claude takes all five (per model), Codex low to max (it also offers an
+ * `ultra` level Switchboard does not send). OpenCode carries its effort in
+ * the model id instead (see `shared/effort.ts`).
  */
 export type ReasoningEffort = 'low' | 'medium' | 'high' | 'xhigh' | 'max'
 
 export const EFFORT_LEVELS: readonly ReasoningEffort[] = ['low', 'medium', 'high', 'xhigh', 'max']
 
 const FAST_TOKENS = new Set(['haiku', 'mini', 'nano', 'flash', 'fast', 'luna'])
-const MAX_TOKENS = new Set(['opus', 'fable', 'sol', 'pro', 'max', 'ultra', 'large'])
+const MAX_TOKENS = new Set(['opus', 'fable', 'sol', 'astra', 'pro', 'max', 'ultra', 'large'])
 
 /**
  * Picker tier for a model id no catalog labelled. Matches whole tokens, not
@@ -109,7 +121,7 @@ export function defaultModelFor(agent: AgentType): string {
   // Empty means the agent's own default.
   if (isGenericAcpAgent(agent)) return ''
   // Named, not positional: reordering the list used to change the default.
-  return 'claude-sonnet-5'
+  return 'claude-sonnet-5-5'
 }
 
 /**

@@ -852,6 +852,10 @@ const api = {
       threadId?: string
       agentType: string
       instanceId?: string | null
+      /** Skip the cached answer and wait for the agent itself (the picker's Refresh). */
+      force?: boolean
+      /** Answer from what is already known; never start the agent. */
+      cached?: boolean
     }): Promise<Array<{ id: string; label: string; tier: 'fast' | 'balanced' | 'max'; resolvedModel?: string }>> => {
       // A remote knows no desktop profile ids: forward the profile's config
       // dir, exactly as startSession does, so the probe lists that account.

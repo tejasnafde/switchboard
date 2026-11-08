@@ -8,7 +8,8 @@ import { ACP_COMMAND_AGENT } from '@shared/acp-agents'
 import type { AcpCommandConfig } from '@shared/acp-command'
 import { oauthCreateDirCommand } from '@shared/provider-auth-format'
 import { agentLabel, providerKindFor, type AgentProvider, type ProviderInstance } from '@shared/types'
-import { defaultModelFor, modelsForAgent } from '@shared/models'
+import { defaultModelFor } from '@shared/models'
+import { useModelCatalog } from '../../hooks/useModelCatalog'
 import { useProviderInstanceStore } from '../../stores/provider-instance-store'
 import { createRendererLogger } from '../../logger'
 import { cn } from '../../lib/utils'
@@ -246,7 +247,9 @@ export function AddAgentDialog({
   const envErrors = method.id === 'env' ? envRowErrors(envRows) : []
   const envInvalid = envErrors.some((e) => e !== null)
   const nameError = name.trim() && nameTaken(agent, name, instances) ? 'An account with this name exists.' : null
-  const models = modelsForAgent(agent)
+  // The agent's own list where it has one; the shipped list until it answers.
+  // No account exists yet, so this is the machine's default credentials.
+  const models = useModelCatalog(agent).models
   const stepIndex = ADD_AGENT_STEPS.findIndex((s) => s.id === step)
 
   return (
