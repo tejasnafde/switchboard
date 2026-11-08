@@ -33,6 +33,7 @@ vi.mock('../../src/main/conversations/history', async () => {
 
 import {
   addProject,
+  archiveConversation,
   bridgeOriginMarkers,
   createConversation,
   getBridgeCall,
@@ -43,6 +44,8 @@ import {
   saveBridgeProjectPolicy,
   setConversationRuntimeMode,
   setConversationWorktree,
+  setSetting,
+  unarchiveConversation,
   writeBridgeStopRecord,
 } from '../../src/main/db/database'
 import { setBridgeProjectAllowed } from '../../src/main/bridge/allowlist'
@@ -53,7 +56,15 @@ import {
   parseBridgeCommand,
   type BridgeCommandAnswer,
 } from '../../src/main/bridge/command-dispatch'
-import { bridgeOriginLabel, parseBridgeOriginMarker, withBridgeOrigins } from '../../src/shared/bridge'
+import {
+  BRIDGE_CHATS_AT_ONCE_SETTING,
+  BRIDGE_ERROR_CODES,
+  DESKTOP_BRIDGE_ERROR_CODES,
+  RELAY_ONLY_BRIDGE_ERROR_CODES,
+  bridgeOriginLabel,
+  parseBridgeOriginMarker,
+  withBridgeOrigins,
+} from '../../src/shared/bridge'
 import { FakeHost } from './helpers/bridge-delivery-host'
 
 const MACHINE = 'hub-test-machine'
@@ -490,5 +501,165 @@ describe('the chat the relay starts', () => {
 
     await ok(frame('stop_chat', { chat: started.chat }))
     expect(bridgeOriginLabel(parseBridgeOriginMarker(bridgeOriginMarkers().get(chatId))!)).toBe('Bridge stopped')
+  })
+})
+
+/**
+ * The incident of 2026-11-09: a chat in Full access, in a project capped at
+ * Auto, had to answer `mode_not_allowed` with the sentence naming Settings >
+ * Labs. Every code a mutation can answer with is checked here for three
+ * things: the code, the words the owner reads, and that the relay will pass
+ * the code through rather than flattening it to `internal_error`.
+ */
+describe('every refusal of a mutation names its code, its words and the control', () => {
+  const relayPasses = (code: string) => expect(DESKTOP_BRIDGE_ERROR_CODES).toContain(code)
+
+  it('send_to_chat refuses a chat wider than the project cap and names Settings > Labs', async () => {
+    idleChat('c1', 'Roadmap Deepdive')
+    setConversationRuntimeMode('c1', 'full-access')
+    const error = await bad(frame('send_to_chat', { chat: { machine_id: MACHINE, chat_id: 'c1' }, message: 'Go' }))
+    expect(error.code).toBe('mode_not_allowed')
+    expect(error.message).toBe(
+      'This chat runs in Full access. The bridge may drive chats in this project up to Auto. ' +
+        'Change Highest mode for Raves site in Settings > Labs, or start a new chat.',
+    )
+    expect(error.target).toEqual({ machine_id: MACHINE, chat_id: 'c1' })
+    expect(error.retry).toBe('ask_owner')
+    expect(error.non_delivery_confirmed).toBe(true)
+    expect(host.dispatched).toHaveLength(0)
+    relayPasses(error.code)
+  })
+
+  it('start_chat refuses a mode above the cap and names the cap and the control', async () => {
+    const error = await bad(frame('start_chat', { project: 'Raves site', message: 'Go', mode: 'full-access' }))
+    expect(error.code).toBe('mode_not_allowed')
+    expect(error.message).toBe(
+      'Full access is wider than this project allows. The bridge may start chats in this project up to Auto. ' +
+        'Change Highest mode for Raves site in Settings > Labs.',
+    )
+    relayPasses(error.code)
+  })
+
+  it('answers project_not_allowed for a chat it cannot find, and names what to call instead', async () => {
+    const error = await bad(frame('send_to_chat', { chat: { machine_id: MACHINE, chat_id: 'nope' }, message: 'Go' }))
+    expect(error.code).toBe('project_not_allowed')
+    expect(error.message).toBe('No chat in an allowed project matches that reference.')
+    relayPasses(error.code)
+  })
+
+  it('answers agent_unavailable with the agents the project does allow', async () => {
+    const [policy] = listBridgeProjectPolicies()
+    saveBridgeProjectPolicy({ ...policy, allowed_agents: ['codex'] })
+    idleChat('c1')
+    const error = await bad(frame('send_to_chat', { chat: { machine_id: MACHINE, chat_id: 'c1' }, message: 'Go' }))
+    expect(error.code).toBe('agent_unavailable')
+    expect(error.message).toBe('This project does not allow that agent.')
+    expect(error.agent_choices).toEqual(['codex'])
+    expect(host.dispatched).toHaveLength(0)
+    relayPasses(error.code)
+  })
+
+  it('answers policy_denied on the chat limit, and names the chat that holds the slot', async () => {
+    setSetting(BRIDGE_CHATS_AT_ONCE_SETTING, '1')
+    const started = (await ok(frame('start_chat', { project: 'Raves site', message: 'First job' }))) as {
+      chat: { chat_id: string }
+    }
+    host.busyChats.add(started.chat.chat_id)
+    const error = await bad(frame('start_chat', { project: 'Raves site', message: 'Second job' }))
+    expect(error.code).toBe('policy_denied')
+    expect(error.message).toContain('This Mac runs 1 bridge chat at once.')
+    expect(error.message).toContain('raise Bridge chats at once in Settings > Labs')
+    expect(error.target).toMatchObject({ chat_id: started.chat.chat_id })
+    relayPasses(error.code)
+  })
+
+  it('answers ambiguous_target with the projects a name could mean', async () => {
+    const twin = join(ROOT, 'raves-site-twin')
+    mkdirSync(twin, { recursive: true })
+    addProject(twin, 'Raves site twin')
+    setBridgeProjectAllowed(twin, true, MACHINE)
+    const error = await bad(frame('start_chat', { project: 'raves', message: 'Go' }))
+    expect(error.code).toBe('ambiguous_target')
+    expect((error.choices as Array<{ label: string }>).length).toBe(2)
+    relayPasses(error.code)
+  })
+
+  it('answers chat_archived, and child_read_only for a chat a hub owns', async () => {
+    idleChat('c1')
+    archiveConversation('c1')
+    const archived = await bad(frame('send_to_chat', { chat: { machine_id: MACHINE, chat_id: 'c1' }, message: 'Go' }))
+    expect(archived.code).toBe('chat_archived')
+    expect(archived.message).toBe('That chat is archived. The owner must unarchive it.')
+    relayPasses(archived.code)
+
+    unarchiveConversation('c1')
+    host.openChildren.add('c1')
+    const child = await bad(frame('send_to_chat', { chat: { machine_id: MACHINE, chat_id: 'c1' }, message: 'Go' }))
+    expect(child.code).toBe('child_read_only')
+    relayPasses(child.code)
+  })
+
+  it('answers bridge_disabled with the flag off, and machine_offline only while this Mac quits', async () => {
+    idleChat('c1')
+    flag = false
+    const off = await bad(frame('send_to_chat', { chat: { machine_id: MACHINE, chat_id: 'c1' }, message: 'Go' }))
+    expect(off.code).toBe('bridge_disabled')
+    expect(off.message).toBe('The Instinct bridge is off in Settings > Labs.')
+    relayPasses(off.code)
+
+    flag = true
+    quitting = true
+    const gone = await bad(frame('send_to_chat', { chat: { machine_id: MACHINE, chat_id: 'c1' }, message: 'Go' }))
+    expect(gone.code).toBe('machine_offline')
+    expect(gone.message).toBe('This Mac is quitting. Nothing was run; send it again when it is back.')
+    expect(gone.retry).toBe('same_key')
+    relayPasses(gone.code)
+  })
+
+  it('answers invalid_request for a body the caller must fix itself', async () => {
+    const error = await bad(frame('send_to_chat', { chat: { machine_id: MACHINE, chat_id: 'c1' } }))
+    expect(error.code).toBe('invalid_request')
+    expect(error.message).toBe('message is required.')
+    expect(error.retry).toBe('none')
+    relayPasses(error.code)
+  })
+
+  it('never answers with a code the relay would flatten to internal_error', async () => {
+    for (const code of BRIDGE_ERROR_CODES)
+      expect(DESKTOP_BRIDGE_ERROR_CODES.includes(code) || RELAY_ONLY_BRIDGE_ERROR_CODES.includes(code)).toBe(true)
+  })
+})
+
+describe('a refusal leaves a line in the log', () => {
+  it('logs the tool, the call id and the code, because no row is written for it', async () => {
+    idleChat('c1', 'Roadmap Deepdive')
+    setConversationRuntimeMode('c1', 'full-access')
+    const lines: Array<Record<string, unknown>> = []
+    const spy = vi.spyOn(console, 'log').mockImplementation(() => {})
+    const f = frame('send_to_chat', { chat: { machine_id: MACHINE, chat_id: 'c1' }, message: 'Go' })
+    await bad(f)
+    for (const call of spy.mock.calls)
+      if (call[0] === '[SB:bridge:command]' && call[1] === 'relay command refused')
+        lines.push(call[2] as Record<string, unknown>)
+    spy.mockRestore()
+    expect(lines).toContainEqual(
+      expect.objectContaining({ tool: 'send_to_chat', callId: f.call_id, code: 'mode_not_allowed' }),
+    )
+    // The refusal came before the call was reserved, so there is no record but this line.
+    expect(getBridgeCall(f.call_id as string)).toBeNull()
+  })
+})
+
+describe('the refusal log names the tool once the frame named one', () => {
+  it('names it for a bad stop generation, and names none for a frame it could not read', () => {
+    const named = parseBridgeCommand({ ...frame('send_to_chat'), stop_generation: 'soon' })
+    expect(named).toMatchObject({ ok: false, tool: 'send_to_chat', code: 'invalid_request' })
+    const unread = parseBridgeCommand({ ...frame('send_to_chat'), tool: 'not_a_tool' })
+    expect(unread).toMatchObject({ ok: false, tool: null, code: 'invalid_request' })
+    expect(parseBridgeCommand({ ...frame('send_to_chat'), wire_version: 9 })).toMatchObject({
+      ok: false,
+      tool: null,
+      code: 'unsupported_version',
+    })
   })
 })

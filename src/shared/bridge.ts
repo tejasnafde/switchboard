@@ -841,6 +841,29 @@ export const BRIDGE_ERROR_CODES = [
 export type BridgeErrorCode = (typeof BRIDGE_ERROR_CODES)[number]
 
 /**
+ * The codes the relay alone decides: they are about the assistant key and the
+ * relay's own budget, never about the work a desktop was asked to do. A
+ * desktop never puts one of these in a `result` frame.
+ */
+export const RELAY_ONLY_BRIDGE_ERROR_CODES: ReadonlyArray<BridgeErrorCode> = [
+  'unauthenticated',
+  'revoked',
+  'rate_limited',
+]
+
+/**
+ * Every code a desktop may answer a relay `command` frame with. The relay
+ * keeps the same list and passes these through with the message the desktop
+ * wrote; a code outside it arrives as `internal_error`, which tells the
+ * caller to retry rather than naming what the owner must change. So a new
+ * code here needs the relay's list widened in the same batch
+ * (`workers/bridge-relay/src/calls.js` in tn07-site, `DESKTOP_ERROR_CODES`).
+ */
+export const DESKTOP_BRIDGE_ERROR_CODES: ReadonlyArray<BridgeErrorCode> = BRIDGE_ERROR_CODES.filter(
+  (code) => !RELAY_ONLY_BRIDGE_ERROR_CODES.includes(code),
+)
+
+/**
  * `same_key`: retry with the same idempotency key and arguments.
  * `read_first`: read the chat or call before anything else.
  * `ask_owner`: the owner must choose or change something.
