@@ -1,7 +1,6 @@
 package app.switchboard.mobile.ui.browse
 
 import app.switchboard.mobile.data.local.OfflineSnapshot
-import app.switchboard.mobile.data.thread.ThreadSessionCoordinator
 import app.switchboard.mobile.domain.remote.AcpAgents
 import app.switchboard.mobile.domain.remote.BrowseDecisions
 import app.switchboard.mobile.domain.remote.Conversation
@@ -10,6 +9,8 @@ import app.switchboard.mobile.domain.remote.SessionSummary
 import app.switchboard.mobile.domain.remote.Workspace
 import app.switchboard.mobile.domain.thread.HubChildren
 import app.switchboard.mobile.ui.components.AgentMarks
+import app.switchboard.mobile.ui.home.ChatStatusRank
+import app.switchboard.mobile.ui.home.HomeRecentStatus
 import java.io.Serializable
 import java.util.Locale
 
@@ -370,12 +371,13 @@ data class BrowseConversationGroup(
  */
 object BrowseConversationGroups {
 
-    fun key(row: BrowseConversationRow): BrowseConversationGroupKey = when {
-        row.attention.isActionable() || row.status == "error" || row.status == "failed" ->
-            BrowseConversationGroupKey.NeedsYou
-        row.status in ThreadSessionCoordinator.ACTIVE_PROVIDER_STATUSES -> BrowseConversationGroupKey.Working
-        else -> BrowseConversationGroupKey.Done
-    }
+    fun key(row: BrowseConversationRow): BrowseConversationGroupKey =
+        when (ChatStatusRank.from(row.status, row.attention)) {
+            HomeRecentStatus.Approval, HomeRecentStatus.Input, HomeRecentStatus.Plan, HomeRecentStatus.Failed ->
+                BrowseConversationGroupKey.NeedsYou
+            HomeRecentStatus.Working -> BrowseConversationGroupKey.Working
+            null -> BrowseConversationGroupKey.Done
+        }
 
     /**
      * Empty groups are dropped. A list where nothing needs you or works stays

@@ -82,6 +82,11 @@ object BrowseParityDecisions {
         }
     }
 
+    /**
+     * A project row's badge: the strongest live status string of its chats. It
+     * names a transport state too ("connecting", "offline"), which the chat
+     * status vocabulary does not hold, so it keeps its own order.
+     */
     fun projectActivity(
         threadIds: List<String>,
         activity: Map<String, BrowseThreadActivity>,

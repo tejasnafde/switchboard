@@ -88,7 +88,7 @@ class HomeHubRowsTest {
         )
 
         compose.onNodeWithText("Ship the release").assertIsDisplayed()
-        compose.onNodeWithText("2 children · 2 working · repo", substring = true).assertIsDisplayed()
+        compose.onNodeWithText("2 children · 2 working").assertIsDisplayed()
         compose.onNodeWithText("Update the changelog").assertDoesNotExist()
 
         compose.onNodeWithContentDescription("Children of Ship the release").performClick()
@@ -113,7 +113,7 @@ class HomeHubRowsTest {
             ),
         )
 
-        compose.onNodeWithText("2 children · 1 needs you · 1 working · repo", substring = true)
+        compose.onNodeWithText("2 children · 1 needs you · 1 working")
             .assertIsDisplayed()
         compose.onNodeWithText("Update the changelog").assertIsDisplayed()
     }

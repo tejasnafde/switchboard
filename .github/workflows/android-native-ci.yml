@@ -74,9 +74,22 @@ jobs:
         uses: gradle/actions/setup-gradle@v4
 
       - name: Run Android gates
+        # The screenshot tests draw a screen only when this names a folder, so
+        # every run leaves images of the changed screens to review.
+        env:
+          SB_UI_SHOTS_DIR: ${{ github.workspace }}/ui-shots
         run: |
           chmod +x gradlew
           ./gradlew --no-daemon testDebugUnitTest lintDebug assembleDebug assembleRelease compileDebugAndroidTestKotlin
+
+      - name: Upload UI screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ui-screenshots
+          path: ui-shots/**
+          if-no-files-found: ignore
+          retention-days: 14
 
       - name: Upload unit test reports
         if: failure()

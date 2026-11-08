@@ -16,7 +16,6 @@ enum class HomeRecentStatus(val label: String) {
     Plan("Plan"),
     Working("Working"),
     Failed("Failed"),
-    Done("Done"),
     ;
 
     /** An open card or an unanswered question: the user must act before anything moves. */
@@ -53,6 +52,8 @@ data class HomeRecentRow(
     val startedAt: Long,
     val status: HomeRecentStatus?,
     val unread: Int,
+    /** What the agent did on its last turn: the live turn's text, else the stored line. */
+    val statusLine: String? = null,
     /** Its machine can snooze chats. */
     val snoozable: Boolean = false,
     val snooze: ChatSnooze.State = ChatSnooze.State.None,
@@ -85,10 +86,9 @@ data class HomeRecentRow(
 
     /** A chat that needs the user cannot be snoozed: the open card or the error would wake it at once. */
     val canSnooze: Boolean
-        get() = snoozable && status != HomeRecentStatus.Approval && status != HomeRecentStatus.Input &&
-            status != HomeRecentStatus.Plan && status != HomeRecentStatus.Failed
+        get() = snoozable && status?.needsYou != true && status != HomeRecentStatus.Failed
 
-    /** A Done or idle chat can be settled, as the desktop's "Done recently" rows can. */
+    /** An idle chat can be settled, as the desktop's "Done recently" rows can. */
     val canSettle: Boolean
         get() = settleable && ChatSettle.canSettleStatus(status?.label)
 }
@@ -172,14 +172,14 @@ object HomePresenter {
                     val state = machine.threadStates[session.id]
                     val activity = machine.activity[session.id]
                     val unread = maxOf(state?.unread ?: 0, activity?.unread ?: 0)
-                    val status = status(state, activity, unread)
+                    val status = status(state, activity)
                     val snooze = if (machine.snooze) {
                         ChatSnooze.newer(session.snooze, machine.snoozes[session.id])
                     } else {
                         ChatSnooze.State.None
                     }
                     // A settled chat leaves the desktop's "Done recently" only, so it still shows while it works or waits.
-                    val idle = status == null || status == HomeRecentStatus.Done
+                    val idle = status == null
                     val settledAt = if (session.id in machine.settled) {
                         machine.settled[session.id]
                     } else {
@@ -200,6 +200,8 @@ object HomePresenter {
                         startedAt = session.startedAt,
                         status = status,
                         unread = unread,
+                        statusLine = activity?.preview?.takeIf(String::isNotBlank)
+                            ?: session.statusLine?.takeIf(String::isNotBlank),
                         snoozable = machine.snooze,
                         snooze = snooze,
                         settleable = machine.settle,
@@ -221,8 +223,9 @@ object HomePresenter {
             ).map { (parent, children) -> withChildren(parent, children) }
         }
         val sorted = nested.sortedWith(
-            compareByDescending<HomeRecentRow> { statusPriority(it.status) }
+            compareByDescending<HomeRecentRow> { ChatStatusRank.of(it.status) }
                 .thenByDescending(HomeRecentRow::woke)
+                .thenByDescending { it.unread > 0 }
                 .thenByDescending(HomeRecentRow::startedAt),
         )
         return HomeRecentsPage(
@@ -238,12 +241,13 @@ object HomePresenter {
     private fun withChildren(parent: HomeRecentRow, children: List<HomeRecentRow>): HomeRecentRow {
         if (children.isEmpty()) return parent
         val ordered = children.sortedWith(
-            compareByDescending<HomeRecentRow> { statusPriority(it.status) }
+            compareByDescending<HomeRecentRow> { ChatStatusRank.of(it.status) }
                 .thenByDescending(HomeRecentRow::startedAt),
         )
         return parent.copy(
             children = ordered,
-            status = (ordered.map(HomeRecentRow::status) + parent.status).maxByOrNull(::statusPriority),
+            status = (ordered.map(HomeRecentRow::status) + parent.status).maxByOrNull(ChatStatusRank::of),
+            unread = parent.unread + ordered.sumOf { it.unread.coerceAtLeast(0) },
             startedAt = maxOf(parent.startedAt, ordered.maxOf(HomeRecentRow::startedAt)),
             childWoke = ordered.any(HomeRecentRow::woke),
         )
@@ -266,7 +270,6 @@ object HomePresenter {
     private fun status(
         state: ThreadState?,
         activity: BrowseThreadActivity?,
-        unread: Int,
     ): HomeRecentStatus? {
         when (activity?.attention) {
             BrowseThreadAttention.Approval -> return HomeRecentStatus.Approval
@@ -286,19 +289,8 @@ object HomePresenter {
         // reply) says whether a turn is running. The thread snapshot's status is
         // whatever it was when the chat was last open, so a chat left mid-turn
         // kept reading Working after the turn ended, and again after a restart.
-        return when (activity?.status?.lowercase()) {
-            "running", "thinking", "streaming", "working" -> HomeRecentStatus.Working
-            "error", "failed" -> HomeRecentStatus.Failed
-            else -> if (unread > 0) HomeRecentStatus.Done else null
-        }
-    }
-
-    private fun statusPriority(status: HomeRecentStatus?): Int = when (status) {
-        HomeRecentStatus.Approval -> 5
-        HomeRecentStatus.Input, HomeRecentStatus.Plan -> 4
-        HomeRecentStatus.Working -> 3
-        HomeRecentStatus.Failed -> 2
-        HomeRecentStatus.Done -> 1
-        null -> 0
+        // An unread chat is not a state of its own: the row draws its unread
+        // count as a badge. A finished turn you have not read is still idle.
+        return ChatStatusRank.fromStatus(activity?.status)
     }
 }
