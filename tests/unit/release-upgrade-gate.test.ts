@@ -55,7 +55,9 @@ describe('Desktop release compatibility gate', () => {
   it('publishes only with a main CI pass on the same commit, from the gate, the wait or an earlier run', () => {
     const workflow = readFileSync(resolve('.github/workflows/release.yml'), 'utf8')
     const publishJob = workflow.slice(workflow.indexOf('\n  publish:'), workflow.indexOf('\n  verify_windows:'))
-    expect(workflow).toContain('actions/workflows/ci.yml/runs?head_sha=$SHA&status=success')
+    // event=push: the proof is the full suite main runs on a merge, not a
+    // pull request run that scripts/ci-scope.mjs may have narrowed.
+    expect(workflow).toContain('actions/workflows/ci.yml/runs?head_sha=$SHA&status=success&event=push')
     // A full second CI suite runs only for a commit no run of ci.yml ever saw.
     expect(workflow).toContain("if: needs.ci_status.outputs.green != 'true' && needs.ci_status.outputs.ci_run_id == ''")
     expect(workflow).toContain("if: needs.ci_status.outputs.green != 'true' && needs.ci_status.outputs.ci_run_id != ''")
