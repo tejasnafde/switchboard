@@ -62,7 +62,7 @@ class PhoneDemoNavigationRuntime(
     private val activity = BrowseThreadActivityIndex()
     private val readyLease = ReadyClientLease(
         scope = transportScope,
-        capabilities = setOf("pending_requests_v1"),
+        capabilities = setOf("pending_requests_v1", "hub_children_v1"),
         client = SwitchboardRemoteClient(connectionId, rpc),
     )
     private val drafts = MutableStateFlow<Map<ComposerDraftKey, ComposerDraft>>(emptyMap())
