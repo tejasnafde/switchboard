@@ -244,8 +244,10 @@ export class BridgeCheckService {
   noteEvent(event: RuntimeEvent): void {
     if (!('threadId' in event) || typeof event.threadId !== 'string') return
     if (event.type === 'file.edited') {
-      // Only an absent `noRevert` means the turn's checkpoint saw this chat's own tools write it.
-      this.noteEdit(event.threadId, event.relPath, event.noRevert === undefined)
+      // The checkpoint says outright whose tools wrote the file. An older
+      // event carries no such field, and there an absent `noRevert` is the
+      // only signal there is.
+      this.noteEdit(event.threadId, event.relPath, event.wroteIt ?? event.noRevert === undefined)
       return
     }
     // A turn that starts invalidates whatever was scheduled: the source is about to change.

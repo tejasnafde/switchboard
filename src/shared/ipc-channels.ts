@@ -233,6 +233,20 @@ export const KanbanChannels = {
 } as const
 
 /**
+ * Settings > Storage. Every call names an item of `STORAGE_ITEMS`, never a
+ * path, and admin-only, since clearing a cache and removing a download are
+ * machine maintenance rather than chat work.
+ */
+export const StorageChannels = {
+  /** () -> StorageUsage. Measures every catalogued folder of the user data dir. */
+  USAGE: 'storage:usage',
+  /** (ClearableStorageId) -> StorageActionResult. Empties that session's caches only. */
+  CLEAR_CACHE: 'storage:clear-cache',
+  /** (RemovableStorageId) -> StorageActionResult. Deletes a download the feature fetches again. */
+  REMOVE_FEATURE: 'storage:remove-feature',
+} as const
+
+/**
  * Settings > Archive & data > Worktrees, and the kanban board's worktree
  * dialog. Rules in `shared/worktree-manager.ts`; the backend re-checks every
  * removal against fresh git state.

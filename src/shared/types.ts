@@ -1,5 +1,11 @@
 /** Shared types between main process and renderer */
-import type { FileDiffNoRevertReason, ProviderKind, RuntimeMode, UserMessagePillsMeta } from './provider-events'
+import type {
+  FileDiffNoRevertReason,
+  FileDiffOmission,
+  ProviderKind,
+  RuntimeMode,
+  UserMessagePillsMeta,
+} from './provider-events'
 import { GENERIC_ACP_AGENTS, GENERIC_ACP_AGENT_LABELS, isGenericAcpAgent, type GenericAcpAgent } from './acp-agents'
 
 // ─── Terminal ────────────────────────────────────────────────────────
@@ -254,6 +260,13 @@ export interface FileDiffAttachment {
   status: 'pending' | 'accepted' | 'rejected' | 'partial'
   /** Set when Reject must not be offered (see `FileDiffNoRevertReason`). */
   noRevert?: FileDiffNoRevertReason
+  /**
+   * Set when Switchboard did not keep the two file versions ("Keep file
+   * diffs" off in Settings > Storage). `oldContent` and `newContent` are then
+   * empty and `noRevert` is `unknown`, so a client that does not know this
+   * field shows a card it can neither expand nor revert.
+   */
+  diffOmitted?: FileDiffOmission
 }
 
 export interface ChatMessage {

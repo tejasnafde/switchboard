@@ -37,6 +37,7 @@ const ROW_KEYS: Record<string, string> = {
   [SETTING_ROW.envMode.id]: 'defaultSessionEnvMode',
   [SETTING_ROW.runtimeMode.id]: 'chat.defaultRuntimeMode',
   [SETTING_ROW.fileDiffs.id]: 'chat.showFileDiffs',
+  [SETTING_ROW.keepFileDiffs.id]: 'storage.keepFileDiffs',
   [SETTING_ROW.tourAutoplay.id]: 'tour.autoplay',
 }
 

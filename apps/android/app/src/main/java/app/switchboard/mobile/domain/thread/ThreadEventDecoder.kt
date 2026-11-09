@@ -122,6 +122,8 @@ object ThreadEventDecoder {
                 raw.requiredString("repoRoot"), raw.requiredString("relPath"),
                 raw.requiredString("changeKind"), raw.requiredString("oldContent"),
                 raw.requiredString("newContent"),
+                // Optional: a backend that keeps diffs never sends it.
+                FileDiffStorage.decode(raw.values["diffOmitted"]),
             )
             "worktree.drift" -> ThreadEventKind.WorktreeDrift to ThreadEventPayload.WorktreeDrift(
                 raw.requiredString("worktreePath"), raw.requiredString("branch"),

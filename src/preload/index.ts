@@ -36,8 +36,10 @@ import {
   SourceControlChannels,
   AgentSecretChannels,
   BridgeChannels,
+  StorageChannels,
 } from '@shared/ipc-channels'
 import type { AgentSecretAnswer, AgentSecretView } from '@shared/agent-secret-request'
+import type { ClearableStorageId, RemovableStorageId, StorageActionResult, StorageUsage } from '@shared/storage-usage'
 import { DESKTOP_VIEWER_REF } from '@shared/push-policy'
 import type { PeerMessageInput } from '@shared/peer-messaging'
 import type { PeerLinkView } from '@shared/peer-links'
@@ -702,6 +704,15 @@ const api = {
       transport.invoke(KanbanChannels.CREATE_WORKTREE, id, intent),
     removeWorktree: (id: string, opts?: { force?: boolean }): Promise<KanbanCard | null> =>
       transport.invoke(KanbanChannels.REMOVE_WORKTREE, id, opts),
+  },
+
+  // ─── Storage (Settings > Storage) ──────────────────────────────
+  storage: {
+    usage: (): Promise<StorageUsage> => transport.invoke(StorageChannels.USAGE),
+    clearCache: (id: ClearableStorageId): Promise<StorageActionResult> =>
+      transport.invoke(StorageChannels.CLEAR_CACHE, id),
+    removeFeature: (id: RemovableStorageId): Promise<StorageActionResult> =>
+      transport.invoke(StorageChannels.REMOVE_FEATURE, id),
   },
 
   // ─── Anonymous usage counts ────────────────────────────────────

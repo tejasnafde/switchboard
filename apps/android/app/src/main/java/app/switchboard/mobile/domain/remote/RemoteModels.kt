@@ -1,5 +1,6 @@
 package app.switchboard.mobile.domain.remote
 
+import app.switchboard.mobile.domain.thread.FileDiffOmission
 import app.switchboard.mobile.domain.thread.MessagePill
 import app.switchboard.mobile.protocol.JsonObject
 import app.switchboard.mobile.protocol.JsonBoolean
@@ -169,6 +170,8 @@ data class MessageFileDiff(
     val changeKind: String,
     val oldContent: String,
     val newContent: String,
+    /** Set when "Keep file diffs" was off: the contents are empty and these are the counts. */
+    val diffOmitted: FileDiffOmission? = null,
 )
 
 data class MessageToolCall(

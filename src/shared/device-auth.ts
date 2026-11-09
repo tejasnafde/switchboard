@@ -11,6 +11,7 @@
  * surface runs an agent. This is a reduction in blast radius, not a sandbox.
  */
 import { KEYBOARD_OVERRIDES_SETTING } from './shortcuts'
+import { SETTING_KEEP_FILE_DIFFS } from './file-diff-storage'
 import {
   HtmlLiveChannels,
   ProviderChannels,
@@ -83,7 +84,7 @@ const SCOPE_REQUIRED_PREFIXES: Record<DeviceScope, readonly string[]> = {
   // the account, and nothing on the phone configures one.
   // The secret answer carries the value; phones answer on the computer (design 7.3).
   // The bridge allowlist decides which projects Instinct may open.
-  admin: ['mobile-pairing:', 'source-control:', 'agent-secret:', 'bridge:'],
+  admin: ['mobile-pairing:', 'source-control:', 'agent-secret:', 'bridge:', 'storage:'],
   // `chat` is the baseline every session but a hub client has; `isChannelAllowed`
   // requires it for every channel outside `hub-remote:*`.
   chat: [],
@@ -146,6 +147,9 @@ const SCOPE_REQUIRED_CHANNELS: Partial<Record<DeviceScope, readonly string[]>> =
  */
 const ADMIN_ONLY_SETTING_KEYS: readonly string[] = [
   'chat.defaultRuntimeMode',
+  // Turning it off makes every later diff card unreviewable and unrevertable,
+  // and nothing recovers the contents afterwards.
+  SETTING_KEEP_FILE_DIFFS,
   'google.clientId',
   KEYBOARD_OVERRIDES_SETTING,
   ...LABS_SETTING_KEYS,

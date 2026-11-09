@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { changedFilesLabel, collapseFileEdits } from '../../apps/mobile/src/lib/file-groups'
+import { changedFilesLabel, collapseFileEdits, fileEditDiff } from '../../apps/mobile/src/lib/file-groups'
 import type { FeedItem } from '../../apps/mobile/src/stores/chat'
 
 const file = (id: string, oldContent: string, newContent: string): FeedItem => ({
@@ -50,5 +50,43 @@ describe('phone file groups', () => {
   it('counts files in the label', () => {
     expect(changedFilesLabel(1)).toBe('Changed 1 file')
     expect(changedFilesLabel(8)).toBe('Changed 8 files')
+  })
+})
+
+/**
+ * A card the desktop kept the counts of ("Keep file diffs" off) has empty
+ * contents. Its counts must still be the real ones, and it must have nothing
+ * to expand, so the group row above it stays honest and the file row offers
+ * no Review.
+ */
+describe('a counted file edit', () => {
+  const counted: FeedItem = {
+    kind: 'fileEdit',
+    id: 'f-x',
+    relPath: 'f-x.ts',
+    changeKind: 'modify',
+    oldContent: '',
+    newContent: '',
+    diffOmitted: { reason: 'setting', addedLines: 7, removedLines: 2, countsExact: true },
+  }
+
+  it('reads its counts from the stored omission, not from the empty contents', () => {
+    const diff = fileEditDiff(counted as Extract<FeedItem, { kind: 'fileEdit' }>)
+    expect(diff.addedLines).toBe(7)
+    expect(diff.removedLines).toBe(2)
+    expect(diff.lines).toEqual([])
+    expect(diff.countsExact).toBe(true)
+  })
+
+  it('adds its counts into its turn total', () => {
+    const rows = collapseFileEdits([user('u1'), counted, file('f-y', 'x', 'y')], new Set())
+    expect(rows[1]).toMatchObject({ kind: 'fileGroup', label: 'Changed 2 files', added: 8, removed: 3 })
+  })
+
+  it('still counts as nothing when the desktop sent no omission and no content', () => {
+    const blank = { ...counted, diffOmitted: undefined }
+    const diff = fileEditDiff(blank as Extract<FeedItem, { kind: 'fileEdit' }>)
+    expect(diff.addedLines).toBe(0)
+    expect(diff.lines).toEqual([])
   })
 })

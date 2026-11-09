@@ -1007,6 +1007,27 @@ export interface RuntimeFileEditedEvent {
   newContent: string
   /** Set when Reject must not be offered. Absent on events from older backends. */
   noRevert?: FileDiffNoRevertReason
+  /**
+   * True when this chat's own edit tools wrote the file during the turn.
+   * Read by anything that must attribute a change, since `noRevert` answers a
+   * different question: a file this chat wrote can still be unrevertable.
+   */
+  wroteIt?: boolean
+  /** Set when the contents were not kept; see `FileDiffOmission`. */
+  diffOmitted?: FileDiffOmission
+}
+
+/**
+ * What is left of a changed-file card whose contents were not kept ("Keep
+ * file diffs" off in Settings > Storage): how many lines moved, measured
+ * before the contents were dropped. `countsExact` is false for a file too
+ * large to align line by line.
+ */
+export interface FileDiffOmission {
+  reason: 'setting'
+  addedLines: number
+  removedLines: number
+  countsExact: boolean
 }
 
 /**
