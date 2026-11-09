@@ -33,7 +33,8 @@
       "evidence": [
         "CHANGELOG.md",
         "docs/store/play/03-running-chat.png",
-        "docs/store/play/04-approval.png"
+        "docs/store/play/04-approval.png",
+        "docs/store/play/05-diff.png"
       ]
     }
   },
