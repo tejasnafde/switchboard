@@ -186,6 +186,7 @@ class PhoneDemoRpc(
         -> JsonArray(emptyList())
         BackendChannels.GetConversations -> conversations(args.firstOrNull().stringOrNull())
         BackendChannels.LoadSession -> loadSession(args.firstOrNull().stringOrNull())
+        BackendChannels.HubListChildren -> hubView(args.firstOrNull().stringOrNull())
         BackendChannels.MarkRead -> obj("ok" to JsonBoolean(true), "at" to number(nowMs()))
         GET_PENDING_HANDOFF -> obj("from" to JsonNull)
         SET_PENDING_HANDOFF -> obj("ok" to JsonBoolean(true))
@@ -295,6 +296,7 @@ class PhoneDemoRpc(
                             "worktreeBranch" to JsonString(chat.branch),
                             "agentType" to JsonString(chat.agentType),
                             "statusLine" to JsonString(chat.statusLine),
+                            "hub" to (chat.hub ?: JsonNull),
                         )
                     },
                 ),
@@ -316,10 +318,47 @@ class PhoneDemoRpc(
                     "updated_at" to number(chat.updatedAt),
                     "worktree_branch" to JsonString(chat.branch),
                     "status_line" to JsonString(chat.statusLine),
+                    "hub" to (chat.hub ?: JsonNull),
                 )
             },
         )
     }
+
+    /**
+     * The `provider:hub-list-children` answer: the chat's parent while it is a
+     * child, and its open children while it has any. Every demo child works;
+     * the demo has none that reports or fails.
+     */
+    private fun hubView(threadId: String?): JsonObject {
+        val chat = threadId?.let(fixture::chat)
+            ?: return obj("self" to JsonNull, "parent" to JsonNull, "children" to JsonArray(emptyList()), "state" to JsonNull)
+        val parent = chat.hubParentId?.let(fixture::chat)
+        val children = fixture.chats.filter { it.hubParentId == chat.id }
+        return obj(
+            "self" to chatRef(chat),
+            "parent" to (parent?.let(::chatRef) ?: JsonNull),
+            "children" to JsonArray(
+                children.map { child ->
+                    obj(
+                        "chat" to chatRef(child),
+                        "liveId" to JsonString(child.id),
+                        "phase" to JsonString("open"),
+                        "state" to JsonString("working"),
+                    )
+                },
+            ),
+            "state" to if (children.isEmpty()) JsonNull else JsonString("working"),
+        )
+    }
+
+    private fun chatRef(chat: PhoneDemoFixture.Chat): JsonObject = obj(
+        "id" to JsonString(chat.id),
+        "familyIds" to JsonArray(listOf(JsonString(chat.id))),
+        "title" to JsonString(chat.title),
+        "agentType" to JsonString(chat.agentType),
+        "projectPath" to JsonString(fixture.projectPath),
+        "updatedAt" to number(chat.updatedAt),
+    )
 
     private fun loadSession(threadId: String?): JsonObject {
         val chat = threadId?.let(fixture::chat)

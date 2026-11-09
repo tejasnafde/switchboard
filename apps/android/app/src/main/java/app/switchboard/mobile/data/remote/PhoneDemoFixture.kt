@@ -30,6 +30,12 @@ class PhoneDemoFixture private constructor(private val root: JsonObject) {
         val branch: String = raw.string("branch")
         val updatedAt: Long = raw.long("updatedAt")
         val statusLine: String = raw.string("statusLine")
+
+        /** Its `hub` field, as the backend sends it: `{parentId}` on a child, `{openChildren}` on a parent. */
+        val hub: JsonObject? = raw.values["hub"] as? JsonObject
+
+        /** The parent of an open child chat; null for every other demo chat. */
+        val hubParentId: String? = hub?.let { (it.values["parentId"] as? JsonString)?.value }
         val messages: List<JsonObject> = raw.array("messages").map { it as JsonObject }
         val pending: List<JsonObject> = raw.array("pending").map { it as JsonObject }
         internal val scripts: JsonObject = raw.obj("scripts")

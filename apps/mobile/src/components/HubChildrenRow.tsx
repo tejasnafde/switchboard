@@ -148,15 +148,35 @@ export function HubChildrenRow({
       <Text style={threadStyles.compactAction}>Retry</Text>
     </Pressable>
   )
+  // An open child is driven through its parent, so it always offers the way back.
+  const parentChat = view?.parent
+  const parentBar = parentChat ? (
+    <View style={[threadStyles.forkBanner, threadStyles.compactBanner]} testID="hub-parent-bar">
+      <Text style={[threadStyles.limitResumeTitle, threadStyles.compactBannerText]} numberOfLines={1}>
+        {`Child of ${parentChat.title}`}
+      </Text>
+      <Pressable
+        onPress={() => onOpenChat(parentChat)}
+        accessibilityRole="button"
+        accessibilityLabel="Open parent"
+        hitSlop={8}
+      >
+        <Text style={threadStyles.compactAction}>Open parent</Text>
+      </Pressable>
+    </View>
+  ) : null
   if (!view?.self || view.children.length === 0) {
-    if (!readError) return null
+    if (!readError) return parentBar
     return (
-      <View style={[threadStyles.forkBanner, threadStyles.compactBanner]} testID="hub-children-row">
-        <Text style={[threadStyles.limitResumeNote, threadStyles.compactBannerText]} accessibilityRole="alert">
-          Could not read the child chats: {readError}
-        </Text>
-        {retry}
-      </View>
+      <>
+        {parentBar}
+        <View style={[threadStyles.forkBanner, threadStyles.compactBanner]} testID="hub-children-row">
+          <Text style={[threadStyles.limitResumeNote, threadStyles.compactBannerText]} accessibilityRole="alert">
+            Could not read the child chats: {readError}
+          </Text>
+          {retry}
+        </View>
+      </>
     )
   }
   const parent = view.self
@@ -177,58 +197,61 @@ export function HubChildrenRow({
   const openChild = (child: HubChildView) => (child.remote ? showRemoteChild(child, remoteOn) : onOpenChat(child.chat))
 
   return (
-    <View style={threadStyles.forkBanner} testID="hub-children-row">
-      <View style={threadStyles.compactBanner}>
-        <Pressable
-          onPress={() => setOpen((v) => !v)}
-          accessibilityRole="button"
-          accessibilityState={{ expanded: open }}
-          accessibilityLabel={chip}
-          style={threadStyles.compactBannerText}
-        >
-          <Text style={threadStyles.limitResumeTitle} numberOfLines={1}>
-            {chip}
-          </Text>
-        </Pressable>
-        {open && stoppable.length > 0 && (
+    <>
+      {parentBar}
+      <View style={threadStyles.forkBanner} testID="hub-children-row">
+        <View style={threadStyles.compactBanner}>
           <Pressable
-            onPress={() => act('stopping the children', () => client.hubStopChildren(parent.id))}
+            onPress={() => setOpen((v) => !v)}
             accessibilityRole="button"
-            accessibilityLabel="Stop all"
-            hitSlop={8}
+            accessibilityState={{ expanded: open }}
+            accessibilityLabel={chip}
+            style={threadStyles.compactBannerText}
           >
-            <Text style={hubStyles.stop}>Stop all</Text>
+            <Text style={threadStyles.limitResumeTitle} numberOfLines={1}>
+              {chip}
+            </Text>
           </Pressable>
+          {open && stoppable.length > 0 && (
+            <Pressable
+              onPress={() => act('stopping the children', () => client.hubStopChildren(parent.id))}
+              accessibilityRole="button"
+              accessibilityLabel="Stop all"
+              hitSlop={8}
+            >
+              <Text style={hubStyles.stop}>Stop all</Text>
+            </Pressable>
+          )}
+        </View>
+        {note && (
+          <Text style={threadStyles.limitResumeNote} accessibilityRole="alert">
+            {note}
+          </Text>
+        )}
+        {readError && (
+          <View style={threadStyles.compactBanner}>
+            <Text style={[threadStyles.limitResumeNote, threadStyles.compactBannerText]} accessibilityRole="alert">
+              Could not read the child chats: {readError}
+            </Text>
+            {retry}
+          </View>
+        )}
+        {open && (
+          // Bounded like the desktop strip, so many children never push the feed and composer off screen.
+          <ScrollView style={hubStyles.list} nestedScrollEnabled testID="hub-children-list">
+            {view.children.map((child) => (
+              <ChildRow
+                key={child.chat.id}
+                child={child}
+                showMachine={remoteOn}
+                onOpen={() => openChild(child)}
+                onStop={() => stopChild(child)}
+              />
+            ))}
+          </ScrollView>
         )}
       </View>
-      {note && (
-        <Text style={threadStyles.limitResumeNote} accessibilityRole="alert">
-          {note}
-        </Text>
-      )}
-      {readError && (
-        <View style={threadStyles.compactBanner}>
-          <Text style={[threadStyles.limitResumeNote, threadStyles.compactBannerText]} accessibilityRole="alert">
-            Could not read the child chats: {readError}
-          </Text>
-          {retry}
-        </View>
-      )}
-      {open && (
-        // Bounded like the desktop strip, so many children never push the feed and composer off screen.
-        <ScrollView style={hubStyles.list} nestedScrollEnabled testID="hub-children-list">
-          {view.children.map((child) => (
-            <ChildRow
-              key={child.chat.id}
-              child={child}
-              showMachine={remoteOn}
-              onOpen={() => openChild(child)}
-              onStop={() => stopChild(child)}
-            />
-          ))}
-        </ScrollView>
-      )}
-    </View>
+    </>
   )
 }
 

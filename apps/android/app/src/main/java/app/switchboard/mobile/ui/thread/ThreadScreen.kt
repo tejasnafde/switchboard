@@ -705,6 +705,35 @@ private fun LimitResumeRow(row: ThreadLimitResumeState, onResumeNow: () -> Unit,
     }
 }
 
+/** The bar above a child chat: whose child it is, and the way back to it. */
+@Composable
+private fun HubParentBar(parent: HubChatRef, onOpen: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Surface)
+            .heightIn(min = SwitchboardDimensions.minimumTouchTarget)
+            .padding(start = 16.dp, end = 4.dp)
+            .testTag(ThreadTestTags.HUB_PARENT_BAR),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "Child of ${parent.title}",
+            style = MaterialTheme.typography.labelLarge,
+            color = TextDim,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(
+            onClick = onOpen,
+            modifier = Modifier.heightIn(min = SwitchboardDimensions.minimumTouchTarget),
+        ) {
+            Text("Open parent")
+        }
+    }
+}
+
 /**
  * The Hub row (flag `hub_children`): "Hub · 3 children · Waiting for children",
  * a tap opens the children list with Open and Stop on each and Stop all. A
@@ -721,6 +750,8 @@ internal fun HubRow(
 ) {
     if (!hub.available) return
     val view = hub.view
+    // An open child is driven through its parent, so it always offers the way back.
+    view?.parent?.let { parent -> HubParentBar(parent) { onOpen(parent) } }
     if (view == null || view.children.isEmpty()) {
         hub.readError?.let { HubReadError(it, onRetry) }
         return

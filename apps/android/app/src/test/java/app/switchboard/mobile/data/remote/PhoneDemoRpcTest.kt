@@ -7,6 +7,7 @@ import app.switchboard.mobile.domain.remote.RemoteOutcome
 import app.switchboard.mobile.domain.remote.RemoteResponse
 import app.switchboard.mobile.domain.remote.StartSession
 import app.switchboard.mobile.domain.reviews.PrResult
+import app.switchboard.mobile.domain.thread.ChildState
 import app.switchboard.mobile.domain.thread.ExpiredRequests
 import app.switchboard.mobile.platform.protocol.TransportScope
 import app.switchboard.mobile.protocol.JsonArray
@@ -69,11 +70,15 @@ class PhoneDemoRpcTest {
     }
 
     @Test
-    fun fixtureHasOneProjectAndAnApprovalRunningAndFinishedChat() {
+    fun fixtureHasOneProjectAnApprovalRunningFinishedChatAndTwoChildren() {
         assertEquals("demo", fixture.connectionId)
         assertEquals("Demo machine", fixture.connectionLabel)
         assertEquals("acme-console", fixture.projectName)
-        assertEquals(listOf("demo-approval", "demo-running", "demo-done"), fixture.chats.map { it.id })
+        assertEquals(
+            listOf("demo-approval", "demo-running", "demo-done", "demo-child-api", "demo-child-table"),
+            fixture.chats.map { it.id },
+        )
+        assertEquals(listOf(null, null, null, "demo-running", "demo-running"), fixture.chats.map { it.hubParentId })
         val pending = fixture.chats[0].pending.single()
         assertEquals("request.opened", (pending.values["type"] as JsonString).value)
         assertEquals("Bash", (pending.values["toolName"] as JsonString).value)
@@ -81,6 +86,19 @@ class PhoneDemoRpcTest {
         assertTrue(done.any { (it.values["content"] as JsonString).value.contains("```mermaid") })
         assertEquals(3, done.count { it.values.containsKey("fileDiff") })
         assertEquals(now - 30_000, fixture.chats[0].updatedAt)
+    }
+
+    @Test
+    fun answersTheHubViewOfAParentAndOfItsChild() {
+        val parent = await { cb -> client.hubListChildren("demo-running", cb) }.value()
+        assertEquals(null, parent.parent)
+        assertEquals(listOf("demo-child-api", "demo-child-table"), parent.children.map { it.chat.id })
+        assertEquals(listOf(ChildState.Working, ChildState.Working), parent.children.map { it.state })
+
+        val child = await { cb -> client.hubListChildren("demo-child-api", cb) }.value()
+        assertEquals("demo-running", child.parent?.id)
+        assertEquals("Add pagination to the orders table", child.parent?.title)
+        assertEquals(emptyList<Any>(), child.children)
     }
 
     @Test
@@ -116,11 +134,20 @@ class PhoneDemoRpcTest {
     fun answersTheListChannelsFromTheFixture() {
         val projects = await(client::getProjects).value()
         assertEquals(listOf("acme-console"), projects.map { it.name })
-        assertEquals(3, projects.single().sessions.size)
+        assertEquals(5, projects.single().sessions.size)
+        // An open child carries its parent, so every list can nest it.
+        assertEquals(
+            listOf(null, null, null, "demo-running", "demo-running"),
+            projects.single().sessions.map { it.hubParentId },
+        )
         val rows = await { cb: (RemoteResponse<List<Conversation>>) -> Unit ->
             client.getConversations(fixture.projectPath, cb)
         }.value()
-        assertEquals(listOf("demo-approval", "demo-running", "demo-done"), rows.map { it.id })
+        assertEquals(
+            listOf("demo-approval", "demo-running", "demo-done", "demo-child-api", "demo-child-table"),
+            rows.map { it.id },
+        )
+        assertEquals(listOf(null, null, null, "demo-running", "demo-running"), rows.map { it.hubParentId })
         val session = await { cb -> client.loadSession("demo-done", 200, cb) }.value()
         assertEquals("demo-done", session.meta?.id)
         assertEquals(fixture.chats[2].messages.size, session.messages.size)
