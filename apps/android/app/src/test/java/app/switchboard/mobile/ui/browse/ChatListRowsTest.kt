@@ -12,6 +12,11 @@ import androidx.compose.ui.test.performClick
 import app.switchboard.mobile.data.local.OfflineSnapshot
 import app.switchboard.mobile.domain.remote.Conversation
 import app.switchboard.mobile.protocol.JsonObject
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.ui.Modifier
+import app.switchboard.mobile.ui.theme.Background
 import app.switchboard.mobile.ui.theme.SwitchboardTheme
 import java.io.File
 import org.junit.Assert.assertEquals
@@ -58,23 +63,25 @@ class ChatListRowsTest {
     ) {
         compose.setContent {
             SwitchboardTheme {
-                BrowseScreen(
-                    state = BrowseState(
-                        connectionId = "mac",
-                        connectionLabel = "Studio Mac",
-                        offlineSnapshot = emptySnapshot(),
-                        projects = BrowseLoadState.Ready(emptyList()),
-                        conversationsByProject = mapOf(
-                            "/repo" to BrowseLoadState.Ready(conversations.map { BrowseConversationRecord(it) }),
+                Box(modifier = Modifier.fillMaxSize().background(Background)) {
+                    BrowseScreen(
+                        state = BrowseState(
+                            connectionId = "mac",
+                            connectionLabel = "Studio Mac",
+                            offlineSnapshot = emptySnapshot(),
+                            projects = BrowseLoadState.Ready(emptyList()),
+                            conversationsByProject = mapOf(
+                                "/repo" to BrowseLoadState.Ready(conversations.map { BrowseConversationRecord(it) }),
+                            ),
+                            threadActivity = activity,
                         ),
-                        threadActivity = activity,
-                    ),
-                    route = BrowseRoute.Conversations("/repo", "repo"),
-                    onProjectTap = {},
-                    onSessionTap = { opened += it.id },
-                    onRetry = {},
-                    onBack = {},
-                )
+                        route = BrowseRoute.Conversations("/repo", "repo"),
+                        onProjectTap = {},
+                        onSessionTap = { opened += it.id },
+                        onRetry = {},
+                        onBack = {},
+                    )
+                }
             }
         }
         compose.waitForIdle()
@@ -123,7 +130,11 @@ class ChatListRowsTest {
                     unread = 0,
                     attention = BrowseThreadAttention.Approval,
                 ),
-                "child-1" to BrowseThreadActivity(status = "running", unread = 0),
+                "child-1" to BrowseThreadActivity(
+                    status = "idle",
+                    unread = 0,
+                    attention = BrowseThreadAttention.Approval,
+                ),
                 "child-2" to BrowseThreadActivity(status = "running", unread = 0),
                 "long" to BrowseThreadActivity(
                     status = "idle",
