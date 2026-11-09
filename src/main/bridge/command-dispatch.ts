@@ -77,7 +77,7 @@ export interface BridgeCommand {
 export type BridgeCommandParse =
   | { ok: true; command: BridgeCommand }
   /** `callId` null: there is nothing to answer, so the frame is dropped. */
-  | { ok: false; callId: string | null; code: BridgeErrorCode; message: string }
+  | { ok: false; callId: string | null; tool: BridgeToolName | null; code: BridgeErrorCode; message: string }
 
 export interface BridgeCommandDeps {
   /** The `instinct_bridge` flag, read on every frame. */
@@ -112,26 +112,26 @@ function wireError(error: BridgeError, delivered: boolean): BridgeWireError {
 export function parseBridgeCommand(frame: Record<string, unknown>): BridgeCommandParse {
   const callId = typeof frame.call_id === 'string' && frame.call_id.length > 0 ? frame.call_id : null
   if (callId === null || callId.length > CALL_ID_MAX_CHARS)
-    return { ok: false, callId: null, code: 'invalid_request', message: 'A command needs a call id.' }
+    return { ok: false, callId: null, tool: null, code: 'invalid_request', message: 'A command needs a call id.' }
   if (frame.wire_version !== BRIDGE_WIRE_VERSION)
     return {
       ok: false,
       callId,
+      tool: null,
       code: 'unsupported_version',
       message: `This desktop speaks bridge wire version ${BRIDGE_WIRE_VERSION}.`,
     }
   if (typeof frame.tool !== 'string' || !TOOL_NAMES.has(frame.tool))
-    return { ok: false, callId, code: 'invalid_request', message: 'That is not a bridge tool.' }
+    return { ok: false, callId, tool: null, code: 'invalid_request', message: 'That is not a bridge tool.' }
+  // Known from here on, so a refusal below this line names it in the log.
+  const tool = frame.tool as BridgeToolName
   const args = frame.arguments === undefined || frame.arguments === null ? {} : frame.arguments
   if (!isPlainObject(args))
-    return { ok: false, callId, code: 'invalid_request', message: 'arguments must be an object.' }
+    return { ok: false, callId, tool, code: 'invalid_request', message: 'arguments must be an object.' }
   const generation = frame.stop_generation
   if (typeof generation !== 'number' || !Number.isSafeInteger(generation) || generation < 0)
-    return { ok: false, callId, code: 'invalid_request', message: 'stop_generation must be a whole number.' }
-  return {
-    ok: true,
-    command: { call_id: callId, tool: frame.tool as BridgeToolName, arguments: args, stop_generation: generation },
-  }
+    return { ok: false, callId, tool, code: 'invalid_request', message: 'stop_generation must be a whole number.' }
+  return { ok: true, command: { call_id: callId, tool, arguments: args, stop_generation: generation } }
 }
 
 export class BridgeCommandDispatcher {
@@ -145,11 +145,13 @@ export class BridgeCommandDispatcher {
         log.warn('relay command dropped', { code: parsed.code })
         return null
       }
-      return this.refuse(parsed.callId, bridgeError(parsed.code, parsed.message))
+      return this.refuse(parsed.callId, parsed.tool, bridgeError(parsed.code, parsed.message))
     }
     const { command } = parsed
     try {
-      return { callId: command.call_id, ...(await this.execute(command)) }
+      const answer = { callId: command.call_id, ...(await this.execute(command)) }
+      if (answer.error) logRefusal(command.tool, command.call_id, answer.error.code)
+      return answer
     } catch (err) {
       // The detail stays in the log: an error message can name a local path.
       log.warn('relay command failed', { tool: command.tool, callId: command.call_id, err: String(err) })
@@ -292,9 +294,19 @@ export class BridgeCommandDispatcher {
     return { ok: false, error: wireError(error, error.code === 'delivery_unknown') }
   }
 
-  private refuse(callId: string, error: BridgeError): BridgeCommandAnswer {
+  private refuse(callId: string, tool: BridgeToolName | null, error: BridgeError): BridgeCommandAnswer {
+    logRefusal(tool, callId, error.code)
     return { callId, ...this.deny(error) }
   }
+}
+
+/**
+ * A refusal this desktop made before it reserved the call, which is every one
+ * the policy makes, writes no `bridge_calls` row. This line is then the only
+ * record of what the relay was told.
+ */
+function logRefusal(tool: BridgeToolName | null, callId: string, code: BridgeErrorCode): void {
+  log.info('relay command refused', { tool, callId, code })
 }
 
 function badLimit(): BridgeError {

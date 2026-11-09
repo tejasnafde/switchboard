@@ -1,8 +1,10 @@
 /**
  * Home > Recents: the newest chats across every paired machine, with what each
  * one needs. The same rules as native Android's `HomePresenter`
- * (ui/home/HomePresentation.kt): attention outranks Working, which outranks
- * Failed, then Done (unread), then the rest, each newest first.
+ * (ui/home/HomePresentation.kt): attention outranks Failed, which outranks
+ * Working, then the rest, each newest first. An unread chat is not a state of
+ * its own: the row draws its count, so an unread chat never reads as a
+ * finished one.
  *
  * A chat's status comes only from this run: live events, plus the backend's
  * `provider:list-sessions` reply, and only while its machine is connected. A
@@ -17,7 +19,7 @@
  * its Thread screen opens.
  *
  * Settle (`@shared/chat-settle`, offered only by a backend with
- * `chat_settle_v1`): a Done or idle row takes Settle from the same sheet.
+ * `chat_settle_v1`): an idle row takes Settle from the same sheet.
  */
 import type { Project } from '@shared/types'
 import { formatRelativeTime } from '@shared/format'
@@ -36,7 +38,7 @@ import type { FeedItem, ThreadState } from '../stores/chat'
 
 export const HOME_RECENT_PAGE_SIZE = 5
 
-export type HomeRecentStatus = 'Approval' | 'Input' | 'Working' | 'Failed' | 'Done'
+export type HomeRecentStatus = 'Approval' | 'Input' | 'Working' | 'Failed'
 
 /** One chat from a machine's project list, kept for Home. */
 export interface RecentSession {
@@ -47,7 +49,7 @@ export interface RecentSession {
   projectName: string
   worktreePath?: string | null
   worktreeBranch?: string | null
-  /** Settled on a desktop: Home leaves the chat out while it is Done or idle. */
+  /** Settled on a desktop: Home leaves the chat out while it is idle. */
   settledAt?: number | null
   /** Snooze and the Woke marker; absent from an older backend. */
   snoozedUntil?: number | null
@@ -57,6 +59,8 @@ export interface RecentSession {
   wokeAt?: number | null
   wokeReason?: WakeReason | null
   wokePrSummary?: string | null
+  /** What the agent did on its last turn, stored by the backend. */
+  statusLine?: string | null
   /** Started or messaged through the Instinct bridge; absent on other chats and from an older backend. */
   bridgeOrigin?: BridgeOriginMarker
   /** Child chats: its parent while it is an open child, its open child count while it has any. */
@@ -133,6 +137,7 @@ export function sessionsFromProjects(projects: Project[]): RecentSession[] {
         wokeAt: session.wokeAt,
         wokeReason: session.wokeReason,
         wokePrSummary: session.wokePrSummary,
+        statusLine: session.statusLine,
         bridgeOrigin: parseBridgeOriginMarker(session.bridgeOrigin),
         hub: session.hub,
       })
@@ -195,16 +200,18 @@ export function recentStatus(
     case 'thinking':
     case 'streaming':
     case 'working':
+    case 'connecting':
+    case 'retrying':
       return 'Working'
     case 'error':
     case 'failed':
       return 'Failed'
     default:
-      return (thread?.unread ?? 0) > 0 ? 'Done' : null
+      return null
   }
 }
 
-const PRIORITY: Record<HomeRecentStatus, number> = { Approval: 5, Input: 4, Working: 3, Failed: 2, Done: 1 }
+const PRIORITY: Record<HomeRecentStatus, number> = { Approval: 4, Input: 3, Failed: 2, Working: 1 }
 
 export function homeRecents(
   machines: HomeMachine[],
@@ -246,6 +253,7 @@ export function homeRecents(
     (a, b) =>
       (b.status ? PRIORITY[b.status] : 0) - (a.status ? PRIORITY[a.status] : 0) ||
       Number(b.woke) - Number(a.woke) ||
+      Number(b.unread > 0) - Number(a.unread > 0) ||
       b.startedAt - a.startedAt,
   )
   return { items: rows.slice(0, Math.max(0, limit)), total: rows.length, snoozed }
@@ -264,6 +272,7 @@ function withChildren(parent: HomeRecentRow, children: HomeRecentRow[]): HomeRec
     ...parent,
     children: ordered,
     status,
+    unread: parent.unread + ordered.reduce((total, child) => total + Math.max(0, child.unread), 0),
     startedAt: Math.max(parent.startedAt, ...ordered.map((child) => child.startedAt)),
     woke: parent.woke || ordered.some((child) => child.woke),
   }
@@ -286,7 +295,7 @@ export function childNeedsYou(row: Pick<HomeRecentRow, 'children'>): boolean {
 
 /** Not in the Snoozed shelf, and not settled: a settled chat leaves "Done recently" only, so it still shows working. */
 function isListed(row: HomeRecentRow): boolean {
-  return !isShelved(row) && !((row.status === null || row.status === 'Done') && isSettled(row.settledAt))
+  return !isShelved(row) && !(row.status === null && isSettled(row.settledAt))
 }
 
 function isShelved(row: HomeRecentRow): boolean {
@@ -298,7 +307,7 @@ export function canSnooze(row: HomeRecentRow): boolean {
   return row.snoozable && row.status !== 'Approval' && row.status !== 'Input' && row.status !== 'Failed'
 }
 
-/** A Done or idle chat can be settled, as the desktop's "Done recently" rows can. */
+/** An idle chat can be settled, as the desktop's "Done recently" rows can. */
 export function canSettle(row: HomeRecentRow): boolean {
   return row.settleable === true && canSettleStatus(row.status)
 }

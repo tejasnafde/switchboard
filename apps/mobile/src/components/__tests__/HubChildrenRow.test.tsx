@@ -112,6 +112,19 @@ it('renders nothing for a chat without children, and appears on hub.children-cha
   expect(root.texts()).toContain('Hub · 1 child')
 })
 
+it('names the parent of a child chat and opens it', async () => {
+  const onOpenChat = jest.fn()
+  const { root } = await renderRow(
+    { self: ref('c1', 'Child c1'), parent: ref('p1', 'Ship the release'), children: [], state: null },
+    true,
+    onOpenChat,
+  )
+
+  expect(root.texts()).toContain('Child of Ship the release')
+  await act(async () => root.byLabel('Open parent').props.onPress())
+  expect(onOpenChat).toHaveBeenCalledWith(ref('p1', 'Ship the release'))
+})
+
 it('re-reads only for its own parent once it has a view, and stops listening on unmount', async () => {
   const { client, emit, handlers, asClient } = fakeClient(parentView([child('c1')]))
   let tree: TestRenderer.ReactTestRenderer | undefined

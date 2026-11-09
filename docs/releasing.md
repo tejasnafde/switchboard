@@ -267,13 +267,49 @@ A desktop release is a tag on `main`. There is no version-bump pull request:
 before it builds, so the artifacts, the update manifests and `app.getVersion()`
 all carry the tag's version while `main` keeps whatever it had.
 
+**Nobody runs a release.** Every merge releases itself with the next patch
+version. `release.yml` runs on the push to `main`, takes the latest release and
+raises its patch, packages both platforms into a hidden draft while main CI
+runs beside it, and publishes once CI has passed on that commit and both
+platforms' assets verify. The only judgement left is a minor or major version,
+which is a manual dispatch.
+
+It starts on the merge rather than after CI concludes on purpose. Both orders
+publish only with a CI pass on the exact commit (`ci_wait`, then `publish`),
+but this one overlaps packaging with CI instead of queueing behind it, which is
+about seven minutes. The cost is a packaging run whose commit then fails CI:
+nothing publishes and nothing is tagged, but the hidden draft and its assets
+stay for you to delete.
+
+What that means day to day:
+
+- A merge that cannot change the packaged app releases nothing. The rule is
+  `desktopAffected` in `scripts/ci-scope.mjs`: documents, `.github/`, `tests/`,
+  `e2e/`, `apps/`, and the tooling under `scripts/` except the one script that
+  builds the server bundle inside the app. A kind of file nobody listed counts
+  as app-affecting, so a new one costs a release rather than slipping past one.
+- Merges coalesce. One release runs at a time (`concurrency: release-desktop`),
+  GitHub holds the next one pending, and cancels whichever run was ALREADY
+  pending. Three merges during one release publish the first and the third.
+  Nothing cancels a release that is packaging.
+- A tag is never reused. The version steps over any `v<x.y.z>` that already
+  exists, so a release abandoned after its tag does not block the next merge.
+- The release notes are the CHANGELOG entries this release adds. `main` keeps
+  its `## Unreleased` section (branch protection refuses a commit from a
+  workflow), so the notes carry the difference between that section now and as
+  it stood at the previous tag. Write the entry on the feature branch, as
+  before, and it appears in the release the merge cuts.
+
+### A minor or major version, or recovery
+
 Run **Release** in GitHub Actions (`release.yml`), choose the workflow ref
 `main`, enter the version as `X.Y.Z` without `v`, and leave `dry_run` enabled
 first. The dry run packages both platforms with that version, but creates no
-tag, draft release, assets or update feed.
+tag, draft release, assets or update feed. An empty version takes the next
+patch, which is what a merge does.
 
 ```sh
-gh workflow run release.yml --ref main -f version=0.9.128 -F dry_run=true
+gh workflow run release.yml --ref main -f version=0.10.0 -F dry_run=true
 ```
 
 After reviewing that run, dispatch again on `main` with `dry_run=false` and
@@ -320,13 +356,12 @@ green run means it was checked:
 
 | Job | Enforces |
 |---|---|
-| `ci_status` | Resolves and pins main for dispatch, rejects an existing tag, and requires main push CI to have passed or to be running on that SHA. Tag pushes look up CI on the tagged commit. |
+| `ci_status` | For a merge: takes the commit CI passed, the next free patch version, and the CHANGELOG entries since the last tag, and decides whether anything merged can change the app. For a dispatch: resolves and pins main, rejects an existing tag, and requires main push CI to have passed or to be running on that SHA. Tag pushes look up CI on the tagged commit. |
 | `gate` | Calls `ci.yml` only when no run of it ever saw the commit (a tag pushed from a branch). A run that passed, or one still going, is watched instead; a second copy of the suite proves nothing. |
-| `ci_wait` | Watches that run while the builds package, and fails if it does not pass. Only `publish` needs it. A main push run is never cancelled by the next merge (`ci.yml` concurrency), so the record for the released commit survives. |
+| `ci_wait` | Watches main CI while the builds package, and fails if it does not pass. Only `publish` needs it, which is what lets packaging start on the merge. A main push run is never cancelled by the next merge (`ci.yml` concurrency), so the record for the released commit survives. |
 | `prepare_release` | Creates one hidden draft for both builds to upload into, pinned to the verified SHA. Dry runs create none. |
 | `build_mac`, `build_win` | `release-build.yml` once per OS, in parallel. Each sets the chosen dispatch or tag version, runs `build:ci` (build plus the packaged-app smoke test; typecheck and tests already passed on this commit) and publishes into the draft only for a real release. Dry runs retain Actions artifacts. |
-| `publish` | Once the macOS build ends and main CI has passed on the commit: asserts the macOS assets and `latest-mac.yml` (`scripts/verify-release-assets.sh mac`), creates the tag on that SHA, then publishes the release. It does not wait for Windows. |
-| `verify_windows` | When the slower Windows build ends: asserts its assets and `latest.yml` on the already published release. Until `latest.yml` lands, Windows clients see no update yet. |
+| `publish` | Once BOTH builds end and main CI has passed on the commit: asserts the macOS assets and `latest-mac.yml`, then the Windows assets and `latest.yml` (`scripts/verify-release-assets.sh`), creates the tag on that SHA, then publishes the release and marks it Latest. |
 
 The only judgment left to a human is the version: **a patch bump for iterative
 work including feature batches**; reserve a minor bump for headline surface
@@ -480,8 +515,13 @@ a real `.zip` / `.exe`.
 Each of these was once a bullet an operator was asked to remember. They are
 listed here as rationale, not as steps to perform.
 
-- **Deliberate release.** `release.yml` accepts a manual dispatch with a human-chosen
-  version and also supports direct `v*` tag pushes for recovery.
+- **Every merge that changes the app is released.** `release.yml` runs on the
+  push to `main`, packages beside CI, and publishes only once CI has passed on
+  that commit. A merge that cannot change the packaged app is skipped, and a
+  release queued behind another is replaced by the next one rather than run
+  twice. It also accepts a manual dispatch with a human-chosen version, and
+  direct `v*` tag pushes for recovery. A release that nobody has to start is a
+  release nobody forgets.
 - **The version must match the tag** (sans `v`). `release-build.yml` sets it
   from the tag on the runner (`npm version <tag> --no-git-tag-version`), so the
   two cannot differ and `main` needs no bump commit.
@@ -498,11 +538,13 @@ listed here as rationale, not as steps to perform.
   native translucency check is not in it (it cannot run on the runner): run
   `SB_VISUAL_SCOPE=behaviour npm run test:e2e:visual` on a Mac before tagging
   a release that touched a theme.
-- **Each platform's assets must land.** `publish` asserts the three macOS ones
-  before the release becomes visible, and `verify_windows` the three Windows
-  ones after. A Release missing a `latest*.yml` makes every client report "up
-  to date" with no error anywhere. That silence is why this is a job and not a
-  checklist.
+- **Both platforms' assets must land before anyone sees the release.**
+  `publish` asserts the three macOS ones and the three Windows ones, and only
+  then makes the draft public and Latest. A Release missing a `latest*.yml`
+  makes every client report "up to date" with no error anywhere. That silence
+  is why this is a job and not a checklist. Publishing as soon as macOS
+  verified left v0.9.138 as Latest for an hour with no Windows assets, which is
+  why the release now waits for the slower build.
 - **Both manifests must declare the released version.** A `latest*.yml` naming
   the wrong version is indistinguishable from no release at all to a client:
   the version compare finds nothing newer and the check succeeds.

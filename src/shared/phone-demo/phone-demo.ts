@@ -2,8 +2,9 @@
  * The phones' demo mode: a backend that lives inside the app, so a store
  * reviewer (or anyone without a desktop) can tap through every main screen.
  *
- * `fixture/phone-demo.json` holds everything the demo shows: one project, three
- * chats, sample pull requests, and the scripts that play events on a timer.
+ * `fixture/phone-demo.json` holds everything the demo shows: one project, five
+ * chats (one of them a parent with two open children), sample pull requests,
+ * and the scripts that play events on a timer.
  * Both phones read that one file (the Expo app imports it, native Android
  * packs it as an asset and plays it with `PhoneDemoRpc.kt`), so they show the
  * same demo. `DemoTransport` answers the same channels a real backend does,
@@ -37,6 +38,7 @@ import {
   type UserTurnSubmissionV1,
 } from '../provider-events'
 import type { ChatMessage, ConversationRow, Project } from '../types'
+import type { SessionHubField } from '../hub'
 import type { PrDetail, PrListData, PrRef, PrResult, PrSummary } from '../pull-requests'
 import type { PrLinkChat } from '../pull-request-links'
 import { createLogger } from '../logger'
@@ -77,6 +79,8 @@ export interface DemoChat {
   branch: string
   updatedAt: number
   statusLine: string
+  /** Its hub lineage: the parent of an open child, or a parent's open child count. */
+  hub?: SessionHubField
   messages: ChatMessage[]
   pending: RuntimeRequestOpenedEvent[]
   scripts: Partial<Record<DemoScriptName, DemoStep[]>>
@@ -142,6 +146,7 @@ export function demoProjects(data: DemoData): Project[] {
         worktreeBranch: chat.branch,
         agentType: chat.agentType,
         statusLine: chat.statusLine,
+        hub: chat.hub,
       })),
     },
   ]
@@ -159,7 +164,50 @@ export function demoConversations(data: DemoData, projectPath: string): Conversa
     updated_at: chat.updatedAt,
     worktree_branch: chat.branch,
     status_line: chat.statusLine,
+    hub: chat.hub,
   }))
+}
+
+function demoChatRef(chat: DemoChat, projectPath: string) {
+  return {
+    id: chat.id,
+    familyIds: [chat.id],
+    title: chat.title,
+    agentType: chat.agentType,
+    projectPath,
+    updatedAt: chat.updatedAt,
+  }
+}
+
+/**
+ * The `provider:hub-list-children` answer for a demo chat: its parent while it
+ * is a child, and its open children while it has any. Every demo child is
+ * working, since the demo has no child that reports or fails. None carries a
+ * live id, so the demo offers no Stop it would have to refuse.
+ */
+export function demoHubView(data: DemoData, chatId: string) {
+  const chat = data.chats.find((c) => c.id === chatId)
+  if (!chat) return { self: null, parent: null, children: [], state: null }
+  const parentId = chat.hub && 'parentId' in chat.hub ? chat.hub.parentId : null
+  const parent = parentId ? data.chats.find((c) => c.id === parentId) : undefined
+  const children = data.chats.filter((c) => c.hub && 'parentId' in c.hub && c.hub.parentId === chat.id)
+  return {
+    self: demoChatRef(chat, data.project.path),
+    parent: parent ? demoChatRef(parent, data.project.path) : null,
+    children: children.map((child) => ({
+      chat: demoChatRef(child, data.project.path),
+      liveId: null,
+      phase: 'open',
+      state: 'working',
+      limit: 'none',
+      waitingForSlot: false,
+      account: null,
+      branch: child.branch,
+      lastWake: null,
+      lastTurn: null,
+    })),
+    state: children.length > 0 ? 'waiting' : null,
+  }
 }
 
 function demoSummary({ detail: _detail, ...summary }: DemoPullRequest): PrSummary {
@@ -199,7 +247,7 @@ export function demoPullRequestList(data: DemoData, now: number): PrResult<PrLis
 }
 
 /** Capabilities the demo backend claims. Anything else reads as an older backend. */
-const DEMO_CAPABILITIES: ReadonlySet<string> = new Set(['pending_requests_v1'])
+const DEMO_CAPABILITIES: ReadonlySet<string> = new Set(['pending_requests_v1', 'hub_children_v1'])
 
 type Handler = (...args: unknown[]) => void
 
@@ -337,6 +385,8 @@ export class DemoTransport implements Transport {
           },
         }
       }
+      case ProviderChannels.HUB_LIST_CHILDREN:
+        return demoHubView(data, String(args[0]))
       case AppChannels.MARK_READ:
         return { ok: true, at: this.now() }
       case AppChannels.GET_CONVERSATION_PENDING_HANDOFF:
