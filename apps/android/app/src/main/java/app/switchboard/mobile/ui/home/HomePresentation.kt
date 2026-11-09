@@ -253,19 +253,13 @@ object HomePresenter {
         )
     }
 
-    /** The children line of a parent row. Port of `hubChildrenSummary` in src/shared/hub.ts. */
-    fun childSummary(children: List<HomeRecentRow>): String? {
-        if (children.isEmpty()) return null
-        val needsYou = children.count { it.status?.needsYou == true }
-        val failed = children.count { it.status == HomeRecentStatus.Failed }
-        val working = children.count { it.status == HomeRecentStatus.Working }
-        return listOfNotNull(
-            if (children.size == 1) "1 child" else "${children.size} children",
-            needsYou.takeIf { it > 0 }?.let { "$it needs you" },
-            failed.takeIf { it > 0 }?.let { "$it failed" },
-            working.takeIf { it > 0 }?.let { "$it working" },
-        ).joinToString(" · ")
-    }
+    /** The children line of a parent row. */
+    fun childSummary(children: List<HomeRecentRow>): String? = HubChildren.summary(
+        total = children.size,
+        needsYou = children.count { it.status?.needsYou == true },
+        failed = children.count { it.status == HomeRecentStatus.Failed },
+        working = children.count { it.status == HomeRecentStatus.Working },
+    )
 
     private fun status(
         state: ThreadState?,

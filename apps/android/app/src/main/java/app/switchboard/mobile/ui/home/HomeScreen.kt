@@ -46,7 +46,6 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.rememberUpdatedState
@@ -75,6 +74,8 @@ import app.switchboard.mobile.ui.components.InlineStatus
 import app.switchboard.mobile.ui.components.InlineStatusProgress
 import app.switchboard.mobile.ui.components.SectionLabel
 import app.switchboard.mobile.ui.components.StatusTone
+import app.switchboard.mobile.ui.components.relativeTime
+import app.switchboard.mobile.ui.components.rememberNow
 import app.switchboard.mobile.ui.components.UnreadBadge
 import app.switchboard.mobile.domain.connection.ConnectionSecurity
 import app.switchboard.mobile.ui.connections.CertificateChangedSheet
@@ -90,10 +91,7 @@ import app.switchboard.mobile.ui.theme.Amber
 import app.switchboard.mobile.ui.theme.GeistMono
 import app.switchboard.mobile.ui.theme.Red
 import app.switchboard.mobile.ui.theme.TextDim
-import java.text.DateFormat
-import java.util.Date
 import kotlin.math.roundToInt
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 @Composable
@@ -568,7 +566,7 @@ private fun HomeRecentTrailing(row: HomeRecentRow) {
                 )
             }
             Text(
-                text = homeRelativeTime(row.startedAt, rememberNow()),
+                text = relativeTime(row.startedAt, rememberNow()),
                 color = TextDim,
                 fontFamily = GeistMono,
                 fontSize = 11.sp,
@@ -608,18 +606,6 @@ private fun HomeStatusMark(status: HomeRecentStatus) {
             modifier = Modifier.padding(start = 6.dp),
         )
     }
-}
-
-/** A clock the rows read, so a relative time does not freeze at its first draw. */
-@Composable
-private fun rememberNow(): Long {
-    val now by produceState(System.currentTimeMillis()) {
-        while (true) {
-            delay(30_000)
-            value = System.currentTimeMillis()
-        }
-    }
-    return now
 }
 
 /** A settle's notice with Undo, above the Recents rows. */
@@ -789,19 +775,6 @@ private fun SnoozeSheet(
             )
         }
         Spacer(Modifier.height(16.dp))
-    }
-}
-
-private fun homeRelativeTime(startedAt: Long, now: Long = System.currentTimeMillis()): String {
-    if (startedAt <= 0) return ""
-    val atMs = if (startedAt < 10_000_000_000L) startedAt * 1_000 else startedAt
-    val elapsed = (now - atMs).coerceAtLeast(0)
-    return when {
-        elapsed < 60_000 -> "now"
-        elapsed < 3_600_000 -> "${elapsed / 60_000}m"
-        elapsed < 86_400_000 -> "${elapsed / 3_600_000}h"
-        elapsed < 604_800_000 -> "${elapsed / 86_400_000}d"
-        else -> DateFormat.getDateInstance(DateFormat.SHORT).format(Date(atMs))
     }
 }
 
