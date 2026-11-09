@@ -8,6 +8,9 @@
  * is a name a person or an agent asked for, and nothing replaces it.
  */
 
+/** The name a chat has before anything names it (`generateTitle`, and the column default). */
+export const NEW_CONVERSATION_TITLE = 'New conversation'
+
 export type TitleSource = 'seed' | 'auto' | 'user'
 
 export const TITLE_SOURCES: readonly TitleSource[] = ['seed', 'auto', 'user']
@@ -124,7 +127,7 @@ export function sanitizeModelTitle(raw: string): string | null {
   title = stripWrappingQuotes(title)
     .replace(/[.\s]+$/, '')
     .trim()
-  if (title === '' || title.toLowerCase() === 'new conversation') return null
+  if (title === '' || title.toLowerCase() === NEW_CONVERSATION_TITLE.toLowerCase()) return null
   if (!/[\p{L}\p{N}]/u.test(title)) return null
   // A sentence is not a title, and neither is a refusal. Both are refused
   // whole: the chat keeps its seed, which at least came from the user's words.

@@ -297,6 +297,37 @@ export function buildBridgeTools(deps: BridgeToolDeps): McpTool[] {
         }),
     },
     {
+      name: 'rename_chat',
+      description:
+        'Rename a chat in an allowed project, when the owner has asked you to in so many words ("call that chat X"). ' +
+        'Never rename a chat on your own: not because the subject moved on, not to tidy up, not because the name ' +
+        'looks wrong to you. The name belongs to the owner, and your rename replaces it for good. When the owner ' +
+        'has not asked, leave the title alone and say what you would have called it instead.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          chat: chatSchema,
+          title: { type: 'string', description: 'The name the owner asked for.' },
+          idempotency_key: keySchema,
+        },
+        required: ['chat', 'title', 'idempotency_key'],
+        additionalProperties: false,
+      },
+      annotations: writeAnnotations('Rename a bridge chat', false),
+      call: (args) =>
+        run('rename_chat', args, async () => {
+          const shape = mutationShapeError(args, false)
+          if (shape) return toolText(shape, true)
+          return answer(
+            await deps.delivery.renameChat(caller(), {
+              chat: args.chat,
+              title: args.title,
+              idempotency_key: args.idempotency_key as string,
+            }),
+          )
+        }),
+    },
+    {
       name: 'stop_chat',
       description:
         "Stop a chat's running turn, as the Stop button does, and take back the messages the bridge queued there. " +

@@ -92,6 +92,7 @@ import {
   updateHubChild,
   getMessagesForConversation,
   resolveRootThreadId,
+  updateConversationTitle,
   rewriteSystemMarker,
   getDb,
   getConversationExecutionRoot,
@@ -186,6 +187,7 @@ import {
   runPrWritePlan,
 } from '../mcp/pr-tools'
 import { buildPrLinkTools } from '../mcp/pr-link-tools'
+import { buildRenameChatTool } from '../mcp/rename-chat-tool'
 import { buildPeerMcpTools, runPeerSendPlan } from '../mcp/peer-mcp-tools'
 import { buildApprovalMcpTools } from '../mcp/approval-mcp-tools'
 import { toolText, type McpToolResult } from '../mcp/mcp-session'
@@ -818,7 +820,16 @@ export class ProviderRegistry implements PeerToolHost {
       interrupt: (threadId) => this.interruptChat(threadId),
       queuedTurns: (threadId) => this.listQueuedTurns(threadId),
       cancelQueuedTurn: (threadId, messageId) => this.actOnQueuedTurn('cancel', threadId, messageId),
+      renameChat: (chatId, title) => this.renameChatForAgent(chatId, title),
     }
+  }
+
+  /** A title an agent was asked for: stored as the user's, and told to every client. */
+  private renameChatForAgent(chatId: string, title: string): boolean {
+    if (!updateConversationTitle(chatId, title)) return false
+    this.host.emit(AppChannels.CONVERSATIONS_CHANGED)
+    broadcastConversationTitle(this.host, chatId)
+    return true
   }
 
   /** The bridge's typed services, for the relay's command dispatcher (the same ones the local tools call). */
@@ -4253,6 +4264,15 @@ export class ProviderRegistry implements PeerToolHost {
             approvals: this.agentApprovals,
             peers: this,
             hubChildren: hubOn,
+          }),
+          ...buildRenameChatTool({
+            threadId,
+            chatId,
+            runtimeMode,
+            publish,
+            // The chats it may name are the ones it can already see.
+            chats: () => this.listPeerSessions(threadId).map((session) => session.sessionId),
+            rename: (id, title) => this.renameChatForAgent(id, title),
           }),
           ...buildApprovalMcpTools({ chatId: chatId(), approvals: this.agentApprovals }),
           ...(secretsOn

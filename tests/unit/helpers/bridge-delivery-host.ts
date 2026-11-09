@@ -88,6 +88,14 @@ export class FakeHost implements BridgeDeliveryHost {
     this.interrupts.push(threadId)
     if (this.interruptLands) this.busyChats.delete(resolveRootThreadId(threadId))
   }
+  /** Chats this fake refuses to rename, as an archived one does. */
+  unrenameable = new Set<string>()
+  renames: Array<[string, string]> = []
+  renameChat = (chatId: string, title: string) => {
+    if (this.unrenameable.has(resolveRootThreadId(chatId))) return false
+    this.renames.push([resolveRootThreadId(chatId), title])
+    return true
+  }
   queuedTurns = (threadId: string) => this.queued.get(threadId) ?? []
   cancelQueuedTurn = async (threadId: string, messageId: string) => {
     this.cancelled.push(messageId)
