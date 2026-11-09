@@ -28,7 +28,12 @@ export function LinkContextMenu({ menu, onClose }: { menu: LinkMenuState; onClos
   const [returnFocus] = useState(() => document.activeElement as HTMLElement | null)
   const mailAddress = useMemo(() => {
     const url = new URL(menu.href)
-    return url.protocol === 'mailto:' ? url.pathname : null
+    if (url.protocol !== 'mailto:') return null
+    try {
+      return decodeURIComponent(url.pathname)
+    } catch {
+      return url.pathname
+    }
   }, [menu.href])
   const run = (action: () => void) => () => {
     action()
@@ -49,7 +54,9 @@ export function LinkContextMenu({ menu, onClose }: { menu: LinkMenuState; onClos
         }}
         onCloseAutoFocus={(e) => {
           e.preventDefault()
-          returnFocus?.focus({ preventScroll: true })
+          // Leave focus alone when the user moved it, or when a streamed update replaced the element.
+          if (returnFocus?.isConnected && document.activeElement === document.body)
+            returnFocus.focus({ preventScroll: true })
         }}
       >
         <MenuItem onClick={run(() => openExternalLink(menu.href))}>Open link</MenuItem>
