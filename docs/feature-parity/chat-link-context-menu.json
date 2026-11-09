@@ -1,0 +1,49 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "chat-link-context-menu",
+  "summary": "A right-click on a link in a desktop chat message shows Open link, Copy link and (with a selection) Copy text instead of the fork menu. Only http, https and mailto links get the menu; the left-click open path uses the same scheme check.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/services/external-link.ts",
+        "src/renderer/components/chat/LinkContextMenu.tsx",
+        "src/renderer/components/chat/MessageBubble.tsx",
+        "src/renderer/App.tsx",
+        "tests/unit/external-link.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The defect does not exist there: a link in apps/mobile/src/components/Markdown.tsx is a nested Text with its own onPress, which takes the touch, so a long press on it does not reach the bubble's fork onLongPress. Phones have no right-click."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "The defect does not exist there: links render in ClickableText (ThreadRichTextRenderer.kt), which consumes the gesture, so a long press on a link does not reach the bubble's fork onLongClick. Phones have no right-click."
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "Renderer-only menu. Open link goes through the existing window.open path into setWindowOpenHandler; no IPC or wire change."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Nothing is stored."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "Ships with the next desktop release; no flag, channel or packaging change."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/external-link.test.ts pins the scheme check (http, https, mailto only; javascript, file, custom, relative and empty are refused) and the link lookup from a nested target such as a link in a table cell.",
+      "npm run typecheck passed."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "The menu was not opened in a running app or a packaged build in this change.",
+      "The phone behaviour is from code reading, not from a device run."
+    ]
+  }
+}

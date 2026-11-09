@@ -105,6 +105,7 @@ import {
   readRememberedPick,
 } from './services/chat-landing'
 import { useRenderCount } from './services/render-counter'
+import { externalLinkAt, openExternalLink } from './services/external-link'
 
 const log = createRendererLogger('app')
 
@@ -563,20 +564,11 @@ export function App() {
   // Intercept external link clicks - open in default browser
   useEffect(() => {
     const handleClick = (e: MouseEvent) => {
-      const target = e.target as HTMLElement
-      const anchor = target.closest('a')
-      if (!anchor) return
-      const href = anchor.getAttribute('href')
+      const href = externalLinkAt(e.target)
       if (!href) return
-      // Let internal/hash navigation through
-      if (href.startsWith('#') || href.startsWith('javascript:')) return
-      // External links: intercept and let main process open in browser
-      if (/^https?:\/\//.test(href) || href.startsWith('mailto:')) {
-        e.preventDefault()
-        e.stopPropagation()
-        // Delegates to webContents.setWindowOpenHandler → shell.openExternal
-        window.open(href, '_blank', 'noopener,noreferrer')
-      }
+      e.preventDefault()
+      e.stopPropagation()
+      openExternalLink(href)
     }
     document.addEventListener('click', handleClick, true)
     return () => document.removeEventListener('click', handleClick, true)
