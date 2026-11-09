@@ -61,9 +61,9 @@ class HomePresentationTest {
             listOf(
                 HomeRecentStatus.Approval,
                 HomeRecentStatus.Input,
-                HomeRecentStatus.Working,
                 HomeRecentStatus.Failed,
-                HomeRecentStatus.Done,
+                HomeRecentStatus.Working,
+                null,
             ),
             rows.items.map(HomeRecentRow::status),
         )
@@ -478,7 +478,7 @@ class HomePresentationTest {
     }
 
     @Test
-    fun `only a Done or idle row of a backend with chat_settle_v1 can settle`() {
+    fun `only an idle row of a backend with chat_settle_v1 can settle`() {
         fun canSettle(settle: Boolean) = HomePresenter.recents(
             machines = listOf(
                 machine(
@@ -733,6 +733,89 @@ class HomePresentationTest {
         assertEquals(listOf("child", "grandchild"), page.items.single().children.map(HomeRecentRow::threadId))
     }
 
+    @Test
+    fun `an unread idle chat carries its count, not a finished state`() {
+        val page = HomePresenter.recents(
+            machines = listOf(
+                machine(
+                    projects = listOf(
+                        project(
+                            "/repo",
+                            summary("unread", startedAt = 100),
+                            summary("read", startedAt = 200),
+                        ),
+                    ),
+                    activity = mapOf(
+                        "unread" to BrowseThreadActivity(status = "idle", unread = 3),
+                        "read" to BrowseThreadActivity(status = "idle", unread = 0),
+                    ),
+                ),
+            ),
+            limit = 10,
+        )
+
+        val unread = page.items.first { it.threadId == "unread" }
+        assertNull(unread.status)
+        assertEquals(3, unread.unread)
+        // Unread still reads as newer news than an older read chat.
+        assertEquals(listOf("unread", "read"), page.items.map(HomeRecentRow::threadId))
+    }
+
+    @Test
+    fun `a row carries the last turn line, live text first`() {
+        val page = HomePresenter.recents(
+            machines = listOf(
+                machine(
+                    projects = listOf(
+                        project(
+                            "/repo",
+                            summary("live", startedAt = 200, statusLine = "stored line"),
+                            summary("stored", startedAt = 100, statusLine = "stored line"),
+                            summary("none", startedAt = 50),
+                        ),
+                    ),
+                    activity = mapOf(
+                        "live" to BrowseThreadActivity(status = "running", unread = 0, preview = "live line"),
+                    ),
+                ),
+            ),
+            limit = 10,
+        )
+
+        assertEquals(
+            mapOf("live" to "live line", "stored" to "stored line", "none" to null),
+            page.items.associate { it.threadId to it.statusLine },
+        )
+    }
+
+    @Test
+    fun `a parent badge counts its children's unread messages`() {
+        val page = HomePresenter.recents(
+            machines = listOf(
+                machine(
+                    projects = listOf(
+                        project(
+                            "/repo",
+                            summary("parent", startedAt = 300),
+                            summary("child-a", startedAt = 200, parentId = "parent"),
+                            summary("child-b", startedAt = 100, parentId = "parent"),
+                        ),
+                    ),
+                    activity = mapOf(
+                        "parent" to BrowseThreadActivity(status = "idle", unread = 1),
+                        "child-a" to BrowseThreadActivity(status = "idle", unread = 2),
+                        "child-b" to BrowseThreadActivity(status = "idle", unread = 4),
+                    ),
+                ),
+            ),
+            limit = 10,
+        )
+
+        val parent = page.items.single()
+        assertEquals(7, parent.unread)
+        assertEquals(listOf(2, 4), parent.children.map(HomeRecentRow::unread))
+    }
+
     private fun machine(
         id: String = "mac",
         label: String = "Studio Mac",
@@ -761,6 +844,7 @@ class HomePresentationTest {
         settledAt: Long? = null,
         snooze: ChatSnooze.State = ChatSnooze.State.None,
         parentId: String? = null,
+        statusLine: String? = null,
     ) = SessionSummary(
         id = id,
         source = "codex",
@@ -775,6 +859,7 @@ class HomePresentationTest {
         settledAt = settledAt,
         snooze = snooze,
         hub = parentId?.let { SessionHub.Child(it) },
+        statusLine = statusLine,
     )
 
     private fun approval(state: String) = FeedItem.Approval(

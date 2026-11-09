@@ -9,6 +9,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -26,8 +27,10 @@ import app.switchboard.mobile.ui.navigation.PhoneDemoController
 import app.switchboard.mobile.ui.reviews.ReviewsTestTags
 import app.switchboard.mobile.ui.settings.SettingsTestTags
 import app.switchboard.mobile.ui.theme.SwitchboardTheme
+import app.switchboard.mobile.ui.thread.ThreadTestTags
 import java.io.File
 import java.time.Duration
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -41,8 +44,9 @@ import org.robolectric.annotation.GraphicsMode
 /**
  * Drives the real navigation through the demo: Try the demo, the strip on
  * every screen, an approval, Reviews, and both ways out. With native
- * graphics it also writes the screens to /tmp/sb-demomode for a person to
- * look at (outside the repo); a missing folder is created, never required.
+ * graphics it also writes the screens to SB_UI_SHOTS_DIR, else /tmp/sb-demomode,
+ * for a person to look at (outside the repo); a missing folder is created,
+ * never required.
  */
 @RunWith(RobolectricTestRunner::class)
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
@@ -138,6 +142,11 @@ class PhoneDemoUiTest {
         waitForText("npm test -- src/billing")
         waitForText("Approve")
         compose.stripShown()
+        // Both answers take an equal share of the card. A weight split hands the
+        // odd pixel to one of them, so the two widths are equal within a point.
+        val approve = compose.onNodeWithText("Approve").getBoundsInRoot()
+        val deny = compose.onNodeWithText("Deny").getBoundsInRoot()
+        assertEquals((approve.right - approve.left).value, (deny.right - deny.left).value, 1f)
         shot("approval-thread")
         compose.onAllNodesWithText("Approve").onFirst().performClick()
         advance(5_000)
@@ -167,6 +176,25 @@ class PhoneDemoUiTest {
     }
 
     @Test
+    fun aChildChatNamesItsParentAndOpensIt() {
+        launch()
+        compose.onNodeWithTag(PhoneDemoTestTags.TRY).performClick()
+        waitForText("Add pagination to the orders table")
+        advance(1_000)
+        // The parent is one row; its children open under it.
+        compose.onNodeWithText("2 children · 2 working", substring = true).assertIsDisplayed()
+        compose.onNodeWithContentDescription("Children of Add pagination to the orders table").performClick()
+        compose.onNodeWithText("Page the orders API").performClick()
+        waitForText("Child of Add pagination to the orders table")
+        compose.onNodeWithTag(ThreadTestTags.HUB_PARENT_BAR).assertIsDisplayed()
+        shot("child-thread")
+
+        compose.onNodeWithText("Open parent").performClick()
+        waitForText("Hub")
+        compose.onNodeWithTag(ThreadTestTags.HUB_ROW).assertIsDisplayed()
+    }
+
+    @Test
     fun settingsAlsoLeavesTheDemo() {
         launch()
         compose.onNodeWithTag(PhoneDemoTestTags.TRY).performClick()
@@ -185,6 +213,7 @@ class PhoneDemoUiTest {
     }
 
     private companion object {
-        const val SHOT_DIR = "/tmp/sb-demomode"
+        /** CI reads the screenshots from its artifact folder; a local run leaves them in /tmp. */
+        val SHOT_DIR: String = System.getenv("SB_UI_SHOTS_DIR")?.takeIf(String::isNotBlank) ?: "/tmp/sb-demomode"
     }
 }

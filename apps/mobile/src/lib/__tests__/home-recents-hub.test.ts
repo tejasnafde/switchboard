@@ -58,10 +58,11 @@ describe('open children on Home > Recents', () => {
     expect(ids(page.items)).toEqual(['parent', 'other-1', 'other-2', 'other-3', 'other-4'])
     expect(page.total).toBe(5)
     const parent = page.items[0]
-    // The most urgent of the family, and the newest activity in it.
-    expect(parent.status).toBe('Working')
+    // The most urgent of the family, and the newest activity in it. A failure
+    // needs the user and running work does not, so Failed leads.
+    expect(parent.status).toBe('Failed')
     expect(parent.startedAt).toBe(400)
-    expect(ids(parent.children)).toEqual(['child-2', 'child-1', 'child-3'])
+    expect(ids(parent.children)).toEqual(['child-3', 'child-2', 'child-1'])
     expect(childSummary(parent)).toBe('3 children · 1 failed · 2 working')
     expect(childNeedsYou(parent)).toBe(false)
   })

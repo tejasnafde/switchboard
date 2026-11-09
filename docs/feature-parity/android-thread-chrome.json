@@ -1,0 +1,54 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "android-thread-chrome",
+  "summary": "Polish of the native Android thread screen, from the rendered screenshots. Its top bar cut a chat title after about twenty characters ('Run the test suite afte...'), because the title had one line; it now takes two lines in a slightly smaller size, with the bar taller on that screen alone and taller again when the user's text is larger. An approval's answers were two small pills with dead space beside them; Approve and Deny now take an equal share of the card's width, so the targets are as wide as the phone allows. A card that carries its own buttons (a pull request write) keeps them at their natural width, because their labels are sentences.",
+  "surfaces": {
+    "desktop": {
+      "status": "not_applicable",
+      "reason": "The owner asked for the Android app only in this batch. The desktop chat header already wraps and its approval card has its own layout; no desktop file changes."
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The owner asked for the Android app only in this batch, and the iPhone screens are not restyled here. The iPhone header and approval card keep today's layout; no apps/mobile file changes."
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/components/SwitchboardScaffold.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadScreen.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/ui/demo/PhoneDemoUiTest.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "Presentation only. No channel, argument or capability changes."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No stored data and no format change."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "CHANGELOG.md",
+        "docs/store/play/03-running-chat.png",
+        "docs/store/play/04-approval.png",
+        "docs/store/play/05-diff.png"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "PhoneDemoUiTest (Robolectric, demo mode): the approval card's Approve and Deny are the same width within a point, and its screenshot shows the two-line title",
+      "CI (Native Android CI): ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease compileDebugAndroidTestKotlin",
+      "CI artifact ui-screenshots: the Play renders of the running chat and the approval card, read before the merge"
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Not run on a phone. Gradle does not run on the author's machine, so every Android test and screenshot came from CI.",
+      "A title longer than two lines is still cut; the bar does not grow past two.",
+      "The feed keeps its AGENT label: it is the only cue, for the eye and for TalkBack, that separates the agent's prose from the user's bubble."
+    ]
+  }
+}

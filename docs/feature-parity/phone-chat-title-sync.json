@@ -1,0 +1,52 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "phone-chat-title-sync",
+  "summary": "A phone no longer writes a chat title after a turn. The Expo outbox called renameConversation with its own candidate title once the backend accepted a turn. That write has no guard, so a rename made on another client while the send was in flight was overwritten. The backend already names a new chat inside the transaction that accepts its first turn (completeUserTurn, guarded by title = 'New conversation'), so the phone's write was never needed and is gone. One phone write stays, moved to where it is safe: a Work on PR chat is named with the pull request's title before its first turn, where the backend's placeholder guard keeps it, because the auto-title would cut that title to 50 characters and drop its code spans. The turn still carries the title as its candidate, so a rename the backend refuses leaves the chat named by the cut title rather than unnamed. Showing a title change live on a phone is NOT part of this change: the accepted-turn event reports the title as of that turn, and the event stream is replayed after a reconnect, so a phone can receive an old turn whose title a rename has since replaced, with no event for that rename to correct it. Live titles on a phone need a title-change broadcast, which lands with the model-written titles that need it.",
+  "surfaces": {
+    "desktop": {
+      "status": "not_applicable",
+      "reason": "No desktop change. The desktop never wrote a title after acceptance, and it already applies conversationTitle from the accepted turn to its live store."
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/stores/outbox.ts",
+        "apps/mobile/src/lib/outbox-model.ts",
+        "apps/mobile/src/lib/pr-chat.ts",
+        "apps/mobile/src/stores/__tests__/outbox-title.test.ts",
+        "apps/mobile/src/lib/__tests__/pr-chat-title.test.ts"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "Native Android never had the write this change removes: its outbox (OutboxRemoteSender) sends autoTitleText with the turn and lets the backend name the chat, and it has no Work on PR chat path of its own. Nothing to port."
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "No backend or wire change. The rename channel, the accepted-turn result and the user.message event are untouched; this change only stops a client from calling the rename channel after a turn."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No schema change, no migration and no cached shape change. A queued message's titleCandidate is still stored and still sent as autoTitleText; only what the phone does after acceptance changed, so a message queued by an older build and delivered by this one behaves the same."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "JS only, no native module, package identity, signing, deep link or wire-protocol change. It ships on the existing Expo OTA lane, and a phone on an older build keeps the previous behaviour against a backend of any version."
+    }
+  },
+  "verification": {
+    "automated": [
+      "npm run typecheck passed (main + renderer). npx tsc --noEmit -p apps/mobile passed.",
+      "npm test --prefix apps/mobile: the two new suites pass (--maxWorkers=1; the full suite runs in CI). outbox-title.test.ts: an accepted first turn sends its candidate as autoTitleText and calls renameConversation never. pr-chat-title.test.ts: a Work on PR chat is named with the whole pull request title before its first turn, and the turn still carries that title so a refused rename leaves the backend to name the chat.",
+      "The full Expo jest suite passed (70 suites, 411 tests) on an earlier revision of this branch, before the live-title work was cut from it.",
+      "npm run validate:feature-parity -- --base origin/main, npm run lint and npm run format are clean."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "No iPhone was available: both paths were checked by unit tests only.",
+      "No live two-client race was run end to end. The removed write is proven absent by a unit test, not by renaming a chat on a desktop while a phone send is in flight.",
+      "The refused-rename path was exercised with a thrown client error, not with a backend that really refuses."
+    ]
+  }
+}

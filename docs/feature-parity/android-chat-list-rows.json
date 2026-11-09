@@ -1,0 +1,62 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "android-chat-list-rows",
+  "summary": "The native Android project chat list now reads like Home. A chat title takes two lines instead of one, because a full date and time sat next to it and cut the title after three or four words; the date is now the short relative time every other phone list uses ('5m', '3h', '2d'), drawn by one shared helper. The chevron is gone from every row: the whole row opens the chat, and the arrow only repeated that. An open child chat was dropped from the list altogether whenever its parent was listed, so a child that needed an approval could be reached only by typing its name into the search field; a parent is now one row with its children under a caret, as on Home, and the parent carries the family's state, unread count and newest activity. The caret opens on its own while a child waits for the user, and a search still ranks every chat flat, children included.",
+  "surfaces": {
+    "desktop": {
+      "status": "not_applicable",
+      "reason": "The desktop sidebar already nests open children, shows relative times and has no per-row chevron. No desktop file changes."
+    },
+    "reactNativeIos": {
+      "status": "staged",
+      "flag": "hub_children",
+      "followUpRelease": "iOS 0.4.4 (Expo OTA lane)",
+      "evidence": [
+        "apps/mobile/src/screens/ConversationsScreen.tsx"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/browse/BrowseModels.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/browse/BrowseParityDecisions.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/browse/BrowseScreen.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/components/RelativeTime.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/thread/HubChildren.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/ui/browse/ChatListRowsTest.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/ui/browse/BrowsePresentationTest.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/ui/browse/BrowseParityDecisionsTest.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "Presentation only. The hub lineage is the `hub` field the backend already sends on every session and conversation row, behind the existing hub_children_v1 capability."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No stored data and no cache format change. The nesting is computed from the list the backend answers with."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "CHANGELOG.md",
+        "docs/store/play/02-chats.png"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "ChatListRowsTest (Robolectric): a parent is one row with its children folded under a caret, a tap on a child opens that child, and the times read '6m' and '2d'",
+      "BrowsePresentationTest: an open child sits under its listed parent with the family's state, unread and newest activity; an orphan child stays a top-level row",
+      "BrowseParityDecisionsTest: the search field no longer appears only to reach a hidden child, and a search ranks the children flat",
+      "CI (Native Android CI): ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease compileDebugAndroidTestKotlin",
+      "CI artifact ui-screenshots: the chat list (chat-list.png) and the Play store screenshots, read before the merge"
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Not run on a phone. Gradle does not run on the author's machine, so every Android test and screenshot came from CI.",
+      "The iPhone list keeps today's behaviour: an open child is left out while its parent is listed, and a search is the way to it. Both are behind the existing hub_children flag."
+    ]
+  }
+}

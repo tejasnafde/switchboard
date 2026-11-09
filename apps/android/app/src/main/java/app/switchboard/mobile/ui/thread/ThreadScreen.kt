@@ -371,6 +371,8 @@ fun ThreadScreen(
 
     SwitchboardScaffold(
         title = title,
+        // A chat title is a sentence, and one line cut it after about 20 characters.
+        titleMaxLines = 2,
         subtitle = metadata?.let(ThreadChromePolicy::subtitle) ?: backendLabel,
         onTitleClick = usageLine?.let { { usageVisible = !usageVisible } },
         titleClickLabel = if (usageVisible) "Hide usage" else "Show usage",
@@ -706,6 +708,35 @@ private fun LimitResumeRow(row: ThreadLimitResumeState, onResumeNow: () -> Unit,
     }
 }
 
+/** The bar above a child chat: whose child it is, and the way back to it. */
+@Composable
+private fun HubParentBar(parent: HubChatRef, onOpen: () -> Unit) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(Surface)
+            .heightIn(min = SwitchboardDimensions.minimumTouchTarget)
+            .padding(start = 16.dp, end = 4.dp)
+            .testTag(ThreadTestTags.HUB_PARENT_BAR),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(
+            text = "Child of ${parent.title}",
+            style = MaterialTheme.typography.labelLarge,
+            color = TextDim,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.weight(1f),
+        )
+        TextButton(
+            onClick = onOpen,
+            modifier = Modifier.heightIn(min = SwitchboardDimensions.minimumTouchTarget),
+        ) {
+            Text("Open parent")
+        }
+    }
+}
+
 /**
  * The Hub row (flag `hub_children`): "Hub · 3 children · Waiting for children",
  * a tap opens the children list with Open and Stop on each and Stop all. A
@@ -722,6 +753,8 @@ internal fun HubRow(
 ) {
     if (!hub.available) return
     val view = hub.view
+    // An open child is driven through its parent, so it always offers the way back.
+    view?.parent?.let { parent -> HubParentBar(parent) { onOpen(parent) } }
     if (view == null || view.children.isEmpty()) {
         hub.readError?.let { HubReadError(it, onRetry) }
         return
@@ -2446,6 +2479,8 @@ private fun TextRow(
             .padding(start = 16.dp, end = 16.dp, top = 20.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        // The row's only cue of who wrote the text, for the eye and for TalkBack:
+        // a user's words are a bubble, an agent's are plain prose.
         Text(
             text = when (row.kind) {
                 ThreadRowKind.REASONING -> "REASONING"
@@ -2759,13 +2794,21 @@ private fun ApprovalRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                // Approve and Deny share the card's width, so the targets are as
+                // wide as the phone allows. A card with its own buttons keeps them
+                // at their natural width, since their labels are sentences.
+                val answer = if (actions is ApprovalActions.Plain) {
+                    Modifier.heightIn(min = 48.dp).weight(1f)
+                } else {
+                    Modifier.heightIn(min = 48.dp)
+                }
                 when (actions) {
                     ApprovalActions.Plain -> Button(
                         onClick = {
                             ThreadInteractionPolicy.approval(item, ThreadApprovalDecision.APPROVE, ThreadInteractionPolicy.quietly(null, quiet))
                                 ?.let(onAction)
                         },
-                        modifier = Modifier.heightIn(min = 48.dp),
+                        modifier = answer,
                     ) { Text(if (quiet) "Approve quietly" else "Approve") }
                     is ApprovalActions.HostWrite -> actions.buttons.forEach { button ->
                         val onClick = {
@@ -2777,13 +2820,13 @@ private fun ApprovalRow(
                             Button(
                                 onClick = onClick,
                                 enabled = approvable && button.problem == null,
-                                modifier = Modifier.heightIn(min = 48.dp).testTag(ThreadTestTags.hostWriteButton(button.id)),
+                                modifier = answer.testTag(ThreadTestTags.hostWriteButton(button.id)),
                             ) { Text(if (quiet) "${button.label} quietly" else button.label) }
                         } else {
                             OutlinedButton(
                                 onClick = onClick,
                                 enabled = approvable && button.problem == null,
-                                modifier = Modifier.heightIn(min = 48.dp).testTag(ThreadTestTags.hostWriteButton(button.id)),
+                                modifier = answer.testTag(ThreadTestTags.hostWriteButton(button.id)),
                             ) { Text(if (quiet) "${button.label} quietly" else button.label) }
                         }
                     }
@@ -2794,7 +2837,7 @@ private fun ApprovalRow(
                         ThreadInteractionPolicy.approval(item, ThreadApprovalDecision.DENY, ThreadInteractionPolicy.quietly(null, quiet))
                             ?.let(onAction)
                     },
-                    modifier = Modifier.heightIn(min = 48.dp),
+                    modifier = answer,
                 ) { Text(if (quiet) "Dismiss" else "Deny") }
             }
         }
