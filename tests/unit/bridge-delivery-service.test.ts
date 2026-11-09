@@ -874,6 +874,14 @@ describe('rename_chat', () => {
     expect(host.renames).toEqual([])
   })
 
+  it('answers a second rename to the same name without an error', async () => {
+    idleChat('c1')
+    ok(await delivery.renameChat(agent(), { chat: 'c1', title: 'Sync work', idempotency_key: 'r5' }))
+    // A new key, the same name: the chat is named, so this is not a failure.
+    const again = ok(await delivery.renameChat(agent(), { chat: 'c1', title: 'Sync work', idempotency_key: 'r6' }))
+    expect(again).toMatchObject({ state: 'accepted', title: 'Sync work' })
+  })
+
   it('says so when the chat could not be renamed', async () => {
     idleChat('c1')
     host.unrenameable.add('c1')

@@ -92,9 +92,11 @@ export class FakeHost implements BridgeDeliveryHost {
   unrenameable = new Set<string>()
   renames: Array<[string, string]> = []
   renameChat = (chatId: string, title: string) => {
-    if (this.unrenameable.has(resolveRootThreadId(chatId))) return false
-    this.renames.push([resolveRootThreadId(chatId), title])
-    return true
+    const id = resolveRootThreadId(chatId)
+    if (this.unrenameable.has(id)) return 'missing' as const
+    if (this.renames.some(([renamed, had]) => renamed === id && had === title)) return 'unchanged' as const
+    this.renames.push([id, title])
+    return 'renamed' as const
   }
   queuedTurns = (threadId: string) => this.queued.get(threadId) ?? []
   cancelQueuedTurn = async (threadId: string, messageId: string) => {

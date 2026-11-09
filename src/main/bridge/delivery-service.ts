@@ -61,6 +61,7 @@ import {
   getConversationForkMetadata,
   getBridgeOrigin,
   getConversationProviderInstanceId,
+  getConversationTitleState,
   getDb,
   getSetting,
   listBridgeOrigins,
@@ -80,7 +81,7 @@ import { getProviderInstanceFull } from '../db/provider-instances'
 import { maskStoredText } from '../db/secret-mask'
 import { turnAcceptanceStateByOrigin } from '../db/turn-acceptance'
 import { createMainLogger } from '../logger'
-import { askedTitle } from '../mcp/rename-chat-tool'
+import { askedTitle, type RenameOutcome } from '../mcp/rename-chat-tool'
 import type { SessionStartOpts } from '../provider/types'
 import { bridgeAccountById, chooseBridgeAccount, readBridgeAccounts, type BridgeAccountDeps } from './accounts'
 import { bridgeCheckService } from './check-service'
@@ -142,8 +143,8 @@ export interface BridgeDeliveryHost {
   interrupt(threadId: string): Promise<unknown>
   queuedTurns(threadId: string): QueuedTurnSummary[]
   cancelQueuedTurn(threadId: string, messageId: string): Promise<QueuedTurnActionResult>
-  /** Stores a title the user asked for and tells every client. False when no chat has that id. */
-  renameChat(chatId: string, title: string): boolean
+  /** Stores a title the owner asked for and tells every client (`RenameOutcome`). */
+  renameChat(chatId: string, title: string): RenameOutcome
 }
 
 /**
@@ -759,7 +760,9 @@ export class BridgeDeliveryService {
     this.active.add(callId)
     try {
       updateBridgeCallState(callId, 'dispatching')
-      if (!this.host.renameChat(chatId, title)) {
+      // A chat that already carries that name is not a failure: the owner
+      // asking twice, or a retry under a fresh key, still leaves it named.
+      if (this.host.renameChat(chatId, title) === 'missing') {
         updateBridgeCallState(callId, 'rejected', { errorCode: 'internal_error', nonDeliveryConfirmed: true })
         return fail(
           bridgeError('internal_error', 'That chat could not be renamed. It may have been archived.', {
@@ -865,12 +868,17 @@ export class BridgeDeliveryService {
     if (this.active.has(call.callId)) return call
     if (call.state === 'recorded') {
       updateBridgeCallState(call.callId, 'rejected', { errorCode: 'internal_error', nonDeliveryConfirmed: true })
-      // A rename writes one row inside a transaction, so a crash left it
-      // either done or not done; there is no provider turn to reconcile.
+      // A rename is one row, so the chat itself says whether it happened.
+      // Nothing is unconfirmed: either the title is the one this call asked
+      // for, or the call never wrote it.
+    } else if (target.op === 'rename_chat' && (call.state === 'dispatching' || call.state === 'delivery_unknown')) {
+      const named = getConversationTitleState(target.chat_id)?.title === target.title
+      if (named)
+        updateBridgeCallState(call.callId, 'accepted', { result: { title: target.title } satisfies CallResult })
+      else updateBridgeCallState(call.callId, 'rejected', { errorCode: 'internal_error', nonDeliveryConfirmed: true })
     } else if (
       (call.state === 'dispatching' || call.state === 'delivery_unknown') &&
-      target.op !== 'stop_chat' &&
-      target.op !== 'rename_chat'
+      (target.op === 'start_chat' || target.op === 'send_to_chat')
     ) {
       const turn = turnAcceptanceStateByOrigin(getDb(), target.chat_id, target.origin)
       if (turn === 'completed') updateBridgeCallState(call.callId, 'accepted')

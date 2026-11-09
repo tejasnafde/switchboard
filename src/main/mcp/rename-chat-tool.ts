@@ -13,6 +13,12 @@
  *
  * Nothing leaves this machine, so there is no approval card: plan mode refuses
  * it, every other mode runs it, as with `link_pull_request`.
+ *
+ * It renames the agent's OWN chat and nothing else. `list_agent_sessions`
+ * shows every live chat on the Mac, so taking a chat id here would let an
+ * agent rename a chat of another project it has no link to, with no card and
+ * on nothing but text it read somewhere. "Rename this chat" is the whole ask,
+ * so that is the whole tool, and an open child is refused as it is everywhere.
  */
 import { NEW_CONVERSATION_TITLE, TITLE_MAX_LENGTH } from '@shared/chat-titles'
 import type { RuntimeEvent, RuntimeMode } from '@shared/provider-events'
@@ -22,27 +28,31 @@ import { toolText, type McpTool, type McpToolResult } from './mcp-session'
 
 const log = createMainLogger('mcp:rename-chat')
 
+const CHILD_REFUSAL = 'A child chat cannot rename anything. Report the name to your parent chat instead.'
+
 export const RENAME_CHAT_TOOL = 'rename_chat'
 
 export interface RenameChatToolContext {
   threadId: string
-  /** The chat the agent is running in, which is what it names by default. */
+  /** The chat the agent is running in, which is the only one it may name. */
   chatId(): string
   runtimeMode(): RuntimeMode
   publish(event: RuntimeEvent): void
-  /** The ids of the chats this agent may name, its own included. */
-  chats(): string[]
-  /** Stores the title and tells every client. False when no chat has that id. */
-  rename(chatId: string, title: string): boolean
+  /** An open child chat answers only to its parent; it names nothing. */
+  isOpenChild(): boolean
+  /** Stores the title and tells every client. False when the chat is gone. */
+  rename(chatId: string, title: string): RenameOutcome
 }
 
+/** `unchanged`: the chat already carries that name, which is not a failure. */
+export type RenameOutcome = 'renamed' | 'unchanged' | 'missing'
+
 export const RENAME_CHAT_DESCRIPTION = [
-  'Rename a chat, when the user has asked you to in so many words ("call this chat X", "rename this to X").',
+  'Rename THIS chat, when the user has asked you to in so many words ("call this chat X", "rename this to X").',
   'Never rename a chat on your own: not because the subject moved on, not to tidy up, not because the name looks wrong to you.',
   'The name belongs to the user, who chose it or let Switchboard choose it, and your rename replaces it for good.',
   'When the user has not asked, leave the title alone and say what you would have called it instead.',
-  'Pass "title" with the name the user asked for, and "chat" with a chat id from list_agent_sessions to name another chat.',
-  'Without "chat" it names the chat you are in. Refused in plan mode.',
+  'Pass "title" with the name the user asked for. It names no other chat. Refused in plan mode.',
 ].join('\n')
 
 /**
@@ -50,29 +60,28 @@ export const RENAME_CHAT_DESCRIPTION = [
  * tool and the bridge's, so an agent meets the same rule either way.
  */
 export function askedTitle(value: unknown): string | { refusal: string } {
-  const raw = typeof value === 'string' ? value.replace(/\s+/g, ' ').trim() : ''
+  // A chat title is one line in a list. Control characters, the bidi overrides
+  // and zero-width characters are not spacing: a title holding one can reverse
+  // the row around it or read as empty, and this text can come from a file the
+  // agent was told to read, so it is taken out rather than trusted.
+  const raw =
+    typeof value === 'string'
+      ? value
+          .replace(/[\p{Cc}\p{Cf}]/gu, ' ')
+          .replace(/\s+/g, ' ')
+          .trim()
+      : ''
   if (raw === '') return { refusal: 'Pass "title" with the name the user asked for.' }
   if ([...raw].length > TITLE_MAX_LENGTH) {
-    return { refusal: `A chat title is at most ${TITLE_MAX_LENGTH} characters. "${raw}" is longer.` }
+    return { refusal: `A chat title is at most ${TITLE_MAX_LENGTH} characters.` }
   }
-  if (raw === NEW_CONVERSATION_TITLE) {
+  if (raw.toLowerCase() === NEW_CONVERSATION_TITLE.toLowerCase()) {
     return { refusal: `"${NEW_CONVERSATION_TITLE}" is the name a chat has before it is named.` }
   }
-  return raw
-}
-
-/** The chat the arguments name, or why none was found. */
-export function chatFromArgs(
-  args: Record<string, unknown>,
-  ownChatId: string,
-  chats: readonly string[],
-): string | { refusal: string } {
-  const asked = typeof args.chat === 'string' ? args.chat.trim() : ''
-  if (asked === '') return ownChatId
-  if (asked === ownChatId || chats.includes(asked)) return asked
-  return {
-    refusal: `No chat here has the id "${asked}". Call list_agent_sessions for the chats you can name.`,
+  if (!/[\p{L}\p{N}]/u.test(raw)) {
+    return { refusal: 'A chat title needs a letter or a number in it.' }
   }
+  return raw
 }
 
 export function buildRenameChatTool(ctx: RenameChatToolContext): McpTool[] {
@@ -81,26 +90,30 @@ export function buildRenameChatTool(ctx: RenameChatToolContext): McpTool[] {
     description: RENAME_CHAT_DESCRIPTION,
     inputSchema: {
       type: 'object',
-      properties: {
-        title: { type: 'string', description: 'The name the user asked for.' },
-        chat: { type: 'string', description: 'A chat id from list_agent_sessions. Absent: the chat you are in.' },
-      },
+      properties: { title: { type: 'string', description: 'The name the user asked for.' } },
       required: ['title'],
       additionalProperties: false,
     },
-    annotations: { title: 'Rename a chat', readOnlyHint: false, destructiveHint: false, openWorldHint: false },
+    // Destructive: the name it replaces is not kept anywhere, so the user
+    // cannot get it back from Switchboard.
+    annotations: { title: 'Rename this chat', readOnlyHint: false, destructiveHint: true, openWorldHint: false },
     async call(args) {
       const refusedByMode = refusePlan(ctx)
       if (refusedByMode) return refusedByMode
+      if (ctx.isOpenChild()) return toolText(CHILD_REFUSAL, true)
       const title = askedTitle(args.title)
       if (typeof title !== 'string') return toolText(title.refusal, true)
-      const target = chatFromArgs(args, ctx.chatId(), ctx.chats())
-      if (typeof target !== 'string') return toolText(target.refusal, true)
-      if (!ctx.rename(target, title)) {
-        return toolText('That chat could not be renamed. It may have been archived.', true)
+      const chatId = ctx.chatId()
+      const outcome = ctx.rename(chatId, title)
+      if (outcome === 'missing') {
+        return toolText('This chat could not be renamed. It may have been archived.', true)
       }
-      log.info(`agent renamed a chat it was asked to rename: ${target}`)
-      return toolText(`Renamed. The chat is called "${title}" on every device.`)
+      log.info(`agent renamed its chat on request: ${chatId} (${outcome})`)
+      return toolText(
+        outcome === 'unchanged'
+          ? `The chat was already called "${title}".`
+          : `Renamed. The chat is called "${title}" on every device.`,
+      )
     },
   }
   return [tool]

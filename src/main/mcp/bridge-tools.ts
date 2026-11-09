@@ -313,7 +313,8 @@ export function buildBridgeTools(deps: BridgeToolDeps): McpTool[] {
         required: ['chat', 'title', 'idempotency_key'],
         additionalProperties: false,
       },
-      annotations: writeAnnotations('Rename a bridge chat', false),
+      // Destructive: the name it replaces is kept nowhere, so the owner cannot get it back.
+      annotations: writeAnnotations('Rename a bridge chat', true),
       call: (args) =>
         run('rename_chat', args, async () => {
           const shape = mutationShapeError(args, false)
