@@ -327,7 +327,8 @@ class PhoneDemoRpc(
     /**
      * The `provider:hub-list-children` answer: the chat's parent while it is a
      * child, and its open children while it has any. Every demo child works;
-     * the demo has none that reports or fails.
+     * the demo has none that reports or fails. None carries a live id, so the
+     * demo offers no Stop it would have to refuse.
      */
     private fun hubView(threadId: String?): JsonObject {
         val chat = threadId?.let(fixture::chat)
@@ -341,13 +342,13 @@ class PhoneDemoRpc(
                 children.map { child ->
                     obj(
                         "chat" to chatRef(child),
-                        "liveId" to JsonString(child.id),
+                        "liveId" to JsonNull,
                         "phase" to JsonString("open"),
                         "state" to JsonString("working"),
                     )
                 },
             ),
-            "state" to if (children.isEmpty()) JsonNull else JsonString("working"),
+            "state" to if (children.isEmpty()) JsonNull else JsonString("waiting"),
         )
     }
 

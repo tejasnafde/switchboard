@@ -405,7 +405,11 @@
         }
       ],
       "pending": [],
-      "scripts": {}
+      "scripts": {
+        "connect": [
+          { "atMs": 0, "event": { "type": "status", "threadId": "demo-child-api", "status": "running" } }
+        ]
+      }
     },
     {
       "id": "demo-child-table",
@@ -430,7 +434,11 @@
         }
       ],
       "pending": [],
-      "scripts": {}
+      "scripts": {
+        "connect": [
+          { "atMs": 0, "event": { "type": "status", "threadId": "demo-child-table", "status": "running" } }
+        ]
+      }
     }
   ],
   "scripts": {

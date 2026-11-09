@@ -43,7 +43,8 @@
       "status": "implemented",
       "evidence": [
         "CHANGELOG.md",
-        "docs/store/play/02-chats.png"
+        "docs/store/play/02-chats.png",
+        "docs/store/play/03-running-chat.png"
       ]
     }
   },
@@ -54,7 +55,8 @@
       "PhoneDemoRpcTest and tests/unit/phone-demo.test.ts: the fixture's hub fields reach the session and conversation rows, and both demo players answer provider:hub-list-children for a parent and for a child",
       "apps/mobile jest HubChildrenRow.test.tsx: the iPhone bar names the parent and opens it",
       "CI (Native Android CI): ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease compileDebugAndroidTestKotlin",
-      "CI artifact ui-screenshots: android-child-thread.png and the Play store renders, read before the merge"
+      "CI artifact ui-screenshots: android-child-thread.png and the Play store renders, read before the merge",
+      "No Stop in the demo: a demo child carries no live id, so the children list offers no Stop or Stop all, which the demo players would have to refuse"
     ],
     "hardware": [],
     "notExercised": [

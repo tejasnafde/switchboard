@@ -2,8 +2,9 @@
  * The phones' demo mode: a backend that lives inside the app, so a store
  * reviewer (or anyone without a desktop) can tap through every main screen.
  *
- * `fixture/phone-demo.json` holds everything the demo shows: one project, three
- * chats, sample pull requests, and the scripts that play events on a timer.
+ * `fixture/phone-demo.json` holds everything the demo shows: one project, five
+ * chats (one of them a parent with two open children), sample pull requests,
+ * and the scripts that play events on a timer.
  * Both phones read that one file (the Expo app imports it, native Android
  * packs it as an asset and plays it with `PhoneDemoRpc.kt`), so they show the
  * same demo. `DemoTransport` answers the same channels a real backend does,
@@ -181,7 +182,8 @@ function demoChatRef(chat: DemoChat, projectPath: string) {
 /**
  * The `provider:hub-list-children` answer for a demo chat: its parent while it
  * is a child, and its open children while it has any. Every demo child is
- * working, since the demo has no child that reports or fails.
+ * working, since the demo has no child that reports or fails. None carries a
+ * live id, so the demo offers no Stop it would have to refuse.
  */
 export function demoHubView(data: DemoData, chatId: string) {
   const chat = data.chats.find((c) => c.id === chatId)
@@ -194,12 +196,12 @@ export function demoHubView(data: DemoData, chatId: string) {
     parent: parent ? demoChatRef(parent, data.project.path) : null,
     children: children.map((child) => ({
       chat: demoChatRef(child, data.project.path),
-      liveId: child.id,
+      liveId: null,
       phase: 'open',
       state: 'working',
       lastWake: null,
     })),
-    state: children.length > 0 ? 'working' : null,
+    state: children.length > 0 ? 'waiting' : null,
   }
 }
 
