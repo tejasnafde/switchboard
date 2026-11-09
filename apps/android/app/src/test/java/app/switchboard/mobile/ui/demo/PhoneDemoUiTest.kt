@@ -147,7 +147,7 @@ class PhoneDemoUiTest {
         // Both answers take an equal share of the card.
         val approve = compose.onNodeWithText("Approve").getBoundsInRoot()
         val deny = compose.onNodeWithText("Deny").getBoundsInRoot()
-        assertEquals(approve.width, deny.width)
+        assertEquals(approve.right - approve.left, deny.right - deny.left)
         shot("approval-thread")
         compose.onAllNodesWithText("Approve").onFirst().performClick()
         advance(5_000)
