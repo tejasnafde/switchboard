@@ -199,7 +199,12 @@ export function demoHubView(data: DemoData, chatId: string) {
       liveId: null,
       phase: 'open',
       state: 'working',
+      limit: 'none',
+      waitingForSlot: false,
+      account: null,
+      branch: child.branch,
       lastWake: null,
+      lastTurn: null,
     })),
     state: children.length > 0 ? 'waiting' : null,
   }

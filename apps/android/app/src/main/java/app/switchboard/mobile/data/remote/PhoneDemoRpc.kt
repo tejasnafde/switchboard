@@ -345,6 +345,9 @@ class PhoneDemoRpc(
                         "liveId" to JsonNull,
                         "phase" to JsonString("open"),
                         "state" to JsonString("working"),
+                        "limit" to JsonString("none"),
+                        "waitingForSlot" to JsonBoolean(false),
+                        "branch" to JsonString(child.branch),
                     )
                 },
             ),
