@@ -32,6 +32,7 @@ import {
   LIMIT_RESUME_FIRE_DELAY_MS,
   type ArmDecision,
   type FireChildContext,
+  type FireDecision,
   type LimitDisarmReason,
   type LimitState,
   type TurnLimit,
@@ -491,7 +492,7 @@ export class LimitResumer {
     }
     if (live && this.host.busy(live)) return busy()
 
-    const checks = (probe: UsageProbe) => {
+    const checks = (probe: UsageProbe, thread: string | null) => {
       const row = getLimitResume(id)
       return fireChecks({
         row,
@@ -499,24 +500,72 @@ export class LimitResumer {
         now: this.now(),
         manual,
         archived: this.host.archived(id),
-        // Both of these are read from the session. A chat that has none has
-        // no card open, and its account is the row's until it starts; the
-        // start below reads them again from the session it made.
-        liveRequestForUser: live !== null && this.host.needsYou(live),
-        currentInstanceId: live !== null ? (this.host.instanceOf(live) ?? '') : (row?.providerInstanceId ?? ''),
+        // A chat with no session can still have a card open: an agent
+        // approval card is restored after a restart. Its account is the
+        // row's until it starts; the start below runs the checks again.
+        liveRequestForUser: this.host.needsYou(thread ?? id),
+        currentInstanceId: thread !== null ? (this.host.instanceOf(thread) ?? '') : (row?.providerInstanceId ?? ''),
         probe,
         child: this.host.child?.(id) ?? null,
       })
     }
     // The cheap checks first: a reading can be a keychain read.
-    let decision = checks({ open: true })
+    let decision = checks({ open: true }, live)
     if (decision.action === 'fire') {
       const row = getLimitResume(id)!
-      decision = checks(usageProbe(await this.host.usage(row.providerInstanceId), this.now()))
+      decision = checks(usageProbe(await this.host.usage(row.providerInstanceId), this.now()), live)
       // A turn you sent during the reading decides, as above.
       if (decision.action === 'fire' && live && this.host.busy(live)) return busy()
     }
+    const held = this.unlessFire(id, requestId, manual, decision)
+    if (held) return held
 
+    // Only now, for a resume that is going to run: a chat whose session this
+    // process never started (an app restart between the limit and the reset)
+    // gets one here, since `onSessionStarted` is never coming for it. Started
+    // after the checks, so a resume that is dropped, deferred or re-armed
+    // never spawns an agent for nothing.
+    const target = live ?? (await this.startFor(id))
+    if (!target) {
+      // The timer is gone once it fired, so a chat that could not be started
+      // keeps one: `onSessionStarted` is not the only way back any more.
+      if (!manual) this.schedule(id, requestId, this.now() + RETRY_MS)
+      return refuse('not_running', 'The chat is not running. Send a message to continue.')
+    }
+    if (!live) {
+      // The session this start made: it runs its own first turn, or it came
+      // up on another account than the one the limit was for.
+      if (this.host.busy(target)) return busy()
+      // The checks again, with no await before the send: another child that
+      // started meanwhile can hold the run slot, or a card can be open.
+      const again = this.unlessFire(id, requestId, manual, checks({ open: true }, target))
+      if (again) return again
+    }
+
+    this.slotWaiters.delete(id)
+    if (!markLimitResumeFired(id, requestId, this.now())) return refuse('stale', 'This auto-resume is no longer armed.')
+    this.resumed.set(id, { startedAt: this.now(), failed: false })
+    if (!(await this.host.sendResume(target))) {
+      this.resumed.delete(id)
+      const row = getLimitResume(id)!
+      const next = randomUUID()
+      armLimitResume({ ...row, requestId: next })
+      this.schedule(id, next, this.now() + RETRY_MS)
+      return refuse('send_failed', 'The resume could not be sent. It tries again in 5 minutes.')
+    }
+    this.limited.delete(id)
+    this.notify(id, true)
+    return { outcome: 'fired', reply: { ok: true } }
+  }
+
+  /** What a decision other than `fire` does, or null for `fire`. */
+  private unlessFire(
+    id: string,
+    requestId: string,
+    manual: boolean,
+    decision: FireDecision,
+  ): { outcome: string; reply: ResumeNowResult } | null {
+    const refuse = (outcome: string, message: string) => ({ outcome, reply: { ok: false as const, message } })
     switch (decision.action) {
       case 'drop': {
         const reason: Record<typeof decision.reason, LimitDisarmReason | null> = {
@@ -577,45 +626,7 @@ export class LimitResumer {
         return refuse('rearm', 'The usage window is still closed.')
       }
       case 'fire':
-        break
+        return null
     }
-
-    // Only now, for a resume that is going to run: a chat whose session this
-    // process never started (an app restart between the limit and the reset)
-    // gets one here, since `onSessionStarted` is never coming for it. Started
-    // after the checks, so a resume that is dropped, deferred or re-armed
-    // never spawns an agent for nothing.
-    const target = live ?? (await this.startFor(id))
-    if (!target) {
-      // The timer is gone once it fired, so a chat that could not be started
-      // keeps one: `onSessionStarted` is not the only way back any more.
-      if (!manual) this.schedule(id, requestId, this.now() + RETRY_MS)
-      return refuse('not_running', 'The chat is not running. Send a message to continue.')
-    }
-    if (!live) {
-      // The session this start made: it runs its own first turn, or it came
-      // up on another account than the one the limit was for.
-      if (this.host.busy(target)) return busy()
-      const row = getLimitResume(id)
-      if ((this.host.instanceOf(target) ?? '') !== (row?.providerInstanceId ?? '')) {
-        this.disarm(id, 'moved')
-        return refuse('instance_changed', 'This auto-resume is no longer armed.')
-      }
-    }
-
-    this.slotWaiters.delete(id)
-    if (!markLimitResumeFired(id, requestId, this.now())) return refuse('stale', 'This auto-resume is no longer armed.')
-    this.resumed.set(id, { startedAt: this.now(), failed: false })
-    if (!(await this.host.sendResume(target))) {
-      this.resumed.delete(id)
-      const row = getLimitResume(id)!
-      const next = randomUUID()
-      armLimitResume({ ...row, requestId: next })
-      this.schedule(id, next, this.now() + RETRY_MS)
-      return refuse('send_failed', 'The resume could not be sent. It tries again in 5 minutes.')
-    }
-    this.limited.delete(id)
-    this.notify(id, true)
-    return { outcome: 'fired', reply: { ok: true } }
   }
 }

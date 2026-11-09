@@ -78,6 +78,7 @@ import { TurnWatchdog, StderrTail } from '../../src/main/provider/turn-watchdog'
 import { ProviderRegistry, notifyConversationArchived } from '../../src/main/provider/provider-registry'
 import { ProviderChannels } from '../../src/shared/ipc-channels'
 import { LIMIT_RESUME_FIRE_DELAY_MS, limitResumeTurn, type TurnLimit } from '../../src/shared/limit-resume'
+import { compactingStatusId } from '../../src/main/provider/claude-prompt-too-long'
 import type { BackendHost } from '../../src/main/backend/host'
 import type { ProviderAdapter, ProviderSession, SessionStartOpts } from '../../src/main/provider/types'
 import type { RuntimeEvent } from '../../src/shared/provider-events'
@@ -487,6 +488,18 @@ describe('auto-resume end to end', () => {
       threadId: 'c1',
       messageId: `sys_retry_${Date.now()}`,
       text: '(Could not resume the earlier session.)',
+      streamKind: 'reasoning',
+    })
+    adapter.end('c1')
+    expect(getLimitResume('c1')?.state).toBe('armed')
+
+    // Nor is the line Claude's adapter writes while the CLI compacts.
+    await send('once more')
+    adapter.onEvent({
+      type: 'content',
+      threadId: 'c1',
+      messageId: compactingStatusId(Date.now()),
+      text: 'Compacting context window...',
       streamKind: 'reasoning',
     })
     adapter.end('c1')

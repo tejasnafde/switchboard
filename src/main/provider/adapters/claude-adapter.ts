@@ -17,6 +17,7 @@ import {
   COMPACTED_NOT_RESENT_MESSAGE,
   COMPACTING_NOTICE,
   compactingNoticeId,
+  compactingStatusId,
   isPromptTooLongResult,
   isPromptTooLongText,
   PROMPT_TOO_LONG_MESSAGE,
@@ -2099,7 +2100,7 @@ export class ClaudeAdapter implements ProviderAdapter {
           active.onEvent({
             type: 'content',
             threadId,
-            messageId: `compact_${Date.now()}`,
+            messageId: compactingStatusId(Date.now()),
             text: 'Compacting context window...',
             streamKind: 'reasoning',
           })
@@ -2452,10 +2453,9 @@ export class ClaudeAdapter implements ProviderAdapter {
           // chat: the CLI refused the work and the queue is held, so it carries
           // the limit too. Without it the end read as a plain failure, the chat
           // showed "Error: Claude Code rate limit reached ..." and nothing armed.
-          active.turnLimit = mergeTurnLimit(
-            active.turnLimit,
-            claudeRejectionLimit(rl.rateLimitType === 'overage' ? null : rl.resetsAt),
-          )
+          // The newest rejection's reset is the one that holds: a second one
+          // with no turn between them must not publish the first one's reset.
+          active.turnLimit = claudeRejectionLimit(rl.rateLimitType === 'overage' ? null : rl.resetsAt)
           const durationMs = takeTurnDuration(active)
           active.watchdog.turnEnded()
           this.holdQueuedTurns(active, 'The usage limit was reached.')

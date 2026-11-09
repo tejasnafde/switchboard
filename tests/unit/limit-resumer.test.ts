@@ -349,6 +349,22 @@ describe('LimitResumer', () => {
     expect(host.sent).toEqual(['c1'])
   })
 
+  it('waits for an open card of a chat that has no session, and starts nothing for it', async () => {
+    resumer.onTurnEnded('c1', limited(), 'turn1')
+    host.live = null
+    host.startMakes = 'c1'
+    // An agent approval card restored after a restart: open, with no session.
+    host.card = true
+    await vi.advanceTimersByTimeAsync(3 * MIN)
+    expect(host.startCalls).toEqual([])
+    expect(host.sent).toEqual([])
+    expect(getLimitResume('c1')?.state).toBe('armed')
+
+    host.card = false
+    await vi.advanceTimersByTimeAsync(5 * MIN)
+    expect(host.sent).toEqual(['c1'])
+  })
+
   it('keeps a retry when the chat has no session and none can be started', async () => {
     resumer.onTurnEnded('c1', limited(), 'turn1')
     host.live = null
@@ -436,6 +452,34 @@ describe('LimitResumer with child chats', () => {
     await vi.advanceTimersByTimeAsync(0)
     expect(host.sent).toEqual(['k1', 'k2', 'k3', 'k4'])
     expect(resumer.waitingForSlot('k4')).toBe(false)
+  })
+
+  it('two children with no session never both take the one run slot', async () => {
+    const started = new Set<string>()
+    host.liveThread = (id: string) => (started.has(id) ? id : null)
+    host.start = async (id: string) => {
+      host.startCalls.push(id)
+      await new Promise((resolve) => setTimeout(resolve, 1_000))
+      started.add(id)
+      return id
+    }
+    const kids = ['k1', 'k2']
+    host.child = (id: string) => ({
+      settled: false,
+      parentHeld: false,
+      slot: { providerInstanceId: 'i1', parentId: 'p' },
+      running: kids
+        .filter((k) => k !== id && resumer.isResuming(k))
+        .map(() => ({ providerInstanceId: 'i1', parentId: 'p' })),
+      perInstance: 1,
+      perParent: 6,
+    })
+    for (const k of kids) resumer.onTurnEnded(k, limited(), `turn-${k}`)
+    await vi.advanceTimersByTimeAsync(3 * MIN + 1_000)
+    // Both passed the slot check before either session was up.
+    expect(host.startCalls).toEqual(['k1', 'k2'])
+    expect(host.sent).toEqual(['k1'])
+    expect(resumer.waitingForSlot('k2')).toBe(true)
   })
 
   it('drops the resume of a settled child or one whose parent is held', async () => {

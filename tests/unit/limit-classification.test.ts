@@ -156,6 +156,20 @@ describe('a limit stays on its own turn', () => {
     expect(lastTurnEnd(events)?.limit).toEqual({ limitClass: 'usage_limit', resetAt: 1761045600_000 })
   })
 
+  it('claude: a second rejection while idle carries its own reset, not the first one', () => {
+    const events: RuntimeEvent[] = []
+    const active = { ...claudeActive((e) => events.push(e)), turnStartedAt: null }
+    const adapter = new ClaudeAdapter()
+    for (const resetsAt of [1761045600, 1761063600]) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      ;(adapter as any).handleSDKMessage('t', active, {
+        type: 'rate_limit_event',
+        rate_limit_info: { status: 'rejected', resetsAt },
+      })
+    }
+    expect(lastTurnEnd(events)?.limit).toEqual({ limitClass: 'usage_limit', resetAt: 1761063600_000 })
+  })
+
   it('codex: a late limit error of a stopped turn does not mark the running one', () => {
     const events: RuntimeEvent[] = []
     const active = codexActive((e) => events.push(e))
