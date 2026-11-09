@@ -134,9 +134,15 @@ export async function fetchRelayPhoto(
   if (!response.ok) throw new Error(`the relay answered ${response.status}`)
   if (Number(response.headers.get('content-length') ?? 0) > BRIDGE_PHOTO_MAX_BYTES)
     throw new Error('the photo is over the size limit')
-  const bytes = new Uint8Array(await response.arrayBuffer())
-  if (bytes.byteLength > BRIDGE_PHOTO_MAX_BYTES) throw new Error('the photo is over the size limit')
-  return bytes
+  // Read in parts, so a body with no length cannot grow past the limit in memory.
+  const parts: Uint8Array[] = []
+  let size = 0
+  for await (const part of response.body ?? []) {
+    size += part.byteLength
+    if (size > BRIDGE_PHOTO_MAX_BYTES) throw new Error('the photo is over the size limit')
+    parts.push(part)
+  }
+  return new Uint8Array(Buffer.concat(parts))
 }
 
 /** Default `ws` options: no redirects, a payload cap, and TLS checked as Node does by default. */
