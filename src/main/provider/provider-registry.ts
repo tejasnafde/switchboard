@@ -338,7 +338,7 @@ import {
 } from './remote-gate'
 import type { AgentType, FileDiffAttachment, ToolCall } from '@shared/types'
 import { fileDiffRowId, storedToolText, toolInputText, toolRowId } from '@shared/turn-activity'
-import { keepFileDiffsFromSetting, omitFileDiffContent, SETTING_KEEP_FILE_DIFFS } from '@shared/file-diff-storage'
+import { keepFileDiffsFromSetting, omitFileEditContent, SETTING_KEEP_FILE_DIFFS } from '@shared/file-diff-storage'
 import { storedTaskNoticeId, taskNotificationText } from '@shared/synthetic-message'
 import type {
   ProviderAdapter,
@@ -4941,7 +4941,7 @@ export class ProviderRegistry implements PeerToolHost {
         if (masked?.path) maskedPaths.push(masked.path)
         // Counted before it is stored or sent, so the live card and the stored
         // one say the same thing and no client holds contents the user turned off.
-        const published = keepDiffs ? ev : { ...ev, ...omitFileDiffContent(ev) }
+        const published = keepDiffs ? ev : omitFileEditContent(ev)
         this.mirrorFileEdit(published, turnEndedAt)
         this.bus.publish(published)
       }

@@ -8,13 +8,14 @@
  * never the database folder.
  */
 import { join, sep } from 'node:path'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { STORAGE_ITEMS, type ClearableStorageId } from '../../src/shared/storage-usage'
 import {
   clearStorageCache,
   itemPaths,
   measureStorage,
   removeStorageFeature,
+  serialMeasure,
   type StorageDeps,
 } from '../../src/main/storage/storage-usage'
 
@@ -35,7 +36,7 @@ function deps(
     clearSessionCache: async (id) => {
       cleared.push(id)
     },
-    stopIde: () => {
+    stopIde: async () => {
       counts.ideStops += 1
     },
     remove: async (path) => {
@@ -88,6 +89,41 @@ describe('measureStorage', () => {
     )
     expect(usage.items.find((i) => i.id === 'codeServer')?.bytes).toBeNull()
     expect(usage.items.find((i) => i.id === 'database')?.bytes).toBe(50)
+  })
+})
+
+describe('serialMeasure', () => {
+  it('runs one scan at a time, and a call during a scan gets a fresh one after it', async () => {
+    let active = 0
+    let maxActive = 0
+    let scans = 0
+    let release: () => void = () => {}
+    let held = false
+    const d = deps({
+      size: async () => {
+        active += 1
+        maxActive = Math.max(maxActive, active)
+        if (!held) {
+          held = true
+          await new Promise<void>((r) => (release = r))
+        }
+        active -= 1
+        return 1
+      },
+      now: () => ++scans,
+    })
+    const measure = serialMeasure(d)
+    const first = measure()
+    await vi.waitFor(() => expect(held).toBe(true))
+    // Two refreshes that arrive during the first scan share the next one.
+    const second = measure()
+    const third = measure()
+    release()
+    const [a, b, c] = await Promise.all([first, second, third])
+    expect(maxActive).toBe(1)
+    expect(a.measuredAt).toBe(1)
+    expect(b.measuredAt).toBe(2)
+    expect(c).toBe(b)
   })
 })
 
@@ -169,6 +205,21 @@ describe('removeStorageFeature', () => {
     expect((await removeStorageFeature(d, 'codeServer')).ok).toBe(true)
     expect(d.ideStops).toBe(1)
     expect(d.removed).toEqual([under('code-server')])
+  })
+
+  it('waits for the editor to stop and forgets it before any file goes', async () => {
+    const order: string[] = []
+    const d = deps({
+      stopIde: async (opts) => {
+        await Promise.resolve()
+        order.push(`stop forget=${opts.forget}`)
+      },
+      remove: async (path) => {
+        order.push(`remove ${path}`)
+      },
+    })
+    await removeStorageFeature(d, 'codeServer')
+    expect(order).toEqual(['stop forget=true', `remove ${under('code-server')}`])
   })
 
   it('leaves the editor alone when it removes the dictation download', async () => {

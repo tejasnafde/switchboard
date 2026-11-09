@@ -87,6 +87,7 @@ function OmittedFileDiffCard({
       <div style={{ padding: '6px 10px', color: 'var(--text-muted)', fontSize: 11 }}>
         {FILE_DIFF_OMITTED_NOTICE} Switchboard kept the path and the line counts of this edit, so there is no diff to
         read and no revert.
+        {fileDiff.noRevert && fileDiff.noRevert !== 'unknown' && ` ${fileDiffNoRevertMessage(fileDiff.noRevert)}`}
       </div>
     </div>
   )

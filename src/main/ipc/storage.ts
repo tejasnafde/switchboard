@@ -22,9 +22,9 @@ import { createMainLogger } from '../logger'
 import {
   clearStorageCache,
   IDE_PARTITION,
-  measureStorage,
   pathExists,
   removeStorageFeature,
+  serialMeasure,
   type StorageDeps,
 } from '../storage/storage-usage'
 import { defaultSizeProbe } from '../worktree-inspect'
@@ -54,8 +54,9 @@ export function defaultStorageDeps(): StorageDeps {
 }
 
 export function registerStorageHandlers(host: BackendHost, deps: StorageDeps = defaultStorageDeps()): void {
+  const measure = serialMeasure(deps)
   host.handle(StorageChannels.USAGE, async (): Promise<StorageUsage> => {
-    const usage = await measureStorage(deps)
+    const usage = await measure()
     log.debug('measured', { items: usage.items.length })
     return usage
   })

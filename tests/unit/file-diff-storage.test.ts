@@ -13,6 +13,7 @@ import {
   keepFileDiffsFromSetting,
   KEEP_FILE_DIFFS_DEFAULT,
   omitFileDiffContent,
+  omitFileEditContent,
   omittedCompactDiff,
 } from '../../src/shared/file-diff-storage'
 import { compactFileDiff } from '../../src/shared/compact-file-diff'
@@ -80,8 +81,36 @@ describe('omitFileDiffContent', () => {
     expect(counted.status).toBe('pending')
   })
 
-  it('replaces a noRevert reason the checkpoint already found', () => {
-    expect(omitFileDiffContent({ ...kept, noRevert: 'outside' }).noRevert).toBe('unknown')
+  it('keeps a noRevert reason the checkpoint already found', () => {
+    expect(omitFileDiffContent({ ...kept, noRevert: 'outside' }).noRevert).toBe('outside')
+    expect(omitFileDiffContent({ ...kept, noRevert: 'binary' }).noRevert).toBe('binary')
+  })
+})
+
+describe('omitFileEditContent', () => {
+  const event = {
+    type: 'file.edited' as const,
+    threadId: 't',
+    turnId: '1',
+    fileEditId: 't:src/a.ts',
+    repoRoot: '/repo',
+    relPath: 'src/a.ts',
+    changeKind: 'modify' as const,
+    oldContent: OLD,
+    newContent: NEW,
+  }
+
+  it('writes the noRevert attribution into wroteIt for an event that has none', () => {
+    // A notebook mirror edit carries no wroteIt; its absent noRevert said "this chat wrote it".
+    const counted = omitFileEditContent(event)
+    expect(counted.noRevert).toBe('unknown')
+    expect(counted.wroteIt).toBe(true)
+    expect(omitFileEditContent({ ...event, noRevert: 'outside' }).wroteIt).toBe(false)
+  })
+
+  it('keeps a wroteIt the checkpoint already set', () => {
+    expect(omitFileEditContent({ ...event, wroteIt: false }).wroteIt).toBe(false)
+    expect(omitFileEditContent({ ...event, noRevert: 'binary', wroteIt: true }).wroteIt).toBe(true)
   })
 })
 

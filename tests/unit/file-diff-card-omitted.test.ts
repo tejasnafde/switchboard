@@ -49,6 +49,12 @@ describe('a counted diff card', () => {
     expect(html).not.toContain('Reject all')
   })
 
+  it('keeps the reason a change came from outside this chat', () => {
+    const outside = renderToStaticMarkup(createElement(FileDiffCard, { fileDiff: { ...counted, noRevert: 'outside' } }))
+    expect(outside).toContain('Changed outside this chat')
+    expect(html).not.toContain('Changed outside this chat')
+  })
+
   it('marks approximate counts as approximate', () => {
     const approx = renderToStaticMarkup(
       createElement(FileDiffCard, {

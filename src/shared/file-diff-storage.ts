@@ -10,12 +10,13 @@
  * so the desktop, the backend and the phones share the rules.
  *
  * The counted shape keeps the fields every client already has: the contents
- * go empty and `noRevert: 'unknown'` marks the card unrevertable, which every
- * build already understands. `diffOmitted` is the new part, and a client that
+ * go empty and `noRevert` marks the card unrevertable, which every build
+ * already understands. A reason the checkpoint found (`outside`, `binary`)
+ * is kept; a card that had none gets `unknown`. `diffOmitted` is the new part, and a client that
  * does not know it still shows a harmless card it cannot revert.
  */
 import { compactFileDiff, type CompactFileDiff } from './compact-file-diff'
-import type { FileDiffOmission } from './provider-events'
+import type { FileDiffOmission, RuntimeFileEditedEvent } from './provider-events'
 import type { FileDiffAttachment } from './types'
 
 /** The settings key. Global, not per project: it is about this machine's disk. */
@@ -52,9 +53,18 @@ export function omitFileDiffContent<T extends Pick<FileDiffAttachment, 'oldConte
     ...diff,
     oldContent: '',
     newContent: '',
-    noRevert: 'unknown',
+    noRevert: diff.noRevert ?? 'unknown',
     diffOmitted: countFileDiffLines(diff.oldContent, diff.newContent),
   }
+}
+
+/**
+ * The counted form of a live `file.edited` event. An event without `wroteIt`
+ * (a notebook mirror edit) was attributed by the absence of `noRevert`; that
+ * answer is written into `wroteIt` before `noRevert` is set.
+ */
+export function omitFileEditContent(ev: RuntimeFileEditedEvent): RuntimeFileEditedEvent {
+  return { ...omitFileDiffContent(ev), wroteIt: ev.wroteIt ?? ev.noRevert === undefined }
 }
 
 /** The line that replaces the diff, for example "+12 -3, about". */

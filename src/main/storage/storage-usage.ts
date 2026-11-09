@@ -33,8 +33,12 @@ export interface StorageDeps {
   now: () => number
   /** Empty a partition's HTTP cache and its cache-only storage. */
   clearSessionCache: (id: ClearableStorageId) => Promise<void>
-  /** Stop every embedded editor, so nothing reads the partition while it is emptied. */
-  stopIde: () => void
+  /**
+   * Stop every embedded editor, so nothing reads the partition while it is
+   * emptied. `forget` also drops the started runtime, whose binary is about
+   * to be deleted.
+   */
+  stopIde: (opts: { forget: boolean }) => Promise<void>
   remove: (path: string) => Promise<void>
   exists: (path: string) => Promise<boolean>
 }
@@ -68,6 +72,33 @@ export async function measureStorage(deps: StorageDeps): Promise<StorageUsage> {
   return { userDataPath, measuredAt: deps.now(), items }
 }
 
+/**
+ * `measureStorage` with one scan at a time. A call that arrives during a scan
+ * waits for it and then gets a fresh scan, so a refresh after a clear never
+ * reuses a result measured before the clear. Calls that wait together share
+ * that one scan.
+ */
+export function serialMeasure(deps: StorageDeps): () => Promise<StorageUsage> {
+  let running: Promise<StorageUsage> | null = null
+  let queued: Promise<StorageUsage> | null = null
+  const measure = (): Promise<StorageUsage> => {
+    if (!running) {
+      running = measureStorage(deps).finally(() => {
+        running = null
+      })
+      return running
+    }
+    queued ??= running
+      .catch(() => null)
+      .then(() => {
+        queued = null
+        return measure()
+      })
+    return queued
+  }
+  return measure
+}
+
 /** The total of several folders, or null when any one of them could not be read. */
 async function measureAll(deps: StorageDeps, paths: readonly string[]): Promise<number | null> {
   let total = 0
@@ -99,7 +130,7 @@ export async function clearStorageCache(deps: StorageDeps, id: ClearableStorageI
   const paths = clearedPaths(deps.userDataPath(), spec)
   const before = await measureAll(deps, paths)
   try {
-    if (id === 'ideCache') deps.stopIde()
+    if (id === 'ideCache') await deps.stopIde({ forget: false })
     await deps.clearSessionCache(id)
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err)
@@ -124,7 +155,8 @@ export async function removeStorageFeature(deps: StorageDeps, id: RemovableStora
   try {
     // The editor's own files: stop it first, or the running one keeps the
     // folder it was started from open and starts no download of its own.
-    if (id === 'codeServer') deps.stopIde()
+    // Forget it too, so the next open resolves the binary again.
+    if (id === 'codeServer') await deps.stopIde({ forget: true })
     for (const path of paths) await deps.remove(path)
   } catch (err) {
     const error = err instanceof Error ? err.message : String(err)
