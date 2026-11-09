@@ -9,6 +9,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -29,6 +30,7 @@ import app.switchboard.mobile.ui.theme.SwitchboardTheme
 import app.switchboard.mobile.ui.thread.ThreadTestTags
 import java.io.File
 import java.time.Duration
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -140,6 +142,12 @@ class PhoneDemoUiTest {
         waitForText("npm test -- src/billing")
         waitForText("Approve")
         compose.stripShown()
+        // The agent's own answer is the only left-aligned prose in the feed, so it carries no label.
+        compose.onAllNodesWithText("AGENT").assertCountEquals(0)
+        // Both answers take an equal share of the card.
+        val approve = compose.onNodeWithText("Approve").getBoundsInRoot()
+        val deny = compose.onNodeWithText("Deny").getBoundsInRoot()
+        assertEquals(approve.width, deny.width)
         shot("approval-thread")
         compose.onAllNodesWithText("Approve").onFirst().performClick()
         advance(5_000)

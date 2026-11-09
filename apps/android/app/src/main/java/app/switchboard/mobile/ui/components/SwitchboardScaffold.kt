@@ -23,6 +23,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import app.switchboard.mobile.ui.theme.SwitchboardDimensions
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -31,6 +32,8 @@ fun SwitchboardScaffold(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    /** Two lines for a screen whose title is a chat title, which is a sentence. */
+    titleMaxLines: Int = 1,
     /** Makes the title block a button, for example to show the thread's usage. */
     onTitleClick: (() -> Unit)? = null,
     titleClickLabel: String? = null,
@@ -46,6 +49,7 @@ fun SwitchboardScaffold(
         contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
             TopAppBar(
+                expandedHeight = if (titleMaxLines > 1) TALL_TOP_BAR else TopAppBarDefaults.TopAppBarExpandedHeight,
                 title = {
                     Column(
                         modifier = if (onTitleClick != null) {
@@ -60,9 +64,13 @@ fun SwitchboardScaffold(
                         Text(
                             text = title,
                             modifier = Modifier.semantics { heading() },
-                            maxLines = 1,
+                            maxLines = titleMaxLines,
                             overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.titleLarge,
+                            style = if (titleMaxLines > 1) {
+                                MaterialTheme.typography.titleMedium
+                            } else {
+                                MaterialTheme.typography.titleLarge
+                            },
                         )
                         subtitle?.let {
                             Text(
@@ -106,3 +114,6 @@ fun SwitchboardTopBarAction(
         content = content,
     )
 }
+
+/** Room for a two-line title and its subtitle, 64 dp plus one line. */
+private val TALL_TOP_BAR = 86.dp

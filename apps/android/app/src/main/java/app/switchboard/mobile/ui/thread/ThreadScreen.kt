@@ -370,6 +370,8 @@ fun ThreadScreen(
 
     SwitchboardScaffold(
         title = title,
+        // A chat title is a sentence, and one line cut it after about 20 characters.
+        titleMaxLines = 2,
         subtitle = metadata?.let(ThreadChromePolicy::subtitle) ?: backendLabel,
         onTitleClick = usageLine?.let { { usageVisible = !usageVisible } },
         titleClickLabel = if (usageVisible) "Hide usage" else "Show usage",
@@ -2476,17 +2478,21 @@ private fun TextRow(
             .padding(start = 16.dp, end = 16.dp, top = 20.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        Text(
-            text = when (row.kind) {
-                ThreadRowKind.REASONING -> "REASONING"
-                ThreadRowKind.PLAN_STREAM -> "PLAN"
-                else -> "AGENT"
-            },
-            color = if (row.kind == ThreadRowKind.PLAN_STREAM) Accent else TextDim,
-            style = MaterialTheme.typography.bodySmall,
-            fontSize = 12.sp,
-            letterSpacing = 0.04.em,
-        )
+        // Only a row that is not the agent's plain answer needs naming: the
+        // answer is the only left-aligned prose in the feed.
+        when (row.kind) {
+            ThreadRowKind.REASONING -> "REASONING"
+            ThreadRowKind.PLAN_STREAM -> "PLAN"
+            else -> null
+        }?.let { label ->
+            Text(
+                text = label,
+                color = if (row.kind == ThreadRowKind.PLAN_STREAM) Accent else TextDim,
+                style = MaterialTheme.typography.bodySmall,
+                fontSize = 12.sp,
+                letterSpacing = 0.04.em,
+            )
+        }
         if (reasoning) {
             Text(
                 text = row.source.text,
@@ -2789,13 +2795,16 @@ private fun ApprovalRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
+                // Each answer takes an equal share of the card, so the targets
+                // are as wide as the phone allows and the row never looks half full.
+                val answer = Modifier.heightIn(min = 48.dp).weight(1f)
                 when (actions) {
                     ApprovalActions.Plain -> Button(
                         onClick = {
                             ThreadInteractionPolicy.approval(item, ThreadApprovalDecision.APPROVE, ThreadInteractionPolicy.quietly(null, quiet))
                                 ?.let(onAction)
                         },
-                        modifier = Modifier.heightIn(min = 48.dp),
+                        modifier = answer,
                     ) { Text(if (quiet) "Approve quietly" else "Approve") }
                     is ApprovalActions.HostWrite -> actions.buttons.forEach { button ->
                         val onClick = {
@@ -2807,13 +2816,13 @@ private fun ApprovalRow(
                             Button(
                                 onClick = onClick,
                                 enabled = approvable && button.problem == null,
-                                modifier = Modifier.heightIn(min = 48.dp).testTag(ThreadTestTags.hostWriteButton(button.id)),
+                                modifier = answer.testTag(ThreadTestTags.hostWriteButton(button.id)),
                             ) { Text(if (quiet) "${button.label} quietly" else button.label) }
                         } else {
                             OutlinedButton(
                                 onClick = onClick,
                                 enabled = approvable && button.problem == null,
-                                modifier = Modifier.heightIn(min = 48.dp).testTag(ThreadTestTags.hostWriteButton(button.id)),
+                                modifier = answer.testTag(ThreadTestTags.hostWriteButton(button.id)),
                             ) { Text(if (quiet) "${button.label} quietly" else button.label) }
                         }
                     }
@@ -2824,7 +2833,7 @@ private fun ApprovalRow(
                         ThreadInteractionPolicy.approval(item, ThreadApprovalDecision.DENY, ThreadInteractionPolicy.quietly(null, quiet))
                             ?.let(onAction)
                     },
-                    modifier = Modifier.heightIn(min = 48.dp),
+                    modifier = answer,
                 ) { Text(if (quiet) "Dismiss" else "Deny") }
             }
         }
