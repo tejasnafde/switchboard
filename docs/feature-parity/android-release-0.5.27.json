@@ -36,10 +36,12 @@
   },
   "verification": {
     "automated": [
-      "Version-bump PR CI; mobile-release.yml unit, lint, androidTest compile and signed AAB/APK verification."
+      "Version-bump pull request CI: the unit matrix on ubuntu, macOS and Windows, the Android unit, lint and androidTest compile gate, the Compose UI regression test, and the cross-surface policy check.",
+      "android-release.yml dry run 42548808426 on 2026-11-09 allocated versionCode 29 above Play inventory, then built and verified the signed 0.5.27 AAB and universal APK against the pinned signer fingerprint."
     ],
     "hardware": [],
     "notExercised": [
+      "The mobile-release.yml internal upload and sideload APK publication run after this merge, so their results are not recorded here.",
       "Installation and internal-track testing remain required before promotion."
     ]
   }
