@@ -302,8 +302,11 @@ describe('a limited child', () => {
     registry2.registerIpcHandlers()
     try {
       await vi.advanceTimersByTimeAsync(70 * MIN)
+      // The fire awaits the usage read (a dynamic import) and the session
+      // start. The fake clock flushes only promise jobs, so under load the
+      // send can land after the advance: wait for the send itself.
+      await vi.waitFor(() => expect(adapter2.sent).toEqual([{ threadId: 'child1', text: limitResumeTurn() }]))
       expect(adapter2.starts.map((o) => o.threadId)).toEqual(['child1'])
-      expect(adapter2.sent).toEqual([{ threadId: 'child1', text: limitResumeTurn() }])
       expect(getLimitResume('child1')?.state).toBe('fired')
     } finally {
       await registry2.stopAll()
