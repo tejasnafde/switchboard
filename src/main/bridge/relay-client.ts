@@ -21,10 +21,13 @@
 import WebSocket from 'ws'
 import {
   BRIDGE_DEVICE_CAPABILITY,
+  BRIDGE_PHOTO_CAPABILITY,
+  BRIDGE_PHOTO_MAX_BYTES,
   BRIDGE_WIRE_VERSION,
   DEFAULT_BRIDGE_RELAY_ORIGIN,
   bridgeError,
   bridgeHelloPayload,
+  bridgePhotoPayload,
   parseBridgeControl,
   type BridgeCatalogProject,
   type BridgeControl,
@@ -93,8 +96,48 @@ export interface RelaySocket {
 
 export type RelaySocketFactory = (url: string, headers: Record<string, string>, on: RelaySocketHandlers) => RelaySocket
 
+/** What a command may ask of the relay it came from. */
+export interface RelayLink {
+  /** The bytes of an uploaded photo, fetched as this enrolled device. The relay deletes it once served. */
+  fetchPhoto(photoId: string): Promise<Uint8Array>
+}
+
 /** Runs one validated `command` frame. Null: there is nothing to answer, so the relay hears nothing. */
-export type RelayCommandRunner = (frame: Record<string, unknown>) => Promise<BridgeCommandAnswer | null>
+export type RelayCommandRunner = (
+  frame: Record<string, unknown>,
+  link: RelayLink,
+) => Promise<BridgeCommandAnswer | null>
+
+const PHOTO_ID = /^[A-Za-z0-9_-]{16,100}$/
+const PHOTO_FETCH_TIMEOUT_MS = 30_000
+
+/**
+ * GET `<origin>/photos/<id>` signed with the device key, as the hello is. No
+ * redirect is followed, and a body over the photo limit is refused unread.
+ */
+export async function fetchRelayPhoto(
+  deps: Pick<RelayClientDeps, 'origin' | 'machineId' | 'sign' | 'userAgent'>,
+  photoId: string,
+  fetchImpl: typeof fetch = fetch,
+): Promise<Uint8Array> {
+  if (!PHOTO_ID.test(photoId)) throw new Error('invalid photo id')
+  const signature = deps.sign(bridgePhotoPayload({ origin: deps.origin, machineId: deps.machineId, photoId }))
+  const response = await fetchImpl(`${deps.origin}/photos/${photoId}`, {
+    headers: {
+      'User-Agent': deps.userAgent,
+      'X-Bridge-Machine': deps.machineId,
+      'X-Bridge-Signature': signature,
+    },
+    redirect: 'error',
+    signal: AbortSignal.timeout(PHOTO_FETCH_TIMEOUT_MS),
+  })
+  if (!response.ok) throw new Error(`the relay answered ${response.status}`)
+  if (Number(response.headers.get('content-length') ?? 0) > BRIDGE_PHOTO_MAX_BYTES)
+    throw new Error('the photo is over the size limit')
+  const bytes = new Uint8Array(await response.arrayBuffer())
+  if (bytes.byteLength > BRIDGE_PHOTO_MAX_BYTES) throw new Error('the photo is over the size limit')
+  return bytes
+}
 
 /** Default `ws` options: no redirects, a payload cap, and TLS checked as Node does by default. */
 export const RELAY_SOCKET_OPTIONS = {
@@ -365,7 +408,7 @@ export class BridgeRelayClient {
     if (callId === null) return this.drop('invalid_frame', 'command')
     if (this.inFlight.has(callId)) return this.drop('duplicate_call', 'command')
     this.inFlight.add(callId)
-    void run(frame)
+    void run(frame, { fetchPhoto: (photoId) => fetchRelayPhoto(this.deps, photoId) })
       .then((answer) => {
         if (answer) this.sendResult(answer, generation)
       })
@@ -438,7 +481,7 @@ export class BridgeRelayClient {
         type: 'hello',
         machine_id: this.deps.machineId,
         wire_version: BRIDGE_WIRE_VERSION,
-        capabilities: [BRIDGE_DEVICE_CAPABILITY],
+        capabilities: [BRIDGE_DEVICE_CAPABILITY, BRIDGE_PHOTO_CAPABILITY],
         relay_origin: this.deps.origin,
         signature,
       }),

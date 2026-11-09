@@ -24,6 +24,7 @@ import { addProject } from '../../src/main/db/database'
 import { setBridgeProjectAllowed } from '../../src/main/bridge/allowlist'
 import {
   BridgeRelayClient,
+  fetchRelayPhoto,
   RELAY_SOCKET_OPTIONS,
   backoffMs,
   resolveRelayOrigin,
@@ -39,7 +40,7 @@ import {
   type DeviceLinkDeps,
 } from '../../src/main/bridge/device-link'
 import { defaultDeviceKeyDeps, type DeviceKeyDeps } from '../../src/main/bridge/device-key'
-import { bridgeHelloPayload, type BridgeCatalogProject } from '../../src/shared/bridge'
+import { bridgeHelloPayload, bridgePhotoPayload, type BridgeCatalogProject } from '../../src/shared/bridge'
 
 const MACHINE = 'hub-test-machine'
 const ORIGIN = 'https://bridge.tn07.dev'
@@ -201,7 +202,7 @@ describe('BridgeRelayClient', () => {
       type: 'hello',
       machine_id: MACHINE,
       wire_version: 1,
-      capabilities: ['instinct_bridge_v1'],
+      capabilities: ['instinct_bridge_v1', 'bridge_photo_v1'],
       relay_origin: ORIGIN,
     })
     const payload = bridgeHelloPayload({ origin: ORIGIN, machineId: MACHINE, nonce: h.nonce })
@@ -796,5 +797,44 @@ describe('bridgeCatalog', () => {
     expect(catalog[0]).toMatchObject({ label: 'Website', default_agent: null, maximum_mode: 'auto' })
     expect(JSON.stringify(catalog)).not.toContain(ROOT)
     expect(bridgeCatalog('hub-other')).toEqual([])
+  })
+})
+
+describe('fetchRelayPhoto', () => {
+  const deps = {
+    origin: ORIGIN,
+    machineId: MACHINE,
+    userAgent: 'Switchboard/9.9.9',
+    sign: (text: string) => `sig:${text}`,
+  }
+  const ID = 'photo_0123456789abcdef'
+
+  it('GETs /photos/<id> signed with the device key and follows no redirect', async () => {
+    const calls: Array<[string, RequestInit]> = []
+    const bytes = await fetchRelayPhoto(deps, ID, (async (url: string, init: RequestInit) => {
+      calls.push([url, init])
+      return new Response(new Uint8Array([1, 2, 3]))
+    }) as typeof fetch)
+    expect([...bytes]).toEqual([1, 2, 3])
+    expect(calls[0][0]).toBe(`${ORIGIN}/photos/${ID}`)
+    expect(calls[0][1]).toMatchObject({
+      redirect: 'error',
+      headers: {
+        'X-Bridge-Machine': MACHINE,
+        'X-Bridge-Signature': `sig:${bridgePhotoPayload({ origin: ORIGIN, machineId: MACHINE, photoId: ID })}`,
+      },
+    })
+    expect(bridgePhotoPayload({ origin: ORIGIN, machineId: MACHINE, photoId: ID })).toBe(
+      `switchboard-bridge-photo\nv1\n${ORIGIN}\n${MACHINE}\n${ID}`,
+    )
+  })
+
+  it('refuses a bad id, a refusal and a body over the limit', async () => {
+    const serve = (response: Response) => (async () => response) as unknown as typeof fetch
+    await expect(fetchRelayPhoto(deps, '../x', serve(new Response('')))).rejects.toThrow('invalid photo id')
+    await expect(fetchRelayPhoto(deps, ID, serve(new Response('', { status: 404 })))).rejects.toThrow('404')
+    await expect(fetchRelayPhoto(deps, ID, serve(new Response(new Uint8Array(2_359_001))))).rejects.toThrow(
+      'size limit',
+    )
   })
 })

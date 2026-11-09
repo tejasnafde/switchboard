@@ -11,6 +11,7 @@
  * chat the relay started is an ordinary chat in the sidebar with its
  * bridge-origin label.
  */
+import { createHash } from 'node:crypto'
 import { mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -661,5 +662,104 @@ describe('the refusal log names the tool once the frame named one', () => {
       tool: null,
       code: 'unsupported_version',
     })
+  })
+})
+
+describe('deliver_photo', () => {
+  // A 1x1 PNG.
+  const PNG = Buffer.from(
+    'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg==',
+    'base64',
+  )
+  const sha = (b: Uint8Array) => createHash('sha256').update(b).digest('hex')
+  const photoArgs = (extra: Record<string, unknown> = {}) => ({
+    photo_id: 'photo_0123456789abcdef',
+    chat: { machine_id: MACHINE, chat_id: 'c1' },
+    caption: 'The broken header',
+    sha256: sha(PNG),
+    size: PNG.byteLength,
+    mime: 'image/png',
+    ...extra,
+  })
+  const linkServing = (bytes: Uint8Array) => {
+    const fetched: string[] = []
+    return {
+      fetched,
+      link: {
+        fetchPhoto: async (id: string) => {
+          fetched.push(id)
+          return bytes
+        },
+      },
+    }
+  }
+
+  it('fetches the photo and submits it with the caption through send_to_chat', async () => {
+    idleChat('c1')
+    const { link, fetched } = linkServing(PNG)
+    const answer = await dispatcher.run(frame('deliver_photo', photoArgs()), link)
+    expect(answer).toMatchObject({ ok: true, result: { state: 'accepted', chat: { chat_id: 'c1' } } })
+    expect(fetched).toEqual(['photo_0123456789abcdef'])
+    expect(host.dispatched).toHaveLength(1)
+    expect(host.dispatched[0]).toMatchObject({
+      providerText: 'The broken header',
+      images: [{ url: `data:image/png;base64,${PNG.toString('base64')}`, mimeType: 'image/png' }],
+    })
+  })
+
+  it('refuses bytes whose hash, size or type differ from the frame and submits nothing', async () => {
+    idleChat('c1')
+    const other = Buffer.concat([PNG, Buffer.from([0])])
+    for (const [bytes, args] of [
+      [other, photoArgs({ size: other.byteLength })],
+      [PNG, photoArgs({ sha256: 'a'.repeat(64) })],
+      [PNG, photoArgs({ mime: 'image/jpeg' })],
+    ] as const) {
+      const answer = await dispatcher.run(frame('deliver_photo', args), linkServing(bytes).link)
+      expect(answer).toMatchObject({ ok: false, error: { code: 'invalid_request', non_delivery_confirmed: true } })
+    }
+    expect(host.dispatched).toHaveLength(0)
+  })
+
+  it('answers a failed fetch as a confirmed non-delivery', async () => {
+    idleChat('c1')
+    const link = {
+      fetchPhoto: async () => {
+        throw new Error('the relay answered 404')
+      },
+    }
+    expect(await dispatcher.run(frame('deliver_photo', photoArgs()), link)).toMatchObject({
+      ok: false,
+      error: { code: 'internal_error', delivered: false, non_delivery_confirmed: true },
+    })
+    expect(host.dispatched).toHaveLength(0)
+  })
+
+  it('refuses a malformed frame before any fetch, and one that did not come over the relay', async () => {
+    idleChat('c1')
+    const { link, fetched } = linkServing(PNG)
+    for (const args of [
+      photoArgs({ photo_id: undefined }),
+      photoArgs({ sha256: 'nothex' }),
+      photoArgs({ size: 0 }),
+      photoArgs({ mime: 'image/gif' }),
+      photoArgs({ delivery: 'now' }),
+    ])
+      expect(await dispatcher.run(frame('deliver_photo', args), link)).toMatchObject({
+        ok: false,
+        error: { code: 'invalid_request' },
+      })
+    expect(fetched).toHaveLength(0)
+    expect(await bad(frame('deliver_photo', photoArgs()))).toMatchObject({ code: 'invalid_request' })
+  })
+
+  it('keeps the project rules: an archived chat refuses the photo', async () => {
+    idleChat('c1')
+    archiveConversation('c1')
+    expect(await dispatcher.run(frame('deliver_photo', photoArgs()), linkServing(PNG).link)).toMatchObject({
+      ok: false,
+      error: { code: 'chat_archived' },
+    })
+    expect(host.dispatched).toHaveLength(0)
   })
 })

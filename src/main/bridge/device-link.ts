@@ -174,7 +174,7 @@ export class BridgeDeviceLink {
       },
       onControl: (control) => controlListener?.control(control),
       onRevoked: () => controlListener?.authorityLost('revoked'),
-      onCommand: (frame) => (commandRunner ? commandRunner(frame) : Promise.resolve(null)),
+      onCommand: (frame, link) => (commandRunner ? commandRunner(frame, link) : Promise.resolve(null)),
     })
     log.info('bridge relay connection starting')
     this.client.start()
