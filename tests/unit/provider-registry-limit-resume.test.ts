@@ -178,7 +178,7 @@ describe('auto-resume in the registry', () => {
     registry.limitResumer?.dispose()
   })
 
-  it('stops showing the Limited row once a new turn works in the chat', async () => {
+  it('stops showing the Limited row once a new turn produces something', async () => {
     const host = new FakeHost()
     const adapter = new Adapter()
     const registry = new ProviderRegistry(
@@ -201,8 +201,12 @@ describe('auto-resume in the registry', () => {
     adapter.onEvent({ type: 'status', threadId: 't2', status: 'error' })
     expect(await host.invoke(ProviderChannels.LIMIT_RESUME_GET, 't2')).toEqual({ kind: 'armed', resetAt })
 
-    // The chat runs again (another account, or the user sent a message).
+    // A turn begins (another account, or the user sent a message). It is the
+    // agent's own output, not the start, that says the chat works again: a
+    // turn sent into a closed window begins and ends with nothing in it.
     adapter.onEvent({ type: 'status', threadId: 't2', status: 'running', newTurn: true })
+    expect(await host.invoke(ProviderChannels.LIMIT_RESUME_GET, 't2')).toEqual({ kind: 'armed', resetAt })
+    adapter.onEvent({ type: 'content', threadId: 't2', messageId: 'm1', text: 'working', streamKind: 'assistant' })
     expect(await host.invoke(ProviderChannels.LIMIT_RESUME_GET, 't2')).toEqual({ kind: 'none' })
     registry.limitResumer?.dispose()
   })

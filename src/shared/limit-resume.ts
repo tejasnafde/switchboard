@@ -180,6 +180,22 @@ export function shouldArm(input: {
   return { arm: true }
 }
 
+/**
+ * Whether the chat worked again after its auto-resume was armed. A turn that
+ * BEGAN after the arm is not enough: a parent message, a task notification or
+ * a retry sent while the window is still closed begins a turn the agent ends
+ * at once with nothing in it, and that is no evidence the limit is over.
+ * Output of the agent's own (text, or a tool call) is.
+ */
+export function workedAfterArm(input: {
+  startedSeq: number | undefined
+  activitySeq: number | undefined
+  armedSeq: number | undefined
+}): boolean {
+  const armed = input.armedSeq ?? 0
+  return (input.startedSeq ?? 0) > armed && (input.activitySeq ?? 0) > armed
+}
+
 export type FireDecision =
   | { action: 'fire' }
   | { action: 'drop'; reason: 'stale' | 'archived' | 'settled' | 'parent_held' | 'instance_changed' | 'no_reset' }

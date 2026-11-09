@@ -445,6 +445,15 @@ export type RuntimeEvent = (
  * - a set of "origins I sent" consulted on arrival - has to survive a remount,
  * a hot reload and a second panel claiming the event, and did not.
  */
+/**
+ * Switchboard's own notices in the live stream carry a `sys_` message id (the
+ * compacting notice, the resume-recovery ones). They are Switchboard's text,
+ * not the agent's output, so nothing may read them as the agent working.
+ */
+export function isSwitchboardNotice(messageId: string): boolean {
+  return messageId.startsWith('sys_')
+}
+
 export function echoMessageId(origin: string): string {
   return `remote_${origin}`
 }
