@@ -1,4 +1,4 @@
-import { useMemo } from 'react'
+import { useMemo, useState } from 'react'
 import { PopoverAnchor } from '../ui/popover'
 import { Menu, MenuContent, MenuItem, MenuSeparator } from '../ui/menu'
 import { openExternalLink } from '../../services/external-link'
@@ -24,6 +24,12 @@ export function LinkContextMenu({ menu, onClose }: { menu: LinkMenuState; onClos
     () => ({ current: { getBoundingClientRect: () => new DOMRect(menu.x, menu.y, 0, 0) } }),
     [menu.x, menu.y],
   )
+  // No Popover.Trigger, so give focus back to whatever had it at the right-click.
+  const [returnFocus] = useState(() => document.activeElement as HTMLElement | null)
+  const mailAddress = useMemo(() => {
+    const url = new URL(menu.href)
+    return url.protocol === 'mailto:' ? url.pathname : null
+  }, [menu.href])
   const run = (action: () => void) => () => {
     action()
     onClose()
@@ -31,10 +37,24 @@ export function LinkContextMenu({ menu, onClose }: { menu: LinkMenuState; onClos
   return (
     <Menu open onOpenChange={(open) => !open && onClose()}>
       <PopoverAnchor virtualRef={anchorRef} />
-      <MenuContent align="start" side="bottom" sideOffset={2} aria-label="Link">
+      <MenuContent
+        align="start"
+        side="bottom"
+        sideOffset={2}
+        aria-label="Link"
+        // The menu is a React child of the message row: keep a right-click on it from opening the fork menu.
+        onContextMenu={(e) => {
+          e.preventDefault()
+          e.stopPropagation()
+        }}
+        onCloseAutoFocus={(e) => {
+          e.preventDefault()
+          returnFocus?.focus({ preventScroll: true })
+        }}
+      >
         <MenuItem onClick={run(() => openExternalLink(menu.href))}>Open link</MenuItem>
-        <MenuItem onClick={run(() => copy(menu.href.replace(/^mailto:/i, '')))}>
-          {menu.href.toLowerCase().startsWith('mailto:') ? 'Copy email address' : 'Copy link'}
+        <MenuItem onClick={run(() => copy(mailAddress ?? menu.href))}>
+          {mailAddress ? 'Copy email address' : 'Copy link'}
         </MenuItem>
         {menu.selection && (
           <>
