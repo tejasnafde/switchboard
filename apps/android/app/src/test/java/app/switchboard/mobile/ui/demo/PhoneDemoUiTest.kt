@@ -9,6 +9,7 @@ import androidx.activity.ComponentActivity
 import androidx.compose.ui.test.SemanticsNodeInteractionsProvider
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.getBoundsInRoot
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -29,6 +30,7 @@ import app.switchboard.mobile.ui.theme.SwitchboardTheme
 import app.switchboard.mobile.ui.thread.ThreadTestTags
 import java.io.File
 import java.time.Duration
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Rule
@@ -140,6 +142,11 @@ class PhoneDemoUiTest {
         waitForText("npm test -- src/billing")
         waitForText("Approve")
         compose.stripShown()
+        // Both answers take an equal share of the card. A weight split hands the
+        // odd pixel to one of them, so the two widths are equal within a point.
+        val approve = compose.onNodeWithText("Approve").getBoundsInRoot()
+        val deny = compose.onNodeWithText("Deny").getBoundsInRoot()
+        assertEquals((approve.right - approve.left).value, (deny.right - deny.left).value, 1f)
         shot("approval-thread")
         compose.onAllNodesWithText("Approve").onFirst().performClick()
         advance(5_000)
