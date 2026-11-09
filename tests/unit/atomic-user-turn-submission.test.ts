@@ -355,7 +355,8 @@ function fixture() {
       snooze_pr_mark TEXT,
       snooze_rev INTEGER NOT NULL DEFAULT 0,
       woke_at INTEGER,
-      woke_reason TEXT
+      woke_reason TEXT,
+      title_source TEXT NOT NULL DEFAULT 'seed'
     );
     CREATE TABLE messages (
       id TEXT PRIMARY KEY,
@@ -368,7 +369,7 @@ function fixture() {
       display_body TEXT,
       pills_meta TEXT
     );
-    INSERT INTO conversations VALUES ('thread-1', 'New conversation', 'codex', 1, NULL, NULL, NULL, NULL, NULL, 0, NULL, NULL);
+    INSERT INTO conversations VALUES ('thread-1', 'New conversation', 'codex', 1, NULL, NULL, NULL, NULL, NULL, 0, NULL, NULL, 'seed');
   `)
   ensureTurnAcceptanceSchema(db)
   const store = new SqliteTurnAcceptanceStore(() => db)
