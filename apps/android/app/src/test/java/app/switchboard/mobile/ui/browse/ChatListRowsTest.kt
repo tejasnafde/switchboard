@@ -100,6 +100,8 @@ class ChatListRowsTest {
 
         compose.onNodeWithText("Ship the 0.9 release").assertIsDisplayed()
         compose.onNodeWithText("1 child · 1 working").assertIsDisplayed()
+        // A card on a child is counted, not named twice.
+        compose.onNodeWithText("Waiting on your approval", substring = true).assertDoesNotExist()
         compose.onNodeWithText("Update the changelog").assertDoesNotExist()
         // Relative, never "10/23/26, 9:04 AM".
         compose.onNodeWithText("6m", useUnmergedTree = true).assertIsDisplayed()

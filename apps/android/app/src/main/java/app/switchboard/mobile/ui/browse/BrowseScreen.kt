@@ -486,7 +486,12 @@ private fun ConversationRow(
         // nothing to say on a second line, so it gets none.
         supportingContent = (
             row.childSummary
-                ?.let { summary -> listOfNotNull(BrowseRowPolicy.attentionLabel(row), summary).joinToString(" · ") }
+                ?.let { summary ->
+                    // The summary already counts a child that needs you, so the
+                    // card is named only when the parent itself holds it.
+                    val own = BrowseRowPolicy.attentionLabel(row).takeUnless { row.childNeedsYou }
+                    listOfNotNull(own, summary).joinToString(" · ")
+                }
                 ?: BrowseRowPolicy.conversationSupportingLabel(row)
             )
             .takeIf(String::isNotBlank)
