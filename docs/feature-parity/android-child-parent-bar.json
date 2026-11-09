@@ -29,15 +29,16 @@
       ]
     },
     "sharedBackendApi": {
-      "status": "not_applicable",
-      "reason": "No channel or argument changes. provider:hub-list-children already returns the parent; only the demo transports, which are not a backend, learn to answer it."
-    },
-    "storageDataMigration": {
       "status": "implemented",
       "evidence": [
         "src/shared/phone-demo/fixture/phone-demo.json",
-        "src/shared/phone-demo/phone-demo.ts"
+        "src/shared/phone-demo/phone-demo.ts",
+        "tests/unit/phone-demo.test.ts"
       ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No stored data and no schema change. The demo holds nothing on disk, and no channel, argument or capability of a real backend changes: only the two demo players, which answer in the app."
     },
     "updateRelease": {
       "status": "implemented",
@@ -51,7 +52,7 @@
   "verification": {
     "automated": [
       "HubRowTest: a child view draws the parent bar, names the parent, opens it, and draws no Hub row of its own; a chat with no parent draws no bar",
-      "PhoneDemoUiTest: in the demo, the parent row says '2 children · 2 working', its caret opens the children, a child chat shows 'Child of Add pagination to the orders table', and Open parent lands on the parent's Hub row",
+      "PhoneDemoUiTest: in the demo, the parent row says '2 children \u00b7 2 working', its caret opens the children, a child chat shows 'Child of Add pagination to the orders table', and Open parent lands on the parent's Hub row",
       "PhoneDemoRpcTest and tests/unit/phone-demo.test.ts: the fixture's hub fields reach the session and conversation rows, and both demo players answer provider:hub-list-children for a parent and for a child",
       "apps/mobile jest HubChildrenRow.test.tsx: the iPhone bar names the parent and opens it",
       "CI (Native Android CI): ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease compileDebugAndroidTestKotlin",
