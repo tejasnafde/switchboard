@@ -23,6 +23,7 @@ import { LaunchConfigsPanel } from './settings/LaunchConfigsPanel'
 import { ArchiveDataPage } from './settings/ArchiveDataPage'
 import { WorktreeProtectionPanel } from './settings/WorktreeProtectionPanel'
 import { SnoozePresetsPanel } from './settings/SnoozePresetsPanel'
+import { StoragePanel } from './settings/StoragePanel'
 import { LabsPage } from './settings/LabsPage'
 import { useSettingValues, type SettingValues } from './settings/setting-values'
 import {
@@ -438,6 +439,7 @@ export function SettingsPageBody({
           </Section>
         </>
       )}
+      {page === 'storage' && <StoragePage />}
       {page === 'keyboard' && <KeyboardPage />}
       {page === 'devices' && (
         <>
@@ -584,6 +586,28 @@ function ChatPage() {
       <Section title="In the chat" card>
         <SettingRow def={SETTING_ROW.fileDiffs}>
           <ToggleControl def={SETTING_ROW.fileDiffs} />
+        </SettingRow>
+      </Section>
+    </>
+  )
+}
+
+/**
+ * Settings > Storage. The sizes and their actions are one panel; the diff
+ * setting is an ordinary row, because turning it off changes what new chats
+ * store rather than freeing anything now.
+ */
+function StoragePage() {
+  return (
+    <>
+      <Section title={SETTING_ROW.storageUsage.section}>
+        <SettingAnchor def={SETTING_ROW.storageUsage}>
+          <StoragePanel />
+        </SettingAnchor>
+      </Section>
+      <Section title={SETTING_ROW.keepFileDiffs.section} card>
+        <SettingRow def={SETTING_ROW.keepFileDiffs}>
+          <ToggleControl def={SETTING_ROW.keepFileDiffs} />
         </SettingRow>
       </Section>
     </>

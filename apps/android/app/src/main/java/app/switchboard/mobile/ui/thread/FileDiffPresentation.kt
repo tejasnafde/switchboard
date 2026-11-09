@@ -1,5 +1,7 @@
 package app.switchboard.mobile.ui.thread
 
+import app.switchboard.mobile.domain.thread.FileDiffOmission
+
 enum class DiffLineKind {
     Context,
     Added,
@@ -40,6 +42,20 @@ object FileDiffPresenter {
             boundedFallback(oldLines, newLines)
         }
     }
+
+    /**
+     * A counted card's read-only diff: its counts, and no lines to show. Every
+     * changed-file row is built from a [CompactFileDiff], so a counted card
+     * takes the same path and the group totals above it stay right while the
+     * row itself has nothing to expand.
+     */
+    fun omitted(omission: FileDiffOmission): CompactFileDiff = CompactFileDiff(
+        lines = emptyList(),
+        addedLines = omission.addedLines,
+        removedLines = omission.removedLines,
+        truncated = false,
+        countsExact = omission.countsExact,
+    )
 
     internal fun alignable(oldSize: Int, newSize: Int): Boolean =
         oldSize <= MAX_ALIGNMENT_LINES &&

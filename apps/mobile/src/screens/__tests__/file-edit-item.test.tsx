@@ -49,6 +49,25 @@ describe('FileEditItem', () => {
     expect(v.root.findAllByProps({ testID: 'file-diff:f-1' })).toHaveLength(0)
   })
 
+  it('says where the diff went when the desktop kept the counts only', () => {
+    const counted = {
+      ...item,
+      oldContent: '',
+      newContent: '',
+      diffOmitted: { reason: 'setting' as const, addedLines: 12, removedLines: 3, countsExact: true },
+    }
+    const v = renderComponent(<FileEditItem item={counted} backendLabel="Mac" expanded={false} onToggle={() => {}} />)
+    // The counts are two Text nodes, so they only read as one string unjoined.
+    expect(v.texts().join('')).toContain('+12')
+    expect(v.texts().join('')).toContain('-3')
+    const text = v.texts().join(' ')
+    expect(text).toContain('File diffs are off in Settings > Storage.')
+    // Closed, so "Review" would be the label if the row were reviewable.
+    expect(text).not.toContain('Review')
+    expect(v.root.findByProps({ testID: 'file-edit:f-1' }).props.disabled).toBe(true)
+    expect(v.root.findAllByProps({ testID: 'file-diff:f-1' })).toHaveLength(0)
+  })
+
   it('marks approximate counts with ~ and says when a large diff is truncated', () => {
     const big = Array.from({ length: 400 }, (_, i) => `line ${i}`).join('\n')
     const rewrite = { ...item, oldContent: big, newContent: big.replace(/line/g, 'row') }

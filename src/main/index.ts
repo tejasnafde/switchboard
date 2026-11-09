@@ -86,6 +86,7 @@ import { registerSttHandlers } from './ipc/stt'
 import { registerIdeHandlers, resumeIdeAfterAbortedQuit, shutdownIde } from './ipc/ide'
 import { registerKanbanHandlers } from './ipc/kanban'
 import { registerWorktreeManagerHandlers } from './ipc/worktree-manager'
+import { registerStorageHandlers } from './ipc/storage'
 import { registerProviderInstanceHandlers } from './ipc/provider-instances'
 import {
   attachPullRequestAutoLink,
@@ -1077,6 +1078,7 @@ app.whenReady().then(() => {
     },
   })
   registerWorktreeManagerHandlers(backendHost)
+  registerStorageHandlers(backendHost)
   registerProviderInstanceHandlers(backendHost)
   registerPullRequestHandlers(backendHost)
   // Local-only resolver: hand preload an instance's oauth_dir BASENAME (a path
@@ -1176,6 +1178,7 @@ app.whenReady().then(() => {
         },
       })
       registerWorktreeManagerHandlers(reactivatedHost)
+      registerStorageHandlers(reactivatedHost)
       worktreeCreationRuntime?.registerHost(reactivatedHost)
       const reactivatedHubClients = registerMachineHandlers(reactivatedHost)
       registerAnalyticsHandlers(reactivatedHost)

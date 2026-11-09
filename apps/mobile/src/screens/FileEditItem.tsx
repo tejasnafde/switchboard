@@ -1,6 +1,7 @@
 import { memo } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import type { CompactDiffLine } from '@shared/compact-file-diff'
+import { FILE_DIFF_OMITTED_NOTICE } from '@shared/file-diff-storage'
 import { colors, fonts } from '../theme'
 import { fileEditDiff, type FileGroupRow } from '../lib/file-groups'
 import type { FeedItem } from '../stores/chat'
@@ -57,6 +58,7 @@ export const FileEditItem = memo(function FileEditItem({
         </View>
         {reviewable ? <Text style={styles.toggle}>{open ? 'Hide' : 'Review'}</Text> : null}
       </Pressable>
+      {item.diffOmitted ? <Text style={styles.omitted}>{FILE_DIFF_OMITTED_NOTICE}</Text> : null}
       {open ? (
         <>
           <View style={styles.diff} testID={`file-diff:${item.id}`}>
@@ -154,6 +156,11 @@ const styles = StyleSheet.create({
     color: colors.text,
     fontFamily: fonts.monoMedium,
     fontSize: 13,
+  },
+  omitted: {
+    color: colors.textDim,
+    fontSize: 12,
+    lineHeight: 16,
   },
   metaRow: {
     flexDirection: 'row',

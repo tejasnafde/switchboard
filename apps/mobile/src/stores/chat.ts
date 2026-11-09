@@ -13,6 +13,7 @@ import { persist, createJSONStorage } from 'zustand/middleware'
 import AsyncStorage from '@react-native-async-storage/async-storage'
 import { createDebouncedStorage } from '../lib/debounced-storage'
 import type {
+  FileDiffOmission,
   ProviderKind,
   RuntimeContentEvent,
   RuntimeEvent,
@@ -109,6 +110,8 @@ export type FeedItem =
       changeKind: 'add' | 'modify' | 'delete'
       oldContent: string
       newContent: string
+      /** Set when the desktop kept the line counts only ("Keep file diffs" off). */
+      diffOmitted?: FileDiffOmission
     }
   | { kind: 'error'; id: string; message: string }
   /** A closed secret card as its one line (`Saved NAME`, `Declined NAME`, `NAME expired`). `messageId` is its stored row. */
@@ -637,6 +640,7 @@ function reduceEvent(t: ThreadState, event: RuntimeEvent, isActive: boolean): Pa
             changeKind: event.changeKind,
             oldContent: event.oldContent,
             newContent: event.newContent,
+            ...(event.diffOmitted ? { diffOmitted: event.diffOmitted } : {}),
           },
         ],
       }

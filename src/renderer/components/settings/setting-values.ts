@@ -12,6 +12,7 @@ import { AUTO_RESUME_AFTER_LIMIT_SETTING } from '@shared/limit-resume'
 import { HUB_RECONNECT_ON_LAUNCH_SETTING } from '@shared/hub'
 import { LABS_FLAGS } from '@shared/labs'
 import { BRIDGE_CHATS_AT_ONCE_DEFAULT, BRIDGE_CHATS_AT_ONCE_SETTING } from '@shared/bridge'
+import { keepFileDiffsFromSetting, SETTING_KEEP_FILE_DIFFS } from '@shared/file-diff-storage'
 import { useLayoutStore } from '../../stores/layout-store'
 import { getStoreDefaultRuntimeMode, setStoreDefaultRuntimeMode } from '../../stores/agent-store'
 import { useThemeStore, type ThemeName } from '../../stores/theme-store'
@@ -116,6 +117,10 @@ const BINDINGS: Record<string, Binding> = {
   [SETTING_ROW.hubReconnectOnLaunch.id]: {
     read: async () => flag((await window.api.settings.get(HUB_RECONNECT_ON_LAUNCH_SETTING)) !== 'false'),
     write: (v) => window.api.settings.set(HUB_RECONNECT_ON_LAUNCH_SETTING, v),
+  },
+  [SETTING_ROW.keepFileDiffs.id]: {
+    read: async () => flag(keepFileDiffsFromSetting(await window.api.settings.get(SETTING_KEEP_FILE_DIFFS))),
+    write: (v) => window.api.settings.set(SETTING_KEEP_FILE_DIFFS, v),
   },
   [SETTING_ROW.tourAutoplay.id]: {
     read: async () => flag((await window.api.settings.get('tour.autoplay')) !== 'false'),

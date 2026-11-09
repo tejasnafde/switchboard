@@ -1,0 +1,68 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "android-child-parent-bar",
+  "summary": "A child chat says whose child it is. With child chats on (hub_children), the thread screen drew the Hub row only for a chat that has children, so an open child showed nothing: no parent name, and no way back to the chat that drives it. Both phones now draw a bar above a child chat, 'Child of <parent>' with 'Open parent', from the parent the backend already returns in provider:hub-list-children. The shared phone demo gains a parent with two open children, so the demo, the store screenshot of the chat list and the screenshot tests all show the nesting and the new bar; the demo backend advertises hub_children_v1 and answers provider:hub-list-children on both players.",
+  "surfaces": {
+    "desktop": {
+      "status": "not_applicable",
+      "reason": "The desktop already draws ChildBanner above a child chat, with the parent's name and a way back. Nothing on the desktop changes; it reads the same demo fixture only in tests."
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/components/HubChildrenRow.tsx",
+        "apps/mobile/src/components/__tests__/HubChildrenRow.test.tsx"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadScreen.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadTestTags.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/data/remote/PhoneDemoRpc.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/data/remote/PhoneDemoFixture.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/navigation/PhoneDemoRuntime.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/ui/thread/HubRowTest.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/ui/demo/PhoneDemoUiTest.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/data/remote/PhoneDemoRpcTest.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/phone-demo/fixture/phone-demo.json",
+        "src/shared/phone-demo/phone-demo.ts",
+        "tests/unit/phone-demo.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No stored data and no schema change. The demo holds nothing on disk, and no channel, argument or capability of a real backend changes: only the two demo players, which answer in the app."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "CHANGELOG.md",
+        "docs/store/play/02-chats.png",
+        "docs/store/play/03-running-chat.png"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "HubRowTest: a child view draws the parent bar, names the parent, opens it, and draws no Hub row of its own; a chat with no parent draws no bar",
+      "PhoneDemoUiTest: in the demo, the parent row says '2 children \u00b7 2 working', its caret opens the children, a child chat shows 'Child of Add pagination to the orders table', and Open parent lands on the parent's Hub row",
+      "PhoneDemoRpcTest and tests/unit/phone-demo.test.ts: the fixture's hub fields reach the session and conversation rows, and both demo players answer provider:hub-list-children for a parent and for a child",
+      "apps/mobile jest HubChildrenRow.test.tsx: the iPhone bar names the parent and opens it",
+      "CI (Native Android CI): ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease compileDebugAndroidTestKotlin",
+      "CI artifact ui-screenshots: android-child-thread.png and the Play store renders, read before the merge",
+      "No Stop in the demo: a demo child carries no live id, so the children list offers no Stop or Stop all, which the demo players would have to refuse"
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Not run on a phone. Gradle does not run on the author's machine, so every Android test and screenshot came from CI.",
+      "The demo's children are always 'working': the demo has no child that reports, fails or waits for a slot."
+    ]
+  }
+}

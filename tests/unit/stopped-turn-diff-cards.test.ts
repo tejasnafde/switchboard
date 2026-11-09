@@ -20,6 +20,8 @@ vi.mock('../../src/main/db/database', () => ({
   resolveRootThreadId: (id: string) => id,
   updateConversationSessionId: () => {},
   saveMessageIfAbsent: () => true,
+  // The registry reads "Keep file diffs" before it publishes a card.
+  getSetting: () => null,
 }))
 
 import { ProviderRegistry } from '../../src/main/provider/provider-registry'

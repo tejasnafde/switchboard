@@ -4,6 +4,7 @@ import app.switchboard.mobile.data.local.CachedFeedRowEntity
 import app.switchboard.mobile.data.local.CachedThreadEntity
 import app.switchboard.mobile.data.local.OfflineSnapshot
 import app.switchboard.mobile.domain.thread.FeedItem
+import app.switchboard.mobile.domain.thread.FileDiffOmission
 import app.switchboard.mobile.domain.thread.HostWriteCards
 import app.switchboard.mobile.domain.thread.SecretRequestCards
 import app.switchboard.mobile.protocol.JsonObject
@@ -164,6 +165,34 @@ class CachedThreadStateMapperTest {
         val encoded = ThreadSnapshotCacheCodec.encode("mac", "thread-1", ThreadState(feed = feed))
         val restored = CachedThreadStateMapper.from(snapshot(encoded.thread, encoded.feed), "mac", "thread-1")!!
         assertEquals(card, (restored.feed.single() as FeedItem.Approval).secretRequest)
+    }
+
+    @Test
+    fun `a counted changed-file row survives the cache and an older build's row reads as a full card`() {
+        val counted = FeedItem.FileEdit(
+            "f-edit-1", "edit-1", "/repo", "src/Main.kt", "modify", "", "",
+            FileDiffOmission(addedLines = 12, removedLines = 3, countsExact = false),
+        )
+        val encoded = ThreadSnapshotCacheCodec.encode("mac", "thread-1", ThreadState(feed = listOf(counted)))
+        val restored = CachedThreadStateMapper.from(snapshot(encoded.thread, encoded.feed), "mac", "thread-1")!!
+        assertEquals(counted, restored.feed.single())
+
+        val older = CachedThreadStateMapper.from(
+            snapshot(
+                CachedThreadEntity("mac:thread-1", """{"status":"idle"}"""),
+                listOf(
+                    CachedFeedRowEntity(
+                        "mac:thread-1",
+                        "f-edit-1",
+                        0,
+                        """{"kind":"fileEdit","id":"f-edit-1","fileEditId":"edit-1","repoRoot":"/repo","relPath":"src/Main.kt","changeKind":"modify","oldContent":"old","newContent":"new"}""",
+                    ),
+                ),
+            ),
+            "mac",
+            "thread-1",
+        )!!
+        assertNull((older.feed.single() as FeedItem.FileEdit).diffOmitted)
     }
 
     private fun snapshot(

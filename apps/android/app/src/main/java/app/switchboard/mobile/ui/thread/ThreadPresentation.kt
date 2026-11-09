@@ -3,6 +3,7 @@ package app.switchboard.mobile.ui.thread
 import app.switchboard.mobile.data.thread.ThreadState
 import app.switchboard.mobile.domain.thread.FeedItem
 import app.switchboard.mobile.domain.thread.EXPIRED_EVENT_TYPE
+import app.switchboard.mobile.domain.thread.FileDiffOmission
 import app.switchboard.mobile.domain.thread.HostWriteButton
 import app.switchboard.mobile.domain.thread.HostWriteCard
 import app.switchboard.mobile.domain.thread.HostWriteCards
@@ -237,6 +238,8 @@ sealed interface ThreadRowPresentation {
         val addedLines: Int,
         val removedLines: Int,
         val diff: CompactFileDiff,
+        /** Set when the card is a counted one, so the row says where the diff went. */
+        val diffOmitted: FileDiffOmission? = null,
     ) : ThreadRowPresentation {
         override val key = source.id
         override val kind = ThreadRowKind.FILE_EDIT
@@ -580,13 +583,18 @@ object ThreadPresenter {
         is FeedItem.Plan -> ThreadRowPresentation.Plan(item)
         is FeedItem.Question -> ThreadRowPresentation.Question(item)
         is FeedItem.FileEdit -> {
-            val diff = FileDiffPresenter.present(item.oldContent, item.newContent)
+            // A counted card has no contents to align, but its counts are real,
+            // so the group totals above it stay right.
+            val diff = item.diffOmitted
+                ?.let(FileDiffPresenter::omitted)
+                ?: FileDiffPresenter.present(item.oldContent, item.newContent)
             ThreadRowPresentation.FileEdit(
                 source = item,
                 relPath = item.relPath,
                 addedLines = diff.addedLines,
                 removedLines = diff.removedLines,
                 diff = diff,
+                diffOmitted = item.diffOmitted,
             )
         }
 

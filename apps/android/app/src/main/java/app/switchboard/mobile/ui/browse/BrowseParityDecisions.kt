@@ -48,14 +48,25 @@ object BrowseParityDecisions {
             project.path.contains(needle, ignoreCase = true)
     }
 
-    /** Also shown in a short list that leaves a child out: search is the way to it. */
-    fun showConversationSearch(rows: List<BrowseConversationRow>, query: String): Boolean =
-        rows.size > 8 || query.isNotBlank() || rows.any(BrowseConversationRow::underListedParent)
+    /** Counts every chat, a nested child included: the list is long for the user either way. */
+    fun showConversationSearch(content: BrowseConversationsPresentation.Content, query: String): Boolean =
+        content.searchable.size > 8 || query.isNotBlank()
 
-    /** A blank query keeps the list as it is; otherwise the Go to chat ranking (`ChatSearch`). */
-    fun searchConversations(rows: List<BrowseConversationRow>, projectName: String, query: String): List<BrowseConversationRow> =
-        if (query.isBlank()) rows.filterNot(BrowseConversationRow::underListedParent)
-        else ChatSearch.rank(rows, query) { ChatSearch.Item(it.title, projectName, it.updatedAt) }
+    /**
+     * A blank query keeps the nested list; a search ranks every chat on its own
+     * (`ChatSearch`), children included, so a child is found by its own title
+     * and with its own state.
+     */
+    fun searchConversations(
+        content: BrowseConversationsPresentation.Content,
+        projectName: String,
+        query: String,
+    ): List<BrowseConversationRow> =
+        if (query.isBlank()) {
+            content.rows
+        } else {
+            ChatSearch.rank(content.searchable, query) { ChatSearch.Item(it.title, projectName, it.updatedAt) }
+        }
 
     fun sections(
         projects: List<Project>,
@@ -82,6 +93,11 @@ object BrowseParityDecisions {
         }
     }
 
+    /**
+     * A project row's badge: the strongest live status string of its chats. It
+     * names a transport state too ("connecting", "offline"), which the chat
+     * status vocabulary does not hold, so it keeps its own order.
+     */
     fun projectActivity(
         threadIds: List<String>,
         activity: Map<String, BrowseThreadActivity>,
