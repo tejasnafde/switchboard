@@ -18,11 +18,13 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.switchboard.mobile.ui.theme.SwitchboardDimensions
 
@@ -49,7 +51,7 @@ fun SwitchboardScaffold(
         contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
             TopAppBar(
-                expandedHeight = if (titleMaxLines > 1) TALL_TOP_BAR else TopAppBarDefaults.TopAppBarExpandedHeight,
+                expandedHeight = if (titleMaxLines > 1) tallTopBar() else TopAppBarDefaults.TopAppBarExpandedHeight,
                 title = {
                     Column(
                         modifier = if (onTitleClick != null) {
@@ -115,5 +117,6 @@ fun SwitchboardTopBarAction(
     )
 }
 
-/** Room for a two-line title and its subtitle, 64 dp plus one line. */
-private val TALL_TOP_BAR = 86.dp
+/** Room for a two-line title and its subtitle: 64 dp plus a line, and more when the user's text is larger. */
+@Composable
+private fun tallTopBar(): Dp = (86 * LocalDensity.current.fontScale.coerceIn(1f, 2f)).dp

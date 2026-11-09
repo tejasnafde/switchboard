@@ -142,12 +142,11 @@ class PhoneDemoUiTest {
         waitForText("npm test -- src/billing")
         waitForText("Approve")
         compose.stripShown()
-        // The agent's own answer is the only left-aligned prose in the feed, so it carries no label.
-        compose.onAllNodesWithText("AGENT").assertCountEquals(0)
-        // Both answers take an equal share of the card.
+        // Both answers take an equal share of the card. A weight split hands the
+        // odd pixel to one of them, so the two widths are equal within a point.
         val approve = compose.onNodeWithText("Approve").getBoundsInRoot()
         val deny = compose.onNodeWithText("Deny").getBoundsInRoot()
-        assertEquals(approve.right - approve.left, deny.right - deny.left)
+        assertEquals((approve.right - approve.left).value, (deny.right - deny.left).value, 1f)
         shot("approval-thread")
         compose.onAllNodesWithText("Approve").onFirst().performClick()
         advance(5_000)

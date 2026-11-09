@@ -2478,21 +2478,19 @@ private fun TextRow(
             .padding(start = 16.dp, end = 16.dp, top = 20.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        // Only a row that is not the agent's plain answer needs naming: the
-        // answer is the only left-aligned prose in the feed.
-        when (row.kind) {
-            ThreadRowKind.REASONING -> "REASONING"
-            ThreadRowKind.PLAN_STREAM -> "PLAN"
-            else -> null
-        }?.let { label ->
-            Text(
-                text = label,
-                color = if (row.kind == ThreadRowKind.PLAN_STREAM) Accent else TextDim,
-                style = MaterialTheme.typography.bodySmall,
-                fontSize = 12.sp,
-                letterSpacing = 0.04.em,
-            )
-        }
+        // The row's only cue of who wrote the text, for the eye and for TalkBack:
+        // a user's words are a bubble, an agent's are plain prose.
+        Text(
+            text = when (row.kind) {
+                ThreadRowKind.REASONING -> "REASONING"
+                ThreadRowKind.PLAN_STREAM -> "PLAN"
+                else -> "AGENT"
+            },
+            color = if (row.kind == ThreadRowKind.PLAN_STREAM) Accent else TextDim,
+            style = MaterialTheme.typography.bodySmall,
+            fontSize = 12.sp,
+            letterSpacing = 0.04.em,
+        )
         if (reasoning) {
             Text(
                 text = row.source.text,
@@ -2795,9 +2793,14 @@ private fun ApprovalRow(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                // Each answer takes an equal share of the card, so the targets
-                // are as wide as the phone allows and the row never looks half full.
-                val answer = Modifier.heightIn(min = 48.dp).weight(1f)
+                // Approve and Deny share the card's width, so the targets are as
+                // wide as the phone allows. A card with its own buttons keeps them
+                // at their natural width, since their labels are sentences.
+                val answer = if (actions is ApprovalActions.Plain) {
+                    Modifier.heightIn(min = 48.dp).weight(1f)
+                } else {
+                    Modifier.heightIn(min = 48.dp)
+                }
                 when (actions) {
                     ApprovalActions.Plain -> Button(
                         onClick = {

@@ -2,7 +2,7 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "android-thread-chrome",
-  "summary": "Polish of the two native Android screens a user sees most, from the rendered screenshots. The thread's top bar cut a chat title after about twenty characters ('Run the test suite afte...'), because the title had one line; it now takes two lines in a slightly smaller size, with the bar 22 dp taller on that screen alone. The feed drew an uppercase 'AGENT' label above every answer the agent wrote, which repeated what the layout already says, since the agent's answer is the only left-aligned prose in the feed; a label is now drawn only for a row that needs naming (REASONING, PLAN). An approval's answers were two small pills with dead space beside them; Approve and Deny now take an equal share of the card's width, so the targets are as wide as the phone allows.",
+  "summary": "Polish of the native Android thread screen, from the rendered screenshots. Its top bar cut a chat title after about twenty characters ('Run the test suite afte...'), because the title had one line; it now takes two lines in a slightly smaller size, with the bar taller on that screen alone and taller again when the user's text is larger. An approval's answers were two small pills with dead space beside them; Approve and Deny now take an equal share of the card's width, so the targets are as wide as the phone allows. A card that carries its own buttons (a pull request write) keeps them at their natural width, because their labels are sentences.",
   "surfaces": {
     "desktop": {
       "status": "not_applicable",
@@ -39,14 +39,15 @@
   },
   "verification": {
     "automated": [
-      "PhoneDemoUiTest (Robolectric, demo mode): the agent's own answer carries no role label, and the approval card's Approve and Deny are the same width; its screenshot shows the two-line title",
+      "PhoneDemoUiTest (Robolectric, demo mode): the approval card's Approve and Deny are the same width within a point, and its screenshot shows the two-line title",
       "CI (Native Android CI): ./gradlew testDebugUnitTest lintDebug assembleDebug assembleRelease compileDebugAndroidTestKotlin",
       "CI artifact ui-screenshots: the Play renders of the running chat and the approval card, read before the merge"
     ],
     "hardware": [],
     "notExercised": [
       "Not run on a phone. Gradle does not run on the author's machine, so every Android test and screenshot came from CI.",
-      "A title longer than two lines is still cut; the bar does not grow past two."
+      "A title longer than two lines is still cut; the bar does not grow past two.",
+      "The feed keeps its AGENT label: it is the only cue, for the eye and for TalkBack, that separates the agent's prose from the user's bubble."
     ]
   }
 }
