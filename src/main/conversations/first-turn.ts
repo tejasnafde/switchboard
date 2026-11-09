@@ -22,6 +22,7 @@ export interface FirstTurn {
   firstReply?: string
 }
 
+import type { TitleContextRow } from '@shared/chat-titles'
 import { HANDOFF_PREAMBLE_FOOTER } from '@shared/handoff'
 import { splitSyntheticUserText } from '@shared/synthetic-message'
 
@@ -50,4 +51,17 @@ function typedText(content: string): string {
 
 function typed(content: string): boolean {
   return typedText(content) !== '' && !content.trim().startsWith(SYSTEM_MARKER)
+}
+
+/**
+ * The chat as a model reads it when the user asks for its title again: who
+ * said what, oldest first, with the Switchboard notices and the preambles
+ * taken out. `titleContextRows` then cuts it to its budget.
+ */
+export function titleRowsFromMessages(rows: readonly FirstTurnRow[]): TitleContextRow[] {
+  return rows.flatMap((row) => {
+    if (row.role !== 'user' && row.role !== 'assistant') return []
+    const text = typedText(row.content)
+    return text === '' || row.content.trim().startsWith(SYSTEM_MARKER) ? [] : [{ role: row.role, text }]
+  })
 }

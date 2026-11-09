@@ -1,0 +1,67 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "chat-title-regenerate",
+  "summary": "Regenerate title: the user asks a model to write a chat's title again, from the chat as it stands. The automatic title runs once, from a new chat's first turn; this runs on demand, for any chat, however old and however it was named. The backend channel app:regenerate-conversation-title claims the chat with beginTitleRegeneration, which unlike beginAutoTitle does not care what named it, and the claim is still the whole guard: one call at a time, and a rename clears it so a late result is dropped. The model reads a window of the chat built by titleContextRows: the first message, which says what the chat set out to do, then its newest turns, within 8000 characters, because the middle is the part a title needs least. The prompt carries the title the chat has and says to keep it when it still fits, so a chat the user is happy with is not renamed for the sake of it. The result lands on every client as the existing app:conversation-titled broadcast, and the row is faded while it is written. The action is on the desktop sidebar's chat menu, local and remote, and behind a long press on a chat row on both phones. The answer to the client says only whether a call started.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/ipc/app.ts",
+        "src/main/provider/provider-registry.ts",
+        "src/main/conversations/chat-titler.ts",
+        "src/main/conversations/first-turn.ts",
+        "src/preload/index.ts",
+        "src/renderer/components/sidebar/Sidebar.tsx",
+        "tests/unit/chat-titler.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/lib/api.ts",
+        "apps/mobile/src/screens/ConversationsScreen.tsx"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/data/remote/SwitchboardRemoteClient.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/browse/BrowseScreen.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/navigation/SwitchboardNavigation.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/chat-titles.ts",
+        "src/shared/ipc-channels.ts",
+        "tests/unit/chat-titles.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/db/conversations.ts",
+        "tests/unit/conversation-title-source.test.ts"
+      ]
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No package identity, signing, deep link or update channel change. app:regenerate-conversation-title is a new request channel: a phone on an older build never asks for it, and a phone on a newer build against an older backend is answered with a channel error, which its own copy shows as a refusal. The Expo change is JS only and ships on the existing OTA lane; the Android change ships in the next Play build."
+    }
+  },
+  "verification": {
+    "automated": [
+      "npm run typecheck passed (main + renderer). npx tsc --noEmit -p apps/mobile passed. npm run lint passed.",
+      "Touched vitest files pass (--maxWorkers=1; the full suite runs in CI): chat-titler.test.ts (a title the user asks for again runs for a chat a person named, runs with the setting off because the user asked by hand, refuses while one is being written, refuses a chat with nothing in it, and loses to a rename made while the model writes), chat-titles.test.ts (the window keeps the first message and the newest turns in order, drops the middle, and the prompt carries the current title), conversation-title-source.test.ts (the claim is taken whatever named the chat, only one at a time, and a rename beats a late result)."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "No model has written a title here: the runners are exercised through a fake, as in the pull request this builds on.",
+      "No iPhone, Android device or emulator was available. The desktop menu entries, the iOS action sheet and the Android dialog were checked by reading the code and by unit tests of the rules behind them, not by pressing them.",
+      "The desktop's remote path (a chat on another machine) binds the call to that machine as the export does; it was not run against a live remote machine.",
+      "No packaged build. This builds on a pull request that migrates stored data and must pass a packaged test; this one adds no migration of its own, but it cannot merge before that one does."
+    ]
+  }
+}

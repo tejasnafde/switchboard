@@ -9,6 +9,7 @@ import { beforeEach, describe, expect, it } from 'vitest'
 import { migrate } from '../../src/main/db/database'
 import {
   beginAutoTitle,
+  beginTitleRegeneration,
   cancelAutoTitle,
   addProject,
   createConversation,
@@ -75,6 +76,30 @@ describe('an auto-title call', () => {
     beginAutoTitle(CHAT, 'req-1')
     cancelAutoTitle(CHAT, 'req-stale')
     expect(getConversationTitleState(CHAT)?.requestId).toBe('req-1')
+  })
+})
+
+describe('a claim for a title the user asked for again', () => {
+  it('is taken whatever named the chat, and only one at a time', () => {
+    updateConversationTitle(CHAT, 'Named by hand')
+    // `beginAutoTitle` would refuse this chat; the user asked, so this does not.
+    expect(beginAutoTitle(CHAT, 'auto-1')).toBe(false)
+    expect(beginTitleRegeneration(CHAT, 'req-1')).toBe(true)
+    expect(beginTitleRegeneration(CHAT, 'req-2')).toBe(false)
+
+    expect(finishAutoTitle(CHAT, 'req-1', 'Fix the sync jitter')).toBe(true)
+    expect(getConversationTitleState(CHAT)).toEqual({
+      title: 'Fix the sync jitter',
+      source: 'auto',
+      requestId: null,
+    })
+  })
+
+  it('loses to a rename made while the model is writing', () => {
+    beginTitleRegeneration(CHAT, 'req-1')
+    updateConversationTitle(CHAT, 'Named by hand')
+    expect(finishAutoTitle(CHAT, 'req-1', 'Fix the sync jitter')).toBe(false)
+    expect(getConversationTitleState(CHAT)?.title).toBe('Named by hand')
   })
 })
 

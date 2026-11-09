@@ -600,6 +600,14 @@ export class SwitchboardClient {
     return this.transport.on<[ConversationSettledEvent]>(AppChannels.CONVERSATION_SETTLED, (event) => handler(event))
   }
 
+  /** Ask a model to write this chat's title again, from the chat as it stands. */
+  regenerateConversationTitle(conversationId: string): Promise<{ ok: boolean; reason?: string }> {
+    return this.transport.invoke(AppChannels.REGENERATE_CONVERSATION_TITLE, conversationId) as Promise<{
+      ok: boolean
+      reason?: string
+    }>
+  }
+
   /** A chat's title changed, or a model started writing one. Says what the chat is called now. */
   onConversationTitled(handler: (event: ConversationTitledEvent) => void): () => void {
     return this.transport.on<[unknown]>(AppChannels.CONVERSATION_TITLED, (raw) => {

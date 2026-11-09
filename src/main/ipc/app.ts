@@ -3,7 +3,12 @@ import { registerHtmlLiveHandlers } from './html-live'
 import { registerBridgeHandlers } from './bridge'
 import type { BackendHost } from '../backend/host'
 import { stat } from 'fs/promises'
-import { notifyWorktreeSwap, publishRuntimeEvent, settleBeforeArchive } from '../provider/provider-registry'
+import {
+  notifyWorktreeSwap,
+  publishRuntimeEvent,
+  regenerateConversationTitle,
+  settleBeforeArchive,
+} from '../provider/provider-registry'
 import { AppChannels, BookmarkChannels } from '@shared/ipc-channels'
 import { historyWindow, type HistoryLoadOptions } from '@shared/phone-history-window'
 import { imagesByReference } from '@shared/history-image-refs'
@@ -897,6 +902,14 @@ export function registerAppHandlers(host: BackendHost, deps: AppHandlerDependenc
       broadcastConversationTitle(host, id)
     }
     return { ok: true }
+  })
+
+  // The user asked for this chat's title again. The answer says only whether a
+  // call started; the title itself arrives as `app:conversation-titled`.
+  host.handle(AppChannels.REGENERATE_CONVERSATION_TITLE, async (id: string) => {
+    const refused = await regenerateConversationTitle(id)
+    if (refused) log.info(`title regeneration refused for ${id}: ${refused}`)
+    return refused ? { ok: false, reason: refused } : { ok: true }
   })
 
   // Derived from the same list the desktop sidebar renders, so the phone cannot

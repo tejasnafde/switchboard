@@ -60,6 +60,9 @@ export function pickTitleAccount(accounts: readonly TitleAccountRoom[]): string 
   return accounts.find((a) => a.usedPercent === null)?.instanceId ?? null
 }
 
+/** How much of the chat a regeneration reads. */
+export const TITLE_CONTEXT_BUDGET = 8000
+
 /** How much of the first message and the first reply the model is given. */
 export const TITLE_MESSAGE_BUDGET = 4000
 export const TITLE_REPLY_BUDGET = 1000
@@ -203,4 +206,61 @@ export function parseConversationTitledEvent(raw: unknown): ConversationTitledEv
     source: isTitleSource(event.source) ? event.source : 'seed',
     pending: event.pending === true,
   }
+}
+
+export interface TitleContextRow {
+  role: string
+  text: string
+}
+
+/**
+ * What a model is shown when the user asks for the title again: the chat's
+ * first message, then its most recent turns, within `TITLE_CONTEXT_BUDGET`.
+ *
+ * The first message says what the chat set out to do and the last ones say
+ * what it became; the middle is the part a title needs least, so that is what
+ * is dropped. Rows are returned oldest first, as they were said.
+ */
+export function titleContextRows(
+  rows: readonly TitleContextRow[],
+  budget: number = TITLE_CONTEXT_BUDGET,
+): TitleContextRow[] {
+  const usable = rows.filter((row) => row.text.trim() !== '')
+  if (usable.length === 0) return []
+  const kept: TitleContextRow[] = []
+  let left = budget
+  const take = (row: TitleContextRow): boolean => {
+    const cost = row.text.length + row.role.length + 2
+    if (cost > left) return false
+    left -= cost
+    return true
+  }
+  // The first message first, so a long tail can never crowd it out.
+  const [first, ...rest] = usable
+  if (take(first)) kept.push(first)
+  for (let i = rest.length - 1; i >= 0; i--) {
+    if (!take(rest[i])) break
+    kept.splice(1, 0, rest[i])
+  }
+  return kept
+}
+
+/**
+ * The prompt for a title the user asked for again. It carries the old title
+ * and says to keep it when it still fits, so a chat the user is happy with is
+ * not renamed for the sake of it.
+ */
+export function regenerateTitlePrompt(input: { currentTitle: string; rows: readonly TitleContextRow[] }): string {
+  const chat = input.rows.map((row) => `${row.role}: ${row.text}`).join('\n\n')
+  return [
+    PROMPT_HEADER,
+    '',
+    `This chat is called "${input.currentTitle}". Keep that title, word for word,`,
+    'when it still names what the chat is about. Write a new one only when the',
+    'chat has moved on from it.',
+    '',
+    '<chat>',
+    chat,
+    '</chat>',
+  ].join('\n')
 }

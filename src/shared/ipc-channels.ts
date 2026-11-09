@@ -22,6 +22,8 @@ export const AppChannels = {
   SAVE_MESSAGE: 'app:save-message',
   SET_FILE_DIFF_STATUS: 'app:set-file-diff-status',
   RENAME_CONVERSATION: 'app:rename-conversation',
+  /** (id) → { ok, reason? }: ask a model to write this chat's title again, from the chat as it stands. */
+  REGENERATE_CONVERSATION_TITLE: 'app:regenerate-conversation-title',
   GET_CONVERSATIONS: 'app:get-conversations',
   SET_VIBRANCY: 'app:set-vibrancy',
   SAVE_SESSION_LAYOUT: 'app:save-session-layout',

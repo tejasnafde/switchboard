@@ -13,8 +13,15 @@
  * first turn does. So no old chat is ever renamed.
  */
 import { randomUUID } from 'node:crypto'
-import { generateTitlesChoice, titlePrompt, TITLE_MODEL_AUTO } from '@shared/chat-titles'
-import { beginAutoTitle, cancelAutoTitle, finishAutoTitle } from '../db/conversations'
+import {
+  generateTitlesChoice,
+  regenerateTitlePrompt,
+  titleContextRows,
+  titlePrompt,
+  TITLE_MODEL_AUTO,
+  type TitleContextRow,
+} from '@shared/chat-titles'
+import { beginAutoTitle, beginTitleRegeneration, cancelAutoTitle, finishAutoTitle } from '../db/conversations'
 import { createMainLogger } from '../logger'
 import { perfSpan } from '../perf'
 import { runTitleAttempts, type TitleRunner } from './title-attempts'
@@ -44,6 +51,10 @@ export interface ChatTitlerDeps {
   rootId: (id: string) => string
   /** The turn the title is written from. Null when the chat has no readable turn. */
   firstTurn: (chatId: string) => { firstMessage: string; firstReply?: string } | null
+  /** The chat as it stands, oldest first, for a title the user asked for again. */
+  chatRows: (chatId: string) => TitleContextRow[]
+  /** What the chat is called now, for the same. */
+  currentTitle: (chatId: string) => string | null
   /** Who to ask, in order. */
   runners: (choice: { model: string }) => Promise<TitleRunner[]>
   /** Settings > Chat & agents. */
@@ -56,13 +67,19 @@ export interface ChatTitlerDeps {
   wait?: (ms: number) => Promise<void>
 }
 
+/** One chat's turn at the models: naming it, or writing its title again. */
+interface TitleJob {
+  chatId: string
+  run: () => Promise<void>
+}
+
 export class ChatTitler {
   /** Chats this run seeded, so only a chat's own first turn starts a call. */
   private readonly seeded = new Set<string>()
   /** Calls in flight, so a second turn end cannot start a second call. */
   private readonly running = new Set<string>()
-  /** Chats waiting for a turn at the models, oldest first. */
-  private readonly waiting: string[] = []
+  /** Work waiting for a turn at the models, oldest first. */
+  private readonly waiting: TitleJob[] = []
   /** Chats whose turn has just ended, held in case an error follows it. */
   private readonly settling = new Set<string>()
 
@@ -82,7 +99,7 @@ export class ChatTitler {
     const chatId = this.deps.rootId(id)
     this.seeded.delete(chatId)
     this.settling.delete(chatId)
-    const queued = this.waiting.indexOf(chatId)
+    const queued = this.waiting.findIndex((job) => job.chatId === chatId)
     if (queued >= 0) this.waiting.splice(queued, 1)
   }
 
@@ -94,8 +111,7 @@ export class ChatTitler {
     this.settling.add(chatId)
     const timer = setTimeout(() => {
       if (!this.settling.delete(chatId)) return
-      this.waiting.push(chatId)
-      this.pump()
+      this.enqueue({ chatId, run: () => this.name(chatId) })
     }, this.deps.settleMs ?? TITLE_SETTLE_MS)
     timer.unref?.()
   }
@@ -107,22 +123,50 @@ export class ChatTitler {
     this.waiting.length = 0
   }
 
-  /** Starts as many waiting chats as the limit allows. */
+  private enqueue(job: TitleJob): void {
+    this.waiting.push(job)
+    this.pump()
+  }
+
+  /** Starts as much waiting work as the limit allows. */
   private pump(): void {
     while (this.running.size < TITLE_AT_ONCE) {
-      const chatId = this.waiting.shift()
-      if (chatId === undefined) return
-      this.running.add(chatId)
-      void this.name(chatId)
+      const job = this.waiting.shift()
+      if (job === undefined) return
+      this.running.add(job.chatId)
+      void job
+        .run()
         .catch((err: unknown) => {
-          // A title is a nicety: a failure here leaves the chat on its seed.
-          log.warn(`naming ${chatId} failed`, err)
+          // A title is a nicety: a failure here leaves the chat as it is.
+          log.warn(`naming ${job.chatId} failed`, err)
         })
         .finally(() => {
-          this.running.delete(chatId)
+          this.running.delete(job.chatId)
           this.pump()
         })
     }
+  }
+
+  /**
+   * The user asked for this chat's title again. Unlike the automatic path this
+   * runs for any chat, however it was named and however old it is, and it
+   * reads the chat as it stands rather than its first turn alone. The settings
+   * toggle does not gate it: the user asked for this one by hand.
+   *
+   * Answers why it could not run, or null when it started.
+   */
+  async regenerate(id: string): Promise<string | null> {
+    const chatId = this.deps.rootId(id)
+    const rows = this.deps.chatRows(chatId)
+    if (rows.length === 0) return 'This chat has nothing to name yet.'
+    const currentTitle = this.deps.currentTitle(chatId) ?? ''
+    const prompt = regenerateTitlePrompt({ currentTitle, rows: titleContextRows(rows) })
+    // Claimed now, so a second press is refused and the row reads as pending,
+    // while the model work waits its turn with the rest.
+    const requestId = randomUUID()
+    if (!beginTitleRegeneration(chatId, requestId)) return 'A title is already being written for this chat.'
+    this.enqueue({ chatId, run: () => this.ask(chatId, prompt, requestId) })
+    return null
   }
 
   private async name(chatId: string): Promise<void> {
@@ -130,15 +174,19 @@ export class ChatTitler {
     if (!generateTitlesChoice(String(settings.enabled))) return
     const turn = this.deps.firstTurn(chatId)
     if (!turn || turn.firstMessage.trim() === '') return
-
     const requestId = randomUUID()
     if (!beginAutoTitle(chatId, requestId)) return
+    await this.ask(chatId, titlePrompt(turn), requestId)
+  }
+
+  private async ask(chatId: string, prompt: string, requestId: string): Promise<void> {
+    const settings = this.deps.settings()
     // The row reads as pending from here, so a client can show it as such.
     this.deps.broadcast(chatId)
     const span = perfSpan('chat.title', { chatId })
     try {
       const runners = await this.deps.runners({ model: settings.model || TITLE_MODEL_AUTO })
-      const result = await runTitleAttempts(runners, titlePrompt(turn), {
+      const result = await runTitleAttempts(runners, prompt, {
         timeoutMs: this.deps.timeoutMs ?? TITLE_TIMEOUT_MS,
         retries: this.deps.retries ?? TITLE_RETRIES,
         ...(this.deps.wait ? { wait: this.deps.wait } : {}),
@@ -146,7 +194,7 @@ export class ChatTitler {
       })
       if (result === null) {
         cancelAutoTitle(chatId, requestId)
-        log.info(`no model named ${chatId}; it keeps its seed title`)
+        log.info(`no model named ${chatId}; it keeps the title it has`)
         span.end({ outcome: 'none' })
         return
       }

@@ -275,16 +275,32 @@ export function beginAutoTitle(id: string, requestId: string): boolean {
 }
 
 /**
+ * Claim the chat for a title the user asked for again. Unlike `beginAutoTitle`
+ * this does not care what named the chat: the user asked, so a name a model or
+ * a person gave it may be replaced. One call at a time, as before.
+ */
+export function beginTitleRegeneration(id: string, requestId: string): boolean {
+  const info = getDb()
+    .prepare('UPDATE conversations SET title_request_id = ? WHERE id = ? AND title_request_id IS NULL')
+    .run(requestId, resolveRootThreadId(id))
+  return info.changes > 0
+}
+
+/**
  * Write the title that call came back with. Returns false when the claim no
  * longer stands: a rename cleared the request id, so this result is late and
  * the name the user asked for keeps the chat.
+ *
+ * The claim is the whole guard. Which call may start is decided by
+ * `beginAutoTitle` or `beginTitleRegeneration`, and a claim that still stands
+ * is one no rename has taken away.
  */
 export function finishAutoTitle(id: string, requestId: string, title: string): boolean {
   const info = getDb()
     .prepare(`
       UPDATE conversations
          SET title = ?, title_source = 'auto', title_request_id = NULL, updated_at = ?
-       WHERE id = ? AND title_request_id = ? AND title_source = 'seed'
+       WHERE id = ? AND title_request_id = ?
     `)
     .run(title, Date.now(), resolveRootThreadId(id), requestId)
   return info.changes > 0
