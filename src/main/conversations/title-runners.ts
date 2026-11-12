@@ -144,6 +144,9 @@ function claudeRunner(instanceId: string, model: string): TitleRunner {
           // read-only tools, which here would read the user's home directory
           // or reach the network to name a chat: `canUseTool` denies the lot.
           permissionMode: 'plan',
+          // No built-in tool and no MCP server is loaded at all.
+          tools: [],
+          strictMcpConfig: true,
           allowedTools: [],
           disallowedTools: DENIED_TOOLS,
           canUseTool: async () => ({ behavior: 'deny' as const, message: NO_TOOLS }),
