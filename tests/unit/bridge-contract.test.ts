@@ -64,12 +64,13 @@ describe('instinct_bridge flag', () => {
 })
 
 describe('contract', () => {
-  it('exposes exactly the eight tools', () => {
+  it('exposes exactly the nine tools', () => {
     expect([...BRIDGE_TOOL_NAMES].sort()).toEqual([
       'list_agents',
       'list_projects',
       'list_recent_chats',
       'read_chat',
+      'rename_chat',
       'search_chats',
       'send_to_chat',
       'start_chat',

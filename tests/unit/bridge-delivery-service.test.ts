@@ -843,6 +843,61 @@ describe('send_to_chat', () => {
   })
 })
 
+describe('rename_chat', () => {
+  it('renames a chat of an allowed project, and replays the same call for the same key', async () => {
+    idleChat('c1')
+    const receipt = ok(await delivery.renameChat(agent(), { chat: 'c1', title: ' Sync  work ', idempotency_key: 'r1' }))
+    expect(receipt).toMatchObject({ state: 'accepted', title: 'Sync work' })
+    // The spacing is tidied once, where the title is read.
+    expect(host.renames).toEqual([['c1', 'Sync work']])
+
+    const replay = ok(await delivery.renameChat(agent(), { chat: 'c1', title: ' Sync  work ', idempotency_key: 'r1' }))
+    expect(replay).toMatchObject({ call_id: receipt.call_id, replayed: true })
+    expect(host.renames).toHaveLength(1)
+  })
+
+  it('refuses a chat outside the allowlist, and renames nothing', async () => {
+    // `resolveChat` refuses it the way every other bridge write does.
+    expect(
+      err(await delivery.renameChat(agent(), { chat: 'nowhere', title: 'Sync work', idempotency_key: 'r2' })).code,
+    ).toMatch(/project_not_allowed|chat_not_found/)
+    expect(host.renames).toEqual([])
+  })
+
+  it('refuses a name that is not one, before it reaches the chat', async () => {
+    idleChat('c1')
+    for (const title of ['', '   ', 'New conversation', 'x'.repeat(61)]) {
+      expect(
+        err(await delivery.renameChat(agent(), { chat: 'c1', title, idempotency_key: `bad-${title}` })),
+      ).toMatchObject({ code: 'invalid_request' })
+    }
+    expect(host.renames).toEqual([])
+  })
+
+  it('answers a second rename to the same name without an error', async () => {
+    idleChat('c1')
+    ok(await delivery.renameChat(agent(), { chat: 'c1', title: 'Sync work', idempotency_key: 'r5' }))
+    // A new key, the same name: the chat is named, so this is not a failure.
+    const again = ok(await delivery.renameChat(agent(), { chat: 'c1', title: 'Sync work', idempotency_key: 'r6' }))
+    expect(again).toMatchObject({ state: 'accepted', title: 'Sync work' })
+  })
+
+  it('says so when the chat could not be renamed', async () => {
+    idleChat('c1')
+    host.unrenameable.add('c1')
+    expect(
+      err(await delivery.renameChat(agent(), { chat: 'c1', title: 'Sync work', idempotency_key: 'r3' })),
+    ).toMatchObject({ code: 'internal_error' })
+  })
+
+  it('is refused with the bridge off', async () => {
+    host.flag = false
+    expect(
+      err(await delivery.renameChat(agent(), { chat: 'c1', title: 'Sync work', idempotency_key: 'r4' })),
+    ).toMatchObject({ code: 'bridge_disabled' })
+  })
+})
+
 describe('stop_chat', () => {
   it('takes back queued bridge messages only, then uses the normal Stop; allowed from plan mode', async () => {
     idleChat('c1')
@@ -987,7 +1042,7 @@ describe('the MCP tools', () => {
       enabled: () => host.flag,
     })
 
-  it('list the three mutations beside the reads and refuse with isError', async () => {
+  it('list the four mutations beside the reads and refuse with isError', async () => {
     const list = tools()
     expect(list.map((t) => t.name)).toEqual([
       'list_projects',
@@ -997,6 +1052,7 @@ describe('the MCP tools', () => {
       'read_chat',
       'start_chat',
       'send_to_chat',
+      'rename_chat',
       'stop_chat',
     ])
     const startTool = list.find((t) => t.name === 'start_chat')!

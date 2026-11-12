@@ -92,6 +92,7 @@ import {
   updateHubChild,
   getMessagesForConversation,
   resolveRootThreadId,
+  updateConversationTitle,
   rewriteSystemMarker,
   getDb,
   getConversationExecutionRoot,
@@ -192,6 +193,7 @@ import {
   runPrWritePlan,
 } from '../mcp/pr-tools'
 import { buildPrLinkTools } from '../mcp/pr-link-tools'
+import { buildRenameChatTool, type RenameOutcome } from '../mcp/rename-chat-tool'
 import { buildPeerMcpTools, runPeerSendPlan } from '../mcp/peer-mcp-tools'
 import { buildApprovalMcpTools } from '../mcp/approval-mcp-tools'
 import { toolText, type McpToolResult } from '../mcp/mcp-session'
@@ -828,7 +830,22 @@ export class ProviderRegistry implements PeerToolHost {
       interrupt: (threadId) => this.interruptChat(threadId),
       queuedTurns: (threadId) => this.listQueuedTurns(threadId),
       cancelQueuedTurn: (threadId, messageId) => this.actOnQueuedTurn('cancel', threadId, messageId),
+      renameChat: (chatId, title) => this.renameChatForAgent(chatId, title),
     }
+  }
+
+  /**
+   * A title an agent was asked for: stored as the user's, and told to every
+   * client. A chat that already carries that name is `unchanged`, which is not
+   * a failure: the owner asking twice, or a retry under a fresh key, must not
+   * read as "that chat is gone".
+   */
+  private renameChatForAgent(chatId: string, title: string): RenameOutcome {
+    if (getConversationTitle(chatId) === null) return 'missing'
+    if (!updateConversationTitle(chatId, title)) return 'unchanged'
+    this.host.emit(AppChannels.CONVERSATIONS_CHANGED)
+    broadcastConversationTitle(this.host, chatId)
+    return 'renamed'
   }
 
   /** The bridge's typed services, for the relay's command dispatcher (the same ones the local tools call). */
@@ -4280,6 +4297,14 @@ export class ProviderRegistry implements PeerToolHost {
             approvals: this.agentApprovals,
             peers: this,
             hubChildren: hubOn,
+          }),
+          ...buildRenameChatTool({
+            threadId,
+            chatId,
+            runtimeMode,
+            publish,
+            isOpenChild: () => this.hubChildrenOn() && this.hubStarter.isOpenChild(threadId),
+            rename: (id, title) => this.renameChatForAgent(id, title),
           }),
           ...buildApprovalMcpTools({ chatId: chatId(), approvals: this.agentApprovals }),
           ...(secretsOn

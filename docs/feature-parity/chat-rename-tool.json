@@ -1,0 +1,63 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "chat-rename-tool",
+  "summary": "rename_chat: an agent gives a chat the name the user asked for. It exists because users say \"call this chat X\" to the agent rather than renaming it themselves, and the agent had no way to do it. There are two of them. The Switchboard MCP server's tool names the chat the agent runs in and no other, because list_agent_sessions shows every live chat on the Mac: taking a chat id would let an agent rename another project's chat with no link and no card, on nothing but text it read somewhere. An open child is refused, as it is for every other write; it is refused in plan mode and needs no approval card, as link_pull_request does not, because nothing leaves the Mac and the change is a label the user can see and undo. The Instinct bridge's tool is a mutation like start_chat, send_to_chat and stop_chat: it takes an idempotency key, replays the first call for a repeat, is refused for a chat outside the project allowlist, and the kill switch refuses it. Both store the title as user (updateConversationTitle), the strongest kind: no model-written title replaces it, and a title a model is writing when this lands is dropped. One rule reads the asked-for title for both, askedTitle: control characters, the bidi overrides and zero-width characters taken out, spacing tidied, at most 60 characters, never the placeholder in any case, and a letter or a number required. A chat that already carries the name answers plainly rather than as a failure, so the owner asking twice is not an error. Both descriptions say, in so many words, to call it only when the user asked and never on the agent's own judgement, because an agent that renames a chat whose subject drifted takes a decision the user did not ask for and the user finds their own name gone. The relay keeps its own static copy of the bridge tool list, so tn07-site PR 31 ships first or the assistant never sees the tool.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/mcp/rename-chat-tool.ts",
+        "src/main/mcp/bridge-tools.ts",
+        "src/main/mcp/AGENTS.md",
+        "src/main/db/conversations.ts",
+        "src/main/bridge/delivery-service.ts",
+        "src/main/bridge/command-dispatch.ts",
+        "src/main/provider/provider-registry.ts",
+        "tests/unit/rename-chat-tool.test.ts",
+        "tests/unit/bridge-delivery-service.test.ts",
+        "tests/unit/bridge-contract.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "A phone runs no agent and holds no MCP server, so there is no tool to expose there. A rename an agent makes reaches both phones through the existing app:conversation-titled broadcast and their next list read, which the model-titles change already covers."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "Same as iOS: no agent runs on the phone. The renamed title arrives through the existing broadcast and list read."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/bridge.ts",
+        "src/shared/chat-titles.ts",
+        "tests/unit/bridge-contract.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No schema change. It writes through updateConversationTitle, which the rename channel already uses, so a title an agent sets is stored exactly as one a person types, with title_source = user. The bridge records its call in the existing bridge_calls table, under the operation name rename_chat, which that table stores as text."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/bridge.ts"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "npm run typecheck passed (main + renderer). npm run lint passed.",
+      "Touched vitest files pass (--maxWorkers=1; the full suite runs in CI): rename-chat-tool.test.ts (the description says to call it only when asked; the title rule takes a tidied name and refuses an empty, over-long or placeholder one; the chat rule defaults to the agent's own chat, takes one it can see and refuses one it cannot; plan mode refuses and renames nothing; a chat that cannot be renamed is reported), bridge-delivery-service.test.ts (a chat of an allowed project is renamed and a repeat key replays the same call, a chat outside the allowlist renames nothing, a name that is not one is refused before the chat is touched, a chat that cannot be renamed answers internal_error, and the bridge off refuses), bridge-contract.test.ts (nine tools).",
+      "tn07-site: node --test test/bridge-relay.test.mjs passed, 46 tests, with rename_chat in the tool list, in every mutation check and with four refused argument shapes."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "NO PACKAGED BUILD YET. This exposes a new MCP tool and a new bridge tool, so the shipping checklist's high-risk rule applies: it needs a packaged test and the owner's approval before it merges. The owner asked for one packaged run covering this and the model-titles change together, when the Mac is free.",
+      "No agent has called either tool. Both are exercised through their handlers, not by Claude, Codex or OpenCode asking for them, and not by the relay.",
+      "The relay change is a separate repository and a separate pull request (tn07-site 31). It must be deployed before this merges, or the assistant sees no tool.",
+      "No live Instinct bridge call: the allowlist refusal and the idempotent replay are covered by the service's own tests with a fake host."
+    ]
+  }
+}
