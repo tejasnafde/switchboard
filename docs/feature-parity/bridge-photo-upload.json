@@ -1,0 +1,61 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "bridge-photo-upload",
+  "summary": "Photo attachments for the Instinct bridge (staged flag instinct_bridge, off by default). The owner's assistant is an MCP client whose model cannot put photo bytes into a tool argument, so the relay (tn07-site workers/bridge-relay) gains request_photo_upload, which answers a one-use upload link valid for 10 minutes. The owner uploads through a small page that shrinks the photo to 1600 px JPEG in the browser; the relay checks size and type, keeps the bytes in its SQLite Durable Object and sends this desktop a deliver_photo command frame with the photo id, chat, caption, delivery, sha256, size and mime, and no bytes. The desktop names bridge_photo_v1 in its hello, so the relay gives no link for an older desktop. It fetches the bytes from GET /photos/<id> signed with its device key (the hello's key, no new secret), checks size, SHA-256 and magic bytes, builds a data URL, runs validateUserMessageImages and submits the photo with the caption through sendToChat, so the project policy, the per-project maximum mode, queue or steer and idempotency are those of send_to_chat. The relay deletes the photo once served and by alarm at expiry, and never logs it.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/bridge/command-dispatch.ts",
+        "src/main/bridge/relay-client.ts",
+        "src/main/bridge/delivery-service.ts",
+        "src/main/bridge/device-link.ts",
+        "src/main/mcp/AGENTS.md",
+        "tests/unit/bridge-command-dispatch.test.ts",
+        "tests/unit/bridge-relay-client.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The bridge runs on the desktop and the relay only. The upload page is a web page the relay serves to any phone browser; the Switchboard iPhone app makes no bridge call and shows the photo as an ordinary user image in the chat, which it already renders."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "Same as iOS: the Android app takes no part in the bridge wire, and a photo the bridge delivered is an ordinary user image that the chat already renders."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/bridge.ts",
+        "src/main/bridge/command-dispatch.ts"
+      ],
+      "notes": "The relay half (request_photo_upload, /u/<token>, /photos/<id>, the photos tables and the alarm) is in tn07-site workers/bridge-relay/src/photos.js and is deployed by that repository's CI. Deploy order: this desktop release first, then the relay; a relay without photos ignores the new hello capability, and an old desktop gets unsupported_version from a new relay."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No desktop column, table or stored shape changes: a photo turn is an ordinary user turn with images, recorded in bridge_calls as a send_to_chat call. The relay adds its own photos and photo_chunks tables with CREATE TABLE IF NOT EXISTS."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "CHANGELOG.md",
+        "docs/features.md"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "npx vitest run tests/unit/bridge-command-dispatch.test.ts: deliver_photo fetches the photo and submits it with the caption as images; bytes whose hash, size or type differ are refused and nothing is submitted; a failed fetch is a confirmed non-delivery; a malformed frame is refused before any fetch, and one with no relay link is refused; an archived chat refuses the photo",
+      "npx vitest run tests/unit/bridge-relay-client.test.ts: the hello names bridge_photo_v1; the photo fetch is signed over bridgePhotoPayload, follows no redirect and refuses a bad id, a refusal and a body over the limit",
+      "node --test test/bridge-relay.test.mjs (tn07-site): the link, page CSP, upload, a frame with no bytes, the signed fetch that deletes, one use, the status on replay, a desktop refusal, the capability gate, size and type refusals that keep the link usable, unknown and expired links, the alarm deletion, the device key check and the kill switch",
+      "npm run typecheck",
+      "npm run validate:feature-parity -- --base origin/main"
+    ],
+    "hardware": [],
+    "notExercised": [
+      "The packaged-build test against a local relay and a real phone browser is not done yet: it waits for the parent to lift light mode.",
+      "The relay is not deployed: it deploys after the desktop release."
+    ]
+  }
+}

@@ -22,8 +22,11 @@
  * and the kill are read again inside the service right before each mutation,
  * not once here.
  */
+import { createHash } from 'node:crypto'
 import {
   BRIDGE_OPERATIONS,
+  BRIDGE_PHOTO_COMMAND,
+  BRIDGE_PHOTO_MAX_BYTES,
   BRIDGE_TOOL_NAMES,
   BRIDGE_WIRE_VERSION,
   bridgeError,
@@ -31,18 +34,25 @@ import {
   type BridgeErrorCode,
   type BridgeOperation,
   type BridgeToolName,
+  sniffBridgePhotoType,
 } from '@shared/bridge'
+import { validateUserMessageImages } from '@shared/provider-events'
 import { createMainLogger } from '../logger'
 import { BRIDGE_MESSAGE_MAX_CHARS, type BridgeCaller, type BridgeDeliveryService } from './delivery-service'
 import { parseBridgeLimit, type BridgeReadService, type BridgeResult } from './read-service'
+import type { RelayLink } from './relay-client'
 
 const log = createMainLogger('bridge:command')
 
 /** A call id longer than this is not one the relay made. */
 const CALL_ID_MAX_CHARS = 200
 
-const TOOL_NAMES: ReadonlySet<string> = new Set(BRIDGE_TOOL_NAMES)
-const MUTATIONS: ReadonlySet<string> = new Set(BRIDGE_OPERATIONS)
+/** A relay command: every assistant tool, plus the relay's own photo delivery. */
+type BridgeCommandTool = BridgeToolName | typeof BRIDGE_PHOTO_COMMAND
+
+const TOOL_NAMES: ReadonlySet<string> = new Set([...BRIDGE_TOOL_NAMES, BRIDGE_PHOTO_COMMAND])
+const MUTATIONS: ReadonlySet<string> = new Set([...BRIDGE_OPERATIONS, BRIDGE_PHOTO_COMMAND])
+const PHOTO_TYPES: ReadonlySet<string> = new Set(['image/jpeg', 'image/png', 'image/webp'])
 
 /**
  * Codes whose non-delivery this desktop cannot prove: the provider may hold
@@ -68,7 +78,7 @@ export interface BridgeCommandAnswer {
 
 export interface BridgeCommand {
   call_id: string
-  tool: BridgeToolName
+  tool: BridgeCommandTool
   arguments: Record<string, unknown>
   /** The relay's stop generation when it resolved the call. */
   stop_generation: number
@@ -77,7 +87,7 @@ export interface BridgeCommand {
 export type BridgeCommandParse =
   | { ok: true; command: BridgeCommand }
   /** `callId` null: there is nothing to answer, so the frame is dropped. */
-  | { ok: false; callId: string | null; tool: BridgeToolName | null; code: BridgeErrorCode; message: string }
+  | { ok: false; callId: string | null; tool: BridgeCommandTool | null; code: BridgeErrorCode; message: string }
 
 export interface BridgeCommandDeps {
   /** The `instinct_bridge` flag, read on every frame. */
@@ -124,7 +134,7 @@ export function parseBridgeCommand(frame: Record<string, unknown>): BridgeComman
   if (typeof frame.tool !== 'string' || !TOOL_NAMES.has(frame.tool))
     return { ok: false, callId, tool: null, code: 'invalid_request', message: 'That is not a bridge tool.' }
   // Known from here on, so a refusal below this line names it in the log.
-  const tool = frame.tool as BridgeToolName
+  const tool = frame.tool as BridgeCommandTool
   const args = frame.arguments === undefined || frame.arguments === null ? {} : frame.arguments
   if (!isPlainObject(args))
     return { ok: false, callId, tool, code: 'invalid_request', message: 'arguments must be an object.' }
@@ -138,7 +148,7 @@ export class BridgeCommandDispatcher {
   constructor(private readonly deps: BridgeCommandDeps) {}
 
   /** Null when the frame cannot be answered at all; the relay drops an unknown call anyway. */
-  async run(frame: Record<string, unknown>): Promise<BridgeCommandAnswer | null> {
+  async run(frame: Record<string, unknown>, link?: RelayLink): Promise<BridgeCommandAnswer | null> {
     const parsed = parseBridgeCommand(frame)
     if (!parsed.ok) {
       if (parsed.callId === null) {
@@ -149,7 +159,7 @@ export class BridgeCommandDispatcher {
     }
     const { command } = parsed
     try {
-      const answer = { callId: command.call_id, ...(await this.execute(command)) }
+      const answer = { callId: command.call_id, ...(await this.execute(command, link)) }
       if (answer.error) logRefusal(command.tool, command.call_id, answer.error.code)
       return answer
     } catch (err) {
@@ -167,7 +177,7 @@ export class BridgeCommandDispatcher {
     }
   }
 
-  private async execute(command: BridgeCommand): Promise<Omit<BridgeCommandAnswer, 'callId'>> {
+  private async execute(command: BridgeCommand, link?: RelayLink): Promise<Omit<BridgeCommandAnswer, 'callId'>> {
     // Teardown drains the registry, so a session started now would miss it.
     if (this.deps.quitting())
       return this.deny(
@@ -266,7 +276,77 @@ export class BridgeCommandDispatcher {
           }),
         )
       }
+      case BRIDGE_PHOTO_COMMAND:
+        return this.deliverPhoto(caller, args, command.call_id, link)
     }
+  }
+
+  /**
+   * The relay holds a photo the owner uploaded. Its bytes are fetched as this
+   * enrolled device, checked against the size, SHA-256 and type the frame
+   * names, and sent as a user turn through `send_to_chat`, so the same
+   * policy, mode cap, delivery and idempotency apply. The relay deletes the
+   * photo once served, so a refusal here means the owner uploads it again.
+   */
+  private async deliverPhoto(
+    caller: BridgeCaller,
+    args: Record<string, unknown>,
+    callId: string,
+    link: RelayLink | undefined,
+  ): Promise<Omit<BridgeCommandAnswer, 'callId'>> {
+    const shape =
+      (typeof args.photo_id === 'string' ? null : 'photo_id is required.') ??
+      (typeof args.sha256 === 'string' && /^[0-9a-f]{64}$/.test(args.sha256) ? null : 'sha256 must be hex.') ??
+      (Number.isSafeInteger(args.size) && (args.size as number) > 0 && (args.size as number) <= BRIDGE_PHOTO_MAX_BYTES
+        ? null
+        : `size must be 1 to ${BRIDGE_PHOTO_MAX_BYTES} bytes.`) ??
+      (typeof args.mime === 'string' && PHOTO_TYPES.has(args.mime) ? null : 'mime must be JPEG, PNG or WebP.') ??
+      (args.chat === undefined ? 'chat is required.' : null) ??
+      optionalString(args, 'caption') ??
+      (typeof args.caption === 'string' && args.caption.length > BRIDGE_MESSAGE_MAX_CHARS
+        ? `caption is longer than ${BRIDGE_MESSAGE_MAX_CHARS} characters.`
+        : null) ??
+      (args.delivery === undefined || args.delivery === 'queue' || args.delivery === 'steer'
+        ? null
+        : 'delivery must be queue or steer.')
+    if (shape) return this.deny(bridgeError('invalid_request', shape))
+    if (!link) return this.deny(bridgeError('invalid_request', 'A photo can only arrive from the relay connection.'))
+    const mime = args.mime as string
+    let bytes: Uint8Array
+    try {
+      bytes = await link.fetchPhoto(args.photo_id as string)
+    } catch (err) {
+      log.warn('fetching a bridge photo failed', { callId, err: String(err) })
+      return this.deny(
+        bridgeError('internal_error', 'This desktop could not fetch the photo from the relay. Nothing was sent.', {
+          non_delivery_confirmed: true,
+        }),
+      )
+    }
+    const digest = createHash('sha256').update(bytes).digest('hex')
+    if (bytes.byteLength !== args.size || digest !== args.sha256 || sniffBridgePhotoType(bytes) !== mime) {
+      log.warn('a bridge photo did not match its frame', { callId, bytes: bytes.byteLength })
+      return this.deny(
+        bridgeError('invalid_request', 'The photo did not match what the relay announced. Nothing was sent.'),
+      )
+    }
+    const images = [
+      { url: `data:${mime};base64,${Buffer.from(bytes).toString('base64')}`, mimeType: mime, name: 'photo' },
+    ]
+    try {
+      validateUserMessageImages(images)
+    } catch (err) {
+      return this.deny(bridgeError('invalid_request', `${(err as Error).message}. Nothing was sent.`))
+    }
+    return this.answer(
+      await this.deps.delivery.sendToChat(caller, {
+        chat: args.chat,
+        message: (args.caption as string | undefined) ?? '',
+        delivery: args.delivery as 'queue' | 'steer' | undefined,
+        idempotency_key: callId,
+        images,
+      }),
+    )
   }
 
   /**
@@ -304,7 +384,7 @@ export class BridgeCommandDispatcher {
     return { ok: false, error: wireError(error, error.code === 'delivery_unknown') }
   }
 
-  private refuse(callId: string, tool: BridgeToolName | null, error: BridgeError): BridgeCommandAnswer {
+  private refuse(callId: string, tool: BridgeCommandTool | null, error: BridgeError): BridgeCommandAnswer {
     logRefusal(tool, callId, error.code)
     return { callId, ...this.deny(error) }
   }
@@ -315,7 +395,7 @@ export class BridgeCommandDispatcher {
  * the policy makes, writes no `bridge_calls` row. This line is then the only
  * record of what the relay was told.
  */
-function logRefusal(tool: BridgeToolName | null, callId: string, code: BridgeErrorCode): void {
+function logRefusal(tool: BridgeCommandTool | null, callId: string, code: BridgeErrorCode): void {
   log.info('relay command refused', { tool, callId, code })
 }
 

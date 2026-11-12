@@ -416,7 +416,7 @@ function startBridgeCommandDispatch(registry: ProviderRegistry): void {
       await bridgeStopService()?.advanceStopGeneration(generation)
     },
   })
-  onBridgeRelayCommand((frame) => dispatcher.run(frame))
+  onBridgeRelayCommand((frame, link) => dispatcher.run(frame, link))
 }
 
 /** A stop runs on its own queue, so a step that throws is reported here, never unhandled. */

@@ -313,6 +313,39 @@ export function bridgeHelloPayload(input: {
   ].join('\n')
 }
 
+/**
+ * Named in the hello by a desktop that takes the relay's `deliver_photo`
+ * command. The relay hands out no upload link for a desktop without it.
+ */
+export const BRIDGE_PHOTO_CAPABILITY = 'bridge_photo_v1'
+/** The relay's own command for an uploaded photo. It is not a tool the assistant key reaches. */
+export const BRIDGE_PHOTO_COMMAND = 'deliver_photo'
+/**
+ * The largest photo the relay keeps: its base64 data URL then fits the 3 MiB
+ * image budget of a user turn (`validateUserMessageImages`).
+ */
+export const BRIDGE_PHOTO_MAX_BYTES = 2_359_000
+
+/**
+ * The bytes a desktop signs to fetch one uploaded photo from the relay, with
+ * the device key of its hello. The relay (`photoPayload` in tn07-site
+ * workers/bridge-relay/src/photos.js) builds the same string.
+ */
+export function bridgePhotoPayload(input: { origin: string; machineId: string; photoId: string }): string {
+  return ['switchboard-bridge-photo', `v${BRIDGE_WIRE_VERSION}`, input.origin, input.machineId, input.photoId].join(
+    '\n',
+  )
+}
+
+/** The image type the bytes start with, or null for anything but JPEG, PNG and WebP. */
+export function sniffBridgePhotoType(bytes: Uint8Array): 'image/jpeg' | 'image/png' | 'image/webp' | null {
+  const at = (offset: number, ...values: number[]) => values.every((v, i) => bytes[offset + i] === v)
+  if (at(0, 0xff, 0xd8, 0xff)) return 'image/jpeg'
+  if (at(0, 0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a)) return 'image/png'
+  if (at(0, 0x52, 0x49, 0x46, 0x46) && at(8, 0x57, 0x45, 0x42, 0x50)) return 'image/webp'
+  return null
+}
+
 /** One allowed project as the desktop publishes it to the relay. No path, ever. */
 export interface BridgeCatalogProject {
   project_id: string

@@ -203,9 +203,12 @@ export interface StartChatInput {
 
 export interface SendToChatInput {
   chat: unknown
+  /** May be empty when `images` carries the message. */
   message: string
   delivery?: TurnDelivery
   idempotency_key: string
+  /** Checked data URLs, as `validateUserMessageImages` takes them. */
+  images?: UserTurnSubmissionV1['images']
 }
 
 export interface StopChatInput {
@@ -651,6 +654,7 @@ export class BridgeDeliveryService {
           threadId: live,
           origin,
           providerText: input.message,
+          ...(input.images ? { images: input.images } : {}),
           delivery: actual === 'steer' ? 'steer' : 'queue',
         },
         { actual },
