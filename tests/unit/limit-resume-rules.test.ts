@@ -14,6 +14,7 @@ import {
   limitStateText,
   nextStreak,
   shouldArm,
+  workedAfterArm,
 } from '../../src/shared/limit-resume'
 
 const here = dirname(fileURLToPath(import.meta.url))
@@ -72,5 +73,21 @@ describe('limitAutoResumeEnabled and the setting', () => {
     expect(limitResumeTurn()).toBe(
       '<switchboard-limit-resume>\nUsage limit reset. Continue the task where you left off.\n</switchboard-limit-resume>',
     )
+  })
+})
+
+describe('workedAfterArm', () => {
+  it.each([
+    ['a turn that began after the arm and wrote something', { startedSeq: 2, activitySeq: 3, armedSeq: 1 }, true],
+    [
+      'a turn that began after the arm and wrote nothing',
+      { startedSeq: 2, activitySeq: undefined, armedSeq: 1 },
+      false,
+    ],
+    ['output of the limited turn itself, before the arm', { startedSeq: 2, activitySeq: 1, armedSeq: 1 }, false],
+    ['no turn since the arm', { startedSeq: 1, activitySeq: 1, armedSeq: 2 }, false],
+    ['a chat with no mark counts from its first turn', { startedSeq: 1, activitySeq: 2, armedSeq: undefined }, true],
+  ])('%s', (_name, input, expected) => {
+    expect(workedAfterArm(input)).toBe(expected)
   })
 })

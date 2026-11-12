@@ -1,7 +1,6 @@
 package app.switchboard.mobile.ui.browse
 
 import app.switchboard.mobile.data.local.OfflineSnapshot
-import app.switchboard.mobile.data.thread.ThreadSessionCoordinator
 import app.switchboard.mobile.domain.remote.AcpAgents
 import app.switchboard.mobile.domain.remote.BrowseDecisions
 import app.switchboard.mobile.domain.remote.Conversation
@@ -10,6 +9,8 @@ import app.switchboard.mobile.domain.remote.SessionSummary
 import app.switchboard.mobile.domain.remote.Workspace
 import app.switchboard.mobile.domain.thread.HubChildren
 import app.switchboard.mobile.ui.components.AgentMarks
+import app.switchboard.mobile.ui.home.ChatStatusRank
+import app.switchboard.mobile.ui.home.HomeRecentStatus
 import java.io.Serializable
 import java.util.Locale
 
@@ -131,9 +132,21 @@ data class BrowseConversationRow(
     val originSource: String? = null,
     val preview: String? = null,
     val attention: BrowseThreadAttention = BrowseThreadAttention.Unknown,
-    /** An open child whose parent is listed too: the desktop nests it, so the list leaves it out until a search. */
-    val underListedParent: Boolean = false,
-)
+    /**
+     * Its open children, most urgent first. A child is never a row of its own
+     * while its parent is in the list, so [status], [attention] and [unread]
+     * here are the family's, as they are on Home.
+     */
+    val children: List<BrowseConversationRow> = emptyList(),
+) {
+    /** "3 children · 1 needs you · 2 working", or null without open children. */
+    val childSummary: String?
+        get() = BrowsePresenter.childSummary(children)
+
+    /** A child waits for the user: its parent opens its children on its own. */
+    val childNeedsYou: Boolean
+        get() = children.any { ChatStatusRank.from(it.status, it.attention)?.needsYou == true }
+}
 
 sealed interface BrowseProjectsPresentation {
     data object Loading : BrowseProjectsPresentation
@@ -150,7 +163,10 @@ sealed interface BrowseConversationsPresentation {
     data object Empty : BrowseConversationsPresentation
     data class Failure(val message: String) : BrowseConversationsPresentation
     data class Content(
+        /** One row per top-level chat, each carrying its open children. */
         val rows: List<BrowseConversationRow>,
+        /** Every chat on its own, with its own state: what a search ranks. */
+        val searchable: List<BrowseConversationRow>,
         val status: BrowseStatus,
     ) : BrowseConversationsPresentation
 }
@@ -228,28 +244,64 @@ object BrowsePresenter {
                 is BrowseLoadState.Failed -> BrowseConversationsPresentation.Failure(state.message)
             }
         }
-        val all = visible.map { it.conversation }
-        val topLevelIds = HubChildren.topLevel(all, Conversation::id, Conversation::hubParentId).mapTo(mutableSetOf(), Conversation::id)
-        val sorted = BrowseDecisions.sortConversations(all)
+        fun row(conversation: Conversation) = BrowseConversationRow(
+            conversation = conversation,
+            id = conversation.id,
+            title = conversation.title,
+            agentType = conversation.agentType,
+            updatedAt = conversation.updatedAt,
+            availableOffline = offlineIndex.contains(conversation.id),
+            unread = activity[conversation.id]?.unread ?: 0,
+            status = activity[conversation.id]?.status,
+            originSource = conversation.originSource,
+            // Live turn text wins; the stored line covers a chat not seen live.
+            preview = activity[conversation.id]?.preview ?: conversation.statusLine,
+            attention = activity[conversation.id]?.attention ?: BrowseThreadAttention.Unknown,
+        )
+        val flat = BrowseDecisions.sortConversations(visible.map { it.conversation }).map(::row)
+        // An open child is reached through its parent, as Home and the desktop sidebar reach it.
+        val nested = HubChildren.nest(flat, BrowseConversationRow::id) { it.conversation.hubParentId }
+            .map { (parent, children) -> withChildren(parent, children) }
+            // A parent takes the newest activity in its family, so the order is read again.
+            .sortedByDescending(BrowseConversationRow::updatedAt)
         return BrowseConversationsPresentation.Content(
-            rows = sorted.map { conversation ->
-                BrowseConversationRow(
-                    conversation = conversation,
-                    id = conversation.id,
-                    title = conversation.title,
-                    agentType = conversation.agentType,
-                    updatedAt = conversation.updatedAt,
-                    availableOffline = offlineIndex.contains(conversation.id),
-                    unread = activity[conversation.id]?.unread ?: 0,
-                    status = activity[conversation.id]?.status,
-                    originSource = conversation.originSource,
-                    // Live turn text wins; the stored line covers a chat not seen live.
-                    preview = activity[conversation.id]?.preview ?: conversation.statusLine,
-                    attention = activity[conversation.id]?.attention ?: BrowseThreadAttention.Unknown,
-                    underListedParent = conversation.id !in topLevelIds,
-                )
-            },
+            rows = nested,
+            searchable = flat,
             status = status(state, "conversations", visible.size),
+        )
+    }
+
+    /** A parent carries its children: their order, and the most urgent state of the family. */
+    private fun withChildren(
+        parent: BrowseConversationRow,
+        children: List<BrowseConversationRow>,
+    ): BrowseConversationRow {
+        if (children.isEmpty()) return parent
+        val ordered = children.sortedWith(
+            compareByDescending<BrowseConversationRow> { ChatStatusRank.of(ChatStatusRank.from(it.status, it.attention)) }
+                .thenByDescending(BrowseConversationRow::updatedAt),
+        )
+        // The parent leads the list, so an equal rank keeps the parent's own words.
+        val strongest = listOf(parent).plus(ordered)
+            .maxByOrNull { ChatStatusRank.of(ChatStatusRank.from(it.status, it.attention)) }
+            ?: parent
+        return parent.copy(
+            children = ordered,
+            status = strongest.status,
+            attention = strongest.attention,
+            unread = parent.unread + ordered.sumOf { it.unread.coerceAtLeast(0) },
+            updatedAt = maxOf(parent.updatedAt, ordered.maxOf(BrowseConversationRow::updatedAt)),
+        )
+    }
+
+    /** The children line of a parent row, in the words Home uses. */
+    fun childSummary(children: List<BrowseConversationRow>): String? {
+        val states = children.map { ChatStatusRank.from(it.status, it.attention) }
+        return HubChildren.summary(
+            total = children.size,
+            needsYou = states.count { it?.needsYou == true },
+            failed = states.count { it == HomeRecentStatus.Failed },
+            working = states.count { it == HomeRecentStatus.Working },
         )
     }
 
@@ -312,6 +364,15 @@ object BrowseRowPolicy {
         else -> "${row.sessionCount} chats"
     }
 
+    /** What an open card or a failure asks of the user, or null while nothing does. */
+    fun attentionLabel(row: BrowseConversationRow): String? = when {
+        row.status.isFailureStatus() -> row.status
+        row.attention == BrowseThreadAttention.Approval -> "Waiting on your approval"
+        row.attention == BrowseThreadAttention.Input -> "Waiting on your answer"
+        row.attention == BrowseThreadAttention.Plan -> "Plan ready for your review"
+        else -> null
+    }
+
     /**
      * The agent whose mark a row draws. A chat imported from Cursor is stored
      * as claude-code with a Cursor origin, so its mark would name the wrong
@@ -329,11 +390,7 @@ object BrowseRowPolicy {
         } else {
             agentLabel(row.agentType)
         },
-        when {
-            row.status.isFailureStatus() -> row.status
-            row.attention == BrowseThreadAttention.Approval -> "Waiting on your approval"
-            row.attention == BrowseThreadAttention.Input -> "Waiting on your answer"
-            row.attention == BrowseThreadAttention.Plan -> "Plan ready for your review"
+        attentionLabel(row) ?: when {
             !row.preview.isNullOrBlank() -> row.preview
             row.unread > 0 -> "${row.unread} unread"
             !row.status.isNullOrBlank() -> row.status
@@ -370,12 +427,13 @@ data class BrowseConversationGroup(
  */
 object BrowseConversationGroups {
 
-    fun key(row: BrowseConversationRow): BrowseConversationGroupKey = when {
-        row.attention.isActionable() || row.status == "error" || row.status == "failed" ->
-            BrowseConversationGroupKey.NeedsYou
-        row.status in ThreadSessionCoordinator.ACTIVE_PROVIDER_STATUSES -> BrowseConversationGroupKey.Working
-        else -> BrowseConversationGroupKey.Done
-    }
+    fun key(row: BrowseConversationRow): BrowseConversationGroupKey =
+        when (ChatStatusRank.from(row.status, row.attention)) {
+            HomeRecentStatus.Approval, HomeRecentStatus.Input, HomeRecentStatus.Plan, HomeRecentStatus.Failed ->
+                BrowseConversationGroupKey.NeedsYou
+            HomeRecentStatus.Working -> BrowseConversationGroupKey.Working
+            null -> BrowseConversationGroupKey.Done
+        }
 
     /**
      * Empty groups are dropped. A list where nothing needs you or works stays

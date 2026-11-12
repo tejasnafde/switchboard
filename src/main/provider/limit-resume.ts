@@ -28,9 +28,11 @@ import {
   limitState,
   nextStreak,
   shouldArm,
+  workedAfterArm,
   LIMIT_RESUME_FIRE_DELAY_MS,
   type ArmDecision,
   type FireChildContext,
+  type FireDecision,
   type LimitDisarmReason,
   type LimitState,
   type TurnLimit,
@@ -64,6 +66,12 @@ export interface LimitResumeHost {
   instanceOf(threadId: string): string | null
   archived(conversationId: string): boolean
   usage(instanceId: string): Promise<ProviderUsage>
+  /**
+   * Start the session of a chat that has none, for a fire that came due while
+   * it was not running. Answers the live thread id, or null when this chat is
+   * not one the backend may start by itself (only an open local child is).
+   */
+  start?(conversationId: string): Promise<string | null>
   /** Send the resume turn, then release the held queue behind it. False when not sent. */
   sendResume(threadId: string): Promise<boolean>
   /** Tell clients the chat's Limited row changed. `resumed` when a resume turn was just sent, `gaveUp` when it just gave up. */
@@ -105,9 +113,11 @@ export class LimitResumer {
   >()
   /** A resume turn on its way: when it started, and whether it reported an error. */
   private readonly resumed = new Map<string, { startedAt: number; failed: boolean }>()
-  /** The count each chat's last turn start had: a count above the arm's means it ran again. */
+  /** The count each chat's last turn start had: a count above the arm's means a turn began after it. */
   private readonly startedSeq = new Map<string, number>()
-  /** Counts turn starts across chats, so the comparison needs no clock. */
+  /** The count each chat's last output had: with a start above the arm's, the chat worked again. */
+  private readonly activitySeq = new Map<string, number>()
+  /** Counts turn starts and outputs across chats, so the comparison needs no clock. */
   private turnSeq = 0
   private readonly firing = new Set<string>()
   /** Children whose resume waits for a run slot, with the request id it waits under. */
@@ -179,16 +189,20 @@ export class LimitResumer {
 
     if (!usageLimit) {
       // Read before the delete below, which takes the mark away.
-      const ranAgain = (this.startedSeq.get(id) ?? 0) > (this.limited.get(id)?.armedSeq ?? 0)
-      const wasLimited = this.limited.delete(id)
+      const worked = this.ranAfter(id, this.limited.get(id)?.armedSeq)
+      // A turn that began while the window was still closed and ended with
+      // nothing in it (a parent's message, a task notification, a retry) is
+      // not the chat running again: the mark and the armed row both stay.
+      const keepLimited = row?.state === 'armed' && !worked
+      const wasLimited = !keepLimited && this.limited.delete(id)
       let cleared = false
-      if (row?.state === 'armed' && ranAgain) cleared = disarmLimitResume(id, 'ran')
+      if (row?.state === 'armed' && worked) cleared = disarmLimitResume(id, 'ran')
       else if (row?.state === 'gave_up') {
         setLimitResumeStreak(id, 0, false)
         cleared = true
       }
       if (cleared) this.clearTimer(id)
-      if (wasLimited || cleared) this.notify(id, false)
+      if (wasLimited || cleared || keepLimited) this.notify(id, false)
       return
     }
 
@@ -242,14 +256,33 @@ export class LimitResumer {
 
   /**
    * The chat began a turn. An end with no limit disarms an armed row only
-   * when its turn began after the arm: the limited turn's own end carries no
-   * limit of its own (a late empty result, or the end written when the agent
-   * exits on the limit), and it used to disarm the resume it had just armed.
+   * when a turn began after the arm AND the agent wrote something: the
+   * limited turn's own end carries no limit of its own (a late empty result,
+   * or the end written when the agent exits on the limit), and a turn sent
+   * into a window that is still closed ends with nothing in it. Each of them
+   * used to disarm the resume.
    */
   onTurnStarted(threadId: string): void {
+    this.noteProgress(threadId, this.startedSeq)
+  }
+
+  /**
+   * The chat's agent produced output (text or a tool call). Only this makes a
+   * turn begun after the arm count as the chat running again: a turn sent
+   * into a closed window ends at once with none, and it must leave the
+   * armed resume alone.
+   */
+  onActivity(threadId: string): void {
+    // One call per streamed token of every chat, so it answers from memory
+    // while no chat of this process is limited or waiting for a reset.
+    if (this.limited.size === 0 && this.timers.size === 0) return
+    this.noteProgress(threadId, this.activitySeq)
+  }
+
+  private noteProgress(threadId: string, seqs: Map<string, number>): void {
     const id = resolveRootThreadId(threadId)
     const showed = this.view(id).kind !== 'none'
-    this.startedSeq.set(id, ++this.turnSeq)
+    seqs.set(id, ++this.turnSeq)
     // The chat works again, so its Limited row goes: clients are told, since
     // nothing else tells them until the turn ends.
     if (showed && this.view(id).kind === 'none') this.notify(id, false)
@@ -266,7 +299,12 @@ export class LimitResumer {
     if (!this.host.enabled()) return
     const id = resolveRootThreadId(threadId)
     const row = getLimitResume(id)
-    if (row?.state === 'armed' && !this.timers.has(id))
+    // Always from the row, never only when no timer is set: a fire that found
+    // no session leaves a slow retry behind, and the session starting is the
+    // event that makes the resume due now. Never while a fire runs, though:
+    // that fire owns the next timer, and the one set here would be swallowed
+    // by the fire in flight and leave the row armed with no timer at all.
+    if (row?.state === 'armed' && !this.firing.has(id))
       this.schedule(id, row.requestId, row.resetAt + LIMIT_RESUME_FIRE_DELAY_MS)
   }
 
@@ -283,6 +321,7 @@ export class LimitResumer {
     this.clearTimer(id)
     this.slotWaiters.delete(id)
     this.startedSeq.delete(id)
+    this.activitySeq.delete(id)
     log.info('limit resume disarmed', { conversationId: id, reason })
     this.notify(id, false)
   }
@@ -317,13 +356,13 @@ export class LimitResumer {
   }
 
   /**
-   * Whether the chat began a turn after the mark was made. A chat with no mark
-   * (a restart) counts from its first start, so an armed row from before does
-   * not outlive the turn that followed it.
+   * Whether the chat ran again after the mark was made: a turn that began
+   * after it AND output of the agent's own. A chat with no mark (a restart)
+   * counts from its first turn, so an armed row from before does not outlive
+   * the turn that followed it.
    */
   private ranAfter(id: string, armedSeq: number | undefined): boolean {
-    const started = this.startedSeq.get(id)
-    return started !== undefined && started > (armedSeq ?? 0)
+    return workedAfterArm({ startedSeq: this.startedSeq.get(id), activitySeq: this.activitySeq.get(id), armedSeq })
   }
 
   /**
@@ -374,6 +413,19 @@ export class LimitResumer {
     const row = getLimitResume(resolveRootThreadId(threadId))
     if (row?.state !== 'armed') return { ok: false, message: 'No auto-resume is armed for this chat.' }
     return this.fire(row.conversationId, row.requestId, true)
+  }
+
+  /** Starts the chat's session for a fire, when the backend may start this chat at all. */
+  private async startFor(id: string): Promise<string | null> {
+    if (!this.host.start) return null
+    try {
+      const live = await this.host.start(id)
+      if (live) log.info('limit resume started the session', { conversationId: id })
+      return live
+    } catch (err) {
+      log.warn(`could not start ${id} for its auto-resume`, err)
+      return null
+    }
   }
 
   private schedule(id: string, requestId: string, at: number): void {
@@ -430,38 +482,90 @@ export class LimitResumer {
       this.disarm(id, 'stop')
       return refuse('bridge_stopped', 'Bridge work was stopped. Send a message to continue.')
     }
+    // The chat's session, or null while it has none. A chat with no session
+    // is started below, once the checks say the resume is really going to run.
     const live = this.host.liveThread(id)
-    // ponytail: a chat whose session is not running waits until it starts
-    // again (onSessionStarted); restarting the session here is restart recovery's job.
-    if (!live) return refuse('not_running', 'The chat is not running. Send a message to continue.')
     // A turn already runs (you sent one): its end decides, disarming or arming again.
     const busy = () => {
       if (!manual) this.schedule(id, requestId, this.now() + RETRY_MS)
       return refuse('busy', 'The chat is running a turn.')
     }
-    if (this.host.busy(live)) return busy()
+    if (live && this.host.busy(live)) return busy()
 
-    const checks = (probe: UsageProbe) =>
-      fireChecks({
-        row: getLimitResume(id),
+    const checks = (probe: UsageProbe, thread: string | null) => {
+      const row = getLimitResume(id)
+      return fireChecks({
+        row,
         requestId,
         now: this.now(),
         manual,
         archived: this.host.archived(id),
-        liveRequestForUser: this.host.needsYou(live),
-        currentInstanceId: this.host.instanceOf(live) ?? '',
+        // A chat with no session can still have a card open: an agent
+        // approval card is restored after a restart. Its account is the
+        // row's until it starts; the start below runs the checks again.
+        liveRequestForUser: this.host.needsYou(thread ?? id),
+        currentInstanceId: thread !== null ? (this.host.instanceOf(thread) ?? '') : (row?.providerInstanceId ?? ''),
         probe,
         child: this.host.child?.(id) ?? null,
       })
+    }
     // The cheap checks first: a reading can be a keychain read.
-    let decision = checks({ open: true })
+    let decision = checks({ open: true }, live)
     if (decision.action === 'fire') {
       const row = getLimitResume(id)!
-      decision = checks(usageProbe(await this.host.usage(row.providerInstanceId), this.now()))
+      decision = checks(usageProbe(await this.host.usage(row.providerInstanceId), this.now()), live)
       // A turn you sent during the reading decides, as above.
-      if (decision.action === 'fire' && this.host.busy(live)) return busy()
+      if (decision.action === 'fire' && live && this.host.busy(live)) return busy()
+    }
+    const held = this.unlessFire(id, requestId, manual, decision)
+    if (held) return held
+
+    // Only now, for a resume that is going to run: a chat whose session this
+    // process never started (an app restart between the limit and the reset)
+    // gets one here, since `onSessionStarted` is never coming for it. Started
+    // after the checks, so a resume that is dropped, deferred or re-armed
+    // never spawns an agent for nothing.
+    const target = live ?? (await this.startFor(id))
+    if (!target) {
+      // The timer is gone once it fired, so a chat that could not be started
+      // keeps one: `onSessionStarted` is not the only way back any more.
+      if (!manual) this.schedule(id, requestId, this.now() + RETRY_MS)
+      return refuse('not_running', 'The chat is not running. Send a message to continue.')
+    }
+    if (!live) {
+      // The session this start made: it runs its own first turn, or it came
+      // up on another account than the one the limit was for.
+      if (this.host.busy(target)) return busy()
+      // The checks again, with no await before the send: another child that
+      // started meanwhile can hold the run slot, or a card can be open.
+      const again = this.unlessFire(id, requestId, manual, checks({ open: true }, target))
+      if (again) return again
     }
 
+    this.slotWaiters.delete(id)
+    if (!markLimitResumeFired(id, requestId, this.now())) return refuse('stale', 'This auto-resume is no longer armed.')
+    this.resumed.set(id, { startedAt: this.now(), failed: false })
+    if (!(await this.host.sendResume(target))) {
+      this.resumed.delete(id)
+      const row = getLimitResume(id)!
+      const next = randomUUID()
+      armLimitResume({ ...row, requestId: next })
+      this.schedule(id, next, this.now() + RETRY_MS)
+      return refuse('send_failed', 'The resume could not be sent. It tries again in 5 minutes.')
+    }
+    this.limited.delete(id)
+    this.notify(id, true)
+    return { outcome: 'fired', reply: { ok: true } }
+  }
+
+  /** What a decision other than `fire` does, or null for `fire`. */
+  private unlessFire(
+    id: string,
+    requestId: string,
+    manual: boolean,
+    decision: FireDecision,
+  ): { outcome: string; reply: ResumeNowResult } | null {
+    const refuse = (outcome: string, message: string) => ({ outcome, reply: { ok: false as const, message } })
     switch (decision.action) {
       case 'drop': {
         const reason: Record<typeof decision.reason, LimitDisarmReason | null> = {
@@ -522,22 +626,7 @@ export class LimitResumer {
         return refuse('rearm', 'The usage window is still closed.')
       }
       case 'fire':
-        break
+        return null
     }
-
-    this.slotWaiters.delete(id)
-    if (!markLimitResumeFired(id, requestId, this.now())) return refuse('stale', 'This auto-resume is no longer armed.')
-    this.resumed.set(id, { startedAt: this.now(), failed: false })
-    if (!(await this.host.sendResume(live))) {
-      this.resumed.delete(id)
-      const row = getLimitResume(id)!
-      const next = randomUUID()
-      armLimitResume({ ...row, requestId: next })
-      this.schedule(id, next, this.now() + RETRY_MS)
-      return refuse('send_failed', 'The resume could not be sent. It tries again in 5 minutes.')
-    }
-    this.limited.delete(id)
-    this.notify(id, true)
-    return { outcome: 'fired', reply: { ok: true } }
   }
 }

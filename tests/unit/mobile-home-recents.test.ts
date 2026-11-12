@@ -96,9 +96,10 @@ describe('homeRecents', () => {
     expect(page.items.map((r) => [r.id, r.status])).toEqual([
       ['approval', 'Approval'],
       ['input', 'Input'],
-      ['working', 'Working'],
       ['failed', 'Failed'],
-      ['done', 'Done'],
+      ['working', 'Working'],
+      // An unread chat keeps its count, not a state of its own.
+      ['done', null],
     ])
     expect(page.items[0]).toMatchObject({
       worktreePath: '/repo/.switchboard/worktrees/review',

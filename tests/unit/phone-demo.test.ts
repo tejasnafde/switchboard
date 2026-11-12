@@ -32,9 +32,17 @@ describe('phone demo fixture', () => {
     })
   })
 
-  it('has one project with a running chat, an approval chat and a finished chat', () => {
+  it('has one project with a running chat, an approval chat, a finished chat and two child chats', () => {
     expect(data.project.name).toBe('acme-console')
-    expect(data.chats.map((c) => c.id)).toEqual(['demo-approval', 'demo-running', 'demo-done'])
+    expect(data.chats.map((c) => c.id)).toEqual([
+      'demo-approval',
+      'demo-running',
+      'demo-done',
+      'demo-child-api',
+      'demo-child-table',
+    ])
+    expect(data.chats[1].hub).toEqual({ openChildren: 2 })
+    expect(data.chats.slice(3).map((c) => c.hub)).toEqual([{ parentId: 'demo-running' }, { parentId: 'demo-running' }])
     expect(data.chats[0].pending).toHaveLength(1)
     expect(data.chats[0].pending[0]).toMatchObject({ type: 'request.opened', toolName: 'Bash' })
     const done = data.chats[2].messages
@@ -157,7 +165,13 @@ describe('DemoTransport', () => {
   it('answers the list and pull request channels from the fixture', async () => {
     const transport = new DemoTransport(() => NOW)
     const rows = await transport.invoke<Array<{ id: string }>>(AppChannels.GET_CONVERSATIONS, '/demo/acme-console')
-    expect(rows.map((r) => r.id)).toEqual(['demo-approval', 'demo-running', 'demo-done'])
+    expect(rows.map((r) => r.id)).toEqual([
+      'demo-approval',
+      'demo-running',
+      'demo-done',
+      'demo-child-api',
+      'demo-child-table',
+    ])
     const session = await transport.invoke(AppChannels.LOAD_SESSION_BY_ID, 'demo-done', { limit: 200 })
     expect(session).toMatchObject({ meta: { id: 'demo-done', worktreeBranch: 'fix/upload-retry' } })
     const list = await transport.invoke<PrResult<PrListData>>(PullRequestChannels.LIST)
@@ -177,6 +191,26 @@ describe('DemoTransport', () => {
     )
     expect(linked.map((c) => c.id)).toEqual(['demo-done'])
     transport.close()
+  })
+
+  it('answers the hub view of a parent and of its child', async () => {
+    const transport = new DemoTransport(() => NOW)
+    expect(transport.supportsCapability('hub_children_v1')).toBe(true)
+
+    const parent = await transport.invoke<{
+      children: Array<{ chat: { id: string }; state: string }>
+      parent: unknown
+    }>(ProviderChannels.HUB_LIST_CHILDREN, 'demo-running')
+    expect(parent.parent).toBeNull()
+    expect(parent.children.map((c) => c.chat.id)).toEqual(['demo-child-api', 'demo-child-table'])
+    expect(parent.children.every((c) => c.state === 'working')).toBe(true)
+
+    const child = await transport.invoke<{ parent: { id: string; title: string }; children: unknown[] }>(
+      ProviderChannels.HUB_LIST_CHILDREN,
+      'demo-child-api',
+    )
+    expect(child.parent).toMatchObject({ id: 'demo-running', title: 'Add pagination to the orders table' })
+    expect(child.children).toEqual([])
   })
 
   it('refuses what the demo cannot do', async () => {

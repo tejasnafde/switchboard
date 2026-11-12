@@ -1,0 +1,58 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "limit-resume-missed-fires",
+  "summary": "Three ways the auto-resume after a usage limit (flag limit_auto_resume) missed its reset, all seen on 2026-11-08 with hub child chats. (1) A message that reached a limited chat (its parent's, a background task notification, a retry) began a turn the closed window ended at once with nothing in it, and that end disarmed the armed row as `ran`; the chat now counts as running again only when the agent produces output of its own (content or tool.started), so such a turn leaves the row armed and the Limited row comes back when it ends. (2) An app restart between the limit and the reset left the child with no session: the fire refused with `not_running` and waited for a session start nothing was going to make. The fire now starts an open local child's session itself (resumeReapedChild, from the stored row), but only once every check says the resume runs, so a fire that is dropped, deferred or re-armed spawns no agent; it keeps a 5-minute retry for any other chat, and onSessionStarted re-schedules from the row, except while a fire runs. (3) A Claude rate_limit_event rejection that arrived while no turn of ours was running carried no limit, so the chat read \"Failed: Claude Code rate limit reached (five-hour window)...\" and armed nothing although its queue was held; the end now carries the limit like any other rejection.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/limit-resume.ts",
+        "src/main/provider/adapters/claude-adapter.ts",
+        "tests/unit/limit-resume-e2e.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The Expo app only renders the Limited row and the hub view the backend sends (apps/mobile/src/components/LimitRow.tsx reads the limit-resume.changed state, HubChildrenRow prints the child's lastWake), and it keeps no copy of the armed row, so the backend fix reaches it with no app change."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "Native Android renders the same backend state: LimitResume.kt decodes limit-resume.changed and HubChildren.decode the child rows, both held in memory only, so the backend fix reaches it with no app change."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/limit-resume.ts",
+        "src/main/provider/provider-registry.ts",
+        "src/main/provider/AGENTS.md"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No schema change: the limit_resumes table, its states and its disarm reasons are unchanged. Rows armed by an older build are read and fired by this one, which is case (2) of this fix."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "CHANGELOG.md"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/limit-resume-e2e.test.ts: a message that arrives while the window is still closed, and a turn the agent began itself, leave the row armed and the resume fires at the reset; a turn that writes something before the reset still disarms it as `ran`; a rejection that no turn was running for arms the resume and resumes.",
+      "tests/unit/hub-limits-registry.test.ts: an armed child whose session this run never started (a new registry over the same database) has its session started at the reset and gets the resume turn.",
+      "tests/unit/limit-resume-rules.test.ts: workedAfterArm needs both a turn begun after the arm and output after it.",
+      "tests/unit/limit-resumer.test.ts: a fire starts the session of a chat that has none; Resume now against a closed window starts nothing and keeps the timer; a chat whose session cannot be started keeps a retry.",
+      "tests/unit/limit-classification.test.ts: a Claude rejection with no turn running carries the usage limit and its reset.",
+      "tests/unit/limit-resume-e2e.test.ts: a notice Switchboard writes itself (a sys_ message id) does not count as the agent working.",
+      "tests/unit/limit-resumer.test.ts and tests/unit/provider-registry-limit-resume.test.ts: the Limited row clears on the chat's first output, not on the turn start."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "A real five-hour limit on a real account: the three misses are reproduced from the desktop logs and the limit_resumes rows of 2026-11-08, not by exhausting an account again.",
+      "A child on another machine (hub_remote_children, off by default): the fire still starts no session for it, since its machine owns the start."
+    ]
+  }
+}
