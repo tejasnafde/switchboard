@@ -65,6 +65,10 @@ export class ChatTitler {
   private readonly waiting: string[] = []
   /** Chats whose turn has just ended, held in case an error follows it. */
   private readonly settling = new Set<string>()
+  /** Running calls whose first turn was lost after they started: their result is dropped. */
+  private readonly lost = new Set<string>()
+  /** The app is closing: the database may be gone, so a late result writes nothing. */
+  private stopped = false
 
   constructor(private readonly deps: ChatTitlerDeps) {}
 
@@ -82,6 +86,7 @@ export class ChatTitler {
     const chatId = this.deps.rootId(id)
     this.seeded.delete(chatId)
     this.settling.delete(chatId)
+    if (this.running.has(chatId)) this.lost.add(chatId)
     const queued = this.waiting.indexOf(chatId)
     if (queued >= 0) this.waiting.splice(queued, 1)
   }
@@ -102,6 +107,7 @@ export class ChatTitler {
 
   /** The app is closing: nothing more is started, and nothing waits. */
   stop(): void {
+    this.stopped = true
     this.seeded.clear()
     this.settling.clear()
     this.waiting.length = 0
@@ -120,6 +126,7 @@ export class ChatTitler {
         })
         .finally(() => {
           this.running.delete(chatId)
+          this.lost.delete(chatId)
           this.pump()
         })
     }
@@ -144,6 +151,13 @@ export class ChatTitler {
         ...(this.deps.wait ? { wait: this.deps.wait } : {}),
         onProblem: (runner, attempt, err) => log.debug(`title try ${attempt} on ${runner} came to nothing`, err),
       })
+      // The claim is cleared at the next start (the migration), so nothing is written now.
+      if (this.stopped) return
+      if (this.lost.has(chatId)) {
+        cancelAutoTitle(chatId, requestId)
+        span.end({ outcome: 'lost' })
+        return
+      }
       if (result === null) {
         cancelAutoTitle(chatId, requestId)
         log.info(`no model named ${chatId}; it keeps its seed title`)
@@ -154,11 +168,12 @@ export class ChatTitler {
       span.end({ outcome: applied ? 'named' : 'superseded', runner: result.runner, attempt: result.attempt })
       if (!applied) log.info(`${chatId} was renamed while its title was being written; the rename stands`)
     } catch (err) {
+      if (this.stopped) return
       cancelAutoTitle(chatId, requestId)
       span.end({ outcome: 'failed' })
       throw err
     } finally {
-      this.deps.broadcast(chatId)
+      if (!this.stopped) this.deps.broadcast(chatId)
     }
   }
 }

@@ -176,6 +176,55 @@ describe('the app closing', () => {
   })
 })
 
+function heldRunner(): { runner: TitleRunner; release: () => void } {
+  let release = (): void => undefined
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  return {
+    runner: {
+      label: 'slow',
+      run: async () => {
+        await held
+        return 'Fix the sync jitter'
+      },
+    },
+    release: () => release(),
+  }
+}
+
+describe('a call already out', () => {
+  it('writes nothing and tells nobody once the app is closing', async () => {
+    const slow = heldRunner()
+    const { titler: t, broadcasts } = titler({ runners: async () => [slow.runner] })
+    t.onChatSeeded(CHAT)
+    t.onTurnEnded(CHAT)
+    await settle()
+    const before = broadcasts.length
+
+    t.stop()
+    slow.release()
+    await settle()
+
+    expect(getConversationTitleState(CHAT)?.source).toBe('seed')
+    expect(broadcasts).toHaveLength(before)
+  })
+
+  it('is dropped when the first turn is lost, for example by Stop', async () => {
+    const slow = heldRunner()
+    const { titler: t } = titler({ runners: async () => [slow.runner] })
+    t.onChatSeeded(CHAT)
+    t.onTurnEnded(CHAT)
+    await settle()
+
+    t.onFirstTurnLost(CHAT)
+    slow.release()
+    await settle()
+
+    expect(getConversationTitleState(CHAT)).toMatchObject({ source: 'seed', requestId: null })
+  })
+})
+
 describe('several chats started together', () => {
   it('writes at most TITLE_AT_ONCE titles at a time, and loses none', async () => {
     const ids = ['agent_a', 'agent_b', 'agent_c', 'agent_d']
