@@ -116,7 +116,9 @@ interface MachineStore {
   toggleCollapsed: (id: string) => void
 }
 
-export type SessionPatch = Partial<Pick<SessionSummary, 'title' | 'settledAt' | 'startedAt' | ChatSnoozeField>>
+export type SessionPatch = Partial<
+  Pick<SessionSummary, 'title' | 'titlePending' | 'settledAt' | 'startedAt' | ChatSnoozeField>
+>
 
 export const useMachineStore = create<MachineStore>((set, get) => ({
   remotes: [],

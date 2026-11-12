@@ -90,6 +90,7 @@ import {
   setHubParentHeld,
   getHubChild,
   updateHubChild,
+  getMessagesForConversation,
   resolveRootThreadId,
   rewriteSystemMarker,
   getDb,
@@ -205,6 +206,16 @@ import {
   START_CHILDREN_TOOL,
 } from '../mcp/hub-tools'
 import { chatSnoozer } from '../conversations/chat-snooze'
+import { ChatTitler } from '../conversations/chat-titler'
+import { broadcastConversationTitle } from '../conversations/chat-title-broadcast'
+import { firstTurnFromRows } from '../conversations/first-turn'
+import { titleRunners } from '../conversations/title-runners'
+import {
+  generateTitlesChoice,
+  GENERATE_TITLES_SETTING,
+  TITLE_MODEL_AUTO,
+  TITLE_MODEL_SETTING,
+} from '@shared/chat-titles'
 import { HubSettler, isHubSettlePlan, remoteSettleRefusal, type HubSettleHost } from '../hub/hub-settle'
 import { buildVisualPreviewTool, VisualPreviewTurnCounter, visualPreviewRenderer } from '../mcp/visual-preview-tool'
 import { agentVisualPreviewEnabled, VISUAL_PREVIEW_INSTRUCTIONS } from '@shared/visual-preview'
@@ -652,11 +663,32 @@ export class ProviderRegistry implements PeerToolHost {
             ...GENERIC_ACP_AGENTS.map((agent) => [agent, new AcpAdapter(genericAcpLaunchConfig(agent))] as const),
           ]))
     const turnStore = new SqliteTurnAcceptanceStore(() => getDb())
+    // Names a new chat from its first turn. It hears about that turn twice:
+    // here, when the turn writes the chat's seed title, and at the turn's end.
+    this.chatTitler = new ChatTitler({
+      rootId: (id) => resolveRootThreadId(id),
+      firstTurn: (chatId) => firstTurnFromRows(getMessagesForConversation(chatId)),
+      runners: (choice) => titleRunners(choice),
+      settings: () => ({
+        enabled: generateTitlesChoice(getSetting(GENERATE_TITLES_SETTING)),
+        model: getSetting(TITLE_MODEL_SETTING) ?? TITLE_MODEL_AUTO,
+      }),
+      broadcast: (chatId) => {
+        broadcastConversationTitle(this.host, chatId)
+        this.host.emit(AppChannels.CONVERSATIONS_CHANGED)
+      },
+    })
     this.atomicTurnSubmission =
       atomicTurnSubmission ??
       new AtomicUserTurnSubmission({
         store: turnStore,
         publish: (event) => this.publish(event),
+        onChatSeeded: (chatId) => {
+          this.chatTitler.onChatSeeded(chatId)
+          // The chat has a name for the first time: every client shows it now
+          // rather than at its next list read.
+          broadcastConversationTitle(this.host, chatId)
+        },
       })
     this.bus = new RuntimeEventBus()
     this.rendererUnsub = this.bus.subscribe((event) => this.forwardToRenderer(event))
@@ -2173,6 +2205,8 @@ export class ProviderRegistry implements PeerToolHost {
   private readonly secretStore: SecretStore | null
   /** Auto-resume after a usage limit; null in tests that inject adapters. */
   readonly limitResumer: LimitResumer | null
+  /** Names a new chat from its first turn (`conversations/chat-titler.ts`). */
+  private readonly chatTitler: ChatTitler
   /** Starts child chats (`start_children`) and holds their run slots. */
   readonly hubStarter: HubStarter
   /** Ends a parent's children (`settle_children`, an archive of the parent). */
@@ -3905,6 +3939,8 @@ export class ProviderRegistry implements PeerToolHost {
     }
     const live = this.hasOutstandingTurn(threadId) || this.sessionStatus.get(threadId) === 'running'
     this.limitResumer?.disarm(threadId, 'stop')
+    // A stopped first turn names no chat; its end can arrive before the stopped status.
+    this.chatTitler.onFirstTurnLost(threadId)
     if (live) this.steerBlocked.add(threadId)
     await adapter.interruptTurn(threadId)
     return { live }
@@ -4644,13 +4680,19 @@ export class ProviderRegistry implements PeerToolHost {
     if (event.type === 'error' && (followsTurnEnd || this.isTurnInFlight(event.threadId)))
       chatSnoozer()?.onEvent(event.threadId, { kind: 'error', at: Date.now() })
     // After the event itself, so clients see the turn end before its Limited row.
-    if (event.type === 'error') this.limitResumer?.onError(event.threadId)
+    if (event.type === 'error') {
+      this.limitResumer?.onError(event.threadId)
+      this.chatTitler.onFirstTurnLost(event.threadId)
+    }
     if (event.type === 'turn.completed') {
       this.limitResumer?.onTurnEnded(event.threadId, event.limit, event.turnId)
       this.hubStarter.onTurnEnded(event.threadId, event)
     }
-    if (event.type === 'status' && (event.status === 'stopped' || event.status === 'error'))
+    if (event.type === 'status' && (event.status === 'stopped' || event.status === 'error')) {
       this.hubStarter.onTurnEnded(event.threadId)
+      // A first turn that never finished names no chat, now or later.
+      this.chatTitler.onFirstTurnLost(event.threadId)
+    }
     // A session that stops running may free a run slot a limited child waits for.
     if (event.type === 'status' && statusChanged && event.status !== 'running') this.limitResumer?.slotFreed()
     // A turn began: only a turn begun after the arm disarms an auto-resume.
@@ -4705,6 +4747,10 @@ export class ProviderRegistry implements PeerToolHost {
     if (event.type === 'turn.completed') {
       this.flushTurnMirror(event.threadId, true)
       void this.emitFileEdits(event.threadId, Date.now())
+      // After the mirror, so the title is written from a turn whose reply is
+      // stored. Claude can report an error just after a turn end, and Stop
+      // ends one too, so the titler waits a moment for that to arrive.
+      this.chatTitler.onTurnEnded(event.threadId)
     }
 
     // Provider-agnostic worktree-drift detection: all three adapters emit
@@ -6520,6 +6566,9 @@ export class ProviderRegistry implements PeerToolHost {
 
   async stopAll(): Promise<void> {
     this.stoppingAll = true
+    // A title is a nicety and the database is about to close: nothing waiting
+    // starts, so no late write fails against a closed database.
+    this.chatTitler.stop()
     for (const { span } of this.switchFirstEventSpans.values()) span.end({ outcome: 'shutdown' })
     this.switchFirstEventSpans.clear()
     for (const span of this.firstEventSpans.values()) span.end({ outcome: 'shutdown' })

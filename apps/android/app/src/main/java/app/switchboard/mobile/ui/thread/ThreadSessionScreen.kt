@@ -36,6 +36,8 @@ fun ThreadSessionScreen(
     coordinator: ThreadSessionCoordinator,
     threadId: String,
     title: String,
+    /** A model is writing this chat's title: the header shows what it has, dimmed. */
+    titlePending: Boolean = false,
     backendLabel: String,
     onBack: () -> Unit,
     modifier: Modifier = Modifier,
@@ -72,6 +74,7 @@ fun ThreadSessionScreen(
     ThreadScreen(
         threadId = threadId,
         title = title,
+        titlePending = titlePending,
         backendLabel = backendLabel,
         loadState = session.load.toUiLoadState(),
         onRetry = coordinator::refresh,

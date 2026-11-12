@@ -1081,6 +1081,12 @@ html, body, #root {
   white-space: nowrap;
 }
 
+/* A model is writing this chat's title. The row shows the title it has, faded,
+   so a name that is about to change does not read as the final one. */
+.sidebar-recent-title.title-pending {
+  opacity: 0.55;
+}
+
 /* The agent's mark in a chat row (ui/agent-mark): muted until the row is the
    chat on screen, which gives it the text colour. */
 .sidebar-row-mark {

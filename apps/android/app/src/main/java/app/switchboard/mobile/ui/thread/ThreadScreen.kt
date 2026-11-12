@@ -210,6 +210,8 @@ import java.util.Locale
 fun ThreadScreen(
     threadId: String,
     title: String,
+    /** A model is writing this chat's title: the header shows what it has, dimmed. */
+    titlePending: Boolean = false,
     backendLabel: String,
     loadState: ThreadLoadState,
     onRetry: () -> Unit,
@@ -371,6 +373,7 @@ fun ThreadScreen(
 
     SwitchboardScaffold(
         title = title,
+        titleDimmed = titlePending,
         // A chat title is a sentence, and one line cut it after about 20 characters.
         titleMaxLines = 2,
         subtitle = metadata?.let(ThreadChromePolicy::subtitle) ?: backendLabel,

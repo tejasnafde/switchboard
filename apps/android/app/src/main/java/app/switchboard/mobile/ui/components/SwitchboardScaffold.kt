@@ -18,6 +18,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
@@ -34,6 +35,8 @@ fun SwitchboardScaffold(
     title: String,
     modifier: Modifier = Modifier,
     subtitle: String? = null,
+    /** The title is about to change (a model is writing it), so it is shown faded. */
+    titleDimmed: Boolean = false,
     /** Two lines for a screen whose title is a chat title, which is a sentence. */
     titleMaxLines: Int = 1,
     /** Makes the title block a button, for example to show the thread's usage. */
@@ -65,7 +68,9 @@ fun SwitchboardScaffold(
                     ) {
                         Text(
                             text = title,
-                            modifier = Modifier.semantics { heading() },
+                            modifier = Modifier
+                                .semantics { heading() }
+                                .alpha(if (titleDimmed) DIMMED_TITLE_ALPHA else 1f),
                             maxLines = titleMaxLines,
                             overflow = TextOverflow.Ellipsis,
                             style = if (titleMaxLines > 1) {
@@ -116,6 +121,9 @@ fun SwitchboardTopBarAction(
         content = content,
     )
 }
+
+/** The same fade the desktop sidebar gives a title a model is still writing. */
+private const val DIMMED_TITLE_ALPHA = 0.55f
 
 /** Room for a two-line title and its subtitle: 64 dp plus a line, and more when the user's text is larger. */
 @Composable

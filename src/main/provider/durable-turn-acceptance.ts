@@ -122,16 +122,20 @@ export class AtomicUserTurnSubmission {
   private readonly store: SqliteTurnAcceptanceStore
   private readonly publish: (event: RuntimeUserMessageEvent) => void
   private readonly now: () => number
+  private readonly onChatSeeded: ((chatId: string) => void) | undefined
   private readonly activeDispatches = new Set<string>()
 
   constructor(options: {
     store: SqliteTurnAcceptanceStore
     publish: (event: RuntimeUserMessageEvent) => void
     now?: () => number
+    /** This turn gave the chat its seed title, so this turn is the chat's first. */
+    onChatSeeded?: (chatId: string) => void
   }) {
     this.store = options.store
     this.publish = options.publish
     this.now = options.now ?? Date.now
+    this.onChatSeeded = options.onChatSeeded
   }
 
   async submit(input: UserTurnSubmissionV1, context: AtomicUserTurnContext): Promise<UserTurnSubmissionResult> {
@@ -359,6 +363,9 @@ export class AtomicUserTurnSubmission {
     } catch (err) {
       log.warn(`snooze cleanup after the commit of ${key.threadId} failed`, err)
     }
+    // Only a turn that WROTE the seed: a replay reads the chat's title back
+    // out, whatever named it, so it is no evidence of a first turn.
+    if (completion.conversationTitle) this.onChatSeeded?.(key.threadId)
     const canonicalRow = this.store.readCanonicalUserTurn(key)
     if (!canonicalRow) {
       notifyCommit(dispatched, true)

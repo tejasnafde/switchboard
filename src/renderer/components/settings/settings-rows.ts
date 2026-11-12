@@ -25,6 +25,12 @@ import { HUB_RECONNECT_ON_LAUNCH_SETTING, HUB_REMOTE_CHILDREN_ENABLED } from '@s
 import { labsFlag, type LabsFlagId } from '@shared/labs'
 import { KEEP_FILE_DIFFS_DEFAULT } from '@shared/file-diff-storage'
 import {
+  DEFAULT_TITLE_CLAUDE_MODEL,
+  DEFAULT_TITLE_CODEX_MODEL,
+  TITLE_MODEL_AUTO,
+  TITLE_MODEL_CHOICES,
+} from '@shared/chat-titles'
+import {
   BRIDGE_CHATS_AT_ONCE_CHOICES,
   BRIDGE_CHATS_AT_ONCE_DEFAULT,
   BRIDGE_CHATS_AT_ONCE_SETTING,
@@ -256,6 +262,30 @@ const ROWS = {
       value,
       label: formatPeerLinkDuration(parsePeerLinkDuration(value)!),
     })),
+  },
+  generateTitles: {
+    id: 'chat.generateTitles',
+    page: 'chat',
+    section: 'Defaults for new chats',
+    label: 'Generate chat titles',
+    description:
+      'After the first turn of a new chat, a small model writes a short title from that turn. Off keeps the first words of your message, which is what the chat is called until then. Renaming a chat always wins, and an existing chat is never renamed.',
+    defaultValue: 'true',
+  },
+  titleModel: {
+    id: 'chat.titleModel',
+    page: 'chat',
+    section: 'Defaults for new chats',
+    label: 'Model that writes titles',
+    description:
+      'Automatic uses Claude Haiku on the account with the most room left in its 5-hour window, and a cheap Codex model when no Claude account has room. A chat keeps the first words of your message when none of them answers.',
+    defaultValue: TITLE_MODEL_AUTO,
+    defaultLabel: 'Automatic',
+    options: [
+      { value: TITLE_MODEL_AUTO, label: 'Automatic' },
+      { value: DEFAULT_TITLE_CLAUDE_MODEL, label: 'Claude Haiku 5.5' },
+      { value: DEFAULT_TITLE_CODEX_MODEL, label: 'GPT-6-Luna' },
+    ] satisfies Array<{ value: (typeof TITLE_MODEL_CHOICES)[number]; label: string }>,
   },
   envMode: {
     id: 'chat.envMode',

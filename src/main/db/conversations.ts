@@ -8,6 +8,7 @@ import { commitConversationProfileSwitch } from './conversation-profile-commit'
 import { SqliteConversationForkStore } from './conversation-fork'
 import type { ForkLineageMetadata } from '@shared/conversation-fork'
 import { agentLabel, type AgentProvider, type AgentType } from '@shared/types'
+import { isTitleSource, type TitleSource } from '@shared/chat-titles'
 import { MARKED_WAKE_REASONS, type SnoozeState, type WakeReason } from '@shared/chat-snooze'
 import { AGENT_SWITCH_MARKER_PREFIX } from '@shared/rotation-marker'
 import { nextPendingHandoffFrom } from '@shared/handoff'
@@ -215,12 +216,85 @@ export function updateConversationSessionId(id: string, sessionId: string): void
   getDb().prepare('UPDATE conversations SET session_id = ?, updated_at = ? WHERE id = ?').run(sessionId, Date.now(), id)
 }
 
-/** Returns false when the title was already this, so callers can skip a broadcast. */
+/**
+ * A name a person or an agent asked for. Returns false when the title was
+ * already this, so callers can skip a broadcast.
+ *
+ * It always wins: the row becomes `user`, and the auto-title call that may be
+ * out for this chat is dropped by clearing its request id, so a result that
+ * lands after this rename cannot take the name back (`finishAutoTitle`).
+ */
 export function updateConversationTitle(id: string, title: string): boolean {
+  const rootId = resolveRootThreadId(id)
   const info = getDb()
-    .prepare('UPDATE conversations SET title = ?, updated_at = ? WHERE id = ? AND title IS NOT ?')
-    .run(title, Date.now(), resolveRootThreadId(id), title)
+    .prepare(`
+      UPDATE conversations
+         SET title = ?, title_source = 'user', title_request_id = NULL, updated_at = ?
+       WHERE id = ? AND (title IS NOT ? OR title_source IS NOT 'user' OR title_request_id IS NOT NULL)
+    `)
+    .run(title, Date.now(), rootId, title)
   return info.changes > 0
+}
+
+/** What a chat is called, where that name came from, and whether a call is out for it. */
+export interface ConversationTitleState {
+  title: string
+  source: TitleSource
+  /** The auto-title call that is out, or null. */
+  requestId: string | null
+}
+
+export function getConversationTitleState(id: string): ConversationTitleState | null {
+  const row = getDb()
+    .prepare('SELECT title, title_source, title_request_id FROM conversations WHERE id = ?')
+    .get(resolveRootThreadId(id)) as
+    | { title: string; title_source: string | null; title_request_id: string | null }
+    | undefined
+  if (!row) return null
+  return {
+    title: row.title,
+    source: isTitleSource(row.title_source) ? row.title_source : 'seed',
+    requestId: row.title_request_id,
+  }
+}
+
+/**
+ * Claim the chat for one auto-title call. Returns false when the chat is not
+ * waiting for a name: a person or an agent has named it, a call already named
+ * it, or another call is out for it.
+ */
+export function beginAutoTitle(id: string, requestId: string): boolean {
+  const info = getDb()
+    .prepare(`
+      UPDATE conversations
+         SET title_request_id = ?
+       WHERE id = ? AND title_source = 'seed' AND title_request_id IS NULL
+    `)
+    .run(requestId, resolveRootThreadId(id))
+  return info.changes > 0
+}
+
+/**
+ * Write the title that call came back with. Returns false when the claim no
+ * longer stands: a rename cleared the request id, so this result is late and
+ * the name the user asked for keeps the chat.
+ */
+export function finishAutoTitle(id: string, requestId: string, title: string): boolean {
+  const info = getDb()
+    .prepare(`
+      UPDATE conversations
+         SET title = ?, title_source = 'auto', title_request_id = NULL, updated_at = ?
+       WHERE id = ? AND title_request_id = ? AND title_source = 'seed'
+    `)
+    .run(title, Date.now(), resolveRootThreadId(id), requestId)
+  return info.changes > 0
+}
+
+/** Give up the claim without writing a title, so the chat keeps its seed. */
+export function cancelAutoTitle(id: string, requestId: string): void {
+  getDb()
+    .prepare('UPDATE conversations SET title_request_id = NULL WHERE id = ? AND title_request_id = ?')
+    .run(resolveRootThreadId(id), requestId)
 }
 
 /**
@@ -323,6 +397,10 @@ export interface ConversationRow {
   agent_type: string
   session_id: string | null
   title: string
+  /** Where `title` came from (`src/shared/chat-titles.ts`). */
+  title_source?: string | null
+  /** The auto-title call that is out for this chat, else null. */
+  title_request_id?: string | null
   created_at: number
   updated_at: number
   archived: number

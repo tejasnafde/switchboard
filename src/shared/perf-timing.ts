@@ -19,6 +19,8 @@ export const PERF_THRESHOLDS = {
   'db.migrate-slow': 1000,
   // Fires are rare (one per usage limit), so every one is logged: counts, outcomes, probe time.
   'limit-resume.fire': 0,
+  // One per new chat, and it names a model call: every one is logged with its outcome.
+  'chat.title': 0,
   // Child chats: every batch, child start, child turn end and 30 s resource sample is logged.
   'hub.batch': 0,
   'hub.start-child': 0,
