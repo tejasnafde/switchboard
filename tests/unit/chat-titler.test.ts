@@ -134,6 +134,17 @@ describe('a chat seeded this run', () => {
   })
 })
 
+describe('a first turn that ends before its seed commits', () => {
+  it('is still named once the seed arrives', async () => {
+    const { titler: t } = titler()
+    t.onTurnEnded(CHAT)
+    t.onChatSeeded(CHAT)
+    await settle()
+
+    expect(getConversationTitleState(CHAT)).toMatchObject({ title: 'Fix the sync jitter', source: 'auto' })
+  })
+})
+
 describe('a first turn that never finished', () => {
   it('names nothing, then or at any later turn', async () => {
     const runners = vi.fn(async () => [runner('Fix the sync jitter')])
