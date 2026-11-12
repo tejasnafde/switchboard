@@ -755,11 +755,11 @@ export function deleteProviderInstance(id: string): boolean {
  * kind. Used by adapters to discover where a session JSONL lives across
  * profiles when the in-memory rotation tracker is cold (post-restart).
  */
-export function listOauthDirsForAgent(agentType: AgentType): string[] {
+export function listOauthDirsForAgent(agentType: AgentType, opts?: { includeDisabled?: boolean }): string[] {
   const rows = getDb()
     .prepare(
       `SELECT oauth_dir FROM provider_instances
-      WHERE agent_type = ? AND enabled = 1 AND oauth_dir IS NOT NULL AND oauth_dir != ''`,
+      WHERE agent_type = ?${opts?.includeDisabled ? '' : ' AND enabled = 1'} AND oauth_dir IS NOT NULL AND oauth_dir != ''`,
     )
     .all(agentType) as Array<{ oauth_dir: string | null }>
   const dirs = rows.map((r) => expandTilde(r.oauth_dir)).filter((d): d is string => !!d)
