@@ -13,7 +13,8 @@
  * - Each line's text is the stored text, byte for byte, so a later load
  *   pairs the line with its row instead of showing the turn twice.
  * - Every `tool_use` is followed at once by its `tool_result`, so the pairs
- *   the API requires cannot come apart. Images are left out: base64 in a
+ *   the API requires cannot come apart. A subagent's own steps are left
+ *   out: its Agent call's result already holds them. Images are left out: base64 in a
  *   transcript is megabytes, and the row that holds them still shows them.
  */
 import { randomUUID } from 'crypto'
@@ -117,8 +118,11 @@ export function buildClaudeTranscript(
       push(lineUuid(message.id), { type: 'user', message: { role: 'user', content: message.content }, timestamp })
       continue
     }
-    if (!started) continue
-    const calls = message.toolCalls ?? []
+    // A subagent's own text and calls ran inside its Agent call, whose
+    // result already carries what it found; as parent lines they would be
+    // calls the parent never made.
+    if (!started || message.parentToolCallId) continue
+    const calls = (message.toolCalls ?? []).filter((call) => !call.parentToolCallId)
     const content: Array<Record<string, unknown>> = []
     if (message.content) content.push({ type: 'text', text: message.content })
     for (const call of calls) {
@@ -168,7 +172,7 @@ export function writeClaudeTranscript(opts: {
   try {
     mkdirSync(dirname(path), { recursive: true })
     // `wx` is the whole guard against overwriting a transcript that exists.
-    writeFileSync(path, content, { flag: 'wx' })
+    writeFileSync(path, content, { flag: 'wx', mode: 0o600 })
     log.info(`rebuilt transcript ${path} (${content.length} bytes)`)
     return true
   } catch (err) {

@@ -6,7 +6,7 @@
  * transcript that exists.
  */
 import { describe, expect, it, beforeEach, afterEach } from 'vitest'
-import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { dirname, join } from 'path'
 import type { ChatMessage } from '../../src/shared/types'
@@ -148,6 +148,35 @@ describe('buildClaudeTranscript', () => {
     expect(anchored.keptVisibleCount).toBe(2)
   })
 
+  it("leaves out a subagent's own steps, which the parent never ran", () => {
+    const withSubagent: ChatMessage[] = [
+      { id: 'row-u', role: 'user', content: 'research it', timestamp: T0 },
+      {
+        id: 'row-a',
+        role: 'assistant',
+        content: 'Delegating.',
+        timestamp: T0 + 1_000,
+        toolCalls: [
+          { id: 'toolu_agent', name: 'Agent', input: '{}', output: 'found it' },
+          { id: 'toolu_sub', name: 'Grep', input: '{}', output: 'x', parentToolCallId: 'toolu_agent' },
+        ],
+      },
+      {
+        id: 'row-sub',
+        role: 'assistant',
+        content: 'subagent text',
+        parentToolCallId: 'toolu_agent',
+        timestamp: T0 + 2_000,
+      },
+    ]
+    const parsed = lines(buildClaudeTranscript(withSubagent, { sessionId: SESSION, cwd: CWD }))
+    expect(parsed).toHaveLength(3)
+    expect(parsed[1].message.content.map((block: { id?: string }) => block.id).filter(Boolean)).toEqual(['toolu_agent'])
+    expect(parsed[2].message.content.map((block: { tool_use_id: string }) => block.tool_use_id)).toEqual([
+      'toolu_agent',
+    ])
+  })
+
   it('writes nothing for a history with no replayable turn', () => {
     expect(buildClaudeTranscript([history[3]], { sessionId: SESSION, cwd: CWD })).toBe('')
   })
@@ -168,6 +197,7 @@ describe('writeClaudeTranscript', () => {
     expect(writeClaudeTranscript({ messages: history, sessionId: SESSION, cwd: CWD, dir })).toBe(true)
     const path = claudeSessionResumePath(dir, SESSION, CWD)
     expect(lines(readFileSync(path, 'utf8'))).toHaveLength(5)
+    if (process.platform !== 'win32') expect(statSync(path).mode & 0o777).toBe(0o600)
   })
 
   it('never overwrites a transcript that exists', () => {

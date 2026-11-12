@@ -11,6 +11,11 @@ import { resolvedCredentialHome } from '../../src/main/provider/credential-home'
 
 const EXPIRED = '11111111-2222-4333-8444-555555555555'
 const segmentLookups: string[] = []
+const SIBLING = '22222222-2222-4333-8444-555555555555'
+/** `<dir>:<session id>` pairs that hold a transcript copy. */
+const copies = new Set<string>()
+const family: string[] = []
+const disabledDirs: string[] = []
 
 type Pushed = { message: { content: unknown } }
 const reads: Pushed[] = []
@@ -44,7 +49,7 @@ vi.mock('../../src/main/provider/managed-bin', async (importOriginal) => {
 
 vi.mock('../../src/main/db/database', () => ({
   recordThreadSession: vi.fn(),
-  listSessionIdsForThread: () => [],
+  listSessionIdsForThread: () => family,
   resolveResumeSegment: (_id: string, provider: string) => {
     segmentLookups.push(provider)
     // An id this chat holds for another agent must never get a Claude
@@ -55,14 +60,18 @@ vi.mock('../../src/main/db/database', () => ({
 }))
 
 // No account dirs beyond the mocked candidates, and no DB to read them from.
-vi.mock('../../src/main/db/provider-instances', () => ({ listOauthDirsForAgent: () => [] }))
+vi.mock('../../src/main/db/provider-instances', () => ({
+  listOauthDirsForAgent: (_agent: string, opts?: { includeDisabled?: boolean }) =>
+    opts?.includeDisabled ? disabledDirs : [],
+}))
 
 // No transcript anywhere: exactly what an expired session leaves behind.
 vi.mock('../../src/main/provider/claude-session-migrate', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/main/provider/claude-session-migrate')>()
   return {
     ...actual,
-    listClaudeSessionCopies: () => [],
+    listClaudeSessionCopies: (dir: string, id: string) =>
+      copies.has(`${dir}:${id}`) ? [{ path: `${dir}/${id}.jsonl`, mtimeMs: 0, size: 1 }] : [],
     claudeCandidateDirs: () => ['/tmp/does-not-exist'],
     ensureClaudeSessionResumable: () => ({ ok: true, copied: false }),
   }
@@ -102,6 +111,9 @@ beforeEach(() => {
   reads.length = 0
   resumeIds.length = 0
   segmentLookups.length = 0
+  copies.clear()
+  family.length = 0
+  disabledDirs.length = 0
 })
 
 afterEach(() => {
@@ -169,5 +181,25 @@ describe('an expired Claude transcript', () => {
     })
     expect(resumeIds).toEqual([undefined])
     expect(noticeTexts(events)).toHaveLength(1)
+  })
+
+  it('rebuilds the committed session rather than resume an older sibling', async () => {
+    family.push(SIBLING)
+    copies.add(`/tmp/does-not-exist:${SIBLING}`)
+    const rebuildTranscript = vi.fn(async () => true)
+    await startAndSend({ rebuildTranscript })
+    expect(rebuildTranscript).toHaveBeenCalledTimes(1)
+    expect(resumeIds).toEqual([EXPIRED])
+  })
+
+  it('carries the visible conversation when the transcript sits under a disabled account', async () => {
+    disabledDirs.push('/tmp/disabled-account')
+    copies.add(`/tmp/disabled-account:${EXPIRED}`)
+    const rebuildTranscript = vi.fn(async () => true)
+    const { events } = await startAndSend({ rebuildTranscript, portableHistory: async () => 'Conversation so far:' })
+    expect(rebuildTranscript).not.toHaveBeenCalled()
+    expect(resumeIds).toEqual([undefined])
+    expect(sentText(reads[0])).toContain('Conversation so far:')
+    expect(noticeTexts(events)).toEqual([])
   })
 })

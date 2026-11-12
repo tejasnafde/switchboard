@@ -31,7 +31,7 @@ import { attachedPdfBlocks } from '../../attachments'
 import type { ModelOption, ReasoningEffort } from '@shared/models'
 import { claudeQueryEffort } from '@shared/effort'
 import { claudeModelOptions } from '../claude-models'
-import { accessSync, constants, existsSync } from 'fs'
+import { accessSync, constants, existsSync, readdirSync } from 'fs'
 import { homedir } from 'os'
 import { join, sep } from 'path'
 import { promisify } from 'util'
@@ -119,9 +119,10 @@ export function resolveResumePlacement(
 }
 
 /**
- * The Claude session this chat is committed to, when the CLI has deleted its
- * transcript (`cleanupPeriodDays`, 30 by default) and Switchboard's own rows
- * are the only copy left. Undefined when there is nothing to recover.
+ * The Claude session this chat is committed to, and whether its transcript is
+ * gone: the CLI deletes a session JSONL after `cleanupPeriodDays` (30 by
+ * default), and Switchboard's own rows are then the only copy left.
+ * Undefined when the chat holds no Claude session id.
  *
  * Only the typed `claude-code` segment: an id the chat holds for another agent
  * must never have a Claude transcript written under it.
@@ -132,21 +133,41 @@ export function resolveResumePlacement(
  * there would put a second file under the same session id, and
  * `ensureClaudeSessionResumable` ranks copies by size, so the chat could flip
  * between the real lineage and the rebuilt one once the account is on again.
- * Every known dir is checked here, disabled accounts included.
+ * Every known dir is checked here, disabled accounts included, plus `home`
+ * (the credential home the query runs under, which for an env-overlay
+ * account is in no `oauth_dir` column). A dir that cannot be read is not
+ * proof of absence: `expired` is then false and nothing is rebuilt.
  */
-export function expiredClaudeSessionId(threadId: string): string | undefined {
+export function committedClaudeSession(threadId: string, home?: string): { id: string; expired: boolean } | undefined {
   try {
-    const typedId = resolveResumeSegment(resolveRootThreadId(threadId), 'claude-code')?.provider_session_id
-    if (!typedId || !UUID_RE.test(typedId)) return undefined
-    const dirs = new Set([...claudeCandidateDirs(), ...listOauthDirsForAgent('claude-code', { includeDisabled: true })])
+    const id = resolveResumeSegment(resolveRootThreadId(threadId), 'claude-code')?.provider_session_id
+    if (!id || !UUID_RE.test(id)) return undefined
+    const dirs = new Set([
+      ...claudeCandidateDirs(),
+      ...listOauthDirsForAgent('claude-code', { includeDisabled: true }),
+      ...(home ? [home] : []),
+    ])
     for (const dir of dirs) {
-      if (listClaudeSessionCopies(dir, typedId).length > 0) return undefined
+      if (!projectsScannable(dir) || listClaudeSessionCopies(dir, id).length > 0) return { id, expired: false }
     }
-    return typedId
+    return { id, expired: true }
   } catch (err) {
-    log.debug('expiredClaudeSessionId failed - DB might not be ready yet', err)
+    log.debug('committedClaudeSession failed - DB might not be ready yet', err)
   }
   return undefined
+}
+
+/** False when `dir/projects` exists but cannot be listed (EACCES, EPERM): a copy may hide there. */
+function projectsScannable(dir: string): boolean {
+  try {
+    readdirSync(join(dir, 'projects'))
+    return true
+  } catch (err) {
+    const code = (err as { code?: string }).code
+    if (code === 'ENOENT') return true
+    log.warn(`cannot scan ${dir}/projects: ${code ?? String(err)}`)
+    return false
+  }
 }
 
 /**
@@ -822,13 +843,16 @@ export class ClaudeAdapter implements ProviderAdapter {
     threadId: string,
     active: ActiveSession,
     message: SDKUserMessage | undefined,
-  ): Promise<void> {
-    if (!message || !active.portableHistory) return
+  ): Promise<boolean> {
+    if (!active.portableHistory) return true
+    if (!message) return false
     try {
       const preamble = await active.portableHistory()
       if (preamble) prefixUserMessage(message, preamble)
+      return true
     } catch (err) {
       log.warn(`could not load the visible conversation for ${threadId}; the new session starts without it`, err)
+      return false
     }
   }
 
@@ -860,14 +884,19 @@ export class ClaudeAdapter implements ProviderAdapter {
     // instance's oauth_dir, else a CLAUDE_CONFIG_DIR in its own env overlay,
     // else `~/.claude`. `resolvedOauthDir` alone misses the overlay case.
     const claudeHome = resolvedCredentialHome('claude-code', opts.resolvedOauthDir, opts.resolvedEnv)
-    const expiredId = resumeId ? undefined : expiredClaudeSessionId(opts.threadId)
+    // Checked even when `resumeId` found a sibling: that sibling is an older
+    // session of the family, and the committed one's rows are newer.
+    const committed = committedClaudeSession(opts.threadId, claudeHome)
+    const expiredId = committed?.expired ? committed.id : undefined
     let expiredTranscriptNotice: string | undefined
     if (expiredId) {
       const rebuilt = await rebuildExpiredTranscript(opts, expiredId, claudeHome)
       if (rebuilt) resumeId = expiredId
-      expiredTranscriptNotice = rebuilt
-        ? "(The agent's own transcript had expired; Switchboard rebuilt it from its history.)"
-        : "(The agent's own transcript had expired; this chat continues in a new session with its history as context.)"
+      if (rebuilt || !resumeId) {
+        expiredTranscriptNotice = rebuilt
+          ? "(The agent's own transcript had expired; Switchboard rebuilt it from its history.)"
+          : "(The agent's own transcript had expired; this chat continues in a new session with its history as context.)"
+      }
       log.info(`expired transcript for ${opts.threadId} session=${expiredId} rebuilt=${rebuilt}`)
     }
 
@@ -931,7 +960,9 @@ export class ClaudeAdapter implements ProviderAdapter {
       resumeAlternateIoErrorStreak: 0,
       portableHistory: opts.portableHistory,
       resumedNative: Boolean(resumeId),
-      ...(expiredId && !resumeId ? { needsVisibleHistory: true } : {}),
+      // Also when the committed transcript exists but is out of reach (a
+      // disabled account, an unreadable dir): the new session still needs it.
+      ...(committed && !resumeId ? { needsVisibleHistory: true } : {}),
       ...(expiredTranscriptNotice ? { expiredTranscriptNotice } : {}),
     }
 
@@ -1299,9 +1330,10 @@ export class ClaudeAdapter implements ProviderAdapter {
       })
     }
     if (active.needsVisibleHistory) {
-      active.needsVisibleHistory = false
-      await this.handOverVisibleHistory(threadId, active, active.prompt.pendingMessages()[0])
+      // Cleared only once handed over, so a failed read retries on the next query.
+      const handedOver = await this.handOverVisibleHistory(threadId, active, active.prompt.pendingMessages()[0])
       if (this.sessions.get(threadId) !== active) return
+      if (handedOver) active.needsVisibleHistory = false
     }
 
     // Auth preflight - see probeClaudeLogin. Spawning against a logged-out
