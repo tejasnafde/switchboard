@@ -90,7 +90,7 @@ jobs:
           name: ui-screenshots
           path: ui-shots/**
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 3
 
       - name: Upload unit test reports
         if: failure()
@@ -101,7 +101,7 @@ jobs:
             apps/android/app/build/reports/tests/testDebugUnitTest/**
             apps/android/app/build/test-results/testDebugUnitTest/**
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 3
 
       - name: Locate Android build tools
         run: |
@@ -195,4 +195,4 @@ jobs:
             apps/android/app/build/reports/androidTests/connected/**
             apps/android/app/build/outputs/androidTest-results/connected/**
           if-no-files-found: ignore
-          retention-days: 14
+          retention-days: 3
