@@ -3945,6 +3945,8 @@ export class ProviderRegistry implements PeerToolHost {
     }
     const live = this.hasOutstandingTurn(threadId) || this.sessionStatus.get(threadId) === 'running'
     this.limitResumer?.disarm(threadId, 'stop')
+    // A stopped first turn names no chat; its end can arrive before the stopped status.
+    this.chatTitler.onFirstTurnLost(threadId)
     if (live) this.steerBlocked.add(threadId)
     await adapter.interruptTurn(threadId)
     return { live }

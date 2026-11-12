@@ -139,6 +139,17 @@ describe('a chat seeded this run', () => {
   })
 })
 
+describe('a first turn that ends before its seed commits', () => {
+  it('is still named once the seed arrives', async () => {
+    const { titler: t } = titler()
+    t.onTurnEnded(CHAT)
+    t.onChatSeeded(CHAT)
+    await settle()
+
+    expect(getConversationTitleState(CHAT)).toMatchObject({ title: 'Fix the sync jitter', source: 'auto' })
+  })
+})
+
 describe('a first turn that never finished', () => {
   it('names nothing, then or at any later turn', async () => {
     const runners = vi.fn(async () => [runner('Fix the sync jitter')])
@@ -178,6 +189,55 @@ describe('the app closing', () => {
     await settle()
 
     expect(runners).not.toHaveBeenCalled()
+  })
+})
+
+function heldRunner(): { runner: TitleRunner; release: () => void } {
+  let release = (): void => undefined
+  const held = new Promise<void>((resolve) => {
+    release = resolve
+  })
+  return {
+    runner: {
+      label: 'slow',
+      run: async () => {
+        await held
+        return 'Fix the sync jitter'
+      },
+    },
+    release: () => release(),
+  }
+}
+
+describe('a call already out', () => {
+  it('writes nothing and tells nobody once the app is closing', async () => {
+    const slow = heldRunner()
+    const { titler: t, broadcasts } = titler({ runners: async () => [slow.runner] })
+    t.onChatSeeded(CHAT)
+    t.onTurnEnded(CHAT)
+    await settle()
+    const before = broadcasts.length
+
+    t.stop()
+    slow.release()
+    await settle()
+
+    expect(getConversationTitleState(CHAT)?.source).toBe('seed')
+    expect(broadcasts).toHaveLength(before)
+  })
+
+  it('is dropped when the first turn is lost, for example by Stop', async () => {
+    const slow = heldRunner()
+    const { titler: t } = titler({ runners: async () => [slow.runner] })
+    t.onChatSeeded(CHAT)
+    t.onTurnEnded(CHAT)
+    await settle()
+
+    t.onFirstTurnLost(CHAT)
+    slow.release()
+    await settle()
+
+    expect(getConversationTitleState(CHAT)).toMatchObject({ source: 'seed', requestId: null })
   })
 })
 
@@ -270,6 +330,19 @@ describe('a title the user asks for again', () => {
     await settle()
 
     expect(await t.regenerate(CHAT)).toMatch(/already being written/)
+  })
+
+  it('is not dropped by a Stop on the chat', async () => {
+    const slow = heldRunner()
+    const { titler: t } = titler({ runners: async () => [slow.runner] })
+    expect(await t.regenerate(CHAT)).toBeNull()
+    await settle()
+
+    t.onFirstTurnLost(CHAT)
+    slow.release()
+    await settle()
+
+    expect(getConversationTitleState(CHAT)?.title).toBe('Fix the sync jitter')
   })
 
   it('refuses a chat with nothing in it', async () => {
