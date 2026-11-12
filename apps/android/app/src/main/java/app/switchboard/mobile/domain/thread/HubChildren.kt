@@ -290,8 +290,23 @@ object HubChildren {
     fun stopTarget(child: HubChildView): String? = child.liveId ?: child.remote?.let { child.chat.id }
 
     /**
+     * The children line of a parent row: "3 children · 1 needs you · 2 working",
+     * or null without open children. Port of `hubChildrenSummary` in
+     * src/shared/hub.ts; Home and the project chat list both read it.
+     */
+    fun summary(total: Int, needsYou: Int, failed: Int, working: Int): String? {
+        if (total <= 0) return null
+        return listOfNotNull(
+            if (total == 1) "1 child" else "$total children",
+            needsYou.takeIf { it > 0 }?.let { "$it needs you" },
+            failed.takeIf { it > 0 }?.let { "$it failed" },
+            working.takeIf { it > 0 }?.let { "$it working" },
+        ).joinToString(" · ")
+    }
+
+    /**
      * The chat list's rule: a row whose hub parent is another row of the same
-     * list is left out; a child whose parent is absent stays.
+     * list is reached through that parent; a child whose parent is absent stays.
      */
     fun <T> topLevel(rows: List<T>, id: (T) -> String, parentId: (T) -> String?): List<T> =
         nest(rows, id, parentId).map { it.first }

@@ -521,6 +521,7 @@ export function reduceProviderEvent(event: RuntimeEvent, ctx: ProviderEventConte
         newContent: event.newContent,
         status: 'pending' as const,
         ...(event.noRevert ? { noRevert: event.noRevert } : {}),
+        ...(event.diffOmitted ? { diffOmitted: event.diffOmitted } : {}),
       }
       if (existing) {
         updateMessage(tid, id, { fileDiff })

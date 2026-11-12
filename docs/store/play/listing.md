@@ -109,6 +109,14 @@ the long side is at most twice the short side (2400 / 1080 = 2.22 fails), and
   ./gradlew --stop
   ```
 
+  Native Android CI renders them on every run too, under `store/` in the
+  `ui-screenshots` artifact, for a machine that cannot run Gradle:
+
+  ```sh
+  gh run download <run-id> -n ui-screenshots -D /tmp/shots
+  cp /tmp/shots/store/02-chats.png docs/store/play/02-chats.png
+  ```
+
   Then run `source/render.py` again: it flattens the screenshots to 24-bit
   PNG, which Play requires.
 

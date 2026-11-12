@@ -24,6 +24,12 @@ export const compactingNoticeId = (now: number) => `${COMPACTING_NOTICE_ID_PREFI
 /** The `content` event of that notice: Switchboard's text, not the agent's. */
 export const isCompactingNotice = (messageId: string) => messageId.startsWith(COMPACTING_NOTICE_ID_PREFIX)
 
+/**
+ * The "Compacting context window..." line shown while the CLI compacts. It is
+ * Switchboard's text too (`sys_`), so it never counts as the agent's output.
+ */
+export const compactingStatusId = (now: number) => `sys_compacting_${now}`
+
 export const PROMPT_TOO_LONG_MESSAGE =
   "This conversation no longer fits the model's context window, and compacting it did not help. " +
   'Start a new chat, or pick a model with a larger context window.'

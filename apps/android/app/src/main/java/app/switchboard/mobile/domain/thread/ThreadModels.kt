@@ -183,6 +183,8 @@ sealed interface ThreadEventPayload {
         val changeKind: String,
         val oldContent: String,
         val newContent: String,
+        /** Set when "Keep file diffs" was off: the contents are empty and these are the counts. */
+        val diffOmitted: FileDiffOmission? = null,
     ) : ThreadEventPayload
     data class WorktreeDrift(val worktreePath: String, val branch: String) : ThreadEventPayload
     data class SpendBlocked(
@@ -334,6 +336,8 @@ sealed interface FeedItem {
         val changeKind: String,
         val oldContent: String,
         val newContent: String,
+        /** Set when "Keep file diffs" was off: the contents are empty and these are the counts. */
+        val diffOmitted: FileDiffOmission? = null,
     ) : FeedItem
     data class Drift(override val id: String, val worktreePath: String, val branch: String) : FeedItem
     data class SpendBlocked(

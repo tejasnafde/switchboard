@@ -11,6 +11,8 @@
  */
 import { useMemo, useState } from 'react'
 import type { FileDiffAttachment } from '@shared/types'
+import type { FileDiffOmission } from '@shared/provider-events'
+import { FILE_DIFF_OMITTED_NOTICE, fileDiffOmittedCounts } from '@shared/file-diff-storage'
 import { createRendererLogger } from '../../logger'
 import { buildFileDiff, hunkRows, applyHunkDecision, resolvedContent } from './file-diff-resolve'
 import { fileDiffNoRevertMessage } from '@shared/file-diff-revert'
@@ -35,7 +37,63 @@ const KIND_LABEL: Record<FileDiffAttachment['changeKind'], string> = {
   delete: 'deleted',
 }
 
-export function FileDiffCard({ fileDiff, onResolve }: Props): React.ReactElement {
+/**
+ * A card the user can review, or, when "Keep file diffs" was off at the time
+ * of the edit, the counted card that says why there is nothing to review.
+ */
+export function FileDiffCard(props: Props): React.ReactElement {
+  const omitted = props.fileDiff.diffOmitted
+  return omitted ? (
+    <OmittedFileDiffCard fileDiff={props.fileDiff} omission={omitted} />
+  ) : (
+    <FullFileDiffCard {...props} />
+  )
+}
+
+/** Path, change kind and line counts: all that was kept of this edit. */
+function OmittedFileDiffCard({
+  fileDiff,
+  omission,
+}: {
+  fileDiff: FileDiffAttachment
+  omission: FileDiffOmission
+}): React.ReactElement {
+  return (
+    <div
+      style={{
+        border: '1px solid var(--border)',
+        borderRadius: 8,
+        overflow: 'hidden',
+        fontSize: 12,
+        background: 'var(--bg-secondary)',
+      }}
+    >
+      <div
+        style={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 8,
+          padding: '6px 10px',
+          background: 'var(--bg-tertiary)',
+        }}
+      >
+        <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 600 }}>{fileDiff.relPath}</span>
+        <span style={{ opacity: 0.6 }}>{KIND_LABEL[fileDiff.changeKind]}</span>
+        <span style={{ flex: 1 }} />
+        <span style={{ color: 'var(--text-muted)', fontVariantNumeric: 'tabular-nums' }}>
+          {fileDiffOmittedCounts(omission)}
+        </span>
+      </div>
+      <div style={{ padding: '6px 10px', color: 'var(--text-muted)', fontSize: 11 }}>
+        {FILE_DIFF_OMITTED_NOTICE} Switchboard kept the path and the line counts of this edit, so there is no diff to
+        read and no revert.
+        {fileDiff.noRevert && fileDiff.noRevert !== 'unknown' && ` ${fileDiffNoRevertMessage(fileDiff.noRevert)}`}
+      </div>
+    </div>
+  )
+}
+
+function FullFileDiffCard({ fileDiff, onResolve }: Props): React.ReactElement {
   const { relPath, oldContent, newContent, changeKind, status, noRevert } = fileDiff
 
   // Build diff metadata once per (old,new). Guard against the degenerate

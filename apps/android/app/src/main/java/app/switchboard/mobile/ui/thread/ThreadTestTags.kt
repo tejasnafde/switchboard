@@ -27,6 +27,7 @@ object ThreadTestTags {
     const val LIMIT_RESUME_NOW = "thread-limit-resume-now"
     const val LIMIT_RESUME_CANCEL = "thread-limit-resume-cancel"
     const val HUB_ROW = "thread-hub-row"
+    const val HUB_PARENT_BAR = "thread-hub-parent-bar"
     const val HUB_CHIP = "thread-hub-chip"
     const val HUB_STOP_ALL = "thread-hub-stop-all"
     const val HUB_LIST = "thread-hub-list"

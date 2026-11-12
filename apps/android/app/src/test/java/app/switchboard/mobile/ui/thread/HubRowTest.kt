@@ -62,6 +62,39 @@ class HubRowTest {
     }
 
     @Test
+    fun aChildChatNamesItsParentAndOpensIt() {
+        val opened = mutableListOf<String>()
+        val childView = HubChatView(ref("c1", "Fix login"), ref("p1", "Ship the release"), emptyList(), null)
+        compose.setContent {
+            SwitchboardTheme {
+                HubRow(
+                    hub = ThreadHubState(available = true, view = childView),
+                    onToggle = {},
+                    onStop = {},
+                    onStopAll = {},
+                    onOpen = { opened += it.id },
+                )
+            }
+        }
+
+        compose.onNodeWithTag(ThreadTestTags.HUB_PARENT_BAR).assertIsDisplayed()
+        compose.onNodeWithText("Child of Ship the release").assertIsDisplayed()
+        // It has no children of its own, so it draws no Hub row.
+        compose.onNodeWithTag(ThreadTestTags.HUB_ROW).assertDoesNotExist()
+        compose.onNodeWithText("Open parent").performClick()
+        assertEquals(listOf("p1"), opened)
+    }
+
+    @Test
+    fun aChatWithNoParentDrawsNoParentBar() {
+        compose.setContent {
+            SwitchboardTheme { HubRow(ThreadHubState(available = true, view = view), {}, {}, {}, {}) }
+        }
+
+        compose.onNodeWithTag(ThreadTestTags.HUB_PARENT_BAR).assertDoesNotExist()
+    }
+
+    @Test
     fun showsTheChipAndOnExpandTheChildrenWithTheirActions() {
         val stopped = mutableListOf<String>()
         val opened = mutableListOf<String>()

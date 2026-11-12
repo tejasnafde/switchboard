@@ -17,6 +17,7 @@ import {
   COMPACTED_NOT_RESENT_MESSAGE,
   COMPACTING_NOTICE,
   compactingNoticeId,
+  compactingStatusId,
   isPromptTooLongResult,
   isPromptTooLongText,
   PROMPT_TOO_LONG_MESSAGE,
@@ -2099,7 +2100,7 @@ export class ClaudeAdapter implements ProviderAdapter {
           active.onEvent({
             type: 'content',
             threadId,
-            messageId: `compact_${Date.now()}`,
+            messageId: compactingStatusId(Date.now()),
             text: 'Compacting context window...',
             streamKind: 'reasoning',
           })
@@ -2445,16 +2446,16 @@ export class ClaudeAdapter implements ProviderAdapter {
           // this is the "no response, nothing" symptom from the 2026-07-25
           // investigation. Mirror the `result` case: clear turn state and emit
           // turn.completed, then flag the error status.
-          // A rejection while idle ends no turn of ours, so it must not arm a resume.
           // An explicit overage block can clear before its resetsAt, so it arms no
           // resume. An untyped rejection keeps its reset (the limit-classification cases).
-          if (active.turnStartedAt != null || active.awaitingNextTurn) {
-            active.endedByRejection = true
-            active.turnLimit = mergeTurnLimit(
-              active.turnLimit,
-              claudeRejectionLimit(rl.rateLimitType === 'overage' ? null : rl.resetsAt),
-            )
-          }
+          if (active.turnStartedAt != null || active.awaitingNextTurn) active.endedByRejection = true
+          // A rejection that no turn of ours was running for still blocks the
+          // chat: the CLI refused the work and the queue is held, so it carries
+          // the limit too. Without it the end read as a plain failure, the chat
+          // showed "Error: Claude Code rate limit reached ..." and nothing armed.
+          // The newest rejection's reset is the one that holds: a second one
+          // with no turn between them must not publish the first one's reset.
+          active.turnLimit = claudeRejectionLimit(rl.rateLimitType === 'overage' ? null : rl.resetsAt)
           const durationMs = takeTurnDuration(active)
           active.watchdog.turnEnded()
           this.holdQueuedTurns(active, 'The usage limit was reached.')

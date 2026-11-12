@@ -137,7 +137,13 @@ import {
 import { sessionDefaultsFor } from './session-defaults'
 import { QueuedTurnLedger } from './queued-turn-ledger'
 import { queuedTurnComposerText } from '@shared/queued-turns'
-import { echoMessageId, isRuntimeMode, REQUEST_EXPIRED, SESSION_START_STOPPED } from '@shared/provider-events'
+import {
+  echoMessageId,
+  isRuntimeMode,
+  isSwitchboardNotice,
+  REQUEST_EXPIRED,
+  SESSION_START_STOPPED,
+} from '@shared/provider-events'
 import { isReasoningEffort } from '@shared/provider-option-memory'
 import {
   canSteer,
@@ -343,6 +349,7 @@ import {
 } from './remote-gate'
 import type { AgentType, FileDiffAttachment, ToolCall } from '@shared/types'
 import { fileDiffRowId, storedToolText, toolInputText, toolRowId } from '@shared/turn-activity'
+import { keepFileDiffsFromSetting, omitFileEditContent, SETTING_KEEP_FILE_DIFFS } from '@shared/file-diff-storage'
 import { storedTaskNoticeId, taskNotificationText } from '@shared/synthetic-message'
 import type {
   ProviderAdapter,
@@ -1643,6 +1650,15 @@ export class ProviderRegistry implements PeerToolHost {
       instanceOf: (threadId) => this.sessionDescriptors.get(threadId)?.instanceId ?? null,
       archived: (conversationId) => isConversationArchived(conversationId),
       usage: async (instanceId) => (await import('./usage')).fetchInstanceUsage(instanceId),
+      start: async (conversationId) => {
+        // Only an open child of this machine: a chat the user closed stays
+        // closed, and a child elsewhere is its own machine's to start.
+        if (!this.hubChildrenOn()) return null
+        const child = getHubChild(conversationId)
+        if (!child || child.phase !== 'open' || child.machineId) return null
+        await this.resumeReapedChild(conversationId, conversationId)
+        return this.liveSessionId(conversationId)
+      },
       sendResume: (threadId) => this.sendLimitResume(threadId),
       changed: (conversationId, state, resumed, gaveUp) => {
         this.publishLimitResume(conversationId, state, resumed, gaveUp)
@@ -2557,6 +2573,7 @@ export class ProviderRegistry implements PeerToolHost {
       newContent: event.newContent,
       status: 'pending',
       ...(event.noRevert ? { noRevert: event.noRevert } : {}),
+      ...(event.diffOmitted ? { diffOmitted: event.diffOmitted } : {}),
     }
     const chars = fileDiff.oldContent.length + fileDiff.newContent.length
     if (chars > MIRRORED_FILE_DIFF_MAX_CHARS) {
@@ -4698,6 +4715,11 @@ export class ProviderRegistry implements PeerToolHost {
     // The compaction notice is Switchboard's, not the agent's: its retry can still fail.
     if ((event.type === 'content' && !isCompactingNotice(event.messageId)) || event.type === 'tool.started')
       this.hubWakes.onActivity(event.threadId)
+    // The same output tells the auto-resume the chat runs again, minus every
+    // notice Switchboard writes itself: a failed session resume writes one
+    // (`sys_retry_`, `sys_migrate_`) for a turn the agent never ran.
+    if ((event.type === 'content' && !isSwitchboardNotice(event.messageId)) || event.type === 'tool.started')
+      this.limitResumer?.onActivity(event.threadId)
     if (
       event.type === 'turn.completed' ||
       (event.type === 'status' && (event.status === 'stopped' || event.status === 'error'))
@@ -4932,6 +4954,20 @@ export class ProviderRegistry implements PeerToolHost {
     return inflight
   }
 
+  /**
+   * Whether a changed-file card keeps both file versions. A settings read
+   * that fails keeps them: losing the review is worse than keeping bytes the
+   * user asked not to keep, and the next turn reads the row again.
+   */
+  private keepFileDiffs(): boolean {
+    try {
+      return keepFileDiffsFromSetting(getSetting(SETTING_KEEP_FILE_DIFFS))
+    } catch (err) {
+      log.warn(`could not read ${SETTING_KEEP_FILE_DIFFS}; diffs are kept: ${err}`)
+      return true
+    }
+  }
+
   private async emitFileEdits(threadId: string, turnEndedAt: number): Promise<void> {
     try {
       // Notebook hygiene: checkpoint diffs the mirror system already covers
@@ -4942,11 +4978,16 @@ export class ProviderRegistry implements PeerToolHost {
         notebookManager.explainsFileEdit(ev),
       )
       const maskedPaths: string[] = []
+      // One read per turn, not per file: the setting cannot change mid-loop.
+      const keepDiffs = this.keepFileDiffs()
       for (const edit of [...events, ...notebookManager.drainTurnEdits(threadId)]) {
         const { event: ev, masked } = this.secretRedaction.mask(edit)
         if (masked?.path) maskedPaths.push(masked.path)
-        this.mirrorFileEdit(ev, turnEndedAt)
-        this.bus.publish(ev)
+        // Counted before it is stored or sent, so the live card and the stored
+        // one say the same thing and no client holds contents the user turned off.
+        const published = keepDiffs ? ev : omitFileEditContent(ev)
+        this.mirrorFileEdit(published, turnEndedAt)
+        this.bus.publish(published)
       }
       if (maskedPaths.length > 0) this.noteSecretMasked(threadId, { where: 'diff' }, maskedPaths)
     } catch (err) {

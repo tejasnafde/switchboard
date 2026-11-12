@@ -19,11 +19,14 @@ import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
 import app.switchboard.mobile.ui.theme.SwitchboardDimensions
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -34,6 +37,8 @@ fun SwitchboardScaffold(
     subtitle: String? = null,
     /** The title is about to change (a model is writing it), so it is shown faded. */
     titleDimmed: Boolean = false,
+    /** Two lines for a screen whose title is a chat title, which is a sentence. */
+    titleMaxLines: Int = 1,
     /** Makes the title block a button, for example to show the thread's usage. */
     onTitleClick: (() -> Unit)? = null,
     titleClickLabel: String? = null,
@@ -49,6 +54,7 @@ fun SwitchboardScaffold(
         contentColor = MaterialTheme.colorScheme.onBackground,
         topBar = {
             TopAppBar(
+                expandedHeight = if (titleMaxLines > 1) tallTopBar() else TopAppBarDefaults.TopAppBarExpandedHeight,
                 title = {
                     Column(
                         modifier = if (onTitleClick != null) {
@@ -65,9 +71,13 @@ fun SwitchboardScaffold(
                             modifier = Modifier
                                 .semantics { heading() }
                                 .alpha(if (titleDimmed) DIMMED_TITLE_ALPHA else 1f),
-                            maxLines = 1,
+                            maxLines = titleMaxLines,
                             overflow = TextOverflow.Ellipsis,
-                            style = MaterialTheme.typography.titleLarge,
+                            style = if (titleMaxLines > 1) {
+                                MaterialTheme.typography.titleMedium
+                            } else {
+                                MaterialTheme.typography.titleLarge
+                            },
                         )
                         subtitle?.let {
                             Text(
@@ -113,4 +123,9 @@ fun SwitchboardTopBarAction(
 }
 
 /** The same fade the desktop sidebar gives a title a model is still writing. */
+
+
 private const val DIMMED_TITLE_ALPHA = 0.55f
+/** Room for a two-line title and its subtitle: 64 dp plus a line, and more when the user's text is larger. */
+@Composable
+private fun tallTopBar(): Dp = (86 * LocalDensity.current.fontScale.coerceIn(1f, 2f)).dp

@@ -155,6 +155,9 @@ const walkProbe: SizeProbe = async (root) => {
   return total
 }
 
+/** The size probe for this platform. One implementation for the whole app. */
+export const defaultSizeProbe: SizeProbe = process.platform === 'win32' ? walkProbe : duProbe
+
 export const SIZE_CACHE_TTL_MS = 10 * 60_000
 const MAX_CONCURRENT_PROBES = 2
 
@@ -170,7 +173,7 @@ export class WorktreeSizeCache {
   private running = 0
 
   constructor(
-    private readonly probe: SizeProbe = process.platform === 'win32' ? walkProbe : duProbe,
+    private readonly probe: SizeProbe = defaultSizeProbe,
     private readonly now: () => number = Date.now,
   ) {}
 

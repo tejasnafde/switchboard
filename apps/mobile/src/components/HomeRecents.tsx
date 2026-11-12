@@ -42,6 +42,7 @@ import {
   type SettleUndo,
 } from '../stores/recents'
 import { SnoozeSheet } from './SnoozeSheet'
+import { UnreadPill } from './UnreadPill'
 
 const log = createLogger('home:snooze')
 
@@ -50,7 +51,6 @@ const STATUS_COLOR: Record<HomeRecentStatus, string> = {
   Input: colors.amber,
   Working: colors.accent,
   Failed: colors.red,
-  Done: colors.green,
 }
 
 function refreshConnected() {
@@ -313,10 +313,11 @@ export function RecentsList({
                       {row.title}
                     </Text>
                     <Text style={styles.meta} numberOfLines={1}>
-                      {(summary === null ? '' : `${summary} · `) +
+                      {summary ??
+                        row.statusLine ??
                         `${row.projectName} · ${row.connectionLabel}` +
-                        (row.bridgeOrigin ? ` · ${bridgeOriginLabel(row.bridgeOrigin)}` : '') +
-                        (row.bridgeOrigin?.checks ? ` · ${bridgeChecksLabel(row.bridgeOrigin.checks)}` : '')}
+                          (row.bridgeOrigin ? ` · ${bridgeOriginLabel(row.bridgeOrigin)}` : '') +
+                          (row.bridgeOrigin?.checks ? ` · ${bridgeChecksLabel(row.bridgeOrigin.checks)}` : '')}
                     </Text>
                   </View>
                   {summary !== null && (
@@ -447,18 +448,25 @@ function SwipeToSnooze({ enabled, onSwipe, children }: { enabled: boolean; onSwi
 }
 
 function Trailing({ row }: { row: HomeRecentRow }) {
-  if (row.woke && (row.status === null || row.status === 'Done'))
-    return <Text style={[styles.statusText, styles.woke]}>Woke</Text>
-  if (row.status === null) return <Text style={styles.time}>{homeRelativeTime(row.startedAt)}</Text>
-  const color = STATUS_COLOR[row.status]
+  const color = row.status === null ? null : STATUS_COLOR[row.status]
   return (
-    <View style={styles.status}>
-      {row.status === 'Working' ? (
-        <ActivityIndicator size="small" color={color} style={styles.spinner} />
-      ) : (
-        <View style={[styles.dot, { backgroundColor: color }]} />
-      )}
-      <Text style={[styles.statusText, { color }]}>{row.status}</Text>
+    <View style={styles.trailing}>
+      {row.status !== null && color !== null ? (
+        <View style={styles.status}>
+          {row.status === 'Working' ? (
+            <ActivityIndicator size="small" color={color} style={styles.spinner} />
+          ) : (
+            <View style={[styles.dot, { backgroundColor: color }]} />
+          )}
+          <Text style={[styles.statusText, { color }]}>{row.status}</Text>
+        </View>
+      ) : row.woke ? (
+        <Text style={[styles.statusText, styles.woke]}>Woke</Text>
+      ) : null}
+      <View style={styles.trailingLine}>
+        <UnreadPill count={row.unread} />
+        <Text style={styles.time}>{homeRelativeTime(row.startedAt)}</Text>
+      </View>
     </View>
   )
 }
@@ -490,6 +498,8 @@ const styles = StyleSheet.create({
   meta: { ...type.meta, color: colors.textDim },
   time: { ...type.monoSm, color: colors.textDim },
   status: { flexDirection: 'row', alignItems: 'center', gap: 6 },
+  trailing: { alignItems: 'flex-end', gap: 4 },
+  trailingLine: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   spinner: { transform: [{ scale: 0.6 }], width: 12, height: 12 },
   dot: { width: 7, height: 7, borderRadius: radius.pill },
   statusText: { ...type.monoSm },
