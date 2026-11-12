@@ -89,6 +89,17 @@ export interface SessionStartOpts {
    * message it sends with it, so the agent does not continue blind.
    */
   portableHistory?: () => Promise<string | null>
+  /**
+   * Write the chat's stored rows out as a provider transcript for `sessionId`
+   * under the credential home `dir`, and report whether it landed
+   * (registry-populated, Claude only). An adapter calls it when the session it
+   * should resume has no transcript left, so the chat keeps its own session id
+   * instead of continuing blind. The adapter passes `dir` because only it
+   * knows the home the query will actually run under (an oauth_dir, or one
+   * named in the instance's own env overlay). See
+   * `claude-transcript-rebuild.ts`.
+   */
+  rebuildTranscript?: (sessionId: string, dir: string) => Promise<boolean>
 }
 
 export interface ProviderSession {
