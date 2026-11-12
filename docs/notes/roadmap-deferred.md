@@ -437,8 +437,13 @@ input tokens and about 15k output tokens a day, on the subscription.
 **Scope to keep it cheap.**
 1. Fire only after a turn the user started (a typed prompt), not after a
    wake-up turn: that cuts the count by about 40 percent.
-2. Fire only for the chat in the focused pane, so background chats cost
-   nothing.
+2. Fire only for the chat in the focused pane. The SDK `promptSuggestions`
+   option is set when `query()` starts, and the documented `Query` methods
+   show no per-turn setter. The same holds for gates 1 and 3 on Claude.
+   Confirm a control that stops generation for a background chat (or drop
+   the suggestion message unread, which does not save tokens) before
+   counting on these gates for cost; Codex `thread/sample` is per call, so
+   all three gates work there.
 3. Skip when the 5-hour window is above a threshold (the usage probes
    already read it), as Claude does near the limit.
 4. Claude only first (S, about 1 to 2 days with tests and the parity
