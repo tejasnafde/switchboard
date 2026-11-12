@@ -370,6 +370,9 @@ const api = {
       router.onWithSource<[ConversationSettledEvent]>(AppChannels.CONVERSATION_SETTLED, (machineId, event) =>
         callback({ ...event, machineId }),
       ),
+    /** Ask a model to write this chat's title again, from the chat as it stands. */
+    regenerateConversationTitle: (id: string): Promise<{ ok: boolean; reason?: string }> =>
+      transport.invoke(AppChannels.REGENERATE_CONVERSATION_TITLE, id),
     /** A chat's title changed, or a model started writing one (`shared/chat-titles.ts`).
      *  `machineId` is the backend that sent it, so one machine cannot rename
      *  another machine's chat of the same id. */

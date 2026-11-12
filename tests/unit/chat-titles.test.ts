@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import {
   generateTitlesChoice,
   pickTitleAccount,
+  regenerateTitlePrompt,
+  titleContextRows,
   isTitleSource,
   sanitizeModelTitle,
   TITLE_MAX_LENGTH,
@@ -137,5 +139,46 @@ describe('pickTitleAccount', () => {
 
   it('answers null when there is no account at all', () => {
     expect(pickTitleAccount([])).toBeNull()
+  })
+})
+
+describe('titleContextRows', () => {
+  const rows = [
+    { role: 'user', text: 'the scheduler drops a job' },
+    { role: 'assistant', text: 'looking at the queue' },
+    { role: 'user', text: 'it double-fires' },
+    { role: 'assistant', text: 'two timers share a key' },
+  ]
+
+  it('keeps the whole chat when it fits', () => {
+    expect(titleContextRows(rows, 1000)).toEqual(rows)
+  })
+
+  it('keeps the first message and the newest turns, in the order they were said', () => {
+    const kept = titleContextRows(rows, 70)
+    expect(kept[0]).toEqual(rows[0])
+    expect(kept.at(-1)).toEqual(rows[3])
+    // The middle is what a title needs least, so that is what goes.
+    expect(kept).not.toContainEqual(rows[1])
+  })
+
+  it('leaves out a row that says nothing', () => {
+    expect(titleContextRows([{ role: 'user', text: '   ' }, ...rows], 1000)).toEqual(rows)
+  })
+
+  it('answers nothing for a chat with nothing in it', () => {
+    expect(titleContextRows([], 1000)).toEqual([])
+  })
+})
+
+describe('regenerateTitlePrompt', () => {
+  it('carries the title the chat has, and says to keep it when it still fits', () => {
+    const prompt = regenerateTitlePrompt({
+      currentTitle: 'Sync work',
+      rows: [{ role: 'user', text: 'the scheduler drops a job' }],
+    })
+    expect(prompt).toContain('"Sync work"')
+    expect(prompt).toMatch(/Keep that title/)
+    expect(prompt).toContain('user: the scheduler drops a job')
   })
 })

@@ -149,6 +149,8 @@ object BackendChannels {
     const val ConversationSettled = "app:conversation-settled"
     /** Payload `{ conversationId, title, source, pending }` (`src/shared/chat-titles.ts`); what a chat is called now. */
     const val ConversationTitled = "app:conversation-titled"
+    /** `(id)` → `{ ok, reason? }`: ask a model to write a chat's title again. */
+    const val RegenerateConversationTitle = "app:regenerate-conversation-title"
     /** Settle and its Undo; gated behind `chat_settle_v1`. */
     const val SettleConversation = "app:settle-conversation"
     const val UnsettleConversation = "app:unsettle-conversation"
@@ -262,6 +264,16 @@ class SwitchboardRemoteClient(
     ) = command(
         BackendChannels.RenameConversation,
         array(JsonString(conversationId), JsonString(title)),
+        callback,
+    )
+
+    /** Ask a model to write a chat's title again. The title lands as `app:conversation-titled`. */
+    fun regenerateConversationTitle(
+        conversationId: String,
+        callback: (RemoteResponse<CommandBody>) -> Unit,
+    ) = command(
+        BackendChannels.RegenerateConversationTitle,
+        array(JsonString(conversationId)),
         callback,
     )
 

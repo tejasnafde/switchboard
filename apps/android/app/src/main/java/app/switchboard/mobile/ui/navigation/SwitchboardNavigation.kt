@@ -1158,6 +1158,12 @@ private fun ConnectedBrowseRoute(
         onNewSession = onNewSession,
         onMessageSearch = onMessageSearch,
         onRenameConversation = coordinator::renameConversation,
+        onRegenerateTitle = { conversationId ->
+            lease.client.regenerateConversationTitle(conversationId) { response ->
+                val refused = (response.outcome as? RemoteOutcome.Failure)?.message
+                if (refused != null) Log.w("Browse", "a title could not be written: $refused")
+            }
+        },
         onToggleWorkspace = coordinator::toggleWorkspace,
         onBack = onBack,
     )

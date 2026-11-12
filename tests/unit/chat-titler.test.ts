@@ -21,6 +21,11 @@ function titler(overrides: Partial<ChatTitlerDeps> = {}): { titler: ChatTitler; 
   const deps: ChatTitlerDeps = {
     rootId: (id) => id,
     settleMs: 0,
+    chatRows: () => [
+      { role: 'user', text: 'the scheduler drops a job when two fire at once' },
+      { role: 'assistant', text: 'two timers share a key' },
+    ],
+    currentTitle: () => 'Sync work',
     firstTurn: () => ({ firstMessage: 'the scheduler drops a job when two fire at once', firstReply: 'Looking.' }),
     runners: async () => [runner('Fix the sync jitter')],
     settings: () => ({ enabled: true, model: 'auto' }),
@@ -294,5 +299,80 @@ describe('a chat this run did not seed', () => {
 
     expect(runners).not.toHaveBeenCalled()
     expect(getConversationTitleState(CHAT)?.source).toBe('seed')
+  })
+})
+
+describe('a title the user asks for again', () => {
+  it('runs for a chat a person named, and writes what the model answers', async () => {
+    updateConversationTitle(CHAT, 'Sync work')
+    const { titler: t } = titler()
+
+    expect(await t.regenerate(CHAT)).toBeNull()
+    await settle()
+
+    expect(getConversationTitleState(CHAT)).toMatchObject({ title: 'Fix the sync jitter', source: 'auto' })
+  })
+
+  it('runs however the setting is set: the user asked for this one by hand', async () => {
+    const { titler: t } = titler({ settings: () => ({ enabled: false, model: 'auto' }) })
+
+    expect(await t.regenerate(CHAT)).toBeNull()
+    await settle()
+
+    expect(getConversationTitleState(CHAT)?.title).toBe('Fix the sync jitter')
+  })
+
+  it('refuses while a title is already being written', async () => {
+    const { titler: t } = titler({
+      runners: async () => [{ label: 'slow', run: () => new Promise<string>(() => {}) }],
+    })
+    expect(await t.regenerate(CHAT)).toBeNull()
+    await settle()
+
+    expect(await t.regenerate(CHAT)).toMatch(/already being written/)
+  })
+
+  it('is not dropped by a Stop on the chat', async () => {
+    const slow = heldRunner()
+    const { titler: t } = titler({ runners: async () => [slow.runner] })
+    expect(await t.regenerate(CHAT)).toBeNull()
+    await settle()
+
+    t.onFirstTurnLost(CHAT)
+    slow.release()
+    await settle()
+
+    expect(getConversationTitleState(CHAT)?.title).toBe('Fix the sync jitter')
+  })
+
+  it('refuses a chat with nothing in it', async () => {
+    const { titler: t } = titler({ chatRows: () => [] })
+    expect(await t.regenerate(CHAT)).toMatch(/nothing to name/)
+  })
+
+  it('loses to a rename made while the model is writing', async () => {
+    let release: (() => void) | undefined
+    const held = new Promise<void>((resolve) => {
+      release = resolve
+    })
+    const { titler: t } = titler({
+      runners: async () => [
+        {
+          label: 'slow',
+          run: async () => {
+            await held
+            return 'Fix the sync jitter'
+          },
+        },
+      ],
+    })
+    await t.regenerate(CHAT)
+    await settle()
+
+    updateConversationTitle(CHAT, 'Named by hand')
+    release?.()
+    await settle()
+
+    expect(getConversationTitleState(CHAT)).toMatchObject({ title: 'Named by hand', source: 'user' })
   })
 })

@@ -208,7 +208,7 @@ import {
 import { chatSnoozer } from '../conversations/chat-snooze'
 import { ChatTitler } from '../conversations/chat-titler'
 import { broadcastConversationTitle } from '../conversations/chat-title-broadcast'
-import { firstTurnFromRows } from '../conversations/first-turn'
+import { firstTurnFromRows, titleRowsFromMessages } from '../conversations/first-turn'
 import { titleRunners } from '../conversations/title-runners'
 import {
   generateTitlesChoice,
@@ -668,6 +668,8 @@ export class ProviderRegistry implements PeerToolHost {
     this.chatTitler = new ChatTitler({
       rootId: (id) => resolveRootThreadId(id),
       firstTurn: (chatId) => firstTurnFromRows(getMessagesForConversation(chatId)),
+      chatRows: (chatId) => titleRowsFromMessages(getMessagesForConversation(chatId)),
+      currentTitle: (chatId) => getConversationTitle(chatId),
       runners: (choice) => titleRunners(choice),
       settings: () => ({
         enabled: generateTitlesChoice(getSetting(GENERATE_TITLES_SETTING)),
@@ -1138,6 +1140,11 @@ export class ProviderRegistry implements PeerToolHost {
    * An archive of a chat with unsettled children (flag on) settles them first.
    * Null: archive it now. Otherwise why not yet (a settle card opened, or the settle was refused).
    */
+  /** The user asked for this chat's title again. Null when it started. */
+  regenerateTitle(conversationId: string): Promise<string | null> {
+    return this.chatTitler.regenerate(conversationId)
+  }
+
   async settleBeforeArchive(conversationId: string): Promise<string | null> {
     if (!this.hubChildrenOn()) return null
     const root = resolveRootThreadId(conversationId)
@@ -6609,6 +6616,15 @@ export class ProviderRegistry implements PeerToolHost {
 /** See `ProviderRegistry.settleBeforeArchive`. */
 export function settleBeforeArchive(conversationId: string): Promise<string | null> {
   return activeRegistry ? activeRegistry.settleBeforeArchive(conversationId) : Promise.resolve(null)
+}
+
+/**
+ * The user asked for a chat's title again. Answers why it could not start, or
+ * null when it did; the title itself lands later as `app:conversation-titled`.
+ */
+export function regenerateConversationTitle(conversationId: string): Promise<string | null> {
+  if (!activeRegistry) return Promise.resolve('No backend is running.')
+  return activeRegistry.regenerateTitle(conversationId)
 }
 
 /** Last-constructed registry, for callers without a reference (ipc/app.ts's
