@@ -15,6 +15,7 @@ import {
 import { SETTING_ROW, SETTING_ROWS } from '../../src/renderer/components/settings/settings-rows'
 import { RECENT_SESSION_LIMITS } from '../../src/renderer/components/sidebar/recent-session-limit'
 import { SCOPABLE_SETTINGS } from '@shared/project-settings'
+import { GENERATE_TITLES_SETTING, TITLE_MODEL_SETTING } from '@shared/chat-titles'
 
 const EMPTY: SettingsSnapshot = { settings: {}, projects: {}, keyboard: {} }
 const opts = { projectKey: (p: string) => p.replace(/\/+$/, ''), platform: 'mac' as const }
@@ -37,6 +38,8 @@ const ROW_KEYS: Record<string, string> = {
   [SETTING_ROW.envMode.id]: 'defaultSessionEnvMode',
   [SETTING_ROW.runtimeMode.id]: 'chat.defaultRuntimeMode',
   [SETTING_ROW.fileDiffs.id]: 'chat.showFileDiffs',
+  [SETTING_ROW.generateTitles.id]: GENERATE_TITLES_SETTING,
+  [SETTING_ROW.titleModel.id]: TITLE_MODEL_SETTING,
   [SETTING_ROW.keepFileDiffs.id]: 'storage.keepFileDiffs',
   [SETTING_ROW.tourAutoplay.id]: 'tour.autoplay',
 }

@@ -37,11 +37,12 @@ export const BRIDGE_TOOL_NAMES = [
   'send_to_chat',
   'read_chat',
   'stop_chat',
+  'rename_chat',
 ] as const
 export type BridgeToolName = (typeof BRIDGE_TOOL_NAMES)[number]
 
 /** The tools that change something. Each takes an `idempotency_key` and returns a durable `call_id`. */
-export const BRIDGE_OPERATIONS = ['start_chat', 'send_to_chat', 'stop_chat'] as const
+export const BRIDGE_OPERATIONS = ['start_chat', 'send_to_chat', 'stop_chat', 'rename_chat'] as const
 export type BridgeOperation = (typeof BRIDGE_OPERATIONS)[number]
 
 /** Days a call record keeps its target. After that it is a tombstone and its key answers `request_retired`. */

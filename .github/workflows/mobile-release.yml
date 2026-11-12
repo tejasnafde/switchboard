@@ -310,7 +310,7 @@ jobs:
         with:
           name: switchboard-${{ steps.version.outputs.version }}-aab
           path: ${{ env.RELEASE_AAB }}
-          retention-days: 90
+          retention-days: 7
 
       # Play refuses a versionCode it has already seen, so it enforces the
       # monotonic version itself.
@@ -381,7 +381,7 @@ jobs:
           path: |
             apps/android/${{ env.RELEASE_APK }}
             apps/android/${{ env.RELEASE_APK }}.sha256
-          retention-days: 90
+          retention-days: 7
 
   # The only job that can write to the repository: it publishes the verified
   # APK and nothing else.

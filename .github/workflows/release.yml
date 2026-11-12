@@ -126,7 +126,7 @@ jobs:
           name: release-notes
           path: ${{ runner.temp }}/release-notes.md
           if-no-files-found: ignore
-          retention-days: 7
+          retention-days: 3
       # Two facts about main CI on this exact commit: has it already passed,
       # and is a run of it still going. A run still going is the normal case
       # now - the release is dispatched straight after the merge, so the

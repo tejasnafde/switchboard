@@ -5,6 +5,7 @@ import { HybridTransport } from './hybrid-transport'
 import { TransportRouter, shouldReplaceTransport } from './transport-router'
 import type { HistoryLoadOptions } from '@shared/phone-history-window'
 import type { ConversationSettledEvent } from '@shared/chat-settle'
+import type { ConversationTitledEvent } from '@shared/chat-titles'
 import type {
   ConversationSnoozedEvent,
   SnoozePresetSpec,
@@ -367,6 +368,16 @@ const api = {
     /** `machineId` is the backend that sent it, so Undo goes back to that machine. */
     onConversationSettled: (callback: (event: ConversationSettledEvent & { machineId: string }) => void) =>
       router.onWithSource<[ConversationSettledEvent]>(AppChannels.CONVERSATION_SETTLED, (machineId, event) =>
+        callback({ ...event, machineId }),
+      ),
+    /** Ask a model to write this chat's title again, from the chat as it stands. */
+    regenerateConversationTitle: (id: string): Promise<{ ok: boolean; reason?: string }> =>
+      transport.invoke(AppChannels.REGENERATE_CONVERSATION_TITLE, id),
+    /** A chat's title changed, or a model started writing one (`shared/chat-titles.ts`).
+     *  `machineId` is the backend that sent it, so one machine cannot rename
+     *  another machine's chat of the same id. */
+    onConversationTitled: (callback: (event: ConversationTitledEvent & { machineId: string }) => void) =>
+      router.onWithSource<[ConversationTitledEvent]>(AppChannels.CONVERSATION_TITLED, (machineId, event) =>
         callback({ ...event, machineId }),
       ),
     snoozeConversation: (id: string, request: SnoozeRequest): Promise<SnoozeResult> =>

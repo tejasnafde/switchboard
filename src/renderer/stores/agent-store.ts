@@ -136,6 +136,8 @@ export interface DriftSuggestion {
 interface AgentSession {
   id: string
   type: AgentType
+  /** A model is writing this chat's title: the row shows the one it has, dimmed. */
+  titlePending?: boolean
   status: AgentStatus
   messages: ChatMessage[]
   /** `beforeId` of the next older history window; null or absent = all loaded. */
@@ -353,7 +355,7 @@ interface AgentStore {
   /** Mark or unmark a row as held by this renderer (services/held-sends). */
   setLocalQueuedTurn: (sessionId: string, messageId: string, turn: DesktopQueuedTurn | null) => void
   getActiveSession: () => AgentSession | undefined
-  setTitle: (sessionId: string, title: string) => void
+  setTitle: (sessionId: string, title: string, titlePending?: boolean) => void
   setRuntimeMode: (sessionId: string, mode: RuntimeMode) => void
   setModel: (sessionId: string, model: string) => void
   /** Record the model the backend resolved to. Does NOT change the user's pin. */
@@ -730,9 +732,11 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
     return sessions.find((s) => s.id === activeSessionId)
   },
 
-  setTitle: (sessionId, title) =>
+  setTitle: (sessionId, title, titlePending) =>
     set((state) => ({
-      sessions: state.sessions.map((s) => (s.id === sessionId ? { ...s, title } : s)),
+      sessions: state.sessions.map((s) =>
+        s.id === sessionId ? { ...s, title, ...(titlePending === undefined ? {} : { titlePending }) } : s,
+      ),
     })),
 
   setRuntimeMode: (sessionId, mode) =>

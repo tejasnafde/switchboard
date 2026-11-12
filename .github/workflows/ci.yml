@@ -249,6 +249,7 @@ jobs:
           name: smoke-dumps-${{ matrix.os }}-${{ matrix.shard }}
           path: ${{ runner.temp }}/smoke-dumps
           if-no-files-found: ignore
+          retention-days: 3
 
   # The three required status checks. The shards above carry the OS and the
   # shard in their name, so these keep the names branch protection asks for
@@ -370,3 +371,4 @@ jobs:
         with:
           name: visual-regressions-${{ matrix.theme }}
           path: e2e/artifacts/visual
+          retention-days: 3

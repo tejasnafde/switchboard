@@ -4,6 +4,7 @@ import app.switchboard.mobile.domain.remote.AnswerQuestion
 import app.switchboard.mobile.domain.remote.ApprovalDecision
 import app.switchboard.mobile.domain.remote.ArchiveConversationResult
 import app.switchboard.mobile.domain.remote.ChatSettle
+import app.switchboard.mobile.domain.remote.ChatTitles
 import app.switchboard.mobile.domain.remote.ChatSnooze
 import app.switchboard.mobile.domain.remote.CommandBody
 import app.switchboard.mobile.domain.remote.Conversation
@@ -146,6 +147,10 @@ object BackendChannels {
     const val PullRequestLinksChanged = "pull-requests:links-changed"
     /** Payload `{ conversationId, settledAt, title?, prNumber?, endedSnooze? }` (`src/shared/chat-settle.ts`); a chat was settled or unsettled. */
     const val ConversationSettled = "app:conversation-settled"
+    /** Payload `{ conversationId, title, source, pending }` (`src/shared/chat-titles.ts`); what a chat is called now. */
+    const val ConversationTitled = "app:conversation-titled"
+    /** `(id)` → `{ ok, reason? }`: ask a model to write a chat's title again. */
+    const val RegenerateConversationTitle = "app:regenerate-conversation-title"
     /** Settle and its Undo; gated behind `chat_settle_v1`. */
     const val SettleConversation = "app:settle-conversation"
     const val UnsettleConversation = "app:unsettle-conversation"
@@ -259,6 +264,16 @@ class SwitchboardRemoteClient(
     ) = command(
         BackendChannels.RenameConversation,
         array(JsonString(conversationId), JsonString(title)),
+        callback,
+    )
+
+    /** Ask a model to write a chat's title again. The title lands as `app:conversation-titled`. */
+    fun regenerateConversationTitle(
+        conversationId: String,
+        callback: (RemoteResponse<CommandBody>) -> Unit,
+    ) = command(
+        BackendChannels.RegenerateConversationTitle,
+        array(JsonString(conversationId)),
         callback,
     )
 
@@ -849,6 +864,12 @@ class SwitchboardRemoteClient(
     fun onConversationSettledEvent(listener: (ChatSettle.Event) -> Unit): Cancelable =
         rpc.onChannelEvent(BackendChannels.ConversationSettled) { scope, args ->
             if (scope.connectionId == connectionId && rpc.scope == scope) ChatSettle.eventOf(args)?.let(listener)
+        }
+
+    /** A chat's title changed, or a model started writing one. The last one is the current title. */
+    fun onConversationTitled(listener: (ChatTitles.Event) -> Unit): Cancelable =
+        rpc.onChannelEvent(BackendChannels.ConversationTitled) { scope, args ->
+            if (scope.connectionId == connectionId && rpc.scope == scope) ChatTitles.eventOf(args)?.let(listener)
         }
 
     /** Only call the settle channels when the backend advertises `chat_settle_v1`. Answers `ok`. */

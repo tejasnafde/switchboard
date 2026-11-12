@@ -194,6 +194,12 @@ export interface ThreadState {
   nextBeforeId?: string | null
   /** Restored from disk or invalidated by a gap; still visible during refresh. */
   cached?: boolean
+  /** The chat's title as the backend last reported it (`app:conversation-titled`).
+   *  That broadcast says what the chat is called now, so the last one wins.
+   *  This run only: it is never cached (`prunePersistedThreads`). */
+  title?: string
+  /** A model is writing this chat's title. */
+  titlePending?: boolean
   /** Messages the backend holds until the running turn ends, by feed row id. Not cached. */
   heldTurns?: QueuedTurnsByMessage
   /** Bumped by every held-message event, so a re-list can tell it raced one. */
@@ -224,7 +230,18 @@ export function prunePersistedThreads(
     .slice(0, maxThreads)
   const out: Record<string, ThreadState> = {}
   for (const [key, thread] of keep) {
-    const { heldTurns: _held, heldRevision: _revision, historyMessages: _history, ...rest } = thread
+    // The title and its pending mark are this run's: a broadcast says what the
+    // chat is called NOW, and a cached one would beat the next list read, which
+    // is the newer of the two on a cold start. Native Android holds its copy in
+    // memory only for the same reason.
+    const {
+      heldTurns: _held,
+      heldRevision: _revision,
+      historyMessages: _history,
+      title: _title,
+      titlePending: _titlePending,
+      ...rest
+    } = thread
     out[key] = {
       ...rest,
       // The tail, because a feed renders newest-last and that is what the user
@@ -288,6 +305,10 @@ interface ChatState {
   seedPendingRequests: (key: string, pending: readonly PendingBlockingEvent[], revision: number) => boolean
   /** Replace the held messages with what the backend lists. */
   setHeldTurns: (key: string, turns: readonly QueuedTurnSummary[]) => void
+  /** The backend reported this chat's title (`app:conversation-titled`). */
+  setTitle: (key: string, title: string, pending: boolean) => void
+  /** The chat screen opened with a title its list just read: forget an older report. */
+  forgetTitle: (key: string) => void
   /** Queued: coalesced and applied on the next flush tick. */
   ingest: (connectionId: string, event: RuntimeEvent) => void
   /** Unbatched single-event apply. Used by the flush path and by tests. */
@@ -897,6 +918,23 @@ export const useChatStore = create<ChatState>()(
           activeKey: key,
           threads: key && s.threads[key] ? patchThread(s.threads, key, () => ({ unread: 0 })) : s.threads,
         })),
+
+      // Only a chat this phone has a feed for: a title must not add an empty thread to the cache.
+      setTitle: (key, title, pending) =>
+        set((s) =>
+          s.threads[key] ? { threads: patchThread(s.threads, key, () => ({ title, titlePending: pending })) } : {},
+        ),
+
+      // A report this phone heard while the chat was closed may be older than
+      // the title the list has just read, and nothing on the phone can order
+      // the two. The screen opens on what the list read; a report after that
+      // is newer by arrival.
+      forgetTitle: (key) =>
+        set((s) =>
+          s.threads[key]?.title === undefined
+            ? {}
+            : { threads: patchThread(s.threads, key, () => ({ title: undefined, titlePending: false })) },
+        ),
 
       setRuntimeMode: (key, mode) =>
         set((s) => ({ threads: patchThread(s.threads, key, (t) => ({ runtimeMode: t.pickedMode ?? mode })) })),

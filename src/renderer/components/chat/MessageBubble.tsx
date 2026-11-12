@@ -54,6 +54,8 @@ import { focusComposer } from '../../services/composer-registry'
 import { createRendererLogger } from '../../logger'
 import { confirm } from '../ui/confirm'
 import { QueuedTurnBar } from './QueuedTurnBar'
+import { LinkContextMenu, type LinkMenuState } from './LinkContextMenu'
+import { externalLinkAt } from '../../services/external-link'
 
 const log = createRendererLogger('chat:message-bubble')
 
@@ -178,6 +180,7 @@ export const MessageBubble = memo(function MessageBubble({
   // conversation lazily off `useAgentStore.getState()` at click time so
   // we don't subscribe the bubble to every store change.
   const [forkMenu, setForkMenu] = useState<{ x: number; y: number; cwd: string | null } | null>(null)
+  const [linkMenu, setLinkMenu] = useState<LinkMenuState | null>(null)
   const [forkBusy, setForkBusy] = useState<false | 'plain' | 'worktree'>(false)
   const [forkError, setForkError] = useState<string | null>(null)
   // After a successful "Fork to worktree" the new branch name flashes
@@ -488,6 +491,12 @@ export const MessageBubble = memo(function MessageBubble({
       data-message-role={message.role}
       data-context-source={chatQuoteAuthor(message.role, '') === null ? undefined : 'chat-message'}
       onContextMenu={(e) => {
+        const href = externalLinkAt(e.target)
+        if (href) {
+          e.preventDefault()
+          setLinkMenu({ x: e.clientX, y: e.clientY, href, selection: window.getSelection()?.toString() ?? '' })
+          return
+        }
         // Skip the menu for system / error messages - they aren't fork
         // anchors. Image-lightbox right-click is portal'd to body and
         // doesn't bubble through this handler, so it stays unaffected.
@@ -853,6 +862,7 @@ export const MessageBubble = memo(function MessageBubble({
           />,
           document.body,
         )}
+      {linkMenu && <LinkContextMenu menu={linkMenu} onClose={() => setLinkMenu(null)} />}
       {forkToast &&
         createPortal(
           <div

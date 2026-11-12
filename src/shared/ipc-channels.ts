@@ -22,6 +22,8 @@ export const AppChannels = {
   SAVE_MESSAGE: 'app:save-message',
   SET_FILE_DIFF_STATUS: 'app:set-file-diff-status',
   RENAME_CONVERSATION: 'app:rename-conversation',
+  /** (id) → { ok, reason? }: ask a model to write this chat's title again, from the chat as it stands. */
+  REGENERATE_CONVERSATION_TITLE: 'app:regenerate-conversation-title',
   GET_CONVERSATIONS: 'app:get-conversations',
   SET_VIBRANCY: 'app:set-vibrancy',
   SAVE_SESSION_LAYOUT: 'app:save-session-layout',
@@ -37,6 +39,8 @@ export const AppChannels = {
   UNSETTLE_CONVERSATION: 'app:unsettle-conversation',
   /** backend → clients push: `ConversationSettledEvent` after a settle, an unsettle or a merged PR's settle. */
   CONVERSATION_SETTLED: 'app:conversation-settled',
+  /** backend → clients push: `ConversationTitledEvent` whenever a chat's title changes, and while one is being written. */
+  CONVERSATION_TITLED: 'app:conversation-titled',
   /** (id, SnoozeRequest) → SnoozeResult: hide a chat from Recents until a time or a PR event (`shared/chat-snooze.ts`). */
   SNOOZE_CONVERSATION: 'app:snooze-conversation',
   /** (id, expectRev?) → { ok, rev? }: Wake and Undo. Ends the snooze with no Woke marker; `rev` is the revision after it. */

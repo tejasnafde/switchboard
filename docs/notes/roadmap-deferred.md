@@ -404,6 +404,54 @@ styles stay until that redesign.
 **What unblocks this.** A design for the new Settings layout (mock first, as
 with the sidebar and composer).
 
+## 11. Next-prompt suggestion (Tab to accept)
+
+**Shape.** After a root chat turn ends, ask the chat's own provider session
+for the user's likely next message (one short line). Show it as the
+placeholder of an EMPTY composer with a Tab key badge. Tab fills it in
+(editable), Escape dismisses it for that turn, typing hides it. Never on
+subagent or hub-child chats, never while a menu, approval or question card
+is open, and not on phones (no Tab key). Labs setting, off by default.
+
+- Claude: the installed Agent SDK already has `promptSuggestions: true` and
+  a `prompt_suggestion` message after `result`; `claude-adapter.ts` does not
+  use them yet. Claude itself skips the first turn and turns near the limit.
+- Codex: app-server `thread/sample` with low effort on a hidden fork that
+  shares the parent's prompt cache (Codex 0.165 or later).
+- Do not reuse the chat-title runner: it starts a fresh process per call,
+  with no cache and no chat context.
+- Tab already means "pick" in the send-to, @ and slash pickers
+  (`picker-keydown.ts`); check "a picker is open" first.
+
+**Usage measured on the owner's Mac (2026-11-05 to 11-12, all profiles).**
+Typed prompts in root chats: 56 to 545 a day, about 225 on average. Hub
+and agent wake-ups (child reports, task notices, peer messages): 31 to 302
+a day. Child chats: 0 to 24. Subagents: 3 to 66 (never suggested). Codex: 0.
+If a suggestion fires after every completed root turn (typed plus wake-ups),
+that is about 160 to 850 a day, about 400 on average. Each one re-reads the
+thread context, mostly from the prompt cache: about 11k input tokens on a
+small thread, growing with the thread, plus 20 to 50 output tokens. At 400 a
+day and 11k to 50k cached input each, that is about 4 to 20 million cached
+input tokens and about 15k output tokens a day, on the subscription.
+
+**Scope to keep it cheap.**
+1. Fire only after a turn the user started (a typed prompt), not after a
+   wake-up turn: that cuts the count by about 40 percent.
+2. Fire only for the chat in the focused pane. The SDK `promptSuggestions`
+   option is set when `query()` starts, and the documented `Query` methods
+   show no per-turn setter. The same holds for gates 1 and 3 on Claude.
+   Confirm a control that stops generation for a background chat (or drop
+   the suggestion message unread, which does not save tokens) before
+   counting on these gates for cost; Codex `thread/sample` is per call, so
+   all three gates work there.
+3. Skip when the 5-hour window is above a threshold (the usage probes
+   already read it), as Claude does near the limit.
+4. Claude only first (S, about 1 to 2 days with tests and the parity
+   manifest); Codex later (+0.5 day), after the Codex pin is 0.165 or later.
+
+**What unblocks this.** The owner asks for it, or the 5-hour limit has
+room to spare after the limit-burn fixes (entrypoint, context-usage call).
+
 ## Researched, specced, not started (2026-08-09)
 
 Both were briefed and scoped from the competitor research below; each died to

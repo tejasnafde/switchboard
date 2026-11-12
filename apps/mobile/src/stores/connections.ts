@@ -33,7 +33,7 @@ import {
   saveConnectionToken,
 } from '../lib/secrets'
 import { noticeTurnCompletion, usePushStore } from './push'
-import { useChatStore } from './chat'
+import { threadKey, useChatStore } from './chat'
 import { useSavedProjectsStore } from './saved-projects'
 import { useRecentsStore } from './recents'
 import { acknowledgeAcceptedOrigin, drain as drainOutbox } from './outbox'
@@ -163,10 +163,18 @@ function attachClient(id: string, client: SwitchboardClient): void {
     noticeTurnCompletion(id, event)
   })
   const stopSettled = client.onConversationSettled((event) => useRecentsStore.getState().applySettled(id, event))
+  // What the chat is called now: a rename on any client, a chat the backend has
+  // just named, or a model writing one. The last one wins, so a replay of the
+  // older ones ends on the current title.
+  const stopTitled = client.onConversationTitled((event) => {
+    useChatStore.getState().setTitle(threadKey(id, event.conversationId), event.title, event.pending)
+    useRecentsStore.getState().applyTitle(id, event.conversationId, event.title)
+  })
   const stopSnoozed = client.onConversationSnoozed((event) => useRecentsStore.getState().applySnooze(id, event))
   const stopPresets = client.onSnoozePresetsChanged((event) => useRecentsStore.getState().setPresets(id, event.presets))
   eventUnsubs.set(id, () => {
     stopEvents()
+    stopTitled()
     stopSettled()
     stopSnoozed()
     stopPresets()

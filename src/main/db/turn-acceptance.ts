@@ -375,7 +375,7 @@ export class SqliteTurnAcceptanceStore implements TurnAcceptanceStore {
           .prepare(`
           UPDATE conversations
              SET title = ?
-           WHERE id = ? AND title = 'New conversation'
+           WHERE id = ? AND title = 'New conversation' AND title_source = 'seed'
         `)
           .run(turn.autoTitle, key.threadId).changes
         if (changed === 1) conversationTitle = turn.autoTitle

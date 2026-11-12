@@ -331,6 +331,11 @@ export default function ThreadScreen({ route, navigation }: Props) {
     setDetailsOpen(true)
   }, [])
 
+  // The screen opens on the title its list read; an older report is dropped.
+  useEffect(() => {
+    useChatStore.getState().forgetTitle(key)
+  }, [key])
+
   // Unlinking the last link closes the sheet, so a later link does not reopen it.
   useEffect(() => {
     if (prLinks.length === 0) setPrSheetOpen(false)

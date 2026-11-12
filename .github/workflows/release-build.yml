@@ -155,6 +155,7 @@ jobs:
           name: smoke-dumps-${{ inputs.os }}
           path: ${{ runner.temp }}/smoke-dumps
           if-no-files-found: ignore
+          retention-days: 3
 
       - name: Select macOS signing mode
         if: runner.os == 'macOS'
@@ -232,7 +233,7 @@ jobs:
             release/*.yml
             release/*.blockmap
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 3
 
       - name: Remove the App Store Connect API key
         if: always() && runner.os == 'macOS'

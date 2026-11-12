@@ -266,6 +266,16 @@ export class BridgeCommandDispatcher {
           await this.deps.delivery.stopChat(caller, { chat: args.chat, idempotency_key: command.call_id }),
         )
       }
+      case 'rename_chat': {
+        if (args.chat === undefined) return this.deny(bridgeError('invalid_request', 'chat is required.'))
+        return this.answer(
+          await this.deps.delivery.renameChat(caller, {
+            chat: args.chat,
+            title: args.title,
+            idempotency_key: command.call_id,
+          }),
+        )
+      }
       case BRIDGE_PHOTO_COMMAND:
         return this.deliverPhoto(caller, args, command.call_id, link)
     }

@@ -97,6 +97,8 @@ fun BrowseScreen(
     onMessageSearch: () -> Unit = {},
     onNewSession: (String, String) -> Unit = { _, _ -> },
     onRenameConversation: (String, String, String) -> Unit = { _, _, _ -> },
+    /** Ask a model to write a chat's title again; the title lands as a broadcast. */
+    onRegenerateTitle: (String) -> Unit = {},
     onToggleWorkspace: (String) -> Unit = {},
     modifier: Modifier = Modifier,
 ) {
@@ -149,6 +151,7 @@ fun BrowseScreen(
                     onRename = { row, title ->
                         onRenameConversation(route.projectPath, row.id, title)
                     },
+                    onRegenerateTitle = { row -> onRegenerateTitle(row.id) },
                     renameErrors = state.renameErrors,
                 )
             }
@@ -310,6 +313,7 @@ private fun ConversationsSurface(
     onSessionTap: (BrowseConversationRow) -> Unit,
     onRetry: () -> Unit,
     onRename: (BrowseConversationRow, String) -> Unit,
+    onRegenerateTitle: (BrowseConversationRow) -> Unit,
     renameErrors: Map<String, String>,
 ) {
     when (presentation) {
@@ -327,6 +331,7 @@ private fun ConversationsSurface(
         is BrowseConversationsPresentation.Content -> {
             var query by rememberSaveable { mutableStateOf("") }
             var renaming by remember { mutableStateOf<BrowseConversationRow?>(null) }
+            var actionsFor by remember { mutableStateOf<BrowseConversationRow?>(null) }
             // A parent is folded, unless one of its children waits for the user; a tap wins after that.
             val childrenOpen = remember { mutableStateMapOf<String, Boolean>() }
             val visible = remember(presentation.rows, projectName, query) {
@@ -366,7 +371,7 @@ private fun ConversationsSurface(
                                 onToggleChildren = { childrenOpen[row.id] = !open }
                                     .takeIf { row.children.isNotEmpty() },
                                 onClick = { onSessionTap(row) },
-                                onLongClick = { renaming = row },
+                                onLongClick = { actionsFor = row },
                             )
                             RenameErrorSlot(renameErrors[row.id])
                             HorizontalDivider(modifier = Modifier.padding(start = 52.dp))
@@ -384,6 +389,20 @@ private fun ConversationsSurface(
                         }
                     }
                 }
+            }
+            actionsFor?.let { row ->
+                ConversationActionsDialog(
+                    title = row.title,
+                    onDismiss = { actionsFor = null },
+                    onRename = {
+                        actionsFor = null
+                        renaming = row
+                    },
+                    onRegenerateTitle = {
+                        actionsFor = null
+                        onRegenerateTitle(row)
+                    },
+                )
             }
             renaming?.let { row ->
                 RenameConversationDialog(
@@ -746,6 +765,22 @@ object BrowseAccessibilityPolicy {
         "opencode" -> "OpenCode"
         else -> AcpAgents.shortLabel(agentType) ?: agentType
     }
+}
+
+@Composable
+private fun ConversationActionsDialog(
+    title: String,
+    onDismiss: () -> Unit,
+    onRename: () -> Unit,
+    onRegenerateTitle: () -> Unit,
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = { Text("Name this chat yourself, or let a model write a title from the chat.") },
+        confirmButton = { TextButton(onClick = onRename) { Text("Rename") } },
+        dismissButton = { TextButton(onClick = onRegenerateTitle) { Text("Regenerate title") } },
+    )
 }
 
 @Composable

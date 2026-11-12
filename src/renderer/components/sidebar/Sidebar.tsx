@@ -21,7 +21,9 @@ import {
   onSettledChange,
   onSnoozeChange,
   settleChat,
+  showInboxNotice,
   snoozeChat,
+  titleMachineMismatch,
   wakeChat,
   type SnoozeChoice,
 } from '../../services/chat-inbox'
@@ -436,11 +438,23 @@ export function Sidebar({ onSessionSelect, onOpenBeside, onNewChat, onPickNewCha
       useMachineStore.getState().patchSnapshotSession(id, fields)
     })
     const offSnoozeBackend = window.api.app.onConversationSnoozed(applySnoozedEvent)
+    // A rename on any client, and a model-written title landing. Unlike the
+    // title an accepted turn reports, this says what the chat is called now.
+    const offTitled = window.api.app.onConversationTitled((event) => {
+      // Two machines can hold a chat of the same id; only the one that owns
+      // this chat may rename it here.
+      if (titleMachineMismatch(event.machineId, event.conversationId)) return
+      const fields = { title: event.title, titlePending: event.pending }
+      setProjects((prev) => patchSession(prev, event.conversationId, fields))
+      useMachineStore.getState().patchSnapshotSession(event.conversationId, fields)
+      useAgentStore.getState().setTitle(event.conversationId, event.title, event.pending)
+    })
     return () => {
       offLocal()
       offBackend()
       offSnoozeLocal()
       offSnoozeBackend()
+      offTitled()
     }
   }, [])
 
@@ -578,6 +592,19 @@ export function Sidebar({ onSessionSelect, onOpenBeside, onNewChat, onPickNewCha
 
   // Remote-session menu actions bind the session id to its machine first -
   // an unbound id silently routes local.
+  /** Ask a model for this chat's title again. The title itself lands as a broadcast. */
+  const regenerateTitle = useCallback(async (sessionId: string, machineId?: string) => {
+    // A remote chat's call is routed to its own machine, as its export is.
+    if (machineId && machineId !== 'local') window.api.routing.bind(sessionId, machineId)
+    try {
+      const result = await window.api.app.regenerateConversationTitle(sessionId)
+      if (!result.ok && result.reason) showInboxNotice(result.reason)
+    } catch (err) {
+      log.warn(`asking for the title of ${sessionId} again failed`, err)
+      showInboxNotice('That machine could not be reached.')
+    }
+  }, [])
+
   const commitRemoteRename = useCallback((menu: { machineId: string; session: SessionSummary }, title: string) => {
     if (title === menu.session.title) return
     window.api.routing.bind(menu.session.id, menu.machineId)
@@ -1585,6 +1612,13 @@ export function Sidebar({ onSessionSelect, onOpenBeside, onNewChat, onPickNewCha
               },
             },
             {
+              label: 'Regenerate title',
+              onClick: () => {
+                void regenerateTitle(contextMenu.session.id)
+                setContextMenu(null)
+              },
+            },
+            {
               label: 'Export as Markdown',
               onClick: () => {
                 void handleExport(contextMenu.session, contextMenu.projectPath)
@@ -1636,6 +1670,13 @@ export function Sidebar({ onSessionSelect, onOpenBeside, onNewChat, onPickNewCha
               label: 'Rename',
               onClick: () => {
                 setRemoteRename({ machineId: remoteMenu.machineId, session: remoteMenu.session })
+                setRemoteMenu(null)
+              },
+            },
+            {
+              label: 'Regenerate title',
+              onClick: () => {
+                void regenerateTitle(remoteMenu.session.id, remoteMenu.machineId)
                 setRemoteMenu(null)
               },
             },

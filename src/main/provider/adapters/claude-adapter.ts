@@ -31,7 +31,7 @@ import { attachedPdfBlocks } from '../../attachments'
 import type { ModelOption, ReasoningEffort } from '@shared/models'
 import { claudeQueryEffort } from '@shared/effort'
 import { claudeModelOptions } from '../claude-models'
-import { accessSync, constants, existsSync } from 'fs'
+import { accessSync, constants, existsSync, readdirSync } from 'fs'
 import { homedir } from 'os'
 import { join, sep } from 'path'
 import { promisify } from 'util'
@@ -116,6 +116,58 @@ export function resolveResumePlacement(
     return { sessionId: currentId, placed: retry, alternateIoErrorStreak: alternateIoErrorStreak + 1 }
   }
   return { sessionId: currentId, placed, alternateIoErrorStreak: 0 }
+}
+
+/**
+ * The Claude session this chat is committed to, and whether its transcript is
+ * gone: the CLI deletes a session JSONL after `cleanupPeriodDays` (30 by
+ * default), and Switchboard's own rows are then the only copy left.
+ * Undefined when the chat holds no Claude session id.
+ *
+ * Only the typed `claude-code` segment: an id the chat holds for another agent
+ * must never have a Claude transcript written under it.
+ *
+ * "`resolveClaudeResumeId` found nothing" is NOT the same question. Its dirs
+ * come from `claudeCandidateDirs`, which lists only ENABLED accounts, so a
+ * transcript under a disabled account is merely out of reach. Rebuilding one
+ * there would put a second file under the same session id, and
+ * `ensureClaudeSessionResumable` ranks copies by size, so the chat could flip
+ * between the real lineage and the rebuilt one once the account is on again.
+ * Every known dir is checked here, disabled accounts included, plus `home`
+ * (the credential home the query runs under, which for an env-overlay
+ * account is in no `oauth_dir` column). A dir that cannot be read is not
+ * proof of absence: `expired` is then false and nothing is rebuilt.
+ */
+export function committedClaudeSession(threadId: string, home?: string): { id: string; expired: boolean } | undefined {
+  try {
+    const id = resolveResumeSegment(resolveRootThreadId(threadId), 'claude-code')?.provider_session_id
+    if (!id || !UUID_RE.test(id)) return undefined
+    const dirs = new Set([
+      ...claudeCandidateDirs(),
+      ...listOauthDirsForAgent('claude-code', { includeDisabled: true }),
+      ...(home ? [home] : []),
+    ])
+    for (const dir of dirs) {
+      if (!projectsScannable(dir) || listClaudeSessionCopies(dir, id).length > 0) return { id, expired: false }
+    }
+    return { id, expired: true }
+  } catch (err) {
+    log.debug('committedClaudeSession failed - DB might not be ready yet', err)
+  }
+  return undefined
+}
+
+/** False when `dir/projects` exists but cannot be listed (EACCES, EPERM): a copy may hide there. */
+function projectsScannable(dir: string): boolean {
+  try {
+    readdirSync(join(dir, 'projects'))
+    return true
+  } catch (err) {
+    const code = (err as { code?: string }).code
+    if (code === 'ENOENT') return true
+    log.warn(`cannot scan ${dir}/projects: ${code ?? String(err)}`)
+    return false
+  }
 }
 
 /**
@@ -464,6 +516,8 @@ import {
   listClaudeSessionCopies,
 } from '../claude-session-migrate'
 import type { MigrateResult } from '../claude-session-migrate'
+import { resolvedCredentialHome } from '../credential-home'
+import { listOauthDirsForAgent } from '../../db/provider-instances'
 import { shapeQuestionAnswers } from './question-answers'
 import { TurnWatchdog, StderrTail, countToolBrackets } from '../turn-watchdog'
 import { SWITCHBOARD_MCP_SERVER_NAME, type SwitchboardMcpLaunch } from '../../mcp/switchboard-mcp-server'
@@ -719,6 +773,10 @@ interface ActiveSession {
   portableHistory?: () => Promise<string | null>
   /** Started on this chat's earlier native session; false once a resume falls back to a fresh one. */
   resumedNative: boolean
+  /** The expired transcript could not be rebuilt: the next message carries the visible conversation. */
+  needsVisibleHistory?: boolean
+  /** One-time chat note about an expired transcript, said when the query runs. */
+  expiredTranscriptNotice?: string
   /** The CLI said "Prompt is too long" for the running turn; its `result` decides what follows. */
   promptTooLongSeen?: boolean
   /** The limit the current turn ended on. Kept until the next turn starts, so a late empty `result` carries it too. */
@@ -742,6 +800,17 @@ export function prefixUserMessage(message: SDKUserMessage, preamble: string): vo
   const text = content.find((block) => block.type === 'text')
   if (text && text.type === 'text') text.text = withHandoffPreamble(text.text, preamble)
   else content.push({ type: 'text', text: preamble })
+}
+
+/** A rebuild that throws is a rebuild that did not happen: fall back, never fail the start. */
+async function rebuildExpiredTranscript(opts: SessionStartOpts, sessionId: string, dir: string): Promise<boolean> {
+  if (!opts.rebuildTranscript) return false
+  try {
+    return await opts.rebuildTranscript(sessionId, dir)
+  } catch (err) {
+    log.warn(`could not rebuild the expired transcript for ${opts.threadId}`, err)
+    return false
+  }
 }
 
 export class ClaudeAdapter implements ProviderAdapter {
@@ -774,13 +843,16 @@ export class ClaudeAdapter implements ProviderAdapter {
     threadId: string,
     active: ActiveSession,
     message: SDKUserMessage | undefined,
-  ): Promise<void> {
-    if (!message || !active.portableHistory) return
+  ): Promise<boolean> {
+    if (!active.portableHistory) return true
+    if (!message) return false
     try {
       const preamble = await active.portableHistory()
       if (preamble) prefixUserMessage(message, preamble)
+      return true
     } catch (err) {
       log.warn(`could not load the visible conversation for ${threadId}; the new session starts without it`, err)
+      return false
     }
   }
 
@@ -799,9 +871,33 @@ export class ClaudeAdapter implements ProviderAdapter {
     // with "not a UUID and does not match any session title." Children
     // recorded in `thread_sessions` (Claude SDK-assigned UUIDs) are the
     // right resume target for any thread that's had at least one turn.
-    const resumeId = resolveClaudeResumeId(opts.threadId, opts.resumeSessionId)
+    let resumeId = resolveClaudeResumeId(opts.threadId, opts.resumeSessionId)
     if (opts.resumeSessionId && !resumeId) {
       log.info(`resume: no valid UUID for thread ${opts.threadId} (hint=${opts.resumeSessionId}) - starting fresh`)
+    }
+
+    // The CLI deletes a session JSONL after `cleanupPeriodDays`, so a chat
+    // older than that has a session id and no transcript. Switchboard's own
+    // history is then the only copy: write it back out and resume the same
+    // id, or carry it into a new session as context.
+    // The home the query will run under, which is what `--resume` reads: the
+    // instance's oauth_dir, else a CLAUDE_CONFIG_DIR in its own env overlay,
+    // else `~/.claude`. `resolvedOauthDir` alone misses the overlay case.
+    const claudeHome = resolvedCredentialHome('claude-code', opts.resolvedOauthDir, opts.resolvedEnv)
+    // Checked even when `resumeId` found a sibling: that sibling is an older
+    // session of the family, and the committed one's rows are newer.
+    const committed = committedClaudeSession(opts.threadId, claudeHome)
+    const expiredId = committed?.expired ? committed.id : undefined
+    let expiredTranscriptNotice: string | undefined
+    if (expiredId) {
+      const rebuilt = await rebuildExpiredTranscript(opts, expiredId, claudeHome)
+      if (rebuilt) resumeId = expiredId
+      if (rebuilt || !resumeId) {
+        expiredTranscriptNotice = rebuilt
+          ? "(The agent's own transcript had expired; Switchboard rebuilt it from its history.)"
+          : "(The agent's own transcript had expired; this chat continues in a new session with its history as context.)"
+      }
+      log.info(`expired transcript for ${opts.threadId} session=${expiredId} rebuilt=${rebuilt}`)
     }
 
     // Transcript placement happens per query in `runQuery`, not here: the path
@@ -855,13 +951,19 @@ export class ClaudeAdapter implements ProviderAdapter {
       instanceEnv: opts.resolvedEnv ?? {},
       instanceOauthDir: opts.resolvedOauthDir ?? null,
       switchboardMcp: opts.switchboardMcp ?? null,
-      candidateOauthDirs: opts.candidateOauthDirs ?? [defaultClaudeDir()],
+      // `claudeHome` too: a rebuilt transcript lands there, and for an
+      // env-overlay home that dir is in no instance's `oauth_dir` column.
+      candidateOauthDirs: Array.from(new Set([...(opts.candidateOauthDirs ?? [defaultClaudeDir()]), claudeHome])),
       watchdog,
       stderrTail,
       stderrLog: new LogLines((text) => log.warn(`claude stderr: ${maskLog(text).slice(0, 500)}`)),
       resumeAlternateIoErrorStreak: 0,
       portableHistory: opts.portableHistory,
       resumedNative: Boolean(resumeId),
+      // Also when the committed transcript exists but is out of reach (a
+      // disabled account, an unreadable dir): the new session still needs it.
+      ...(committed && !resumeId ? { needsVisibleHistory: true } : {}),
+      ...(expiredTranscriptNotice ? { expiredTranscriptNotice } : {}),
     }
 
     this.sessions.set(opts.threadId, active)
@@ -1214,6 +1316,24 @@ export class ClaudeAdapter implements ProviderAdapter {
           if (this.sessions.get(threadId) !== active) return
         }
       }
+    }
+
+    if (active.expiredTranscriptNotice) {
+      const text = active.expiredTranscriptNotice
+      active.expiredTranscriptNotice = undefined
+      active.onEvent({
+        type: 'content',
+        threadId,
+        messageId: `sys_expired_${Date.now()}`,
+        text,
+        streamKind: 'reasoning',
+      })
+    }
+    if (active.needsVisibleHistory) {
+      // Cleared only once handed over, so a failed read retries on the next query.
+      const handedOver = await this.handOverVisibleHistory(threadId, active, active.prompt.pendingMessages()[0])
+      if (this.sessions.get(threadId) !== active) return
+      if (handedOver) active.needsVisibleHistory = false
     }
 
     // Auth preflight - see probeClaudeLogin. Spawning against a logged-out

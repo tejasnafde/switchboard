@@ -1,0 +1,97 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "chat-titles-model",
+  "summary": "A new chat is named by a small model from its first turn. The backend still seeds the title as it accepts that turn (the first words of the message, generateTitle), and when the turn ends a cheap model writes a 3 to 8 word title from the first message and the first reply. Three rules hold it: the conversations table gains title_source (seed, auto, user) and title_request_id, only a chat still on its seed is asked about, only one call is out per chat, and a rename always wins because it sets user and clears the request id, so a result that lands after it is dropped. Every write resolves through resolveRootThreadId. Only a chat whose seed this run wrote is ever named, which is its own first turn, so no existing chat is renamed and nothing is retitled in bulk. The model is Claude Haiku on the Claude account with the most room left in its 5-hour window and under 90 percent, else a cheap Codex model, else the chat keeps its seed; each runner gets a 25 second timeout and two more tries, at most two chats are named at a time, and a model that answers with a sentence or a refusal names nothing. The title model may call no tool: the Claude runner denies every one through canUseTool, since permission mode alone would still allow the read-only tools. A claim is cleared when the database opens, because the call that held it died with its process, and a chat whose first turn errored or stopped is never named. Settings > Chat & agents gains Generate chat titles (on) and Model that writes titles. A new broadcast, app:conversation-titled, says what a chat is called now: the desktop sidebar and both phone chat headers show it, and a row whose title a model is writing is faded. That broadcast is what makes a live title safe, unlike the title an accepted turn reports, which is the title as of that turn and is replayed after a reconnect.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/conversations/chat-titler.ts",
+        "src/main/conversations/title-attempts.ts",
+        "src/main/conversations/title-runners.ts",
+        "src/main/conversations/first-turn.ts",
+        "src/main/conversations/chat-title-broadcast.ts",
+        "src/main/provider/provider-registry.ts",
+        "src/main/provider/durable-turn-acceptance.ts",
+        "src/main/ipc/app.ts",
+        "src/main/ipc/terminal-sessions.ts",
+        "src/preload/index.ts",
+        "src/renderer/components/sidebar/Sidebar.tsx",
+        "src/renderer/components/sidebar/RecentSessionsSection.tsx",
+        "src/renderer/components/settings/settings-rows.ts",
+        "src/renderer/components/settings/setting-values.ts",
+        "src/renderer/stores/agent-store.ts",
+        "src/renderer/styles/global.css",
+        "tests/unit/chat-titler.test.ts",
+        "tests/unit/chat-title-broadcast.test.ts",
+        "tests/unit/title-attempts.test.ts",
+        "tests/unit/first-turn.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/lib/api.ts",
+        "apps/mobile/src/stores/connections.ts",
+        "apps/mobile/src/stores/chat.ts",
+        "apps/mobile/src/stores/recents.ts",
+        "apps/mobile/src/lib/home-recents.ts",
+        "apps/mobile/src/components/ThreadHeaderTitle.tsx",
+        "tests/unit/mobile-home-recents.test.ts"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/remote/ChatTitles.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/data/remote/ChatTitleStore.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/data/remote/SwitchboardRemoteClient.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/navigation/SwitchboardNavigation.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadSessionScreen.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadScreen.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/components/SwitchboardScaffold.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/domain/remote/ChatTitlesTest.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/chat-titles.ts",
+        "src/shared/ipc-channels.ts",
+        "src/shared/types.ts",
+        "src/shared/perf-timing.ts",
+        "tests/unit/chat-titles.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/db/database.ts",
+        "src/main/db/conversations.ts",
+        "tests/unit/conversation-title-source.test.ts"
+      ]
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No package identity, signing, deep link or update channel change. The Expo change is JS only and ships on the existing OTA lane; the Android change ships in the next Play build. app:conversation-titled is a new broadcast channel, which an older client simply never subscribes to, and no client has to ask for it, so an old phone against a new backend keeps its previous behaviour and a new phone against an old backend never hears the channel."
+    }
+  },
+  "verification": {
+    "automated": [
+      "npm run typecheck passed (main + renderer). npx tsc --noEmit -p apps/mobile passed. npm run lint passed.",
+      "Touched vitest files pass (--maxWorkers=1; the full suite runs in CI): conversation-title-source.test.ts over the real schema (the claim is taken once, a rename beats a late result and stops any later call, a cancel gives the claim back, a rotated session id reads and writes the root chat, and a database with the columns dropped migrates, keeps every title and reads each chat as a seed), chat-titler.test.ts (a chat seeded this run is named once, keeps its seed when no model answers or the setting is off, and loses to a rename made while the model is writing; a first turn that never finished names nothing then or later; four chats started together are named two at a time and none is lost; a chat this run did not seed is left alone), chat-titles.test.ts (the answer sanitizer, the prompt budget, the account chooser), title-attempts.test.ts (retries, handover between runners, backoff), first-turn.test.ts, chat-title-broadcast.test.ts and mobile-home-recents.test.ts.",
+      "npm run validate:feature-parity -- --base origin/main passed."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "NO PACKAGED BUILD YET. This change migrates stored data, so the shipping checklist requires a packaged test from a copy of the real database before it merges. It was not run: the owner asked for no packaged builds or Electron launches tonight. The pull request must not merge until it passes.",
+      "No model has written a real title here. Both runners are unit-tested through a fake, and neither the Claude Agent SDK call nor the throwaway Codex app-server session has been run against a real account.",
+      "The Codex title session is not text-only. It runs in plan mode, so a tool must be read-only, but a read-only MCP server the user configured in their own Codex config would load inside it. Codex is the fallback and runs only when no Claude account answered; the Claude runner refuses every tool outright. Starting app-server with no MCP servers needs an adapter option that does not exist yet, and is the follow-up.",
+      "A snapshot import that replaces a stored title does not broadcast it, so an open phone header keeps the old title until its next list read. The import path is outside this change; the follow-up that adds Regenerate title touches the same broadcast.",
+      "The account chooser was tested as a pure function; no live usage reading picked an account.",
+      "No iPhone, Android device or emulator was available: both chat headers and the faded pending title were checked by unit tests and by reading the code.",
+      "The Android unit tests were not run locally (no local Gradle tonight); the Native Android CI job runs them."
+    ]
+  }
+}

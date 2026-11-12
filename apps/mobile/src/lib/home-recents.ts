@@ -160,6 +160,17 @@ export function withSettled(
   return sessions.map((session) => (session.id === conversationId ? { ...session, settledAt } : session))
 }
 
+/**
+ * The title the backend reported for one chat, applied to a machine's cached
+ * rows. The broadcast says what the chat is called now, so it replaces what
+ * the row carries. Unchanged when no row has that id.
+ */
+export function withTitle(sessions: RecentSession[], conversationId: string, title: string): RecentSession[] {
+  const row = sessions.find((session) => session.id === conversationId)
+  if (!row || row.title === title) return sessions
+  return sessions.map((session) => (session.id === conversationId ? { ...session, title } : session))
+}
+
 /** The `max` most recently started chats. */
 export function newestSessions(sessions: RecentSession[], max: number): RecentSession[] {
   return [...sessions].sort((a, b) => b.startedAt - a.startedAt).slice(0, max)

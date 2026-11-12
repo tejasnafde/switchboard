@@ -3,12 +3,18 @@ import { registerHtmlLiveHandlers } from './html-live'
 import { registerBridgeHandlers } from './bridge'
 import type { BackendHost } from '../backend/host'
 import { stat } from 'fs/promises'
-import { notifyWorktreeSwap, publishRuntimeEvent, settleBeforeArchive } from '../provider/provider-registry'
+import {
+  notifyWorktreeSwap,
+  publishRuntimeEvent,
+  regenerateConversationTitle,
+  settleBeforeArchive,
+} from '../provider/provider-registry'
 import { AppChannels, BookmarkChannels } from '@shared/ipc-channels'
 import { historyWindow, type HistoryLoadOptions } from '@shared/phone-history-window'
 import { imagesByReference } from '@shared/history-image-refs'
 import { toolCallsByPreview } from '@shared/history-tool-previews'
 import { rememberHistoryImage, rememberedHistoryImage } from '../conversations/history-images'
+import { broadcastConversationTitle } from '../conversations/chat-title-broadcast'
 import { historyTail } from '@shared/turn-activity'
 import { parseFollowSuggestionMode } from '@shared/follow-suggestions'
 import { createMainLogger as createLogger } from '../logger'
@@ -888,9 +894,22 @@ export function registerAppHandlers(host: BackendHost, deps: AppHandlerDependenc
   // Rename a conversation
   host.handle(AppChannels.RENAME_CONVERSATION, (id: string, title: string) => {
     const changed = updateConversationTitle(id, title)
-    log.info(`conversation renamed: ${id} → ${title}`)
-    if (changed) host.emit(AppChannels.CONVERSATIONS_CHANGED)
+    log.info(`conversation renamed: ${id}`)
+    if (changed) {
+      host.emit(AppChannels.CONVERSATIONS_CHANGED)
+      // The name the user asked for, with `source: 'user'`, so every client
+      // shows it at once and an auto title that lands later is already dropped.
+      broadcastConversationTitle(host, id)
+    }
     return { ok: true }
+  })
+
+  // The user asked for this chat's title again. The answer says only whether a
+  // call started; the title itself arrives as `app:conversation-titled`.
+  host.handle(AppChannels.REGENERATE_CONVERSATION_TITLE, async (id: string) => {
+    const refused = await regenerateConversationTitle(id)
+    if (refused) log.info(`title regeneration refused for ${id}: ${refused}`)
+    return refused ? { ok: false, reason: refused } : { ok: true }
   })
 
   // Derived from the same list the desktop sidebar renders, so the phone cannot

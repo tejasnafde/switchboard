@@ -582,6 +582,12 @@ function ChatPage() {
         <SettingRow def={SETTING_ROW.runtimeMode}>
           <SelectControl def={SETTING_ROW.runtimeMode} options={SETTING_ROW.runtimeMode.options!} />
         </SettingRow>
+        <SettingRow def={SETTING_ROW.generateTitles}>
+          <ToggleControl def={SETTING_ROW.generateTitles} />
+        </SettingRow>
+        <SettingRow def={SETTING_ROW.titleModel}>
+          <SelectControl def={SETTING_ROW.titleModel} options={SETTING_ROW.titleModel.options!} />
+        </SettingRow>
       </Section>
       <Section title="In the chat" card>
         <SettingRow def={SETTING_ROW.fileDiffs}>

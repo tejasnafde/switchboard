@@ -157,6 +157,39 @@ export default function ConversationsScreen({ route, navigation }: Props) {
       .catch(() => Alert.alert('Could not rename', 'The backend refused the new title.'))
   }, [connectionId, load, renaming, renameText])
 
+  /** Ask a model for this chat's title again; the title lands as a broadcast. */
+  const regenerateTitle = useCallback(
+    (row: ConversationRow) => {
+      const client = getClient(connectionId)
+      if (!client) return
+      client
+        .regenerateConversationTitle(row.id)
+        .then((result) => {
+          if (!result.ok) Alert.alert('Could not write a title', result.reason ?? 'The backend refused.')
+        })
+        .catch(() => Alert.alert('Could not write a title', 'The backend did not answer.'))
+    },
+    [connectionId],
+  )
+
+  /** A long press on a row: rename it by hand, or ask a model for a title. */
+  const openRowActions = useCallback(
+    (row: ConversationRow) => {
+      Alert.alert(row.title, undefined, [
+        {
+          text: 'Rename',
+          onPress: () => {
+            setRenameText(row.title)
+            setRenaming(row)
+          },
+        },
+        { text: 'Regenerate title', onPress: () => regenerateTitle(row) },
+        { text: 'Cancel', style: 'cancel' },
+      ])
+    },
+    [regenerateTitle],
+  )
+
   useFocusEffect(
     useCallback(() => {
       void load()
@@ -295,10 +328,7 @@ export default function ConversationsScreen({ route, navigation }: Props) {
           return (
             <Pressable
               style={({ pressed }) => [styles.row, pressed && styles.rowPressed]}
-              onLongPress={() => {
-                setRenameText(item.title)
-                setRenaming(item)
-              }}
+              onLongPress={() => openRowActions(item)}
               onPress={() =>
                 navigation.navigate('Thread', {
                   connectionId,

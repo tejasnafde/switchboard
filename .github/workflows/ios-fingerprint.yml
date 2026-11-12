@@ -66,7 +66,7 @@ jobs:
         with:
           name: ios-fingerprints
           path: ${{ runner.temp }}/*-fingerprint.json
-          retention-days: 14
+          retention-days: 3
       - name: Explain an unavailable report
         if: failure() && steps.compare.outcome != 'success'
         run: echo 'iOS fingerprint report unavailable. No compatibility conclusion can be drawn. This advisory check does not block merging.' >> "$GITHUB_STEP_SUMMARY"
