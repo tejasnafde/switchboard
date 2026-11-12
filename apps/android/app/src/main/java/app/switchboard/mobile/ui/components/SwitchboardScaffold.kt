@@ -123,9 +123,8 @@ fun SwitchboardTopBarAction(
 }
 
 /** The same fade the desktop sidebar gives a title a model is still writing. */
-
-
 private const val DIMMED_TITLE_ALPHA = 0.55f
+
 /** Room for a two-line title and its subtitle: 64 dp plus a line, and more when the user's text is larger. */
 @Composable
 private fun tallTopBar(): Dp = (86 * LocalDensity.current.fontScale.coerceIn(1f, 2f)).dp
