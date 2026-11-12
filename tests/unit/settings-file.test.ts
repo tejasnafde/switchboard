@@ -40,6 +40,7 @@ const ROW_KEYS: Record<string, string> = {
   [SETTING_ROW.fileDiffs.id]: 'chat.showFileDiffs',
   [SETTING_ROW.generateTitles.id]: GENERATE_TITLES_SETTING,
   [SETTING_ROW.titleModel.id]: TITLE_MODEL_SETTING,
+  [SETTING_ROW.keepFileDiffs.id]: 'storage.keepFileDiffs',
   [SETTING_ROW.tourAutoplay.id]: 'tour.autoplay',
 }
 

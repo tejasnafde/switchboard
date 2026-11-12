@@ -18,6 +18,7 @@ import {
   TITLE_MODEL_AUTO,
   TITLE_MODEL_SETTING,
 } from '@shared/chat-titles'
+import { keepFileDiffsFromSetting, SETTING_KEEP_FILE_DIFFS } from '@shared/file-diff-storage'
 import { useLayoutStore } from '../../stores/layout-store'
 import { getStoreDefaultRuntimeMode, setStoreDefaultRuntimeMode } from '../../stores/agent-store'
 import { useThemeStore, type ThemeName } from '../../stores/theme-store'
@@ -130,6 +131,10 @@ const BINDINGS: Record<string, Binding> = {
   [SETTING_ROW.hubReconnectOnLaunch.id]: {
     read: async () => flag((await window.api.settings.get(HUB_RECONNECT_ON_LAUNCH_SETTING)) !== 'false'),
     write: (v) => window.api.settings.set(HUB_RECONNECT_ON_LAUNCH_SETTING, v),
+  },
+  [SETTING_ROW.keepFileDiffs.id]: {
+    read: async () => flag(keepFileDiffsFromSetting(await window.api.settings.get(SETTING_KEEP_FILE_DIFFS))),
+    write: (v) => window.api.settings.set(SETTING_KEEP_FILE_DIFFS, v),
   },
   [SETTING_ROW.tourAutoplay.id]: {
     read: async () => flag((await window.api.settings.get('tour.autoplay')) !== 'false'),

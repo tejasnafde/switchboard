@@ -2,6 +2,7 @@ package app.switchboard.mobile.ui.thread
 
 import app.switchboard.mobile.data.thread.ThreadState
 import app.switchboard.mobile.domain.thread.FeedItem
+import app.switchboard.mobile.domain.thread.FileDiffOmission
 import app.switchboard.mobile.domain.thread.QuestionOption
 import app.switchboard.mobile.domain.thread.ThreadQuestion
 import app.switchboard.mobile.domain.thread.TodoEntry
@@ -444,6 +445,32 @@ class ThreadPresentationTest {
         assertEquals("mb_1", row.messageId)
         assertEquals("pending", row.row.state)
         assertEquals("try sqlite paging", row.row.forkTitle)
+    }
+
+    @Test
+    fun `a counted changed-file row keeps its counts and has nothing to expand`() {
+        val full = FeedItem.FileEdit("file", "edit-1", "/repo", "src/Main.kt", "modify", "old\n", "new\nline\n")
+
+        val counted = ThreadPresenter.row(
+            full.copy(
+                oldContent = "",
+                newContent = "",
+                diffOmitted = FileDiffOmission(addedLines = 12, removedLines = 3, countsExact = false),
+            ),
+        ) as ThreadRowPresentation.FileEdit
+
+        assertEquals(emptyList<CompactDiffLine>(), counted.diff.lines)
+        assertEquals(12, counted.addedLines)
+        assertEquals(3, counted.removedLines)
+        assertFalse(counted.diff.countsExact)
+        assertFalse(counted.diff.truncated)
+        assertEquals(FileDiffOmission(12, 3, countsExact = false), counted.diffOmitted)
+
+        // A card the backend still keeps the contents of reads exactly as before.
+        val kept = ThreadPresenter.row(full) as ThreadRowPresentation.FileEdit
+        assertNull(kept.diffOmitted)
+        assertEquals(FileDiffPresenter.present("old\n", "new\nline\n"), kept.diff)
+        assertTrue(kept.diff.lines.isNotEmpty())
     }
 
     @Test

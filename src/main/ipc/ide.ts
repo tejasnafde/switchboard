@@ -85,6 +85,8 @@ const log = createMainLogger('ipc:ide')
 
 interface IdeRuntime {
   manager: CodeServerManager
+  /** Close the bridge's socket server, for a runtime that is dropped. */
+  closeBridge: () => void
 }
 
 /** Renderer-facing status: manager states plus the one-time download. */
@@ -92,6 +94,8 @@ export type IdePublicStatus = IdeStatus | 'downloading'
 
 /** One stop per registration: a reopened window registers again. */
 const ideStops = new Set<() => void>()
+/** The same stop, but it also tells the window. Not used on the way out. */
+const ideStopsWithNotice = new Set<(forget: boolean) => Promise<void>>()
 let ideShuttingDown = false
 
 /** Quit: stop every code-server this process started, and start no more. */
@@ -103,6 +107,22 @@ export function shutdownIde(): void {
 /** The quit never happened (an update that did not start): allow booting again. */
 export function resumeIdeAfterAbortedQuit(): void {
   ideShuttingDown = false
+}
+
+/**
+ * Stop every embedded editor this process started, without the latch
+ * `shutdownIde` sets for a quit. Settings > Storage calls it before it
+ * empties the editor's partition: dropping the cache under a live workbench
+ * is what leaves a half-loaded page, and the editor starts again on its next
+ * open. Stopping one already stopped does nothing, so a registration left
+ * behind by a closed window is harmless.
+ *
+ * A boot in flight is waited for first, so its server is stopped too. With
+ * `forget`, the started runtime is dropped as well: its binary path is about
+ * to be deleted, and the next open must resolve (and download) it again.
+ */
+export async function stopIdeServers(opts: { forget?: boolean } = {}): Promise<void> {
+  for (const stop of ideStopsWithNotice) await stop(opts.forget ?? false)
 }
 
 export function registerIdeHandlers(host: BackendHost): void {
@@ -188,7 +208,7 @@ export function registerIdeHandlers(host: BackendHost): void {
         onExit: () => pushStatus('stopped'),
       },
     )
-    return { manager }
+    return { manager, closeBridge: () => wss.close() }
   }
 
   host.handle<[string, { theme?: string; skipDownload?: boolean } | undefined]>(
@@ -254,4 +274,17 @@ export function registerIdeHandlers(host: BackendHost): void {
   })
 
   ideStops.add(() => runtime?.manager.stop())
+  ideStopsWithNotice.add(async (forget) => {
+    if (booting) await booting.catch(() => null)
+    const current = runtime
+    if (!current) return
+    current.manager.stop()
+    if (forget) {
+      runtime = null
+      booting = null
+      bridge = null
+      current.closeBridge()
+    }
+    pushStatus('stopped')
+  })
 }

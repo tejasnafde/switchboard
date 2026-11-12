@@ -23,6 +23,7 @@ import { formatPeerLinkDuration, parsePeerLinkDuration, PEER_LINK_DURATION_CHOIC
 import { AUTO_RESUME_AFTER_LIMIT_SETTING, LIMIT_AUTO_RESUME_ENABLED } from '@shared/limit-resume'
 import { HUB_RECONNECT_ON_LAUNCH_SETTING, HUB_REMOTE_CHILDREN_ENABLED } from '@shared/hub'
 import { labsFlag, type LabsFlagId } from '@shared/labs'
+import { KEEP_FILE_DIFFS_DEFAULT } from '@shared/file-diff-storage'
 import {
   DEFAULT_TITLE_CLAUDE_MODEL,
   DEFAULT_TITLE_CODEX_MODEL,
@@ -44,6 +45,7 @@ export type SettingsPageId =
   | 'keyboard'
   | 'devices'
   | 'data'
+  | 'storage'
   | 'labs'
   | 'about'
 
@@ -67,6 +69,11 @@ export const SETTINGS_PAGES: readonly SettingsPage[] = [
   { id: 'keyboard', title: 'Keyboard', description: 'Every shortcut, with the keys for this computer.' },
   { id: 'devices', title: 'Devices & machines', description: 'Phones paired with this Mac.' },
   { id: 'data', title: 'Archive & data', description: 'Archived chats and worktrees.' },
+  {
+    id: 'storage',
+    title: 'Storage',
+    description: 'What Switchboard keeps on this Mac, and what you can free.',
+  },
   {
     id: 'labs',
     title: 'Labs',
@@ -408,6 +415,23 @@ const ROWS = {
     section: 'Worktrees',
     label: 'Worktrees',
     description: 'Size, git state and linked chat of every worktree, with a cleanup that never loses work unasked.',
+  },
+  storageUsage: {
+    id: 'storage.usage',
+    page: 'storage',
+    section: 'On this Mac',
+    label: 'Space used',
+    description:
+      'How much each part of Switchboard keeps on disk, with a way to free the parts that rebuild themselves.',
+  },
+  keepFileDiffs: {
+    id: 'storage.keepFileDiffs',
+    page: 'storage',
+    section: 'What chats keep',
+    label: 'Keep file diffs',
+    description:
+      'Keep both versions of every file an agent changes, so you can read the diff and revert single hunks later. Off keeps the path and the line counts only, and new cards offer no diff and no revert.',
+    defaultValue: KEEP_FILE_DIFFS_DEFAULT ? 'true' : 'false',
   },
   labsSecretRequest: labsRow(
     'agent_secret_request',

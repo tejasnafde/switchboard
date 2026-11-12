@@ -164,6 +164,7 @@
       "branch": "feat/orders-paging",
       "updatedAt": "@now-60000",
       "statusLine": "Editing OrdersTable.tsx",
+      "hub": { "openChildren": 2 },
       "messages": [
         {
           "id": "demo-running-u1",
@@ -380,6 +381,64 @@
       ],
       "pending": [],
       "scripts": {}
+    },
+    {
+      "id": "demo-child-api",
+      "title": "Page the orders API",
+      "agentType": "claude-code",
+      "branch": "feat/orders-page",
+      "updatedAt": "@now-90000",
+      "statusLine": "Added the cursor parameter to the orders endpoint",
+      "hub": { "parentId": "demo-running" },
+      "messages": [
+        {
+          "id": "demo-child-api-u1",
+          "role": "user",
+          "content": "Take the server side: page the orders endpoint by cursor.",
+          "timestamp": "@now-300000"
+        },
+        {
+          "id": "demo-child-api-a1",
+          "role": "assistant",
+          "content": "The endpoint takes a cursor and a limit now, and answers with the next cursor. Its tests pass.",
+          "timestamp": "@now-90000"
+        }
+      ],
+      "pending": [],
+      "scripts": {
+        "connect": [
+          { "atMs": 0, "event": { "type": "status", "threadId": "demo-child-api", "status": "running" } }
+        ]
+      }
+    },
+    {
+      "id": "demo-child-table",
+      "title": "Wire the table to the new endpoint",
+      "agentType": "claude-code",
+      "branch": "feat/orders-table",
+      "updatedAt": "@now-150000",
+      "statusLine": "Reading the table component",
+      "hub": { "parentId": "demo-running" },
+      "messages": [
+        {
+          "id": "demo-child-table-u1",
+          "role": "user",
+          "content": "Take the client side: read the orders table and wire it to the paged endpoint.",
+          "timestamp": "@now-300000"
+        },
+        {
+          "id": "demo-child-table-a1",
+          "role": "assistant",
+          "content": "The table asks for 50 rows at a time and keeps the scroll position. I am checking the empty state next.",
+          "timestamp": "@now-150000"
+        }
+      ],
+      "pending": [],
+      "scripts": {
+        "connect": [
+          { "atMs": 0, "event": { "type": "status", "threadId": "demo-child-table", "status": "running" } }
+        ]
+      }
     }
   ],
   "scripts": {

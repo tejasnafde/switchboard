@@ -471,7 +471,7 @@ object ThreadStoreReducer {
                     withJournal.feed,
                     FeedItem.FileEdit(
                         "f-${event.fileEditId}", event.fileEditId, event.repoRoot, event.relPath,
-                        event.changeKind, event.oldContent, event.newContent,
+                        event.changeKind, event.oldContent, event.newContent, event.diffOmitted,
                     ),
                 ),
             )

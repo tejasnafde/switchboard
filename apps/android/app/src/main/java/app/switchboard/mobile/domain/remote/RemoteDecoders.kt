@@ -2,6 +2,7 @@ package app.switchboard.mobile.domain.remote
 
 import app.switchboard.mobile.domain.iap.IapDiscoveredTarget
 import app.switchboard.mobile.domain.thread.DiffStat
+import app.switchboard.mobile.domain.thread.FileDiffStorage
 import app.switchboard.mobile.domain.thread.UsageLimits
 import app.switchboard.mobile.domain.thread.decodeMessagePills
 import app.switchboard.mobile.protocol.JsonArray
@@ -403,6 +404,8 @@ object RemoteDecoders {
             changeKind = field("changeKind") ?: return null,
             oldContent = field("oldContent") ?: return null,
             newContent = field("newContent") ?: return null,
+            // Optional: a backend that keeps diffs never sends it.
+            diffOmitted = FileDiffStorage.decode(raw.values["diffOmitted"]),
         )
     }
 

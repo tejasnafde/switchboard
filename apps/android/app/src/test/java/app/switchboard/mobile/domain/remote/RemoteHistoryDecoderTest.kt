@@ -1,5 +1,6 @@
 package app.switchboard.mobile.domain.remote
 
+import app.switchboard.mobile.domain.thread.FileDiffOmission
 import app.switchboard.mobile.protocol.JsonArray
 import app.switchboard.mobile.protocol.JsonBoolean
 import app.switchboard.mobile.protocol.JsonNull
@@ -7,6 +8,7 @@ import app.switchboard.mobile.protocol.JsonNumber
 import app.switchboard.mobile.protocol.JsonObject
 import app.switchboard.mobile.protocol.JsonString
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Test
 
 class RemoteHistoryDecoderTest {
@@ -101,6 +103,52 @@ class RemoteHistoryDecoderTest {
 
         assertEquals(
             MessageFileDiff("ab-1:src/a.ts", "/repo", "src/a.ts", "add", "", "b"),
+            loaded.messages.single().fileDiff,
+        )
+        // A backend that keeps diffs sends no `diffOmitted`, and the card is unchanged.
+        assertNull(loaded.messages.single().fileDiff?.diffOmitted)
+    }
+
+    @Test
+    fun `a counted changed-file card keeps the counts measured before the contents were dropped`() {
+        val loaded = RemoteDecoders.loadedSession(
+            obj(
+                "messages" to JsonArray(
+                    listOf(
+                        obj(
+                            "id" to JsonString("filediff_ab-1:src/a.ts"),
+                            "role" to JsonString("assistant"),
+                            "content" to JsonString(""),
+                            "timestamp" to JsonNumber("42"),
+                            "fileDiff" to obj(
+                                "fileEditId" to JsonString("ab-1:src/a.ts"),
+                                "repoRoot" to JsonString("/repo"),
+                                "relPath" to JsonString("src/a.ts"),
+                                "changeKind" to JsonString("modify"),
+                                "oldContent" to JsonString(""),
+                                "newContent" to JsonString(""),
+                                "noRevert" to JsonString("unknown"),
+                                "diffOmitted" to obj(
+                                    "reason" to JsonString("setting"),
+                                    "addedLines" to JsonNumber("12"),
+                                    "removedLines" to JsonNumber("3"),
+                                    "countsExact" to JsonBoolean(false),
+                                ),
+                            ),
+                        ),
+                    ),
+                ),
+                "meta" to JsonNull,
+                "total" to JsonNumber("1"),
+                "truncated" to JsonBoolean(false),
+            ),
+        )
+
+        assertEquals(
+            MessageFileDiff(
+                "ab-1:src/a.ts", "/repo", "src/a.ts", "modify", "", "",
+                FileDiffOmission(addedLines = 12, removedLines = 3, countsExact = false),
+            ),
             loaded.messages.single().fileDiff,
         )
     }

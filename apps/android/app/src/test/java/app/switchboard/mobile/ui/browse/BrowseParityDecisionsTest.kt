@@ -22,13 +22,37 @@ class BrowseParityDecisionsTest {
     }
 
     @Test
-    fun `conversation search appears after eight, or when the list leaves a child out`() {
-        assertFalse(BrowseParityDecisions.showConversationSearch(rows(8), ""))
-        assertTrue(BrowseParityDecisions.showConversationSearch(rows(9), ""))
-        assertTrue(BrowseParityDecisions.showConversationSearch(rows(1), "x"))
-        val withHiddenChild = rows(3).mapIndexed { i, row -> row.copy(underListedParent = i == 2) }
-        assertTrue(BrowseParityDecisions.showConversationSearch(withHiddenChild, ""))
+    fun `conversation search appears after eight chats, nested children included`() {
+        assertFalse(BrowseParityDecisions.showConversationSearch(content(rows(8)), ""))
+        assertTrue(BrowseParityDecisions.showConversationSearch(content(rows(9)), ""))
+        assertTrue(BrowseParityDecisions.showConversationSearch(content(rows(1)), "x"))
+        // Eight chats of which five are listed under a parent is still a long list.
+        val family = rows(9).let { listOf(it[0].copy(children = it.drop(1))) }
+        assertTrue(BrowseParityDecisions.showConversationSearch(content(family, searchable = rows(9)), ""))
     }
+
+    @Test
+    fun `a search ranks every chat on its own, with its own state`() {
+        val listed = rows(2)
+        val child = listed[1].copy(title = "Update the changelog")
+        // The parent row carries the family's state; the searchable copy keeps its own.
+        val parent = listed[0].copy(children = listOf(child), unread = 4)
+        val content = content(listOf(parent), searchable = listOf(listed[0], child))
+
+        val found = BrowseParityDecisions.searchConversations(content, "repo", "changelog")
+
+        assertEquals(listOf("Update the changelog"), found.map(BrowseConversationRow::title))
+        assertEquals(listOf(parent), BrowseParityDecisions.searchConversations(content, "repo", ""))
+    }
+
+    private fun content(
+        rows: List<BrowseConversationRow>,
+        searchable: List<BrowseConversationRow> = rows,
+    ) = BrowseConversationsPresentation.Content(
+        rows = rows,
+        searchable = searchable,
+        status = BrowseStatus("${searchable.size} conversations", BrowseStatusKind.NORMAL),
+    )
 
     private fun rows(n: Int) = (1..n).map { i ->
         val conversation = Conversation(

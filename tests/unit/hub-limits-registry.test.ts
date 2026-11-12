@@ -275,6 +275,44 @@ describe('a limited child', () => {
     await vi.waitFor(() => expect(wakes().map((w) => w.kind)).toEqual(['limited', 'resumed']))
   })
 
+  // 2026-11-08, child "Faster CI and releases": the app was restarted between
+  // the limit and the reset. The timer was rebuilt, but the child had no
+  // session, so the fire gave up with `not_running` and waited for a session
+  // start nothing was going to make. The user had to message the child.
+  it('starts the session of a child this run never ran, and resumes it', async () => {
+    limit('child1', 65 * MIN)
+    expect(getLimitResume('child1')?.state).toBe('armed')
+    await registry.stopAll()
+
+    // The app starts again: a new registry with no sessions, the armed row in SQLite.
+    const host2 = new FakeHost()
+    const adapter2 = new Adapter()
+    const registry2 = new ProviderRegistry(
+      host2,
+      new Map([['claude', adapter2]]),
+      undefined,
+      undefined,
+      fakeMcp().server,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      true,
+    )
+    registry2.registerIpcHandlers()
+    try {
+      await vi.advanceTimersByTimeAsync(70 * MIN)
+      // The fire awaits the usage read (a dynamic import) and the session
+      // start. The fake clock flushes only promise jobs, so under load the
+      // send can land after the advance: wait for the send itself.
+      await vi.waitFor(() => expect(adapter2.sent).toEqual([{ threadId: 'child1', text: limitResumeTurn() }]))
+      expect(adapter2.starts.map((o) => o.threadId)).toEqual(['child1'])
+      expect(getLimitResume('child1')?.state).toBe('fired')
+    } finally {
+      await registry2.stopAll()
+    }
+  })
+
   it('waits for a run slot at the reset, and resumes when the running child stops', async () => {
     setSetting('hub.runningPerInstance', '1')
     event({ type: 'status', threadId: 'child2', status: 'running', newTurn: true })

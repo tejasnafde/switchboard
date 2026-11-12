@@ -6,6 +6,7 @@
  * ThreadFileGroups.kt.
  */
 import { compactFileDiff, type CompactFileDiff } from '@shared/compact-file-diff'
+import { omittedCompactDiff } from '@shared/file-diff-storage'
 import type { FeedItem } from '../stores/chat'
 
 type FileEdit = Extract<FeedItem, { kind: 'fileEdit' }>
@@ -31,7 +32,9 @@ const diffs = new WeakMap<FileEdit, CompactFileDiff>()
 export function fileEditDiff(item: FileEdit): CompactFileDiff {
   let diff = diffs.get(item)
   if (!diff) {
-    diff = compactFileDiff(item.oldContent, item.newContent)
+    // A counted card has no contents to align, but its counts are real, so the
+    // group totals above it stay right.
+    diff = item.diffOmitted ? omittedCompactDiff(item.diffOmitted) : compactFileDiff(item.oldContent, item.newContent)
     diffs.set(item, diff)
   }
   return diff

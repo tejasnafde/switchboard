@@ -1,0 +1,48 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "android-release-0.5.27",
+  "summary": "Native Android 0.5.27 (versionCode 29), allocated above Play inventory. Feature behavior is covered by each merged feature's own manifest.",
+  "surfaces": {
+    "desktop": {
+      "status": "not_applicable",
+      "reason": "Android version bump only; the desktop parts of each shipped feature are covered by that feature's own manifest."
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The Expo client has its own OTA and build lanes; this bump touches only apps/android."
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/build.gradle.kts"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "No API change; the backend contracts these Android features use are covered by their own manifests."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No stored data changes in this bump."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/build.gradle.kts",
+        ".github/workflows/mobile-release.yml"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "Version-bump pull request CI: the unit matrix on ubuntu, macOS and Windows, the Android unit, lint and androidTest compile gate, the Compose UI regression test, and the cross-surface policy check.",
+      "android-release.yml dry run 42548808426 on 2026-11-09 allocated versionCode 29 above Play inventory, then built and verified the signed 0.5.27 AAB and universal APK against the pinned signer fingerprint."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "The mobile-release.yml internal upload and sideload APK publication run after this merge, so their results are not recorded here.",
+      "Installation and internal-track testing remain required before promotion."
+    ]
+  }
+}
