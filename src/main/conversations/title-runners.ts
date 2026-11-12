@@ -147,6 +147,8 @@ function claudeRunner(instanceId: string, model: string): TitleRunner {
           // No built-in tool and no MCP server is loaded at all.
           tools: [],
           strictMcpConfig: true,
+          // No transcript: one per title would fill the account's home folder in every session list.
+          persistSession: false,
           allowedTools: [],
           disallowedTools: DENIED_TOOLS,
           canUseTool: async () => ({ behavior: 'deny' as const, message: NO_TOOLS }),
