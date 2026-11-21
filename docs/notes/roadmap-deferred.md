@@ -452,6 +452,23 @@ input tokens and about 15k output tokens a day, on the subscription.
 **What unblocks this.** The owner asks for it, or the 5-hour limit has
 room to spare after the limit-burn fixes (entrypoint, context-usage call).
 
+## 12. Sign in to remote MCP servers from the app
+
+**Shape.** A remote MCP server that needs OAuth today has to be signed in
+from a terminal (`claude mcp` / `/mcp`). Explore an in-app sign-in: list the
+remote MCP servers each provider instance sees, show which ones need auth,
+and run the OAuth flow from Switchboard (system browser, loopback or deep
+link redirect), so the agent session picks up the token without a terminal.
+Open questions: where each agent CLI stores MCP tokens (per config dir, so
+per provider instance), whether the SDK exposes an auth hook or the token
+has to be written where the CLI reads it, and how phones start a sign-in
+on the desktop. Prompted by https://x.com/TheAnirudh/status/2124054960031801529
+(added 2026-11-21).
+
+**What unblocks this.** A short spike that reads how Claude Code and Codex
+store remote MCP OAuth tokens and whether either SDK lets a host drive the
+flow.
+
 ## Researched, specced, not started (2026-08-09)
 
 Both were briefed and scoped from the competitor research below; each died to
