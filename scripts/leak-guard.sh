@@ -20,6 +20,8 @@ ALLOWED_EMAILS=(
   nafdetejas@gmail.com
   62633180+tejasnafde@users.noreply.github.com
   '49699333+dependabot[bot]@users.noreply.github.com'
+  # android-release.yml commits the version bump as this bot.
+  '41898282+github-actions[bot]@users.noreply.github.com'
   noreply@github.com
 )
 
@@ -78,7 +80,7 @@ touch "$work/where.tsv" "$work/text.txt"
 shown_path() {
   local j
   for j in "${!patterns[@]}"; do
-    if printf '%s\n' "$1" | grep -q -i -E -e "${patterns[$j]}"; then
+    if printf '%s\n' "$1" | grep -a -q -i -E -e "${patterns[$j]}"; then
       echo '(a path that matches)'
       return
     fi
@@ -89,7 +91,9 @@ shown_path() {
 found=0
 for i in "${!patterns[@]}"; do
   # -n gives the row number; cut drops the matched text before anything prints.
-  rows=$(grep -n -i -E -e "${patterns[$i]}" "$work/text.txt" | cut -d: -f1 || true)
+  # -a: GNU grep reports a line with invalid UTF-8 as "binary file matches"
+  # and prints no row, which would pass the check.
+  rows=$(grep -a -n -i -E -e "${patterns[$i]}" "$work/text.txt" | cut -d: -f1 || true)
   for row in $rows; do
     IFS=$'\t' read -r file ln < <(sed -n "${row}p" "$work/where.tsv")
     file=$(shown_path "$file")
@@ -119,7 +123,7 @@ for commit in $(git rev-list "$base..$head"); do
   done
   git log -1 --format='%an%n%cn%n%B' "$commit" >"$work/commit.txt"
   for i in "${!patterns[@]}"; do
-    if grep -q -i -E -e "${patterns[$i]}" "$work/commit.txt"; then
+    if grep -a -q -i -E -e "${patterns[$i]}" "$work/commit.txt"; then
       echo "::error::commit $short: message or name matches pattern #$((i + 1))"
       found=1
     fi

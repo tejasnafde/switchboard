@@ -97,9 +97,9 @@ request jobs need.
 To move a secret: add it to the `release` environment with the same name, then
 delete the repository secret. Until the repository copy is deleted, both work,
 so the move breaks nothing. Set the environment's deployment branches to
-`main` and tags `v*`. A release dispatched from another branch then cannot read
-the secrets, which is the point; a dry run from a branch needs no secrets
-unless it signs.
+`main` and tags `v*`. GitHub then refuses to start a job that names the
+environment from any other ref: a release, dry run included, has to be
+dispatched from `main`, and the release jobs fail on a branch dispatch.
 
 ### Dependency scan
 
@@ -123,7 +123,8 @@ changed, so `OSV-Scanner` and `npm audit signatures` can be required checks.
 `Leak guard` (`scripts/leak-guard.sh`) checks a pull request's added lines,
 added file paths, commit messages and commit names against the patterns in the
 `LEAK_GUARD_PATTERNS` secret, and every author and committer email against the
-allowed list in the script. It prints only the file, the line and the pattern's
+allowed list in the script (the owner, Dependabot, GitHub's web
+flow and the `github-actions[bot]` that commits Android version bumps). It prints only the file, the line and the pattern's
 number, never the pattern or the matched text. When the secret is missing, it
 fails and says so. `gitleaks` scans the same commits for credentials
 (`.gitleaks.toml`). Both job names are stable, so both can be required checks.

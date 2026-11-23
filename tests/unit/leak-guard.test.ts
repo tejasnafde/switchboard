@@ -92,6 +92,23 @@ describe.skipIf(process.platform === 'win32')('leak-guard.sh', () => {
     expect(r.out).not.toContain('dev@example.com')
   })
 
+  it('allows the bot that commits Android version bumps', () => {
+    const head = commit('a.txt', 'one\ntwo\n', 'bump', '41898282+github-actions[bot]@users.noreply.github.com')
+    expect(guard(base, head, 'nothing-here').status).toBe(0)
+  })
+
+  it('finds a term on a line with invalid UTF-8', () => {
+    writeFileSync(
+      join(repo, 'b.txt'),
+      Buffer.concat([Buffer.from(`x ${TERM} `), Buffer.from([0xff, 0xfe]), Buffer.from('\n')]),
+    )
+    git(['add', 'b.txt'])
+    git(['commit', '-q', '--no-verify', '-m', 'bytes'])
+    const r = guard(base, git(['rev-parse', 'HEAD']), TERM)
+    expect(r.status).toBe(1)
+    expect(r.out).toContain('b.txt:1 matches pattern #1')
+  })
+
   it('rejects an invalid expression by number', () => {
     const head = commit('a.txt', 'one\ntwo\n')
     const r = guard(base, head, 'ok\n(unclosed')
