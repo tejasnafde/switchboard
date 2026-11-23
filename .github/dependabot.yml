@@ -1,8 +1,16 @@
-# Security updates only (user decision, 2026-10-08). The repository's
-# "Dependabot security updates" setting opens a pull request when a dependency
-# has a known vulnerability; version upgrades are done on purpose and tested,
-# not proposed weekly. `open-pull-requests-limit: 0` turns version updates off
-# for each ecosystem while keeping its ignore list for the security PRs.
+# npm and gradle: security updates only (user decision, 2026-10-08). The
+# repository's "Dependabot security updates" setting opens a pull request when
+# a dependency has a known vulnerability; version upgrades are done on purpose
+# and tested, not proposed weekly. `open-pull-requests-limit: 0` turns version
+# updates off for those ecosystems while keeping their ignore lists for the
+# security PRs.
+#
+# GitHub Actions: version updates ON. Every action is pinned to a commit SHA
+# (docs/security.md), so without these pull requests the pins never move.
+#
+# Cooldown (all ecosystems): a release must be this many days old before
+# Dependabot proposes it. A hijacked package is usually caught and pulled
+# within days, so we do not take one the hour it is published.
 version: 2
 updates:
   - package-ecosystem: npm
@@ -10,7 +18,8 @@ updates:
     schedule:
       interval: weekly
     cooldown:
-      default-days: 7
+      default-days: 5
+      semver-major-days: 14
     open-pull-requests-limit: 0
     groups:
       desktop-minor:
@@ -30,7 +39,8 @@ updates:
     schedule:
       interval: weekly
     cooldown:
-      default-days: 7
+      default-days: 5
+      semver-major-days: 14
     open-pull-requests-limit: 0
     groups:
       mobile-minor:
@@ -57,7 +67,8 @@ updates:
     schedule:
       interval: weekly
     cooldown:
-      default-days: 7
+      default-days: 5
+      semver-major-days: 14
     open-pull-requests-limit: 0
     groups:
       android:
@@ -67,7 +78,10 @@ updates:
     directory: /
     schedule:
       interval: weekly
-    open-pull-requests-limit: 0
+    cooldown:
+      default-days: 5
+      semver-major-days: 14
+    open-pull-requests-limit: 5
     groups:
       actions:
         patterns: ['*']

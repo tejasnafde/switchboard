@@ -1,7 +1,7 @@
 #!/bin/sh
 # Switchboard pre-commit hook.
 # Installed into .git/hooks/pre-commit by scripts/install-hooks.mjs (runs
-# automatically on `npm install` via the `prepare` npm lifecycle).
+# by `npm run setup`, or by `npm install` when install scripts are on).
 #
 # Steps, fail-fast:
 #   1. Format staged files (oxfmt), then deslop-lint staged TS files
@@ -10,14 +10,20 @@
 #      `npm run lint`).
 #   2. Run the test suite.
 #
-# Bypass for genuine emergencies: `git commit --no-verify`. Don't make a
-# habit of it.
+# `SB_SKIP_TESTS=1 git commit ...` skips step 2 only; format and lint still
+# run. Use it rather than `--no-verify`, which also skips the global git-guard
+# hook that runs before this one.
 
 set -e
 
 echo "==> format and deslop-lint staged files..."
 # Serial: the format and lint globs overlap, and parallel tasks on one file race.
 npx --no-install lint-staged --concurrent false
+
+if [ "${SB_SKIP_TESTS:-}" = 1 ]; then
+  echo "==> SB_SKIP_TESTS=1: skipping the test suite."
+  exit 0
+fi
 
 echo "==> running tests..."
 # git runs hooks with GIT_DIR (and GIT_INDEX_FILE, GIT_OBJECT_DIRECTORY...) pointing at

@@ -3,6 +3,10 @@
 This is the operator's guide for cutting a release. The user-facing
 install instructions live in `README.md`.
 
+Signing and store secrets (every secret named below except `GITHUB_TOKEN`)
+belong in the `release` GitHub environment, which only the release jobs use.
+`docs/security.md` lists which job reads which secret and how to move one.
+
 ## Native Android mobile release
 
 Google Play is the main channel for the native Android app

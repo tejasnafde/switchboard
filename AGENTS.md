@@ -28,7 +28,8 @@ Electron workspace that multiplexes terminals, agent chats (Claude Code + Codex 
 - `npm test` - vitest
 - `npm run test:watch` - vitest in watch mode
 - `npm run typecheck` - main + renderer tsc
-- `npm run build` - **gated build**: `prebuild` runs typecheck + test before the actual build fires; `postbuild` runs `scripts/smoke-test.mjs`
+- `npm run setup` - the one step after `npm ci`: runs the allowlisted dependency install scripts (`.npmrc` turns them off, see `docs/security.md`), downloads Electron, installs the git hook, then `npm run rebuild`
+- `npm run build` - **gated build**: typecheck + test, then the build, then `scripts/smoke-test.mjs`
 - `npm run build:fast` - escape hatch, skips the gate
 - `npm run rebuild` - rebuild `node-pty` + `better-sqlite3` for Electron
 - `npm run format` - oxfmt (pinned, `.oxfmtrc.json`); the pre-commit hook formats staged files and CI checks the tree. A branch from before the repo-wide reformat takes it with `scripts/merge-format-commit.sh <format-commit>`, not a plain merge
@@ -91,7 +92,9 @@ Any pull request that changes behavior-bearing product paths must add or update 
 
 ## Build gate (2026-04-20)
 
-`npm run build` fails the entire build if typecheck or tests fail. The `prebuild` npm lifecycle hook chains `typecheck && test` before `electron-vite build`. This caught real regressions on the first run - see CHANGELOG.md.
+`npm run build` fails the entire build if typecheck or tests fail: the script chains `typecheck && test` before `electron-vite build`. It is a plain chain, not a `prebuild` hook, because `ignore-scripts=true` also skips pre and post hooks. This caught real regressions on the first run - see CHANGELOG.md.
+
+The pre-commit hook (`scripts/pre-commit.sh`) formats and lints staged files, then runs the test suite. `SB_SKIP_TESTS=1 git commit ...` skips only the test suite; format and lint still run. Agents use it instead of `--no-verify`, which would also skip the global git-guard hook that runs before this one.
 
 ## Known gotchas
 
@@ -100,7 +103,7 @@ Any pull request that changes behavior-bearing product paths must add or update 
 - **Line endings**: `.gitattributes` stores and checks out every text file with LF (`.bat` with CRLF) and marks binaries. A new binary extension (an image, font or key format not listed there) needs a `binary` line, or git may normalise it.
 - `ELECTRON_RUN_AS_NODE=1` is set by Claude Code's shell - `dev` script unsets it explicitly
 - `electron` MUST be in `devDependencies`, not `dependencies`
-- After `npm install`, run `npm run rebuild` for `node-pty` + `better-sqlite3`
+- After `npm ci`, run `npm run setup` (install scripts are off; it runs the allowlisted ones and `npm run rebuild` for `node-pty` + `better-sqlite3`). A new dependency with an install script fails `install-native.test.ts` until it is added to `RUN` or `SKIP` in `scripts/install-native.mjs`
 - Claude Code encodes project paths by replacing EVERY non-alphanumeric char (`/`, `_`, `.`, etc.) with `-` in `~/.claude/projects/` - so `/.claude/worktrees/x` becomes `--claude-worktrees-x` (double dash). `encodeClaudeProjectPath` must match this exactly; a stale `/[/_]/g` (missing `.`) mis-filed migrated transcripts under `-.claude-...` and broke resume across profile switches with "No conversation found with session ID"
 - Scanner uses **exact dir match** (not substring) - parent paths don't pick up child-project sessions (pre-2026-04-20 bug)
 - `canUseTool` overrides the SDK's `permissionMode: 'plan'` - we enforce plan mode explicitly via `decidePermission`

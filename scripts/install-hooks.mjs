@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 // Installs Switchboard's git hooks into .git/hooks/. Runs automatically on
-// `npm install` via the `prepare` lifecycle.
+// `npm run setup` (scripts/install-native.mjs), or by the `prepare`
+// lifecycle when install scripts are on.
 //
 // We copy (not symlink) so the hook works on Windows too, and so accidental
 // edits to .git/hooks/pre-commit don't silently propagate back to the repo.
