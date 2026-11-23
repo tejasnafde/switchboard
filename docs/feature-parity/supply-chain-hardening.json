@@ -1,0 +1,60 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "supply-chain-hardening",
+  "summary": "Harden the build and CI against supply-chain attacks and leaks: dependency install scripts off with a reviewed allowlist, Dependabot cooldowns, actions pinned to commit SHAs, least-privilege workflow tokens with signing and store secrets in a release environment, a dependency scan (OSV-Scanner and npm audit signatures) and a leak guard on pull requests.",
+  "surfaces": {
+    "desktop": {
+      "status": "not_applicable",
+      "reason": "No src/main, src/preload or src/renderer file changed. The desktop app's runtime behavior is the same; only how dependencies install and how CI builds it changed."
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "No apps/mobile source changed. apps/mobile/.npmrc turns install scripts off; its lockfile has no package that needs one (only fsevents, which ships its binary)."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "No apps/android file changed. Android workflows only gain pinned actions and the release environment on the jobs that read store secrets."
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "No src/shared or src/server file changed and no wire contract changed."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No stored data, schema or migration is touched."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        ".npmrc",
+        "scripts/install-native.mjs",
+        "tests/unit/install-native.test.ts",
+        ".github/workflows/release.yml",
+        ".github/workflows/release-build.yml",
+        ".github/workflows/dependency-scan.yml",
+        ".github/workflows/secret-scan.yml",
+        "scripts/leak-guard.sh",
+        "tests/unit/leak-guard.test.ts",
+        "scripts/osv-gate.mjs",
+        "tests/unit/osv-gate.test.ts",
+        "docs/security.md"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "install-native.test.ts fails when either lockfile holds a package with an install script that is not on the reviewed RUN or SKIP list, and checks both .npmrc files keep ignore-scripts on",
+      "leak-guard.test.ts runs the script on temp repositories: missing secret fails, clean range passes, hits report file, line and pattern number without the term, matching paths are hidden, messages and emails are checked, invalid UTF-8 lines still match, invalid patterns are named by number",
+      "osv-gate.test.ts covers MAL- ids and aliases as malicious and other advisories as report-only",
+      "actionlint passes on every workflow; typecheck and the full unit suite pass locally"
+    ],
+    "hardware": [
+      "No packaged build was made locally: electron-builder rebuilds native modules with @electron/rebuild, which does not run npm lifecycle scripts, so packaging does not depend on them. The release pipeline's first run after merge is the end-to-end proof."
+    ],
+    "notExercised": [
+      "The release environment and its deployment branch rule are repository settings; until signing and store secrets are moved into it, the repository secrets keep working.",
+      "The Leak guard job needs the LEAK_GUARD_PATTERNS secret (Actions and Dependabot) before it can pass."
+    ]
+  }
+}
