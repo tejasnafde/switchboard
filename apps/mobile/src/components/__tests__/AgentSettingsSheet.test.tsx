@@ -8,7 +8,7 @@ function view(over: Partial<React.ComponentProps<typeof AgentSettingsSheet>> = {
     <AgentSettingsSheet
       visible
       modelLabel="claude-opus-5-5"
-      profileLabel="SSG"
+      profileLabel="Work"
       profileBusy={false}
       mode="full-access"
       usage="576,511 of 1,000,000 tokens · $904.67 · last turn 1.3s"
@@ -26,7 +26,7 @@ describe('AgentSettingsSheet', () => {
   it('lists the model, the profile, the usage and the mode', () => {
     const v = view()
     expect(v.byLabel('Model: claude-opus-5-5')).toBeTruthy()
-    expect(v.byLabel('Agent and profile: SSG')).toBeTruthy()
+    expect(v.byLabel('Agent and profile: Work')).toBeTruthy()
     expect(v.byLabel('Usage: 576,511 of 1,000,000 tokens · $904.67 · last turn 1.3s')).toBeTruthy()
     expect(v.byLabel('Runtime mode: Full access').props.accessibilityState).toEqual({ selected: true })
   })

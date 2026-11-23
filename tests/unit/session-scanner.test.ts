@@ -41,9 +41,7 @@ describe('session scanner - Claude Code paths', () => {
     // A `.claude/worktrees/<name>` cwd must collapse `/.` into `--`, matching
     // real Claude Code. The old `/[/_]/g` left the dot, writing the migrated
     // transcript to a dir the SDK never reads → "No conversation found".
-    const encoded = encodeClaudeProjectPath(
-      '/Users/dev/work/acme-web-app/.claude/worktrees/eval-suite',
-    )
+    const encoded = encodeClaudeProjectPath('/Users/dev/work/acme-web-app/.claude/worktrees/eval-suite')
     expect(encoded).toBe('-Users-dev-work-acme-web-app--claude-worktrees-eval-suite')
     // Never emits the buggy single-dash-dot form.
     expect(encoded).not.toContain('.')

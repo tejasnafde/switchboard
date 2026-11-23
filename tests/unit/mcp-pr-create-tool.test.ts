@@ -740,9 +740,7 @@ describe('create_pull_request: a project folder that holds several repositories'
     const mismatch = parent()
     const result = await mismatch.call({ title: 'T', repoPath: 'core', repository: 'acme/core-studio' })
     expect(result.isError).toBe(true)
-    expect(text(result)).toContain(
-      'The git remote of core points at acme/core-api, not "acme/core-studio"',
-    )
+    expect(text(result)).toContain('The git remote of core points at acme/core-api, not "acme/core-studio"')
     expect(opened(mismatch.events)).toEqual([])
     expect(mismatch.creates).toEqual([])
   })

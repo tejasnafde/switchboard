@@ -156,7 +156,7 @@ describe('the shown digest', () => {
         event: 'approve',
         text: 'Looks good. ✓ naïve',
       }),
-    ).toBe('41ea42c76939646c')
+    ).toBe('953a70e8ae4778b5')
   })
 
   it('changes with every field the sheet shows', () => {

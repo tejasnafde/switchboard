@@ -39,7 +39,7 @@ function providerLabel(provider: string): string {
   return provider.charAt(0).toUpperCase() + provider.slice(1)
 }
 
-/** "SSG · Working": the profile (or the agent), then the status. The model is on the composer chip. */
+/** "Work · Working": the profile (or the agent), then the status. The model is on the composer chip. */
 export function threadSubtitle(input: {
   status: ProviderSessionStatus
   cached?: boolean

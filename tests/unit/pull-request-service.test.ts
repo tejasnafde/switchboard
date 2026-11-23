@@ -227,7 +227,7 @@ describe('PullRequestService reads', () => {
 })
 
 describe('PullRequestService: a project folder that holds several repositories', () => {
-  const ssg: Record<string, string> = {
+  const acme: Record<string, string> = {
     '/w/acme': '',
     '/w/acme/core': 'origin\tgit@bitbucket.org:acme/core-api.git (fetch)',
     '/w/acme/apps/studio': 'origin\thttps://bitbucket.org/acme/core-studio.git (fetch)',
@@ -241,7 +241,7 @@ describe('PullRequestService: a project folder that holds several repositories',
   const ssgDeps = (over: Partial<PullRequestServiceDeps> = {}) =>
     deps({
       listProjects: () => ['/w/acme', '/p/switchboard'],
-      readRemotes: async (path) => ssg[path] ?? '',
+      readRemotes: async (path) => acme[path] ?? '',
       scanChildRepos: vi.fn(async (path: string) => children[path] ?? []),
       ...over,
     })

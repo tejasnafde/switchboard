@@ -9,14 +9,14 @@ import {
 
 describe('phone chat header subtitle', () => {
   it('names the profile, then the status, without the model', () => {
-    expect(threadSubtitle({ status: 'running', instanceName: 'SSG', provider: 'claude' })).toBe('SSG · Working')
+    expect(threadSubtitle({ status: 'running', instanceName: 'Work', provider: 'claude' })).toBe('Work · Working')
     expect(threadSubtitle({ status: 'idle', provider: 'codex' })).toBe('Codex · Ready')
     expect(threadSubtitle({ status: 'error', provider: 'gemini' })).toBe('Gemini · Needs attention')
     expect(threadSubtitle({ status: 'connecting' })).toBe('Reconnecting')
   })
 
   it('says a cached feed is saved locally', () => {
-    expect(threadSubtitle({ status: 'running', cached: true, instanceName: 'SSG' })).toBe('Saved locally')
+    expect(threadSubtitle({ status: 'running', cached: true, instanceName: 'Work' })).toBe('Saved locally')
   })
 })
 

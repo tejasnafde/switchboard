@@ -27,19 +27,19 @@ const rows = (options: ReturnType<typeof projectPickerOptions>) => options.map((
 describe('projectPickerOptions', () => {
   it('lists the projects with the newest chats first, then each workspace in its sort order, then ungrouped', () => {
     const projects = [
-      project('sales-api', 'ssg', [5]),
+      project('acme-api', 'acme', [5]),
       project('someday', null),
       project('switchboard', null, [10, 90]),
       project('retail-core', 'retail'),
-      project('ssg-web', 'ssg'),
+      project('acme-web', 'acme'),
       project('scout', 'retail', [50]),
     ]
-    const workspaces = [workspace('retail', 'STOREFRONT', 2), workspace('ssg', 'SSG', 1)]
+    const workspaces = [workspace('retail', 'STOREFRONT', 2), workspace('acme', 'Work', 1)]
     expect(rows(projectPickerOptions(projects, workspaces, 2))).toEqual([
       'Recent:switchboard',
       'Recent:scout',
-      'SSG:sales-api',
-      'SSG:ssg-web',
+      'Work:acme-api',
+      'Work:acme-web',
       'STOREFRONT:retail-core',
       'Ungrouped:someday',
     ])

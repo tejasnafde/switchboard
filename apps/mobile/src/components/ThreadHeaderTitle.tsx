@@ -1,5 +1,5 @@
 /**
- * The chat header's title block: the chat title over "SSG · Working". A tap
+ * The chat header's title block: the chat title over "Work · Working". A tap
  * shows or hides the usage line under the header. Reads the chat store
  * directly so a streamed token re-renders this alone, not the header.
  */
