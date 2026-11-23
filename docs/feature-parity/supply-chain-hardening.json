@@ -27,7 +27,7 @@
     "updateRelease": {
       "status": "implemented",
       "evidence": [
-        ".npmrc",
+        "package.json",
         "scripts/install-native.mjs",
         "tests/unit/install-native.test.ts",
         ".github/workflows/release.yml",
