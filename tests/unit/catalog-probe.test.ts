@@ -36,6 +36,7 @@ vi.mock('../../src/main/provider/credential-home', () => ({
 }))
 vi.mock('../../src/main/provider/remote-gate', () => ({
   remoteProviderConfigDir: (_agent: string, seg: string) => `/home/vm/${seg}`,
+  remoteBlockedProviderLabel: (kind: string) => (kind === 'claude' || kind === 'codex' ? null : kind),
 }))
 vi.mock('../../src/main/provider/adapters/opencode/env', () => ({
   findOpencodePath: () => '/bin/opencode',
@@ -63,7 +64,7 @@ vi.mock('../../src/main/provider/usage/codex-usage', () => ({
   },
 }))
 
-const { probeCatalog, peekCatalog, invalidateCatalog, knownModels } =
+const { probeCatalog, peekCatalog, invalidateCatalog, knownModels, accountModels, unionModels } =
   await import('../../src/main/provider/catalog-probe')
 
 function answer(stdout: string) {
@@ -232,5 +233,77 @@ describe('knownModels', () => {
     answer('')
     expect(await probeCatalog('opencode', undefined, undefined, { force: true })).toEqual([])
     expect(knownModels('opencode').map((m) => m.id)).toEqual(OPENCODE_MODELS.map((m) => m.id))
+  })
+})
+
+describe('accountModels', () => {
+  it('answers each account its own cached catalog', async () => {
+    resolveProviderInstance.mockImplementation((_agent: string, id: string | null) => ({
+      id: id ?? 'opencode-default',
+      env: {},
+    }))
+    answer('google/old\n')
+    await probeCatalog('opencode', null)
+    answer('google/new\n')
+    await probeCatalog('opencode', 'opencode-jdhs')
+    expect(accountModels('opencode', null).map((m) => m.id)).toEqual(['google/old'])
+    expect(accountModels('opencode', 'opencode-jdhs').map((m) => m.id)).toEqual(['google/new'])
+    expect(execFile).toHaveBeenCalledTimes(2)
+  })
+
+  it('answers the shipped list at once for a never-probed account and probes it behind the answer', async () => {
+    resolveProviderInstance.mockImplementation((_agent: string, id: string | null) => ({
+      id: id ?? 'opencode-default',
+      env: {},
+    }))
+    let finish: (out: string) => void = () => {}
+    execFile.mockImplementationOnce(
+      (_b: string, _a: string[], _o: unknown, cb: (e: Error | null, out: string) => void) => {
+        finish = (out) => cb(null, out)
+      },
+    )
+    expect(accountModels('opencode', 'opencode-jdhs').map((m) => m.id)).toEqual(OPENCODE_MODELS.map((m) => m.id))
+    await vi.waitFor(() => expect(execFile).toHaveBeenCalledTimes(1))
+    finish('google/new\n')
+    await vi.waitFor(() => expect(peekCatalog('opencode', 'opencode-jdhs')?.map((m) => m.id)).toEqual(['google/new']))
+    expect(accountModels('opencode', 'opencode-jdhs').map((m) => m.id)).toEqual(['google/new'])
+    expect(execFile).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not probe again soon after a background probe found no models', async () => {
+    resolveProviderInstance.mockImplementation((_agent: string, id: string | null) => ({
+      id: id ?? 'opencode-default',
+      env: {},
+    }))
+    answer('')
+    accountModels('opencode', 'opencode-signed-out')
+    await vi.waitFor(() => expect(execFile).toHaveBeenCalledTimes(1))
+    await new Promise((r) => setImmediate(r))
+    accountModels('opencode', 'opencode-signed-out')
+    accountModels('opencode', 'opencode-signed-out')
+    await new Promise((r) => setImmediate(r))
+    expect(execFile).toHaveBeenCalledTimes(1)
+  })
+
+  it('never starts an ACP agent on a remote machine', () => {
+    vi.stubEnv('SWITCHBOARD_REMOTE', '1')
+    try {
+      expect(accountModels('opencode', 'opencode-jdhs').map((m) => m.id)).toEqual(OPENCODE_MODELS.map((m) => m.id))
+      expect(execFile).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+})
+
+describe('unionModels', () => {
+  it('keeps the first list in order and adds each new id after it', () => {
+    const ids = (xs: string[]) => xs.map((id) => ({ id }))
+    expect(unionModels([ids(['a', 'b']), ids(['c', 'a']), ids(['b', 'd'])]).map((m) => m.id)).toEqual([
+      'a',
+      'b',
+      'c',
+      'd',
+    ])
   })
 })

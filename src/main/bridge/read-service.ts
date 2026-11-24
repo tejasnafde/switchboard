@@ -25,7 +25,7 @@ import {
   type BridgeError,
   type BridgeEvidence,
 } from '@shared/bridge'
-import { knownModels } from '../provider/catalog-probe'
+import { accountModels, defaultAccountFirst, knownModels, unionModels } from '../provider/catalog-probe'
 import { MESSAGE_SEARCH_LIMIT, SNIPPET_MARK_CLOSE, SNIPPET_MARK_OPEN } from '@shared/message-search'
 import type { PendingBlockingEvent } from '@shared/pending-requests'
 import type { ProviderSessionStatus, RuntimeEvent } from '@shared/provider-events'
@@ -100,6 +100,8 @@ export interface BridgeReadDeps {
   agentAvailable: (agent: AgentType) => Promise<boolean>
   /** Every enabled account of one agent with its usage. Omitted: the live reader. */
   accounts?: (agent: AgentType) => Promise<BridgeAgentRow['accounts']>
+  /** One account's models, null for the agent's default account; never blocks. Omitted: the catalog cache. */
+  models?: (agent: AgentType, accountId: string | null) => ReadonlyArray<{ id: string; label: string }>
   /** This desktop's stable machine id. */
   machineId: () => string
   /** Measured facts about the chat's checkout, pull requests and checks. Omitted: everything is `not_measured`. */
@@ -419,12 +421,12 @@ export class BridgeReadService {
   }
 
   /**
-   * The agents the allowed projects offer, each with its models and its
-   * accounts, and which account a start would take. `project` narrows it to
-   * one project's allowed agents; with none, every allowed project's agents
-   * are merged. Reading an account's usage is a network or RPC call, so the
-   * agents are read in parallel and a reading that fails is reported as
-   * unreadable rather than left out.
+   * The agents the allowed projects offer, each with its accounts (each with
+   * its own models), the union of those models, and which account a start
+   * would take. `project` narrows it to one project's allowed agents; with
+   * none, every allowed project's agents are merged. Reading an account's
+   * usage is a network or RPC call, so the agents are read in parallel and a
+   * reading that fails is reported as unreadable rather than left out.
    */
   async listAgents(input: { project?: string } = {}): Promise<BridgeResult<ListBase & { agents: BridgeAgentRow[] }>> {
     const machineId = this.deps.machineId()
@@ -436,14 +438,22 @@ export class BridgeReadService {
     }
     const names = [...new Set(scope.flatMap((a) => bridgeProjectAgents(a.policy)))].sort()
     const accountsOf = this.deps.accounts ?? ((agent: AgentType) => readBridgeAccounts(agent))
+    const view = (models: ReadonlyArray<{ id: string; label: string }>) =>
+      models.map((m) => ({ id: m.id, name: m.label }))
     const agents = await Promise.all(
       names.map(async (agent): Promise<BridgeAgentRow> => {
-        const [canStart, accounts] = await Promise.all([this.deps.agentAvailable(agent), accountsOf(agent)])
+        const [canStart, readAccounts] = await Promise.all([this.deps.agentAvailable(agent), accountsOf(agent)])
+        // An agent that cannot start here is not probed: its cached lists are all there is.
+        const modelsOf = this.deps.models ?? (canStart ? accountModels : knownModels)
+        const accounts = readAccounts.map((a) => ({ ...a, models: view(modelsOf(agent, a.account_id)) }))
         return {
           agent,
           label: agentLabel(agent),
           available: canStart,
-          models: knownModels(agent).map((m) => ({ id: m.id, name: m.label })),
+          models:
+            accounts.length > 0
+              ? unionModels(defaultAccountFirst(agent, accounts).map((a) => a.models))
+              : view(modelsOf(agent, null)),
           accounts,
           would_pick: chooseBridgeAccount(accounts),
         }

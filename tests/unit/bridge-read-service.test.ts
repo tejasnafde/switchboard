@@ -517,8 +517,17 @@ describe('read_chat', () => {
 })
 
 describe('list_agents', () => {
+  const EMPTY = { used_percent: null, resets_at: null }
+  // The catalog each account last reported; null is the agent's default account.
+  const catalogs: Record<string, string[]> = {}
+  function modelsOf(agent: string, accountId: string | null) {
+    const ids = catalogs[accountId ?? `${agent}-default`] ?? ['shipped-model']
+    return ids.map((id) => ({ id, label: id.toUpperCase() }))
+  }
+
   function agentsService(): BridgeReadService {
     return new BridgeReadService({
+      models: modelsOf,
       live: { status: () => null, busy: () => false, pending: () => [] },
       machineId: () => MACHINE,
       agentAvailable: async (agent) => agent === 'claude-code',
@@ -560,6 +569,86 @@ describe('list_agents', () => {
     expect(agent.accounts.map((a) => a.account_id)).toEqual(['claude-code-work', 'claude-code-home'])
     // The work account is over 90 percent for five hours, so the home one wins.
     expect(agent.would_pick).toBe('claude-code-home')
+  })
+
+  it('lists each account with its own models and the agent with their union, default account first', async () => {
+    allowAgents(['claude-code'])
+    catalogs['claude-code-default'] = ['luna', 'old']
+    catalogs['claude-code-work'] = ['luna', 'old']
+    catalogs['claude-code-home'] = ['sol', 'luna', 'terra']
+    try {
+      const [agent] = ok(await agentsService().listAgents()).agents
+      expect(agent.accounts.map((a) => [a.account_id, a.models?.map((m) => m.id)])).toEqual([
+        ['claude-code-work', ['luna', 'old']],
+        ['claude-code-home', ['sol', 'luna', 'terra']],
+      ])
+      expect(agent.models).toEqual([
+        { id: 'luna', name: 'LUNA' },
+        { id: 'old', name: 'OLD' },
+        { id: 'sol', name: 'SOL' },
+        { id: 'terra', name: 'TERRA' },
+      ])
+    } finally {
+      for (const k of Object.keys(catalogs)) delete catalogs[k]
+    }
+  })
+
+  it('puts the default account first in the union and ignores a default that is not listed', async () => {
+    allowAgents(['claude-code'])
+    catalogs['claude-code-default'] = ['luna', 'old']
+    catalogs['claude-code-work'] = ['sol']
+    catalogs['claude-code-home'] = ['terra']
+    const svc = new BridgeReadService({
+      models: modelsOf,
+      live: { status: () => null, busy: () => false, pending: () => [] },
+      machineId: () => MACHINE,
+      agentAvailable: async () => true,
+      accounts: async () => [
+        { account_id: 'claude-code-work', name: 'Work', usage: 'not_applicable', session: EMPTY, weekly: EMPTY },
+        { account_id: 'claude-code-default', name: 'Claude', usage: 'not_applicable', session: EMPTY, weekly: EMPTY },
+      ],
+    })
+    try {
+      const [agent] = ok(await svc.listAgents()).agents
+      expect(agent.models.map((m) => m.id)).toEqual(['luna', 'old', 'sol'])
+      catalogs['claude-code-default'] = ['gone']
+      const withoutDefault = new BridgeReadService({
+        models: modelsOf,
+        live: { status: () => null, busy: () => false, pending: () => [] },
+        machineId: () => MACHINE,
+        agentAvailable: async () => true,
+        accounts: async () => [
+          { account_id: 'claude-code-home', name: 'Home', usage: 'not_applicable', session: EMPTY, weekly: EMPTY },
+        ],
+      })
+      expect(ok(await withoutDefault.listAgents()).agents[0].models.map((m) => m.id)).toEqual(['terra'])
+    } finally {
+      for (const k of Object.keys(catalogs)) delete catalogs[k]
+    }
+  })
+
+  it('answers the default account list when the agent has no account rows', async () => {
+    allowAgents(['claude-code'])
+    catalogs['claude-code-default'] = ['luna']
+    const svc = new BridgeReadService({
+      models: modelsOf,
+      live: { status: () => null, busy: () => false, pending: () => [] },
+      machineId: () => MACHINE,
+      agentAvailable: async () => true,
+      accounts: async () => [],
+    })
+    try {
+      expect(ok(await svc.listAgents()).agents[0].models).toEqual([{ id: 'luna', name: 'LUNA' }])
+    } finally {
+      for (const k of Object.keys(catalogs)) delete catalogs[k]
+    }
+  })
+
+  it('keeps the agent-level models when every account answers the same list', async () => {
+    allowAgents(['claude-code'])
+    const [agent] = ok(await agentsService().listAgents()).agents
+    expect(agent.models).toEqual([{ id: 'shipped-model', name: 'SHIPPED-MODEL' }])
+    expect(agent.accounts.every((a) => a.models?.length === 1)).toBe(true)
   })
 
   it('reports an agent that cannot start here, and carries no local path', async () => {
