@@ -465,9 +465,29 @@ has to be written where the CLI reads it, and how phones start a sign-in
 on the desktop. Prompted by https://x.com/TheAnirudh/status/2124054960031801529
 (added 2026-11-21).
 
-**What unblocks this.** A short spike that reads how Claude Code and Codex
-store remote MCP OAuth tokens and whether either SDK lets a host drive the
-flow.
+**Known mechanism (2026-11-24).** A Sign in button on the agent's "MCP server
+is not logged in" notice. It opens the provider's sign-in page; the user then
+pastes the address the browser ended on (usually a dead localhost page), and
+the backend finishes the sign-in on the agent's machine. Pasting works the
+same for a local agent and for one on an SSH machine, where the loopback
+callback is not reachable from the browser.
+- Codex: a startup failure with `reauthenticationRequired` (or text that says
+  to run `codex mcp login`); `mcpServer/oauth/login` with the thread, check
+  the pasted address against the sign-in's `redirect_uri` and `state`, call
+  the loopback callback on the agent's machine, wait for
+  `mcpServer/oauthLogin/completed`.
+- Claude: a missing sign-in shows only as MCP status `needs-auth` after init;
+  check statuses once after the first result and add one notice per server
+  per session (skip claude.ai connectors: every unused one reports
+  `needs-auth`). Sign in with the SDK control requests `mcp_authenticate` and
+  `mcp_oauth_callback_url` (present in the SDK, not in its types), then
+  reconnect the server.
+- OpenCode: not covered.
+- It stores a credential for the agent, so it is a high-risk change (packaged
+  test and owner approval).
+
+**What unblocks this.** The owner asks for it. Effort: medium (about 2 to 3
+days with tests, phones staged).
 
 ## Researched, specced, not started (2026-08-09)
 
