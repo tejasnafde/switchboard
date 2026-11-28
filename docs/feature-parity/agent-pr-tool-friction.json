@@ -1,0 +1,63 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "agent-pr-tool-friction",
+  "summary": "Six causes of failed or confusing create_pull_request and pull request write calls fixed. (1) Remotes on ssh.bitbucket.org and altssh.bitbucket.org (scp-style, ssh:// and port 443) are read as Bitbucket, as ssh.github.com already was for GitHub. (2) In a project that is a repository, the chat's cwd is the source checkout only when resolveRepoDir finds it is the project folder or a worktree of it; otherwise the project folder is used. (3) When the project folder is itself a linked worktree or a folder inside a checkout, resolveRepoDir accepts that repository's main checkout and every worktree it lists (mainRelPath '.'); a separate clone of the same remote and a forged .git file are still refused. (4) A checkout with no git remote at all gets a plain message and the steps to add one and push (git remote add origin <url>, git push -u origin <branch>); branch-check names the expected URL form for the repository. (5) Reviewer emails are no longer promised: no host lists them, so an email is refused with 'emails cannot be matched; use the login or display name' and the close candidates. PrReviewerCandidate loses its unused email field. (6) create_pull_request has its own budget, 3 per chat in 10 minutes, apart from the 10 shared by the other writes; in full access it is charged only when the create reaches the host, so a create refused before that costs nothing. Every write tool description states its limit.",
+  "surfaces": {
+    "desktop": {
+      "status": "not_applicable",
+      "reason": "No renderer change. The create card payload keeps its shape; the reviewer candidate list the Reviewers card reads never carried an email."
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "No phone code change. hostWritePreview and the shown digest are unchanged, and the phone never read PrReviewerCandidate.email."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "No Android code change, for the same reason: HostWriteCards.kt reads the same preview fields, and the pinned digest vectors stay valid."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/pull-request-remote.ts",
+        "src/shared/agent-pr-reviewers.ts",
+        "src/shared/agent-host-writes.ts",
+        "src/main/pull-requests/project-repos.ts",
+        "src/main/pull-requests/branch-check.ts",
+        "src/main/mcp/pr-tools.ts",
+        "src/main/mcp/agent-write-budget.ts",
+        "src/main/provider/provider-registry.ts",
+        "tests/unit/pull-request-remote.test.ts",
+        "tests/unit/project-repos.test.ts",
+        "tests/unit/agent-pr-create.test.ts",
+        "tests/unit/agent-pr-reviewers.test.ts",
+        "tests/unit/mcp-pr-create-tool.test.ts",
+        "tests/unit/mcp-pr-tools.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No table, column or migration. The budgets are in memory per backend process, as before."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No package identity, signing, deep link, native module or update channel change. Backend behaviour and tool descriptions only."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/pull-request-remote.test.ts: ssh.github.com, ssh.bitbucket.org and altssh.bitbucket.org remotes in scp-style, ssh:// and port 22/443 forms parse to the right host.",
+      "tests/unit/project-repos.test.ts: on real git repositories, a project that is a linked worktree accepts its main checkout and a sibling worktree with mainRelPath '.', a subfolder project accepts a worktree of its repository, and refuses a separate clone, another repository and a forged .git file.",
+      "tests/unit/agent-pr-create.test.ts: hasNoRemote tells an empty remote list from a remote and from a folder that is not a repository; remoteHasBranch names the expected URL and the push to run.",
+      "tests/unit/agent-pr-reviewers.test.ts: an email is refused with the close candidates.",
+      "tests/unit/mcp-pr-create-tool.test.ts: a cwd that is not a checkout of the project's repository falls back to the project folder; no remote at all is said plainly with the steps; creates use their own budget of 3 and leave the shared budget alone; a full-access create refused before the host call charges nothing; the description states both limits and no longer promises emails.",
+      "tests/unit/mcp-pr-tools.test.ts: every other write tool states the shared limit.",
+      "npm run typecheck and the related vitest files green."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Not run with a live agent session against a real GitHub or Bitbucket repository; hosts were faked, and git was real only in project-repos.test.ts.",
+      "No real ssh.bitbucket.org or altssh.bitbucket.org remote was pushed to."
+    ]
+  }
+}

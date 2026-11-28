@@ -100,7 +100,7 @@ export interface CreatePrArgs {
   draft: boolean
   /** Null when the agent did not name one; it must be the chat's repository if it did. */
   repository: string | null
-  /** Names, logins or emails as the agent sent them, not yet matched (`resolveReviewers`). */
+  /** Logins or display names as the agent sent them, not yet matched (`resolveReviewers`). */
   reviewers: string[]
   /** A git work tree inside the chat's project folder, relative to it or absolute; null for the project's own repository. */
   repoPath: string | null

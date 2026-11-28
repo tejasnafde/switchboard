@@ -10,7 +10,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { until } from './helpers/wait'
 import { AgentApprovalBroker } from '../../src/main/mcp/agent-approvals'
-import { AgentWriteBudget } from '../../src/main/mcp/agent-write-budget'
+import { AgentWriteBudget, createPullRequestBudget } from '../../src/main/mcp/agent-write-budget'
 import {
   buildPrTools,
   prWritePlanSummary,
@@ -44,6 +44,16 @@ const CANDIDATES = [
   candidate('team:platform', 'Platform', 'team'),
 ]
 
+/** The chat's default cwd: a worktree of the project's own repository. */
+const DEFAULT_REPO_DIRS: Record<string, RepoDir> = {
+  '/p/.switchboard/worktrees/x': {
+    ok: true,
+    dir: '/p/.switchboard/worktrees/x',
+    relPath: '.switchboard/worktrees/x',
+    mainRelPath: '.',
+  },
+}
+
 interface Options {
   mode?: RuntimeMode
   repo?: RepoRef | null
@@ -59,6 +69,8 @@ interface Options {
     card: Extract<RuntimeEvent, { type: 'request.opened' }>,
   ) => { decision: 'approve'; response: HostWriteResponse } | { decision: 'deny' } | null
   budget?: AgentWriteBudget
+  /** The create budget; the default is the production one (3 in 10 minutes). */
+  createBudget?: AgentWriteBudget
   cwd?: string | null
   /** Work trees under the project folder, covered only when `repo` is null. */
   children?: ChildRepo[]
@@ -66,6 +78,8 @@ interface Options {
   repoDirs?: Record<string, RepoDir>
   /** The remote of a directory other than the project folder. */
   dirRepos?: Record<string, RepoRef | null>
+  /** Directories that are git repositories with no remote at all. */
+  noRemote?: string[]
 }
 
 function setup(opts: Options = {}) {
@@ -84,11 +98,13 @@ function setup(opts: Options = {}) {
     ),
     resolveRepoDir: vi.fn(
       async (_projectPath: string, repoPath: string): Promise<RepoDir> =>
-        opts.repoDirs?.[repoPath] ?? {
+        opts.repoDirs?.[repoPath] ??
+        DEFAULT_REPO_DIRS[repoPath] ?? {
           ok: false,
           message: `repoPath "${repoPath}" is outside this chat's project folder /p; only a repository inside it can be used.`,
         },
     ),
+    hasNoRemote: vi.fn(async (dir: string) => opts.noRemote?.includes(dir) ?? false),
     currentBranch: vi.fn(async () => (opts.branch === undefined ? 'feat/x' : opts.branch)),
     remoteHasBranch: vi.fn(
       async (): Promise<RemoteBranchCheck> => opts.pushed ?? { ok: true, found: true, remote: 'origin' },
@@ -150,6 +166,7 @@ function setup(opts: Options = {}) {
     publish: (e) => events.push(e),
     approvals,
     budget: opts.budget ?? new AgentWriteBudget(),
+    createBudget: opts.createBudget ?? createPullRequestBudget(),
     pullRequests: access,
   })
   const tool = tools.find((t) => t.name === 'create_pull_request')!
@@ -204,7 +221,7 @@ describe('create_pull_request: what the agent is told', () => {
       'title',
     ])
     expect(tool.description).toMatch(/several repositories.*"repoPath"/)
-    expect(tool.description).toMatch(/"reviewers": up to 10 logins, display names or emails/)
+    expect(tool.description).toMatch(/"reviewers": up to 10 logins or display names \(not emails/)
   })
 })
 
@@ -272,6 +289,22 @@ describe('create_pull_request: defaults and the card', () => {
     expect(s.creates[0]).toMatchObject({ sourceBranch: 'fix/a', targetBranch: 'release/2' })
   })
 
+  it('uses the project path when the chat runs in a folder that is not a checkout of the repository', async () => {
+    const s = setup({ cwd: '/elsewhere', answer: approve() })
+    await s.call({ title: 'T' })
+    expect(s.access.resolveRepoDir).toHaveBeenCalledWith('/p', '/elsewhere')
+    expect(s.access.currentBranch).toHaveBeenCalledWith('/p')
+    const nested = setup({
+      cwd: '/p/vendor/lib',
+      repoDirs: {
+        '/p/vendor/lib': { ok: true, dir: '/p/vendor/lib', relPath: 'vendor/lib', mainRelPath: 'vendor/lib' },
+      },
+      answer: approve(),
+    })
+    await nested.call({ title: 'T' })
+    expect(nested.access.currentBranch).toHaveBeenCalledWith('/p')
+  })
+
   it('opens what the user left in the card, not the agent draft, and says so', async () => {
     const s = setup({ answer: approve({ title: '  Backoff with jitter ', description: 'Rewritten by me.' }) })
     const result = await s.call({ title: 'Agent title', description: 'Agent body' })
@@ -307,7 +340,7 @@ describe('create_pull_request: defaults and the card', () => {
 describe('create_pull_request: refused before a card', () => {
   it('links an open PR for the branch instead of opening a second, without a card or a budget charge', async () => {
     const budget = new AgentWriteBudget(1)
-    const s = setup({ open: { number: 7, url: 'https://github.com/acme/app/pull/7' }, budget })
+    const s = setup({ open: { number: 7, url: 'https://github.com/acme/app/pull/7' }, createBudget: budget })
     const result = await s.call({ title: 'T' })
     expect(result.isError).toBeFalsy()
     expect(text(result)).toContain('already open for feat/x: acme/app #7')
@@ -354,6 +387,16 @@ describe('create_pull_request: refused before a card', () => {
     expect(text(result)).toContain('point at neither GitHub nor Bitbucket')
   })
 
+  it('says plainly when the project has no git remote at all, and how to add one', async () => {
+    const s = setup({ repo: null, noRemote: ['/p'] })
+    const result = await s.call({ title: 'T' })
+    expect(result.isError).toBe(true)
+    expect(text(result)).toBe(
+      '/p has no git remote, so there is no repository to open a pull request on. ' +
+        'Add one with git remote add origin <url> and push the branch (git push -u origin <branch>), then call again.',
+    )
+  })
+
   it('refuses the same source and target, and a detached HEAD', async () => {
     const same = await setup({ branch: 'main' }).call({ title: 'T' })
     expect(text(same)).toContain('both main')
@@ -397,7 +440,7 @@ describe('create_pull_request: modes and the budget', () => {
 
   it('full access opens the pull request without a card, and still counts it', async () => {
     const budget = new AgentWriteBudget(1)
-    const s = setup({ mode: 'full-access', budget })
+    const s = setup({ mode: 'full-access', createBudget: budget })
     const result = await s.call({ title: 'T', description: 'Body' })
     expect(opened(s.events)).toHaveLength(0)
     expect(s.creates).toEqual([expect.objectContaining({ title: 'T', description: 'Body\n\nvia Switchboard' })])
@@ -417,6 +460,18 @@ describe('create_pull_request: modes and the budget', () => {
     expect(s.creates).toEqual([])
   })
 
+  it('in full access, charges nothing for a create refused before it reaches the host', async () => {
+    const budget = new AgentWriteBudget(1)
+    const s = setup({ mode: 'full-access', createBudget: budget })
+    vi.mocked(s.access.projectRepos)
+      .mockResolvedValueOnce(projectReposFrom(APP, []))
+      .mockResolvedValueOnce(projectReposFrom(null, []))
+    const refused = await s.call({ title: 'T' })
+    expect(text(refused)).toContain('no longer covers acme/app')
+    expect(s.creates).toEqual([])
+    expect(budget.take('root-1').ok).toBe(true)
+  })
+
   it('every other mode except plan shows the card', async () => {
     for (const mode of ['sandbox', 'accept-edits', 'auto'] as const) {
       const s = setup({ mode, answer: approve() })
@@ -425,14 +480,22 @@ describe('create_pull_request: modes and the budget', () => {
     }
   })
 
-  it('counts against the write budget', async () => {
+  it('counts against its own create budget, 3 in 10 minutes, and not the shared write budget', async () => {
     const budget = new AgentWriteBudget(1)
     const s = setup({ answer: approve(), budget })
-    expect((await s.call({ title: 'T' })).isError).toBeFalsy()
-    const second = await s.call({ title: 'T2' })
-    expect(second.isError).toBe(true)
-    expect(text(second)).toContain('which is the limit')
-    expect(s.creates).toHaveLength(1)
+    for (const title of ['T1', 'T2', 'T3']) expect((await s.call({ title })).isError, title).toBeFalsy()
+    const fourth = await s.call({ title: 'T4' })
+    expect(fourth.isError).toBe(true)
+    expect(text(fourth)).toContain('3 pull request creates in the last 10 minutes, which is the limit')
+    expect(s.creates).toHaveLength(3)
+    expect(budget.take('root-1').ok).toBe(true)
+  })
+
+  it('states both limits in its description', () => {
+    const { tool } = setup()
+    expect(tool.description).toContain('at most 3 pull requests in 10 minutes')
+    expect(tool.description).toContain('separate limit of 10')
+    expect(tool.description).not.toMatch(/email(?!s, which cannot)/)
   })
 
   it('a denied card opens nothing', async () => {
@@ -735,6 +798,11 @@ describe('create_pull_request: a project folder that holds several repositories'
     const noRemote = parent({ dirRepos: { '/p/core': null } })
     expect(text(await noRemote.call({ title: 'T', repoPath: 'core' }))).toContain(
       'The git remotes of core (under /p) point at neither GitHub nor Bitbucket',
+    )
+    const none = parent({ dirRepos: { '/p/core': null }, noRemote: ['/p/core'] })
+    expect(text(await none.call({ title: 'T', repoPath: 'core' }))).toBe(
+      'core (under /p) has no git remote, so there is no repository to open a pull request on. ' +
+        'Add one with git remote add origin <url> and push the branch (git push -u origin <branch>), then call again. Nothing was created.',
     )
 
     const mismatch = parent()

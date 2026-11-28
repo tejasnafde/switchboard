@@ -7,6 +7,8 @@
  *   git@github.com:owner/repo.git
  *   ssh://git@bitbucket.org/workspace/repo.git
  *   ssh://git@ssh.github.com:443/owner/repo.git
+ *   git@ssh.bitbucket.org:workspace/repo.git
+ *   ssh://git@altssh.bitbucket.org:443/workspace/repo.git
  */
 import { repoKey, type PrHost, type RepoRef } from './pull-requests'
 
@@ -16,6 +18,8 @@ const HOSTS: Record<string, PrHost> = {
   'ssh.github.com': 'github',
   'bitbucket.org': 'bitbucket',
   'www.bitbucket.org': 'bitbucket',
+  'ssh.bitbucket.org': 'bitbucket',
+  'altssh.bitbucket.org': 'bitbucket',
 }
 
 const SEGMENT = /^[A-Za-z0-9_.-]+$/
@@ -99,4 +103,19 @@ export function parseFullName(host: PrHost, fullName: string): RepoRef | null {
   )
     return null
   return { host, owner, name }
+}
+
+/** The ssh URL a `git remote add` for `repo` takes. */
+export function remoteUrlFor(repo: RepoRef): string {
+  return `git@${repo.host === 'github' ? 'github.com' : 'bitbucket.org'}:${repo.owner}/${repo.name}.git`
+}
+
+/** What to do about a checkout with no remote (for `repo`, when known), for an agent to follow. */
+export function addRemoteHint(opts: { repo?: RepoRef; remote?: string; branch?: string } = {}): string {
+  const remote = opts.remote ?? 'origin'
+  const url = opts.repo ? remoteUrlFor(opts.repo) : '<url>'
+  return (
+    `Add one with git remote add ${remote} ${url} and push the branch ` +
+    `(git push -u ${remote} ${opts.branch ?? '<branch>'}), then call again.`
+  )
 }

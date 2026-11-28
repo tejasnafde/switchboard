@@ -13,6 +13,12 @@ describe('parseRemoteUrl', () => {
     ['git@bitbucket.org:acme/web-app.git', 'bitbucket', 'acme', 'web-app'],
     ['ssh://git@bitbucket.org/acme/web_app.v2.git', 'bitbucket', 'acme', 'web_app.v2'],
     ['  https://GitHub.com/Owner/Repo.GIT  ', 'github', 'Owner', 'Repo'],
+    ['git@ssh.github.com:acme/app.git', 'github', 'acme', 'app'],
+    ['git@ssh.bitbucket.org:acme/app.git', 'bitbucket', 'acme', 'app'],
+    ['ssh://git@ssh.bitbucket.org/acme/app.git', 'bitbucket', 'acme', 'app'],
+    ['ssh://git@ssh.bitbucket.org:22/acme/app.git', 'bitbucket', 'acme', 'app'],
+    ['ssh://git@altssh.bitbucket.org:443/acme/app.git', 'bitbucket', 'acme', 'app'],
+    ['git@altssh.bitbucket.org:acme/app.git', 'bitbucket', 'acme', 'app'],
   ])('%s', (url, host, owner, name) => {
     expect(parseRemoteUrl(url)).toEqual({ host, owner, name })
   })

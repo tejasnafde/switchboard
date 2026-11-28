@@ -38,7 +38,7 @@ import {
   initialCreateDraft,
   initialReviewDraft,
 } from '../../src/renderer/components/chat/host-write-card'
-import { currentBranch, remoteHasBranch, type GitRun } from '../../src/main/pull-requests/branch-check'
+import { currentBranch, hasNoRemote, remoteHasBranch, type GitRun } from '../../src/main/pull-requests/branch-check'
 import { SWITCHBOARD_OPENCODE_TOOLS } from '../../src/main/mcp/agent-registration'
 import { bbprTargets, bbprTargetsForInput, toolInputCwd } from '../../src/shared/bbpr-command'
 import { bbprNumbersInRepo } from '../../src/main/pull-requests/bbpr-targets'
@@ -227,6 +227,12 @@ describe('git in the checkout', () => {
     return { run, calls }
   }
 
+  it('tells a repository with no remote from one with a remote and from a folder that is not a repository', async () => {
+    expect(await hasNoRemote('/w', git({ remote: { code: 0, stdout: '' } }).run)).toBe(true)
+    expect(await hasNoRemote('/w', git({ remote: { code: 0, stdout: 'origin\n' } }).run)).toBe(false)
+    expect(await hasNoRemote('/w', git({ remote: { code: 128, stdout: '' } }).run)).toBe(false)
+  })
+
   it('reads the current branch, and none for a detached HEAD', async () => {
     expect(await currentBranch('/w', git({ 'symbolic-ref': { code: 0, stdout: 'feat/x\n' } }).run)).toBe('feat/x')
     expect(await currentBranch('/w', git({ 'symbolic-ref': { code: 1, stdout: '' } }).run)).toBeNull()
@@ -246,8 +252,22 @@ describe('git in the checkout', () => {
     const none = git({ remote: { code: 0, stdout: 'origin\tgit@github.com:someone/else.git (fetch)\n' } })
     expect(await remoteHasBranch('/w', APP, 'feat/x', none.run)).toEqual({
       ok: false,
-      message: 'This checkout has no git remote for acme/app.',
+      message:
+        'This checkout has no git remote for acme/app. Add one with git remote add <name> git@github.com:acme/app.git ' +
+        'and push the branch (git push -u <name> feat/x), then call again.',
     })
+    const failed = git({ remote: { code: 128, stdout: '' } })
+    const failedResult = await remoteHasBranch('/w', APP, 'feat/x', failed.run)
+    expect(failedResult.ok ? null : failedResult.message).toMatch(/^This checkout has no git remote for acme\/app\./)
+    const empty = git({ remote: { code: 0, stdout: '' } })
+    expect(await remoteHasBranch('/w', { host: 'bitbucket', owner: 'acme', name: 'app' }, 'feat/x', empty.run)).toEqual(
+      {
+        ok: false,
+        message:
+          'This checkout has no git remote at all, so it has none for acme/app. Add one with git remote add origin ' +
+          'git@bitbucket.org:acme/app.git and push the branch (git push -u origin feat/x), then call again.',
+      },
+    )
     const denied = git({
       remote: { code: 0, stdout: 'origin\tgit@github.com:acme/app.git (fetch)\n' },
       'ls-remote': {

@@ -184,7 +184,7 @@ import {
 } from '@shared/peer-links'
 import type { PeerSessionSummary, PeerToolHost } from './peer-tools'
 import { AgentApprovalBroker, type AgentApprovalCard, type AgentWritePlan } from '../mcp/agent-approvals'
-import { AgentWriteBudget } from '../mcp/agent-write-budget'
+import { AgentWriteBudget, createPullRequestBudget } from '../mcp/agent-write-budget'
 import {
   agentPullRequestAccess,
   buildPrTools,
@@ -2280,6 +2280,8 @@ export class ProviderRegistry implements PeerToolHost {
 
   /** Pull request writes per chat, shared by every client of this backend. */
   private readonly agentWriteBudget = new AgentWriteBudget()
+  /** Pull requests an agent asks to open, per chat: their own, smaller budget. */
+  private readonly agentCreateBudget = createPullRequestBudget()
   private readonly secretLimiter = new SecretRequestLimiter()
   /** The machine this backend runs on, named in a saved secret's result. Null on the desktop's own backend. */
   private machineLabel: string | null = null
@@ -4280,6 +4282,7 @@ export class ProviderRegistry implements PeerToolHost {
             publish,
             approvals: this.agentApprovals,
             budget: this.agentWriteBudget,
+            createBudget: this.agentCreateBudget,
             pullRequests: agentPullRequestAccess(),
           }),
           ...buildPrLinkTools({

@@ -2,9 +2,9 @@
  * The reviewers an AGENT names for a pull request it asks Switchboard to open
  * (`reviewers` on `create_pull_request`): the names as the agent sent them,
  * and how each one is matched against the repository's reviewer candidates.
- * A name matches exactly (case aside) on a candidate's id, login, display
- * name or an email the host listed. Without an exact match, the one person
- * whose name holds it is taken; the card shows who, and
+ * A name matches exactly (case aside) on a candidate's id, login or display
+ * name. An email is refused: no host lists reviewers' emails. Without an
+ * exact match, the one person whose name holds it is taken; the card shows who, and
  * the user may remove them. Several such people are refused with the list,
  * and any other name is refused with the close candidates. Pure, so the
  * tool, the service and the tests share it.
@@ -43,12 +43,12 @@ export function reviewerLabel(r: Pick<HostWriteReviewer, 'login' | 'displayName'
 /** The agent's `reviewers`: absent is none; case-insensitive duplicates are dropped. */
 export function checkReviewerNames(value: unknown): Checked<string[]> {
   if (value === undefined || value === null) return { ok: true, value: [] }
-  if (!Array.isArray(value)) return { ok: false, message: '"reviewers" is a list of names, logins or emails.' }
+  if (!Array.isArray(value)) return { ok: false, message: '"reviewers" is a list of logins or display names.' }
   const names: string[] = []
   const seen = new Set<string>()
   for (const item of value) {
     if (typeof item !== 'string' || !item.trim())
-      return { ok: false, message: 'Every entry of "reviewers" is a non-empty name, login or email.' }
+      return { ok: false, message: 'Every entry of "reviewers" is a non-empty login or display name.' }
     const name = item.trim()
     if (name.length > NAME_MAX_CHARS || name.includes('\u0000'))
       return { ok: false, message: `The reviewer "${name.slice(0, 40)}" is not a name.` }
@@ -66,13 +66,15 @@ export function checkReviewerNames(value: unknown): Checked<string[]> {
   return { ok: true, value: names }
 }
 
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
+
 function normalize(value: string): string {
   return value.trim().replace(/^@/, '').toLowerCase()
 }
 
-/** What a name may equal: the id, the login, the display name, an email the host listed, and for a team its bare slug. */
+/** What a name may equal: the id, the login, the display name, and for a team its bare slug. */
 function keysOf(c: PrReviewerCandidate): string[] {
-  const keys = [c.id, c.person.login, c.person.displayName, c.email ?? '']
+  const keys = [c.id, c.person.login, c.person.displayName]
   if (c.kind === 'team' && c.id.startsWith('team:')) keys.push(c.id.slice('team:'.length))
   return keys.filter(Boolean).map(normalize)
 }
@@ -108,7 +110,6 @@ function closeTo(name: string, candidates: readonly PrReviewerCandidate[]): PrRe
 /**
  * Candidates whose id, login, display name or team slug holds the name. Never
  * the reverse: "Alex Kumar" holds the login "alex" without naming that person.
- * Never by email.
  */
 function containing(name: string, candidates: readonly PrReviewerCandidate[]): PrReviewerCandidate[] {
   const q = normalize(name)
@@ -146,6 +147,13 @@ export function resolveReviewers(
       .map((c) => reviewerLabel(toReviewer(c)))
       .join(', ')
   for (const name of names) {
+    if (EMAIL.test(name.trim())) {
+      const close = closeTo(name, candidates)
+      problems.push(
+        `"${name}" is an email: emails cannot be matched; use the login or display name${close.length > 0 ? ` (close: ${suggest(close)})` : ''}.`,
+      )
+      continue
+    }
     const key = normalize(name)
     const exact = candidates.filter((c) => keysOf(c).includes(key))
     // No exact match but one name inside the other for exactly one person
