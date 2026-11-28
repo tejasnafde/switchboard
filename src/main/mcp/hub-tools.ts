@@ -555,7 +555,7 @@ export function buildChildHubMcpTools(ctx: ChildHubMcpToolContext): McpTool[] {
       inputSchema: {
         type: 'object',
         properties: {
-          status: { type: 'string', enum: [...HUB_REPORT_STATUSES] },
+          status: { type: 'string', description: `One of ${HUB_REPORT_STATUSES.join(', ')}.` },
           summary: { type: 'string', description: 'A few short lines.' },
           report: { type: 'string', description: 'Your full report, as long as it needs to be.' },
         },

@@ -522,9 +522,9 @@ export class HubStarter {
         children.push(planned.child)
         continue
       }
-      const otherKind = task.account ? getProviderInstanceFull(task.account) : null
-      if (otherKind && otherKind.agentType !== agent)
-        return toolText(wrongAccountKindText(i + 1, task.account!, otherKind.agentType, agent, this.host), true)
+      const named = task.account ? getProviderInstanceFull(task.account) : null
+      if (named && named.agentType !== agent)
+        return toolText(wrongAccountKindText(i + 1, named.id, named.agentType, agent, this.host), true)
       let instanceId: string | null
       try {
         instanceId =
@@ -675,7 +675,9 @@ export class HubStarter {
     const remoteProblems = await this.remoteApprovalProblems(plan)
     // After the last await, so a batch started meanwhile counts.
     const problem =
-      disk.problem ?? openCapProblem(batch.parentId, plan.children.length, this.finishedChildren(batch.parentId))
+      disk.problem ??
+      openCapProblem(batch.parentId, plan.children.length, this.finishedChildren(batch.parentId)) ??
+      projectClashAtApproval(plan)
     if (problem) {
       setHubBatchStatus(batchId, 'denied')
       return toolText(`${problem} No children were started.`, true)
@@ -1811,11 +1813,25 @@ function withWarnings(text: string, warnings: readonly string[]): string {
 /** The open children of every parent here that work in their project folder (a starting one too). */
 function openProjectChildren(): HubProjectChildUse[] {
   return [...listHubChildrenInPhase('starting'), ...listHubChildrenInPhase('open')]
-    .filter((c) => c.location === 'project')
+    .filter((c) => c.location === 'project' && c.machineId === null)
     .flatMap((c) => {
       const projectPath = getConversationById(c.parentId)?.project_path
       return projectPath ? [{ title: c.title, projectPath, mode: c.grantedMode }] : []
     })
+}
+
+/**
+ * The project-folder check again at approval: another batch approved while
+ * this card waited may have started a project child in the same folder.
+ */
+function projectClashAtApproval(plan: StoredPlan): string | null {
+  const open = openProjectChildren()
+  for (const c of plan.children) {
+    if (c.location !== 'project' || c.machine) continue
+    const problem = hubProjectLocationProblem(c.ordinal + 1, { projectPath: plan.projectPath, mode: c.shownMode }, open)
+    if (problem) return problem
+  }
+  return null
 }
 
 /** An account of another agent named for a task: what it is and how to fix the task. */

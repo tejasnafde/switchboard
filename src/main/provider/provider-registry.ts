@@ -98,6 +98,7 @@ import {
   getConversationExecutionRoot,
   commitConversationExecutionRoot,
   setConversationRuntimeMode,
+  getConversationAgentType,
   getConversationModel,
   getConversationProviderInstanceId,
   getConversationPendingHandoff,
@@ -959,6 +960,13 @@ export class ProviderRegistry implements PeerToolHost {
           .filter((i) => i.enabled && i.agentType === agent)
           .map((i) => i.id),
     }
+  }
+
+  /** The model a hub parent runs now: the live session's, else the stored one while it belongs to this agent. */
+  private parentModelForHub(threadId: string, chatId: string, agent: AgentProvider): string | null {
+    const live = this.sessionDescriptors.get(threadId)?.model
+    if (live) return live
+    return getConversationAgentType(chatId) === agent ? getConversationModel(chatId) : null
   }
 
   /** A child here wrote an outbox item for its parent on another machine: hub clients pull it. */
@@ -4339,7 +4347,7 @@ export class ProviderRegistry implements PeerToolHost {
                   mode: runtimeMode(),
                   agent: toAgentProvider(provider),
                   instanceId: this.sessionDescriptors.get(threadId)?.instanceId ?? null,
-                  model: getConversationModel(chatId()) ?? this.sessionDescriptors.get(threadId)?.model ?? null,
+                  model: this.parentModelForHub(threadId, chatId(), toAgentProvider(provider)),
                 }),
                 accountsTool: hubClients ? 'list_machines' : this.instinctBridgeOn() ? 'list_agents' : null,
                 starter: this.hubStarter,

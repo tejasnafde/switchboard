@@ -472,5 +472,35 @@ describe('HubStarter', () => {
       ])
       expect(text(batch)).toContain('Task 2: child "X"')
     })
+
+    it('checks the project folder again at approval, and leaves a child on another machine out', async () => {
+      addProject('/repo', 'repo')
+      createConversation('agent_parent', '/repo', 'claude-code')
+      const h = harness()
+      await h.starter.propose(parent('sandbox'), [task('First', { location: 'project' })])
+      await h.starter.propose(parent('sandbox'), [task('Second', { location: 'project' })])
+      expect(h.cards).toHaveLength(2)
+      expect((await h.starter.approve(h.cards[0]!, 'sandbox')).isError).toBeFalsy()
+      const second = await h.starter.approve(h.cards[1]!, 'sandbox')
+      expect(second.isError).toBe(true)
+      expect(text(second)).toContain('child "First" already works in this project folder')
+
+      insertHubChild({
+        childId: 'agent_remote',
+        parentId: 'agent_parent',
+        batchId: 'b9',
+        ordinal: 0,
+        title: 'Remote',
+        brief: 'b',
+        location: 'project',
+        grantedMode: 'auto',
+        depsMode: 'clone',
+        machineId: 'vm1',
+      })
+      updateHubChild('agent_remote', { phase: 'open' })
+      updateHubChild(listHubChildren('agent_parent').find((c) => c.title === 'First')!.childId, { phase: 'settled' })
+      const local = await harness().starter.propose(parent('auto'), [task('Local', { location: 'project' })])
+      expect(local.isError).toBeFalsy()
+    })
   })
 })
