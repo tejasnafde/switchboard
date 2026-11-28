@@ -1,0 +1,51 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "dependency-bump-2026-11",
+  "summary": "Routine dependency bump: @anthropic-ai/claude-agent-sdk 0.3.332, better-sqlite3 13.2, node-pty 1.1, electron-builder 26.18, Lexical 0.53, React 19.3, vitest 5.1. Lexical 0.49 made LexicalCommand invariant, so the two composer paste handlers take PASTE_COMMAND's real payload (a clipboard, input or key event) and read clipboardData only from a clipboard event. The other two event types had no clipboardData before either, so paste behaviour is unchanged.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "package.json",
+        "package-lock.json",
+        "src/renderer/components/chat/lexical/RichChatTextarea.tsx"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The Expo app has its own package.json and lockfile, which this bump does not change. It uses none of the bumped packages through the desktop bundle."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "The native Android app depends on none of the bumped packages. tests/fixtures/model-catalog.json is unchanged, so its catalog fixture test is unaffected."
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "No wire protocol or provider event changes. The Agent SDK bump keeps every option, query method and message type the Claude adapter uses; the adapter passes no SDK sandbox option and reads no permission suggestions, so the 0.3.325 changes to both do not reach it."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No schema or stored-data change. better-sqlite3 13.2 opens the same database file with the same SQLite format."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "package.json",
+        "CHANGELOG.md"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "npm run typecheck",
+      "npx vitest run --maxWorkers=2",
+      "npm run build:fast"
+    ],
+    "hardware": [],
+    "notExercised": [
+      "No packaged build and no live desktop session ran: the composer paste paths are covered only by unit tests.",
+      "No live Claude turn ran on the 0.3.332 SDK."
+    ]
+  }
+}

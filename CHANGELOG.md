@@ -4,6 +4,9 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 
 ## Unreleased
 
+### Changed
+- **Dependency bump.** The Claude Agent SDK moves to 0.3.332, better-sqlite3 to 13.2, node-pty to 1.1, electron-builder to 26.18, Lexical to 0.53, React to 19.3 and vitest to 5.1. Lexical now types a paste as a clipboard, input or key event, so the composer reads the clipboard only from a clipboard event; pasting works as before.
+
 ### Added
 - **Photos through the Instinct bridge.** Your assistant cannot pass a photo as a tool argument, so it now asks the relay for an upload link (`request_photo_upload`) and gives it to you. The link opens a small page on your phone; you take or pick a photo, the page shrinks it to 1600 px and sends it, and it goes into the chat as your message, with the caption the assistant set. It goes through the same rules as a bridge message: the project must be allowed, the chat's mode must be within the project's Highest mode, and queue or steer work as for `send_to_chat`. The link works once, for 10 minutes. The relay holds the photo until this Mac fetches it, at most 10 minutes, and never logs it; there is no end-to-end encryption yet. This needs the matching relay release, and the Instinct bridge stays off by default.
 

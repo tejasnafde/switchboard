@@ -75,6 +75,7 @@ import {
   type LexicalCommand,
   type LexicalEditor,
   type LexicalNode,
+  type PasteCommandType,
   type PointType,
   type RangeSelection,
 } from 'lexical'
@@ -575,6 +576,11 @@ function EnterKeyPlugin({ onEnter }: { onEnter?: (key: { altKey: boolean }) => v
   return null
 }
 
+/** The clipboard of a paste; Lexical also sends a paste as an input or key event, which has none. */
+function pastedData(event: PasteCommandType): DataTransfer | null {
+  return 'clipboardData' in event ? event.clipboardData : null
+}
+
 /** Which of a drop's or paste's files are folders. Items and files list the same entries in order. */
 export function droppedFolders(data: DataTransfer | null): (file: File) => boolean {
   const items = Array.from(data?.items ?? []).filter((item) => item.kind === 'file')
@@ -600,17 +606,18 @@ function PasteFilesPlugin({
   const textRef = useRef(onPasteText)
   textRef.current = onPasteText
   useEffect(() => {
-    const unregisterPaste = editor.registerCommand<ClipboardEvent>(
+    const unregisterPaste = editor.registerCommand(
       PASTE_COMMAND,
       (event) => {
-        const files = Array.from(event.clipboardData?.files ?? [])
+        const clipboard = pastedData(event)
+        const files = Array.from(clipboard?.files ?? [])
         if (files.length > 0) {
           if (!filesRef.current) return false
           event.preventDefault()
-          filesRef.current(files, droppedFolders(event.clipboardData))
+          filesRef.current(files, droppedFolders(clipboard))
           return true
         }
-        const text = event.clipboardData?.getData('text/plain') ?? ''
+        const text = clipboard?.getData('text/plain') ?? ''
         // Text with pill tokens is a copied draft: PasteTextPlugin rebuilds its chips.
         if (!text || text.includes('[[pill:') || !textRef.current?.(text)) return false
         event.preventDefault()
@@ -653,12 +660,13 @@ function PasteFilesPlugin({
 function PasteTextPlugin({ pillsById }: { pillsById: RichChatTextareaProps['pillsById'] }): null {
   const [editor] = useLexicalComposerContext()
   useEffect(() => {
-    return editor.registerCommand<ClipboardEvent>(
+    return editor.registerCommand(
       PASTE_COMMAND,
       (event) => {
+        const clipboard = pastedData(event)
         // Files take precedence - handled by PasteFilesPlugin.
-        if ((event.clipboardData?.files?.length ?? 0) > 0) return false
-        const text = event.clipboardData?.getData('text/plain') ?? ''
+        if ((clipboard?.files?.length ?? 0) > 0) return false
+        const text = clipboard?.getData('text/plain') ?? ''
         if (!text.includes('[[pill:')) return false
         event.preventDefault()
         const segs = parseBodyToSegments(text)
