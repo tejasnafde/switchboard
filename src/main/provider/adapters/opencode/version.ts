@@ -10,6 +10,7 @@
  * `cli-args.ts` and the ACP adapter's effort config option).
  */
 import { execFile } from 'node:child_process'
+import { crossLaunch } from '../../platform-exec'
 import { createHash } from 'node:crypto'
 import { existsSync, realpathSync, statSync } from 'node:fs'
 import { dirname, join, sep } from 'node:path'
@@ -122,9 +123,7 @@ const runVersion: VersionRunner = (bin, env, cwd) =>
     // stdout only: a Node wrapper's stderr warnings can carry Node's own version.
     // The spawn's own cwd, so a per-directory version shim picks what the session will run.
     const child = execFile(
-      bin,
-      ['--version'],
-      { env, cwd, timeout: VERSION_TIMEOUT_MS, maxBuffer: 64 * 1024 },
+      ...crossLaunch(bin, ['--version'], { env, cwd, timeout: VERSION_TIMEOUT_MS, maxBuffer: 64 * 1024 }),
       (err, stdout) => {
         if (err) return reject(err)
         resolve(stdout)

@@ -36,6 +36,7 @@ import { acpCommandConfig } from '@shared/acp-command'
 import { isAgentProvider } from '@shared/types'
 import { resolveAgentCommand } from '../provider/adapters/acp/agent-env'
 import { applyEnvOverlay } from '../provider/env-overlay'
+import { crossLaunch } from '../provider/platform-exec'
 import { invalidateCatalog } from '../provider/catalog-probe'
 import { resolveInstanceEnv } from '../provider/instance-env'
 import { resolveOauthDirForCreate } from '../provider/oauth-path'
@@ -211,24 +212,27 @@ interface ProbeResult {
  */
 function runProbe(bin: string, args: string[], env: Record<string, string>, timeoutMs: number): Promise<ProbeResult> {
   return new Promise((resolve) => {
-    execFile(bin, args, { env, timeout: timeoutMs, encoding: 'utf-8' }, (err, stdout, stderr) => {
-      if (!err) {
-        resolve({ status: 0, stdout, stderr })
-        return
-      }
-      const e = err as NodeJS.ErrnoException & { killed?: boolean }
-      // Timeout: execFile kills the child and sets .killed.
-      if (e.killed) {
-        resolve({ status: null, stdout, stderr, error: new Error(`timed out after ${timeoutMs}ms`) })
-        return
-      }
-      // Non-zero exit: numeric .code. Spawn failure (ENOENT etc.): string .code.
-      if (typeof e.code === 'number') {
-        resolve({ status: e.code, stdout, stderr })
-        return
-      }
-      resolve({ status: null, stdout, stderr, error: e })
-    })
+    execFile(
+      ...crossLaunch(bin, args, { env, timeout: timeoutMs, encoding: 'utf-8' as const }),
+      (err, stdout, stderr) => {
+        if (!err) {
+          resolve({ status: 0, stdout, stderr })
+          return
+        }
+        const e = err as NodeJS.ErrnoException & { killed?: boolean }
+        // Timeout: execFile kills the child and sets .killed.
+        if (e.killed) {
+          resolve({ status: null, stdout, stderr, error: new Error(`timed out after ${timeoutMs}ms`) })
+          return
+        }
+        // Non-zero exit: numeric .code. Spawn failure (ENOENT etc.): string .code.
+        if (typeof e.code === 'number') {
+          resolve({ status: e.code, stdout, stderr })
+          return
+        }
+        resolve({ status: null, stdout, stderr, error: e })
+      },
+    )
   })
 }
 

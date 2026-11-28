@@ -1,0 +1,58 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "windows-platform-fixes",
+  "summary": "Desktop fixes for Windows. The CLI env writes PATH back to the env's own key (Windows spells it Path), splits it on ';' and adds no POSIX fallback dirs. Claude, Codex, OpenCode and the generic ACP agents are found with 'where' on Windows, preferring a .cmd or .exe over npm's extensionless sh script, and Codex and OpenCode launches go through cross-spawn's parse so an npm .cmd shim runs instead of failing with EINVAL. The SDK-bundled claude is found with existsSync and is not chmodded on Windows. Onboarding videos use pathToFileURL. The IDE pane says it is not available on Windows yet instead of 'unsupported platform'. The terminal ignores a POSIX SHELL (Git Bash's /usr/bin/bash) on Windows. macOS and Linux behaviour is unchanged.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/managed-bin.ts",
+        "src/main/provider/platform-exec.ts",
+        "src/main/provider/adapters/claude-adapter.ts",
+        "src/main/provider/adapters/codex-adapter.ts",
+        "src/main/provider/adapters/opencode/env.ts",
+        "src/main/provider/adapters/opencode/version.ts",
+        "src/main/provider/adapters/acp/agent-env.ts",
+        "src/main/provider/catalog-probe.ts",
+        "src/main/provider/remote-gate.ts",
+        "src/main/conversations/native-fork-runners.ts",
+        "src/main/ipc/provider-instances.ts",
+        "src/main/ide/binary.ts",
+        "src/main/terminal/pty-manager.ts",
+        "src/main/index.ts",
+        "tests/unit/windows-platform.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "Main-process CLI discovery and launch only; the phone app runs no agent CLI and is not affected by the desktop's OS."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "Main-process CLI discovery and launch only; the Android app runs no agent CLI and is not affected by the desktop's OS."
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "No channel, payload or capability changes. Agent availability on a Windows desktop now reports true when the CLI is installed, through the existing calls."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No table, setting, stored key or file format changes."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No package identity, signing, update feed or userData path changes."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/windows-platform.test.ts injects the platform: Path key kept and joined with ';', no POSIX fallback, .cmd preferred in 'where' output, crossLaunch a pass-through off Windows, Git Bash SHELL ignored, IDE refusal message and prewarm null.",
+      "Existing adapter, catalog, OpenCode version, ACP, provider-instance and managed-bin tests pass unchanged; npm run typecheck passes."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Not run on a Windows machine: Codex and OpenCode .cmd launches through cross-spawn, 'where' output with real npm shims, Claude Test and usage refresh, onboarding video playback, the terminal shell choice and the IDE message."
+    ]
+  }
+}
