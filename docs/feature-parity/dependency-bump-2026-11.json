@@ -7,8 +7,6 @@
     "desktop": {
       "status": "implemented",
       "evidence": [
-        "package.json",
-        "package-lock.json",
         "src/renderer/components/chat/lexical/RichChatTextarea.tsx"
       ]
     },
