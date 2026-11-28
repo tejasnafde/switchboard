@@ -4,11 +4,14 @@
  * move under a live chat - profile switch, or cwd change into a worktree - and
  * either one fails as "No conversation found with session ID".
  *
- * Copies, never moves, so switching back keeps working.
+ * Copies (a copy-on-write clone where the file system can), never moves, so
+ * switching back keeps working.
  */
 import { homedir } from 'os'
 import { basename, dirname, join } from 'path'
-import { existsSync, mkdirSync, copyFileSync, readdirSync, statSync } from 'fs'
+import { randomUUID } from 'crypto'
+import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'fs'
+import { cloneFileSync } from '../files/clone-file'
 import { encodeClaudeProjectPath } from '../projects/session-scanner'
 import { listOauthDirsForAgent } from '../db/provider-instances'
 import { listRemoteClaudeConfigDirs } from './remote-gate'
@@ -168,7 +171,14 @@ export async function prepareClaudeProfileSwitch(opts: {
 function copyToResumePath(srcPath: string, dstPath: string): MigrateResult {
   try {
     mkdirSync(dirname(dstPath), { recursive: true })
-    copyFileSync(srcPath, dstPath)
+    const temporaryPath = join(dirname(dstPath), `.${basename(dstPath)}.switchboard-${randomUUID()}`)
+    try {
+      cloneFileSync(srcPath, temporaryPath)
+      renameSync(temporaryPath, dstPath)
+    } catch (err) {
+      rmSync(temporaryPath, { force: true })
+      throw err
+    }
     log.info(`re-filed transcript: ${srcPath} → ${dstPath}`)
     return { ok: true, copied: true, from: srcPath }
   } catch (err) {

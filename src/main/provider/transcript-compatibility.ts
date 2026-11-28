@@ -1,9 +1,9 @@
 import { perfSpan } from '../perf'
 import { createHash, randomUUID } from 'node:crypto'
-import { constants } from 'node:fs'
-import { copyFile, mkdir, open, rename, rm, type FileHandle } from 'node:fs/promises'
+import { mkdir, open, rename, rm, type FileHandle } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { StringDecoder } from 'node:string_decoder'
+import { cloneFile } from '../files/clone-file'
 import { createMainLogger } from '../logger'
 
 const log = createMainLogger('provider:transcript')
@@ -310,7 +310,7 @@ async function synchronizeOnce(
     try {
       const copySpan = perfSpan('transcript.copy', { sourceBytes: confirmed.source?.size })
       try {
-        await copyFile(sourcePath, temporaryPath, constants.COPYFILE_EXCL)
+        await cloneFile(sourcePath, temporaryPath)
       } finally {
         copySpan.end()
       }
