@@ -54,6 +54,8 @@ import {
   saveBridgeProjectPolicy,
   setConversationRuntimeMode,
   setConversationWorktree,
+  insertHubChild,
+  updateHubChild,
 } from '../../src/main/db/database'
 import { upsertProviderInstance } from '../../src/main/db/provider-instances'
 import { setBridgeProjectAllowed } from '../../src/main/bridge/allowlist'
@@ -758,6 +760,26 @@ describe('send_to_chat', () => {
     host.openChildren.add('child')
     expect(err(await delivery.sendToChat(agent(), { chat: 'child', message: 'x', idempotency_key: key() })).code).toBe(
       'child_read_only',
+    )
+    // With its hub row stored, the refusal names the parent chat to message instead.
+    createConversation('hub-parent', ALLOWED, 'claude-code', 'Release hub')
+    insertHubChild({
+      childId: 'child',
+      parentId: 'hub-parent',
+      batchId: 'b0',
+      ordinal: 0,
+      title: 'C',
+      brief: 'b',
+      location: 'worktree',
+      grantedMode: 'auto',
+      depsMode: 'clone',
+    })
+    updateHubChild('child', { phase: 'open' })
+    expect(
+      err(await delivery.sendToChat(agent(), { chat: 'child', message: 'x', idempotency_key: key() })).message,
+    ).toBe(
+      'That chat is a child of the hub chat "Release hub" (chat hub-parent). It takes messages only from that chat: ' +
+        'message that chat instead.',
     )
     idleChat('wide', 'claude', 'full-access')
     expect(err(await delivery.sendToChat(agent(), { chat: 'wide', message: 'x', idempotency_key: key() })).code).toBe(

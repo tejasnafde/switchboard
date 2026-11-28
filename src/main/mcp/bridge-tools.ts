@@ -19,6 +19,7 @@ import { createMainLogger } from '../logger'
 import {
   BRIDGE_LIST_MAX_LIMIT,
   parseBridgeLimit,
+  parseListProjectsArgs,
   type BridgeReadService,
   type BridgeResult,
 } from '../bridge/read-service'
@@ -119,10 +120,25 @@ export function buildBridgeTools(deps: BridgeToolDeps): McpTool[] {
     {
       name: 'list_projects',
       description:
-        'The projects the owner allowed for the Instinct bridge on this desktop: id, label, machine, mode cap and agents.',
-      inputSchema: { type: 'object', properties: {}, additionalProperties: false },
+        'The projects the owner allowed for the Instinct bridge on this desktop, compact: id, label, agents and mode ' +
+        'cap per project, the machine once for the list, and total, how many matched before limit. query keeps ' +
+        'the projects whose id is it or whose label holds it. detail: true answers every field of each project.',
+      inputSchema: {
+        type: 'object',
+        properties: {
+          query: { type: 'string', description: 'A project id, or part of a label.' },
+          limit: limitSchema,
+          detail: { type: 'boolean', description: 'Every field of each project. Default false.' },
+        },
+        additionalProperties: false,
+      },
       annotations: annotations('List bridge projects'),
-      call: (args) => run('list_projects', args, () => answer(deps.service.listProjects())),
+      call: (args) =>
+        run('list_projects', args, () => {
+          const parsed = parseListProjectsArgs(args)
+          if (!parsed.ok) return toolText(parsed.message, true)
+          return answer(deps.service.listProjects(parsed.value))
+        }),
     },
     {
       name: 'list_agents',
@@ -148,7 +164,8 @@ export function buildBridgeTools(deps: BridgeToolDeps): McpTool[] {
       name: 'list_recent_chats',
       description:
         'Chats in the allowed projects, newest activity first. Archived chats are left out. project is a project id ' +
-        'or label from list_projects.',
+        'or label from list_projects. hub_child names the parent chat of an open hub child, which takes messages ' +
+        'only from that parent.',
       inputSchema: {
         type: 'object',
         properties: { project: { type: 'string' }, limit: limitSchema },
@@ -167,7 +184,8 @@ export function buildBridgeTools(deps: BridgeToolDeps): McpTool[] {
       description:
         'Word search over chat titles and stored message text in the allowed projects, one row per chat with ' +
         'matched_on title, message or both. Every word must match as a word prefix. It is not semantic: search a ' +
-        'few distinctive words. Add the word archived to include archived chats.',
+        'few distinctive words. Add the word archived to include archived chats. hub_child names the parent chat of ' +
+        'an open hub child, which takes messages only from that parent.',
       inputSchema: {
         type: 'object',
         properties: { query: { type: 'string' }, limit: limitSchema },

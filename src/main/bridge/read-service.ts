@@ -26,14 +26,16 @@ import {
   type BridgeEvidence,
 } from '@shared/bridge'
 import { knownModels } from '../provider/catalog-probe'
+import { isOpenChildPhase } from '@shared/hub'
 import { MESSAGE_SEARCH_LIMIT, SNIPPET_MARK_CLOSE, SNIPPET_MARK_OPEN } from '@shared/message-search'
 import type { PendingBlockingEvent } from '@shared/pending-requests'
-import type { ProviderSessionStatus, RuntimeEvent } from '@shared/provider-events'
+import type { ProviderSessionStatus, RuntimeEvent, RuntimeMode } from '@shared/provider-events'
 import { agentLabel, isAgentType, type AgentType, type ChatMessage } from '@shared/types'
 import {
   getConversationById,
   getDb,
   getManagedRootConversationsForProjects,
+  getHubChild,
   getProjects,
   lastMessageAt,
   listBridgeProjectPolicies,
@@ -49,7 +51,7 @@ import { createMainLogger } from '../logger'
 import { chooseBridgeAccount, readBridgeAccounts } from './accounts'
 import { bridgeRealpath } from './allowlist'
 import { jsonBytes, previewText, windowText } from './read-budget'
-import { resolveLabel } from './resolve-label'
+import { labelMatches, resolveLabel } from './resolve-label'
 
 const log = createMainLogger('bridge:read')
 
@@ -131,6 +133,24 @@ export interface BridgeProjectRow extends ReturnType<typeof publicProjectView> {
   agents: string[]
 }
 
+/** A `list_projects` row without `detail`. */
+export interface BridgeCompactProjectRow {
+  project_id: string
+  label: string
+  agents: string[]
+  maximum_mode: RuntimeMode
+}
+
+export interface BridgeProjectList extends ListBase {
+  machine_id: string
+  online: boolean
+  stale: boolean
+  last_contact_at: string
+  /** Every project that matched, before `limit`. */
+  total: number
+  projects: Array<BridgeProjectRow | BridgeCompactProjectRow>
+}
+
 export interface BridgeChatRow {
   chat: BridgeChatRef
   title: string
@@ -139,6 +159,8 @@ export interface BridgeChatRow {
   last_activity_at: string
   status: BridgeChatWorkState
   archived: boolean
+  /** An open hub child is read only: it takes messages from its parent chat, never from the bridge. Null: not one. */
+  hub_child?: { parent: BridgeChatRef } | null
 }
 
 export interface BridgeSearchRow extends BridgeChatRow {
@@ -253,6 +275,20 @@ export function plainSnippet(hit: Pick<SearchResult, 'snippet' | 'snippetMarked'
     oneLine(source.split(SNIPPET_MARK_OPEN).join('').split(SNIPPET_MARK_CLOSE).join('')),
     BRIDGE_SNIPPET_MAX_CHARS,
   )
+}
+
+/** The `list_projects` arguments, from a local agent or the relay alike. */
+export function parseListProjectsArgs(
+  args: Record<string, unknown>,
+): { ok: true; value: { query?: string; limit: number; detail: boolean } } | { ok: false; message: string } {
+  const limit = parseBridgeLimit(args.limit)
+  if (limit === null) return { ok: false, message: `limit must be a number from 1 to ${BRIDGE_LIST_MAX_LIMIT}.` }
+  if (args.query !== undefined && typeof args.query !== 'string')
+    return { ok: false, message: 'query must be a string.' }
+  if (args.detail !== undefined && typeof args.detail !== 'boolean')
+    return { ok: false, message: 'detail must be true or false.' }
+  const query = typeof args.query === 'string' && args.query.trim() ? args.query : undefined
+  return { ok: true, value: { ...(query ? { query } : {}), limit, detail: args.detail === true } }
 }
 
 /** Default 20; a number is clamped to 1..50. Anything else is refused. */
@@ -402,20 +438,36 @@ export class BridgeReadService {
       last_activity_at: new Date(chat.activity).toISOString(),
       status: this.workState(chat.id),
       archived: chat.archived,
+      hub_child: openHubChildParent(machineId, chat.id),
     }
   }
 
-  listProjects(): BridgeResult<ListBase & { projects: BridgeProjectRow[] }> {
+  /**
+   * The allowed projects, compact by default: id, label, agents and mode cap,
+   * at most `limit` of them (20), with the machine facts once in the base.
+   * `query` keeps the projects whose id is it or whose label holds it;
+   * `detail` answers the full rows of earlier answers. `total` counts every
+   * match, so a cut list says so.
+   */
+  listProjects(input: { query?: string; limit?: number; detail?: boolean } = {}): BridgeResult<BridgeProjectList> {
     const machineId = this.deps.machineId()
     const base = this.listBase(machineId)
-    const projects = this.allowed(machineId).map(({ policy }) => ({
-      ...publicProjectView(policy),
-      online: true,
-      stale: false,
-      last_contact_at: base.observed_at,
-      agents: bridgeProjectAgents(policy),
-    }))
-    return { ok: true, value: { ...base, projects } }
+    const matched = this.allowed(machineId).filter(
+      ({ policy }) => input.query === undefined || projectMatches(policy, input.query),
+    )
+    const shown = matched.slice(0, input.limit ?? BRIDGE_LIST_DEFAULT_LIMIT)
+    const place = { machine_id: machineId, online: true, stale: false, last_contact_at: base.observed_at }
+    const projects = shown.map(({ policy }): BridgeProjectRow | BridgeCompactProjectRow =>
+      input.detail
+        ? { ...publicProjectView(policy), ...place, agents: bridgeProjectAgents(policy) }
+        : {
+            project_id: policy.project_id,
+            label: policy.label,
+            agents: bridgeProjectAgents(policy),
+            maximum_mode: policy.maximum_mode,
+          },
+    )
+    return { ok: true, value: { ...base, ...place, total: matched.length, projects } }
   }
 
   /**
@@ -935,4 +987,15 @@ function dropPendingItems(snapshot: BridgeChatSnapshot): BridgeChatSnapshot {
     pending: [],
     omitted: { ...snapshot.omitted, pending: snapshot.omitted.pending + snapshot.pending.length },
   }
+}
+
+/** The parent of an open hub child, as a chat ref; null for every other chat. */
+export function openHubChildParent(machineId: string, chatId: string): { parent: BridgeChatRef } | null {
+  const child = getHubChild(chatId)
+  return child && isOpenChildPhase(child.phase) ? { parent: { machine_id: machineId, chat_id: child.parentId } } : null
+}
+
+/** `query` is the project's id, or its label holds it (letters folded, punctuation ignored), or every word starts a label word. */
+function projectMatches(policy: { project_id: string; label: string }, query: string): boolean {
+  return policy.project_id === query.trim() || labelMatches(policy.label, query)
 }

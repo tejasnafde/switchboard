@@ -39,7 +39,7 @@ import {
 import { validateUserMessageImages } from '@shared/provider-events'
 import { createMainLogger } from '../logger'
 import { BRIDGE_MESSAGE_MAX_CHARS, type BridgeCaller, type BridgeDeliveryService } from './delivery-service'
-import { parseBridgeLimit, type BridgeReadService, type BridgeResult } from './read-service'
+import { parseBridgeLimit, parseListProjectsArgs, type BridgeReadService, type BridgeResult } from './read-service'
 import type { RelayLink } from './relay-client'
 
 const log = createMainLogger('bridge:command')
@@ -195,8 +195,11 @@ export class BridgeCommandDispatcher {
     }
     const caller: BridgeCaller = { kind: 'owner', callId: command.call_id }
     switch (command.tool) {
-      case 'list_projects':
-        return this.answer(this.deps.reads.listProjects())
+      case 'list_projects': {
+        const parsed = parseListProjectsArgs(args)
+        if (!parsed.ok) return this.deny(bridgeError('invalid_request', parsed.message))
+        return this.answer(this.deps.reads.listProjects(parsed.value))
+      }
       case 'list_agents': {
         if (args.project !== undefined && typeof args.project !== 'string')
           return this.deny(bridgeError('invalid_request', 'project must be a string.'))
