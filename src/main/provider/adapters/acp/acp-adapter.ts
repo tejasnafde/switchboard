@@ -12,10 +12,8 @@
  *   - the model catalog arrives inline on `session/new` (`models`, or a
  *     config option of category `model`)
  *
- * Wire layer: the official `@agentclientprotocol/sdk` package gives
- * `ClientSideConnection` (RPC + notifications + types) and `ndJsonStream`
- * (line framing). Node's Readable/Writable.toWeb() bridges child stdio into
- * the SDK's WhatWG-stream API.
+ * Wire layer: `./connection` wraps the official `@agentclientprotocol/sdk`
+ * client app (stable ACP v1) around the child's stdio.
  */
 
 import type { TurnDelivery } from '@shared/turn-delivery'
@@ -24,17 +22,13 @@ import { parseImageDataUrl } from '@shared/provider-events'
 import { withVisibleHistory, type VisibleHistoryState } from '../../visible-history'
 import { type ChildProcessWithoutNullStreams } from 'child_process'
 import spawn from 'cross-spawn'
-import { Readable, Writable } from 'stream'
 import { promises as fs } from 'fs'
 import { inferModelTier, type ModelOption } from '@shared/models'
 import { withTimeout } from '@shared/promise-timeout'
 import { TurnNotAcceptedError } from '../../durable-turn-acceptance'
 import {
-  ClientSideConnection,
-  ndJsonStream,
   RequestError,
   type AgentCapabilities,
-  type Client,
   type SessionNotification,
   type SessionUpdate,
   type ContentBlock,
@@ -44,10 +38,12 @@ import {
   type ReadTextFileResponse,
   type WriteTextFileRequest,
   type WriteTextFileResponse,
+  type NewSessionRequest,
   type NewSessionResponse,
   type AvailableCommand,
   type SessionModeState,
   type SessionConfigOption,
+  type SystemPrompt,
 } from '@agentclientprotocol/sdk'
 import { createMainLogger as createLogger } from '../../../logger'
 import { LogLines, maskLog } from '../../../secrets/log-redaction'
@@ -66,6 +62,7 @@ import { resolveResumeSegment } from '../../../db/database'
 import { acpSwitchboardMcpServer } from '../../../mcp/agent-registration'
 import { markAgentSpawnEnv } from '../../agent-spawn-env'
 import type { AcpExpectedCapability, AcpLaunchConfig, AcpProviderKind, AcpSessionPrep } from './launch-config'
+import { ACP_PROTOCOL_VERSION, AcpConnection, advertisesFork, type AcpClientHandlers } from './connection'
 import { acpFsProblem, sliceTextLines } from './fs-access'
 import {
   acpModeFor,
@@ -85,6 +82,23 @@ import { stripSenderLine } from '@shared/sender-line'
 const log = createLogger('provider:acp')
 const LOG_PAYLOAD_LIMIT = 4000
 
+/**
+ * The chat's Switchboard guide as an ACP `systemPrompt` in append mode, when
+ * the agent advertises `sessionCapabilities.systemPrompt` (every agent that
+ * does takes append). Never override: the agent keeps its own instructions.
+ * Null leaves the request as it was before the capability existed.
+ */
+export function acpSystemPrompt(
+  caps: AgentCapabilities | null | undefined,
+  guide: string | null | undefined,
+): SystemPrompt | null {
+  if (!guide || !caps?.sessionCapabilities?.systemPrompt) return null
+  return { mode: 'append', content: [{ type: 'text', text: guide }] }
+}
+
+/** JSON-RPC "invalid params", what an agent answers to a system prompt it cannot apply. */
+const ACP_INVALID_PARAMS = -32602
+
 /** ACP's JSON-RPC error code for "authentication required". */
 const ACP_AUTH_REQUIRED = -32000
 
@@ -102,7 +116,7 @@ export function missingCapabilities(
   const has: Record<AcpExpectedCapability, boolean> = {
     loadSession: !!caps?.loadSession,
     resume: !!caps?.sessionCapabilities?.resume,
-    fork: !!caps?.sessionCapabilities?.fork,
+    fork: advertisesFork(caps),
     image: !!caps?.promptCapabilities?.image,
     mcpHttp: !!caps?.mcpCapabilities?.http,
   }
@@ -125,7 +139,7 @@ interface ActiveSession extends VisibleHistoryState {
   /** The session resumed the chat's earlier agent session. */
   resumed?: boolean
   child: ChildProcessWithoutNullStreams | null
-  connection: ClientSideConnection | null
+  connection: AcpConnection | null
   /** ACP session id returned by `session/new`. */
   sessionId: string | null
   /** The Switchboard MCP server was registered on this session. */
@@ -564,40 +578,32 @@ export class AcpAdapter implements ProviderAdapter {
       onEvent({ type: 'status', threadId: opts.threadId, status: 'error' })
     })
 
-    // Bridge child stdio → WhatWG streams the SDK expects.
-    const inputStream = Writable.toWeb(child.stdin) as WritableStream<Uint8Array>
-    const outputStream = Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>
-    const stream = ndJsonStream(inputStream, outputStream)
-
-    const client = this.makeClient(opts.threadId)
-    const connection = new ClientSideConnection(() => client, stream)
+    const connection = new AcpConnection(this.makeClient(opts.threadId), child.stdin, child.stdout)
     active.connection = connection
 
     try {
       const { newSession, resumeId } = await withTimeout(
         (async () => {
           const init = await connection.initialize({
-            protocolVersion: 1,
+            protocolVersion: ACP_PROTOCOL_VERSION,
             clientCapabilities: {
               fs: { readTextFile: true, writeTextFile: true },
             },
           })
           log.info(
-            `acp initialize: protocolVersion=${init.protocolVersion} agent=${init.agentInfo?.name ?? 'unknown'} ${init.agentInfo?.version ?? ''}`,
+            `acp initialize: protocolVersion=${init.protocolVersion} agent=${init.agentInfo?.name ?? 'unknown'} ${init.agentInfo?.version ?? ''} systemPrompt=${init.agentCapabilities?.sessionCapabilities?.systemPrompt ? 'yes' : 'no'}`,
           )
+          if (init.protocolVersion !== ACP_PROTOCOL_VERSION)
+            log.warn(
+              `${this.provider} acp answered protocol version ${init.protocolVersion}; speaking ${ACP_PROTOCOL_VERSION}`,
+            )
           const missing = missingCapabilities(init.agentCapabilities, config.expectedCapabilities)
           if (missing.length > 0)
             log.warn(`${this.provider} acp does not advertise expected capabilities: ${missing.join(', ')}`)
 
-          // No agent-digest prompt rule here: ACP's `NewSessionRequest` carries
-          // only `cwd`/`mcpServers`/`additionalDirectories` (checked against
-          // @agentclientprotocol/sdk's types.gen.d.ts) - there is no
-          // system/developer instructions seam to append it to, and `prompt`
-          // content blocks are the user's own message, not an instructions
-          // channel. ACP sessions do not get the digest rule; previews for them
-          // fall back to today's behavior. See docs/feature-parity/agent-digest.json.
           // The agent also loads the MCP servers in the user's own config.
           const mcpServers = opts.switchboardMcp ? [acpSwitchboardMcpServer(opts.switchboardMcp)] : []
+          const systemPrompt = acpSystemPrompt(init.agentCapabilities, opts.switchboardMcp?.instructions)
           // The session this chat last ran (or a native fork's), when the agent
           // can resume one; otherwise a new session, which starts without the
           // chat's earlier context.
@@ -610,7 +616,12 @@ export class AcpAdapter implements ProviderAdapter {
             | null = null
           if (resumeId) {
             try {
-              const resumed = await connection.resumeSession({ sessionId: resumeId, cwd: opts.cwd, mcpServers })
+              const resumed = await connection.resumeSession({
+                sessionId: resumeId,
+                cwd: opts.cwd,
+                mcpServers,
+                ...(systemPrompt ? { systemPrompt } : {}),
+              })
               newSession = {
                 sessionId: resumeId,
                 models: legacyModelCatalog(resumed),
@@ -630,7 +641,7 @@ export class AcpAdapter implements ProviderAdapter {
             }
           }
           if (!newSession) {
-            const created = await connection.newSession({ cwd: opts.cwd, mcpServers })
+            const created = await this.newSessionWith(connection, { cwd: opts.cwd, mcpServers }, systemPrompt)
             newSession = { ...created, models: legacyModelCatalog(created) }
           }
           return { newSession, resumeId }
@@ -698,6 +709,26 @@ export class AcpAdapter implements ProviderAdapter {
     }
 
     return session
+  }
+
+  /**
+   * `session/new` with the system prompt. An agent may refuse one it advertised
+   * but cannot apply (`-32602`); the chat then starts without it, as it would
+   * have before the capability existed.
+   */
+  private async newSessionWith(
+    connection: AcpConnection,
+    request: NewSessionRequest,
+    systemPrompt: SystemPrompt | null,
+  ): Promise<NewSessionResponse> {
+    if (!systemPrompt) return connection.newSession(request)
+    try {
+      return await connection.newSession({ ...request, systemPrompt })
+    } catch (err) {
+      if (!(err instanceof RequestError && err.code === ACP_INVALID_PARAMS)) throw err
+      log.warn(`${this.provider} acp refused the system prompt, starting without it: ${errorText(err)}`)
+      return connection.newSession(request)
+    }
   }
 
   private resumeTarget(opts: SessionStartOpts): string | null {
@@ -873,7 +904,7 @@ export class AcpAdapter implements ProviderAdapter {
     }
 
     const sessionId = active.sessionId
-    let dispatchedPrompt: ReturnType<ClientSideConnection['prompt']>
+    let dispatchedPrompt: ReturnType<AcpConnection['prompt']>
     try {
       dispatchedPrompt = active.connection.prompt({ sessionId, prompt })
     } catch (error) {
@@ -1072,10 +1103,10 @@ export class AcpAdapter implements ProviderAdapter {
       }
       // `session/set_model` left the SDK with the unstable model selectors
       // (0.24); OpenCode 1.x still serves it, so it goes out as a raw request.
-      const res = (await active.connection.request('session/set_model', {
+      const res = await active.connection.request<{ _meta?: unknown } | null>('session/set_model', {
         sessionId: active.sessionId,
         modelId,
-      })) as { _meta?: unknown } | null
+      })
       const variants = this.config.modelVariants?.(res?._meta) ?? null
       if (variants) {
         active.onEvent({
@@ -1197,8 +1228,8 @@ export class AcpAdapter implements ProviderAdapter {
     })
   }
 
-  /** The Client interface we expose back to the agent over the connection. */
-  private makeClient(threadId: string): Client {
+  /** What the agent can call back on us over the connection. */
+  private makeClient(threadId: string): AcpClientHandlers {
     const adapter = this
     return {
       async sessionUpdate(params: SessionNotification): Promise<void> {

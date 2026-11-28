@@ -1382,7 +1382,16 @@ export class ClaudeAdapter implements ProviderAdapter {
       // Added to the user's own MCP servers, which the CLI still loads. The
       // token in its env is what binds the server's tools to this thread.
       ...(active.switchboardMcp
-        ? { mcpServers: { [SWITCHBOARD_MCP_SERVER_NAME]: { type: 'stdio' as const, ...active.switchboardMcp } } }
+        ? {
+            mcpServers: {
+              [SWITCHBOARD_MCP_SERVER_NAME]: {
+                type: 'stdio' as const,
+                command: active.switchboardMcp.command,
+                args: active.switchboardMcp.args,
+                env: active.switchboardMcp.env,
+              },
+            },
+          }
         : {}),
       permissionMode,
       // Always enable the dangerously-skip-permissions CLI flag so the user
