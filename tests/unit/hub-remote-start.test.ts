@@ -740,7 +740,9 @@ describe('list_children and read_child on a child on another machine', () => {
     } as unknown as HubMcpToolContext
     const tools = buildHubMcpTools(ctx)
     const listed = await tools.find((t) => t.name === 'list_children')!.call({})
-    const rows = JSON.parse((listed.content[0] as { text: string }).text).children
+    const body = JSON.parse((listed.content[0] as { text: string }).text)
+    expect(body.open).toBe('open 1 of 12')
+    const rows = body.children
     expect(rows[0]).toMatchObject({
       childId: child!.childId,
       agent: 'claude-code',

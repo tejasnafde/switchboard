@@ -11,7 +11,10 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import {
   HUB_MAX_TASKS_PER_BATCH,
+  HUB_OPEN_CHILDREN_MAX,
   HUB_REPORT_STATUSES,
+  hubOpenChildrenText,
+  hubReportStatus,
   isOpenChildPhase,
   parseHubTasks,
   type HubReportStatus,
@@ -137,6 +140,8 @@ async function gitRemoteUrls(cwd: string): Promise<string[]> {
 export interface HubMcpToolContext {
   /** The calling chat as it is now (mode, folder, agent). */
   parent(): HubParentContext
+  /** The tool of this chat that lists accounts and their models, named in the descriptions. Absent: none. */
+  accountsTool?: 'list_machines' | 'list_agents' | null
   starter: Pick<HubStarter, 'propose' | 'waitingForSlot' | 'lastTurnOf' | 'diskUseOf' | 'remoteChildFacts'>
   /** `list_machines` is offered too: `start_children` documents `machine`. */
   machines?: boolean
@@ -170,6 +175,15 @@ export interface GitStats {
 
 const MB = 1024 * 1024
 
+/** ` (list_machines lists them)`: where the agent finds account ids, when a tool of this chat lists them. */
+function accountsFrom(tool: HubMcpToolContext['accountsTool']): string {
+  return tool ? ` (${tool} lists each agent's accounts)` : ''
+}
+
+function modelsFrom(tool: HubMcpToolContext['accountsTool']): string {
+  return tool ? ` (${tool} lists the models)` : ''
+}
+
 export function buildHubMcpTools(ctx: HubMcpToolContext): McpTool[] {
   const stats = ctx.gitStats ?? childGitStats
   const conflictsOf = ctx.conflicts ?? childConflicts
@@ -182,7 +196,9 @@ export function buildHubMcpTools(ctx: HubMcpToolContext): McpTool[] {
         'see this chat, so the brief must stand on its own: the goal, the files, how to check the work, and what to',
         'report. In ask and plan modes the user approves the batch on a card first; in other modes the children start',
         'at once. A child never gets more access than this chat. The tool returns at once; use list_children to follow',
-        'them. You merge their branches yourself with git.',
+        `them. You merge their branches yourself with git. At most ${HUB_OPEN_CHILDREN_MAX} children may be open at once`,
+        '(starting or open, not yet settled); list_children shows how many are open, and settle_children ends',
+        'finished ones.',
         ...(ctx.machines ? ['machine names another machine from list_machines.'] : []),
       ].join('\n'),
       inputSchema: {
@@ -200,7 +216,11 @@ export function buildHubMcpTools(ctx: HubMcpToolContext): McpTool[] {
                 location: {
                   type: 'string',
                   enum: ['worktree', 'project'],
-                  description: 'worktree (default): its own worktree and branch. project: this project folder, shared.',
+                  description:
+                    'worktree (default): its own worktree and branch. project: this project folder, shared with ' +
+                    'this chat and other children. Use project only when the child does not write there: it runs ' +
+                    'in plan mode, only reads, or its brief tells it to work in a worktree of its own that already ' +
+                    'exists. Two open project children in one folder, either above plan mode, are refused.',
                 },
                 baseRef: { type: 'string', description: "Commit or branch to start from. Default: this chat's HEAD." },
                 branch: {
@@ -211,11 +231,20 @@ export function buildHubMcpTools(ctx: HubMcpToolContext): McpTool[] {
                 account: {
                   type: 'string',
                   description: ctx.machines
-                    ? 'A provider account id. Default: the account of this chat. With machine, an account id on ' +
-                      "that machine from list_machines; default: that agent's first account there."
-                    : 'A provider account id. Default: the account of this chat.',
+                    ? `A provider account id of the task's agent${accountsFrom(ctx.accountsTool)}. Default: the ` +
+                      'account of this chat. With machine, an account id on that machine from list_machines; ' +
+                      "default: that agent's first account there."
+                    : `A provider account id of the task's agent${accountsFrom(ctx.accountsTool)}. Default: the ` +
+                      'account of this chat.',
                 },
-                model: { type: 'string' },
+                model: {
+                  type: 'string',
+                  description:
+                    `A model id of that agent and account${modelsFrom(ctx.accountsTool)}. Default: this chat's ` +
+                    "current model when the child uses this chat's agent and account, else the account's own " +
+                    'default. An id the account does not list, or an older one of a family, still starts, with ' +
+                    'a warning in the result.',
+                },
                 mode: {
                   type: 'string',
                   enum: [...RUNTIME_MODES],
@@ -274,7 +303,7 @@ export function buildHubMcpTools(ctx: HubMcpToolContext): McpTool[] {
       async call() {
         const parent = ctx.parent()
         const children = listHubChildren(parent.parentId)
-        if (children.length === 0) return toolText('This chat has no children.')
+        if (children.length === 0) return toolText(`This chat has no children (${hubOpenChildrenText(0)}).`)
         if (ctx.remote && children.some((c) => c.machineId)) {
           try {
             await ctx.remote.refresh(parent.parentId)
@@ -345,6 +374,7 @@ export function buildHubMcpTools(ctx: HubMcpToolContext): McpTool[] {
         return toolText(
           JSON.stringify(
             {
+              open: hubOpenChildrenText(children.filter((c) => isOpenChildPhase(c.phase)).length),
               children: rows,
               ...(accounts.length > 0 ? { accounts } : {}),
               resources: {
@@ -539,7 +569,7 @@ export function buildChildHubMcpTools(ctx: ChildHubMcpToolContext): McpTool[] {
         openWorldHint: false,
       },
       async call(args) {
-        const status = HUB_REPORT_STATUSES.find((s) => s === args.status)
+        const status = hubReportStatus(args.status)
         if (!status) return toolText(`status is one of ${HUB_REPORT_STATUSES.join(', ')}.`, true)
         if (typeof args.summary !== 'string' || !args.summary.trim()) return toolText('Give a summary.', true)
         if (args.report !== undefined && typeof args.report !== 'string') return toolText('report is text.', true)

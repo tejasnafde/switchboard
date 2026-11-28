@@ -182,7 +182,7 @@ import {
   type PeerLinkRefusal,
   type PeerLinkView,
 } from '@shared/peer-links'
-import type { PeerSessionSummary, PeerToolHost } from './peer-tools'
+import { peerLinkTimeFields, type PeerSessionSummary, type PeerToolHost } from './peer-tools'
 import { AgentApprovalBroker, type AgentApprovalCard, type AgentWritePlan } from '../mcp/agent-approvals'
 import { AgentWriteBudget } from '../mcp/agent-write-budget'
 import {
@@ -371,7 +371,7 @@ import {
   type UserTurnResolutionV1,
   type RuntimeFileEditedEvent,
 } from '@shared/provider-events'
-import { agentLabel, isAgentProvider, providerKindFor, toAgentProvider } from '@shared/types'
+import { agentLabel, isAgentProvider, providerKindFor, toAgentProvider, type AgentProvider } from '@shared/types'
 import { GENERIC_ACP_AGENTS, speaksAcp } from '@shared/acp-agents'
 import {
   answeredHistory,
@@ -382,7 +382,7 @@ import {
   stripHandoffPreamble,
 } from '@shared/handoff'
 import { loadConversationHistory, storedConversationMessages, transcriptPathOf } from '../conversations/history'
-import { peekCatalog, probeCatalog } from './catalog-probe'
+import { knownModels, peekCatalog, probeCatalog } from './catalog-probe'
 import { pendingRequestKey, type PendingBlockingEvent } from '@shared/pending-requests'
 import { turnPreviewLine } from '@shared/turn-preview'
 import { reapOrphanedClaudeChildrenOnce } from './claude-orphans'
@@ -953,6 +953,11 @@ export class ProviderRegistry implements PeerToolHost {
         return !!row && this.hubRemote?.isStopping(row) === true
       },
       outboxAdded: () => this.notifyHubOutbox(),
+      modelCatalog: (agent: AgentProvider, instanceId: string | null) => knownModels(agent, instanceId),
+      accountsOf: (agent: AgentProvider) =>
+        listProviderInstances()
+          .filter((i) => i.enabled && i.agentType === agent)
+          .map((i) => i.id),
     }
   }
 
@@ -2764,6 +2769,7 @@ export class ProviderRegistry implements PeerToolHost {
       const root = resolveRootThreadId(threadId)
       if (threadId === fromThreadId || root === ownRoot) continue
       const lineage = this.peerLinks.isLineage(ownRoot, root)
+      const expiresAt = this.peerLinks.expiresAtOf(ownRoot, root)
       out.push({
         sessionId: threadId,
         title: getConversationTitle(threadId) ?? threadId,
@@ -2771,6 +2777,7 @@ export class ProviderRegistry implements PeerToolHost {
         provider: session.provider,
         midTurn: this.hasOutstandingTurn(threadId),
         linked: this.peerLinks.isLinked(ownRoot, root),
+        ...(expiresAt === null ? {} : peerLinkTimeFields(expiresAt, Date.now())),
         ...(lineage ? { hub: root === ownParent ? ('parent' as const) : ('child' as const) } : {}),
       })
     }
@@ -4332,7 +4339,9 @@ export class ProviderRegistry implements PeerToolHost {
                   mode: runtimeMode(),
                   agent: toAgentProvider(provider),
                   instanceId: this.sessionDescriptors.get(threadId)?.instanceId ?? null,
+                  model: getConversationModel(chatId()) ?? this.sessionDescriptors.get(threadId)?.model ?? null,
                 }),
+                accountsTool: hubClients ? 'list_machines' : this.instinctBridgeOn() ? 'list_agents' : null,
                 starter: this.hubStarter,
                 machines: hubClients !== null,
                 resources: (id) => this.hubSampler?.resourcesOf(id),

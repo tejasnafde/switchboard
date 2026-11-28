@@ -16,6 +16,7 @@ import {
   PEER_SEND_TOOL_DESCRIPTION,
   PEER_SEND_TOOL_NAME,
   PEER_TOOL_SERVER_NAME,
+  peerLinkTimeFields,
   type PeerSessionSummary,
   type PeerToolHost,
 } from '../../src/main/provider/peer-tools'
@@ -185,5 +186,18 @@ describe('linked sessions', () => {
     const out = await createPeerToolHandlers(host, 'sender').sendMessage({ sessionId: 'agent_1712', message: 'ready' })
     expect(text(out)).toMatch(/linked session/i)
     expect(text(out)).toMatch(/reply arrives/i)
+  })
+})
+
+describe('link time in list_agent_sessions', () => {
+  it('shows when a link runs out and how long is left', () => {
+    const at = Date.UTC(2026, 10, 29, 12, 0, 0)
+    expect(peerLinkTimeFields(at + 90 * 60_000, at)).toEqual({
+      linkExpiresAt: '2026-11-29T13:30:00.000Z',
+      linkTimeLeft: '1 hour 30 minutes',
+    })
+    expect(peerLinkTimeFields(at + 10_000, at).linkTimeLeft).toBe('1 minute')
+    expect(peerLinkTimeFields(at - 1, at).linkTimeLeft).toBe('out of time')
+    expect(PEER_LIST_TOOL_DESCRIPTION).toContain('linkExpiresAt')
   })
 })
