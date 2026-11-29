@@ -1,0 +1,47 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "forward-menu-popover",
+  "summary": "The Forward menu under a chat message was a hand-rolled portal placed by `top` and `right` only, with no width cap and no collision handling. Its rows do not wrap, so a long chat title stretched the panel left across the sidebar, and near the bottom of the window the panel ran off screen and its list was cut off. ForwardMenu (now its own file) uses the ui/popover Radix primitive: anchored to the button (end-aligned below, flipped above when there is no room), kept 8 px inside the window, and capped to 360 px wide and 300 px tall or the space Radix reports. Radix owns outside click, Escape and focus return; the action bar stays visible while the menu is open.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/chat/ForwardMenu.tsx",
+        "src/renderer/components/chat/MessageBubble.tsx",
+        "src/renderer/styles/global.css",
+        "tests/unit/forward-menu.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The phone app has no forward-to-another-agent menu under a message."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "The Android app has no forward-to-another-agent menu under a message."
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "Renderer-only layout change; no IPC, wire or shared contract changes."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Nothing is stored or read differently."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No flag, setting, package identity or update-channel change; ships with the next desktop release."
+    }
+  },
+  "verification": {
+    "automated": [
+      "npx vitest run tests/unit/forward-menu.test.ts --maxWorkers=2",
+      "npm run typecheck"
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Placement was not checked in a running build or a screenshot test: jsdom has no layout, so the test checks that the menu is a Radix popper with size caps, not its pixel position."
+    ]
+  }
+}
