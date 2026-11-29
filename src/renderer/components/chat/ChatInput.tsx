@@ -73,6 +73,7 @@ import {
   type RichChatTextareaHandle,
 } from './lexical/RichChatTextarea'
 import { serializeBodyWithPills } from '../../services/chat-input-body'
+import { pasteLabel, shouldCollapsePaste } from '../../services/paste-collapse'
 import {
   desktopComposerRecoveryAction,
   desktopComposerFingerprint,
@@ -944,6 +945,27 @@ export function ChatInput({
       return true
     },
     [sessionId, pills, attach],
+  )
+
+  // A long paste that is not folded into a file (smaller, or a chat on a remote
+  // machine) becomes an inline "Pasted text" chip that sends the text as is.
+  // Undo right after expands it again; Cmd+Shift+V pastes it inline.
+  const handlePasteText = useCallback(
+    (text: string): boolean => {
+      if (foldLargePaste(text)) return true
+      if (!sessionId || !shouldCollapsePaste(text)) return false
+      const pill = {
+        id: `paste_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+        kind: 'terminal' as const,
+        label: pasteLabel(text),
+        content: text,
+      }
+      useDraftStore.getState().addPill(sessionId, pill)
+      insertedPillsRef.current.add(pill.id)
+      richRef.current?.insertCollapsedPaste(pill, text)
+      return true
+    },
+    [sessionId, foldLargePaste],
   )
 
   const keepPasteInline = useCallback(() => {
@@ -1891,7 +1913,7 @@ export function ChatInput({
               void handleSend(followUpDelivery(followUpDefault, altKey))
             }}
             onPasteFiles={addAttachments}
-            onPasteText={foldLargePaste}
+            onPasteText={handlePasteText}
             pillsById={pillsById}
             placeholder={placeholder}
             disabled={disabled}

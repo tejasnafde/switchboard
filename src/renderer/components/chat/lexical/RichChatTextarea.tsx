@@ -46,6 +46,7 @@ import { OnChangePlugin } from '@lexical/react/LexicalOnChangePlugin'
 import { LexicalErrorBoundary } from '@lexical/react/LexicalErrorBoundary'
 import { useLexicalComposerContext } from '@lexical/react/LexicalComposerContext'
 import {
+  $addUpdateTag,
   $createLineBreakNode,
   $createParagraphNode,
   $createRangeSelection,
@@ -60,16 +61,19 @@ import {
   $isTextNode,
   $setSelection,
   BLUR_COMMAND,
+  COMMAND_PRIORITY_HIGH,
   COMMAND_PRIORITY_LOW,
   COMMAND_PRIORITY_NORMAL,
   createCommand,
   FOCUS_COMMAND,
+  HISTORY_MERGE_TAG,
   KEY_ARROW_LEFT_COMMAND,
   KEY_ARROW_RIGHT_COMMAND,
   KEY_DOWN_COMMAND,
   KEY_ENTER_COMMAND,
   PASTE_COMMAND,
   SKIP_DOM_SELECTION_TAG,
+  UNDO_COMMAND,
   type BaseSelection,
   type EditorState,
   type LexicalCommand,
@@ -97,6 +101,11 @@ export interface RichChatTextareaHandle {
   focus: (atEnd?: boolean) => void
   blur: () => void
   insertPill: (pill: DraftPill) => void
+  /**
+   * Insert the chip a long paste collapsed into, at the selection. If the next
+   * edit is an undo, the chip turns back into `text`.
+   */
+  insertCollapsedPaste: (pill: DraftPill, text: string) => void
   /** Replace `[start..end]` of the plain text with `replacement`. */
   replaceRange: (start: number, end: number, replacement: string) => void
   /** Current caret offset into plain text (or null if no selection). */
@@ -135,6 +144,13 @@ type ComposerPill = Pick<DraftPill, 'id' | 'label' | 'kind'> &
 export const INSERT_PILL_COMMAND: LexicalCommand<DraftPill> = createCommand('INSERT_PILL')
 /** Update tag of a pill insert, which can arrive while the editor is not focused (⌘L). */
 const PILL_INSERT_TAG = 'sb-pill-insert'
+
+/** The paste that just collapsed into a chip; `body` is the editor body right after it. */
+interface LastCollapse {
+  pillId: string
+  text: string
+  body: string | null
+}
 
 /**
  * Build a Lexical paragraph node tree from the host's plain-text body.
@@ -339,6 +355,91 @@ function $selectAtOffset(offset: number): void {
   $selectOffsets({ anchor: offset, focus: offset })
 }
 
+/** Insert a PillNode with a space on each side at the range selection. */
+function $insertPillAtSelection(pill: Pick<DraftPill, 'id' | 'label' | 'kind'>): void {
+  const sel = $getSelection()
+  if (!$isRangeSelection(sel)) return
+  // Inserting whitespace + pill + whitespace mirrors `insertPillAtCursor`'s
+  // arithmetic so the editor body string and the pure helper agree on the
+  // result. Lexical's `$insertNodes` handles the split-and-stitch.
+  $insertNodes([$createTextNode(' '), $createPillNode(pill.id, pill.label, pill.kind), $createTextNode(' ')])
+}
+
+/** Drop one space from the given end of a text node: the one `$insertPillAtSelection` added. */
+function $dropAddedSpace(node: LexicalNode | null, atEnd: boolean): void {
+  if (!$isTextNode(node)) return
+  const text = node.getTextContent()
+  if (!(atEnd ? text.endsWith(' ') : text.startsWith(' '))) return
+  const rest = atEnd ? text.slice(0, -1) : text.slice(1)
+  if (rest) node.setTextContent(rest)
+  else node.remove()
+}
+
+function $findPillNode(pillId: string): PillNode | null {
+  let found: PillNode | null = null
+  const visit = (node: LexicalNode): void => {
+    if (found) return
+    if ($isPillNode(node)) {
+      if (node.getPillId() === pillId) found = node
+      return
+    }
+    for (const kid of childrenOf(node) ?? []) visit(kid)
+  }
+  visit($getRoot())
+  return found
+}
+
+/**
+ * Plugin: undo right after a paste collapsed into a chip turns the chip back
+ * into the pasted text. Any other edit forgets the collapse. The expansion is
+ * merged into the paste's history entry, so a second undo removes the paste.
+ */
+function PasteCollapseUndoPlugin({ lastRef }: { lastRef: React.MutableRefObject<LastCollapse | null> }): null {
+  const [editor] = useLexicalComposerContext()
+  useEffect(() => {
+    const removeUpdate = editor.registerUpdateListener(() => {
+      const last = lastRef.current
+      if (!last) return
+      const body = serializeEditorToBody(editor)
+      if (last.body === null) {
+        if (body.includes(`[[pill:${last.pillId}]]`)) last.body = body
+      } else if (body !== last.body) {
+        lastRef.current = null
+      }
+    })
+    const removeUndo = editor.registerCommand(
+      UNDO_COMMAND,
+      () => {
+        const last = lastRef.current
+        lastRef.current = null
+        if (!last || last.body === null) return false
+        // Command listeners run inside an update, so this edits the state directly.
+        const pill = $findPillNode(last.pillId)
+        if (!pill) return false
+        $addUpdateTag(HISTORY_MERGE_TAG)
+        $dropAddedSpace(pill.getPreviousSibling(), true)
+        $dropAddedSpace(pill.getNextSibling(), false)
+        let anchor: LexicalNode = pill
+        last.text.split('\n').forEach((line, i) => {
+          if (i > 0) anchor = anchor.insertAfter($createLineBreakNode())
+          if (line) anchor = anchor.insertAfter($createTextNode(line))
+        })
+        pill.remove()
+        if ($isTextNode(anchor)) anchor.select()
+        else anchor.selectNext(0, 0)
+        window.dispatchEvent(new CustomEvent('sb-pill-remove', { detail: { id: last.pillId } }))
+        return true
+      },
+      COMMAND_PRIORITY_HIGH,
+    )
+    return () => {
+      removeUpdate()
+      removeUndo()
+    }
+  }, [editor, lastRef])
+  return null
+}
+
 /**
  * Plugin: registers `INSERT_PILL_COMMAND`. Inserts a PillNode at the
  * current selection, splitting any text node it lands inside.
@@ -357,16 +458,7 @@ function PillInsertPlugin(): null {
         const unfocused = !!root && document.activeElement !== root
         editor.update(
           () => {
-            const sel = $getSelection()
-            if (!$isRangeSelection(sel)) return
-            const pillNode = $createPillNode(pill.id, pill.label, pill.kind)
-            const spaceBefore = $createTextNode(' ')
-            const spaceAfter = $createTextNode(' ')
-            // Inserting whitespace + pill + whitespace mirrors
-            // `insertPillAtCursor`'s arithmetic so the editor body string
-            // and the pure helper agree on the result. Lexical's
-            // `$insertNodes` handles the split-and-stitch automatically.
-            $insertNodes([spaceBefore, pillNode, spaceAfter])
+            $insertPillAtSelection(pill)
           },
           { tag: unfocused ? [PILL_INSERT_TAG, SKIP_DOM_SELECTION_TAG] : PILL_INSERT_TAG },
         )
@@ -695,8 +787,12 @@ function PasteTextPlugin({ pillsById }: { pillsById: RichChatTextareaProps['pill
  */
 const ImperativeHandlePlugin = forwardRef<
   RichChatTextareaHandle,
-  { pillsById: RichChatTextareaProps['pillsById']; getValue: () => string }
->(function ImperativeHandlePlugin({ pillsById, getValue }, ref): null {
+  {
+    pillsById: RichChatTextareaProps['pillsById']
+    getValue: () => string
+    lastCollapseRef: React.MutableRefObject<LastCollapse | null>
+  }
+>(function ImperativeHandlePlugin({ pillsById, getValue, lastCollapseRef }, ref): null {
   const [editor] = useLexicalComposerContext()
   useImperativeHandle(
     ref,
@@ -714,6 +810,11 @@ const ImperativeHandlePlugin = forwardRef<
       insertPill: (pill) => {
         editor.dispatchCommand(INSERT_PILL_COMMAND, pill)
       },
+      insertCollapsedPaste: (pill, text) => {
+        // Armed before the update commits, so its listener records the body with the chip.
+        lastCollapseRef.current = { pillId: pill.id, text, body: null }
+        editor.update(() => $insertPillAtSelection(pill), { tag: PILL_INSERT_TAG })
+      },
       replaceRange: (start, end, replacement) => {
         const cur = getValue()
         const next = cur.slice(0, start) + replacement + cur.slice(end)
@@ -729,7 +830,7 @@ const ImperativeHandlePlugin = forwardRef<
       },
       getCaret: () => caretOffsetFromSelection(editor),
     }),
-    [editor, getValue, pillsById],
+    [editor, getValue, pillsById, lastCollapseRef],
   )
   return null
 })
@@ -763,6 +864,7 @@ export const RichChatTextarea = forwardRef<RichChatTextareaHandle, RichChatTexta
 
     const valueRef = useRef(value)
     valueRef.current = value
+    const lastCollapseRef = useRef<LastCollapse | null>(null)
     const pillData = useCallback((id: string) => pillsById[id], [pillsById])
     // The host computes the right inset, so it reaches the classes as a variable.
     const insetStyle = { '--sb-rci-inset': trailingInset } as React.CSSProperties
@@ -820,14 +922,21 @@ export const RichChatTextarea = forwardRef<RichChatTextareaHandle, RichChatTexta
             ErrorBoundary={LexicalErrorBoundary}
           />
           <HistoryPlugin />
-          <OnChangePlugin onChange={handleChange} />
+          {/* A collapsed paste's undo is a history-merge update: the host must still see it. */}
+          <OnChangePlugin onChange={handleChange} ignoreHistoryMergeTagChange={false} />
           <EnterKeyPlugin onEnter={onEnter} />
           <PasteFilesPlugin onPasteFiles={onPasteFiles} onPasteText={onPasteText} />
           <PasteTextPlugin pillsById={pillsById} />
           <PillInsertPlugin />
           <PillSelectPlugin />
           <SelectionMemoryPlugin />
-          <ImperativeHandlePlugin ref={ref} pillsById={pillsById} getValue={() => valueRef.current} />
+          <PasteCollapseUndoPlugin lastRef={lastCollapseRef} />
+          <ImperativeHandlePlugin
+            ref={ref}
+            pillsById={pillsById}
+            getValue={() => valueRef.current}
+            lastCollapseRef={lastCollapseRef}
+          />
         </PillDataContext.Provider>
       </LexicalComposer>
     )

@@ -11,11 +11,13 @@
  *                 `spec.pdf (12 pages)`, `shots/ (14 files)` (composer attachment)
  *   chat-message  `Claude: "first line…"`, `you: "…"` for the user's own
  *   review        `2 review conversations · #612 · places` (review-context.ts)
+ *   paste         a terminal pill labelled `Pasted text (214 lines)` whose content
+ *                 is the pasted text exactly (paste-collapse.ts)
  */
 import type { UserMessagePillKind } from '@shared/provider-events'
 import { parseAttachmentLine } from '@shared/attachments'
 
-export type PillChipKind = 'file' | 'terminal' | 'chat-message' | 'you' | 'review'
+export type PillChipKind = 'file' | 'terminal' | 'chat-message' | 'you' | 'review' | 'paste'
 
 export type PillChipTarget =
   | { type: 'file'; path: string; startLine: number | null; endLine: number | null }
@@ -65,11 +67,19 @@ const SOURCE: Record<PillChipKind, string> = {
   'chat-message': 'Message',
   you: 'Your message',
   review: 'Review',
+  paste: 'Pasted text',
 }
 
-/** The "You" kind is a chat-message pill quoting the user's own bubble. */
+/** Label of a collapsed paste, as `pasteLabel` in paste-collapse.ts writes it. */
+export const PASTE_LABEL_RE = /^Pasted text \((\d+) lines?\)$/
+
+/**
+ * The "You" kind is a chat-message pill quoting the user's own bubble; the
+ * "paste" kind is a terminal pill holding a collapsed paste.
+ */
 export function pillChipKind(kind: UserMessagePillKind, label: string): PillChipKind {
   if (kind === 'chat-message' && /^you: "/.test(label)) return 'you'
+  if (kind === 'terminal' && PASTE_LABEL_RE.test(label)) return 'paste'
   return kind
 }
 
@@ -170,6 +180,23 @@ export function pillChipModel(input: {
     moreLines: Math.max(0, previewLines.length - preview.length),
     lines: parsed.lines,
     firstLine: 1,
+  }
+
+  if (kind === 'paste') {
+    // The content is the pasted text itself, with no capture header to read.
+    const lines = trimBlankLines((input.content ?? '').replace(/\r/g, '').split('\n'))
+    const count = plural(Number(PASTE_LABEL_RE.exec(label)?.[1]), 'line')
+    return {
+      ...base,
+      name: 'Pasted text',
+      count,
+      detail: count,
+      where: null,
+      preview: lines.slice(0, PREVIEW_LINES),
+      moreLines: Math.max(0, lines.length - PREVIEW_LINES),
+      lines,
+      target: null,
+    }
   }
 
   if (stored === 'terminal') {
@@ -291,6 +318,8 @@ function escapeRegExp(text: string): string {
  */
 export function pillContentInMessage(kind: UserMessagePillKind, label: string, text: string): string | null {
   if (!text) return null
+  // A paste has no marker in the message: see `pasteContentInMessage`.
+  if (pillChipKind(kind, label) === 'paste') return null
   if (kind === 'terminal') {
     const name = /^(.*) \(\d+ lines?\)$/.exec(label)?.[1] ?? label
     const start = text.indexOf(`[from: ${name} @ `)

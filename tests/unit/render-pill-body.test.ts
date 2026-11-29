@@ -104,4 +104,15 @@ describe('renderPillBody', () => {
     const filtered = keys.filter((k): k is string => typeof k === 'string')
     expect(new Set(filtered).size).toBe(filtered.length)
   })
+
+  it('gives a paste chip the text it expanded to', () => {
+    const log = 'a\nb\nc'
+    const out = renderPillBody(
+      'why [[pill:p]] ok',
+      { p: { label: 'Pasted text (3 lines)', kind: 'terminal' } },
+      `why ${log} ok`,
+    )
+    const chip = out.find(isChip)
+    expect((asElement(chip).props as { content?: string | null }).content).toBe(log)
+  })
 })

@@ -8,7 +8,8 @@ import type { ReactNode } from 'react'
 import { PillChipVisual } from './lexical/PillChipVisual'
 import type { DraftPillKind } from '../../stores/draft-store'
 import type { PillMessageSource } from '@shared/provider-events'
-import { pillContentInMessage } from '../../services/pill-chip-model'
+import { pillChipKind, pillContentInMessage } from '../../services/pill-chip-model'
+import { pasteContentInMessage } from '../../services/paste-collapse'
 import { PILL_LABEL_ATTR } from '../../services/context-formatters'
 
 export type PillsMeta = Record<string, { label: string; kind: DraftPillKind } & PillMessageSource>
@@ -33,7 +34,10 @@ export function renderPillBody(body: string, pillsMeta: PillsMeta, messageText =
     }
     const meta = pillsMeta[m[1]]
     if (meta) {
-      const content = pillContentInMessage(meta.kind, meta.label, messageText)
+      const content =
+        pillChipKind(meta.kind, meta.label) === 'paste'
+          ? pasteContentInMessage(body, pillsMeta, m[1], messageText)
+          : pillContentInMessage(meta.kind, meta.label, messageText)
       out.push(
         <PillChipVisual
           key={key++}
