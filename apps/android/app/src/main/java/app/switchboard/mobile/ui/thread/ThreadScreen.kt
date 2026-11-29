@@ -418,6 +418,7 @@ fun ThreadScreen(
                 backendTakesPhoneApproval = pendingActions.backendTakesPhoneApproval,
                 backendAsyncApproval = pendingActions.backendAsyncApproval,
                 composer = composer,
+                switchHint = (presentation as? ThreadPresentation.Content)?.switchHint,
                 queuedTurns = queuedTurns,
                 onRetry = onRetry,
                 onAction = onAction,
@@ -1047,6 +1048,7 @@ private fun ThreadBottomArea(
     backendTakesPhoneApproval: Boolean,
     backendAsyncApproval: Boolean,
     composer: ThreadComposerPresentation?,
+    switchHint: String?,
     queuedTurns: List<QueuedTurn>,
     onRetry: () -> Unit,
     onAction: (ThreadUiAction) -> Unit,
@@ -1080,6 +1082,17 @@ private fun ThreadBottomArea(
             ) {
                 ApprovalRow(pendingApproval.source, pendingDecision, backendTakesPhoneApproval, backendAsyncApproval, onAction)
             }
+        }
+        if (composer != null && switchHint != null) {
+            Text(
+                text = switchHint,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp, vertical = 6.dp)
+                    .testTag(ThreadTestTags.SWITCH_HINT),
+            )
         }
         if (composer != null) {
             ThreadComposer(

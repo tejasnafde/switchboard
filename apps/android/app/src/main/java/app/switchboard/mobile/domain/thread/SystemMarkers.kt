@@ -57,7 +57,7 @@ object SystemMarkers {
     const val UNKNOWN_TITLE = "Switchboard notice"
     private const val UNDELIVERED_PREFIX = "[[sb:peer-undelivered]]"
     private const val APPROVAL_RESULT_PREFIX = "[[sb:approval-result]]"
-    private const val HANDOFF_PREFIX = "[[sb:context-handoff]]"
+    internal const val HANDOFF_PREFIX = "[[sb:context-handoff]]"
     private const val MERGE_BACK_PREFIX = "[[sb:merge-back]]"
     private const val HUB_UPDATE_PREFIX = "[[sb:hub-update]]"
 
@@ -104,6 +104,10 @@ object SystemMarkers {
         approvalResult(content)?.let { return it }
         mergeBack(content)?.let { return it }
         hubUpdate(content)?.let { return it }
+        // A folded switch row (display only, see SwitchRows): its text as it is.
+        if (content.startsWith(SwitchRows.PREFIX)) {
+            return SystemRowView.Notice(content.removePrefix(SwitchRows.PREFIX).trim(), "")
+        }
         rotation(content)?.let { return SystemRowView.Notice(it, "") }
         if (content.startsWith(HANDOFF_PREFIX)) {
             return SystemRowView.Notice("Context handoff", content.removePrefix(HANDOFF_PREFIX).trim())
@@ -263,7 +267,8 @@ object SystemMarkers {
         return SystemRowView.Notice(heading, lines.joinToString("\n"))
     }
 
-    private fun rotation(content: String): String? {
+    /** A rotation-style marker as (kind, from, to), as `parseRotationMarker` reads it. */
+    internal fun rotationParts(content: String): Triple<String, String, String>? {
         val (prefix, kind) = ROTATION_PREFIXES.firstOrNull { content.startsWith(it.first) } ?: return null
         val rest = content.removePrefix(prefix).trim()
         // Tolerate '->' for hand-edited rows, like the desktop.
@@ -272,6 +277,11 @@ object SystemMarkers {
         val from = parts[0]
         val to = parts[1]
         if (from.isEmpty() || to.isEmpty()) return null
+        return Triple(kind, from, to)
+    }
+
+    private fun rotation(content: String): String? {
+        val (kind, from, to) = rotationParts(content) ?: return null
         return when (kind) {
             "agent" -> "Switched agent: $from → $to"
             "handoff" -> "Context handoff: $from → $to"
