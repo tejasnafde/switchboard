@@ -212,4 +212,12 @@ class AgentDigestTest {
             AgentDigest.stripDigest(text, streaming = false),
         )
     }
+
+    @Test
+    fun `isDigestOnly is true only for text that holds nothing but complete tags`() {
+        assertTrue(AgentDigest.isDigestOnly("<agent_digest>Reading</agent_digest>\n"))
+        assertEquals(false, AgentDigest.isDigestOnly(""))
+        assertEquals(false, AgentDigest.isDigestOnly("Done.\n<agent_digest>Done</agent_digest>"))
+        assertEquals(false, AgentDigest.isDigestOnly("<agent_digest>still typing"))
+    }
 }

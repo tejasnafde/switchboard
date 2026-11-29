@@ -13,6 +13,7 @@ import {
 import { flushSync } from 'react-dom'
 import type { HostWriteResponse } from '@shared/agent-host-writes'
 import { agentShortLabel, type AgentType, type ChatMessage } from '@shared/types'
+import { isDigestOnly } from '@shared/agent-digest'
 import { MessageBubble } from './MessageBubble'
 import { HtmlFileCard } from './HtmlFileCard'
 import { htmlFilesWritten } from '../../services/html-preview-open'
@@ -135,12 +136,25 @@ export function groupIntoTurns(messages: ChatMessage[]): ChatMessage[][] {
   let currentRole: string | null = null
 
   for (const msg of messages) {
+    // A turn that ends on a digest-only message keeps its "Worked for" on
+    // the agent message before it.
+    if (
+      msg.content &&
+      isDigestOnly(msg.content) &&
+      msg.turnDurationMs !== undefined &&
+      currentRole === msg.role &&
+      currentGroup.length > 0
+    ) {
+      currentGroup[currentGroup.length - 1] = { ...currentGroup.at(-1)!, turnDurationMs: msg.turnDurationMs }
+    }
     // Skip truly empty messages - but keep ones with any kind of attachment
+    // A message holding only <agent_digest> tags counts as empty: the bubble
+    // strips them and would show nothing but its action row.
     // (toolCalls / approval / question / plan / fileDiff / images / denial).
     // Missing any of these would hide the corresponding custom UI
     // (QuestionCard, PlanCard, FileDiffCard, DenialPill, etc).
     if (
-      !msg.content &&
+      (!msg.content || isDigestOnly(msg.content)) &&
       !msg.toolCalls?.length &&
       !msg.approval &&
       !msg.question &&

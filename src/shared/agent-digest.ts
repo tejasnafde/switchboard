@@ -98,6 +98,15 @@ export function stripDigest(text: string, options: { streaming: boolean }): stri
 }
 
 /**
+ * True when a finished message shows nothing once its digest tags are
+ * stripped: a message that holds only `<agent_digest>` tags and whitespace.
+ * Codex commentary messages between tool calls often hold only a digest.
+ */
+export function isDigestOnly(text: string): boolean {
+  return !!text && stripDigest(text, { streaming: false }).trim() === ''
+}
+
+/**
  * The prompt rule appended for providers with a clean instructions seam
  * (Claude Code SDK `systemPrompt`, Codex app-server `developerInstructions`
  * - see claude-adapter.ts and codex-adapter.ts). OpenCode's ACP has no such

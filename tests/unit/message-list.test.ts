@@ -44,6 +44,16 @@ function msg(partial: Partial<ChatMessage>): ChatMessage {
 }
 
 describe('groupIntoTurns', () => {
+  it('drops a message that holds only agent_digest tags (Codex commentary)', () => {
+    const groups = groupIntoTurns([
+      msg({ id: 'u', role: 'user', content: 'hi' }),
+      msg({ id: 'digest', role: 'assistant', content: '<agent_digest>Reading files</agent_digest>\n' }),
+      msg({ id: 'tool', role: 'assistant', toolCalls: [{ id: 't', name: 'Bash', input: 'ls' }] }),
+      msg({ id: 'answer', role: 'assistant', content: 'Done.\n<agent_digest>Done</agent_digest>' }),
+    ])
+    expect(groups.map((g) => g.map((m) => m.id))).toEqual([['u'], ['tool', 'answer']])
+  })
+
   it('drops truly-empty messages (no content, no attachments)', () => {
     const messages: ChatMessage[] = [
       msg({ role: 'user', content: 'hi' }),
@@ -252,6 +262,28 @@ describe('projectTurnPresentation', () => {
     expect(isFilesGroupExpanded(false, new Set(), 'turn-1')).toBe(false)
     expect(isFilesGroupExpanded(false, new Set(['turn-2']), 'turn-1')).toBe(false)
     expect(isFilesGroupExpanded(false, new Set(['turn-1']), 'turn-1')).toBe(true)
+  })
+
+  it('keeps the turn duration of a dropped digest-only message on the agent message before it', () => {
+    const groups = groupIntoTurns([
+      msg({ id: 'answer', role: 'assistant', content: 'Done.' }),
+      msg({ id: 'digest', role: 'assistant', content: '<agent_digest>Done</agent_digest>', turnDurationMs: 4200 }),
+    ])
+    expect(groups).toHaveLength(1)
+    expect(groups[0].map((m) => [m.id, m.turnDurationMs])).toEqual([['answer', 4200]])
+  })
+
+  it('folds a tool call whose text is only a digest into the activity group', () => {
+    const items = projectTurnPresentation([
+      msg({ id: 'tool-a', toolCalls: [{ id: 'a', name: 'Read', input: 'a.ts' }] }),
+      msg({
+        id: 'tool-b',
+        content: '<agent_digest>Running tests</agent_digest>',
+        toolCalls: [{ id: 'b', name: 'Bash', input: 'npm test' }],
+      }),
+    ])
+    expect(items).toHaveLength(1)
+    expect(items[0]).toMatchObject({ kind: 'activity', toolCount: 2 })
   })
 
   it('groups adjacent tool-only activity without hiding conversational content', () => {

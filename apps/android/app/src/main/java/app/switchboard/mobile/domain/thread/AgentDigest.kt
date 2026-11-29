@@ -96,4 +96,11 @@ object AgentDigest {
             withoutComplete
         }
     }
+
+    /**
+     * True when a finished message shows nothing once its digest tags are
+     * stripped: only `<agent_digest>` tags and whitespace. Codex commentary
+     * messages between tool calls often hold only a digest.
+     */
+    fun isDigestOnly(text: String): Boolean = text.isNotEmpty() && stripDigest(text, streaming = false).isBlank()
 }
