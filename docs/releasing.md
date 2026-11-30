@@ -613,6 +613,13 @@ Run anyway**. Auto-update is silent thereafter.
 
 Adding the two Windows secrets above switches the release lane to Authenticode.
 
+Both lanes edit the exe resources (`win.signAndEditExecutable: true`, checked
+2026-11-30): rcedit writes the icon (`resources/icons/switchboard.ico`, rebuilt
+by `node scripts/make-win-icon.mjs`) and the version metadata into
+Switchboard.exe, and only the signing step needs a certificate. With `false`,
+v0.9.148 and earlier shipped the Electron icon and Electron's ProductName and
+version in the exe.
+
 ---
 
 ## Emergency rollback

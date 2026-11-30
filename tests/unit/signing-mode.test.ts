@@ -72,7 +72,7 @@ describe('release signing mode', () => {
 
     expect(base.mac.identity).toBeNull()
     expect(base.mac.hardenedRuntime).toBe(false)
-    expect(base.win.signAndEditExecutable).toBe(false)
+    expect(base.win.signAndEditExecutable).toBe(true)
     expect(signed).toMatchObject({
       extends: './electron-builder.yml',
       forceCodeSigning: true,

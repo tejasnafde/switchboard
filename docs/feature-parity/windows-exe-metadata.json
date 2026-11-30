@@ -1,0 +1,54 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "windows-exe-metadata",
+  "summary": "Write the Switchboard icon and version metadata into Switchboard.exe on every Windows build, so Explorer, the taskbar, shortcuts and the About panel show Switchboard and its version instead of Electron.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "electron-builder.yml",
+        "resources/icons/switchboard.ico",
+        "scripts/make-win-icon.mjs",
+        "src/main/index.ts",
+        "tests/unit/electron-builder-win-config.test.ts",
+        "tests/unit/signing-mode.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "Windows desktop packaging only. The iOS app has its own icon and bundle metadata, and nothing under apps/mobile reads the Electron builder config or the desktop About panel."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "Windows desktop packaging only. The Android app has its own launcher icon and version metadata in apps/android, which this change does not touch."
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "No IPC, WebSocket or wire-protocol change. The exe resources and the About panel text are local to the desktop process."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No stored data changes. appId, productName and the userData path are unchanged, so an upgraded Windows install keeps its data."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "electron-builder.yml",
+        "electron-builder.signed.yml"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/electron-builder-win-config.test.ts checks that both builder configs set win.signAndEditExecutable to true and point win.icon at an existing .ico that holds 16, 32, 48 and 256 px images.",
+      "tests/unit/signing-mode.test.ts now expects signAndEditExecutable true in the unsigned base config.",
+      "The electron-builder 26.15.3 source (app-builder-lib winPackager.js) was read: with signAndEditExecutable true and no certificate, signApp runs rcedit (icon, FileDescription, ProductName, LegalCopyright, CompanyName, FileVersion, ProductVersion) and the sign step finds no certificate and skips."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "No Windows build was made: the installer builds only on a Windows host. A Windows check must confirm that Switchboard.exe Properties > Details shows Switchboard and the app version, that the Switchboard icon shows in Explorer, the taskbar, Start and the desktop shortcut, and that the About panel shows the app version.",
+      "An upgrade from an installed v0.9.148 has not been run; the identity keys that select userData and the update feed are unchanged."
+    ]
+  }
+}
