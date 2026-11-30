@@ -1330,26 +1330,6 @@ export function ChatPanel({
 
   const composer = (
     <>
-      {/* Thinking indicator */}
-      {(status === 'running' || status === 'thinking' || pendingDeliveryState === 'pending') && (
-        <div className="flex shrink-0 items-center gap-[8px] px-[16px] py-[8px] text-[12px] text-[var(--text-muted)]">
-          <span className="thinking-dots inline-flex gap-[3px]">
-            <span className="h-[4px] w-[4px] animate-[pulse_1.4s_ease-in-out_0s_infinite] rounded-[50%] bg-[var(--accent)]" />
-            <span className="h-[4px] w-[4px] animate-[pulse_1.4s_ease-in-out_0.2s_infinite] rounded-[50%] bg-[var(--accent)]" />
-            <span className="h-[4px] w-[4px] animate-[pulse_1.4s_ease-in-out_0.4s_infinite] rounded-[50%] bg-[var(--accent)]" />
-          </span>
-          <span>
-            {pendingDeliveryState === 'pending' && status === 'idle'
-              ? 'Sending…'
-              : activeSession?.draft
-                ? 'Creating the chat…'
-                : status === 'thinking'
-                  ? 'Thinking…'
-                  : 'Working…'}
-          </span>
-        </div>
-      )}
-
       {/* Remote-auth preflight - warns at chat-open when this session's VM
           has no Claude credentials, instead of erroring at first send.
           Non-blocking; the START_SESSION backstop still guards the race. */}
@@ -1405,6 +1385,15 @@ export function ChatPanel({
           contextUsage={contextUsage}
           isRunning={status === 'running' || status === 'thinking'}
           onInterrupt={interruptTurn}
+          activity={
+            pendingDeliveryState === 'pending' && status === 'idle'
+              ? 'sending'
+              : status !== 'running' && status !== 'thinking'
+                ? null
+                : activeSession?.draft
+                  ? 'creating'
+                  : 'working'
+          }
           onClearMessages={() => {
             if (!sessionId) return
             contentCoalescerRef.current?.flushThread(sessionId)

@@ -3426,6 +3426,18 @@ mark.sb-search-mark.active {
   @keyframes sb-pulse { 0%,100% { opacity: 0.7; } 50% { opacity: 0.7; } }
 }
 
+/* Composer toolbar: the live indicator's dot (ComposerWorkingIndicator). */
+@keyframes sb-breathe {
+  0%, 100% { opacity: 0.45; }
+  50%      { opacity: 1; }
+}
+.sb-working-dot {
+  animation: sb-breathe 2.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sb-working-dot { animation: none; }
+}
+
 /* ── Machine layer (sidebar: machines wrap the workspace tree) ───────── */
 .sidebar-machine {
   border-bottom: 1px solid var(--border);

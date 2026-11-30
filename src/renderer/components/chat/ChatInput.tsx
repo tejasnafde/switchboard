@@ -17,7 +17,7 @@ import { coversFor, reconcileSelectedModel } from '@shared/model-reconcile'
 import { followUpDelivery, sendAction, waitsForIdle, type TurnDelivery } from '@shared/turn-delivery'
 import { followOffNotice, followSuggestionView, type FollowSuggestionMode } from '@shared/follow-suggestions'
 import { useFollowUpDefault } from '../../services/effective-settings'
-import { ArrowUpIcon, CloseIcon, PaperclipIcon, StopSquareIcon } from './chat-icons'
+import { ArrowUpIcon, CloseIcon, PaperclipIcon } from './chat-icons'
 import {
   attachmentLabel,
   LARGE_PASTE_BYTES,
@@ -66,6 +66,8 @@ import { pinLinkTarget } from './link-command'
 import { fuzzyScore } from '../../services/fuzzy-score'
 import { AtMentionMenu } from './AtMentionMenu'
 import { ComposerFooter } from './ComposerFooter'
+import { ComposerWorkingIndicator, type ComposerActivity } from './ComposerWorkingIndicator'
+import { QueuedFollowUps } from './QueuedFollowUps'
 import {
   droppedFolders,
   RICH_TEXTAREA_MIN_HEIGHT,
@@ -156,8 +158,13 @@ interface ChatInputProps {
   onReasoningEffortChange?: (effort: ReasoningEffort) => void
   /** True when the agent is currently generating a response */
   isRunning?: boolean
-  /** Called when the user clicks the interrupt button while a turn is in progress */
+  /** Stops the running turn: the toolbar's Stop button and `/stop`. */
   onInterrupt?: () => void
+  /**
+   * What the toolbar's live indicator says: a running turn (with its timer
+   * and Stop), a send in flight, or a draft chat being created. None hides it.
+   */
+  activity?: ComposerActivity | null
   /** Clear all messages in the current session (for /clear slash command) */
   onClearMessages?: () => void
   /** Archive the current conversation (for /archive slash command) */
@@ -214,7 +221,7 @@ function copyImageToClipboard(url: string): void {
   }
 }
 
-// Attach/Stop/Send sit inside the input box at its bottom-right, inset so they are
+// Attach/Send sit inside the input box at its bottom-right, inset so they are
 // centred on a one-line draft and stay pinned to the corner as it grows.
 // The size is Button's `icon-round` (size-7), which is rem-based.
 const COMPOSER_ACTION_SIZE = '1.75rem'
@@ -222,11 +229,7 @@ const COMPOSER_ACTION_INSET = `calc((${RICH_TEXTAREA_MIN_HEIGHT}px - ${COMPOSER_
 const COMPOSER_ACTION_GAP = 6
 const COMPOSER_TEXT_GAP = 8
 
-function composerActionsInset(showStop: boolean): string {
-  const buttons = showStop ? 3 : 2
-  const gaps = (buttons - 1) * COMPOSER_ACTION_GAP + COMPOSER_TEXT_GAP
-  return `calc(${COMPOSER_ACTION_INSET} + ${buttons} * ${COMPOSER_ACTION_SIZE} + ${gaps}px)`
-}
+const COMPOSER_ACTIONS_INSET = `calc(${COMPOSER_ACTION_INSET} + 2 * ${COMPOSER_ACTION_SIZE} + ${COMPOSER_ACTION_GAP + COMPOSER_TEXT_GAP}px)`
 
 // Module-level constant - referential equality across renders so the
 // `pills` selector doesn't fabricate a new array when a session has
@@ -256,6 +259,7 @@ export function ChatInput({
   onReasoningEffortChange,
   isRunning = false,
   onInterrupt,
+  activity = null,
   onClearMessages,
   onArchive,
   onShowSlashHelp,
@@ -686,7 +690,6 @@ export function ChatInput({
     : 'send'
   const composerErrorColor = recovery?.ambiguous ? 'var(--warning)' : 'var(--error)'
   const followUpDefault = useFollowUpDefault(sessionId)
-  const showStop = isRunning && !!onInterrupt
   const sendButton = isSubmitting
     ? { label: 'Sending', tooltip: 'Sending…' }
     : recoveryAction === 'retry-safe'
@@ -1850,6 +1853,8 @@ export function ChatInput({
         </div>
       )}
 
+      {sessionId && <QueuedFollowUps sessionId={sessionId} provider={agentType} />}
+
       {/* Rich text input - Lexical-backed contenteditable that renders
           pill chips inline at the caret position. The host
           sees a plain string body with `[[pill:id]]` tokens; pillsById
@@ -1917,24 +1922,13 @@ export function ChatInput({
             pillsById={pillsById}
             placeholder={placeholder}
             disabled={disabled}
-            trailingInset={composerActionsInset(showStop)}
+            trailingInset={COMPOSER_ACTIONS_INSET}
           />
           <div
             data-composer-actions
             className="absolute flex"
             style={{ right: COMPOSER_ACTION_INSET, bottom: COMPOSER_ACTION_INSET, gap: COMPOSER_ACTION_GAP }}
           >
-            {showStop && (
-              <Button
-                variant="destructive-outline"
-                size="icon-round"
-                onClick={onInterrupt}
-                aria-label="Stop"
-                title="Stop the current turn (⌘⌫)"
-              >
-                <StopSquareIcon />
-              </Button>
-            )}
             <Button
               variant="outline"
               size="icon-round"
@@ -2063,6 +2057,15 @@ export function ChatInput({
         mode={runtimeMode && onRuntimeModeChange ? { value: runtimeMode, onChange: onRuntimeModeChange } : null}
         // Context meter (24px), last so it sits centred under the Send
         // button. shrink-0: it must never be squeezed under the pane edge.
+        live={
+          activity && (
+            <ComposerWorkingIndicator
+              sessionId={sessionId ?? null}
+              activity={activity}
+              onStop={isRunning ? onInterrupt : undefined}
+            />
+          )
+        }
         meter={
           (contextUsage || costLabel) && (
             <span

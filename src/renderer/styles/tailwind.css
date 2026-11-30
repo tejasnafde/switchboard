@@ -42,6 +42,8 @@
 @source '../components/chat/MergeBackDialog.tsx';
 @source '../components/chat/MergeBackRow.tsx';
 @source '../components/chat/QueuedTurnBar.tsx';
+@source '../components/chat/ComposerWorkingIndicator.tsx';
+@source '../components/chat/QueuedFollowUps.tsx';
 @source '../components/chat/LimitResumeRow.tsx';
 @source '../components/hub';
 @source '../components/chat/visuals';
