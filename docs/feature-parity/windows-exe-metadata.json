@@ -9,7 +9,6 @@
       "evidence": [
         "electron-builder.yml",
         "resources/icons/switchboard.ico",
-        "scripts/make-win-icon.mjs",
         "src/main/index.ts",
         "tests/unit/electron-builder-win-config.test.ts",
         "tests/unit/signing-mode.test.ts"
@@ -36,7 +35,8 @@
       "evidence": [
         "electron-builder.yml",
         "electron-builder.signed.yml",
-        ".github/workflows/release-build.yml"
+        ".github/workflows/release-build.yml",
+        "scripts/make-win-icon.mjs"
       ]
     }
   },
