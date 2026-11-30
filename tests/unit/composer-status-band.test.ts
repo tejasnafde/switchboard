@@ -60,7 +60,11 @@ describe('composerStatusKind', () => {
 describe('longMessageState', () => {
   it('is null at the threshold and counts above it', () => {
     expect(longMessageState('a'.repeat(LONG_MESSAGE_CHARS))).toBeNull()
-    expect(longMessageState('a'.repeat(LONG_MESSAGE_CHARS + 1))).toEqual({ chars: 20_001, label: '20.0k' })
+    expect(longMessageState('a'.repeat(LONG_MESSAGE_CHARS + 1))).toEqual({
+      chars: 20_001,
+      label: '20.0k',
+      canChip: true,
+    })
     expect(longMessageState('a'.repeat(48_250))?.label).toBe('48.2k')
     expect(longMessageState('a'.repeat(123_456))?.label).toBe('123k')
   })
@@ -70,6 +74,13 @@ describe('longMessageState', () => {
     expect(typedText(value)).toBe(`${'a'.repeat(LONG_MESSAGE_CHARS)} `)
     expect(longMessageState(value)?.chars).toBe(LONG_MESSAGE_CHARS + 1)
     expect(longMessageState(`[[pill:${'x'.repeat(LONG_MESSAGE_CHARS)}]]`)).toBeNull()
+  })
+
+  it('offers Make it a chip only when the draft has no inline chips', () => {
+    const long = 'a'.repeat(LONG_MESSAGE_CHARS + 1)
+    expect(longMessageState(long)?.canChip).toBe(true)
+    expect(longMessageState(`${long} [[pill:file_1]] tail`)?.canChip).toBe(false)
+    expect(longMessageState(`[[pill:file_1]] ${long}`)?.canChip).toBe(false)
   })
 })
 

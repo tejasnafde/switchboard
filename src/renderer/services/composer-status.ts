@@ -38,11 +38,16 @@ function shortCount(chars: number): string {
   return k < 100 ? `${(Math.floor(k * 10) / 10).toFixed(1)}k` : `${Math.floor(k)}k`
 }
 
-/** Null at or under the threshold; else the count and the counter's label. */
-export function longMessageState(value: string): { chars: number; label: string } | null {
-  const chars = typedText(value).length
+/**
+ * Null at or under the threshold; else the count, the counter's label, and
+ * whether "Make it a chip" applies. It does not with inline chips in the
+ * draft: one chip of the text around them would move them out of order.
+ */
+export function longMessageState(value: string): { chars: number; label: string; canChip: boolean } | null {
+  const segments = parseBodyToSegments(value)
+  const chars = segments.reduce((n, seg) => n + (seg.type === 'text' ? seg.text.length : 0), 0)
   if (chars <= LONG_MESSAGE_CHARS) return null
-  return { chars, label: shortCount(chars) }
+  return { chars, label: shortCount(chars), canChip: segments.every((seg) => seg.type === 'text') }
 }
 
 /** The usage limit band's sentence: the existing row text without its "Usage limit." title, then what happens next. */

@@ -79,7 +79,7 @@ import {
   RichChatTextarea,
   type RichChatTextareaHandle,
 } from './lexical/RichChatTextarea'
-import { parseBodyToSegments, serializeBodyWithPills } from '../../services/chat-input-body'
+import { serializeBodyWithPills } from '../../services/chat-input-body'
 import { pasteLabel, shouldCollapsePaste } from '../../services/paste-collapse'
 import {
   desktopComposerRecoveryAction,
@@ -1029,29 +1029,27 @@ export function ChatInput({
       if (foldLargePaste(text)) return true
       if (!sessionId || !shouldCollapsePaste(text)) return false
       const pill = newPastePill(text)
+      // No place for the chip: the default paste runs instead.
+      if (!richRef.current?.insertCollapsedPaste(pill, text)) return false
       useDraftStore.getState().addPill(sessionId, pill)
       insertedPillsRef.current.add(pill.id)
-      richRef.current?.insertCollapsedPaste(pill, text)
       return true
     },
     [sessionId, foldLargePaste],
   )
 
-  // Long message: the typed text (chips kept as they are) becomes one Pasted text chip.
+  // Long message with no inline chips: the whole typed text becomes one Pasted text chip.
   const longMessage = useMemo(() => longMessageState(value), [value])
   const makeLongMessageChip = useCallback(() => {
-    if (!sessionId) return
+    if (!sessionId || !longMessageState(value)?.canChip) return
     const text = typedText(value).trim()
     if (!text) return
-    const kept = parseBodyToSegments(value)
-      .filter((seg) => seg.type === 'pill')
-      .map((seg) => `[[pill:${seg.id}]] `)
-      .join('')
     const pill = newPastePill(text)
+    // replaceRange leaves a caret, so the chip always has a place.
+    richRef.current?.replaceRange(0, value.length, '')
+    if (!richRef.current?.insertCollapsedPaste(pill, text)) return
     useDraftStore.getState().addPill(sessionId, pill)
     insertedPillsRef.current.add(pill.id)
-    richRef.current?.replaceRange(0, value.length, kept)
-    richRef.current?.insertCollapsedPaste(pill, text)
     richRef.current?.focus(true)
   }, [sessionId, value])
 
@@ -1786,7 +1784,9 @@ export function ChatInput({
             icon={<LinesIcon />}
             title="Long message"
             detail={`${longMessage.chars.toLocaleString('en-US')} characters. It takes more of the context.`}
-            actions={[{ label: 'Make it a chip', primary: true, onClick: makeLongMessageChip }]}
+            actions={
+              longMessage.canChip ? [{ label: 'Make it a chip', primary: true, onClick: makeLongMessageChip }] : []
+            }
             className="-mx-[12px] -mt-[8px] mb-[8px]"
           />
         )

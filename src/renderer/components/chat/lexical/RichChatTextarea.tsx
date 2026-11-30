@@ -57,6 +57,7 @@ import {
   $getSelection,
   $insertNodes,
   $isElementNode,
+  $isNodeSelection,
   $isRangeSelection,
   $isTextNode,
   $setSelection,
@@ -103,9 +104,10 @@ export interface RichChatTextareaHandle {
   insertPill: (pill: DraftPill) => void
   /**
    * Insert the chip a long paste collapsed into, at the selection. If the next
-   * edit is an undo, the chip turns back into `text`.
+   * edit is an undo, the chip turns back into `text`. Returns false, and
+   * inserts nothing, when the selection has no place for a chip.
    */
-  insertCollapsedPaste: (pill: DraftPill, text: string) => void
+  insertCollapsedPaste: (pill: DraftPill, text: string) => boolean
   /** Replace `[start..end]` of the plain text with `replacement`. */
   replaceRange: (start: number, end: number, replacement: string) => void
   /** Current caret offset into plain text (or null if no selection). */
@@ -355,14 +357,32 @@ function $selectAtOffset(offset: number): void {
   $selectOffsets({ anchor: offset, focus: offset })
 }
 
-/** Insert a PillNode with a space on each side at the range selection. */
-function $insertPillAtSelection(pill: Pick<DraftPill, 'id' | 'label' | 'kind'>): void {
+/** The chip a node selection holds alone (Left/Right next to a chip selects it), else null. */
+function $selectedPill(): PillNode | null {
   const sel = $getSelection()
-  if (!$isRangeSelection(sel)) return
+  if (!$isNodeSelection(sel)) return null
+  const nodes = sel.getNodes()
+  return nodes.length === 1 && $isPillNode(nodes[0]) ? nodes[0] : null
+}
+
+/** Whether `$insertPillAtSelection` can insert: a range selection, or one selected chip. */
+function $canInsertPillAtSelection(): boolean {
+  return $isRangeSelection($getSelection()) || $selectedPill() !== null
+}
+
+/**
+ * Insert a PillNode with a space on each side at the range selection. A
+ * selected chip puts the caret right after it first. Returns false when there
+ * is no place to insert.
+ */
+function $insertPillAtSelection(pill: Pick<DraftPill, 'id' | 'label' | 'kind'>): boolean {
+  $selectedPill()?.selectNext(0, 0)
+  if (!$isRangeSelection($getSelection())) return false
   // Inserting whitespace + pill + whitespace mirrors `insertPillAtCursor`'s
   // arithmetic so the editor body string and the pure helper agree on the
   // result. Lexical's `$insertNodes` handles the split-and-stitch.
   $insertNodes([$createTextNode(' '), $createPillNode(pill.id, pill.label, pill.kind), $createTextNode(' ')])
+  return true
 }
 
 /** Drop one space from the given end of a text node: the one `$insertPillAtSelection` added. */
@@ -811,9 +831,18 @@ const ImperativeHandlePlugin = forwardRef<
         editor.dispatchCommand(INSERT_PILL_COMMAND, pill)
       },
       insertCollapsedPaste: (pill, text) => {
-        // Armed before the update commits, so its listener records the body with the chip.
-        lastCollapseRef.current = { pillId: pill.id, text, body: null }
-        editor.update(() => $insertPillAtSelection(pill), { tag: PILL_INSERT_TAG })
+        // The paste command runs inside an update, so the update below queues
+        // behind it: check the pending state, the one that update will see.
+        const state = editor._pendingEditorState ?? editor.getEditorState()
+        if (!state.read($canInsertPillAtSelection)) return false
+        editor.update(
+          () => {
+            // Armed before the update commits, so its listener records the body with the chip.
+            if ($insertPillAtSelection(pill)) lastCollapseRef.current = { pillId: pill.id, text, body: null }
+          },
+          { tag: PILL_INSERT_TAG },
+        )
+        return true
       },
       replaceRange: (start, end, replacement) => {
         const cur = getValue()

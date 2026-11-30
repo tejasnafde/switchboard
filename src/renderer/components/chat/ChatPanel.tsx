@@ -4,6 +4,7 @@ import { isProjectCloning, waitForProjectClone } from '../../services/project-cl
 import { cancelHeldSends, holdSend, sendMustWait, settleHeldSends, useHeldSends } from '../../services/held-sends'
 import { queuedTurnComposerText } from '@shared/queued-turns'
 import { QueuedTurnBar } from './QueuedTurnBar'
+import { ComposerWorkingIndicator } from './ComposerWorkingIndicator'
 import { useChatStatusBand } from './ChatStatusBand'
 import { LoadingStatus } from '../ui/loading-status'
 import { ChatSkeleton } from '../ui/chat-skeleton'
@@ -1349,6 +1350,12 @@ export function ChatPanel({
       {hub.self && hub.parent ? (
         <>
           {statusBand && <div className="border-t border-[var(--border)]">{statusBand}</div>}
+          {(status === 'running' || status === 'thinking') && (
+            // The banner has its own Stop; this row says the child is working and for how long.
+            <div className="flex shrink-0 px-[16px] py-[6px] text-[11px]">
+              <ComposerWorkingIndicator sessionId={sessionId ?? null} activity="working" />
+            </div>
+          )}
           <ChildBanner
             parent={hub.parent}
             child={hub.self}

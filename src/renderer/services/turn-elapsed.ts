@@ -41,10 +41,10 @@ export function forgetStoppedTurns(isRunning: (sessionId: string) => boolean): v
 /** Starts the agent store watch that drops stopped chats; idempotent. */
 export function watchStoppedTurns(): void {
   if (unsubscribe) return
-  unsubscribe = useAgentStore.subscribe((state) => {
-    if (starts.size === 0) return
-    const statusById = new Map(state.sessions.map((s) => [s.id, s.status]))
-    forgetStoppedTurns((id) => isRunningStatus(statusById.get(id)))
+  unsubscribe = useAgentStore.subscribe((state, prev) => {
+    // Runs on every streamed token: skip unchanged sessions, look up only the few tracked chats.
+    if (starts.size === 0 || state.sessions === prev.sessions) return
+    forgetStoppedTurns((id) => isRunningStatus(state.sessions.find((s) => s.id === id)?.status))
   })
 }
 

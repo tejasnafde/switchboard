@@ -1639,6 +1639,39 @@ async function captureComposerChips(win, theme) {
   await snapScreen(win, 'composer-chip-viewer', theme, viewer)
   await win.keyboard.press('Escape')
   await viewer.waitFor({ state: 'hidden' })
+  await captureLongMessage(win, theme)
+}
+
+/** A typed message over the long message limit: the band, Make it a chip, and the count by Send. */
+async function captureLongMessage(win, theme) {
+  const sentence = 'The importer reads CSV, TSV and JSONL files from the upload bucket and validates each row. '
+  const draft = `Here is the full spec for the importer. ${sentence.repeat(240)}`
+  await win.evaluate(
+    ({ id, text }) => {
+      const drafts = JSON.parse(localStorage.getItem('switchboard.drafts') ?? '{}')
+      const pillsBySession = JSON.parse(localStorage.getItem('switchboard.draftPills') ?? '{}')
+      localStorage.setItem('switchboard.drafts', JSON.stringify({ ...drafts, [id]: text }))
+      localStorage.setItem('switchboard.draftPills', JSON.stringify({ ...pillsBySession, [id]: [] }))
+    },
+    { id: CHIP_CHAT.id, text: draft },
+  )
+  await win.reload()
+  await win.waitForFunction(() => !!window.api?.settings, null, { timeout: 20_000 })
+  await win.addStyleTag({ content: `${FREEZE_CSS} .turn-timestamp { visibility: hidden !important; }` })
+  await openConversation(win, CHIP_CHAT.title)
+  const composer = win.locator('.chat-composer').first()
+  await composer.locator('[data-composer-status="long-message"]').waitFor({ state: 'visible', timeout: 20_000 })
+  await snapScreen(win, 'composer-status-long', theme, composer)
+  // Leave the chat's draft as the chips capture wrote it.
+  await win.evaluate(
+    ({ id, pills, text }) => {
+      const drafts = JSON.parse(localStorage.getItem('switchboard.drafts') ?? '{}')
+      const pillsBySession = JSON.parse(localStorage.getItem('switchboard.draftPills') ?? '{}')
+      localStorage.setItem('switchboard.drafts', JSON.stringify({ ...drafts, [id]: text }))
+      localStorage.setItem('switchboard.draftPills', JSON.stringify({ ...pillsBySession, [id]: pills }))
+    },
+    { id: CHIP_CHAT.id, pills: CHIP_PILLS, text: CHIP_DRAFT },
+  )
 }
 
 /**
