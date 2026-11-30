@@ -35,9 +35,16 @@ export function ComposerWorkingIndicator({
     <span data-composer-working={activity} className="inline-flex h-[24px] shrink-0 items-center gap-[8px]">
       <span className="inline-flex h-[24px] items-center gap-[6px] whitespace-nowrap px-[2px] text-[var(--text-secondary)]">
         <span aria-hidden className="sb-working-dot h-[6px] w-[6px] shrink-0 rounded-full bg-[var(--accent)]" />
-        <span role="status">{ACTIVITY_LABEL[activity]}</span>
+        {/* Below the last toolbar step only the dot and Stop fit; the word stays for screen readers. */}
+        <span role="status" className="@max-[400px]/toolbar:sr-only">
+          {ACTIVITY_LABEL[activity]}
+        </span>
         {start !== null && (
-          <span aria-hidden data-composer-elapsed className="tabular-nums text-[var(--text-primary)]">
+          <span
+            aria-hidden
+            data-composer-elapsed
+            className="tabular-nums text-[var(--text-primary)] @max-[400px]/toolbar:hidden"
+          >
             {formatElapsed(now - start)}
           </span>
         )}
