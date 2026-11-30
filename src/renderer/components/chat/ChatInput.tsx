@@ -21,9 +21,14 @@ import { ArrowUpIcon, CloseIcon, PaperclipIcon } from './chat-icons'
 import {
   attachmentLabel,
   LARGE_PASTE_BYTES,
+  ONLY_ON_THIS_MAC,
   sortAttachments,
+  UPLOAD_FAILED,
   type AttachmentRefusal,
 } from '../../services/attachment-intake'
+import { AttachmentRefusalTile } from './AttachmentRefusalTile'
+import { ComposerStatusBand, LinesIcon } from './ComposerStatusBand'
+import { longMessageState } from '../../services/composer-status'
 import { attachmentPromptLine, nextPastedTextName, type AttachmentKind } from '@shared/attachments'
 import { PillChipVisual } from './lexical/PillChipVisual'
 import { useChatDropZone } from './useChatDropZone'
@@ -74,7 +79,7 @@ import {
   RichChatTextarea,
   type RichChatTextareaHandle,
 } from './lexical/RichChatTextarea'
-import { serializeBodyWithPills } from '../../services/chat-input-body'
+import { parseBodyToSegments, serializeBodyWithPills } from '../../services/chat-input-body'
 import { pasteLabel, shouldCollapsePaste } from '../../services/paste-collapse'
 import {
   desktopComposerRecoveryAction,
@@ -175,6 +180,29 @@ interface ChatInputProps {
   onMergeBack?: () => void
   /** Rendered first in the footer bar (the landing screen's project chip). */
   leadingControl?: ReactNode
+  /**
+   * The chat-level status band (offline, usage limit, snoozed) that won
+   * `composerStatusKind`. It outranks the composer's own Long message band.
+   */
+  statusBand?: ReactNode
+}
+
+/** A refused file shown as a tile until it is removed, retried, sent past or the chat changes. */
+type RefusalTile = AttachmentRefusal & { id: string; retrying?: boolean }
+
+let refusalSeq = 0
+function refusalTiles(refused: AttachmentRefusal[]): RefusalTile[] {
+  return refused.map((r) => ({ ...r, id: `refusal_${++refusalSeq}` }))
+}
+
+/** A Pasted text chip for `text`; the composer's paste path and Make it a chip share it. */
+function newPastePill(text: string) {
+  return {
+    id: `paste_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    kind: 'terminal' as const,
+    label: pasteLabel(text),
+    content: text,
+  }
 }
 
 /** The text-link buttons in the drift chip and its "off" line. */
@@ -230,6 +258,9 @@ const COMPOSER_ACTION_GAP = 6
 const COMPOSER_TEXT_GAP = 8
 
 const COMPOSER_ACTIONS_INSET = `calc(${COMPOSER_ACTION_INSET} + 2 * ${COMPOSER_ACTION_SIZE} + ${COMPOSER_ACTION_GAP + COMPOSER_TEXT_GAP}px)`
+/** Room for the "48.2k" counter left of Attach (up to "999k" at 11px, its margin and the gap). */
+const COMPOSER_COUNTER_WIDTH = 40
+const COMPOSER_ACTIONS_COUNTER_INSET = `calc(${COMPOSER_ACTIONS_INSET} + ${COMPOSER_COUNTER_WIDTH}px)`
 
 // Module-level constant - referential equality across renders so the
 // `pills` selector doesn't fabricate a new array when a session has
@@ -265,6 +296,7 @@ export function ChatInput({
   onShowSlashHelp,
   onMergeBack,
   leadingControl,
+  statusBand = null,
 }: ChatInputProps) {
   useRenderCount('ChatInput')
   // Static fallback list - used until a dynamic fetch returns (OpenCode
@@ -482,7 +514,7 @@ export function ChatInput({
   // Live caret offset into `value`. Updated on every editor change so we
   // can re-detect slash triggers without dipping into the editor.
   const [caret, setCaret] = useState<number | null>(null)
-  const [refusals, setRefusals] = useState<AttachmentRefusal[]>([])
+  const [refusals, setRefusals] = useState<RefusalTile[]>([])
   /** Attachments still being copied or converted (HEIC); Send waits for them so none is left behind. */
   const [savingCount, setSavingCount] = useState(0)
   /** The last large paste folded into a file, until it is sent, removed or kept inline. */
@@ -704,7 +736,6 @@ export function ChatInput({
   const bannerError = sendError ?? (canRestore && !recovery?.dismissed ? (recovery?.error ?? null) : null)
   const dismissBanner = useCallback(() => {
     setSendError(null)
-    setRefusals([])
     if (sessionId && recoveriesRef.current[sessionId]) {
       updateRecoveries((current) => ({ ...current, [sessionId]: { ...current[sessionId], dismissed: true } }))
     }
@@ -858,6 +889,26 @@ export function ChatInput({
     [],
   )
 
+  /** Copy one file under the app's attachments folder and attach it; false when the save failed. */
+  const saveFile = useCallback(
+    async (target: string, file: File): Promise<boolean> => {
+      try {
+        const sourcePath = window.api.app.pathForFile(file)
+        const saved = await window.api.app.saveAttachment(
+          sourcePath
+            ? { name: file.name, sourcePath }
+            : { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) },
+        )
+        attach(target, 'file', file.name, saved.path, attachmentLabel(file.name, { pages: saved.pages }))
+        return true
+      } catch (err) {
+        log.warn('attachment not saved', err)
+        return false
+      }
+    },
+    [attach],
+  )
+
   // Images go inline as before. Any other file is copied under the app's
   // attachments folder and sent as its path; a folder is sent as its own path.
   // Both need this Mac's disk, so a chat on a remote machine takes images only.
@@ -884,40 +935,60 @@ export function ChatInput({
       } finally {
         setSavingCount((n) => n - 1)
       }
+      const show = () => {
+        if (sessionIdRef.current === target && refused.length > 0)
+          setRefusals((current) => [...current, ...refusalTiles(refused)])
+      }
       if (onRemoteMachine(target)) {
         for (const file of [...sorted.files, ...sorted.folders])
-          refused.push({ name: file.name, reason: 'Files can be attached only to chats on this Mac.' })
-        setRefusals(refused)
+          refused.push({ name: file.name, reason: ONLY_ON_THIS_MAC, file })
+        show()
         return
       }
       setSavingCount((n) => n + 1)
       try {
         for (const file of sorted.files) {
-          try {
-            const sourcePath = window.api.app.pathForFile(file)
-            const saved = await window.api.app.saveAttachment(
-              sourcePath
-                ? { name: file.name, sourcePath }
-                : { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) },
-            )
-            attach(target, 'file', file.name, saved.path, attachmentLabel(file.name, { pages: saved.pages }))
-          } catch (err) {
-            log.warn('attachment not saved', err)
-            refused.push({ name: file.name, reason: 'It could not be saved.' })
-          }
+          if (!(await saveFile(target, file)))
+            refused.push({ name: file.name, reason: UPLOAD_FAILED, file, retry: true })
         }
         for (const folder of sorted.folders) {
           const path = window.api.app.pathForFile(folder)
           const entries = path ? await window.api.app.folderEntryCount(path) : null
-          if (entries === null) refused.push({ name: folder.name, reason: 'The folder could not be read.' })
+          if (entries === null) refused.push({ name: folder.name, reason: 'Could not be read' })
           else attach(target, 'folder', folder.name, path, attachmentLabel(folder.name, { entries }))
         }
       } finally {
         setSavingCount((n) => n - 1)
       }
-      if (sessionIdRef.current === target) setRefusals(refused)
+      show()
     },
-    [sessionId, addImagesToSession, attach],
+    [sessionId, addImagesToSession, attach, saveFile],
+  )
+
+  const removeRefusal = useCallback((id: string) => {
+    setRefusals((current) => current.filter((r) => r.id !== id))
+  }, [])
+
+  // Retry re-runs the save of a tile whose save failed; the tile goes once it is attached.
+  const retryRefusal = useCallback(
+    async (id: string) => {
+      const tile = refusals.find((r) => r.id === id)
+      if (!sessionId || !tile?.file || tile.retrying) return
+      const target = sessionId
+      const patch = (retrying: boolean) =>
+        setRefusals((current) => current.map((r) => (r.id === id ? { ...r, retrying } : r)))
+      patch(true)
+      setSavingCount((n) => n + 1)
+      try {
+        const saved = await saveFile(target, tile.file)
+        if (sessionIdRef.current !== target) return
+        if (saved) removeRefusal(id)
+        else patch(false)
+      } finally {
+        setSavingCount((n) => n - 1)
+      }
+    },
+    [sessionId, refusals, saveFile, removeRefusal],
   )
 
   // A paste over LARGE_PASTE_BYTES becomes `pasted-text-N.txt`, so a long log
@@ -957,12 +1028,7 @@ export function ChatInput({
     (text: string): boolean => {
       if (foldLargePaste(text)) return true
       if (!sessionId || !shouldCollapsePaste(text)) return false
-      const pill = {
-        id: `paste_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
-        kind: 'terminal' as const,
-        label: pasteLabel(text),
-        content: text,
-      }
+      const pill = newPastePill(text)
       useDraftStore.getState().addPill(sessionId, pill)
       insertedPillsRef.current.add(pill.id)
       richRef.current?.insertCollapsedPaste(pill, text)
@@ -970,6 +1036,28 @@ export function ChatInput({
     },
     [sessionId, foldLargePaste],
   )
+
+  // Long message: the typed text (chips kept as they are) becomes one Pasted text chip.
+  const longMessage = useMemo(() => longMessageState(value), [value])
+  const makeLongMessageChip = useCallback(() => {
+    if (!sessionId) return
+    const segments = parseBodyToSegments(value)
+    const text = segments
+      .map((seg) => (seg.type === 'text' ? seg.text : ''))
+      .join('')
+      .trim()
+    if (!text) return
+    const kept = segments
+      .filter((seg) => seg.type === 'pill')
+      .map((seg) => `[[pill:${seg.id}]] `)
+      .join('')
+    const pill = newPastePill(text)
+    useDraftStore.getState().addPill(sessionId, pill)
+    insertedPillsRef.current.add(pill.id)
+    richRef.current?.replaceRange(0, value.length, kept)
+    richRef.current?.insertCollapsedPaste(pill, text)
+    richRef.current?.focus(true)
+  }, [sessionId, value])
 
   const keepPasteInline = useCallback(() => {
     if (!sessionId || !pasteNotice) return
@@ -1067,6 +1155,7 @@ export function ChatInput({
         : { text: value, pills: [...pills], images: [...images] }
       setValue('')
       setPasteNotice(null)
+      setRefusals([])
       insertedPillsRef.current.clear()
       submittingRef.current = true
       setIsSubmitting(true)
@@ -1691,7 +1780,23 @@ export function ChatInput({
       className="chat-composer shrink-0 border-t border-[var(--border)] bg-[var(--bg-secondary)] px-[12px] pt-[8px] pb-[10px]"
       data-runtime-mode={runtimeMode}
     >
-      {(bannerError || refusals.length > 0) && (
+      {statusBand ? (
+        <div className="-mx-[12px] -mt-[8px] mb-[8px]">{statusBand}</div>
+      ) : (
+        longMessage && (
+          <ComposerStatusBand
+            kind="long-message"
+            tone="warn"
+            icon={<LinesIcon />}
+            title="Long message"
+            detail={`${longMessage.chars.toLocaleString('en-US')} characters. It takes more of the context.`}
+            actions={[{ label: 'Make it a chip', primary: true, onClick: makeLongMessageChip }]}
+            className="-mx-[12px] -mt-[8px] mb-[8px]"
+          />
+        )
+      )}
+
+      {bannerError && (
         <div
           data-composer-send-error
           data-composer-recovery={recovery ? '' : undefined}
@@ -1702,13 +1807,7 @@ export function ChatInput({
           <button type="button" className={bannerDismissClass} aria-label="Dismiss" onClick={dismissBanner}>
             x
           </button>
-          {bannerError && <div className="pr-[18px]">{bannerError}</div>}
-          {refusals.map((refusal, i) => (
-            <div key={i} data-attachment-refusal className="flex gap-[6px] pr-[18px]">
-              <span className="shrink-0 text-[var(--text-primary)]">{refusal.name}</span>
-              <span>was not attached: {refusal.reason}</span>
-            </div>
-          ))}
+          <div className="pr-[18px]">{bannerError}</div>
           {canRestore && (
             <button type="button" className={recoveryActionClass} onClick={restoreRecovery}>
               Restore
@@ -1752,8 +1851,8 @@ export function ChatInput({
         </div>
       )}
 
-      {/* Attachments: image tiles, then file and folder chips */}
-      {(images.length > 0 || attachedPills.length > 0) && (
+      {/* Attachments: image tiles, file and folder chips, then the files that were not attached */}
+      {(images.length > 0 || attachedPills.length > 0 || refusals.length > 0) && (
         <div data-composer-attachments className="mb-[6px] flex flex-wrap items-center gap-[6px]">
           {images.map((img) => (
             <div
@@ -1784,6 +1883,17 @@ export function ChatInput({
               content={pill.content}
               selectable={false}
               onRemove={() => sessionId && removePill(sessionId, pill.id)}
+            />
+          ))}
+          {refusals.map((refusal) => (
+            <AttachmentRefusalTile
+              key={refusal.id}
+              name={refusal.name}
+              reason={refusal.reason}
+              file={refusal.file}
+              retrying={refusal.retrying}
+              onRetry={refusal.retry ? () => void retryRefusal(refusal.id) : undefined}
+              onRemove={() => removeRefusal(refusal.id)}
             />
           ))}
         </div>
@@ -1922,13 +2032,22 @@ export function ChatInput({
             pillsById={pillsById}
             placeholder={placeholder}
             disabled={disabled}
-            trailingInset={COMPOSER_ACTIONS_INSET}
+            trailingInset={longMessage ? COMPOSER_ACTIONS_COUNTER_INSET : COMPOSER_ACTIONS_INSET}
           />
           <div
             data-composer-actions
             className="absolute flex"
             style={{ right: COMPOSER_ACTION_INSET, bottom: COMPOSER_ACTION_INSET, gap: COMPOSER_ACTION_GAP }}
           >
+            {longMessage && (
+              <span
+                data-composer-char-count
+                title={`${longMessage.chars.toLocaleString('en-US')} characters`}
+                className="mr-[4px] self-center text-[11px] text-[var(--text-muted)] [font-variant-numeric:tabular-nums]"
+              >
+                {longMessage.label}
+              </span>
+            )}
             <Button
               variant="outline"
               size="icon-round"

@@ -4,8 +4,7 @@ import { isProjectCloning, waitForProjectClone } from '../../services/project-cl
 import { cancelHeldSends, holdSend, sendMustWait, settleHeldSends, useHeldSends } from '../../services/held-sends'
 import { queuedTurnComposerText } from '@shared/queued-turns'
 import { QueuedTurnBar } from './QueuedTurnBar'
-import { LimitResumeRow } from './LimitResumeRow'
-import { SnoozeComposerLine } from './SnoozeComposerLine'
+import { useChatStatusBand } from './ChatStatusBand'
 import { LoadingStatus } from '../ui/loading-status'
 import { ChatSkeleton } from '../ui/chat-skeleton'
 import { perfSpan } from '../../perf'
@@ -233,6 +232,12 @@ export function ChatPanel({
   const resumeSessionId = activeSession?.resumeSessionId
   const chatTitle = opening?.title ?? activeSession?.title ?? 'New conversation'
   const hub = useHubView(activeSession?.draft ? null : sessionId)
+  const statusBand = useChatStatusBand({
+    sessionId,
+    primary: chatSlot === 'primary',
+    title: activeSession?.title ?? 'Untitled chat',
+    machineId: activeSession?.machineId ?? 'local',
+  })
   const otherSessionId = useLayoutStore((state) => slotSessions(state, chatSlot).other)
   const hasDraftPayload = useDraftStore((state) =>
     Boolean(
@@ -1342,14 +1347,18 @@ export function ChatPanel({
 
       {/* An open child is read-only: the banner takes the input's place. */}
       {hub.self && hub.parent ? (
-        <ChildBanner
-          parent={hub.parent}
-          child={hub.self}
-          onStop={status === 'running' || status === 'thinking' ? () => void interruptTurn() : undefined}
-        />
+        <>
+          {statusBand && <div className="border-t border-[var(--border)]">{statusBand}</div>}
+          <ChildBanner
+            parent={hub.parent}
+            child={hub.self}
+            onStop={status === 'running' || status === 'thinking' ? () => void interruptTurn() : undefined}
+          />
+        </>
       ) : (
         <ChatInput
           sessionId={sessionId}
+          statusBand={statusBand}
           onSend={handleSend}
           disabled={!hasSession || status === 'exited'}
           placeholder={
@@ -1669,14 +1678,6 @@ export function ChatPanel({
             />
           )}
 
-          {sessionId && <LimitResumeRow sessionId={sessionId} />}
-          {sessionId && chatSlot === 'primary' && (
-            <SnoozeComposerLine
-              sessionId={sessionId}
-              title={activeSession?.title ?? 'Untitled chat'}
-              machineId={activeSession?.machineId ?? 'local'}
-            />
-          )}
           {composer}
         </>
       )}

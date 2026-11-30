@@ -1589,6 +1589,16 @@ const CHIP_PILLS = [
       'Review conversation on sync/worker.py:84\nReview conversation on sync/worker.py:91\nReview conversation on api/retry.py:12\n',
   },
   { id: 'chip_long', kind: 'file', label: 'provider-registry-handoff-preamble.ts (1840-1912)', content: '' },
+  // A long paste collapsed into a chip: a terminal pill with the "Pasted text" label.
+  {
+    id: 'chip_paste',
+    kind: 'terminal',
+    label: 'Pasted text (48 lines)',
+    content:
+      'Reloading the page...\n' +
+      "TypeError: Cannot read properties of undefined (reading 'id')\n" +
+      Array.from({ length: 46 }, (_, i) => `    at render (src/app/view.tsx:${i + 10}:7)\n`).join(''),
+  },
 ]
 const CHIP_DRAFT = `Compare ${CHIP_PILLS.map((pill) => `[[pill:${pill.id}]]`).join(' ')} and tell me which one is wrong.`
 

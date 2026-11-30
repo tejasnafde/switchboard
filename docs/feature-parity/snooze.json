@@ -18,7 +18,7 @@
         "src/renderer/components/sidebar/recent-sessions.ts",
         "src/renderer/components/sidebar/InboxNotice.tsx",
         "src/renderer/components/sidebar/Sidebar.tsx",
-        "src/renderer/components/chat/SnoozeComposerLine.tsx",
+        "src/renderer/components/chat/ChatStatusBand.tsx",
         "src/renderer/components/CommandPalette.tsx",
         "src/renderer/App.tsx",
         "src/renderer/styles/global.css",

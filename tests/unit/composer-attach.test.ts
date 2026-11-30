@@ -38,9 +38,9 @@ describe('sortAttachments', () => {
     expect(sorted.files).toEqual([pdf, svg])
     expect(sorted.folders).toEqual([folder])
     expect(sorted.refused).toEqual([
-      { name: 'scan.tiff', reason: 'TIFF images are not supported. Use PNG, JPEG, WebP, GIF or HEIC.' },
-      { name: 'huge.jpg', reason: '21 MB is over the 20 MB image limit.' },
-      { name: 'design.sketch', reason: '82 MB is over the 50 MB file limit.' },
+      { name: 'scan.tiff', reason: 'TIFF is not supported, use PNG, JPEG, WebP, GIF or HEIC', file: expect.any(File) },
+      { name: 'huge.jpg', reason: '21 MB, over the 20 MB image limit', file: expect.any(File) },
+      { name: 'design.sketch', reason: '82 MB, over the 50 MB limit', file: expect.any(File) },
     ])
   })
 
