@@ -28,7 +28,7 @@ import {
 } from '../../services/attachment-intake'
 import { AttachmentRefusalTile } from './AttachmentRefusalTile'
 import { ComposerStatusBand, LinesIcon } from './ComposerStatusBand'
-import { longMessageState } from '../../services/composer-status'
+import { longMessageState, typedText } from '../../services/composer-status'
 import { attachmentPromptLine, nextPastedTextName, type AttachmentKind } from '@shared/attachments'
 import { PillChipVisual } from './lexical/PillChipVisual'
 import { useChatDropZone } from './useChatDropZone'
@@ -1041,13 +1041,9 @@ export function ChatInput({
   const longMessage = useMemo(() => longMessageState(value), [value])
   const makeLongMessageChip = useCallback(() => {
     if (!sessionId) return
-    const segments = parseBodyToSegments(value)
-    const text = segments
-      .map((seg) => (seg.type === 'text' ? seg.text : ''))
-      .join('')
-      .trim()
+    const text = typedText(value).trim()
     if (!text) return
-    const kept = segments
+    const kept = parseBodyToSegments(value)
       .filter((seg) => seg.type === 'pill')
       .map((seg) => `[[pill:${seg.id}]] `)
       .join('')
@@ -2174,8 +2170,6 @@ export function ChatInput({
           onCwdMissing: healOrphanedWorktree,
         }}
         mode={runtimeMode && onRuntimeModeChange ? { value: runtimeMode, onChange: onRuntimeModeChange } : null}
-        // Context meter (24px), last so it sits centred under the Send
-        // button. shrink-0: it must never be squeezed under the pane edge.
         live={
           activity && (
             <ComposerWorkingIndicator
@@ -2185,6 +2179,8 @@ export function ChatInput({
             />
           )
         }
+        // Context meter (24px), last so it sits centred under the Send
+        // button. shrink-0: it must never be squeezed under the pane edge.
         meter={
           (contextUsage || costLabel) && (
             <span

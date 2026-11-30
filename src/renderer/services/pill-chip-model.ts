@@ -71,7 +71,7 @@ const SOURCE: Record<PillChipKind, string> = {
 }
 
 /** Label of a collapsed paste, as `pasteLabel` in paste-collapse.ts writes it. */
-export const PASTE_LABEL_RE = /^Pasted text \((\d+) lines?\)$/
+const PASTE_LABEL_RE = /^Pasted text \((\d+) lines?\)$/
 
 /**
  * The "You" kind is a chat-message pill quoting the user's own bubble; the

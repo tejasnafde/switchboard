@@ -20,7 +20,7 @@ export function extensionLabel(name: string): string {
 function useImagePreview(file: File | undefined): string | null {
   const [url, setUrl] = useState<string | null>(null)
   useEffect(() => {
-    if (!file || !imageTypeOf(file).startsWith('image/') || typeof URL.createObjectURL !== 'function') return
+    if (!file || !imageTypeOf(file).startsWith('image/')) return
     const next = URL.createObjectURL(file)
     setUrl(next)
     return () => {
