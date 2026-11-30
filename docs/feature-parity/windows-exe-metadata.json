@@ -35,7 +35,8 @@
       "status": "implemented",
       "evidence": [
         "electron-builder.yml",
-        "electron-builder.signed.yml"
+        "electron-builder.signed.yml",
+        ".github/workflows/release-build.yml"
       ]
     }
   },

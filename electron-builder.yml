@@ -138,11 +138,9 @@ win:
   # scripts/make-win-icon.mjs. electron-builder writes it into Switchboard.exe
   # and uses it for the installer and the shortcuts.
   icon: resources/icons/switchboard.ico
-  # Must stay true. false skips rcedit as well as signing, so Switchboard.exe
-  # keeps the stock Electron icon and VERSIONINFO (ProductName, FileVersion,
-  # ProductVersion). With no certificate (this unsigned config) electron-builder
-  # still edits the resources and only skips signing.
-  # tests/unit/electron-builder-win-config.test.ts guards this.
+  # false skips rcedit as well as signing, so Switchboard.exe keeps Electron's
+  # icon and version metadata. With no certificate, electron-builder still
+  # edits the resources and only skips signing.
   signAndEditExecutable: true
 
 nsis:
