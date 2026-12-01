@@ -1,7 +1,7 @@
 import { memo, useMemo, useState, useRef, useEffect, useLayoutEffect } from 'react'
 import { MessageImages } from './MessageImages'
 import { createPortal } from 'react-dom'
-import { agentShortLabel, type ChatMessage } from '@shared/types'
+import type { ChatMessage } from '@shared/types'
 import { fmtDuration } from '@shared/format'
 import { HistoryToolCall } from './HistoryToolCall'
 import { ApprovalCard } from './ApprovalCard'
@@ -11,7 +11,6 @@ import { PlanCard } from './PlanCard'
 import { QuestionCard } from './QuestionCard'
 import { FileDiffCard, type FileDiffResolveStatus } from './FileDiffCard'
 import { useAgentStore } from '../../stores/agent-store'
-import { useDraftStore } from '../../stores/draft-store'
 import { useLayoutStore } from '../../stores/layout-store'
 import { enhanceFilePills } from '../../services/message-pills'
 import { formatFilePathRef, type FilePathRef } from '@shared/file-path-ref'
@@ -49,8 +48,7 @@ import { TodoList } from './TodoList'
 import { useBookmarkStore } from '../../stores/bookmark-store'
 import { MessageMarkdown } from './visuals/MessageMarkdown'
 import { useMessageMutable } from '../../services/message-lifecycle'
-import { buildForwardedContext, forwardingSource, forwardingTargets } from '../../services/chat-forwarding'
-import { focusComposer } from '../../services/composer-registry'
+import { ForwardMenu } from './ForwardMenu'
 import { createRendererLogger } from '../../logger'
 import { confirm } from '../ui/confirm'
 import { QueuedTurnBar } from './QueuedTurnBar'
@@ -959,213 +957,6 @@ export const MessageBubble = memo(function MessageBubble({
     </div>
   )
 })
-
-/**
- * Forward-to-another-agent menu.
- *
- * Lists eligible receiving sessions in a small popover. Clicking one appends
- * source-attributed context to that session's draft, places it without
- * duplicating either slot, and focuses its registered composer.
- */
-function ForwardMenu({ content, sourceSessionId }: { content: string; sourceSessionId: string }) {
-  const [open, setOpen] = useState(false)
-  const rootRef = useRef<HTMLDivElement>(null)
-  const buttonRef = useRef<HTMLButtonElement>(null)
-  const popoverRef = useRef<HTMLDivElement>(null)
-  // Popover position in viewport coords - recomputed on open + scroll/resize
-  // so it stays anchored to the button after portalling to document.body.
-  const [popoverPos, setPopoverPos] = useState<{ top: number; right: number } | null>(null)
-  // Only subscribe to the sessions array while the menu is open. Every visible
-  // bubble mounts a ForwardMenu; subscribing unconditionally re-rendered them
-  // all (and recomputed `others`) on every streamed token.
-  const sessions = useAgentStore((s) => (open ? s.sessions : null))
-  const appendDraft = useDraftStore((s) => s.appendDraft)
-  const primarySessionId = useLayoutStore((s) => s.primarySessionId)
-  const secondarySessionId = useLayoutStore((s) => s.secondarySessionId)
-  const forwardToChat = useLayoutStore((s) => s.forwardToChat)
-
-  // Close on click-outside + Escape. Replaces the brittle onMouseLeave
-  // close which triggered the moment the cursor crossed the 2px gap
-  // between the Forward button and its popover.
-  useEffect(() => {
-    if (!open) return
-    const onDown = (e: MouseEvent) => {
-      const target = e.target as Node | null
-      const insideRoot = target && rootRef.current && rootRef.current.contains(target)
-      const insidePopover = target && popoverRef.current && popoverRef.current.contains(target)
-      if (!insideRoot && !insidePopover) setOpen(false)
-    }
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false)
-    }
-    document.addEventListener('mousedown', onDown)
-    document.addEventListener('keydown', onKey)
-    return () => {
-      document.removeEventListener('mousedown', onDown)
-      document.removeEventListener('keydown', onKey)
-    }
-  }, [open])
-
-  // Compute popover anchor position whenever we open. The popover is
-  // portalled to document.body (to escape the virtualizer's transform
-  // clipping), so we position via viewport-relative `top` / `right`.
-  useEffect(() => {
-    if (!open) {
-      setPopoverPos(null)
-      return
-    }
-    const rect = buttonRef.current?.getBoundingClientRect()
-    if (!rect) return
-    setPopoverPos({
-      top: rect.bottom + 2,
-      right: window.innerWidth - rect.right,
-    })
-    // Update on scroll/resize so the popover tracks the button.
-    const reposition = () => {
-      const r = buttonRef.current?.getBoundingClientRect()
-      if (!r) return
-      setPopoverPos({ top: r.bottom + 2, right: window.innerWidth - r.right })
-    }
-    window.addEventListener('scroll', reposition, true)
-    window.addEventListener('resize', reposition)
-    return () => {
-      window.removeEventListener('scroll', reposition, true)
-      window.removeEventListener('resize', reposition)
-    }
-  }, [open])
-
-  const displayedSessionIds = [primarySessionId, secondarySessionId].filter((id): id is string => Boolean(id))
-  const others = forwardingTargets(sessions ?? [], sourceSessionId, displayedSessionIds)
-
-  // Used to be `if (others.length === 0) return null` - that hid the
-  // button entirely for single-session users and made the feature
-  // undiscoverable. Now always show the button; when clicked with no
-  // targets, the popover shows an empty-state.
-
-  const handleForward = (targetId: string) => {
-    const source = useAgentStore.getState().sessions.find((session) => session.id === sourceSessionId)
-    if (!source || targetId === sourceSessionId) return
-    appendDraft(targetId, buildForwardedContext(content, forwardingSource(source)))
-    forwardToChat(sourceSessionId, targetId)
-    requestAnimationFrame(() => focusComposer(targetId))
-    setOpen(false)
-  }
-
-  return (
-    <div ref={rootRef} style={{ position: 'relative' }}>
-      <button
-        ref={buttonRef}
-        onClick={() => setOpen((v) => !v)}
-        title="Forward to another agent"
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '4px',
-          padding: '3px 6px',
-          borderRadius: '3px',
-          border: '1px solid var(--border)',
-          background: 'var(--bg-tertiary)',
-          color: 'var(--text-muted)',
-          cursor: 'pointer',
-          fontSize: '11px',
-          lineHeight: 1,
-        }}
-      >
-        <svg
-          width="10"
-          height="10"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="2"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <polyline points="15 17 20 12 15 7" />
-          <path d="M4 18v-2a4 4 0 0 1 4-4h12" />
-        </svg>
-        Forward
-      </button>
-      {open &&
-        popoverPos &&
-        createPortal(
-          <div
-            ref={popoverRef}
-            className="sb-floating-surface"
-            style={{
-              // Portalled to document.body to escape the virtualizer's
-              // `transform: translateY` ancestor (which would otherwise
-              // clip this `position: fixed` as if it were `absolute`).
-              position: 'fixed',
-              top: popoverPos.top,
-              right: popoverPos.right,
-              zIndex: 1200,
-              minWidth: '240px',
-              maxHeight: '300px',
-              overflowY: 'auto',
-              background: 'var(--bg-secondary)',
-              border: '1px solid var(--border)',
-              borderRadius: 'var(--radius)',
-              boxShadow: '0 6px 24px rgba(0, 0, 0, 0.35)',
-            }}
-          >
-            <div
-              style={{
-                padding: '6px 10px 4px',
-                fontSize: '11px',
-                color: 'var(--text-muted)',
-                fontWeight: 500,
-                borderBottom: '1px solid var(--border)',
-              }}
-            >
-              Forward to
-            </div>
-            {others.length === 0 && (
-              <div
-                style={{ padding: '10px 14px', color: 'var(--text-muted)', fontSize: '11.5px', textAlign: 'center' }}
-              >
-                No other sessions open. Start another chat to forward.
-              </div>
-            )}
-            {others.map((sess) => (
-              <button
-                key={sess.id}
-                onClick={() => handleForward(sess.id)}
-                style={{
-                  display: 'block',
-                  width: '100%',
-                  padding: '6px 10px',
-                  border: 'none',
-                  background: 'transparent',
-                  color: 'var(--text-primary)',
-                  cursor: 'pointer',
-                  fontSize: '12px',
-                  textAlign: 'left',
-                  whiteSpace: 'nowrap',
-                  overflow: 'hidden',
-                  textOverflow: 'ellipsis',
-                }}
-                onMouseEnter={(e) => {
-                  ;(e.currentTarget as HTMLElement).style.background = 'var(--bg-hover)'
-                }}
-                onMouseLeave={(e) => {
-                  ;(e.currentTarget as HTMLElement).style.background = 'transparent'
-                }}
-              >
-                <span style={{ color: 'var(--text-muted)', fontSize: '11px', marginRight: '6px' }}>
-                  {agentShortLabel(sess.type)}
-                </span>
-                {displayedSessionIds.includes(sess.id)
-                  ? `Send to other panel · ${sess.title ?? sess.id.slice(0, 8)}`
-                  : (sess.title ?? sess.id.slice(0, 8))}
-              </button>
-            ))}
-          </div>,
-          document.body,
-        )}
-    </div>
-  )
-}
 
 /**
  * Fork-from-message right-click menu. Anchored at the click coordinates,

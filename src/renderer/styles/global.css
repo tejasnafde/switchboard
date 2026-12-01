@@ -3037,10 +3037,10 @@ html, body, #root {
 /* ─── Message action bar (Copy/Forward below each bubble) ──────── */
 
 .message-bubble-row:hover .message-actions,
-/* Also keep the bar visible when a popover (Forward menu's floating
-   surface) is open inside the action bar, so the popover doesn't vanish
-   the moment the user's cursor crosses the bubble row boundary. */
-.message-actions:has(.sb-floating-surface),
+/* Also keep the bar visible while the Forward menu is open (its button
+   carries data-state="open"), so the button the popover points at does not
+   fade out when the cursor leaves the bubble row. */
+.message-actions:has([data-state='open']),
 .message-actions:focus-within {
   opacity: 1 !important;
 }
