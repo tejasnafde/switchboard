@@ -186,7 +186,9 @@ function buildTerminalInstance(id: string, machineId?: string): TerminalInstance
       if (clipboard === 'paste') {
         navigator.clipboard.readText().then(
           (text) => {
+            // No text (an image, say): send the Ctrl+V byte so a CLI can read the clipboard itself.
             if (text) terminal.paste(text)
+            else sendToPty('\x16')
           },
           (err) => log.warn('clipboard read failed', err),
         )

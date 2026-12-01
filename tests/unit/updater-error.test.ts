@@ -121,10 +121,14 @@ describe('shouldRetryUpdateError', () => {
 
 describe('friendlyUpdateError for a missing feed', () => {
   it('names a 404 from the feed', () => {
-    const text = 'The update server answered 404. The release feed may not be public.'
+    const text = 'The update server answered 404: no public release was found.'
     expect(
       friendlyUpdateError('HttpError: 404 Not Found\n"method: GET url: https://github.com/o/r/releases.atom"'),
     ).toBe(text)
     expect(friendlyUpdateError('Cannot find channel feed: statusCode: 404')).toBe(text)
+  })
+
+  it('keeps the manifest text for a missing latest-linux.yml', () => {
+    expect(friendlyUpdateError('HttpError: 404 Not Found for latest-linux.yml')).toContain('update manifest')
   })
 })

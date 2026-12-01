@@ -109,7 +109,7 @@ describe('slow check', () => {
 
 describe('updateStatusLabel error text', () => {
   it('shows the cause once, with no prefix', () => {
-    const message = 'The update server answered 404. The release feed may not be public.'
+    const message = 'The update server answered 404: no public release was found.'
     expect(updateStatusLabel({ kind: 'error', message })).toBe(message)
   })
 })

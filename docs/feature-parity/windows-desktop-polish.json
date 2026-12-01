@@ -2,7 +2,7 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "windows-desktop-polish",
-  "summary": "Windows polish for the desktop app. On Windows the app is named Switchboard in the menu and About dialog (app.setName, with the userData path pinned to the folder it had before). Hide, Hide Others and Show All are in the app menu on macOS only. A saved window that no display's work area shows is centred on the primary display, size clamped. The sidebar and chat details say This PC on Windows and This computer on Linux, and the terminal empty state and toolbar show the platform's shortcut labels. Terminal Ctrl+V and Ctrl+Shift+V paste and Ctrl+C with a selection copies on Windows and Linux. Login and folder commands are written in PowerShell on Windows. New terminals open pwsh, then Windows PowerShell, then COMSPEC. Quit waits 5 s for ConPTY exits on Windows. Settings > Updates shows one error sentence that names the cause, with a 404 case. The screenshot tests' window may be larger than a CI runner's screen.",
+  "summary": "Windows polish for the desktop app. On Windows the app is named Switchboard in the menu and About dialog (app.setName, with the userData path pinned to the folder it had before). Hide, Hide Others and Show All are in the app menu on macOS only. A saved window that no display's work area shows is centred on the primary display, size clamped. The sidebar and chat details say This PC on Windows and This computer on Linux, and the terminal empty state and toolbar show the platform's shortcut labels. In the terminal on Windows, Ctrl+V and Ctrl+Shift+V paste and Ctrl+C with a selection copies; on Linux only Ctrl+Shift+V and Ctrl+Shift+C do, so Ctrl+V still reaches the shell. A paste with no text in the clipboard sends the Ctrl+V byte. Login and folder commands are written in PowerShell on Windows, and unset the variable afterwards. New terminals open pwsh, then Windows PowerShell, then COMSPEC: an intended change for existing Windows users, whose terminals opened cmd.exe before. Quit waits 5 s for ConPTY exits on Windows. Settings > Updates shows one error sentence that names the cause, with a 404 case. The screenshot tests' window may be larger than a CI runner's screen.",
   "surfaces": {
     "desktop": {
       "status": "implemented",
@@ -14,8 +14,6 @@
         "src/main/ipc/terminal.ts",
         "src/main/updater-error.ts",
         "src/main/updater.ts",
-        "src/shared/local-os.ts",
-        "src/shared/provider-auth-format.ts",
         "src/renderer/services/terminal-clipboard-keys.ts",
         "src/renderer/services/terminal-registry.ts",
         "src/renderer/components/sidebar/MachineLayer.tsx",
@@ -48,8 +46,7 @@
       "reason": "No channel, payload or capability changes. The usage reading's command string keeps its field; only its text follows the backend's OS."
     },
     "storageDataMigration": {
-      "status": "implemented",
-      "evidence": ["src/main/app-identity.ts", "tests/unit/app-identity.test.ts"],
+      "status": "not_applicable",
       "reason": "No table or format changes. The Windows rename reads app.getPath('userData') before app.setName and sets it back after, so the database, logs and safeStorage key stay in the same folder. macOS and Linux keep app.name unchanged, since their safeStorage keychain entry is keyed by it."
     },
     "updateRelease": {

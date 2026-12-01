@@ -14,10 +14,16 @@ const key = (
 })
 
 describe('terminalClipboardAction', () => {
-  it('pastes on Ctrl+V and Ctrl+Shift+V on Windows and Linux', () => {
+  it('pastes on Ctrl+V and Ctrl+Shift+V on Windows', () => {
     expect(terminalClipboardAction(key('v', { ctrlKey: true }), 'windows', false)).toBe('paste')
     expect(terminalClipboardAction(key('V', { ctrlKey: true, shiftKey: true }), 'windows', false)).toBe('paste')
-    expect(terminalClipboardAction(key('v', { ctrlKey: true }), 'linux', false)).toBe('paste')
+  })
+
+  it('uses only Ctrl+Shift on Linux, so Ctrl+V and Ctrl+C reach the shell', () => {
+    expect(terminalClipboardAction(key('V', { ctrlKey: true, shiftKey: true }), 'linux', false)).toBe('paste')
+    expect(terminalClipboardAction(key('C', { ctrlKey: true, shiftKey: true }), 'linux', true)).toBe('copy')
+    expect(terminalClipboardAction(key('v', { ctrlKey: true }), 'linux', false)).toBeNull()
+    expect(terminalClipboardAction(key('c', { ctrlKey: true }), 'linux', true)).toBeNull()
   })
 
   it('copies on Ctrl+C only while text is selected', () => {

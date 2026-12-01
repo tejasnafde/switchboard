@@ -81,7 +81,13 @@ function powershellQuote(value: string): string {
   return `'${value.replace(/'/g, "''")}'`
 }
 
-function powershellQuotePath(value: string): string {
+/** A leading `~\` is the Windows spelling of `~/` (oauth-path.ts expands both). */
+function homeRelative(value: string): string {
+  return value.startsWith('~\\') ? `~/${value.slice(2)}` : value
+}
+
+function powershellQuotePath(raw: string): string {
+  const value = homeRelative(raw)
   if (value === '~' || value === '~/') return '$HOME'
   if (value.startsWith('~/')) {
     const rest = value.slice(2).replace(/\//g, '\\')
@@ -94,15 +100,17 @@ function powershellQuotePath(value: string): string {
  * cmd.exe has no literal quoting: a path is wrapped in double quotes, which
  * a Windows path cannot contain. `~` becomes %USERPROFILE%.
  */
-function cmdPath(value: string): string {
+function cmdPath(raw: string): string {
+  const value = homeRelative(raw)
   if (value === '~' || value === '~/') return '%USERPROFILE%'
   if (value.startsWith('~/')) return `%USERPROFILE%\\${value.slice(2).replace(/\//g, '\\')}`
   return value
 }
 
 function envCommand(envName: string, dir: string, cli: string, shell: LoginShell): string {
-  if (shell === 'powershell') return `$env:${envName}=${powershellQuotePath(dir)}; ${cli}`
-  if (shell === 'cmd') return `set "${envName}=${cmdPath(dir)}" && ${cli}`
+  // Unset afterwards: unlike POSIX `VAR=x cmd`, both forms set it for the whole session.
+  if (shell === 'powershell') return `$env:${envName}=${powershellQuotePath(dir)}; ${cli}; Remove-Item Env:${envName}`
+  if (shell === 'cmd') return `set "${envName}=${cmdPath(dir)}" && ${cli} & set "${envName}="`
   return `${envName}=${shellQuotePath(dir)} ${cli}`
 }
 

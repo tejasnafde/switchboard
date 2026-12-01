@@ -48,28 +48,37 @@ describe('provider auth formatting', () => {
 describe('login commands per shell', () => {
   it('writes PowerShell with $env: and single quotes', () => {
     expect(oauthLoginCommand('codex', 'C:\\Users\\Ann Lee\\.codex-work', 'powershell')).toBe(
-      "$env:CODEX_HOME='C:\\Users\\Ann Lee\\.codex-work'; codex login",
+      "$env:CODEX_HOME='C:\\Users\\Ann Lee\\.codex-work'; codex login; Remove-Item Env:CODEX_HOME",
     )
     expect(oauthLoginCommand('claude-code', "C:\\it's", 'powershell')).toBe(
-      "$env:CLAUDE_CONFIG_DIR='C:\\it''s'; claude auth login",
+      "$env:CLAUDE_CONFIG_DIR='C:\\it''s'; claude auth login; Remove-Item Env:CLAUDE_CONFIG_DIR",
     )
   })
 
   it('expands ~ to $HOME in PowerShell', () => {
     expect(oauthLoginCommand('codex', '~/.codex-work', 'powershell')).toBe(
-      '$env:CODEX_HOME="$HOME\\.codex-work"; codex login',
+      '$env:CODEX_HOME="$HOME\\.codex-work"; codex login; Remove-Item Env:CODEX_HOME',
     )
     expect(oauthLoginCommand('codex', '~/my $dir', 'powershell')).toBe(
-      "$env:CODEX_HOME=(Join-Path $HOME 'my $dir'); codex login",
+      "$env:CODEX_HOME=(Join-Path $HOME 'my $dir'); codex login; Remove-Item Env:CODEX_HOME",
     )
   })
 
   it('writes cmd with set "VAR=..." and %USERPROFILE%', () => {
     expect(oauthLoginCommand('codex', 'C:\\Program Files\\codex', 'cmd')).toBe(
-      'set "CODEX_HOME=C:\\Program Files\\codex" && codex login',
+      'set "CODEX_HOME=C:\\Program Files\\codex" && codex login & set "CODEX_HOME="',
     )
     expect(oauthLoginCommand('claude-code', '~/.claude-work', 'cmd')).toBe(
-      'set "CLAUDE_CONFIG_DIR=%USERPROFILE%\\.claude-work" && claude auth login',
+      'set "CLAUDE_CONFIG_DIR=%USERPROFILE%\\.claude-work" && claude auth login & set "CLAUDE_CONFIG_DIR="',
+    )
+  })
+
+  it('treats ~\\ as the home folder, as oauth-path does', () => {
+    expect(oauthLoginCommand('claude-code', '~\\.claude-work', 'powershell')).toBe(
+      '$env:CLAUDE_CONFIG_DIR="$HOME\\.claude-work"; claude auth login; Remove-Item Env:CLAUDE_CONFIG_DIR',
+    )
+    expect(oauthCreateDirCommand('~\\.claude-work', 'cmd')).toBe(
+      'if not exist "%USERPROFILE%\\.claude-work" mkdir "%USERPROFILE%\\.claude-work"',
     )
   })
 

@@ -26,6 +26,11 @@ describe('placeSavedBounds', () => {
     expect(placeSavedBounds(saved, [primary], primary).x).toBe(260)
   })
 
+  it('moves a window whose title bar is above every work area', () => {
+    const saved = { x: 100, y: -400, width: 1400, height: 900 }
+    expect(placeSavedBounds(saved, [primary], primary)).toMatchObject({ x: 260, y: 70 })
+  })
+
   it('clamps the size to the primary work area', () => {
     const small = { x: 0, y: 25, width: 1280, height: 695 }
     const saved = { x: 3000, y: 0, width: 2400, height: 1300 }

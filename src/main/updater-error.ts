@@ -21,7 +21,7 @@ const TRANSIENT_RE =
 
 const SERVER_ERROR_TEXT = "GitHub's download server had a problem. Try again in a minute."
 const OFFLINE_TEXT = 'No internet connection. Check the network and try again.'
-const NOT_FOUND_TEXT = 'The update server answered 404. The release feed may not be public.'
+const NOT_FOUND_TEXT = 'The update server answered 404: no public release was found.'
 
 /** A 404 that is not the missing-manifest case below: the feed itself is not there or not visible. */
 const NOT_FOUND_RE = /(?:^|HttpError: )404\b|\bstatus(?:Code)?:? 404\b|\b404 Not Found\b/i
@@ -75,7 +75,7 @@ export function isStaleDownloadError(raw: string): boolean {
 const CHECK_TIMEOUT_RE = /^Update check timed out after \d+ms$/
 
 const MISSING_MANIFEST_RE =
-  /(?:latest-mac\.yml|latest\.yml)[\s\S]*(?:404|not found)|(?:404|not found)[\s\S]*(?:latest-mac\.yml|latest\.yml)/i
+  /(?:latest-mac\.yml|latest-linux\.yml|latest\.yml)[\s\S]*(?:404|not found)|(?:404|not found)[\s\S]*(?:latest-mac\.yml|latest-linux\.yml|latest\.yml)/i
 
 export function isMissingUpdateManifestError(raw: string): boolean {
   return MISSING_MANIFEST_RE.test(raw)
