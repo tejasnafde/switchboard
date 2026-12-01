@@ -41,11 +41,14 @@ export const HUB_DESCRIBE_MAX_PROJECTS = 200
 export interface HubMachineAccount {
   instanceId: string
   name: string
+  /** The model ids this account offers. Absent from an older backend: read the agent's `models`. */
+  models?: string[]
 }
 
 export interface HubMachineAgent {
   agent: AgentProvider
   accounts: HubMachineAccount[]
+  /** Every model any listed account offers: the default account's first, then the others' additions. */
   models: string[]
 }
 
@@ -108,6 +111,13 @@ export interface HubDescribeFacts {
    * fallback is listed.
    */
   modelsFor?: (agent: AgentType) => readonly string[]
+  /** The model ids one account offers. Without it accounts carry no `models`. */
+  modelsForAccount?: (agent: AgentType, instanceId: string) => readonly string[]
+}
+
+/** Ids in order: the first list's order, then each id a later list adds. */
+function unionIds(lists: ReadonlyArray<readonly string[]>): string[] {
+  return [...new Set(lists.flat())]
 }
 
 /**
@@ -121,11 +131,20 @@ export function buildHubMachineDescription(f: HubDescribeFacts): HubMachineDescr
   for (const agent of f.availableAgents) {
     const accounts = enabled.filter((i) => i.agentType === agent)
     if (accounts.length === 0) continue
-    agents.push({
-      agent,
-      accounts: accounts.map((i) => ({ instanceId: i.id, name: i.displayName })),
-      models: [...(f.modelsFor?.(agent) ?? modelsForAgent(agent).map((m) => m.id))],
-    })
+    const listed = accounts.map((i): HubMachineAccount => ({
+      instanceId: i.id,
+      name: i.displayName,
+      ...(f.modelsForAccount ? { models: [...f.modelsForAccount(agent, i.id)] } : {}),
+    }))
+    // Only listed accounts count, the default account (`<agent>-default`) first: a disabled default or one with
+    // no login here offers nothing.
+    const ordered = [...listed].sort(
+      (a, b) => Number(b.instanceId === `${agent}-default`) - Number(a.instanceId === `${agent}-default`),
+    )
+    const models = f.modelsForAccount
+      ? unionIds(ordered.map((a) => a.models ?? []))
+      : [...(f.modelsFor?.(agent) ?? modelsForAgent(agent).map((m) => m.id))]
+    agents.push({ agent, accounts: listed, models })
     for (const i of accounts) {
       runSlots.push({
         instanceId: i.id,
@@ -246,7 +265,13 @@ export function parseHubMachineDescription(value: unknown): HubMachineDescriptio
       isArray(x.models) &&
       x.models.every((m) => typeof m === 'string') &&
       isArray(x.accounts) &&
-      x.accounts.every((c) => !!c && typeof c.instanceId === 'string' && typeof c.name === 'string')
+      x.accounts.every(
+        (c) =>
+          !!c &&
+          typeof c.instanceId === 'string' &&
+          typeof c.name === 'string' &&
+          (c.models === undefined || (isArray(c.models) && c.models.every((m) => typeof m === 'string'))),
+      )
     )
   })
   const projectsOk = d.projects.every((p) => {
@@ -318,6 +343,11 @@ function machineBlock(e: HubMachineEntry, callerKeys: ReadonlySet<string>): stri
     for (const a of d.agents) {
       const accounts = a.accounts.map((c) => `${oneLine(c.instanceId)} (${oneLine(c.name)})`).join(', ')
       lines.push(`    ${oneLine(a.agent)}: accounts ${accounts}; models ${oneLine(a.models.join(', ')) || 'none'}`)
+      // Accounts can offer different models; list each account's own only when they differ.
+      const differs = a.accounts.some((c) => c.models && c.models.join('\n') !== a.models.join('\n'))
+      if (differs)
+        for (const c of a.accounts)
+          lines.push(`      ${oneLine(c.instanceId)} models ${oneLine((c.models ?? a.models).join(', ')) || 'none'}`)
     }
   }
   lines.push(`  projects with this chat's remote: ${matchingProjects(d.projects, callerKeys)}`)

@@ -127,10 +127,10 @@ export function buildBridgeTools(deps: BridgeToolDeps): McpTool[] {
     {
       name: 'list_agents',
       description:
-        "The agents the allowed projects offer: each agent's models (id and name) and its accounts with the " +
-        'five-hour and weekly usage percent and reset times, plus would_pick, the account start_chat takes when ' +
-        'no account is given. project narrows it to one project. Read this before start_chat to name a model and ' +
-        'an account that exist.',
+        "The agents the allowed projects offer: each agent's accounts with their models (id and name) and the " +
+        'five-hour and weekly usage percent and reset times, the agent-level models (every account together), plus ' +
+        'would_pick, the account start_chat takes when no account is given. project narrows it to one project. ' +
+        'Models are per account: when you name a model, name an account that lists it.',
       inputSchema: {
         type: 'object',
         properties: { project: { type: 'string' } },

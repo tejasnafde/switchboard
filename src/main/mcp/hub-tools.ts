@@ -88,7 +88,7 @@ export function buildListMachinesTool(ctx: ListMachinesToolContext): McpTool {
       'List the machines this desktop reaches, this desktop first: id, name, transport, status, OS, the agents with a',
       "login and their accounts and models, the checkouts of this chat's repository there with their branch, free",
       'disk, open children and free run slots per account. A machine that is not connected shows its last answer',
-      'and its age.',
+      'and its age. Models are per account: start a child on an account that lists the model.',
     ].join(' '),
     inputSchema: { type: 'object', properties: {}, additionalProperties: false },
     annotations: { title: 'List machines', readOnlyHint: true, openWorldHint: false },
@@ -215,7 +215,12 @@ export function buildHubMcpTools(ctx: HubMcpToolContext): McpTool[] {
                       "that machine from list_machines; default: that agent's first account there."
                     : 'A provider account id. Default: the account of this chat.',
                 },
-                model: { type: 'string' },
+                model: ctx.machines
+                  ? {
+                      type: 'string',
+                      description: 'Models are per account: pick an account that lists the model in list_machines.',
+                    }
+                  : { type: 'string' },
                 mode: {
                   type: 'string',
                   enum: [...RUNTIME_MODES],

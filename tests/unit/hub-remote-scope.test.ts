@@ -26,7 +26,9 @@ const { hubRemoteChildrenEnabled, HUB_REMOTE_CHILDREN_LABS_SETTING, HUB_CHILDREN
 const {
   buildHubMachineDescription,
   cleanRemoteUrl,
+  formatHubMachineList,
   isHubAuthGrant,
+  parseHubMachineDescription,
   parseGitRemoteFetchUrls,
   HUB_DESCRIBE_MAX_PROJECTS,
 } = await import('../../src/shared/hub-remote')
@@ -213,6 +215,74 @@ describe('buildHubMachineDescription', () => {
         'runSlots',
       ].sort(),
     )
+  })
+
+  it('lists each account with its own models and the agent with their union, default first', () => {
+    const catalogs: Record<string, string[]> = {
+      'claude-code-default': ['luna', 'old'],
+      'claude-work': ['sol', 'luna', 'astra'],
+    }
+    const d = buildHubMachineDescription({
+      ...base,
+      availableAgents: [...base.availableAgents],
+      modelsFor: () => ['luna', 'old'],
+      modelsForAccount: (_agent, id) => catalogs[id] ?? [],
+    })
+    expect(d.agents[0].accounts).toEqual([
+      { instanceId: 'claude-code-default', name: 'Claude', models: ['luna', 'old'] },
+      { instanceId: 'claude-work', name: 'Work', models: ['sol', 'luna', 'astra'] },
+    ])
+    expect(d.agents[0].models).toEqual(['luna', 'old', 'sol', 'astra'])
+    expect(parseHubMachineDescription(JSON.parse(JSON.stringify(d)))).not.toBeNull()
+    const text = formatHubMachineList(
+      [
+        {
+          id: 'local',
+          name: 'This desktop',
+          transport: 'local',
+          status: 'connected',
+          description: d,
+          ageMs: null,
+          problem: null,
+          canStart: false,
+        },
+      ],
+      [],
+    )
+    expect(text).toContain('claude-work models sol, luna, astra')
+  })
+
+  it('leaves a disabled default account out of the union and puts the default account first', () => {
+    const instances = [
+      { id: 'claude-work', agentType: 'claude-code' as const, displayName: 'Work', enabled: true },
+      { id: 'claude-code-default', agentType: 'claude-code' as const, displayName: 'Claude', enabled: true },
+      { id: 'codex-default', agentType: 'codex' as const, displayName: 'Codex', enabled: false },
+      { id: 'codex-jdhs', agentType: 'codex' as const, displayName: 'JDHS', enabled: true },
+    ]
+    const catalogs: Record<string, string[]> = {
+      'claude-work': ['sol', 'luna'],
+      'claude-code-default': ['luna', 'old'],
+      'codex-default': ['gpt-old'],
+      'codex-jdhs': ['gpt-sol'],
+    }
+    const d = buildHubMachineDescription({
+      ...base,
+      instances,
+      runningSlotKeys: [],
+      availableAgents: ['claude-code', 'codex'],
+      modelsForAccount: (_agent, id) => catalogs[id] ?? [],
+    })
+    expect(d.agents.map((a) => [a.agent, a.models])).toEqual([
+      ['claude-code', ['luna', 'old', 'sol']],
+      ['codex', ['gpt-sol']],
+    ])
+  })
+
+  it('refuses an account whose models are not strings', () => {
+    const d = buildHubMachineDescription({ ...base, availableAgents: [...base.availableAgents] })
+    const bad = JSON.parse(JSON.stringify(d))
+    bad.agents[0].accounts[0].models = [1]
+    expect(parseHubMachineDescription(bad)).toBeNull()
   })
 
   it('caps projects, dedupes remote URLs and strips credentials', () => {
