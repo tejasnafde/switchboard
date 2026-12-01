@@ -43,5 +43,17 @@
       "status": "not_applicable",
       "reason": "Desktop backend only, shipped with the next desktop release. Optional new fields in tool answers (open, linkExpiresAt, linkTimeLeft) are read by agents only; no client or update channel change."
     }
+  },
+  "verification": {
+    "automated": [
+      "npx vitest run tests/unit/hub-start.test.ts: model warnings, the default model, the account kind check, the project folder check at propose and at approval, and a remote child left out",
+      "npx vitest run tests/unit/hub-rules.test.ts tests/unit/hub-tool-text.test.ts tests/unit/peer-links.test.ts tests/unit/peer-tools.test.ts",
+      "npm run typecheck",
+      "npm run validate:feature-parity -- --base origin/main"
+    ],
+    "hardware": [],
+    "notExercised": [
+      "A live agent that calls the hub tools on a packaged build. The tools stay behind hub_children, which is off."
+    ]
   }
 }

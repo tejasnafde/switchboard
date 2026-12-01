@@ -42,7 +42,6 @@
       "status": "implemented",
       "evidence": [
         "package.json",
-        "package-lock.json",
         "CHANGELOG.md"
       ]
     }

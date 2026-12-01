@@ -7,8 +7,6 @@
     "desktop": {
       "status": "implemented",
       "evidence": [
-        "src/shared/switch-rows.ts",
-        "src/shared/system-markers.ts",
         "src/renderer/components/chat/MessageList.tsx",
         "src/renderer/components/chat/MessageBubble.tsx",
         "src/renderer/components/chat/SwitchHint.tsx",

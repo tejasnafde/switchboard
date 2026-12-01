@@ -37,5 +37,18 @@
       "status": "not_applicable",
       "reason": "Desktop backend only, shipped with the next desktop release. hub_child is an optional field; the compact list_projects default reaches only local agents until the relay adopts it, and detail: true keeps the full rows."
     }
+  },
+  "verification": {
+    "automated": [
+      "npx vitest run tests/unit/bridge-read-service.test.ts: compact list_projects rows, limit, total and query, detail rows, and hub_child on chat rows",
+      "npx vitest run tests/unit/bridge-delivery-service.test.ts: a send to an open hub child is refused with child_read_only naming the parent chat",
+      "npx vitest run tests/unit/bridge-command-dispatch.test.ts tests/unit/bridge-contract.test.ts",
+      "npm run typecheck",
+      "npm run validate:feature-parity -- --base origin/main"
+    ],
+    "hardware": [],
+    "notExercised": [
+      "The relay and Instinct reading the compact rows live. The relay answers list_projects from its own catalog and needs the same change."
+    ]
   }
 }
