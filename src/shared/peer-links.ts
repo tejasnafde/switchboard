@@ -36,6 +36,7 @@
  * the set from `hub_children`, so a restart keeps it.
  */
 import { peerMessageId, type PeerMessageInitiator } from './peer-messaging'
+import { PEER_HELD_PER_EDGE_MAX } from './peer-held-messages'
 
 /** Agent messages allowed on one edge by default, both directions together. */
 export const PEER_LINK_MESSAGE_BUDGET = 20
@@ -319,6 +320,13 @@ export class PeerLinkBook {
     return this.edges.has(edgeKey(a, b))
   }
 
+  /** When the user link between two sessions runs out of time. Null: no link, or a lineage edge (no window). */
+  expiresAtOf(a: string, b: string): number | null {
+    const edge = this.edges.get(edgeKey(a, b))
+    if (!edge || edge.kind === 'lineage' || !Number.isFinite(edge.windowMs)) return null
+    return edge.since + edge.windowMs
+  }
+
   isLineage(a: string, b: string): boolean {
     return this.edges.get(edgeKey(a, b))?.kind === 'lineage'
   }
@@ -358,7 +366,11 @@ export class PeerLinkBook {
       return { linked: true, ok: false, reason, firstRefusal, message: `${why} ${trailer}` }
     }
     if (nowMs - edge.since >= edge.windowMs) {
-      return refuse('link-expired', `This link's time (${formatPeerLinkDuration(edge.windowMs)}) is up.`)
+      return refuse(
+        'link-expired',
+        `This link's time (${formatPeerLinkDuration(edge.windowMs)}) is up, and Switchboard already holds ` +
+          `${PEER_HELD_PER_EDGE_MAX} messages for it. The user can extend the link to deliver them.`,
+      )
     }
     if (edge.used >= edge.budget) {
       return refuse(

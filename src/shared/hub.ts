@@ -142,6 +142,11 @@ export const HUB_CHANGED_COALESCE_MS = 500
 /** Fixed in v1, not a setting row. Children that are starting or open count toward it. */
 export const HUB_OPEN_CHILDREN_MAX = 12
 
+/** `open 3 of 12`: how many of the parent's children count toward `HUB_OPEN_CHILDREN_MAX`. */
+export function hubOpenChildrenText(open: number): string {
+  return `open ${open} of ${HUB_OPEN_CHILDREN_MAX}`
+}
+
 /** The refusal at the cap: how many children are open, how many are finished, and how to end those. */
 export function hubOpenCapText(open: number, finished: number): string {
   const how =
@@ -440,6 +445,28 @@ export const HUB_WAKE_MAX_ATTEMPTS = 2
 export type HubReportStatus = 'done' | 'question' | 'blocked'
 export const HUB_REPORT_STATUSES: readonly HubReportStatus[] = ['done', 'question', 'blocked']
 
+const HUB_REPORT_ALIASES: Readonly<Record<string, HubReportStatus>> = {
+  complete: 'done',
+  completed: 'done',
+  finished: 'done',
+  success: 'done',
+  succeeded: 'done',
+  failed: 'blocked',
+  failure: 'blocked',
+  error: 'blocked',
+  stuck: 'blocked',
+  needs_input: 'question',
+  'needs-input': 'question',
+  ask: 'question',
+}
+
+/** A `report_to_hub` status, with the words agents use for the three states read as those states. */
+export function hubReportStatus(raw: unknown): HubReportStatus | null {
+  if (typeof raw !== 'string') return null
+  const word = raw.trim().toLowerCase()
+  return HUB_REPORT_STATUSES.find((s) => s === word) ?? HUB_REPORT_ALIASES[word] ?? null
+}
+
 export function reportWakeKind(status: HubReportStatus): HubWakeKind {
   return status === 'done' ? 'report' : status
 }
@@ -661,6 +688,99 @@ export function parseHubTasks(raw: unknown): { ok: true; tasks: HubTask[] } | { 
     tasks.push(task)
   }
   return { ok: true, tasks }
+}
+
+/**
+ * A model id as a family and a version: `claude-opus-5-5` is `claude-opus`
+ * 5.5, `gpt-5.2-codex` is `gpt-codex` 5.2. A date part (8 digits) and a
+ * `[1m]` suffix are left out. An id with no number has no version.
+ */
+export function modelFamilyVersion(id: string): { family: string; version: number[] } {
+  const words: string[] = []
+  const version: number[] = []
+  for (const part of id
+    .replace(/\[[^\]]*\]$/, '')
+    .toLowerCase()
+    .split('-')) {
+    if (/^\d{8}$/.test(part)) continue
+    if (/^\d+(\.\d+)*$/.test(part)) version.push(...part.split('.').map(Number))
+    else words.push(part)
+  }
+  return { family: words.join('-'), version }
+}
+
+function compareVersions(a: readonly number[], b: readonly number[]): number {
+  for (let i = 0; i < Math.max(a.length, b.length); i++) {
+    const d = (a[i] ?? 0) - (b[i] ?? 0)
+    if (d !== 0) return d
+  }
+  return 0
+}
+
+/** The newest id of `model`'s family in `ids` when it is newer than `model`, else null. */
+export function newerModelInFamily(model: string, ids: readonly string[]): string | null {
+  const own = modelFamilyVersion(model)
+  if (own.version.length === 0) return null
+  let best: { id: string; version: number[] } | null = null
+  for (const id of ids) {
+    const other = modelFamilyVersion(id)
+    if (other.family !== own.family || other.version.length === 0) continue
+    if (compareVersions(other.version, best?.version ?? own.version) > 0) best = { id, version: other.version }
+  }
+  return best?.id ?? null
+}
+
+/**
+ * The warning a `start_children` task gets for its model, or null. Never a
+ * refusal: the catalog is the last one this machine read, so a model the
+ * account got since must still start.
+ */
+export function hubModelWarning(input: {
+  task: number
+  agent: AgentProvider
+  account: string | null
+  model: string
+  /** The account's catalog as this machine last read it. */
+  offered: boolean
+  /** Every id known for the agent: the account's catalog and the shipped list. */
+  ids: readonly string[]
+}): string | null {
+  const who = `${input.agent}${input.account ? ` account ${input.account}` : ''}`
+  if (!input.offered)
+    return (
+      `WARNING: task ${input.task}: model ${input.model} is not in the model list of ${who}. ` +
+      'The child starts with it anyway; check the id if its first turn fails.'
+    )
+  const newer = newerModelInFamily(input.model, input.ids)
+  return newer
+    ? `WARNING: task ${input.task}: model ${input.model} is older than ${newer}, which ${who} also offers.`
+    : null
+}
+
+/** An open child that works in its project folder, as the project-folder check reads it. */
+export interface HubProjectChildUse {
+  title: string
+  projectPath: string
+  mode: RuntimeMode
+}
+
+/**
+ * Why a task with `location: 'project'` may not start, or null. Two children
+ * in one folder that can both write edit the same files under each other, so
+ * a project child is refused while another open one shares its folder and
+ * either runs above plan mode.
+ */
+export function hubProjectLocationProblem(
+  task: number,
+  want: { projectPath: string; mode: RuntimeMode },
+  open: readonly HubProjectChildUse[],
+): string | null {
+  const clash = open.find((c) => c.projectPath === want.projectPath && (c.mode !== 'plan' || want.mode !== 'plan'))
+  if (!clash) return null
+  return (
+    `Task ${task}: child "${clash.title}" already works in this project folder, and two children there ` +
+    'that can write edit the same files. Use location "worktree", or plan mode for both.'
+  )
 }
 
 /** The machine a child runs on, when it is not the parent's own. */

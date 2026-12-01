@@ -13,7 +13,7 @@ import type { PeerMessageInput } from '@shared/peer-messaging'
 import type { ProviderKind } from './types'
 import { heldPeerMessageText } from '@shared/peer-held-messages'
 import type { TurnDelivery } from '@shared/turn-delivery'
-import { PEER_LINEAGE_MESSAGE_BUDGET } from '@shared/peer-links'
+import { formatPeerLinkDuration, PEER_LINEAGE_MESSAGE_BUDGET } from '@shared/peer-links'
 import { HUB_OUTBOX_MESSAGE_SENT_TEXT } from '@shared/hub-remote'
 
 const log = createLogger('provider:peer-tools')
@@ -35,7 +35,8 @@ export const PEER_LIST_TOOL_DESCRIPTION = [
   '',
   `Returns each session's opaque id, title, project folder, provider, whether it is mid-turn, and`,
   'whether the user LINKED it with this session (`linked: true`), which is who you may hold a',
-  `back-and-forth with through ${PEER_SEND_TOOL_NAME}.`,
+  `back-and-forth with through ${PEER_SEND_TOOL_NAME}. A linked session also shows when the link's time`,
+  'runs out (`linkExpiresAt`, `linkTimeLeft`); after that a send is held until the user extends the link.',
   `Call this before ${PEER_SEND_TOOL_NAME} instead of guessing an id: ids are opaque, and a wrong`,
   'one is refused rather than delivered somewhere else. Read-only and cheap.',
 ].join('\n')
@@ -91,8 +92,23 @@ export interface PeerSessionSummary {
   midTurn: boolean
   /** The user linked it with the caller, so the two may message back and forth. */
   linked: boolean
+  /** For a user link: when its time runs out (ISO) and how long that is from now. Past it a send is held. */
+  linkExpiresAt?: string
+  linkTimeLeft?: string
   /** It is the caller's parent chat, or one of its child chats. */
   hub?: 'parent' | 'child'
+}
+
+/** `linkExpiresAt` and `linkTimeLeft` of a user link that runs out at `expiresAt`. */
+export function peerLinkTimeFields(
+  expiresAt: number,
+  nowMs: number,
+): Pick<PeerSessionSummary, 'linkExpiresAt' | 'linkTimeLeft'> {
+  const left = expiresAt - nowMs
+  return {
+    linkExpiresAt: new Date(expiresAt).toISOString(),
+    linkTimeLeft: left <= 0 ? 'out of time' : formatPeerLinkDuration(Math.max(left, 60_000)),
+  }
 }
 
 /**

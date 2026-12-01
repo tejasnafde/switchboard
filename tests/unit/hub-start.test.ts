@@ -4,6 +4,12 @@ import { resolve } from 'node:path'
 
 vi.mock('../../src/main/db/provider-instances', () => ({
   resolveProviderInstance: (agentType: string, id?: string | null) => ({ id: id ?? `${agentType}-default`, agentType }),
+  getProviderInstanceFull: (id: string) =>
+    id === 'codex-work'
+      ? { id, agentType: 'codex', enabled: true }
+      : id.startsWith('claude-code')
+        ? { id, agentType: 'claude-code', enabled: true }
+        : null,
 }))
 
 import {
@@ -33,6 +39,7 @@ function harness(
     freeBytes?: number
     depsMode?: 'link' | 'clone' | 'install'
     problems?: () => string[]
+    catalog?: string[]
   } = {},
 ) {
   const started: string[] = []
@@ -70,6 +77,12 @@ function harness(
     changed(parentId) {
       changed.push(parentId)
     },
+    ...(opts.catalog
+      ? {
+          modelCatalog: () => opts.catalog!.map((id) => ({ id, label: id, tier: 'max' as const })),
+          accountsOf: (agent: string) => (agent === 'claude-code' ? ['claude-code-default', 'claude-code-work'] : []),
+        }
+      : {}),
   }
   const io: Partial<HubStartIo> = {
     freeBytes: async () => opts.freeBytes ?? 100 * GIB,
@@ -382,5 +395,112 @@ describe('HubStarter', () => {
     harness().starter.recoverInterrupted()
     expect(linkedDependencyAt('/wt/open/node_modules/a.js')).toBe(resolve('/wt/open/node_modules'))
     untrackDependencyLinks('agent_open')
+  })
+
+  describe('start_children friction', () => {
+    it('warns on a model the account does not list, or an older one of its family, and still starts', async () => {
+      const h = harness({ catalog: ['claude-opus-5-5', 'claude-opus-5', 'claude-sonnet-5'] })
+      const res = await h.starter.propose(parent('auto'), [
+        task('A', { model: 'claude-opus-5' }),
+        task('B', { model: 'gpt-9' }),
+        task('C', { model: 'claude-opus-5-5' }),
+      ])
+      expect(res.isError).toBeFalsy()
+      const out = text(res)
+      expect(out).toContain('Starting 3 child chats')
+      expect(out).toContain('WARNING: task 1: model claude-opus-5 is older than claude-opus-5-5')
+      expect(out).toContain(
+        'WARNING: task 2: model gpt-9 is not in the model list of claude-code account claude-code-default',
+      )
+      expect(out).not.toContain('task 3')
+    })
+
+    it("defaults a child on the parent's agent and account to the parent's model, and no other child", async () => {
+      const h = harness()
+      await h.starter.propose({ ...parent('auto'), model: 'claude-opus-5-5' }, [
+        task('A'),
+        task('B', { agent: 'codex' }),
+        task('C', { account: 'claude-code-work' }),
+        task('D', { model: 'claude-sonnet-5' }),
+      ])
+      expect(listHubChildren('agent_parent').map((c) => c.requestedModel)).toEqual([
+        'claude-opus-5-5',
+        null,
+        null,
+        'claude-sonnet-5',
+      ])
+    })
+
+    it("names the account's agent when the account is of another agent", async () => {
+      const h = harness({ catalog: [] })
+      const res = await h.starter.propose(parent('auto'), [task('A', { account: 'codex-work' })])
+      expect(res.isError).toBe(true)
+      expect(text(res)).toBe(
+        'Task 1: account codex-work is a codex account, and the task runs claude-code. Set agent to codex, or pick ' +
+          'a claude-code account. claude-code accounts here: claude-code-default, claude-code-work.',
+      )
+    })
+
+    it('refuses a project child next to another open project child that can write, from any parent', async () => {
+      addProject('/repo', 'repo')
+      createConversation('agent_other', '/repo', 'claude-code')
+      insertHubChild({
+        childId: 'agent_other_child',
+        parentId: 'agent_other',
+        batchId: 'b0',
+        ordinal: 0,
+        title: 'Writer',
+        brief: 'b',
+        location: 'project',
+        grantedMode: 'auto',
+        depsMode: 'clone',
+      })
+      updateHubChild('agent_other_child', { phase: 'open' })
+      const h = harness()
+      const refused = await h.starter.propose(parent('auto'), [task('A', { location: 'project', mode: 'plan' })])
+      expect(refused.isError).toBe(true)
+      expect(text(refused)).toContain('child "Writer" already works in this project folder')
+      expect(text(refused)).toContain('Use location "worktree"')
+      updateHubChild('agent_other_child', { grantedMode: 'plan' })
+      const readers = await h.starter.propose(parent('auto'), [task('A', { location: 'project', mode: 'plan' })])
+      expect(readers.isError).toBeFalsy()
+      // Two project tasks in one batch, one of them a writer, are refused too.
+      updateHubChild('agent_other_child', { phase: 'settled' })
+      const batch = await harness().starter.propose({ ...parent('auto'), parentId: 'agent_p3' }, [
+        task('X', { location: 'project', mode: 'plan' }),
+        task('Y', { location: 'project' }),
+      ])
+      expect(text(batch)).toContain('Task 2: child "X"')
+    })
+
+    it('checks the project folder again at approval, and leaves a child on another machine out', async () => {
+      addProject('/repo', 'repo')
+      createConversation('agent_parent', '/repo', 'claude-code')
+      const h = harness()
+      await h.starter.propose(parent('sandbox'), [task('First', { location: 'project' })])
+      await h.starter.propose(parent('sandbox'), [task('Second', { location: 'project' })])
+      expect(h.cards).toHaveLength(2)
+      expect((await h.starter.approve(h.cards[0]!, 'sandbox')).isError).toBeFalsy()
+      const second = await h.starter.approve(h.cards[1]!, 'sandbox')
+      expect(second.isError).toBe(true)
+      expect(text(second)).toContain('child "First" already works in this project folder')
+
+      insertHubChild({
+        childId: 'agent_remote',
+        parentId: 'agent_parent',
+        batchId: 'b9',
+        ordinal: 0,
+        title: 'Remote',
+        brief: 'b',
+        location: 'project',
+        grantedMode: 'auto',
+        depsMode: 'clone',
+        machineId: 'vm1',
+      })
+      updateHubChild('agent_remote', { phase: 'open' })
+      updateHubChild(listHubChildren('agent_parent').find((c) => c.title === 'First')!.childId, { phase: 'settled' })
+      const local = await harness().starter.propose(parent('auto'), [task('Local', { location: 'project' })])
+      expect(local.isError).toBeFalsy()
+    })
   })
 })
