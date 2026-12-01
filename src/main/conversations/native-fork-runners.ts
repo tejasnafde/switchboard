@@ -3,8 +3,6 @@ import { crossLaunch } from '../provider/platform-exec'
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { Readable, Writable } from 'node:stream'
-import { ClientSideConnection, ndJsonStream } from '@agentclientprotocol/sdk'
 import { withTimeout } from '../../shared/promise-timeout'
 import { getProviderInstanceFull, type ProviderInstanceRow } from '../db/provider-instances'
 import { createMainLogger } from '../logger'
@@ -13,6 +11,7 @@ import { findCodexPath } from '../provider/adapters/codex-adapter'
 import { buildOpencodeEnv, findOpencodePath } from '../provider/adapters/opencode/env'
 import { assertSupportedOpencode } from '../provider/adapters/opencode/version'
 import { opencodeAcpArgs } from '../provider/adapters/opencode/cli-args'
+import { ACP_PROTOCOL_VERSION, AcpConnection, advertisesFork } from '../provider/adapters/acp/connection'
 import { resolveInstanceEnv } from '../provider/instance-env'
 import { CodexProbeSession } from '../provider/usage/codex-usage'
 import { NativeForkUnsupportedError } from './native-fork'
@@ -127,23 +126,24 @@ export function createNativeForkRunners(
         child.once('close', (code) => reject(new Error(`opencode acp exited (code ${code ?? 'null'})`)))
       })
       exited.catch((error: unknown) => log.debug('opencode fork child ended', error))
-      const connection = new ClientSideConnection(
-        () => ({
+      const connection = new AcpConnection(
+        {
           sessionUpdate: async () => {},
           requestPermission: async () => ({ outcome: { outcome: 'cancelled' as const } }),
-        }),
-        ndJsonStream(
-          Writable.toWeb(child.stdin) as WritableStream<Uint8Array>,
-          Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>,
-        ),
+        },
+        child.stdin,
+        child.stdout,
       )
       try {
         const init = await withTimeout(
-          Promise.race([connection.initialize({ protocolVersion: 1, clientCapabilities: {} }), exited]),
+          Promise.race([
+            connection.initialize({ protocolVersion: ACP_PROTOCOL_VERSION, clientCapabilities: {} }),
+            exited,
+          ]),
           RPC_TIMEOUT_MS,
           'initialize',
         )
-        if (!init.agentCapabilities?.sessionCapabilities?.fork) {
+        if (!advertisesFork(init.agentCapabilities)) {
           throw new NativeForkUnsupportedError('OpenCode does not advertise session/fork')
         }
         // A fork the adapter cannot resume later would start a fresh session and lose the copied context.
@@ -152,7 +152,12 @@ export function createNativeForkRunners(
         }
         const forked = await withTimeout(
           Promise.race([
-            connection.unstable_forkSession({ sessionId: params.sessionId, cwd: params.cwd, mcpServers: [] }),
+            // `session/fork` is outside the SDK's stable v1 schema, so it goes out untyped.
+            connection.request<{ sessionId: string }>('session/fork', {
+              sessionId: params.sessionId,
+              cwd: params.cwd,
+              mcpServers: [],
+            }),
             exited,
           ]),
           RPC_TIMEOUT_MS,

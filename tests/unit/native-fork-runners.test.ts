@@ -58,23 +58,21 @@ if (process.argv.includes('--version')) {
 // 2.x's acp takes no options and rejects unknown ones.
 if ((process.env.FAKE_VERSION || '').startsWith('2.') && process.argv.includes('--cwd')) process.exit(1)
 const { Readable, Writable } = require('stream')
-const acp = require(${JSON.stringify(resolve('node_modules/@agentclientprotocol/sdk/dist/acp.js'))})
+const acp = require(${JSON.stringify(resolve('node_modules/@agentclientprotocol/sdk/dist/v1/stable/acp.js'))})
 const stream = acp.ndJsonStream(Writable.toWeb(process.stdout), Readable.toWeb(process.stdin))
 if (process.env.FAKE_PID_FILE) {
   require('fs').writeFileSync(process.env.FAKE_PID_FILE, String(process.pid))
   process.on('SIGTERM', () => {})
 }
-new acp.AgentSideConnection(() => ({
-  initialize: async () => ({
+acp.agent()
+  .onRequest(acp.methods.agent.initialize, () => ({
     protocolVersion: 1,
     agentCapabilities: process.env.FAKE_MODE === 'nofork' ? {} : process.env.FAKE_MODE === 'noresume' ? { sessionCapabilities: { fork: {} } } : { sessionCapabilities: { fork: {}, resume: {} } },
-  }),
-  unstable_forkSession: async (p) => ({ sessionId: 'forked-' + p.sessionId }),
-  newSession: async () => ({ sessionId: 'new' }),
-  authenticate: async () => ({}),
-  prompt: async () => ({ stopReason: 'end_turn' }),
-  cancel: async () => {},
-}), stream)
+  }))
+  // session/fork is an unstable v1 method, so the stable app takes it as a custom one.
+  .onRequest('session/fork', (p) => p, ({ params }) => ({ sessionId: 'forked-' + params.sessionId }))
+  .onRequest(acp.methods.agent.session.new, () => ({ sessionId: 'new' }))
+  .connect(stream)
 `
 
 function runners(dir: string, mode = '', extra: Record<string, string> = {}) {

@@ -64,6 +64,7 @@ vi.mock('../../src/main/db/database', () => ({
 }))
 
 import { SwitchboardMcpServer, type SwitchboardMcpLaunch } from '../../src/main/mcp/switchboard-mcp-server'
+import { switchboardAgentGuide } from '../../src/main/mcp/agent-guide'
 import { toolText, type McpTool } from '../../src/main/mcp/mcp-session'
 import { setAgentPullRequestAccess, type AgentPullRequestAccess } from '../../src/main/mcp/pr-tools'
 import { ProviderRegistry } from '../../src/main/provider/provider-registry'
@@ -163,6 +164,9 @@ describe('the stdio bridge against the server', () => {
       clientInfo: { name: 'test', version: '1' },
     })
     expect((init.result as { instructions: string }).instructions).toMatch(/ Extra paragraph\.$/)
+    // An ACP agent's systemPrompt is the launch's guide: the same text, not a copy.
+    expect(launch.instructions).toBe((init.result as { instructions: string }).instructions)
+    expect(launch.instructions).toBe(switchboardAgentGuide('Extra paragraph.'))
     // The bridge's parent is whatever spawned it: here, this test process.
     expect(server.agentPid('chat-1')).toBe(process.pid)
     await server.stop()

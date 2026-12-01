@@ -50,11 +50,11 @@ vi.mock('../../src/main/provider/adapters/opencode/env', () => ({
   buildOpencodeEnv: (overlay: Record<string, string>) => ({ ...overlay }),
 }))
 
-vi.mock('@agentclientprotocol/sdk', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@agentclientprotocol/sdk')>()
+vi.mock('../../src/main/provider/adapters/acp/connection', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/main/provider/adapters/acp/connection')>()
   class FakeConnection {
-    constructor(makeClient: () => typeof client) {
-      client = makeClient()
+    constructor(handlers: typeof client) {
+      client = handlers
     }
     async initialize() {
       return { protocolVersion: 1, agentInfo: { name: 'opencode', version: 'test' } }
@@ -67,13 +67,14 @@ vi.mock('@agentclientprotocol/sdk', async (importOriginal) => {
       return {}
     }
   }
-  return { ...actual, ClientSideConnection: FakeConnection, ndJsonStream: () => ({}) }
+  return { ...actual, AcpConnection: FakeConnection }
 })
 
 const launch = {
   command: '/usr/local/bin/node',
   args: ['/data/mcp/switchboard-mcp.cjs'],
   env: { ELECTRON_RUN_AS_NODE: '1', SWITCHBOARD_MCP_PORT: '5000', SWITCHBOARD_MCP_TOKEN: 'tok' },
+  instructions: 'guide',
 }
 
 function permission(title: string): RequestPermissionRequest {

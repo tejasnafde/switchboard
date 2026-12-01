@@ -38,6 +38,7 @@ const launch = {
   command: '/usr/local/bin/node',
   args: ['/data/mcp/switchboard-mcp.cjs'],
   env: { ELECTRON_RUN_AS_NODE: '1', SWITCHBOARD_MCP_PORT: '5000', SWITCHBOARD_MCP_TOKEN: 'tok' },
+  instructions: 'guide',
 }
 
 async function startTurn(mode: 'plan' | 'sandbox', withServer: boolean) {
@@ -70,7 +71,10 @@ afterEach(() => {
 describe('Claude registration', () => {
   it('hands the SDK the server as a stdio MCP server named switchboard', async () => {
     const { adapter } = await startTurn('sandbox', true)
-    expect(captured!.mcpServers).toEqual({ switchboard: { type: 'stdio', ...launch } })
+    // The guide is the server's own `instructions`, never a key of the CLI's server config.
+    expect(captured!.mcpServers).toEqual({
+      switchboard: { type: 'stdio', command: launch.command, args: launch.args, env: launch.env },
+    })
     await adapter.stopSession('t1')
   })
 
