@@ -297,5 +297,14 @@
       "title": "Switchboard notice",
       "body": "Session restarted"
     }
+  },
+  {
+    "id": "switch-row",
+    "content": "[[sb:switch-row]] ⇄ Switched to Claude Code · Tejas (from Codex · Work) · earlier chat sent as context",
+    "expected": {
+      "kind": "notice",
+      "title": "⇄ Switched to Claude Code · Tejas (from Codex · Work) · earlier chat sent as context",
+      "body": ""
+    }
   }
 ]

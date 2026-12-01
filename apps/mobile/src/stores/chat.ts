@@ -124,7 +124,13 @@ export type FeedItem =
       state: 'saved' | 'declined' | 'expired'
     }
   /** Non-agent row the UI inserts itself, e.g. "showing last N of M messages". */
-  | { kind: 'notice'; id: string; text: string }
+  | {
+      kind: 'notice'
+      id: string
+      text: string
+      /** The stored agent or account switch marker, which the timeline folds (shared/switch-rows). */
+      switchMarker?: string
+    }
   /** Provider-generated user-role block, e.g. a background-task notification. */
   | { kind: 'synthetic'; id: string; part: SyntheticUserPart; at?: number }
   /** A message a session link refused, kept for the user to send. `messageId` is its stored row. */

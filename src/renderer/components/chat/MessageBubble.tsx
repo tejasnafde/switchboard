@@ -318,7 +318,13 @@ export const MessageBubble = memo(function MessageBubble({
             ⇄
           </span>
           {markerNotice?.kind === 'notice' ? (
-            <span>{markerNotice.body ? `${markerNotice.title} · ${markerNotice.body}` : markerNotice.title}</span>
+            <span>
+              {/* The pill draws its own glyph; a folded switch row's text starts with one too. */}
+              {(markerNotice.body ? `${markerNotice.title} · ${markerNotice.body}` : markerNotice.title).replace(
+                /^⇄\s*/,
+                '',
+              )}
+            </span>
           ) : rotation?.kind === 'agent' ? (
             <span>
               Switched agent: <strong>{rotation.fromName}</strong> → <strong>{rotation.toName}</strong> · conversation

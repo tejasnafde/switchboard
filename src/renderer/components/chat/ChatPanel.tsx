@@ -20,6 +20,7 @@ import { useKanbanStore } from '../../stores/kanban-store'
 import { useProviderInstanceStore } from '../../stores/provider-instance-store'
 import { useMachineStore } from '../../stores/machine-store'
 import { ROTATION_MARKER_PREFIX, AGENT_SWITCH_MARKER_PREFIX } from '@shared/rotation-marker'
+import { SwitchHint } from './SwitchHint'
 import { isHandoffSource, nextPendingHandoffFrom, planTurnHandoff } from '@shared/handoff'
 import { parseSendTo, resolveSendToTarget } from './send-to-command'
 import { parseLinkCommand, resolveLinkTarget } from './link-command'
@@ -353,12 +354,15 @@ export function ChatPanel({
    * dropdown would stay disabled (canChangeAgent false) forever after the
    * first turn because the ref never clears.
    */
+  const accountBeforeSwitchRef = useRef(new Map<string, string>())
   const handleAgentTypeChange = useCallback(
-    async (t: AgentType) => {
-      if (opening || (sessionId && useChatWaitStore.getState().waits[sessionId]?.pending)) return
+    async (t: AgentType): Promise<boolean> => {
+      if (opening || (sessionId && useChatWaitStore.getState().waits[sessionId]?.pending)) return false
       const prevType = agentType
       setAgentType(t)
-      if (!sessionId) return
+      if (!sessionId) return false
+      // Undo of this switch goes back to this account, not the agent's default.
+      if (instanceId) accountBeforeSwitchRef.current.set(`${sessionId}:${prevType}`, instanceId)
       useChatWaitStore.getState().begin(sessionId, `Switching to ${agentLabel(t)}...`)
       const switchSpan = perfSpan('provider.switch.action', { thread: sessionId, kind: 'agent', from: prevType, to: t })
       try {
@@ -380,7 +384,7 @@ export function ChatPanel({
           useChatWaitStore
             .getState()
             .fail(sessionId, `Could not switch provider: ${err instanceof Error ? err.message : String(err)}`)
-          return
+          return false
         }
         if ('pendingHandoffFrom' in restored) {
           if (restored.marker) {
@@ -441,12 +445,13 @@ export function ChatPanel({
           log.warn(`stopSession failed for ${sessionId} during agent switch`, err)
         })
         messageLifecycle.settleThread(sessionId)
+        return true
       } finally {
         useChatWaitStore.getState().finish(sessionId)
         switchSpan.end()
       }
     },
-    [opening, sessionId, agentType, activeSession?.messages?.length, appendMessage],
+    [opening, sessionId, agentType, instanceId, activeSession?.messages?.length, appendMessage],
   )
 
   // Existing sessions rotate atomically on the backend: it owns stop/start,
@@ -1328,6 +1333,24 @@ export function ChatPanel({
     }
   }
 
+  // Undo of a switch nothing was sent after: back to the agent, then the
+  // account. The second step reads the handler of the render after the first,
+  // and runs only when the first switched.
+  const handleInstanceChangeRef = useRef(handleInstanceChange)
+  handleInstanceChangeRef.current = handleInstanceChange
+  const undoSwitch = useCallback(
+    async (undo: { agentType: AgentType | null; instanceId: string | null }) => {
+      let account = undo.instanceId
+      if (undo.agentType) {
+        account ??= (sessionId && accountBeforeSwitchRef.current.get(`${sessionId}:${undo.agentType}`)) || null
+        if (!(await handleAgentTypeChange(undo.agentType))) return
+        await new Promise((resolve) => requestAnimationFrame(resolve))
+      }
+      if (account) await handleInstanceChangeRef.current(account)
+    },
+    [handleAgentTypeChange, sessionId],
+  )
+
   const composer = (
     <>
       {/* Thinking indicator */}
@@ -1359,6 +1382,16 @@ export function ChatPanel({
         agentType={agentType}
         instanceId={instanceId}
       />
+
+      {sessionId && !(hub.self && hub.parent) && (
+        <SwitchHint
+          messages={messages}
+          agentType={agentType}
+          instanceId={instanceId}
+          disabled={Boolean(wait?.pending) || status === 'running' || status === 'thinking'}
+          onUndo={(undo) => void undoSwitch(undo)}
+        />
+      )}
 
       {/* An open child is read-only: the banner takes the input's place. */}
       {hub.self && hub.parent ? (

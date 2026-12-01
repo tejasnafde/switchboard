@@ -1,0 +1,579 @@
+[
+  {
+    "id": "agent-switch-reload-order",
+    "currentAgent": null,
+    "accounts": {
+      "claude-work": "Work",
+      "claude-tejas": "Tejas"
+    },
+    "entries": [
+      {
+        "role": "user",
+        "content": "hi"
+      },
+      {
+        "role": "assistant",
+        "content": "ok"
+      },
+      {
+        "role": "system",
+        "content": "[[sb:agent-switched]] Codex → Claude Code"
+      },
+      {
+        "role": "system",
+        "content": "[[sb:instance-rotated]] previous instance → Tejas"
+      },
+      {
+        "role": "system",
+        "content": "[[sb:context-handoff]] Codex → Claude Code"
+      },
+      {
+        "role": "user",
+        "content": "next"
+      },
+      {
+        "role": "assistant",
+        "content": "ok"
+      }
+    ],
+    "expected": {
+      "decisions": [
+        "keep",
+        "keep",
+        "hide",
+        "hide",
+        {
+          "text": "⇄ Switched to Claude Code · Tejas (from Codex) · earlier chat sent as context"
+        },
+        "keep",
+        "keep"
+      ],
+      "pending": null
+    }
+  },
+  {
+    "id": "agent-switch-live-order",
+    "currentAgent": null,
+    "accounts": {
+      "claude-work": "Work",
+      "claude-tejas": "Tejas"
+    },
+    "entries": [
+      {
+        "role": "user",
+        "content": "hi"
+      },
+      {
+        "role": "assistant",
+        "content": "ok"
+      },
+      {
+        "role": "system",
+        "content": "[[sb:agent-switched]] Codex → Claude Code"
+      },
+      {
+        "role": "system",
+        "content": "[[sb:instance-rotated]] codex-work → claude-tejas"
+      },
+      {
+        "role": "user",
+        "content": "next"
+      },
+      {
+        "role": "system",
+        "content": "[[sb:context-handoff]] Codex → Claude Code"
+      },
+      {
+        "role": "assistant",
+        "content": "ok"
+      }
+    ],
+    "expected": {
+      "decisions": [
+        "keep",
+        "keep",
+        "hide",
+        {
+          "text": "⇄ Switched to Claude Code · Tejas (from Codex) · earlier chat sent as context"
+        },
+        "keep",
+        "hide",
+        "keep"
+      ],
+      "pending": null
+    }
+  },
+  {
+    "id": "account-switch",
+    "currentAgent": "Claude Code",
+    "accounts": {
+      "claude-work": "Work",
+      "claude-tejas": "Tejas"
+    },
+    "entries": [
+      {
+        "role": "user",
+        "content": "hi"
+      },
+      {
+        "role": "assistant",
+        "content": "ok"
+      },
+      {
+        "role": "system",
+        "content": "[[sb:instance-rotated]] claude-work → claude-tejas"
+      },
+      {
+        "role": "user",
+        "content": "next"
+      }
+    ],
+    "expected": {
+      "decisions": [
+        "keep",
+        "keep",
+        {
+          "text": "⇄ Switched account: Claude Code · Work → Tejas"
+        },
+        "keep"
+      ],
+      "pending": null
+    }
+  },
+  {
+    "id": "account-switch-agent-from-earlier-marker",
+    "currentAgent": "OpenCode",
+    "accounts": {
+      "claude-work": "Work",
+      "claude-tejas": "Tejas"
+    },
+    "entries": [
+      {
+        "role": "user",
+        "content": "hi"
+      },
+      {
+        "role": "assistant",
+        "content": "ok"
+      },
+      {
+        "role": "system",
+        "content": "[[sb:agent-switched]] Codex → Claude Code"
+      },
+      {
+        "role": "system",
+        "content": "[[sb:context-handoff]] Codex → Claude Code"
+      },
+      {
+        "role": "user",
+        "content": "hi"
+      },
+      {
+        "role": "assistant",
+        "content": "ok"
+      },
+      {
+        "role": "system",
+        "content": "[[sb:instance-rotated]] Work → Tejas"
+      },
+      {
+        "role": "user",
+        "content": "hi"
+      }
+    ],
+    "expected": {
+      "decisions": [
+        "keep",
+        "keep",
+        "hide",
+        {
+          "text": "⇄ Switched to Claude Code (from Codex) · earlier chat sent as context"
+        },
+        "keep",
+        "keep",
+        {
+          "text": "⇄ Switched account: Claude Code · Work → Tejas"
+        },
+        "keep"
+      ],
+      "pending": null
+    }
+  },
+  {
+    "id": "multiple-switches",
+    "currentAgent": null,
+    "accounts": {
+      "claude-work": "Work",
+      "claude-tejas": "Tejas"
+    },
+    "entries": [
+      {
+        "role": "user",
+        "content": "hi"
+      },
+      {
+        "role": "assistant",
+        "content": "ok"
+      },
+      {
+        "role": "system",
+        "content": "[[sb:agent-switched]] Codex → Claude Code"
+      },
+      {
+        "role": "system",
+        "content": "[[sb:instance-rotated]] Work → Tejas"
+      },
+      {
+        "role": "system",
+        "content": "[[sb:agent-switched]] Claude Code → OpenCode"
+      },
+      {
+        "role": "system",
+        "content": "[[sb:instance-rotated]] Tejas → Home"
+      },
+      {
+        "role": "system",
+        "content": "[[sb:context-handoff]] Codex → OpenCode"
+      },
+      {
+        "role": "user",
+        "content": "hi"
+      }
+    ],
+    "expected": {
+      "decisions": [
+        "keep",
+        "keep",
+        "hide",
+        "hide",
+        "hide",
+        "hide",
+        {
+          "text": "⇄ Switched to OpenCode · Home (from Codex) · earlier chat sent as context"
+        },
+        "keep"
+      ],
+      "pending": null
+    }
+  },
+  {
+    "id": "switch-then-back-then-send",
+    "currentAgent": null,
+    "accounts": {
+      "claude-work": "Work",
+      "claude-tejas": "Tejas"
+    },
+    "entries": [
+      {
+        "role": "user",
+        "content": "hi"
+      },
+      {
+        "role": "assistant",
+        "content": "ok"
+      },
+      {
+        "role": "system",
+        "content": "[[sb:agent-switched]] Codex → Claude Code"
+      },
+      {
+        "role": "system",
+        "content": "[[sb:agent-switched]] Claude Code → Codex"
+      },
+      {
+        "role": "user",
+        "content": "hi"
+      },
+      {
+        "role": "assistant",
+        "content": "ok"
+      }
+    ],
+    "expected": {
+      "decisions": [
+        "keep",
+        "keep",
+        "hide",
+        "hide",
+        "keep",
+        "keep"
+      ],
+      "pending": null
+    }
+  },
+  {
+    "id": "switch-no-send",
+    "currentAgent": null,
+    "accounts": {
+      "claude-work": "Work",
+      "claude-tejas": "Tejas"
+    },
+    "entries": [
+      {
+        "role": "user",
+        "content": "hi"
+      },
+      {
+        "role": "assistant",
+        "content": "ok"
+      },
+      {
+        "role": "system",
+        "content": "[[sb:agent-switched]] Codex → Claude Code"
+      },
+      {
+        "role": "system",
+        "content": "[[sb:instance-rotated]] previous instance → Tejas"
+      }
+    ],
+    "expected": {
+      "decisions": [
+        "keep",
+        "keep",
+        "hide",
+        "hide"
+      ],
+      "pending": {
+        "fromAgent": "Codex",
+        "toAgent": "Claude Code",
+        "fromAccount": null,
+        "toAccount": "Tejas",
+        "agent": "Claude Code",
+        "contextSent": false
+      }
+    }
+  },
+  {
+    "id": "switch-back-no-send",
+    "currentAgent": null,
+    "accounts": {
+      "claude-work": "Work",
+      "claude-tejas": "Tejas"
+    },
+    "entries": [
+      {
+        "role": "user",
+        "content": "hi"
+      },
+      {
+        "role": "assistant",
+        "content": "ok"
+      },
+      {
+        "role": "system",
+        "content": "[[sb:agent-switched]] Codex → Claude Code"
+      },
+      {
+        "role": "system",
+        "content": "[[sb:agent-switched]] Claude Code → Codex"
+      }
+    ],
+    "expected": {
+      "decisions": [
+        "keep",
+        "keep",
+        "hide",
+        "hide"
+      ],
+      "pending": null
+    }
+  },
+  {
+    "id": "window-starts-mid-way",
+    "currentAgent": null,
+    "accounts": {
+      "claude-work": "Work",
+      "claude-tejas": "Tejas"
+    },
+    "entries": [
+      {
+        "role": "system",
+        "content": "[[sb:context-handoff]] Codex → Claude Code"
+      },
+      {
+        "role": "user",
+        "content": "hi"
+      },
+      {
+        "role": "assistant",
+        "content": "ok"
+      }
+    ],
+    "expected": {
+      "decisions": [
+        {
+          "text": "⇄ Switched to Claude Code (from Codex) · earlier chat sent as context"
+        },
+        "keep",
+        "keep"
+      ],
+      "pending": null
+    }
+  },
+  {
+    "id": "profile-restart-handoff",
+    "currentAgent": "Claude Code",
+    "accounts": {
+      "claude-work": "Work",
+      "claude-tejas": "Tejas"
+    },
+    "entries": [
+      {
+        "role": "user",
+        "content": "hi"
+      },
+      {
+        "role": "assistant",
+        "content": "ok"
+      },
+      {
+        "role": "system",
+        "content": "[[sb:instance-rotated]] Work → Tejas"
+      },
+      {
+        "role": "system",
+        "content": "[[sb:context-handoff]] Claude Code profile restarted with visible history"
+      },
+      {
+        "role": "user",
+        "content": "hi"
+      }
+    ],
+    "expected": {
+      "decisions": [
+        "keep",
+        "keep",
+        "hide",
+        {
+          "text": "⇄ Switched account: Claude Code · Work → Tejas · earlier chat sent as context"
+        },
+        "keep"
+      ],
+      "pending": null
+    }
+  },
+  {
+    "id": "account-then-agent-switch",
+    "currentAgent": null,
+    "accounts": {
+      "claude-work": "Work",
+      "claude-tejas": "Tejas"
+    },
+    "entries": [
+      {
+        "role": "user",
+        "content": "hi"
+      },
+      {
+        "role": "assistant",
+        "content": "ok"
+      },
+      {
+        "role": "system",
+        "content": "[[sb:instance-rotated]] Work → Personal"
+      },
+      {
+        "role": "system",
+        "content": "[[sb:agent-switched]] Claude Code → Codex"
+      },
+      {
+        "role": "system",
+        "content": "[[sb:context-handoff]] Claude Code → Codex"
+      },
+      {
+        "role": "user",
+        "content": "hi"
+      }
+    ],
+    "expected": {
+      "decisions": [
+        "keep",
+        "keep",
+        "hide",
+        "hide",
+        {
+          "text": "⇄ Switched to Codex (from Claude Code · Work) · earlier chat sent as context"
+        },
+        "keep"
+      ],
+      "pending": null
+    }
+  },
+  {
+    "id": "unknown-earlier-account",
+    "currentAgent": "Claude Code",
+    "accounts": {
+      "claude-work": "Work",
+      "claude-tejas": "Tejas"
+    },
+    "entries": [
+      {
+        "role": "user",
+        "content": "hi"
+      },
+      {
+        "role": "assistant",
+        "content": "ok"
+      },
+      {
+        "role": "system",
+        "content": "[[sb:instance-rotated]] previous instance → claude-tejas"
+      },
+      {
+        "role": "user",
+        "content": "hi"
+      }
+    ],
+    "expected": {
+      "decisions": [
+        "keep",
+        "keep",
+        {
+          "text": "⇄ Switched account: Claude Code · another account → Tejas"
+        },
+        "keep"
+      ],
+      "pending": null
+    }
+  },
+  {
+    "id": "other-rows-untouched",
+    "currentAgent": null,
+    "accounts": {
+      "claude-work": "Work",
+      "claude-tejas": "Tejas"
+    },
+    "entries": [
+      {
+        "role": "user",
+        "content": "hi"
+      },
+      {
+        "role": "assistant",
+        "content": "ok"
+      },
+      {
+        "role": "system",
+        "content": "[[sb:peer-sent]] A → B"
+      },
+      {
+        "role": "system",
+        "content": "Error: boom"
+      },
+      {
+        "role": "user",
+        "content": "hi"
+      }
+    ],
+    "expected": {
+      "decisions": [
+        "keep",
+        "keep",
+        "keep",
+        "keep",
+        "keep"
+      ],
+      "pending": null
+    }
+  }
+]

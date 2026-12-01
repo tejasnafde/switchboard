@@ -11,6 +11,7 @@ import { LIMIT_RESUME_MARKER_PREFIX } from './limit-resume'
 import { mergeBackRowDetails, mergeBackRowTitle, parseMergeBackMarker } from './merge-back'
 import { parseUndeliveredMarker, type PeerUndelivered } from './peer-links'
 import { CONTEXT_HANDOFF_MARKER_PREFIX, parseRotationMarker, type RotationMarker } from './rotation-marker'
+import { SWITCH_ROW_PREFIX } from './switch-rows'
 
 export const SYSTEM_MARKER_PREFIX = '[[sb:'
 
@@ -71,6 +72,9 @@ export function systemRowView(content: string): SystemRowView {
   const hubUpdate = parseHubUpdateMarker(content)
   if (hubUpdate)
     return { kind: 'notice', title: hubUpdateRowTitle(hubUpdate), body: hubUpdateRowLines(hubUpdate).join('\n') }
+  // A folded switch row (display only, see switch-rows): its text as it is.
+  if (content.startsWith(SWITCH_ROW_PREFIX))
+    return { kind: 'notice', title: content.slice(SWITCH_ROW_PREFIX.length).trim(), body: '' }
   const rotation = parseRotationMarker(content)
   if (rotation) return { kind: 'notice', title: rotationMarkerText(rotation), body: '' }
   // The profile-restart handoff has no `<from> → <to>`, only a sentence.

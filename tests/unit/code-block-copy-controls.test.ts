@@ -106,7 +106,7 @@ describe('Markdown code-block copy controls', () => {
     expect(markup).toContain('aria-label="Copy code block 1"')
     expect(markup).toContain('aria-label="Copy code block 2"')
     expect(markup.match(/aria-live="polite"/g)).toHaveLength(2)
-    expect(markup.match(/type="button"/g)).toHaveLength(2)
+    expect(copyControls(markup).filter((tag) => tag.includes('type="button"'))).toHaveLength(2)
   })
 
   it('keeps ordinary Markdown and inline file references intact', () => {

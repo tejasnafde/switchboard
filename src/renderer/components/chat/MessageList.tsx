@@ -12,8 +12,11 @@ import {
 } from 'react'
 import { flushSync } from 'react-dom'
 import type { HostWriteResponse } from '@shared/agent-host-writes'
-import { agentShortLabel, type AgentType, type ChatMessage } from '@shared/types'
+import { agentLabel, agentShortLabel, type AgentType, type ChatMessage } from '@shared/types'
 import { isDigestOnly } from '@shared/agent-digest'
+import { applySwitchRows } from '@shared/switch-rows'
+import { switchEntry } from './switch-hint'
+import { useProviderInstanceStore } from '../../stores/provider-instance-store'
 import { MessageBubble } from './MessageBubble'
 import { HtmlFileCard } from './HtmlFileCard'
 import { htmlFilesWritten } from '../../services/html-preview-open'
@@ -179,6 +182,36 @@ export function groupIntoTurns(messages: ChatMessage[]): ChatMessage[][] {
   return groups
 }
 
+/**
+ * Where a search hit on a hidden switch marker scrolls to: the next message
+ * still shown (its folded row, or the message after switches that cancelled
+ * out), else the last one shown.
+ */
+export function hiddenMessageTargets(messages: ChatMessage[], shown: ChatMessage[]): Map<string, string> {
+  const targets = new Map<string, string>()
+  if (shown.length === messages.length) return targets
+  const shownIds = new Set(shown.map((m) => m.id))
+  let next = shown.length > 0 ? shown[shown.length - 1].id : null
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const id = messages[i].id
+    if (shownIds.has(id)) next = id
+    else if (next) targets.set(id, next)
+  }
+  return targets
+}
+
+/** `messages` with each switch fold shown as one row (see shared/switch-rows). */
+export function foldSwitchRows(
+  messages: ChatMessage[],
+  currentAgent: string,
+  instances: ReadonlyArray<{ id: string; displayName: string }>,
+): ChatMessage[] {
+  return applySwitchRows(messages, switchEntry, (m, content) => ({ ...m, content }), {
+    currentAgent,
+    resolveAccount: (id) => instances.find((i) => i.id === id)?.displayName,
+  })
+}
+
 export function roleLabel(role: ChatMessage['role'], agentType: AgentType = 'claude-code'): string {
   if (role === 'user') return 'You'
   if (role === 'system') return 'System'
@@ -230,7 +263,14 @@ export function MessageList({
 
   // A subagent's rows render inside its agent's row, so they never open a turn.
   const subagents = useMemo(() => groupChatSubagents(messages), [messages])
-  const turns = useMemo(() => groupIntoTurns(subagents.topLevel), [subagents])
+  const instances = useProviderInstanceStore((s) => s.instances)
+  // One switch stores up to three marker rows; the timeline shows one.
+  const shown = useMemo(
+    () => foldSwitchRows(subagents.topLevel, agentLabel(agentType), instances),
+    [subagents, agentType, instances],
+  )
+  const hiddenTargets = useMemo(() => hiddenMessageTargets(subagents.topLevel, shown), [subagents, shown])
+  const turns = useMemo(() => groupIntoTurns(shown), [shown])
   const turnsRef = useRef(turns)
   turnsRef.current = turns
   const turnsLengthRef = useRef(turns.length)
@@ -601,8 +641,9 @@ export function MessageList({
     if (pendingScroll.sessionId !== sessionId) return
     // Identify the target message either by id (search results) or by
     // timestamp (bookmarks - they don't store ids).
+    const targetId = pendingScroll.messageId && (hiddenTargets.get(pendingScroll.messageId) ?? pendingScroll.messageId)
     const matches = (m: { id: string; timestamp: number }): boolean => {
-      if (pendingScroll.messageId) return m.id === pendingScroll.messageId
+      if (targetId) return m.id === targetId
       if (pendingScroll.messageTimestamp != null) return m.timestamp === pendingScroll.messageTimestamp
       return false
     }
@@ -670,7 +711,7 @@ export function MessageList({
       })
     })
     clearScroll()
-  }, [pendingScroll, sessionId, turns.length, showFileDiffCards, expandedFileGroups])
+  }, [pendingScroll, sessionId, turns.length, showFileDiffCards, expandedFileGroups, hiddenTargets])
 
   // Expanding a collapsed "Changed N files" button removes it from the DOM,
   // which drops keyboard focus if it was the focused element. Land focus on

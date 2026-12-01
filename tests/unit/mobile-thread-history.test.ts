@@ -147,7 +147,12 @@ describe('stored system rows', () => {
         messageId: 'pu_1',
         row: { to: 'agent_2', toLabel: 'Roadmap', reason: 'link-budget', text: 'hi', sent: false },
       },
-      { kind: 'notice', id: 'h-r1', text: 'Switched profile: Default → Work' },
+      {
+        kind: 'notice',
+        id: 'h-r1',
+        text: 'Switched profile: Default → Work',
+        switchMarker: '[[sb:instance-rotated]] Default → Work',
+      },
       { kind: 'notice', id: 'h-x1', text: 'Switchboard notice' },
       { kind: 'error', id: 'h-e1', message: 'Error: boom' },
     ])
