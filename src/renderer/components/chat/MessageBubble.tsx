@@ -43,7 +43,7 @@ import { HubUpdateRow } from '../hub/HubUpdateRow'
 import { SYSTEM_MARKER_PREFIX, systemRowView } from '@shared/system-markers'
 import { SyntheticUserRow } from './SyntheticUserRow'
 import { splitSyntheticUserText } from '@shared/synthetic-message'
-import { stripDigest } from '@shared/agent-digest'
+import { isDigestOnly, stripDigest } from '@shared/agent-digest'
 import { TodoList } from './TodoList'
 import { useBookmarkStore } from '../../stores/bookmark-store'
 import { MessageMarkdown } from './visuals/MessageMarkdown'
@@ -759,7 +759,7 @@ export const MessageBubble = memo(function MessageBubble({
           overlap message text. Low opacity at rest; full on bubble-row
           hover (via `.message-bubble-row:hover` CSS rule). Leaves room
           here for future actions (edit, retry, thread, etc). */}
-      {body && !message.deliveryState && !queued && (
+      {body && !isDigestOnly(body) && !message.deliveryState && !queued && (
         <div
           className="message-actions sb-tr-quick"
           style={{

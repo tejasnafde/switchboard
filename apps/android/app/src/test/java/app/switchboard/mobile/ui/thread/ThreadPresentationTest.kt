@@ -584,6 +584,18 @@ class ThreadPresentationTest {
         )
     }
 
+    @Test
+    fun `a finished agent message holding only digest tags gets no row`() {
+        val rows = ThreadPresenter.feedRows(
+            listOf(
+                FeedItem.Text("digest", "m1", "<agent_digest>Reading</agent_digest>\n", "assistant", done = true),
+                FeedItem.Text("streaming", "m2", "<agent_digest>Read", "assistant"),
+                FeedItem.Text("answer", "m3", "Done.<agent_digest>Done</agent_digest>", "assistant", done = true),
+            ),
+        )
+        assertEquals(listOf("streaming", "answer"), rows.map { it.key })
+    }
+
     private fun everyFeedVariant(): List<FeedItem> = listOf(
         FeedItem.User("user", "hello", 1),
         FeedItem.Text("assistant", "m1", "answer", "assistant", done = true, durationMs = 900),

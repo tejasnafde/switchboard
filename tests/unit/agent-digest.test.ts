@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { extractDigest, stripDigest } from '../../src/shared/agent-digest'
+import { extractDigest, isDigestOnly, stripDigest } from '../../src/shared/agent-digest'
 
 describe('extractDigest', () => {
   it('returns undefined for empty text', () => {
@@ -165,5 +165,18 @@ describe('stripDigest - streaming: false (finished message)', () => {
   it('still removes a complete tag pair even when a later, unclosed one follows', () => {
     const text = '<agent_digest>first</agent_digest> body text <agent_digest>second'
     expect(stripDigest(text, { streaming: false })).toBe(' body text <agent_digest>second')
+  })
+})
+
+describe('isDigestOnly', () => {
+  it('is true for text that holds only complete digest tags and whitespace', () => {
+    expect(isDigestOnly('<agent_digest>Reading</agent_digest>')).toBe(true)
+    expect(isDigestOnly('\n<agent_digest>a</agent_digest>\n\n<agent_digest>b</agent_digest>\n')).toBe(true)
+  })
+
+  it('is false for empty text, prose, or an unclosed tag', () => {
+    expect(isDigestOnly('')).toBe(false)
+    expect(isDigestOnly('Done.\n<agent_digest>Done</agent_digest>')).toBe(false)
+    expect(isDigestOnly('<agent_digest>still typing')).toBe(false)
   })
 })

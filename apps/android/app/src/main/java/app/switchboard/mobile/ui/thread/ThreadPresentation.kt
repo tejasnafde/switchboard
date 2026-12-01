@@ -1,6 +1,7 @@
 package app.switchboard.mobile.ui.thread
 
 import app.switchboard.mobile.data.thread.ThreadState
+import app.switchboard.mobile.domain.thread.AgentDigest
 import app.switchboard.mobile.domain.thread.FeedItem
 import app.switchboard.mobile.domain.thread.EXPIRED_EVENT_TYPE
 import app.switchboard.mobile.domain.thread.FileDiffOmission
@@ -536,6 +537,7 @@ object ThreadPresenter {
 
     /** Like [row], but splits provider-generated blocks off transcript user text into their own rows. */
     fun rows(item: FeedItem): List<ThreadRowPresentation> {
+        if (item is FeedItem.Text && isEmptyDigestRow(item)) return emptyList()
         if (item !is FeedItem.User || !item.fromTranscript) return listOf(row(item))
         val split = SyntheticUserMessage.split(item.text) ?: return listOf(row(item))
         return buildList {
@@ -545,6 +547,10 @@ object ThreadPresenter {
             }
         }
     }
+
+    /** A finished agent message holding only digest tags: the row would show only its label. */
+    private fun isEmptyDigestRow(item: FeedItem.Text): Boolean =
+        item.stream != "reasoning" && item.done && item.durationMs == null && AgentDigest.isDigestOnly(item.text)
 
     fun row(item: FeedItem): ThreadRowPresentation = when (item) {
         is FeedItem.User -> ThreadRowPresentation.User(item)
