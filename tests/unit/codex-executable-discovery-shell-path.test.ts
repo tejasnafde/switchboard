@@ -77,7 +77,8 @@ vi.mock('../../src/main/shell-env', () => ({
   _resetShellEnvCacheForTests: vi.fn(),
 }))
 
-describe('findCodexPath - packaged/Finder discovery (behavior 10)', () => {
+// macOS Finder launch with a POSIX login-shell PATH; windows-platform.test.ts covers the Windows lookup.
+describe.skipIf(process.platform === 'win32')('findCodexPath - packaged/Finder discovery (behavior 10)', () => {
   const savedHome = process.env.HOME
   const savedManaged = process.env.SWITCHBOARD_MANAGED_BIN
 

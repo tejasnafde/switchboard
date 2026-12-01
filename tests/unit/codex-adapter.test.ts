@@ -1643,24 +1643,28 @@ describe('CodexAdapter', () => {
         },
       }) + '\n'
 
-    it("registers the server on this chat's app-server with config overrides", async () => {
-      const { spawn } = await import('child_process')
-      const { CodexAdapter } = await import('../../src/main/provider/adapters/codex-adapter')
-      await new CodexAdapter().startSession(
-        { threadId: 'thread-1', provider: 'codex', cwd: '/tmp/project', switchboardMcp: launch },
-        vi.fn(),
-      )
+    // Windows wraps the launch in cmd.exe (crossLaunch, covered by windows-platform.test.ts).
+    it.skipIf(process.platform === 'win32')(
+      "registers the server on this chat's app-server with config overrides",
+      async () => {
+        const { spawn } = await import('child_process')
+        const { CodexAdapter } = await import('../../src/main/provider/adapters/codex-adapter')
+        await new CodexAdapter().startSession(
+          { threadId: 'thread-1', provider: 'codex', cwd: '/tmp/project', switchboardMcp: launch },
+          vi.fn(),
+        )
 
-      const args = vi.mocked(spawn).mock.calls.at(-1)?.[1] as string[]
-      expect(args[0]).toBe('app-server')
-      expect(args).toContain(`mcp_servers.switchboard.command="${launch.command}"`)
-      expect(args).toContain(`mcp_servers.switchboard.args=["${launch.args[0]}"]`)
-      expect(args).toContain(
-        'mcp_servers.switchboard.env={ELECTRON_RUN_AS_NODE="1",SWITCHBOARD_MCP_PORT="51234",SWITCHBOARD_MCP_TOKEN="tok"}',
-      )
-    })
+        const args = vi.mocked(spawn).mock.calls.at(-1)?.[1] as string[]
+        expect(args[0]).toBe('app-server')
+        expect(args).toContain(`mcp_servers.switchboard.command="${launch.command}"`)
+        expect(args).toContain(`mcp_servers.switchboard.args=["${launch.args[0]}"]`)
+        expect(args).toContain(
+          'mcp_servers.switchboard.env={ELECTRON_RUN_AS_NODE="1",SWITCHBOARD_MCP_PORT="51234",SWITCHBOARD_MCP_TOKEN="tok"}',
+        )
+      },
+    )
 
-    it('spawns plain app-server when no server was opened', async () => {
+    it.skipIf(process.platform === 'win32')('spawns plain app-server when no server was opened', async () => {
       const { spawn } = await import('child_process')
       const { CodexAdapter } = await import('../../src/main/provider/adapters/codex-adapter')
       await new CodexAdapter().startSession({ threadId: 'thread-1', provider: 'codex', cwd: '/tmp/project' }, vi.fn())

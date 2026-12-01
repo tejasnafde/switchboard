@@ -96,7 +96,8 @@ describe('remote codex login probe - async, bounded, cached, deduped (behavior 4
     else process.env.OPENAI_API_KEY = savedKey
   })
 
-  it('probes without any synchronous child_process call', async () => {
+  // Windows wraps the probe in cmd.exe (crossLaunch, covered by windows-platform.test.ts).
+  it.skipIf(process.platform === 'win32')('probes without any synchronous child_process call', async () => {
     const result = await checkRemoteProviderAuth('codex', tmpDir())
     expect(result.loggedIn).toBe(true)
     expect(probe.calls).toHaveLength(1)
