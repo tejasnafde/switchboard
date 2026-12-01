@@ -489,6 +489,7 @@ team still satisfies the requirement.
 macOS ships as a `.zip` (not `.dmg`), as configured in `electron-builder.yml`.
 CI and the macOS release build run on `macos-15` (PR #492). The screenshot job
 hides the Dock so the capture window fits; native glass checks still run locally.
+While the repository is private, a pull request runs only the Linux test rows, and the macOS and Windows rows and the screenshot jobs run on a push to `main`, in the release gate, on a manual dispatch, or on a pull request with the `full-ci` label (create it once with `gh label create full-ci`). Relax this when the repository is public again, since public repositories get free minutes.
 Users drag `Switchboard.app` from the zip to `/Applications` on first install.
 Auto-update uses the zip directly and works without the DMG.
 
