@@ -926,6 +926,13 @@ if (process.argv.includes('--smoke-test')) {
   })
 }
 
+// Windows and Linux fill the About panel from the executable's metadata, which
+// names Electron when the exe resources were not edited. macOS reads the
+// bundle's Info.plist, which is already right.
+if (process.platform !== 'darwin') {
+  app.setAboutPanelOptions({ applicationName: 'Switchboard', applicationVersion: app.getVersion(), version: '' })
+}
+
 app.whenReady().then(() => {
   if (process.argv.includes('--smoke-test')) return
 
