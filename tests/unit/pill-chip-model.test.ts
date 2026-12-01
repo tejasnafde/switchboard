@@ -21,6 +21,52 @@ describe('pillChipKind', () => {
   })
 })
 
+describe('paste chip', () => {
+  it('reads a collapsed paste from a terminal label', () => {
+    expect(pillChipKind('terminal', 'Pasted text (214 lines)')).toBe('paste')
+    expect(pillChipKind('terminal', 'Pasted text (1 line)')).toBe('paste')
+    expect(pillChipKind('terminal', 'api (12 lines)')).toBe('terminal')
+    expect(pillChipKind('terminal', 'Pasted text')).toBe('terminal')
+    expect(pillChipKind('file', 'Pasted text (3 lines)')).toBe('file')
+  })
+
+  it('counts lines, previews the text as is and opens nothing', () => {
+    const content = '[from: api @ 14:31]\nTypeError: x\nb\nc\nd\ne'
+    const model = pillChipModel({ kind: 'terminal', label: 'Pasted text (6 lines)', content })
+    expect(model).toMatchObject({
+      kind: 'paste',
+      name: 'Pasted text',
+      source: 'Pasted text',
+      count: '6 lines',
+      detail: '6 lines',
+      where: null,
+      target: null,
+      moreLines: 2,
+    })
+    expect(model.preview).toEqual(['[from: api @ 14:31]', 'TypeError: x', 'b', 'c'])
+    expect(model.lines).toHaveLength(6)
+  })
+
+  it('keeps the count for a single line and without content', () => {
+    expect(pillChipModel({ kind: 'terminal', label: 'Pasted text (1 line)' })).toMatchObject({
+      count: '1 line',
+      lines: [],
+      target: null,
+    })
+  })
+
+  it('leaves a terminal pill with another label unchanged', () => {
+    expect(pillChipModel({ kind: 'terminal', label: 'api (12 lines)' })).toMatchObject({
+      kind: 'terminal',
+      target: { type: 'terminal', paneLabel: 'api' },
+    })
+  })
+
+  it('is not found by the marker search in a sent message', () => {
+    expect(pillContentInMessage('terminal', 'Pasted text (2 lines)', '[from: Pasted text @ 1]\nx')).toBeNull()
+  })
+})
+
 describe('pillChipModel counts', () => {
   it('terminal: the line count from the label, none for one line', () => {
     expect(pillChipModel({ kind: 'terminal', label: 'api (12 lines)' })).toMatchObject({

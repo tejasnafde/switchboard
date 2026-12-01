@@ -114,9 +114,10 @@ import { runningPlaceholder } from '@shared/turn-delivery'
 
 describe('running placeholder', () => {
   it('names the Enter behaviour the user chose, and the other key', () => {
-    expect(runningPlaceholder('claude-code', 'steer')).toBe('Steer the agent, or ⌥Enter to queue for after this turn…')
-    expect(runningPlaceholder('codex', 'queue')).toBe('Queue a follow-up, or ⌥Enter to steer the agent now…')
-    expect(runningPlaceholder('opencode', 'steer')).toBe('Queue a follow-up… it sends when this turn ends.')
+    expect(runningPlaceholder('claude-code', 'steer')).toBe('Steer the agent, or ⌥Enter to queue')
+    expect(runningPlaceholder('codex', 'queue')).toBe('Queue a follow-up, or ⌥Enter to steer')
+    expect(runningPlaceholder('opencode', 'steer')).toBe('Queue a follow-up')
+    expect(runningPlaceholder('opencode', 'queue')).toBe('Queue a follow-up')
   })
 })
 

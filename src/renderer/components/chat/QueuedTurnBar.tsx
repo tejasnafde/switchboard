@@ -15,13 +15,8 @@ import { useState } from 'react'
 import { promoteUnavailableReason } from '@shared/turn-delivery'
 import { Button } from '../ui/button'
 import { useAgentStore } from '../../stores/agent-store'
-import { useDraftStore } from '../../stores/draft-store'
-import { focusComposer } from '../../services/composer-registry'
-import { cancelHeldSend } from '../../services/held-sends'
-import { createRendererLogger } from '../../logger'
+import { runQueuedTurnAction, type QueuedTurnAction } from '../../services/queued-turn-actions'
 import { ArrowUpIcon, ClockIcon, CloseIcon } from './chat-icons'
-
-const log = createRendererLogger('chat:queued-turn')
 
 export function QueuedTurnBar({
   sessionId,
@@ -43,35 +38,11 @@ export function QueuedTurnBar({
   const local = heldHere || entry?.local === true
   const promoteBlocked = promoteUnavailableReason(provider)
 
-  const act = async (action: 'promote' | 'cancel' | 'resume') => {
-    if (local && action === 'cancel') {
-      cancelHeldSend(sessionId, messageId)
-      return
-    }
+  const act = async (action: QueuedTurnAction) => {
     setBusy(true)
     setError(null)
     try {
-      const api = window.api.provider
-      if (action === 'resume') {
-        const resumed = await api.resumeQueuedTurns(sessionId)
-        if (!resumed.ok) setError(resumed.message ?? 'Nothing is held for this chat.')
-        return
-      }
-      const result =
-        action === 'promote'
-          ? await api.promoteQueuedTurn(sessionId, messageId)
-          : await api.cancelQueuedTurn(sessionId, messageId)
-      if (!result.ok) {
-        setError(result.message)
-        return
-      }
-      if (action === 'cancel') {
-        useDraftStore.getState().appendDraft(sessionId, result.turn.text)
-        focusComposer(sessionId)
-      }
-    } catch (err) {
-      log.warn(`${action} of queued message ${messageId} failed`, err)
-      setError(err instanceof Error ? err.message : String(err))
+      setError(await runQueuedTurnAction(sessionId, messageId, action, local))
     } finally {
       setBusy(false)
     }

@@ -1,0 +1,70 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "composer-design-pass",
+  "summary": "Desktop composer design pass: a long paste collapses into a Pasted text chip that still sends the exact text, a running turn shows Working with the elapsed time and a quiet Stop in the toolbar with queued follow-ups as chips above the input, and offline, usage limit, snoozed and long message states share one status band while file problems show on the attachment tile.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/services/paste-collapse.ts",
+        "src/renderer/services/pill-chip-model.ts",
+        "src/renderer/components/chat/lexical/PillChipVisual.tsx",
+        "src/renderer/components/chat/lexical/RichChatTextarea.tsx",
+        "src/renderer/components/chat/render-pill-body.tsx",
+        "src/renderer/components/chat/ChatInput.tsx",
+        "src/renderer/components/chat/ChatPanel.tsx",
+        "src/renderer/components/chat/ComposerFooter.tsx",
+        "src/renderer/components/chat/ComposerWorkingIndicator.tsx",
+        "src/renderer/components/chat/QueuedFollowUps.tsx",
+        "src/renderer/components/chat/ComposerStatusBand.tsx",
+        "src/renderer/components/chat/ChatStatusBand.tsx",
+        "src/renderer/components/chat/AttachmentRefusalTile.tsx",
+        "src/renderer/components/chat/use-limit-resume-state.ts",
+        "src/renderer/services/composer-status.ts",
+        "src/renderer/services/attachment-intake.ts",
+        "src/renderer/services/turn-elapsed.ts",
+        "src/renderer/services/queued-turn-actions.ts",
+        "tests/unit/paste-collapse.test.ts",
+        "tests/unit/paste-collapse-undo.test.ts",
+        "tests/unit/pill-chip-model.test.ts",
+        "tests/unit/composer-working-state.test.ts",
+        "tests/unit/composer-status-band.test.ts",
+        "tests/unit/composer-attach.test.ts",
+        "e2e/visual-regressions.e2e.mjs"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The phone composer is a separate design and is out of scope. A paste chip reaches the phone as an existing terminal pill labelled \"Pasted text (N lines)\", which UserMessageText in apps/mobile/src/screens/ThreadFeedItems.tsx already draws as a chip with that label. The phone keeps its own running placeholder strings in ThreadScreen.tsx."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "The Android composer is a separate design and is out of scope. A paste chip reaches Android as an existing terminal pill labelled \"Pasted text (N lines)\", which PillBodyPresenter in ui/thread/ThreadScreen.kt already draws as an inline chip with that label. TurnDelivery.kt keeps its own running placeholder strings."
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "No wire change. The paste chip uses the existing terminal pill kind, so USER_TURN_PILL_KINDS and parsePersistedPillsMeta on older backends accept it. Queue, promote, cancel, limit resume and snooze use the existing IPC calls. runningPlaceholder in src/shared/turn-delivery.ts changes only desktop copy."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Nothing new is stored. A paste chip is a draft pill and pills_meta entry of an existing shape, and the elapsed time lives in renderer memory only."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "Renderer-only change with no flag, no identity, signing or update feed change; it ships in the next desktop release like any UI change."
+    }
+  },
+  "verification": {
+    "automated": [
+      "npm run typecheck and the full vitest suite pass through the repository pre-commit gate on every commit of this branch.",
+      "Unit tests pin the paste collapse thresholds, the first-line pick, the Cmd+Z expand, the sent-bubble alignment, the elapsed-time formatter and tracking, the queued chip row, the status band priority and the long message rule.",
+      "Screenshot baselines in e2e/snapshots cover the new composer states in Dark, Light and Translucent."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Phones were not run; their pill rendering was checked by reading the code only.",
+      "A remote machine going offline was exercised only through unit tests, not a real SSH drop."
+    ]
+  }
+}

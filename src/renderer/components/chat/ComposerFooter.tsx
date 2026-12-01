@@ -20,9 +20,10 @@ interface BranchProps {
 
 /**
  * The row under the chat input: P1 project (landing), P2 agent and model, P3
- * effort, P4 checkout, P5 runtime mode, then the context meter. It never
- * wraps: as the footer narrows the lower priorities shorten, then move into
- * the "..." menu (ui/toolbar-steps.ts). The meter never moves.
+ * effort, P4 checkout, P5 runtime mode, then the live indicator (while the
+ * chat works) and the context meter. It never wraps: as the footer narrows
+ * the lower priorities shorten, then move into the "..." menu
+ * (ui/toolbar-steps.ts). The live indicator and the meter never move.
  */
 export function ComposerFooter({
   lead,
@@ -34,6 +35,7 @@ export function ComposerFooter({
   draft,
   branch: branchProps,
   mode,
+  live,
   meter,
 }: {
   lead?: ReactNode
@@ -47,6 +49,8 @@ export function ComposerFooter({
   draft?: DraftChatOptions
   branch: BranchProps
   mode?: { value: RuntimeMode; onChange: (mode: RuntimeMode) => void } | null
+  /** The working indicator, with its timer and Stop. */
+  live?: ReactNode
   meter?: ReactNode
 }) {
   const [footerRef, tier] = useContainerTier(toolbarTier)
@@ -148,6 +152,7 @@ export function ComposerFooter({
         )}
         <ToolbarOverflow entries={overflow} showBelow={600} />
       </div>
+      {live}
       {meter}
     </Toolbar>
   )

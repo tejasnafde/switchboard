@@ -7,11 +7,22 @@ export { attachmentLabel, LARGE_PASTE_BYTES } from '@shared/attachments'
 /** Largest source image the composer takes; it is shrunk to the message budget at send. */
 export const MAX_IMAGE_BYTES = 20 * 1024 * 1024
 
-/** A file the composer did not attach, and why. Shown one per line above the editor. */
+/**
+ * A file the composer did not attach, and why in short form ("62 MB, over the
+ * 50 MB limit"). Shown as a tile in the attachments row. `file` is kept so the
+ * tile can show its preview, and `retry` marks a save failure Retry can re-run.
+ */
 export interface AttachmentRefusal {
   name: string
   reason: string
+  file?: File
+  retry?: boolean
 }
+
+/** The reason on a tile whose save failed; the tile adds Retry. */
+export const UPLOAD_FAILED = 'Upload failed'
+/** The reason on a file or folder dropped into a chat on a remote machine. */
+export const ONLY_ON_THIS_MAC = 'Only on this Mac'
 
 const SUPPORTED_IMAGES: readonly string[] = USER_MESSAGE_IMAGE_TYPES
 
@@ -43,18 +54,21 @@ export function sortAttachments(
       if (file.size > MAX_IMAGE_BYTES)
         out.refused.push({
           name: file.name,
-          reason: `${megabytes(file.size)} is over the ${megabytes(MAX_IMAGE_BYTES)} image limit.`,
+          reason: `${megabytes(file.size)}, over the ${megabytes(MAX_IMAGE_BYTES)} image limit`,
+          file,
         })
       else out.images.push(file)
     } else if (type.startsWith('image/') && type !== 'image/svg+xml') {
       out.refused.push({
         name: file.name,
-        reason: `${imageFormat(type)} images are not supported. Use PNG, JPEG, WebP, GIF or HEIC.`,
+        reason: `${imageFormat(type)} is not supported, use PNG, JPEG, WebP, GIF or HEIC`,
+        file,
       })
     } else if (file.size > MAX_ATTACHMENT_BYTES) {
       out.refused.push({
         name: file.name,
-        reason: `${megabytes(file.size)} is over the ${megabytes(MAX_ATTACHMENT_BYTES)} file limit.`,
+        reason: `${megabytes(file.size)}, over the ${megabytes(MAX_ATTACHMENT_BYTES)} limit`,
+        file,
       })
     } else {
       out.files.push(file)

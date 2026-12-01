@@ -42,8 +42,12 @@
 @source '../components/chat/MergeBackDialog.tsx';
 @source '../components/chat/MergeBackRow.tsx';
 @source '../components/chat/QueuedTurnBar.tsx';
-@source '../components/chat/LimitResumeRow.tsx';
 @source '../components/chat/SwitchHint.tsx';
+@source '../components/chat/ComposerWorkingIndicator.tsx';
+@source '../components/chat/QueuedFollowUps.tsx';
+@source '../components/chat/ComposerStatusBand.tsx';
+@source '../components/chat/ChatStatusBand.tsx';
+@source '../components/chat/AttachmentRefusalTile.tsx';
 @source '../components/hub';
 @source '../components/chat/visuals';
 @source '../components/chat/HtmlFileCard.tsx';
@@ -73,7 +77,6 @@
 @source '../components/settings';
 @source '../components/reviews';
 @source '../components/sidebar/OpenOnMachineDialog.tsx';
-@source '../components/chat/SnoozeComposerLine.tsx';
 @source '../components/sidebar/SnoozeMenu.tsx';
 @source '../components/sidebar/SnoozeCustomDialog.tsx';
 

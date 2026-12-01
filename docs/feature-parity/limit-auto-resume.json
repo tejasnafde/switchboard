@@ -17,7 +17,7 @@
         "tests/unit/acp-generic-adapter.test.ts",
         "src/main/provider/limit-resume.ts",
         "src/main/provider/provider-registry.ts",
-        "src/renderer/components/chat/LimitResumeRow.tsx",
+        "src/renderer/components/chat/use-limit-resume-state.ts",
         "src/renderer/components/settings/AccountsPanel.tsx",
         "tests/unit/limit-resumer.test.ts",
         "tests/unit/provider-registry-limit-resume.test.ts",

@@ -4,8 +4,8 @@ import { isProjectCloning, waitForProjectClone } from '../../services/project-cl
 import { cancelHeldSends, holdSend, sendMustWait, settleHeldSends, useHeldSends } from '../../services/held-sends'
 import { queuedTurnComposerText } from '@shared/queued-turns'
 import { QueuedTurnBar } from './QueuedTurnBar'
-import { LimitResumeRow } from './LimitResumeRow'
-import { SnoozeComposerLine } from './SnoozeComposerLine'
+import { ComposerWorkingIndicator } from './ComposerWorkingIndicator'
+import { useChatStatusBand } from './ChatStatusBand'
 import { LoadingStatus } from '../ui/loading-status'
 import { ChatSkeleton } from '../ui/chat-skeleton'
 import { perfSpan } from '../../perf'
@@ -234,6 +234,12 @@ export function ChatPanel({
   const resumeSessionId = activeSession?.resumeSessionId
   const chatTitle = opening?.title ?? activeSession?.title ?? 'New conversation'
   const hub = useHubView(activeSession?.draft ? null : sessionId)
+  const statusBand = useChatStatusBand({
+    sessionId,
+    primary: chatSlot === 'primary',
+    title: activeSession?.title ?? 'Untitled chat',
+    machineId: activeSession?.machineId ?? 'local',
+  })
   const otherSessionId = useLayoutStore((state) => slotSessions(state, chatSlot).other)
   const hasDraftPayload = useDraftStore((state) =>
     Boolean(
@@ -1353,26 +1359,6 @@ export function ChatPanel({
 
   const composer = (
     <>
-      {/* Thinking indicator */}
-      {(status === 'running' || status === 'thinking' || pendingDeliveryState === 'pending') && (
-        <div className="flex shrink-0 items-center gap-[8px] px-[16px] py-[8px] text-[12px] text-[var(--text-muted)]">
-          <span className="thinking-dots inline-flex gap-[3px]">
-            <span className="h-[4px] w-[4px] animate-[pulse_1.4s_ease-in-out_0s_infinite] rounded-[50%] bg-[var(--accent)]" />
-            <span className="h-[4px] w-[4px] animate-[pulse_1.4s_ease-in-out_0.2s_infinite] rounded-[50%] bg-[var(--accent)]" />
-            <span className="h-[4px] w-[4px] animate-[pulse_1.4s_ease-in-out_0.4s_infinite] rounded-[50%] bg-[var(--accent)]" />
-          </span>
-          <span>
-            {pendingDeliveryState === 'pending' && status === 'idle'
-              ? 'Sending…'
-              : activeSession?.draft
-                ? 'Creating the chat…'
-                : status === 'thinking'
-                  ? 'Thinking…'
-                  : 'Working…'}
-          </span>
-        </div>
-      )}
-
       {/* Remote-auth preflight - warns at chat-open when this session's VM
           has no Claude credentials, instead of erroring at first send.
           Non-blocking; the START_SESSION backstop still guards the race. */}
@@ -1395,14 +1381,24 @@ export function ChatPanel({
 
       {/* An open child is read-only: the banner takes the input's place. */}
       {hub.self && hub.parent ? (
-        <ChildBanner
-          parent={hub.parent}
-          child={hub.self}
-          onStop={status === 'running' || status === 'thinking' ? () => void interruptTurn() : undefined}
-        />
+        <>
+          {statusBand && <div className="border-t border-[var(--border)]">{statusBand}</div>}
+          {(status === 'running' || status === 'thinking') && (
+            // The banner has its own Stop; this row says the child is working and for how long.
+            <div className="flex shrink-0 px-[16px] py-[6px] text-[11px]">
+              <ComposerWorkingIndicator sessionId={sessionId ?? null} activity="working" />
+            </div>
+          )}
+          <ChildBanner
+            parent={hub.parent}
+            child={hub.self}
+            onStop={status === 'running' || status === 'thinking' ? () => void interruptTurn() : undefined}
+          />
+        </>
       ) : (
         <ChatInput
           sessionId={sessionId}
+          statusBand={statusBand}
           onSend={handleSend}
           disabled={!hasSession || status === 'exited'}
           placeholder={
@@ -1438,6 +1434,15 @@ export function ChatPanel({
           contextUsage={contextUsage}
           isRunning={status === 'running' || status === 'thinking'}
           onInterrupt={interruptTurn}
+          activity={
+            pendingDeliveryState === 'pending' && status === 'idle'
+              ? 'sending'
+              : status !== 'running' && status !== 'thinking'
+                ? null
+                : activeSession?.draft
+                  ? 'creating'
+                  : 'working'
+          }
           onClearMessages={() => {
             if (!sessionId) return
             contentCoalescerRef.current?.flushThread(sessionId)
@@ -1713,14 +1718,6 @@ export function ChatPanel({
             />
           )}
 
-          {sessionId && <LimitResumeRow sessionId={sessionId} />}
-          {sessionId && chatSlot === 'primary' && (
-            <SnoozeComposerLine
-              sessionId={sessionId}
-              title={activeSession?.title ?? 'Untitled chat'}
-              machineId={activeSession?.machineId ?? 'local'}
-            />
-          )}
           {composer}
         </>
       )}
