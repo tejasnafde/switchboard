@@ -57,6 +57,7 @@
   --chip-tint-chat: #a371f7;
   --chip-tint-you: #8b949e;
   --chip-tint-review: #3fb9a0;
+  --chip-tint-paste: #8b949e;
   --chip-tint-skill: var(--success);
   --chip-remove-opacity: 0.55;
 }
@@ -108,6 +109,7 @@
   --chip-tint-chat: #8250df;
   --chip-tint-you: #57606a;
   --chip-tint-review: #1a7f6b;
+  --chip-tint-paste: #57606a;
   --chip-tint-skill: var(--success);
   --chip-remove-opacity: 0.75;
 }
@@ -159,6 +161,7 @@
   --chip-tint-chat: #a371f7;
   --chip-tint-you: #8b949e;
   --chip-tint-review: #3fb9a0;
+  --chip-tint-paste: #8b949e;
   --chip-tint-skill: var(--success);
   --chip-remove-opacity: 0.65;
 }
@@ -3037,10 +3040,10 @@ html, body, #root {
 /* ─── Message action bar (Copy/Forward below each bubble) ──────── */
 
 .message-bubble-row:hover .message-actions,
-/* Also keep the bar visible when a popover (Forward menu's floating
-   surface) is open inside the action bar, so the popover doesn't vanish
-   the moment the user's cursor crosses the bubble row boundary. */
-.message-actions:has(.sb-floating-surface),
+/* Also keep the bar visible while the Forward menu is open (its button
+   carries data-state="open"), so the button the popover points at does not
+   fade out when the cursor leaves the bubble row. */
+.message-actions:has([data-state='open']),
 .message-actions:focus-within {
   opacity: 1 !important;
 }
@@ -3421,6 +3424,18 @@ mark.sb-search-mark.active {
 @media (prefers-reduced-motion: reduce) {
   @keyframes sb-spin { to { transform: rotate(0deg); } }
   @keyframes sb-pulse { 0%,100% { opacity: 0.7; } 50% { opacity: 0.7; } }
+}
+
+/* Composer toolbar: the live indicator's dot (ComposerWorkingIndicator). */
+@keyframes sb-breathe {
+  0%, 100% { opacity: 0.45; }
+  50%      { opacity: 1; }
+}
+.sb-working-dot {
+  animation: sb-breathe 2.4s ease-in-out infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .sb-working-dot { animation: none; }
 }
 
 /* ── Machine layer (sidebar: machines wrap the workspace tree) ───────── */

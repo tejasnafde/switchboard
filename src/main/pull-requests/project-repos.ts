@@ -72,7 +72,10 @@ export type RepoDir =
  * /tmp) of a repository whose main checkout is inside it. Every path is
  * resolved with realpath first, so neither `..` nor a symlink can point
  * outside the folder, and a worktree outside counts only when its main
- * checkout lists it in `git worktree list`.
+ * checkout lists it in `git worktree list`. When the project folder is itself
+ * a linked worktree or a folder inside a checkout, that repository's main
+ * checkout and every worktree it lists count too (`mainRelPath` '.'); a
+ * separate clone of the same remote never does.
  */
 export async function resolveRepoDir(
   projectPath: string,
@@ -95,7 +98,11 @@ export async function resolveRepoDir(
   }
   const inside = isWithinFolder(root, dir)
   const main = await mainCheckoutOf(dir, deps)
-  if (!inside && !(main && isWithinFolder(root, main))) {
+  const mainInside = !!main && isWithinFolder(root, main)
+  // A project that is a linked worktree, or a folder inside a checkout, shares
+  // its repository with the main checkout and the worktrees it lists.
+  const sameRepo = !!main && !mainInside && main === (await mainCheckoutOf(root, deps))
+  if (!inside && !mainInside && !sameRepo) {
     return {
       ok: false,
       message:
@@ -122,7 +129,7 @@ export async function resolveRepoDir(
     ok: true,
     dir,
     relPath,
-    mainRelPath: main && isWithinFolder(root, main) ? relativeLabel(root, main) : relPath,
+    mainRelPath: sameRepo ? '.' : main && mainInside ? relativeLabel(root, main) : relPath,
   }
 }
 

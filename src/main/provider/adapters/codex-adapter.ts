@@ -10,7 +10,7 @@ import { codexErrorLimit, mergeTurnLimit, type TurnLimit } from '@shared/limit-r
 import { AGENT_DIGEST_PROMPT_RULE } from '@shared/agent-digest'
 import { withVisibleHistory, type VisibleHistoryState } from '../visible-history'
 import { takeTurnDuration } from '../turn-duration'
-import { spawn, spawnSync, type ChildProcessWithoutNullStreams } from 'child_process'
+import { spawn, type ChildProcessWithoutNullStreams } from 'child_process'
 import { inferModelTier, type ModelOption, type ReasoningEffort } from '@shared/models'
 import { codexWireEffort, parseEffortLevels } from '@shared/effort'
 import { isReasoningEffort } from '@shared/provider-option-memory'
@@ -31,7 +31,8 @@ import { readCodexPermissionRequest } from '@shared/codex-permission-request'
 import { parseCodexTodoItems, parseCodexTodoMarkdown } from './codex-todo'
 import { markAgentSpawnEnv } from '../agent-spawn-env'
 import { applyEnvOverlay } from '../env-overlay'
-import { createExecutableCache, executableIdentity, managedPath, preferManagedExecutable } from '../managed-bin'
+import { createExecutableCache, executableIdentity, preferManagedExecutable, withManagedPath } from '../managed-bin'
+import { crossLaunch, lookupOnPath } from '../platform-exec'
 import { commitCatalog, reconcileSelectedModel, shouldRefreshCatalog, type CatalogCache } from '../model-catalog'
 import { applyCodexHome, canonicalCodexHome } from '../codex-home'
 import { peekShellEnv } from '../../shell-env'
@@ -606,14 +607,7 @@ export function findCodexPath(): string | null {
   })
   if (found) return found.path
 
-  const whichOut = spawnSync('which', ['codex'], {
-    env: buildCodexCliEnv(),
-    timeout: 5000,
-    encoding: 'utf-8',
-  })
-  if (whichOut.error || whichOut.status !== 0) return null
-  const resolved = whichOut.stdout.trim().split('\n')[0]
-  return resolved || null
+  return lookupOnPath('codex', buildCodexCliEnv())
 }
 
 /**
@@ -626,7 +620,7 @@ export function buildCodexCliEnv(): Record<string, string> {
   const raw = { ...process.env }
   delete raw.ELECTRON_RUN_AS_NODE
   const home = raw.HOME || ''
-  raw.PATH = managedPath(raw, [...codexFallbackDirs(home), ...loginShellPathDirs()])
+  withManagedPath(raw, [...codexFallbackDirs(home), ...loginShellPathDirs()])
   const env: Record<string, string> = {}
   for (const [k, v] of Object.entries(raw)) {
     if (v !== undefined) env[k] = v
@@ -656,7 +650,7 @@ export function buildCodexCliEnv(): Record<string, string> {
 function loginShellPathDirs(): string[] {
   const shellPath = peekShellEnv()?.PATH
   if (!shellPath) return []
-  return shellPath.split(':').filter(Boolean)
+  return shellPath.split(process.platform === 'win32' ? ';' : ':').filter(Boolean)
 }
 
 /**
@@ -757,11 +751,13 @@ export class CodexAdapter implements ProviderAdapter {
       ...(opts.switchboardMcp ? codexSwitchboardMcpArgs(opts.switchboardMcp) : []),
       ...codexSecretsDirArgs(opts.resolvedEnv?.[SECRETS_DIR_ENV]),
     ]
-    const child = spawn(executable.path, appServerArgs, {
-      cwd: opts.cwd,
-      stdio: ['pipe', 'pipe', 'pipe'],
-      env: codexEnv,
-    })
+    const child = spawn(
+      ...crossLaunch(executable.path, appServerArgs, {
+        cwd: opts.cwd,
+        stdio: ['pipe', 'pipe', 'pipe'] as const,
+        env: codexEnv,
+      }),
+    )
 
     active.child = child
 

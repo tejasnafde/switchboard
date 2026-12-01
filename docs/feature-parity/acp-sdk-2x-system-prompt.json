@@ -1,0 +1,64 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "acp-sdk-2x-system-prompt",
+  "summary": "Upgrade @agentclientprotocol/sdk from 1.8 to 2.12, the client library behind the OpenCode adapter, the generic ACP adapter (Gemini CLI, Mistral Vibe, Cline, Copilot, local commands), the ACP model catalog probe and the OpenCode native fork. 2.x removed ClientSideConnection, so all three connect through one wrapper over the SDK's client app (acp/connection.ts). The wire stays ACP v1: the agents answer v1, and the SDK's v2 entry is a draft. New: when an agent advertises sessionCapabilities.systemPrompt, session/new and session/resume carry the chat's Switchboard agent guide in append mode. The guide is one function (switchboardAgentGuide in mcp/agent-guide.ts) that the Switchboard MCP server also uses for its instructions. Override is never sent. Agents that do not advertise the capability get the same requests as before.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/adapters/acp/connection.ts",
+        "src/main/provider/adapters/acp/acp-adapter.ts",
+        "src/main/provider/adapters/acp/acp-catalog.ts",
+        "src/main/mcp/agent-guide.ts",
+        "src/main/mcp/switchboard-mcp-server.ts",
+        "tests/unit/acp-generic-adapter.test.ts",
+        "tests/unit/switchboard-mcp-integration.test.ts",
+        "src/main/provider/adapters/claude-adapter.ts",
+        "tests/unit/claude-adapter-switchboard-mcp.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The Expo app does not depend on the ACP SDK and does not start agents. It reaches ACP chats only through the backend's provider events, which this change does not alter."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "The native Android app does not depend on the ACP SDK and does not start agents. It reaches ACP chats only through the backend's provider events, which this change does not alter."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/adapters/acp/acp-adapter.ts",
+        "src/main/conversations/native-fork-runners.ts",
+        "src/main/provider/AGENTS.md"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No schema or stored-data change. ACP session ids and resume segments are stored as before. The system prompt is sent per session start and is not stored."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "package.json",
+        "CHANGELOG.md"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "npm run typecheck",
+      "npm test",
+      "npx vitest run tests/unit/acp-generic-adapter.test.ts tests/unit/native-fork-runners.test.ts tests/unit/opencode-acp-resume.test.ts tests/unit/opencode-acp-switchboard-mcp.test.ts tests/unit/opencode-acp-v2-config.test.ts tests/unit/acp-catalog-probe.test.ts tests/unit/switchboard-mcp-integration.test.ts"
+    ],
+    "hardware": [
+      "Live, macOS arm64, OpenCode 1.18.33, initialize only (no session, no usage): offered protocol version 2, it answered 1; through the 2.12 SDK client app it answered protocolVersion 1 with sessionCapabilities close, fork, list and resume, and no systemPrompt."
+    ],
+    "notExercised": [
+      "No agent on this Mac advertises systemPrompt, so the append path ran only against the in-process fake agent over the real SDK and ndjson framing.",
+      "Gemini CLI, Mistral Vibe, Cline and Copilot are not installed here and were not probed.",
+      "No desktop app session, turn, model change or native fork ran live on the new SDK."
+    ]
+  }
+}

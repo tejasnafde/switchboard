@@ -454,7 +454,18 @@ describe('link duration', () => {
     expect(book.checkSend('hub', 'long', T0 + 4 * HOUR - 1)).toEqual({ linked: true, ok: true })
     const refused = book.checkSend('hub', 'long', T0 + 4 * HOUR)
     expect(refused).toMatchObject({ ok: false, reason: 'link-expired' })
-    expect(refused.linked && !refused.ok && refused.message).toMatch(/^This link's time \(4 hours\) is up\./)
+    expect(refused.linked && !refused.ok && refused.message).toMatch(
+      /^This link's time \(4 hours\) is up, and Switchboard already holds 3 messages for it\. The user can extend the link/,
+    )
+  })
+
+  it('tells when a user link runs out of time, and nothing for a lineage edge', () => {
+    const book = new PeerLinkBook()
+    book.link('hub', 'w', 'user', T0, 20, 2 * HOUR)
+    expect(book.expiresAtOf('w', 'hub')).toBe(T0 + 2 * HOUR)
+    expect(book.expiresAtOf('hub', 'nobody')).toBeNull()
+    book.syncLineage([['p', 'c']], T0)
+    expect(book.expiresAtOf('p', 'c')).toBeNull()
   })
 
   it("restarts the edge's own window on Extend", () => {

@@ -33,17 +33,21 @@ import {
   addProject,
   archiveConversation,
   createConversation,
+  insertHubChild,
   listBridgeProjectPolicies,
   removeProject,
   saveBridgeProjectPolicy,
   updateConversationTitle,
+  updateHubChild,
 } from '../../src/main/db/database'
 import { secretRedactor } from '../../src/main/secrets/secret-redactor'
 import {
   BridgeReadService,
   READ_CHAT_BUDGET_BYTES,
+  parseListProjectsArgs,
   plainSnippet,
   type BridgeLiveState,
+  type BridgeProjectRow,
 } from '../../src/main/bridge/read-service'
 import { jsonBytes } from '../../src/main/bridge/read-budget'
 import {
@@ -113,7 +117,7 @@ describe('the allowlist', () => {
     expect(listBridgeProjectSetup(MACHINE).every((p) => !p.allowed)).toBe(true)
     expect(ok(service.listProjects()).projects).toEqual([])
     setBridgeProjectAllowed(ALLOWED, true, MACHINE)
-    const [project] = ok(service.listProjects()).projects
+    const [project] = ok(service.listProjects({ detail: true })).projects
     expect(project).toMatchObject({
       project_id: bridgeProjectId(MACHINE, realpathSync.native(ALLOWED)),
       label: 'Raves site',
@@ -160,13 +164,19 @@ describe('the allowlist', () => {
     expect(listBridgeProjectSetup(MACHINE).find((p) => p.projectId === id)?.maximumMode).toBe('auto')
     setBridgeProjectMaximumMode(id, 'full-access')
     expect(listBridgeProjectSetup(MACHINE).find((p) => p.projectId === id)?.maximumMode).toBe('full-access')
-    expect(ok(service.listProjects()).projects[0]).toMatchObject({ maximum_mode: 'full-access', default_mode: 'auto' })
+    expect(ok(service.listProjects({ detail: true })).projects[0]).toMatchObject({
+      maximum_mode: 'full-access',
+      default_mode: 'auto',
+    })
   })
 
   it('lowers a default mode that a narrower cap would leave above it', () => {
     const id = bridgeProjectId(MACHINE, realpathSync.native(ALLOWED))
     setBridgeProjectMaximumMode(id, 'plan')
-    expect(ok(service.listProjects()).projects[0]).toMatchObject({ maximum_mode: 'plan', default_mode: 'plan' })
+    expect(ok(service.listProjects({ detail: true })).projects[0]).toMatchObject({
+      maximum_mode: 'plan',
+      default_mode: 'plan',
+    })
   })
 
   it('shows no mode for a project that is not allowed, and keeps auto on an older policy', () => {
@@ -426,7 +436,7 @@ describe('read_chat', () => {
     }
     setBridgeProjectAllowed(ALLOWED, false, MACHINE)
     setBridgeProjectAllowed(ALLOWED, true, MACHINE)
-    const policy = ok(service.listProjects()).projects[0]
+    const policy = ok(service.listProjects({ detail: true })).projects[0] as BridgeProjectRow
     saveBridgeProjectPolicy({ ...policy, canonical_local_root: realpathSync.native(ALLOWED) })
     const r = await service.readChat({ chat: 't1', since: next.cursor })
     expect(r.ok ? 'ok' : r.error.code).toBe('cursor_expired')
@@ -517,8 +527,17 @@ describe('read_chat', () => {
 })
 
 describe('list_agents', () => {
+  const EMPTY = { used_percent: null, resets_at: null }
+  // The catalog each account last reported; null is the agent's default account.
+  const catalogs: Record<string, string[]> = {}
+  function modelsOf(agent: string, accountId: string | null) {
+    const ids = catalogs[accountId ?? `${agent}-default`] ?? ['shipped-model']
+    return ids.map((id) => ({ id, label: id.toUpperCase() }))
+  }
+
   function agentsService(): BridgeReadService {
     return new BridgeReadService({
+      models: modelsOf,
       live: { status: () => null, busy: () => false, pending: () => [] },
       machineId: () => MACHINE,
       agentAvailable: async (agent) => agent === 'claude-code',
@@ -560,6 +579,86 @@ describe('list_agents', () => {
     expect(agent.accounts.map((a) => a.account_id)).toEqual(['claude-code-work', 'claude-code-home'])
     // The work account is over 90 percent for five hours, so the home one wins.
     expect(agent.would_pick).toBe('claude-code-home')
+  })
+
+  it('lists each account with its own models and the agent with their union, default account first', async () => {
+    allowAgents(['claude-code'])
+    catalogs['claude-code-default'] = ['luna', 'old']
+    catalogs['claude-code-work'] = ['luna', 'old']
+    catalogs['claude-code-home'] = ['sol', 'luna', 'terra']
+    try {
+      const [agent] = ok(await agentsService().listAgents()).agents
+      expect(agent.accounts.map((a) => [a.account_id, a.models?.map((m) => m.id)])).toEqual([
+        ['claude-code-work', ['luna', 'old']],
+        ['claude-code-home', ['sol', 'luna', 'terra']],
+      ])
+      expect(agent.models).toEqual([
+        { id: 'luna', name: 'LUNA' },
+        { id: 'old', name: 'OLD' },
+        { id: 'sol', name: 'SOL' },
+        { id: 'terra', name: 'TERRA' },
+      ])
+    } finally {
+      for (const k of Object.keys(catalogs)) delete catalogs[k]
+    }
+  })
+
+  it('puts the default account first in the union and ignores a default that is not listed', async () => {
+    allowAgents(['claude-code'])
+    catalogs['claude-code-default'] = ['luna', 'old']
+    catalogs['claude-code-work'] = ['sol']
+    catalogs['claude-code-home'] = ['terra']
+    const svc = new BridgeReadService({
+      models: modelsOf,
+      live: { status: () => null, busy: () => false, pending: () => [] },
+      machineId: () => MACHINE,
+      agentAvailable: async () => true,
+      accounts: async () => [
+        { account_id: 'claude-code-work', name: 'Work', usage: 'not_applicable', session: EMPTY, weekly: EMPTY },
+        { account_id: 'claude-code-default', name: 'Claude', usage: 'not_applicable', session: EMPTY, weekly: EMPTY },
+      ],
+    })
+    try {
+      const [agent] = ok(await svc.listAgents()).agents
+      expect(agent.models.map((m) => m.id)).toEqual(['luna', 'old', 'sol'])
+      catalogs['claude-code-default'] = ['gone']
+      const withoutDefault = new BridgeReadService({
+        models: modelsOf,
+        live: { status: () => null, busy: () => false, pending: () => [] },
+        machineId: () => MACHINE,
+        agentAvailable: async () => true,
+        accounts: async () => [
+          { account_id: 'claude-code-home', name: 'Home', usage: 'not_applicable', session: EMPTY, weekly: EMPTY },
+        ],
+      })
+      expect(ok(await withoutDefault.listAgents()).agents[0].models.map((m) => m.id)).toEqual(['terra'])
+    } finally {
+      for (const k of Object.keys(catalogs)) delete catalogs[k]
+    }
+  })
+
+  it('answers the default account list when the agent has no account rows', async () => {
+    allowAgents(['claude-code'])
+    catalogs['claude-code-default'] = ['luna']
+    const svc = new BridgeReadService({
+      models: modelsOf,
+      live: { status: () => null, busy: () => false, pending: () => [] },
+      machineId: () => MACHINE,
+      agentAvailable: async () => true,
+      accounts: async () => [],
+    })
+    try {
+      expect(ok(await svc.listAgents()).agents[0].models).toEqual([{ id: 'luna', name: 'LUNA' }])
+    } finally {
+      for (const k of Object.keys(catalogs)) delete catalogs[k]
+    }
+  })
+
+  it('keeps the agent-level models when every account answers the same list', async () => {
+    allowAgents(['claude-code'])
+    const [agent] = ok(await agentsService().listAgents()).agents
+    expect(agent.models).toEqual([{ id: 'shipped-model', name: 'SHIPPED-MODEL' }])
+    expect(agent.accounts.every((a) => a.models?.length === 1)).toBe(true)
   })
 
   it('reports an agent that cannot start here, and carries no local path', async () => {
@@ -766,5 +865,88 @@ describe("read_chat's size budget", () => {
     ])
     expect(snap.omitted.pending).toBe(4)
     expect(snap.truncated).toBe(true)
+  })
+})
+
+describe('list_projects, compact', () => {
+  const many = () => {
+    for (const name of ['Api server', 'Web app', 'Api docs']) {
+      const dir = join(ROOT, name.replace(' ', '-').toLowerCase())
+      mkdirSync(dir, { recursive: true })
+      addProject(dir, name)
+      setBridgeProjectAllowed(dir, true, MACHINE)
+    }
+  }
+
+  it('answers id, label, agents and mode cap per project, and the machine once', () => {
+    const list = ok(service.listProjects())
+    expect(list).toMatchObject({ machine_id: MACHINE, online: true, stale: false, total: 1 })
+    expect(list.last_contact_at).toBe(list.observed_at)
+    expect(list.projects).toEqual([
+      {
+        project_id: bridgeProjectId(MACHINE, realpathSync.native(ALLOWED)),
+        label: 'Raves site',
+        agents: expect.any(Array),
+        maximum_mode: 'auto',
+      },
+    ])
+  })
+
+  it('keeps the full rows, machine fields included, behind detail', () => {
+    const [row] = ok(service.listProjects({ detail: true })).projects
+    expect(row).toMatchObject({ machine_id: MACHINE, online: true, default_mode: 'auto', actions: expect.any(Object) })
+  })
+
+  it('filters by label or id, and caps the list with total counting every match', () => {
+    many()
+    expect(
+      ok(service.listProjects({ query: 'api' }))
+        .projects.map((p) => p.label)
+        .sort(),
+    ).toEqual(['Api docs', 'Api server'])
+    expect(ok(service.listProjects({ query: 'APP' })).projects.map((p) => p.label)).toEqual(['Web app'])
+    const id = bridgeProjectId(MACHINE, realpathSync.native(ALLOWED))
+    expect(ok(service.listProjects({ query: id })).projects.map((p) => p.label)).toEqual(['Raves site'])
+    const capped = ok(service.listProjects({ limit: 2 }))
+    expect(capped.projects).toHaveLength(2)
+    expect(capped.total).toBe(4)
+  })
+
+  it('checks the arguments', () => {
+    expect(parseListProjectsArgs({})).toEqual({ ok: true, value: { limit: 20, detail: false } })
+    expect(parseListProjectsArgs({ query: ' web ', limit: 3, detail: true })).toEqual({
+      ok: true,
+      value: { query: ' web ', limit: 3, detail: true },
+    })
+    expect(parseListProjectsArgs({ query: 3 })).toMatchObject({ ok: false })
+    expect(parseListProjectsArgs({ detail: 'yes' })).toMatchObject({ ok: false })
+    expect(parseListProjectsArgs({ limit: 'x' })).toMatchObject({ ok: false })
+  })
+})
+
+describe('hub_child on chat rows', () => {
+  it('names the parent of an open hub child in recent and search rows, and null otherwise', () => {
+    chat('t-parent', ALLOWED, 'Hub parent')
+    chat('t-child', ALLOWED, 'Hub child task')
+    insertHubChild({
+      childId: 't-child',
+      parentId: 't-parent',
+      batchId: 'b0',
+      ordinal: 0,
+      title: 'Hub child task',
+      brief: 'b',
+      location: 'worktree',
+      grantedMode: 'auto',
+      depsMode: 'clone',
+    })
+    updateHubChild('t-child', { phase: 'open' })
+    const recent = ok(service.listRecentChats({ limit: 20 })).chats
+    const parentRef = { machine_id: MACHINE, chat_id: 't-parent' }
+    expect(recent.find((c) => c.chat.chat_id === 't-child')?.hub_child).toEqual({ parent: parentRef })
+    expect(recent.find((c) => c.chat.chat_id === 't-parent')?.hub_child).toBeNull()
+    const found = ok(service.searchChats({ query: 'hub child', limit: 20 })).chats
+    expect(found.find((c) => c.chat.chat_id === 't-child')?.hub_child).toEqual({ parent: parentRef })
+    updateHubChild('t-child', { phase: 'settled' })
+    expect(ok(service.listRecentChats({ limit: 20 })).chats.every((c) => c.hub_child === null)).toBe(true)
   })
 })

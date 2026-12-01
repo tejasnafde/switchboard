@@ -80,6 +80,7 @@ describe('visual regression harness safety', () => {
         'reviews-files',
         'approval',
         'composer-running',
+        'composer-status-long',
         'queued-message',
         'chat-narrow',
         'host-write-narrow',

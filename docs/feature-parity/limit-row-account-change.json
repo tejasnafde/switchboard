@@ -9,7 +9,7 @@
       "evidence": [
         "src/main/provider/limit-resume.ts",
         "src/main/provider/provider-registry.ts",
-        "src/renderer/components/chat/LimitResumeRow.tsx",
+        "src/renderer/components/chat/use-limit-resume-state.ts",
         "tests/unit/limit-resumer.test.ts",
         "tests/unit/provider-registry-limit-resume.test.ts"
       ]

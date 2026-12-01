@@ -5,6 +5,7 @@ import { ensureFullHistory, holdFullHistory } from '../../services/history-loade
 import type { ChatSlot } from '../../services/chat-workspace'
 import { matchesShortcut } from '@shared/shortcuts'
 import { textMatchesSearch } from '@shared/message-search'
+import { stripDigest } from '@shared/agent-digest'
 
 interface ChatSearchOptions {
   messages: ChatMessage[]
@@ -68,7 +69,10 @@ export function useChatSearch({ messages, sessionId, sessionIdOverride, chatSlot
     // Search the user-visible text content. Tool calls / images aren't
     // included; the global ⌘⇧F covers FTS over the full DB.
     return messages
-      .filter((m) => typeof m.content === 'string' && textMatchesSearch(m.content, searchQuery))
+      .filter(
+        (m) =>
+          typeof m.content === 'string' && textMatchesSearch(stripDigest(m.content, { streaming: false }), searchQuery),
+      )
       .map((m) => m.id)
   }, [searchQuery, messages])
 

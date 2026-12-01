@@ -13,7 +13,7 @@ describe('filterSshHosts', () => {
     expect(filterSshHosts(hosts, '   ')).toHaveLength(3)
   })
   it('matches on alias', () => {
-    expect(filterSshHosts(hosts, 'ssg').map((h) => h.alias)).toEqual(['demo-vm-2'])
+    expect(filterSshHosts(hosts, 'demo').map((h) => h.alias)).toEqual(['demo-vm-2'])
   })
   it('matches on hostName and user, case-insensitively', () => {
     expect(filterSshHosts(hosts, '10.0.0').map((h) => h.alias)).toEqual(['prod-db'])

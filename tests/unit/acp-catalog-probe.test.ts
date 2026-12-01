@@ -11,9 +11,9 @@ const spawn = vi.fn()
 const newSession = vi.fn()
 
 vi.mock('cross-spawn', () => ({ default: (...args: unknown[]) => spawn(...args) }))
-vi.mock('@agentclientprotocol/sdk', () => ({
-  ndJsonStream: () => ({}),
-  ClientSideConnection: class {
+vi.mock('../../src/main/provider/adapters/acp/connection', () => ({
+  ACP_PROTOCOL_VERSION: 1,
+  AcpConnection: class {
     initialize = () => Promise.resolve({ protocolVersion: 1 })
     newSession = (...args: unknown[]) => newSession(...args)
   },

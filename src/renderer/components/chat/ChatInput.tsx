@@ -17,13 +17,18 @@ import { coversFor, reconcileSelectedModel } from '@shared/model-reconcile'
 import { followUpDelivery, sendAction, waitsForIdle, type TurnDelivery } from '@shared/turn-delivery'
 import { followOffNotice, followSuggestionView, type FollowSuggestionMode } from '@shared/follow-suggestions'
 import { useFollowUpDefault } from '../../services/effective-settings'
-import { ArrowUpIcon, CloseIcon, PaperclipIcon, StopSquareIcon } from './chat-icons'
+import { ArrowUpIcon, CloseIcon, PaperclipIcon } from './chat-icons'
 import {
   attachmentLabel,
   LARGE_PASTE_BYTES,
+  ONLY_ON_THIS_MAC,
   sortAttachments,
+  UPLOAD_FAILED,
   type AttachmentRefusal,
 } from '../../services/attachment-intake'
+import { AttachmentRefusalTile } from './AttachmentRefusalTile'
+import { ComposerStatusBand, LinesIcon } from './ComposerStatusBand'
+import { longMessageState, typedText } from '../../services/composer-status'
 import { attachmentPromptLine, nextPastedTextName, type AttachmentKind } from '@shared/attachments'
 import { PillChipVisual } from './lexical/PillChipVisual'
 import { useChatDropZone } from './useChatDropZone'
@@ -66,6 +71,8 @@ import { pinLinkTarget } from './link-command'
 import { fuzzyScore } from '../../services/fuzzy-score'
 import { AtMentionMenu } from './AtMentionMenu'
 import { ComposerFooter } from './ComposerFooter'
+import { ComposerWorkingIndicator, type ComposerActivity } from './ComposerWorkingIndicator'
+import { QueuedFollowUps } from './QueuedFollowUps'
 import {
   droppedFolders,
   RICH_TEXTAREA_MIN_HEIGHT,
@@ -73,6 +80,7 @@ import {
   type RichChatTextareaHandle,
 } from './lexical/RichChatTextarea'
 import { serializeBodyWithPills } from '../../services/chat-input-body'
+import { pasteLabel, shouldCollapsePaste } from '../../services/paste-collapse'
 import {
   desktopComposerRecoveryAction,
   desktopComposerFingerprint,
@@ -155,8 +163,13 @@ interface ChatInputProps {
   onReasoningEffortChange?: (effort: ReasoningEffort) => void
   /** True when the agent is currently generating a response */
   isRunning?: boolean
-  /** Called when the user clicks the interrupt button while a turn is in progress */
+  /** Stops the running turn: the toolbar's Stop button and `/stop`. */
   onInterrupt?: () => void
+  /**
+   * What the toolbar's live indicator says: a running turn (with its timer
+   * and Stop), a send in flight, or a draft chat being created. None hides it.
+   */
+  activity?: ComposerActivity | null
   /** Clear all messages in the current session (for /clear slash command) */
   onClearMessages?: () => void
   /** Archive the current conversation (for /archive slash command) */
@@ -167,6 +180,29 @@ interface ChatInputProps {
   onMergeBack?: () => void
   /** Rendered first in the footer bar (the landing screen's project chip). */
   leadingControl?: ReactNode
+  /**
+   * The chat-level status band (offline, usage limit, snoozed) that won
+   * `composerStatusKind`. It outranks the composer's own Long message band.
+   */
+  statusBand?: ReactNode
+}
+
+/** A refused file shown as a tile until it is removed, retried, sent past or the chat changes. */
+type RefusalTile = AttachmentRefusal & { id: string; retrying?: boolean }
+
+let refusalSeq = 0
+function refusalTiles(refused: AttachmentRefusal[]): RefusalTile[] {
+  return refused.map((r) => ({ ...r, id: `refusal_${++refusalSeq}` }))
+}
+
+/** A Pasted text chip for `text`; the composer's paste path and Make it a chip share it. */
+function newPastePill(text: string) {
+  return {
+    id: `paste_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`,
+    kind: 'terminal' as const,
+    label: pasteLabel(text),
+    content: text,
+  }
 }
 
 /** The text-link buttons in the drift chip and its "off" line. */
@@ -213,7 +249,7 @@ function copyImageToClipboard(url: string): void {
   }
 }
 
-// Attach/Stop/Send sit inside the input box at its bottom-right, inset so they are
+// Attach/Send sit inside the input box at its bottom-right, inset so they are
 // centred on a one-line draft and stay pinned to the corner as it grows.
 // The size is Button's `icon-round` (size-7), which is rem-based.
 const COMPOSER_ACTION_SIZE = '1.75rem'
@@ -221,11 +257,10 @@ const COMPOSER_ACTION_INSET = `calc((${RICH_TEXTAREA_MIN_HEIGHT}px - ${COMPOSER_
 const COMPOSER_ACTION_GAP = 6
 const COMPOSER_TEXT_GAP = 8
 
-function composerActionsInset(showStop: boolean): string {
-  const buttons = showStop ? 3 : 2
-  const gaps = (buttons - 1) * COMPOSER_ACTION_GAP + COMPOSER_TEXT_GAP
-  return `calc(${COMPOSER_ACTION_INSET} + ${buttons} * ${COMPOSER_ACTION_SIZE} + ${gaps}px)`
-}
+const COMPOSER_ACTIONS_INSET = `calc(${COMPOSER_ACTION_INSET} + 2 * ${COMPOSER_ACTION_SIZE} + ${COMPOSER_ACTION_GAP + COMPOSER_TEXT_GAP}px)`
+/** Room for the "48.2k" counter left of Attach (up to "999k" at 11px, its margin and the gap). */
+const COMPOSER_COUNTER_WIDTH = 40
+const COMPOSER_ACTIONS_COUNTER_INSET = `calc(${COMPOSER_ACTIONS_INSET} + ${COMPOSER_COUNTER_WIDTH}px)`
 
 // Module-level constant - referential equality across renders so the
 // `pills` selector doesn't fabricate a new array when a session has
@@ -255,11 +290,13 @@ export function ChatInput({
   onReasoningEffortChange,
   isRunning = false,
   onInterrupt,
+  activity = null,
   onClearMessages,
   onArchive,
   onShowSlashHelp,
   onMergeBack,
   leadingControl,
+  statusBand = null,
 }: ChatInputProps) {
   useRenderCount('ChatInput')
   // Static fallback list - used until a dynamic fetch returns (OpenCode
@@ -477,7 +514,7 @@ export function ChatInput({
   // Live caret offset into `value`. Updated on every editor change so we
   // can re-detect slash triggers without dipping into the editor.
   const [caret, setCaret] = useState<number | null>(null)
-  const [refusals, setRefusals] = useState<AttachmentRefusal[]>([])
+  const [refusals, setRefusals] = useState<RefusalTile[]>([])
   /** Attachments still being copied or converted (HEIC); Send waits for them so none is left behind. */
   const [savingCount, setSavingCount] = useState(0)
   /** The last large paste folded into a file, until it is sent, removed or kept inline. */
@@ -685,7 +722,6 @@ export function ChatInput({
     : 'send'
   const composerErrorColor = recovery?.ambiguous ? 'var(--warning)' : 'var(--error)'
   const followUpDefault = useFollowUpDefault(sessionId)
-  const showStop = isRunning && !!onInterrupt
   const sendButton = isSubmitting
     ? { label: 'Sending', tooltip: 'Sending…' }
     : recoveryAction === 'retry-safe'
@@ -700,7 +736,6 @@ export function ChatInput({
   const bannerError = sendError ?? (canRestore && !recovery?.dismissed ? (recovery?.error ?? null) : null)
   const dismissBanner = useCallback(() => {
     setSendError(null)
-    setRefusals([])
     if (sessionId && recoveriesRef.current[sessionId]) {
       updateRecoveries((current) => ({ ...current, [sessionId]: { ...current[sessionId], dismissed: true } }))
     }
@@ -854,6 +889,26 @@ export function ChatInput({
     [],
   )
 
+  /** Copy one file under the app's attachments folder and attach it; false when the save failed. */
+  const saveFile = useCallback(
+    async (target: string, file: File): Promise<boolean> => {
+      try {
+        const sourcePath = window.api.app.pathForFile(file)
+        const saved = await window.api.app.saveAttachment(
+          sourcePath
+            ? { name: file.name, sourcePath }
+            : { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) },
+        )
+        attach(target, 'file', file.name, saved.path, attachmentLabel(file.name, { pages: saved.pages }))
+        return true
+      } catch (err) {
+        log.warn('attachment not saved', err)
+        return false
+      }
+    },
+    [attach],
+  )
+
   // Images go inline as before. Any other file is copied under the app's
   // attachments folder and sent as its path; a folder is sent as its own path.
   // Both need this Mac's disk, so a chat on a remote machine takes images only.
@@ -880,40 +935,60 @@ export function ChatInput({
       } finally {
         setSavingCount((n) => n - 1)
       }
+      const show = () => {
+        if (sessionIdRef.current === target && refused.length > 0)
+          setRefusals((current) => [...current, ...refusalTiles(refused)])
+      }
       if (onRemoteMachine(target)) {
         for (const file of [...sorted.files, ...sorted.folders])
-          refused.push({ name: file.name, reason: 'Files can be attached only to chats on this Mac.' })
-        setRefusals(refused)
+          refused.push({ name: file.name, reason: ONLY_ON_THIS_MAC, file })
+        show()
         return
       }
       setSavingCount((n) => n + 1)
       try {
         for (const file of sorted.files) {
-          try {
-            const sourcePath = window.api.app.pathForFile(file)
-            const saved = await window.api.app.saveAttachment(
-              sourcePath
-                ? { name: file.name, sourcePath }
-                : { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) },
-            )
-            attach(target, 'file', file.name, saved.path, attachmentLabel(file.name, { pages: saved.pages }))
-          } catch (err) {
-            log.warn('attachment not saved', err)
-            refused.push({ name: file.name, reason: 'It could not be saved.' })
-          }
+          if (!(await saveFile(target, file)))
+            refused.push({ name: file.name, reason: UPLOAD_FAILED, file, retry: true })
         }
         for (const folder of sorted.folders) {
           const path = window.api.app.pathForFile(folder)
           const entries = path ? await window.api.app.folderEntryCount(path) : null
-          if (entries === null) refused.push({ name: folder.name, reason: 'The folder could not be read.' })
+          if (entries === null) refused.push({ name: folder.name, reason: 'Could not be read' })
           else attach(target, 'folder', folder.name, path, attachmentLabel(folder.name, { entries }))
         }
       } finally {
         setSavingCount((n) => n - 1)
       }
-      if (sessionIdRef.current === target) setRefusals(refused)
+      show()
     },
-    [sessionId, addImagesToSession, attach],
+    [sessionId, addImagesToSession, attach, saveFile],
+  )
+
+  const removeRefusal = useCallback((id: string) => {
+    setRefusals((current) => current.filter((r) => r.id !== id))
+  }, [])
+
+  // Retry re-runs the save of a tile whose save failed; the tile goes once it is attached.
+  const retryRefusal = useCallback(
+    async (id: string) => {
+      const tile = refusals.find((r) => r.id === id)
+      if (!sessionId || !tile?.file || tile.retrying) return
+      const target = sessionId
+      const patch = (retrying: boolean) =>
+        setRefusals((current) => current.map((r) => (r.id === id ? { ...r, retrying } : r)))
+      patch(true)
+      setSavingCount((n) => n + 1)
+      try {
+        const saved = await saveFile(target, tile.file)
+        if (sessionIdRef.current !== target) return
+        if (saved) removeRefusal(id)
+        else patch(false)
+      } finally {
+        setSavingCount((n) => n - 1)
+      }
+    },
+    [sessionId, refusals, saveFile, removeRefusal],
   )
 
   // A paste over LARGE_PASTE_BYTES becomes `pasted-text-N.txt`, so a long log
@@ -945,6 +1020,38 @@ export function ChatInput({
     },
     [sessionId, pills, attach],
   )
+
+  // A long paste that is not folded into a file (smaller, or a chat on a remote
+  // machine) becomes an inline "Pasted text" chip that sends the text as is.
+  // Undo right after expands it again; Cmd+Shift+V pastes it inline.
+  const handlePasteText = useCallback(
+    (text: string): boolean => {
+      if (foldLargePaste(text)) return true
+      if (!sessionId || !shouldCollapsePaste(text)) return false
+      const pill = newPastePill(text)
+      // No place for the chip: the default paste runs instead.
+      if (!richRef.current?.insertCollapsedPaste(pill, text)) return false
+      useDraftStore.getState().addPill(sessionId, pill)
+      insertedPillsRef.current.add(pill.id)
+      return true
+    },
+    [sessionId, foldLargePaste],
+  )
+
+  // Long message with no inline chips: the whole typed text becomes one Pasted text chip.
+  const longMessage = useMemo(() => longMessageState(value), [value])
+  const makeLongMessageChip = useCallback(() => {
+    if (!sessionId || !longMessageState(value)?.canChip) return
+    const text = typedText(value).trim()
+    if (!text) return
+    const pill = newPastePill(text)
+    // replaceRange leaves a caret, so the chip always has a place.
+    richRef.current?.replaceRange(0, value.length, '')
+    if (!richRef.current?.insertCollapsedPaste(pill, text)) return
+    useDraftStore.getState().addPill(sessionId, pill)
+    insertedPillsRef.current.add(pill.id)
+    richRef.current?.focus(true)
+  }, [sessionId, value])
 
   const keepPasteInline = useCallback(() => {
     if (!sessionId || !pasteNotice) return
@@ -1042,6 +1149,7 @@ export function ChatInput({
         : { text: value, pills: [...pills], images: [...images] }
       setValue('')
       setPasteNotice(null)
+      setRefusals([])
       insertedPillsRef.current.clear()
       submittingRef.current = true
       setIsSubmitting(true)
@@ -1666,7 +1774,25 @@ export function ChatInput({
       className="chat-composer shrink-0 border-t border-[var(--border)] bg-[var(--bg-secondary)] px-[12px] pt-[8px] pb-[10px]"
       data-runtime-mode={runtimeMode}
     >
-      {(bannerError || refusals.length > 0) && (
+      {statusBand ? (
+        <div className="-mx-[12px] -mt-[8px] mb-[8px]">{statusBand}</div>
+      ) : (
+        longMessage && (
+          <ComposerStatusBand
+            kind="long-message"
+            tone="warn"
+            icon={<LinesIcon />}
+            title="Long message"
+            detail={`${longMessage.chars.toLocaleString('en-US')} characters. It takes more of the context.`}
+            actions={
+              longMessage.canChip ? [{ label: 'Make it a chip', primary: true, onClick: makeLongMessageChip }] : []
+            }
+            className="-mx-[12px] -mt-[8px] mb-[8px]"
+          />
+        )
+      )}
+
+      {bannerError && (
         <div
           data-composer-send-error
           data-composer-recovery={recovery ? '' : undefined}
@@ -1677,13 +1803,7 @@ export function ChatInput({
           <button type="button" className={bannerDismissClass} aria-label="Dismiss" onClick={dismissBanner}>
             x
           </button>
-          {bannerError && <div className="pr-[18px]">{bannerError}</div>}
-          {refusals.map((refusal, i) => (
-            <div key={i} data-attachment-refusal className="flex gap-[6px] pr-[18px]">
-              <span className="shrink-0 text-[var(--text-primary)]">{refusal.name}</span>
-              <span>was not attached: {refusal.reason}</span>
-            </div>
-          ))}
+          <div className="pr-[18px]">{bannerError}</div>
           {canRestore && (
             <button type="button" className={recoveryActionClass} onClick={restoreRecovery}>
               Restore
@@ -1727,8 +1847,8 @@ export function ChatInput({
         </div>
       )}
 
-      {/* Attachments: image tiles, then file and folder chips */}
-      {(images.length > 0 || attachedPills.length > 0) && (
+      {/* Attachments: image tiles, file and folder chips, then the files that were not attached */}
+      {(images.length > 0 || attachedPills.length > 0 || refusals.length > 0) && (
         <div data-composer-attachments className="mb-[6px] flex flex-wrap items-center gap-[6px]">
           {images.map((img) => (
             <div
@@ -1759,6 +1879,17 @@ export function ChatInput({
               content={pill.content}
               selectable={false}
               onRemove={() => sessionId && removePill(sessionId, pill.id)}
+            />
+          ))}
+          {refusals.map((refusal) => (
+            <AttachmentRefusalTile
+              key={refusal.id}
+              name={refusal.name}
+              reason={refusal.reason}
+              file={refusal.file}
+              retrying={refusal.retrying}
+              onRetry={refusal.retry ? () => void retryRefusal(refusal.id) : undefined}
+              onRemove={() => removeRefusal(refusal.id)}
             />
           ))}
         </div>
@@ -1828,6 +1959,8 @@ export function ChatInput({
         </div>
       )}
 
+      {sessionId && <QueuedFollowUps sessionId={sessionId} provider={agentType} />}
+
       {/* Rich text input - Lexical-backed contenteditable that renders
           pill chips inline at the caret position. The host
           sees a plain string body with `[[pill:id]]` tokens; pillsById
@@ -1891,27 +2024,25 @@ export function ChatInput({
               void handleSend(followUpDelivery(followUpDefault, altKey))
             }}
             onPasteFiles={addAttachments}
-            onPasteText={foldLargePaste}
+            onPasteText={handlePasteText}
             pillsById={pillsById}
             placeholder={placeholder}
             disabled={disabled}
-            trailingInset={composerActionsInset(showStop)}
+            trailingInset={longMessage ? COMPOSER_ACTIONS_COUNTER_INSET : COMPOSER_ACTIONS_INSET}
           />
           <div
             data-composer-actions
             className="absolute flex"
             style={{ right: COMPOSER_ACTION_INSET, bottom: COMPOSER_ACTION_INSET, gap: COMPOSER_ACTION_GAP }}
           >
-            {showStop && (
-              <Button
-                variant="destructive-outline"
-                size="icon-round"
-                onClick={onInterrupt}
-                aria-label="Stop"
-                title="Stop the current turn (⌘⌫)"
+            {longMessage && (
+              <span
+                data-composer-char-count
+                title={`${longMessage.chars.toLocaleString('en-US')} characters`}
+                className="mr-[4px] self-center text-[11px] text-[var(--text-muted)] [font-variant-numeric:tabular-nums]"
               >
-                <StopSquareIcon />
-              </Button>
+                {longMessage.label}
+              </span>
             )}
             <Button
               variant="outline"
@@ -2039,6 +2170,15 @@ export function ChatInput({
           onCwdMissing: healOrphanedWorktree,
         }}
         mode={runtimeMode && onRuntimeModeChange ? { value: runtimeMode, onChange: onRuntimeModeChange } : null}
+        live={
+          activity && (
+            <ComposerWorkingIndicator
+              sessionId={sessionId ?? null}
+              activity={activity}
+              onStop={isRunning ? onInterrupt : undefined}
+            />
+          )
+        }
         // Context meter (24px), last so it sits centred under the Send
         // button. shrink-0: it must never be squeezed under the pane edge.
         meter={

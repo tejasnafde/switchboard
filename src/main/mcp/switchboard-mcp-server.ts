@@ -16,6 +16,7 @@ import { createServer, type Server, type Socket } from 'node:net'
 import { join } from 'node:path'
 import { createMainLogger } from '../logger'
 import { appVersion, userDataDir } from '../runtime'
+import { switchboardAgentGuide } from './agent-guide'
 import { McpSession, type McpTool } from './mcp-session'
 import { McpTokens } from './mcp-tokens'
 import { ensureStdioBridge, MCP_AGENT_PID_KEY, MCP_AUTH_KEY, MCP_PORT_ENV, MCP_TOKEN_FILE_ENV } from './stdio-bridge'
@@ -30,44 +31,13 @@ const AUTH_TIMEOUT_MS = 5_000
 /** No MCP message we accept comes near this; a longer line is abuse or a bug. */
 const MAX_LINE_CHARS = 4 * 1024 * 1024
 
-export const SWITCHBOARD_MCP_INSTRUCTIONS = [
-  'Switchboard tools for this chat. When the user asks you to raise, open or create a pull request, push the branch',
-  'and call create_pull_request: do not use gh pr create, bbpr or a host API for it. It opens the pull request on the',
-  "repository of this chat's project with the account the user set up in Switchboard, links it to this chat and",
-  'shows it in Reviews. When the project folder holds several repositories, pass repoPath (the local folder the change',
-  'is in) or repository (its remote, owner/name). When you need another branch, make a worktree with git worktree add',
-  '.switchboard/worktrees/<name> inside the repository, never in /tmp.',
-  'The other pull request tools act only on pull requests linked to this chat. When you open one another way, or the',
-  'user asks you to work on one, call link_pull_request; unlink_pull_request removes one linked by mistake, and',
-  'list_thread_pull_requests shows the links and the last automatic linking problem.',
-  'Every write shows the user an approval card first and is posted as the user. The tool does not wait for the',
-  'answer: it says the write is queued, and the result arrives later as a Switchboard message in this chat. Do not',
-  'ask for the same write again while it is queued; withdraw_approval takes a card back. Approving, requesting',
-  "changes and merging are left to the user. The session tools message the user's other open agent sessions.",
-  'Switchboard draws a ```mermaid block as a diagram, and a ```chart block holding JSON as a chart:',
-  '{"type":"bar"|"line"|"table","labels":["a","b"],"series":[{"name":"s","values":[1,2]}]}, with optional',
-  '"title", "xTitle" and "yTitle"; at most 50 labels and 8 series.',
-  'For something interactive (hover, sorting, toggles), write a ```html-live title="..." block holding a small HTML',
-  'page or fragment, at most 128 KB. The desktop runs it inside the message in a sandbox with no network, so put',
-  'the data inline and never fetch. The only scripts that load are /_sb/chart.js (Chart.js 4), /_sb/d3.js (D3 7),',
-  '/_sb/mermaid.js and Three.js as a module (import from "three" and "three/addons/controls/OrbitControls.js").',
-  'The page can read the app theme from the --sb-bg, --sb-text, --sb-muted, --sb-border, --sb-accent and --sb-radius',
-  'CSS variables, and series colours from --sb-chart-1 to --sb-chart-6 (the ```chart colours). Phones show a still',
-  'image of it. For a larger page, write an .html file instead.',
-  'Layout: the block is at most 640 px wide and phones show it about 360 px wide, so fill the width and let it wrap.',
-  'Add no outer background, border or card: the message draws one. Use fixed pixel heights, never vh units, and',
-  'keep it under 460 px tall (480 with the page padding) or it folds.',
-  'When the user gives you data or asks a question whose answer is a trend or a comparison, answer with a ```chart',
-  'or ```html-live block even when not asked. Do not add one to a plain code task.',
-  'When the user wants an image to share or post, write a .png file (a small script that renders the chart, then a',
-  'headless browser screenshot) and give its path.',
-].join(' ')
-
 /** What an adapter hands its agent to spawn the bridge. */
 export interface SwitchboardMcpLaunch {
   command: string
   args: string[]
   env: Record<string, string>
+  /** This chat's agent guide, the same text the server sends as its MCP `instructions`. */
+  instructions: string
 }
 
 export interface SwitchboardMcpServerOptions {
@@ -77,8 +47,8 @@ export interface SwitchboardMcpServerOptions {
 
 interface ChatEntry {
   tools: () => McpTool[]
-  /** Appended to the shared instructions for this chat only. */
-  instructions?: string
+  /** This chat's agent guide (`switchboardAgentGuide`). */
+  instructions: string
   sockets: Set<Socket>
   tokenFile: string
   agentPid?: number
@@ -109,18 +79,20 @@ export class SwitchboardMcpServer {
    * Give a chat its token and return how its agent launches the bridge.
    * Opening a chat again (a restart) replaces the old token.
    */
-  async open(threadId: string, tools: () => McpTool[], instructions?: string): Promise<SwitchboardMcpLaunch> {
+  async open(threadId: string, tools: () => McpTool[], chatInstructions?: string): Promise<SwitchboardMcpLaunch> {
     const port = await this.listen()
     const { script, tokenDir } = this.bridgeFiles()
     this.close(threadId)
     const tokenFile = join(tokenDir, `${randomBytes(8).toString('hex')}.token`)
     writeFileSync(tokenFile, this.tokens.mint(threadId), { mode: 0o600 })
-    this.chats.set(threadId, { tools, ...(instructions ? { instructions } : {}), sockets: new Set(), tokenFile })
+    const guide = switchboardAgentGuide(chatInstructions)
+    this.chats.set(threadId, { tools, instructions: guide, sockets: new Set(), tokenFile })
     return {
       // Electron's own binary runs as Node with ELECTRON_RUN_AS_NODE; the headless server is Node already.
       command: process.execPath,
       args: [script],
       env: { ELECTRON_RUN_AS_NODE: '1', [MCP_PORT_ENV]: String(port), [MCP_TOKEN_FILE_ENV]: tokenFile },
+      instructions: guide,
     }
   }
 
@@ -225,9 +197,7 @@ export class SwitchboardMcpServer {
       session = new McpSession({
         serverName: SWITCHBOARD_MCP_SERVER_NAME,
         serverVersion: appVersion(),
-        instructions: entry.instructions
-          ? `${SWITCHBOARD_MCP_INSTRUCTIONS} ${entry.instructions}`
-          : SWITCHBOARD_MCP_INSTRUCTIONS,
+        instructions: entry.instructions,
         tools: entry.tools(),
         send,
       })

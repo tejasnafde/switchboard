@@ -75,8 +75,8 @@ function configOptions(): SessionConfigOption[] {
   return options
 }
 
-vi.mock('@agentclientprotocol/sdk', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('@agentclientprotocol/sdk')>()
+vi.mock('../../src/main/provider/adapters/acp/connection', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/main/provider/adapters/acp/connection')>()
   class FakeConnection {
     async initialize() {
       return { protocolVersion: 1, agentCapabilities: {} }
@@ -105,7 +105,7 @@ vi.mock('@agentclientprotocol/sdk', async (importOriginal) => {
       return {}
     }
   }
-  return { ...actual, ClientSideConnection: FakeConnection, ndJsonStream: () => ({}) }
+  return { ...actual, AcpConnection: FakeConnection }
 })
 
 async function start(model?: string) {

@@ -1,0 +1,59 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "hub-tool-friction",
+  "summary": "Agent-facing friction fixes in the hub and session MCP tools, all behind the existing hub_children flag where they touch the hub. start_children: the model field names list_agents or list_machines; a model the chosen account's last read catalog does not list, or one older than the newest id of its family (claude-opus-5 when claude-opus-5-5 exists), adds a WARNING line to the start result and never refuses (a cold cache must not block); a child on the parent's agent and account with no model takes the parent's current model. The description states the 12 open children cap and list_children answers open N of 12. An account of another agent is refused with that agent named ('set agent to X or pick a Y account', listing the Y accounts). A location project task is refused while another open project child of any parent shares the folder and either runs above plan mode. report_to_hub reads complete, completed, finished, success as done, failed, error, stuck as blocked and needs_input, ask as question. list_agent_sessions shows linkExpiresAt and linkTimeLeft for a user link; the held-message and expired-link texts say the user can extend the link.",
+  "surfaces": {
+    "desktop": {
+      "status": "not_applicable",
+      "reason": "No renderer change. Every change is MCP tool text, schema descriptions or a backend check that agents read; the desktop shows the start result row as before, with the warning lines as text."
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "Phones do not call these MCP tools and render the stored start result row as text, so the added warning lines need no client change."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "Phones do not call these MCP tools and render the stored start result row as text, so the added warning lines need no client change."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/hub.ts",
+        "src/shared/peer-links.ts",
+        "src/shared/peer-held-messages.ts",
+        "src/main/hub/hub-start.ts",
+        "src/main/mcp/hub-tools.ts",
+        "src/main/provider/peer-tools.ts",
+        "src/main/provider/provider-registry.ts",
+        "tests/unit/hub-start.test.ts",
+        "tests/unit/hub-rules.test.ts",
+        "tests/unit/hub-tool-text.test.ts",
+        "tests/unit/hub-remote-propose.test.ts",
+        "tests/unit/hub-remote-start.test.ts",
+        "tests/unit/peer-links.test.ts",
+        "tests/unit/peer-tools.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No table, column, setting or migration. The default model is written to the existing hub_children.requested_model column; link times come from the in-memory link book."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "Desktop backend only, shipped with the next desktop release. Optional new fields in tool answers (open, linkExpiresAt, linkTimeLeft) are read by agents only; no client or update channel change."
+    }
+  },
+  "verification": {
+    "automated": [
+      "npx vitest run tests/unit/hub-start.test.ts: model warnings, the default model, the account kind check, the project folder check at propose and at approval, and a remote child left out",
+      "npx vitest run tests/unit/hub-rules.test.ts tests/unit/hub-tool-text.test.ts tests/unit/peer-links.test.ts tests/unit/peer-tools.test.ts",
+      "npm run typecheck",
+      "npm run validate:feature-parity -- --base origin/main"
+    ],
+    "hardware": [],
+    "notExercised": [
+      "A live agent that calls the hub tools on a packaged build. The tools stay behind hub_children, which is off."
+    ]
+  }
+}

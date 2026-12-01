@@ -36,7 +36,7 @@
  * land before the workbench's keybinding service is listening, which reads as a
  * routing failure and is not one.
  *
- * Needs SSH access (gcloud IAP for Acme hosts). Run explicitly:
+ * Needs SSH access (gcloud IAP for private hosts). Run explicitly:
  *   SB_LIVE_REMOTE=1 SB_REMOTE_ALIAS=demo-vm-3 SB_REMOTE_USER=ubuntu \
  *     node e2e/remote-bridge.e2e.mjs
  */

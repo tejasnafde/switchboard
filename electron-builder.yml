@@ -134,8 +134,14 @@ win:
       arch: [x64]
     - target: zip
       arch: [x64]
-  icon: resources/icons/switchboard-logo-1024.png
-  signAndEditExecutable: false
+  # Multi-size ICO (16 to 256 px), built from the 1024 px logo by
+  # scripts/make-win-icon.mjs. electron-builder writes it into Switchboard.exe
+  # and uses it for the installer and the shortcuts.
+  icon: resources/icons/switchboard.ico
+  # false skips rcedit as well as signing, so Switchboard.exe keeps Electron's
+  # icon and version metadata. With no certificate, electron-builder still
+  # edits the resources and only skips signing.
+  signAndEditExecutable: true
 
 nsis:
   oneClick: false

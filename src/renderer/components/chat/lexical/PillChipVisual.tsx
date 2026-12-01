@@ -21,6 +21,7 @@ import {
   type PillChipModel,
   type PillSource,
 } from '../../../services/pill-chip-model'
+import { pasteFirstLine } from '../../../services/paste-collapse'
 import { PillChipViewer } from './PillChipViewer'
 
 /** How long the pointer rests on a chip before its card opens. */
@@ -36,6 +37,7 @@ const TINT_VAR: Record<PillChipKind, string> = {
   'chat-message': 'var(--chip-tint-chat)',
   you: 'var(--chip-tint-you)',
   review: 'var(--chip-tint-review)',
+  paste: 'var(--chip-tint-paste)',
 }
 
 function KindIcon({ kind, className }: { kind: PillChipKind; className?: string }) {
@@ -68,6 +70,12 @@ function KindIcon({ kind, className }: { kind: PillChipKind; className?: string 
         <path d="M3 14c.6-2.6 2.6-4 5-4s4.4 1.4 5 4" />
       </svg>
     )
+  if (kind === 'paste')
+    return (
+      <svg {...common} strokeLinecap="round">
+        <path d="M2.5 3.5h11M2.5 6.5h11M2.5 9.5h11M2.5 12.5h7" />
+      </svg>
+    )
   if (kind === 'review')
     return (
       <svg {...common}>
@@ -96,7 +104,7 @@ export const INLINE_CHIP_CLASS = classes(
 
 const CHIP_CLASS = classes(
   INLINE_CHIP_CLASS,
-  'group relative max-w-[min(220px,100%)] cursor-pointer pl-[5px] transition-[background-color,box-shadow] duration-[120ms]',
+  'group relative cursor-pointer pl-[5px] transition-[background-color,box-shadow] duration-[120ms]',
   'hover:bg-[color-mix(in_srgb,var(--chip-tint)_20%,transparent)] hover:shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--chip-tint)_40%,transparent)]',
   'data-[selected=true]:bg-[color-mix(in_srgb,var(--chip-tint)_26%,transparent)] data-[selected=true]:shadow-[inset_0_0_0_1px_var(--chip-tint)]',
   'data-[selected=true]:text-[color-mix(in_srgb,var(--chip-tint)_80%,var(--text-primary))]',
@@ -124,7 +132,8 @@ export function PillChipCard({
   removable: boolean
   openHint: PillOpenHint
 }) {
-  const header = [model.source, model.detail].filter(Boolean).join(' · ')
+  // A paste chip's name is its source: say it once.
+  const header = [model.source !== model.name && model.source, model.detail].filter(Boolean).join(' · ')
   return (
     <>
       <div className="mb-[6px] flex items-center gap-[6px] text-[12px] text-[var(--text-secondary)]">
@@ -209,6 +218,10 @@ export function PillChipVisual({
 }: PillChipVisualProps): ReactNode {
   const model = useMemo(() => pillChipModel({ kind, label, content, source }), [kind, label, content, source])
   const { head, tail } = splitChipName(model.kind, model.name)
+  const excerpt = useMemo(
+    () => (model.kind === 'paste' && content ? pasteFirstLine(content) : ''),
+    [model.kind, content],
+  )
   const rootRef = useRef<HTMLSpanElement>(null)
   const hoverTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const [hoverOpen, setHoverOpen] = useState(false)
@@ -233,7 +246,7 @@ export function PillChipVisual({
     target instanceof Element && !!target.closest('[data-pill-remove]')
 
   const tintStyle = { '--chip-tint': TINT_VAR[model.kind] } as CSSProperties
-  const ariaLabel = [model.source, model.name, model.detail].filter(Boolean).join(', ')
+  const ariaLabel = [model.source !== model.name && model.source, model.name, model.detail].filter(Boolean).join(', ')
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -246,7 +259,13 @@ export function PillChipVisual({
           data-selected={selected || undefined}
           aria-label={ariaLabel}
           {...rootProps}
-          className={classes(CHIP_CLASS, onRemove ? 'pr-px' : 'pr-[5px]', selectable ? 'select-text' : 'select-none')}
+          className={classes(
+            CHIP_CLASS,
+            // Room for a paste chip's first line, which gives way before the name and count.
+            excerpt ? 'max-w-[min(420px,100%)]' : 'max-w-[min(220px,100%)]',
+            onRemove ? 'pr-px' : 'pr-[5px]',
+            selectable ? 'select-text' : 'select-none',
+          )}
           style={tintStyle}
           // Over the chip body the card opens after a rest; over the cross it does not.
           onPointerOver={(e) => {
@@ -270,7 +289,7 @@ export function PillChipVisual({
           }}
         >
           <KindIcon kind={model.kind} />
-          <span className="inline-flex min-w-0 self-baseline font-medium">
+          <span className={classes('inline-flex self-baseline font-medium', excerpt ? 'shrink-0' : 'min-w-0')}>
             <span className="min-w-0 overflow-hidden text-ellipsis">{head}</span>
             {tail && <span className="shrink-0">{tail}</span>}
           </span>
@@ -282,6 +301,21 @@ export function PillChipVisual({
               />
               <span className="shrink-0 text-[11px] text-[color-mix(in_srgb,var(--chip-tint)_55%,var(--text-secondary))] [.theme-light_&]:text-[color-mix(in_srgb,var(--chip-tint)_75%,var(--text-primary))]">
                 {model.count}
+              </span>
+            </>
+          )}
+          {excerpt && (
+            <>
+              <span
+                aria-hidden
+                className="h-[10px] w-px shrink-0 bg-[color-mix(in_srgb,var(--chip-tint)_32%,transparent)]"
+              />
+              {/* Never red, even for an error line: the chip is context, not an alert. */}
+              <span
+                data-pill-excerpt="true"
+                className="min-w-0 max-w-[180px] overflow-hidden text-ellipsis text-[11px] text-[var(--text-secondary)] [font-family:var(--font-mono)]"
+              >
+                {excerpt}
               </span>
             </>
           )}

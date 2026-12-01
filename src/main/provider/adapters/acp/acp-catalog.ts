@@ -11,15 +11,15 @@
  * `acpCatalogModels` is the pure half (a recorded `session/new` reply in,
  * picker rows out); `probeAcpCatalog` is the half that starts the agent.
  */
-import { ClientSideConnection, ndJsonStream, type Client, type NewSessionResponse } from '@agentclientprotocol/sdk'
+import type { NewSessionResponse } from '@agentclientprotocol/sdk'
 import type { ChildProcessWithoutNullStreams } from 'child_process'
 import spawn from 'cross-spawn'
 import { homedir } from 'os'
-import { Readable, Writable } from 'stream'
 import { inferModelTier, type ModelOption } from '@shared/models'
 import { withTimeout } from '@shared/promise-timeout'
 import { createMainLogger } from '../../../logger'
 import { markAgentSpawnEnv } from '../../agent-spawn-env'
+import { ACP_PROTOCOL_VERSION, AcpConnection, type AcpClientHandlers } from './connection'
 import type { AcpLaunchConfig } from './launch-config'
 import { legacyModelCatalog, modelsFromConfigOptions } from './session-config'
 
@@ -77,7 +77,7 @@ function stopChild(child: ChildProcessWithoutNullStreams, provider: string): voi
 }
 
 /** A client that answers nothing: the probe never prompts, so nothing calls back. */
-function silentClient(label: string): Client {
+function silentClient(label: string): AcpClientHandlers {
   const refuse = (what: string) => () => Promise.reject(new Error(`${label} asked to ${what} during a model probe`))
   return {
     sessionUpdate: () => Promise.resolve(),
@@ -124,16 +124,12 @@ export async function probeAcpCatalog(config: AcpLaunchConfig, opts: AcpProbeOpt
   // probe's own kill, so this only keeps the rejection from going unhandled.
   died.catch((err: unknown) => log.debug(`${config.provider} probe child ended`, err))
   try {
-    const stream = ndJsonStream(
-      Writable.toWeb(child.stdin) as WritableStream<Uint8Array>,
-      Readable.toWeb(child.stdout) as ReadableStream<Uint8Array>,
-    )
-    const connection = new ClientSideConnection(() => silentClient(config.label), stream)
+    const connection = new AcpConnection(silentClient(config.label), child.stdin, child.stdout)
     const created = await withTimeout(
       Promise.race([
         (async () => {
           await connection.initialize({
-            protocolVersion: 1,
+            protocolVersion: ACP_PROTOCOL_VERSION,
             // The probe answers no file request (it never prompts), so it does
             // not claim it can: an agent told otherwise could wait on one.
             clientCapabilities: { fs: { readTextFile: false, writeTextFile: false } },

@@ -4,8 +4,8 @@ import { isProjectCloning, waitForProjectClone } from '../../services/project-cl
 import { cancelHeldSends, holdSend, sendMustWait, settleHeldSends, useHeldSends } from '../../services/held-sends'
 import { queuedTurnComposerText } from '@shared/queued-turns'
 import { QueuedTurnBar } from './QueuedTurnBar'
-import { LimitResumeRow } from './LimitResumeRow'
-import { SnoozeComposerLine } from './SnoozeComposerLine'
+import { ComposerWorkingIndicator } from './ComposerWorkingIndicator'
+import { useChatStatusBand } from './ChatStatusBand'
 import { LoadingStatus } from '../ui/loading-status'
 import { ChatSkeleton } from '../ui/chat-skeleton'
 import { perfSpan } from '../../perf'
@@ -20,6 +20,7 @@ import { useKanbanStore } from '../../stores/kanban-store'
 import { useProviderInstanceStore } from '../../stores/provider-instance-store'
 import { useMachineStore } from '../../stores/machine-store'
 import { ROTATION_MARKER_PREFIX, AGENT_SWITCH_MARKER_PREFIX } from '@shared/rotation-marker'
+import { SwitchHint } from './SwitchHint'
 import { isHandoffSource, nextPendingHandoffFrom, planTurnHandoff } from '@shared/handoff'
 import { parseSendTo, resolveSendToTarget } from './send-to-command'
 import { parseLinkCommand, resolveLinkTarget } from './link-command'
@@ -233,6 +234,12 @@ export function ChatPanel({
   const resumeSessionId = activeSession?.resumeSessionId
   const chatTitle = opening?.title ?? activeSession?.title ?? 'New conversation'
   const hub = useHubView(activeSession?.draft ? null : sessionId)
+  const statusBand = useChatStatusBand({
+    sessionId,
+    primary: chatSlot === 'primary',
+    title: activeSession?.title ?? 'Untitled chat',
+    machineId: activeSession?.machineId ?? 'local',
+  })
   const otherSessionId = useLayoutStore((state) => slotSessions(state, chatSlot).other)
   const hasDraftPayload = useDraftStore((state) =>
     Boolean(
@@ -353,12 +360,15 @@ export function ChatPanel({
    * dropdown would stay disabled (canChangeAgent false) forever after the
    * first turn because the ref never clears.
    */
+  const accountBeforeSwitchRef = useRef(new Map<string, string>())
   const handleAgentTypeChange = useCallback(
-    async (t: AgentType) => {
-      if (opening || (sessionId && useChatWaitStore.getState().waits[sessionId]?.pending)) return
+    async (t: AgentType): Promise<boolean> => {
+      if (opening || (sessionId && useChatWaitStore.getState().waits[sessionId]?.pending)) return false
       const prevType = agentType
       setAgentType(t)
-      if (!sessionId) return
+      if (!sessionId) return false
+      // Undo of this switch goes back to this account, not the agent's default.
+      if (instanceId) accountBeforeSwitchRef.current.set(`${sessionId}:${prevType}`, instanceId)
       useChatWaitStore.getState().begin(sessionId, `Switching to ${agentLabel(t)}...`)
       const switchSpan = perfSpan('provider.switch.action', { thread: sessionId, kind: 'agent', from: prevType, to: t })
       try {
@@ -380,7 +390,7 @@ export function ChatPanel({
           useChatWaitStore
             .getState()
             .fail(sessionId, `Could not switch provider: ${err instanceof Error ? err.message : String(err)}`)
-          return
+          return false
         }
         if ('pendingHandoffFrom' in restored) {
           if (restored.marker) {
@@ -441,12 +451,13 @@ export function ChatPanel({
           log.warn(`stopSession failed for ${sessionId} during agent switch`, err)
         })
         messageLifecycle.settleThread(sessionId)
+        return true
       } finally {
         useChatWaitStore.getState().finish(sessionId)
         switchSpan.end()
       }
     },
-    [opening, sessionId, agentType, activeSession?.messages?.length, appendMessage],
+    [opening, sessionId, agentType, instanceId, activeSession?.messages?.length, appendMessage],
   )
 
   // Existing sessions rotate atomically on the backend: it owns stop/start,
@@ -1328,28 +1339,26 @@ export function ChatPanel({
     }
   }
 
+  // Undo of a switch nothing was sent after: back to the agent, then the
+  // account. The second step reads the handler of the render after the first,
+  // and runs only when the first switched.
+  const handleInstanceChangeRef = useRef(handleInstanceChange)
+  handleInstanceChangeRef.current = handleInstanceChange
+  const undoSwitch = useCallback(
+    async (undo: { agentType: AgentType | null; instanceId: string | null }) => {
+      let account = undo.instanceId
+      if (undo.agentType) {
+        account ??= (sessionId && accountBeforeSwitchRef.current.get(`${sessionId}:${undo.agentType}`)) || null
+        if (!(await handleAgentTypeChange(undo.agentType))) return
+        await new Promise((resolve) => requestAnimationFrame(resolve))
+      }
+      if (account) await handleInstanceChangeRef.current(account)
+    },
+    [handleAgentTypeChange, sessionId],
+  )
+
   const composer = (
     <>
-      {/* Thinking indicator */}
-      {(status === 'running' || status === 'thinking' || pendingDeliveryState === 'pending') && (
-        <div className="flex shrink-0 items-center gap-[8px] px-[16px] py-[8px] text-[12px] text-[var(--text-muted)]">
-          <span className="thinking-dots inline-flex gap-[3px]">
-            <span className="h-[4px] w-[4px] animate-[pulse_1.4s_ease-in-out_0s_infinite] rounded-[50%] bg-[var(--accent)]" />
-            <span className="h-[4px] w-[4px] animate-[pulse_1.4s_ease-in-out_0.2s_infinite] rounded-[50%] bg-[var(--accent)]" />
-            <span className="h-[4px] w-[4px] animate-[pulse_1.4s_ease-in-out_0.4s_infinite] rounded-[50%] bg-[var(--accent)]" />
-          </span>
-          <span>
-            {pendingDeliveryState === 'pending' && status === 'idle'
-              ? 'Sending…'
-              : activeSession?.draft
-                ? 'Creating the chat…'
-                : status === 'thinking'
-                  ? 'Thinking…'
-                  : 'Working…'}
-          </span>
-        </div>
-      )}
-
       {/* Remote-auth preflight - warns at chat-open when this session's VM
           has no Claude credentials, instead of erroring at first send.
           Non-blocking; the START_SESSION backstop still guards the race. */}
@@ -1360,16 +1369,36 @@ export function ChatPanel({
         instanceId={instanceId}
       />
 
+      {sessionId && !(hub.self && hub.parent) && (
+        <SwitchHint
+          messages={messages}
+          agentType={agentType}
+          instanceId={instanceId}
+          disabled={Boolean(wait?.pending) || status === 'running' || status === 'thinking'}
+          onUndo={(undo) => void undoSwitch(undo)}
+        />
+      )}
+
       {/* An open child is read-only: the banner takes the input's place. */}
       {hub.self && hub.parent ? (
-        <ChildBanner
-          parent={hub.parent}
-          child={hub.self}
-          onStop={status === 'running' || status === 'thinking' ? () => void interruptTurn() : undefined}
-        />
+        <>
+          {statusBand && <div className="border-t border-[var(--border)]">{statusBand}</div>}
+          {(status === 'running' || status === 'thinking') && (
+            // The banner has its own Stop; this row says the child is working and for how long.
+            <div className="flex shrink-0 px-[16px] py-[6px] text-[11px]">
+              <ComposerWorkingIndicator sessionId={sessionId ?? null} activity="working" />
+            </div>
+          )}
+          <ChildBanner
+            parent={hub.parent}
+            child={hub.self}
+            onStop={status === 'running' || status === 'thinking' ? () => void interruptTurn() : undefined}
+          />
+        </>
       ) : (
         <ChatInput
           sessionId={sessionId}
+          statusBand={statusBand}
           onSend={handleSend}
           disabled={!hasSession || status === 'exited'}
           placeholder={
@@ -1405,6 +1434,15 @@ export function ChatPanel({
           contextUsage={contextUsage}
           isRunning={status === 'running' || status === 'thinking'}
           onInterrupt={interruptTurn}
+          activity={
+            pendingDeliveryState === 'pending' && status === 'idle'
+              ? 'sending'
+              : status !== 'running' && status !== 'thinking'
+                ? null
+                : activeSession?.draft
+                  ? 'creating'
+                  : 'working'
+          }
           onClearMessages={() => {
             if (!sessionId) return
             contentCoalescerRef.current?.flushThread(sessionId)
@@ -1680,14 +1718,6 @@ export function ChatPanel({
             />
           )}
 
-          {sessionId && <LimitResumeRow sessionId={sessionId} />}
-          {sessionId && chatSlot === 'primary' && (
-            <SnoozeComposerLine
-              sessionId={sessionId}
-              title={activeSession?.title ?? 'Untitled chat'}
-              machineId={activeSession?.machineId ?? 'local'}
-            />
-          )}
           {composer}
         </>
       )}

@@ -28,7 +28,7 @@ const log = createRendererLogger('chat:pill-viewer')
 /** How long the Copy button says "Copied". */
 export const COPIED_MS = 1500
 
-const MONO_KINDS: ReadonlySet<PillChipKind> = new Set(['terminal', 'file'])
+const MONO_KINDS: ReadonlySet<PillChipKind> = new Set(['terminal', 'file', 'paste'])
 
 const KBD_CLASS =
   'mr-[3px] rounded-[3px] bg-[var(--bg-tertiary)] px-[4px] text-[10px] text-[var(--text-secondary)] [font-family:var(--font-mono)]'
@@ -233,7 +233,9 @@ export function PillChipViewer({
                       {model.firstLine + i}
                     </i>
                     <span
-                      data-error-line={(model.kind === 'terminal' && isErrorLine(line)) || undefined}
+                      data-error-line={
+                        ((model.kind === 'terminal' || model.kind === 'paste') && isErrorLine(line)) || undefined
+                      }
                       className="whitespace-pre-wrap break-all pr-[14px] data-[error-line=true]:text-[var(--error)]"
                     >
                       {line || ' '}

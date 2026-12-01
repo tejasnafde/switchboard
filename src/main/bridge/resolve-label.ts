@@ -34,3 +34,10 @@ export function resolveLabel<T>(items: readonly T[], labelOf: (item: T) => strin
   const terms = messageSearchTerms(query)
   return pick(items.filter((item) => isWordPrefixMatch(labelOf(item), terms))) ?? { kind: 'none' }
 }
+
+/** Whether a typed name fits a label: the normalized label holds it, or each typed word starts a label word. */
+export function labelMatches(label: string, query: string): boolean {
+  const wanted = normalizeLabel(query)
+  if (!wanted) return false
+  return normalizeLabel(label).includes(wanted) || isWordPrefixMatch(label, messageSearchTerms(query))
+}

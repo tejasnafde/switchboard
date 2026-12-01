@@ -1,0 +1,54 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "bridge-read-rows",
+  "summary": "Instinct bridge read tools (flag instinct_bridge) answer smaller and say more. list_projects is compact by default: project_id, label, agents and maximum_mode per row, the machine facts (machine_id, online, stale, last_contact_at) once in the list base, at most limit rows (default 20) with total counting every match; query keeps the projects whose id is it or whose label holds it, and detail: true answers the earlier full rows so a client that needs them keeps them. search_chats and list_recent_chats rows carry an optional hub_child: { parent: <chat ref> } for an open hub child, else null, and the child_read_only refusal names the parent chat. The relay answers its own list_projects from its catalog and validates arguments against its own schema, so the relay needs a matching change before Instinct sees the new list_projects arguments; chat rows pass through it unchanged.",
+  "surfaces": {
+    "desktop": {
+      "status": "not_applicable",
+      "reason": "No renderer change. Settings > Labs reads the bridge setup over its own IPC channels, not list_projects; the change is MCP tool answers that agents and the relay read."
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "Phones do not call the bridge read tools."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "Phones do not call the bridge read tools."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/bridge/read-service.ts",
+        "src/main/bridge/resolve-label.ts",
+        "src/main/bridge/delivery-service.ts",
+        "src/main/bridge/command-dispatch.ts",
+        "src/main/mcp/bridge-tools.ts",
+        "tests/unit/bridge-read-service.test.ts",
+        "tests/unit/bridge-delivery-service.test.ts",
+        "tests/unit/bridge-command-dispatch.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No table, column, setting or migration. hub_child is read from the existing hub_children rows."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "Desktop backend only, shipped with the next desktop release. hub_child is an optional field; the compact list_projects default reaches only local agents until the relay adopts it, and detail: true keeps the full rows."
+    }
+  },
+  "verification": {
+    "automated": [
+      "npx vitest run tests/unit/bridge-read-service.test.ts: compact list_projects rows, limit, total and query, detail rows, and hub_child on chat rows",
+      "npx vitest run tests/unit/bridge-delivery-service.test.ts: a send to an open hub child is refused with child_read_only naming the parent chat",
+      "npx vitest run tests/unit/bridge-command-dispatch.test.ts tests/unit/bridge-contract.test.ts",
+      "npm run typecheck",
+      "npm run validate:feature-parity -- --base origin/main"
+    ],
+    "hardware": [],
+    "notExercised": [
+      "The relay and Instinct reading the compact rows live. The relay answers list_projects from its own catalog and needs the same change."
+    ]
+  }
+}

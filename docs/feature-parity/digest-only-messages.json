@@ -1,0 +1,61 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "digest-only-messages",
+  "summary": "Codex (CLI 0.163, phase commentary) often writes an agent message between tool calls that holds only an <agent_digest> status tag. Every chat view stripped the tag at render time but still drew the message, so it showed as an empty bubble with only its action row (desktop), an empty text block (iOS), or a bare AGENT label (Android). isDigestOnly (src/shared/agent-digest.ts, Kotlin AgentDigest.isDigestOnly) says a finished message holds nothing but complete digest tags and whitespace; the desktop turn grouping drops such a message (a tool call whose text is only a digest folds into the activity group) and its action row never shows, the Expo TextItem renders nothing for it, and the Android presenter gives it no row. A still-streaming message and an unclosed tag are unchanged. Stored messages are not changed: the digest still drives the sidebar and list previews.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/chat/MessageList.tsx",
+        "src/renderer/components/chat/turn-presentation.ts",
+        "src/renderer/components/chat/MessageBubble.tsx",
+        "tests/unit/message-list.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/screens/ThreadFeedItems.tsx",
+        "apps/mobile/src/screens/__tests__/feed-items.test.tsx"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/thread/AgentDigest.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadPresentation.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/domain/thread/AgentDigestTest.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/ui/thread/ThreadPresentationTest.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/agent-digest.ts",
+        "tests/unit/agent-digest.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Render-time only. Stored message text and the history and wire formats are unchanged; the digest-only rows stay in the database and still feed the previews."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No flag, setting, package identity or update-channel change. Desktop ships in the next release, iOS on the OTA lane (JS only), Android in the next Play build."
+    }
+  },
+  "verification": {
+    "automated": [
+      "npx vitest run tests/unit/agent-digest.test.ts tests/unit/message-list.test.ts --maxWorkers=2",
+      "cd apps/mobile && npx jest src/screens/__tests__/feed-items.test.tsx",
+      "cd apps/android && ./gradlew :app:testDebugUnitTest --tests ThreadPresentationTest --tests AgentDigestTest",
+      "npm run typecheck"
+    ],
+    "hardware": [],
+    "notExercised": [
+      "The fix was not seen in a running desktop build against the affected chat; the cause was confirmed by reading a copy of the stored rows (8 digest-only assistant rows) and the Codex rollout (8 digest-only commentary messages).",
+      "Neither phone was run on a device or simulator."
+    ]
+  }
+}

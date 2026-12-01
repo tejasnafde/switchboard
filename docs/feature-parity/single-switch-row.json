@@ -1,0 +1,70 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "single-switch-row",
+  "summary": "One agent or account switch used to show up to three system rows (Switched agent, Switched profile, and later Context handoff), and an unknown earlier account read 'previous instance'. Display only, every stored marker stays as it is: the shared rule src/shared/switch-rows.ts (planSwitchRows) folds the switch markers between two user messages, plus a handoff marker that the live echo appends right after the user bubble, into ONE row before the later user message: '⇄ Switched to <Agent> · <Account> (from <OldAgent> · <OldAccount>) · earlier chat sent as context', or '⇄ Switched account: <Agent> · <Old> → <New>' when only the account changed. Several switches fold from the first 'from' to the last 'to'; across an agent switch, the old account is the one set before the first agent switch and the new one the one picked after the last; switches that cancel out, and a switch with nothing sent after it, show no row. A stored instance id resolves to the account's display name; the placeholder names old writers stored read 'another account'. While a switch waits for the next message, the composer shows '⇄ Next message goes to <Agent> · <Account>' (plus ', with this chat as context' after an agent change); on the desktop it has an Undo that switches back to the earlier agent and account (the account the panel used before the agent switch when the markers do not say). A provider-generated user block (a task notification) does not count as a sent message. Search, export and the handoff preamble read the stored markers; a desktop search hit on a hidden marker scrolls to the row or message shown after it.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/chat/MessageList.tsx",
+        "src/renderer/components/chat/MessageBubble.tsx",
+        "src/renderer/components/chat/SwitchHint.tsx",
+        "src/renderer/components/chat/switch-hint.ts",
+        "src/renderer/components/chat/ChatPanel.tsx",
+        "tests/unit/switch-rows.test.ts",
+        "tests/unit/switch-hint.test.ts",
+        "tests/unit/system-markers.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/lib/thread-history.ts",
+        "apps/mobile/src/stores/chat.ts",
+        "apps/mobile/src/screens/ThreadScreen.tsx",
+        "tests/unit/mobile-switch-rows.test.ts",
+        "tests/unit/mobile-thread-history.test.ts"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/thread/SwitchRows.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/thread/SystemMarkers.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadPresentation.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadTestTags.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadScreen.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/domain/thread/SwitchRowsFixturesTest.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/ui/thread/ThreadPresentationSwitchRowsTest.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "No call, event or field changes. The backend writes the same agent-switch, instance-rotation and context-handoff markers. The '[[sb:switch-row]]' prefix exists only in rendered rows and is never stored or sent."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Nothing new is stored and no marker is rewritten. Old chats fold their stored markers at render time. The Expo chat cache may keep the optional switchMarker field on a notice item; an older cached item without it shows its old row until the history reloads."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "Desktop: renderer-only change for the next release. Expo: JavaScript only (no native module, permission or app.json change), so it ships on the iOS OTA lane under the existing fingerprint runtime version. Android: UI-only change for the next native release. No package identity, signing, version, schema, deep link or update channel changes."
+    }
+  },
+  "verification": {
+    "automated": [
+      "Root vitest: switch-rows (every case of tests/fixtures/switch-row-cases.json: agent switch in reload and live order, account switch, account switch after an earlier agent switch, several switches, switch then switch back then send, switch with no send, switch back with no send, history window that starts mid-way, profile-restart handoff, account switch then agent switch, unknown earlier account, other rows untouched; label resolution; hint text), switch-hint (hint text and Undo target for agent, account and both, no Undo for an unknown account, no hint after a send or a switch back, search target of a hidden marker, a task notification is not a sent message), system-markers (the switch-row notice), mobile-switch-rows and mobile-thread-history (the Expo feed fold and pending switch).",
+      "Expo jest (71 suites) and tsc pass.",
+      "Android testDebugUnitTest (SwitchRows, SystemMarkers, ThreadPresentation filters): SwitchRowsFixturesTest runs the same fixture, SystemMarkersFixturesTest the new switch-row case, ThreadPresentationSwitchRowsTest the timeline fold and the composer hint."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "No screenshot baseline shows these rows, so none changed; the hint line and folded row were not looked at in a running desktop, iOS or Android build.",
+      "The phones have no Undo: their profile picker switches back.",
+      "Android resolves only the chat's current instance id to its name (its thread state has no instance list); a marker that stored another raw instance id shows that id there.",
+      "The hint says 'with this chat as context' whenever the agent changed; it does not read the stored pending handoff.",
+      "Expo notice items cached before this update have no switchMarker and show their old rows until the history reloads."
+    ]
+  }
+}

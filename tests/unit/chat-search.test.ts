@@ -41,7 +41,7 @@ describe('chatSearchSections', () => {
 describe('titleMatchRange', () => {
   it('finds the needle case-insensitively, ignoring the archive word', () => {
     expect(titleMatchRange('Fix sync jitter', 'SYNC archived')).toEqual([4, 8])
-    expect(titleMatchRange('Fix sync jitter', 'ssg')).toBeNull()
+    expect(titleMatchRange('Fix sync jitter', 'qzx')).toBeNull()
     expect(titleMatchRange('Fix sync jitter', '')).toBeNull()
   })
 })

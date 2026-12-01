@@ -15,11 +15,12 @@
  */
 import { isGenericAcpAgent, type GenericAcpAgent } from '@shared/acp-agents'
 import { execFile } from 'child_process'
+import { crossLaunch } from './platform-exec'
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs'
 import { homedir } from 'os'
 import { dirname, join } from 'path'
 import { formatOpencodeModelLabel, inferModelTier, modelsForAgent, type ModelOption } from '@shared/models'
-import type { AgentProvider } from '@shared/types'
+import { providerKindFor, type AgentProvider } from '@shared/types'
 import { resolveProviderInstance } from '../db/provider-instances'
 import { createMainLogger } from '../logger'
 import { buildClaudeCliEnv, findClaudeBin } from './adapters/claude-adapter'
@@ -33,7 +34,7 @@ import { probeAcpCatalog } from './adapters/acp/acp-catalog'
 import { applyCredentialHome } from './credential-home'
 import { applyEnvOverlay } from './env-overlay'
 import { resolveInstanceEnv } from './instance-env'
-import { remoteProviderConfigDir } from './remote-gate'
+import { remoteBlockedProviderLabel, remoteProviderConfigDir } from './remote-gate'
 import { userDataDir } from '../runtime'
 import { CodexProbeSession } from './usage/codex-usage'
 
@@ -148,9 +149,7 @@ async function probeOpencode(instanceEnv: Record<string, string>): Promise<Model
   const generation = await assertSupportedOpencode(bin, env)
   return new Promise((resolve, reject) => {
     execFile(
-      bin,
-      opencodeModelsArgs(generation),
-      { env, timeout: PROBE_TIMEOUT_MS, maxBuffer: 1024 * 1024 },
+      ...crossLaunch(bin, opencodeModelsArgs(generation), { env, timeout: PROBE_TIMEOUT_MS, maxBuffer: 1024 * 1024 }),
       (err, stdout) => {
         if (err) return reject(err)
         const ids = stdout
@@ -330,10 +329,66 @@ export function knownModels(
 export function invalidateCatalog(): void {
   generation++
   cache = new Map()
+  lastWarm.clear()
   inFlight.clear()
   try {
     rmSync(cacheFile(), { force: true })
   } catch (err) {
     log.warn('catalog cache not removed', err)
   }
+}
+
+/** A background probe that left no catalog (signed out, no binary) is not started again for this long. */
+const WARM_RETRY_MS = 10 * 60_000
+const lastWarm = new Map<string, number>()
+
+/**
+ * `knownModels` for one account, for the same non-blocking callers. An
+ * account with no cached catalog at all (never probed here) answers the
+ * shipped list now and starts one probe behind the answer, so the next read
+ * has the account's own list. It never waits on that probe, and starts it at
+ * most once per `WARM_RETRY_MS` for an account whose probe answers nothing.
+ */
+export function accountModels(agentType: AgentProvider, instanceId: string | null): ModelOption[] {
+  const models = knownModels(agentType, instanceId)
+  const key = `${agentType}:${instanceId ?? ''}`
+  const now = Date.now()
+  if (
+    shouldWarmCatalog(agentType) &&
+    now - (lastWarm.get(key) ?? -Infinity) >= WARM_RETRY_MS &&
+    peekCatalog(agentType, instanceId, undefined, { stale: true }) === undefined
+  ) {
+    lastWarm.set(key, now)
+    // probeCatalog never rejects: a failed probe logs and answers [].
+    void probeCatalog(agentType, instanceId)
+  }
+  return models
+}
+
+/** The same limits `provider:list-catalog` keeps: no probe for the demo adapter, no ACP agent on a remote machine. */
+function shouldWarmCatalog(agentType: AgentProvider): boolean {
+  if (process.env.SB_DEMO_ADAPTER === '1') return false
+  return !(process.env.SWITCHBOARD_REMOTE && remoteBlockedProviderLabel(providerKindFor(agentType)))
+}
+
+/** Model ids merged in order: the first list's order, then each id a later list adds. */
+export function unionModels<T extends { id: string }>(lists: ReadonlyArray<readonly T[]>): T[] {
+  const seen = new Set<string>()
+  const out: T[] = []
+  for (const list of lists)
+    for (const m of list) {
+      if (seen.has(m.id)) continue
+      seen.add(m.id)
+      out.push(m)
+    }
+  return out
+}
+
+/** The agent's default account (`<agent>-default`) first, then the rest in their order. */
+export function defaultAccountFirst<T extends { account_id: string }>(
+  agent: AgentProvider,
+  accounts: readonly T[],
+): T[] {
+  const id = `${agent}-default`
+  return [...accounts.filter((a) => a.account_id === id), ...accounts.filter((a) => a.account_id !== id)]
 }

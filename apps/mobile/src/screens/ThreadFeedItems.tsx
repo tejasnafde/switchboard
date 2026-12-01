@@ -7,7 +7,7 @@ import { createLogger } from '@shared/logger'
 import { pillBodySegments, pillBodyText } from '@shared/pill-body-text'
 import { questionAnswersComplete, resolveQuestionAnswers } from '@shared/question-answers'
 import { fmtDuration } from '@shared/format'
-import { stripDigest } from '@shared/agent-digest'
+import { isDigestOnly, stripDigest } from '@shared/agent-digest'
 import { summarizeTool, toolIcon } from '@shared/tool-summary'
 import { colors } from '../theme'
 import { Markdown } from '../components/Markdown'
@@ -79,6 +79,10 @@ export const TextItem = memo(function TextItem({
       </View>
     )
   }
+
+  // A finished message that holds only <agent_digest> tags (Codex commentary
+  // between tool calls) has nothing to show once they are stripped.
+  if (item.done && isDigestOnly(item.text) && item.durationMs == null) return null
 
   if (item.stream === 'plan') {
     return (

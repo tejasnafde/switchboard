@@ -5,6 +5,15 @@ import { systemRowView } from '@shared/system-markers'
 import { parseApprovalResultMarker } from '@shared/agent-approval-cards'
 import { secretResultLine } from '@shared/agent-secret-request'
 import { parseMergeBackMarker } from '@shared/merge-back'
+import {
+  applySwitchRows,
+  isSwitchMarker,
+  planSwitchRows,
+  SWITCH_ROW_PREFIX,
+  type SwitchEntry,
+  type SwitchFold,
+  type SwitchRowOptions,
+} from '@shared/switch-rows'
 import type { ChatMessage } from '@shared/types'
 import type { FeedItem } from '../stores/chat'
 
@@ -135,7 +144,28 @@ export function systemRowItem(messageId: string, content: string): FeedItem {
   const view = systemRowView(content)
   if (view.kind === 'peer-undelivered') return { kind: 'undelivered', id, messageId, row: view.row }
   if (view.kind === 'error') return { kind: 'error', id, message: view.message }
-  return { kind: 'notice', id, text: view.body ? `${view.title}: ${view.body}` : view.title }
+  const text = view.body ? `${view.title}: ${view.body}` : view.title
+  return isSwitchMarker(content) ? { kind: 'notice', id, text, switchMarker: content } : { kind: 'notice', id, text }
+}
+
+function switchEntry(item: FeedItem): SwitchEntry {
+  if (item.kind === 'notice' && item.switchMarker) return { role: 'system', content: item.switchMarker }
+  return { role: item.kind === 'user' ? 'user' : 'other', content: '' }
+}
+
+/** The feed with each agent or account switch shown as one row before the message sent after it. */
+export function foldSwitchItems(items: FeedItem[], names: SwitchRowOptions = {}): FeedItem[] {
+  return applySwitchRows(
+    items,
+    switchEntry,
+    (item, content) => ({ kind: 'notice', id: item.id, text: content.slice(SWITCH_ROW_PREFIX.length).trim() }),
+    names,
+  )
+}
+
+/** The switch after the last sent message, which the composer hint names. */
+export function pendingSwitch(items: FeedItem[], names: SwitchRowOptions = {}): SwitchFold | null {
+  return planSwitchRows(items.map(switchEntry), names).pending
 }
 
 function historyItemIdentity(item: FeedItem): string {

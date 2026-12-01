@@ -232,7 +232,11 @@ describe('frame shape', () => {
 describe('a full owner call for each tool', () => {
   it('answers all eight on an allowed target', async () => {
     const projects = await ok(frame('list_projects'))
-    expect(projects.projects).toMatchObject([{ label: 'Raves site', machine_id: MACHINE, maximum_mode: 'auto' }])
+    expect(projects).toMatchObject({ machine_id: MACHINE, total: 1 })
+    expect(projects.projects).toMatchObject([{ label: 'Raves site', maximum_mode: 'auto' }])
+    const detailed = await ok(frame('list_projects', { detail: true }))
+    expect(detailed.projects).toMatchObject([{ label: 'Raves site', machine_id: MACHINE, default_mode: 'auto' }])
+    expect((await bad(frame('list_projects', { detail: 'yes' }))).code).toBe('invalid_request')
     expect(JSON.stringify(projects)).not.toContain(ALLOWED)
 
     const started = await ok(frame('start_chat', { project: 'Raves site', message: 'Fix the header' }))

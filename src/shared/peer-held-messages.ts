@@ -53,7 +53,7 @@ export function memoryHeldPeerMessageStore(): HeldPeerMessageStore {
 export function heldPeerMessageText(targetLabel: string): string {
   return (
     `The link with "${targetLabel}" is out of time, so Switchboard is holding this message. ` +
-    `It is delivered when the user renews the link or "${targetLabel}" next starts. ` +
+    `It is delivered when the user extends or renews the link, or "${targetLabel}" next starts. ` +
     'Do not send it again. Carry on with your own task, and end your turn rather than waiting for a reply.'
   )
 }

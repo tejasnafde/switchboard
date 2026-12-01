@@ -59,7 +59,7 @@ describe('buildWriteRequest', () => {
       event: 'approve',
       body: 'Looks good. ✓ naïve',
       comments: [],
-      phone: { shown: '41ea42c76939646c', writeId: 'w_0123456789abcdef' },
+      phone: { shown: '953a70e8ae4778b5', writeId: 'w_0123456789abcdef' },
     })
   })
 

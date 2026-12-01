@@ -4,7 +4,11 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 
 ## Unreleased
 
+### Changed
+- **Dependency bump.** The Claude Agent SDK moves to 0.3.332, better-sqlite3 to 13.2, node-pty to 1.1, electron-builder to 26.18, Lexical to 0.53, React to 19.3 and vitest to 5.1. Lexical now types a paste as a clipboard, input or key event, so the composer reads the clipboard only from a clipboard event; pasting works as before.
+
 ### Added
+- **ACP agents that accept a system prompt get Switchboard's agent guide.** `@agentclientprotocol/sdk` moves from 1.8 to 2.12. The ACP adapter, the model catalog probe and the OpenCode native fork now connect through the SDK's client app (`acp/connection.ts`), because 2.x removed `ClientSideConnection`. They still speak ACP v1: OpenCode 1.18.33 answers v1 even when it is offered v2, and the SDK's v2 entry is a draft. When an agent advertises `sessionCapabilities.systemPrompt` and the chat has the Switchboard MCP server, `session/new` and `session/resume` carry the chat's guide in `append` mode, the same text the Switchboard MCP server sends as its `instructions` (`switchboardAgentGuide` in `mcp/agent-guide.ts`). Switchboard never sends `override`, and an agent that refuses the prompt with invalid params gets a session without it. An agent that does not advertise the capability gets the same requests as before. OpenCode 1.18.33 does not advertise it yet.
 - **Photos through the Instinct bridge.** Your assistant cannot pass a photo as a tool argument, so it now asks the relay for an upload link (`request_photo_upload`) and gives it to you. The link opens a small page on your phone; you take or pick a photo, the page shrinks it to 1600 px and sends it, and it goes into the chat as your message, with the caption the assistant set. It goes through the same rules as a bridge message: the project must be allowed, the chat's mode must be within the project's Highest mode, and queue or steer work as for `send_to_chat`. The link works once, for 10 minutes. The relay holds the photo until this Mac fetches it, at most 10 minutes, and never logs it; there is no end-to-end encryption yet. This needs the matching relay release, and the Instinct bridge stays off by default.
 
 ### Fixed

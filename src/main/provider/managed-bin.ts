@@ -32,15 +32,43 @@ export function managedBinDir(env: NodeJS.ProcessEnv = process.env): string | nu
 }
 
 /**
+ * The env key that holds PATH. Windows env names are case-insensitive and the
+ * system spells it `Path`; writing a second `PATH` beside it leaves the child
+ * with two entries and no say over which one wins.
+ */
+export function pathKey(env: NodeJS.ProcessEnv): string {
+  return Object.keys(env).find((k) => k.toUpperCase() === 'PATH') ?? 'PATH'
+}
+
+/**
  * PATH with the managed bin dir first, then `extraDirs`, then the inherited
  * PATH - each directory appearing exactly once at its highest precedence.
+ * On Windows the separator is `;` and POSIX-only dirs (`/opt/homebrew/bin`
+ * and the like) are dropped.
  */
-export function managedPath(env: NodeJS.ProcessEnv = process.env, extraDirs: string[] = []): string {
-  const inherited = (env.PATH || '/usr/bin:/bin').split(':').filter(Boolean)
-  const managed = managedBinDir(env)
-  const ordered = [...(managed ? [managed] : []), ...extraDirs, ...inherited]
+export function managedPath(
+  env: NodeJS.ProcessEnv = process.env,
+  extraDirs: string[] = [],
+  platform: NodeJS.Platform = process.platform,
+): string {
+  const win = platform === 'win32'
+  const sep = win ? ';' : ':'
+  const inherited = (env[pathKey(env)] || (win ? '' : '/usr/bin:/bin')).split(sep).filter(Boolean)
+  const ahead = [managedBinDir(env), ...extraDirs].filter(
+    (dir): dir is string => !!dir && !(win && dir.startsWith('/')),
+  )
   const seen = new Set<string>()
-  return ordered.filter((dir) => (seen.has(dir) ? false : (seen.add(dir), true))).join(':')
+  return [...ahead, ...inherited].filter((dir) => (seen.has(dir) ? false : (seen.add(dir), true))).join(sep)
+}
+
+/** Writes `managedPath` back under the env's own PATH key and returns the env. */
+export function withManagedPath<T extends NodeJS.ProcessEnv>(
+  env: T,
+  extraDirs: string[] = [],
+  platform: NodeJS.Platform = process.platform,
+): T {
+  ;(env as NodeJS.ProcessEnv)[pathKey(env)] = managedPath(env, extraDirs, platform)
+  return env
 }
 
 export interface ManagedExecutable {

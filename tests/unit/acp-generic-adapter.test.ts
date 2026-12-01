@@ -1,6 +1,6 @@
 /**
  * The generic ACP adapter against a fake agent that speaks the real protocol:
- * the SDK's AgentSideConnection on the far end of in-memory stdio, so every
+ * the SDK's agent app on the far end of in-memory stdio, so every
  * request and notification crosses the same ndjson framing a real CLI uses.
  * No agent CLI is run.
  */
@@ -10,10 +10,13 @@ import { EventEmitter } from 'node:events'
 import { PassThrough, Readable, Writable } from 'node:stream'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  AgentSideConnection,
+  agent,
+  methods,
   ndJsonStream,
   RequestError,
-  type Agent,
+  type AgentApp,
+  type AgentCapabilities,
+  type NewSessionRequest,
   type NewSessionResponse,
   type RequestPermissionResponse,
 } from '@agentclientprotocol/sdk'
@@ -26,7 +29,12 @@ interface FakeAgentState {
   authRequired: boolean
   permission: RequestPermissionResponse | null
   mcpServers: unknown[]
-  agentConnection: AgentSideConnection | null
+  /** Every `session/new` and `session/resume` request, as the agent received it. */
+  sessionRequests: Array<Record<string, unknown>>
+  /** What `initialize` advertises. */
+  agentCapabilities: AgentCapabilities
+  /** Set: `session/new` and `session/resume` refuse a request carrying a system prompt. */
+  refuseSystemPrompt?: boolean
   /** True: `initialize` never resolves, simulating a non-ACP first-run prompt. */
   hangOnInitialize: boolean
   /** The most recently spawned fake child, so a test can assert it was killed. */
@@ -72,69 +80,78 @@ vi.mock('cross-spawn', () => ({
       Writable.toWeb(toClient) as WritableStream<Uint8Array>,
       Readable.toWeb(toAgent) as ReadableStream<Uint8Array>,
     )
-    state.agentConnection = new AgentSideConnection((conn) => fakeAgent(conn, state), stream)
+    fakeAgent(state).connect(stream)
     return child
   }),
 }))
 
-function fakeAgent(conn: AgentSideConnection, state: FakeAgentState): Agent {
-  return {
-    async initialize() {
-      state.calls.push('initialize')
-      if (state.hangOnInitialize) return new Promise<never>(() => {})
-      return { protocolVersion: 1, agentCapabilities: {} }
-    },
-    async authenticate() {
-      return {}
-    },
-    async newSession(params) {
-      state.calls.push('newSession')
-      state.mcpServers = params.mcpServers
-      if (state.authRequired) throw RequestError.authRequired()
-      return { sessionId: 'sess-1', ...state.newSession }
-    },
-    async setSessionMode(params) {
-      state.calls.push(`mode:${params.modeId}`)
-      return {}
-    },
-    async setSessionConfigOption(params) {
-      state.calls.push(`config:${params.configId}=${String(params.value)}`)
-      return { configOptions: [] }
-    },
-    async prompt(params) {
-      state.calls.push('prompt')
-      if (state.promptError) throw new RequestError(state.promptError.code, state.promptError.message)
-      await conn.sessionUpdate({
-        sessionId: params.sessionId,
-        update: { sessionUpdate: 'agent_message_chunk', messageId: 'm1', content: { type: 'text', text: 'hello' } },
+function fakeAgent(state: FakeAgentState): AgentApp {
+  return (
+    agent()
+      .onRequest(methods.agent.initialize, () => {
+        state.calls.push('initialize')
+        if (state.hangOnInitialize) return new Promise<never>(() => {})
+        return { protocolVersion: 1, agentCapabilities: state.agentCapabilities }
       })
-      await conn.sessionUpdate({
-        sessionId: params.sessionId,
-        update: {
-          sessionUpdate: 'available_commands_update',
-          availableCommands: [{ name: 'review', description: 'Review' }],
+      .onRequest(methods.agent.session.new, ({ params }) => {
+        state.calls.push('newSession')
+        state.mcpServers = params.mcpServers
+        state.sessionRequests.push(params as NewSessionRequest & Record<string, unknown>)
+        if (state.authRequired) throw RequestError.authRequired()
+        if (state.refuseSystemPrompt && params.systemPrompt) throw RequestError.invalidParams()
+        return { sessionId: 'sess-1', ...state.newSession }
+      })
+      .onRequest(methods.agent.session.resume, ({ params }) => {
+        state.calls.push(`resume:${params.sessionId}`)
+        state.sessionRequests.push(params as Record<string, unknown>)
+        if (state.refuseSystemPrompt && params.systemPrompt) throw RequestError.invalidParams()
+        return {}
+      })
+      .onRequest(methods.agent.session.setMode, ({ params }) => {
+        state.calls.push(`mode:${params.modeId}`)
+        return {}
+      })
+      .onRequest(methods.agent.session.setConfigOption, ({ params }) => {
+        state.calls.push(`config:${params.configId}=${String(params.value)}`)
+        return { configOptions: [] }
+      })
+      .onRequest(methods.agent.session.prompt, async ({ params, client }) => {
+        state.calls.push('prompt')
+        if (state.promptError) throw new RequestError(state.promptError.code, state.promptError.message)
+        await client.notify(methods.client.session.update, {
+          sessionId: params.sessionId,
+          update: { sessionUpdate: 'agent_message_chunk', messageId: 'm1', content: { type: 'text', text: 'hello' } },
+        })
+        await client.notify(methods.client.session.update, {
+          sessionId: params.sessionId,
+          update: {
+            sessionUpdate: 'available_commands_update',
+            availableCommands: [{ name: 'review', description: 'Review' }],
+          },
+        })
+        state.permission = await client.request(methods.client.session.requestPermission, {
+          sessionId: params.sessionId,
+          toolCall: { toolCallId: 't1', title: 'write_file', kind: 'edit' },
+          options: [
+            { optionId: 'yes', name: 'Allow', kind: 'allow_once' },
+            { optionId: 'no', name: 'Reject', kind: 'reject_once' },
+          ],
+        })
+        return { stopReason: 'end_turn' }
+      })
+      .onNotification(methods.agent.session.cancel, () => {
+        state.calls.push('cancel')
+      })
+      // A method the stable schema does not type, such as `session/set_model`.
+      .onRequest(
+        'session/set_model',
+        (p) => p as { modelId?: unknown },
+        ({ method, params }) => {
+          state.calls.push(`${method}:${String(params.modelId)}`)
+          return {}
         },
-      })
-      const answer = await conn.requestPermission({
-        sessionId: params.sessionId,
-        toolCall: { toolCallId: 't1', title: 'write_file', kind: 'edit' },
-        options: [
-          { optionId: 'yes', name: 'Allow', kind: 'allow_once' },
-          { optionId: 'no', name: 'Reject', kind: 'reject_once' },
-        ],
-      })
-      state.permission = answer
-      return { stopReason: 'end_turn' }
-    },
-    async cancel() {
-      state.calls.push('cancel')
-    },
-    // Methods the SDK no longer types, such as `session/set_model`.
-    async extMethod(method, params) {
-      state.calls.push(`${method}:${String(params.modelId)}`)
-      return {}
-    },
-  }
+      )
+  )
 }
 
 async function startGemini(events: RuntimeEvent[], extra: Record<string, unknown> = {}) {
@@ -185,7 +202,8 @@ beforeEach(() => {
     authRequired: false,
     permission: null,
     mcpServers: [],
-    agentConnection: null,
+    sessionRequests: [],
+    agentCapabilities: {},
     hangOnInitialize: false,
     lastChild: null,
   }
@@ -335,7 +353,12 @@ describe('generic ACP adapter over the protocol', () => {
 
   it('registers the Switchboard MCP server on session/new', async () => {
     await startGemini([], {
-      switchboardMcp: { command: '/node', args: ['bridge.cjs'], env: { SWITCHBOARD_MCP_TOKEN_FILE: '/t' } },
+      switchboardMcp: {
+        command: '/node',
+        args: ['bridge.cjs'],
+        env: { SWITCHBOARD_MCP_TOKEN_FILE: '/t' },
+        instructions: 'guide',
+      },
     })
     expect(fake.state!.mcpServers).toEqual([
       {
@@ -345,6 +368,67 @@ describe('generic ACP adapter over the protocol', () => {
         env: [{ name: 'SWITCHBOARD_MCP_TOKEN_FILE', value: '/t' }],
       },
     ])
+  })
+
+  describe('system prompt negotiation', () => {
+    const guide = 'Switchboard tools for this chat.'
+    const switchboardMcp = { command: '/node', args: ['bridge.cjs'], env: {}, instructions: guide }
+
+    it('sends the guide in append mode when the agent advertises systemPrompt', async () => {
+      fake.state!.agentCapabilities = { sessionCapabilities: { systemPrompt: {} } }
+      await startGemini([], { switchboardMcp })
+      expect(fake.state!.sessionRequests).toHaveLength(1)
+      expect(fake.state!.sessionRequests[0].systemPrompt).toEqual({
+        mode: 'append',
+        content: [{ type: 'text', text: guide }],
+      })
+    })
+
+    it('stays in append mode when the agent also offers override', async () => {
+      fake.state!.agentCapabilities = { sessionCapabilities: { systemPrompt: { mode: { override: {} } } } }
+      await startGemini([], { switchboardMcp })
+      expect(fake.state!.sessionRequests[0].systemPrompt).toMatchObject({ mode: 'append' })
+    })
+
+    it('sends the guide again when it resumes the chat session', async () => {
+      fake.state!.agentCapabilities = { sessionCapabilities: { systemPrompt: {}, resume: {} } }
+      fake.resumeSegment = { provider_session_id: 'sess-old', provider_instance_id: null }
+      await startGemini([], { switchboardMcp })
+      expect(fake.state!.calls).toContain('resume:sess-old')
+      expect(fake.state!.sessionRequests[0].systemPrompt).toMatchObject({ mode: 'append' })
+    })
+
+    it('starts without the guide when the agent refuses it, after a failed resume too', async () => {
+      fake.state!.agentCapabilities = { sessionCapabilities: { systemPrompt: {}, resume: {} } }
+      fake.state!.refuseSystemPrompt = true
+      fake.resumeSegment = { provider_session_id: 'sess-old', provider_instance_id: null }
+      const events: RuntimeEvent[] = []
+      await startGemini(events, { switchboardMcp })
+      expect(fake.state!.calls).toEqual(['initialize', 'resume:sess-old', 'newSession', 'newSession'])
+      expect(fake.state!.sessionRequests.map((r) => 'systemPrompt' in r)).toEqual([true, true, false])
+      expect(events).toContainEqual({ type: 'session', threadId: 'chat-1', sessionId: 'sess-1' })
+    })
+
+    it('sends no system prompt to an agent that does not advertise it', async () => {
+      fake.state!.agentCapabilities = { sessionCapabilities: {} }
+      await startGemini([], { switchboardMcp })
+      expect(Object.keys(fake.state!.sessionRequests[0]).sort()).toEqual(['cwd', 'mcpServers'])
+    })
+
+    it('sends no system prompt without the Switchboard MCP server', async () => {
+      fake.state!.agentCapabilities = { sessionCapabilities: { systemPrompt: {} } }
+      await startGemini([])
+      expect(fake.state!.sessionRequests[0]).not.toHaveProperty('systemPrompt')
+    })
+
+    it('keeps a v1 agent that advertises nothing on the same session/new request', async () => {
+      await startGemini([], { switchboardMcp })
+      expect(fake.state!.calls).toEqual(['initialize', 'newSession'])
+      expect(fake.state!.sessionRequests[0]).toEqual({
+        cwd: '/tmp/project',
+        mcpServers: [expect.objectContaining({ name: 'switchboard' })],
+      })
+    })
   })
 
   it('names the sign-in step when the agent answers authentication required', async () => {

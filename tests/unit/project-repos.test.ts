@@ -269,6 +269,39 @@ describe('a worktree outside the project folder', () => {
     expect(r).toMatchObject({ ok: true, relPath: '.switchboard/worktrees/x', mainRelPath: 'core' })
   })
 
+  it('accepts the main checkout and sibling worktrees when the project is itself a linked worktree', async () => {
+    for (const repoPath of [core, tmpWorktree]) {
+      expect(await resolveRepoDir(inProject, repoPath), repoPath).toEqual({
+        ok: true,
+        dir: repoPath,
+        relPath: repoPath,
+        mainRelPath: '.',
+      })
+    }
+    expect(await resolveRepoDir(inProject, '.')).toMatchObject({ ok: true, relPath: '.', mainRelPath: '.' })
+  })
+
+  it('accepts a worktree of the repository a subfolder project sits in', async () => {
+    const sub = path.join(core, 'packages', 'web')
+    mkdirSync(sub, { recursive: true })
+    expect(await resolveRepoDir(sub, tmpWorktree)).toEqual({
+      ok: true,
+      dir: tmpWorktree,
+      relPath: tmpWorktree,
+      mainRelPath: '.',
+    })
+    expect((await resolveRepoDir(sub, otherWorktree)).ok).toBe(false)
+  })
+
+  it('refuses a separate clone of the same repository from a linked-worktree project', async () => {
+    const clone = path.join(root, 'core-clone')
+    execFileSync('git', ['clone', '-q', core, clone], { stdio: 'pipe', env: gitEnv })
+    for (const repoPath of [clone, other, forged]) {
+      const r = await resolveRepoDir(inProject, repoPath)
+      expect(r.ok, repoPath).toBe(false)
+    }
+  })
+
   it('refuses a worktree of a repository outside, a symlink to one, and a forged .git file', async () => {
     for (const repoPath of [otherWorktree, other, 'link-out', forged, path.join(tmpWorktree, '..')]) {
       const r = await resolveRepoDir(project, repoPath)

@@ -1,0 +1,102 @@
+name: Dependency scan
+
+# Runs on a pull request that changes a package.json, a lockfile or an .npmrc
+# (docs/security.md). Both jobs run on every pull request and skip their steps
+# when no such file changed, so their names can be required checks.
+#
+# - OSV-Scanner over both lockfiles. A known malicious package (`MAL-` id)
+#   fails the check; other advisories are listed in the job summary only.
+# - `npm audit signatures`: every installed package must carry a valid
+#   registry signature, and any provenance attestation must verify.
+
+on:
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dependency-scan-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  scope:
+    name: Dependency change scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    outputs:
+      changed: ${{ steps.scope.outputs.changed }}
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          # A pull request checks out its merge commit: HEAD^1 is the base.
+          fetch-depth: 2
+          persist-credentials: false
+      - id: scope
+        run: |
+          set -euo pipefail
+          if git diff --name-only HEAD^1 HEAD | grep -qxE '(apps/mobile/)?(package\.json|package-lock\.json|\.npmrc)|\.github/workflows/dependency-scan\.yml|scripts/osv-gate\.mjs'; then
+            echo changed=true >> "$GITHUB_OUTPUT"
+          else
+            echo changed=false >> "$GITHUB_OUTPUT"
+          fi
+
+  osv:
+    name: OSV-Scanner
+    needs: scope
+    # Runs when scope failed too (empty output): only an explicit false skips.
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: needs.scope.outputs.changed != 'false'
+        with:
+          persist-credentials: false
+
+      # It exits non-zero on any advisory; osv-gate.mjs decides the result.
+      - name: Scan both lockfiles
+        if: needs.scope.outputs.changed != 'false'
+        continue-on-error: true
+        uses: google/osv-scanner-action/osv-scanner-action@32d3cd482bdadfb38b186c0ad1b031902d55d932 # v2.7.1
+        with:
+          scan-args: |-
+            --lockfile=package-lock.json
+            --lockfile=apps/mobile/package-lock.json
+            --format=json
+            --output=osv-results.json
+
+      - name: Fail on a known malicious package
+        if: needs.scope.outputs.changed != 'false'
+        run: node scripts/osv-gate.mjs osv-results.json
+
+  signatures:
+    name: npm audit signatures
+    needs: scope
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: needs.scope.outputs.changed != 'false'
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        if: needs.scope.outputs.changed != 'false'
+        with:
+          node-version: '22.23.4'
+
+      # No install scripts run: this only needs the files on disk.
+      - name: Install without scripts
+        if: needs.scope.outputs.changed != 'false'
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm ci --ignore-scripts --no-audit --no-fund --prefix apps/mobile
+
+      - name: Verify registry signatures and provenance
+        if: needs.scope.outputs.changed != 'false'
+        run: |
+          npm audit signatures
+          npm audit signatures --prefix apps/mobile

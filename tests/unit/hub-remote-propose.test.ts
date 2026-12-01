@@ -493,7 +493,9 @@ describe('start_children schema', () => {
     ).properties.tasks.items.properties
   it('documents machine only while list_machines is offered', () => {
     expect(props(false).machine).toBeUndefined()
-    expect(props(false).account!.description).toBe('A provider account id. Default: the account of this chat.')
+    expect(props(false).account!.description).toBe(
+      "A provider account id of the task's agent. Default: the account of this chat.",
+    )
     expect(props(true).machine).toBeDefined()
     expect(props(true).account!.description).toContain('list_machines')
   })

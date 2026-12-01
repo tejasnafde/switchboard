@@ -81,7 +81,7 @@ import { PullRequestService } from '../pull-requests/service'
 import { phoneWrite } from '../pull-requests/phone-write-gate'
 import { createDemoPullRequestService } from '../pull-requests/demo'
 import { setAgentPullRequestAccess } from '../mcp/pr-tools'
-import { currentBranch, remoteHasBranch } from '../pull-requests/branch-check'
+import { currentBranch, hasNoRemote, remoteHasBranch } from '../pull-requests/branch-check'
 import { resolveRepoDir, scanChildRepoDirs } from '../pull-requests/project-repos'
 
 const log = createMainLogger('ipc:pull-requests')
@@ -474,6 +474,7 @@ export function registerPullRequestHandlers(host: BackendHost): void {
     repoFor: (dir) => getService().repoFor(dir),
     projectRepos: (projectPath, opts) => getService().projectRepos(projectPath, opts),
     resolveRepoDir: (projectPath, repoPath) => resolveRepoDir(projectPath, repoPath),
+    hasNoRemote: (dir) => hasNoRemote(dir),
     currentBranch: (cwd) => currentBranch(cwd),
     remoteHasBranch: (cwd, repo, branch) => remoteHasBranch(cwd, repo, branch),
     defaultBranch: (repo) => getService().defaultBranch(repo),

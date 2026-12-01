@@ -1,0 +1,59 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "per-account-models",
+  "summary": "The model list an agent reads before it starts a chat or a child came from each agent's default account only. Bridge list_agents and the hub machine description (list_machines, start_children's machine check) called knownModels(agent) with no account, so a parent chat whose default Codex account reported an older catalog never saw the newer models another Codex account offered, and picked an older model for a child. Each account row in list_agents now carries its own models (knownModels for that account id), and the agent-level models is the union across the agent's listed accounts: the default account (<agent>-default) first, then each id another account adds; a disabled default, or one with no login on a hub machine, adds nothing. With no account rows the default account's list is answered as before. The hub description does the same: each HubMachineAccount carries models, the agent's models is the union, and list_machines prints each account's list when they differ. An account whose catalog was never read here answers the shipped list at once and starts one background probe (accountModels), so list_agents never waits on a CLI; a probe that leaves no catalog (signed out, no binary) is not started again for 10 minutes, and an agent that cannot start here is never probed; the probe keeps the limits provider:list-catalog keeps (no demo adapter probe, no ACP agent on a remote machine). The tool descriptions say that models are per account. Every field is added, none renamed: an older relay, phone or desktop reads the agent-level models as before, and parseHubMachineDescription accepts an account with or without models.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/bridge/read-service.ts",
+        "src/main/hub/hub-remote-describe.ts",
+        "src/main/provider/catalog-probe.ts",
+        "src/main/mcp/bridge-tools.ts",
+        "src/main/mcp/hub-tools.ts",
+        "src/main/mcp/AGENTS.md",
+        "tests/unit/bridge-read-service.test.ts",
+        "tests/unit/catalog-probe.test.ts",
+        "tests/unit/hub-remote-scope.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The phone reads neither list_agents nor the hub machine description; its model picker already reads each account's catalog through provider:list-catalog."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "Same as iOS: the Android picker reads provider:list-catalog per account and never parses the bridge or hub description shapes."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/bridge.ts",
+        "src/shared/hub-remote.ts"
+      ],
+      "notes": "Additive only: BridgeAccountView.models and HubMachineAccount.models are optional. The Instinct relay passes list_agents through unchanged and needs no change."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No table or stored shape changes. The catalog cache file already keys entries per account."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "Ships with the next desktop release; a remote backend on an older version describes itself without account models and the desktop reads the agent-level list as before."
+    }
+  },
+  "verification": {
+    "automated": [
+      "npx vitest run tests/unit/bridge-read-service.test.ts: two accounts with different catalogs give per-account lists and the union with the default account's order first; accounts that all answer one list keep the legacy agent-level list",
+      "npx vitest run tests/unit/catalog-probe.test.ts: accountModels answers each account's own cache, answers the shipped list at once for a never-probed account and probes it in the background, and never starts an ACP agent on a remote machine; unionModels keeps order",
+      "npx vitest run tests/unit/hub-remote-scope.test.ts: the hub description carries per-account models and the union, parses back, and list_machines prints the differing account lists; an account with non-string models is refused",
+      "npm run typecheck",
+      "npm run validate:feature-parity -- --base origin/main"
+    ],
+    "hardware": [],
+    "notExercised": [
+      "No live list_agents or list_machines call against real accounts with different catalogs: the account catalogs come from real CLIs signed in to the owner's accounts."
+    ]
+  }
+}

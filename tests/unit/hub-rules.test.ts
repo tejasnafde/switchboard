@@ -30,6 +30,12 @@ import {
   readHubAutoMovePercent,
   HUB_AUTO_MOVE_SETTING,
   wakeBatchDecision,
+  hubModelWarning,
+  hubOpenChildrenText,
+  hubProjectLocationProblem,
+  hubReportStatus,
+  modelFamilyVersion,
+  newerModelInFamily,
 } from '../../src/shared/hub'
 import { labsFlagCapabilities } from '../../src/shared/labs'
 
@@ -292,5 +298,54 @@ describe('the auto-move to an account with room', () => {
     // Every other account is as full, or not enough emptier.
     expect(autoMoveTarget({ current: at(92, 'a'), others: [at(91, 'b'), at(85, 'e')], atPercent: 90 })).toBeNull()
     expect(autoMoveTarget({ current: at(92, 'a'), others: [], atPercent: 90 })).toBeNull()
+  })
+})
+
+describe('start_children model and folder rules', () => {
+  it('reads a model id as a family and a version', () => {
+    expect(modelFamilyVersion('claude-opus-5-5')).toEqual({ family: 'claude-opus', version: [5, 5] })
+    expect(modelFamilyVersion('claude-haiku-4-5-20251001')).toEqual({ family: 'claude-haiku', version: [4, 5] })
+    expect(modelFamilyVersion('claude-opus-5[1m]')).toEqual({ family: 'claude-opus', version: [5] })
+    expect(modelFamilyVersion('gpt-5.2-codex')).toEqual({ family: 'gpt-codex', version: [5, 2] })
+    expect(modelFamilyVersion('opus')).toEqual({ family: 'opus', version: [] })
+  })
+
+  it('finds the newest id of the same family only', () => {
+    const ids = ['claude-opus-5-5', 'claude-opus-5', 'claude-opus-4-8', 'claude-sonnet-5-5', 'opus']
+    expect(newerModelInFamily('claude-opus-5', ids)).toBe('claude-opus-5-5')
+    expect(newerModelInFamily('claude-opus-4-8', ids)).toBe('claude-opus-5-5')
+    expect(newerModelInFamily('claude-opus-5-5', ids)).toBeNull()
+    expect(newerModelInFamily('claude-sonnet-5', ['claude-opus-5-5'])).toBeNull()
+    expect(newerModelInFamily('opus', ids)).toBeNull()
+  })
+
+  it('warns, never refuses, on an unknown or older model', () => {
+    const base = { task: 2, agent: 'codex' as const, account: 'codex-work', ids: ['gpt-5.2-codex', 'gpt-5.1-codex'] }
+    expect(hubModelWarning({ ...base, model: 'gpt-x', offered: false })).toBe(
+      'WARNING: task 2: model gpt-x is not in the model list of codex account codex-work. ' +
+        'The child starts with it anyway; check the id if its first turn fails.',
+    )
+    expect(hubModelWarning({ ...base, model: 'gpt-5.1-codex', offered: true })).toBe(
+      'WARNING: task 2: model gpt-5.1-codex is older than gpt-5.2-codex, which codex account codex-work also offers.',
+    )
+    expect(hubModelWarning({ ...base, model: 'gpt-5.2-codex', offered: true })).toBeNull()
+  })
+
+  it('refuses a project child only when it shares the folder with one that can write', () => {
+    const open = [{ title: 'W', projectPath: '/repo', mode: 'auto' as const }]
+    expect(hubProjectLocationProblem(1, { projectPath: '/repo', mode: 'plan' }, open)).toContain('child "W"')
+    expect(hubProjectLocationProblem(1, { projectPath: '/other', mode: 'auto' }, open)).toBeNull()
+    const readers = [{ title: 'R', projectPath: '/repo', mode: 'plan' as const }]
+    expect(hubProjectLocationProblem(1, { projectPath: '/repo', mode: 'plan' }, readers)).toBeNull()
+    expect(hubProjectLocationProblem(1, { projectPath: '/repo', mode: 'sandbox' }, readers)).toContain('worktree')
+  })
+
+  it('reads report status aliases and shows the open count', () => {
+    expect(hubReportStatus(' Completed ')).toBe('done')
+    expect(hubReportStatus('error')).toBe('blocked')
+    expect(hubReportStatus('needs-input')).toBe('question')
+    expect(hubReportStatus('later')).toBeNull()
+    expect(hubReportStatus(3)).toBeNull()
+    expect(hubOpenChildrenText(4)).toBe('open 4 of 12')
   })
 })

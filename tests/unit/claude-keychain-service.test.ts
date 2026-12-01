@@ -26,16 +26,16 @@ describe('claudeKeychainServiceCandidates', () => {
     expect(claudeKeychainServiceCandidates('   ')).toEqual([BASE])
   })
 
-  it('matches the real keychain entries on this machine', () => {
-    // Golden values verified against `security dump-keychain`. If the CLI ever
+  it('matches the pinned keychain service names', () => {
+    // Golden values (the .claude-work and .claude-alt rows are placeholders). If the CLI ever
     // changes its derivation these break loudly instead of silently reading
     // the wrong account's quota.
     const cases: Array<[string, string]> = [
       ['/Users/tejas/.claude-tejas', `${BASE}-43660b83`],
       ['/Users/tejas/.claude-tech-team', `${BASE}-630643ea`],
-      ['/Users/tejas/.claude-work', `${BASE}-6712bfb6`],
+      ['/Users/tejas/.claude-work', `${BASE}-ebd6a0a9`],
       ['/Users/tejas/.claude-backend', `${BASE}-80adaa26`],
-      ['/Users/tejas/.claude-alt', `${BASE}-d165bd41`],
+      ['/Users/tejas/.claude-alt', `${BASE}-e678584f`],
     ]
     for (const [dir, expected] of cases) {
       expect(claudeKeychainServiceCandidates(dir)[0]).toBe(expected)

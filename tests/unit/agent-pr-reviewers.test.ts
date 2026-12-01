@@ -1,7 +1,7 @@
 /**
  * Matching the reviewers an agent names on create_pull_request against the
  * repository's reviewer candidates: exact (case and a leading @ aside) on id,
- * login, display name or a listed email; else the one close candidate; several
+ * login or display name; an email refused; else the one close candidate; several
  * close candidates or none refused; the signed-in user refused; at most 10.
  */
 import { describe, expect, it } from 'vitest'
@@ -9,15 +9,14 @@ import { checkReviewerNames, keptReviewers, resolveReviewers, reviewerLabel } fr
 import { checkCreatePrArgs } from '../../src/shared/agent-pr-create'
 import type { PrReviewerCandidate } from '../../src/shared/pull-requests'
 
-const user = (id: string, login: string, displayName: string, email?: string): PrReviewerCandidate => ({
+const user = (id: string, login: string, displayName: string): PrReviewerCandidate => ({
   id,
   person: { login, displayName, avatarUrl: null },
   kind: 'user',
   reviewed: 0,
-  ...(email ? { email } : {}),
 })
 const GH = [
-  user('jdoe', 'jdoe', 'Jane Doe', 'jane@acme.dev'),
+  user('jdoe', 'jdoe', 'Jane Doe'),
   user('jsmith', 'jsmith', 'Jane Smith'),
   user('rahul', 'rahul', 'rahul'),
   user('me', 'me', 'Me Myself'),
@@ -55,10 +54,8 @@ describe('checkReviewerNames', () => {
 })
 
 describe('resolveReviewers', () => {
-  it('matches exactly on login, display name, email or team slug, ignoring case and a leading @', () => {
-    expect(
-      resolveReviewers('github', ['@JDOE', 'jane smith', 'Platform', 'team:platform', 'JANE@acme.dev'], GH, ME),
-    ).toEqual({
+  it('matches exactly on login, display name or team slug, ignoring case and a leading @', () => {
+    expect(resolveReviewers('github', ['@JDOE', 'jane smith', 'Platform', 'team:platform'], GH, ME)).toEqual({
       ok: true,
       value: [
         { id: 'jdoe', login: 'jdoe', displayName: 'Jane Doe', kind: 'user' },
@@ -66,6 +63,17 @@ describe('resolveReviewers', () => {
         { id: 'team:platform', login: 'team:platform', displayName: 'Platform', kind: 'team' },
       ],
     })
+  })
+
+  it('refuses an email, since no host lists one, with the close candidates', () => {
+    const r = resolveReviewers('github', ['jdoe@example.com', 'rahul'], GH, ME)
+    expect(r.ok ? null : r.message).toContain(
+      '"jdoe@example.com" is an email: emails cannot be matched; use the login or display name (close: Jane Doe (jdoe)).',
+    )
+    const none = resolveReviewers('github', ['zzz@example.com'], GH, ME)
+    expect(none.ok ? null : none.message).toContain(
+      '"zzz@example.com" is an email: emails cannot be matched; use the login or display name.',
+    )
   })
 
   it('takes the one close candidate when no name matches exactly', () => {
@@ -79,9 +87,9 @@ describe('resolveReviewers', () => {
   })
 
   it('never takes a close candidate by a shared word or an email', () => {
-    const team = [user('abrown', 'abrown', 'Alex Brown'), user('sj', 'sam.jones', 'Sam Jones', 'x@example.com')]
+    const team = [user('abrown', 'abrown', 'Alex Brown'), user('sj', 'sam.jones', 'Sam Jones')]
     const held = [user('alex', 'alex', 'alex'), user('acme', 'acme', 'acme')]
-    for (const name of ['Alex Kumar', 'acme reviewer', 'someone@example.com']) {
+    for (const name of ['Alex Kumar', 'acme reviewer', 'someone@acme.dev']) {
       expect(resolveReviewers('github', [name], held, ME).ok, `held: ${name}`).toBe(false)
       const r = resolveReviewers('github', [name], [...team, ...GH], ME)
       expect(r.ok, name).toBe(false)

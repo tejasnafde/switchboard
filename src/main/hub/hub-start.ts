@@ -56,7 +56,9 @@ import {
   hubBatchDetail,
   hubBriefTurn,
   hubDiskProblem,
+  hubModelWarning,
   hubNeedsCard,
+  hubProjectLocationProblem,
   isOpenChildPhase,
   readHubSettings,
   runSlotFree,
@@ -65,6 +67,7 @@ import {
   type HubChildLocation,
   type HubRemoteDiskView,
   type HubDepsMode,
+  type HubProjectChildUse,
   type HubRunningChild,
   type HubTask,
   type HubWakeKind,
@@ -90,6 +93,8 @@ import {
   type HubRemoteStartRequest,
 } from '@shared/hub-remote'
 import type { SettingReader } from '@shared/limit-resume'
+import { coversFor } from '@shared/model-reconcile'
+import { modelsForAgent, type ModelOption } from '@shared/models'
 import type { RuntimeMode, UserTurnSubmissionResult, UserTurnSubmissionV1 } from '@shared/provider-events'
 import { defaultInstanceId, providerKindFor, type AgentProvider } from '@shared/types'
 import {
@@ -130,7 +135,7 @@ import {
   updateHubChild,
   type HubChildRow,
 } from '../db/database'
-import { resolveProviderInstance } from '../db/provider-instances'
+import { getProviderInstanceFull, resolveProviderInstance } from '../db/provider-instances'
 import type { SessionStartOpts } from '../provider/types'
 import {
   checkChildDeps,
@@ -220,6 +225,8 @@ export interface HubParentContext {
   mode: RuntimeMode
   agent: AgentProvider
   instanceId: string | null
+  /** The model its own turns run on now. Null: unknown, or the agent's default. */
+  model?: string | null
 }
 
 /** The backend's worktree creation service: children's worktrees are made and removed through it. */
@@ -310,6 +317,10 @@ export interface HubStartHost {
   remoteStopping?(childId: string): boolean
   /** A wake for a parent stub went into the outbox: tell the hub that owns it. */
   outboxAdded?(): void
+  /** The account's models as this machine last read them, never a probe. Absent: models are not checked. */
+  modelCatalog?(agent: AgentProvider, instanceId: string | null): ModelOption[]
+  /** Every account of an agent that is enabled here, for the wrong-account refusal. */
+  accountsOf?(agent: AgentProvider): string[]
 }
 
 /** Git and disk reads, replaceable in tests. */
@@ -500,6 +511,8 @@ export class HubStarter {
       return depsPlans.get(sha)!
     }
     const children: PlannedChild[] = []
+    const warnings: string[] = []
+    const projectTasks: HubProjectChildUse[] = []
     for (const [i, task] of tasks.entries()) {
       const agent = task.agent ?? ctx.agent
       const machineId = remoteMachineId(task.machine)
@@ -509,6 +522,9 @@ export class HubStarter {
         children.push(planned.child)
         continue
       }
+      const named = task.account ? getProviderInstanceFull(task.account) : null
+      if (named && named.agentType !== agent)
+        return toolText(wrongAccountKindText(i + 1, named.id, named.agentType, agent, this.host), true)
       let instanceId: string | null
       try {
         instanceId =
@@ -516,6 +532,19 @@ export class HubStarter {
       } catch (err) {
         return toolText(`Task ${i + 1}: ${err instanceof Error ? err.message : String(err)}`, true)
       }
+      const shownMode = grantedMode(task.mode, ctx.mode)
+      if (task.location === 'project') {
+        const problem = hubProjectLocationProblem(i + 1, { projectPath: ctx.projectPath, mode: shownMode }, [
+          ...openProjectChildren(),
+          ...projectTasks,
+        ])
+        if (problem) return toolText(problem, true)
+        projectTasks.push({ title: task.title, projectPath: ctx.projectPath, mode: shownMode })
+      }
+      const sameAccount = agent === ctx.agent && instanceId === ctx.instanceId
+      const model = task.model ?? (sameAccount ? (ctx.model ?? null) : null)
+      const warning = task.model ? this.modelWarning(i + 1, agent, instanceId, task.model) : null
+      if (warning) warnings.push(warning)
       let baseSha: string | null = null
       if (task.location === 'worktree') {
         baseSha = task.baseRef ? await this.io.commitOf(ctx.cwd, task.baseRef) : head
@@ -539,9 +568,9 @@ export class HubStarter {
         branchSeed: task.branch ?? task.title,
         agent,
         instanceId,
-        model: task.model ?? null,
+        model,
         requestedMode: task.mode ?? null,
-        shownMode: grantedMode(task.mode, ctx.mode),
+        shownMode,
         deps: depsSummary(depsPlan.map((p) => p.mode)),
         depsPlan,
         machine: null,
@@ -596,8 +625,11 @@ export class HubStarter {
         planDigest: digest,
       })
       return toolText(
-        `Queued for the user's approval (card ${opened.requestId}). The children start when the user approves; ` +
-          'you get a message in this chat with the result. Do not send it again. Carry on with other work, or end your turn.',
+        withWarnings(
+          `Queued for the user's approval (card ${opened.requestId}). The children start when the user approves; ` +
+            'you get a message in this chat with the result. Do not send it again. Carry on with other work, or end your turn.',
+          warnings,
+        ),
       )
     }
 
@@ -612,7 +644,22 @@ export class HubStarter {
     })
     const text = this.startApproved(batchId, ctx.mode, view.mainCheckout)
     this.writeStartedRow(ctx.parentId, batchId, text)
-    return toolText(text)
+    return toolText(withWarnings(text, warnings))
+  }
+
+  /** `hubModelWarning` against the account's last read catalog and the shipped list. */
+  private modelWarning(task: number, agent: AgentProvider, instanceId: string | null, model: string): string | null {
+    if (!this.host.modelCatalog) return null
+    const catalog = this.host.modelCatalog(agent, instanceId)
+    const covers = coversFor(agent)
+    return hubModelWarning({
+      task,
+      agent,
+      account: instanceId,
+      model,
+      offered: catalog.length === 0 || catalog.some((row) => covers(row, model)),
+      ids: [...catalog.map((m) => m.id), ...modelsForAgent(agent).map((m) => m.id)],
+    })
   }
 
   /** The user approved the card. Checks the parent's mode and the disk again first. */
@@ -628,7 +675,9 @@ export class HubStarter {
     const remoteProblems = await this.remoteApprovalProblems(plan)
     // After the last await, so a batch started meanwhile counts.
     const problem =
-      disk.problem ?? openCapProblem(batch.parentId, plan.children.length, this.finishedChildren(batch.parentId))
+      disk.problem ??
+      openCapProblem(batch.parentId, plan.children.length, this.finishedChildren(batch.parentId)) ??
+      projectClashAtApproval(plan)
     if (problem) {
       setHubBatchStatus(batchId, 'denied')
       return toolText(`${problem} No children were started.`, true)
@@ -1755,6 +1804,50 @@ interface RemoteFacts {
   entries: HubMachineEntry[]
   remoteUrls: string[]
   upstream: string | null
+}
+
+function withWarnings(text: string, warnings: readonly string[]): string {
+  return warnings.length > 0 ? `${text}\n${warnings.join('\n')}` : text
+}
+
+/** The open children of every parent here that work in their project folder (a starting one too). */
+function openProjectChildren(): HubProjectChildUse[] {
+  return [...listHubChildrenInPhase('starting'), ...listHubChildrenInPhase('open')]
+    .filter((c) => c.location === 'project' && c.machineId === null)
+    .flatMap((c) => {
+      const projectPath = getConversationById(c.parentId)?.project_path
+      return projectPath ? [{ title: c.title, projectPath, mode: c.grantedMode }] : []
+    })
+}
+
+/**
+ * The project-folder check again at approval: another batch approved while
+ * this card waited may have started a project child in the same folder.
+ */
+function projectClashAtApproval(plan: StoredPlan): string | null {
+  const open = openProjectChildren()
+  for (const c of plan.children) {
+    if (c.location !== 'project' || c.machine) continue
+    const problem = hubProjectLocationProblem(c.ordinal + 1, { projectPath: plan.projectPath, mode: c.shownMode }, open)
+    if (problem) return problem
+  }
+  return null
+}
+
+/** An account of another agent named for a task: what it is and how to fix the task. */
+function wrongAccountKindText(
+  task: number,
+  account: string,
+  accountAgent: string,
+  agent: AgentProvider,
+  host: Pick<HubStartHost, 'accountsOf'>,
+): string {
+  const accounts = host.accountsOf?.(agent) ?? []
+  const list = accounts.length > 0 ? ` ${agent} accounts here: ${accounts.join(', ')}.` : ''
+  return (
+    `Task ${task}: account ${account} is a ${accountAgent} account, and the task runs ${agent}. ` +
+    `Set agent to ${accountAgent}, or pick a ${agent} account.${list}`
+  )
 }
 
 function openCapProblem(parentId: string, adding: number, finished: number): string | null {

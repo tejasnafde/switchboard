@@ -124,6 +124,12 @@ describe('TextItem', () => {
     expect(text).not.toContain('```')
   })
 
+  it('renders nothing for a finished message that holds only digest tags', () => {
+    const v = renderComponent(<TextItem item={row({ text: '<agent_digest>Reading files</agent_digest>\n' })} />)
+    expect(v.texts()).toEqual([])
+    expect(v.countHostType('View')).toBe(0)
+  })
+
   it('shows the duration once a turn of 30 s or more is done', () => {
     const v = renderComponent(<TextItem item={row({ durationMs: 30_000 })} />)
     expect(v.texts().join(' ')).toMatch(/worked for\s+30\.0s/i)

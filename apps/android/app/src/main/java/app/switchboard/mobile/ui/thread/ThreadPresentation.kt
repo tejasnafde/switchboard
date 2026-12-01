@@ -1,6 +1,8 @@
 package app.switchboard.mobile.ui.thread
 
 import app.switchboard.mobile.data.thread.ThreadState
+import app.switchboard.mobile.domain.remote.AcpAgents
+import app.switchboard.mobile.domain.thread.AgentDigest
 import app.switchboard.mobile.domain.thread.FeedItem
 import app.switchboard.mobile.domain.thread.EXPIRED_EVENT_TYPE
 import app.switchboard.mobile.domain.thread.FileDiffOmission
@@ -21,6 +23,8 @@ import app.switchboard.mobile.domain.thread.SubagentSteps
 import app.switchboard.mobile.domain.thread.SubagentToolCallFact
 import app.switchboard.mobile.domain.thread.SyntheticPart
 import app.switchboard.mobile.domain.thread.SyntheticTone
+import app.switchboard.mobile.domain.thread.SwitchEntry
+import app.switchboard.mobile.domain.thread.SwitchRows
 import app.switchboard.mobile.domain.thread.SyntheticUserMessage
 import app.switchboard.mobile.domain.thread.SystemMarkers
 import app.switchboard.mobile.domain.thread.SystemRowView
@@ -368,6 +372,8 @@ sealed interface ThreadPresentation {
         val metadata: ThreadMetadataPresentation,
         val contentStatus: ThreadContentStatus,
         val rows: List<ThreadRowPresentation>,
+        /** Where the next message goes after a switch nothing was sent after. */
+        val switchHint: String? = null,
     ) : ThreadPresentation
 }
 
@@ -388,19 +394,69 @@ object ThreadPresenter {
                 )
             }
         }
+        val currentAgent = agentLabel(thread.provider)
+        val resolveAccount = { id: String -> thread.instanceName.takeIf { id == thread.instanceId } }
         return ThreadPresentation.Content(
             metadata = metadata(thread),
             contentStatus = contentStatus(state),
-            rows = feedRows(thread.feed),
+            rows = feedRows(thread.feed, currentAgent, resolveAccount),
+            switchHint = switchHint(thread.feed, currentAgent, thread.instanceName, resolveAccount),
         )
     }
+
+    /** The composer hint for a switch nothing was sent after; the profile picker switches back. */
+    fun switchHint(
+        feed: List<FeedItem>,
+        currentAgent: String?,
+        account: String?,
+        resolveAccount: ((String) -> String?)? = null,
+    ): String? {
+        val pending = SwitchRows.plan(feed.map(::switchEntry), resolveAccount, currentAgent).pending ?: return null
+        val agent = currentAgent ?: pending.toAgent ?: pending.agent ?: return null
+        return SwitchRows.switchHintText(agent, account, SwitchRows.agentChanged(pending))
+    }
+
+    private fun switchEntry(item: FeedItem): SwitchEntry = when {
+        item is FeedItem.RawNotice && item.eventType == SystemMarkers.ROW_EVENT_TYPE -> SwitchEntry("system", item.text)
+        item is FeedItem.User -> SwitchEntry("user", "")
+        else -> SwitchEntry("other", "")
+    }
+
+    /** The desktop's `agentLabel` for a known provider id, else null. */
+    private fun agentLabel(provider: String?): String? = when (provider) {
+        null -> null
+        "claude", "claude-code" -> "Claude Code"
+        "codex" -> "Codex"
+        "opencode" -> "OpenCode"
+        else -> AcpAgents.label(provider)
+    }
+
+    /**
+     * The feed with agent and account switch markers folded into one row before
+     * the next user message (SwitchRows); markers after the last message show nothing.
+     */
+    private fun foldSwitchRows(
+        feed: List<FeedItem>,
+        currentAgent: String?,
+        resolveAccount: ((String) -> String?)?,
+    ): List<FeedItem> = SwitchRows.apply(
+        feed,
+        entry = ::switchEntry,
+        replace = { item, content -> (item as FeedItem.RawNotice).copy(text = content) },
+        resolveAccount = resolveAccount,
+        currentAgent = currentAgent,
+    )
 
     /**
      * The feed's rows with each subagent's entries moved under its Agent/Task
      * row. With no parent ids (an older backend) only the Agent/Task rows change.
      */
-    fun feedRows(feed: List<FeedItem>): List<ThreadRowPresentation> {
-        val grouping = SubagentSteps.group(feed, ::subagentFacts)
+    fun feedRows(
+        feed: List<FeedItem>,
+        currentAgent: String? = null,
+        resolveAccount: ((String) -> String?)? = null,
+    ): List<ThreadRowPresentation> {
+        val grouping = SubagentSteps.group(foldSwitchRows(feed, currentAgent, resolveAccount), ::subagentFacts)
         return grouping.topLevel.flatMap { item ->
             if (item is FeedItem.Tool && SubagentSteps.isSubagentToolName(item.toolName)) {
                 listOf(
@@ -536,6 +592,7 @@ object ThreadPresenter {
 
     /** Like [row], but splits provider-generated blocks off transcript user text into their own rows. */
     fun rows(item: FeedItem): List<ThreadRowPresentation> {
+        if (item is FeedItem.Text && isEmptyDigestRow(item)) return emptyList()
         if (item !is FeedItem.User || !item.fromTranscript) return listOf(row(item))
         val split = SyntheticUserMessage.split(item.text) ?: return listOf(row(item))
         return buildList {
@@ -545,6 +602,10 @@ object ThreadPresenter {
             }
         }
     }
+
+    /** A finished agent message holding only digest tags: the row would show only its label. */
+    private fun isEmptyDigestRow(item: FeedItem.Text): Boolean =
+        item.stream != "reasoning" && item.done && item.durationMs == null && AgentDigest.isDigestOnly(item.text)
 
     fun row(item: FeedItem): ThreadRowPresentation = when (item) {
         is FeedItem.User -> ThreadRowPresentation.User(item)

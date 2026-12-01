@@ -22,7 +22,7 @@ jobs:
     continue-on-error: true
     steps:
       - name: Checkout the PR merge result
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           path: head
           fetch-depth: 2
@@ -35,12 +35,12 @@ jobs:
           [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
           echo "sha=$SHA" >> "$GITHUB_OUTPUT"
       - name: Checkout the base
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ steps.base.outputs.sha }}
           path: base
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22.23.4'
       - name: Install each revision from its own lockfiles
@@ -62,7 +62,7 @@ jobs:
       - name: Keep fingerprint input metadata
         if: always()
         continue-on-error: true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: ios-fingerprints
           path: ${{ runner.temp }}/*-fingerprint.json

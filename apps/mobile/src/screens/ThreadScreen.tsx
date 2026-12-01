@@ -32,6 +32,7 @@ import { shouldOfferCompaction } from '@shared/compaction-offer'
 import { canSteer, type QueuedTurnSummary } from '@shared/turn-delivery'
 import { shortModelLabel } from '@shared/models'
 import {
+  agentLabel,
   defaultInstanceId,
   providerKindFor,
   toAgentProvider,
@@ -82,7 +83,8 @@ import { rotateWithinAgent } from '../lib/profile-rotation'
 import { buildTurn, enqueueTurn, modeToRestore } from '../lib/turn-submit'
 import { resolvedAmbiguousBubbleAction } from '../lib/outbox-model'
 import { keyboardAvoidance } from '../lib/keyboard-avoidance'
-import { mergeHistoryItems, historyToItems } from '../lib/thread-history'
+import { foldSwitchItems, mergeHistoryItems, historyToItems, pendingSwitch } from '../lib/thread-history'
+import { agentChanged, switchHintText } from '@shared/switch-rows'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { ThreadHeaderTitle } from '../components/ThreadHeaderTitle'
 import { PrLinksChip, PrLinksSheet } from '../components/PrLinks'
@@ -818,10 +820,18 @@ export default function ThreadScreen({ route, navigation }: Props) {
       return next
     })
   }, [])
-  const reversedItems = useMemo(
-    () => collapseSubagents(collapseFileEdits(thread.items, openFileGroups)).reverse(),
-    [thread.items, openFileGroups],
+  const switchNames = useMemo(
+    () => ({
+      currentAgent: agentLabel(toAgentProvider(effectiveProvider)),
+      resolveAccount: (id: string) => instances.find((i) => i.id === id)?.displayName,
+    }),
+    [effectiveProvider, instances],
   )
+  const reversedItems = useMemo(
+    () => collapseSubagents(collapseFileEdits(foldSwitchItems(thread.items, switchNames), openFileGroups)).reverse(),
+    [thread.items, openFileGroups, switchNames],
+  )
+  const pendingSwitchFold = useMemo(() => pendingSwitch(thread.items, switchNames), [thread.items, switchNames])
   const itemCount = reversedItems.length
 
   const settlePick = useCallback(
@@ -1545,6 +1555,12 @@ export default function ThreadScreen({ route, navigation }: Props) {
       : (thread.instanceName ??
         (currentProfiles.find((i) => i.id === effectiveInstanceId) ?? currentProfiles[0]).displayName)
 
+  // After a switch nothing was sent after: where the next message goes. The
+  // profile picker switches back; there is no Undo on a phone.
+  const switchHint = pendingSwitchFold
+    ? switchHintText(switchNames.currentAgent, profileLabel, agentChanged(pendingSwitchFold))
+    : null
+
   const slashQuery = detectSlash(draft)
   const slashMatches = useMemo(
     () => (slashQuery === null ? [] : filterCommands(allCommands(skills), slashQuery)),
@@ -1829,6 +1845,11 @@ export default function ThreadScreen({ route, navigation }: Props) {
       <View style={[styles.composer, { paddingBottom: Math.max(insets.bottom, 8) }]}>
         {voiceNote && <VoiceNoteBar note={voiceNote} />}
         {dictation.refining && <Text style={styles.queuedNote}>Refining transcript…</Text>}
+        {switchHint && (
+          <Text style={styles.queuedNote} testID="switch-hint">
+            {switchHint}
+          </Text>
+        )}
         {waitingCount > 0 && (
           <Text style={styles.queuedNote}>
             {waitingCount} {waitingCount === 1 ? 'message' : 'messages'} awaiting confirmation

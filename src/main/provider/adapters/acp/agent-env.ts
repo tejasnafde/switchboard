@@ -2,7 +2,8 @@
  * Binary lookup and spawn env for the generic ACP agents. OpenCode keeps its
  * own (`../opencode/env.ts`), which also injects API keys from Settings.
  */
-import { execFileSync } from 'child_process'
+import { pathKey } from '../../managed-bin'
+import { lookupOnPath } from '../../platform-exec'
 import { accessSync, constants } from 'fs'
 import { delimiter, isAbsolute, join } from 'path'
 import { createMainLogger } from '../../../logger'
@@ -52,16 +53,9 @@ export function findAgentBinary(name: string, now = Date.now()): string | null {
   const home = process.env.HOME || ''
   let path = agentBinaryCandidates(name, home).find(isExecutable) ?? null
   if (!path) {
-    const PATH = peekShellEnv()?.PATH ?? process.env.PATH ?? ''
-    try {
-      const which = process.platform === 'win32' ? 'where' : '/usr/bin/which'
-      path =
-        execFileSync(which, [name], { encoding: 'utf-8', timeout: 5000, env: { ...process.env, PATH } })
-          .trim()
-          .split(/\r?\n/)[0] || null
-    } catch (err) {
-      log.debug(`${name} not found on PATH`, err)
-    }
+    const shellPath = peekShellEnv()?.PATH
+    path = lookupOnPath(name, shellPath ? { ...process.env, [pathKey(process.env)]: shellPath } : process.env)
+    if (!path) log.debug(`${name} not found on PATH`)
   }
   if (path) {
     found.set(name, path)

@@ -1,5 +1,6 @@
 import type { ChatMessage } from '@shared/types'
 import { fmtDuration } from '@shared/format'
+import { isDigestOnly } from '@shared/agent-digest'
 import { subagentCallsOf } from './subagent-messages'
 
 export type TurnPresentationItem =
@@ -50,7 +51,7 @@ export function activitySummaryLabel(toolCount: number, durationMs?: number): st
 function isToolOnly(message: ChatMessage): boolean {
   return (
     !!message.toolCalls?.length &&
-    !message.content &&
+    (!message.content || isDigestOnly(message.content)) &&
     !message.images?.length &&
     !message.approval &&
     !message.plan &&
@@ -64,7 +65,7 @@ function isToolOnly(message: ChatMessage): boolean {
 function itemKind(message: ChatMessage): TurnPresentationItem['kind'] {
   if (isToolOnly(message) && subagentCallsOf(message).length > 0) return 'subagents'
   if (isToolOnly(message)) return 'activity'
-  if (message.fileDiff && !message.content) return 'files'
+  if (message.fileDiff && (!message.content || isDigestOnly(message.content))) return 'files'
   return 'message'
 }
 

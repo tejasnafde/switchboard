@@ -250,10 +250,7 @@ describe('Bitbucket reviewer and decline requests', () => {
     const members = {
       status: 200,
       body: {
-        values: [
-          { user: { display_name: 'casey', nickname: 'casey', uuid: B } },
-          { user: { display_name: 'no id' } },
-        ],
+        values: [{ user: { display_name: 'casey', nickname: 'casey', uuid: B } }, { user: { display_name: 'no id' } }],
       },
     }
     const { provider, sent } = fakeFetch([members])

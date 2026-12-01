@@ -798,13 +798,21 @@ export interface BridgeAccountView {
   usage: 'ok' | 'not_applicable' | 'unreadable'
   session: BridgeUsageWindow
   weekly: BridgeUsageWindow
+  /** The models this account offers. Absent from an older desktop: read the agent's `models`. */
+  models?: BridgeModelView[]
+}
+
+export interface BridgeModelView {
+  id: string
+  name: string
 }
 
 export interface BridgeAgentRow {
   agent: AgentType
   label: string
   available: boolean
-  models: Array<{ id: string; name: string }>
+  /** Every model any of the agent's accounts offers: the default account's first, then the others' additions. */
+  models: BridgeModelView[]
   accounts: BridgeAccountView[]
   /** The account `start_chat` would pick with no `account` argument, or null. */
   would_pick: string | null

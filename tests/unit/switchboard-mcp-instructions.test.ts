@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { SWITCHBOARD_MCP_INSTRUCTIONS as text } from '../../src/main/mcp/switchboard-mcp-server'
+import { switchboardAgentGuide } from '../../src/main/mcp/agent-guide'
+
+const text = switchboardAgentGuide()
 
 describe('Switchboard MCP instructions: visuals', () => {
   it('asks for a chart on data with a trend or comparison, unasked, but not on a code task', () => {

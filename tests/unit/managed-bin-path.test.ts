@@ -41,12 +41,12 @@ describe('managedBinDir', () => {
 
 describe('managedPath', () => {
   it('puts the managed bin dir FIRST, ahead of every fallback', () => {
-    const path = managedPath({ HOME: '/home/u', PATH: '/usr/bin:/bin' }, ['/opt/homebrew/bin'])
+    const path = managedPath({ HOME: '/home/u', PATH: '/usr/bin:/bin' }, ['/opt/homebrew/bin'], 'linux')
     expect(path.split(':')[0]).toBe('/home/u/.local/bin')
   })
 
   it('keeps the inherited PATH reachable after the managed and fallback dirs', () => {
-    const path = managedPath({ HOME: '/home/u', PATH: '/usr/bin:/bin' }, ['/usr/local/bin'])
+    const path = managedPath({ HOME: '/home/u', PATH: '/usr/bin:/bin' }, ['/usr/local/bin'], 'linux')
     expect(path.split(':')).toEqual(['/home/u/.local/bin', '/usr/local/bin', '/usr/bin', '/bin'])
   })
 
@@ -54,16 +54,16 @@ describe('managedPath', () => {
     // An interactive-shell PATH may contain ~/.local/bin far down the list,
     // behind a shadowing /usr/local/bin. Deduping to the front is what makes
     // precedence deterministic instead of profile-dependent.
-    const path = managedPath({ HOME: '/home/u', PATH: '/usr/local/bin:/home/u/.local/bin' }, [])
+    const path = managedPath({ HOME: '/home/u', PATH: '/usr/local/bin:/home/u/.local/bin' }, [], 'linux')
     expect(path.split(':')).toEqual(['/home/u/.local/bin', '/usr/local/bin'])
   })
 
   it('falls back to a usable PATH when the environment has none', () => {
-    expect(managedPath({ HOME: '/home/u' }, []).split(':')).toEqual(['/home/u/.local/bin', '/usr/bin', '/bin'])
+    expect(managedPath({ HOME: '/home/u' }, [], 'linux').split(':')).toEqual(['/home/u/.local/bin', '/usr/bin', '/bin'])
   })
 
   it('still produces a PATH when there is no managed dir to prefer', () => {
-    expect(managedPath({ PATH: '/usr/bin' }, ['/usr/local/bin'])).toBe('/usr/local/bin:/usr/bin')
+    expect(managedPath({ PATH: '/usr/bin' }, ['/usr/local/bin'], 'linux')).toBe('/usr/local/bin:/usr/bin')
   })
 })
 
@@ -201,7 +201,8 @@ describe('createExecutableCache', () => {
   })
 })
 
-describe('adapter env precedence', () => {
+// POSIX home and bin dirs; Windows drops a '/'-rooted dir from PATH (windows-platform.test.ts).
+describe.skipIf(process.platform === 'win32')('adapter env precedence', () => {
   it('Claude CLI env puts the managed bin dir first', async () => {
     vi.stubEnv('HOME', '/home/u')
     vi.stubEnv(MANAGED_BIN_ENV, '')
