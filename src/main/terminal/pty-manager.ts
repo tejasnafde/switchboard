@@ -61,21 +61,26 @@ interface ManagedPty {
  * for the bare names because Windows resolves them via PATH at spawn
  * time - node-pty handles this correctly when given the basename.
  */
-function resolveShell(requested?: string): string {
-  if (process.platform === 'win32') {
+export function resolveShell(
+  requested?: string,
+  platform: NodeJS.Platform = process.platform,
+  env: NodeJS.ProcessEnv = process.env,
+  exists: (path: string) => boolean = existsSync,
+): string {
+  if (platform === 'win32') {
     if (requested) return requested
-    // Honor an explicit override from the environment (rare, but useful
-    // for users who set up a Cygwin/MSYS bash they prefer).
-    if (process.env.SHELL) return process.env.SHELL
+    // Honor SHELL only when it names a real Windows file (a Cygwin/MSYS bash
+    // the user prefers). Git Bash exports `/usr/bin/bash`, which ConPTY cannot open.
+    if (env.SHELL && /^[a-z]:[\\/]/i.test(env.SHELL) && exists(env.SHELL)) return env.SHELL
     // node-pty on Windows accepts a basename; ConPTY resolves it against
     // PATH. We do not pre-validate because PATH lookup at spawn time is
     // far more reliable than guessing install locations.
-    return process.env.COMSPEC || 'powershell.exe'
+    return env.COMSPEC || 'powershell.exe'
   }
 
-  const candidates = [requested, process.env.SHELL, '/bin/zsh', '/bin/bash', '/bin/sh']
+  const candidates = [requested, env.SHELL, '/bin/zsh', '/bin/bash', '/bin/sh']
   for (const c of candidates) {
-    if (c && existsSync(c)) return c
+    if (c && exists(c)) return c
   }
   return '/bin/sh'
 }

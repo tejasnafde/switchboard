@@ -34,6 +34,7 @@ import {
   screen,
 } from 'electron'
 import { join, basename } from 'path'
+import { pathToFileURL } from 'url'
 import { registerTerminalHandlers, shutdownTerminals, livePtyCount } from './ipc/terminal'
 import { registerDiagnosticsHandlers } from './ipc/diagnostics'
 import { configureAnalytics, attachAnalyticsCrashHooks, trackAppLaunched, registerAnalyticsHandlers } from './analytics'
@@ -886,7 +887,7 @@ function registerTourProtocol(): void {
       // fallback we kept hitting). net.fetch on file:// gives us range
       // support for free; our previous one-shot Uint8Array Response did
       // not.
-      const fileUrl = 'file://' + filePath
+      const fileUrl = pathToFileURL(filePath).href
       log.info(`[tour] serving ${filePath} via net.fetch`)
       const res = await net.fetch(fileUrl)
       log.info(`[tour] net.fetch returned status=${res.status} for ${filename}`)

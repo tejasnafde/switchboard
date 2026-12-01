@@ -1,4 +1,5 @@
 import { spawn, type ChildProcess } from 'node:child_process'
+import { crossLaunch } from '../provider/platform-exec'
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
@@ -112,11 +113,13 @@ export function createNativeForkRunners(
       if (!bin) throw new Error('OpenCode CLI not found')
       const env = opencodeEnvOf(instanceId)
       const generation = await assertSupportedOpencode(bin, env, params.cwd)
-      const child = spawn(bin, opencodeAcpArgs(params.cwd, generation), {
-        cwd: params.cwd,
-        stdio: ['pipe', 'pipe', 'pipe'],
-        env,
-      })
+      const child = spawn(
+        ...crossLaunch(bin, opencodeAcpArgs(params.cwd, generation), {
+          cwd: params.cwd,
+          stdio: ['pipe', 'pipe', 'pipe'] as const,
+          env,
+        }),
+      )
       // Its size only: OpenCode's stderr can carry anything it was handed.
       child.stderr.on('data', (data: Buffer) => log.debug('opencode fork stderr', { bytes: data.byteLength }))
       const exited = new Promise<never>((_, reject) => {

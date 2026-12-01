@@ -15,6 +15,7 @@
  */
 import { isGenericAcpAgent, type GenericAcpAgent } from '@shared/acp-agents'
 import { execFile } from 'child_process'
+import { crossLaunch } from './platform-exec'
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs'
 import { homedir } from 'os'
 import { dirname, join } from 'path'
@@ -148,9 +149,7 @@ async function probeOpencode(instanceEnv: Record<string, string>): Promise<Model
   const generation = await assertSupportedOpencode(bin, env)
   return new Promise((resolve, reject) => {
     execFile(
-      bin,
-      opencodeModelsArgs(generation),
-      { env, timeout: PROBE_TIMEOUT_MS, maxBuffer: 1024 * 1024 },
+      ...crossLaunch(bin, opencodeModelsArgs(generation), { env, timeout: PROBE_TIMEOUT_MS, maxBuffer: 1024 * 1024 }),
       (err, stdout) => {
         if (err) return reject(err)
         const ids = stdout

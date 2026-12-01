@@ -16,6 +16,8 @@ import { createMainLogger } from '../logger'
 const execFileP = promisify(execFile)
 const log = createMainLogger('ide:binary')
 
+export const IDE_UNAVAILABLE_ON_WINDOWS = 'The embedded IDE is not available on Windows yet.'
+
 function installDir(userDataRoot: string): string {
   return join(userDataRoot, 'code-server', CODE_SERVER_VERSION)
 }
@@ -47,8 +49,13 @@ async function pathBinary(): Promise<string | null> {
 export async function ensureBinary(
   userDataRoot: string,
   onDownloadProgress?: (pct: number | null) => void,
-  opts?: { skipDownload?: boolean },
+  opts?: { skipDownload?: boolean; platform?: NodeJS.Platform },
 ): Promise<string | null> {
+  // code-server ships no Windows build. Say so instead of "unsupported platform".
+  if ((opts?.platform ?? process.platform) === 'win32') {
+    if (opts?.skipDownload) return null
+    throw new Error(IDE_UNAVAILABLE_ON_WINDOWS)
+  }
   const installed = installedBinaryPath(userDataRoot)
   if (existsSync(installed)) return installed
 

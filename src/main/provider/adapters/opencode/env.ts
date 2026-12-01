@@ -7,7 +7,8 @@
  * exclusively while both are in-tree behind the feature flag.
  */
 
-import { execSync } from 'child_process'
+import { accessSync, constants } from 'fs'
+import { lookupOnPath } from '../../platform-exec'
 import { createMainLogger as createLogger } from '../../../logger'
 import { getSetting } from '../../../db/database'
 import { _resetShellEnvCacheForTests, peekShellEnv } from '../../../shell-env'
@@ -52,27 +53,17 @@ export function opencodeCandidatePaths(home: string): string[] {
 export function findOpencodePath(): string | null {
   if (cachedPath !== undefined) return cachedPath
   const candidates = opencodeCandidatePaths(process.env.HOME || '')
-  for (const p of candidates) {
+  const found = candidates.find((p) => {
     try {
-      execSync(`test -x "${p}"`, { timeout: 2000 })
-      cachedPath = p
-      return p
+      accessSync(p, constants.X_OK)
+      return true
     } catch (err) {
       log.debug(`opencode not found at candidate path ${p}`, err)
+      return false
     }
-  }
-  try {
-    cachedPath =
-      execSync('which opencode 2>/dev/null', {
-        encoding: 'utf-8',
-        timeout: 5000,
-      })
-        .trim()
-        .split('\n')[0] || null
-  } catch (err) {
-    log.debug('opencode not found on PATH', err)
-    cachedPath = null
-  }
+  })
+  cachedPath = found ?? lookupOnPath('opencode', process.env)
+  if (!cachedPath) log.debug('opencode not found in install dirs or on PATH')
   return cachedPath
 }
 

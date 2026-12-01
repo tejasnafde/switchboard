@@ -13,7 +13,8 @@ import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
 import { oauthInteractiveLoginCommand, shellQuoteDir } from '@shared/provider-auth-format'
 import { createMainLogger } from '../logger'
-import { managedPath } from './managed-bin'
+import { withManagedPath } from './managed-bin'
+import { crossLaunch } from './platform-exec'
 import type { ProviderKind } from './types'
 import { agentLabel, toAgentProvider, type AgentType } from '@shared/types'
 import { speaksAcp } from '@shared/acp-agents'
@@ -134,14 +135,12 @@ function codexLoginStatusSaysLoggedIn(configDir: string): Promise<boolean> {
 
   const run = new Promise<boolean>((resolve) => {
     execFile(
-      'codex',
-      ['login', 'status'],
-      {
-        env: { ...process.env, CODEX_HOME: configDir, PATH: managedPath(process.env) },
+      ...crossLaunch('codex', ['login', 'status'], {
+        env: withManagedPath({ ...process.env, CODEX_HOME: configDir }),
         timeout: CODEX_LOGIN_PROBE_TIMEOUT_MS,
-        encoding: 'utf-8',
+        encoding: 'utf-8' as const,
         windowsHide: true,
-      },
+      }),
       (err, stdout) => {
         if (err) {
           log.warn(`codex login status probe failed: ${err.message}`)

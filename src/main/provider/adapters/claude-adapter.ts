@@ -25,13 +25,13 @@ import {
 } from '../claude-prompt-too-long'
 import { parseImageDataUrl } from '@shared/provider-events'
 import { withHandoffPreamble } from '@shared/handoff'
-import { execSync, execFile } from 'child_process'
+import { execFile } from 'child_process'
 import { randomUUID } from 'crypto'
 import { attachedPdfBlocks } from '../../attachments'
 import type { ModelOption, ReasoningEffort } from '@shared/models'
 import { claudeQueryEffort } from '@shared/effort'
 import { claudeModelOptions } from '../claude-models'
-import { accessSync, constants, existsSync, readdirSync } from 'fs'
+import { accessSync, chmodSync, constants, existsSync, readdirSync } from 'fs'
 import { homedir } from 'os'
 import { join, sep } from 'path'
 import { promisify } from 'util'
@@ -369,7 +369,7 @@ export function buildClaudeCliEnv(): Record<string, string> {
   const raw = { ...process.env }
   delete raw.ELECTRON_RUN_AS_NODE
   const home = raw.HOME || ''
-  raw.PATH = managedPath(raw, claudeFallbackDirs(home))
+  withManagedPath(raw, claudeFallbackDirs(home))
   // Strip undefined values - SDK expects Record<string, string>
   const env: Record<string, string> = {}
   for (const [k, v] of Object.entries(raw)) {
@@ -409,19 +409,12 @@ function resolveClaudeBin(): string | null {
     isExecutable: isExecutableFile,
   })
   if (managed) return managed.path
-  try {
-    // With the managed-first PATH, so `which` agrees with the env we spawn under.
-    const which = execSync('which claude 2>/dev/null', {
-      encoding: 'utf-8',
-      timeout: 5000,
-      env: buildClaudeCliEnv(),
-    })
-      .trim()
-      .split('\n')[0]
-    if (which) return which
-  } catch (err) {
-    log.debug('no global claude on PATH - falling through to the SDK-bundled binary', err)
-  }
+  // Managed-first PATH, so the lookup agrees with the env we spawn under. The
+  // SDK spawns without a shell, so an npm `.cmd` shim becomes its `claude.exe`.
+  const found = lookupOnPath('claude', buildClaudeCliEnv())
+  const onPath = found ? claudeLaunchPath(found) : null
+  if (onPath) return onPath
+  log.debug('no global claude on PATH - falling through to the SDK-bundled binary')
   // Remote VMs may have no linked `claude` at all; the SDK ships its CLI as a
   // per-platform package. Resolve it ourselves and prefer the glibc variant -
   // node's detect-libc misfires to musl on some builds (e.g. a node whose
@@ -471,17 +464,15 @@ function findSdkClaudeBin(): string | undefined {
   for (const base of bases) {
     for (const v of variants) {
       const p = join(base, `claude-agent-sdk-${v}`, bin)
-      try {
-        execSync(`test -f "${p}"`, { timeout: 2000 })
+      if (!existsSync(p)) continue
+      if (process.platform !== 'win32') {
         try {
-          execSync(`chmod +x "${p}"`, { timeout: 2000 })
+          chmodSync(p, 0o755)
         } catch (chmodErr) {
-          log.debug('chmod +x on SDK-bundled claude binary failed - may already be +x', { p, chmodErr })
+          log.debug('chmod on SDK-bundled claude binary failed - may already be executable', { p, chmodErr })
         }
-        return p
-      } catch (err) {
-        log.debug('claude-agent-sdk binary variant not installed - trying next', { p, err })
       }
+      return p
     }
   }
   return undefined
@@ -503,7 +494,8 @@ import { markAgentSpawnEnv } from '../agent-spawn-env'
 import { noteClaudeChildStarted } from '../claude-orphans'
 import { applyEnvOverlay } from '../env-overlay'
 import { applyClaudeHome, canonicalClaudeHome } from '../claude-home'
-import { createExecutableCache, executableIdentity, managedPath, preferManagedExecutable } from '../managed-bin'
+import { createExecutableCache, executableIdentity, preferManagedExecutable, withManagedPath } from '../managed-bin'
+import { claudeLaunchPath, lookupOnPath } from '../platform-exec'
 import { noteClaudeAuthFailure } from '../remote-gate'
 import { commitCatalog, shouldRefreshCatalog, type CatalogCache } from '../model-catalog'
 import { claudeRowCovers, reconcileSelectedModel } from '@shared/model-reconcile'
