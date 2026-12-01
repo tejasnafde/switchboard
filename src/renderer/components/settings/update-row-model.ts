@@ -33,10 +33,9 @@ export function updateStatusLabel(status: UpdateStatus): string {
       return `Update ready: ${status.version}. Restart to install.`
     case 'installing':
       return 'Restarting to install the update…'
+    // Verbatim: main sends one complete sentence that names the cause
+    // (friendlyUpdateError), so a prefix would only repeat it.
     case 'error':
-      return `Couldn't check: ${status.message}`
-    // Verbatim: the message already says the check is continuing, so any
-    // "Couldn't" prefix would contradict it.
     case 'slow':
       return status.message
     case 'unsupported':

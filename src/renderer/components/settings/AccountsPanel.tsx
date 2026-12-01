@@ -20,7 +20,13 @@ import type { ProviderUsage, UsageWindow } from '@shared/provider-usage'
 import { buildWindow, fmtResetsAt } from '@shared/provider-usage'
 import { agentLabel, defaultInstanceId } from '@shared/types'
 import { providerInstanceInitials } from '@shared/provider-instance-initials'
-import { oauthCreateDirCommand, oauthEnvName, oauthLoginCommand, suggestedOauthDir } from '@shared/provider-auth-format'
+import {
+  loginShellFor,
+  oauthCreateDirCommand,
+  oauthEnvName,
+  oauthLoginCommand,
+  suggestedOauthDir,
+} from '@shared/provider-auth-format'
 import {
   defaultInstanceSettingKey,
   defaultModelSettingKey,
@@ -357,7 +363,8 @@ function AccountCard({
   }
 
   function signInAgain() {
-    const command = usage?.command || oauthLoginCommand(instance.agentType, instance.effectiveOauthDir ?? '')
+    const command =
+      usage?.command || oauthLoginCommand(instance.agentType, instance.effectiveOauthDir ?? '', loginShellFor())
     if (!command) {
       onEdit()
       return
@@ -762,8 +769,8 @@ function ProviderInstanceDialog({
   const supportsOauthDir = kind === 'claude-code' || kind === 'codex'
   const suggestedDir = suggestedOauthDir(kind, displayName || instance?.displayName || 'work')
   const effectiveOauthDir = oauthDir.trim() || suggestedDir
-  const loginCommand = oauthLoginCommand(kind, effectiveOauthDir)
-  const createCommand = oauthCreateDirCommand(effectiveOauthDir)
+  const loginCommand = oauthLoginCommand(kind, effectiveOauthDir, loginShellFor())
+  const createCommand = oauthCreateDirCommand(effectiveOauthDir, loginShellFor())
   const oauthEnv = oauthEnvName(kind)
 
   // New Codex instances default to oauth_dir mode (set above) and get a

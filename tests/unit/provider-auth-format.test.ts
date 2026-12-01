@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   formatClaudeAuthStatus,
+  joinShellCommands,
+  loginShellFor,
   oauthCreateDirCommand,
   oauthLoginCommand,
   suggestedOauthDir,
@@ -40,5 +42,49 @@ describe('provider auth formatting', () => {
     expect(suggestedOauthDir('codex', 'Tech Team')).toBe('~/.codex-tech-team')
     expect(oauthCreateDirCommand('~/.claude-tejas')).toBe('mkdir -p "$HOME/.claude-tejas"')
     expect(oauthLoginCommand('codex', '~/.codex-tech-team')).toBe('CODEX_HOME="$HOME/.codex-tech-team" codex login')
+  })
+})
+
+describe('login commands per shell', () => {
+  it('writes PowerShell with $env: and single quotes', () => {
+    expect(oauthLoginCommand('codex', 'C:\\Users\\Ann Lee\\.codex-work', 'powershell')).toBe(
+      "$env:CODEX_HOME='C:\\Users\\Ann Lee\\.codex-work'; codex login",
+    )
+    expect(oauthLoginCommand('claude-code', "C:\\it's", 'powershell')).toBe(
+      "$env:CLAUDE_CONFIG_DIR='C:\\it''s'; claude auth login",
+    )
+  })
+
+  it('expands ~ to $HOME in PowerShell', () => {
+    expect(oauthLoginCommand('codex', '~/.codex-work', 'powershell')).toBe(
+      '$env:CODEX_HOME="$HOME\\.codex-work"; codex login',
+    )
+    expect(oauthLoginCommand('codex', '~/my $dir', 'powershell')).toBe(
+      "$env:CODEX_HOME=(Join-Path $HOME 'my $dir'); codex login",
+    )
+  })
+
+  it('writes cmd with set "VAR=..." and %USERPROFILE%', () => {
+    expect(oauthLoginCommand('codex', 'C:\\Program Files\\codex', 'cmd')).toBe(
+      'set "CODEX_HOME=C:\\Program Files\\codex" && codex login',
+    )
+    expect(oauthLoginCommand('claude-code', '~/.claude-work', 'cmd')).toBe(
+      'set "CLAUDE_CONFIG_DIR=%USERPROFILE%\\.claude-work" && claude auth login',
+    )
+  })
+
+  it('creates the folder in each shell and joins commands', () => {
+    expect(oauthCreateDirCommand('~/.codex-work', 'powershell')).toBe(
+      'New-Item -ItemType Directory -Force "$HOME\\.codex-work" | Out-Null',
+    )
+    expect(oauthCreateDirCommand('C:\\a b', 'cmd')).toBe('if not exist "C:\\a b" mkdir "C:\\a b"')
+    expect(joinShellCommands(['a', 'b'], 'powershell')).toBe('a; b')
+    expect(joinShellCommands(['a', 'b'], 'cmd')).toBe('a && b')
+  })
+
+  it('picks PowerShell on Windows and POSIX elsewhere', () => {
+    expect(loginShellFor('windows')).toBe('powershell')
+    expect(loginShellFor('mac')).toBe('posix')
+    expect(loginShellFor('linux')).toBe('posix')
   })
 })

@@ -205,7 +205,7 @@ export function registerAutoUpdater(window: BrowserWindow): void {
       // No `result` means the channel file was missing or unreachable;
       // electron-updater logs the underlying reason. Surface as error.
       if (!result) {
-        send({ kind: 'error', message: 'Could not reach update server' })
+        send({ kind: 'error', message: "Couldn't reach the update server." })
       }
       return lastStatus
     } catch (err) {
@@ -325,7 +325,7 @@ function runScheduledCheck(reason: ScheduledCheckReason): void {
     .then((result) => {
       if (!result) {
         log.warn(`${reason} update check: could not reach update server`)
-        send({ kind: 'error', message: 'Could not reach update server' })
+        send({ kind: 'error', message: "Couldn't reach the update server." })
       }
     })
     .catch((err) => {

@@ -199,7 +199,7 @@ import type {
   ApprovalDecision,
 } from '../types'
 import type { ProviderSkill } from '@shared/types'
-import { formatClaudeAuthStatus } from '@shared/provider-auth-format'
+import { formatClaudeAuthStatus, loginShellFor } from '@shared/provider-auth-format'
 import {
   buildRateLimitMessage,
   classifyOverageScope,
@@ -326,7 +326,7 @@ async function probeClaudeLogin(
       timeout: 7000,
       maxBuffer: 1024 * 1024,
     })
-    return formatClaudeAuthStatus(stdout, oauthDir)
+    return formatClaudeAuthStatus(stdout, oauthDir, loginShellFor())
   } catch (err) {
     log.warn(`auth preflight probe failed, proceeding: ${err instanceof Error ? err.message : String(err)}`)
     return { ok: true, message: '' }

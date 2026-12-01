@@ -1,5 +1,17 @@
 import type { AgentType } from './types'
 import { providerAuthState } from './provider-auth-state'
+import { localOs, type LocalOs } from './local-os'
+
+/** The shell a copied command is written for: POSIX sh, Windows PowerShell, or cmd.exe. */
+export type LoginShell = 'posix' | 'powershell' | 'cmd'
+
+/**
+ * The shell for a command the user copies into a terminal on this machine.
+ * Windows terminals open PowerShell (see resolveShell).
+ */
+export function loginShellFor(os: LocalOs = localOs()): LoginShell {
+  return os === 'windows' ? 'powershell' : 'posix'
+}
 
 export interface FormattedAuthStatus {
   ok: boolean
@@ -64,6 +76,41 @@ export function shellQuoteDir(value: string): string {
   return shellQuotePath(value.trim())
 }
 
+/** PowerShell single quotes keep every character literal; a quote doubles. */
+function powershellQuote(value: string): string {
+  return `'${value.replace(/'/g, "''")}'`
+}
+
+function powershellQuotePath(value: string): string {
+  if (value === '~' || value === '~/') return '$HOME'
+  if (value.startsWith('~/')) {
+    const rest = value.slice(2).replace(/\//g, '\\')
+    return SHELL_SAFE.test(rest.replace(/\\/g, '/')) ? `"$HOME\\${rest}"` : `(Join-Path $HOME ${powershellQuote(rest)})`
+  }
+  return powershellQuote(value)
+}
+
+/**
+ * cmd.exe has no literal quoting: a path is wrapped in double quotes, which
+ * a Windows path cannot contain. `~` becomes %USERPROFILE%.
+ */
+function cmdPath(value: string): string {
+  if (value === '~' || value === '~/') return '%USERPROFILE%'
+  if (value.startsWith('~/')) return `%USERPROFILE%\\${value.slice(2).replace(/\//g, '\\')}`
+  return value
+}
+
+function envCommand(envName: string, dir: string, cli: string, shell: LoginShell): string {
+  if (shell === 'powershell') return `$env:${envName}=${powershellQuotePath(dir)}; ${cli}`
+  if (shell === 'cmd') return `set "${envName}=${cmdPath(dir)}" && ${cli}`
+  return `${envName}=${shellQuotePath(dir)} ${cli}`
+}
+
+/** Run commands one after another in the given shell. */
+export function joinShellCommands(commands: string[], shell: LoginShell): string {
+  return commands.filter(Boolean).join(shell === 'powershell' ? '; ' : ' && ')
+}
+
 export function oauthEnvName(agentType: AgentType): string | null {
   if (agentType === 'claude-code') return 'CLAUDE_CONFIG_DIR'
   if (agentType === 'codex') return 'CODEX_HOME'
@@ -77,12 +124,12 @@ export function suggestedOauthDir(agentType: AgentType, displayName: string): st
   return `~/.${slug}`
 }
 
-export function oauthLoginCommand(agentType: AgentType, oauthDir: string): string {
+export function oauthLoginCommand(agentType: AgentType, oauthDir: string, shell: LoginShell = 'posix'): string {
   const envName = oauthEnvName(agentType)
   const dir = oauthDir.trim()
   if (!envName || !dir) return ''
   const cli = agentType === 'claude-code' ? 'claude auth login' : 'codex login'
-  return `${envName}=${shellQuotePath(dir)} ${cli}`
+  return envCommand(envName, dir, cli, shell)
 }
 
 /**
@@ -94,15 +141,22 @@ export function oauthInteractiveLoginCommand(agentType: AgentType, oauthDir: str
   const dir = oauthDir.trim()
   if (!envName || !dir) return ''
   const cli = agentType === 'claude-code' ? 'claude' : 'codex'
-  return `${envName}=${shellQuotePath(dir)} ${cli}`
+  return envCommand(envName, dir, cli, 'posix')
 }
 
-export function oauthCreateDirCommand(oauthDir: string): string {
+export function oauthCreateDirCommand(oauthDir: string, shell: LoginShell = 'posix'): string {
   const dir = oauthDir.trim()
-  return dir ? `mkdir -p ${shellQuotePath(dir)}` : ''
+  if (!dir) return ''
+  if (shell === 'powershell') return `New-Item -ItemType Directory -Force ${powershellQuotePath(dir)} | Out-Null`
+  if (shell === 'cmd') return `if not exist "${cmdPath(dir)}" mkdir "${cmdPath(dir)}"`
+  return `mkdir -p ${shellQuotePath(dir)}`
 }
 
-export function formatClaudeAuthStatus(stdout: string, oauthDir?: string | null): FormattedAuthStatus {
+export function formatClaudeAuthStatus(
+  stdout: string,
+  oauthDir?: string | null,
+  shell: LoginShell = 'posix',
+): FormattedAuthStatus {
   const trimmed = stdout.trim()
   if (!trimmed) return { ok: true, message: 'Logged in to Claude Code.' }
 
@@ -112,7 +166,7 @@ export function formatClaudeAuthStatus(stdout: string, oauthDir?: string | null)
     // token with a refresh token still reports loggedIn true, and it is.
     const state = providerAuthState({ cliLoggedIn: parsed.loggedIn === true, nowMs: Date.now() })
     if (state === 'logged-out') {
-      const command = oauthLoginCommand('claude-code', oauthDir || '~/.claude')
+      const command = oauthLoginCommand('claude-code', oauthDir || '~/.claude', shell)
       return {
         ok: false,
         message: command ? `Not logged in. Run: ${command}` : 'Not logged in to Claude Code.',

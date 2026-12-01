@@ -15,7 +15,7 @@ import { homedir } from 'os'
 import { createInterface, type Interface } from 'readline'
 import { parseCodexRateLimits } from '@shared/codex-usage-parse'
 import type { ProviderUsage } from '@shared/provider-usage'
-import { oauthLoginCommand } from '@shared/provider-auth-format'
+import { loginShellFor, oauthLoginCommand } from '@shared/provider-auth-format'
 import { createMainLogger } from '../../logger'
 import { redactSecrets } from './redact'
 
@@ -260,7 +260,7 @@ export async function fetchCodexUsage(
 ): Promise<ProviderUsage> {
   const started = Date.now()
   const result = base(instanceId, started)
-  const loginCommand = oauthLoginCommand('codex', oauthDir || env.CODEX_HOME || '~/.codex')
+  const loginCommand = oauthLoginCommand('codex', oauthDir || env.CODEX_HOME || '~/.codex', loginShellFor())
 
   let probe: CodexProbeSession
   try {

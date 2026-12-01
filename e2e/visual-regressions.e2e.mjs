@@ -1847,6 +1847,8 @@ async function launchSwitchboard({ userData = userDataDir, demo = false, env = {
     ? {
         SB_DEMO_ADAPTER: '1',
         SB_DEMO_NOW: String(FROZEN_NOW),
+        // A CI runner's screen can be shorter than SCREEN_SIZE.
+        SB_E2E_LARGER_THAN_SCREEN: '1',
         TZ: 'UTC',
         SHELL: '/bin/sh',
         PS1: 'demo@acme:$ ',
@@ -1874,8 +1876,9 @@ async function launchSwitchboard({ userData = userDataDir, demo = false, env = {
   app = instance
   const win = await instance.firstWindow({ timeout: 20_000 })
   if (demo) {
-    // macOS shrinks a window to the screen's free area, which would change
-    // every full-height screen, so a short screen fails here by name.
+    // macOS shrinks a window to the screen's free area unless the window
+    // allows a larger size (SB_E2E_LARGER_THAN_SCREEN). If that ever stops
+    // working, a short screen fails here by name.
     const placed = await instance.evaluate(({ BrowserWindow, screen }, size) => {
       const window = BrowserWindow.getAllWindows()[0]
       window?.setBounds({ x: 40, y: 40, ...size })

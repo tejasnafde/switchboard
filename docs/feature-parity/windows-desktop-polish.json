@@ -1,0 +1,71 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "windows-desktop-polish",
+  "summary": "Windows polish for the desktop app. On Windows the app is named Switchboard in the menu and About dialog (app.setName, with the userData path pinned to the folder it had before). Hide, Hide Others and Show All are in the app menu on macOS only. A saved window that no display's work area shows is centred on the primary display, size clamped. The sidebar and chat details say This PC on Windows and This computer on Linux, and the terminal empty state and toolbar show the platform's shortcut labels. Terminal Ctrl+V and Ctrl+Shift+V paste and Ctrl+C with a selection copies on Windows and Linux. Login and folder commands are written in PowerShell on Windows. New terminals open pwsh, then Windows PowerShell, then COMSPEC. Quit waits 5 s for ConPTY exits on Windows. Settings > Updates shows one error sentence that names the cause, with a 404 case. The screenshot tests' window may be larger than a CI runner's screen.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/app-identity.ts",
+        "src/main/window-placement.ts",
+        "src/main/index.ts",
+        "src/main/terminal/pty-manager.ts",
+        "src/main/ipc/terminal.ts",
+        "src/main/updater-error.ts",
+        "src/main/updater.ts",
+        "src/shared/local-os.ts",
+        "src/shared/provider-auth-format.ts",
+        "src/renderer/services/terminal-clipboard-keys.ts",
+        "src/renderer/services/terminal-registry.ts",
+        "src/renderer/components/sidebar/MachineLayer.tsx",
+        "src/renderer/components/chat/chat-details-model.ts",
+        "src/renderer/components/terminal/TerminalStrip.tsx",
+        "src/renderer/components/settings/AccountsPanel.tsx",
+        "src/renderer/components/settings/AddAgentDialog.tsx",
+        "src/renderer/components/settings/update-row-model.ts",
+        "e2e/visual-regressions.e2e.mjs",
+        "tests/unit/app-identity.test.ts",
+        "tests/unit/window-placement.test.ts",
+        "tests/unit/local-os.test.ts",
+        "tests/unit/terminal-clipboard-keys.test.ts",
+        "tests/unit/provider-auth-format.test.ts",
+        "tests/unit/windows-platform.test.ts",
+        "tests/unit/updater-error.test.ts",
+        "tests/unit/update-row-model.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "Desktop window, menu, terminal and updater behaviour only. A login command the desktop sends in a usage reading is shown as text, and it is now written for the desktop's own shell, which is the right one."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "Desktop window, menu, terminal and updater behaviour only. A login command the desktop sends in a usage reading is shown as text, and it is now written for the desktop's own shell, which is the right one."
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "No channel, payload or capability changes. The usage reading's command string keeps its field; only its text follows the backend's OS."
+    },
+    "storageDataMigration": {
+      "status": "implemented",
+      "evidence": ["src/main/app-identity.ts", "tests/unit/app-identity.test.ts"],
+      "reason": "No table or format changes. The Windows rename reads app.getPath('userData') before app.setName and sets it back after, so the database, logs and safeStorage key stay in the same folder. macOS and Linux keep app.name unchanged, since their safeStorage keychain entry is keyed by it."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No bundle id, signing, update feed or installer change. The userData path is unchanged on every platform."
+    }
+  },
+  "verification": {
+    "automated": [
+      "Unit tests: shell order (requested, Windows SHELL, pwsh on Path or in Program Files, Windows PowerShell, COMSPEC), login and mkdir commands per shell with spaces and quotes, bounds placement for a removed monitor, an edge sliver and a smaller work area, terminal clipboard key decisions, menu roles per platform, the rename keeping userData, machine labels, the update 404 text and the unprefixed error label.",
+      "npm run typecheck (renderer clean; main clean apart from acp-adapter.ts errors from this worktree's older installed ACP SDK, unrelated to this change)."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Not run on Windows: menu and About names, the userData folder after upgrade from v0.10.0, window restore after unplugging a monitor, Ctrl+V and Ctrl+C in a PowerShell and a cmd terminal, the copied login commands in PowerShell and cmd, the default shell, and smoke-quit with live terminals.",
+      "The visual job's larger-than-screen window is checked by CI on macos-15, not locally."
+    ]
+  }
+}
