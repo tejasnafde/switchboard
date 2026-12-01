@@ -23,10 +23,10 @@ jobs:
     outputs:
       sha: ${{ steps.plan.outputs.sha }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22.23.4'
       - name: Verify the immutable main source and CI
@@ -39,31 +39,34 @@ jobs:
   build:
     needs: plan
     runs-on: ubuntu-latest
+    # Store and signing secrets live in the `release` environment
+    # (docs/security.md), so only release jobs can read them.
+    environment: release
     timeout-minutes: 150
     steps:
       - name: Checkout the workflow implementation
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           path: automation
           persist-credentials: false
       - name: Checkout the chosen main source
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           path: source
           ref: ${{ needs.plan.outputs.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22.23.4'
       - name: Install source dependencies
         run: |
-          npm ci --prefix source
-          npm ci --prefix source/apps/mobile
+          npm ci --ignore-scripts --prefix source
+          npm ci --ignore-scripts --prefix source/apps/mobile
       - name: Typecheck the iOS source
         working-directory: source/apps/mobile
         run: npx tsc --noEmit
       - name: Set up pinned EAS CLI
-        uses: expo/expo-github-action@v8
+        uses: expo/expo-github-action@c7b66a9c327a43a8fa7c0158e7f30d6040d2481e # 8.2.1
         with:
           eas-version: '27.3.0'
           token: ${{ secrets.EXPO_TOKEN }}

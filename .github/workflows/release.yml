@@ -65,14 +65,12 @@ concurrency:
   group: release-desktop
   cancel-in-progress: false
 
-# Default GITHUB_TOKEN ships with read-only contents on new repos; electron-
-# builder needs `contents: write` to create the Release and upload artifacts.
-# Without this we get `403 Resource not accessible by integration` on the
-# `POST /repos/.../releases` call. See:
-# https://docs.github.com/actions/security-guides/automatic-token-authentication
+# Read-only by default. The jobs that create, upload to or publish the
+# Release ask for `contents: write` themselves; without it the
+# `POST /repos/.../releases` call fails with `403 Resource not accessible by
+# integration`. `actions: read` is for the jobs that look up ci.yml runs.
 permissions:
-  contents: write
-  actions: read
+  contents: read
 
 jobs:
   # The gate that used to be a line in docs/releasing.md ("make sure main is
@@ -83,6 +81,9 @@ jobs:
   ci_status:
     name: Main CI on this commit
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
     outputs:
       green: ${{ steps.check.outputs.green }}
       ci_run_id: ${{ steps.check.outputs.ci_run_id }}
@@ -93,8 +94,8 @@ jobs:
       # Empty for a tag push or a dispatch, which always release.
       release: ${{ steps.auto.outputs.release != 'false' }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22.23.4'
       # The merge path only. A dispatch runs on main too, and its outputs are
@@ -121,7 +122,7 @@ jobs:
           RELEASE_NOTES_FILE: ${{ runner.temp }}/release-notes.md
       - name: Carry the release notes to the draft
         if: github.ref_type != 'tag'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: release-notes
           path: ${{ runner.temp }}/release-notes.md
@@ -164,6 +165,8 @@ jobs:
     # nothing. Nor does it when a run of it is still going - `ci_wait` watches
     # that one instead of starting a second copy of the whole suite.
     if: needs.ci_status.outputs.release == 'true' && needs.ci_status.outputs.green != 'true' && needs.ci_status.outputs.ci_run_id == ''
+    permissions:
+      contents: read
     uses: ./.github/workflows/ci.yml
 
   # The proof that main CI passed on this commit, waited for in parallel with
@@ -175,6 +178,8 @@ jobs:
     if: needs.ci_status.outputs.release == 'true' && needs.ci_status.outputs.green != 'true' && needs.ci_status.outputs.ci_run_id != ''
     runs-on: ubuntu-latest
     timeout-minutes: 30
+    permissions:
+      actions: read
     steps:
       - name: Watch the run on this commit
         env:
@@ -220,10 +225,14 @@ jobs:
       always() && needs.ci_status.result == 'success' && needs.ci_status.outputs.release == 'true'
       && (needs.gate.result == 'success' || needs.gate.result == 'skipped')
     runs-on: ubuntu-latest
+    # Reads whether the signing secrets are set, to word the release notes.
+    environment: release
+    permissions:
+      contents: write
     steps:
       - name: Take the release notes this merge wrote
         if: github.ref_type != 'tag'
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         continue-on-error: true
         with:
           name: release-notes
@@ -275,6 +284,8 @@ jobs:
   build_mac:
     needs: [ci_status, prepare_release]
     if: always() && needs.prepare_release.result == 'success'
+    permissions:
+      contents: write
     uses: ./.github/workflows/release-build.yml
     with:
       os: macos-15
@@ -288,6 +299,8 @@ jobs:
   build_win:
     needs: [ci_status, prepare_release]
     if: always() && needs.prepare_release.result == 'success'
+    permissions:
+      contents: write
     uses: ./.github/workflows/release-build.yml
     with:
       os: windows-2022
@@ -326,8 +339,10 @@ jobs:
           || needs.gate.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.ci_status.outputs.sha }}
       - name: Assert the macOS assets and manifest

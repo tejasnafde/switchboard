@@ -180,8 +180,8 @@ include app version and architecture. Turn them off in
 ```bash
 git clone https://github.com/tejasnafde/switchboard.git
 cd switchboard
-npm install
-npm run rebuild
+npm ci
+npm run setup
 npm ci --prefix apps/mobile
 npm run dev
 ```

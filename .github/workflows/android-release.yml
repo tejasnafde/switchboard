@@ -23,13 +23,16 @@ jobs:
       cancel-in-progress: false
     timeout-minutes: 5
     runs-on: ubuntu-latest
+    # Store and signing secrets live in the `release` environment
+    # (docs/security.md), so only release jobs can read them.
+    environment: release
     outputs:
       sha: ${{ steps.main.outputs.sha }}
       version: ${{ steps.allocate.outputs.versionName }}
       code: ${{ steps.allocate.outputs.versionCode }}
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22.23.4'
       - name: Pin main and its native version
@@ -58,14 +61,17 @@ jobs:
     needs: plan
     if: '!inputs.dry_run'
     runs-on: ubuntu-latest
+    # Store and signing secrets live in the `release` environment
+    # (docs/security.md), so only release jobs can read them.
+    environment: release
     timeout-minutes: 45
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.plan.outputs.sha }}
           persist-credentials: false
           fetch-depth: 0
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: '22.23.4'
       - name: Install the locked formatter without lifecycle scripts
@@ -120,7 +126,7 @@ jobs:
           echo "Version PR: $PR" >> "$GITHUB_STEP_SUMMARY"
           echo "pr=$PR" >> "$GITHUB_OUTPUT"
       - name: Wait for required checks to appear and pass
-        uses: nick-fields/retry@ce71cc2ab81d554ebbe88c79ab5975992d79ba08 # v3
+        uses: nick-fields/retry@ce71cc2ab81d554ebbe88c79ab5975992d79ba08 # v3.0.2
         env:
           GH_TOKEN: ${{ secrets.RELEASE_PR_TOKEN }}
           PR: ${{ steps.merge.outputs.pr }}
@@ -130,7 +136,7 @@ jobs:
           retry_wait_seconds: 30
           command: gh pr checks "$PR" --required --watch --interval 60
       - name: Wait for the current-head review and verify merge gates
-        uses: nick-fields/retry@ce71cc2ab81d554ebbe88c79ab5975992d79ba08 # v3
+        uses: nick-fields/retry@ce71cc2ab81d554ebbe88c79ab5975992d79ba08 # v3.0.2
         env:
           GH_TOKEN: ${{ secrets.RELEASE_PR_TOKEN }}
           PR: ${{ steps.merge.outputs.pr }}
