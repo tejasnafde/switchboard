@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ciScope } from '../../scripts/ci-scope.mjs'
+import { ciScope, testPlatforms } from '../../scripts/ci-scope.mjs'
 
 describe('ciScope', () => {
   it('skips everything for a docs-only change', () => {
@@ -26,5 +26,28 @@ describe('ciScope', () => {
 
   it('treats an unknown kind of file as code', () => {
     expect(ciScope(['some-new-config.toml']).code).toBe(true)
+  })
+})
+
+describe('testPlatforms', () => {
+  const oses = (event: string, labels: string[] | null) => {
+    const { full, matrix } = testPlatforms({ event, labels })
+    return { full, oses: [...new Set(matrix.include.map((r: { os: string }) => r.os))] }
+  }
+  const all = ['ubuntu-latest', 'macos-15', 'windows-latest']
+
+  it('runs only the Linux rows on a pull request without the full-ci label', () => {
+    expect(oses('pull_request', ['bug'])).toEqual({ full: false, oses: ['ubuntu-latest'] })
+    expect(testPlatforms({ event: 'pull_request', labels: [] }).matrix.include).toHaveLength(2)
+  })
+
+  it('runs every platform on a pull request with the full-ci label', () => {
+    expect(oses('pull_request', ['full-ci'])).toEqual({ full: true, oses: all })
+  })
+
+  it('runs every platform on a push, a workflow_call from release.yml and a dispatch', () => {
+    // A called workflow sees the caller's event: release.yml runs on push and workflow_dispatch.
+    for (const event of ['push', 'workflow_dispatch']) expect(oses(event, null)).toEqual({ full: true, oses: all })
+    expect(testPlatforms({ event: 'push', labels: null }).matrix.include).toHaveLength(6)
   })
 })

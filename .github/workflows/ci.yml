@@ -5,6 +5,9 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
+    # `labeled` so adding the full-ci label starts a run with every platform.
+    types: [opened, synchronize, reopened, labeled]
+  workflow_dispatch:
   # Called by release.yml so a tag cannot publish a tree this suite has not
   # passed. Keeping the gate in the pipeline means nobody has to remember
   # the "make sure main is green first" step from docs/releasing.md.
@@ -58,6 +61,11 @@ jobs:
   # runs and skips its steps instead of being skipped itself: a skipped matrix
   # job reports one unexpanded "Test (${{ matrix.os }})" check, so the three
   # required "Test (<os>)" checks would never arrive.
+  #
+  # `full` and `matrix` choose the platforms. While the repository is private,
+  # macOS minutes count 10x and Windows 2x, so a pull request runs only the
+  # Linux rows and no visual job unless it has the `full-ci` label. Relax this
+  # when the repository is public again.
   scope:
     name: Change scope
     runs-on: ubuntu-latest
@@ -65,11 +73,21 @@ jobs:
     outputs:
       code: ${{ steps.scope.outputs.code }}
       visual: ${{ steps.scope.outputs.visual }}
+      full: ${{ steps.platforms.outputs.full }}
+      matrix: ${{ steps.platforms.outputs.matrix }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           # A pull request checks out its merge commit: HEAD^1 is the base.
           fetch-depth: 2
+
+      # No fallback: an empty matrix fails the test job, and with it the
+      # required checks, rather than passing with no runner.
+      - id: platforms
+        env:
+          CI_EVENT: ${{ github.event_name }}
+          CI_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+        run: node scripts/ci-scope.mjs --platforms >> "$GITHUB_OUTPUT"
 
       - id: scope
         run: |
@@ -97,27 +115,20 @@ jobs:
     # required for the per-platform claude-agent-sdk binary.
     #
     # The unit suite is split across runners with `vitest --shard`. It set the
-    # clock: 3 min 09 s of the Windows leg's 5 min 35 s on 2026-11-08. Shard
-    # counts differ per OS on purpose. Windows is the slowest and gets three;
-    # macOS keeps one, because this plan allows five concurrent macOS jobs and
-    # the three screenshot jobs already take three of them.
+    # clock: 3 min 09 s of the Windows leg's 5 min 35 s on 2026-11-08. The
+    # rows and shard counts live in scripts/ci-scope.mjs (TEST_ROWS); a pull
+    # request without the full-ci label gets only the ubuntu rows.
     #
     # Everything that is not the unit suite (formatting, knip, the mobile
     # suite, typecheck, the build and the quit smoke) runs on shard 1 only, so
     # no runner repeats it.
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - { os: ubuntu-latest, shard: 1, shards: 2 }
-          - { os: ubuntu-latest, shard: 2, shards: 2 }
-          - { os: macos-15, shard: 1, shards: 1 }
-          - { os: windows-latest, shard: 1, shards: 3 }
-          - { os: windows-latest, shard: 2, shards: 3 }
-          - { os: windows-latest, shard: 3, shards: 3 }
+      matrix: ${{ fromJSON(needs.scope.outputs.matrix) }}
     needs: scope
-    # Runs even when scope failed: its outputs are then empty, so every step
-    # below runs. Only an explicit code=false skips them.
+    # Runs even when scope failed: `code` is then empty, so every step below
+    # runs. Only an explicit code=false skips them. An empty `matrix` fails
+    # this job instead.
     if: ${{ !cancelled() }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 15
@@ -265,10 +276,12 @@ jobs:
   #
   # `needs.test.result` is the whole matrix, so one failed shard fails all
   # three names. That is on purpose: it cannot report green for an OS whose
-  # shard failed, and the failed shard itself says which one it was.
+  # shard failed, and the failed shard itself says which one it was. On a pull
+  # request without full-ci the macOS and Windows names have no shards and
+  # pass with the Linux result; these jobs themselves always run on ubuntu.
   test-required:
     name: Test (${{ matrix.os }})
-    needs: test
+    needs: [scope, test]
     if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
@@ -279,8 +292,13 @@ jobs:
       - name: Require every shard
         env:
           RESULT: ${{ needs.test.result }}
+          FULL: ${{ needs.scope.outputs.full }}
+          OS: ${{ matrix.os }}
         run: |
           set -euo pipefail
+          if [ "$FULL" != true ] && [ "$OS" != ubuntu-latest ]; then
+            echo "$OS: not run on this pull request (add the full-ci label to run it)"
+          fi
           # A skipped matrix (scope said this change needs no code job) counts
           # as passed, exactly as the single job it replaced did.
           case "$RESULT" in
@@ -300,11 +318,12 @@ jobs:
   # One job per theme. The phase relaunches the app several times for each of
   # them and shares nothing between them, so one job took 6 min 49 s where
   # three take about a third of that. Not a required check, so the three names
-  # can change without touching branch protection.
+  # can change without touching branch protection. Skipped on a pull request
+  # without the full-ci label (see the scope job).
   visual:
     name: Visual regressions (${{ matrix.theme }})
     needs: scope
-    if: ${{ !cancelled() && needs.scope.outputs.visual != 'false' }}
+    if: ${{ !cancelled() && needs.scope.outputs.visual != 'false' && needs.scope.outputs.full == 'true' }}
     strategy:
       fail-fast: false
       matrix:

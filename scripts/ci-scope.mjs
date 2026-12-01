@@ -1,7 +1,8 @@
 // Decides which CI jobs a pull request needs, from the files it changes.
 //
 // Reads changed paths (one per line) on stdin and prints `code=` and `visual=`
-// lines for $GITHUB_OUTPUT. The rule is a deny-list of files no test or build
+// lines for $GITHUB_OUTPUT. With `--platforms` it prints `full=` and `matrix=`
+// instead (see testPlatforms below). The rule is a deny-list of files no test or build
 // reads: anything not on it runs the whole suite, so a new kind of file costs a
 // CI run rather than slipping past one. Root unit tests read workflow files and
 // Android sources, which is why neither is on the list.
@@ -72,7 +73,38 @@ export function ciScope(paths) {
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+// The test job's rows. Shard counts differ per OS on purpose: Windows is the
+// slowest and gets three; macOS keeps one, because this plan allows five
+// concurrent macOS jobs and the three screenshot jobs already take three.
+const TEST_ROWS = [
+  { os: 'ubuntu-latest', shard: 1, shards: 2 },
+  { os: 'ubuntu-latest', shard: 2, shards: 2 },
+  { os: 'macos-15', shard: 1, shards: 1 },
+  { os: 'windows-latest', shard: 1, shards: 3 },
+  { os: 'windows-latest', shard: 2, shards: 3 },
+  { os: 'windows-latest', shard: 3, shards: 3 },
+]
+
+export const FULL_CI_LABEL = 'full-ci'
+
+/**
+ * Which platforms the test job runs on. While the repository is private,
+ * macOS minutes count 10x and Windows 2x, so a pull request runs only the
+ * Linux rows unless it carries the `full-ci` label. Every other event (a push
+ * to main, release.yml's workflow_call, workflow_dispatch) runs all of them.
+ */
+export function testPlatforms({ event, labels }) {
+  const full = event !== 'pull_request' || (labels ?? []).includes(FULL_CI_LABEL)
+  return { full, matrix: { include: full ? TEST_ROWS : TEST_ROWS.filter((r) => r.os === 'ubuntu-latest') } }
+}
+
+if (import.meta.url === pathToFileURL(process.argv[1]).href && process.argv[2] === '--platforms') {
+  const { full, matrix } = testPlatforms({
+    event: process.env.CI_EVENT ?? '',
+    labels: JSON.parse(process.env.CI_LABELS || 'null'),
+  })
+  process.stdout.write(`full=${full}\nmatrix=${JSON.stringify(matrix)}\n`)
+} else if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const paths = readFileSync(0, 'utf8')
     .split('\n')
     .map((p) => p.trim())
