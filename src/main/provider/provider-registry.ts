@@ -4585,7 +4585,11 @@ export class ProviderRegistry implements PeerToolHost {
   private publishEvent(event: RuntimeEvent): void {
     if (event.type === 'turn.queued' || event.type === 'turn.dequeued' || event.type === 'turn.queue-held') {
       const observed = this.queuedTurns.observe(event, this.sessionAdapters.get(event.threadId)?.provider)
-      if (observed.releasesOutstandingTurn) this.finishOutstandingTurn(event.threadId)
+      if (observed.releasesOutstandingTurn) {
+        this.finishOutstandingTurn(event.threadId)
+        // A queued message cancelled after its turn ended was the last thing keeping the chat busy.
+        this.hubWakes.onIdleChance(event.threadId)
+      }
       if (event.type === 'turn.dequeued') this.queuedBodies.delete(event.messageId)
       this.trackQueuedRow(observed.event)
       // The ledger filled in the text as typed, after the masking in `publish`.
@@ -4694,8 +4698,9 @@ export class ProviderRegistry implements PeerToolHost {
     // step runs as a turn of its own. Its tool calls mark the chat busy again
     // until that turn's own turn.completed. Only tool.started: it happens
     // inside a turn and nowhere else, unlike content, which also carries
-    // notices sent while the chat is idle.
-    if (event.type === 'tool.started' && !this.hasOutstandingTurn(event.threadId))
+    // notices sent while the chat is idle. Not a subagent's call: a background
+    // subagent works on after its turn ended, and no turn.completed settles that.
+    if (event.type === 'tool.started' && !event.parentToolCallId && !this.hasOutstandingTurn(event.threadId))
       this.beginOutstandingTurn(event.threadId)
     // A text-only one is marked by the adapter instead, and may start while a
     // queued message is still counted, so it counts whatever the total.
@@ -4768,7 +4773,11 @@ export class ProviderRegistry implements PeerToolHost {
       this.reportCalls.delete(event.threadId)
     // Only the agent's own output: adapters announce `status: running` themselves before the CLI does anything.
     // The compaction notice is Switchboard's, not the agent's: its retry can still fail.
-    if ((event.type === 'content' && !isCompactingNotice(event.messageId)) || event.type === 'tool.started')
+    // A background subagent's output is not the agent answering the wake turn.
+    if (
+      ((event.type === 'content' && !isCompactingNotice(event.messageId)) || event.type === 'tool.started') &&
+      !event.parentToolCallId
+    )
       this.hubWakes.onActivity(event.threadId)
     // The same output tells the auto-resume the chat runs again, minus every
     // notice Switchboard writes itself: a failed session resume writes one
