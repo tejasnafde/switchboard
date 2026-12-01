@@ -85,7 +85,13 @@ import { askedTitle, type RenameOutcome } from '../mcp/rename-chat-tool'
 import type { SessionStartOpts } from '../provider/types'
 import { bridgeAccountById, chooseBridgeAccount, readBridgeAccounts, type BridgeAccountDeps } from './accounts'
 import { bridgeCheckService } from './check-service'
-import { bridgeProjectAgents, type AllowedProject, type BridgeReadService, type BridgeResult } from './read-service'
+import {
+  bridgeProjectAgents,
+  openHubChildParent,
+  type AllowedProject,
+  type BridgeReadService,
+  type BridgeResult,
+} from './read-service'
 import { resolveLabel } from './resolve-label'
 
 const log = createMainLogger('bridge:delivery')
@@ -972,8 +978,7 @@ export class BridgeDeliveryService {
     const row = getConversationById(chatId)
     if (row?.archived === 1)
       return bridgeError('chat_archived', 'That chat is archived. The owner must unarchive it.', { target: ref })
-    if (this.host.isOpenChild(chatId))
-      return bridgeError('child_read_only', 'That chat belongs to a hub. Message its hub chat.', { target: ref })
+    if (this.host.isOpenChild(chatId)) return childReadOnly(chatId, ref)
     if (row && agentDenied(project.policy, row.agent_type)) return agentNotAllowed(project.policy.allowed_agents, ref)
     const cap = callerCap(project.policy, caller)
     const chatMode = this.host.chatMode(chatId)
@@ -1267,6 +1272,17 @@ function planDenied(): BridgeError {
 function chatTitle(chatId: string): string {
   const title = getConversationById(chatId)?.title
   return title ? cap(maskStoredText(chatId, title), BRIDGE_TITLE_MAX_CHARS) : chatId
+}
+
+/** The refusal for an open hub child, naming its parent chat so the caller can message that one instead. */
+function childReadOnly(chatId: string, ref: BridgeChatRef): BridgeError {
+  const parent = openHubChildParent(ref.machine_id, chatId)?.parent ?? null
+  const which = parent ? ` "${chatTitle(parent.chat_id)}" (chat ${parent.chat_id})` : ''
+  return bridgeError(
+    'child_read_only',
+    `That chat is a child of the hub chat${which}. It takes messages only from that chat: message that chat instead.`,
+    { target: ref },
+  )
 }
 
 function killedError(target: BridgeChatRef | { project_id: string } | null): BridgeError {
