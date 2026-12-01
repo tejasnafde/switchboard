@@ -75,7 +75,7 @@ self-updating APKs was done outside this repo.
 
 ## Reaching work VMs: IAP, not SSH (2026-07-25)
 
-Every Acme VM is reached through `gcloud compute start-iap-tunnel` (see the
+Every private VM is reached through `gcloud compute start-iap-tunnel` (see the
 ProxyCommand blocks in `~/.ssh/config` and the aliases in `~/.zshrc`), never a
 routable SSH port. IAP TCP forwarding is a WebSocket relay at
 `tunnel.cloudproxy.app` over 443, which means:

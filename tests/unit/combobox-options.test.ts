@@ -7,7 +7,7 @@ import {
 
 const options: ComboboxOption[] = [
   { value: '/p/switchboard', label: 'switchboard', group: 'Recent', keywords: ['/p/switchboard'] },
-  { value: '/p/sales-api', label: 'sales-api', group: 'SSG', hint: 'work' },
+  { value: '/p/sales-api', label: 'sales-api', group: 'Work', hint: 'work' },
   { value: '/p/scout', label: 'Scout', group: 'Recent' },
 ]
 
@@ -108,7 +108,7 @@ describe('filterComboboxOptions', () => {
 describe('groupComboboxOptions', () => {
   it('puts each group where it first appears and gathers its options', () => {
     const groups = groupComboboxOptions(options)
-    expect(groups.map((g) => g.heading)).toEqual(['Recent', 'SSG'])
+    expect(groups.map((g) => g.heading)).toEqual(['Recent', 'Work'])
     expect(groups[0].options.map((o) => o.value)).toEqual(['/p/switchboard', '/p/scout'])
   })
 

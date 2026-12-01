@@ -1,7 +1,7 @@
 /**
  * Google Cloud IAP TCP-forwarding relay: URL building and subprotocol framing.
  *
- * Every Acme VM is reached through `gcloud compute start-iap-tunnel`, never a
+ * A VM with no public SSH port is reached through `gcloud compute start-iap-tunnel`, never a
  * routable SSH port. IAP is a WebSocket relay on 443, so a phone holding a
  * Google OAuth token reaches a VM port from any network with no laptop and no
  * VPN, and it forwards an ARBITRARY port - so we target the backend, not sshd.

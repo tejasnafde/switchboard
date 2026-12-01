@@ -113,7 +113,7 @@
     },
     {
       "id": "a project name match",
-      "query": "bot",
+      "query": "web-app",
       "expected": [
         "jitter",
         "review",

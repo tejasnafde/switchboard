@@ -34,7 +34,7 @@ describe('matchesQuery', () => {
 
 describe('initialsFromEmail', () => {
   it('takes initials from a dotted local part', () => {
-    expect(initialsFromEmail('dev.user@example.com')).toBe('TN')
+    expect(initialsFromEmail('dev.user@example.com')).toBe('DU')
     expect(initialsFromEmail('ada_lovelace@x.dev')).toBe('AL')
     expect(initialsFromEmail('grace-hopper@navy.mil')).toBe('GH')
   })

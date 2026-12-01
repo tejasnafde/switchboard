@@ -169,16 +169,10 @@ describe('reviewListState', () => {
     if (state.kind !== 'ready') throw new Error('expected ready')
     expect(state.notices.map((n) => n.id)).toEqual(['bitbucket:rate_limited', 'bitbucket:not_found'])
     const card = state.notices[1]
-    expect(card.line).toBe(
-      'Cannot see 3 repositories in acme-staging: app_db_stg, core_db_stg, admin_fe_stg.',
-    )
+    expect(card.line).toBe('Cannot see 3 repositories in acme-staging: app_db_stg, core_db_stg, admin_fe_stg.')
     expect(card.fix).toBe("The API token's account needs access to that workspace, or hide these repositories.")
     expect(card).toMatchObject({ action: 'hide-repos', actionLabel: 'Hide these repositories' })
-    expect(card.repos?.map((r) => r.name)).toEqual([
-      'app_db_stg',
-      'core_db_stg',
-      'admin_fe_stg',
-    ])
+    expect(card.repos?.map((r) => r.name)).toEqual(['app_db_stg', 'core_db_stg', 'admin_fe_stg'])
     // The rate limit is not offered for hiding.
     expect(state.notices[0].action).toBe('retry')
   })

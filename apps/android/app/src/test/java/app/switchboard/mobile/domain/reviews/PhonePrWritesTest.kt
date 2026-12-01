@@ -34,7 +34,7 @@ class PhonePrWritesTest {
     fun digestMatchesThePinnedVectors() {
         assertEquals("80257400afe1485a", PhonePrWrites.digest(replySheet))
         assertEquals(
-            "41ea42c76939646c",
+            "953a70e8ae4778b5",
             PhonePrWrites.digest(
                 replySheet.copy(
                     account = "Jane Doe (jdoe)",
