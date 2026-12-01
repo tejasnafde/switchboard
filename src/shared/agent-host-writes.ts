@@ -22,9 +22,11 @@ export const VIA_SWITCHBOARD_MARKER = 'via Switchboard'
 /** An agent reply is a short answer to a reviewer, not a report. The host's own cap is far higher. */
 export const AGENT_REPLY_MAX_CHARS = 8_000
 
-/** Writes one chat may ask for inside the window, approved or not. */
+/** Writes one chat may ask for inside the window, approved or not. A create counts against its own budget below instead. */
 export const AGENT_WRITE_BUDGET = 10
 export const AGENT_WRITE_WINDOW_MS = 10 * 60_000
+/** Pull requests one chat may ask to open inside the same window. */
+export const AGENT_CREATE_BUDGET = 3
 
 /** The most lines one agent comment may cover. A longer range is a file-level remark, not a line comment. */
 export const AGENT_COMMENT_MAX_LINES = 200

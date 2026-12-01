@@ -14,9 +14,12 @@
  */
 import {
   AGENT_COMMENT_MAX_LINES,
+  AGENT_CREATE_BUDGET,
   AGENT_REPLY_MAX_CHARS,
   AGENT_REVIEW_MAX_BYTES,
   AGENT_REVIEW_MAX_COMMENTS,
+  AGENT_WRITE_BUDGET,
+  AGENT_WRITE_WINDOW_MS,
   checkReplyText,
   hostWriteDetail,
   createPullRequestGate,
@@ -66,6 +69,7 @@ import {
   type DraftLineComment,
 } from '@shared/agent-pr-review'
 import { findPullRequestUrls, normalizePrRef, type PrLink } from '@shared/pull-request-links'
+import { addRemoteHint } from '@shared/pull-request-remote'
 import {
   lineLocation,
   lineTargetFit,
@@ -107,6 +111,20 @@ export const PR_COMMENT_TOOL = 'comment_on_line'
 export const PR_REVIEW_TOOL = 'draft_review'
 export const PR_CREATE_TOOL = 'create_pull_request'
 
+const WINDOW_MIN = AGENT_WRITE_WINDOW_MS / 60_000
+/** The write budget, as the write tools state it. */
+const WRITE_LIMIT_TEXT =
+  `This chat may ask for at most ${AGENT_WRITE_BUDGET} of these writes (replies, resolves, re-runs, comments, reviews) in ${WINDOW_MIN} minutes, ` +
+  `counted when the card opens; ${PR_CREATE_TOOL} has its own limit.`
+/** The create budget, as create_pull_request states it. */
+const CREATE_LIMIT_TEXT =
+  `This chat may ask to open at most ${AGENT_CREATE_BUDGET} pull requests in ${WINDOW_MIN} minutes, counted when the card opens ` +
+  `(in full access, when the create reaches the host); a call refused before that costs nothing. ` +
+  `The other pull request writes share a separate limit of ${AGENT_WRITE_BUDGET}.`
+
+/** A create without a card charges its budget through `charge`, just before the host call. */
+type CreateRunOptions = { withoutCard?: boolean; charge?: () => { ok: true } | { ok: false; message: string } }
+
 /** Where `create_pull_request` opens: the repository, and the work tree whose branch is the source. */
 interface CreateTarget {
   projectPath: string
@@ -139,6 +157,8 @@ export interface AgentPullRequestAccess {
   projectRepos(projectPath: string, opts?: { fresh?: boolean }): Promise<ProjectRepos>
   /** `repoPath` as the real path of a git work tree inside the project folder (`pull-requests/project-repos.ts`). */
   resolveRepoDir(projectPath: string, repoPath: string): Promise<RepoDir>
+  /** True when `dir` is a git repository with no remote at all. */
+  hasNoRemote(dir: string): Promise<boolean>
   /** The branch checked out in `cwd`, or null. */
   currentBranch(cwd: string): Promise<string | null>
   /** Whether `branch` is on the checkout's remote for `repo` (git ls-remote). */
@@ -196,6 +216,8 @@ export interface PrToolContext {
   publish(event: RuntimeEvent): void
   approvals: Pick<AgentApprovalBroker, 'open' | 'openProblem'>
   budget: Pick<AgentWriteBudget, 'take'>
+  /** Pull requests this chat asks to open: their own budget, not `budget`. */
+  createBudget: Pick<AgentWriteBudget, 'take'>
   /** Null on a backend without Reviews. */
   pullRequests: AgentPullRequestAccess | null
 }
@@ -339,10 +361,15 @@ export function buildPrTools(ctx: PrToolContext): McpTool[] {
    * cap is checked before the budget is charged, and the budget before the
    * card opens: a write counts once it would interrupt the user.
    */
-  const queue = (toolName: string, card: HostWriteCard, plan: PrWritePlan): McpToolResult => {
+  const queue = (
+    toolName: string,
+    card: HostWriteCard,
+    plan: PrWritePlan,
+    budgetOf: Pick<AgentWriteBudget, 'take'> = ctx.budget,
+  ): McpToolResult => {
     const full = ctx.approvals.openProblem(ctx.chatId)
     if (full) return toolText(full, true)
-    const budget = ctx.budget.take(ctx.chatId)
+    const budget = budgetOf.take(ctx.chatId)
     if (!budget.ok) return toolText(budget.message, true)
     const opened = ctx.approvals.open({
       threadId: ctx.threadId,
@@ -470,6 +497,7 @@ export function buildPrTools(ctx: PrToolContext): McpTool[] {
       'and whether the conversation is resolved. It is posted as the user, ending with a "via Switchboard" line.',
       `Keep it short and specific: what changed and where (commit, file, test). At most ${AGENT_REPLY_MAX_CHARS} characters.`,
       'Refused in plan mode.',
+      WRITE_LIMIT_TEXT,
     ].join('\n'),
     inputSchema: {
       type: 'object',
@@ -529,6 +557,7 @@ export function buildPrTools(ctx: PrToolContext): McpTool[] {
       'Resolve a review conversation on a pull request linked to this chat, without replying.',
       `Prefer ${PR_REPLY_TOOL} with resolve: true, so the reviewer reads what changed. The user approves it in a`,
       'Switchboard card first. Refused in plan mode.',
+      WRITE_LIMIT_TEXT,
     ].join('\n'),
     inputSchema: {
       type: 'object',
@@ -572,6 +601,7 @@ export function buildPrTools(ctx: PrToolContext): McpTool[] {
       'Re-run a failed check on a pull request linked to this chat (GitHub Actions only; Bitbucket cannot).',
       `Take checkId from ${PR_STATUS_TOOL}, where canRerun says which checks qualify. The user approves it in a`,
       'Switchboard card first. Refused in plan mode.',
+      WRITE_LIMIT_TEXT,
     ].join('\n'),
     inputSchema: {
       type: 'object',
@@ -684,6 +714,7 @@ export function buildPrTools(ctx: PrToolContext): McpTool[] {
       `To answer an existing thread, use ${PR_REPLY_TOOL} instead.`,
       'The user sees the comment in a Switchboard approval card, can edit it, and decides whether it is posted.',
       `It is posted as the user, ending with a "via Switchboard" line. At most ${AGENT_REPLY_MAX_CHARS} characters. Refused in plan mode.`,
+      WRITE_LIMIT_TEXT,
     ].join('\n'),
     inputSchema: {
       type: 'object',
@@ -747,6 +778,7 @@ export function buildPrTools(ctx: PrToolContext): McpTool[] {
       'You cannot pick or suggest a verdict, and there is no argument for one. Nothing is posted if the user denies.',
       `Everything is posted as the user, each comment and the summary ending with a "via Switchboard" line.`,
       `At most ${AGENT_REVIEW_MAX_COMMENTS} comments, ${AGENT_REPLY_MAX_CHARS} characters each, ${AGENT_REVIEW_MAX_BYTES / 1024} KiB in all. Refused in plan mode.`,
+      WRITE_LIMIT_TEXT,
     ].join('\n'),
     inputSchema: {
       type: 'object',
@@ -854,11 +886,18 @@ export function buildPrTools(ctx: PrToolContext): McpTool[] {
         }
       } else {
         const repo = await access.repoFor(dir.dir)
-        if (!repo)
+        if (!repo) {
+          if (await access.hasNoRemote(dir.dir))
+            return toolText(
+              `${dir.relPath} (under ${projectPath}) has no git remote, so there is no repository to open a pull request on. ` +
+                `${addRemoteHint()} Nothing was created.`,
+              true,
+            )
           return toolText(
             `The git remotes of ${dir.relPath} (under ${projectPath}) point at neither GitHub nor Bitbucket, so Switchboard cannot open a pull request for it. Nothing was created.`,
             true,
           )
+        }
         const refused = repoPathRepositoryProblem(input.repository, repo, dir.relPath)
         if (refused) return toolText(refused, true)
         if (!projectCoversRepo(project, repo)) {
@@ -877,10 +916,17 @@ export function buildPrTools(ctx: PrToolContext): McpTool[] {
     if (project.own) {
       const refused = repositoryProblem(input.repository, project.own)
       if (refused) return toolText(refused, true)
-      return { projectPath, repo: project.own, cwd: ctx.cwd() ?? projectPath, localPath: null }
+      return { projectPath, repo: project.own, cwd: await ownCheckout(access, projectPath), localPath: null }
     }
     const retry = (refusal: McpToolResult) => (fresh ? refusal : createTarget(access, input, true))
     if (project.children.length === 0) {
+      if (await access.hasNoRemote(projectPath))
+        return retry(
+          toolText(
+            `${projectPath} has no git remote, so there is no repository to open a pull request on. ${addRemoteHint()}`,
+            true,
+          ),
+        )
       return retry(
         toolText(
           `The git remotes of ${projectPath} point at neither GitHub nor Bitbucket, and no GitHub or Bitbucket repository was found up to two folders below it, ` +
@@ -924,6 +970,20 @@ export function buildPrTools(ctx: PrToolContext): McpTool[] {
     return { projectPath, repo: match.child.repo, cwd: match.child.path, localPath: match.child.relPath }
   }
 
+  /**
+   * The chat's cwd when it is a checkout of the project's own repository (the
+   * folder, a worktree of it), else the project folder: a chat moved to some
+   * other folder must not pick the source branch.
+   */
+  const ownCheckout = async (access: AgentPullRequestAccess, projectPath: string): Promise<string> => {
+    const cwd = ctx.cwd()
+    if (!cwd) return projectPath
+    const dir = await access.resolveRepoDir(projectPath, cwd)
+    if (dir.ok && dir.mainRelPath === '.') return dir.dir
+    log.info('chat cwd is not a checkout of the project repository; using the project folder', { cwd, projectPath })
+    return projectPath
+  }
+
   /** The chat's checkout as a child repository of a parent folder (or a worktree of one), or null. */
   const chatChildCheckout = async (
     access: AgentPullRequestAccess,
@@ -958,10 +1018,11 @@ export function buildPrTools(ctx: PrToolContext): McpTool[] {
       'If a pull request is already open for the source branch, nothing is created: that one is linked to this chat and returned.',
       'The user sees the title, description and reviewers in a Switchboard approval card, can edit them, and decides whether it is opened (in full access it opens without a card).',
       'It is opened as the user, the description ending with a "via Switchboard" line. "draft" is GitHub only. Refused in plan mode.',
-      `To ask people to review it, pass "reviewers": up to ${AGENT_PR_MAX_REVIEWERS} logins, display names or emails, each matching exactly one person`,
+      `To ask people to review it, pass "reviewers": up to ${AGENT_PR_MAX_REVIEWERS} logins or display names (not emails, which cannot be matched), each matching exactly one person`,
       'who can review on that repository (GitHub collaborators or a team as team:<slug>, Bitbucket workspace members); case does not matter.',
       'A name that matches nobody or several people is refused before anything is opened, with the close matches listed: call again with one of those logins.',
       'The user sees the reviewers in the card and may remove any. Never name the user: the author cannot review their own pull request.',
+      CREATE_LIMIT_TEXT,
     ].join('\n'),
     inputSchema: {
       type: 'object',
@@ -995,7 +1056,7 @@ export function buildPrTools(ctx: PrToolContext): McpTool[] {
           items: { type: 'string' },
           maxItems: AGENT_PR_MAX_REVIEWERS,
           description:
-            'Optional: who to ask for a review, by login, display name or email (GitHub teams as team:<slug>). Each must match exactly one person.',
+            'Optional: who to ask for a review, by login or display name, never an email (GitHub teams as team:<slug>). Each must match exactly one person.',
         },
       },
       required: ['title'],
@@ -1041,7 +1102,7 @@ export function buildPrTools(ctx: PrToolContext): McpTool[] {
       }
       const pushed = await access.remoteHasBranch(cwd, repo, source)
       if (!pushed.ok)
-        return toolText(`${pushed.message} Could not check that ${source} is pushed. Nothing was created.`, true)
+        return toolText(`Could not check that ${source} is pushed. ${pushed.message} Nothing was created.`, true)
       if (!pushed.found) {
         return toolText(
           `${source} is not on ${pushed.remote} (${repoLabel}). Push it first (git push -u ${pushed.remote} ${source}), then call again. Nothing was created.`,
@@ -1089,10 +1150,9 @@ export function buildPrTools(ctx: PrToolContext): McpTool[] {
         reviewers,
       }
       // Full access opens it without a card, in this call.
+      // Charged only once the create reaches the host, so a refusal before it costs nothing.
       if (createPullRequestGate(ctx.runtimeMode()) === 'allow') {
-        const budget = ctx.budget.take(ctx.chatId)
-        if (!budget.ok) return toolText(budget.message, true)
-        return runPrWritePlan(ctx, plan, {}, { withoutCard: true })
+        return runPrWritePlan(ctx, plan, {}, { withoutCard: true, charge: () => ctx.createBudget.take(ctx.chatId) })
       }
       return queue(
         PR_CREATE_TOOL,
@@ -1118,6 +1178,7 @@ export function buildPrTools(ctx: PrToolContext): McpTool[] {
           maxChars: PR_DESCRIPTION_MAX_CHARS,
         },
         plan,
+        ctx.createBudget,
       )
     },
   }
@@ -1215,11 +1276,11 @@ export async function runPrWritePlan(
   ctx: PrWriteRunContext,
   plan: PrWritePlan,
   response: HostWriteResponse,
-  opts: { withoutCard?: boolean } = {},
+  opts: CreateRunOptions = {},
 ): Promise<McpToolResult> {
   const access = ctx.pullRequests
   if (!access) return toolText('Reviews is not available on this backend, so nothing was posted.', true)
-  if (plan.kind === 'pr-create') return runCreate(ctx, access, plan, response, opts.withoutCard === true)
+  if (plan.kind === 'pr-create') return runCreate(ctx, access, plan, response, opts)
   const changed = changedSinceCard(ctx, plan.ref, PLAN_TOOL[plan.kind])
   if (changed) return changed
   const ref = plan.ref
@@ -1324,7 +1385,7 @@ async function runCreate(
   access: AgentPullRequestAccess,
   plan: Extract<PrWritePlan, { kind: 'pr-create' }>,
   response: HostWriteResponse,
-  withoutCard: boolean,
+  opts: CreateRunOptions,
 ): Promise<McpToolResult> {
   const { repo, source, target, reviewers } = plan
   const repoLabel = `${repo.owner}/${repo.name}`
@@ -1344,12 +1405,14 @@ async function runCreate(
   if (!description.ok)
     return toolText(`The edited description was refused: ${description.message} Nothing was created.`, true)
   // No card was shown, so full access must still hold after the awaits above.
-  if (withoutCard && createPullRequestGate(ctx.runtimeMode()) !== 'allow') {
+  if (opts.withoutCard && createPullRequestGate(ctx.runtimeMode()) !== 'allow') {
     return toolText(
       'The chat left full access before the pull request was opened, so nothing was created. Call again: the user will see an approval card.',
       true,
     )
   }
+  const charged = opts.charge?.()
+  if (charged && !charged.ok) return toolText(charged.message, true)
   const kept = keptReviewers(reviewers, response.reviewers)
   const created = await access.createPullRequest(repo, {
     title: title.value,

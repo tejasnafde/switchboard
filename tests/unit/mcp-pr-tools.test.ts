@@ -9,7 +9,7 @@ import { until } from './helpers/wait'
 import { AgentApprovalBroker, type AgentApprovalAnswer } from '../../src/main/mcp/agent-approvals'
 import { parseHostWriteResponse, type HostWriteResponse } from '../../src/shared/agent-host-writes'
 import { declinedResultText } from '../../src/shared/agent-approval-cards'
-import { AgentWriteBudget } from '../../src/main/mcp/agent-write-budget'
+import { AgentWriteBudget, createPullRequestBudget } from '../../src/main/mcp/agent-write-budget'
 import {
   buildPrTools,
   pickLinkedPr,
@@ -223,6 +223,7 @@ function setup(
     publish: (e) => events.push(e),
     approvals,
     budget: opts.budget ?? new AgentWriteBudget(),
+    createBudget: createPullRequestBudget(),
     pullRequests: access,
   })
   const tool = (name: string): McpTool => tools.find((t) => t.name === name)!
@@ -272,6 +273,21 @@ describe('the tool list', () => {
       ['draft_review', false],
     ])
     expect(tools.some((t) => /approve|merge|request_changes/.test(t.name))).toBe(false)
+  })
+
+  it('states the shared write limit on every write except create, which has its own', () => {
+    const { tools } = setup()
+    for (const name of [
+      'reply_to_conversation',
+      'resolve_conversation',
+      'rerun_check',
+      'comment_on_line',
+      'draft_review',
+    ]) {
+      const tool = tools.find((t) => t.name === name)!
+      expect(tool.description, name).toContain('at most 10 of these writes')
+      expect(tool.description, name).toContain('create_pull_request has its own limit')
+    }
   })
 
   it('gives draft_review no verdict argument, and tells the model to read the diff first and that the user picks the verdict', () => {

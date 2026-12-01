@@ -7,7 +7,7 @@
 import { execFile } from 'node:child_process'
 import { isBranchName } from '@shared/agent-pr-create'
 import type { RepoRef } from '@shared/pull-requests'
-import { remotesForRepo } from '@shared/pull-request-remote'
+import { addRemoteHint, remotesForRepo } from '@shared/pull-request-remote'
 import { createMainLogger } from '../logger'
 import { childProcessEnv } from '../shell-env'
 
@@ -73,8 +73,19 @@ export async function remoteHasBranch(
   run: GitRun = defaultGitRun,
 ): Promise<RemoteBranch> {
   const remotes = await run(cwd, ['remote', '-v'])
-  const remote = remotesForRepo(remotes.code === 0 ? remotes.stdout : '', repo).find((name) => !name.startsWith('-'))
-  if (!remote) return { ok: false, message: `This checkout has no git remote for ${repo.owner}/${repo.name}.` }
+  const listed = remotes.code === 0 ? remotes.stdout : ''
+  const remote = remotesForRepo(listed, repo).find((name) => !name.startsWith('-'))
+  if (!remote) {
+    const none = remotes.code === 0 && !listed.trim()
+    return {
+      ok: false,
+      message:
+        (none
+          ? `This checkout has no git remote at all, so it has none for ${repo.owner}/${repo.name}. `
+          : `This checkout has no git remote for ${repo.owner}/${repo.name}. `) +
+        addRemoteHint({ repo, branch, ...(none ? {} : { remote: '<name>' }) }),
+    }
+  }
   const ref = `refs/heads/${branch}`
   const res = await run(cwd, ['ls-remote', '--heads', remote, ref])
   if (res.code !== 0) {
@@ -93,4 +104,10 @@ export async function remoteHasBranch(
   }
   const found = res.stdout.split('\n').some((line) => line.split('\t')[1]?.trim() === ref)
   return { ok: true, found, remote }
+}
+
+/** True when `cwd` is a git repository with no remote at all; false for a remote, or not a repository. */
+export async function hasNoRemote(cwd: string, run: GitRun = defaultGitRun): Promise<boolean> {
+  const res = await run(cwd, ['remote'])
+  return res.code === 0 && !res.stdout.trim()
 }
