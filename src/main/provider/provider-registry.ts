@@ -4694,8 +4694,9 @@ export class ProviderRegistry implements PeerToolHost {
     // step runs as a turn of its own. Its tool calls mark the chat busy again
     // until that turn's own turn.completed. Only tool.started: it happens
     // inside a turn and nowhere else, unlike content, which also carries
-    // notices sent while the chat is idle.
-    if (event.type === 'tool.started' && !this.hasOutstandingTurn(event.threadId))
+    // notices sent while the chat is idle. Not a subagent's call: a background
+    // subagent works on after its turn ended, and no turn.completed settles that.
+    if (event.type === 'tool.started' && !event.parentToolCallId && !this.hasOutstandingTurn(event.threadId))
       this.beginOutstandingTurn(event.threadId)
     // A text-only one is marked by the adapter instead, and may start while a
     // queued message is still counted, so it counts whatever the total.

@@ -26,13 +26,39 @@ export function SwitchHint({
   if (!hint) return null
   const undo = hint.undo
   return (
+    <HintLine
+      text={hint.text}
+      testId="switch-hint"
+      disabled={disabled}
+      onUndo={undo ? () => onUndo(undo) : undefined}
+    />
+  )
+}
+
+/** An account pick made while a turn runs: it waits for the end of that turn. */
+export function QueuedSwitchHint({ account, onUndo }: { account: string; onUndo: () => void }) {
+  return <HintLine text={`Switches to ${account} after this turn`} testId="queued-switch-hint" onUndo={onUndo} />
+}
+
+function HintLine({
+  text,
+  testId,
+  disabled,
+  onUndo,
+}: {
+  text: string
+  testId: string
+  disabled?: boolean
+  onUndo?: () => void
+}) {
+  return (
     <div
       className="flex shrink-0 items-center gap-[8px] px-[16px] py-[6px] text-[12px] text-[var(--text-muted)]"
-      data-testid="switch-hint"
+      data-testid={testId}
     >
-      <span className="min-w-0 truncate">{hint.text}</span>
-      {undo && (
-        <Button variant="ghost" size="sm" className="h-6 px-2" disabled={disabled} onClick={() => onUndo(undo)}>
+      <span className="min-w-0 truncate">{text}</span>
+      {onUndo && (
+        <Button variant="ghost" size="sm" className="h-6 px-2" disabled={disabled} onClick={onUndo}>
           Undo
         </Button>
       )}

@@ -2092,6 +2092,9 @@ export class ClaudeAdapter implements ProviderAdapter {
         parentToolCallId,
       })
     }
+    // A background subagent goes on after the parent's turn ended. The chat is
+    // not running then: no `result` would set it idle again.
+    if (active.turnStartedAt == null && !active.awaitingNextTurn) return
     active.session.status = 'running'
     active.onEvent({ type: 'status', threadId, status: 'running' })
   }
