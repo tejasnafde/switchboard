@@ -1,0 +1,54 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "codex-cli-path-repair",
+  "summary": "Codex chats in sandboxed modes can use the ChatGPT app's browser plugin again. The app writes its node_repl MCP server into <CODEX_HOME>/config.toml with env.CODEX_CLI_PATH set to its bundled codex. In full access the server runs its kernel directly; in read-only and workspace-write it runs it through that codex and fails with 'Managed execution requires a usable CODEX_CLI_PATH' when the file is gone. An app update had moved the binary and rewritten only one Codex home, so a bridge-started chat (auto, workspace-write) failed while a full-access hub child on the same account worked. The env Switchboard gives codex was already the same on both start paths. codex-cli-path.ts now scans the session home's config.toml and adds -c mcp_servers.<name>.env.CODEX_CLI_PATH=<the session codex> for each server whose path does not exist.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/adapters/codex-cli-path.ts",
+        "src/main/provider/adapters/codex-adapter.ts",
+        "tests/unit/codex-cli-path.test.ts",
+        "tests/unit/codex-adapter-instance-env.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The phone does not start codex; a chat it drives runs on the desktop or headless backend, which gets the change."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "The phone does not start codex; a chat it drives runs on the desktop or headless backend, which gets the change."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/adapters/codex-adapter.ts"
+      ],
+      "notes": "The headless server spawns codex through the same adapter, so a remote backend gets the repair too. No channel or wire field changes."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Nothing is written. The user's config.toml is only read; the override lives on the app-server command line of one session."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "CHANGELOG.md",
+        "src/main/provider/AGENTS.md"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "codex-cli-path.test.ts: a server whose CODEX_CLI_PATH is gone gets the override, a one-line env table is read, an existing path and a key outside an MCP env are left alone",
+      "codex-adapter-instance-env.test.ts: a bridge-like start (auto, project folder) and a hub-child-like start (full access, worktree) on one account get the same env and the same app-server arguments, repair included",
+      "codex-adapter.test.ts and codex-default-home-ambient-env.test.ts unchanged and green"
+    ],
+    "hardware": [],
+    "notExercised": [
+      "A live browser call through node_repl in auto mode with the repair was not run: it needs a signed-in Codex account and drives a real browser. Whether the npm codex the session runs serves managed execution as the bundled one does is not verified."
+    ]
+  }
+}

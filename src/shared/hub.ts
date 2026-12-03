@@ -63,7 +63,7 @@ export type HubChildLocation = 'worktree' | 'project'
 export type HubDepsMode = 'link' | 'clone' | 'install' | 'none'
 export type HubWakeKind = 'report' | 'question' | 'blocked' | 'failed' | 'stopped' | 'limited' | 'resumed' | 'restart'
 
-/** Phases in which a child is read-only for the user and cannot be a parent. */
+/** Phases in which a child is open: it hears only from its parent and its owner, and cannot be a parent. */
 export function isOpenChildPhase(phase: HubChildPhase): boolean {
   return phase === 'starting' || phase === 'open'
 }
@@ -617,9 +617,10 @@ export function hubUpdateTurn(entries: readonly HubUpdateEntry[]): string {
 /** Tasks one `start_children` call may hold. */
 export const HUB_MAX_TASKS_PER_BATCH = 8
 
-/** The backend refuses a user turn to an open child with this code. */
-export const CHILD_READ_ONLY_CODE = 'child_read_only'
+/** Why a send other than the owner's own composer may not reach an open child (`/send-to`, `/link`, another chat's agent). */
 export const CHILD_READ_ONLY_TEXT = 'This chat belongs to a hub. Message the hub.'
+/** Put in front of a child's next update after the owner typed in the child's own chat. */
+export const HUB_OWNER_MESSAGED_CHILD_NOTE = '(The owner also messaged this child directly.)'
 
 /** One child as the parent asked for it. `agent` is an agent type; `account` a provider instance id. */
 export interface HubTask {

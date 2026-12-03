@@ -4,12 +4,13 @@
  */
 
 import { EventEmitter } from 'events'
-import { homedir } from 'os'
+import { mkdtempSync, rmSync, writeFileSync } from 'fs'
+import { homedir, tmpdir } from 'os'
 import { join } from 'path'
 import { PassThrough } from 'stream'
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
-const spawnCalls: Array<{ args: string[]; opts: { env?: Record<string, string>; cwd?: string } }> = []
+const spawnCalls: Array<{ bin: string; args: string[]; opts: { env?: Record<string, string>; cwd?: string } }> = []
 
 type MockChild = EventEmitter & {
   stdout: PassThrough
@@ -47,8 +48,8 @@ function makeChild(): MockChild {
 vi.mock('child_process', () => ({
   execSync: vi.fn(() => '/usr/local/bin/codex\n'),
   spawnSync: vi.fn(() => ({ status: 0, stdout: '/usr/local/bin/codex\n', stderr: '', error: undefined })),
-  spawn: vi.fn((_bin: string, args: string[], opts: { env?: Record<string, string>; cwd?: string }) => {
-    spawnCalls.push({ args, opts })
+  spawn: vi.fn((bin: string, args: string[], opts: { env?: Record<string, string>; cwd?: string }) => {
+    spawnCalls.push({ bin, args, opts })
     return makeChild()
   }),
 }))
@@ -159,6 +160,46 @@ describe('CodexAdapter - provider-instance env overlay', () => {
     expect(env.CODEX_HOME).toBe(join(homedir(), '.codex'))
     delete process.env.CODEX_HOME
   })
+
+  // A bridge start_chat runs in the project folder at the bridge's mode cap; a
+  // hub child in its worktree, often in full access. Both must hand codex the
+  // same env and the same CODEX_CLI_PATH repair, or a plugin works in one only.
+  it.skipIf(process.platform === 'win32')(
+    'gives a bridge-started chat and a hub child the same env and CLI path repair',
+    async () => {
+      const home = mkdtempSync(join(tmpdir(), 'sb-codex-home-'))
+      try {
+        writeFileSync(
+          join(home, 'config.toml'),
+          '[mcp_servers.node_repl.env]\nCODEX_CLI_PATH = "/nowhere/ChatGPT.app/Contents/Resources/codex"\n',
+        )
+        const { CodexAdapter } = await import('../../src/main/provider/adapters/codex-adapter')
+        const adapter = new CodexAdapter()
+        await adapter.startSession(
+          { threadId: 'bridge', provider: 'codex', cwd: '/tmp/p', runtimeMode: 'auto', resolvedOauthDir: home },
+          vi.fn(),
+        )
+        await adapter.startSession(
+          {
+            threadId: 'child',
+            provider: 'codex',
+            cwd: '/tmp/p/.switchboard/worktrees/c',
+            runtimeMode: 'full-access',
+            resolvedOauthDir: home,
+          },
+          vi.fn(),
+        )
+        const [bridge, child] = spawnCalls
+        expect(bridge.opts.env).toEqual(child.opts.env)
+        expect(bridge.opts.env!.CODEX_HOME).toBe(home)
+        const repair = `mcp_servers.node_repl.env.CODEX_CLI_PATH=${JSON.stringify(bridge.bin)}`
+        expect(bridge.args).toEqual(['app-server', '-c', repair])
+        expect(child.args).toEqual(bridge.args)
+      } finally {
+        rmSync(home, { recursive: true, force: true })
+      }
+    },
+  )
 
   it('skips empty-string env values from resolvedEnv', async () => {
     const { CodexAdapter } = await import('../../src/main/provider/adapters/codex-adapter')

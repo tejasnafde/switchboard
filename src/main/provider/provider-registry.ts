@@ -286,7 +286,6 @@ import { HubWakeScheduler, type HubWakeHost } from '../hub/hub-wakes'
 import { readChild } from '../hub/hub-read'
 import { ChildTaskNotes, HubIdleReaper, NativeSubagents, type HubReaperHost } from '../hub/hub-stop'
 import {
-  CHILD_READ_ONLY_CODE,
   CHILD_READ_ONLY_TEXT,
   childState,
   EMPTY_HUB_VIEW,
@@ -5055,12 +5054,25 @@ export class ProviderRegistry implements PeerToolHost {
    * backend's own goes to the provider in its place.
    */
   private submitClientUserTurn(input: UserTurnSubmissionV1): Promise<UserTurnSubmissionResult> {
-    if (typeof input?.threadId === 'string' && this.hubStarter.isOpenChild(input.threadId))
-      return Promise.resolve({ ...rejectedAtomicTurn(CHILD_READ_ONLY_TEXT), code: CHILD_READ_ONLY_CODE })
+    if (typeof input?.threadId === 'string') this.noteOwnerTurnToChild(input.threadId)
     if (typeof input?.providerText !== 'string') return this.submitAtomicUserTurn(input, null, true)
     const providerText = stripSenderLine(input.providerText)
     const turn = providerText === input.providerText ? input : { ...input, providerText }
     return this.submitAtomicUserTurn(turn, senderLineForTurn(providerText, this.threadCwd(input.threadId)), true)
+  }
+
+  /**
+   * The owner typed in an open child's own chat (a client turn, never an
+   * agent's: MCP sends go through `deliverPeerMessage` and the bridge through
+   * `submitManagedUserTurn`). It is a task of the child, so its end still
+   * wakes the parent, and that next update says the owner spoke to it.
+   */
+  private noteOwnerTurnToChild(threadId: string): void {
+    const childId = resolveRootThreadId(threadId)
+    if (!this.hubStarter.isOpenChild(childId)) return
+    this.hubNotes.task(childId)
+    this.hubWakes.noteOwnerMessage(childId)
+    log.info('owner turn to open child', { childId })
   }
 
   private threadCwd(threadId: string): string | undefined {
@@ -6233,7 +6245,6 @@ export class ProviderRegistry implements PeerToolHost {
         origin?: string,
       ): Promise<TurnAcceptanceResult | undefined> => {
         if (typeof message === 'string') message = stripSenderLine(message)
-        if (this.hubStarter.isOpenChild(threadId)) throw new TurnNotAcceptedError(CHILD_READ_ONLY_TEXT)
         if (origin) {
           const result = await this.submitClientUserTurn({
             version: 1,
@@ -6246,6 +6257,7 @@ export class ProviderRegistry implements PeerToolHost {
           })
           return legacyAcceptanceResult(result)
         }
+        this.noteOwnerTurnToChild(threadId)
         if (this.switchingSessions.has(threadId)) {
           // "queue full" intentionally classifies this as retryable in the
           // durable mobile outbox. The reservation has not crossed the provider

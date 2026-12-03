@@ -1,0 +1,66 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "hub-child-owner-input",
+  "summary": "The owner can type in an open child chat (flag hub_children). Before, the desktop replaced the child's composer with a read-only banner, and the backend refused a client's turn to an open child on SUBMIT_USER_TURN and SEND_TURN, so no client could answer a child that asked the owner to confirm something. Now both channels take the turn like any user turn (queue or steer), the desktop shows the composer under a banner that names the parent and keeps Message the hub, and the child keeps the agent its hub chose. noteOwnerTurnToChild counts the turn as a task of the child, so its end still wakes the parent, and HubWakeScheduler.noteOwnerMessage puts '(The owner also messaged this child directly.)' in front of the child's next wake. Agents cannot use it: deliverPeerMessage (/send-to, another chat's agent, an MCP send), /link and the Instinct bridge still refuse an open child.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/chat/ChatPanel.tsx",
+        "src/renderer/components/hub/ChildBanner.tsx"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/provider-registry.ts"
+      ],
+      "notes": "The Expo thread screen already showed its composer in a child chat; the backend refused the send. Lifting the backend refusal is the whole change for this client."
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/provider-registry.ts"
+      ],
+      "notes": "The Android thread screen already showed its composer under the Child of <parent> bar; the backend refused the send. Lifting the backend refusal is the whole change for this client."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/provider-registry.ts",
+        "src/main/hub/hub-wakes.ts",
+        "src/shared/hub.ts",
+        "src/shared/provider-events.ts",
+        "tests/unit/provider-registry-hub.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No schema change. The owner note is held in memory until the child's next wake, whose summary stores it as text in the existing hub_wakes or hub_outbox row; a restart drops a note not yet written."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "CHANGELOG.md",
+        "src/main/mcp/AGENTS.md",
+        "e2e/AGENTS.md"
+      ],
+      "notes": "Behind the staged hub_children flag, off by default. An older phone talking to a new backend gets the new behaviour with no update; a new phone on an older backend still gets the refusal."
+    }
+  },
+  "verification": {
+    "automated": [
+      "provider-registry-hub.test.ts: SEND_TURN to an open child reaches its adapter; the child's next report wake starts with the owner note and the one after does not",
+      "provider-registry-hub.test.ts: a /send-to (DELIVER_PEER_MESSAGE) from the user to an open child is still refused",
+      "bridge-delivery-service.test.ts and bridge-command-dispatch.test.ts still answer child_read_only for a bridge send to an open child",
+      "npm run typecheck:renderer; npx vitest run tests/unit/hub-*.test.ts and the bridge and registry tests"
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Not tested on a packaged build with existing user data yet: this change moves a permission boundary, so the pull request lists the packaged checks the owner runs before merge.",
+      "Not run on a phone: both phones send through the same SUBMIT_USER_TURN channel the test covers.",
+      "The hub-child visual baselines (e2e/snapshots/hub-child-*.png) are not refreshed: the banner copy changed and the composer now shows below it."
+    ]
+  }
+}
