@@ -48,7 +48,7 @@ describe('provider-instance-store usage reads', () => {
 
     calls[0].resolve(reading('a', 'old credential'))
     await until(() => expect(calls).toHaveLength(2))
-    expect(calls[1].opts).toEqual({ force: true, refreshWithTurn: undefined })
+    expect(calls[1].opts).toEqual({ force: true })
     expect(store.getState().usageLoading.a).toBe(true)
 
     calls[1].resolve(reading('a', 'new credential'))
@@ -58,15 +58,15 @@ describe('provider-instance-store usage reads', () => {
     expect(store.getState().usageLoading.a).toBeUndefined()
   })
 
-  it('folds several forced requests during one read into one follow-up, keeping refreshWithTurn', async () => {
+  it('folds several forced requests during one read into one follow-up', async () => {
     const store = useProviderInstanceStore.getState()
     void store.loadUsage('b')
-    void store.loadUsage('b', { refreshWithTurn: true })
+    void store.loadUsage('b', { force: true })
     void store.loadUsage('b', { force: true })
     calls[0].resolve(reading('b', 'first'))
     await until(() => expect(calls).toHaveLength(2))
     await drain()
-    expect(calls.map((c) => c.opts)).toEqual([undefined, { force: true, refreshWithTurn: true }])
+    expect(calls.map((c) => c.opts)).toEqual([undefined, { force: true }])
   })
 
   it('reads no usage when Settings opens, only the account list', async () => {

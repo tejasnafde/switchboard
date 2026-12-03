@@ -120,8 +120,8 @@ export function SettingsPage({ page, onNavigate, onClose }: SettingsPageProps) {
   }, [page])
 
   // The account list is prewarmed so Accounts & models lays out its cards at
-  // once. Usage is not: a Claude usage read can be a macOS password prompt,
-  // so only Accounts itself reads it.
+  // once. Usage is not: each read starts the agent's CLI, so only Accounts
+  // itself reads it.
   const open = page !== null
   useEffect(() => {
     if (open) void useProviderInstanceStore.getState().refresh()

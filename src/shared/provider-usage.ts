@@ -70,7 +70,7 @@ export type UsageStatus =
   | 'not-applicable'
   /** No readable credential, no refresh token, or rejected even after a refresh turn. */
   | 'unauthenticated'
-  /** Signed in, but the access token is stale until the CLI's next call refreshes it. */
+  /** Sent only by older backends (they read the token themselves); kept so clients still read it. */
   | 'refresh-pending'
   /** This backend cannot read the credential store (non-macOS, headless remote). */
   | 'unsupported'

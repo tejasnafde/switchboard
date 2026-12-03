@@ -38,8 +38,7 @@ interface ProviderInstanceStore {
    *  this Accounts visit (main drops its cached reading when one is saved). */
   syncUsage: () => void
   /** Starts an Accounts visit: the next syncUsage reads every account once.
-   *  Nothing else reads usage unasked, since a Claude read can be a macOS
-   *  password prompt per keychain item. */
+   *  Nothing else reads usage unasked, since each read starts the agent's CLI. */
   beginUsageVisit: () => void
   /** Spend one banked Codex reset and store the reading main took after it.
    *  Never throws: a failed call is `unknown`, which main can retry safely. */
@@ -47,7 +46,7 @@ interface ProviderInstanceStore {
   clearError: () => void
 }
 
-type UsageOpts = { force?: boolean; refreshWithTurn?: boolean }
+type UsageOpts = { force?: boolean }
 
 const usageReads = new Map<string, Promise<void>>()
 /** A forced read asked for while one was in flight, run once it settles. */
@@ -133,12 +132,7 @@ export const useProviderInstanceStore = create<ProviderInstanceStore>((set, get)
     // predate an edit, so a forced one waits for it and then reads again.
     const running = usageReads.get(id)
     if (running) {
-      if (opts?.force || opts?.refreshWithTurn) {
-        queuedUsage.set(id, {
-          force: true,
-          refreshWithTurn: queuedUsage.get(id)?.refreshWithTurn || opts.refreshWithTurn,
-        })
-      }
+      if (opts?.force) queuedUsage.set(id, { force: true })
       return running
     }
     set((s) => ({ usageLoading: { ...s.usageLoading, [id]: true } }))

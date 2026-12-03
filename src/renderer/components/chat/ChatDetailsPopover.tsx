@@ -154,7 +154,7 @@ function DetailsBody({
   const usage = local ? stored : undefined
   const reading = useProviderInstanceStore((s) => local && Boolean(s.usageLoading[instanceId]))
 
-  // Only a first read: a Claude read can be a keychain prompt, so a reading the store holds is not refreshed here.
+  // Only a first read: each read starts the agent's CLI, so a reading the store holds is not refreshed here.
   useEffect(() => {
     if (local && !useProviderInstanceStore.getState().usages[instanceId]) {
       void useProviderInstanceStore.getState().loadUsage(instanceId)

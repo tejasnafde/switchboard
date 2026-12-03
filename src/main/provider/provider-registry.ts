@@ -1855,7 +1855,7 @@ export class ProviderRegistry implements PeerToolHost {
     }
     if (busy()) return queueForTurnEnd()
     const toName = target!.displayName
-    // Not forced: a forced Claude reading can ask for the keychain password. The cache is 45 s old at most.
+    // Not forced: a forced reading starts the agent's CLI again. The cache is 45 s old at most.
     let usage: ProviderUsage
     try {
       usage = await (await import('./usage')).fetchInstanceUsage(targetId)
