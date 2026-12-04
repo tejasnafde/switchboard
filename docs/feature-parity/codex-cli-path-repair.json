@@ -42,13 +42,14 @@
   },
   "verification": {
     "automated": [
-      "codex-cli-path.test.ts: a server whose CODEX_CLI_PATH is gone gets the override, a one-line env table is read, an existing path and a key outside an MCP env are left alone",
+      "codex-cli-path.test.ts: a server whose CODEX_CLI_PATH is gone gets the override, a one-line env table is read, an existing path and a key outside an MCP env are left alone; an escaped basic string is decoded; a relative path is never overridden",
       "codex-adapter-instance-env.test.ts: a bridge-like start (auto, project folder) and a hub-child-like start (full access, worktree) on one account get the same env and the same app-server arguments, repair included",
       "codex-adapter.test.ts and codex-default-home-ambient-env.test.ts unchanged and green"
     ],
     "hardware": [],
     "notExercised": [
-      "A live browser call through node_repl in auto mode with the repair was not run: it needs a signed-in Codex account and drives a real browser. Whether the npm codex the session runs serves managed execution as the bundled one does is not verified."
+      "A live browser call through node_repl in auto mode with the repair was not run: it needs a signed-in Codex account and drives a real browser. Whether the npm codex the session runs serves managed execution as the bundled one does is not verified.",
+      "Windows: a .cmd session codex gets no repair (node_repl cannot spawn a shim without a shell); not run on Windows."
     ]
   }
 }

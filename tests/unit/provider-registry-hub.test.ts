@@ -80,7 +80,9 @@ vi.mock('../../src/main/db/database', () => ({
       : [],
   lastHubWakes: () => hubFlag.lastWakes,
   getHubChild: (id: string) =>
-    id === 'child1' ? { childId: 'child1', parentId: 'parent1', title: 'Usage export', phase: 'open' } : null,
+    id === 'child1'
+      ? { childId: 'child1', parentId: 'parent1', title: 'Usage export', phase: 'open', grantedMode: 'sandbox' }
+      : null,
   listPendingHubWakes: () => [],
   listParentsWithPendingHubWakes: () => [],
   insertHubWake: (w: Record<string, unknown>) => hubFlag.wakes.push(w),
@@ -204,6 +206,28 @@ describe('child chats in the registry', () => {
     await report.call({ status: 'done', summary: 'Deleted.' })
     await report.call({ status: 'done', summary: 'Again.' })
     expect(hubFlag.wakes.map((w) => w.summary)).toEqual([`${HUB_OWNER_MESSAGED_CHILD_NOTE} Deleted.`, 'Again.'])
+  })
+
+  it('never lets a client widen an open child past its grant', async () => {
+    const adapter = new Adapter()
+    const modes: string[] = []
+    adapter.setRuntimeMode = async (_t: string, mode: string) => {
+      modes.push(mode)
+    }
+    const host = new FakeHost()
+    new ProviderRegistry(
+      host,
+      new Map([['claude', adapter]]),
+      undefined,
+      undefined,
+      fakeMcp().server,
+    ).registerIpcHandlers()
+    await host.invoke(ProviderChannels.START_SESSION, { threadId: 'child1', provider: 'claude', cwd: tmpdir() })
+    await host.invoke(ProviderChannels.START_SESSION, { threadId: 'other', provider: 'claude', cwd: tmpdir() })
+    await host.invoke(ProviderChannels.SET_RUNTIME_MODE, 'child1', 'full-access')
+    await host.invoke(ProviderChannels.SET_RUNTIME_MODE, 'child1', 'plan')
+    await host.invoke(ProviderChannels.SET_RUNTIME_MODE, 'other', 'full-access')
+    expect(modes).toEqual(['sandbox', 'plan', 'full-access'])
   })
 
   it('still refuses a /send-to from the user to an open child', async () => {

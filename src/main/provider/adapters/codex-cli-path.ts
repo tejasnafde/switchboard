@@ -1,13 +1,26 @@
 import { existsSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { isAbsolute, join } from 'node:path'
 import { createMainLogger } from '../../logger'
 
 const log = createMainLogger('provider:codex')
 
 const ENV_TABLE = /^\s*\[\s*mcp_servers\.([A-Za-z0-9_-]+)\.env\s*\]/
 const SERVER_TABLE = /^\s*\[\s*mcp_servers\.([A-Za-z0-9_-]+)\s*\]/
-const CLI_PATH_KEY = /^\s*CODEX_CLI_PATH\s*=\s*(?:"([^"\\]*)"|'([^']*)')/
-const INLINE_ENV = /^\s*env\s*=\s*\{.*\bCODEX_CLI_PATH\s*=\s*(?:"([^"\\]*)"|'([^']*)')/
+const VALUE = `(?:("(?:[^"\\\\]|\\\\.)*")|'([^']*)')`
+const CLI_PATH_KEY = new RegExp(`^\\s*CODEX_CLI_PATH\\s*=\\s*${VALUE}`)
+const INLINE_ENV = new RegExp(`^\\s*env\\s*=\\s*\\{.*\\bCODEX_CLI_PATH\\s*=\\s*${VALUE}`)
+
+/** A TOML basic string (JSON's escapes are the ones a path uses) or a literal one. */
+function tomlValue(m: RegExpExecArray | null): string | undefined {
+  if (!m) return undefined
+  if (m[2] !== undefined) return m[2]
+  try {
+    return JSON.parse(m[1]!) as string
+  } catch {
+    log.warn('a CODEX_CLI_PATH value in the Codex config could not be read')
+    return undefined
+  }
+}
 
 /**
  * `-c` overrides for the MCP servers of a Codex `config.toml` whose
@@ -41,15 +54,17 @@ export function staleCodexCliPathArgs(
     }
     const server = envOf ?? serverOf
     const m = envOf ? CLI_PATH_KEY.exec(line) : serverOf ? INLINE_ENV.exec(line) : null
-    const value = m?.[1] ?? m?.[2]
-    if (server && value && !exists(value)) stale.add(server)
+    const value = tomlValue(m)
+    // A relative path is the server's own business: it would be checked against our cwd.
+    if (server && value && isAbsolute(value) && !exists(value)) stale.add(server)
   }
   return [...stale].flatMap((name) => ['-c', `mcp_servers.${name}.env.CODEX_CLI_PATH=${JSON.stringify(codexPath)}`])
 }
 
 /** The overrides for the config.toml under `codexHome` (the session's CODEX_HOME). */
 export function codexCliPathRepairArgs(codexHome: string | undefined, codexPath: string): string[] {
-  if (!codexHome) return []
+  // A .cmd shim cannot be spawned without a shell, so it is no repair.
+  if (!codexHome || /\.cmd$/i.test(codexPath)) return []
   const file = join(codexHome, 'config.toml')
   if (!existsSync(file)) return []
   let text: string

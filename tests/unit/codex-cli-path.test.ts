@@ -37,6 +37,16 @@ describe('staleCodexCliPathArgs', () => {
     ])
   })
 
+  it('reads an escaped basic string, and leaves a relative path alone', () => {
+    const toml = [
+      '[mcp_servers.a.env]',
+      'CODEX_CLI_PATH = "/gone/with \\"quote\\""',
+      '[mcp_servers.b.env]',
+      'CODEX_CLI_PATH = "bin/codex"',
+    ].join('\n')
+    expect(staleCodexCliPathArgs(toml, '/c', exists)).toEqual(['-c', 'mcp_servers.a.env.CODEX_CLI_PATH="/c"'])
+  })
+
   it('adds nothing when every path exists or none is set', () => {
     expect(staleCodexCliPathArgs(`[mcp_servers.a.env]\nCODEX_CLI_PATH = "${THERE}"`, '/c', exists)).toEqual([])
     expect(staleCodexCliPathArgs('model = "gpt"\n', '/c', exists)).toEqual([])

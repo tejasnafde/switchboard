@@ -517,6 +517,9 @@ vi.mock('child_process', () => ({
   spawn: vi.fn(() => makeChild()),
 }))
 
+// The CODEX_CLI_PATH repair reads the real ~/.codex/config.toml; codex-adapter-instance-env.test.ts covers it.
+vi.mock('../../src/main/provider/adapters/codex-cli-path', () => ({ codexCliPathRepairArgs: () => [] }))
+
 vi.mock('electron', () => ({
   app: {
     getPath: vi.fn(() => '/tmp/switchboard-vitest'),

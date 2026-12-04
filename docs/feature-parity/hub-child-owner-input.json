@@ -2,7 +2,7 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "hub-child-owner-input",
-  "summary": "The owner can type in an open child chat (flag hub_children). Before, the desktop replaced the child's composer with a read-only banner, and the backend refused a client's turn to an open child on SUBMIT_USER_TURN and SEND_TURN, so no client could answer a child that asked the owner to confirm something. Now both channels take the turn like any user turn (queue or steer), the desktop shows the composer under a banner that names the parent and keeps Message the hub, and the child keeps the agent its hub chose. noteOwnerTurnToChild counts the turn as a task of the child, so its end still wakes the parent, and HubWakeScheduler.noteOwnerMessage puts '(The owner also messaged this child directly.)' in front of the child's next wake. Agents cannot use it: deliverPeerMessage (/send-to, another chat's agent, an MCP send), /link and the Instinct bridge still refuse an open child.",
+  "summary": "The owner can type in an open child chat (flag hub_children). Before, the desktop replaced the child's composer with a read-only banner, and the backend refused a client's turn to an open child on SUBMIT_USER_TURN and SEND_TURN, so no client could answer a child that asked the owner to confirm something. Now both channels take the turn like any user turn (queue or steer), the desktop shows the composer under a banner that names the parent and keeps Message the hub, and the child keeps the agent its hub chose. noteOwnerTurnToChild counts the turn as a task of the child, so its end still wakes the parent, and HubWakeScheduler.noteOwnerMessage puts '(The owner also messaged this child directly.)' in front of the child's next wake. Agents cannot use it: deliverPeerMessage (/send-to, another chat's agent, an MCP send), /link and the Instinct bridge still refuse an open child. A client turn or SET_RUNTIME_MODE never widens an open child past its granted mode (capChildMode), and the note is added only for an accepted, non-duplicate turn.",
   "surfaces": {
     "desktop": {
       "status": "implemented",
@@ -53,6 +53,7 @@
     "automated": [
       "provider-registry-hub.test.ts: SEND_TURN to an open child reaches its adapter; the child's next report wake starts with the owner note and the one after does not",
       "provider-registry-hub.test.ts: a /send-to (DELIVER_PEER_MESSAGE) from the user to an open child is still refused",
+      "provider-registry-hub.test.ts: SET_RUNTIME_MODE to full-access on a child granted sandbox applies sandbox; plan stays plan; another chat gets full-access",
       "bridge-delivery-service.test.ts and bridge-command-dispatch.test.ts still answer child_read_only for a bridge send to an open child",
       "npm run typecheck:renderer; npx vitest run tests/unit/hub-*.test.ts and the bridge and registry tests"
     ],
