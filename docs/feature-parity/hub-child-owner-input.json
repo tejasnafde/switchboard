@@ -12,18 +12,12 @@
       ]
     },
     "reactNativeIos": {
-      "status": "implemented",
-      "evidence": [
-        "src/main/provider/provider-registry.ts"
-      ],
-      "notes": "The Expo thread screen already showed its composer in a child chat; the backend refused the send. Lifting the backend refusal is the whole change for this client."
+      "status": "not_applicable",
+      "reason": "No phone code changes. The Expo thread screen already shows its composer in a child chat and sends through SUBMIT_USER_TURN; the backend refused that turn. The backend change alone lets the owner's message through, and the turn is covered by provider-registry-hub.test.ts."
     },
     "nativeAndroid": {
-      "status": "implemented",
-      "evidence": [
-        "src/main/provider/provider-registry.ts"
-      ],
-      "notes": "The Android thread screen already showed its composer under the Child of <parent> bar; the backend refused the send. Lifting the backend refusal is the whole change for this client."
+      "status": "not_applicable",
+      "reason": "No phone code changes. The Android thread screen already shows its composer under the Child of <parent> bar and sends through SUBMIT_USER_TURN; the backend refused that turn. The backend change alone lets the owner's message through."
     },
     "sharedBackendApi": {
       "status": "implemented",
@@ -42,9 +36,7 @@
     "updateRelease": {
       "status": "implemented",
       "evidence": [
-        "CHANGELOG.md",
-        "src/main/mcp/AGENTS.md",
-        "e2e/AGENTS.md"
+        "CHANGELOG.md"
       ],
       "notes": "Behind the staged hub_children flag, off by default. An older phone talking to a new backend gets the new behaviour with no update; a new phone on an older backend still gets the refusal."
     }
