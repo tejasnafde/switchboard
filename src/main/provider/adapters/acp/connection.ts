@@ -11,6 +11,7 @@
 import {
   client,
   type AgentCapabilities,
+  type AuthenticateRequest,
   methods,
   ndJsonStream,
   PROTOCOL_VERSION,
@@ -79,6 +80,10 @@ export class AcpConnection {
 
   initialize(params: InitializeRequest): Promise<InitializeResponse> {
     return this.connection.agent.request(methods.agent.initialize, params)
+  }
+
+  async authenticate(params: AuthenticateRequest): Promise<void> {
+    await this.connection.agent.request(methods.agent.authenticate, params)
   }
 
   newSession(params: NewSessionRequest): Promise<NewSessionResponse> {

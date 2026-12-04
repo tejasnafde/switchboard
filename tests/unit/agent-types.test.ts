@@ -24,6 +24,7 @@ describe('AGENT_TYPES', () => {
       'codex',
       'opencode',
       'gemini',
+      'antigravity',
       'vibe',
       'cline',
       'copilot',

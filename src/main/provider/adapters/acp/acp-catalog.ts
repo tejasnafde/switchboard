@@ -19,8 +19,8 @@ import { inferModelTier, type ModelOption } from '@shared/models'
 import { withTimeout } from '@shared/promise-timeout'
 import { createMainLogger } from '../../../logger'
 import { markAgentSpawnEnv } from '../../agent-spawn-env'
-import { ACP_PROTOCOL_VERSION, AcpConnection, type AcpClientHandlers } from './connection'
-import type { AcpLaunchConfig } from './launch-config'
+import { AcpConnection, type AcpClientHandlers } from './connection'
+import { acpInitializeRequest, type AcpLaunchConfig } from './launch-config'
 import { legacyModelCatalog, modelsFromConfigOptions } from './session-config'
 
 const log = createMainLogger('provider:acp-catalog')
@@ -43,7 +43,7 @@ export function acpCatalogModels(
 ): ModelOption[] {
   // An agent that sends `models` with nothing in it has still not named a
   // model, so the config option is read in that case too.
-  const named = legacyModelCatalog(response)
+  const named = config.modelsFromConfig ? null : legacyModelCatalog(response)
   const listed = named?.length ? named : (modelsFromConfigOptions(response?.configOptions)?.models ?? [])
   const seen = new Set<string>()
   return listed.flatMap((model) => {
@@ -128,12 +128,9 @@ export async function probeAcpCatalog(config: AcpLaunchConfig, opts: AcpProbeOpt
     const created = await withTimeout(
       Promise.race([
         (async () => {
-          await connection.initialize({
-            protocolVersion: ACP_PROTOCOL_VERSION,
-            // The probe answers no file request (it never prompts), so it does
-            // not claim it can: an agent told otherwise could wait on one.
-            clientCapabilities: { fs: { readTextFile: false, writeTextFile: false } },
-          })
+          // The probe answers no file request (it never prompts), so it does
+          // not claim it can: an agent told otherwise could wait on one.
+          await connection.initialize(acpInitializeRequest(config, false))
           return connection.newSession({ cwd, mcpServers: [] })
         })(),
         died,

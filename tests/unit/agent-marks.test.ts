@@ -7,7 +7,8 @@ describe('agent marks', () => {
   it('ships a mark for every agent with a published one', () => {
     const missing = AGENT_PROVIDERS.filter((agent) => !AGENT_MARKS[agent])
     // A local ACP command is whatever binary the user named: it has no mark.
-    expect(missing).toEqual([ACP_COMMAND_AGENT])
+    // Antigravity shows its initials until its mark is added with a notice.
+    expect(missing).toEqual(['antigravity', ACP_COMMAND_AGENT])
   })
 
   it('draws every mark in a near-square box, so none looks smaller than its neighbours', () => {

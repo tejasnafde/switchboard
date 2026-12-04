@@ -9,6 +9,9 @@ const lookups = vi.hoisted(() => [] as string[])
 
 const accounts = vi.hoisted(() => new Map<string, unknown>())
 
+/** Keys the login shell and process env hand every agent. */
+const inherited = vi.hoisted(() => ({}) as Record<string, string>)
+
 vi.mock('../../src/main/db/provider-instances', () => ({
   getProviderInstanceFull: (id: string) => (accounts.has(id) ? { configJson: accounts.get(id) } : null),
   expandTilde: (p: string | null) => (p?.startsWith('~/') ? `/home/me/${p.slice(2)}` : p),
@@ -20,7 +23,7 @@ vi.mock('../../src/main/provider/adapters/acp/agent-env', () => ({
     return name === 'missing' ? null : `/usr/local/bin/${name}`
   },
   resolveAgentCommand: (command: string) => (command === 'missing' ? null : `/resolved/${command}`),
-  buildAgentEnv: (overlay: Record<string, string>) => ({ BASE: '1', ...overlay }),
+  buildAgentEnv: (overlay: Record<string, string>) => ({ BASE: '1', ...inherited, ...overlay }),
 }))
 
 vi.mock('../../src/main/provider/adapters/opencode/env', () => ({
@@ -34,6 +37,7 @@ import { BUILT_IN_ACP_AGENTS } from '../../src/shared/acp-agents'
 
 const EXPECTED = {
   gemini: { binary: 'gemini', args: ['--acp'], label: 'Gemini CLI', install: 'npm install -g @google/gemini-cli' },
+  antigravity: { binary: 'agy', args: ['acp'], label: 'Antigravity', install: 'brew install --cask antigravity-cli' },
   vibe: { binary: 'vibe-acp', args: [], label: 'Mistral Vibe', install: 'uv tool install mistral-vibe' },
   cline: { binary: 'cline', args: ['--acp'], label: 'Cline', install: 'npm install -g cline' },
   copilot: { binary: 'copilot', args: ['--acp'], label: 'GitHub Copilot', install: 'npm install -g @github/copilot' },
@@ -58,11 +62,46 @@ describe('generic ACP launch configs', () => {
       expect(config.modes).toEqual({ kind: 'advertised' })
       // No config reading of its own and no auto-allow of our MCP tools.
       expect(config.prepareSession).toBeUndefined()
-      expect(config.buildEnv({ GEMINI_API_KEY: 'k' })).toEqual({ BASE: '1', GEMINI_API_KEY: 'k' })
+      expect(config.buildEnv({ GEMINI_API_KEY: 'k' })).toEqual({
+        BASE: '1',
+        GEMINI_API_KEY: 'k',
+        ...(agent === 'antigravity' ? { AGY_CLI_DISABLE_AUTO_UPDATE: 'true' } : {}),
+      })
       expect(config.modelLabel({ modelId: 'a/b', name: 'Nice name' })).toBe('Nice name')
       expect(config.modelLabel({ modelId: 'a/b', name: '' })).toBe('a/b')
     })
   }
+})
+
+describe('Antigravity launch config', () => {
+  const config = genericAcpLaunchConfig('antigravity')
+
+  it('drops inherited Google credentials and BROWSER, keeps the account overlay, and stops self-updates', () => {
+    Object.assign(inherited, {
+      PATH: '/usr/bin',
+      GEMINI_API_KEY: 'leaked',
+      GOOGLE_API_KEY: 'leaked',
+      google_cloud_project: 'work-project',
+      GOOGLE_APPLICATION_CREDENTIALS: '/adc.json',
+      GCLOUD_PROJECT: 'p',
+      BROWSER: 'open',
+      ELECTRON_RUN_AS_NODE: '1',
+      AGY_CLI_DISABLE_AUTO_UPDATE: '1',
+    })
+    try {
+      expect(config.buildEnv({})).toEqual({ BASE: '1', PATH: '/usr/bin', AGY_CLI_DISABLE_AUTO_UPDATE: 'true' })
+      expect(config.buildEnv({ GEMINI_API_KEY: 'mine' })).toMatchObject({ GEMINI_API_KEY: 'mine' })
+    } finally {
+      for (const key of Object.keys(inherited)) delete inherited[key]
+    }
+  })
+
+  it('reads files for agy but never writes them, and authenticates only for a key', () => {
+    expect(config.clientFs).toEqual({ readTextFile: true, writeTextFile: false })
+    expect(config.authMethodId?.({})).toBeUndefined()
+    expect(config.authMethodId?.({ GEMINI_API_KEY: 'k' })).toBe('gemini-api-key')
+    expect(config.modelsFromConfig).toBe(true)
+  })
 })
 
 describe('local command launch config', () => {

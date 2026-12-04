@@ -10,6 +10,7 @@
  *   - Cline: `cline --acp` (docs.cline.bot/usage/acp)
  *   - GitHub Copilot CLI: `copilot --acp`, stdio by default
  *     (docs.github.com, Copilot CLI ACP server reference)
+ *   - Antigravity: `agy acp` (run here on agy 1.5.19, 2026-12-04)
  *
  * None of them is known to name Switchboard's MCP tools in a way the adapter
  * could match safely, so their permission requests for those tools go
@@ -27,6 +28,24 @@ interface GenericAgentSpec {
   binary: string
   args: string[]
   signInHint: string
+  /** What this agent needs on top of plain ACP. */
+  launch?: Partial<AcpLaunchConfig>
+}
+
+/**
+ * Inherited keys that would pick Antigravity's credential source over the
+ * user's own Google sign-in, and a BROWSER that would open a sign-in page
+ * from a background process. An account overlay can still set them.
+ */
+const ANTIGRAVITY_STRIPPED_ENV =
+  /^(GEMINI_API_KEY|GOOGLE_.*|GCLOUD_PROJECT|CLOUDSDK_CORE_PROJECT|BROWSER|ELECTRON_RUN_AS_NODE)$/i
+
+export function antigravityEnv(overlay: Record<string, string>): Record<string, string> {
+  const env = Object.fromEntries(
+    Object.entries(buildAgentEnv({})).filter(([key]) => !ANTIGRAVITY_STRIPPED_ENV.test(key)),
+  )
+  // A session never updates the CLI in place under the user.
+  return { ...env, AGY_CLI_DISABLE_AUTO_UPDATE: 'true', ...overlay }
 }
 
 const SPECS: Record<Exclude<GenericAcpAgent, typeof ACP_COMMAND_AGENT>, GenericAgentSpec> = {
@@ -34,6 +53,28 @@ const SPECS: Record<Exclude<GenericAcpAgent, typeof ACP_COMMAND_AGENT>, GenericA
     binary: 'gemini',
     args: ['--acp'],
     signInHint: 'Run `gemini` in a terminal once and sign in, or set GEMINI_API_KEY on this profile, then try again.',
+  },
+  antigravity: {
+    binary: 'agy',
+    // No --gemini-dir: the default account is the user's own ~/.gemini.
+    args: ['acp'],
+    signInHint: 'Run `agy` in a terminal and sign in, then try again.',
+    launch: {
+      buildEnv: antigravityEnv,
+      // agy edits with its own diffs while the client cannot write files.
+      clientFs: { readTextFile: true, writeTextFile: false },
+      // A key set on the account picks the key. The Google sign-in needs no
+      // `authenticate`: with one stored, `session/new` works; with none,
+      // `session/new` answers "authentication required" at once, while
+      // `authenticate` waits on an interactive sign-in (agy 1.5.19).
+      authMethodId: (env) => (env.GEMINI_API_KEY ? 'gemini-api-key' : undefined),
+      // Its legacy `models` ids carry the thinking level; the config options
+      // hold the model and the level apart.
+      modelsFromConfig: true,
+      // The level is the `thought_level` config option, shown as model variants.
+      modelVariants: () => null,
+      preflight: async () => ({ effortConfigId: 'thought_level' }),
+    },
   },
   vibe: {
     binary: 'vibe-acp',
@@ -67,6 +108,7 @@ export function genericAcpLaunchConfig(agent: GenericAcpAgent): AcpLaunchConfig 
     args: () => [...spec.args],
     buildEnv: buildAgentEnv,
     modelLabel: (model) => model.name || model.modelId,
+    ...spec.launch,
   }
 }
 

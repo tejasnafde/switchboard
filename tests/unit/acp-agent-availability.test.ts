@@ -29,7 +29,7 @@ describe('probeInstalledAcpAgents', () => {
       if (agent === 'cline') throw new Error('backend gone')
       return agent === 'gemini' || agent === 'cline'
     })
-    expect(asked).toEqual(['gemini', 'vibe', 'cline', 'copilot'])
+    expect(asked).toEqual(['gemini', 'antigravity', 'vibe', 'cline', 'copilot'])
     expect([...installed]).toEqual(['gemini'])
   })
 })

@@ -19,6 +19,7 @@ enum class ProviderKind(val wire: String) {
     Codex("codex"),
     OpenCode("opencode"),
     Gemini("gemini"),
+    Antigravity("antigravity"),
     Vibe("vibe"),
     Cline("cline"),
     Copilot("copilot"),
@@ -34,6 +35,7 @@ enum class ProviderKind(val wire: String) {
 object AcpAgents {
     private val generic = linkedMapOf(
         "gemini" to Pair("Gemini CLI", "Gemini"),
+        "antigravity" to Pair("Antigravity", "Antigravity"),
         "vibe" to Pair("Mistral Vibe", "Vibe"),
         "cline" to Pair("Cline", "Cline"),
         "copilot" to Pair("GitHub Copilot", "Copilot"),

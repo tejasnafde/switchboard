@@ -16,6 +16,8 @@ import { createMainLogger } from '../../logger'
 import { fetchClaudeUsage } from './claude-usage'
 import { forgetClaudeCredentialReads } from './claude-keychain'
 import { fetchCodexUsage } from './codex-usage'
+import { fetchAntigravityUsage, forgetAntigravityUsage } from './antigravity-usage'
+import { genericAcpLaunchConfig } from '../adapters/acp/agents'
 import { consumeCodexReset, ResetKeyBook } from './codex-reset'
 import type { CodexResetOutcome, CodexResetResult } from '@shared/codex-reset'
 
@@ -44,8 +46,8 @@ const resetKeys = new ResetKeyBook()
 const consuming = new Map<string, Promise<CodexResetResult>>()
 
 /**
- * Codex probes spawn a ~260MB binary, so they run one at a time no matter
- * how fast the user clicks down a list of instances.
+ * Codex and Antigravity probes spawn a large binary, so they run one at a
+ * time no matter how fast the user clicks down a list of instances.
  */
 let codexQueue: Promise<unknown> = Promise.resolve()
 function runExclusive<T>(task: () => Promise<T>): Promise<T> {
@@ -87,7 +89,7 @@ export interface UsageRequestOptions {
 }
 
 /**
- * The instance a usage probe spawns with. Claude and Codex probes apply the
+ * The instance a usage probe spawns with. Claude, Codex and Antigravity probes apply the
  * stored env overlay (an oauth_dir profile can carry one too, for example
  * ANTHROPIC_BASE_URL); `getProviderInstanceFull` decrypts it only when the
  * row's key list does not prove it empty, because each decrypt can be a
@@ -97,7 +99,9 @@ export interface UsageRequestOptions {
 export function usageInstance(id: string): ProviderInstanceRow | null {
   const meta = getProviderInstanceFull(id, { withEnv: false })
   if (!meta) return null
-  return meta.agentType === 'claude-code' || meta.agentType === 'codex' ? (getProviderInstanceFull(id) ?? meta) : meta
+  const spawnsWithEnv =
+    meta.agentType === 'claude-code' || meta.agentType === 'codex' || meta.agentType === 'antigravity'
+  return spawnsWithEnv ? (getProviderInstanceFull(id) ?? meta) : meta
 }
 
 async function probe(
@@ -134,6 +138,12 @@ async function probe(
       'OpenCode runs on your own provider API keys, so there is no subscription quota to report.',
     )
   }
+  if (instance.agentType === 'antigravity') {
+    const launch = genericAcpLaunchConfig('antigravity')
+    const bin = launch.findBinary(id)
+    if (!bin) return flat(id, 'antigravity', 'error', launch.notFoundMessage)
+    return runExclusive(() => fetchAntigravityUsage(id, bin, launch.buildEnv(env)))
+  }
   if (isGenericAcpAgent(instance.agentType)) {
     return flat(
       id,
@@ -154,6 +164,7 @@ async function probe(
 export function invalidateUsage(id?: string): void {
   // Includes a keychain item remembered as holding no credential.
   forgetClaudeCredentialReads(id)
+  forgetAntigravityUsage(id)
   if (id === undefined) {
     cache.clear()
     for (const active of inFlight.values()) active.stale = true
