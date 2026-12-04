@@ -1,0 +1,71 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "phone-reopen-resume",
+  "summary": "Faster phone reopen and resume: on a foreground return both phones ping an open socket and dial a fresh one beside it, and the first to answer wins; a long absence keeps a socket that survived; the iOS app dials direct machines without waiting for the Google token; both phones log cold reopen and warm resume timing marks.",
+  "surfaces": {
+    "desktop": {
+      "status": "not_applicable",
+      "reason": "The desktop never calls WsTransport.resume (it has no foreground return); the race only runs from resume, and the desktop's probe, watchdog and forceReconnect paths are unchanged."
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/ws-transport.ts",
+        "apps/mobile/src/stores/connections.ts",
+        "apps/mobile/src/screens/ConnectionsScreen.tsx",
+        "apps/mobile/src/lib/perf-marks.ts",
+        "apps/mobile/index.ts",
+        "tests/unit/ws-transport.test.ts",
+        "apps/mobile/src/stores/__tests__/lifecycle-reconnect.test.ts",
+        "apps/mobile/src/screens/__tests__/early-dial.test.tsx"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/platform/protocol/AuthenticatedWsCoordinator.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/platform/protocol/AuthenticatedConnectionFleetCoordinatorFactory.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/platform/protocol/TransportPorts.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/data/connection/ConnectionFleet.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/platform/log/PerfMarks.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/runtime/LifecycleResilienceCoordinator.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/navigation/SwitchboardNavigation.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/platform/protocol/WsCoordinatorTest.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/platform/protocol/AuthenticatedConnectionFleetCoordinatorFactoryTest.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/data/connection/ConnectionFleetTest.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "No protocol change. The fresh socket uses the existing auth frame and hello with the saved resume cursor; the backend only sees one more connection that is either closed before it authenticates or replaces the old one, as any reconnect does."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Nothing new is stored. The resume cursor, session credentials and the Home snapshots (Android Room, iOS persisted recents and saved projects) are read and written exactly as before."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/backend/AGENTS.md",
+        "AGENTS.md"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "Android WsCoordinatorTest: the fresh socket opening first closes the old one, authenticates and says hello from the saved cursor, and a late frame on the old socket is not delivered; a frame on the old socket first closes the fresh one, which never sends a frame; a probe timeout waits for a fresh socket in flight instead of dialing a third; a failed fresh socket leaves the probe to decide; disconnect closes a fresh socket in flight. AuthenticatedConnectionFleetCoordinatorFactoryTest: the old socket stays the reporting attempt while a spare races it, and the spare becomes it only once adopted (found by the review: the fleet wrapper had counted the spare dial as a new attempt and dropped the old socket's frames).",
+      "Android ConnectionFleetTest: a long absence resumes a ready connection and keeps its scope; a connection that is not ready still starts over.",
+      "tests/unit/ws-transport.test.ts: the same race cases for the shared transport the iOS app uses, plus both sockets failing redials at once, and a slow fresh socket is not raced by the backoff after a probe timeout.",
+      "Expo jest: lifecycle-reconnect resumes an open socket after a long absence and force-reconnects one that is not open; early-dial dials a direct machine before the Google token resolves and an IAP machine after it.",
+      "Local benchmark of the shared transport against a real backend host through a proxy with 40 ms each way, 5 runs each, median: a half-open socket on resume went from 3175 ms (probe timeout then dial) to 173 ms; a healthy socket after a long absence went from 172 ms (forced reconnect) to 87 ms; a healthy socket after a short absence stayed at about 85 ms."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "No Android device was attached over adb and no emulator was running, so no cold or warm reopen was timed on the OnePlus 11R. The marks are in place: adb logcat -s SB | grep perf.",
+      "The iOS app was not run; the Expo marks count from the JS bundle start, not the native process start.",
+      "A backend without heartbeat never answers the probe, so there the fresh socket always replaces the old one on a foreground return, which fails invokes in flight; a long absence did this before.",
+      "A real half-open socket on a mobile network (Wi-Fi to cellular, a router that forgets the flow) was not reproduced; the benchmark freezes a proxy instead."
+    ]
+  }
+}

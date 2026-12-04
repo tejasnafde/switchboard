@@ -345,6 +345,7 @@ paths and honors `SB_USER_DATA` and `SWITCHBOARD_DATA_DIR`; absent log directori
 are skipped. History responses carry optional `loadStatus` diagnostics so a
 failed load is not counted as a rendered empty chat.
 The script prints count, nearest-rank p50/p90, max and the worst five samples.
+The phones log reopen timing as `[perf] cold <mark> <ms>` (`home_painted`, `live`; Android counts from the process start, Expo from the JS bundle start) and `[perf] warm live <ms>` (foreground to the first frame on a socket), from `platform/log/PerfMarks.kt` and `apps/mobile/src/lib/perf-marks.ts`. On Android read them with `adb logcat -s SB | grep perf`.
 IPC excludes send-turn, submit-user-turn, respond-to-request, answer-question
 and deliver-peer-message because they can wait for a turn or a human answer.
 

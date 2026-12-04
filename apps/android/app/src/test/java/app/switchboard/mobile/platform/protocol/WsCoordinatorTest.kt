@@ -637,45 +637,113 @@ class WsCoordinatorTest {
     }
 
     @Test
-    fun `resume probes a ready socket and replaces a silent one at once`() {
+    fun `resume races a fresh socket and the first to open replaces a silent one`() {
         val fixture = Fixture()
         val first = fixture.connectReady()
         first.listener.onText(WsProtocol.encode(WsFrame.Ping(1)))
 
         fixture.coordinator.resume()
         assertTrue(WsProtocol.decode(first.socket.sent.last()) is WsFrame.Ping)
-        assertEquals(1, fixture.dialer.calls.size)
+        // The fresh socket dials at once, beside the probe.
+        assertEquals(2, fixture.dialer.calls.size)
+        val spare = fixture.dialer.calls.last()
 
-        // Half-open after a freeze: the ping goes out and nothing comes back.
-        fixture.scheduler.runTaskWithDelay(3_000)
+        // Half-open after a freeze: the ping gets nothing, the fresh socket opens.
+        spare.listener.onOpen(spare.socket)
 
         assertTrue(first.socket.closed)
-        assertEquals(2, fixture.dialer.calls.size)
-        val second = fixture.dialer.calls.last()
-        second.listener.onOpen(second.socket)
-        second.listener.onText(
+        assertFalse(spare.socket.closed)
+        // The probe's timeout is gone and no backoff dials a third socket; only the handshake watchdog runs.
+        assertEquals(listOf(15_000L), fixture.scheduler.activeTasks().map { it.delayMs })
+        assertEquals(listOf(WsFrame.Auth(session = "session-device-7")), spare.socket.sent.map(WsProtocol::decode))
+        spare.listener.onText(
             WsProtocol.encode(WsFrame.Authed.Success(session = null, scopes = listOf("provider"))),
         )
-        // The redial resumes from the saved cursor, so the backend replays what was missed.
+        // It resumes from the saved cursor, so the backend replays what was missed.
         assertEquals(
             WsFrame.Hello(ResumeCursor("epoch-a", 0), CLIENT_CAPABILITIES),
-            WsProtocol.decode(second.socket.sent.last()),
+            WsProtocol.decode(spare.socket.sent.last()),
         )
+        spare.listener.onText(WsProtocol.encode(WsFrame.Ready("epoch-a", 0, replayed = 0, gap = false)))
+        assertEquals(ConnectionPhase.Ready, fixture.coordinator.phase)
+
+        // A late frame on the replaced socket is not delivered.
+        val delivered = mutableListOf<RuntimeEventPayload>()
+        fixture.coordinator.onRuntimeEvent { _, event -> delivered += event }
+        first.listener.onText(
+            WsProtocol.encode(WsFrame.Event("provider:event", JsonArray(listOf(runtimeEvent("turn.completed"))), sequence = 1)),
+        )
+        assertTrue(delivered.isEmpty())
+        assertEquals(2, fixture.dialer.calls.size)
     }
 
     @Test
-    fun `resume leaves an answering ready socket alone`() {
+    fun `resume keeps an answering ready socket and closes the spare unused`() {
         val fixture = Fixture()
         val first = fixture.connectReady()
         first.listener.onText(WsProtocol.encode(WsFrame.Ping(1)))
 
         fixture.coordinator.resume()
+        val spare = fixture.dialer.calls.last()
         first.listener.onText(WsProtocol.encode(WsFrame.Pong(2)))
 
+        assertTrue(spare.socket.closed)
+        // The loser opening late is closed again and never authenticates or says hello.
+        spare.listener.onOpen(spare.socket)
+        assertTrue(spare.socket.sent.isEmpty())
         assertTrue(fixture.scheduler.activeTasks().isEmpty())
         assertFalse(first.socket.closed)
-        assertEquals(1, fixture.dialer.calls.size)
+        assertEquals(2, fixture.dialer.calls.size)
         assertEquals(ConnectionPhase.Ready, fixture.coordinator.phase)
+    }
+
+    @Test
+    fun `a probe timeout waits for the spare instead of dialing a third socket`() {
+        val fixture = Fixture()
+        val first = fixture.connectReady()
+        first.listener.onText(WsProtocol.encode(WsFrame.Ping(1)))
+
+        fixture.coordinator.resume()
+        val spare = fixture.dialer.calls.last()
+        fixture.scheduler.runTaskWithDelay(3_000)
+
+        assertTrue(first.socket.closed)
+        assertEquals(2, fixture.dialer.calls.size)
+        spare.listener.onOpen(spare.socket)
+        assertEquals(listOf(WsFrame.Auth(session = "session-device-7")), spare.socket.sent.map(WsProtocol::decode))
+        assertTrue(fixture.scheduler.activeTasks().none { it.delayMs == 1_000L })
+    }
+
+    @Test
+    fun `a failed spare leaves the probe to decide`() {
+        val fixture = Fixture()
+        val first = fixture.connectReady()
+        first.listener.onText(WsProtocol.encode(WsFrame.Ping(1)))
+
+        fixture.coordinator.resume()
+        fixture.dialer.calls.last().listener.onFailure(IllegalStateException("unreachable"))
+        assertEquals(ConnectionPhase.Ready, fixture.coordinator.phase)
+
+        fixture.scheduler.runTaskWithDelay(3_000)
+        assertTrue(first.socket.closed)
+        // The probe proved the socket dead and no spare is coming, so it dials now.
+        assertEquals(3, fixture.dialer.calls.size)
+    }
+
+    @Test
+    fun `disconnect closes a spare in flight and it is never adopted`() {
+        val fixture = Fixture()
+        val first = fixture.connectReady()
+        fixture.coordinator.resume()
+        val spare = fixture.dialer.calls.last()
+
+        fixture.coordinator.disconnect()
+        assertTrue(spare.socket.closed)
+        spare.listener.onOpen(spare.socket)
+
+        assertTrue(first.socket.closed)
+        assertTrue(spare.socket.sent.isEmpty())
+        assertEquals(ConnectionPhase.Disconnected, fixture.coordinator.phase)
     }
 
     @Test

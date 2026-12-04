@@ -1,5 +1,6 @@
 package app.switchboard.mobile.platform.protocol
 
+import app.switchboard.mobile.platform.log.PerfMarks
 import app.switchboard.mobile.platform.log.SbLog
 import app.switchboard.mobile.protocol.ConnectionEffect
 import app.switchboard.mobile.protocol.ConnectionEvent
@@ -75,6 +76,14 @@ class AuthenticatedWsCoordinator(
     private var handshakeTask: Cancelable? = null
 
     /**
+     * A fresh socket dialled beside the probed one on resume. On a phone the
+     * old socket may be half-open and never answer, so whichever answers
+     * first wins: a frame on the old socket drops this one, and this one
+     * opening first replaces the old socket.
+     */
+    private var spare: SpareDial? = null
+
+    /**
      * Bumped on every arm and cancel. cancel() cannot stop a timeout callback
      * that already started and waits for the monitor, so the callback acts
      * only while the arming it captured is still the current one.
@@ -126,6 +135,7 @@ class AuthenticatedWsCoordinator(
         cancelRetry()
         cancelProbe()
         cancelHandshake()
+        dropSpare()
         redialPending = false
         handshakeTimedOut = false
         retryAttempts = 0
@@ -177,6 +187,7 @@ class AuthenticatedWsCoordinator(
             ) {
                 cancelProbe()
                 cancelHandshake()
+                dropSpare()
                 socket = null
                 drainPending(RpcFailure.ConnectionLost(DisconnectCause.Network))
                 applyTransition(
@@ -236,7 +247,9 @@ class AuthenticatedWsCoordinator(
      * Foreground return or a switch of the underlying network. The process may
      * have been frozen, and Android destroys a frozen app's sockets, so never
      * trust the state as it was left:
-     * - a ready socket gets a short ping and is replaced if it stays silent;
+     * - a ready socket gets a short ping while a fresh socket dials beside it
+     *   ([spare]); the first to answer wins, and the ping's timeout still
+     *   replaces a socket that stays silent;
      * - a connection waiting out a backoff, parked for a network callback, or
      *   stopped by a handshake timeout dials now;
      * - a handshake in flight gets a fresh timeout, because one armed before a
@@ -261,7 +274,12 @@ class AuthenticatedWsCoordinator(
                 "socket=${connection != null} redialPending=$redialPending handshakeTimedOut=$handshakeTimedOut",
         )
         when (currentState.phase) {
-            ConnectionPhase.Ready -> probeLocked(probeTimeoutMs)
+            ConnectionPhase.Ready -> {
+                probeLocked(probeTimeoutMs)
+                if (connection != null && socket === connection && spare == null) {
+                    dialSpare(currentState.generation, connection)
+                }
+            }
             ConnectionPhase.Disconnected -> {
                 if (connection != null || !(redialPending || handshakeTimedOut)) return
                 cancelRetry()
@@ -395,6 +413,7 @@ class AuthenticatedWsCoordinator(
         cancelRetry()
         cancelProbe()
         cancelHandshake()
+        dropSpare()
         redialPending = false
         handshakeTimedOut = false
         val currentState = state
@@ -428,6 +447,7 @@ class AuthenticatedWsCoordinator(
         cancelRetry()
         cancelProbe()
         cancelHandshake()
+        dropSpare()
         redialPending = false
         handshakeTimedOut = false
         val previousSocket = socket
@@ -526,6 +546,7 @@ class AuthenticatedWsCoordinator(
         val currentState = state ?: return
         if (destroyed || currentState.generation != generation) return
         cancelProbe()
+        dropSpare()
         val frame = WsProtocol.decode(wire)
         if (frame == null) {
             val connectionId = currentState.generation.connectionId
@@ -541,6 +562,7 @@ class AuthenticatedWsCoordinator(
                 ConnectionEvent.FrameReceived(generation, frame),
             ),
         )
+        if (state?.phase == ConnectionPhase.Ready) PerfMarks.live()
         if (state?.phase == ConnectionPhase.Ready || state?.phase == ConnectionPhase.Disconnected) {
             cancelHandshake()
         }
@@ -812,6 +834,122 @@ class AuthenticatedWsCoordinator(
         retryTask = null
     }
 
+    /**
+     * Callbacks for a spare socket. Until it is adopted they only report its
+     * open or its loss; adopted, they forward to the generation it serves.
+     */
+    private inner class SpareDial(
+        val probedGeneration: ConnectionGeneration,
+        val probed: LineConnection,
+    ) : SpareLineCallbacks {
+        var connection: LineConnection? = null
+
+        @Volatile
+        var delegate: LineCallbacks? = null
+
+        override val adopted: Boolean
+            get() = delegate != null
+
+        override fun onOpen(connection: LineConnection) {
+            spareOpened(this, connection)
+        }
+
+        override fun onText(text: String) {
+            delegate?.onText(text)
+        }
+
+        override fun onClosed(cause: DisconnectCause) {
+            delegate?.onClosed(cause) ?: spareLost(this)
+        }
+
+        override fun onFailure(error: Throwable) {
+            delegate?.onFailure(error) ?: spareLost(this)
+        }
+    }
+
+    private fun dialSpare(
+        generation: ConnectionGeneration,
+        probed: LineConnection,
+    ) {
+        val currentTarget = target ?: return
+        if (!networkAvailable) return
+        val dial = SpareDial(generation, probed)
+        spare = dial
+        SbLog.i(LOG_SCOPE, "${generation.connectionId} gen=${generation.value} dial a spare beside the probe")
+        val opened = try {
+            dialer.open(currentTarget, dial)
+        } catch (error: Throwable) {
+            SbLog.w(LOG_SCOPE, "${generation.connectionId} spare dial threw ${SbLog.describe(error)}")
+            if (spare === dial) spare = null
+            return
+        }
+        if (spare === dial) dial.connection = opened else if (!dial.adopted) opened.close()
+    }
+
+    private fun dropSpare() {
+        val dial = spare ?: return
+        spare = null
+        dial.connection?.close()
+    }
+
+    private fun spareOpened(
+        dial: SpareDial,
+        connection: LineConnection,
+    ) {
+        spareOpenedLocked(dial, connection)
+        drainDeferred()
+    }
+
+    @Synchronized
+    private fun spareOpenedLocked(
+        dial: SpareDial,
+        connection: LineConnection,
+    ) {
+        if (destroyed || spare !== dial) {
+            connection.close()
+            return
+        }
+        spare = null
+        val probedState = state
+        if (
+            probedState?.generation == dial.probedGeneration &&
+            probedState.phase == ConnectionPhase.Ready &&
+            socket === dial.probed
+        ) {
+            SbLog.i(
+                LOG_SCOPE,
+                "${dial.probedGeneration.connectionId} gen=${dial.probedGeneration.value} " +
+                    "spare opened before the probe was answered, replacing the old socket",
+            )
+            cancelProbe()
+            socket = null
+            closedLocked(dial.probedGeneration, DisconnectCause.Network)
+            dial.probed.close()
+        }
+        // Adopt only where a redial is wanted: not after a disconnect, an
+        // authentication rejection, a changed certificate or a handshake timeout.
+        val currentState = state
+        if (
+            currentState == null ||
+            currentState.phase != ConnectionPhase.Disconnected ||
+            socket != null ||
+            !redialPending
+        ) {
+            connection.close()
+            return
+        }
+        cancelRetry()
+        redialPending = false
+        retryAttempts = 0
+        dial.delegate = callbacksFor(currentState.generation)
+        openedLocked(currentState.generation, connection)
+    }
+
+    @Synchronized
+    private fun spareLost(dial: SpareDial) {
+        if (spare === dial) spare = null
+    }
+
     private fun cancelProbe() {
         probeTask?.cancel()
         probeTask = null
@@ -873,8 +1011,15 @@ class AuthenticatedWsCoordinator(
         closed(generation, DisconnectCause.Network)
         connection.close()
         // The probe already spent its timeout proving the socket dead; the user
-        // is looking at the screen, so dial now rather than after a backoff.
-        if (redialPending && networkAvailable && socket == null && state?.phase == ConnectionPhase.Disconnected) {
+        // is looking at the screen, so dial now rather than after a backoff,
+        // unless a spare dial is already on its way.
+        if (
+            spare == null &&
+            redialPending &&
+            networkAvailable &&
+            socket == null &&
+            state?.phase == ConnectionPhase.Disconnected
+        ) {
             cancelRetry()
             redialPending = false
             retryAttempts = 0

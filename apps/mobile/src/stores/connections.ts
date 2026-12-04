@@ -21,6 +21,7 @@ export { parsePairingUrl } from '../lib/pairing'
 import { SwitchboardClient } from '../lib/api'
 import { IapTransport, type IapResumeState } from '../lib/iap-transport'
 import { foregroundAction } from '../lib/app-lifecycle'
+import { markForeground, markLive } from '../lib/perf-marks'
 import { CERTIFICATE_CHANGED_MESSAGE, pinnedTarget, PinnedWebSocket } from '../lib/pinned-websocket'
 import { storeBuildKnown, transportRefusal } from '../lib/transport-gate'
 import { loadDeviceIdentity, loadedDeviceIdentity } from '../lib/device-identity'
@@ -330,6 +331,7 @@ export const useConnectionsStore = create<ConnectionsState>()(
             get().updateConnection(id, { session, pairing: undefined, token: undefined })
           }
           transport.onResumeGap = () => reseed(id, config.label)
+          transport.onFrame = markLive
           // Status rides the transport's own lifecycle - open/reconnect/terminal
           // all reflect live, so a dropped tunnel can't leave a stale green dot.
           transport.onStateChange = (state) => {
@@ -561,6 +563,7 @@ export function installLifecycleReconnect(): () => void {
       return
     }
     if (next !== 'active') return
+    if (backgroundedAt !== null) markForeground()
     const action = foregroundAction(backgroundedAt, Date.now())
     backgroundedAt = null
     // JS timers are suspended while backgrounded, so the open thread's viewing
@@ -573,11 +576,12 @@ export function installLifecycleReconnect(): () => void {
     void drainOutbox()
     for (const [id, client] of clients) {
       const { transport } = client
-      // A short absence must not wait out a backoff either: resume dials a
-      // transport that is between attempts and probes one that looks open.
+      // Resume dials a transport that is between attempts, and races an open
+      // socket against a fresh dial, so one that survived a long absence is
+      // kept. After a long absence a transport that is not open starts over.
       // An IAP tunnel has only a probe, so even a long absence probes it
       // rather than doing nothing.
-      if (action === 'reconnect' && transport.forceReconnect) transport.forceReconnect()
+      if (action === 'reconnect' && transport.forceReconnect && !transport.isConnected?.()) transport.forceReconnect()
       else if (transport.resume) transport.resume()
       else if (transport.probe) transport.probe()
       else useConnectionsStore.getState().connect(id)
