@@ -285,10 +285,12 @@ import { HubResourceSampler } from '../hub/hub-measure'
 import { HubWakeScheduler, type HubWakeHost } from '../hub/hub-wakes'
 import { readChild } from '../hub/hub-read'
 import { ChildTaskNotes, HubIdleReaper, NativeSubagents, type HubReaperHost } from '../hub/hub-stop'
+import { HubCardAlerts } from '../hub/hub-card-alerts'
 import {
   CHILD_READ_ONLY_CODE,
   CHILD_READ_ONLY_TEXT,
   childState,
+  hubCardAlert,
   EMPTY_HUB_VIEW,
   formatHubUpdateMarker,
   hubChildrenEnabled,
@@ -2269,6 +2271,23 @@ export class ProviderRegistry implements PeerToolHost {
   private readonly bridgeDelivery: BridgeDeliveryService
   /** Whether each child told its parent something since its last task (`hub/hub-stop.ts`). */
   private readonly hubNotes = new ChildTaskNotes()
+  /** One parent update and one owner notice per child card left open past `HUB_CARD_ALERT_MS`. */
+  readonly hubCardAlerts = new HubCardAlerts({
+    parentOf: (childId) => (this.hubChildrenOn() ? this.hubStarter.parentOfOpenChild(childId) : null),
+    stillOpen: (threadId, key) =>
+      [...(this.pendingRequests.get(threadId)?.values() ?? []), ...this.getPendingRequests(threadId)].some(
+        (e) => pendingRequestKey(e) === key,
+      ),
+    alert: (parentId, childId, card) => {
+      log.info('child card waits', { childId, parentId, kind: card.kind })
+      this.childWake(parentId, childId, 'blocked', card.summary)
+      this.host.emit(ProviderChannels.HUB_CHILD_WAITING, {
+        child: hubChatRef(childId, getHubChild(childId)?.title),
+        parent: hubChatRef(parentId),
+        summary: card.summary,
+      })
+    },
+  })
   /** Stops reported children left idle (`hub.idleReapMinutes`). */
   readonly hubReaper: HubIdleReaper
   /** How to restart each reaped child, by root id, until its parent's next message. */
@@ -4358,6 +4377,7 @@ export class ProviderRegistry implements PeerToolHost {
                 resources: (id) => this.hubSampler?.resourcesOf(id),
                 publish,
                 subagents: (id) => this.hubSubagents.countsOf(this.liveSessionId(id) ?? id),
+                waiting: (id) => this.hubCardAlerts.waiting(id),
                 move: (childId, targetId) => this.moveHubChild(chatId(), runtimeMode(), childId, targetId),
                 settle: async (childIds) => {
                   const r = await this.settleChildren(chatId(), false, childIds)
@@ -4672,6 +4692,15 @@ export class ProviderRegistry implements PeerToolHost {
     ) {
       this.addPendingRequest(event)
     }
+    if (event.type === 'request.opened' || event.type === 'question.asked' || event.type === 'plan.proposed')
+      this.hubCardAlerts.opened(
+        resolveRootThreadId(event.threadId),
+        event.threadId,
+        pendingRequestKey(event),
+        hubCardAlert(event),
+      )
+    if (event.type === 'request.closed' || event.type === 'question.answered' || event.type === 'request.expired')
+      this.hubCardAlerts.closed(resolveRootThreadId(event.threadId), event.requestId)
     if (event.type === 'request.closed') this.resolvePendingRequest(event.threadId, event.requestId)
     if (event.type === 'question.answered') this.resolvePendingRequest(event.threadId, event.requestId)
     // The provider reporting it died means nothing on this thread can still
@@ -6631,6 +6660,7 @@ export class ProviderRegistry implements PeerToolHost {
     this.limitResumer?.dispose()
     this.hubSampler?.stop()
     this.hubWakes.stop()
+    this.hubCardAlerts.stop()
     this.hubReaper.stop()
     this.hubStarter.dispose()
     this.hubOutbox?.dispose()

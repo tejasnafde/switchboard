@@ -15,6 +15,7 @@ import {
   HUB_REPORT_STATUSES,
   hubOpenChildrenText,
   hubReportStatus,
+  type HubCardKind,
   isOpenChildPhase,
   parseHubTasks,
   type HubReportStatus,
@@ -137,6 +138,18 @@ async function gitRemoteUrls(cwd: string): Promise<string[]> {
   }
 }
 
+/** "waiting for approval since 14:05" and the card, or null. Local time of this machine. */
+export function waitingText(card: { kind: HubCardKind; summary: string; at: number } | null) {
+  if (!card) return null
+  const d = new Date(card.at)
+  const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`
+  return {
+    card: card.kind,
+    state: `waiting for ${card.kind === 'plan' ? 'a plan review' : card.kind} since ${hhmm}`,
+    summary: card.summary,
+  }
+}
+
 export interface HubMcpToolContext {
   /** The calling chat as it is now (mode, folder, agent). */
   parent(): HubParentContext
@@ -157,6 +170,8 @@ export interface HubMcpToolContext {
   settle(childIds?: readonly string[]): Promise<McpToolResult>
   /** The child's own Agent/Task calls. */
   subagents(childId: string): SubagentCounts
+  /** The oldest card the child waits on for the user. Absent: none shown. */
+  waiting?(childId: string): { kind: HubCardKind; summary: string; at: number } | null
   gitStats?(cwd: string, base: string): Promise<GitStats | null>
   conflicts?: typeof childConflicts
   /** Children on other machines: their views, read again when older than 15 s. Absent: the plan's facts only. */
@@ -298,7 +313,8 @@ export function buildHubMcpTools(ctx: HubMcpToolContext): McpTool[] {
       description:
         "List this chat's child chats: phase, agent, account, branch, ahead and behind, uncommitted changes, " +
         'diffstat, tokens and cost of the last turn, memory and CPU of its agent, disk use, its own subagents ' +
-        '(running, done, failed), its last update, and conflicts: the files its branch conflicts on with this ' +
+        '(running, done, failed), its last update, the card it waits on (only the user can answer it), and ' +
+        'conflicts: the files its branch conflicts on with this ' +
         "chat's HEAD and with each other child (null when git is older than 2.38). A child on another machine " +
         'names its machine. accounts lists the accounts move_child can move a child of this machine to.',
       inputSchema: { type: 'object', properties: {}, additionalProperties: false },
@@ -360,6 +376,7 @@ export function buildHubMcpTools(ctx: HubMcpToolContext): McpTool[] {
               limit: getLimitResume(c.childId)?.state ?? null,
               nativeSubagents: ctx.subagents(c.childId),
               lastUpdate: wake ? { kind: wake.kind, summary: wake.summary } : null,
+              waiting: waitingText(ctx.waiting?.(c.childId) ?? null),
               conflicts: conflicts?.get(c.childId) ?? null,
             }
           }),

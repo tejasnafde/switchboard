@@ -125,6 +125,8 @@ export interface RecentSessionItem {
   statusLine: string
 }
 
+const WAITS_ON_USER: ReadonlySet<RecentSessionStatus> = new Set(['approval', 'input', 'plan'])
+
 export function deriveRecentSessions(_input: {
   localProjects: Project[]
   remoteProjects: Record<string, Project[]>
@@ -142,13 +144,13 @@ export function deriveRecentSessions(_input: {
     .flatMap(({ machineId, projects }) =>
       projects.flatMap((project) =>
         project.sessions.map((session) => {
-          // An open child is reached through its parent.
-          if (isHubChild(session)) return null
           const key = `${machineId}\0${session.id}`
           if (seen.has(key)) return null
-          seen.add(key)
           const live = liveById.get(key)
           const status = recentSessionStatus(session, live)
+          // An open child is reached through its parent, unless it waits on the user.
+          if (isHubChild(session) && !(status && WAITS_ON_USER.has(status))) return null
+          seen.add(key)
           const previewLine = (live && sessionPreviewLine(live.messages)) || session.statusLine || undefined
           return {
             session,

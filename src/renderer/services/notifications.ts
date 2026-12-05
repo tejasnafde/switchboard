@@ -211,6 +211,24 @@ export async function notifyTurnCompleted(opts: {
   }
 }
 
+/** An open child chat has waited on a card for a while. Shown unless the window is in front. */
+export async function notifyChildWaiting(opts: {
+  childId: string
+  title: string
+  summary: string
+  onClick: () => void
+}): Promise<void> {
+  if (!(await areNotificationsEnabled())) return
+  if (document.hasFocus() && document.visibilityState === 'visible') return
+  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') return
+  const notif = new Notification(opts.title, { body: opts.summary, tag: `child-waiting.${opts.childId}` })
+  notif.onclick = () => {
+    window.focus()
+    opts.onClick()
+    notif.close()
+  }
+}
+
 /** OS notification for a downloaded update while the window is not in front. */
 /** Resolves true when the notification was shown. */
 export async function notifyUpdateReady(version: string, onClick: () => void): Promise<boolean> {

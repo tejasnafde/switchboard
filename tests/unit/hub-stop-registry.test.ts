@@ -6,6 +6,7 @@
  * starts again for its parent's message.
  */
 import { describe, expect, it, vi } from 'vitest'
+import { HUB_CARD_ALERT_MS } from '@shared/hub'
 import './helpers/registry-session-mocks'
 
 vi.mock('../../src/main/db/provider-instances', () => ({
@@ -298,6 +299,38 @@ describe("Switchboard's wakes for a child", () => {
     event({ type: 'turn.completed', threadId: 'child2' })
     await settle()
     expect(db.wakes).toHaveLength(1)
+  })
+
+  it('tells the parent and the owner once when a card waits past the threshold, not when answered in time', async () => {
+    const { host, event } = await setup()
+    const emitted = vi.spyOn(host, 'emit')
+    vi.useFakeTimers()
+    try {
+      const card = (threadId: string, requestId: string): RuntimeEvent => ({
+        type: 'request.opened',
+        threadId,
+        requestId,
+        requestType: 'command',
+        toolName: 'Bash',
+        detail: 'npm test',
+      })
+      event(card('child1', 'r1'))
+      event(card('child2', 'r2'))
+      vi.advanceTimersByTime(HUB_CARD_ALERT_MS - 1)
+      event({ type: 'request.closed', threadId: 'child2', requestId: 'r2', decision: 'approve' })
+      vi.advanceTimersByTime(HUB_CARD_ALERT_MS * 2)
+    } finally {
+      vi.useRealTimers()
+    }
+    await vi.waitFor(() => expect(db.wakes).toHaveLength(1))
+    expect(db.wakes[0]).toMatchObject({
+      childId: 'child1',
+      kind: 'blocked',
+      summary: "Waits for the user's approval: Bash npm test",
+    })
+    const alerts = emitted.mock.calls.filter(([ch]) => ch === ProviderChannels.HUB_CHILD_WAITING)
+    expect(alerts).toHaveLength(1)
+    expect(alerts[0][1]).toMatchObject({ child: { id: 'child1' }, parent: { id: 'parent1' } })
   })
 
   it('writes nothing after the child reported', async () => {
