@@ -16,6 +16,8 @@ export interface HubCardAlertHost {
   /** The card still waits for the user. */
   stillOpen(threadId: string, key: string): boolean
   alert(parentId: string, childId: string, card: OpenCard): void
+  /** A card the parent was told about closed: its update is old news. */
+  answered(childId: string): void
 }
 
 export interface OpenCard {
@@ -28,6 +30,7 @@ export interface OpenCard {
 interface Tracked extends OpenCard {
   threadId: string
   timer: ReturnType<typeof setTimeout>
+  alerted?: true
 }
 
 export class HubCardAlerts {
@@ -40,6 +43,7 @@ export class HubCardAlerts {
   ) {}
 
   opened(childId: string, threadId: string, key: string, card: Omit<OpenCard, 'at'>): void {
+    this.waiting(childId) // drops cards that closed with no event
     if (this.cards.get(childId)?.has(key) || !this.host.parentOf(childId)) return
     const timer = setTimeout(() => this.fire(childId, key), HUB_CARD_ALERT_MS)
     timer.unref?.()
@@ -53,6 +57,7 @@ export class HubCardAlerts {
     if (!t) return
     clearTimeout(t.timer)
     this.drop(childId, key)
+    if (t.alerted) this.host.answered(childId)
   }
 
   /** The oldest card the child still waits on, or null. */
@@ -83,6 +88,7 @@ export class HubCardAlerts {
     }
     // Kept until it closes, so list_children still shows it; the timer is spent.
     const parentId = this.host.parentOf(childId)
+    t.alerted = true
     if (parentId) this.host.alert(parentId, childId, { kind: t.kind, summary: t.summary, at: t.at })
   }
 

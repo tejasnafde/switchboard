@@ -55,7 +55,8 @@
     "hardware": [],
     "notExercised": [
       "No live hub run: the notification and the parent's update turn were not seen in a running app.",
-      "A child on another machine: its update goes through that machine's outbox (unchanged path), but its desktop notification is not sent across machines and list_children shows no waiting field for it.",
+      "A child on another machine: not checked whether that machine's registry sees it as an open child, so it may send no update; its desktop notification is not sent across machines (local transport only) and list_children shows no waiting field for it.",
+      "A plan card can give two updates: the existing stopped wake when the turn ends, and this one 30 s later.",
       "A child chat the desktop never loaded is not in the agent store, so its Recents row appears only once the desktop holds its session; the parent's children list shows Needs you either way."
     ]
   }

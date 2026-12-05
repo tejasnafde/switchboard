@@ -2287,6 +2287,8 @@ export class ProviderRegistry implements PeerToolHost {
         summary: card.summary,
       })
     },
+    // The child shows its state alone again, not "waits for approval", until its next update.
+    answered: (childId) => this.clearChildUpdate(childId),
   })
   /** Stops reported children left idle (`hub.idleReapMinutes`). */
   readonly hubReaper: HubIdleReaper

@@ -6,16 +6,18 @@ import { waitingText } from '../../src/main/mcp/hub-tools'
 function setup(parentOf: (id: string) => string | null = (id) => (id.startsWith('child') ? 'parent' : null)) {
   const open = new Set<string>()
   const alerts: Array<{ parentId: string; childId: string; card: OpenCard }> = []
+  const answered: string[] = []
   const cards = new HubCardAlerts({
     parentOf,
     stillOpen: (_threadId, key) => open.has(key),
     alert: (parentId, childId, card) => alerts.push({ parentId, childId, card }),
+    answered: (childId) => answered.push(childId),
   })
   const openCard = (childId: string, key: string) => {
     open.add(key)
     cards.opened(childId, childId, key, { kind: 'approval', summary: `card ${key}` })
   }
-  return { cards, open, alerts, openCard }
+  return { cards, open, alerts, answered, openCard }
 }
 
 describe('HubCardAlerts', () => {
@@ -54,10 +56,12 @@ describe('HubCardAlerts', () => {
   })
 
   it('sends a new update for a second card later', () => {
-    const { cards, open, alerts, openCard } = setup()
+    const { cards, open, alerts, answered, openCard } = setup()
     openCard('child-1', 'r1')
     vi.advanceTimersByTime(HUB_CARD_ALERT_MS)
     cards.closed('child-1', 'r1')
+    // Its update is old news once the card is answered.
+    expect(answered).toEqual(['child-1'])
     open.delete('r1')
     openCard('child-1', 'r2')
     vi.advanceTimersByTime(HUB_CARD_ALERT_MS)
