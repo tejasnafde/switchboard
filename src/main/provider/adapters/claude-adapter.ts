@@ -1953,6 +1953,17 @@ export class ClaudeAdapter implements ProviderAdapter {
     }
   }
 
+  private showCompaction(threadId: string, active: ActiveSession, c: CompactionState): void {
+    active.compaction = c
+    active.onEvent({
+      type: 'content',
+      threadId,
+      messageId: c.id,
+      text: compactionStatusText(c),
+      streamKind: 'reasoning',
+    })
+  }
+
   async interruptTurn(threadId: string): Promise<void> {
     const active = this.sessions.get(threadId)
     if (!active?.query) return
@@ -2181,34 +2192,21 @@ export class ClaudeAdapter implements ProviderAdapter {
         // The CLI repeats `status: compacting` while one compaction runs, then
         // reports how it ended (`compact_result`) and its `compact_boundary`,
         // in either order. All of them update one status row.
-        const showCompaction = (c: CompactionState) => {
-          active.compaction = c
-          active.onEvent({
-            type: 'content',
-            threadId,
-            messageId: c.id,
-            text: compactionStatusText(c),
-            streamKind: 'reasoning',
-          })
-        }
+        const open = active.compaction && !active.compaction.done ? active.compaction : undefined
         // The opening message's uuid keeps two compactions apart.
-        const newCompaction = (): CompactionState => ({ id: compactingStatusId(String(sys.uuid ?? Date.now())) })
-        const openCompaction = (): CompactionState =>
-          active.compaction && !active.compaction.result ? active.compaction : newCompaction()
+        const openOrNew = (): CompactionState => open ?? { id: compactingStatusId(String(sys.uuid ?? Date.now())) }
 
-        if (sys.subtype === 'status' && sys.status === 'compacting' && !sys.compact_result) {
-          if (!active.compaction || active.compaction.result) {
-            active.onEvent({ type: 'status', threadId, status: 'running', compacting: true })
-            showCompaction(newCompaction())
-          }
+        if (sys.subtype === 'status' && sys.status === 'compacting' && !sys.compact_result && !open) {
+          active.onEvent({ type: 'status', threadId, status: 'running', compacting: true })
+          this.showCompaction(threadId, active, openOrNew())
         }
 
         if (sys.subtype === 'compact_boundary') {
           const meta = (sys as unknown as SDKCompactBoundaryMessage).compact_metadata
           // A boundary after the result belongs to that compaction; one with no row opens its own.
           const prev = active.compaction
-          const c = prev?.result === 'success' && prev.preTokens === undefined ? prev : openCompaction()
-          showCompaction({
+          const c = !open && prev?.result === 'success' && prev.preTokens === undefined ? prev : openOrNew()
+          this.showCompaction(threadId, active, {
             ...c,
             result: 'success',
             ...(meta?.pre_tokens !== undefined ? { preTokens: meta.pre_tokens } : {}),
@@ -2219,8 +2217,9 @@ export class ClaudeAdapter implements ProviderAdapter {
         if (sys.subtype === 'status' && sys.compact_result === 'failed') {
           log.warn(`compaction failed: ${threadId}`)
           active.onEvent({ type: 'status', threadId, status: 'running', compacting: false })
-          showCompaction({
-            ...openCompaction(),
+          this.showCompaction(threadId, active, {
+            ...openOrNew(),
+            done: true,
             result: 'failed',
             ...(typeof sys.compact_error === 'string' ? { error: sys.compact_error } : {}),
           })
@@ -2230,8 +2229,7 @@ export class ClaudeAdapter implements ProviderAdapter {
         if (sys.subtype === 'status' && sys.compact_result === 'success') {
           log.info(`compaction completed: ${threadId}`)
           active.onEvent({ type: 'status', threadId, status: 'running', compacting: false })
-          const c = active.compaction?.result === 'success' ? active.compaction : openCompaction()
-          showCompaction({ ...c, result: 'success' })
+          this.showCompaction(threadId, active, { ...openOrNew(), done: true, result: 'success' })
           if (active.query) {
             active.query
               .getContextUsage()
@@ -2479,6 +2477,14 @@ export class ClaudeAdapter implements ProviderAdapter {
       }
 
       case 'result': {
+        // A turn that ends mid-compaction (Stop, or no compact_result) must not leave its row open.
+        const compaction = active.compaction
+        if (compaction && !compaction.done)
+          this.showCompaction(threadId, active, {
+            ...compaction,
+            done: true,
+            ...(compaction.result ? {} : { result: 'failed', error: 'the turn ended before it finished' }),
+          })
         type ResultMsg = SDKMessage & {
           total_cost_usd?: number
           num_turns?: number

@@ -36,6 +36,8 @@ export const compactingStatusId = (key: string | number) => `${COMPACTING_STATUS
 
 export interface CompactionState {
   id: string
+  /** `compact_result` arrived, or the turn ended: later messages belong to a new compaction. */
+  done?: boolean
   result?: 'success' | 'failed'
   error?: string
   preTokens?: number
