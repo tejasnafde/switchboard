@@ -18,6 +18,8 @@ import {
   COMPACTING_NOTICE,
   compactingNoticeId,
   compactingStatusId,
+  compactionStatusText,
+  type CompactionState,
   isPromptTooLongResult,
   isPromptTooLongText,
   PROMPT_TOO_LONG_MESSAGE,
@@ -241,6 +243,7 @@ interface QueuedClaudeTurn {
 type SDKMessage = import('@anthropic-ai/claude-agent-sdk').SDKMessage
 type SDKUserMessage = import('@anthropic-ai/claude-agent-sdk').SDKUserMessage
 type SDKTaskNotificationMessage = import('@anthropic-ai/claude-agent-sdk').SDKTaskNotificationMessage
+type SDKCompactBoundaryMessage = import('@anthropic-ai/claude-agent-sdk').SDKCompactBoundaryMessage
 type SDKOptions = import('@anthropic-ai/claude-agent-sdk').Options
 type CanUseTool = import('@anthropic-ai/claude-agent-sdk').CanUseTool
 type PermissionMode = import('@anthropic-ai/claude-agent-sdk').PermissionMode
@@ -780,6 +783,8 @@ interface ActiveSession {
    * turn's own messages go again once it ends (see recoverPromptTooLong).
    */
   promptTooLongRecovery?: { stage: 'compacting' | 'retrying'; messages: SDKUserMessage[] }
+  /** The latest compaction: its one status row, updated in place until it ends. */
+  compaction?: CompactionState
 }
 
 /** Put `preamble` in front of the text of a user message the CLI has not read yet. */
@@ -2173,10 +2178,60 @@ export class ClaudeAdapter implements ProviderAdapter {
           })
         }
 
+        // The CLI repeats `status: compacting` while one compaction runs, then
+        // reports how it ended (`compact_result`) and its `compact_boundary`,
+        // in either order. All of them update one status row.
+        const showCompaction = (c: CompactionState) => {
+          active.compaction = c
+          active.onEvent({
+            type: 'content',
+            threadId,
+            messageId: c.id,
+            text: compactionStatusText(c),
+            streamKind: 'reasoning',
+          })
+        }
+        // The opening message's uuid keeps two compactions apart.
+        const newCompaction = (): CompactionState => ({ id: compactingStatusId(String(sys.uuid ?? Date.now())) })
+        const openCompaction = (): CompactionState =>
+          active.compaction && !active.compaction.result ? active.compaction : newCompaction()
+
+        if (sys.subtype === 'status' && sys.status === 'compacting' && !sys.compact_result) {
+          if (!active.compaction || active.compaction.result) {
+            active.onEvent({ type: 'status', threadId, status: 'running', compacting: true })
+            showCompaction(newCompaction())
+          }
+        }
+
+        if (sys.subtype === 'compact_boundary') {
+          const meta = (sys as unknown as SDKCompactBoundaryMessage).compact_metadata
+          // A boundary after the result belongs to that compaction; one with no row opens its own.
+          const prev = active.compaction
+          const c = prev?.result === 'success' && prev.preTokens === undefined ? prev : openCompaction()
+          showCompaction({
+            ...c,
+            result: 'success',
+            ...(meta?.pre_tokens !== undefined ? { preTokens: meta.pre_tokens } : {}),
+            ...(meta?.post_tokens !== undefined ? { postTokens: meta.post_tokens } : {}),
+          })
+        }
+
+        if (sys.subtype === 'status' && sys.compact_result === 'failed') {
+          log.warn(`compaction failed: ${threadId}`)
+          active.onEvent({ type: 'status', threadId, status: 'running', compacting: false })
+          showCompaction({
+            ...openCompaction(),
+            result: 'failed',
+            ...(typeof sys.compact_error === 'string' ? { error: sys.compact_error } : {}),
+          })
+        }
+
         // Compaction event - context window shrank, refresh usage
         if (sys.subtype === 'status' && sys.compact_result === 'success') {
           log.info(`compaction completed: ${threadId}`)
           active.onEvent({ type: 'status', threadId, status: 'running', compacting: false })
+          const c = active.compaction?.result === 'success' ? active.compaction : openCompaction()
+          showCompaction({ ...c, result: 'success' })
           if (active.query) {
             active.query
               .getContextUsage()
@@ -2212,18 +2267,6 @@ export class ClaudeAdapter implements ProviderAdapter {
             ...(note.output_file ? { outputFile: note.output_file } : {}),
             ...(note.tool_use_id ? { toolUseId: note.tool_use_id } : {}),
             at: Date.now(),
-          })
-        }
-
-        // "compacting" status → show in UI
-        if (sys.subtype === 'status' && sys.status === 'compacting') {
-          active.onEvent({ type: 'status', threadId, status: 'running', compacting: true })
-          active.onEvent({
-            type: 'content',
-            threadId,
-            messageId: compactingStatusId(Date.now()),
-            text: 'Compacting context window...',
-            streamKind: 'reasoning',
           })
         }
 

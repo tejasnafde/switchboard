@@ -1,0 +1,56 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "claude-compaction-status-row",
+  "summary": "A Claude compaction shows one status row, updated in place: 'Compacting context window...' while it runs, then 'Context compacted' with the before and after token counts, or 'Compaction failed: <reason>'. Before, each repeated `status: compacting` from the CLI added a new assistant bubble with message actions and no end line.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/chat/provider-event-reducer.ts",
+        "src/renderer/components/chat/MessageBubble.tsx",
+        "src/shared/system-markers.ts",
+        "tests/unit/claude-compaction-row.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/stores/chat.ts",
+        "tests/unit/claude-compaction-row.test.ts"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/data/thread/ThreadStoreReducer.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/adapters/claude-adapter.ts",
+        "src/main/provider/claude-prompt-too-long.ts",
+        "tests/unit/claude-compaction-row.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "The row is live only and is not stored. A reload shows the compact summary row from the transcript, as before. No schema or stored format changes."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No new event type or field: the row is the existing `content` event with a stable `sys_compacting_` id and full-snapshot text, which every client already folds in place by id. An older client shows the same single row as reasoning text."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/claude-compaction-row.test.ts drives the real Claude adapter with four `status: compacting` messages, a compact_boundary and a success result: one row id, 'Context compacted (150.0k → 12.0k tokens)' at the end, compacting true then false. The desktop reducer keeps one system row that renders with no buttons; the phone store keeps one feed item. A failed compaction shows its reason, and a later compaction gets its own row."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Not run against a live /compact. The SDK message sequence in the test follows the SDK types (SDKStatusMessage, SDKCompactBoundaryMessage), not a recorded live stream.",
+      "Phones show the row as their existing muted reasoning text, updated in place by the backend, not as a separate status row. The Android path is the existing upsert by message id, read but not run."
+    ]
+  }
+}

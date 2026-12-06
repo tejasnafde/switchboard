@@ -15,6 +15,12 @@ import { SWITCH_ROW_PREFIX } from './switch-rows'
 
 export const SYSTEM_MARKER_PREFIX = '[[sb:'
 
+/** The live `content` id of a Claude compaction's status row (see compactionStatusText). */
+export const COMPACTING_STATUS_ID_PREFIX = 'sys_compacting_'
+
+/** The desktop stores that row as a system row: `[[sb:compaction]] <status text>`. */
+export const COMPACTION_MARKER_PREFIX = '[[sb:compaction]]'
+
 /** What a marker this build does not know shows, instead of its raw payload. */
 export const UNKNOWN_SYSTEM_MARKER_TITLE = 'Switchboard notice'
 
@@ -85,6 +91,8 @@ export function systemRowView(content: string): SystemRowView {
       body: content.slice(CONTEXT_HANDOFF_MARKER_PREFIX.length).trim(),
     }
   }
+  if (content.startsWith(COMPACTION_MARKER_PREFIX))
+    return { kind: 'notice', title: content.slice(COMPACTION_MARKER_PREFIX.length).trim(), body: '' }
   if (content.startsWith(LIMIT_RESUME_MARKER_PREFIX))
     return { kind: 'notice', title: content.slice(LIMIT_RESUME_MARKER_PREFIX.length).trim(), body: '' }
   // A newer marker, or a known one whose payload did not parse: never its JSON.
