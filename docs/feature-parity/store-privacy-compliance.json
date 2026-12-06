@@ -1,0 +1,69 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "store-privacy-compliance",
+  "summary": "Store and privacy fixes. Both phones get a Privacy policy row in Settings (App section) that opens https://tn07.dev/privacy, the URL the desktop links (one constant in src/shared/privacy-policy.ts, copied in Android's SettingsScreen.kt). Desktop analytics send nothing and mint no install id until the first-launch notice was dismissed with analytics left on (analytics.noticeSeen is 'true' and analytics.enabled is not 'false'); events before that are dropped, not queued. Claude Code and Codex lose their vendor marks on every surface (the shared table, the Expo AgentMark and Android's drawables), because neither vendor publishes terms that let a third-party app show its logo: the desktop draws their initials, the phones write their names. The Play listing and data safety notes now say that the desktop's optional Labs Instinct bridge relays through bridge.tn07.dev and what that relay keeps.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/analytics.ts",
+        "tests/unit/analytics-notice-gate.test.ts",
+        "src/shared/privacy-policy.ts",
+        "src/renderer/components/settings/settings-rows.ts",
+        "src/shared/agent-marks.ts",
+        "tests/unit/agent-marks.test.ts",
+        "THIRD_PARTY_NOTICES.md",
+        "README.md"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/screens/SettingsScreen.tsx",
+        "apps/mobile/src/screens/__tests__/app-shell-parity.test.tsx",
+        "apps/mobile/src/components/__tests__/AgentMark.test.tsx"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/settings/SettingsScreen.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/ui/settings/SettingsPrivacyPolicyTest.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/components/AgentMark.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/ui/components/AgentMarksTest.kt",
+        "tests/unit/android-agent-mark-drawables.test.ts",
+        "docs/store/play/listing.md",
+        "docs/store/play/data-safety.md"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "No IPC channel, wire field or capability changes. The analytics gate reads two settings keys that already exist, inside the main process, before it builds an envelope; the collector and its envelope are unchanged."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No new key or format. analytics.noticeSeen and analytics.enabled already exist. An upgraded install that already dismissed the notice keeps sending; one that never dismissed it stops until it does. An existing analytics.installId is kept as it is."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "docs/store/play/listing.md",
+        "docs/store/play/02-chats.png"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/analytics-notice-gate.test.ts: no fetch and no install id before the notice is dismissed, none after an opt-out at the notice, one app_launched post with the minted id after a dismissal with analytics on.",
+      "tests/unit/agent-marks.test.ts and tests/unit/android-agent-mark-drawables.test.ts: no mark for claude, claude-code or codex.",
+      "apps/mobile jest: Settings shows Privacy policy and opens https://tn07.dev/privacy; AgentMark draws nothing for Claude Code or Codex.",
+      "apps/android Robolectric: SettingsPrivacyPolicyTest opens the URL through LocalUriHandler; AgentMarksTest maps no Claude or Codex drawable; the Play screenshots were regenerated with StoreScreenshotsTest."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "The Privacy policy row was not tapped on a real iPhone or Android handset.",
+      "The analytics gate was not checked on a packaged desktop build; it was checked with unit tests against the real settings table."
+    ]
+  }
+}

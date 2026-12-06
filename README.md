@@ -172,8 +172,11 @@ sends usage counts for launches, sessions, tours, crashes, Snooze
 and enabled secret requests. The closed property list contains categories and
 buckets, not chat text or secret values, plus platform and a stable random
 install ID. Events from one install can therefore be linked. Launch events
-include app version and architecture. Turn them off in
+include app version and architecture. Nothing is sent, and no install ID
+exists, until you dismiss the first-launch notice with counts left on. Turn them off in
 **Settings > General > Privacy**; development builds never send. Full text at [tn07.dev/privacy](https://tn07.dev/privacy).
+The optional Labs Instinct bridge relays through `bridge.tn07.dev` while a
+desktop is enrolled; the policy lists what that relay keeps.
 
 ## Develop
 

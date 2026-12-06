@@ -24,15 +24,17 @@ class AgentMarksTest {
                 .toList()
         }
         assertEquals(
-            listOf("claude-code", "cline", "codex", "copilot", "gemini", "opencode", "vibe").sorted(),
+            listOf("cline", "copilot", "gemini", "opencode", "vibe").sorted(),
             names,
         )
         names.forEach { assertNotNull(it, AgentMarks.drawableFor(it)) }
     }
 
     @Test
-    fun takesTheWireSpellingOfClaudeAndRefusesToGuess() {
-        assertEquals(AgentMarks.drawableFor("claude-code"), AgentMarks.drawableFor("claude"))
+    fun drawsNoClaudeOrOpenAiLogoAndRefusesToGuess() {
+        assertNull(AgentMarks.drawableFor("claude"))
+        assertNull(AgentMarks.drawableFor("claude-code"))
+        assertNull(AgentMarks.drawableFor("codex"))
         assertNull(AgentMarks.drawableFor("acp-command"))
         assertNull(AgentMarks.drawableFor("some-future-agent"))
         assertNull(AgentMarks.drawableFor(null))

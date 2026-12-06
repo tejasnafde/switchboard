@@ -1,5 +1,6 @@
 package app.switchboard.mobile.ui.settings
 
+import android.util.Log
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -36,6 +37,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.material3.FilterChip
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.role
 import app.switchboard.mobile.domain.thread.TurnDelivery
@@ -60,6 +62,7 @@ fun SettingsScreen(
     /** Answers null when the share sheet opened, else the line to show. */
     onShareLog: (suspend () -> String?)? = null,
 ) {
+    val uriHandler = LocalUriHandler.current
     val shareScope = rememberCoroutineScope()
     var shareError by remember { mutableStateOf<String?>(null) }
     Column(modifier = modifier.fillMaxSize()) {
@@ -156,6 +159,20 @@ fun SettingsScreen(
                     },
                 )
             }
+            item {
+                ListItem(
+                    headlineContent = { Text("Privacy policy") },
+                    supportingContent = { Text("tn07.dev/privacy", color = TextDim) },
+                    trailingContent = { Text("Open", color = MaterialTheme.colorScheme.primary) },
+                    modifier = Modifier
+                        .clickable(role = Role.Button) {
+                            // No browser installed throws; the row then does nothing rather than crash Settings.
+                            runCatching { uriHandler.openUri(PRIVACY_POLICY_URL) }
+                                .onFailure { Log.w("SettingsScreen", "privacy policy open failed", it) }
+                        }
+                        .testTag(SettingsTestTags.PRIVACY_POLICY),
+                )
+            }
             onShareLog?.let { share ->
                 item {
                     ListItem(
@@ -207,7 +224,11 @@ private fun FollowUpDefaultRow(value: TurnDelivery, onChange: (TurnDelivery) -> 
     )
 }
 
+/** Same URL as the desktop and iOS (`src/shared/privacy-policy.ts`). */
+const val PRIVACY_POLICY_URL = "https://tn07.dev/privacy"
+
 object SettingsTestTags {
+    const val PRIVACY_POLICY = "settings-privacy-policy"
     const val LEAVE_DEMO = "settings-leave-demo"
     const val PHONE_LIVE_RUN = "settings-phone-live-run"
     const val SHARE_LOG = "settings-share-log"
