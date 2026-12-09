@@ -929,6 +929,11 @@ const api = {
     /** Auto-resume after a usage limit: whether the flag is on, a chat's Limited row, Cancel, Resume now. */
     hubListChildren: (threadId: string): Promise<import('@shared/hub').HubChatView> =>
       transport.invoke(ProviderChannels.HUB_LIST_CHILDREN, threadId),
+    /** An open child's card has waited past the alert threshold: the desktop notifies the owner. */
+    onHubChildWaiting: (callback: (alert: import('@shared/hub').HubChildWaitingAlert) => void) =>
+      transport.on<[import('@shared/hub').HubChildWaitingAlert]>(ProviderChannels.HUB_CHILD_WAITING, (alert) =>
+        callback(alert),
+      ),
     /** Stop all of a parent's open children and hold its updates; routed like `interruptHubChild`. */
     hubStopChildren: (parentFamilyIds: readonly string[], parentId: string): Promise<void> =>
       router.invokeOn(routingTable.resolveThread(parentFamilyIds), ProviderChannels.HUB_STOP_CHILDREN, parentId),

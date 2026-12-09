@@ -10,6 +10,7 @@
 import type { RuntimeMode } from './provider-events'
 import { RUNTIME_MODES } from './provider-events'
 import type { LimitState, SettingReader } from './limit-resume'
+import type { PendingBlockingEvent } from './pending-requests'
 import type { PrLinkChat } from './pull-request-links'
 import { isAgentProvider, type AgentProvider } from './types'
 
@@ -434,6 +435,39 @@ export function wakeBatchDecision(w: {
   if (!w.parentIdle) return { action: 'wait', until: null }
   const quietAt = w.newestAt + HUB_WAKE_QUIET_MS
   return w.now < quietAt ? { action: 'wait', until: quietAt } : { action: 'send' }
+}
+
+/** An open child's approval, question or plan card waits this long before its parent hears of it. */
+export const HUB_CARD_ALERT_MS = 30_000
+
+export type HubCardKind = 'approval' | 'question' | 'plan'
+
+const clip = (text: string, max = 160): string => {
+  const line = text.replace(/\s+/g, ' ').trim()
+  return line.length > max ? `${line.slice(0, max - 1)}…` : line
+}
+
+/** What an open card waits for, and the summary its parent's update gives. */
+export function hubCardAlert(event: PendingBlockingEvent): { kind: HubCardKind; summary: string } {
+  switch (event.type) {
+    case 'request.opened':
+      return {
+        kind: 'approval',
+        summary: clip(`Waits for the user's approval: ${event.toolName}${event.detail ? ` ${event.detail}` : ''}`),
+      }
+    case 'question.asked':
+      return {
+        kind: 'question',
+        summary: clip(`Waits for the user's answer: ${event.questions[0]?.question ?? 'a question'}`),
+      }
+    case 'plan.proposed':
+      return {
+        kind: 'plan',
+        summary: clip(
+          `Waits for the user to review its plan: ${event.planMarkdown.split('\n').find((l) => l.trim()) ?? ''}`,
+        ),
+      }
+  }
 }
 
 /** A wake turn the provider shows no activity on for this long ends; its wakes stay pending. */
@@ -886,6 +920,13 @@ export function hubBatchDetail(view: HubBatchView): string {
  * before its history is loaded).
  */
 export type HubChatRef = Omit<PrLinkChat, 'linkSource'> & { worktreePath?: string | null }
+
+/** `provider:hub-child-waiting`: an open child's card has waited `HUB_CARD_ALERT_MS`. */
+export interface HubChildWaitingAlert {
+  child: HubChatRef
+  parent: HubChatRef
+  summary: string
+}
 
 /** One child as the strip and the sidebar show it. */
 export interface HubChildView {

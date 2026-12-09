@@ -1,0 +1,63 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "hub-child-card-alert",
+  "summary": "An open hub child that waits on an approval, question or plan card for 30 s (HUB_CARD_ALERT_MS) now sends its parent one update through the wake path (a blocked wake: 'Waits for the user's approval: <tool> <target>', the question, or the plan's first line), so the wake's idle rules and batching apply. One update per card; a card answered or closed before the threshold sends none; a later card sends a new one. The parent still cannot answer the card. list_children shows each child's oldest open card as waiting: { card, state: 'waiting for approval since 14:05', summary }. The owner gets a desktop notification at the same moment (provider:hub-child-waiting, click opens the child), and the desktop sidebar Recents now lists an open child on its own row while it waits on the user, so it lands in Needs you.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/sidebar/recent-sessions.ts",
+        "src/renderer/services/notifications.ts",
+        "src/renderer/App.tsx",
+        "src/preload/index.ts",
+        "tests/unit/hub-client-view.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "Already covered with no change: phone push fires on request.opened and question.asked for every chat, children included (shared/push-policy.ts has no child exclusion), and home-recents.ts folds a child's Approval or Input status into its parent row, which then sorts as needing the user. The new provider:hub-child-waiting channel is not in any phone scope and phones never subscribe to it."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "Already covered with no change: push fires for every chat's card, children included, and HomePresentation.withChildren gives a parent row the most urgent status of its children. The parent update is an ordinary blocked [[sb:hub-update]] row, which SystemMarkers.kt already renders. No new runtime event type reaches the phone."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/hub/hub-card-alerts.ts",
+        "src/main/provider/provider-registry.ts",
+        "src/main/mcp/hub-tools.ts",
+        "src/shared/hub.ts",
+        "src/shared/ipc-channels.ts",
+        "tests/unit/hub-card-alerts.test.ts",
+        "tests/unit/hub-stop-registry.test.ts"
+      ],
+      "reason": "The update uses the existing blocked wake kind, so a desktop that imports it from a remote child's outbox, and every client that renders the row, reads it with no change. list_children gains one optional field."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No schema change. The update is an ordinary hub_wakes row of kind blocked. The open-card timers are in memory: a restart drops them, and a card cannot outlive its session's end, which expires it."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "CHANGELOG.md"
+      ],
+      "reason": "Desktop and headless backend in the next release, behind the existing hub_children flag. No phone release, package identity, signing or update-feed change."
+    }
+  },
+  "verification": {
+    "automated": [
+      "npx vitest run tests/unit/hub-card-alerts.test.ts tests/unit/hub-stop-registry.test.ts tests/unit/hub-client-view.test.ts tests/unit/sidebar-recents.test.ts --maxWorkers=2",
+      "npm run typecheck (renderer clean; main clean apart from the local ACP SDK package mismatch in acp-adapter.ts, unrelated)"
+    ],
+    "hardware": [],
+    "notExercised": [
+      "No live hub run: the notification and the parent's update turn were not seen in a running app.",
+      "A child on another machine: not checked whether that machine's registry sees it as an open child, so it may send no update; its desktop notification is not sent across machines (local transport only) and list_children shows no waiting field for it.",
+      "A plan card can give two updates: the existing stopped wake when the turn ends, and this one 30 s later.",
+      "A child chat the desktop never loaded is not in the agent store, so its Recents row appears only once the desktop holds its session; the parent's children list shows Needs you either way."
+    ]
+  }
+}

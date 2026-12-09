@@ -106,6 +106,8 @@ import {
 } from './services/chat-landing'
 import { useRenderCount } from './services/render-counter'
 import { externalLinkAt, openExternalLink } from './services/external-link'
+import { notifyChildWaiting } from './services/notifications'
+import { openHubChat } from './components/hub/hub-actions'
 
 const log = createRendererLogger('app')
 
@@ -425,6 +427,19 @@ export function App() {
       store.trackQueuedTurnEvent(event)
     })
   }, [])
+
+  useEffect(
+    () =>
+      window.api.provider?.onHubChildWaiting?.(({ child, parent, summary }) =>
+        notifyChildWaiting({
+          childId: child.id,
+          title: child.title,
+          summary,
+          onClick: () => void openHubChat(child, parent),
+        }),
+      ),
+    [],
+  )
 
   // Machine registry (remote SSH hosts) - hydrate once on launch.
   useEffect(() => {

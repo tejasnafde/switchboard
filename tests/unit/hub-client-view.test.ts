@@ -96,6 +96,26 @@ describe('session rows and the sidebar', () => {
       liveSessions: [],
     })
     expect(items.map((i) => i.session.id)).toEqual(['p'])
+    const waiting = deriveRecentSessions({
+      localProjects: [
+        { path: '/p', name: 'p', sessions: [session('p', { openChildren: 1 }), session('c', { parentId: 'p' })] },
+      ],
+      remoteProjects: {},
+      liveSessions: [
+        {
+          id: 'c',
+          machineId: 'local',
+          status: 'running',
+          messages: [],
+          pendingRequests: [{ type: 'question.asked', threadId: 'c', requestId: 'q1', questions: [] }],
+        },
+      ],
+    })
+    // A child that waits on the user shows in Needs you on its own row.
+    expect(waiting.map((i) => [i.session.id, i.status])).toEqual([
+      ['c', 'input'],
+      ['p', undefined],
+    ])
   })
 })
 
