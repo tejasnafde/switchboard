@@ -2,7 +2,7 @@ import type { BackendHost } from '../backend/host'
 import { TerminalChannels } from '@shared/ipc-channels'
 import { createMainLogger as createLogger } from '../logger'
 import type { TerminalCreateOptions, TerminalResizePayload, TerminalDataPayload } from '@shared/types'
-import { PtyManager } from '../terminal/pty-manager'
+import { PtyManager, ptyExitDrainMs } from '../terminal/pty-manager'
 import { OutputCoalescer } from '../terminal/output-coalescer'
 import { FileManagedTerminalCommandLedger, ManagedTerminalRuntime } from '../terminal/managed-terminal-runtime'
 import { userDataDir } from '../runtime'
@@ -40,7 +40,7 @@ export async function shutdownTerminals(): Promise<void> {
   if (!manager) return
   const result = await manager.disposeAll()
   if (result === 'timed-out') {
-    log.warn('pty exit drain timed out - continuing quit anyway')
+    log.warn('pty exit drain timed out - continuing quit anyway', { waitedMs: ptyExitDrainMs() })
   }
 }
 

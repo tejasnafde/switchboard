@@ -25,6 +25,7 @@ import { AddRemoteProjectModal } from './AddRemoteProjectModal'
 import { confirm } from '../ui/confirm'
 import { Spinner } from '../ui/spinner'
 import { useRenderCount } from '../../services/render-counter'
+import { localMachineLabel } from '@shared/local-os'
 
 function SortableMachine({
   id,
@@ -251,7 +252,7 @@ export function MachineLayer({
   }
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
-  const nodes = buildMachineList(remotes, { localName: 'This Mac', connections })
+  const nodes = buildMachineList(remotes, { localName: localMachineLabel(), connections })
   const local = nodes[0]
   const remoteNodes = nodes.slice(1)
   // A failed or reconnecting machine stays in view; only a plain "Offline"

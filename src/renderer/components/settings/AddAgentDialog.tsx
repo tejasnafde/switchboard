@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { ACP_COMMAND_AGENT } from '@shared/acp-agents'
 import type { AcpCommandConfig } from '@shared/acp-command'
-import { oauthCreateDirCommand } from '@shared/provider-auth-format'
+import { joinShellCommands, loginShellFor, oauthCreateDirCommand } from '@shared/provider-auth-format'
 import { agentLabel, providerKindFor, type AgentProvider, type ProviderInstance } from '@shared/types'
 import { defaultModelFor } from '@shared/models'
 import { useModelCatalog } from '../../hooks/useModelCatalog'
@@ -605,7 +605,10 @@ function SignInStep({
   onTest: () => void
 }) {
   const [advanced, setAdvanced] = useState(false)
-  const loginCommand = folder.trim() ? `${oauthCreateDirCommand(folder)} && ${folderLoginCommand(agent, folder)}` : ''
+  const shell = loginShellFor()
+  const loginCommand = folder.trim()
+    ? joinShellCommands([oauthCreateDirCommand(folder, shell), folderLoginCommand(agent, folder)], shell)
+    : ''
   return (
     <>
       {methods.length > 1 && (

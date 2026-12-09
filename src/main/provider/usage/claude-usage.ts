@@ -8,7 +8,7 @@
  * asked to refresh it (claude-cli-refresh.ts) and the credential is read again.
  */
 
-import { oauthLoginCommand } from '@shared/provider-auth-format'
+import { loginShellFor, oauthLoginCommand } from '@shared/provider-auth-format'
 import { parseClaudeUsage } from '@shared/claude-usage-parse'
 import type { ProviderUsage } from '@shared/provider-usage'
 import { providerAuthState } from '@shared/provider-auth-state'
@@ -176,7 +176,7 @@ export async function fetchClaudeUsage(
   }
 
   const configDir = env.CLAUDE_CONFIG_DIR ?? null
-  const loginCommand = oauthLoginCommand('claude-code', oauthDir || configDir || '~/.claude')
+  const loginCommand = oauthLoginCommand('claude-code', oauthDir || configDir || '~/.claude', loginShellFor())
 
   // Only the user's Usage refresh reads past what the keychain cache kept.
   let credential = await readClaudeCredential(configDir, {

@@ -11,7 +11,7 @@ vi.mock('../../src/main/runtime', () => ({ userDataDir: () => '/tmp', appRootDir
 
 import { managedPath, pathKey, withManagedPath } from '../../src/main/provider/managed-bin'
 import { crossLaunch, pickLookupResult } from '../../src/main/provider/platform-exec'
-import { resolveShell } from '../../src/main/terminal/pty-manager'
+import { ptyExitDrainMs, resolveShell } from '../../src/main/terminal/pty-manager'
 import { ensureBinary, IDE_UNAVAILABLE_ON_WINDOWS } from '../../src/main/ide/binary'
 
 describe('managedPath on Windows', () => {
@@ -60,6 +60,7 @@ describe('crossLaunch', () => {
 
 describe('resolveShell on Windows', () => {
   const exists = (p: string) => p === 'C:\\msys64\\usr\\bin\\bash.exe'
+  const winPs = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'
   it('ignores a Git Bash style POSIX SHELL', () => {
     expect(resolveShell(undefined, 'win32', { SHELL: '/usr/bin/bash', COMSPEC: 'C:\\Windows\\cmd.exe' }, exists)).toBe(
       'C:\\Windows\\cmd.exe',
@@ -72,6 +73,30 @@ describe('resolveShell on Windows', () => {
   })
   it('falls back to powershell with no COMSPEC', () => {
     expect(resolveShell(undefined, 'win32', {}, exists)).toBe('powershell.exe')
+  })
+  it('returns the requested shell first', () => {
+    expect(resolveShell('cmd.exe', 'win32', { COMSPEC: 'C:\\Windows\\cmd.exe' }, () => true)).toBe('cmd.exe')
+  })
+  it('prefers pwsh on PATH over Windows PowerShell and COMSPEC', () => {
+    const pwsh = 'D:\\tools\\pwsh\\pwsh.exe'
+    const env = { Path: 'C:\\Windows;D:\\tools\\pwsh', COMSPEC: 'C:\\Windows\\cmd.exe', SystemRoot: 'C:\\Windows' }
+    expect(resolveShell(undefined, 'win32', env, (p) => p === pwsh || p === winPs)).toBe(pwsh)
+  })
+  it('finds pwsh in Program Files when PATH does not list it', () => {
+    const pwsh = 'C:\\Program Files\\PowerShell\\7\\pwsh.exe'
+    const env = { ProgramFiles: 'C:\\Program Files', COMSPEC: 'C:\\Windows\\cmd.exe' }
+    expect(resolveShell(undefined, 'win32', env, (p) => p === pwsh)).toBe(pwsh)
+  })
+  it('uses Windows PowerShell before COMSPEC when pwsh is absent', () => {
+    const env = { SystemRoot: 'C:\\Windows', COMSPEC: 'C:\\Windows\\cmd.exe' }
+    expect(resolveShell(undefined, 'win32', env, (p) => p === winPs)).toBe(winPs)
+  })
+})
+
+describe('ptyExitDrainMs', () => {
+  it("waits past node-pty's one-second ConPTY flush on Windows", () => {
+    expect(ptyExitDrainMs('win32')).toBeGreaterThan(2_000)
+    expect(ptyExitDrainMs('darwin')).toBe(1_500)
   })
 })
 

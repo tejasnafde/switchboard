@@ -11,7 +11,7 @@ import {
 } from '@shared/acp-agents'
 import { splitCommandArgs, type AcpCommandConfig } from '@shared/acp-command'
 import { agentLabel, type AgentProvider, type ProviderInstance } from '@shared/types'
-import { oauthLoginCommand, suggestedOauthDir } from '@shared/provider-auth-format'
+import { loginShellFor, oauthLoginCommand, suggestedOauthDir } from '@shared/provider-auth-format'
 import type { ProviderInstanceUpsertInput } from '../../../preload'
 
 /** The agents the dialog lists as tiles, in order. A local command is its own path. */
@@ -129,7 +129,7 @@ export function signInMethods(kind: AgentProvider): SignInMethod[] {
 
 /** The command the sign-in step shows for a folder method. */
 export function folderLoginCommand(kind: AgentProvider, folder: string): string {
-  return oauthLoginCommand(kind, folder)
+  return oauthLoginCommand(kind, folder, loginShellFor())
 }
 
 /** "Claude Code Work" -> `~/.claude-work`: the folder already names the agent. */

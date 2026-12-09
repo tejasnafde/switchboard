@@ -31,8 +31,12 @@ describe('isStaleDownloadError', () => {
 
 describe('friendlyUpdateError', () => {
   it('maps offline errors to a clean message', () => {
-    expect(friendlyUpdateError('net::ERR_INTERNET_DISCONNECTED')).toBe('No internet connection.')
-    expect(friendlyUpdateError('getaddrinfo ENOTFOUND github.com')).toBe('No internet connection.')
+    expect(friendlyUpdateError('net::ERR_INTERNET_DISCONNECTED')).toBe(
+      'No internet connection. Check the network and try again.',
+    )
+    expect(friendlyUpdateError('getaddrinfo ENOTFOUND github.com')).toBe(
+      'No internet connection. Check the network and try again.',
+    )
   })
 
   it('maps 618, 5xx and dropped connections to a server problem', () => {
@@ -112,5 +116,19 @@ describe('shouldRetryUpdateError', () => {
     expect(shouldRetryUpdateError('net::ERR_INTERNET_DISCONNECTED', 1)).toBe(false)
     expect(shouldRetryUpdateError('HttpError: 404 Not Found for latest-mac.yml', 1)).toBe(false)
     expect(shouldRetryUpdateError('signature verification failed', 1)).toBe(false)
+  })
+})
+
+describe('friendlyUpdateError for a missing feed', () => {
+  it('names a 404 from the feed', () => {
+    const text = 'The update server answered 404: no public release was found.'
+    expect(
+      friendlyUpdateError('HttpError: 404 Not Found\n"method: GET url: https://github.com/o/r/releases.atom"'),
+    ).toBe(text)
+    expect(friendlyUpdateError('Cannot find channel feed: statusCode: 404')).toBe(text)
+  })
+
+  it('keeps the manifest text for a missing latest-linux.yml', () => {
+    expect(friendlyUpdateError('HttpError: 404 Not Found for latest-linux.yml')).toContain('update manifest')
   })
 })

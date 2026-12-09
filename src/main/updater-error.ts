@@ -20,7 +20,11 @@ const TRANSIENT_RE =
   /(?:^|HttpError: )(?:5\d\d|618)\b|\bstatus(?:Code)?:? (?:5\d\d|618)\b|jwt:expired|ETIMEDOUT|ECONNRESET|ERR_CONNECTION_RESET|ERR_CONNECTION_TIMED_OUT|ERR_TIMED_OUT|Request timed out/i
 
 const SERVER_ERROR_TEXT = "GitHub's download server had a problem. Try again in a minute."
-const OFFLINE_TEXT = 'No internet connection.'
+const OFFLINE_TEXT = 'No internet connection. Check the network and try again.'
+const NOT_FOUND_TEXT = 'The update server answered 404: no public release was found.'
+
+/** A 404 that is not the missing-manifest case below: the feed itself is not there or not visible. */
+const NOT_FOUND_RE = /(?:^|HttpError: )404\b|\bstatus(?:Code)?:? 404\b|\b404 Not Found\b/i
 const GENERIC_TEXT = "Couldn't check for updates. Try again later."
 
 /** Wait before the one automatic retry of a transient failure. */
@@ -71,7 +75,7 @@ export function isStaleDownloadError(raw: string): boolean {
 const CHECK_TIMEOUT_RE = /^Update check timed out after \d+ms$/
 
 const MISSING_MANIFEST_RE =
-  /(?:latest-mac\.yml|latest\.yml)[\s\S]*(?:404|not found)|(?:404|not found)[\s\S]*(?:latest-mac\.yml|latest\.yml)/i
+  /(?:latest-mac\.yml|latest-linux\.yml|latest\.yml)[\s\S]*(?:404|not found)|(?:404|not found)[\s\S]*(?:latest-mac\.yml|latest-linux\.yml|latest\.yml)/i
 
 export function isMissingUpdateManifestError(raw: string): boolean {
   return MISSING_MANIFEST_RE.test(raw)
@@ -90,6 +94,7 @@ export function friendlyUpdateError(raw: string): string {
   if (isMissingUpdateManifestError(raw)) {
     return 'The latest desktop release is missing its update manifest. Install from the release page or try again after the release is repaired.'
   }
+  if (NOT_FOUND_RE.test(raw)) return NOT_FOUND_TEXT
   // Not a failure: the request is still in flight and its real status
   // overwrites this. Measured, a slow path finished the check at ~77s.
   if (CHECK_TIMEOUT_RE.test(raw))

@@ -13,7 +13,9 @@ compares them with `e2e/snapshots/<screen>-<theme>-darwin.png`. The CI job
 `Visual regressions (<theme>)` runs its screens phase on `macos-15` when the PR scope includes visual paths (`scripts/ci-scope.mjs`), one job per theme
 (`SB_VISUAL_THEMES=Dark`, which also narrows a local run); on failure the actual and
 diff PNGs are in that theme's `visual-regressions-<theme>` artifact (locally:
-`e2e/artifacts/visual/`).
+`e2e/artifacts/visual/`). The screens phase sets `SB_E2E_LARGER_THAN_SCREEN=1`, which
+creates the window with `enableLargerThanScreen`, so the 1280x720 window keeps
+its size on a runner whose screen is 1024x768.
 
 - Background windows (macOS): a Switchboard launched by an agent opens in the background with nothing to export: Claude Code sets `CLAUDECODE=1` in every tool subprocess, and Switchboard puts `SWITCHBOARD_AGENT=1` on every Claude, Codex and OpenCode process it starts (`provider/agent-spawn-env.ts`). Your own terminals carry neither, so a Switchboard you start by hand comes to the front. A background app is an accessory app (no Dock icon), and its window opens with `showInactive()`, fully transparent and click-through (`setOpacity(0)`, `setIgnoreMouseEvents`, with occluded-window backgrounding off so frames keep painting), so it never takes focus or covers the screen; tests read the renderer's own pixels, which opacity does not touch. Outside an agent, `export SB_E2E_BACKGROUND=1` gives the same. `SB_E2E_BACKGROUND=0` forces the foreground (to look at an agent's dev build); the visual behaviour phase sets it itself because it reads the real screen. Do not "fix" an invisible window by calling `focus()`/`show()`.
 - A deliberate visual change: `SB_VISUAL_SCOPE=screens SB_UPDATE_SNAPSHOTS=1 npm run test:e2e:visual`, then Read every changed PNG before committing it. Never refresh baselines to make a red run green without looking.

@@ -1,5 +1,6 @@
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { localMachineLabel } from '../../src/shared/local-os'
 import { describe, expect, it } from 'vitest'
 import type { PrLink } from '../../src/shared/pull-request-links'
 import { rollupChecks, type PrListData, type PrSummary } from '../../src/shared/pull-requests'
@@ -78,8 +79,8 @@ function usage(windows: { kind: 'weekly' | 'session'; percent: number | null }[]
 
 describe('machine and editor labels', () => {
   it('names a local chat This Mac', () => {
-    expect(machineValue(undefined, undefined)).toBe('This Mac')
-    expect(machineValue('local', undefined)).toBe('This Mac')
+    expect(machineValue(undefined, undefined)).toBe(localMachineLabel())
+    expect(machineValue('local', undefined)).toBe(localMachineLabel())
     expect(editorLabel('local', undefined)).toBe('Open in editor')
   })
 

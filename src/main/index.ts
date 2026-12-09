@@ -138,6 +138,9 @@ import { PREVIEW_SCHEME } from '@shared/html-preview'
 import { createMainLogger } from './logger'
 import { warmShellEnv } from './shell-env'
 import { attachRendererCrashRecovery, CRASH_RELOAD_URL, isCrashPage } from './renderer-crash-recovery'
+import { applyProductName, PRODUCT_NAME, windowVisibilityRoles } from './app-identity'
+import { placeSavedBounds, type SavedBounds } from './window-placement'
+import { ptyExitDrainMs } from './terminal/pty-manager'
 import { createDefaultWorktreeCreationRuntime, type WorktreeCreationRuntime } from './worktree-creation/runtime'
 import { configureHubWorktrees } from './hub/hub-start'
 import { setFlagCapabilities } from './backend/flag-capabilities'
@@ -188,7 +191,8 @@ const quitCoordinator = new QuitCoordinator(
           },
         },
         { name: 'updater', run: stopAutoUpdaterScheduler },
-        { name: 'terminals', run: shutdownTerminals },
+        // Longer than the drain itself, so the step never gives up first.
+        { name: 'terminals', run: shutdownTerminals, timeoutMs: ptyExitDrainMs() + 1_000 },
         { name: 'providers', run: () => providerRegistry?.stopAll(), timeoutMs: 5_000 },
         {
           name: 'push',
@@ -269,9 +273,9 @@ async function confirmReload(force: boolean): Promise<void> {
 function buildAppMenu(): void {
   const menuTemplate: Electron.MenuItemConstructorOptions[] = [
     {
-      label: app.name,
+      label: PRODUCT_NAME,
       submenu: [
-        { role: 'about' },
+        { role: 'about', label: `About ${PRODUCT_NAME}` },
         { type: 'separator' },
         {
           label: 'Settings',
@@ -281,12 +285,9 @@ function buildAppMenu(): void {
           }),
         },
         { type: 'separator' },
-        { role: 'hide' },
-        { role: 'hideOthers' },
-        { role: 'unhide' },
-        { type: 'separator' },
+        ...windowVisibilityRoles(process.platform),
         {
-          label: `Quit ${app.name}`,
+          label: `Quit ${PRODUCT_NAME}`,
           accelerator: 'CmdOrCtrl+Q',
           click: unlessCapturing(() => {
             noteQuitSource('menu')
@@ -472,6 +473,8 @@ protocol.registerSchemesAsPrivileged([
   },
 ])
 
+applyProductName(app, process.platform)
+
 // Dev escape hatch: relocate userData so a second instance can run alongside
 // the installed app for testing (own profile => own single-instance lock).
 // Must run before requestSingleInstanceLock, which keys off the userData path.
@@ -552,37 +555,18 @@ if (!gotTheLock) {
   })
 }
 
-interface SavedBounds {
-  x?: number
-  y?: number
-  width: number
-  height: number
-  maximized?: boolean
-}
-
 function loadWindowBounds(): SavedBounds | null {
   try {
     const raw = getSetting('windowBounds')
     if (!raw) return null
     const b = JSON.parse(raw) as SavedBounds
     if (typeof b.width !== 'number' || typeof b.height !== 'number') return null
-    // Drop the position if it is no longer on any display (monitor unplugged).
-    if (typeof b.x === 'number' && typeof b.y === 'number') {
-      const visible = screen
-        .getAllDisplays()
-        .some(
-          (d) =>
-            b.x! >= d.bounds.x &&
-            b.x! < d.bounds.x + d.bounds.width &&
-            b.y! >= d.bounds.y &&
-            b.y! < d.bounds.y + d.bounds.height,
-        )
-      if (!visible) {
-        delete b.x
-        delete b.y
-      }
-    }
-    return b
+    const primary = screen.getPrimaryDisplay().workArea
+    return placeSavedBounds(
+      b,
+      screen.getAllDisplays().map((d) => d.workArea),
+      primary,
+    )
   } catch (err) {
     log.warn('failed to load saved window bounds', err)
     return null
@@ -637,6 +621,8 @@ function createWindow(): BrowserWindow {
     show: !e2eBackground,
     minHeight: 600,
     title: 'Switchboard',
+    // Screenshot tests need a fixed window size on a CI screen that is smaller (macOS only).
+    enableLargerThanScreen: process.env.SB_E2E_LARGER_THAN_SCREEN === '1',
     icon: nativeImage.createFromPath(iconPath),
     titleBarStyle: 'hiddenInset',
     trafficLightPosition: { x: 12, y: 12 },

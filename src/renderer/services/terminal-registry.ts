@@ -3,6 +3,11 @@ import { FitAddon } from '@xterm/addon-fit'
 import { SearchAddon } from '@xterm/addon-search'
 import '@xterm/xterm/css/xterm.css'
 import { matchesShortcut } from '@shared/shortcuts'
+import { localOs } from '@shared/local-os'
+import { terminalClipboardAction } from './terminal-clipboard-keys'
+import { createRendererLogger } from '../logger'
+
+const log = createRendererLogger('terminal:registry')
 
 // macOS-only registry commands (see SHORTCUTS) and the bytes each sends.
 const TERMINAL_KEY_SEQUENCES: [string, string][] = [
@@ -173,6 +178,28 @@ function buildTerminalInstance(id: string, machineId?: string): TerminalInstance
   // the shell receives and interprets sequences correctly
   terminal.attachCustomKeyEventHandler((e: KeyboardEvent) => {
     if (e.type !== 'keydown') return true
+
+    const clipboard = terminalClipboardAction(e, localOs(), terminal.hasSelection())
+    if (clipboard) {
+      // Stop the browser's own paste event too, or the text lands twice.
+      e.preventDefault()
+      if (clipboard === 'paste') {
+        navigator.clipboard.readText().then(
+          (text) => {
+            // No text (an image, say): send the Ctrl+V byte so a CLI can read the clipboard itself.
+            if (text) terminal.paste(text)
+            else sendToPty('\x16')
+          },
+          (err) => log.warn('clipboard read failed', err),
+        )
+      } else {
+        navigator.clipboard
+          .writeText(terminal.getSelection())
+          .then(() => terminal.clearSelection())
+          .catch((err) => log.warn('clipboard write failed', err))
+      }
+      return false
+    }
 
     // Cmd combos use Home/End sequences (not Ctrl+A/E which can echo as ^A/^E)
     for (const [id, seq] of TERMINAL_KEY_SEQUENCES) {

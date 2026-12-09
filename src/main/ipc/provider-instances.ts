@@ -13,7 +13,7 @@ import { mkdirSync } from 'fs'
 import { homedir } from 'os'
 import { ProviderInstanceChannels } from '@shared/ipc-channels'
 import type { CodexResetResult } from '@shared/codex-reset'
-import { formatClaudeAuthStatus, oauthLoginCommand } from '@shared/provider-auth-format'
+import { formatClaudeAuthStatus, loginShellFor, oauthLoginCommand } from '@shared/provider-auth-format'
 import { createMainLogger as createLogger } from '../logger'
 import {
   listProviderInstances,
@@ -306,10 +306,10 @@ async function probeInstance(instance: ProviderInstanceRow): Promise<{ ok: boole
         const stderr = out.stderr?.trim() || out.stdout?.trim() || `exit ${out.status}`
         return {
           ok: false,
-          message: `${stderr}. Run: ${oauthLoginCommand('claude-code', configDir)}`,
+          message: `${stderr}. Run: ${oauthLoginCommand('claude-code', configDir, loginShellFor())}`,
         }
       }
-      return formatClaudeAuthStatus(out.stdout, configDir)
+      return formatClaudeAuthStatus(out.stdout, configDir, loginShellFor())
     }
     if (instance.agentType === 'codex') {
       const codexBin = findCodexPath()
@@ -321,7 +321,7 @@ async function probeInstance(instance: ProviderInstanceRow): Promise<{ ok: boole
         const stderr = out.stderr?.trim() || out.stdout?.trim() || `exit ${out.status}`
         // Same rule as Claude above: name the home that was tested.
         const configDir = env.CODEX_HOME || '~/.codex'
-        const command = oauthLoginCommand('codex', configDir)
+        const command = oauthLoginCommand('codex', configDir, loginShellFor())
         return { ok: false, message: `Not logged in for CODEX_HOME=${configDir}: ${stderr}. Run: ${command}` }
       }
       return { ok: true, message: out.stdout.trim() || 'Logged in to Codex.' }

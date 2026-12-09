@@ -26,6 +26,11 @@ vi.mock('../../src/main/db/provider-instances', () => ({
   getProviderInstanceFull: mocks.full,
 }))
 
+// The expected commands are the POSIX form; Windows hosts get PowerShell.
+vi.mock('../../src/shared/local-os', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/shared/local-os')>()),
+  localOs: () => 'mac',
+}))
 vi.mock('../../src/main/provider/instance-env', () => ({ resolveInstanceEnv: mocks.env }))
 
 vi.mock('child_process', () => ({

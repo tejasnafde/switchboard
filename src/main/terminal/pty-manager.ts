@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, writeFileSync, mkdirSync } from 'fs'
-import { join } from 'path'
+import { join, win32 as win32Path } from 'path'
 import { userDataDir, appRootDir } from '../runtime'
 import type { IPty } from 'node-pty'
 import type { TerminalCreateOptions } from '@shared/types'
@@ -38,6 +38,16 @@ function ensureZdotdir(): string | null {
   }
 }
 
+/**
+ * How long quit waits for every PTY's exit. node-pty on Windows emits the
+ * exit only when the ConPTY output socket closes, a full second after the
+ * shell is gone; an app that exits before that crashes in ConPTY teardown
+ * (exit 0xE06D7363). POSIX PTYs exit at once.
+ */
+export function ptyExitDrainMs(platform: NodeJS.Platform = process.platform): number {
+  return platform === 'win32' ? 5_000 : 1_500
+}
+
 export type PtyDataCallback = (id: string, data: string) => void
 export type PtyExitCallback = (id: string, exitCode: number, signal?: number) => void
 
@@ -55,11 +65,9 @@ interface ManagedPty {
  * can be empty or point to a non-existent path. Fall through a priority
  * list per platform.
  *
- * On Windows we prefer PowerShell 7 (`pwsh.exe`) when present, then
- * Windows PowerShell, then COMSPEC (which the system populates with
- * `cmd.exe` on virtually every install). We can't probe `existsSync`
- * for the bare names because Windows resolves them via PATH at spawn
- * time - node-pty handles this correctly when given the basename.
+ * On Windows: the requested shell, then a SHELL that names a real Windows
+ * file, then PowerShell 7 (`pwsh.exe` on PATH or in Program Files), then
+ * Windows PowerShell, then COMSPEC (`cmd.exe`).
  */
 export function resolveShell(
   requested?: string,
@@ -72,9 +80,11 @@ export function resolveShell(
     // Honor SHELL only when it names a real Windows file (a Cygwin/MSYS bash
     // the user prefers). Git Bash exports `/usr/bin/bash`, which ConPTY cannot open.
     if (env.SHELL && /^[a-z]:[\\/]/i.test(env.SHELL) && exists(env.SHELL)) return env.SHELL
-    // node-pty on Windows accepts a basename; ConPTY resolves it against
-    // PATH. We do not pre-validate because PATH lookup at spawn time is
-    // far more reliable than guessing install locations.
+    const pwsh = findPwsh(env, exists)
+    if (pwsh) return pwsh
+    const systemRoot = env.SystemRoot || env.SYSTEMROOT || 'C:\\Windows'
+    const windowsPowerShell = win32Path.join(systemRoot, 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
+    if (exists(windowsPowerShell)) return windowsPowerShell
     return env.COMSPEC || 'powershell.exe'
   }
 
@@ -83,6 +93,18 @@ export function resolveShell(
     if (c && exists(c)) return c
   }
   return '/bin/sh'
+}
+
+function findPwsh(env: NodeJS.ProcessEnv, exists: (path: string) => boolean): string | null {
+  const pathVar = env.Path ?? env.PATH ?? ''
+  const dirs = pathVar.split(';').filter(Boolean)
+  const programFiles = env.ProgramFiles || env.PROGRAMFILES
+  if (programFiles) dirs.push(win32Path.join(programFiles, 'PowerShell', '7'))
+  for (const dir of dirs) {
+    const candidate = win32Path.join(dir, 'pwsh.exe')
+    if (exists(candidate)) return candidate
+  }
+  return null
 }
 
 /**
@@ -224,7 +246,7 @@ export class PtyManager {
    * Kill every pty and wait for their exit callbacks (or `timeoutMs`, so a
    * hung process can't block quit). Quit-path only.
    */
-  disposeAll(timeoutMs = 1500): Promise<DrainResult> {
+  disposeAll(timeoutMs = ptyExitDrainMs()): Promise<DrainResult> {
     this.killAll()
     return this.exitDrain.wait(timeoutMs)
   }

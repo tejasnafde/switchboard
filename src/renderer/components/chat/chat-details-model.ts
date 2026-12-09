@@ -6,6 +6,7 @@ import type { BranchRead, DiffRead } from '@shared/chat-details'
 import type { ProviderUsage, UsageWindowKind } from '@shared/provider-usage'
 import { leftPercent, leftTone, type LeftTone } from '@shared/usage-left'
 import { rowTitle, sortLinkedPrRows, type LinkedPrRow, type RowPart } from '../reviews/linked-pr-picker'
+import { localMachineLabel } from '@shared/local-os'
 
 export interface DetailsValue {
   text: string
@@ -26,7 +27,9 @@ export function machineValue(
   machineName: string | undefined,
   transport: 'ssh' | 'gcloud-iap' = 'ssh',
 ): string {
-  return isLocal(machineId) ? 'This Mac' : `${machineName ?? machineId} · ${transport === 'gcloud-iap' ? 'IAP' : 'SSH'}`
+  return isLocal(machineId)
+    ? localMachineLabel()
+    : `${machineName ?? machineId} · ${transport === 'gcloud-iap' ? 'IAP' : 'SSH'}`
 }
 
 export function editorLabel(machineId: string | undefined, machineName: string | undefined): string {
