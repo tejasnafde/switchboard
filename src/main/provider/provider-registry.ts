@@ -5399,7 +5399,10 @@ export class ProviderRegistry implements PeerToolHost {
   private async portableHistory(threadId: string, provider: ProviderKind): Promise<string | null> {
     const rootId = resolveRootThreadId(threadId)
     const { messages } = await loadConversationHistory(rootId, '')
-    return buildHandoffPreamble(answeredHistory(messages), { maxChars: this.handoffMaxChars(provider, rootId) })
+    return buildHandoffPreamble(answeredHistory(messages), {
+      maxChars: this.handoffMaxChars(provider, rootId),
+      target: toAgentProvider(provider),
+    })
   }
 
   private hubDescribeDeps(): HubDescribeDeps {

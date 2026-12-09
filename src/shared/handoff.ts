@@ -65,6 +65,17 @@ export interface HandoffPreambleOpts {
    * holds the earlier part natively, see `handoffDeltaStart`).
    */
   since?: number
+  /** The agent that receives the preamble: Antigravity gets slash commands made inert. */
+  target?: AgentProvider
+}
+
+/**
+ * Antigravity runs a slash command found anywhere in its prompt, quoted
+ * history included. A word joiner (U+2060) after a slash that starts a
+ * command-like word keeps the text readable and the command inert.
+ */
+function inertSlashCommands(text: string): string {
+  return text.replace(/(?<=^|\s)\/(?=[^\s/]+(?:\s|$))/gu, '/\u2060')
 }
 
 /**
@@ -132,7 +143,8 @@ export function buildHandoffPreamble(
   const header = delta ? HANDOFF_DELTA_HEADER : HANDOFF_PREAMBLE_HEADER
   const items: Array<{ text: string; user: boolean }> = []
   for (const m of messages.slice(opts.since ?? 0)) {
-    const text = renderItem(m)
+    const rendered = renderItem(m)
+    const text = rendered && opts.target === 'antigravity' ? inertSlashCommands(rendered) : rendered
     if (text) items.push({ text, user: m.role === 'user' })
   }
   if (items.length === 0) return null
@@ -213,7 +225,11 @@ export function planTurnHandoff(input: {
   return {
     preamble: seenAll
       ? null
-      : buildHandoffPreamble(input.messages, { maxChars: input.maxChars, ...(since !== null ? { since } : {}) }),
+      : buildHandoffPreamble(input.messages, {
+          maxChars: input.maxChars,
+          target,
+          ...(since !== null ? { since } : {}),
+        }),
     markerText:
       pendingFrom === target
         ? `${CONTEXT_HANDOFF_MARKER_PREFIX} ${agentLabel(target)} profile restarted with visible history`

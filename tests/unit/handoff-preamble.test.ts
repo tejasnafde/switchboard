@@ -368,3 +368,30 @@ describe('isHandoffSource', () => {
     expect(isHandoffSource('nope')).toBe(false)
   })
 })
+
+describe('handoff to Antigravity', () => {
+  // agy runs a slash command found anywhere in its prompt, quoted history included.
+  const messages = [
+    { role: 'user' as const, content: 'run /review on src/a.ts, then /deslop' },
+    { role: 'assistant' as const, content: 'Done. Paths like /tmp/x and a/b stay, and so does //c.' },
+  ]
+
+  it('puts a word joiner after a slash that starts a command-like word, for Antigravity only', () => {
+    const agy = buildHandoffPreamble(messages, { target: 'antigravity' })!
+    expect(agy).toContain('run /\u2060review on src/a.ts, then /\u2060deslop')
+    expect(agy).toContain('Paths like /tmp/x and a/b stay, and so does //c.')
+    expect(buildHandoffPreamble(messages, { target: 'claude-code' })).toBe(buildHandoffPreamble(messages))
+    expect(buildHandoffPreamble(messages)).not.toContain('\u2060')
+    expect(stripHandoffPreamble(`${agy}\n\n/review now`)).toBe('/review now')
+  })
+
+  it('escapes the preamble of a planned turn handoff, never the message sent after it', () => {
+    const plan = planTurnHandoff({
+      messages,
+      pendingFrom: 'claude-code',
+      target: 'antigravity',
+      resumedNatively: false,
+    })
+    expect(plan.preamble).toContain('/\u2060review')
+  })
+})
