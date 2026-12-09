@@ -7,6 +7,9 @@
  * instead of showing the CLI's text as an error.
  */
 
+import { formatTokens } from '@shared/format'
+import { COMPACTING_STATUS_ID_PREFIX } from '@shared/system-markers'
+
 const PROMPT_TOO_LONG = /\bprompt is too long\b/i
 
 export const COMPACT_COMMAND = '/compact'
@@ -25,10 +28,29 @@ export const compactingNoticeId = (now: number) => `${COMPACTING_NOTICE_ID_PREFI
 export const isCompactingNotice = (messageId: string) => messageId.startsWith(COMPACTING_NOTICE_ID_PREFIX)
 
 /**
- * The "Compacting context window..." line shown while the CLI compacts. It is
- * Switchboard's text too (`sys_`), so it never counts as the agent's output.
+ * The one status row of a compaction, shown while the CLI compacts and then
+ * replaced in place with how it ended. It is Switchboard's text too (`sys_`),
+ * so it never counts as the agent's output.
  */
-export const compactingStatusId = (now: number) => `sys_compacting_${now}`
+export const compactingStatusId = (key: string | number) => `${COMPACTING_STATUS_ID_PREFIX}${key}`
+
+export interface CompactionState {
+  id: string
+  /** `compact_result` arrived, or the turn ended: later messages belong to a new compaction. */
+  done?: boolean
+  result?: 'success' | 'failed'
+  error?: string
+  preTokens?: number
+  postTokens?: number
+}
+
+export function compactionStatusText(c: CompactionState): string {
+  if (c.result === 'failed') return `Compaction failed: ${c.error || 'unknown reason'}`
+  if (c.result !== 'success') return 'Compacting context window...'
+  if (c.preTokens === undefined) return 'Context compacted'
+  const after = c.postTokens === undefined ? '' : ` → ${formatTokens(c.postTokens)}`
+  return `Context compacted (${formatTokens(c.preTokens)}${after} tokens)`
+}
 
 export const PROMPT_TOO_LONG_MESSAGE =
   "This conversation no longer fits the model's context window, and compacting it did not help. " +

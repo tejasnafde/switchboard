@@ -25,6 +25,7 @@ import { formatUndeliveredMarker } from '@shared/peer-links'
 import { clearProviderRetry, upsertProviderRetry } from './provider-retry'
 import { expireRequestCard } from './expired-request'
 import { isSecretCardId } from '@shared/agent-secret-request'
+import { COMPACTING_STATUS_ID_PREFIX, COMPACTION_MARKER_PREFIX } from '@shared/system-markers'
 
 const log = createRendererLogger('chat:panel')
 
@@ -104,6 +105,17 @@ export function reduceProviderEvent(event: RuntimeEvent, ctx: ProviderEventConte
       break
     }
     case 'content': {
+      // A compaction's status row is a quiet system row, updated in place, not an agent bubble.
+      if (event.messageId.startsWith(COMPACTING_STATUS_ID_PREFIX)) {
+        const content = `${COMPACTION_MARKER_PREFIX} ${event.text}`
+        const exists = useAgentStore
+          .getState()
+          .sessions.find((s) => s.id === tid)
+          ?.messages.some((m) => m.id === event.messageId)
+        if (exists) updateMessage(tid, event.messageId, { content })
+        else appendMessage(tid, { id: event.messageId, role: 'system', content, timestamp: Date.now() })
+        break
+      }
       // A subagent's text is a whole message that renders inside its agent's
       // row, so it skips the streaming buffer.
       if (event.parentToolCallId) {

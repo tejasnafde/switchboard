@@ -40,7 +40,7 @@ import { parseMergeBackMarker } from '@shared/merge-back'
 import { parseHubUpdateMarker } from '@shared/hub'
 import { MergeBackRow } from './MergeBackRow'
 import { HubUpdateRow } from '../hub/HubUpdateRow'
-import { SYSTEM_MARKER_PREFIX, systemRowView } from '@shared/system-markers'
+import { COMPACTION_MARKER_PREFIX, SYSTEM_MARKER_PREFIX, systemRowView } from '@shared/system-markers'
 import { SyntheticUserRow } from './SyntheticUserRow'
 import { splitSyntheticUserText } from '@shared/synthetic-message'
 import { isDigestOnly, stripDigest } from '@shared/agent-digest'
@@ -314,9 +314,11 @@ export const MessageBubble = memo(function MessageBubble({
             fontFamily: 'var(--font-sans)',
           }}
         >
-          <span aria-hidden style={{ fontSize: 10 }}>
-            ⇄
-          </span>
+          {!message.content.startsWith(COMPACTION_MARKER_PREFIX) && (
+            <span aria-hidden style={{ fontSize: 10 }}>
+              ⇄
+            </span>
+          )}
           {markerNotice?.kind === 'notice' ? (
             <span>
               {/* The pill draws its own glyph; a folded switch row's text starts with one too. */}
