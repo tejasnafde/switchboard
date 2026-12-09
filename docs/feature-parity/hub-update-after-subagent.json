@@ -1,0 +1,53 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "hub-update-after-subagent",
+  "summary": "A hub parent (flag hub_children) gets its children's reports as one update turn once its turn ends. A background subagent of the parent that kept working after the turn that started it ended used to make the parent look busy for good: the registry counted each of its tool calls as a new parent turn that no turn.completed settled, and the Claude adapter sent status running for it. The update then waited for the user's next message. A subagent's steps (parentToolCallId) now start no outstanding turn, send no running status outside a parent turn, and do not count as the parent answering an update turn. The scheduler also looks again when a queued message is taken back after its turn ended.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/provider-registry.ts",
+        "src/main/provider/adapters/claude-adapter.ts",
+        "tests/unit/hub-wake-turn-end.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The Expo app shows the update row and the turn the backend sends; when the backend sends the update turn is decided only in the desktop or headless backend, so the fix reaches it with no app change."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "Native Android shows the update row and the turn the backend sends; when the backend sends the update turn is decided only in the desktop or headless backend, so the fix reaches it with no app change."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/provider-registry.ts",
+        "src/main/mcp/AGENTS.md"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No stored data changes: the turn count and session status are in memory, and hub_wakes rows are written and read as before."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "CHANGELOG.md"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/hub-wake-turn-end.test.ts: reports made during a parent turn go out as one update when it ends and never during it; a report made between turn.completed and the idle status goes out at the idle; two turn-end looks send once and nothing is sent again after delivery; a background subagent's tool call and text after the turn leave the parent idle and do not confirm an update turn.",
+      "tests/unit/claude-adapter-subagent.test.ts: a subagent step sends status running only while the parent turn runs.",
+      "tests/unit/hub-wakes.test.ts: the scheduler's coalescing, quiet time, retries and holds are unchanged."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Not run in a packaged build with a real background subagent; the cause was confirmed from the app log and the stored messages of a real parent chat on 2026-12-01 (subagent tool rows while the parent was idle, then five turn ends with no update).",
+      "Deferred: a profile switch or a worktree relocation of a chat whose background subagent still runs is no longer refused as busy (it was refused only through the leaked turn count), so the restart ends that subagent. A busy check on NativeSubagents is a follow-up."
+    ]
+  }
+}

@@ -89,6 +89,26 @@ describe('Claude subagent messages', () => {
     expect(completed).toEqual({ type: 'tool.completed', threadId: 'thread-1', toolId: 'toolu_agent', output: 'done' })
   })
 
+  it('marks the chat running for a subagent step only while the parent turn runs', () => {
+    const { active, send } = session()
+    const statuses = () => active.onEvent.mock.calls.map((c) => c[0] as RuntimeEvent).filter((e) => e.type === 'status')
+    const step = (id: string) =>
+      send({
+        type: 'assistant',
+        uuid: id,
+        parent_tool_use_id: 'toolu_agent',
+        message: { content: [{ type: 'tool_use', id, name: 'Bash', input: {} }] },
+      })
+    step('toolu_after')
+    expect(statuses()).toEqual([])
+    Object.assign(active, { awaitingNextTurn: true })
+    step('toolu_next')
+    Object.assign(active, { awaitingNextTurn: false, turnStartedAt: 1 })
+    step('toolu_during')
+    const running = { type: 'status', threadId: 'thread-1', status: 'running' }
+    expect(statuses()).toEqual([running, running])
+  })
+
   it('keeps a subagent stream out of the parent message', () => {
     const { active, send, events } = session()
     active.partialMessageText.set('msg_parent', 'Hello')
