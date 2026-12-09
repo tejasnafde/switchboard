@@ -285,13 +285,15 @@ export function mapSessionUpdate(
       // already-emitted `tool.started` card.
       if (update.status === 'completed' || update.status === 'failed') {
         const output = stringifyOutput(update)
-        const writtenPaths = update.status === 'completed' ? acpEditPaths(update) : []
+        const isError = update.status === 'failed' || nonZeroExit(update.rawOutput)
+        const writtenPaths = isError ? [] : acpEditPaths(update)
         events.push({
           type: 'tool.completed',
           threadId,
           toolId: update.toolCallId,
           ...(output ? { output } : {}),
           ...(writtenPaths.length > 0 ? { writtenPaths } : {}),
+          ...(isError ? { isError } : {}),
         })
       }
       break
@@ -343,6 +345,14 @@ export function mapSessionUpdate(
 }
 
 /** Files an ACP edit tool call wrote: its locations, plus the path its input names. */
+/** A command that ran and exited non-zero: agy reports such a run_command as `completed`. */
+function nonZeroExit(rawOutput: unknown): boolean {
+  if (typeof rawOutput !== 'object' || rawOutput === null) return false
+  const { exit_code, exitCode } = rawOutput as { exit_code?: unknown; exitCode?: unknown }
+  const code = exit_code ?? exitCode
+  return typeof code === 'number' && code !== 0
+}
+
 function acpEditPaths(update: SessionUpdate & { sessionUpdate: 'tool_call_update' }): string[] {
   if (update.kind !== 'edit') return []
   const input = (typeof update.rawInput === 'object' && update.rawInput !== null ? update.rawInput : {}) as Record<

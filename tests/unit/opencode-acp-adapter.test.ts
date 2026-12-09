@@ -319,6 +319,21 @@ describe('mapSessionUpdate', () => {
     expect(done[0]).toMatchObject({ type: 'tool.completed', toolId: 't_001', output: 'ok' })
   })
 
+  it('marks a failed tool call, or a completed one with a non-zero exit code, as an error', () => {
+    const update = (status: string, rawOutput?: unknown) =>
+      mapSessionUpdate(
+        tid,
+        { sessionId: 's1', update: { sessionUpdate: 'tool_call_update', toolCallId: 't_2', status, rawOutput } } as any,
+        new Map(),
+      )[0]
+    expect(update('failed', 'boom')).toMatchObject({ type: 'tool.completed', isError: true })
+    expect(update('completed', { exit_code: 2 })).toMatchObject({ isError: true })
+    expect(update('completed', { exitCode: 1 })).toMatchObject({ isError: true })
+    expect(update('completed', { exit_code: 0 })).not.toHaveProperty('isError')
+    expect(update('completed', { exit_code: '1' })).not.toHaveProperty('isError')
+    expect(update('completed', 'ok')).not.toHaveProperty('isError')
+  })
+
   it('maps usage_update with cost → context_window with costUsd', () => {
     const events = mapSessionUpdate(
       tid,
