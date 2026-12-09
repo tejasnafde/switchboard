@@ -9,6 +9,10 @@ import { flushQueue, resetQueue, threadKey, useChatStore } from '../../apps/mobi
 import { isSwitchboardNotice, type RuntimeEvent } from '../../src/shared/provider-events'
 
 vi.mock('../../src/renderer/services/notifications', () => ({ notifyTurnCompleted: async () => {} }))
+// The phone store's debounced cache write fires after the test; keep it off the real AsyncStorage, which needs a window.
+vi.mock('@react-native-async-storage/async-storage', () => ({
+  default: { getItem: async () => null, setItem: async () => {}, removeItem: async () => {} },
+}))
 
 const T = 'thread-1'
 let seq = 0
