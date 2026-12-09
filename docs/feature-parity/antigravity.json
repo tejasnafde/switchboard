@@ -1,0 +1,78 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "antigravity-agent",
+  "summary": "Antigravity (Google's agy CLI) is a generic ACP agent: agy acp with the user's own ~/.gemini sign-in. Its env drops inherited Google credentials and BROWSER and turns off CLI self-updates. The ACP adapter now names Switchboard in initialize (clientInfo) for every agent, offers agy file reads but not writes, authenticates only when an account sets a Gemini API key, reads agy's model and thinking level from its config options (the level shows in the composer's effort control), sends the agent guide through agy's _meta system prompt extension, resumes with session/resume, and names the sign-in step for agy's no-sign-in errors. For every ACP agent, a permission request whose toolCallId starts interaction_ is the agent's question and goes to the question card, and the policy answers a permission request alone only when it offers both an explicit allow and an explicit reject option. Settings > Accounts reads Antigravity limits with agy usage --json (agy 1.5.22 and later), at most once per account per 5 minutes.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/settings/add-agent-model.ts",
+        "src/shared/effort.ts",
+        "src/main/provider/adapters/acp/agents.ts",
+        "tests/unit/acp-launch-configs.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "staged",
+      "flag": "mobile_generic_acp_agents",
+      "followUpRelease": "mobile-v0.6.0, with the other generic ACP agents. What ships now: the shared GENERIC_ACP_AGENTS list names antigravity, so a phone shows and continues an Antigravity chat with its label, queues follow-ups, and answers its question cards and approvals through the existing cards; AGENTS in apps/mobile/src/lib/profiles.ts still leaves generic agents out of the new-chat list. The phone has no effort control for ACP variants.",
+      "evidence": [
+        "src/shared/acp-agents.ts",
+        "apps/mobile/src/lib/profiles.ts"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "staged",
+      "flag": "native_generic_acp_agents",
+      "followUpRelease": "Native Android 0.6.0, with the other generic ACP agents. What ships in the next APK: ProviderKind.Antigravity and its AcpAgents label, so an Antigravity chat reattaches to its own agent and queues follow-ups. An older APK shows such a chat but refuses to reattach it (Cannot reattach unknown provider).",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/remote/RemoteModels.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/newsession/NewSessionScreen.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/domain/thread/TurnDeliveryPolicyTest.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/acp-agents.ts",
+        "src/main/provider/adapters/acp/acp-adapter.ts",
+        "src/main/provider/adapters/acp/acp-catalog.ts",
+        "src/main/provider/adapters/acp/connection.ts",
+        "src/main/provider/adapters/acp/launch-config.ts",
+        "src/main/provider/usage/antigravity-usage.ts",
+        "src/main/provider/usage/index.ts",
+        "tests/unit/acp-generic-adapter.test.ts",
+        "tests/unit/antigravity-usage.test.ts",
+        "tests/unit/agent-types.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "The new agent type is a string in the existing agent_type and provider columns, like the other generic ACP agents; no table or stored format changes, and no default account row is seeded by this change."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "CHANGELOG.md"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/acp-generic-adapter.test.ts: interaction_ requests reach the question card in full access and in plan, the picked label selects its option, a typed answer cancels, a request with no reject option gets a card in full access, a plain request is still allowed in full access; Antigravity sends clientInfo and file reads only, authenticates only for a key and only when the method is listed, takes model and thinking level from config options, sends the guide in the _meta extension, resumes with session/resume, and names the sign-in step for 'No browser is available here'.",
+      "tests/unit/acp-launch-configs.test.ts: agy acp, the stripped env (case-insensitive), the overlay, AGY_CLI_DISABLE_AUTO_UPDATE=true.",
+      "tests/unit/antigravity-usage.test.ts: a recorded agy usage --json payload mapped to windows (epoch reset dropped), the 5-minute limit on runs, an old agy, signed out and another failure, against a fake agy shell script."
+    ],
+    "hardware": [
+      "macOS, agy 1.5.19 with a free Google account (2026-12-04), driven through the real adapter from a throwaway vitest file in an empty folder: initialize advertises session resume and load, _meta.antigravity.systemPrompt.append, and four auth methods; session/new works without authenticate; the model list is Gemini 4 Hydrogen with Low, Medium, High and Extra levels; one prompt got the reply 'pong'; a command in sandbox mode opened an approval card with allow_once and reject_once options and the deny reached agy; with no sign-in (empty HOME) the chat failed in 1 s with the sign-in hint.",
+      "agy usage --json fails on 1.5.19 (unexpected argument), so the usage reader ran only against the fake agy."
+    ],
+    "notExercised": [
+      "On agy 1.5.19, ask_question arrives as plain message text and ends the turn, so the interaction_ question card was not seen with a real agy.",
+      "The packaged app was not run; the high-risk checks on an installed build with existing user data are listed in the pull request.",
+      "Whether agy also reads the Switchboard MCP server's instructions (the guide twice) was not checked.",
+      "Phones were not run against a backend with an Antigravity chat."
+    ]
+  }
+}

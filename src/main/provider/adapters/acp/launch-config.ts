@@ -4,7 +4,9 @@
  * differ on the wire. Everything else (prompts, permissions, tool calls,
  * plans, usage, skills, resume) is plain Agent Client Protocol.
  */
+import { PROTOCOL_VERSION, type InitializeRequest } from '@agentclientprotocol/sdk'
 import type { GenericAcpAgent } from '@shared/acp-agents'
+import { appVersion } from '../../../runtime'
 import type { ProviderSession, RuntimeMode } from '../../types'
 import type { AcpModelInfo } from './session-config'
 
@@ -87,6 +89,15 @@ export interface AcpLaunchConfig {
     runtimeMode: RuntimeMode
     switchboardMcp: boolean
   }): Promise<AcpSessionPrep>
+  /** The file requests `initialize` offers; both when unset. */
+  readonly clientFs?: { readTextFile: boolean; writeTextFile: boolean }
+  /**
+   * The auth method to `authenticate` with before the first session, sent only
+   * when `initialize` lists it. Unset or undefined: no `authenticate`.
+   */
+  authMethodId?(env: Record<string, string>): string | undefined
+  /** Read models from the `category: model` config option even when the agent also sends `models`. */
+  readonly modelsFromConfig?: boolean
   /** Label for a catalog model in the picker. */
   modelLabel(model: AcpModelInfo): string
   /**
@@ -96,4 +107,19 @@ export interface AcpLaunchConfig {
   modelVariants?(meta: unknown): { modelId?: string; variant: string; availableVariants: string[] } | null
   /** Called once, after the first prompt of a session is dispatched. */
   onFirstPrompt?(input: { sessionId: string; message: string; session: ProviderSession }): Promise<void>
+}
+
+/**
+ * The `initialize` request: who we are, and which file requests we answer
+ * (none for a client that serves no files, such as a model probe).
+ */
+export function acpInitializeRequest(config: AcpLaunchConfig, servesFiles: boolean): InitializeRequest {
+  const fs = config.clientFs ?? { readTextFile: true, writeTextFile: true }
+  return {
+    protocolVersion: PROTOCOL_VERSION,
+    clientInfo: { name: 'switchboard', title: 'Switchboard', version: appVersion() },
+    clientCapabilities: {
+      fs: servesFiles ? fs : { readTextFile: false, writeTextFile: false },
+    },
+  }
 }

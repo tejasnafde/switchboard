@@ -41,6 +41,14 @@ interface FakeAgentState {
   lastChild: (EventEmitter & { kill: ReturnType<typeof vi.fn> }) | null
   /** Set: `prompt` fails with this JSON-RPC error. */
   promptError?: { code: number; message: string }
+  /** The `initialize` request, as the agent received it. */
+  initializeParams?: unknown
+  /** What `initialize` lists as auth methods. */
+  authMethods?: Array<{ id: string; name: string }>
+  /** Set: `session/new` fails with this JSON-RPC error. */
+  newSessionError?: { code: number; message: string }
+  /** Replaces the permission request a prompt sends. */
+  permissionRequest?: { toolCall: { toolCallId: string; title: string }; options: Array<Record<string, string>> }
 }
 
 const fake = vi.hoisted(() => ({
@@ -88,16 +96,22 @@ vi.mock('cross-spawn', () => ({
 function fakeAgent(state: FakeAgentState): AgentApp {
   return (
     agent()
-      .onRequest(methods.agent.initialize, () => {
+      .onRequest(methods.agent.initialize, ({ params }) => {
         state.calls.push('initialize')
+        state.initializeParams = params
         if (state.hangOnInitialize) return new Promise<never>(() => {})
-        return { protocolVersion: 1, agentCapabilities: state.agentCapabilities }
+        return { protocolVersion: 1, agentCapabilities: state.agentCapabilities, authMethods: state.authMethods }
+      })
+      .onRequest(methods.agent.authenticate, ({ params }) => {
+        state.calls.push(`authenticate:${params.methodId}`)
+        return {}
       })
       .onRequest(methods.agent.session.new, ({ params }) => {
         state.calls.push('newSession')
         state.mcpServers = params.mcpServers
         state.sessionRequests.push(params as NewSessionRequest & Record<string, unknown>)
         if (state.authRequired) throw RequestError.authRequired()
+        if (state.newSessionError) throw new RequestError(state.newSessionError.code, state.newSessionError.message)
         if (state.refuseSystemPrompt && params.systemPrompt) throw RequestError.invalidParams()
         return { sessionId: 'sess-1', ...state.newSession }
       })
@@ -113,7 +127,7 @@ function fakeAgent(state: FakeAgentState): AgentApp {
       })
       .onRequest(methods.agent.session.setConfigOption, ({ params }) => {
         state.calls.push(`config:${params.configId}=${String(params.value)}`)
-        return { configOptions: [] }
+        return { configOptions: state.newSession.configOptions ?? [] }
       })
       .onRequest(methods.agent.session.prompt, async ({ params, client }) => {
         state.calls.push('prompt')
@@ -131,11 +145,13 @@ function fakeAgent(state: FakeAgentState): AgentApp {
         })
         state.permission = await client.request(methods.client.session.requestPermission, {
           sessionId: params.sessionId,
-          toolCall: { toolCallId: 't1', title: 'write_file', kind: 'edit' },
-          options: [
-            { optionId: 'yes', name: 'Allow', kind: 'allow_once' },
-            { optionId: 'no', name: 'Reject', kind: 'reject_once' },
-          ],
+          ...((state.permissionRequest as never) ?? {
+            toolCall: { toolCallId: 't1', title: 'write_file', kind: 'edit' },
+            options: [
+              { optionId: 'yes', name: 'Allow', kind: 'allow_once' },
+              { optionId: 'no', name: 'Reject', kind: 'reject_once' },
+            ],
+          }),
         })
         return { stopReason: 'end_turn' }
       })
@@ -472,6 +488,225 @@ describe('generic ACP adapter over the protocol', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+/** agy's own question, as a permission request whose options are the answers. */
+const AGY_QUESTION = {
+  toolCall: { toolCallId: 'interaction_9960062f', title: 'Which result label should be used?' },
+  options: [
+    { optionId: '1', name: 'Verified', kind: 'allow_once' },
+    { optionId: '2', name: 'Needs review', kind: 'allow_once' },
+  ],
+}
+
+describe('questions sent as permission requests (every ACP agent)', () => {
+  it('shows an interaction_ request on the question card in full access, and answers the picked option', async () => {
+    fake.state!.permissionRequest = AGY_QUESTION
+    const events: RuntimeEvent[] = []
+    const adapter = await startGemini(events, { runtimeMode: 'full-access' })
+    await adapter.sendTurn('chat-1', 'hi')
+    await vi.waitFor(() => expect(events.some((e) => e.type === 'question.asked')).toBe(true))
+    const asked = events.find((e) => e.type === 'question.asked') as Extract<RuntimeEvent, { type: 'question.asked' }>
+    expect(asked.questions).toEqual([
+      expect.objectContaining({
+        question: 'Which result label should be used?',
+        options: [{ label: 'Verified' }, { label: 'Needs review' }],
+        multiSelect: false,
+      }),
+    ])
+    expect(fake.state!.permission).toBeNull()
+    expect(events.some((e) => e.type === 'request.opened')).toBe(false)
+    await adapter.answerQuestion('chat-1', asked.requestId, [['Needs review']])
+    await vi.waitFor(() => expect(events.some((e) => e.type === 'turn.completed')).toBe(true))
+    expect(fake.state!.permission).toEqual({ outcome: { outcome: 'selected', optionId: '2' } })
+  })
+
+  it('asks in plan mode too, and dismisses the question on a typed answer', async () => {
+    fake.state!.permissionRequest = AGY_QUESTION
+    const events: RuntimeEvent[] = []
+    const adapter = await startGemini(events, { runtimeMode: 'plan' })
+    await adapter.sendTurn('chat-1', 'hi')
+    await vi.waitFor(() => expect(events.some((e) => e.type === 'question.asked')).toBe(true))
+    const asked = events.find((e) => e.type === 'question.asked') as Extract<RuntimeEvent, { type: 'question.asked' }>
+    expect(events.some((e) => e.type === 'tool.denied')).toBe(false)
+    await adapter.answerQuestion('chat-1', asked.requestId, [['something else']])
+    await vi.waitFor(() => expect(fake.state!.permission).toEqual({ outcome: { outcome: 'cancelled' } }))
+  })
+
+  it('closes an open question on Stop by cancelling it', async () => {
+    fake.state!.permissionRequest = AGY_QUESTION
+    const events: RuntimeEvent[] = []
+    const adapter = await startGemini(events)
+    await adapter.sendTurn('chat-1', 'hi')
+    await vi.waitFor(() => expect(events.some((e) => e.type === 'question.asked')).toBe(true))
+    await adapter.interruptTurn('chat-1')
+    await vi.waitFor(() => expect(fake.state!.permission).toEqual({ outcome: { outcome: 'cancelled' } }))
+    expect(events).toContainEqual(expect.objectContaining({ type: 'request.expired', reason: 'Stopped.' }))
+  })
+
+  it('denies an answer-like request in plan mode by cancelling, never with an allow option', async () => {
+    fake.state!.permissionRequest = {
+      toolCall: { toolCallId: 'call-8', title: 'write_file' },
+      options: [
+        { optionId: 'once', name: 'Allow once', kind: 'allow_once' },
+        { optionId: 'always', name: 'Always', kind: 'allow_always' },
+      ],
+    }
+    const events: RuntimeEvent[] = []
+    await (await startGemini(events, { runtimeMode: 'plan' })).sendTurn('chat-1', 'hi')
+    await vi.waitFor(() => expect(fake.state!.permission).toEqual({ outcome: { outcome: 'cancelled' } }))
+  })
+
+  it('never answers alone a request that offers no reject option, even in full access', async () => {
+    fake.state!.permissionRequest = {
+      toolCall: { toolCallId: 'call-7', title: 'Pick one' },
+      options: [
+        { optionId: 'a', name: 'First', kind: 'allow_once' },
+        { optionId: 'b', name: 'Second', kind: 'allow_once' },
+      ],
+    }
+    const events: RuntimeEvent[] = []
+    await (await startGemini(events, { runtimeMode: 'full-access' })).sendTurn('chat-1', 'hi')
+    await vi.waitFor(() => expect(events.some((e) => e.type === 'request.opened')).toBe(true))
+    expect(fake.state!.permission).toBeNull()
+  })
+
+  it('still allows a plain permission request in full access', async () => {
+    const events: RuntimeEvent[] = []
+    await (await startGemini(events, { runtimeMode: 'full-access' })).sendTurn('chat-1', 'hi')
+    await vi.waitFor(() => expect(events.some((e) => e.type === 'turn.completed')).toBe(true))
+    expect(fake.state!.permission).toEqual({ outcome: { outcome: 'selected', optionId: 'yes' } })
+    expect(events.some((e) => e.type === 'request.opened')).toBe(false)
+  })
+})
+
+describe('Antigravity', () => {
+  /** What agy 1.5.19 answered on this Mac (2026-12-04), trimmed. */
+  const AGY_SESSION = {
+    models: {
+      currentModelId: 'gemini-4-hydrogen-high',
+      availableModels: [
+        { modelId: 'gemini-4-hydrogen-high', name: 'Gemini 4 Hydrogen (High)' },
+        { modelId: 'gemini-4-hydrogen-low', name: 'Gemini 4 Hydrogen (Low)' },
+      ],
+    },
+    modes: {
+      currentModeId: 'default',
+      availableModes: [
+        { id: 'default', name: 'Default' },
+        { id: 'accept-edits', name: 'Accept edits' },
+        { id: 'auto', name: 'Auto' },
+        { id: 'plan', name: 'Plan' },
+      ],
+    },
+    configOptions: [
+      {
+        id: 'model',
+        name: 'Model',
+        category: 'model',
+        type: 'select',
+        currentValue: 'gemini-4-hydrogen',
+        options: [{ value: 'gemini-4-hydrogen', name: 'Gemini 4 Hydrogen' }],
+      },
+      {
+        id: 'thought_level',
+        name: 'Thinking Level',
+        category: 'thought_level',
+        type: 'select',
+        currentValue: 'high',
+        options: [
+          { value: 'low', name: 'Low' },
+          { value: 'high', name: 'High' },
+          { value: 'xhigh', name: 'Extra' },
+        ],
+      },
+    ],
+  } as FakeAgentState['newSession']
+
+  async function startAgy(events: RuntimeEvent[], extra: Record<string, unknown> = {}) {
+    const { AcpAdapter } = await import('../../src/main/provider/adapters/acp/acp-adapter')
+    const { genericAcpLaunchConfig } = await import('../../src/main/provider/adapters/acp/agents')
+    const adapter = new AcpAdapter(genericAcpLaunchConfig('antigravity'))
+    await adapter.startSession(
+      { threadId: 'chat-1', provider: 'antigravity', cwd: '/tmp/project', runtimeMode: 'full-access', ...extra },
+      (event) => events.push(event),
+    )
+    return adapter
+  }
+
+  beforeEach(() => {
+    fake.state!.newSession = AGY_SESSION
+    fake.state!.authMethods = [
+      { id: 'oauth-personal', name: 'Log in with Google' },
+      { id: 'gemini-api-key', name: 'Gemini API key' },
+    ]
+    fake.state!.agentCapabilities = {
+      sessionCapabilities: { resume: {} },
+      _meta: { antigravity: { systemPrompt: { append: true } } },
+    }
+  })
+
+  it('names Switchboard, offers file reads only, and uses the stored Google sign-in as is', async () => {
+    await startAgy([])
+    expect(fake.state!.spawns).toEqual([{ bin: '/fake/bin/agy', args: ['acp'] }])
+    expect(fake.state!.initializeParams).toMatchObject({
+      clientInfo: { name: 'switchboard' },
+      clientCapabilities: { fs: { readTextFile: true, writeTextFile: false } },
+    })
+    expect(fake.state!.initializeParams).not.toHaveProperty('clientCapabilities.terminal', true)
+    expect(fake.state!.calls.slice(0, 2)).toEqual(['initialize', 'newSession'])
+  })
+
+  it('authenticates with the key method before the session when the account sets a key', async () => {
+    await startAgy([], { resolvedEnv: { GEMINI_API_KEY: 'k' } })
+    expect(fake.state!.calls.slice(0, 3)).toEqual(['initialize', 'authenticate:gemini-api-key', 'newSession'])
+  })
+
+  it('skips authenticate when the agent does not list the method', async () => {
+    fake.state!.authMethods = [{ id: 'oauth-personal', name: 'Log in with Google' }]
+    await startAgy([], { resolvedEnv: { GEMINI_API_KEY: 'k' } })
+    expect(fake.state!.calls.slice(0, 2)).toEqual(['initialize', 'newSession'])
+  })
+
+  it('takes the model and the thinking level from the config options', async () => {
+    const events: RuntimeEvent[] = []
+    const adapter = await startAgy(events)
+    await expect(adapter.listModels('chat-1')).resolves.toEqual([
+      expect.objectContaining({ id: 'gemini-4-hydrogen', label: 'Gemini 4 Hydrogen' }),
+    ])
+    expect(events).toContainEqual({
+      type: 'model.variants',
+      threadId: 'chat-1',
+      modelId: 'gemini-4-hydrogen',
+      availableVariants: ['low', 'high', 'xhigh'],
+      currentVariant: 'high',
+    })
+    await adapter.setModel('chat-1', 'gemini-4-hydrogen/xhigh')
+    expect(fake.state!.calls).toContain('config:model=gemini-4-hydrogen')
+    expect(fake.state!.calls).toContain('config:thought_level=xhigh')
+  })
+
+  it("sends the guide through agy's append extension", async () => {
+    const switchboardMcp = { command: '/node', args: ['bridge.cjs'], env: {}, instructions: 'GUIDE' }
+    await startAgy([], { switchboardMcp })
+    expect(fake.state!.sessionRequests[0]._meta).toEqual({ antigravity: { systemPrompt: { append: 'GUIDE' } } })
+    expect(fake.state!.sessionRequests[0]).not.toHaveProperty('systemPrompt')
+  })
+
+  it('resumes the chat with session/resume', async () => {
+    fake.resumeSegment = { provider_session_id: 'old-sess', provider_instance_id: null }
+    await startAgy([])
+    expect(fake.state!.calls).toContain('resume:old-sess')
+    expect(fake.state!.calls).not.toContain('newSession')
+  })
+
+  it('tells the user to sign in when agy has no stored sign-in', async () => {
+    fake.state!.newSessionError = {
+      code: -32603,
+      message: 'No browser is available here. Run agy acp --login in a terminal on this machine, then retry.',
+    }
+    await expect(startAgy([])).rejects.toThrow(/Run `agy` in a terminal and sign in, then try again\./)
   })
 })
 

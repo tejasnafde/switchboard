@@ -8,7 +8,7 @@
  * `src/main/provider/adapters/acp/agents.ts`.
  */
 
-export const GENERIC_ACP_AGENTS = ['gemini', 'vibe', 'cline', 'copilot', 'acp-command'] as const
+export const GENERIC_ACP_AGENTS = ['gemini', 'antigravity', 'vibe', 'cline', 'copilot', 'acp-command'] as const
 
 export type GenericAcpAgent = (typeof GENERIC_ACP_AGENTS)[number]
 
@@ -18,6 +18,7 @@ export function isGenericAcpAgent(value: unknown): value is GenericAcpAgent {
 
 export const GENERIC_ACP_AGENT_LABELS: Record<GenericAcpAgent, { label: string; short: string }> = {
   gemini: { label: 'Gemini CLI', short: 'Gemini' },
+  antigravity: { label: 'Antigravity', short: 'Antigravity' },
   vibe: { label: 'Mistral Vibe', short: 'Vibe' },
   cline: { label: 'Cline', short: 'Cline' },
   copilot: { label: 'GitHub Copilot', short: 'Copilot' },
@@ -39,6 +40,7 @@ export const BUILT_IN_ACP_AGENTS = GENERIC_ACP_AGENTS.filter(
 /** How to install each built-in generic agent's CLI. */
 export const GENERIC_ACP_AGENT_INSTALL: Record<(typeof BUILT_IN_ACP_AGENTS)[number], string> = {
   gemini: 'npm install -g @google/gemini-cli',
+  antigravity: 'brew install --cask antigravity-cli',
   vibe: 'uv tool install mistral-vibe',
   cline: 'npm install -g cline',
   copilot: 'npm install -g @github/copilot',

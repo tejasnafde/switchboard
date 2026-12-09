@@ -8,8 +8,10 @@
  *  - Codex: per model when `model/list` says (`supportedReasoningEfforts`),
  *    else Low / Medium / High; sent per turn.
  *  - OpenCode: the model's variants, which live in the model id
- *    (`provider/model/<variant>`), so a pick rewrites the model.
+ *    (`provider/model/<variant>`), so a pick rewrites the model. Any other
+ *    ACP agent that reports variants (Antigravity's thinking level) too.
  */
+import { speaksAcp } from './acp-agents'
 import { EFFORT_LEVELS, type ModelOption, type ReasoningEffort } from './models'
 import { claudeRowCovers, exactRow, type RowCovers } from './model-reconcile'
 import { isReasoningEffort } from './provider-option-memory'
@@ -98,7 +100,7 @@ export interface EffortControlInput {
 
 /** The control for this chat, or null when its model offers no levels. */
 export function effortControlFor(input: EffortControlInput): EffortControl | null {
-  if (input.agentType === 'opencode') {
+  if (speaksAcp(input.agentType)) {
     const available = input.variants?.available ?? []
     if (available.length === 0) return null
     return {
@@ -163,7 +165,7 @@ export function effortPick(
   value: string,
   opencode?: { model: string; available: readonly string[] },
 ): EffortPick | null {
-  if (agentType === 'opencode') {
+  if (speaksAcp(agentType)) {
     if (!opencode?.model) return null
     const { base } = splitModelVariant(opencode.model, opencode.available)
     return { kind: 'model', model: value ? `${base}/${value}` : base }

@@ -61,6 +61,7 @@ const AGENT_INITIALS: Record<AgentProvider, string> = {
   codex: 'CX',
   opencode: 'OC',
   gemini: 'GC',
+  antigravity: 'AG',
   vibe: 'MV',
   cline: 'CL',
   copilot: 'GH',
@@ -113,6 +114,8 @@ export function signInMethods(kind: AgentProvider): SignInMethod[] {
         { id: 'terminal', label: 'Google account', command: 'gemini' },
         { id: 'key', label: 'API key', envKey: 'GEMINI_API_KEY' },
       ]
+    case 'antigravity':
+      return [{ id: 'terminal', label: 'Google account', command: 'agy' }]
     case 'vibe':
       return [
         { id: 'key', label: 'API key', envKey: 'MISTRAL_API_KEY' },
@@ -271,6 +274,7 @@ export const AGENT_AVATAR_CLASS: Record<AgentProvider, string> = {
   codex: 'bg-[#3d7bff]',
   opencode: 'bg-[#6b7280]',
   gemini: 'bg-[#4f8df7]',
+  antigravity: 'bg-[#3c7bf5]',
   vibe: 'bg-[#ff7000]',
   cline: 'bg-[#7c5cff]',
   copilot: 'bg-[#8b949e]',

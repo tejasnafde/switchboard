@@ -61,7 +61,13 @@ import { decidePermission, denialMessage } from '../../policy'
 import { resolveResumeSegment } from '../../../db/database'
 import { acpSwitchboardMcpServer } from '../../../mcp/agent-registration'
 import { markAgentSpawnEnv } from '../../agent-spawn-env'
-import type { AcpExpectedCapability, AcpLaunchConfig, AcpProviderKind, AcpSessionPrep } from './launch-config'
+import {
+  acpInitializeRequest,
+  type AcpExpectedCapability,
+  type AcpLaunchConfig,
+  type AcpProviderKind,
+  type AcpSessionPrep,
+} from './launch-config'
 import { ACP_PROTOCOL_VERSION, AcpConnection, advertisesFork, type AcpClientHandlers } from './connection'
 import { acpFsProblem, sliceTextLines } from './fs-access'
 import {
@@ -96,11 +102,35 @@ export function acpSystemPrompt(
   return { mode: 'append', content: [{ type: 'text', text: guide }] }
 }
 
+/**
+ * The fields that carry the chat's guide on `session/new` and `session/resume`:
+ * the standard `systemPrompt` when advertised, else Antigravity's own append
+ * extension (`_meta.antigravity.systemPrompt.append`) when that is advertised.
+ */
+export function acpSystemPromptFields(
+  caps: AgentCapabilities | null | undefined,
+  guide: string | null | undefined,
+): { systemPrompt: SystemPrompt } | { _meta: Record<string, unknown> } | null {
+  const systemPrompt = acpSystemPrompt(caps, guide)
+  if (systemPrompt) return { systemPrompt }
+  const antigravity = (caps?._meta as { antigravity?: { systemPrompt?: { append?: unknown } } } | null | undefined)
+    ?.antigravity
+  if (!guide || antigravity?.systemPrompt?.append !== true) return null
+  return { _meta: { antigravity: { systemPrompt: { append: guide } } } }
+}
+
 /** JSON-RPC "invalid params", what an agent answers to a system prompt it cannot apply. */
 const ACP_INVALID_PARAMS = -32602
 
 /** ACP's JSON-RPC error code for "authentication required". */
 const ACP_AUTH_REQUIRED = -32000
+
+/** An agent error that means the user has to sign in first. */
+function needsSignIn(err: unknown): boolean {
+  if (!(err instanceof RequestError)) return false
+  // Antigravity with no stored sign-in and no display to open one on.
+  return err.code === ACP_AUTH_REQUIRED || /^No browser is available here/i.test(err.message)
+}
 
 /** Masked before the cut, so a truncated line never keeps part of a saved secret. */
 function truncate(raw: string): string {
@@ -131,6 +161,8 @@ interface PendingPermission {
   /** Maps decision → optionId for the agent. */
   allowOptionId: string | null
   rejectOptionId: string | null
+  /** Set for the agent's own question: its options are the answers. */
+  answers?: RequestPermissionRequest['options']
 }
 
 interface ActiveSession extends VisibleHistoryState {
@@ -396,11 +428,38 @@ export function pickPermissionOptions(options: RequestPermissionRequest['options
     options.find((o) => o.kind === 'allow_once')?.optionId ??
     options.find((o) => o.kind === 'allow_always')?.optionId ??
     null
-  let reject: string | null = options.find((o) => o.kind === 'reject_once')?.optionId ?? null
-  // Fall back to first/last when kinds aren't tagged as expected.
+  let reject: string | null =
+    options.find((o) => o.kind === 'reject_once')?.optionId ??
+    options.find((o) => o.kind === 'reject_always')?.optionId ??
+    null
+  // Fall back to first/last when kinds aren't tagged as expected. A deny never
+  // falls back to an allow option: with none to pick, it cancels.
   if (!allow && options.length > 0) allow = options[0].optionId
-  if (!reject && options.length > 1) reject = options[options.length - 1].optionId
+  const last = options.at(-1)
+  if (!reject && options.length > 1 && last && last.kind !== 'allow_once' && last.kind !== 'allow_always')
+    reject = last.optionId
   return { allow, reject }
+}
+
+/**
+ * True when the request is the agent asking the user a question, with the
+ * answers as options (Antigravity sends its questions this way, with a
+ * `toolCallId` starting `interaction_`).
+ */
+export function isAgentQuestion(req: RequestPermissionRequest): boolean {
+  return req.toolCall.toolCallId.startsWith('interaction_')
+}
+
+/**
+ * True when the options are a real allow and a real reject, so the policy
+ * may answer the request alone. Anything else (untagged options, or only
+ * allow options, which may be answers to a question) goes to the user.
+ */
+export function canAutoAnswer(options: RequestPermissionRequest['options']): boolean {
+  return (
+    options.some((o) => o.kind === 'allow_once' || o.kind === 'allow_always') &&
+    options.some((o) => o.kind === 'reject_once' || o.kind === 'reject_always')
+  )
 }
 
 /** Derive a stable tool name string from the agent's permission request. */
@@ -561,7 +620,11 @@ export class AcpAdapter implements ProviderAdapter {
       // Reject any pending permissions so the UI doesn't hang
       for (const [reqId, pending] of active.pendingPermissions) {
         pending.resolve({ outcome: { outcome: 'cancelled' } })
-        active.onEvent({ type: 'request.closed', threadId: opts.threadId, requestId: reqId, decision: 'deny' })
+        active.onEvent(
+          pending.answers
+            ? { type: 'request.expired', threadId: opts.threadId, requestId: reqId, reason: `${config.label} exited.` }
+            : { type: 'request.closed', threadId: opts.threadId, requestId: reqId, decision: 'deny' },
+        )
       }
       active.pendingPermissions.clear()
       this.dropQueuedOnExit(opts.threadId, active)
@@ -584,12 +647,7 @@ export class AcpAdapter implements ProviderAdapter {
     try {
       const { newSession, resumeId } = await withTimeout(
         (async () => {
-          const init = await connection.initialize({
-            protocolVersion: ACP_PROTOCOL_VERSION,
-            clientCapabilities: {
-              fs: { readTextFile: true, writeTextFile: true },
-            },
-          })
+          const init = await connection.initialize(acpInitializeRequest(config, true))
           log.info(
             `acp initialize: protocolVersion=${init.protocolVersion} agent=${init.agentInfo?.name ?? 'unknown'} ${init.agentInfo?.version ?? ''} systemPrompt=${init.agentCapabilities?.sessionCapabilities?.systemPrompt ? 'yes' : 'no'}`,
           )
@@ -600,10 +658,15 @@ export class AcpAdapter implements ProviderAdapter {
           const missing = missingCapabilities(init.agentCapabilities, config.expectedCapabilities)
           if (missing.length > 0)
             log.warn(`${this.provider} acp does not advertise expected capabilities: ${missing.join(', ')}`)
+          const authMethodId = config.authMethodId?.(active.prep.env)
+          if (authMethodId && init.authMethods?.some((method) => method.id === authMethodId)) {
+            await connection.authenticate({ methodId: authMethodId })
+            log.info(`acp authenticate: ${authMethodId}`)
+          }
 
           // The agent also loads the MCP servers in the user's own config.
           const mcpServers = opts.switchboardMcp ? [acpSwitchboardMcpServer(opts.switchboardMcp)] : []
-          const systemPrompt = acpSystemPrompt(init.agentCapabilities, opts.switchboardMcp?.instructions)
+          const systemPrompt = acpSystemPromptFields(init.agentCapabilities, opts.switchboardMcp?.instructions)
           // The session this chat last ran (or a native fork's), when the agent
           // can resume one; otherwise a new session, which starts without the
           // chat's earlier context.
@@ -620,7 +683,7 @@ export class AcpAdapter implements ProviderAdapter {
                 sessionId: resumeId,
                 cwd: opts.cwd,
                 mcpServers,
-                ...(systemPrompt ? { systemPrompt } : {}),
+                ...systemPrompt,
               })
               newSession = {
                 sessionId: resumeId,
@@ -656,9 +719,10 @@ export class AcpAdapter implements ProviderAdapter {
 
       // Capture the initial model catalog: `models` when the agent sends it,
       // else a model picker among its config options.
-      const configModels = newSession.models ? null : modelsFromConfigOptions(newSession.configOptions)
-      if (newSession.models) {
-        active.availableModels = newSession.models
+      const legacyModels = config.modelsFromConfig ? null : newSession.models
+      const configModels = legacyModels ? null : modelsFromConfigOptions(newSession.configOptions)
+      if (legacyModels) {
+        active.availableModels = legacyModels
       } else if (configModels) {
         active.availableModels = configModels.models
         active.modelConfigId = configModels.configId
@@ -690,10 +754,9 @@ export class AcpAdapter implements ProviderAdapter {
       log.error(`acp init/newSession failed: ${errorText(err)}`)
       active.session.status = 'error'
       const timedOut = err instanceof Error && ACP_HANDSHAKE_TIMEOUT_RE.test(err.message)
-      const needsSignIn = err instanceof RequestError && err.code === ACP_AUTH_REQUIRED
       const message = timedOut
         ? `${config.label} did not answer over ACP within ${ACP_HANDSHAKE_TIMEOUT_MS / 1000}s. Run it once in a terminal to finish any first-run or sign-in step, then try again.`
-        : `${config.label} ACP init failed: ${errorText(err)}${needsSignIn ? ` ${config.signInHint}` : ''}`
+        : `${config.label} ACP init failed: ${errorText(err)}${needsSignIn(err) ? ` ${config.signInHint}` : ''}`
       onEvent({ type: 'error', threadId: opts.threadId, message })
       onEvent({ type: 'status', threadId: opts.threadId, status: 'error' })
       // Tear down the child so the user can retry cleanly
@@ -719,11 +782,11 @@ export class AcpAdapter implements ProviderAdapter {
   private async newSessionWith(
     connection: AcpConnection,
     request: NewSessionRequest,
-    systemPrompt: SystemPrompt | null,
+    systemPrompt: ReturnType<typeof acpSystemPromptFields>,
   ): Promise<NewSessionResponse> {
     if (!systemPrompt) return connection.newSession(request)
     try {
-      return await connection.newSession({ ...request, systemPrompt })
+      return await connection.newSession({ ...request, ...systemPrompt })
     } catch (err) {
       if (!(err instanceof RequestError && err.code === ACP_INVALID_PARAMS)) throw err
       log.warn(`${this.provider} acp refused the system prompt, starting without it: ${errorText(err)}`)
@@ -971,6 +1034,13 @@ export class AcpAdapter implements ProviderAdapter {
     // Stop means stop: the queued messages wait for Resume or Cancel instead
     // of starting when the cancelled prompt ends.
     this.holdQueue(threadId, active, 'Stopped.')
+    // ACP: after a cancel the client answers the agent's open questions with `cancelled`.
+    for (const [requestId, pending] of active.pendingPermissions) {
+      if (!pending.answers) continue
+      active.pendingPermissions.delete(requestId)
+      pending.resolve({ outcome: { outcome: 'cancelled' } })
+      active.onEvent({ type: 'request.expired', threadId, requestId, reason: 'Stopped.' })
+    }
     try {
       await active.connection.cancel({ sessionId: active.sessionId })
       log.info(`acp cancel sent: ${threadId}`)
@@ -1228,6 +1298,50 @@ export class AcpAdapter implements ProviderAdapter {
     })
   }
 
+  /** Show the agent's question on the question card; the answer picks its option. */
+  private askQuestion(
+    threadId: string,
+    active: ActiveSession,
+    params: RequestPermissionRequest,
+    question: string,
+  ): Promise<RequestPermissionResponse> {
+    const requestId = `q_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
+    return new Promise<RequestPermissionResponse>((resolve) => {
+      active.pendingPermissions.set(requestId, {
+        resolve,
+        toolName: question,
+        allowOptionId: null,
+        rejectOptionId: null,
+        answers: params.options,
+      })
+      active.onEvent({
+        type: 'question.asked',
+        threadId,
+        requestId,
+        questions: [
+          {
+            id: params.toolCall.toolCallId,
+            header: this.config.label,
+            question,
+            options: params.options.map((o) => ({ label: o.name })),
+            multiSelect: false,
+          },
+        ],
+      })
+    })
+  }
+
+  async answerQuestion(threadId: string, requestId: string, answers: string[][]): Promise<void> {
+    const active = this.sessions.get(threadId)
+    const pending = active?.pendingPermissions.get(requestId)
+    if (!active || !pending?.answers) return
+    active.pendingPermissions.delete(requestId)
+    // A typed answer matches no option; the agent then hears the question was dismissed.
+    const optionId = pending.answers.find((o) => o.name === answers[0]?.[0])?.optionId
+    pending.resolve(optionId ? { outcome: { outcome: 'selected', optionId } } : { outcome: { outcome: 'cancelled' } })
+    active.onEvent({ type: 'question.answered', threadId, requestId, answers })
+  }
+
   /** What the agent can call back on us over the connection. */
   private makeClient(threadId: string): AcpClientHandlers {
     const adapter = this
@@ -1268,12 +1382,16 @@ export class AcpAdapter implements ProviderAdapter {
         }
 
         const toolName = toolNameFromPermission(params)
+        // The user answers the agent's questions in every mode, plan included.
+        if (isAgentQuestion(params)) return adapter.askQuestion(threadId, active, params, toolName)
         const { allow, reject } = pickPermissionOptions(params.options)
+        const autoAnswer = canAutoAnswer(params.options)
         // For our own MCP tools the server already enforces plan mode and
         // shows the card; the launch config decides which names are ours.
         if (
           active.switchboardMcp &&
           allow &&
+          autoAnswer &&
           active.prep.autoAllowSwitchboardTool(toolName, active.session.runtimeMode)
         ) {
           return { outcome: { outcome: 'selected', optionId: allow } }
@@ -1281,7 +1399,7 @@ export class AcpAdapter implements ProviderAdapter {
         const policy = decidePermission(active.session.runtimeMode, toolName)
 
         // Fast paths keep the user out of trivial decisions.
-        if (policy === 'allow' && allow) {
+        if (policy === 'allow' && allow && autoAnswer) {
           return { outcome: { outcome: 'selected', optionId: allow } }
         }
         if (policy === 'deny') {

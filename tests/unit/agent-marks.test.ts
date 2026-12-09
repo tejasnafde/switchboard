@@ -8,7 +8,8 @@ describe('agent marks', () => {
     const missing = AGENT_PROVIDERS.filter((agent) => !AGENT_MARKS[agent])
     // A local ACP command is whatever binary the user named: it has no mark.
     // Claude Code and Codex are named in text: their vendors publish no terms for third-party logo use.
-    expect(missing.sort()).toEqual(['claude-code', 'codex', ACP_COMMAND_AGENT].sort())
+    // Antigravity shows its initials until its mark is added with a notice.
+    expect(missing.sort()).toEqual(['antigravity', 'claude-code', 'codex', ACP_COMMAND_AGENT].sort())
   })
 
   it('draws every mark in a near-square box, so none looks smaller than its neighbours', () => {

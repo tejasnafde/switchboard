@@ -35,8 +35,17 @@ function draft(over: Partial<AddAgentDraft>): AddAgentDraft {
 }
 
 describe('Add agent model', () => {
-  it('lists the seven built-in agents, each with a way to sign in and to install', () => {
-    expect(ADD_AGENT_KINDS).toEqual(['claude-code', 'codex', 'opencode', 'gemini', 'vibe', 'cline', 'copilot'])
+  it('lists the eight built-in agents, each with a way to sign in and to install', () => {
+    expect(ADD_AGENT_KINDS).toEqual([
+      'claude-code',
+      'codex',
+      'opencode',
+      'gemini',
+      'antigravity',
+      'vibe',
+      'cline',
+      'copilot',
+    ])
     for (const kind of ADD_AGENT_KINDS) {
       expect(signInMethods(kind).length).toBeGreaterThan(0)
       expect(installCommand(kind)).toBeTruthy()

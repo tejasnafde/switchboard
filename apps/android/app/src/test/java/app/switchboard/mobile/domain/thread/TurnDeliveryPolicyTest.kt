@@ -44,7 +44,7 @@ class TurnDeliveryPolicyTest {
 
     @Test
     fun everyAcpAgentQueuesAndIsNamedInTheReason() {
-        for (agent in listOf("opencode", "gemini", "vibe", "cline", "copilot")) {
+        for (agent in listOf("opencode", "gemini", "antigravity", "vibe", "cline", "copilot")) {
             assertFalse(agent, TurnDeliveryPolicy.canSteer(agent))
         }
         assertTrue(TurnDeliveryPolicy.canSteer("claude-code"))
