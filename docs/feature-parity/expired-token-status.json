@@ -2,15 +2,15 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "expired-token-status",
-  "summary": "A Claude provider instance whose access token expired but still has a refresh token is reported as signed in, not logged out, by one shared rule; the Usage panel asks the Claude CLI to refresh it (no model call first, one minimal turn on explicit Refresh now) instead of failing with 401, and Switchboard still never refreshes a token itself.",
+  "summary": "A Claude provider instance whose access token expired but still has a refresh token is reported as signed in, not logged out: Settings Test reads the CLI's own loggedIn answer, and usage comes from the Agent SDK, whose CLI refreshes its own token. Switchboard never reads or refreshes a token itself.",
   "surfaces": {
     "desktop": {
       "status": "implemented",
       "evidence": [
         "src/renderer/components/settings/AccountsPanel.tsx",
         "src/main/provider/usage/claude-usage.ts",
-        "src/main/provider/usage/claude-cli-refresh.ts",
-        "tests/unit/expired-token-status.test.ts"
+        "src/main/provider/adapters/claude-adapter.ts",
+        "tests/unit/provider-auth-format.test.ts"
       ]
     },
     "reactNativeIos": {
@@ -24,10 +24,9 @@
     "sharedBackendApi": {
       "status": "implemented",
       "evidence": [
-        "src/shared/provider-auth-state.ts",
         "src/shared/provider-usage.ts",
         "src/shared/provider-auth-format.ts",
-        "tests/unit/expired-token-status.test.ts"
+        "tests/unit/provider-auth-format.test.ts"
       ]
     },
     "storageDataMigration": {
@@ -41,7 +40,8 @@
   },
   "verification": {
     "automated": [
-      "tests/unit/expired-token-status.test.ts pins the shared rule (expired plus refresh token is refresh-pending, no refresh token or no credential or CLI loggedIn false is logged out) and the usage path: refresh without a turn then read, the signed-in 'appears after the next chat' state when that did not refresh, one CLI turn on Refresh now, no CLI call for a live token, and a 401 with a refresh token treated as pending.",
+      "tests/unit/provider-auth-format.test.ts: `claude auth status` with loggedIn true reads as signed in, loggedIn false as logged out with the login command.",
+      "tests/unit/claude-usage-parse.test.ts: usage is read through the SDK and no source reads the Claude login.",
       "npm run typecheck and npm test pass."
     ],
     "hardware": [

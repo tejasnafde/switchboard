@@ -16,6 +16,7 @@ const SOURCE_LABEL: Record<SlashCommand['source'], string> = {
   vibe: 'MISTRAL VIBE',
   cline: 'CLINE',
   copilot: 'GITHUB COPILOT',
+  antigravity: 'ANTIGRAVITY',
   'acp-command': 'LOCAL COMMAND',
 }
 

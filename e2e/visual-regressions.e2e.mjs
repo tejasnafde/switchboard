@@ -1525,7 +1525,7 @@ async function captureChatWaitScreens(win, theme) {
     await picker.getByRole('radio', { name: 'Default', exact: true }).click()
     await panel.getByRole('status').filter({ hasText: 'Switching to Default...' }).waitFor({ state: 'visible' })
     await release('Synthetic profile switch failure')
-    await panel.getByRole('alert').filter({ hasText: 'Could not switch profile:' }).waitFor({ state: 'visible' })
+    await panel.getByRole('alert').filter({ hasText: 'Could not switch to Default:' }).waitFor({ state: 'visible' })
     await snapScreen(win, 'chat-switch-error', theme, panel)
   } finally {
     await release()

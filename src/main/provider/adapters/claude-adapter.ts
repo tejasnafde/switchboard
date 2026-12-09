@@ -454,6 +454,8 @@ export function findClaudeBin(): string | undefined {
 
 /** Whether chats run the user's own Claude Code, the SDK's bundled binary, or nothing. */
 export function claudeCliSource(): ClaudeCliSource {
+  // The demo runs no Claude CLI; pin the answer so screenshots do not depend on the machine.
+  if (process.env.SB_DEMO_ADAPTER === '1') return 'installed'
   const bin = findClaudeBin()
   if (!bin) return 'missing'
   return bin === findSdkClaudeBin() ? 'bundled' : 'installed'

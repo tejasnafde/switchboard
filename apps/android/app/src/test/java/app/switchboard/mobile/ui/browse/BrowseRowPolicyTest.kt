@@ -42,11 +42,13 @@ class BrowseRowPolicyTest {
             "running",
             BrowseRowPolicy.conversationSupportingLabel(conversation(agentType = "opencode", status = "running")),
         )
-        assertEquals("saved", BrowseRowPolicy.conversationSupportingLabel(conversation(agentType = "codex")))
+        assertEquals("saved", BrowseRowPolicy.conversationSupportingLabel(conversation(agentType = "gemini")))
     }
 
     @Test
     fun conversationSupportingLabelNamesAnAgentThatHasNoMark() {
+        assertEquals("Claude · saved", BrowseRowPolicy.conversationSupportingLabel(conversation(agentType = "claude")))
+        assertEquals("Codex · saved", BrowseRowPolicy.conversationSupportingLabel(conversation(agentType = "codex")))
         assertEquals(
             "Cursor · saved",
             BrowseRowPolicy.conversationSupportingLabel(conversation(originSource = "cursor")),
@@ -64,9 +66,9 @@ class BrowseRowPolicyTest {
     @Test
     fun aCursorImportKeepsItsNameAndDrawsNoMark() {
         // A Cursor import is stored as claude-code: its mark would name the wrong product.
-        val cursor = conversation(originSource = "cursor")
+        val cursor = conversation(agentType = "claude", originSource = "cursor")
         assertNull(BrowseRowPolicy.conversationMarkAgent(cursor))
-        assertEquals("claude", BrowseRowPolicy.conversationMarkAgent(conversation()))
+        assertEquals("claude", BrowseRowPolicy.conversationMarkAgent(conversation(agentType = "claude")))
     }
 
     @Test
@@ -106,7 +108,7 @@ class BrowseRowPolicyTest {
     )
 
     private fun conversation(
-        agentType: String = "claude",
+        agentType: String = "opencode",
         originSource: String? = null,
         unread: Int = 0,
         status: String? = null,

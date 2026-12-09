@@ -128,7 +128,8 @@ describe('parseAntigravityUsage', () => {
   })
 })
 
-describe('fetchAntigravityUsage', () => {
+// The fake agy is a POSIX shell script, which Windows cannot execute.
+describe.skipIf(process.platform === 'win32')('fetchAntigravityUsage', () => {
   it('runs `agy usage --json` and reads it at most once per 5 minutes', async () => {
     const log = join(dir, 'calls')
     const bin = fakeAgy('agy-ok', `echo "$@" >> '${log}'\ncat <<'EOF'\n${JSON.stringify(PAYLOAD)}\nEOF`)

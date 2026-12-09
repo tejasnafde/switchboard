@@ -2,21 +2,19 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "claude-usage-keychain-prompts",
-  "summary": "The Claude usage probe no longer asks for the macOS login password over and over. Keychain reads are shared by service name across instances and callers (45s window, concurrent reads joined), an item that holds no claudeAiOauth payload is read once per process instead of once per account candidate per load, and only the Accounts page (once per visit) or the Usage refresh reads usage: opening Settings on another page prewarms the account list only.",
+  "summary": "The Claude usage probe never asks for the macOS login password. Since 2026-12-03 Switchboard reads no Claude login at all: usage comes from the Agent SDK's usage request on a prompt-less probe, so no Keychain item is read and no prompt can appear. Only the Accounts page (once per visit) or the Usage refresh reads usage: opening Settings on another page prewarms the account list only.",
   "surfaces": {
     "desktop": {
       "status": "implemented",
       "evidence": [
-        "src/main/provider/usage/keychain-read-cache.ts",
-        "src/main/provider/usage/claude-keychain.ts",
         "src/main/provider/usage/claude-usage.ts",
         "src/main/provider/usage/index.ts",
+        "src/main/provider/usage/cache.ts",
         "src/renderer/components/SettingsPage.tsx",
         "src/renderer/components/settings/AccountsPanel.tsx",
         "src/renderer/stores/provider-instance-store.ts",
-        "tests/unit/claude-keychain-read-sharing.test.ts",
+        "tests/unit/claude-usage-parse.test.ts",
         "tests/unit/provider-instance-store-usage.test.ts",
-        "tests/unit/expired-token-status.test.ts",
         "tests/unit/usage-probe-strength.test.ts"
       ]
     },
@@ -47,9 +45,8 @@
   },
   "verification": {
     "automated": [
-      "tests/unit/claude-keychain-read-sharing.test.ts drives the credential reader with a fake security runner: one Accounts load reads each service once, two instances resolving to one service read it once, an item without a payload is read once (not again under the next account, not after a day), a fresh read or an edit of its instance reads it again, a timed-out read is not kept, a fresh read waits for one in flight instead of running beside it, and nothing spawns at import.",
+      "tests/unit/claude-usage-parse.test.ts fails when a source under src/ names the Claude Keychain item or the usage endpoint, so no code path can read the login.",
       "tests/unit/provider-instance-store-usage.test.ts: the list refresh Settings runs on open makes no usage call; an Accounts visit reads each account once, however often it syncs.",
-      "tests/unit/expired-token-status.test.ts: the re-read after a CLI token refresh is fresh.",
       "tests/unit/usage-probe-strength.test.ts: a forced or refresh-with-turn request that arrives while a weaker probe is in flight waits for it and then runs its own (never two probes at once), and a weaker or equal request joins a stronger probe in flight. A probe in flight when its instance is edited (or all are invalidated) is not cached and not handed to a request made after the edit, which waits for it and then probes again.",
       "npm run typecheck and npm test pass."
     ],

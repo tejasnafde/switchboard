@@ -41,8 +41,15 @@ describe('analytics notice gate', () => {
   })
 
   it('sends once the notice was dismissed with analytics left on', () => {
+    // Analytics have no Linux platform, so pin one that sends.
+    const platform = Object.getOwnPropertyDescriptor(process, 'platform')!
+    Object.defineProperty(process, 'platform', { value: 'darwin' })
     setSetting(ANALYTICS_NOTICE_SEEN_SETTING, 'true')
-    trackAppLaunched()
+    try {
+      trackAppLaunched()
+    } finally {
+      Object.defineProperty(process, 'platform', platform)
+    }
     expect(fetchMock).toHaveBeenCalledTimes(1)
     const [, init] = fetchMock.mock.calls[0] as unknown as [string, RequestInit]
     const body = JSON.parse(String(init.body))
