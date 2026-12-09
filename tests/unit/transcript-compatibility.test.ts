@@ -110,6 +110,95 @@ describe('compareJsonlTranscripts', () => {
   })
 })
 
+describe('compareJsonlTranscripts on large and partly invalid files', () => {
+  const record = (n: number) => JSON.stringify({ type: 'user', n, pad: 'x'.repeat(200) }) + '\n'
+  const records = (from: number, to: number) => Array.from({ length: to - from }, (_, i) => record(from + i)).join('')
+
+  it('finds the first different record past the first read chunk', async () => {
+    // About 1.1 MiB before the difference, so it lies in the second chunk.
+    const shared = records(0, 5000)
+    const paths = await fixture(shared + record(1) + record(2), shared + record(3))
+
+    await expect(compareJsonlTranscripts(paths.sourcePath, paths.targetPath)).resolves.toMatchObject({
+      kind: 'divergent',
+      firstDifferentRecord: 5000,
+    })
+  })
+
+  it('classifies a large strict prefix and counts records', async () => {
+    const paths = await fixture(records(0, 9000), records(0, 6000))
+
+    await expect(compareJsonlTranscripts(paths.sourcePath, paths.targetPath)).resolves.toMatchObject({
+      kind: 'target-prefix',
+      source: { recordCount: 9000 },
+      target: { recordCount: 6000 },
+    })
+  })
+
+  it('reads a file whose size is an exact multiple of the read chunk', async () => {
+    const line = (fill: string) => JSON.stringify({ t: fill.repeat(1024 * 1024 - 9) }) + '\n'
+    const one = line('a')
+    expect(Buffer.byteLength(one)).toBe(1024 * 1024)
+    const paths = await fixture(one + line('b'), one)
+
+    await expect(compareJsonlTranscripts(paths.sourcePath, paths.targetPath)).resolves.toMatchObject({
+      kind: 'target-prefix',
+      source: { recordCount: 2 },
+      target: { recordCount: 1 },
+    })
+  })
+
+  it('parses a record that spans several read chunks', async () => {
+    const big = JSON.stringify({ t: 'x'.repeat(3 * 1024 * 1024) }) + '\n'
+    const paths = await fixture(records(0, 1) + big + 'not-json\n', records(0, 1))
+
+    await expect(compareJsonlTranscripts(paths.sourcePath, paths.targetPath)).resolves.toMatchObject({
+      kind: 'unreadable',
+      side: 'source',
+      reason: expect.stringMatching(/record 3/i),
+    })
+  })
+
+  it('treats an empty target as a prefix of any source', async () => {
+    const paths = await fixture(records(0, 2), '')
+
+    await expect(compareJsonlTranscripts(paths.sourcePath, paths.targetPath)).resolves.toMatchObject({
+      kind: 'target-prefix',
+      target: { recordCount: 0 },
+    })
+  })
+
+  it('treats CRLF line ends as different bytes, so it never overwrites such a target', async () => {
+    const paths = await fixture(records(0, 2), records(0, 1).replace('\n', '\r\n'))
+
+    await expect(compareJsonlTranscripts(paths.sourcePath, paths.targetPath)).resolves.toMatchObject({
+      kind: 'divergent',
+      firstDifferentRecord: 0,
+    })
+  })
+
+  it('names the target when the bad record is past the end of the source', async () => {
+    const paths = await fixture(records(0, 2), records(0, 2) + 'not-json\n')
+
+    await expect(compareJsonlTranscripts(paths.sourcePath, paths.targetPath)).resolves.toMatchObject({
+      kind: 'unreadable',
+      side: 'target',
+      reason: expect.stringMatching(/record 3/i),
+    })
+  })
+
+  it('names the source when the bad record is in the part both files share', async () => {
+    const bad = records(0, 1) + 'not-json\n'
+    const paths = await fixture(bad, bad + records(1, 2))
+
+    await expect(compareJsonlTranscripts(paths.sourcePath, paths.targetPath)).resolves.toMatchObject({
+      kind: 'unreadable',
+      side: 'source',
+      reason: expect.stringMatching(/record 2/i),
+    })
+  })
+})
+
 describe('synchronizeCompatibleTranscript', () => {
   const first = '{"type":"user","text":"one"}\n'
   const second = '{"type":"assistant","text":"two"}\n'
@@ -249,9 +338,8 @@ describe('validated transcript evidence cache', () => {
     }
   })
 
-  it('parses again when the file changes while a cache hit is being hashed', async () => {
+  it('reports a file that changes during the read instead of using what it read', async () => {
     const paths = await fixture('{"text":"one"}\n', '{"text":"one"}\n')
-    await compareJsonlTranscripts(paths.sourcePath, paths.targetPath)
     const real = await stat(paths.targetPath)
     const moved = { ...real, mtimeMs: real.mtimeMs + 1 }
     const realOpen = vi.mocked(open).getMockImplementation()!
@@ -263,15 +351,27 @@ describe('validated transcript evidence cache', () => {
       }
       return handle
     })
-    const parse = vi.spyOn(JSON, 'parse')
     try {
       await expect(compareJsonlTranscripts(paths.sourcePath, paths.targetPath)).resolves.toMatchObject({
-        kind: 'equal',
+        kind: 'unreadable',
+        side: 'target',
+        reason: expect.stringMatching(/changed while/i),
       })
+    } finally {
+      vi.mocked(open).mockImplementation(realOpen)
+    }
+  })
+
+  it('parses new content again even at the same size', async () => {
+    const paths = await fixture('{"text":"one"}\n', '{"text":"one"}\n')
+    await compareJsonlTranscripts(paths.sourcePath, paths.targetPath)
+    await writeFile(paths.sourcePath, '{"text":"two"}\n')
+    const parse = vi.spyOn(JSON, 'parse')
+    try {
+      await compareJsonlTranscripts(paths.sourcePath, paths.targetPath)
       expect(parse).toHaveBeenCalled()
     } finally {
       parse.mockRestore()
-      vi.mocked(open).mockImplementation(realOpen)
     }
   })
 

@@ -2,7 +2,6 @@ import { perfSpan } from '../perf'
 import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, open, rename, rm, type FileHandle } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
-import { StringDecoder } from 'node:string_decoder'
 import { cloneFile } from '../files/clone-file'
 import { createMainLogger } from '../logger'
 
@@ -60,112 +59,182 @@ export interface TranscriptSyncOptions {
   beforeReplace?: () => void | Promise<void>
 }
 
-type ReadResult = { ok: true; snapshot: TranscriptSnapshot; records: string[] } | { ok: false; reason: string }
+const CHUNK_BYTES = 1 << 20
+const NEWLINE = 0x0a
+const CHANGED_WHILE_READ = 'Transcript changed while it was being read'
 
-interface ValidatedEvidence {
-  state: { size: number; mtimeMs: number; ctimeMs: number; ino: number; dev: number }
-  result: Extract<ReadResult, { ok: true }>
+type FileState = { size: number; mtimeMs: number; ctimeMs: number; ino: bigint | number; dev: bigint | number }
+
+interface ScannedFile {
+  handle: FileHandle
+  before: FileState
+  hash: ReturnType<typeof createHash>
+  newlines: number
+  lastByte: number | null
 }
 
-// Retain record digests, not large tool results or image bodies.
-const evidenceCache = new Map<string, ValidatedEvidence>()
-const MAX_EVIDENCE_RECORDS = 100_000
-let evidenceRecords = 0
+/** A record that failed JSON.parse: its 1-based number and its byte offset. */
+type InvalidRecord = { recordNumber: number; offset: number }
 
-function cacheEvidence(path: string, entry: ValidatedEvidence): void {
-  const previous = evidenceCache.get(path)
-  evidenceRecords -= previous?.result.records.length ?? 0
-  evidenceCache.delete(path)
-  evidenceCache.set(path, entry)
-  evidenceRecords += entry.result.records.length
-  while (evidenceCache.size > 24 || evidenceRecords > MAX_EVIDENCE_RECORDS) {
-    const oldest = evidenceCache.entries().next().value
-    if (!oldest) break
-    evidenceRecords -= oldest[1].result.records.length
-    evidenceCache.delete(oldest[0])
+// JSON validity verdicts keyed by whole-file sha256. The digest comes from the
+// bytes of the read that uses the verdict, so a hit proves the same content,
+// never only the same metadata. One switch reads a source several times; this
+// parses it once.
+const validityCache = new Map<string, InvalidRecord | null>()
+const MAX_VALIDITY_ENTRIES = 64
+
+function cacheValidity(digest: string, verdict: InvalidRecord | null): void {
+  validityCache.delete(digest)
+  validityCache.set(digest, verdict)
+  if (validityCache.size > MAX_VALIDITY_ENTRIES) {
+    const oldest = validityCache.keys().next().value
+    if (oldest !== undefined) validityCache.delete(oldest)
   }
 }
 
-const CHANGED_WHILE_READ = 'Transcript changed while it was being read'
-
-async function readJsonl(path: string): Promise<ReadResult> {
-  let handle
+async function openForRead(path: string): Promise<{ ok: true; handle: FileHandle } | { ok: false; reason: string }> {
   try {
-    handle = await open(path, 'r')
+    return { ok: true, handle: await open(path, 'r') }
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code !== 'ENOENT') log.warn('transcript open failed', { error })
     return { ok: false, reason: fsError(error) }
   }
+}
 
+async function startScan(handle: FileHandle): Promise<ScannedFile> {
+  return { handle, before: await handle.stat(), hash: createHash('sha256'), newlines: 0, lastByte: null }
+}
+
+function countNewlines(chunk: Buffer, end: number): number {
+  let count = 0
+  for (let at = chunk.indexOf(NEWLINE); at !== -1 && at < end; at = chunk.indexOf(NEWLINE, at + 1)) count++
+  return count
+}
+
+async function readChunk(file: ScannedFile, buffer: Buffer, position: number): Promise<Buffer> {
+  const { bytesRead } = await file.handle.read(buffer, 0, buffer.length, position)
+  const chunk = buffer.subarray(0, bytesRead)
+  if (bytesRead > 0) {
+    file.hash.update(chunk)
+    file.lastByte = chunk[bytesRead - 1]
+    file.newlines += countNewlines(chunk, bytesRead)
+  }
+  return chunk
+}
+
+/**
+ * Reads both files once, side by side: hashes each and finds the first byte
+ * where they differ. Byte equality up to a record boundary is what comparing
+ * per-record digests proved, without parsing or hashing each record.
+ */
+async function scanPair(
+  source: ScannedFile,
+  target: ScannedFile | null,
+): Promise<{ firstDifferentOffset: number | null; recordsBeforeDifference: number }> {
+  const sourceBuffer = Buffer.allocUnsafe(CHUNK_BYTES)
+  const targetBuffer = Buffer.allocUnsafe(CHUNK_BYTES)
+  let firstDifferentOffset: number | null = null
+  let recordsBeforeDifference = 0
+  let sourceDone = false
+  let targetDone = target === null
+  for (let position = 0; !sourceDone || !targetDone; position += CHUNK_BYTES) {
+    const sourceNewlinesBefore = source.newlines
+    const [sourceChunk, targetChunk]: (Buffer | null)[] = await Promise.all([
+      sourceDone ? null : readChunk(source, sourceBuffer, position),
+      targetDone || !target ? null : readChunk(target, targetBuffer, position),
+    ])
+    if (sourceChunk && targetChunk && firstDifferentOffset === null) {
+      const shared = Math.min(sourceChunk.length, targetChunk.length)
+      if (sourceChunk.compare(targetChunk, 0, shared, 0, shared) !== 0) {
+        let index = 0
+        while (sourceChunk[index] === targetChunk[index]) index++
+        firstDifferentOffset = position + index
+        recordsBeforeDifference = sourceNewlinesBefore + countNewlines(sourceChunk, index)
+      }
+    }
+    sourceDone ||= !sourceChunk || sourceChunk.length < CHUNK_BYTES
+    targetDone ||= !targetChunk || targetChunk.length < CHUNK_BYTES
+  }
+  return { firstDifferentOffset, recordsBeforeDifference }
+}
+
+/**
+ * Parses every record once per distinct content. It hashes the bytes it
+ * parses, so a write between the scan and this read shows as another digest.
+ */
+async function findInvalidRecord(
+  file: ScannedFile,
+  digest: string,
+): Promise<{ changed: true } | { changed: false; invalid: InvalidRecord | null }> {
+  if (validityCache.has(digest)) {
+    const invalid = validityCache.get(digest) ?? null
+    cacheValidity(digest, invalid)
+    return { changed: false, invalid }
+  }
+  const hash = createHash('sha256')
+  const buffer = Buffer.allocUnsafe(CHUNK_BYTES)
+  // Pieces of a record that spans chunks, joined once its newline arrives.
+  const pending: Buffer[] = []
+  let recordOffset = 0
+  let recordNumber = 0
+  let invalid: InvalidRecord | null = null
+  for (let position = 0; ;) {
+    const { bytesRead } = await file.handle.read(buffer, 0, buffer.length, position)
+    if (bytesRead === 0) break
+    const chunk = buffer.subarray(0, bytesRead)
+    hash.update(chunk)
+    const chunkOffset = position
+    position += bytesRead
+    if (invalid) continue
+    let start = 0
+    for (let end = chunk.indexOf(NEWLINE); end !== -1; end = chunk.indexOf(NEWLINE, start)) {
+      recordNumber++
+      const line =
+        pending.length > 0 ? Buffer.concat([...pending, chunk.subarray(start, end)]) : chunk.subarray(start, end)
+      pending.length = 0
+      const stop = line.length > 0 && line[line.length - 1] === 0x0d ? line.length - 1 : line.length
+      try {
+        JSON.parse(line.toString('utf8', 0, stop))
+      } catch (error) {
+        log.warn('invalid transcript record', {
+          recordNumber,
+          error: error instanceof Error ? error.name : 'unknown',
+        })
+        invalid = { recordNumber, offset: recordOffset }
+        break
+      }
+      start = end + 1
+      recordOffset = chunkOffset + start
+    }
+    if (!invalid && start < chunk.length) pending.push(Buffer.from(chunk.subarray(start)))
+  }
+  if (hash.digest('hex') !== digest) return { changed: true }
+  cacheValidity(digest, invalid)
+  return { changed: false, invalid }
+}
+
+function snapshotOf(path: string, file: ScannedFile, state: FileState, digest: string): TranscriptSnapshot {
+  return {
+    path,
+    size: state.size,
+    mtimeMs: state.mtimeMs,
+    ino: Number(state.ino),
+    dev: Number(state.dev),
+    digest,
+    recordCount: file.newlines,
+  }
+}
+
+/** Digest of one file read once, or null when it is missing, unreadable or changed during the read. */
+async function digestOf(path: string): Promise<string | null> {
+  const opened = await openForRead(path)
+  if (!opened.ok) return null
   try {
-    let before = await handle.stat()
-    const cached = evidenceCache.get(path)
-    // Metadata alone never proves the bytes are the same, so a hit re-hashes
-    // the file. That still skips the per-record parse, which is most of the cost.
-    if (cached && sameFileState(cached.state, before) && (await fileDigest(handle)) === cached.result.snapshot.digest) {
-      // A read stream is not a snapshot: a write during the hash shows up here.
-      const after = await handle.stat()
-      if (sameFileState(before, after)) {
-        evidenceCache.delete(path)
-        evidenceCache.set(path, cached)
-        return cached.result
-      }
-      before = after
-    }
-    const hash = createHash('sha256')
-    const decoder = new StringDecoder('utf8')
-    const records: string[] = []
-    let carry = ''
-
-    for await (const chunk of handle.createReadStream({ autoClose: false, start: 0 })) {
-      const bytes = chunk as Buffer
-      hash.update(bytes)
-      carry += decoder.write(bytes)
-      let newline = carry.indexOf('\n')
-      while (newline !== -1) {
-        const raw = carry.slice(0, newline)
-        carry = carry.slice(newline + 1)
-        const record = raw.endsWith('\r') ? raw.slice(0, -1) : raw
-        const recordNumber = records.length + 1
-        try {
-          JSON.parse(record)
-        } catch (error) {
-          log.warn('invalid transcript record', {
-            recordNumber,
-            error: error instanceof Error ? error.name : 'unknown',
-          })
-          return { ok: false, reason: `Invalid JSON at record ${recordNumber}` }
-        }
-        records.push(createHash('sha256').update(record).digest('hex'))
-        newline = carry.indexOf('\n')
-      }
-    }
-    carry += decoder.end()
-    if (carry.length > 0) {
-      return { ok: false, reason: 'Incomplete trailing record' }
-    }
-
-    const after = await handle.stat()
-    if (!sameFileState(before, after)) {
-      return { ok: false, reason: CHANGED_WHILE_READ }
-    }
-    const result: Extract<ReadResult, { ok: true }> = {
-      ok: true,
-      snapshot: {
-        path,
-        size: after.size,
-        mtimeMs: after.mtimeMs,
-        ino: Number(after.ino),
-        dev: Number(after.dev),
-        digest: hash.digest('hex'),
-        recordCount: records.length,
-      },
-      records,
-    }
-    cacheEvidence(path, { state: before, result })
-    return result
+    const file = await startScan(opened.handle)
+    await scanPair(file, null)
+    return sameFileState(file.before, await opened.handle.stat()) ? file.hash.digest('hex') : null
   } finally {
-    await handle.close()
+    await opened.handle.close()
   }
 }
 
@@ -184,43 +253,77 @@ export async function compareJsonlTranscripts(
 }
 
 async function compareTranscripts(sourcePath: string, targetPath: string): Promise<TranscriptCompatibility> {
-  const source = await readJsonl(sourcePath)
-  if (!source.ok) {
-    return { kind: 'unreadable', side: 'source', reason: source.reason, source: null, target: null }
+  const sourceOpen = await openForRead(sourcePath)
+  if (!sourceOpen.ok) {
+    return { kind: 'unreadable', side: 'source', reason: sourceOpen.reason, source: null, target: null }
   }
-
-  const target = await readJsonl(targetPath)
-  if (!target.ok) {
-    if (target.reason === 'ENOENT') {
-      return { kind: 'target-missing', source: source.snapshot, target: null }
-    }
-    return {
+  const targetOpen = await openForRead(targetPath)
+  try {
+    const source = await startScan(sourceOpen.handle)
+    const target = targetOpen.ok ? await startScan(targetOpen.handle) : null
+    const { firstDifferentOffset, recordsBeforeDifference } = await scanPair(source, target)
+    const sourceDigest = source.hash.digest('hex')
+    const targetDigest = target?.hash.digest('hex') ?? ''
+    const unreadable = (side: 'source' | 'target', reason: string): TranscriptCompatibility => ({
       kind: 'unreadable',
-      side: 'target',
-      reason: target.reason,
-      source: source.snapshot,
+      side,
+      reason,
+      source: side === 'target' ? snapshotOf(sourcePath, source, source.before, sourceDigest) : null,
       target: null,
+    })
+    if (source.lastByte !== null && source.lastByte !== NEWLINE) {
+      return unreadable('source', 'Incomplete trailing record')
     }
-  }
+    if (target && target.lastByte !== null && target.lastByte !== NEWLINE) {
+      return unreadable('target', 'Incomplete trailing record')
+    }
 
-  const shared = Math.min(source.records.length, target.records.length)
-  for (let index = 0; index < shared; index++) {
-    if (source.records[index] !== target.records[index]) {
+    const sourceSize = source.before.size
+    // When one file is a byte prefix of the other, parsing the longer one
+    // covers both; a bad record inside the shared part is still the source's.
+    const parseTarget = target !== null && firstDifferentOffset === null && target.before.size > sourceSize
+    const verdict =
+      parseTarget && target
+        ? await findInvalidRecord(target, targetDigest)
+        : await findInvalidRecord(source, sourceDigest)
+
+    const sourceAfter = await sourceOpen.handle.stat()
+    const targetAfter = targetOpen.ok ? await targetOpen.handle.stat() : null
+    if (!sameFileState(source.before, sourceAfter)) return unreadable('source', CHANGED_WHILE_READ)
+    if (target && targetAfter && !sameFileState(target.before, targetAfter)) {
+      return unreadable('target', CHANGED_WHILE_READ)
+    }
+    if (verdict.changed) return unreadable(parseTarget ? 'target' : 'source', CHANGED_WHILE_READ)
+    if (verdict.invalid) {
+      const side = parseTarget && verdict.invalid.offset >= sourceSize ? 'target' : 'source'
+      return unreadable(side, `Invalid JSON at record ${verdict.invalid.recordNumber}`)
+    }
+
+    const sourceSnapshot = snapshotOf(sourcePath, source, sourceAfter, sourceDigest)
+    if (!target || !targetAfter) {
+      const reason = targetOpen.ok ? 'unknown' : targetOpen.reason
+      if (reason === 'ENOENT') return { kind: 'target-missing', source: sourceSnapshot, target: null }
+      return { kind: 'unreadable', side: 'target', reason, source: sourceSnapshot, target: null }
+    }
+    const targetSnapshot = snapshotOf(targetPath, target, targetAfter, targetDigest)
+    if (firstDifferentOffset !== null) {
       return {
         kind: 'divergent',
-        source: source.snapshot,
-        target: target.snapshot,
-        firstDifferentRecord: index,
+        source: sourceSnapshot,
+        target: targetSnapshot,
+        firstDifferentRecord: recordsBeforeDifference,
       }
     }
+    if (target.before.size === sourceSize) return { kind: 'equal', source: sourceSnapshot, target: targetSnapshot }
+    return {
+      kind: target.before.size < sourceSize ? 'target-prefix' : 'source-prefix',
+      source: sourceSnapshot,
+      target: targetSnapshot,
+    }
+  } finally {
+    await sourceOpen.handle.close()
+    if (targetOpen.ok) await targetOpen.handle.close()
   }
-  if (source.records.length === target.records.length) {
-    return { kind: 'equal', source: source.snapshot, target: target.snapshot }
-  }
-  if (target.records.length < source.records.length) {
-    return { kind: 'target-prefix', source: source.snapshot, target: target.snapshot }
-  }
-  return { kind: 'source-prefix', source: source.snapshot, target: target.snapshot }
 }
 
 // The source CLI is stopped just before a profile switch, but it keeps
@@ -314,8 +417,9 @@ async function synchronizeOnce(
       } finally {
         copySpan.end()
       }
-      const copied = await compareJsonlTranscripts(sourcePath, temporaryPath)
-      if (copied.kind !== 'equal') {
+      // The clone must hold the bytes that were checked. Hashing the clone
+      // proves that without reading the source again.
+      if ((await digestOf(temporaryPath)) !== confirmed.source?.digest) {
         return {
           [SOURCE_CHANGED]: true,
           ok: false,
@@ -339,8 +443,7 @@ async function synchronizeOnce(
       }
 
       await rename(temporaryPath, targetPath)
-      const installed = await compareJsonlTranscripts(sourcePath, targetPath)
-      if (installed.kind !== 'equal') {
+      if ((await digestOf(targetPath)) !== confirmed.source?.digest) {
         return conflict(sourcePath, targetPath, 'installed transcript did not match its source')
       }
       return {
@@ -383,16 +486,7 @@ function conflict(sourcePath: string, targetPath: string, detail: string): Trans
   }
 }
 
-async function fileDigest(handle: FileHandle): Promise<string> {
-  const hash = createHash('sha256')
-  for await (const chunk of handle.createReadStream({ autoClose: false, start: 0 })) hash.update(chunk as Buffer)
-  return hash.digest('hex')
-}
-
-function sameFileState(
-  before: { size: number; mtimeMs: number; ctimeMs: number; ino: bigint | number; dev: bigint | number },
-  after: { size: number; mtimeMs: number; ctimeMs: number; ino: bigint | number; dev: bigint | number },
-): boolean {
+function sameFileState(before: FileState, after: FileState): boolean {
   return (
     before.size === after.size &&
     before.mtimeMs === after.mtimeMs &&
