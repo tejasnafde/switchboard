@@ -80,7 +80,9 @@ vi.mock('../../src/main/db/database', () => ({
       : [],
   lastHubWakes: () => hubFlag.lastWakes,
   getHubChild: (id: string) =>
-    id === 'child1' ? { childId: 'child1', parentId: 'parent1', title: 'Usage export', phase: 'open' } : null,
+    id === 'child1'
+      ? { childId: 'child1', parentId: 'parent1', title: 'Usage export', phase: 'open', grantedMode: 'sandbox' }
+      : null,
   listPendingHubWakes: () => [],
   listParentsWithPendingHubWakes: () => [],
   insertHubWake: (w: Record<string, unknown>) => hubFlag.wakes.push(w),
@@ -98,7 +100,7 @@ import type { ProviderAdapter, ProviderSession, SessionStartOpts } from '../../s
 import type { RuntimeEvent } from '../../src/shared/provider-events'
 import type { SwitchboardMcpServer } from '../../src/main/mcp/switchboard-mcp-server'
 import type { McpTool } from '../../src/main/mcp/mcp-session'
-import { CHILD_READ_ONLY_CODE, EMPTY_HUB_VIEW, type HubChatView } from '../../src/shared/hub'
+import { EMPTY_HUB_VIEW, HUB_OWNER_MESSAGED_CHILD_NOTE, type HubChatView } from '../../src/shared/hub'
 import type { RemoteHubClients } from '../../src/main/hub/remote-hub-clients'
 
 class FakeHost implements BackendHost {
@@ -183,17 +185,62 @@ afterEach(() => {
 })
 
 describe('child chats in the registry', () => {
-  it('refuses a user turn to an open child on both turn channels', async () => {
+  it('takes the owner\u2019s turn to an open child, and its next update says so', async () => {
+    const adapter = new Adapter()
+    const host = new FakeHost()
+    const mcp = fakeMcp()
+    new ProviderRegistry(host, new Map([['claude', adapter]]), undefined, undefined, mcp.server).registerIpcHandlers()
+    await host.invoke(ProviderChannels.START_SESSION, { threadId: 'child1', provider: 'claude', cwd: tmpdir() })
+    await host.invoke(ProviderChannels.SEND_TURN, 'child1', 'Yes, delete it.')
+    expect(adapter.calls.some((c) => c.startsWith('send:') && c.includes('Yes, delete it.'))).toBe(true)
+
+    adapter.onEvent({
+      type: 'tool.started',
+      threadId: 'child1',
+      toolId: 'toolu_7',
+      toolName: 'mcp__switchboard__report_to_hub',
+      input: {},
+    })
+    const report = mcp.opened.get('child1')!.tools.find((t) => t.name === 'report_to_hub')!
+    hubFlag.wakes.length = 0
+    await report.call({ status: 'done', summary: 'Deleted.' })
+    await report.call({ status: 'done', summary: 'Again.' })
+    expect(hubFlag.wakes.map((w) => w.summary)).toEqual([`${HUB_OWNER_MESSAGED_CHILD_NOTE} Deleted.`, 'Again.'])
+  })
+
+  it('never lets a client widen an open child past its grant', async () => {
+    const adapter = new Adapter()
+    const modes: string[] = []
+    adapter.setRuntimeMode = async (_t: string, mode: string) => {
+      modes.push(mode)
+    }
+    const host = new FakeHost()
+    new ProviderRegistry(
+      host,
+      new Map([['claude', adapter]]),
+      undefined,
+      undefined,
+      fakeMcp().server,
+    ).registerIpcHandlers()
+    await host.invoke(ProviderChannels.START_SESSION, { threadId: 'child1', provider: 'claude', cwd: tmpdir() })
+    await host.invoke(ProviderChannels.START_SESSION, { threadId: 'other', provider: 'claude', cwd: tmpdir() })
+    await host.invoke(ProviderChannels.SET_RUNTIME_MODE, 'child1', 'full-access')
+    await host.invoke(ProviderChannels.SET_RUNTIME_MODE, 'child1', 'plan')
+    await host.invoke(ProviderChannels.SET_RUNTIME_MODE, 'other', 'full-access')
+    expect(modes).toEqual(['sandbox', 'plan', 'full-access'])
+  })
+
+  it('still refuses a /send-to from the user to an open child', async () => {
     const { host } = setup()
     await host.invoke(ProviderChannels.START_SESSION, { threadId: 'child1', provider: 'claude', cwd: tmpdir() })
-    const result = await host.invoke<Record<string, unknown>>(ProviderChannels.SUBMIT_USER_TURN, {
-      version: 1,
-      threadId: 'child1',
-      origin: 'o1',
-      providerText: 'hi',
-    })
-    expect(result).toMatchObject({ status: 'rejected', code: CHILD_READ_ONLY_CODE })
-    await expect(host.invoke(ProviderChannels.SEND_TURN, 'child1', 'hi')).rejects.toThrow('Message the hub')
+    await host.invoke(ProviderChannels.START_SESSION, { threadId: 'other', provider: 'claude', cwd: tmpdir() })
+    await expect(
+      host.invoke(ProviderChannels.DELIVER_PEER_MESSAGE, {
+        fromThreadId: 'other',
+        targetThreadId: 'child1',
+        text: 'hi',
+      }),
+    ).rejects.toThrow('Message the hub')
   })
 
   it('gives the parent tools and the hub paragraph to a chat that is not a child, and none to a child', async () => {

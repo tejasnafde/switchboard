@@ -287,7 +287,6 @@ import { readChild } from '../hub/hub-read'
 import { ChildTaskNotes, HubIdleReaper, NativeSubagents, type HubReaperHost } from '../hub/hub-stop'
 import { HubCardAlerts } from '../hub/hub-card-alerts'
 import {
-  CHILD_READ_ONLY_CODE,
   CHILD_READ_ONLY_TEXT,
   childState,
   hubCardAlert,
@@ -5094,13 +5093,40 @@ export class ProviderRegistry implements PeerToolHost {
    * A turn a client sent. Any sender line it carries is dropped and the
    * backend's own goes to the provider in its place.
    */
-  private submitClientUserTurn(input: UserTurnSubmissionV1): Promise<UserTurnSubmissionResult> {
-    if (typeof input?.threadId === 'string' && this.hubStarter.isOpenChild(input.threadId))
-      return Promise.resolve({ ...rejectedAtomicTurn(CHILD_READ_ONLY_TEXT), code: CHILD_READ_ONLY_CODE })
+  private async submitClientUserTurn(input: UserTurnSubmissionV1): Promise<UserTurnSubmissionResult> {
+    if (typeof input?.threadId === 'string' && input.runtimeMode)
+      input = { ...input, runtimeMode: this.capChildMode(input.threadId, input.runtimeMode) }
+    const result = await this.submitClientTurnText(input)
+    if (result.status === 'accepted' && !result.duplicate) this.noteOwnerTurnToChild(input.threadId)
+    return result
+  }
+
+  private submitClientTurnText(input: UserTurnSubmissionV1): Promise<UserTurnSubmissionResult> {
     if (typeof input?.providerText !== 'string') return this.submitAtomicUserTurn(input, null, true)
     const providerText = stripSenderLine(input.providerText)
     const turn = providerText === input.providerText ? input : { ...input, providerText }
     return this.submitAtomicUserTurn(turn, senderLineForTurn(providerText, this.threadCwd(input.threadId)), true)
+  }
+
+  /** An open child never runs above the mode its hub granted, whatever a client asks. */
+  private capChildMode(threadId: string, mode: RuntimeMode): RuntimeMode {
+    const childId = resolveRootThreadId(threadId)
+    const child = this.hubStarter.isOpenChild(childId) ? getHubChild(childId) : null
+    return child ? grantedMode(mode, child.grantedMode) : mode
+  }
+
+  /**
+   * The owner typed in an open child's own chat (a client turn, never an
+   * agent's: MCP sends go through `deliverPeerMessage` and the bridge through
+   * `submitManagedUserTurn`). It is a task of the child, so its end still
+   * wakes the parent, and that next update says the owner spoke to it.
+   */
+  private noteOwnerTurnToChild(threadId: string): void {
+    const childId = resolveRootThreadId(threadId)
+    if (!this.hubStarter.isOpenChild(childId)) return
+    this.hubNotes.task(childId)
+    this.hubWakes.noteOwnerMessage(childId)
+    log.info('owner turn to open child', { childId })
   }
 
   private threadCwd(threadId: string): string | undefined {
@@ -6273,7 +6299,6 @@ export class ProviderRegistry implements PeerToolHost {
         origin?: string,
       ): Promise<TurnAcceptanceResult | undefined> => {
         if (typeof message === 'string') message = stripSenderLine(message)
-        if (this.hubStarter.isOpenChild(threadId)) throw new TurnNotAcceptedError(CHILD_READ_ONLY_TEXT)
         if (origin) {
           const result = await this.submitClientUserTurn({
             version: 1,
@@ -6286,6 +6311,7 @@ export class ProviderRegistry implements PeerToolHost {
           })
           return legacyAcceptanceResult(result)
         }
+        if (runtimeMode) runtimeMode = this.capChildMode(threadId, runtimeMode)
         if (this.switchingSessions.has(threadId)) {
           // "queue full" intentionally classifies this as retryable in the
           // durable mobile outbox. The reservation has not crossed the provider
@@ -6371,6 +6397,7 @@ export class ProviderRegistry implements PeerToolHost {
           // that wire shape installable, but never route origin-bearing clients
           // through this compatibility writer.
           await dispatch()
+          this.noteOwnerTurnToChild(threadId)
           const messageId = `turn_${Date.now()}_${++this.savedMessageSeq}`
           try {
             saveMessageIfAbsent(
@@ -6428,6 +6455,7 @@ export class ProviderRegistry implements PeerToolHost {
 
     this.host.handle(ProviderChannels.SET_RUNTIME_MODE, async (threadId: string, mode: RuntimeMode) => {
       if (!isRuntimeMode(mode)) throw new Error(`Unknown runtime mode: ${String(mode)}`)
+      mode = this.capChildMode(threadId, mode)
       // Saved even with no live session, so the chat starts in it next time.
       await this.sessionAdapters.get(threadId)?.setRuntimeMode(threadId, mode)
       this.announceRuntimeMode(threadId, mode)

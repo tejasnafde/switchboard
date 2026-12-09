@@ -25,6 +25,7 @@ import {
   HUB_WAKE_MAX_ATTEMPTS,
   HUB_WAKE_NO_START_MS,
   HUB_WAKE_QUIET_MS,
+  HUB_OWNER_MESSAGED_CHILD_NOTE,
   formatHubUpdateMarker,
   hubUpdateTurn,
   wakeBatchDecision,
@@ -151,6 +152,8 @@ export class HubWakeScheduler {
   private readonly sends = new Map<string, number[]>()
   /** Wake turns being sent, by the thread they went to. */
   private readonly byThread = new Map<string, string>()
+  /** Children the owner typed to in their own chat since their last wake. In memory. */
+  private readonly ownerSpoke = new Set<string>()
 
   constructor(
     private readonly host: HubWakeHost,
@@ -189,6 +192,8 @@ export class HubWakeScheduler {
     },
     inTransaction?: () => void,
   ): void {
+    if (!w.machineId && this.ownerSpoke.delete(w.childId))
+      w = { ...w, summary: `${HUB_OWNER_MESSAGED_CHILD_NOTE} ${w.summary}` }
     const insert = () => insertHubWake({ id: newHubRowId('hw'), ...w })
     const where = inTransaction
       ? getDb().transaction(() => {
@@ -201,6 +206,11 @@ export class HubWakeScheduler {
       return
     }
     this.poke(w.parentId)
+  }
+
+  /** The owner typed in this child's own chat: its next wake says so. */
+  noteOwnerMessage(childId: string): void {
+    this.ownerSpoke.add(childId)
   }
 
   /** Looks at a parent again: a new wake, its turn ended, its session started. Any id of its thread. */

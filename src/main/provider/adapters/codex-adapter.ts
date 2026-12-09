@@ -31,6 +31,7 @@ import { readCodexPermissionRequest } from '@shared/codex-permission-request'
 import { parseCodexTodoItems, parseCodexTodoMarkdown } from './codex-todo'
 import { markAgentSpawnEnv } from '../agent-spawn-env'
 import { applyEnvOverlay } from '../env-overlay'
+import { codexCliPathRepairArgs } from './codex-cli-path'
 import { createExecutableCache, executableIdentity, preferManagedExecutable, withManagedPath } from '../managed-bin'
 import { crossLaunch, lookupOnPath } from '../platform-exec'
 import { commitCatalog, reconcileSelectedModel, shouldRefreshCatalog, type CatalogCache } from '../model-catalog'
@@ -750,6 +751,7 @@ export class CodexAdapter implements ProviderAdapter {
       'app-server',
       ...(opts.switchboardMcp ? codexSwitchboardMcpArgs(opts.switchboardMcp) : []),
       ...codexSecretsDirArgs(opts.resolvedEnv?.[SECRETS_DIR_ENV]),
+      ...codexCliPathRepairArgs(codexEnv.CODEX_HOME, executable.path),
     ]
     const child = spawn(
       ...crossLaunch(executable.path, appServerArgs, {

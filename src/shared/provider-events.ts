@@ -137,7 +137,7 @@ export type UserTurnSubmissionResult =
       retryable: boolean
       reason: string
       blockingOrigin?: string
-      /** `child_read_only`: the chat is an open child; message its parent instead. */
+      /** A machine-readable reason, when the backend has one. */
       code?: string
     }
   | {

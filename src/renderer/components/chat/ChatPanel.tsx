@@ -1400,95 +1400,79 @@ export function ChatPanel({
         />
       )}
 
-      {/* An open child is read-only: the banner takes the input's place. */}
-      {hub.self && hub.parent ? (
-        <>
-          {statusBand && <div className="border-t border-[var(--border)]">{statusBand}</div>}
-          {(status === 'running' || status === 'thinking') && (
-            // The banner has its own Stop; this row says the child is working and for how long.
-            <div className="flex shrink-0 px-[16px] py-[6px] text-[11px]">
-              <ComposerWorkingIndicator sessionId={sessionId ?? null} activity="working" />
-            </div>
-          )}
-          <ChildBanner
-            parent={hub.parent}
-            child={hub.self}
-            onStop={status === 'running' || status === 'thinking' ? () => void interruptTurn() : undefined}
-          />
-        </>
-      ) : (
-        <ChatInput
-          sessionId={sessionId}
-          statusBand={statusBand}
-          onSend={handleSend}
-          disabled={!hasSession || status === 'exited'}
-          placeholder={
-            wait?.pending
-              ? `${wait.label} You can keep typing.`
-              : status === 'exited'
-                ? 'Agent has exited. Start a new session.'
-                : approvalHoldsTurn
-                  ? 'Send a message to decline and redirect'
-                  : !hasSession
-                    ? (emptyPlaceholder ?? 'Click "+ New Chat" or select a session to start...')
-                    : status === 'running' || status === 'thinking'
-                      ? runningPlaceholder(activeSession?.type, followUpDefault)
-                      : 'Message the agent...'
-          }
-          agentType={agentType}
-          onAgentTypeChange={handleAgentTypeChange}
-          instanceId={instanceId}
-          onInstanceChange={handleInstanceChange}
-          canChangeAgent={
-            // Allow switching agent unless a turn is actively running. We
-            // tear down the old provider session on switch so the next send
-            // cleanly spins up a fresh one under the new provider.
-            !hasSession || (status !== 'running' && status !== 'thinking')
-          }
-          runtimeMode={runtimeMode}
-          onRuntimeModeChange={handleRuntimeModeChange}
-          model={model}
-          resolvedModel={resolvedModel}
-          onModelChange={handleModelChange}
-          reasoningEffort={reasoningEffort}
-          onReasoningEffortChange={handleReasoningEffortChange}
-          contextUsage={contextUsage}
-          isRunning={status === 'running' || status === 'thinking'}
-          onInterrupt={interruptTurn}
-          activity={
-            pendingDeliveryState === 'pending' && status === 'idle'
-              ? 'sending'
-              : status !== 'running' && status !== 'thinking'
-                ? null
-                : activeSession?.draft
-                  ? 'creating'
-                  : 'working'
-          }
-          onClearMessages={() => {
-            if (!sessionId) return
-            contentCoalescerRef.current?.flushThread(sessionId)
-            messageLifecycle.settleThread(sessionId)
-            clearMessages(sessionId)
-          }}
-          onArchive={() => {
-            if (!sessionId) return
-            // Removed once archived: a chat with child chats may refuse and open its settle card here instead.
-            window.api.app
-              .archiveConversation(sessionId, projectPath, chatTitle)
-              .then(() => {
-                messageLifecycle.settleThread(sessionId)
-                removeSession(sessionId)
-              })
-              .catch((err) => {
-                log.warn(`archiveConversation failed for ${sessionId}`, err)
-                showArchiveRefusal(err)
-              })
-          }}
-          onShowSlashHelp={() => setSlashHelpOpen(true)}
-          onMergeBack={() => setMergeBackFor(sessionId ?? null)}
-          leadingControl={landing?.composerLead}
-        />
-      )}
+      {hub.self && hub.parent && <ChildBanner parent={hub.parent} child={hub.self} />}
+      <ChatInput
+        sessionId={sessionId}
+        statusBand={statusBand}
+        onSend={handleSend}
+        disabled={!hasSession || status === 'exited'}
+        placeholder={
+          wait?.pending
+            ? `${wait.label} You can keep typing.`
+            : status === 'exited'
+              ? 'Agent has exited. Start a new session.'
+              : approvalHoldsTurn
+                ? 'Send a message to decline and redirect'
+                : !hasSession
+                  ? (emptyPlaceholder ?? 'Click "+ New Chat" or select a session to start...')
+                  : status === 'running' || status === 'thinking'
+                    ? runningPlaceholder(activeSession?.type, followUpDefault)
+                    : 'Message the agent...'
+        }
+        agentType={agentType}
+        onAgentTypeChange={handleAgentTypeChange}
+        instanceId={instanceId}
+        onInstanceChange={handleInstanceChange}
+        canChangeAgent={
+          // Allow switching agent unless a turn is actively running. We
+          // tear down the old provider session on switch so the next send
+          // cleanly spins up a fresh one under the new provider.
+          // A child keeps the agent its hub chose.
+          !(hub.self && hub.parent) && (!hasSession || (status !== 'running' && status !== 'thinking'))
+        }
+        runtimeMode={runtimeMode}
+        onRuntimeModeChange={handleRuntimeModeChange}
+        model={model}
+        resolvedModel={resolvedModel}
+        onModelChange={handleModelChange}
+        reasoningEffort={reasoningEffort}
+        onReasoningEffortChange={handleReasoningEffortChange}
+        contextUsage={contextUsage}
+        isRunning={status === 'running' || status === 'thinking'}
+        onInterrupt={interruptTurn}
+        activity={
+          pendingDeliveryState === 'pending' && status === 'idle'
+            ? 'sending'
+            : status !== 'running' && status !== 'thinking'
+              ? null
+              : activeSession?.draft
+                ? 'creating'
+                : 'working'
+        }
+        onClearMessages={() => {
+          if (!sessionId) return
+          contentCoalescerRef.current?.flushThread(sessionId)
+          messageLifecycle.settleThread(sessionId)
+          clearMessages(sessionId)
+        }}
+        onArchive={() => {
+          if (!sessionId) return
+          // Removed once archived: a chat with child chats may refuse and open its settle card here instead.
+          window.api.app
+            .archiveConversation(sessionId, projectPath, chatTitle)
+            .then(() => {
+              messageLifecycle.settleThread(sessionId)
+              removeSession(sessionId)
+            })
+            .catch((err) => {
+              log.warn(`archiveConversation failed for ${sessionId}`, err)
+              showArchiveRefusal(err)
+            })
+        }}
+        onShowSlashHelp={() => setSlashHelpOpen(true)}
+        onMergeBack={() => setMergeBackFor(sessionId ?? null)}
+        leadingControl={landing?.composerLead}
+      />
     </>
   )
 

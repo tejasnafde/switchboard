@@ -277,7 +277,7 @@ export function seedHubChildren(dbPath, projectPath, { now = Date.now() } = {}) 
   execFileSync('sqlite3', [dbPath, statements.join('\n')])
 }
 
-/** Moves the working child to `open` once its turn runs (the backend refuses a client's turn to an open child). */
+/** Moves the working child to `open` once its turn runs, so the turn starts from the seeded settled state. */
 export function openHubChild(dbPath) {
   // The app holds the database open, so wait out a write of its own.
   execFileSync('sqlite3', [
