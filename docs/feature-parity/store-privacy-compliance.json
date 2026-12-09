@@ -9,12 +9,8 @@
       "evidence": [
         "src/main/analytics.ts",
         "tests/unit/analytics-notice-gate.test.ts",
-        "src/shared/privacy-policy.ts",
         "src/renderer/components/settings/settings-rows.ts",
-        "src/shared/agent-marks.ts",
-        "tests/unit/agent-marks.test.ts",
-        "THIRD_PARTY_NOTICES.md",
-        "README.md"
+        "tests/unit/agent-marks.test.ts"
       ]
     },
     "reactNativeIos": {
@@ -32,9 +28,7 @@
         "apps/android/app/src/test/java/app/switchboard/mobile/ui/settings/SettingsPrivacyPolicyTest.kt",
         "apps/android/app/src/main/java/app/switchboard/mobile/ui/components/AgentMark.kt",
         "apps/android/app/src/test/java/app/switchboard/mobile/ui/components/AgentMarksTest.kt",
-        "tests/unit/android-agent-mark-drawables.test.ts",
-        "docs/store/play/listing.md",
-        "docs/store/play/data-safety.md"
+        "tests/unit/android-agent-mark-drawables.test.ts"
       ]
     },
     "sharedBackendApi": {

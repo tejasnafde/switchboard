@@ -81,6 +81,47 @@ describe('parseAntigravityUsage', () => {
     expect(windows[2].resetsAtMs).toBeNull()
   })
 
+  it('reads a Gemini AI Pro account: two groups, each with a 5-hour and a weekly window', () => {
+    // Recorded from agy 1.5.23 on a Pro account; the text fields are left out.
+    const bucket = (id: string, window: string, reset: string) => ({
+      id,
+      window,
+      remaining_fraction: 1,
+      reset_time: reset,
+    })
+    const pro = {
+      status: 'SUCCESS',
+      command: {
+        name: 'usage',
+        data: {
+          groups: [
+            {
+              name: 'Gemini Models',
+              buckets: [
+                bucket('gemini-weekly', 'weekly', '2026-12-16T19:30:41Z'),
+                bucket('gemini-5h', '5h', '2026-12-10T00:30:41Z'),
+              ],
+            },
+            {
+              name: 'Claude and GPT models',
+              buckets: [
+                bucket('3p-weekly', 'weekly', '1970-01-01T00:00:00Z'),
+                bucket('3p-5h', '5h', '1970-01-01T00:00:00Z'),
+              ],
+            },
+          ],
+        },
+      },
+    }
+    const windows = parseAntigravityUsage(JSON.stringify(pro))!
+    expect(windows.map((w) => [w.id, w.label, w.kind, w.usedPercent, w.resetsAtMs])).toEqual([
+      ['gemini-weekly', 'Gemini Models · Weekly', 'weekly', 0, Date.parse('2026-12-16T19:30:41Z')],
+      ['gemini-5h', 'Gemini Models · 5-hour', 'session', 0, Date.parse('2026-12-10T00:30:41Z')],
+      ['3p-weekly', 'Claude and GPT models · Weekly', 'weekly', 0, null],
+      ['3p-5h', 'Claude and GPT models · 5-hour', 'session', 0, null],
+    ])
+  })
+
   it('refuses anything that is not a successful reading', () => {
     expect(parseAntigravityUsage('not json')).toBeNull()
     expect(parseAntigravityUsage(JSON.stringify({ ...PAYLOAD, status: 'ERROR' }))).toBeNull()

@@ -8,7 +8,6 @@
       "status": "implemented",
       "evidence": [
         "src/renderer/components/settings/add-agent-model.ts",
-        "src/shared/effort.ts",
         "src/main/provider/adapters/acp/agents.ts",
         "tests/unit/acp-launch-configs.test.ts"
       ]
@@ -44,7 +43,8 @@
         "src/main/provider/usage/index.ts",
         "tests/unit/acp-generic-adapter.test.ts",
         "tests/unit/antigravity-usage.test.ts",
-        "tests/unit/agent-types.test.ts"
+        "tests/unit/agent-types.test.ts",
+        "src/shared/effort.ts"
       ]
     },
     "storageDataMigration": {

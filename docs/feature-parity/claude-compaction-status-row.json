@@ -9,15 +9,13 @@
       "evidence": [
         "src/renderer/components/chat/provider-event-reducer.ts",
         "src/renderer/components/chat/MessageBubble.tsx",
-        "src/shared/system-markers.ts",
         "tests/unit/claude-compaction-row.test.ts"
       ]
     },
     "reactNativeIos": {
       "status": "implemented",
       "evidence": [
-        "apps/mobile/src/stores/chat.ts",
-        "tests/unit/claude-compaction-row.test.ts"
+        "apps/mobile/src/stores/chat.ts"
       ]
     },
     "nativeAndroid": {
@@ -31,7 +29,8 @@
       "evidence": [
         "src/main/provider/adapters/claude-adapter.ts",
         "src/main/provider/claude-prompt-too-long.ts",
-        "tests/unit/claude-compaction-row.test.ts"
+        "tests/unit/claude-compaction-row.test.ts",
+        "src/shared/system-markers.ts"
       ]
     },
     "storageDataMigration": {

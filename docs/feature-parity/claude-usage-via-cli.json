@@ -11,7 +11,6 @@
         "src/main/provider/usage/cache.ts",
         "src/main/provider/usage/index.ts",
         "src/main/provider/adapters/claude-adapter.ts",
-        "src/shared/claude-usage-parse.ts",
         "src/renderer/components/settings/AccountsPanel.tsx",
         "tests/unit/claude-usage-parse.test.ts",
         "tests/unit/claude-bin-choice.test.ts"
@@ -27,7 +26,12 @@
     },
     "sharedBackendApi": {
       "status": "implemented",
-      "evidence": ["src/shared/ipc-channels.ts", "src/main/ipc/provider-instances.ts", "src/preload/index.ts"],
+      "evidence": [
+        "src/shared/ipc-channels.ts",
+        "src/main/ipc/provider-instances.ts",
+        "src/preload/index.ts",
+        "src/shared/claude-usage-parse.ts"
+      ],
       "reason": "New read-only channel provider-instances:claude-cli answers installed, bundled or missing. The usage option refreshWithTurn is removed; a client that still sends it is ignored. The ProviderUsage payload is unchanged."
     },
     "storageDataMigration": {
