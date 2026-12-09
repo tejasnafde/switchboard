@@ -19,7 +19,6 @@ vi.mock('../../src/main/db/provider-instances', () => ({
       ? { id, agentType: 'codex', oauthDir: null, env: {} }
       : { id, agentType: 'claude-code', oauthDir: null, env: {} },
 }))
-vi.mock('../../src/main/provider/usage/claude-keychain', () => ({ forgetClaudeCredentialReads: vi.fn() }))
 vi.mock('../../src/main/provider/usage/claude-usage', () => ({ fetchClaudeUsage: vi.fn() }))
 
 const dir = mkdtempSync(join(tmpdir(), 'sb-codex-reset-test-'))

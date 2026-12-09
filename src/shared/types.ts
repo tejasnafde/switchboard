@@ -139,6 +139,9 @@ export interface ProviderSkill {
  */
 export type EffectiveOauthDirSource = 'oauth_dir' | 'env' | 'default' | 'unresolved'
 
+/** Which `claude` this backend's chats run (`provider-instances:claude-cli`). */
+export type ClaudeCliSource = 'installed' | 'bundled' | 'missing'
+
 /**
  * A named credential set for an agent kind. Multiple instances per kind
  * are supported (e.g. `claude-work`, `claude-personal`). The renderer

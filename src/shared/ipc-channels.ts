@@ -492,6 +492,8 @@ export const ProviderInstanceChannels = {
    *  CodexResetResult. Admin-scoped (src/shared/device-auth.ts). */
   CONSUME_RESET: 'provider-instances:consume-reset',
   CREATE_OAUTH_DIR: 'provider-instances:create-oauth-dir',
+  /** `() -> ClaudeCliSource`: Settings > Accounts names the bundled fallback. */
+  CLAUDE_CLI: 'provider-instances:claude-cli',
   /** Local-only: resolve an instance's oauth_dir absolute path (not a secret,
    *  just a path). Used to forward the dir NAME to a remote at session start. */
   RESOLVE_OAUTH_DIR: 'provider-instances:resolve-oauth-dir',

@@ -1,5 +1,4 @@
 import type { AgentType } from './types'
-import { providerAuthState } from './provider-auth-state'
 import { localOs, type LocalOs } from './local-os'
 
 /** The shell a copied command is written for: POSIX sh, Windows PowerShell, or cmd.exe. */
@@ -170,10 +169,9 @@ export function formatClaudeAuthStatus(
 
   try {
     const parsed = JSON.parse(trimmed) as Record<string, unknown>
-    // The CLI's own answer, not the stored token's expiry: an expired access
-    // token with a refresh token still reports loggedIn true, and it is.
-    const state = providerAuthState({ cliLoggedIn: parsed.loggedIn === true, nowMs: Date.now() })
-    if (state === 'logged-out') {
+    // The CLI's own answer: an expired access token with a refresh token
+    // still reports loggedIn true, and it is.
+    if (parsed.loggedIn !== true) {
       const command = oauthLoginCommand('claude-code', oauthDir || '~/.claude', shell)
       return {
         ok: false,

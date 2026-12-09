@@ -1,9 +1,8 @@
 /**
  * Per-instance subscription usage lookup, behind the Settings "Usage" button.
  *
- * Nothing here writes a credential or refreshes a token itself, and nothing
- * touches a running session. A stale Claude token is refreshed by the Claude
- * CLI (see claude-cli-refresh.ts).
+ * Nothing here reads or writes a credential, and nothing touches a running
+ * session. Each provider's own CLI reads its login and reports the usage.
  */
 
 import { isGenericAcpAgent } from '@shared/acp-agents'
@@ -12,9 +11,9 @@ import { getProviderInstanceFull, type ProviderInstanceRow } from '../../db/prov
 import { resolveInstanceEnv } from '../instance-env'
 import { findCodexPath } from '../adapters/codex-adapter'
 import type { ProviderUsage } from '@shared/provider-usage'
+import { usageCache as cache } from './cache'
 import { createMainLogger } from '../../logger'
 import { fetchClaudeUsage } from './claude-usage'
-import { forgetClaudeCredentialReads } from './claude-keychain'
 import { fetchCodexUsage } from './codex-usage'
 import { consumeCodexReset, ResetKeyBook } from './codex-reset'
 import type { CodexResetOutcome, CodexResetResult } from '@shared/codex-reset'
@@ -26,7 +25,6 @@ const log = createMainLogger('provider:usage')
 /** Long enough that a double-click is free, short enough to stay truthful. */
 const CACHE_TTL_MS = 45_000
 
-const cache = new Map<string, ProviderUsage>()
 /**
  * A probe in flight, with how strong a request it answers (see `strength`).
  * `stale` is set when its instance is edited or deleted while it runs: its
@@ -75,15 +73,6 @@ function flat(
 
 export interface UsageRequestOptions {
   force?: boolean
-  /** Claude only: run one minimal CLI turn first so the CLI refreshes a stale token. */
-  refreshWithTurn?: boolean
-  /**
-   * Nobody is at this Mac for this read (the Instinct bridge asks for it).
-   * It still answers from the cache and still probes on a miss, but it never
-   * reads past what the keychain cache kept and never spawns the CLI to
-   * refresh a stale token: both belong to a person who clicked Usage.
-   */
-  background?: boolean
 }
 
 /**
@@ -111,11 +100,7 @@ async function probe(
   const env = resolveInstanceEnv(instance)
 
   if (instance.agentType === 'claude-code') {
-    return fetchClaudeUsage(id, env, instance.oauthDir, {
-      force: opts.force,
-      refreshWithTurn: opts.refreshWithTurn,
-      background: opts.background,
-    })
+    return fetchClaudeUsage(id, env)
   }
 
   if (instance.agentType === 'codex') {
@@ -152,8 +137,6 @@ async function probe(
  * numbers would otherwise stand for up to the TTL.
  */
 export function invalidateUsage(id?: string): void {
-  // Includes a keychain item remembered as holding no credential.
-  forgetClaudeCredentialReads(id)
   if (id === undefined) {
     cache.clear()
     for (const active of inFlight.values()) active.stale = true
@@ -164,10 +147,15 @@ export function invalidateUsage(id?: string): void {
   if (active) active.stale = true
 }
 
-/** 0 = may be cached, 1 = forced (the Usage refresh), 2 = refresh with a CLI turn. */
+/** 0 = may be cached, 1 = forced (the Usage refresh). */
 function strength(opts: UsageRequestOptions): number {
-  if (opts.refreshWithTurn) return 2
   return opts.force ? 1 : 0
+}
+
+/** The fresh cached reading, or null. Starts nothing: for reads nobody asked for. */
+export function cachedInstanceUsage(id: string): ProviderUsage | null {
+  const cached = cache.get(id)
+  return cached && Date.now() - cached.fetchedAtMs < CACHE_TTL_MS ? cached : null
 }
 
 export async function fetchInstanceUsage(id: string, opts: UsageRequestOptions = {}): Promise<ProviderUsage> {
@@ -180,8 +168,7 @@ export async function fetchInstanceUsage(id: string, opts: UsageRequestOptions =
 
   // A probe in flight answers any request no stronger than its own, unless
   // it is stale. Otherwise the request waits for it and then runs its own:
-  // never two probes at once, since each can be a keychain password prompt,
-  // never an unforced reading handed to a forced request, and never the old
+  // never two probes at once, since each starts a CLI, never an unforced reading handed to a forced request, and never the old
   // credential's reading handed to a request made after an edit.
   const joinable = (candidate: ActiveProbe) => !candidate.stale && candidate.strength >= wanted
   let existing = inFlight.get(id)

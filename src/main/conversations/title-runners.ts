@@ -22,7 +22,7 @@ import { createMainLogger } from '../logger'
 import { buildClaudeCliEnv, findClaudeBin } from '../provider/adapters/claude-adapter'
 import { CodexAdapter } from '../provider/adapters/codex-adapter'
 import { resolveInstanceEnv } from '../provider/instance-env'
-import { fetchInstanceUsage } from '../provider/usage'
+import { cachedInstanceUsage } from '../provider/usage'
 import type { TitleRunner } from './title-attempts'
 
 const log = createMainLogger('chat:title-runners')
@@ -109,20 +109,13 @@ async function pickClaudeAccount(): Promise<string | null> {
 }
 
 /**
- * The account's 5-hour window, or null when nothing can say. Read in the
- * background: nobody is at the Mac for this, so it answers from the cache and
- * never spawns a CLI or reads past the keychain cache, which would be a
- * password prompt for a title.
+ * The account's 5-hour window, or null when nothing can say. Read from the
+ * usage cache only: a title is not worth starting a CLI per account.
  */
 async function sessionRoom(instanceId: string): Promise<number | null> {
-  try {
-    const usage = await fetchInstanceUsage(instanceId, { background: true })
-    if (usage.status !== 'ok') return null
-    return usage.windows.find((window) => window.kind === SESSION_WINDOW)?.usedPercent ?? null
-  } catch (err) {
-    log.debug(`usage for ${instanceId} is unreadable, so its room is unknown`, err)
-    return null
-  }
+  const usage = cachedInstanceUsage(instanceId)
+  if (usage?.status !== 'ok') return null
+  return usage.windows.find((window) => window.kind === SESSION_WINDOW)?.usedPercent ?? null
 }
 
 function claudeRunner(instanceId: string, model: string): TitleRunner {

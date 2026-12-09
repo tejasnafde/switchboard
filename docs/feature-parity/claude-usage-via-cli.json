@@ -1,0 +1,53 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "claude-usage-via-cli",
+  "summary": "Claude plan usage is read from the Claude CLI through the Agent SDK's usage control request, on a prompt-less probe started with the account's own env, and kept fresh between probes by the rate_limit_event a running chat receives. Switchboard no longer reads the Claude login: the Keychain read, the direct OAuth usage request and the token refresh helper are deleted. Chats prefer the user's installed Claude Code over the SDK's bundled binary, and Settings > Accounts names the fallback when it runs.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/usage/claude-usage.ts",
+        "src/main/provider/usage/cache.ts",
+        "src/main/provider/usage/index.ts",
+        "src/main/provider/adapters/claude-adapter.ts",
+        "src/shared/claude-usage-parse.ts",
+        "src/renderer/components/settings/AccountsPanel.tsx",
+        "tests/unit/claude-usage-parse.test.ts",
+        "tests/unit/claude-bin-choice.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The React Native app does not read provider-instances:usage; nothing it shows changes."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "Android reads the same ProviderUsage shape from provider-instances:usage, which is unchanged. It no longer receives refresh-pending from a new backend, and it still reads that status from an older one."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": ["src/shared/ipc-channels.ts", "src/main/ipc/provider-instances.ts", "src/preload/index.ts"],
+      "reason": "New read-only channel provider-instances:claude-cli answers installed, bundled or missing. The usage option refreshWithTurn is removed; a client that still sends it is ignored. The ProviderUsage payload is unchanged."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No table, setting or migration. Usage readings stay in memory."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "The bundled Claude binary still ships; no identity, signing, deep link or update-channel change."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/claude-usage-parse.test.ts maps an SDK usage answer to windows and extra usage, a rate_limit_event to the five-hour and weekly windows, a missing request or failed probe to 'Usage unavailable.', and fails when a source under src/ names the Keychain item or the OAuth usage endpoint.",
+      "tests/unit/claude-bin-choice.test.ts covers installed found, none installed and the remote managed link.",
+      "npm run typecheck and the related vitest files pass."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Not yet run on a packaged build from existing user data: usage bars per Claude account, a chat on an account with its own CLAUDE_CONFIG_DIR, the fallback notice with no claude on PATH, and no Keychain prompt."
+    ]
+  }
+}

@@ -17,18 +17,16 @@ vi.mock('../../src/main/db/provider-instances', () => ({
 vi.mock('../../src/main/provider/instance-env', () => ({ resolveInstanceEnv: () => ({}) }))
 vi.mock('../../src/main/provider/adapters/codex-adapter', () => ({ findCodexPath: () => null }))
 vi.mock('../../src/main/provider/usage/codex-usage', () => ({ fetchCodexUsage: vi.fn(), disposeUsageProbes: vi.fn() }))
-vi.mock('../../src/main/provider/usage/claude-keychain', () => ({ forgetClaudeCredentialReads: vi.fn() }))
 
-type Probe = { opts: { force?: boolean; refreshWithTurn?: boolean }; resolve: (u: ProviderUsage) => void }
+type Probe = { resolve: (u: ProviderUsage) => void }
 const probes: Probe[] = []
 let running = 0
 let most = 0
 vi.mock('../../src/main/provider/usage/claude-usage', () => ({
-  fetchClaudeUsage: (id: string, _env: unknown, _dir: unknown, opts: Probe['opts']) => {
+  fetchClaudeUsage: () => {
     most = Math.max(most, ++running)
     return new Promise<ProviderUsage>((resolve) =>
       probes.push({
-        opts,
         resolve: (u) => {
           running--
           resolve(u)
@@ -69,7 +67,6 @@ describe('usage probes for one instance', () => {
     probes[0].resolve(reading('plain'))
     expect((await plain).message).toBe('plain')
     await until(() => expect(probes).toHaveLength(2))
-    expect(probes[1].opts.force).toBe(true)
 
     probes[1].resolve(reading('forced'))
     expect((await forced).message).toBe('forced')
@@ -77,15 +74,14 @@ describe('usage probes for one instance', () => {
   })
 
   it('lets a weaker or equal request join a stronger probe in flight', async () => {
-    const turn = fetchInstanceUsage('a', { refreshWithTurn: true })
     const forced = fetchInstanceUsage('a', { force: true })
     const plain = fetchInstanceUsage('a')
-    const again = fetchInstanceUsage('a', { refreshWithTurn: true })
+    const again = fetchInstanceUsage('a', { force: true })
     await drain()
     expect(probes).toHaveLength(1)
-    probes[0].resolve(reading('turn'))
-    const results = await Promise.all([turn, forced, plain, again])
-    expect(results.map((r) => r.message)).toEqual(['turn', 'turn', 'turn', 'turn'])
+    probes[0].resolve(reading('forced'))
+    const results = await Promise.all([forced, plain, again])
+    expect(results.map((r) => r.message)).toEqual(['forced', 'forced', 'forced'])
   })
 
   it('runs one probe for several forced requests waiting on the same older probe', async () => {

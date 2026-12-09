@@ -18,7 +18,7 @@ import {
 import type { ProviderInstance } from '@shared/types'
 import type { ProviderUsage, UsageWindow } from '@shared/provider-usage'
 import { buildWindow, fmtResetsAt } from '@shared/provider-usage'
-import { agentLabel, defaultInstanceId } from '@shared/types'
+import { agentLabel, defaultInstanceId, type ClaudeCliSource } from '@shared/types'
 import { providerInstanceInitials } from '@shared/provider-instance-initials'
 import {
   loginShellFor,
@@ -79,7 +79,7 @@ const SETTING_KEYS = [
   ...AGENT_PROVIDERS.flatMap((kind) => [defaultInstanceSettingKey(kind), defaultModelSettingKey(kind)]),
 ]
 
-type LoadUsage = (id: string, opts?: { force?: boolean; refreshWithTurn?: boolean }) => Promise<void>
+type LoadUsage = (id: string, opts?: { force?: boolean }) => Promise<void>
 
 function isDefault(inst: ProviderInstance): boolean {
   return inst.id === defaultInstanceId(inst.agentType)
@@ -113,6 +113,7 @@ export function AccountsPanel({ Anchor }: { Anchor: ComponentType<{ def: Setting
   const [added, setAdded] = useState<string | null>(null)
   const [stored, setStored] = useState<Record<string, string>>({})
   const [autoResumeShown, setAutoResumeShown] = useState(false)
+  const [claudeCli, setClaudeCli] = useState<ClaudeCliSource | null>(null)
 
   // The settings read can land after the page closes. The effect body
   // re-arms the flag because StrictMode runs mount, cleanup, mount.
@@ -146,6 +147,15 @@ export function AccountsPanel({ Anchor }: { Anchor: ComponentType<{ def: Setting
         if (mounted.current) setAutoResumeShown(on)
       })
       .catch((err: unknown) => log.warn('reading the auto-resume flag failed', err))
+  }, [])
+
+  useEffect(() => {
+    window.api.providerInstances
+      .claudeCli()
+      .then((source) => {
+        if (mounted.current) setClaudeCli(source)
+      })
+      .catch((err: unknown) => log.warn('reading the claude binary source failed', err))
   }, [])
 
   const writeSetting = useCallback((key: string, value: string) => {
@@ -210,6 +220,11 @@ export function AccountsPanel({ Anchor }: { Anchor: ComponentType<{ def: Setting
           return (
             <section key={kind} className="mb-[18px]">
               <h3 className="mb-2 text-[11px] font-[500] leading-4 text-[var(--text-muted)]">{agentLabel(kind)}</h3>
+              {kind === 'claude-code' && claudeCli === 'bundled' && (
+                <p className="mb-2 text-[12px] text-[var(--text-muted)]">
+                  Chats use the Claude binary bundled with Switchboard. Install Claude Code and run claude auth login.
+                </p>
+              )}
               {group.map((inst) => (
                 <AccountCard
                   key={inst.id}
@@ -516,17 +531,6 @@ function AccountCard({
         </div>
       ))}
       {muted && <div className="mt-2 text-[12px] text-[var(--text-muted)]">{muted}</div>}
-      {usage?.status === 'refresh-pending' && (
-        <Button
-          variant="outline"
-          size="sm"
-          className="mt-2"
-          disabled={refreshing}
-          onClick={() => void loadUsage(instance.id, { refreshWithTurn: true })}
-        >
-          Refresh now
-        </Button>
-      )}
       {(busy || note) && (
         <div
           className={cn(

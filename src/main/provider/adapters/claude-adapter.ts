@@ -200,7 +200,7 @@ import type {
   RuntimeMode,
   ApprovalDecision,
 } from '../types'
-import type { ProviderSkill } from '@shared/types'
+import type { ClaudeCliSource, ProviderSkill } from '@shared/types'
 import { formatClaudeAuthStatus, loginShellFor } from '@shared/provider-auth-format'
 import {
   buildRateLimitMessage,
@@ -411,19 +411,30 @@ function resolveClaudeBin(): string | null {
     fallbackDirs: claudeResolutionFallbackDirs(home),
     isExecutable: isExecutableFile,
   })
-  if (managed) return managed.path
   // Managed-first PATH, so the lookup agrees with the env we spawn under. The
   // SDK spawns without a shell, so an npm `.cmd` shim becomes its `claude.exe`.
-  const found = lookupOnPath('claude', buildClaudeCliEnv())
-  const onPath = found ? claudeLaunchPath(found) : null
-  if (onPath) return onPath
-  log.debug('no global claude on PATH - falling through to the SDK-bundled binary')
-  // Remote VMs may have no linked `claude` at all; the SDK ships its CLI as a
-  // per-platform package. Resolve it ourselves and prefer the glibc variant -
-  // node's detect-libc misfires to musl on some builds (e.g. a node whose
-  // process report omits glibcVersionRuntime), so the SDK's own self-resolution
-  // picks the wrong binary. Passing this as pathToClaudeCodeExecutable skips that.
-  return findSdkClaudeBin() ?? null
+  const found = managed ? null : lookupOnPath('claude', buildClaudeCliEnv())
+  return chooseClaudeBin({
+    installed: managed?.path ?? (found ? claudeLaunchPath(found) : null),
+    // Remote VMs may have no linked `claude` at all; the SDK ships its CLI as a
+    // per-platform package. Resolve it ourselves and prefer the glibc variant -
+    // node's detect-libc misfires to musl on some builds (e.g. a node whose
+    // process report omits glibcVersionRuntime), so the SDK's own self-resolution
+    // picks the wrong binary. Passing this as pathToClaudeCodeExecutable skips that.
+    bundled: () => findSdkClaudeBin() ?? null,
+  })
+}
+
+/**
+ * Pure: which `claude` a session runs. The user's own Claude Code wins: the
+ * managed dir (the native installer's `~/.local/bin`, or on a remote the link
+ * provisioning made), then the fallback dirs and PATH. The SDK's bundled
+ * binary is only the fallback when none is installed.
+ */
+export function chooseClaudeBin(found: { installed: string | null; bundled: () => string | null }): string | null {
+  if (found.installed) return found.installed
+  log.debug('no installed claude - falling back to the SDK-bundled binary')
+  return found.bundled()
 }
 
 /**
@@ -439,6 +450,13 @@ const claudeExecutable = createExecutableCache({
 
 export function findClaudeBin(): string | undefined {
   return claudeExecutable.refresh()?.path ?? undefined
+}
+
+/** Whether chats run the user's own Claude Code, the SDK's bundled binary, or nothing. */
+export function claudeCliSource(): ClaudeCliSource {
+  const bin = findClaudeBin()
+  if (!bin) return 'missing'
+  return bin === findSdkClaudeBin() ? 'bundled' : 'installed'
 }
 
 /** Identity of the CLI a session is talking to; keys the model catalog. */
@@ -498,6 +516,7 @@ import { noteClaudeChildStarted } from '../claude-orphans'
 import { applyEnvOverlay } from '../env-overlay'
 import { applyClaudeHome, canonicalClaudeHome } from '../claude-home'
 import { createExecutableCache, executableIdentity, preferManagedExecutable, withManagedPath } from '../managed-bin'
+import { noteClaudeRateLimit } from '../usage/cache'
 import { claudeLaunchPath, lookupOnPath } from '../platform-exec'
 import { noteClaudeAuthFailure } from '../remote-gate'
 import { commitCatalog, shouldRefreshCatalog, type CatalogCache } from '../model-catalog'
@@ -2590,6 +2609,7 @@ export class ClaudeAdapter implements ProviderAdapter {
           }
         }
         const rl = (msg as RateLimitMsg).rate_limit_info
+        if (rl) noteClaudeRateLimit(active.session.instanceId, rl)
         if (rl?.status === 'rejected') {
           // Copy branches in shared/claude-rate-limit.ts: an overage rejection
           // is a spend cap, not a window.

@@ -36,7 +36,7 @@ function defaultAccounts(agent: AgentType): Array<{ id: string; name: string }> 
 
 async function defaultUsage(accountId: string): Promise<ProviderUsage> {
   const { fetchInstanceUsage } = await import('../provider/usage')
-  return fetchInstanceUsage(accountId, { background: true })
+  return fetchInstanceUsage(accountId)
 }
 
 const liveAccounts: BridgeAccountDeps = { accounts: defaultAccounts, usage: defaultUsage }

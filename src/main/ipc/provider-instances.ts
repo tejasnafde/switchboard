@@ -25,7 +25,7 @@ import {
   type ProviderInstanceUpsertInput,
   type ProviderInstanceWire,
 } from '../db/provider-instances'
-import { findClaudeBin } from '../provider/adapters/claude-adapter'
+import { claudeCliSource, findClaudeBin } from '../provider/adapters/claude-adapter'
 import { findCodexPath } from '../provider/adapters/codex-adapter'
 import { findOpencodePath, buildOpencodeEnv } from '../provider/adapters/opencode/env'
 import { assertSupportedOpencode } from '../provider/adapters/opencode/version'
@@ -79,6 +79,8 @@ export function registerProviderInstanceHandlers(host: BackendHost): void {
     invalidateCatalog()
     return deleteProviderInstance(id)
   })
+
+  host.handle(ProviderInstanceChannels.CLAUDE_CLI, () => claudeCliSource())
 
   host.handle(ProviderInstanceChannels.TEST, async (id: string) => {
     return testInstance(id)
