@@ -1,0 +1,54 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "profile-switch-during-turn",
+  "summary": "A desktop account (provider instance) pick made while a turn runs no longer fails with a busy error shown twice (composer line and System row). The composer keeps the pick and shows one line, 'Switches to <account> after this turn', with Undo; the switch runs when the turn ends, and a busy answer while this client sees the turn running waits for it too; a busy answer with no running turn (messages held after a limit or Stop) shows as a failure. A real failure shows once, in the composer status line, with the account and the cause. A background Claude subagent step after its turn starts no outstanding turn in the registry and sends no running status, so it does not hold the switch (the same two checks as PR 613).",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/stores/queued-switch-store.ts",
+        "src/renderer/components/chat/ChatPanel.tsx",
+        "src/renderer/components/chat/SwitchHint.tsx",
+        "tests/unit/queued-switch-store.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The Expo picker keeps its own rule: a switch while a turn runs is refused by the backend and shown once in the composer wait line (waitError), with no System row, so the double message does not happen there. Queueing the pick on the phone is a separate follow-up."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "Android refuses a switch while the thread runs before it calls the backend and shows one InlineStatus line in the profile sheet, with no System row, so the double message does not happen there. Queueing the pick on the phone is a separate follow-up."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/provider-registry.ts",
+        "src/main/provider/adapters/claude-adapter.ts",
+        "tests/unit/provider-switch-ws.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "The queued pick lives in renderer memory only; nothing is stored, and the switch itself writes the same rows as before."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "CHANGELOG.md"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/queued-switch-store.test.ts: a pick waits while the turn runs and applies once when it ends; Undo cancels it; ChatPanel queues on a running turn and on a busy answer during one, waits while the chat opens, and a real failure writes no System row.",
+      "tests/unit/provider-switch-ws.test.ts: a background subagent tool call after the turn does not make the switch busy (fails without the registry check); the existing busy and stale refusals still hold."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Not run in a packaged build with a real running turn.",
+      "The queued pick applies while the chat is on screen; a chat left before its turn ends switches when it is opened again, before its next message."
+    ]
+  }
+}

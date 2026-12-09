@@ -20,7 +20,8 @@ import { useKanbanStore } from '../../stores/kanban-store'
 import { useProviderInstanceStore } from '../../stores/provider-instance-store'
 import { useMachineStore } from '../../stores/machine-store'
 import { ROTATION_MARKER_PREFIX, AGENT_SWITCH_MARKER_PREFIX } from '@shared/rotation-marker'
-import { SwitchHint } from './SwitchHint'
+import { QueuedSwitchHint, SwitchHint } from './SwitchHint'
+import { useQueuedSwitchStore } from '../../stores/queued-switch-store'
 import { isHandoffSource, nextPendingHandoffFrom, planTurnHandoff } from '@shared/handoff'
 import { parseSendTo, resolveSendToTarget } from './send-to-command'
 import { parseLinkCommand, resolveLinkTarget } from './link-command'
@@ -467,6 +468,9 @@ export function ChatPanel({
     async (nextInstanceId: string | undefined) => {
       if (opening || !sessionId || !nextInstanceId || useChatWaitStore.getState().waits[sessionId]?.pending) return
       const prevInstanceId = instanceId
+      const queued = useQueuedSwitchStore.getState()
+      // A pick made now replaces one that waits for the turn to end.
+      queued.cancel(sessionId)
       if (prevInstanceId === nextInstanceId) return
       // A draft has no conversation row and no session yet: the materializer
       // reads the choice from the store when it creates the chat.
@@ -477,6 +481,15 @@ export function ChatPanel({
       const account =
         useProviderInstanceStore.getState().instances.find((i) => i.id === nextInstanceId)?.displayName ??
         nextInstanceId
+      // The switch restarts the session, which would end the running turn: wait for its end instead.
+      const turnRunning = () => {
+        const live = useAgentStore.getState().sessions.find((s) => s.id === sessionId)?.status
+        return live === 'running' || live === 'thinking'
+      }
+      if (turnRunning()) {
+        queued.queue(sessionId, nextInstanceId, account)
+        return
+      }
       useChatWaitStore.getState().begin(sessionId, `Switching to ${account}...`)
       const switchSpan = perfSpan('provider.switch.action', { thread: sessionId, kind: 'profile' })
       try {
@@ -506,27 +519,22 @@ export function ChatPanel({
           log.warn('profile switch failed', err)
           useChatWaitStore
             .getState()
-            .fail(sessionId, `Could not switch profile: ${err instanceof Error ? err.message : String(err)}`)
-          appendMessage(sessionId, {
-            id: `profile_error_${Date.now()}`,
-            role: 'system',
-            content: `Could not switch profile: ${err instanceof Error ? err.message : String(err)}`,
-            timestamp: Date.now(),
-          })
+            .fail(sessionId, `Could not switch to ${account}: ${err instanceof Error ? err.message : String(err)}`)
           return
         }
         if (!result.ok) {
           if (result.currentInstanceId !== prevInstanceId) {
             storeSetInstanceId(sessionId, result.currentInstanceId ?? undefined)
           }
+          // The turn started while the switch was on its way: wait for its end too. A busy
+          // answer with no running turn (messages held after a limit or Stop) is shown as a failure.
+          if (result.code === 'busy' && turnRunning()) {
+            queued.queue(sessionId, nextInstanceId, account)
+            return
+          }
           if (result.code !== 'context-unavailable') {
-            useChatWaitStore.getState().fail(sessionId, `Could not switch profile: ${result.message}`)
-            appendMessage(sessionId, {
-              id: `profile_error_${Date.now()}`,
-              role: 'system',
-              content: `Could not switch profile: ${result.message}`,
-              timestamp: Date.now(),
-            })
+            // Only the composer status line: a System row in the timeline as well said it twice.
+            useChatWaitStore.getState().fail(sessionId, `Could not switch to ${account}: ${result.message}`)
             return
           }
           // No live backend session exists yet. This is the only safe DB-only
@@ -1344,6 +1352,13 @@ export function ChatPanel({
   // and runs only when the first switched.
   const handleInstanceChangeRef = useRef(handleInstanceChange)
   handleInstanceChangeRef.current = handleInstanceChange
+  const queuedSwitch = useQueuedSwitchStore((s) => (sessionId ? s.queued[sessionId] : undefined))
+  // ponytail: applies while this chat is on screen; the queued pick only matters for its next message.
+  useEffect(() => {
+    if (!sessionId || opening || wait?.pending) return
+    const next = useQueuedSwitchStore.getState().take(sessionId, status === 'running' || status === 'thinking')
+    if (next) void handleInstanceChangeRef.current(next.instanceId)
+  }, [sessionId, opening, status, queuedSwitch, wait?.pending])
   const undoSwitch = useCallback(
     async (undo: { agentType: AgentType | null; instanceId: string | null }) => {
       let account = undo.instanceId
@@ -1376,6 +1391,12 @@ export function ChatPanel({
           instanceId={instanceId}
           disabled={Boolean(wait?.pending) || status === 'running' || status === 'thinking'}
           onUndo={(undo) => void undoSwitch(undo)}
+        />
+      )}
+      {sessionId && queuedSwitch && (
+        <QueuedSwitchHint
+          account={queuedSwitch.account}
+          onUndo={() => useQueuedSwitchStore.getState().cancel(sessionId)}
         />
       )}
 

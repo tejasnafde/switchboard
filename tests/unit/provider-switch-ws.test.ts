@@ -278,6 +278,10 @@ class MockEchoAdapter implements ProviderAdapter {
   publishStatus(threadId: string, status: 'idle' | 'running'): void {
     this.emit.get(threadId)?.({ type: 'status', threadId, status })
   }
+
+  emitEvent(threadId: string, event: RuntimeEvent): void {
+    this.emit.get(threadId)?.(event)
+  }
 }
 
 class MissingLocalSessionOnceAdapter extends MockEchoAdapter {
@@ -1317,6 +1321,32 @@ describe('provider switching over the WebSocket boundary', () => {
       }),
     ).resolves.toMatchObject({ ok: false, code: 'stale-selection' })
     expect(adapter.stops).toEqual([])
+  })
+
+  it('does not count a background subagent step after its turn as a busy chat', async () => {
+    const adapter = new MockEchoAdapter()
+    const { cwd } = await setup(adapter)
+    await client!.invoke(ProviderChannels.START_SESSION, {
+      threadId: 't1',
+      provider: 'claude',
+      cwd,
+      instanceId: 'claude-work',
+    })
+    adapter.emitEvent('t1', {
+      type: 'tool.started',
+      threadId: 't1',
+      toolId: 'sub-step',
+      toolName: 'Bash',
+      input: {},
+      parentToolCallId: 'agent-call',
+    })
+
+    await expect(
+      client!.invoke(ProviderChannels.SWITCH_INSTANCE, 't1', {
+        targetInstanceId: 'claude-personal',
+        expectedCurrentInstanceId: 'claude-work',
+      }),
+    ).resolves.toMatchObject({ ok: true, instanceId: 'claude-personal' })
   })
 
   it('keeps a turn retryable while an idle session is changing profiles', async () => {
