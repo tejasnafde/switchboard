@@ -3,11 +3,13 @@
  * as Android's Settings screen; machines are the home screen under this one.
  */
 import { useCallback, useState } from 'react'
-import { Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native'
+import { Linking, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native'
 import { useFocusEffect, useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import type { TurnDelivery } from '@shared/turn-delivery'
 import { PHONE_HTML_LIVE_FLAG } from '@shared/html-live-phone'
+import { createLogger } from '@shared/logger'
+import { PRIVACY_POLICY_URL } from '@shared/privacy-policy'
 import type { RootStackParamList } from '../../App'
 import { colors, fonts, radius, space, type, HIT } from '../theme'
 import { getSignedInEmail } from '../lib/google-auth'
@@ -17,6 +19,8 @@ import { usePrefsStore } from '../stores/prefs'
 import { useConnectionsStore } from '../stores/connections'
 
 type Nav = NativeStackNavigationProp<RootStackParamList, 'Settings'>
+
+const log = createLogger('screen:settings')
 
 export default function SettingsScreen() {
   const navigation = useNavigation<Nav>()
@@ -91,6 +95,18 @@ export default function SettingsScreen() {
 
       <Text style={styles.overline}>App</Text>
       <BuildStamp />
+      <Pressable
+        onPress={() => Linking.openURL(PRIVACY_POLICY_URL).catch((err) => log.warn('privacy policy open failed', err))}
+        testID="settings-privacy-policy"
+        accessibilityRole="link"
+        style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+      >
+        <View style={styles.rowBody}>
+          <Text style={styles.rowTitle}>Privacy policy</Text>
+          <Text style={styles.rowDetail}>tn07.dev/privacy</Text>
+        </View>
+        <Text style={styles.rowAction}>Open</Text>
+      </Pressable>
     </ScrollView>
   )
 }

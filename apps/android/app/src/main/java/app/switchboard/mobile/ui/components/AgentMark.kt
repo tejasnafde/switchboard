@@ -16,10 +16,11 @@ import app.switchboard.mobile.R
  * so the three apps draw the same artwork; do not edit them by hand.
  */
 object AgentMarks {
-    /** The mark of an agent, or null when it has no published one. */
+    /**
+     * The mark of an agent, or null when it has none. Claude Code and Codex
+     * have none on purpose (see `src/shared/agent-marks.ts`): their rows name them in text.
+     */
     fun drawableFor(agentType: String?): Int? = when (agentType) {
-        "claude", "claude-code" -> R.drawable.agent_mark_claude_code
-        "codex" -> R.drawable.agent_mark_codex
         "opencode" -> R.drawable.agent_mark_opencode
         "gemini" -> R.drawable.agent_mark_gemini
         "vibe" -> R.drawable.agent_mark_vibe

@@ -3,6 +3,7 @@
  * gathers the app's settings for the switchboard://settings link.
  */
 import React from 'react'
+import { Linking } from 'react-native'
 import { act } from 'react-test-renderer'
 import type { Project } from '@shared/types'
 import ProjectsScreen from '../ProjectsScreen'
@@ -110,7 +111,7 @@ describe('SettingsScreen', () => {
     expect(usePrefsStore.getState().liveHtmlPages).toBe(true)
   })
 
-  it('lists the account, the follow-up default and the build', async () => {
+  it('lists the account, the follow-up default, the build and the privacy policy', async () => {
     usePrefsStore.setState({ followUpDefault: 'steer' })
     const view = renderComponent(<SettingsScreen />)
     await act(async () => {
@@ -134,5 +135,11 @@ describe('SettingsScreen', () => {
     expect(mockNavigation.navigate).toHaveBeenCalledWith('SignIn')
     act(() => view.root.findByProps({ testID: 'settings-machines' }).props.onPress())
     expect(mockNavigation.popToTop).toHaveBeenCalled()
+    // The same privacy policy the desktop links to.
+    const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true)
+    expect(view.texts()).toEqual(expect.arrayContaining(['Privacy policy']))
+    act(() => view.root.findByProps({ testID: 'settings-privacy-policy' }).props.onPress())
+    expect(open).toHaveBeenCalledWith('https://tn07.dev/privacy')
+    open.mockRestore()
   })
 })

@@ -155,7 +155,7 @@ function labsRow(
   } satisfies SettingRowDef
 }
 
-export const PRIVACY_POLICY_URL = 'https://tn07.dev/privacy'
+export { PRIVACY_POLICY_URL } from '@shared/privacy-policy'
 
 const ROWS = {
   notifyTurnEnd: {

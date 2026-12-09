@@ -19,11 +19,11 @@ The policy forms (Data safety, Content rating, App access) are in
 | Ads | No ads |
 | Contact email | `review@tn07.dev` |
 | Website | Leave empty. `switchboard.tn07.dev` only redirects to the retired APK. |
-| Privacy policy | `https://tn07.dev/privacy` |
+| Privacy policy | `https://tn07.dev/privacy` (also linked in the app: Settings > App > Privacy policy) |
 
 ## Full description
 
-Under 4000 characters (about 2200). Plain text, no em dashes, no other
+Under 4000 characters (about 2700). Plain text, no em dashes, no other
 product names.
 
 ```text
@@ -43,7 +43,9 @@ WHY PEOPLE USE IT
 
 YOUR CODE STAYS ON YOUR MACHINE
 
-Switchboard has no cloud account and no relay server of its own. Your phone talks straight to the desktop app you run, over an encrypted connection pinned to that machine. Your chats, code and files never pass through our servers. There are no ads and no tracking, and we run no analytics of our own.
+This app has no cloud account and uses no server of ours. Your phone talks straight to the desktop app you run, over an encrypted connection pinned to that machine. Your chats, code and files never pass through our servers from this app. The phone app has no ads, no tracking and no analytics.
+
+One optional desktop feature is different. The Instinct bridge, a Labs feature that is off unless you enroll your desktop, relays requests through our server at bridge.tn07.dev. The relay stores no message text in its records: it keeps a call log for 90 days and a record of each request that changes a chat with no fixed limit, deletes each answer after 24 hours, and holds an uploaded photo for at most 15 minutes, deleting it once your desktop fetches it. Details are in the privacy policy at https://tn07.dev/privacy.
 
 TRY IT FIRST
 

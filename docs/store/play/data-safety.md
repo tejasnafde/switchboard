@@ -21,9 +21,13 @@ library, a permission or a network destination.
 | Google OAuth and IAP (`oauth2.googleapis.com`, `tunnel.cloudproxy.app`) | Only when the user connects a Google account to reach a cloud machine: the refresh token, to mint access tokens | `platform/google/GoogleTokenHttpExchange.kt`, IAP tunnel |
 | Android's speech recognizer (a system service) | Audio, when the user taps the microphone. The app gets back text only | `platform/voice/AndroidSpeechRecognizerGateway.kt` |
 
-There is no developer server in this list. Switchboard has no cloud account,
+There is no developer server in this list. The phone app has no cloud account,
 no relay, no analytics, no crash reporting and no ads (verified: no analytics,
-Crashlytics or Sentry dependency in `apps/android/app/build.gradle.kts`).
+Crashlytics or Sentry dependency in `apps/android/app/build.gradle.kts`). The
+desktop's optional Labs Instinct bridge relays through `bridge.tn07.dev`, but
+the phone app never connects to it, so it is not part of this form; the
+privacy policy describes it. Settings > App > Privacy policy opens
+`https://tn07.dev/privacy` (`ui/settings/SettingsScreen.kt`).
 
 ### ML Kit: bundled model, but it still reports to Google
 

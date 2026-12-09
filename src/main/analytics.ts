@@ -11,6 +11,9 @@
  *   analytics.installId   UUID minted on first use
  *   analytics.noticeSeen  'true' once the first-launch notice was dismissed
  *
+ * Nothing is sent, and no install id is minted, until the notice was
+ * dismissed with analytics left on. Events before that are dropped, not queued.
+ *
  * No runtime electron import: `configureAnalytics` receives the facts from
  * main/index.ts, so provider-registry (which also runs on the headless
  * server) can import `trackAnalyticsEvent` and stay a no-op there.
@@ -57,6 +60,10 @@ export function isAnalyticsEnabled(): boolean {
   return getSetting(ANALYTICS_ENABLED_SETTING) !== 'false'
 }
 
+function analyticsNoticeSeen(): boolean {
+  return getSetting(ANALYTICS_NOTICE_SEEN_SETTING) === 'true'
+}
+
 export function analyticsInstallId(): string {
   const existing = getSetting(ANALYTICS_INSTALL_ID_SETTING)
   if (existing) return existing
@@ -85,9 +92,10 @@ function postEnvelope(envelope: AnalyticsEnvelope): void {
 export function trackAnalyticsEvent(event: AnalyticsEventName, properties: Record<string, unknown> = {}): void {
   if (!runtime) return
   try {
+    if (!analyticsNoticeSeen() || !isAnalyticsEnabled()) return
     const envelope = buildAnalyticsEnvelope(
       {
-        enabled: isAnalyticsEnabled(),
+        enabled: true,
         environment: runtime.environment,
         platform: analyticsPlatformFor(process.platform),
         installId: analyticsInstallId(),
