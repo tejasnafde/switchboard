@@ -279,7 +279,7 @@ function setup() {
   }
   const resultTurns = (threadId: string) =>
     adapter.turns.filter((t) => t.threadId === threadId && t.message.startsWith(`<${APPROVAL_RESULT_TAG}>`))
-  return { host, adapter, store, registry, start, tool, ask, resultTurns }
+  return { host, adapter, store, registry, start, tool, tools: () => tools(), ask, resultTurns }
 }
 
 const resultPublished = (host: FakeHost, requestId: string) =>
@@ -447,6 +447,19 @@ describe('Instinct bridge read tools in the registry', () => {
     const s = setup()
     await s.start('chat')
     for (const name of BRIDGE_TOOLS) expect(s.tool(name)).toBeUndefined()
+  })
+
+  it("lists every tool name once with the flag on, keeping this chat's own rename_chat", async () => {
+    process.env.SB_INSTINCT_BRIDGE = '1'
+    try {
+      const s = setup()
+      await s.start('chat')
+      const names = s.tools().map((t) => t.name)
+      expect(names.filter((name, i) => names.indexOf(name) !== i)).toEqual([])
+      expect(s.tool('rename_chat')!.inputSchema.required).toEqual(['title'])
+    } finally {
+      delete process.env.SB_INSTINCT_BRIDGE
+    }
   })
 
   it('lists all four with the flag on, and refuses a call once it is off again', async () => {

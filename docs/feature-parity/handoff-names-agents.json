@@ -1,0 +1,51 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "handoff-names-agents",
+  "summary": "The handoff preamble an agent gets after an agent switch now names who answered: each stored agent switch becomes a line such as [Antigravity took over from Claude Code], and a delta for an agent returning to the chat starts with the switch away from it. Before, the assistant turns of the other agent were unnamed, and Claude Code back from Antigravity told the user the failed replies came from Codex. A history holding only switches still gives no preamble.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/provider-registry.ts",
+        "tests/unit/handoff-preamble.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/lib/handoff-turn.ts"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "Android builds no preamble: the desktop backend builds it for a turn the phone sends. Android only shows the stored switch markers, which are unchanged."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/handoff.ts",
+        "tests/unit/handoff-preamble.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "The preamble is built from the stored rows at send time; nothing stored changes."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "Ships with the next desktop release and the Expo app's next update; no channel or identity change."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/handoff-preamble.test.ts: a Claude Code, Antigravity, Claude Code chat gives Claude a delta that names Antigravity and never Codex (failed before the fix); a history of switches alone gives no preamble."
+    ],
+    "hardware": [
+      "The wrong name was read from the affected chat's stored rows on this Mac: its delta held unnamed assistant turns, and the switch marker it started after was left out."
+    ],
+    "notExercised": [
+      "No live switch between agents was run after the fix."
+    ]
+  }
+}

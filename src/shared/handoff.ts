@@ -108,9 +108,20 @@ function clip(text: string, max: number): string {
   return flat.length > max ? `${flat.slice(0, max)}...` : flat
 }
 
+/** An agent switch as a preamble line, or null for any other row. */
+function renderSwitch(m: HandoffSourceMessage): string | null {
+  if (m.role !== 'system' || !m.content.startsWith(AGENT_SWITCH_MARKER_PREFIX)) return null
+  const marker = parseRotationMarker(m.content)
+  return marker ? `[${marker.toName} took over from ${marker.fromName}]` : null
+}
+
 function renderItem(m: HandoffSourceMessage): string | null {
   if (m.role === 'system') {
-    // Error rows only; every other system row is a Switchboard marker or notice.
+    // Agent switches name who wrote the assistant turns that follow; without
+    // them the receiving agent guesses (it once named Antigravity "Codex").
+    // Error rows stay; every other system row is a Switchboard marker or notice.
+    const switched = renderSwitch(m)
+    if (switched) return switched
     return /^error:/i.test(m.content) ? `error: ${clip(m.content.replace(/^error:\s*/i, ''), ERROR_CHARS)}` : null
   }
   if (m.role !== 'user' && m.role !== 'assistant') return null
@@ -141,13 +152,20 @@ export function buildHandoffPreamble(
   const maxChars = opts.maxChars ?? DEFAULT_HANDOFF_MAX_CHARS
   const delta = opts.since !== undefined
   const header = delta ? HANDOFF_DELTA_HEADER : HANDOFF_PREAMBLE_HEADER
-  const items: Array<{ text: string; user: boolean }> = []
-  for (const m of messages.slice(opts.since ?? 0)) {
+  const items: Array<{ text: string; user: boolean; switch: boolean }> = []
+  // A delta starts just after the switch away from its target; that switch
+  // names the agent the delta's assistant turns came from.
+  const from =
+    opts.since !== undefined && opts.since > 0 && renderSwitch(messages[opts.since - 1])
+      ? opts.since - 1
+      : (opts.since ?? 0)
+  for (const m of messages.slice(from)) {
     const rendered = renderItem(m)
     const text = rendered && opts.target === 'antigravity' ? inertSlashCommands(rendered) : rendered
-    if (text) items.push({ text, user: m.role === 'user' })
+    if (text) items.push({ text, user: m.role === 'user', switch: renderSwitch(m) !== null })
   }
-  if (items.length === 0) return null
+  // Switch lines alone are no conversation to replay.
+  if (items.every((item) => item.switch)) return null
 
   const render = (omitted: number, kept: string[]): string => {
     const notice =

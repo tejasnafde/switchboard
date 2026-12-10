@@ -76,11 +76,32 @@ export interface McpSessionOptions {
   progressIntervalMs?: number
 }
 
+/**
+ * One tool per name, the first kept. A call always ran the first, but the list
+ * sent both, and Antigravity refuses every turn on a server that lists a name
+ * twice ("tool name conflict").
+ */
+function uniqueTools(tools: readonly McpTool[]): McpTool[] {
+  const seen = new Set<string>()
+  return tools.filter((tool) => {
+    if (seen.has(tool.name)) {
+      log.warn(`MCP tool ${tool.name} is listed twice; keeping the first`)
+      return false
+    }
+    seen.add(tool.name)
+    return true
+  })
+}
+
 export class McpSession {
   private readonly inflight = new Map<JsonRpcId, AbortController>()
   private closed = false
 
-  constructor(private readonly opts: McpSessionOptions) {}
+  private readonly tools: readonly McpTool[]
+
+  constructor(private readonly opts: McpSessionOptions) {
+    this.tools = uniqueTools(opts.tools)
+  }
 
   handle(raw: unknown): void {
     if (!raw || typeof raw !== 'object' || Array.isArray(raw)) {
@@ -136,7 +157,7 @@ export class McpSession {
         return
       case 'tools/list':
         this.result(id, {
-          tools: this.opts.tools.map((t) => ({
+          tools: this.tools.map((t) => ({
             name: t.name,
             description: t.description,
             inputSchema: t.inputSchema,
@@ -154,7 +175,7 @@ export class McpSession {
 
   private async callTool(id: JsonRpcId, params: unknown): Promise<void> {
     const p = (params ?? {}) as { name?: unknown; arguments?: unknown; _meta?: { progressToken?: unknown } }
-    const tool = this.opts.tools.find((t) => t.name === p.name)
+    const tool = this.tools.find((t) => t.name === p.name)
     if (!tool) {
       this.error(id, -32602, `Unknown tool: ${String(p.name)}`)
       return

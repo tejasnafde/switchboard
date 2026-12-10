@@ -43,12 +43,11 @@ class BrowseRowPolicyTest {
             BrowseRowPolicy.conversationSupportingLabel(conversation(agentType = "opencode", status = "running")),
         )
         assertEquals("saved", BrowseRowPolicy.conversationSupportingLabel(conversation(agentType = "gemini")))
+        assertEquals("saved", BrowseRowPolicy.conversationSupportingLabel(conversation(agentType = "codex")))
     }
 
     @Test
     fun conversationSupportingLabelNamesAnAgentThatHasNoMark() {
-        assertEquals("Claude · saved", BrowseRowPolicy.conversationSupportingLabel(conversation(agentType = "claude")))
-        assertEquals("Codex · saved", BrowseRowPolicy.conversationSupportingLabel(conversation(agentType = "codex")))
         assertEquals(
             "Cursor · saved",
             BrowseRowPolicy.conversationSupportingLabel(conversation(originSource = "cursor")),

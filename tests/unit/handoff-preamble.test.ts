@@ -153,6 +153,12 @@ describe('buildHandoffPreamble', () => {
     expect(buildHandoffPreamble([user('first'), assistant('a1')], { since: 2 })).toBeNull()
   })
 
+  it('returns null for a history of switches alone', () => {
+    const switched = { role: 'system', content: '[[sb:agent-switched]] Claude Code → Antigravity' }
+    expect(buildHandoffPreamble([switched])).toBeNull()
+    expect(buildHandoffPreamble([user('q'), switched], { since: 2 })).toBeNull()
+  })
+
   it('is deterministic for the same input', () => {
     const msgs = [user('a'), assistant('b')]
     expect(buildHandoffPreamble(msgs)).toBe(buildHandoffPreamble(msgs))
@@ -300,6 +306,28 @@ describe('planTurnHandoff', () => {
     expect(plan.preamble).not.toContain('claude answer')
     expect(plan.preamble).not.toContain('q1')
     expect(plan.markerText).toBe('[[sb:context-handoff]] Codex → Claude Code')
+  })
+
+  it('names the agent that answered in between, so the returning agent does not guess it (Antigravity, 2026-12-10)', () => {
+    const msgs = [
+      user('name this chat'),
+      assistant('claude answer'),
+      { role: 'system', content: '[[sb:agent-switched]] Claude Code → Antigravity' },
+      user('yo'),
+      assistant('failed to construct executor'),
+      { role: 'system', content: '[[sb:agent-switched]] Antigravity → Claude Code' },
+    ]
+    const plan = planTurnHandoff({
+      messages: msgs,
+      pendingFrom: 'antigravity',
+      target: 'claude-code',
+      resumedNatively: true,
+    })
+    expect(plan.preamble).toContain(
+      '[Antigravity took over from Claude Code]\nuser: yo\nassistant: failed to construct executor\n[Claude Code took over from Antigravity]',
+    )
+    expect(plan.preamble).not.toContain('claude answer')
+    expect(plan.preamble).not.toContain('Codex')
   })
 
   it('sends the whole conversation when the returning agent did not resume natively', () => {

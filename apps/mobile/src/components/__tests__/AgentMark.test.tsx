@@ -8,11 +8,9 @@ it('draws the agent mark and names the agent', () => {
   expect(view.countHostType('RNSVGPath')).toBe(1)
 })
 
-it('draws no logo for Claude Code or Codex, so the row keeps their names', () => {
-  for (const agent of ['claude', 'claude-code', 'codex']) {
-    const view = renderComponent(<AgentMark agent={agent} />)
-    expect(view.allByLabel(/./)).toEqual([])
-  }
+it('takes the wire spelling of Claude', () => {
+  const view = renderComponent(<AgentMark agent="claude" />)
+  expect(view.byLabel('Claude Code')).toBeTruthy()
 })
 
 it('draws nothing for an agent with no published mark', () => {

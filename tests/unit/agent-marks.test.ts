@@ -4,12 +4,11 @@ import { ACP_COMMAND_AGENT } from '@shared/acp-agents'
 import { AGENT_PROVIDERS } from '@shared/types'
 
 describe('agent marks', () => {
-  it('ships a mark for every agent with a published one, and none for Claude Code or Codex', () => {
+  it('ships a mark for every agent with a published one', () => {
     const missing = AGENT_PROVIDERS.filter((agent) => !AGENT_MARKS[agent])
     // A local ACP command is whatever binary the user named: it has no mark.
-    // Claude Code and Codex are named in text: their vendors publish no terms for third-party logo use.
     // Antigravity shows its initials until its mark is added with a notice.
-    expect(missing.sort()).toEqual(['antigravity', 'claude-code', 'codex', ACP_COMMAND_AGENT].sort())
+    expect(missing.sort()).toEqual(['antigravity', ACP_COMMAND_AGENT].sort())
   })
 
   it('draws every mark in a near-square box, so none looks smaller than its neighbours', () => {
@@ -27,10 +26,10 @@ describe('agent marks', () => {
     }
   })
 
-  it('draws no Claude or OpenAI logo in either spelling and never guesses for an unknown agent', () => {
-    expect(agentMark('claude')).toBeUndefined()
-    expect(agentMark('claude-code')).toBeUndefined()
-    expect(agentMark('codex')).toBeUndefined()
+  it('takes either spelling of Claude and never guesses for an unknown agent', () => {
+    expect(agentMark('claude')).toBe(AGENT_MARKS['claude-code'])
+    expect(agentMark('claude-code')).toBe(AGENT_MARKS['claude-code'])
+    expect(agentMark('codex')).toBe(AGENT_MARKS.codex)
     expect(agentMark('some-future-agent')).toBeUndefined()
     expect(agentMark(null)).toBeUndefined()
   })

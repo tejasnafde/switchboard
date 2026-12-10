@@ -89,6 +89,16 @@ export function acpSwitchboardMcpServer(launch: SwitchboardMcpLaunch): AcpStdioM
   }
 }
 
+/**
+ * Each server name once, the first kept. An ACP agent may also start the
+ * servers in its own config, and one given twice under a name starts twice,
+ * which Antigravity refuses as a tool name conflict.
+ */
+export function uniqueAcpMcpServers<T extends { name: string }>(servers: readonly T[]): T[] {
+  const seen = new Set<string>()
+  return servers.filter((server) => !seen.has(server.name) && Boolean(seen.add(server.name)))
+}
+
 /** OpenCode's name for one of our tools, as a permission request carries it. */
 /**
  * Our tools exactly as OpenCode names them (`<server>_<tool>`). Exact names, not

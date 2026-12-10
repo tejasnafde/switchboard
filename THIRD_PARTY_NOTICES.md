@@ -47,11 +47,12 @@ colour. Each path was taken on 2026-11-07 from the source named below and is
 drawn only to name the agent a chat runs on. The marks are the trademarks of
 their owners, not ours: we do not change their shape, combine them with the
 Switchboard logo, or use them as our app icon or in store artwork. A code
-licence grants no trademark right. Tell us and we remove a mark. Claude Code
-and Codex have no mark (removed 2026-12-02): the apps write their names instead.
+licence grants no trademark right. Tell us and we remove a mark.
 
 | Agent | Mark | Taken from | Path licence |
 |---|---|---|---|
+| Claude Code | Claude | Simple Icons `icons/claude.svg`, which cites https://claude.ai | CC0-1.0 |
+| Codex | OpenAI | Simple Icons `icons/openai.svg`, which cites https://openai.com/brand | CC0-1.0 |
 | Gemini CLI | Google Gemini | Simple Icons `icons/googlegemini.svg`, which cites https://gemini.google.com | CC0-1.0 |
 | Mistral Vibe | Mistral AI | Simple Icons `icons/mistralai.svg`, which cites https://chat.mistral.ai | CC0-1.0 |
 | GitHub Copilot | GitHub Copilot | Simple Icons `icons/githubcopilot.svg`, which cites https://primer.style/foundations/icons/copilot-24 | CC0-1.0 |

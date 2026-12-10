@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   acpSwitchboardMcpServer,
+  uniqueAcpMcpServers,
   CODEX_SWITCHBOARD_TOOL_TIMEOUT_SEC,
   codexSecretsDirArgs,
   codexSwitchboardMcpArgs,
@@ -51,6 +52,13 @@ describe('OpenCode', () => {
         { name: 'SWITCHBOARD_MCP_TOKEN', value: 'a"b' },
       ],
     })
+  })
+
+  it('sends each MCP server name once, keeping the first', () => {
+    const ours = acpSwitchboardMcpServer(launch)
+    const again = { ...ours, command: '/other/switchboard' }
+    const github = { name: 'github', command: 'gh-mcp', args: [], env: [] }
+    expect(uniqueAcpMcpServers([ours, github, again])).toEqual([ours, github])
   })
 
   it('names our tools with the server prefix', () => {

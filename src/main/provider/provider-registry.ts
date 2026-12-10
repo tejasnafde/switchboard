@@ -194,7 +194,7 @@ import {
   runPrWritePlan,
 } from '../mcp/pr-tools'
 import { buildPrLinkTools } from '../mcp/pr-link-tools'
-import { buildRenameChatTool, type RenameOutcome } from '../mcp/rename-chat-tool'
+import { buildRenameChatTool, RENAME_CHAT_TOOL, type RenameOutcome } from '../mcp/rename-chat-tool'
 import { buildPeerMcpTools, runPeerSendPlan } from '../mcp/peer-mcp-tools'
 import { buildApprovalMcpTools } from '../mcp/approval-mcp-tools'
 import { toolText, type McpToolResult } from '../mcp/mcp-session'
@@ -4456,6 +4456,9 @@ export class ProviderRegistry implements PeerToolHost {
           ...(previewRender
             ? [buildVisualPreviewTool({ threadId, chatId, render: previewRender, counter: this.visualPreviews })]
             : []),
+          // The bridge's rename_chat names any allowed chat; this chat's own
+          // rename_chat (above) holds the name here, and a second tool with it
+          // makes Antigravity refuse every turn.
           ...(this.instinctBridgeOn()
             ? buildBridgeTools({
                 chatId,
@@ -4463,7 +4466,7 @@ export class ProviderRegistry implements PeerToolHost {
                 service: this.bridgeReads,
                 delivery: this.bridgeDelivery,
                 enabled: () => this.instinctBridgeOn(),
-              })
+              }).filter((tool) => tool.name !== RENAME_CHAT_TOOL)
             : []),
         ],
         instructions || undefined,

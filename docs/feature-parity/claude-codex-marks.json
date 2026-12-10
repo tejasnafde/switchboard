@@ -1,0 +1,59 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "claude-codex-marks",
+  "summary": "Claude Code and Codex draw their marks again on every surface (desktop rows and pickers, the Expo app's conversation rows, Android's browse rows), as before store-privacy-compliance removed them. THIRD_PARTY_NOTICES lists both again (Simple Icons claude.svg and openai.svg, CC0-1.0). The Play store screenshots are left as they are, with no agent logos in store art.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/ui/agent-mark.tsx",
+        "tests/unit/agent-marks.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/components/__tests__/AgentMark.test.tsx",
+        "apps/mobile/src/components/__tests__/AgentChip.test.tsx"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/components/AgentMark.kt",
+        "apps/android/app/src/main/res/drawable/agent_mark_claude_code.xml",
+        "apps/android/app/src/main/res/drawable/agent_mark_codex.xml",
+        "apps/android/app/src/test/java/app/switchboard/mobile/ui/components/AgentMarksTest.kt",
+        "tests/unit/android-agent-mark-drawables.test.ts",
+        "apps/android/app/src/test/java/app/switchboard/mobile/ui/browse/BrowseRowPolicyTest.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/ui/browse/BrowseConversationGroupsTest.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "Drawing data read by each client; no channel, wire field or capability changes."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Presentation only. The mark is derived at render time from the stored agentType."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "The Expo app reads the shared path data through react-native-svg, already in its binary, so it ships as an OTA update; Android and the desktop ship with their next release."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/agent-marks.test.ts and tests/unit/android-agent-mark-drawables.test.ts: Claude Code and Codex have marks again, in either spelling of Claude, and the drawables equal the shared paths.",
+      "apps/mobile jest: AgentMark draws the Claude mark for the wire spelling; AgentChip draws the Codex mark with no text.",
+      "apps/android unit tests: AgentMarksTest maps every generated drawable, Claude and Codex included; BrowseRowPolicyTest and BrowseConversationGroupsTest expect a Claude or Codex row to show its mark and no agent name, as before store-privacy-compliance.",
+      "Desktop screenshots: 66 baselines (22 screens in dark, light and translucent: sidebar rows, the composer agent chip, the provider picker tabs, Cmd+P, message search, hub rows and the start_children card) were refreshed from a LOCAL render on this Mac, not from CI, after reading each screen's diff: every change is the Claude or Codex mark in place of the initials badge. reviews, reviews-files and linked-pr-picker also differed, by text anti-aliasing only, and keep their CI baselines."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "No mark was looked at on a real iPhone or Android handset.",
+      "The Play store screenshots were not regenerated, on purpose: store art keeps no agent logos."
+    ]
+  }
+}

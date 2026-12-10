@@ -1,0 +1,60 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "mcp-tool-name-dedupe",
+  "summary": "Antigravity failed every turn with \"tool name conflict: multiple tools resolved with name mcp_switchboard_rename_chat\" whenever the Labs Instinct bridge flag was on: a chat's Switchboard MCP server listed rename_chat twice, once as the chat's own rename tool and once from the bridge tools. A call always ran the first, but tools/list sent both, and agy refuses a server that lists a name twice. The chat's server now leaves the bridge's rename_chat out (the chat's own one keeps the name, as calls already did), McpSession lists and runs one tool per name (the first, with a warning), and the ACP adapter sends each mcpServers name once.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/provider-registry.ts",
+        "src/main/mcp/mcp-session.ts",
+        "src/main/mcp/agent-registration.ts",
+        "src/main/provider/adapters/acp/acp-adapter.ts",
+        "tests/unit/mcp-session.test.ts",
+        "tests/unit/mcp-agent-registration.test.ts",
+        "tests/unit/secret-request-registry.test.ts",
+        "tests/unit/antigravity-live.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The phone does not run agents or the MCP server; it continues an Antigravity chat through the desktop backend, which this fixes."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "The phone does not run agents or the MCP server; it continues an Antigravity chat through the desktop backend, which this fixes."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/mcp/mcp-session.ts",
+        "tests/unit/mcp-session.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No table, setting or stored format changes. The tool list is built per session start."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "Ships in the desktop app and the headless server with the next release; no new channel, capability or package identity."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/mcp-session.test.ts: two tools with one name are listed and run as the first only (failed before the fix).",
+      "tests/unit/secret-request-registry.test.ts: with SB_INSTINCT_BRIDGE=1 the registry's tool list holds every name once and rename_chat is the chat's own (failed before the fix with rename_chat duplicated).",
+      "tests/unit/mcp-agent-registration.test.ts: uniqueAcpMcpServers keeps the first server of a name.",
+      "npm run typecheck and npx vitest run --maxWorkers=2 passed."
+    ],
+    "hardware": [
+      "Reproduced on this Mac with agy 1.5.23: a stdio MCP server named switchboard that lists rename_chat twice gives the exact error on session/prompt; the same server listing it once answers the prompt.",
+      "SB_LIVE_AGY=1 tests/unit/antigravity-live.test.ts against agy 1.5.23 with the real AcpAdapter: start on gemini-4-neon/high in auto, a turn, the model picker to gemini-4-carbon/low, the effort picker to medium, the mode picker to plan, a second turn, back to auto. Every pick was applied (setSessionConfigOption model and thought_level, setSessionMode), model.variants reported each level, both turns answered and no error event came."
+    ],
+    "notExercised": [
+      "A packaged Switchboard build with the Instinct bridge flag on was not run against agy after the fix; the cause and fix are covered by the unit tests and the standalone agy reproduction.",
+      "The pickers were driven through the adapter, not clicked in the desktop composer."
+    ]
+  }
+}

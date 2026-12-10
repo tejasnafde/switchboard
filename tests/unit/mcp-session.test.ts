@@ -47,6 +47,17 @@ describe('McpSession', () => {
     })
   })
 
+  it('lists and runs only the first of two tools with one name (agy refuses a server that lists a name twice)', async () => {
+    const second: McpTool = { ...echo, description: 'Second', call: async () => toolText('second') }
+    const { s, sent } = session([echo, second])
+    s.handle({ jsonrpc: '2.0', id: 1, method: 'tools/list' })
+    const listed = (sent[0].result as { tools: Array<{ name: string; description: string }> }).tools
+    expect(listed.map((t) => [t.name, t.description])).toEqual([['echo', 'Echo']])
+    s.handle({ jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'echo', arguments: { text: 'hi' } } })
+    await tick()
+    expect(sent[1]).toEqual({ jsonrpc: '2.0', id: 2, result: { content: [{ type: 'text', text: 'hi' }] } })
+  })
+
   it('dispatches a call to its tool', async () => {
     const { s, sent } = session([echo])
     s.handle({ jsonrpc: '2.0', id: 7, method: 'tools/call', params: { name: 'echo', arguments: { text: 'hi' } } })

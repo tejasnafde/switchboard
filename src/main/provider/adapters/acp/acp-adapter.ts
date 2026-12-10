@@ -59,7 +59,7 @@ import type {
 import type { ProviderSkill } from '@shared/types'
 import { decidePermission, denialMessage } from '../../policy'
 import { resolveResumeSegment } from '../../../db/database'
-import { acpSwitchboardMcpServer } from '../../../mcp/agent-registration'
+import { acpSwitchboardMcpServer, uniqueAcpMcpServers } from '../../../mcp/agent-registration'
 import { markAgentSpawnEnv } from '../../agent-spawn-env'
 import {
   acpInitializeRequest,
@@ -675,7 +675,9 @@ export class AcpAdapter implements ProviderAdapter {
           }
 
           // The agent also loads the MCP servers in the user's own config.
-          const mcpServers = opts.switchboardMcp ? [acpSwitchboardMcpServer(opts.switchboardMcp)] : []
+          const mcpServers = uniqueAcpMcpServers(
+            opts.switchboardMcp ? [acpSwitchboardMcpServer(opts.switchboardMcp)] : [],
+          )
           const systemPrompt = acpSystemPromptFields(init.agentCapabilities, opts.switchboardMcp?.instructions)
           // The session this chat last ran (or a native fork's), when the agent
           // can resume one; otherwise a new session, which starts without the

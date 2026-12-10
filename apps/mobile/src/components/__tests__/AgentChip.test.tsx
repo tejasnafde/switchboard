@@ -13,15 +13,9 @@ const row = (over: { agent_type: string; origin_source?: string | null }) =>
   }) as never
 
 it('draws the mark and no text for an agent that has one', () => {
-  const view = renderComponent(<AgentChip row={row({ agent_type: 'opencode' })} />)
-  expect(view.byLabel('OpenCode')).toBeTruthy()
-  expect(view.texts()).toEqual([])
-})
-
-it('names Claude Code and Codex in text, with no logo', () => {
   const view = renderComponent(<AgentChip row={row({ agent_type: 'codex' })} />)
-  expect(view.countHostType('RNSVGSvgView')).toBe(0)
-  expect(view.texts()).toEqual(['Codex'])
+  expect(view.byLabel('Codex')).toBeTruthy()
+  expect(view.texts()).toEqual([])
 })
 
 it('names a Cursor import instead of claiming it is Claude', () => {
