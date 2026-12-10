@@ -28,12 +28,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.platform.LocalDensity
-import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.testTag
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.window.Popup
@@ -148,19 +149,20 @@ fun ThreadVoicePrimaryControl(
         val stopAgent = mode == VoicePrimaryMode.StopAgent
         Box(
             contentAlignment = Alignment.Center,
+            // One modifier chain for every mode, with only the values changing:
+            // adding or removing size and padding around pointerInteropFilter when
+            // Send turned into Stop left it a detached coordinator, and the next tap
+            // threw "LayoutCoordinate operations are only valid when isAttached is true".
             modifier = Modifier
                 .heightIn(min = 48.dp)
-                .then(
+                .size(if (stopAgent) 48.dp else Dp.Unspecified)
+                .semantics {
                     if (stopAgent) {
-                        Modifier
-                            .size(48.dp)
-                            .testTag(ThreadTestTags.STOP_BUTTON)
-                            .semantics { contentDescription = label }
-                            .padding(4.dp)
-                    } else {
-                        Modifier
-                    },
-                )
+                        testTag = ThreadTestTags.STOP_BUTTON
+                        contentDescription = label
+                    }
+                }
+                .padding(if (stopAgent) 4.dp else 0.dp)
                 .clip(CircleShape)
                 .background(
                     MaterialTheme.colorScheme.primary.copy(
@@ -258,7 +260,7 @@ fun ThreadVoicePrimaryControl(
                         else -> memory.active
                     }
                 }
-                .then(if (stopAgent) Modifier else Modifier.padding(horizontal = 18.dp, vertical = 14.dp)),
+                .padding(horizontal = if (stopAgent) 0.dp else 18.dp, vertical = if (stopAgent) 0.dp else 14.dp),
         ) {
             if (stopAgent) {
                 // A filled square: the stop glyph material-icons-core does not ship.

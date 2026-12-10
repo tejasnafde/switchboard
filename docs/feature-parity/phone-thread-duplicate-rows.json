@@ -2,11 +2,11 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "phone-thread-duplicate-rows",
-  "summary": "A phone chat keeps one row per message. A live row and its history copy (remote_x and h-remote_x) merge into one row on every path, and the Android feed never gives two rows the same list key, which crashed the app.",
+  "summary": "Android no longer crashes on the next send after a send while the agent runs: the composer's primary button keeps one modifier chain for Send and Stop, since adding and removing layout modifiers around its pointerInteropFilter left a detached coordinator that the next tap read. Phone feeds also keep one row per message (remote_x and h-remote_x merge on every path) and Android feed list keys never repeat.",
   "surfaces": {
     "desktop": {
       "status": "not_applicable",
-      "reason": "The crash and the duplicate rows came from the phone-side feed merge (Android ThreadStoreReducer and ThreadSessionCoordinator, Expo mergeHistoryItems). The desktop renderer and backend are unchanged."
+      "reason": "The crash was in the Android composer's primary button, and the duplicate rows in the phone-side feed merge. The desktop renderer and backend are unchanged."
     },
     "reactNativeIos": {
       "status": "implemented",
@@ -18,6 +18,8 @@
     "nativeAndroid": {
       "status": "implemented",
       "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/voice/VoiceComposerControls.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/ui/voice/ThreadVoicePrimaryControlTest.kt",
         "apps/android/app/src/main/java/app/switchboard/mobile/data/thread/ThreadStoreReducer.kt",
         "apps/android/app/src/main/java/app/switchboard/mobile/data/thread/ThreadSessionCoordinator.kt",
         "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadFeedLayoutPolicy.kt",
@@ -42,12 +44,13 @@
   },
   "verification": {
     "automated": [
+      "ThreadVoicePrimaryControlTest (Robolectric) taps Send, lets the button turn into Stop, makes it Send again and taps it again three times. Before the fix it threw the same IllegalStateException from PointerInteropFilter.dispatchToView that Play reported for 0.5.27; after the fix it passes.",
       "Android unit tests on the dock gate: reducer tests for a replayed echo over a live row and its history copy, and a snapshot holding one message under both ids; coordinator tests for an older window that overlaps a live message and for two quick sends with a replayed echo; a list key test for repeated row keys.",
       "Expo: jest and tsc --noEmit, with a mergeHistoryItems test for a window that repeats a message plus its live echo."
     ],
     "hardware": [],
     "notExercised": [
-      "Not reproduced on the owner's OnePlus 11R: no crash log was available, so the root cause is inferred from code. The list key change makes any remaining duplicate a visible repeat instead of a crash."
+      "Not run on the owner's OnePlus 11R. The Play crash report (8 reports, one user, versionCode 29) gives the stack, and the Robolectric test reproduces it, but the fix is not yet checked on hardware."
     ]
   }
 }
