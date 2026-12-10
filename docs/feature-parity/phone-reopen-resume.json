@@ -11,12 +11,10 @@
     "reactNativeIos": {
       "status": "implemented",
       "evidence": [
-        "src/shared/ws-transport.ts",
         "apps/mobile/src/stores/connections.ts",
         "apps/mobile/src/screens/ConnectionsScreen.tsx",
         "apps/mobile/src/lib/perf-marks.ts",
         "apps/mobile/index.ts",
-        "tests/unit/ws-transport.test.ts",
         "apps/mobile/src/stores/__tests__/lifecycle-reconnect.test.ts",
         "apps/mobile/src/screens/__tests__/early-dial.test.tsx"
       ]
@@ -47,8 +45,7 @@
     "updateRelease": {
       "status": "implemented",
       "evidence": [
-        "src/main/backend/AGENTS.md",
-        "AGENTS.md"
+        "src/main/backend/AGENTS.md"
       ]
     }
   },
