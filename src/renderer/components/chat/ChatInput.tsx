@@ -98,6 +98,7 @@ import { Button } from '../ui/button'
 import { confirm } from '../ui/confirm'
 import { useRenderCount } from '../../services/render-counter'
 import { toComposerImage } from '../../services/image-intake'
+import { modelsCacheKeyFor } from '../../services/machine-accounts'
 
 export type ChatSendResult =
   | { accepted: true }
@@ -231,7 +232,7 @@ const recoveryActionClass = cn(
 const LIGHTBOX_KBD = 'rounded-[3px] bg-[rgba(255,255,255,0.14)] px-[4px] text-[11px] text-[#fff]'
 
 /** The machine id a session runs on (`'local'` for this Mac). */
-function sessionMachineId(sessionId: string): string {
+function machineIdOf(sessionId: string): string {
   return useAgentStore.getState().sessions.find((s) => s.id === sessionId)?.machineId ?? 'local'
 }
 
@@ -311,9 +312,16 @@ export function ChatInput({
   // Set once this chat's own session answered; the pre-session catalog never overwrites it.
   const liveListRef = useRef(false)
 
+  // The machine the chat runs on owns its accounts and models: a remote chat
+  // lists and probes that machine's, never this Mac's.
+  // Unset stays unset: the router then routes by threadId, which knows a remote thread.
+  const sessionMachineId = useAgentStore((s) => s.sessions.find((x) => x.id === sessionId)?.machineId)
+  const machineId = sessionMachineId ?? 'local'
+
   // Claude model availability is per account, so the cache key includes the
-  // instance - instance A's list must not hydrate instance B's picker.
-  const modelsCacheKey = `models.dynamic.${agentType}${instanceId ? `.${instanceId}` : ''}`
+  // instance - instance A's list must not hydrate instance B's picker. A remote
+  // machine's ids can repeat this Mac's, so its key names the machine too.
+  const modelsCacheKey = modelsCacheKeyFor(machineId, agentType, instanceId)
 
   const persistDynamicModels = useCallback(
     (models: ModelOption[]) => {
@@ -351,7 +359,7 @@ export function ChatInput({
     // session's own list, once it lands, stays authoritative.
     liveListRef.current = false
     window.api.provider
-      .listCatalog?.({ threadId: sessionId ?? undefined, agentType, instanceId })
+      .listCatalog?.({ threadId: sessionId ?? undefined, machineId: sessionMachineId, agentType, instanceId })
       .then((catalog) => {
         if (cancelled || liveListRef.current || !catalog?.length) return
         persistDynamicModels(catalog)
@@ -361,7 +369,7 @@ export function ChatInput({
     return () => {
       cancelled = true
     }
-  }, [agentType, sessionId, instanceId, persistDynamicModels])
+  }, [agentType, sessionId, machineId, sessionMachineId, instanceId, persistDynamicModels])
 
   // The picker's Refresh: ask the agent itself again, past the backend's
   // cached answer, for a model it started offering minutes ago. It also
@@ -383,7 +391,13 @@ export function ChatInput({
     const askedFor = refreshKey
     setRefreshingModels(true)
     window.api.provider
-      .listCatalog?.({ threadId: sessionId ?? undefined, agentType, instanceId, force: true })
+      .listCatalog?.({
+        threadId: sessionId ?? undefined,
+        machineId: sessionMachineId,
+        agentType,
+        instanceId,
+        force: true,
+      })
       .then((catalog) => {
         if (askedFor !== askedForRef.current) return
         if (catalog?.length) persistDynamicModels(catalog)
@@ -392,7 +406,7 @@ export function ChatInput({
       .finally(() => {
         if (askedFor === askedForRef.current) setRefreshingModels(false)
       })
-  }, [agentType, sessionId, instanceId, refreshKey, persistDynamicModels])
+  }, [agentType, sessionId, machineId, sessionMachineId, instanceId, refreshKey, persistDynamicModels])
 
   // Provider catalogs only exist after startup, so fetch when the first turn
   // activates the session.
@@ -907,7 +921,7 @@ export function ChatInput({
   const saveFile = useCallback(
     async (target: string, file: File): Promise<boolean> => {
       try {
-        const machineId = sessionMachineId(target)
+        const machineId = machineIdOf(target)
         const sourcePath = machineId === 'local' ? window.api.app.pathForFile(file) : ''
         const saved = await saveAttachmentForMachine(
           machineId,
@@ -944,7 +958,7 @@ export function ChatInput({
     async (files: File[], isFolder?: (file: File) => boolean) => {
       if (!sessionId) return
       const target = sessionId
-      const machineId = sessionMachineId(target)
+      const machineId = machineIdOf(target)
       const remote = machineId !== 'local'
       setSendError(null)
       const sorted = sortAttachments(files, isFolder, remote ? MAX_UPLOAD_ATTACHMENT_BYTES : MAX_ATTACHMENT_BYTES)
@@ -1028,7 +1042,7 @@ export function ChatInput({
       const bytes = new TextEncoder().encode(text)
       if (bytes.byteLength <= LARGE_PASTE_BYTES) return false
       const target = sessionId
-      const machineId = sessionMachineId(target)
+      const machineId = machineIdOf(target)
       if (machineId !== 'local' && bytes.byteLength > MAX_UPLOAD_ATTACHMENT_BYTES) return false
       const name = nextPastedTextName(pills.map((p) => p.label))
       setSavingCount((n) => n + 1)
@@ -1112,7 +1126,7 @@ export function ChatInput({
       const hasPills = pills.length > 0
       if ((!trimmed && images.length === 0 && !hasPills) || disabled || submittingRef.current || savingCount > 0) return
       // A copied prompt can carry attachments saved on another machine's disk.
-      if (sessionId && hasMismatchedMachineAttachment(pills, sessionMachineId(sessionId))) {
+      if (sessionId && hasMismatchedMachineAttachment(pills, machineIdOf(sessionId))) {
         setSendError('Some attached files belong to another machine. Remove them to send.')
         return
       }
@@ -2127,6 +2141,7 @@ export function ChatInput({
               agentType={agentType}
               onAgentTypeChange={onAgentTypeChange}
               canChangeAgent={canChangeAgent && !providerWait?.pending}
+              machineId={machineId}
               instanceId={instanceId}
               onInstanceChange={onInstanceChange}
               model={model ?? ''}
@@ -2135,7 +2150,6 @@ export function ChatInput({
               onRefreshModels={refreshModels}
               refreshingModels={refreshingModels}
               resolvedModel={resolvedModel}
-              machineId={sessionId ? sessionMachineId(sessionId) : 'local'}
             />
           )
         }

@@ -11,6 +11,8 @@ import { buildTunnelCommand } from './ssh-tunnel'
 import { nextConnectionStatus, type ConnectionStatus } from './connection-status'
 import { reconnectDelay } from '@shared/backoff'
 
+const TERMINAL_PROVISION_ACTIONS = new Set(['no-node', 'unsupported', 'rolled-back'])
+
 export interface TunnelProcess {
   kill: () => void
   onExit: (cb: () => void) => void
@@ -48,8 +50,12 @@ export interface ConnectionManagerDeps {
     willRetry?: boolean,
     idePort?: number | null,
   ) => void
-  /** Install/upgrade the remote backend before the tunnel. 'no-node' aborts. onStep reports progress labels. */
-  provision?: (machine: Machine, onStep?: (label: string) => void) => Promise<{ action: string }>
+  /**
+   * Install/upgrade the remote backend before the tunnel. A terminal action
+   * ('unsupported', 'rolled-back', or the older 'no-node') fails the connect
+   * with its reason instead of retrying. onStep reports progress labels.
+   */
+  provision?: (machine: Machine, onStep?: (label: string) => void) => Promise<{ action: string; reason?: string }>
   /** Auto-reconnect a dropped tunnel this many times before giving up (default 0). */
   maxReconnects?: number
   reconnectDelayMs?: (attempt: number) => number
@@ -171,7 +177,7 @@ export class ConnectionManager {
       claimed.url = url
 
       if (this.deps.provision) {
-        let res: { action: string }
+        let res: { action: string; reason?: string }
         try {
           res = await this.deps.provision(machine, (label) => this.progress(machine.id, epoch, label))
         } catch (err) {
@@ -182,8 +188,13 @@ export class ConnectionManager {
           // error here would collapse the whole retry budget to one attempt.
           return void this.onFailure(machine, epoch, message)
         }
-        if (res.action === 'no-node') {
-          return void this.transition(machine.id, 'fail', 'no node runtime found on the remote')
+        if (TERMINAL_PROVISION_ACTIONS.has(res.action)) {
+          // A failed server update was rolled back, or no build exists for the
+          // machine: retrying on a timer would only repeat it (and each update
+          // attempt stops the server), so wait for the user's Retry.
+          const reason = res.action === 'no-node' ? 'no node runtime found on the remote' : (res.reason ?? res.action)
+          this.deps.onLog?.(`provision stopped for ${machine.name}: ${reason}`)
+          return void this.transition(machine.id, 'fail', reason)
         }
         if (this.conns.get(machine.id)?.epoch !== epoch) return
       }

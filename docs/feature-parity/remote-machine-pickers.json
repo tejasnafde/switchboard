@@ -1,0 +1,83 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "remote-machine-pickers",
+  "summary": "First-class remote gap 1: the account, model, effort and usage pickers of a chat read and change the accounts of the machine the chat runs on. The desktop's provider-instance store holds one slice per machine id and never answers a remote chat from this Mac's list (it shows loading, empty or the machine's error). The composer picker, switch hint, timeline account names, Details usage bars and model catalog (which carries the effort levels) read the chat's machine; a switch, a model refresh and the new-chat default are written there. Settings > Accounts gains an 'Accounts on' machine chip (this Mac plus connected remotes) and every card, dialog, test, usage read and default under it goes to that machine. On a remote backend, an account id with no forwarded config-dir name that names one of the machine's own enabled rows now runs with that row's credential home; a forwarded name from an older chat still runs from ~/<name>.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/stores/provider-instance-store.ts",
+        "src/renderer/services/machine-accounts.ts",
+        "src/renderer/components/settings/accounts-machine.ts",
+        "src/renderer/components/settings/AccountsPanel.tsx",
+        "src/renderer/components/settings/AddAgentDialog.tsx",
+        "src/renderer/components/chat/UnifiedProviderPicker.tsx",
+        "src/renderer/components/chat/ChatInput.tsx",
+        "src/renderer/components/chat/ChatPanel.tsx",
+        "src/renderer/components/chat/ChatDetailsPopover.tsx",
+        "src/renderer/components/chat/SwitchHint.tsx",
+        "src/renderer/components/chat/MessageList.tsx",
+        "src/renderer/components/chat/RemoteAuthBanner.tsx",
+        "src/renderer/hooks/useModelCatalog.ts",
+        "src/preload/remote-profile.ts",
+        "src/preload/index.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/lib/api.ts",
+        "apps/mobile/src/stores/connections.ts"
+      ],
+      "reason": "No code change. The Expo app keeps one SwitchboardClient per paired backend and every account list, catalog, usage read and switch goes through getClient(connectionId) of the chat's own connection, so it already reads the owning machine. A phone reaches only backends it is paired with, never the desktop's SSH machines. What changes for it is backend side: a phone paired with a headless server that picks one of the server's own accounts now runs with that account's credential home instead of the server's default ~/.claude."
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/data/remote/SwitchboardRemoteClient.kt"
+      ],
+      "reason": "No code change, for the same reason as the Expo app: ReadyClientRegistry.lease(connectionId) gives the chat's own backend client to NewSessionCoordinator, ThreadSessionCoordinator and ChatDetailsCoordinator, so accounts, catalog, usage and switch already go to the owning backend. The headless-server credential fix applies to it too."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/remote-gate.ts",
+        "src/main/provider/provider-registry.ts"
+      ],
+      "reason": "No new channel. provider:list-catalog accepts an optional machineId used only by the desktop router. provider:check-remote-auth takes an optional fourth argument, the account id, so an own account is checked at its own home; older clients send three and get the old behaviour. Under SWITCHBOARD_REMOTE, start-session and switch-instance resolve an own account (remoteCredentialFor) and a switch to one no longer inherits the previous profile's forwarded config-dir name. The headless server already registers every provider-instance handler (list, upsert, delete, test, test-draft, usage, consume-reset, create-oauth-dir, claude-cli) and the catalog handler."
+    },
+    "storageDataMigration": {
+      "status": "implemented",
+      "evidence": [
+        "tests/unit/machine-accounts.test.ts",
+        "tests/unit/conversation-remote-config-dir.test.ts"
+      ],
+      "reason": "No table or migration. A remote chat's cached model list is stored under models.dynamic.@<machineId>.<agent>.<instance>; this Mac's key is unchanged, so existing caches still load. The account default picked in a remote chat is written to that machine's chat.defaultProviderInstanceId.<agent> setting instead of this Mac's. On a headless or remote backend, conversations gains a nullable remote_config_dir column (additive ALTER, null for every existing chat): the config-dir name a desktop forwarded for the chat, kept so a later start that names none still runs from it even when one of the machine's own accounts comes to share the chat's account id; a switch to an own account clears it. Read and written through resolveRootThreadId."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "src/preload/remote-profile.ts"
+      ],
+      "reason": "Mixed versions stay safe. A new desktop still forwards the config-dir name for any account id the remote does not list (chats started with a desktop profile), so an older chat keeps its credentials. An older server that receives an own account id with no dir name runs it from its default home, as before. No package identity, signing, deep link or update channel change."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/provider-instance-store-machines.test.ts: a remote machine is read through the router and never through the local list, machines with the same account id stay apart, a disconnected machine shows its error and no local accounts, writes and usage go to the owning machine.",
+      "tests/unit/remote-profile-enrichment.test.ts: an account the remote lists is not enriched, a desktop profile it does not know still forwards its config-dir name, an unreadable remote list falls back to that.",
+      "tests/unit/remote-own-account.test.ts: remoteCredentialFor picks the own row's home, skips the login check for env credentials, keeps a forwarded name and the default for unknown, disabled or other-agent rows.",
+      "tests/unit/provider-switch-ws.test.ts: over a real WsHost with SWITCHBOARD_REMOTE, a chat started with a forwarded desktop profile switches to the machine's own account at that account's home with no inherited dir, and a new chat starts on it.",
+      "tests/unit/machine-accounts.test.ts and tests/unit/accounts-machine-options.test.ts: per-machine model cache key, settings written to the owning machine, the Accounts machine chip keeps a dropped remote marked offline instead of switching to this Mac.",
+      "npm run typecheck:renderer and npm test pass.",
+      "tests/unit/conversation-remote-config-dir.test.ts: the forwarded dir is stored, cleared and read through a rotated session id. tests/unit/remote-profile-enrichment.test.ts: an unreadable remote account list forwards nothing."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Not run against a real SSH or IAP VM or a paired laptop: the picker, Details usage and Settings > Accounts on a remote were not driven in a packaged app.",
+      "A login on a remote account created from Settings > Accounts (its sign-in command runs on the VM) was not tried.",
+      "Phones were not run on hardware; they had no code change."
+    ]
+  }
+}

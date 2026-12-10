@@ -276,3 +276,41 @@ export function remoteProviderConfigDir(agentType: RemoteAuthAgent, remoteConfig
   const fallback = agentType === 'codex' ? '.codex' : '.claude'
   return join(homedir(), sanitizeSegment(remoteConfigDir, fallback))
 }
+
+/** What a remote backend knows of one of its own account rows. */
+export interface RemoteOwnAccount {
+  agentType: string
+  enabled: boolean
+  authMode: 'env' | 'oauth_dir'
+  /** How many env overrides the row holds (an API-key account has some). */
+  envKeyCount: number
+  /** The credential home the row resolves to, or null for the agent's default. */
+  effectiveOauthDir: string | null
+}
+
+/**
+ * Which credentials a Claude Code or Codex session on a remote backend runs
+ * with. The desktop's pickers list this machine's own accounts, so an id with
+ * no forwarded config-dir name that names one of this machine's enabled rows
+ * runs with that row (`own`, resolved like any local account). A forwarded
+ * name (an older chat started with a desktop profile) or an id this machine
+ * does not know keeps the per-device dir `~/<name>` (`config-dir`).
+ * `loginCheckDir` is the home to check for a login before starting, or null
+ * when the row carries its own env credentials.
+ */
+export type RemoteCredential = { kind: 'config-dir'; dir: string } | { kind: 'own'; loginCheckDir: string | null }
+
+export function remoteCredentialFor(
+  agentType: RemoteAuthAgent,
+  remoteConfigDir: string | undefined,
+  own: RemoteOwnAccount | null,
+): RemoteCredential {
+  if (remoteConfigDir || !own || own.agentType !== agentType || !own.enabled) {
+    return { kind: 'config-dir', dir: remoteProviderConfigDir(agentType, remoteConfigDir) }
+  }
+  const checksLogin = own.authMode === 'oauth_dir' || own.envKeyCount === 0
+  return {
+    kind: 'own',
+    loginCheckDir: checksLogin ? (own.effectiveOauthDir ?? remoteProviderConfigDir(agentType, undefined)) : null,
+  }
+}

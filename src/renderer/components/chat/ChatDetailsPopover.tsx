@@ -11,7 +11,7 @@ import type { LeftTone } from '@shared/usage-left'
 import { cn } from '../../lib/utils'
 import { createRendererLogger } from '../../logger'
 import { useLayoutStore } from '../../stores/layout-store'
-import { useProviderInstanceStore } from '../../stores/provider-instance-store'
+import { accountsFor, useMachineAccounts, useProviderInstanceStore } from '../../stores/provider-instance-store'
 import { useReviewStore } from '../../stores/review-store'
 import { useChatLinks } from '../reviews/LinkedPrControl'
 import { linkedPrRow } from '../reviews/linked-pr-picker'
@@ -148,18 +148,15 @@ function DetailsBody({
   const pr = useMemo(() => prValue(links.map((link) => linkedPrRow(link, list))), [links, list])
   const { branch, diff } = useGitReads(cwd)
   const changes = changesValue(diff)
-  // Usage is read on this Mac, so a remote chat's account limits are not known here.
-  const local = !machineId || machineId === 'local'
-  const stored = useProviderInstanceStore((s) => s.usages[instanceId])
-  const usage = local ? stored : undefined
-  const reading = useProviderInstanceStore((s) => local && Boolean(s.usageLoading[instanceId]))
+  // Usage is read on the machine the chat runs on, for that machine's account.
+  const usage = useMachineAccounts(machineId, (a) => a.usages[instanceId])
+  const reading = useMachineAccounts(machineId, (a) => Boolean(a.usageLoading[instanceId]))
 
   // Only a first read: each read starts the agent's CLI, so a reading the store holds is not refreshed here.
   useEffect(() => {
-    if (local && !useProviderInstanceStore.getState().usages[instanceId]) {
-      void useProviderInstanceStore.getState().loadUsage(instanceId)
-    }
-  }, [instanceId, local])
+    const store = useProviderInstanceStore.getState()
+    if (!accountsFor(store, machineId).usages[instanceId]) void store.loadUsage(instanceId, undefined, machineId)
+  }, [instanceId, machineId])
 
   const bars = usageBars(
     usage,

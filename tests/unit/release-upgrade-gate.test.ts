@@ -28,8 +28,8 @@ describe('Desktop release compatibility gate', () => {
     expect(prepareAt).toBeGreaterThan(-1)
     expect(prepareAt).toBeLessThan(buildAt)
     expect(workflow).toContain('gh release create "$TAG" --repo "$REPO" --draft')
-    expect(workflow).toContain('needs: [ci_status, prepare_release]')
-    expect(publishJob).toContain('needs: [ci_status, gate, ci_wait, build_mac, build_win]')
+    expect(workflow).toContain('needs: [ci_status, prepare_release, build_server]')
+    expect(publishJob).toContain('needs: [ci_status, gate, ci_wait, build_server, build_mac, build_win]')
     expect(publishJob.indexOf('verify-release-assets.sh')).toBeGreaterThan(-1)
     expect(publishJob.indexOf('gh release edit "$TAG" --repo "$REPO" --draft=false --latest')).toBeGreaterThan(
       publishJob.indexOf('verify-release-assets.sh'),
@@ -52,6 +52,28 @@ describe('Desktop release compatibility gate', () => {
     expect(win).toBeGreaterThan(-1)
     expect(visible).toBeGreaterThan(Math.max(mac, win))
     expect(workflow).not.toContain('verify_windows:')
+  })
+
+  // Each desktop package carries the SHA256SUMS of the server archives built
+  // in the same run, so the archives build first, on one Linux runner, and a
+  // release is never visible without both archives and a sums file listing them.
+  it('builds the Linux server archives before the desktop packages and verifies them before publishing', () => {
+    const workflow = readFileSync(resolve('.github/workflows/release.yml'), 'utf8')
+    const build = readFileSync(resolve('.github/workflows/release-build.yml'), 'utf8')
+    const serverJob = workflow.slice(workflow.indexOf('\n  build_server:'), workflow.indexOf('\n  build_mac:'))
+    expect(serverJob).toContain('runs-on: ubuntu-latest')
+    expect(serverJob).toContain('--arch x64')
+    expect(serverJob).toContain('--arch arm64')
+    expect(serverJob).toContain('smoke-server-archive.sh')
+    expect(serverJob).toContain('name: server-archive-sums')
+    expect(build).toContain('name: server-archive-sums')
+    expect(build.indexOf('path: resources/server-archive')).toBeLessThan(build.indexOf('npx electron-builder'))
+    const publishJob = workflow.slice(workflow.indexOf('\n  publish:'))
+    const server = publishJob.indexOf(
+      'verify-release-assets.sh "${{ needs.ci_status.outputs.tag }}" "${{ github.repository }}" server',
+    )
+    expect(server).toBeGreaterThan(-1)
+    expect(server).toBeLessThan(publishJob.indexOf('gh release edit "$TAG" --repo "$REPO" --draft=false --latest'))
   })
 
   // A release is a deliberate act: main push CI runs Linux only, so packaging

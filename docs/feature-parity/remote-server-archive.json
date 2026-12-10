@@ -1,0 +1,78 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "remote-server-archive",
+  "summary": "First-class remote gap 4: the desktop installs and updates the headless server on an SSH or IAP machine from a self-contained, checksummed archive instead of uploading the bundle and running npm install there. The release pipeline builds switchboard-server-<version>-linux-<x64|arm64>.tar.gz on one Linux runner (bundled server, its own Node 22, better-sqlite3, node-pty, the Claude Agent SDK CLI and the pinned Codex), smoke-tests x64 with no host Node, uploads both with a SHA256SUMS file, and packages that SHA256SUMS into the desktop app. Provisioning probes with plain shell (no Node needed on the remote), stages the archive (the remote downloads it, or the desktop downloads and uploads it when the remote cannot; sha256 checked, native modules loaded before anything stops), then activates it: stop the server, snapshot switchboard.db, -wal and -shm, switch releases/<version>, start it once and require server:version to answer the new version, and on failure put back the previous release, the database and the version marker. The first update from an npm-installed server moves that install to releases/legacy-<version> so a rollback runs it again. A newer server is never downgraded. Every step is a connect progress line, and a rolled-back update or an unsupported machine stops with its reason instead of retrying. Releases are sealed read-only once staged (an older desktop's `cat > index.cjs` fails instead of overwriting one), activation re-reads the installed version under the update lock (same version: done, newer: kept), stops every backend of the server dir before switching and before a database restore, the tunnel bootstrap waits while an update holds the lock, and a rollback starts the previous server again for phones and other desktops.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/machines/provisioner.ts",
+        "src/main/machines/server-install.ts",
+        "src/main/machines/server-archive-source.ts",
+        "src/main/machines/provision-commands.ts",
+        "src/main/machines/provision-plan.ts",
+        "src/main/machines/provision-setup.ts",
+        "src/main/machines/remote-bootstrap.ts",
+        "src/main/machines/connection-manager.ts",
+        "src/main/machines/connect-deps.ts",
+        "src/main/machines/provision-deps.ts",
+        "resources/server-archive/README.md"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "Phones never install or update a server: they connect to a desktop or headless server that is already running. The server's wire protocol and data are unchanged by this work, so the Expo app needs no change."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "Same as the Expo app: the Android app connects to an installed server and never provisions one; nothing it calls changed."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/machines/connect-deps.ts",
+        "src/main/machines/provision-plan.ts",
+        "src/shared/server-archive.ts"
+      ],
+      "reason": "No channel changed. The desktop's health check now accepts a server whose server:version is newer than its own (an older one is still refused as a stale process), because the provisioner keeps a newer server another desktop installed instead of downgrading it."
+    },
+    "storageDataMigration": {
+      "status": "implemented",
+      "evidence": [
+        "tests/unit/server-install.test.ts"
+      ],
+      "reason": "On the remote, every update snapshots ~/.switchboard/data/switchboard.db with its -wal and -shm into ~/.switchboard-server/backups/<old>-<time> (newest 3 kept) while the server is stopped, and restores them, removing files the failed server created, when the new server fails its start check. The server dir moves from index.cjs + node_modules to releases/<version> with current and index.cjs links; an npm install becomes releases/legacy-<version>. The bootstrap's identity guard still matches $D/index.cjs for old and new servers. Desktop storage: archives downloaded for an upload are cached in <userData>/server-archives, one version at a time."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        ".github/workflows/release.yml",
+        ".github/workflows/release-build.yml",
+        "scripts/build-server-archive.mjs",
+        "scripts/smoke-server-archive.sh",
+        "scripts/verify-release-assets.sh",
+        "electron-builder.yml",
+        "src/main/machines/server-install.ts"
+      ],
+      "reason": "release.yml gains build_server (ubuntu-latest, only in the release run, after prepare_release): both archives, an x64 smoke test with no host Node, SHA256SUMS as an artifact and on the draft. build_mac and build_win wait for it and package SHA256SUMS at <resources>/server-archive; publish verifies both archives and that SHA256SUMS lists them before the release is visible. App identity, signing, the update feed and userData are unchanged. A build without packaged sums (local or dev) fetches the release's SHA256SUMS over HTTPS, and SB_SERVER_ARCHIVE_DIR points at a local npm run build:server-archive folder."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/server-install.test.ts: the stage and activate scripts run in real bash against a temp HOME. Staging checks the sum, unpacks, smoke-loads the native modules and is idempotent; a mismatch, a missing upload, an offline curl, a release that cannot load here and a held lock each stop with their own code before anything is switched. Activation of an npm install moves it to releases/legacy-<v>, snapshots the db and -wal, switches and passes the start check; a crashing new server rolls back to the legacy files, version and database (and removes the -shm it made); a wrong version answer rolls back to the previous archive release; only the current and previous releases are kept; a failed first install leaves nothing that probes as installed. Also: a sealed release refuses an older desktop's write through index.cjs; a second activation of the same version is a no-op; activation never downgrades a newer server installed meanwhile (exit 4, provisioner keeps it as ready); a rollback restarts the previous server, which answers its version.",
+      "tests/unit/provisioner.test.ts: install, upgrade, ready, never-downgrade and unsupported plans; the remote download first and the desktop upload on exit 10 or 11 (with a long timeout and progress lines); staging failures throw without activating; a rollback returns rolled-back with its cause; CLIs are relinked only after a successful activation and never installed on a ready server; every step reaches onStep in order.",
+      "tests/unit/server-archive.test.ts: archive names, SHA256SUMS parsing, CPU mapping, version order, the health check accepting newer and refusing older servers, the shell probe run for real (no node on PATH, archive and npm layouts, dangling links, a hostile marker file), the archive source (packaged sums before the network, cached download with progress and checksum, local folder), and the build script's Node and Codex pins equal the desktop's.",
+      "tests/unit/connection-manager.test.ts: rolled-back and unsupported fail the connect with their reason, no tunnel and no automatic retry.",
+      "tests/unit/release-upgrade-gate.test.ts: build_server runs on ubuntu-latest before both desktop builds, which package its SHA256SUMS, and publish verifies the server assets before the release is visible.",
+      "node scripts/build-server-archive.mjs --arch x64 built a 300 MB archive on macOS from downloads only (every native module ships Linux prebuilds for Node 22, abi 127)."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Not run on a real SSH or IAP VM: the first update from an npm-installed server, the remote download from GitHub, the upload fallback over IAP and a real rollback were exercised only by the bash tests on macOS.",
+      "The release workflow's build_server job and the x64 smoke script have not run on GitHub Actions yet; the arm64 archive is built but never started.",
+      "A packaged app reading its <resources>/server-archive/SHA256SUMS was not checked.",
+      "The guided add flow (login user detection, QR pairing from a headless server) from the plan's gap 4 is not part of this change."
+    ]
+  }
+}

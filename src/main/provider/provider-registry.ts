@@ -52,6 +52,7 @@ import {
   getProviderInstanceFull,
   listProviderInstances,
   resolveProviderInstance,
+  resolveEffectiveOauthDir,
   listOauthDirsForAgent,
 } from '../db/provider-instances'
 import { MergeBackService } from '../conversations/merge-back'
@@ -101,6 +102,8 @@ import {
   getConversationAgentType,
   getConversationModel,
   getConversationProviderInstanceId,
+  getConversationRemoteConfigDir,
+  setConversationRemoteConfigDir,
   getConversationPendingHandoff,
   clearConversationPendingHandoff,
   bridgeAutoResumeBlocked,
@@ -346,7 +349,14 @@ import { approvalChoiceOnly } from '@shared/host-write-phone'
 import { defaultClaudeDir, prepareClaudeProfileSwitch } from './claude-session-migrate'
 import { writeClaudeTranscript } from './claude-transcript-rebuild'
 import { prepareCodexProfileSwitch } from './codex-session-migrate'
-import { remoteProviderLoginPrompt, remoteProviderConfigDir, checkRemoteProviderAuth } from './remote-gate'
+import {
+  remoteProviderLoginPrompt,
+  remoteProviderConfigDir,
+  remoteCredentialFor,
+  type RemoteCredential,
+  type RemoteOwnAccount,
+  checkRemoteProviderAuth,
+} from './remote-gate'
 import type { AgentType, FileDiffAttachment, ToolCall } from '@shared/types'
 import { fileDiffRowId, storedToolText, toolInputText, toolRowId } from '@shared/turn-activity'
 import { keepFileDiffsFromSetting, omitFileEditContent, SETTING_KEEP_FILE_DIFFS } from '@shared/file-diff-storage'
@@ -406,6 +416,20 @@ const HUB_VIEW_EVENTS: ReadonlySet<RuntimeEvent['type']> = new Set([
 ])
 
 /** One dispatch result from several riders (fork summaries, child updates) on one user turn. */
+/** One of this machine's own account rows, as `remoteCredentialFor` reads it. */
+function remoteOwnAccount(instanceId: string | undefined): RemoteOwnAccount | null {
+  if (!instanceId) return null
+  const row = getProviderInstanceFull(instanceId)
+  if (!row) return null
+  return {
+    agentType: row.agentType,
+    enabled: row.enabled,
+    authMode: row.authMode,
+    envKeyCount: Object.keys(row.env).length,
+    effectiveOauthDir: resolveEffectiveOauthDir(instanceId)?.effectiveOauthDir ?? null,
+  }
+}
+
 function joinDispatched(
   providerText: string,
   parts: ReadonlyArray<Omit<DispatchedUserTurn, 'providerText'> | undefined>,
@@ -5532,9 +5556,22 @@ export class ProviderRegistry implements PeerToolHost {
     // still catches any race.
     this.host.handle(
       ProviderChannels.CHECK_REMOTE_AUTH,
-      async (_threadId: string, agentType: Extract<AgentType, 'claude-code' | 'codex'>, remoteConfigDir?: string) => {
+      async (
+        _threadId: string,
+        agentType: Extract<AgentType, 'claude-code' | 'codex'>,
+        remoteConfigDir?: string,
+        instanceId?: string,
+      ) => {
         if (!process.env.SWITCHBOARD_REMOTE) return { loggedIn: true }
-        return await checkRemoteProviderAuth(agentType, remoteProviderConfigDir(agentType, remoteConfigDir))
+        const credential = remoteCredentialFor(
+          agentType,
+          remoteConfigDir,
+          !remoteConfigDir && typeof instanceId === 'string' ? remoteOwnAccount(instanceId) : null,
+        )
+        const dir = credential.kind === 'config-dir' ? credential.dir : credential.loginCheckDir
+        // An own account with env credentials has no login home to check.
+        if (!dir) return { loggedIn: true }
+        return await checkRemoteProviderAuth(agentType, dir)
       },
     )
 
@@ -5784,6 +5821,8 @@ export class ProviderRegistry implements PeerToolHost {
       publishProviderIdentity = true,
       eventGate?: ProviderEventGate,
       credentialSnapshot?: ProviderCredentialSnapshot,
+      /** A profile switch names its target outright: a dir the chat kept from before does not apply. */
+      ignoreStoredRemoteDir = false,
     ): Promise<ProviderSession> => {
       const startSpan = perfSpan('provider.start', { thread: initialOpts.threadId, provider: initialOpts.provider })
       try {
@@ -5848,16 +5887,6 @@ export class ProviderRegistry implements PeerToolHost {
         )
         try {
           let remoteProviderConfig: string | null = null
-          if (process.env.SWITCHBOARD_REMOTE) {
-            // Per-device login: resolve this VM's per-instance config dir and, if
-            // it has no creds, fail with the provider-specific login command.
-            if (opts.provider === 'claude' || opts.provider === 'codex') {
-              const remoteAgentType = opts.provider === 'claude' ? 'claude-code' : 'codex'
-              remoteProviderConfig = remoteProviderConfigDir(remoteAgentType, opts.remoteConfigDir)
-              const prompt = await remoteProviderLoginPrompt(remoteAgentType, remoteProviderConfig)
-              if (prompt) throw new Error(prompt)
-            }
-          }
 
           // Fill in whatever the client left unsaid from this conversation's own
           // stored state, then the machine default. Without this a chat reopened
@@ -5875,6 +5904,36 @@ export class ProviderRegistry implements PeerToolHost {
             opts.cwd,
           )
           opts = { ...opts, ...defaults }
+
+          // Per-device login on a remote: one of this machine's own accounts runs
+          // as a local one would; an older chat's forwarded config-dir name (or an
+          // id unknown here) runs from `~/<name>`. Either way, a home with no
+          // login fails with the provider-specific login command.
+          if (process.env.SWITCHBOARD_REMOTE && (opts.provider === 'claude' || opts.provider === 'codex')) {
+            const remoteAgentType = opts.provider === 'claude' ? 'claude-code' : 'codex'
+            // A forwarded dir name is kept per chat, so an older chat stays on it even
+            // when an account of this machine later shares its account id.
+            // A switch's target is stored only once the switch commits, so a rollback keeps the old one.
+            if (!credentialSnapshot && !ignoreStoredRemoteDir) {
+              if (opts.remoteConfigDir) setConversationRemoteConfigDir(opts.threadId, opts.remoteConfigDir)
+              else {
+                const stored = getConversationRemoteConfigDir(opts.threadId)
+                if (stored) opts = { ...opts, remoteConfigDir: stored }
+              }
+            }
+            // A rollback restarts with the snapshot's own home, whichever kind it was.
+            const credential: RemoteCredential = credentialSnapshot
+              ? { kind: 'own', loginCheckDir: credentialSnapshot.resolvedOauthDir }
+              : remoteCredentialFor(
+                  remoteAgentType,
+                  opts.remoteConfigDir,
+                  opts.remoteConfigDir ? null : remoteOwnAccount(opts.instanceId),
+                )
+            if (credential.kind === 'config-dir') remoteProviderConfig = credential.dir
+            const loginDir = credential.kind === 'config-dir' ? credential.dir : credential.loginCheckDir
+            const prompt = loginDir ? await remoteProviderLoginPrompt(remoteAgentType, loginDir) : null
+            if (prompt) throw new Error(prompt)
+          }
 
           log.info(
             `startSession ${opts.threadId} provider=${opts.provider} cwd=${opts.cwd} mode=${defaults.runtimeMode} instance=${defaults.instanceId ?? '(default)'}`,
@@ -6143,10 +6202,12 @@ export class ProviderRegistry implements PeerToolHost {
           }
           const targetInstanceId = input.targetInstanceId
           const targetInstanceName = target?.displayName ?? input.targetInstanceName ?? targetInstanceId
+          // A target with no forwarded config-dir name is one of this machine's
+          // own accounts: it must not inherit the old profile's dir.
           let targetOpts: SessionStartOpts = {
             ...oldOpts,
             instanceId: targetInstanceId,
-            ...(input.targetRemoteConfigDir ? { remoteConfigDir: input.targetRemoteConfigDir } : {}),
+            remoteConfigDir: input.targetRemoteConfigDir,
           }
           const targetEventGate: ProviderEventGate = { state: 'staging', events: [] }
           const oldRemoteConfig =
@@ -6218,7 +6279,7 @@ export class ProviderRegistry implements PeerToolHost {
           try {
             const startStart = performance.now()
             this.switchFirstEventSpans.set(threadId, { span: firstEventSpan, startAt: startStart })
-            const targetSession = await startSession(targetOpts, false, targetEventGate)
+            const targetSession = await startSession(targetOpts, false, targetEventGate, undefined, true)
             switchTiming.startMs = performance.now() - startStart
             commitConversationProviderSwitch({
               conversationId: threadId,
@@ -6227,6 +6288,9 @@ export class ProviderRegistry implements PeerToolHost {
               providerSessionId: targetSession.sessionId ?? null,
               ...(startFresh ? { pendingHandoffFrom: agentType } : {}),
             })
+            // The chat now runs on the target: its forwarded dir, or none for an own account.
+            if (process.env.SWITCHBOARD_REMOTE)
+              setConversationRemoteConfigDir(threadId, input.targetRemoteConfigDir ?? null)
           } catch (targetError) {
             targetEventGate.state = 'discarded'
             targetEventGate.events.length = 0

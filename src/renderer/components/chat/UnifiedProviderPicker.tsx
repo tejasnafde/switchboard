@@ -48,7 +48,7 @@ import {
   type ProviderInstance,
 } from '@shared/types'
 import { providerInstanceInitials } from '@shared/provider-instance-initials'
-import { useProviderInstanceStore } from '../../stores/provider-instance-store'
+import { useMachineAccounts, useProviderInstanceStore } from '../../stores/provider-instance-store'
 import { shouldShowInstanceRail } from '../../shared/instance-rail-visibility'
 import { cn } from '../../lib/utils'
 import { AgentMark } from '../ui/agent-mark'
@@ -62,6 +62,8 @@ interface UnifiedProviderPickerProps {
   agentType: AgentType
   onAgentTypeChange: (type: AgentType) => void
   canChangeAgent: boolean
+  /** The machine the chat runs on; its own accounts are listed. Absent means this Mac. */
+  machineId?: string
   instanceId: string | undefined
   onInstanceChange: (id: string | undefined) => void
   model: string
@@ -78,8 +80,6 @@ interface UnifiedProviderPickerProps {
    * the useless "Default" that hid `claude-fable-5` on 2026-07-31.
    */
   resolvedModel?: string
-  /** Machine the active chat belongs to (`'local'` or a remote machine id). */
-  machineId?: string
 }
 
 export function UnifiedProviderPicker(props: UnifiedProviderPickerProps) {
@@ -115,13 +115,16 @@ export function UnifiedProviderPicker(props: UnifiedProviderPickerProps) {
     [installedAcpAgents, agentType],
   )
 
-  const allInstances = useProviderInstanceStore((s) => s.instances)
-  const loaded = useProviderInstanceStore((s) => s.loaded)
+  // The chat's own machine: a remote chat never lists this Mac's accounts.
+  const allInstances = useMachineAccounts(machineId, (a) => a.instances)
+  const loaded = useMachineAccounts(machineId, (a) => a.loaded)
+  const accountsError = useMachineAccounts(machineId, (a) => a.error)
   const refresh = useProviderInstanceStore((s) => s.refresh)
 
+  // Opening the picker again retries a machine whose list failed.
   useEffect(() => {
-    if (!loaded) void refresh()
-  }, [loaded, refresh])
+    if (!loaded) void refresh(machineId)
+  }, [loaded, refresh, machineId, open])
 
   const instances = useMemo(() => {
     const def = defaultInstanceId(agentType)
@@ -226,6 +229,7 @@ export function UnifiedProviderPicker(props: UnifiedProviderPickerProps) {
         className="sb-provider-picker z-[1200] flex w-[480px] flex-col overflow-hidden rounded-[8px] border border-[var(--border)]"
       >
         {wait?.error && <LoadingStatus label={wait.label} error />}
+        {accountsError && !loaded && <LoadingStatus label={accountsError} error />}
         <UnifiedPickerPopover
           searchRef={searchRef}
           showCustom={showCustom}

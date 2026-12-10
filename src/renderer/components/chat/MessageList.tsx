@@ -16,7 +16,7 @@ import { agentLabel, agentShortLabel, type AgentType, type ChatMessage } from '@
 import { isDigestOnly } from '@shared/agent-digest'
 import { applySwitchRows } from '@shared/switch-rows'
 import { switchEntry } from './switch-hint'
-import { useProviderInstanceStore } from '../../stores/provider-instance-store'
+import { useMachineAccounts } from '../../stores/provider-instance-store'
 import { MessageBubble } from './MessageBubble'
 import { HtmlFileCard } from './HtmlFileCard'
 import { htmlFilesWritten } from '../../services/html-preview-open'
@@ -263,7 +263,9 @@ export function MessageList({
 
   // A subagent's rows render inside its agent's row, so they never open a turn.
   const subagents = useMemo(() => groupChatSubagents(messages), [messages])
-  const instances = useProviderInstanceStore((s) => s.instances)
+  // Account names come from the machine the chat runs on.
+  const machineId = useAgentStore((s) => s.sessions.find((x) => x.id === sessionId)?.machineId)
+  const instances = useMachineAccounts(machineId, (a) => a.instances)
   // One switch stores up to three marker rows; the timeline shows one.
   const shown = useMemo(
     () => foldSwitchRows(subagents.topLevel, agentLabel(agentType), instances),

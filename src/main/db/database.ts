@@ -664,6 +664,11 @@ export function migrate(db: Database.Database): void {
   ]) {
     if (!convCols.some((c) => c.name === name)) db.exec(`ALTER TABLE conversations ADD COLUMN ${name} ${type}`)
   }
+  // The config-dir name a desktop forwarded for a chat on a remote backend
+  // (`getConversationRemoteConfigDir`). Null for every other chat.
+  if (!convCols.some((c) => c.name === 'remote_config_dir')) {
+    db.exec('ALTER TABLE conversations ADD COLUMN remote_config_dir TEXT')
+  }
   // A claim belongs to one run: the call that held it died with the process
   // that made it. Left behind, it would read as a title still being written
   // and no later call could ever claim that chat again.

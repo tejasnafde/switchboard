@@ -1,12 +1,16 @@
 /** Real (side-effecting) provisioning deps: a child_process runner + the inputs. */
 import { spawn } from 'node:child_process'
-import { createReadStream, existsSync, readFileSync } from 'node:fs'
+import { createReadStream, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import type { Machine } from '@shared/machines'
-import { appRootDir, appVersion } from '../runtime'
+import { appRootDir, appVersion, userDataDir } from '../runtime'
 import { bundledBridgeFiles } from '../ide/bundled'
 import { childProcessEnv } from '../shell-env'
 import { provisionRemote, type ProcRunner } from './provisioner'
+import { createServerArchiveSource, type ServerArchiveSource } from './server-archive-source'
+import { createMainLogger } from '../logger'
+
+const log = createMainLogger('machines:provision')
 
 // Cap on captured child output. `cat > file` produces no stdout, but a
 // misbehaving remote (sudo retry loop, an echoing pipe) can spew without
@@ -14,9 +18,9 @@ import { provisionRemote, type ProcRunner } from './provisioner'
 // is far more than enough to surface any real error message.
 const MAX_CAPTURE = 1024 * 1024
 
-// Backstop for a post-connect hang (npm stall, sudo waiting on a password
-// despite -n): ssh's ConnectTimeout only covers connection setup. Generous
-// because npm install on a slow VM legitimately takes minutes.
+// Backstop for a post-connect hang (a stalled download, sudo waiting on a
+// password despite -n): ssh's ConnectTimeout only covers connection setup.
+// Generous because a slow VM legitimately takes minutes to fetch the archive.
 const EXEC_TIMEOUT_MS = 10 * 60 * 1000
 
 export const execProc: ProcRunner['exec'] = (command, args, stdin, timeoutMs = EXEC_TIMEOUT_MS) =>
@@ -70,37 +74,53 @@ export const execProc: ProcRunner['exec'] = (command, args, stdin, timeoutMs = E
         const rs = createReadStream(stdin.file)
         rs.on('error', (e) => {
           child.kill()
-          finish(1, `bundle read failed: ${e.message}`)
+          finish(1, `upload read failed: ${e.message}`)
         })
         rs.pipe(child.stdin)
       }
     }
   })
 
-function readServerBundlePath(): string {
-  // Shipped inside the asar via `out/**` (build runs build:server); dev reads it
-  // from the repo. appRootDir is the asar root packaged, the repo root in dev.
-  // Returns the path (streamed into stdin at upload) rather than the contents.
-  const path = join(appRootDir(), 'out/server/index.cjs')
-  if (!existsSync(path)) throw new Error('server bundle missing; run `npm run build:server`')
-  return path
+/**
+ * One source per app run, so the checksum file is read (or fetched) once.
+ * Packaged builds carry the release's SHA256SUMS in `<resources>/server-archive`.
+ */
+let archiveSource: ServerArchiveSource | null = null
+function serverArchiveSource(): ServerArchiveSource {
+  archiveSource ??= createServerArchiveSource({
+    localDir: process.env.SB_SERVER_ARCHIVE_DIR || null,
+    packagedSumsPath: process.resourcesPath ? join(process.resourcesPath, 'server-archive', 'SHA256SUMS') : null,
+    baseUrl: process.env.SB_SERVER_ARCHIVE_BASE_URL || undefined,
+    cacheDir: join(userDataDir(), 'server-archives'),
+  })
+  return archiveSource
 }
 
+/**
+ * The INSTALLED version of a dependency, the one the server bundle was built
+ * against and the archive build installs (scripts/build-server-archive.mjs).
+ * Falls back to package.json's range without its prefix.
+ */
 function depVersion(name: string): string {
-  const pkg = JSON.parse(readFileSync(join(appRootDir(), 'package.json'), 'utf-8'))
-  return String(pkg.dependencies?.[name] ?? '').replace(/^[\^~]/, '')
+  try {
+    return String(JSON.parse(readFileSync(join(appRootDir(), 'node_modules', name, 'package.json'), 'utf-8')).version)
+  } catch (err) {
+    log.warn(`could not read the installed ${name}, using package.json`, err)
+    const pkg = JSON.parse(readFileSync(join(appRootDir(), 'package.json'), 'utf-8'))
+    return String(pkg.dependencies?.[name] ?? '').replace(/^[\^~]/, '')
+  }
 }
 
 /** Bundle the real deps into the ConnectionManager `provision` hook. */
-export function makeProvision(log?: (msg: string) => void) {
+export function makeProvision(remotePort: number, log?: (msg: string) => void) {
   return (machine: Machine, onStep?: (label: string) => void) =>
     provisionRemote(
       machine,
       {
         appVersion: appVersion(),
-        betterSqliteVersion: depVersion('better-sqlite3'),
         claudeSdkVersion: depVersion('@anthropic-ai/claude-agent-sdk'),
-        bundlePath: readServerBundlePath(),
+        remotePort,
+        archive: serverArchiveSource(),
         bridgeFiles: bundledBridgeFiles(),
       },
       { exec: execProc },

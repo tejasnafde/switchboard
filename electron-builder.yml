@@ -63,6 +63,12 @@ extraResources:
   # (main/preview/). Resolved from `process.resourcesPath/sb-live`.
   - from: resources/sb-live
     to: sb-live
+  # SHA256SUMS of the Linux server archives built in the same release run
+  # (resources/server-archive/README.md). Absent in a local package, where
+  # the desktop fetches the release's own copy instead.
+  - from: resources/server-archive
+    to: server-archive
+    filter: ["SHA256SUMS"]
   # Our MIT licence and the notices of the projects we copied code from, at
   # <Resources>/LICENSE and <Resources>/THIRD_PARTY_NOTICES.md. The signed
   # config inherits this list through `extends`, which appends arrays.

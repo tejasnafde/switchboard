@@ -1,13 +1,9 @@
-/** The package.json + install script we drop on a VM to run the backend there. */
+/** Remote setup scripts: the managed CLIs, code-server and the workbench bridge. */
 export { REMOTE_SERVER_DIR } from './provision-commands'
 import { createHash } from 'node:crypto'
 import { posix } from 'node:path'
 import { REMOTE_SERVER_DIR } from './provision-commands'
 import { JUPYTER_EXTENSION_IDS, BRIDGE_EXTENSION_DIRNAME } from '../ide/code-server-manager'
-
-// Fork that ships the linux prebuilds upstream node-pty omits. Bump + validate
-// on a VM if our node-pty API surface outgrows what the fork tracks.
-const REMOTE_NODE_PTY = 'npm:@homebridge/node-pty-prebuilt-multiarch@^0.12.0'
 
 /**
  * Pinned `@openai/codex`, resolved from the npm registry's `latest` dist-tag at
@@ -16,55 +12,16 @@ const REMOTE_NODE_PTY = 'npm:@homebridge/node-pty-prebuilt-multiarch@^0.12.0'
  * on every session makes the remote's toolchain depend on when you happened to
  * reconnect, so two machines provisioned a day apart disagree and a bad
  * upstream release lands on every remote at once with no way to hold it back.
- * The pin is the reproducibility boundary; `managedToolsMarker` keys off it, so
- * bumping this line is what re-provisions tools on an otherwise-untouched
- * remote.
+ * The pin is the reproducibility boundary: the server archive installs exactly
+ * this version (`CODEX_VERSION` in scripts/build-server-archive.mjs, kept equal
+ * by a test) and `managedToolsMarker` keys off it.
  *
  * Registry `latest` on 2026-09-04 was 0.153.2 (previous pin: 0.144.1). The
  * Claude side is NOT pinned here - it rides the app's own
- * `@anthropic-ai/claude-agent-sdk` dependency, because the uploaded bundle is
- * compiled against that exact SDK and the CLI we link is the one that SDK
- * ships. See provisionDeps.depVersion.
+ * `@anthropic-ai/claude-agent-sdk` dependency, because the bundle is compiled
+ * against that exact SDK and the CLI we link is the one that SDK ships.
  */
 export const REMOTE_CODEX_VERSION = '0.153.2'
-
-export interface RemotePackageJson {
-  name: string
-  version: string
-  private: true
-  main: string
-  dependencies: Record<string, string>
-}
-
-export function remotePackageJson(
-  appVersion: string,
-  betterSqliteVersion: string,
-  claudeSdkVersion: string,
-  /** Defaults to the frozen pin; callers that thread an override (see
-   *  ProvisionInputs.codexVersion) must pass it here too, or the uploaded
-   *  package.json and the managed-tool repair step would chase two different
-   *  Codex versions on the same connect. */
-  codexVersion: string = REMOTE_CODEX_VERSION,
-): RemotePackageJson {
-  return {
-    name: 'switchboard-server',
-    version: appVersion,
-    private: true,
-    main: 'index.cjs',
-    dependencies: {
-      'better-sqlite3': betterSqliteVersion,
-      'node-pty': REMOTE_NODE_PTY,
-      // Externalized from the bundle, so it must install on the VM; npm pulls
-      // the matching platform CLI via its optionalDependencies.
-      '@anthropic-ai/claude-agent-sdk': claudeSdkVersion,
-      '@openai/codex': codexVersion,
-    },
-  }
-}
-
-export function remoteInstallScript(): string {
-  return [`cd ${REMOTE_SERVER_DIR}`, 'npm install --omit=dev --no-audit --no-fund'].join(' && ')
-}
 
 /** Idempotent remote code-server install: tarball once, trust-off settings,
  *  notebook extensions guarded SEPARATELY so a failed extension install is
@@ -148,19 +105,25 @@ export function bridgeSeedScript(files: BridgeFile[]): string {
 }
 
 /**
+ * The node_modules the managed CLIs come from: the running release's, or the
+ * server dir's own on an npm-installed server that has not taken its first
+ * archive update yet.
+ */
+const MODULES_DIR_FRAGMENT = `M="${REMOTE_SERVER_DIR}/current/node_modules"; [ -d "$M" ] || M="${REMOTE_SERVER_DIR}/node_modules"`
+
+/**
  * Symlink the SDK-bundled claude CLI onto PATH so remote shells can run
- * `claude` directly. npm installs exactly one platform package via the SDK's
- * optionalDependencies; prefer the glibc dir and fall back to musl, mirroring
- * findSdkClaudeBin in claude-adapter.ts (node's detect-libc misfires to musl
- * on some builds). Exits non-zero when neither variant is installed - the
- * caller treats this step as best-effort.
+ * `claude` directly. The archive holds the glibc build; prefer it and fall back
+ * to musl (an npm-installed server may carry either), mirroring
+ * findSdkClaudeBin in claude-adapter.ts. Exits non-zero when neither variant
+ * is installed - the caller treats this step as best-effort.
  */
 export function claudeSymlinkScript(): string {
-  const sdkDir = `${REMOTE_SERVER_DIR}/node_modules/@anthropic-ai`
   return [
+    MODULES_DIR_FRAGMENT,
     'ARCH="$(uname -m | sed \'s/aarch64/arm64/;s/x86_64/x64/\')"',
-    `GLIBC="${sdkDir}/claude-agent-sdk-linux-$ARCH/claude"`,
-    `MUSL="${sdkDir}/claude-agent-sdk-linux-$ARCH-musl/claude"`,
+    'GLIBC="$M/@anthropic-ai/claude-agent-sdk-linux-$ARCH/claude"',
+    'MUSL="$M/@anthropic-ai/claude-agent-sdk-linux-$ARCH-musl/claude"',
     'if [ -f "$GLIBC" ]; then BIN="$GLIBC"; elif [ -f "$MUSL" ]; then BIN="$MUSL"; else echo "no bundled claude CLI for linux-$ARCH" >&2; exit 1; fi',
     'chmod +x "$BIN" 2>/dev/null || true',
     'mkdir -p "$HOME/.local/bin"',
@@ -175,21 +138,18 @@ export function claudeSymlinkScript(): string {
 }
 
 /**
- * Ensure the managed Codex CLI is installed AT THE PIN and linked onto PATH.
- *
- * The old version of this checked `test -x "$BIN"` and stopped. Presence is not
- * currency: a remote provisioned when the pin was 0.144.1 kept 0.144.1 through
- * every later connect, including its stale model catalog. So compare the
- * installed package version and reinstall on a mismatch.
+ * Link the managed Codex CLI onto PATH, only when the installed package is
+ * the pin. Nothing installs here: the server archive carries the pinned Codex,
+ * so a different version means the server itself needs an update, and the
+ * step fails (best-effort) instead of linking a stale CLI.
  */
 export function codexEnsureScript(version: string = REMOTE_CODEX_VERSION): string {
   return [
-    `D=${REMOTE_SERVER_DIR}`,
-    'BIN="$D/node_modules/.bin/codex"',
-    'PKG="$D/node_modules/@openai/codex/package.json"',
-    'V=""',
-    `if [ -f "$PKG" ]; then V="$(node -p "require('$PKG').version" 2>/dev/null || true)"; fi`,
-    `if [ -x "$BIN" ] && [ "$V" = "${version}" ]; then :; else cd "$D" && npm install --omit=dev --no-audit --no-fund @openai/codex@${version}; fi`,
+    MODULES_DIR_FRAGMENT,
+    'BIN="$M/.bin/codex"',
+    'PKG="$M/@openai/codex/package.json"',
+    'V="$(grep -o \'"version"[[:space:]]*:[[:space:]]*"[^"]*"\' "$PKG" 2>/dev/null | head -n 1 | sed \'s/.*"\\([^"]*\\)"$/\\1/\')"',
+    `if [ "$V" != "${version}" ]; then echo "codex \${V:-is not installed}, need ${version}: update the server" >&2; exit 1; fi`,
     'test -x "$BIN"',
     'mkdir -p "$HOME/.local/bin"',
     'ln -sfn "$BIN" "$HOME/.local/bin/codex"',
@@ -204,10 +164,4 @@ export function codexEnsureScript(version: string = REMOTE_CODEX_VERSION): strin
  */
 export function managedToolsMarkerScript(marker: string): string {
   return `cd ${REMOTE_SERVER_DIR} && printf %s ${marker} > tools-version`
-}
-
-// Marker written as its own final step so a half-finished install never
-// probes as ready - keep this the LAST thing provisioning runs.
-export function versionMarkerScript(appVersion: string): string {
-  return `cd ${REMOTE_SERVER_DIR} && printf %s ${appVersion} > version`
 }

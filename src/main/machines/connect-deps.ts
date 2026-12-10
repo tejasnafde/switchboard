@@ -10,6 +10,7 @@ import { createServer } from 'node:net'
 import { spawn } from 'node:child_process'
 import WebSocket from 'ws'
 import { encodeFrame, decodeFrame } from '@shared/ws-protocol'
+import { compareServerVersions } from '@shared/server-archive'
 import { createMainLogger } from '../logger'
 import { appVersion } from '../runtime'
 import { REMOTE_SERVER_DIR } from './provision-commands'
@@ -117,6 +118,11 @@ export function spawnTunnel(command: string, args: string[]): TunnelProcess {
  * timer alone can leave a tick with no terminal event, which would otherwise
  * hang the whole probe forever.
  */
+export function isAcceptableServerVersion(remote: string, local: string): boolean {
+  if (remote === local) return true
+  return (compareServerVersions(remote, local) ?? -1) > 0
+}
+
 export function waitForHealth(
   url: string,
   attempts = 30,
@@ -180,7 +186,10 @@ export function waitForHealth(
           fail(new Error('malformed version response'))
           return
         }
-        if (frame.ok && frame.result === expectedVersion) {
+        // A NEWER server is accepted: the provisioner never downgrades one a
+        // newer desktop installed (provision-plan.ts). An older one is a stale
+        // process that outlived an update, which this check exists to catch.
+        if (frame.ok && isAcceptableServerVersion(String(frame.result), expectedVersion)) {
           succeed()
           return
         }
