@@ -3590,6 +3590,8 @@ export class ProviderRegistry implements PeerToolHost {
         if (startsNewProviderTurn) this.beginOutstandingTurn(targetThreadId)
         // Listed, promoted and cancelled by the id of the received row every client shows.
         const queuedId = delivery === 'queue' ? verdict.id : undefined
+        const turnMessageId =
+          queuedId ?? (midTurn && speaksAcp(adapter.provider) && targetCanSteer ? verdict.id : undefined)
         if (queuedId) {
           this.queuedTurns.expect(queuedId, `From "${fromLabel}": ${input.text}`, Date.now())
           this.queuedBodies.set(queuedId, { threadId: targetThreadId, body })
@@ -3602,7 +3604,7 @@ export class ProviderRegistry implements PeerToolHost {
         // Before the send: a snooze written while it is pending came after this message.
         const sentAt = Date.now()
         try {
-          if (delivery) await adapter.sendTurn(targetThreadId, body, undefined, undefined, delivery, queuedId)
+          if (delivery) await adapter.sendTurn(targetThreadId, body, undefined, undefined, delivery, turnMessageId)
           else await adapter.sendTurn(targetThreadId, body)
         } catch (err) {
           if (startsNewProviderTurn) this.finishOutstandingTurn(targetThreadId)
@@ -4659,6 +4661,9 @@ export class ProviderRegistry implements PeerToolHost {
   private publishEvent(event: RuntimeEvent): void {
     if (event.type === 'turn.queued' || event.type === 'turn.dequeued' || event.type === 'turn.queue-held') {
       const observed = this.queuedTurns.observe(event, this.sessionAdapters.get(event.threadId)?.provider)
+      if (observed.beginsOutstandingTurn) {
+        this.beginOutstandingTurn(event.threadId)
+      }
       if (observed.releasesOutstandingTurn) {
         this.finishOutstandingTurn(event.threadId)
         // A queued message cancelled after its turn ended was the last thing keeping the chat busy.
@@ -5328,6 +5333,11 @@ export class ProviderRegistry implements PeerToolHost {
           // The chat row id every client already has for this message, which
           // is what a held message is listed, promoted and cancelled by.
           const queuedId = delivery === 'queue' ? echoMessageId(input.origin) : undefined
+          const turnMessageId =
+            queuedId ??
+            (this.hasRunningTurn(threadId) && speaksAcp(adapter.provider) && sessionSteers
+              ? echoMessageId(input.origin)
+              : undefined)
           if (queuedId) {
             this.queuedTurns.expect(
               queuedId,
@@ -5346,7 +5356,7 @@ export class ProviderRegistry implements PeerToolHost {
           const providerText = wakes ? wakes.apply(withMergeBack) : withMergeBack
           try {
             await this.dispatchToAdapter(adapter, threadId, providerText, senderLine, (text) =>
-              adapter.sendTurn(threadId, text, input.runtimeMode, providerImages, delivery, queuedId),
+              adapter.sendTurn(threadId, text, input.runtimeMode, providerImages, delivery, turnMessageId),
             )
           } catch (error) {
             mergeBack?.release()

@@ -2,7 +2,7 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "antigravity-parity",
-  "summary": "Bring Antigravity (agy 1.5+) to parity with Claude Code and Codex: mid-turn prompt steering gated on initialize agentInfo.version (held until usage_update, queued when an approval or question is open, Send now enabled on desktop and phones), usage-limit classification with reset times from agy usage --json for limit auto-resume on chats and hub children, and Switchboard MCP tool auto-allow on ACP agents reusing the Claude allow rule.",
+  "summary": "Bring Antigravity (agy 1.5+) to parity with Claude Code and Codex: mid-turn prompt steering gated on initialize agentInfo.version (held until usage_update, queued when an approval or question is open, Send now enabled on desktop and phones when sessionCanSteer is true), usage-limit classification with reset times from agy usage --json for limit auto-resume on chats and hub children, and Switchboard MCP tool auto-allow on Antigravity matching structured server+tool fields against exact registered tool names.",
   "surfaces": {
     "desktop": {
       "status": "implemented",
@@ -44,11 +44,11 @@
         "src/shared/limit-resume.ts",
         "src/shared/provider-events.ts",
         "src/main/provider/types.ts",
+        "src/main/provider/queued-turn-ledger.ts",
         "src/main/provider/provider-registry.ts",
         "src/main/provider/adapters/acp/launch-config.ts",
         "src/main/provider/adapters/acp/agents.ts",
         "src/main/provider/adapters/acp/acp-adapter.ts",
-        "src/main/provider/adapters/claude-adapter.ts",
         "src/main/mcp/switchboard-mcp-server.ts",
         "src/main/mcp/agent-registration.ts",
         "tests/unit/antigravity-parity.test.ts",

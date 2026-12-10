@@ -15,10 +15,15 @@ import { agentLabel, toAgentProvider } from './types'
 
 export type TurnDelivery = 'steer' | 'queue'
 
-/** Accepts either spelling of Claude (`claude` / `claude-code`). */
+/**
+ * Accepts either spelling of Claude (`claude` / `claude-code`).
+ * Antigravity steers only when the running session advertises `canSteer: true`
+ * (agy 1.5+); without it (older backend or older agy) clients queue safely.
+ */
 export function canSteer(provider: string | undefined | null, sessionCanSteer?: boolean): boolean {
+  if (provider === 'antigravity') return sessionCanSteer === true
   if (typeof sessionCanSteer === 'boolean') return sessionCanSteer
-  return !speaksAcp(provider) || provider === 'antigravity'
+  return !speaksAcp(provider)
 }
 
 /** Should a message sent now wait for the running turn to end? */

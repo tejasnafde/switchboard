@@ -55,7 +55,8 @@ object TurnDeliveryPolicy {
     const val QUEUE_CONTROLS_CAPABILITY = "turn_queue_controls_v1"
 
     fun canSteer(provider: String?, sessionCanSteer: Boolean? = null): Boolean =
-        sessionCanSteer ?: (!AcpAgents.speaksAcp(provider) || provider == "antigravity")
+        if (provider == "antigravity") sessionCanSteer == true
+        else sessionCanSteer ?: !AcpAgents.speaksAcp(provider)
 
     /** Anything but an explicit `queue` means steer, which is what a send always did. */
     fun parseFollowUpDefault(value: String?): TurnDelivery =

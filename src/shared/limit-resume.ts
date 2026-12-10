@@ -156,8 +156,11 @@ function resetInMessage(message: string): number | null {
   return Number.isFinite(ms) ? ms : null
 }
 
+/** Short throttles (< 60s) are not usage limits and must not arm auto-resume. */
+export const AGY_MIN_RESET_MS = 60_000
+
 const AGY_QUOTA_ERROR_RE =
-  /\b(?:RESOURCE_EXHAUSTED|QUOTA_EXHAUSTED|429\b|too many requests|rate[ -]?limit(?:ed|s)?|usage limit|quota (?:exceeded|exhausted|limit|reached)|exceeded (?:your |current )?quota|out of quota)\b/i
+  /\b(?:RESOURCE_EXHAUSTED|QUOTA_EXHAUSTED|usage limit|quota (?:exceeded|exhausted|limit|reached)|exceeded (?:your |current )?quota|out of quota)\b/i
 const AGY_CONTEXT_FULL_RE =
   /\b(?:context window|context length|prompt is too long|exceeds the maximum number of tokens|token limit exceeded)\b/i
 const AGY_RESET_TIMESTAMP_RE = /\bquotaResetTimeStamp"?\s*:\s*"?([^\s\]",}]+)/
@@ -200,7 +203,9 @@ function antigravityResetInMessage(message: string, now: number): number | null 
 export function antigravityErrorLimit(message: string, now: number = Date.now()): TurnLimit | null {
   if (!message) return null
   if (AGY_QUOTA_ERROR_RE.test(message)) {
-    return { limitClass: 'usage_limit', resetAt: antigravityResetInMessage(message, now) }
+    const resetAt = antigravityResetInMessage(message, now)
+    if (resetAt !== null && resetAt - now < AGY_MIN_RESET_MS) return null
+    return { limitClass: 'usage_limit', resetAt }
   }
   if (AGY_CONTEXT_FULL_RE.test(message)) {
     return { limitClass: 'context_full', resetAt: null }

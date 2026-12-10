@@ -12,6 +12,8 @@ import { releasesOutstandingTurn, type QueuedTurnSummary } from '@shared/turn-de
 export interface QueuedTurnObservation {
   /** The event to publish: `turn.queued` comes back with text and time. */
   event: RuntimeEvent
+  /** A mid-turn steer moved into the queue and needs its own outstanding-turn count. */
+  beginsOutstandingTurn: boolean
   /** A held message left without a `turn.completed` of its own to come. */
   releasesOutstandingTurn: boolean
 }
@@ -36,6 +38,7 @@ export class QueuedTurnLedger {
 
   observe(event: RuntimeEvent, provider: string | undefined): QueuedTurnObservation {
     if (event.type === 'turn.queued') {
+      const alreadyKnown = this.byThread.get(event.threadId)?.has(event.messageId) ?? false
       const expected = this.expected.get(event.messageId)
       const turn: QueuedTurnSummary = {
         threadId: event.threadId,
@@ -47,13 +50,14 @@ export class QueuedTurnLedger {
       const held = this.heldThreads.has(event.threadId)
       return {
         event: { ...event, text: turn.text, queuedAt: turn.queuedAt, ...(held ? { held: true } : {}) },
+        beginsOutstandingTurn: !alreadyKnown && event.newTurn === true,
         releasesOutstandingTurn: false,
       }
     }
     if (event.type === 'turn.queue-held') {
       if (event.held) this.heldThreads.add(event.threadId)
       else this.heldThreads.delete(event.threadId)
-      return { event, releasesOutstandingTurn: false }
+      return { event, beginsOutstandingTurn: false, releasesOutstandingTurn: false }
     }
     if (event.type === 'turn.dequeued' && event.reason === 'failed') {
       // Listed again, marked, until the user cancels it. Its count is settled
@@ -67,7 +71,7 @@ export class QueuedTurnLedger {
         queuedAt: started?.messageId === event.messageId ? started.queuedAt : Date.now(),
         failed: event.error || 'It could not start.',
       })
-      return { event, releasesOutstandingTurn: false }
+      return { event, beginsOutstandingTurn: false, releasesOutstandingTurn: false }
     }
     if (event.type === 'turn.dequeued') {
       const turns = this.byThread.get(event.threadId)
@@ -78,9 +82,9 @@ export class QueuedTurnLedger {
       const exit = event.reason
       const releases =
         known && (exit === 'cancelled' || exit === 'promoted') && releasesOutstandingTurn(provider ?? '', exit)
-      return { event, releasesOutstandingTurn: releases }
+      return { event, beginsOutstandingTurn: false, releasesOutstandingTurn: releases }
     }
-    return { event, releasesOutstandingTurn: false }
+    return { event, beginsOutstandingTurn: false, releasesOutstandingTurn: false }
   }
 
   private add(turn: QueuedTurnSummary): void {

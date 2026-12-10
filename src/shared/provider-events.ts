@@ -793,6 +793,8 @@ export interface RuntimeTurnQueuedEvent {
   queuedAt?: number
   /** Filled by the registry: the queue this joins is held. */
   held?: boolean
+  /** True when a mid-turn steer moved to the queue and needs its own turn count. */
+  newTurn?: boolean
 }
 
 /** A queued message left the queue; see `QueuedTurnExit` for the reasons. */

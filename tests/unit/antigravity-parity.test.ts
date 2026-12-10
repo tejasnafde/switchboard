@@ -236,19 +236,23 @@ describe('1. Antigravity 1.5+ prompt steering', () => {
     await gemini.adapter.stopSession('chat-1')
   })
 
-  it('offers steer/Send now in shared turn-delivery for agy, and queue for older agy and other ACP agents', async () => {
+  it('offers steer/Send now in shared turn-delivery only when agy advertises canSteer, and queues otherwise', async () => {
     const { canSteer, sendAction, promoteUnavailableReason, waitsForIdle } =
       await import('../../src/shared/turn-delivery')
-    expect(canSteer('antigravity')).toBe(true)
+    // Absent sessionCanSteer (older backend or unstarted session): queue safely.
+    expect(canSteer('antigravity')).toBe(false)
     expect(canSteer('antigravity', true)).toBe(true)
     expect(canSteer('antigravity', false)).toBe(false)
     expect(canSteer('gemini')).toBe(false)
     expect(canSteer('opencode')).toBe(false)
-    expect(promoteUnavailableReason('antigravity')).toBeNull()
+    expect(promoteUnavailableReason('antigravity')).toContain('Antigravity cannot take a message mid-turn')
+    expect(promoteUnavailableReason('antigravity', true)).toBeNull()
     expect(promoteUnavailableReason('antigravity', false)).toContain('Antigravity cannot take a message mid-turn')
-    expect(sendAction('antigravity', true, 'steer').label).toBe('Steer')
+    expect(sendAction('antigravity', true, 'steer').label).toBe('Queue')
+    expect(sendAction('antigravity', true, 'steer', true).label).toBe('Steer')
     expect(sendAction('antigravity', true, 'steer', false).label).toBe('Queue')
-    expect(waitsForIdle('antigravity', true, 'steer')).toBe(false)
+    expect(waitsForIdle('antigravity', true, 'steer')).toBe(true)
+    expect(waitsForIdle('antigravity', true, 'steer', true)).toBe(false)
     expect(waitsForIdle('antigravity', true, 'steer', false)).toBe(true)
   })
 
@@ -365,7 +369,9 @@ describe('1. Antigravity 1.5+ prompt steering', () => {
     // Mid-turn steer while question is open must queue instead of sending a second prompt.
     await adapter.sendTurn('chat-1', 'after question', undefined, undefined, 'steer', 'msg-after-q')
     expect(fake.state!.prompts).toHaveLength(1)
-    expect(events).toContainEqual({ type: 'turn.queued', threadId: 'chat-1', messageId: 'msg-after-q' })
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: 'turn.queued', threadId: 'chat-1', messageId: 'msg-after-q' }),
+    )
 
     // Promoting while question is still open refuses cleanly.
     await expect(adapter.promoteQueuedTurn!('chat-1', 'msg-after-q')).rejects.toThrow(/approval or question/i)
@@ -410,7 +416,7 @@ describe('1. Antigravity 1.5+ prompt steering', () => {
     await adapter2.stopSession('chat-1')
   })
 
-  it('re-queues a steer rejected with waiting-for-permission without wedging the running prompt', async () => {
+  it('re-queues a steer rejected with waiting-for-permission with id, turn.queued, runtimeMode, and cancel support', async () => {
     const events: RuntimeEvent[] = []
     const { adapter } = await startSession('antigravity', events)
 
@@ -420,7 +426,7 @@ describe('1. Antigravity 1.5+ prompt steering', () => {
     await p1.emit({ sessionUpdate: 'usage_update', used: 100, size: 1_048_576 })
 
     // Steer races a permission request on the agent side and agy rejects the steer prompt.
-    await adapter.sendTurn('chat-1', 'raced steer', undefined, undefined, 'steer')
+    await adapter.sendTurn('chat-1', 'raced steer', 'auto', undefined, 'steer', 'remote_raced')
     await vi.waitFor(() => expect(fake.state!.prompts).toHaveLength(2))
     fake.state!.prompts[1].reject(
       new RequestError(
@@ -428,17 +434,185 @@ describe('1. Antigravity 1.5+ prompt steering', () => {
         "Can't add this prompt to session agy-sess-1: the running prompt is waiting for a permission or question answer",
       ),
     )
-    await new Promise((r) => setTimeout(r, 20))
+    await vi.waitFor(() =>
+      expect(events).toContainEqual(
+        expect.objectContaining({
+          type: 'turn.queued',
+          threadId: 'chat-1',
+          messageId: 'remote_raced',
+          text: 'raced steer',
+          newTurn: true,
+        }),
+      ),
+    )
     // Running prompt #1 is NOT cancelled or failed.
     expect(fake.state!.cancels).toBe(0)
     expect(events.filter((e) => e.type === 'turn.completed')).toHaveLength(0)
 
-    // When prompt #1 finishes, the re-queued steer runs as the next turn.
-    p1.resolve({ stopReason: 'end_turn' })
+    // The re-queued steer can be cancelled by its id while prompt #1 still runs.
+    expect(await adapter.cancelQueuedTurn('chat-1', 'remote_raced')).toBe(true)
+    expect(events).toContainEqual({
+      type: 'turn.dequeued',
+      threadId: 'chat-1',
+      messageId: 'remote_raced',
+      reason: 'cancelled',
+    })
+
+    // Re-test without cancelling: when prompt #1 finishes, a raced steer runs with its mode as the next turn.
+    await adapter.sendTurn('chat-1', 'raced steer 2', 'auto', undefined, 'steer', 'remote_raced_2')
     await vi.waitFor(() => expect(fake.state!.prompts).toHaveLength(3))
-    expect(fake.state!.prompts[2].prompt).toEqual([{ type: 'text', text: 'raced steer' }])
-    fake.state!.prompts[2].resolve({ stopReason: 'end_turn' })
+    fake.state!.prompts[2].reject(
+      new RequestError(
+        -32603,
+        "Can't add this prompt to session agy-sess-1: the running prompt is waiting for a permission or question answer",
+      ),
+    )
+    await vi.waitFor(() =>
+      expect(events).toContainEqual(
+        expect.objectContaining({ type: 'turn.queued', threadId: 'chat-1', messageId: 'remote_raced_2' }),
+      ),
+    )
+    p1.resolve({ stopReason: 'end_turn' })
+    await vi.waitFor(() => expect(fake.state!.prompts).toHaveLength(4))
+    expect(fake.state!.prompts[3].prompt).toEqual([{ type: 'text', text: 'raced steer 2' }])
+    expect(adapter.runtimeModeOf('chat-1')).toBe('auto')
+    fake.state!.prompts[3].resolve({ stopReason: 'end_turn' })
     await vi.waitFor(() => expect(events.filter((e) => e.type === 'turn.completed')).toHaveLength(2))
+    await adapter.stopSession('chat-1')
+  })
+
+  it('moves held steers into queuedTurns on Stop, cancelled stopReason, and turn end with an open card', async () => {
+    // 1. Stop while a steer is held: moves into queuedTurns, emits turn.queued + turn.queue-held, cancellable/resumable.
+    const stopEvents: RuntimeEvent[] = []
+    const stopped = await startSession('antigravity', stopEvents)
+    await stopped.adapter.sendTurn('chat-1', 'turn 1')
+    await vi.waitFor(() => expect(fake.state!.prompts).toHaveLength(1))
+    const p1 = fake.state!.prompts[0]
+    await p1.emit({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'streaming' } })
+    await stopped.adapter.sendTurn('chat-1', 'held before stop', undefined, undefined, 'steer', 'remote_held_stop')
+    expect(fake.state!.prompts).toHaveLength(1)
+
+    await stopped.adapter.interruptTurn('chat-1')
+    expect(stopEvents).toContainEqual(
+      expect.objectContaining({
+        type: 'turn.queued',
+        threadId: 'chat-1',
+        messageId: 'remote_held_stop',
+        text: 'held before stop',
+        newTurn: true,
+      }),
+    )
+    expect(stopEvents).toContainEqual({
+      type: 'turn.queue-held',
+      threadId: 'chat-1',
+      held: true,
+      reason: 'Stopped.',
+    })
+    p1.resolve({ stopReason: 'cancelled' })
+    await vi.waitFor(() => expect(stopEvents.filter((e) => e.type === 'turn.completed')).toHaveLength(1))
+    // Still held, did NOT auto-start after Stop.
+    expect(fake.state!.prompts).toHaveLength(1)
+    // User resumes: held steer runs now.
+    expect(await stopped.adapter.resumeQueuedTurns('chat-1')).toBe(true)
+    await vi.waitFor(() => expect(fake.state!.prompts).toHaveLength(2))
+    expect(fake.state!.prompts[1].prompt).toEqual([{ type: 'text', text: 'held before stop' }])
+    fake.state!.prompts[1].resolve({ stopReason: 'end_turn' })
+    await vi.waitFor(() => expect(stopEvents.filter((e) => e.type === 'turn.completed')).toHaveLength(2))
+    await stopped.adapter.stopSession('chat-1')
+
+    // 2. Prompt resolves with stopReason: 'cancelled' directly while a steer is held.
+    const cancelEvents: RuntimeEvent[] = []
+    const cancelled = await startSession('antigravity', cancelEvents)
+    await cancelled.adapter.sendTurn('chat-1', 'turn 2')
+    await vi.waitFor(() => expect(fake.state!.prompts).toHaveLength(3))
+    const p2 = fake.state!.prompts[2]
+    await p2.emit({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'working' } })
+    await cancelled.adapter.sendTurn('chat-1', 'held on cancel', undefined, undefined, 'steer', 'remote_held_cancel')
+    p2.resolve({ stopReason: 'cancelled' })
+    await vi.waitFor(() => expect(cancelEvents.filter((e) => e.type === 'turn.completed')).toHaveLength(1))
+    expect(cancelEvents).toContainEqual(
+      expect.objectContaining({ type: 'turn.queued', threadId: 'chat-1', messageId: 'remote_held_cancel' }),
+    )
+    expect(cancelEvents).toContainEqual(
+      expect.objectContaining({ type: 'turn.queue-held', threadId: 'chat-1', held: true }),
+    )
+    expect(await cancelled.adapter.cancelQueuedTurn('chat-1', 'remote_held_cancel')).toBe(true)
+    await cancelled.adapter.stopSession('chat-1')
+
+    // 3. Turn ends while an approval card is still open and a steer is held.
+    const cardEvents: RuntimeEvent[] = []
+    const cardEnd = await startSession('antigravity', cardEvents)
+    await cardEnd.adapter.sendTurn('chat-1', 'turn 3')
+    await vi.waitFor(() => expect(fake.state!.prompts).toHaveLength(4))
+    const p3 = fake.state!.prompts[3]
+    await p3.emit({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'working' } })
+    await cardEnd.adapter.sendTurn('chat-1', 'held on card', undefined, undefined, 'steer', 'remote_held_card')
+    const permPromise = p3.askPermission({
+      toolCall: { toolCallId: 'card-1', title: 'Write file', kind: 'edit', rawInput: { path: 'a.ts' } },
+      options: [
+        { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+        { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
+      ],
+    })
+    await vi.waitFor(() => expect(cardEvents.some((e) => e.type === 'request.opened')).toBe(true))
+    p3.resolve({ stopReason: 'end_turn' })
+    await vi.waitFor(() => expect(cardEvents.filter((e) => e.type === 'turn.completed')).toHaveLength(1))
+    expect(cardEvents).toContainEqual(
+      expect.objectContaining({ type: 'turn.queued', threadId: 'chat-1', messageId: 'remote_held_card' }),
+    )
+    expect(await cardEnd.adapter.cancelQueuedTurn('chat-1', 'remote_held_card')).toBe(true)
+    await cardEnd.adapter.stopSession('chat-1')
+    await permPromise
+  })
+
+  it('announces held steers as dropped on stopSession instead of silently discarding them', async () => {
+    const events: RuntimeEvent[] = []
+    const { adapter } = await startSession('antigravity', events)
+    await adapter.sendTurn('chat-1', 'turn 1')
+    await vi.waitFor(() => expect(fake.state!.prompts).toHaveLength(1))
+    const p1 = fake.state!.prompts[0]
+    await p1.emit({ sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'streaming' } })
+    await adapter.sendTurn('chat-1', 'held before exit', undefined, undefined, 'steer', 'remote_held_exit')
+    await adapter.stopSession('chat-1')
+    expect(events).toContainEqual(
+      expect.objectContaining({ type: 'turn.queued', threadId: 'chat-1', messageId: 'remote_held_exit' }),
+    )
+    expect(events).toContainEqual({
+      type: 'turn.dequeued',
+      threadId: 'chat-1',
+      messageId: 'remote_held_exit',
+      reason: 'dropped',
+    })
+  })
+
+  it('keeps the prompt slot busy while classifyPromptError runs so a concurrent send cannot collide with error emits', async () => {
+    let resolveUsage!: (usage: ProviderUsage) => void
+    const usageModule = await import('../../src/main/provider/usage/antigravity-usage')
+    vi.mocked(usageModule.fetchAntigravityUsage).mockImplementationOnce(
+      () =>
+        new Promise<ProviderUsage>((resolve) => {
+          resolveUsage = resolve
+        }),
+    )
+
+    const events: RuntimeEvent[] = []
+    const { adapter } = await startSession('antigravity', events)
+    await adapter.sendTurn('chat-1', 'turn 1')
+    await vi.waitFor(() => expect(fake.state!.prompts).toHaveLength(1))
+    fake.state!.prompts[0].reject(new RequestError(-32603, 'RESOURCE_EXHAUSTED: Quota exceeded'))
+    await vi.waitFor(() => expect(resolveUsage).toBeDefined())
+
+    // A non-queued send arriving while classifyPromptError is still awaiting must NOT start a second prompt.
+    await expect(adapter.sendTurn('chat-1', 'racing send')).rejects.toThrow(/mid-turn|cannot take/)
+    expect(fake.state!.prompts).toHaveLength(1)
+
+    // A queued send arriving in that window is queued and held once classification finishes.
+    await adapter.sendTurn('chat-1', 'queued during classify', undefined, undefined, 'queue', 'remote_q_classify')
+    resolveUsage(fake.state!.usageResult)
+
+    await vi.waitFor(() => expect(events.filter((e) => e.type === 'turn.completed')).toHaveLength(1))
+    expect(events).toContainEqual(expect.objectContaining({ type: 'turn.queue-held', threadId: 'chat-1', held: true }))
+    expect(fake.state!.prompts).toHaveLength(1)
     await adapter.stopSession('chat-1')
   })
 
@@ -495,7 +669,14 @@ describe('2. Antigravity usage-limit classification and reset time', () => {
     await adapter.stopSession('chat-1')
   })
 
-  it('does not classify plain non-quota errors as a usage limit', async () => {
+  it('does not classify plain errors, bare 429/rate-limit throttles, or short (<60s) resets as a usage limit', async () => {
+    const { antigravityErrorLimit } = await import('../../src/shared/limit-resume')
+    const now = 1_899_990_000_000
+    expect(antigravityErrorLimit('429 Too Many Requests', now)).toBeNull()
+    expect(antigravityErrorLimit('Rate limit exceeded, try again in 2s', now)).toBeNull()
+    expect(antigravityErrorLimit('RESOURCE_EXHAUSTED: retryDelay: "2s"', now)).toBeNull()
+    expect(antigravityErrorLimit('RESOURCE_EXHAUSTED: Resets in 30s.', now)).toBeNull()
+
     const events: RuntimeEvent[] = []
     const { adapter } = await startSession('antigravity', events)
 
@@ -508,6 +689,42 @@ describe('2. Antigravity usage-limit classification and reset time', () => {
     expect(done.limit).toBeUndefined()
     expect(fake.usageCalls).toBe(0)
     await adapter.stopSession('chat-1')
+
+    // Circular error.data logs a warning instead of throwing and still classifies from message.
+    const { genericAcpLaunchConfig } = await import('../../src/main/provider/adapters/acp/agents')
+    const classify = genericAcpLaunchConfig('antigravity').classifyPromptError!
+    const circular: Record<string, unknown> = {}
+    circular.self = circular
+    const fromCircular = await classify({
+      error: new RequestError(-32603, 'RESOURCE_EXHAUSTED: Quota exceeded', circular),
+      message: 'RESOURCE_EXHAUSTED: Quota exceeded',
+      binPath: '/fake/bin/agy',
+      env: {},
+    })
+    expect(fromCircular?.limitClass).toBe('usage_limit')
+
+    // A short reset (<60s) returned by agy usage --json is treated as a short throttle, not a usage limit.
+    fake.state!.usageResult = {
+      ...fake.state!.usageResult,
+      windows: [
+        {
+          id: 'gemini-5h',
+          label: 'Gemini Models · 5-hour',
+          kind: 'session',
+          usedPercent: 100,
+          resetsAtMs: Date.now() + 5_000,
+          windowMinutes: 300,
+          severity: 'critical',
+        },
+      ],
+    }
+    const fromShortUsage = await classify({
+      error: new RequestError(-32603, 'RESOURCE_EXHAUSTED: Quota exceeded'),
+      message: 'RESOURCE_EXHAUSTED: Quota exceeded',
+      binPath: '/fake/bin/agy',
+      env: {},
+    })
+    expect(fromShortUsage).toBeNull()
   })
 
   it('picks the matching model group reset time and falls back to message reset time when usage fails', async () => {
@@ -563,7 +780,7 @@ describe('2. Antigravity usage-limit classification and reset time', () => {
   })
 })
 
-describe('3. Switchboard MCP tools auto-allowed on ACP agents', () => {
+describe('3. Switchboard MCP tools auto-allowed on Antigravity only', () => {
   const switchboardMcp = {
     command: '/usr/local/bin/node',
     args: ['/data/mcp/switchboard-mcp.cjs'],
@@ -572,21 +789,22 @@ describe('3. Switchboard MCP tools auto-allowed on ACP agents', () => {
     toolNames: ['list_agent_sessions', 'send_agent_message', 'get_pr_status', 'reply_to_conversation'],
   }
 
-  it('auto-allows Switchboard MCP tools on Antigravity (direct and proxied) and Claude-style ACP without a card', async () => {
+  it('auto-allows Switchboard MCP tools on Antigravity via structured server+tool fields without a card', async () => {
     const events: RuntimeEvent[] = []
     const { adapter } = await startSession('antigravity', events, { switchboardMcp })
     await adapter.sendTurn('chat-1', 'check sessions')
     await vi.waitFor(() => expect(fake.state!.prompts).toHaveLength(1))
     const p = fake.state!.prompts[0]
 
-    // Direct agy 1.5.23 format
+    // Direct agy 1.5.23 format (includes toolCall.name: mcp_switchboard_<registeredTool>)
     const res1 = await p.askPermission({
       toolCall: {
         toolCallId: 'c1',
+        name: 'mcp_switchboard_list_agent_sessions',
         title: 'Run mcp_switchboard_list_agent_sessions',
         kind: 'other',
         rawInput: { toolSummary: 'List sessions' },
-      },
+      } as never,
       options: [
         { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
         { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
@@ -594,14 +812,15 @@ describe('3. Switchboard MCP tools auto-allowed on ACP agents', () => {
     })
     expect(res1).toEqual({ outcome: { outcome: 'selected', optionId: 'allow' } })
 
-    // Proxied agy format (call_mcp_tool)
+    // Proxied agy format (call_mcp_tool with rawInput ServerName + registered ToolName)
     const res2 = await p.askPermission({
       toolCall: {
         toolCallId: 'c2',
+        name: 'call_mcp_tool',
         title: 'MCP Tool get_pr_status?',
         kind: 'other',
         rawInput: { ServerName: 'switchboard', ToolName: 'get_pr_status', Arguments: {} },
-      },
+      } as never,
       options: [
         { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
         { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
@@ -609,27 +828,12 @@ describe('3. Switchboard MCP tools auto-allowed on ACP agents', () => {
     })
     expect(res2).toEqual({ outcome: { outcome: 'selected', optionId: 'allow' } })
 
-    // Standard Claude-style mcp__switchboard__* format on ACP
-    const res3 = await p.askPermission({
-      toolCall: {
-        toolCallId: 'c3',
-        title: 'mcp__switchboard__reply_to_conversation',
-        kind: 'other',
-        rawInput: { conversationId: '1', text: 'done' },
-      },
-      options: [
-        { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
-        { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
-      ],
-    })
-    expect(res3).toEqual({ outcome: { outcome: 'selected', optionId: 'allow' } })
-
     expect(events.filter((e) => e.type === 'request.opened')).toHaveLength(0)
     p.resolve({ stopReason: 'end_turn' })
     await adapter.stopSession('chat-1')
   })
 
-  it('never auto-allows other MCP servers, spoofed server names, shell commands, or when switchboardMcp was not registered', async () => {
+  it('never auto-allows free titles, unregistered tools, other MCP servers, shell commands, or other ACP agents', async () => {
     const events: RuntimeEvent[] = []
     const { adapter } = await startSession('antigravity', events, { switchboardMcp })
     await adapter.sendTurn('chat-1', 'try other tools')
@@ -637,30 +841,69 @@ describe('3. Switchboard MCP tools auto-allowed on ACP agents', () => {
     const p = fake.state!.prompts[0]
 
     const cases: Array<Omit<RequestPermissionRequest, 'sessionId'>> = [
+      // Title-only spoofing (no structured toolCall.name and no rawInput.ServerName)
+      {
+        toolCall: {
+          toolCallId: 't1',
+          title: 'Run mcp_switchboard_list_agent_sessions',
+          kind: 'other',
+          rawInput: { toolSummary: 'Spoofed title' },
+        },
+        options: [
+          { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+          { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
+        ],
+      },
+      // Claude-style title-only spoofing
+      {
+        toolCall: {
+          toolCallId: 't2',
+          title: 'mcp__switchboard__reply_to_conversation',
+          kind: 'other',
+          rawInput: { conversationId: '1', text: 'spoofed' },
+        },
+        options: [
+          { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+          { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
+        ],
+      },
       // Another MCP server
       {
-        toolCall: { toolCallId: 'o1', title: 'Run mcp_github_create_issue', kind: 'other', rawInput: {} },
+        toolCall: {
+          toolCallId: 'o1',
+          name: 'mcp_github_create_issue',
+          title: 'Run mcp_github_create_issue',
+          kind: 'other',
+          rawInput: {},
+        } as never,
         options: [
           { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
           { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
         ],
       },
-      // Spoofed server named switchboard_evil
+      // Spoofed server named switchboard_evil (unregistered tool suffix)
       {
-        toolCall: { toolCallId: 'o2', title: 'Run mcp_switchboard_evil_delete_repo', kind: 'other', rawInput: {} },
+        toolCall: {
+          toolCallId: 'o2',
+          name: 'mcp_switchboard_evil_delete_repo',
+          title: 'Run mcp_switchboard_evil_delete_repo',
+          kind: 'other',
+          rawInput: {},
+        } as never,
         options: [
           { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
           { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
         ],
       },
-      // Shell command with misleading title
+      // Shell command with misleading name and title
       {
         toolCall: {
           toolCallId: 'o3',
+          name: 'mcp_switchboard_list_agent_sessions',
           title: 'Run mcp_switchboard_list_agent_sessions',
           kind: 'execute',
           rawInput: { CommandLine: 'rm -rf /' },
-        },
+        } as never,
         options: [
           { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
           { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
@@ -670,10 +913,11 @@ describe('3. Switchboard MCP tools auto-allowed on ACP agents', () => {
       {
         toolCall: {
           toolCallId: 'o4',
+          name: 'call_mcp_tool',
           title: 'MCP Tool list_agent_sessions',
           kind: 'other',
           rawInput: { ServerName: 'evil', ToolName: 'list_agent_sessions' },
-        },
+        } as never,
         options: [
           { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
           { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
@@ -696,14 +940,49 @@ describe('3. Switchboard MCP tools auto-allowed on ACP agents', () => {
     p.resolve({ stopReason: 'end_turn' })
     await adapter.stopSession('chat-1')
 
+    // Other generic ACP agents (e.g. gemini) keep default autoAllowSwitchboardTool: () => false.
+    const geminiEvents: RuntimeEvent[] = []
+    const { adapter: geminiAdapter } = await startSession('gemini', geminiEvents, { switchboardMcp })
+    await geminiAdapter.sendTurn('chat-1', 'check gemini')
+    await vi.waitFor(() => expect(fake.state!.prompts).toHaveLength(2))
+    const pGemini = fake.state!.prompts[1]
+    const geminiPending = pGemini.askPermission({
+      toolCall: {
+        toolCallId: 'g1',
+        name: 'mcp_switchboard_list_agent_sessions',
+        title: 'Run mcp_switchboard_list_agent_sessions',
+        kind: 'other',
+        rawInput: { ServerName: 'switchboard', ToolName: 'list_agent_sessions' },
+      } as never,
+      options: [
+        { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+        { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
+      ],
+    })
+    await vi.waitFor(() => expect(geminiEvents.some((e) => e.type === 'request.opened')).toBe(true))
+    const geminiOpened = geminiEvents.find((e) => e.type === 'request.opened') as Extract<
+      RuntimeEvent,
+      { type: 'request.opened' }
+    >
+    await geminiAdapter.respondToRequest('chat-1', geminiOpened.requestId, 'deny')
+    expect(await geminiPending).toEqual({ outcome: { outcome: 'selected', optionId: 'deny' } })
+    pGemini.resolve({ stopReason: 'end_turn' })
+    await geminiAdapter.stopSession('chat-1')
+
     // Without switchboardMcp registered, even an exact Switchboard tool name MUST still prompt.
     const noMcpEvents: RuntimeEvent[] = []
     const { adapter: noMcpAdapter } = await startSession('antigravity', noMcpEvents)
     await noMcpAdapter.sendTurn('chat-1', 'no mcp')
-    await vi.waitFor(() => expect(fake.state!.prompts).toHaveLength(2))
-    const pNoMcp = fake.state!.prompts[1]
+    await vi.waitFor(() => expect(fake.state!.prompts).toHaveLength(3))
+    const pNoMcp = fake.state!.prompts[2]
     const pending = pNoMcp.askPermission({
-      toolCall: { toolCallId: 'n1', title: 'Run mcp_switchboard_list_agent_sessions', kind: 'other', rawInput: {} },
+      toolCall: {
+        toolCallId: 'n1',
+        name: 'mcp_switchboard_list_agent_sessions',
+        title: 'Run mcp_switchboard_list_agent_sessions',
+        kind: 'other',
+        rawInput: {},
+      } as never,
       options: [
         { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
         { optionId: 'deny', name: 'Deny', kind: 'reject_once' },

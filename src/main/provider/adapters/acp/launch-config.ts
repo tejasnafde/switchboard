@@ -94,6 +94,7 @@ export interface AcpLaunchConfig {
     env: Record<string, string>
     runtimeMode: RuntimeMode
     switchboardMcp: boolean
+    switchboardMcpToolNames?: ReadonlySet<string> | null
   }): Promise<AcpSessionPrep>
   /** The file requests `initialize` offers; both when unset. */
   readonly clientFs?: { readTextFile: boolean; writeTextFile: boolean }

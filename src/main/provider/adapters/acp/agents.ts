@@ -12,17 +12,25 @@
  *     (docs.github.com, Copilot CLI ACP server reference)
  *   - Antigravity: `agy acp` (run here on agy 1.5.19, 2026-12-04)
  *
- * None of them is known to name Switchboard's MCP tools in a way the adapter
- * could match safely, so their permission requests for those tools go
- * through the ordinary policy (a card in sandbox mode). Modes come from what
- * `session/new` advertises; models from `models` or a model config option.
+ * Other generic agents are not known to name Switchboard's MCP tools in a way
+ * the adapter could match safely, so their permission requests go through the
+ * ordinary policy (a card in sandbox mode). Antigravity matches only its
+ * structured server+tool fields against the Switchboard MCP tools registered
+ * on this session. Modes come from what `session/new` advertises; models from
+ * `models` or a model config option.
  */
 import { execFile } from 'child_process'
 import { RequestError, type InitializeResponse } from '@agentclientprotocol/sdk'
 import type { GenericAcpAgent } from '@shared/acp-agents'
 import { ACP_COMMAND_AGENT, GENERIC_ACP_AGENT_INSTALL, GENERIC_ACP_AGENT_LABELS } from '@shared/acp-agents'
 import { acpCommandConfig, type AcpCommandConfig } from '@shared/acp-command'
-import { antigravityErrorLimit, antigravityResetAtFromUsage, type TurnLimit } from '@shared/limit-resume'
+import {
+  antigravityErrorLimit,
+  antigravityResetAtFromUsage,
+  AGY_MIN_RESET_MS,
+  type TurnLimit,
+} from '@shared/limit-resume'
+import { isSwitchboardAntigravityPermissionRequest } from '../../../mcp/agent-registration'
 import { expandTilde, getProviderInstanceFull } from '../../../db/provider-instances'
 import { fetchAntigravityUsage } from '../../usage/antigravity-usage'
 import type { AcpLaunchConfig } from './launch-config'
@@ -102,7 +110,8 @@ function errorTextForLimit(error: unknown, message: string): string {
     try {
       const extra = typeof error.data === 'string' ? error.data : JSON.stringify(error.data)
       return `${message}\n${extra}`
-    } catch {
+    } catch (err) {
+      log.warn(`could not stringify ACP error data: ${err instanceof Error ? err.message : String(err)}`)
       return message
     }
   }
@@ -130,6 +139,7 @@ async function classifyAntigravityPromptError(input: {
   } catch (err) {
     log.warn(`could not read agy usage for limit reset time: ${err instanceof Error ? err.message : String(err)}`)
   }
+  if (resetAt !== null && resetAt - Date.now() < AGY_MIN_RESET_MS) return null
   return { limitClass: 'usage_limit', resetAt }
 }
 
@@ -162,6 +172,13 @@ const SPECS: Record<Exclude<GenericAcpAgent, typeof ACP_COMMAND_AGENT>, GenericA
         await assertSupportedAgy(binPath, env)
         return { effortConfigId: 'thought_level' }
       },
+      prepareSession: async ({ env, switchboardMcp, switchboardMcpToolNames }) => ({
+        env,
+        mcpServerNames: [],
+        autoAllowSwitchboardTool: (_toolName, _mode, req) =>
+          switchboardMcp && isSwitchboardAntigravityPermissionRequest(req, switchboardMcpToolNames),
+        displayToolName: (toolName) => toolName,
+      }),
       steersWithPrompt: antigravitySteersWithPrompt,
       classifyPromptError: classifyAntigravityPromptError,
     },
