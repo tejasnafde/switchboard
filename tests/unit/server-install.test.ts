@@ -137,7 +137,8 @@ function legacyInstall(version: string) {
   writeFileSync(`${DB()}-wal`, 'old-wal')
 }
 
-const describeShell = process.platform === 'win32' ? describe.skip : describe
+// The scripts run only on Linux remotes (the archive is linux-only); macOS's mv refuses to rename the sealed (a-w) release dir.
+const describeShell = process.platform === 'linux' ? describe : describe.skip
 
 describeShell('server stage script (real bash)', () => {
   it('checks, unpacks and smoke-loads the release, then removes the staged file', () => {

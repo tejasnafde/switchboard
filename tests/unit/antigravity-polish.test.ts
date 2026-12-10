@@ -131,11 +131,20 @@ describe('Antigravity usage refresh', () => {
   const dir = mkdtempSync(join(tmpdir(), 'sb-agy-usage-'))
   afterAll(() => rmSync(dir, { recursive: true, force: true }))
   const counter = join(dir, 'count')
-  const bin = join(dir, 'agy')
   writeFileSync(counter, '')
+  // A Node fake behind the launcher each platform runs: a .cmd shim on Windows (through crossLaunch), sh elsewhere.
+  const script = join(dir, 'agy.js')
+  writeFileSync(
+    script,
+    `require('fs').appendFileSync(${JSON.stringify(counter)}, 'x\\n')\n` +
+      `console.log(JSON.stringify({ status: 'SUCCESS', command: { data: { groups: [] } } }))\n`,
+  )
+  const bin = join(dir, process.platform === 'win32' ? 'agy.cmd' : 'agy')
   writeFileSync(
     bin,
-    `#!/bin/sh\necho x >> '${counter}'\necho '{"status":"SUCCESS","command":{"data":{"groups":[]}}}'\n`,
+    process.platform === 'win32'
+      ? `@"${process.execPath}" "${script}" %*\r\n`
+      : `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`,
   )
   chmodSync(bin, 0o755)
   const runs = () => readFileSync(counter, 'utf8').split('\n').filter(Boolean).length

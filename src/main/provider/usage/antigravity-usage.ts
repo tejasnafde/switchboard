@@ -14,6 +14,7 @@ import {
   type UsageWindow,
 } from '@shared/provider-usage'
 import { createMainLogger } from '../../logger'
+import { crossLaunch } from '../platform-exec'
 
 const log = createMainLogger('provider:usage:antigravity')
 
@@ -122,9 +123,7 @@ function runUsage(
 ): Promise<{ stdout: string; stderr: string; code: unknown }> {
   return new Promise((resolve) => {
     const child = execFile(
-      bin,
-      ['usage', '--json'],
-      { env, cwd: homedir(), timeout: TIMEOUT_MS, maxBuffer: MAX_STDOUT },
+      ...crossLaunch(bin, ['usage', '--json'], { env, cwd: homedir(), timeout: TIMEOUT_MS, maxBuffer: MAX_STDOUT }),
       (err, stdout, stderr) => {
         const failed = err as (Error & { code?: unknown; killed?: boolean }) | null
         resolve({ stdout, stderr, code: !failed ? 0 : failed.killed ? 'timeout' : (failed.code ?? 'unknown') })

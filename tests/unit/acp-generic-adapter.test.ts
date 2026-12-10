@@ -74,25 +74,31 @@ vi.mock('../../src/main/provider/adapters/acp/agent-env', () => ({
 // unmocked call on this platform and would otherwise try to spawn
 // `/fake/bin/<agent>` for real.
 vi.mock('cross-spawn', () => ({
-  default: vi.fn((bin: string, args: string[]) => {
-    const state = fake.state!
-    state.spawns.push({ bin, args })
-    const toAgent = new PassThrough()
-    const toClient = new PassThrough()
-    const child = new EventEmitter() as EventEmitter & Record<string, unknown>
-    child.stdin = toAgent
-    child.stdout = toClient
-    child.stderr = new EventEmitter()
-    child.pid = 4242
-    child.kill = vi.fn()
-    state.lastChild = child as EventEmitter & { kill: ReturnType<typeof vi.fn> }
-    const stream = ndJsonStream(
-      Writable.toWeb(toClient) as WritableStream<Uint8Array>,
-      Readable.toWeb(toAgent) as ReadableStream<Uint8Array>,
-    )
-    fakeAgent(state).connect(stream)
-    return child
-  }),
+  default: Object.assign(
+    vi.fn((bin: string, args: string[]) => {
+      const state = fake.state!
+      state.spawns.push({ bin, args })
+      const toAgent = new PassThrough()
+      const toClient = new PassThrough()
+      const child = new EventEmitter() as EventEmitter & Record<string, unknown>
+      child.stdin = toAgent
+      child.stdout = toClient
+      child.stderr = new EventEmitter()
+      child.pid = 4242
+      child.kill = vi.fn()
+      state.lastChild = child as EventEmitter & { kill: ReturnType<typeof vi.fn> }
+      const stream = ndJsonStream(
+        Writable.toWeb(toClient) as WritableStream<Uint8Array>,
+        Readable.toWeb(toAgent) as ReadableStream<Uint8Array>,
+      )
+      fakeAgent(state).connect(stream)
+      return child
+    }),
+    {
+      // crossLaunch reads it on win32 (the agy version probe); pass the command through as on POSIX.
+      _parse: (command: string, args: string[], options: object) => ({ command, args, options }),
+    },
+  ),
 }))
 
 function fakeAgent(state: FakeAgentState): AgentApp {

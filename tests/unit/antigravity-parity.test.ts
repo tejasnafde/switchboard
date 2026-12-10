@@ -68,23 +68,29 @@ vi.mock('../../src/main/provider/usage/antigravity-usage', async (importOriginal
 })
 
 vi.mock('cross-spawn', () => ({
-  default: vi.fn(() => {
-    const state = fake.state!
-    const toAgent = new PassThrough()
-    const toClient = new PassThrough()
-    const child = new EventEmitter() as EventEmitter & Record<string, unknown>
-    child.stdin = toAgent
-    child.stdout = toClient
-    child.stderr = new EventEmitter()
-    child.pid = 7777
-    child.kill = vi.fn()
-    const stream = ndJsonStream(
-      Writable.toWeb(toClient) as WritableStream<Uint8Array>,
-      Readable.toWeb(toAgent) as ReadableStream<Uint8Array>,
-    )
-    makeFakeAgent(state).connect(stream)
-    return child
-  }),
+  default: Object.assign(
+    vi.fn(() => {
+      const state = fake.state!
+      const toAgent = new PassThrough()
+      const toClient = new PassThrough()
+      const child = new EventEmitter() as EventEmitter & Record<string, unknown>
+      child.stdin = toAgent
+      child.stdout = toClient
+      child.stderr = new EventEmitter()
+      child.pid = 7777
+      child.kill = vi.fn()
+      const stream = ndJsonStream(
+        Writable.toWeb(toClient) as WritableStream<Uint8Array>,
+        Readable.toWeb(toAgent) as ReadableStream<Uint8Array>,
+      )
+      makeFakeAgent(state).connect(stream)
+      return child
+    }),
+    {
+      // crossLaunch reads it on win32 (the agy version probe); pass the command through as on POSIX.
+      _parse: (command: string, args: string[], options: object) => ({ command, args, options }),
+    },
+  ),
 }))
 
 function makeFakeAgent(state: FakeState): AgentApp {
