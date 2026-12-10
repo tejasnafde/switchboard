@@ -33,6 +33,7 @@ import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.switchboard.mobile.domain.thread.ChatVisuals
+import app.switchboard.mobile.domain.thread.CodexDirectives
 import app.switchboard.mobile.domain.thread.HtmlLivePages
 import app.switchboard.mobile.domain.thread.MessageSegment
 import app.switchboard.mobile.ui.theme.Accent
@@ -49,7 +50,7 @@ import app.switchboard.mobile.ui.theme.TextDim
 internal fun renderedSegments(markdown: String): List<Any> =
     ChatVisuals.splitVisualBlocks(markdown).map { segment ->
         when (segment) {
-            is MessageSegment.Markdown -> ThreadRichTextParser.parse(segment.text)
+            is MessageSegment.Markdown -> ThreadRichTextParser.parse(CodexDirectives.toMarkdown(segment.text))
             is MessageSegment.Visual -> segment
             is MessageSegment.HtmlLive -> if (segment.closed) {
                 segment

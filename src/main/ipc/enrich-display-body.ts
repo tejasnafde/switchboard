@@ -4,6 +4,7 @@
  * the renderer, so we can't id-join. Identical content sent twice with
  * different pills is unsupported.
  */
+import { attachmentDisplayBody } from '@shared/attachments'
 import type { ChatMessage } from '@shared/types'
 import type { DisplayBodyEnrichment } from '../db/database'
 import { createMainLogger } from '../logger'
@@ -23,21 +24,30 @@ export function enrichMessagesWithDisplayBody(
   enrichments: Map<string, DisplayBodyEnrichment>,
   storedContent?: (content: string) => string,
 ): ChatMessage[] {
-  if (enrichments.size === 0) return messages
   // One stored row can match many messages (a repeated prompt with images
   // matched 1,482 times in a real chat), so each is parsed once.
   const parsed = new Map<DisplayBodyEnrichment, Partial<ChatMessage>>()
   return messages.map((m) => {
     if (m.role !== 'user') return m
-    const hit = enrichments.get(m.content) ?? (storedContent && enrichments.get(storedContent(m.content)))
-    if (!hit) return m
-    let updates = parsed.get(hit)
-    if (!updates) {
+    const hit =
+      enrichments.size > 0
+        ? (enrichments.get(m.content) ?? (storedContent && enrichments.get(storedContent(m.content))))
+        : undefined
+    let updates = hit ? parsed.get(hit) : undefined
+    if (hit && !updates) {
       updates = enrichmentUpdates(hit)
       parsed.set(hit, updates)
     }
-    return Object.keys(updates).length > 0 ? { ...m, ...updates } : m
+    const enriched = updates && Object.keys(updates).length > 0 ? { ...m, ...updates } : m
+    return withAttachmentChips(enriched)
   })
+}
+
+/** A sent message stored with no display body still shows its attachments as chips. */
+function withAttachmentChips(message: ChatMessage): ChatMessage {
+  if (message.displayBody !== undefined) return message
+  const derived = attachmentDisplayBody(message.content)
+  return derived ? { ...message, ...derived } : message
 }
 
 function enrichmentUpdates(hit: DisplayBodyEnrichment): Partial<ChatMessage> {

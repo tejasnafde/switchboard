@@ -27,6 +27,30 @@ export function parseAttachmentLines(text: string): Array<{ kind: AttachmentKind
   return text.split('\n').flatMap((line) => parseAttachmentLine(line) ?? [])
 }
 
+/**
+ * The chips for a sent message stored without a display body (a draft's text
+ * put back after a failed first send, then sent again, did this): its
+ * trailing attachment lines become `[[pill:att_line_N]]` file chips. Null when
+ * the text does not end in attachment lines.
+ */
+export function attachmentDisplayBody(
+  text: string,
+): { displayBody: string; pillsMeta: Record<string, { label: string; kind: 'file' }> } | null {
+  if (!text.includes('[Attached ')) return null
+  const lines = text.split('\n')
+  let start = lines.length
+  while (start > 0 && parseAttachmentLine(lines[start - 1])) start--
+  if (start === lines.length || (start > 0 && lines[start - 1].trim() !== '')) return null
+  const attached = lines.slice(start).flatMap((line) => parseAttachmentLine(line) ?? [])
+  const ids = attached.map((_, i) => `att_line_${i}`)
+  return {
+    displayBody: [...lines.slice(0, start), ...ids.map((id) => `[[pill:${id}]]`)].join('\n'),
+    pillsMeta: Object.fromEntries(
+      attached.map((a, i) => [ids[i], { label: a.kind === 'folder' ? `${a.name}/` : a.name, kind: 'file' as const }]),
+    ),
+  }
+}
+
 /** Pasted text over this many bytes becomes a `pasted-text-N.txt` attachment. */
 export const LARGE_PASTE_BYTES = 32 * 1024
 

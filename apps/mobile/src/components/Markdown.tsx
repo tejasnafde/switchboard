@@ -5,6 +5,7 @@
 import React, { memo, useMemo } from 'react'
 import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { splitVisualBlocks } from '@shared/chat-visuals'
+import { codexDirectivesToMarkdown } from '@shared/codex-directives'
 import { parseMarkdown, type Block, type Inline } from '../lib/markdown'
 import { ChatVisual } from './ChatVisual'
 import { HtmlLiveCard, type MarkdownThread } from './HtmlLiveCard'
@@ -158,7 +159,10 @@ export const Markdown = memo(function Markdown({
 }): React.ReactElement {
   const segments = useMemo(
     () =>
-      splitVisualBlocks(text).map((segment) => (segment.kind === 'markdown' ? parseMarkdown(segment.text) : segment)),
+      splitVisualBlocks(text).map((segment) =>
+        // Codex's `:file-citation{...}` and `::browser-complete{...}` read as names, never raw.
+        segment.kind === 'markdown' ? parseMarkdown(codexDirectivesToMarkdown(segment.text)) : segment,
+      ),
     [text],
   )
   return (

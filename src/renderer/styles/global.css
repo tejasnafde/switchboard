@@ -1627,6 +1627,41 @@ html, body, #root {
   font-size: 12px;
 }
 
+/* Codex text directives (components/chat/codex-directive-markdown.ts). */
+.codex-activity-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 2px 0;
+  padding: 4px 2px;
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+
+.codex-citation {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 6px;
+  margin: 0 1px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-tertiary);
+  font-family: var(--font-sans);
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  vertical-align: baseline;
+}
+
+.codex-citation:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: 1px;
+}
+
+.codex-directive {
+  color: var(--text-secondary);
+}
+
 .turn-files {
   margin: 6px 16px;
   border: 1px solid var(--border);
