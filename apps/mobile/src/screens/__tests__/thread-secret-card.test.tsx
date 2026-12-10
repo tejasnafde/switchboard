@@ -51,7 +51,7 @@ it('shows the secret card, not the approval with Approve', async () => {
     })
   })
   const texts = view.texts()
-  expect(texts).toContain('Answer this on your computer.')
+  expect(texts).toContain('Answer on Demo machine.')
   expect(texts).toContain('Decline')
   expect(texts).not.toContain('Approve')
 })

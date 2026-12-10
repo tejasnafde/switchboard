@@ -71,8 +71,6 @@ import { registerFilesHandlers } from './ipc/files'
 import { registerProjectCloneHandlers } from './ipc/project-clone'
 import { ElectronIpcHost, type BackendHost } from './backend/host'
 import { MultiHost } from './backend/multi-host'
-import { currentBackendRequestContext } from './backend/request-context'
-import { FULL_SCOPES } from '@shared/device-auth'
 import {
   createPairingCode,
   listSessionViews,
@@ -1029,8 +1027,6 @@ app.whenReady().then(() => {
     if (typeof id !== 'string' || typeof allowed !== 'boolean') throw new Error('invalid pull request write grant')
     return setPrWriteScope(id, allowed)
   })
-  // Open: a phone reads its own grant, which the desktop may change while it is connected.
-  backendHost.handle(AppChannels.DEVICE_SCOPES, () => currentBackendRequestContext()?.deviceScopes ?? FULL_SCOPES)
   // Same scope, for a sharper reason: this one opens a browser on the desktop
   // and hands back a credential that grants cloud-platform access as the user.
   backendHost.handle(AppChannels.GOOGLE_CLIENT_STATUS, () => googleClientStatus())

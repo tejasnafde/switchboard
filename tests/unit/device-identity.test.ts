@@ -42,7 +42,7 @@ describe('parseDeviceIdentity', () => {
   })
 
   it('drops malformed display fields and bounds long ones', () => {
-    const parsed = parseDeviceIdentity({ ...PIXEL, platform: 'windows', model: 7, name: 'x'.repeat(500), extra: 'no' })
+    const parsed = parseDeviceIdentity({ ...PIXEL, platform: 'solaris', model: 7, name: 'x'.repeat(500), extra: 'no' })
     expect(parsed).not.toHaveProperty('platform')
     expect(parsed).not.toHaveProperty('model')
     expect(parsed).not.toHaveProperty('extra')

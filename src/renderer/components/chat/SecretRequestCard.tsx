@@ -11,6 +11,7 @@ import { useCallback, useEffect, useRef, useState, type KeyboardEvent as ReactKe
 import type { ChatMessage } from '@shared/types'
 import {
   SECRET_CARD_HEADER,
+  secretAnswerOnMachineText,
   type AgentSecretView,
   type SecretRequestCard as SecretCard,
 } from '@shared/agent-secret-request'
@@ -20,6 +21,7 @@ import { confirm } from '../ui/confirm'
 import { cn } from '../../lib/utils'
 import { useAgentStore } from '../../stores/agent-store'
 import { useMachineStore } from '../../stores/machine-store'
+import { useMachineScopes } from '../../services/machine-scopes'
 import { createRendererLogger } from '../../logger'
 import {
   PROVIDER_KEY_NOTE,
@@ -53,14 +55,18 @@ const declinedCards = new Set<string>()
 
 const stopKeys = (e: ReactKeyboardEvent) => e.stopPropagation()
 
-/** The SSH machine a chat runs on, by its name in the sidebar; undefined for this computer. */
-function useMachineLabel(sessionId: string | undefined): string | undefined {
+/** The machine id and display name a chat runs on; undefined machine label for this computer. */
+function useSessionMachine(sessionId: string | undefined): {
+  machineId: string | undefined
+  machine: string | undefined
+} {
   const machineId = useAgentStore((s) =>
     sessionId === undefined ? undefined : s.sessions.find((x) => x.id === sessionId)?.machineId,
   )
-  return useMachineStore((s) =>
+  const machine = useMachineStore((s) =>
     machineId && machineId !== 'local' ? (s.remotes.find((m) => m.id === machineId)?.name ?? machineId) : undefined,
   )
+  return { machineId, machine }
 }
 
 async function openInstructionLink(url: string): Promise<void> {
@@ -94,10 +100,12 @@ function Instructions({ text }: { text: string }) {
 
 export function SecretRequestCard({ message, sessionId }: { message: ChatMessage; sessionId?: string }) {
   const card = message.approval?.secretRequest
-  const machine = useMachineLabel(sessionId)
+  const { machineId, machine } = useSessionMachine(sessionId)
+  const scopes = useMachineScopes(machineId)
   if (!message.approval || !card) return null
   const cardId = message.id.replace('approval_', '')
   cardTitles.set(cardId, card.title)
+  const machineLabel = card.machineLabel ?? machine
   if (message.approval.status !== 'pending') {
     // Until the result row replaces it: the backend's result names the exact outcome.
     const state: SecretLineState =
@@ -106,14 +114,25 @@ export function SecretRequestCard({ message, sessionId }: { message: ChatMessage
         : { kind: declinedCards.has(cardId) ? 'declined' : 'expired' }
     return (
       <SecretLineFrame title={card.title} state={state.kind} className="mt-2">
-        <SecretLineBody name={card.name} state={state} machine={card.machineLabel ?? machine} />
+        <SecretLineBody name={card.name} state={state} machine={machineLabel} />
       </SecretLineFrame>
     )
   }
-  return <PendingSecretCard card={card} cardId={cardId} sessionId={sessionId} machine={card.machineLabel ?? machine} />
+  if (scopes !== null && !scopes.includes('admin')) {
+    return <ReadOnlySecretCard card={card} cardId={cardId} sessionId={sessionId} machine={machineLabel} />
+  }
+  return (
+    <PendingSecretCard
+      card={card}
+      cardId={cardId}
+      sessionId={sessionId}
+      machine={machineLabel}
+      checkingScopes={scopes === null}
+    />
+  )
 }
 
-function PendingSecretCard({
+function ReadOnlySecretCard({
   card,
   cardId,
   sessionId,
@@ -123,6 +142,72 @@ function PendingSecretCard({
   cardId: string
   sessionId?: string
   machine?: string
+}) {
+  const [submitting, setSubmitting] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const decline = async () => {
+    if (submitting || !sessionId) return
+    setSubmitting(true)
+    setError(null)
+    try {
+      await window.api.provider.respondToRequest(sessionId, cardId, 'deny')
+      declinedCards.add(cardId)
+      return
+    } catch (err) {
+      log.warn('secret decline failed', { cardId, message: err instanceof Error ? err.message : 'unknown' })
+      setError('Could not decline the request. Try again.')
+    }
+    setSubmitting(false)
+  }
+
+  return (
+    <div
+      {...{ [SECRET_CARD_ATTR]: '' }}
+      data-testid="secret-request-card"
+      data-status="pending"
+      data-read-only="true"
+      onKeyDown={stopKeys}
+      onKeyUp={stopKeys}
+      className="mt-2 overflow-hidden rounded-md border border-[var(--warning)] bg-[rgba(210,153,34,0.06)]"
+    >
+      <div className="flex items-center gap-2 border-b border-[var(--border)] px-3 py-2">
+        <TerminalIcon />
+        <span className="text-[11px] font-[600] text-[var(--text-secondary)]">{SECRET_CARD_HEADER}</span>
+      </div>
+      <div className="px-3 pb-1 pt-2.5">
+        <div className="text-[13px] font-[600] text-[var(--text-primary)] [overflow-wrap:anywhere]">{card.title}</div>
+        <Instructions text={card.instructions} />
+      </div>
+      <div className="flex items-center justify-between gap-2 px-3 py-2">
+        <span data-testid="secret-scope-prompt" className="text-[12px] text-[var(--text-secondary)]">
+          {secretAnswerOnMachineText(machine)}
+        </span>
+        <Button size="sm" variant="outline" disabled={submitting || !sessionId} onClick={() => void decline()}>
+          {submitting ? 'Declining' : 'Decline'}
+        </Button>
+      </div>
+      {error && (
+        <div role="alert" className="px-3 pb-2 text-[12px] text-[var(--error)]">
+          {error}
+        </div>
+      )}
+    </div>
+  )
+}
+
+function PendingSecretCard({
+  card,
+  cardId,
+  sessionId,
+  machine,
+  checkingScopes = false,
+}: {
+  card: SecretCard
+  cardId: string
+  sessionId?: string
+  machine?: string
+  checkingScopes?: boolean
 }) {
   const inputRef = useRef<HTMLInputElement>(null)
   const [canSave, setCanSave] = useState(false)
@@ -169,7 +254,7 @@ function PendingSecretCard({
       setError(result.message)
     } catch (err) {
       log.warn('secret answer failed', { cardId, kind, message: err instanceof Error ? err.message : 'unknown' })
-      setError(secretAnswerErrorText(err))
+      setError(secretAnswerErrorText(err, machine))
     }
     setSubmitting(null)
   }
@@ -198,52 +283,56 @@ function PendingSecretCard({
           </div>
         )}
       </div>
-      <div className="flex items-center gap-2 px-3 py-2">
-        <div className="relative min-w-0 flex-1">
-          <input
-            ref={inputRef}
-            type={revealed ? 'text' : 'password'}
-            autoComplete="new-password"
-            spellCheck={false}
-            autoCorrect="off"
-            autoCapitalize="off"
-            aria-label={card.name}
-            placeholder="Paste the key"
-            disabled={submitting !== null}
-            onInput={onInput}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                e.preventDefault()
-                void send('save')
-              }
-            }}
-            className={cn(
-              'block h-8 w-full rounded-md border border-[var(--border)] bg-[var(--bg-secondary)] pl-2.5 pr-[34px] text-[13px] text-[var(--text-primary)] outline-none focus-visible:border-[var(--border-focus)] focus-visible:shadow-[0_0_0_3px_var(--accent-subtle)]',
-              revealed && 'font-[family-name:var(--font-mono)] text-[12px]',
-            )}
-          />
-          <button
-            type="button"
-            aria-label={revealed ? 'Hide' : 'Show for 10 seconds'}
-            title={revealed ? 'Hide' : 'Show for 10 seconds'}
-            onClick={() => setRevealed((v) => !v)}
-            className="absolute right-1.5 top-1/2 inline-flex size-[22px] -translate-y-1/2 cursor-pointer items-center justify-center rounded-[4px] border-none bg-transparent p-0 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+      {checkingScopes ? (
+        <div className="px-3 py-2 text-[12px] text-[var(--text-secondary)]">Checking permissions...</div>
+      ) : (
+        <div className="flex items-center gap-2 px-3 py-2">
+          <div className="relative min-w-0 flex-1">
+            <input
+              ref={inputRef}
+              type={revealed ? 'text' : 'password'}
+              autoComplete="new-password"
+              spellCheck={false}
+              autoCorrect="off"
+              autoCapitalize="off"
+              aria-label={card.name}
+              placeholder="Paste the key"
+              disabled={submitting !== null}
+              onInput={onInput}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter') {
+                  e.preventDefault()
+                  void send('save')
+                }
+              }}
+              className={cn(
+                'block h-8 w-full rounded-md border border-[var(--border)] bg-[var(--bg-secondary)] pl-2.5 pr-[34px] text-[13px] text-[var(--text-primary)] outline-none focus-visible:border-[var(--border-focus)] focus-visible:shadow-[0_0_0_3px_var(--accent-subtle)]',
+                revealed && 'font-[family-name:var(--font-mono)] text-[12px]',
+              )}
+            />
+            <button
+              type="button"
+              aria-label={revealed ? 'Hide' : 'Show for 10 seconds'}
+              title={revealed ? 'Hide' : 'Show for 10 seconds'}
+              onClick={() => setRevealed((v) => !v)}
+              className="absolute right-1.5 top-1/2 inline-flex size-[22px] -translate-y-1/2 cursor-pointer items-center justify-center rounded-[4px] border-none bg-transparent p-0 text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+            >
+              <EyeIcon />
+            </button>
+          </div>
+          <Button size="sm" disabled={!canSave || submitting !== null || !sessionId} onClick={() => void send('save')}>
+            {submitting === 'save' ? 'Saving' : 'Save securely'}
+          </Button>
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={submitting !== null || !sessionId}
+            onClick={() => void send('decline')}
           >
-            <EyeIcon />
-          </button>
+            Decline
+          </Button>
         </div>
-        <Button size="sm" disabled={!canSave || submitting !== null || !sessionId} onClick={() => void send('save')}>
-          {submitting === 'save' ? 'Saving' : 'Save securely'}
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={submitting !== null || !sessionId}
-          onClick={() => void send('decline')}
-        >
-          Decline
-        </Button>
-      </div>
+      )}
       {tooShort && (
         <div data-testid="secret-short-warning" className="px-3 pb-1 text-[12px] text-[var(--text-secondary)]">
           {SECRET_SHORT_WARNING}
@@ -383,8 +472,10 @@ export function SecretResultLine({
   sessionId?: string
 }) {
   const name = secretNameFromResultTitle(row.title)
-  const machine = useMachineLabel(sessionId)
-  const { secrets, reload } = useChatSecrets(row.outcome === 'done' ? sessionId : undefined)
+  const { machineId, machine } = useSessionMachine(sessionId)
+  const scopes = useMachineScopes(machineId)
+  const canManageSecrets = scopes !== null && scopes.includes('admin')
+  const { secrets, reload } = useChatSecrets(row.outcome === 'done' && canManageSecrets ? sessionId : undefined)
   const now = useNow()
   const [override, setOverride] = useState<{ expiresAt?: number; deleted?: boolean }>({})
   const [busy, setBusy] = useState(false)

@@ -43,4 +43,11 @@ class SecretRequestCardsTest {
         assertEquals("Declined KEY_A", SecretRequestCards.resultLine("Secret KEY_A", "dismissed"))
         assertEquals("KEY_A expired", SecretRequestCards.resultLine("Secret KEY_A", "stopped"))
     }
+
+    @Test
+    fun namesOwningMachineWhenPresent() {
+        assertEquals("Answer on Work Mac.", SecretRequestCards.answerOnMachine("Work Mac"))
+        assertEquals(SecretRequestCards.ANSWER_ON_COMPUTER, SecretRequestCards.answerOnMachine(null))
+        assertEquals(SecretRequestCards.ANSWER_ON_COMPUTER, SecretRequestCards.answerOnMachine("   "))
+    }
 }

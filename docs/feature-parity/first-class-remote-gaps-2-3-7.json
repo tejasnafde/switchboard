@@ -1,0 +1,85 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "first-class-remote-gaps-2-3-7",
+  "summary": "Closes First-class remote gaps 2, 3, and 7 across desktop, headless server, Expo iOS, and native Android. Gap 2 removes the blanket speaksAcp block in remote-gate.ts so ACP agents (OpenCode, Antigravity, Gemini CLI, Mistral Vibe, Cline, GitHub Copilot, and local ACP commands) run on remote machines via per-machine CLI availability checks and per-machine renderer probing. Gap 3 enables desktop file attachments (up to MAX_UPLOAD_ATTACHMENT_BYTES) and long-paste folding on remote chats over app:upload-attachment into the remote machine's pruned attachments folder while tracking attachment machine ownership on DraftPill. Gap 7 registers device-session:scopes in registerAppHandlers (covering headless servers as well as desktop), recognizes desktop platforms in DeviceIdentity so paired laptops toggle pr-write like phones in Settings > Devices, keeps agent-secret:* strictly admin-only while routing non-admin secret card Declines over provider:respond-to-request with clear Answer on [Machine] copy on desktop and both phones, and makes HostWriteApprovalCard on non-admin remote peers read-only with inline scope prompts and shownDigest proof.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/preload/index.ts",
+        "src/renderer/services/acp-agent-availability.ts",
+        "src/renderer/services/attachment-intake.ts",
+        "src/renderer/services/machine-scopes.ts",
+        "src/renderer/stores/draft-store.ts",
+        "src/renderer/components/chat/UnifiedProviderPicker.tsx",
+        "src/renderer/components/chat/ChatInput.tsx",
+        "src/renderer/components/chat/host-write-card.ts",
+        "src/renderer/components/chat/HostWriteApprovalCard.tsx",
+        "src/renderer/components/chat/secret-request-card-model.ts",
+        "src/renderer/components/chat/SecretRequestCard.tsx",
+        "src/renderer/components/chat/MessageBubble.tsx",
+        "src/renderer/components/settings/device-list.ts",
+        "tests/unit/remote-acp-agents.test.ts",
+        "tests/unit/remote-attachments.test.ts",
+        "tests/unit/remote-scoped-approvals.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/screens/ThreadFeedItems.tsx",
+        "apps/mobile/src/screens/ThreadScreen.tsx",
+        "apps/mobile/src/screens/__tests__/secret-request-item.test.tsx"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/thread/SecretRequestCards.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadScreen.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/domain/thread/SecretRequestCardsTest.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/agent-secret-request.ts",
+        "src/shared/device-identity.ts",
+        "src/main/attachments.ts",
+        "src/main/ipc/app.ts",
+        "src/main/index.ts",
+        "src/main/provider/remote-gate.ts",
+        "src/main/provider/catalog-probe.ts",
+        "src/main/provider/provider-registry.ts",
+        "tests/unit/remote-device-scopes.test.ts",
+        "tests/unit/remote-gate.test.ts",
+        "tests/unit/catalog-probe.test.ts",
+        "tests/unit/device-identity.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No SQLite schema changes or migrations. DraftPill adds an optional machineId field in localStorage that defaults to 'local' when absent, and DeviceIdentity adds desktop platform literals to the existing optional identity JSON in deviceSessions while staying backward-compatible with older stored rows."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No package identity, signing, deep link, native module, or update channel changes. Uses existing app:upload-attachment and device-session:scopes channels with graceful fallbacks when talking to older remote servers."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/remote-acp-agents.test.ts verifies IS_AVAILABLE and START_SESSION use per-machine CLI availability under SWITCHBOARD_REMOTE, LIST_CATALOG probes ACP models remotely, and acp-agent-availability caches per machineId.",
+      "tests/unit/remote-attachments.test.ts verifies 10 MB remote file limit sorting, chunked base64 encoding, per-machine attachment mismatch checks, local vs remote save routing, and WsHost app:upload-attachment storage.",
+      "tests/unit/remote-scoped-approvals.test.ts and tests/unit/remote-device-scopes.test.ts verify headless device-session:scopes, paired laptop platform identity and live pr-write toggles, admin-only agent-secret:* enforcement, read-only SecretRequestCard Decline over provider:respond-to-request, and HostWriteApprovalCard shownDigest proof and inline scope prompts.",
+      "apps/mobile Jest suite and TypeScript check pass, including machine-named SecretRequestItem tests.",
+      "apps/android unit tests pass, including SecretRequestCards.answerOnMachine tests.",
+      "npm run typecheck, vitest, validate:feature-parity --all, and knip pass."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Not run live against a provisioned remote Linux VM over SSH/IAP or physical iOS/Android devices.",
+      "Packaged-build upgrade verification over existing userData for high-risk approval routing has not been run yet; required before merging to main."
+    ]
+  }
+}

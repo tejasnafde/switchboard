@@ -2,9 +2,13 @@ import { useRef, useState } from 'react'
 import type { ChatMessage } from '@shared/types'
 import { hostWriteTitle, type HostWriteResponse } from '@shared/agent-host-writes'
 import { AGENT_CARD_LIFETIME_TEXT } from '@shared/agent-approval-cards'
+import { approvalChoiceOnly } from '@shared/host-write-phone'
 import { Button } from '../ui/button'
 import { cn } from '../../lib/utils'
 import { openExternal } from '../reviews/review-ui'
+import { useAgentStore } from '../../stores/agent-store'
+import { useMachineStore } from '../../stores/machine-store'
+import { useMachineScopes } from '../../services/machine-scopes'
 import { createRendererLogger } from '../../logger'
 import {
   createDraftProblem,
@@ -12,6 +16,7 @@ import {
   hostWriteButtons,
   hostWriteContext,
   hostWriteResponse,
+  hostWriteScopePolicy,
   initialCreateDraft,
   initialReviewDraft,
   replyTextProblem,
@@ -26,6 +31,7 @@ const log = createRendererLogger('chat:host-write-card')
 
 interface HostWriteApprovalCardProps {
   message: ChatMessage
+  sessionId?: string
   onDecide: (
     requestId: string,
     decision: 'approve' | 'deny',
@@ -44,8 +50,15 @@ interface HostWriteApprovalCardProps {
  * The agent does not wait on the card; "Don't wake the agent" answers it
  * without sending the agent the result (Approve quietly, or Dismiss).
  */
-export function HostWriteApprovalCard({ message, onDecide }: HostWriteApprovalCardProps) {
+export function HostWriteApprovalCard({ message, sessionId, onDecide }: HostWriteApprovalCardProps) {
   const card = message.approval?.hostWrite
+  const machineId = useAgentStore((s) =>
+    sessionId === undefined ? undefined : s.sessions.find((x) => x.id === sessionId)?.machineId,
+  )
+  const machineLabel = useMachineStore((s) =>
+    machineId && machineId !== 'local' ? (s.remotes.find((m) => m.id === machineId)?.name ?? machineId) : undefined,
+  )
+  const scopes = useMachineScopes(machineId)
   const [text, setText] = useState(card?.replyText ?? '')
   const [draft, setDraft] = useState<ReviewDraftState>(() => initialReviewDraft(card?.review))
   const [create, setCreate] = useState<CreateDraftState>(() => initialCreateDraft(card))
@@ -58,10 +71,13 @@ export function HostWriteApprovalCard({ message, onDecide }: HostWriteApprovalCa
   const reqId = message.id.replace('approval_', '')
   const status = message.approval.status
   const pending = status === 'pending'
+  const scopePolicy = hostWriteScopePolicy(reqId, card, scopes, machineLabel)
+  const canEdit = pending && submitting === null && scopePolicy.canEdit
   const buttons = hostWriteButtons(card)
   const problem = card.action === 'create' ? createDraftProblem(create) : replyTextProblem(card, text)
   const buttonProblem = (b: HostWriteButton): string | null => {
     if (b.decision !== 'approve') return null
+    if (!scopePolicy.canApprove) return scopePolicy.scopePrompt ?? 'Checking permissions...'
     return b.verdict ? reviewButtonProblem(card, b.verdict, draft) : problem
   }
   // A review shows why its mildest verdict is off; a stricter one says why in its tooltip.
@@ -73,8 +89,19 @@ export function HostWriteApprovalCard({ message, onDecide }: HostWriteApprovalCa
     if (buttonProblem(button)) return
     submitRef.current = true
     setSubmitting(button.id)
-    const answer = button.decision === 'approve' ? hostWriteResponse(card, button, text, draft, create) : {}
-    const response = quiet ? { ...answer, quiet: true } : button.decision === 'approve' ? answer : undefined
+    let response: HostWriteResponse | undefined
+    if (button.decision === 'approve') {
+      const full = hostWriteResponse(card, button, text, draft, create)
+      const base = scopePolicy.canEdit
+        ? full
+        : approvalChoiceOnly({
+            ...full,
+            ...(scopePolicy.shownDigest ? { shown: scopePolicy.shownDigest } : {}),
+          })
+      response = quiet ? { ...base, quiet: true } : base
+    } else if (quiet) {
+      response = { quiet: true }
+    }
     Promise.resolve(onDecide(reqId, button.decision, undefined, response)).catch((err) => {
       // ChatPanel already put the failure in the chat; let the user try again.
       log.warn('decision failed, re-enabling card', { reqId, button: button.id, err })
@@ -141,12 +168,7 @@ export function HostWriteApprovalCard({ message, onDecide }: HostWriteApprovalCa
 
       {card.action === 'review' && card.review && (
         <>
-          <ReviewDraftFields
-            review={card.review}
-            draft={draft}
-            editable={pending && submitting === null}
-            onChange={setDraft}
-          />
+          <ReviewDraftFields review={card.review} draft={draft} editable={canEdit} onChange={setDraft} />
           <div className="flex flex-wrap gap-x-2 px-3 pb-2 text-[11px] text-[var(--text-muted)]">
             <span>
               Posted as you, the summary and each comment ending with "via Switchboard". You pick the verdict.
@@ -167,7 +189,7 @@ export function HostWriteApprovalCard({ message, onDecide }: HostWriteApprovalCa
           <CreatePrFields
             create={card.create}
             draft={create}
-            editable={pending && submitting === null}
+            editable={canEdit}
             onChange={setCreate}
             onSubmit={() => primary && choose(primary)}
           />
@@ -186,17 +208,17 @@ export function HostWriteApprovalCard({ message, onDecide }: HostWriteApprovalCa
         <div className="px-3 pb-2">
           <div className="mb-1 text-[11px] text-[var(--text-muted)]">
             {card.action === 'comment'
-              ? pending
+              ? canEdit
                 ? 'Comment, editable'
                 : 'Comment'
-              : pending
+              : canEdit
                 ? 'Reply, editable'
                 : 'Reply'}
           </div>
           <textarea
             aria-label={card.action === 'comment' ? 'Comment to post' : 'Reply to post'}
             value={text}
-            readOnly={!pending || submitting !== null}
+            readOnly={!canEdit}
             onChange={(e) => setText(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && (e.metaKey || e.ctrlKey) && primary) {
@@ -215,6 +237,15 @@ export function HostWriteApprovalCard({ message, onDecide }: HostWriteApprovalCa
               </span>
             )}
           </div>
+        </div>
+      )}
+
+      {pending && scopePolicy.scopePrompt && (
+        <div
+          data-testid="host-write-scope-prompt"
+          className="border-t border-[var(--border)] bg-[var(--bg-secondary)] px-3 py-1.5 text-[11px] text-[var(--text-secondary)]"
+        >
+          {scopePolicy.scopePrompt}
         </div>
       )}
 

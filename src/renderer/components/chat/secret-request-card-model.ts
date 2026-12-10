@@ -7,6 +7,7 @@
 import {
   SECRET_MATCH_MIN_CHARS,
   SECRET_VALUE_MAX_BYTES,
+  secretAnswerOnMachineText,
   secretValueMaskable,
   type SecretRequestCard,
   type SecretTtl,
@@ -105,9 +106,13 @@ export function secretTooShortToMask(raw: string): boolean {
   return value.length > 0 && !secretValueMaskable(value)
 }
 
-/** The card's error line for a failed answer. Only the fixed cleartext refusal is shown as it came. */
-export function secretAnswerErrorText(err: unknown): string {
+/** The card's error line for a failed answer. Shows the cleartext refusal or scope prompt as appropriate. */
+export function secretAnswerErrorText(err: unknown, machineLabel?: string): string {
   if (err instanceof Error && err.message === CLEARTEXT_SECRET_REFUSAL) return CLEARTEXT_SECRET_REFUSAL
+  const msg = err instanceof Error ? err.message : ''
+  if (/not allowed for this device|outside this device's scopes/i.test(msg)) {
+    return secretAnswerOnMachineText(machineLabel)
+  }
   return 'Could not send the answer. Try again.'
 }
 

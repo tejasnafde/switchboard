@@ -12,6 +12,8 @@ import { checkPrDescription, checkPrTitle } from '@shared/agent-pr-create'
 import { checkCommentText, reviewVerdictProblem } from '@shared/agent-pr-review'
 import { REVIEW_EVENT_LABEL, type ReviewEvent } from '@shared/pull-request-writes'
 import { PR_HOST_LABEL } from '@shared/pull-requests'
+import type { DeviceScope } from '@shared/device-auth'
+import { hostWriteShownDigest } from '@shared/host-write-phone'
 
 export interface HostWriteButton {
   id: 'deny' | 'create' | 'post' | 'post-resolve' | 'resolve' | 'rerun' | 'comment' | ReviewEvent
@@ -172,4 +174,57 @@ export function replyTextProblem(card: HostWriteCard, text: string): string | nu
 /** "Bitbucket · web-app #612 · sync/worker.py:88", or "GitHub · acme/app" for a pull request to open. */
 export function hostWriteContext(card: HostWriteCard): string {
   return [PR_HOST_LABEL[card.host], card.prLabel, card.location].filter(Boolean).join(' · ')
+}
+
+export interface HostWriteScopePolicy {
+  /** Whether the user can edit the draft before approving (`admin` scope). */
+  canEdit: boolean
+  /** Whether Approve buttons are enabled (`chat` scope plus a valid `shown` digest when not `admin`). */
+  canApprove: boolean
+  /** Digest sent with a non-admin approval so the backend broker verifies the full draft was shown. */
+  shownDigest: string | null
+  /** Inline guidance shown when a scope is absent, or null for an `admin` peer. */
+  scopePrompt: string | null
+}
+
+/**
+ * Pure scope rules for `HostWriteApprovalCard` on local and remote peers.
+ * Admin peers (local desktop, SSH/admin servers) edit and approve freely.
+ * Scoped remote peers (paired laptops) approve the exact draft with `shown`
+ * and see an inline prompt explaining how to edit or enable PR writes.
+ */
+export function hostWriteScopePolicy(
+  requestId: string,
+  card: HostWriteCard,
+  scopes: readonly DeviceScope[] | null,
+  machineLabel?: string | null,
+): HostWriteScopePolicy {
+  if (scopes === null) {
+    return { canEdit: false, canApprove: false, shownDigest: null, scopePrompt: null }
+  }
+  const where = machineLabel?.trim() || 'the owning computer'
+  if (scopes.includes('admin')) {
+    return { canEdit: true, canApprove: true, shownDigest: null, scopePrompt: null }
+  }
+  if (!scopes.includes('chat')) {
+    return {
+      canEdit: false,
+      canApprove: false,
+      shownDigest: null,
+      scopePrompt: `Answer on ${where}.`,
+    }
+  }
+  const shownDigest = hostWriteShownDigest(requestId, card)
+  if (!shownDigest) {
+    return {
+      canEdit: false,
+      canApprove: false,
+      shownDigest: null,
+      scopePrompt: `Answer on ${where}. You can deny it here.`,
+    }
+  }
+  const scopePrompt = scopes.includes('pr-write')
+    ? `Posts as drafted. Edit on ${where}.`
+    : `Posts as drafted. Edit on ${where}, or enable PR writes in Settings > Devices to write directly.`
+  return { canEdit: false, canApprove: true, shownDigest, scopePrompt }
 }
