@@ -59,6 +59,7 @@ import {
 import { RECENT_SESSION_LIMITS } from './sidebar/recent-session-limit'
 import { Dialog, DialogContent, DialogTitle } from './ui/dialog'
 import { Button } from './ui/button'
+import { runTriage, useTriageEnabled } from '../services/start-triage'
 import { Spinner } from './ui/spinner'
 import { Combobox } from './ui/combobox'
 import { Switch } from './ui/switch'
@@ -854,8 +855,39 @@ function AboutPage() {
       </Section>
       <SettingAnchor def={SETTING_ROW.diagnostics}>
         <DiagnosticsSection />
+        <TriageRow />
       </SettingAnchor>
     </>
+  )
+}
+
+/** Next to Diagnostics while the Labs flag `triage_issue` is on: starts a triage chat and closes Settings. */
+function TriageRow() {
+  const { close } = useContext(SettingsContext)
+  const enabled = useTriageEnabled(true)
+  const [busy, setBusy] = useState(false)
+  if (!enabled) return null
+  const start = async () => {
+    setBusy(true)
+    try {
+      close()
+      await runTriage()
+    } finally {
+      setBusy(false)
+    }
+  }
+  return (
+    <div className="mb-5 flex items-center gap-3">
+      <div className="min-w-0 flex-1">
+        <div className="text-[13px] text-[var(--text-primary)]">Triage an issue</div>
+        <div className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
+          An agent chat reads the logs and the database read-only to find what went wrong. It asks before any change.
+        </div>
+      </div>
+      <Button variant="outline" size="sm" disabled={busy} onClick={() => void start()}>
+        Start triage
+      </Button>
+    </div>
   )
 }
 

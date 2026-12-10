@@ -119,6 +119,8 @@ function SortableProject({
 export function Sidebar({ onSessionSelect, onOpenBeside, onNewChat, onPickNewChat }: SidebarProps) {
   useRenderCount('Sidebar')
   const [projects, setProjects] = useState<Project[]>([])
+  // The triage project: no tree row, but its chats show in Recents.
+  const [hiddenProjects, setHiddenProjects] = useState<Project[]>([])
   /** Parents whose children the user folded away. */
   const [foldedHubs, setFoldedHubs] = useState<ReadonlySet<string>>(new Set())
   const [workspaces, setWorkspaces] = useState<Workspace[]>([])
@@ -291,11 +293,13 @@ export function Sidebar({ onSessionSelect, onOpenBeside, onNewChat, onPickNewCha
 
   const loadProjects = useCallback(
     async (firstRun = false): Promise<void> => {
-      const saved: Project[] = await window.api.app.getProjects()
+      const all: Project[] = await window.api.app.getProjects({ includeHidden: true })
+      const saved = all.filter((p) => !p.hidden)
       if (firstRun && useLayoutStore.getState().sidebarCollapsedProjects.length === 0) {
         setSidebarCollapsedProjects(saved.map((p) => p.path))
       }
       setProjects(saved)
+      setHiddenProjects(all.filter((p) => p.hidden))
       void useProjectSettingsStore.getState().load(saved.map((p) => p.path))
     },
     [setSidebarCollapsedProjects],
@@ -778,18 +782,22 @@ export function Sidebar({ onSessionSelect, onOpenBeside, onNewChat, onPickNewCha
   const recentSessions = useMemo(
     () =>
       deriveRecentSessions({
-        localProjects: projects,
+        localProjects: [...projects, ...hiddenProjects],
         remoteProjects: machineProjects,
         liveSessions: recentLiveSessions,
       }),
-    [projects, machineProjects, recentLiveSessions],
+    [projects, hiddenProjects, machineProjects, recentLiveSessions],
   )
   // The composer line and the palette read each chat's snooze from this store.
   useEffect(() => {
     useSnoozeStore
       .getState()
-      .seed([projects, ...Object.values(machineProjects)].flatMap((tree) => tree.flatMap((p) => p.sessions)))
-  }, [projects, machineProjects])
+      .seed(
+        [projects, hiddenProjects, ...Object.values(machineProjects)].flatMap((tree) =>
+          tree.flatMap((p) => p.sessions),
+        ),
+      )
+  }, [projects, hiddenProjects, machineProjects])
   const snoozedCollapsed = useLayoutStore((s) => s.sidebarSnoozedCollapsed)
   const setSnoozedCollapsed = useLayoutStore((s) => s.setSidebarSnoozedCollapsed)
   const recentSnooze = useMemo(

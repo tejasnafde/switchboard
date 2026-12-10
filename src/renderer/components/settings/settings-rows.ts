@@ -548,6 +548,23 @@ const ROWS = {
       ],
     },
   ),
+  labsTriageIssue: labsRow(
+    'triage_issue',
+    'Support',
+    'Triage an issue',
+    'Adds Triage an issue to the command palette and Settings > About. It starts a chat that reads the logs and the database read-only and helps find what went wrong.',
+    {
+      warning:
+        'The agent reads your logs, the database and chat transcripts. It is told to mask secrets, but check what it quotes.',
+      where: 'Desktop and phones',
+      more: [
+        'The chat runs in Supervised mode, so every tool call asks first, and the agent asks before any write or fix.',
+        'It writes a local report file instead of filing an issue.',
+        'Each triage chat runs in its own hidden folder and shows in Recents and Go to chat. Folders are deleted after 30 days unless they hold a report.',
+        'Phones start triage on this desktop, not on other machines.',
+      ],
+    },
+  ),
   labsBridgeChatsAtOnce: {
     id: BRIDGE_CHATS_AT_ONCE_SETTING,
     page: 'labs',

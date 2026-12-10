@@ -17,6 +17,7 @@ import app.switchboard.mobile.domain.remote.RuntimeMode
 import app.switchboard.mobile.domain.remote.SessionDefaults
 import app.switchboard.mobile.domain.remote.StartSession
 import app.switchboard.mobile.domain.remote.StartedSession
+import app.switchboard.mobile.domain.remote.TriageIssue
 import app.switchboard.mobile.domain.remote.WorktreeCreationCommand
 import app.switchboard.mobile.domain.remote.WorktreeCreationOwner
 import app.switchboard.mobile.domain.remote.WorktreeCreationPhase
@@ -186,6 +187,8 @@ class NewSessionCoordinator(
     private val onCatalogProbeFailed: (String) -> Unit = {},
     /** A chat on a pull request: a worktree on its branch when [worktreeAvailable], else the project. */
     private val workOnPr: WorkOnPrIntent? = null,
+    /** Settings > Triage an issue: the prompt and mode are fixed, and the chat starts once loaded. */
+    private val triage: TriageIssue.Launch? = null,
 ) : Closeable {
     private val mutableState = MutableStateFlow(
         NewSessionState(
@@ -199,6 +202,8 @@ class NewSessionCoordinator(
                 NewSessionWorkspace.ParentCheckout
             },
             workOnPr = workOnPr,
+            firstMessage = triage?.firstMessage.orEmpty(),
+            runtimeMode = triage?.runtimeMode ?: RuntimeMode.Sandbox,
         ),
     )
     val state = mutableState.asStateFlow()
@@ -231,6 +236,7 @@ class NewSessionCoordinator(
     private var worktreeBackendKnowledge = WorktreeBackendKnowledge.NotSubmitted
     private val worktreeObserver = worktrees.observe(::acceptWorktreeSnapshot)
     private var closed = false
+    private var triageStarted = false
 
     @Synchronized
     override fun close() {
@@ -282,6 +288,7 @@ class NewSessionCoordinator(
                 if (!mutableState.value.loadingDefaults && resolvedInstanceId != previousResolvedInstanceId) {
                     refreshCatalog()
                 }
+                startTriageWhenLoaded()
             }
         }
         loadDefaults(mutableState.value.provider)
@@ -314,7 +321,7 @@ class NewSessionCoordinator(
 
     @Synchronized
     fun selectRuntimeMode(mode: RuntimeMode) {
-        if (mutableState.value.launchLocked) return
+        if (mutableState.value.launchLocked || triage != null) return
         mutableState.value = mutableState.value.copy(runtimeMode = mode, error = null)
     }
 
@@ -676,7 +683,7 @@ class NewSessionCoordinator(
         val profiles = NewSessionDecisions.profiles(allInstances, provider)
         val resolved = NewSessionDecisions.resolveDefaults(provider, defaults, profiles)
         mutableState.value = mutableState.value.copy(
-            runtimeMode = resolved.runtimeMode,
+            runtimeMode = triage?.runtimeMode ?: resolved.runtimeMode,
             profiles = profiles,
             selectedInstanceId = if (instanceTouched) {
                 mutableState.value.selectedInstanceId
@@ -701,6 +708,16 @@ class NewSessionCoordinator(
         // ahead of this one and refreshCatalog() needs to fall back to something.
         fallbackModelOptions = mutableState.value.modelOptions
         refreshCatalog()
+        startTriageWhenLoaded()
+    }
+
+    /** A triage chat starts by itself, once, when the instance and defaults are known; a failure leaves Start to retry. */
+    @Synchronized
+    private fun startTriageWhenLoaded() {
+        val current = mutableState.value
+        if (triage == null || triageStarted || current.loadingInstances || current.loadingDefaults) return
+        triageStarted = true
+        submit()
     }
 
     /**

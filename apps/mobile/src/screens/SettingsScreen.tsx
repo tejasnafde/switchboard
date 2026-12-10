@@ -3,7 +3,7 @@
  * as Android's Settings screen; machines are the home screen under this one.
  */
 import { useCallback, useState } from 'react'
-import { Linking, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native'
+import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native'
 import { useFocusEffect, useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import type { TurnDelivery } from '@shared/turn-delivery'
@@ -16,7 +16,9 @@ import { getSignedInEmail } from '../lib/google-auth'
 import { BuildStamp } from '../components/BuildStamp'
 import { confirmLeaveDemo } from '../components/DemoStrip'
 import { usePrefsStore } from '../stores/prefs'
-import { useConnectionsStore } from '../stores/connections'
+import { getClient, useConnectionsStore } from '../stores/connections'
+import { useTriage } from '../hooks/useTriage'
+import { triageMachines } from '../lib/triage'
 
 type Nav = NativeStackNavigationProp<RootStackParamList, 'Settings'>
 
@@ -89,6 +91,8 @@ export default function SettingsScreen() {
         <Text style={styles.rowAction}>Open</Text>
       </Pressable>
 
+      <TriageSection navigation={navigation} />
+
       <Text style={styles.overline}>Chat</Text>
       <FollowUpDefaultSetting />
       <LiveHtmlPagesSetting />
@@ -108,6 +112,46 @@ export default function SettingsScreen() {
         <Text style={styles.rowAction}>Open</Text>
       </Pressable>
     </ScrollView>
+  )
+}
+
+/**
+ * "Triage an issue", one row per connected desktop that advertises
+ * `triage_issue_v1` (its Labs flag is on). Hidden when none does.
+ */
+function TriageSection({ navigation }: { navigation: Nav }) {
+  const configs = useConnectionsStore((s) => s.configs)
+  const status = useConnectionsStore((s) => s.status)
+  const machines = triageMachines(configs, status, (id, capability) => getClient(id)?.supportsCapability(capability))
+  const { busyId, start } = useTriage(navigation)
+  if (machines.length === 0) return null
+  return (
+    <>
+      <Text style={styles.overline}>Help</Text>
+      {machines.map((machine) => (
+        <Pressable
+          key={machine.id}
+          onPress={() => void start(machine.id)}
+          disabled={busyId !== null}
+          testID={`settings-triage-${machine.id}`}
+          accessibilityRole="button"
+          accessibilityState={{ busy: busyId === machine.id, disabled: busyId !== null }}
+          style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+        >
+          <View style={styles.rowBody}>
+            <Text style={styles.rowTitle}>Triage an issue</Text>
+            <Text style={styles.rowDetail}>
+              {machines.length > 1 ? `On ${machine.label}. ` : ''}An agent reads the logs and asks before every step.
+            </Text>
+          </View>
+          {busyId === machine.id ? (
+            <ActivityIndicator color={colors.accent} />
+          ) : (
+            <Text style={styles.rowAction}>Start</Text>
+          )}
+        </Pressable>
+      ))}
+    </>
   )
 }
 

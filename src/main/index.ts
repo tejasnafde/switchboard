@@ -37,6 +37,8 @@ import { join, basename } from 'path'
 import { pathToFileURL } from 'url'
 import { registerTerminalHandlers, shutdownTerminals, livePtyCount } from './ipc/terminal'
 import { registerDiagnosticsHandlers } from './ipc/diagnostics'
+import { registerTriageHandlers } from './ipc/triage'
+import { sweepTriageFolders } from './triage/triage'
 import { configureAnalytics, attachAnalyticsCrashHooks, trackAppLaunched, registerAnalyticsHandlers } from './analytics'
 import { registerPushHandlers } from './ipc/push'
 import { attachPushNotifier, pushToThread } from './push/registry'
@@ -241,6 +243,7 @@ const LAST_RUN_VERSION_SETTING = 'app.lastRunVersion'
 // a stray reload kills terminal panes and in-flight agent turns.
 const menuLog = createMainLogger('app:menu')
 const ideLog = createMainLogger('ide:popup')
+const triageLog = createMainLogger('triage')
 let reloadDialogOpen = false
 async function confirmReload(force: boolean): Promise<void> {
   const win = BrowserWindow.getFocusedWindow() ?? mainWindow
@@ -1096,6 +1099,12 @@ app.whenReady().then(() => {
     livePtys: () => livePtyCount(),
     liveSessions: () => providerRegistry?.listSessions().length ?? null,
   })
+  registerTriageHandlers(backendHost, { env: process.env, machineKind: 'desktop' })
+  try {
+    sweepTriageFolders()
+  } catch (err) {
+    triageLog.warn('sweeping old triage folders failed', err)
+  }
   // Auto-update - silent check on launch when packaged. No-op in dev
   // because electron-updater requires a real built app to know what
   // version to compare against. See `src/main/updater.ts`.
@@ -1180,6 +1189,7 @@ app.whenReady().then(() => {
         livePtys: () => livePtyCount(),
         liveSessions: () => providerRegistry?.listSessions().length ?? null,
       })
+      registerTriageHandlers(reactivatedHost, { env: process.env, machineKind: 'desktop' })
       registerAutoUpdater(mainWindow)
 
       providerRegistry = new ProviderRegistry(reactivatedHost)

@@ -42,8 +42,9 @@ export function GoToChatDialog({ open, onClose, onOpenChat }: GoToChatDialogProp
     // A failed load must not show the previous open's list as current.
     setLocalProjects([])
     setArchived([])
+    // Hidden triage projects too, so their chats can be found here as in Recents.
     window.api.app
-      .getProjects()
+      .getProjects({ includeHidden: true })
       .then((projects: Project[]) => {
         if (ticket === loadTicket.current) setLocalProjects(projects ?? [])
       })

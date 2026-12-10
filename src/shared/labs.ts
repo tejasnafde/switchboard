@@ -22,6 +22,7 @@ export type LabsFlagId =
   | 'hub_remote_children'
   | 'acp_registry_search'
   | 'instinct_bridge'
+  | 'triage_issue'
 
 /** When a change takes effect. None is read once at start. */
 export type LabsApplies = 'new_chats' | 'at_once' | 'dialog_open'
@@ -36,6 +37,8 @@ export interface LabsFlag {
   needs?: LabsFlagId
   /** Advertised in `ready` only while the flag is on. */
   capability?: string
+  /** The feature runs on the desktop app only: the headless server never advertises its capability. */
+  desktopOnly?: true
 }
 
 export const LABS_FLAGS: readonly LabsFlag[] = [
@@ -100,6 +103,15 @@ export const LABS_FLAGS: readonly LabsFlag[] = [
     applies: 'at_once',
     capability: 'instinct_bridge_v1',
   },
+  {
+    id: 'triage_issue',
+    setting: 'labs.triage_issue',
+    envVar: 'SB_TRIAGE_ISSUE',
+    defaultOn: false,
+    applies: 'at_once',
+    capability: 'triage_issue_v1',
+    desktopOnly: true,
+  },
 ]
 
 export const LABS_SETTING_KEYS: readonly string[] = LABS_FLAGS.map((f) => f.setting)
@@ -131,6 +143,12 @@ export function labsFlagStates(env: NodeJS.ProcessEnv, getSetting: SettingReader
 }
 
 /** The capabilities of the flags that are on now; `readyCapabilities` adds them to the fixed set. */
-export function labsFlagCapabilities(env: NodeJS.ProcessEnv, getSetting: SettingReader): string[] {
-  return LABS_FLAGS.filter((f) => f.capability && labsFlagOn(f.id, env, getSetting)).map((f) => f.capability!)
+export function labsFlagCapabilities(
+  env: NodeJS.ProcessEnv,
+  getSetting: SettingReader,
+  opts: { headless?: boolean } = {},
+): string[] {
+  return LABS_FLAGS.filter(
+    (f) => f.capability && !(opts.headless && f.desktopOnly) && labsFlagOn(f.id, env, getSetting),
+  ).map((f) => f.capability!)
 }

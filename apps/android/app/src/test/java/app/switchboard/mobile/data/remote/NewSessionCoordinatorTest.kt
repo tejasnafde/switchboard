@@ -1,6 +1,7 @@
 package app.switchboard.mobile.data.remote
 
 import app.switchboard.mobile.domain.outbox.EnqueueResult
+import app.switchboard.mobile.domain.outbox.OutgoingTurnDraft
 import app.switchboard.mobile.domain.outbox.OutboxDeliveryState
 import app.switchboard.mobile.domain.outbox.QueuedTurn
 import app.switchboard.mobile.domain.outbox.StagedAttachment
@@ -13,8 +14,10 @@ import app.switchboard.mobile.domain.remote.ProviderKind
 import app.switchboard.mobile.domain.remote.RemoteOutcome
 import app.switchboard.mobile.domain.remote.RemoteRequestKey
 import app.switchboard.mobile.domain.remote.RemoteResponse
+import app.switchboard.mobile.domain.remote.RuntimeMode
 import app.switchboard.mobile.domain.remote.StartSession
 import app.switchboard.mobile.domain.remote.StartedSession
+import app.switchboard.mobile.domain.remote.TriageIssue
 import app.switchboard.mobile.protocol.JsonNull
 import app.switchboard.mobile.protocol.JsonObject
 import org.junit.Assert.assertEquals
@@ -254,11 +257,66 @@ class NewSessionCoordinatorTest {
         assertEquals("Repo", started.single().title)
     }
 
+    @Test
+    fun aTriageLaunchKeepsSupervisedAndStartsWithThePromptOnceLoaded() {
+        val remote = FakeNewSessionRemote()
+        val started = mutableListOf<NewSessionStarted>()
+        val drafts = mutableListOf<OutgoingTurnDraft>()
+        val coordinator = coordinator(
+            remote = remote,
+            enqueue = NewSessionEnqueue { draft -> drafts += draft; durable("mob-id") },
+            onStarted = started::add,
+            triage = TriageIssue.Launch("/repo", "Triage an issue", "Read the playbook.", RuntimeMode.Sandbox),
+        )
+        assertEquals("Read the playbook.", coordinator.state.value.firstMessage)
+
+        coordinator.load()
+        coordinator.selectRuntimeMode(RuntimeMode.FullAccess)
+        remote.answerSetting("chat.defaultRuntimeMode", "full-access")
+        remote.answerSetting("chat.defaultModel.claude-code", null)
+        remote.answerSetting("chat.defaultProviderInstanceId", null)
+        assertEquals(RuntimeMode.Sandbox, coordinator.state.value.runtimeMode)
+        assertTrue(remote.creates.isEmpty())
+
+        remote.instances.single()(success("instances", emptyList()))
+        assertEquals("/repo", remote.creates.single().first.projectPath)
+        remote.creates.single().second(success("create", CommandBody(JsonNull)))
+        assertEquals(RuntimeMode.Sandbox, remote.starts.single().first.runtimeMode)
+        remote.starts.single().second(success("start", startedSession("mob-id")))
+
+        assertEquals("Read the playbook.", drafts.single().text)
+        assertEquals("sandbox", drafts.single().runtimeMode)
+        assertEquals("mob-id", started.single().threadId)
+    }
+
+    @Test
+    fun aTriageLaunchThatFailsStaysOnTheScreenWithTheError() {
+        val remote = FakeNewSessionRemote()
+        val coordinator = coordinator(
+            remote = remote,
+            triage = TriageIssue.Launch("/repo", "Triage an issue", "Read the playbook.", RuntimeMode.Sandbox),
+        )
+
+        coordinator.load()
+        remote.instances.single()(success("instances", emptyList()))
+        remote.answerSetting("chat.defaultRuntimeMode", null)
+        remote.answerSetting("chat.defaultModel.claude-code", null)
+        remote.answerSetting("chat.defaultProviderInstanceId", null)
+        remote.creates.single().second(
+            RemoteResponse(RemoteRequestKey("machine", 7, "create"), RemoteOutcome.Failure("disk full")),
+        )
+
+        assertEquals("disk full", coordinator.state.value.error)
+        assertFalse(coordinator.state.value.submitting)
+        assertEquals(1, remote.creates.size)
+    }
+
     private fun coordinator(
         remote: FakeNewSessionRemote,
         enqueue: NewSessionEnqueue = NewSessionEnqueue { durable("mob-id") },
         onStarted: (NewSessionStarted) -> Unit = {},
         onCatalogProbeFailed: (String) -> Unit = {},
+        triage: TriageIssue.Launch? = null,
     ) = NewSessionCoordinator(
         connectionId = "machine",
         generation = 7,
@@ -270,6 +328,7 @@ class NewSessionCoordinatorTest {
         clock = NewSessionClock { 10 },
         onStarted = onStarted,
         onCatalogProbeFailed = onCatalogProbeFailed,
+        triage = triage,
     )
 
     private fun modelOption(id: String, label: String) = ModelOption(

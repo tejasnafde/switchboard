@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,6 +41,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.role
+import app.switchboard.mobile.domain.remote.TriageIssue
 import app.switchboard.mobile.domain.thread.TurnDelivery
 import app.switchboard.mobile.ui.components.SectionLabel
 import app.switchboard.mobile.ui.demo.PhoneDemoCopy
@@ -61,10 +63,16 @@ fun SettingsScreen(
     onLeaveDemo: (() -> Unit)? = null,
     /** Answers null when the share sheet opened, else the line to show. */
     onShareLog: (suspend () -> String?)? = null,
+    /** Machines that advertise `triage_issue_v1`; empty hides the entry. */
+    triageTargets: List<TriageIssue.Target> = emptyList(),
+    /** Prepares triage and opens the new chat; answers null on success, else the line to show. */
+    onTriage: suspend (TriageIssue.Target) -> String? = { null },
 ) {
     val uriHandler = LocalUriHandler.current
     val shareScope = rememberCoroutineScope()
     var shareError by remember { mutableStateOf<String?>(null) }
+    var triageBusy by remember { mutableStateOf<String?>(null) }
+    var triageError by remember { mutableStateOf<Pair<String, String>?>(null) }
     Column(modifier = modifier.fillMaxSize()) {
         Row(
             modifier = Modifier
@@ -147,6 +155,47 @@ fun SettingsScreen(
                         .toggleable(value = phoneLiveRun, role = Role.Switch, onValueChange = onPhoneLiveRun)
                         .testTag(SettingsTestTags.PHONE_LIVE_RUN),
                 )
+            }
+            triageTargets.forEach { target ->
+                item(key = "triage-${target.connectionId}") {
+                    val busy = triageBusy == target.connectionId
+                    val error = triageError?.takeIf { it.first == target.connectionId }?.second
+                    ListItem(
+                        headlineContent = { Text("Triage an issue") },
+                        supportingContent = {
+                            Text(
+                                when {
+                                    error != null -> error
+                                    busy -> "Preparing on ${target.connectionLabel}…"
+                                    else -> "Starts a chat on ${target.connectionLabel} that works out what went wrong. " +
+                                        "Every tool call asks first."
+                                },
+                                color = if (error != null) MaterialTheme.colorScheme.error else TextDim,
+                                maxLines = 3,
+                            )
+                        },
+                        trailingContent = {
+                            if (busy) {
+                                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                            } else {
+                                Text("Start", color = MaterialTheme.colorScheme.primary)
+                            }
+                        },
+                        modifier = Modifier
+                            .clickable(enabled = triageBusy == null, role = Role.Button) {
+                                triageBusy = target.connectionId
+                                triageError = null
+                                shareScope.launch {
+                                    try {
+                                        onTriage(target)?.let { triageError = target.connectionId to it }
+                                    } finally {
+                                        triageBusy = null
+                                    }
+                                }
+                            }
+                            .testTag(SettingsTestTags.triage(target.connectionId)),
+                    )
+                }
             }
             item { HorizontalDivider() }
 
@@ -232,6 +281,7 @@ object SettingsTestTags {
     const val LEAVE_DEMO = "settings-leave-demo"
     const val PHONE_LIVE_RUN = "settings-phone-live-run"
     const val SHARE_LOG = "settings-share-log"
+    fun triage(connectionId: String) = "settings-triage-$connectionId"
     fun followUp(option: TurnDelivery) = "settings-follow-up-${option.wire}"
 }
 

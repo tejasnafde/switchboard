@@ -30,6 +30,7 @@ import {
   removeProject,
   renameProject,
   getProjects,
+  isHiddenProjectPath,
   setSetting,
   removeSetting,
   createConversation,
@@ -409,8 +410,10 @@ export function registerAppHandlers(host: BackendHost, deps: AppHandlerDependenc
   })
 
   // Load persisted projects on renderer request
-  host.handle(AppChannels.GET_PROJECTS, async () => {
-    const rows = getProjects()
+  // `{ includeHidden: true }` (the desktop sidebar only) adds the triage project, flagged `hidden`.
+  host.handle(AppChannels.GET_PROJECTS, async (opts?: unknown) => {
+    const includeHidden = (opts as { includeHidden?: unknown } | null | undefined)?.includeHidden === true
+    const rows = getProjects({ includeHidden })
     const convsByProject = getManagedRootConversationsForProjects(rows.map((row) => row.path))
     const openChildren = openHubChildren()
     const bridgeMarkers = bridgeOriginMarkers()
@@ -422,6 +425,7 @@ export function registerAppHandlers(host: BackendHost, deps: AppHandlerDependenc
         bridgeMarkers,
       ),
       workspaceId: row.workspace_id ?? null,
+      ...(includeHidden && isHiddenProjectPath(row.path) ? { hidden: true } : {}),
     }))
     return projects
   })

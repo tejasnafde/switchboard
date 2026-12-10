@@ -17,6 +17,7 @@ import { openCustomSnooze } from './sidebar/SnoozeCustomDialog'
 import { useSnoozeStore } from '../stores/snooze-store'
 import { snoozePresets } from '../stores/snooze-presets-store'
 import { isDraftSessionId } from '@shared/new-chat-draft'
+import { useTriageEnabled } from '../services/start-triage'
 
 const log = createRendererLogger('command-palette')
 
@@ -30,6 +31,8 @@ interface CommandPaletteProps {
   onContextBridge?: () => void
   /** Go to the landing screen, where a new chat is written. */
   onNewChat?: () => void
+  /** Triage an issue; listed only while the Labs flag `triage_issue` is on. */
+  onTriage?: () => void
 }
 
 /**
@@ -379,6 +382,7 @@ export function CommandPalette({
   onOpenQuickPrompt,
   onContextBridge,
   onNewChat,
+  onTriage,
 }: CommandPaletteProps) {
   useRenderCount('CommandPalette')
   const setTheme = useThemeStore((s) => s.setTheme)
@@ -406,7 +410,24 @@ export function CommandPalette({
 
   // Resolved each time the palette opens, so its times are the ones it shows.
   const snoozeEntries = useMemo(() => (open ? snoozeCommands(new Date(), onClose) : []), [open, onClose])
-  const visibleCommands = [...commands, ...snoozeEntries].filter((c) => (c.available ? c.available() : true))
+  const triageOn = useTriageEnabled(open)
+  const triageEntries: Cmd[] =
+    triageOn && onTriage
+      ? [
+          {
+            id: 'chat.triage',
+            group: 'Chat',
+            label: 'Triage an issue',
+            run: () => {
+              onTriage()
+              onClose()
+            },
+          },
+        ]
+      : []
+  const visibleCommands = [...commands, ...snoozeEntries, ...triageEntries].filter((c) =>
+    c.available ? c.available() : true,
+  )
 
   // Group commands for display
   const groups: Record<string, Cmd[]> = {}
