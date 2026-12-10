@@ -3,7 +3,7 @@
  * gathers the app's settings for the switchboard://settings link.
  */
 import React from 'react'
-import { Linking } from 'react-native'
+import { Alert, Linking } from 'react-native'
 import { act } from 'react-test-renderer'
 import type { Project } from '@shared/types'
 import ProjectsScreen from '../ProjectsScreen'
@@ -28,10 +28,21 @@ jest.mock('react-native-safe-area-context', () => ({
 jest.mock('../../lib/google-auth', () => ({ getSignedInEmail: async () => 'tejas@example.com' }))
 
 let mockGetProjects: () => Promise<Project[]>
+let mockCapabilities: string[] = []
+const mockPrepareTriage = jest.fn()
+const mockStartProjectChat = jest.fn()
+jest.mock('../../lib/project-chat', () => ({
+  startProjectChat: (...args: unknown[]) => mockStartProjectChat(...args),
+}))
 jest.mock('../../stores/connections', () => {
   const { create } = jest.requireActual('zustand')
   return {
-    getClient: () => ({ getProjects: () => mockGetProjects(), listWorkspaces: async () => [] }),
+    getClient: () => ({
+      getProjects: () => mockGetProjects(),
+      listWorkspaces: async () => [],
+      supportsCapability: (capability: string) => mockCapabilities.includes(capability),
+      prepareTriage: () => mockPrepareTriage(),
+    }),
     useConnectionsStore: create(() => ({
       demoActive: false,
       configs: [{ id: 'mac' }, { id: 'vm' }],
@@ -97,6 +108,64 @@ describe('ProjectsScreen offline', () => {
 })
 
 describe('SettingsScreen', () => {
+  it('hides Triage an issue unless the machine advertises triage_issue_v1', () => {
+    mockCapabilities = []
+    const view = renderComponent(<SettingsScreen />)
+    expect(view.texts()).not.toContain('Triage an issue')
+  })
+
+  it('prepares a triage on the desktop, starts its chat in Supervised mode and opens it', async () => {
+    mockCapabilities = ['triage_issue_v1']
+    mockPrepareTriage.mockResolvedValue({
+      projectPath: '/data/triage',
+      sessionDir: '/data/triage/s1',
+      contextPath: '/data/triage/s1/context.md',
+      playbookPath: '/data/triage/s1/triage-playbook.md',
+      prompt: 'Read the playbook.',
+      title: 'Triage an issue',
+      runtimeMode: 'sandbox',
+    })
+    mockStartProjectChat.mockImplementation(async (_client, _connectionId, request) => ({
+      creationId: request.creationId,
+      threadId: request.conversation.id,
+      projectPath: request.projectPath,
+      title: request.projectName,
+    }))
+    const view = renderComponent(<SettingsScreen />)
+    expect(view.texts()).toEqual(expect.arrayContaining(['Help', 'Triage an issue']))
+    await act(async () => {
+      view.root.findByProps({ testID: 'settings-triage-mac' }).props.onPress()
+      await Promise.resolve()
+      await Promise.resolve()
+    })
+    expect(mockStartProjectChat).toHaveBeenCalledWith(
+      expect.anything(),
+      'mac',
+      expect.objectContaining({
+        projectPath: '/data/triage',
+        firstMessage: 'Read the playbook.',
+        provider: { kind: 'claude', runtimeMode: 'sandbox' },
+      }),
+    )
+    expect(mockNavigation.navigate).toHaveBeenCalledWith(
+      'Thread',
+      expect.objectContaining({ connectionId: 'mac', projectPath: '/data/triage', isNew: true }),
+    )
+  })
+
+  it('shows the message the desktop refused with', async () => {
+    mockCapabilities = ['triage_issue_v1']
+    mockPrepareTriage.mockRejectedValue(new Error('Triage is off in Labs.'))
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => undefined)
+    const view = renderComponent(<SettingsScreen />)
+    await act(async () => {
+      view.root.findByProps({ testID: 'settings-triage-mac' }).props.onPress()
+      await Promise.resolve()
+    })
+    expect(alert).toHaveBeenCalledWith('Could not start triage', 'Triage is off in Labs.')
+    alert.mockRestore()
+  })
+
   it('has the live pages switch, off by default', async () => {
     expect(usePrefsStore.getState().liveHtmlPages).toBe(false)
     const view = renderComponent(<SettingsScreen />)

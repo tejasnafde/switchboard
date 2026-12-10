@@ -295,6 +295,11 @@ export class SwitchboardClient {
     return this.transport.invoke(AppChannels.RENAME_CONVERSATION, conversationId, title)
   }
 
+  /** Gate: `TRIAGE_CAPABILITY`. Prepares a triage session on the desktop; rejects while its Labs flag is off. */
+  prepareTriage(): Promise<unknown> {
+    return this.transport.invoke(AppChannels.PREPARE_TRIAGE, { client: 'ios' })
+  }
+
   createConversation(params: CreateConversationParams): Promise<void> {
     return this.transport.invoke(AppChannels.CREATE_CONVERSATION, params)
   }

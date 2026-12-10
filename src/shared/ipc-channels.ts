@@ -92,6 +92,8 @@ export const AppChannels = {
   CONVERT_HEIC: 'app:convert-heic',
   /** Settings > About > Diagnostics: one JSON snapshot of the host (see shared/diagnostics-report.ts). */
   GET_DIAGNOSTICS: 'app:get-diagnostics',
+  /** Triage an issue (`main/ipc/triage.ts`): `{ client }` → `TriagePrepared`. Desktop only, Labs flag `triage_issue`. */
+  PREPARE_TRIAGE: 'app:prepare-triage',
   /** Reveal the main-process log directory in Finder / Explorer. */
   OPEN_LOGS_FOLDER: 'app:open-logs-folder',
   /** main → renderer push: status changes from electron-updater. */

@@ -1,7 +1,10 @@
 import { realpathSync } from 'node:fs'
+import { join } from 'node:path'
 import Database from 'better-sqlite3'
 import type { ProjectOrganizationItem } from '@shared/types'
 import { getDb } from './database'
+import { userDataDir } from '../runtime'
+import { TRIAGE_DIR_NAME } from '@shared/triage'
 import { markProjectSecretOwnersDeleted } from './agent-secrets'
 import { emitConversationArchived } from './archive-events'
 import { createMainLogger } from '../logger'
@@ -21,14 +24,20 @@ export function addProject(path: string, name: string): void {
     .run(path, name)
 }
 
-export function getProjects(): Array<{
+/** The hidden triage project (`main/triage/triage.ts`): kept out of every project list. */
+export function isHiddenProjectPath(path: string): boolean {
+  return path === join(userDataDir(), TRIAGE_DIR_NAME)
+}
+
+/** `includeHidden` adds the triage project, for the sidebar's Recents only. */
+export function getProjects(opts: { includeHidden?: boolean } = {}): Array<{
   path: string
   name: string
   added_at: number
   workspace_id: string | null
   sort_order: number
 }> {
-  return getDb()
+  const rows = getDb()
     .prepare(
       `SELECT p.path, p.name, p.added_at, p.workspace_id, p.sort_order
        FROM projects p
@@ -46,6 +55,7 @@ export function getProjects(): Array<{
     workspace_id: string | null
     sort_order: number
   }>
+  return opts.includeHidden ? rows : rows.filter((row) => !isHiddenProjectPath(row.path))
 }
 
 /**
@@ -170,7 +180,9 @@ function normalizeProjectGroup(database: Database.Database, workspaceId: string 
 export function organizeProjects(items: ProjectOrganizationItem[]): void {
   const db = getDb()
   db.transaction(() => {
-    const existing = db.prepare('SELECT path FROM projects').all() as Array<{ path: string }>
+    const existing = (db.prepare('SELECT path FROM projects').all() as Array<{ path: string }>).filter(
+      (row) => !isHiddenProjectPath(row.path),
+    )
     const requested = new Set(items.map((item) => item.path))
     if (
       requested.size !== items.length ||

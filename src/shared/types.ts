@@ -418,6 +418,8 @@ export interface Project {
   sessions: SessionSummary[]
   /** Sidebar workspace this project belongs to. `null` = "Ungrouped". */
   workspaceId?: string | null
+  /** The triage project: its chats show in Recents, the project itself in no list. */
+  hidden?: boolean
 }
 
 export interface ProjectOrganizationItem {

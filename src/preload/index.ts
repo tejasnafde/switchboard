@@ -102,6 +102,7 @@ import type { LiveSessionSummary } from '@shared/live-sessions'
 import type { GoogleClientStatus } from '../main/google/client-config'
 import type { UpdateStatus } from '@shared/update-status'
 import type { DiagnosticsSnapshot } from '@shared/diagnostics-report'
+import type { TriagePrepared } from '@shared/triage'
 import { createRendererLogger } from '../renderer/logger'
 import { createWorktreeCreationApi } from './worktree-creation-api'
 import { createWorktreeManagerApi } from './worktree-manager-api'
@@ -217,7 +218,8 @@ const api = {
     scanSessions: (projectPath: string) => transport.invoke(AppChannels.SCAN_SESSIONS, projectPath),
     importSession: (projectPath: string, sessionId: string, source: 'claude-code' | 'codex' | 'cursor') =>
       transport.invoke(AppChannels.IMPORT_SESSION, projectPath, sessionId, source),
-    getProjects: () => transport.invoke(AppChannels.GET_PROJECTS),
+    getProjects: (opts?: { includeHidden?: boolean }) =>
+      opts ? transport.invoke(AppChannels.GET_PROJECTS, opts) : transport.invoke(AppChannels.GET_PROJECTS),
     removeProject: (projectPath: string): Promise<{ ok: true }> =>
       transport.invoke(AppChannels.REMOVE_PROJECT, projectPath),
     renameProject: (projectPath: string, name: string): Promise<{ ok: true }> =>
@@ -441,6 +443,8 @@ const api = {
     /** Settings > About > Diagnostics: host snapshot (no env, no home paths but the logs dir). */
     getDiagnostics: (): Promise<DiagnosticsSnapshot> => transport.invoke(AppChannels.GET_DIAGNOSTICS),
     openLogsFolder: (): Promise<{ ok: boolean; error?: string }> => transport.invoke(AppChannels.OPEN_LOGS_FOLDER),
+    /** Triage an issue: writes the session folder and returns the prompt (Labs flag `triage_issue`). */
+    prepareTriage: (): Promise<TriagePrepared> => transport.invoke(AppChannels.PREPARE_TRIAGE, { client: 'desktop' }),
 
     // ─── Workspaces (sidebar grouping above projects) ──────────
     workspaces: {

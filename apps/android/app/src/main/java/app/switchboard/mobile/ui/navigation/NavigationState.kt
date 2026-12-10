@@ -2,6 +2,7 @@ package app.switchboard.mobile.ui.navigation
 
 import app.switchboard.mobile.platform.deeplink.AppDeepLinkRoute
 import app.switchboard.mobile.platform.deeplink.PendingAppDeepLink
+import app.switchboard.mobile.domain.remote.TriageIssue
 import app.switchboard.mobile.domain.reviews.WorkOnPrIntent
 import java.io.Serializable
 
@@ -58,6 +59,8 @@ sealed interface AppRoute : Serializable {
         val projectName: String,
         /** Reviews > Work on PR > Start a chat. */
         val workOnPr: WorkOnPrIntent? = null,
+        /** Settings > Triage an issue; the project is hidden, so it is not in the project list. */
+        val triage: TriageIssue.Launch? = null,
     ) : AppRoute
 
     /** A connection's Reviews tab; the Projects tab is [Browse] without a project. */

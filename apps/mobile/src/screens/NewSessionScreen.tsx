@@ -15,7 +15,6 @@ import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import type { ProviderKind, RuntimeMode } from '@shared/provider-events'
 import { agentLabel, providerKindFor, type AgentType, type ProviderInstance } from '@shared/types'
 import type { WorktreeSetupPolicy } from '@shared/worktree-creation'
-import { generateTitle } from '@shared/auto-title'
 import { createLogger } from '@shared/logger'
 import { modelsForAgent, type ModelOption } from '@shared/models'
 import { coversFor, reconcileSelectedModel } from '@shared/model-reconcile'
@@ -36,12 +35,10 @@ import {
 import { mobileNewSessionCreationStorage } from '../lib/new-session-creation-storage'
 import { agentTypeFor, profilesFor } from '../lib/profiles'
 import { startWorkOnPrChat } from '../lib/pr-chat'
-import { buildTurn } from '../lib/turn-submit'
+import { startProjectChat } from '../lib/project-chat'
 import { restoredWorktreeForm, shouldOfferWorktreeCreation } from '../lib/worktree-capability'
 import { useChatStore, threadKey } from '../stores/chat'
 import { getClient } from '../stores/connections'
-import { enqueue } from '../stores/outbox'
-import { usePrefsStore } from '../stores/prefs'
 import { colors, fonts, radius, space, type, HIT } from '../theme'
 
 const log = createLogger('screen:new-session')
@@ -185,51 +182,7 @@ export default function NewSessionScreen({ route, navigation }: Props) {
       return
     }
 
-    const createParentCheckout = async (request: ParentCheckoutRequest) => {
-      const requestProvider = request.provider.kind ?? providerKindFor(request.conversation.agentType)
-      const runtimeMode = request.provider.runtimeMode ?? 'sandbox'
-      await client.createConversation({
-        id: request.conversation.id,
-        projectPath: request.projectPath,
-        agentType: request.conversation.agentType,
-      })
-      await client.startSession({
-        threadId: request.conversation.id,
-        provider: requestProvider,
-        cwd: request.projectPath,
-        runtimeMode,
-        instanceId: request.provider.instanceId,
-        model: request.provider.model,
-      })
-
-      const key = threadKey(connectionId, request.conversation.id)
-      useChatStore.getState().setRuntimeMode(key, runtimeMode)
-      if (request.firstMessage) {
-        const turn = buildTurn({
-          connectionId,
-          threadId: request.conversation.id,
-          text: request.firstMessage,
-          runtimeMode,
-          titleCandidate: generateTitle(request.firstMessage),
-        })
-        useChatStore.getState().addUserMessage(key, request.firstMessage, undefined, turn.bubbleId)
-        enqueue(turn.queued).catch((err: unknown) => {
-          useChatStore.getState().removeUserMessage(key, turn.bubbleId)
-          usePrefsStore.getState().rememberDraft(key, request.firstMessage ?? '')
-          useChatStore.getState().ingest(connectionId, {
-            type: 'error',
-            threadId: request.conversation.id,
-            message: err instanceof Error ? err.message : String(err),
-          })
-        })
-      }
-      return {
-        creationId: request.creationId,
-        threadId: request.conversation.id,
-        projectPath: request.projectPath,
-        title: request.projectName,
-      }
-    }
+    const createParentCheckout = (request: ParentCheckoutRequest) => startProjectChat(client, connectionId, request)
 
     const coordinator = createNewSessionCreationCoordinator({
       nextCreationId: () => `mobile-create-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`,

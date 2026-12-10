@@ -79,6 +79,7 @@ import app.switchboard.mobile.domain.remote.ForkConversationOutcome
 import app.switchboard.mobile.domain.remote.ForkDirtySource
 import app.switchboard.mobile.domain.remote.Project
 import app.switchboard.mobile.domain.remote.RemoteOutcome
+import app.switchboard.mobile.domain.remote.TriageIssue
 import app.switchboard.mobile.domain.remote.RuntimeMode
 import app.switchboard.mobile.platform.protocol.ProtocolHubEvent
 import app.switchboard.mobile.platform.notification.PendingNotificationRoute
@@ -135,7 +136,9 @@ import app.switchboard.mobile.ui.thread.ThreadSessionScreen
 import app.switchboard.mobile.ui.thread.GitContextPresenter
 import app.switchboard.mobile.ui.settings.SettingsPresenter
 import app.switchboard.mobile.ui.settings.SettingsScreen
+import kotlin.coroutines.resume
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 
@@ -479,6 +482,38 @@ private fun SwitchboardNavigationHost(
                 onPhoneLiveRun = { runtime?.setPhoneLiveRun(it) },
                 onLeaveDemo = onLeaveDemo,
                 onShareLog = { ShareLog.share(shareContext) },
+                triageTargets = remember(visibleConnections, runtimeStatuses, runtime) {
+                    val ready = visibleConnections as? ConnectionsLoadState.Ready
+                    TriageIssue.targets(
+                        ready?.connections.orEmpty().map { it.id to it.label },
+                    ) { id -> runtime?.lease(id)?.capabilities }
+                },
+                onTriage = { target ->
+                    val lease = runtime?.lease(target.connectionId)
+                    if (lease == null) {
+                        "${target.connectionLabel} is not connected"
+                    } else {
+                        val response = suspendCancellableCoroutine { continuation ->
+                            lease.client.prepareTriage { continuation.resume(it) }
+                        }
+                        when (val outcome = response.outcome) {
+                            is RemoteOutcome.Failure -> outcome.message
+                            is RemoteOutcome.Success -> {
+                                val launch = TriageIssue.launch(outcome.value)
+                                navigationState = navigationState.push(
+                                    AppRoute.NewSession(
+                                        connectionId = target.connectionId,
+                                        connectionLabel = target.connectionLabel,
+                                        projectPath = launch.projectPath,
+                                        projectName = launch.title,
+                                        triage = launch,
+                                    ),
+                                )
+                                null
+                            }
+                        }
+                    }
+                },
             )
 
             is AppRoute.Pair -> PairingScreen(
@@ -1242,6 +1277,7 @@ private fun NewSessionRouteHost(
                 Log.w("NewSessionCoordinator", "catalog probe failed, keeping the static list: $message")
             },
             workOnPr = route.workOnPr,
+            triage = route.triage,
         )
     }
     val state by coordinator.state.collectAsState()

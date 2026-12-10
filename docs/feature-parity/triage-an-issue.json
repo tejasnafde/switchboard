@@ -1,0 +1,83 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "triage-an-issue",
+  "summary": "Triage an issue, first version, behind the Labs flag triage_issue (off by default; SB_TRIAGE_ISSUE=1 or labs.triage_issue turns it on; capability triage_issue_v1 is advertised only while it is on, and never by the headless server). app:prepare-triage {client} (desktop only) writes <userData>/triage/<stamp>/context.md (app, OS, Electron and Node versions, Labs flags, userData, logs, database and secrets paths, agent accounts by name and agent only: no env values or env key names) and triage-playbook.md (where logs, database, transcripts and account settings live, read-only database access, redaction, ask before any write, fix or post, a local report file instead of a GitHub issue), registers the hidden project <userData>/triage with a Supervised default runtime mode, and returns the first-message prompt. The desktop command palette entry and the Settings > About row start a Claude chat there in Supervised (sandbox) mode, so every tool call shows an approval card; decidePermission, runtime modes, canUseTool and approval routing are unchanged. The triage project is left out of getProjects and organizeProjects; the sidebar alone asks for it (hidden: true) so its chats show in Recents. sweepTriageFolders deletes session folders older than 30 days at start. Phones (Expo and Android) show a Settings entry against a desktop with triage_issue_v1, call the same channel and start the chat through their existing new-chat path. Not in this version: retargeting a draft to another machine, a CLI fallback, a source clone, GitHub issue filing. Storage: no schema change; the triage project is an ordinary projects row plus a project override row for chat.defaultRuntimeMode, hidden by path, and its chats are ordinary conversations that stay after the folder sweep.",
+  "surfaces": {
+    "desktop": {
+      "status": "staged",
+      "flag": "triage_issue",
+      "followUpRelease": "triage-v2: turn triage_issue on by default after a packaged-build test, and add the CLI fallback for an app that does not start (plan step 7).",
+      "evidence": [
+        "src/main/triage/triage.ts",
+        "src/main/triage/playbook.ts",
+        "src/main/ipc/triage.ts",
+        "src/renderer/services/start-triage.ts",
+        "src/renderer/components/CommandPalette.tsx",
+        "src/renderer/components/SettingsPage.tsx",
+        "src/renderer/components/settings/settings-rows.ts",
+        "src/renderer/components/sidebar/Sidebar.tsx"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "staged",
+      "flag": "triage_issue",
+      "followUpRelease": "triage-v2: retarget an unsent triage chat to another machine (plan step 6) and list triage chats in phone Recents.",
+      "evidence": [
+        "apps/mobile/src/lib/triage.ts",
+        "apps/mobile/src/lib/project-chat.ts",
+        "apps/mobile/src/hooks/useTriage.ts",
+        "apps/mobile/src/screens/SettingsScreen.tsx",
+        "apps/mobile/src/lib/api.ts"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "staged",
+      "flag": "triage_issue",
+      "followUpRelease": "triage-v2: retarget an unsent triage chat to another machine (plan step 6) and list triage chats in phone Recents.",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/remote/TriageIssue.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/data/remote/SwitchboardRemoteClient.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/data/remote/NewSessionCoordinator.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/settings/SettingsScreen.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/triage.ts",
+        "src/shared/ipc-channels.ts",
+        "src/shared/labs.ts",
+        "src/main/ipc/app.ts",
+        "src/server/index.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/db/projects.ts"
+      ]
+    },
+    "updateRelease": {
+      "status": "staged",
+      "flag": "triage_issue",
+      "followUpRelease": "triage-v2: the flag stays off until a packaged build is tested on existing user data. Older phones ignore triage_issue_v1; older desktops never advertise it, so phones hide the entry.",
+      "evidence": [
+        "CHANGELOG.md",
+        "docs/features.md"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/triage.test.ts (createMigratedDb): context lists versions, paths, flags and accounts by name and agent; a provider instance's env value and env key name never reach the context file; folder layout context.md plus triage-playbook.md under <userData>/triage/<stamp>, two sessions in one millisecond get two folders; the triage project is absent from getProjects and present with includeHidden, with a Supervised default; the sweep removes only stamp folders past 30 days and leaves other names and files; the flag is off by default, the capability follows it and the headless server never advertises it; prepare refuses with the flag off and writes nothing, and rejects an unknown client.",
+      "apps/mobile/src/lib/__tests__/triage.test.ts and screens/__tests__/app-shell-parity.test.tsx: capability gating, the start request from a prepare answer, entry hidden without the capability, prepare then start then open, the error alert.",
+      "apps/android TriageIssueTest and NewSessionCoordinatorTest: capability gating, parsing the prepare answer, the start request."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "No packaged-build run: the desktop palette entry, the About row and an agent actually reading the playbook were not driven end to end.",
+      "Phones were not run on a device or simulator against a desktop with the flag on."
+    ]
+  }
+}

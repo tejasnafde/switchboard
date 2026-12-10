@@ -189,7 +189,7 @@ registry.setMachineLabel(hostname())
 registry.setBackendVersion(__SERVER_VERSION__)
 const worktreeCreationRuntime = createDefaultWorktreeCreationRuntime(host, () => registry)
 configureHubWorktrees(worktreeCreationRuntime)
-setFlagCapabilities(() => labsFlagCapabilities(process.env, getSetting))
+setFlagCapabilities(() => labsFlagCapabilities(process.env, getSetting, { headless: true }))
 registerAppHandlers(host, { isTurnInFlight: (id) => registry.isTurnInFlight(id) })
 void pruneAttachments()
 registerKanbanHandlers(host, {

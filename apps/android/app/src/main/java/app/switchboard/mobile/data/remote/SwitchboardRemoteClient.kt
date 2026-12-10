@@ -31,6 +31,7 @@ import app.switchboard.mobile.domain.remote.RemoteResponse
 import app.switchboard.mobile.domain.remote.RuntimeMode
 import app.switchboard.mobile.domain.remote.StartSession
 import app.switchboard.mobile.domain.remote.StartedSession
+import app.switchboard.mobile.domain.remote.TriageIssue
 import app.switchboard.mobile.domain.remote.Workspace
 import app.switchboard.mobile.domain.remote.WorktreeCreationRecoveryAction
 import app.switchboard.mobile.domain.remote.WorktreeCreationRequest
@@ -819,6 +820,10 @@ class SwitchboardRemoteClient(
         rpc.onChannelEvent(BackendChannels.PullRequestLinksChanged) { scope, _ ->
             if (scope.connectionId == connectionId && rpc.scope == scope) listener()
         }
+
+    /** Only call when the backend advertises `triage_issue_v1`; it fails while the desktop's Labs flag is off. */
+    fun prepareTriage(callback: (RemoteResponse<TriageIssue.Prepared>) -> Unit) =
+        call(TriageIssue.CHANNEL, array(TriageIssue.request()), TriageIssue::parse, callback)
 
     /** Only call the snooze channels when the backend advertises `chat_snooze_v1`. */
     fun snoozeConversation(

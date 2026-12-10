@@ -27,6 +27,8 @@ const LOCAL_CHANNELS = new Set<string>([
   // Diagnostics and usage counts describe THIS desktop, not the remote VM.
   AppChannels.GET_DIAGNOSTICS,
   AppChannels.OPEN_LOGS_FOLDER,
+  // Triage reads this desktop's logs and database.
+  AppChannels.PREPARE_TRIAGE,
   AnalyticsChannels.TRACK,
   // Desktop-only, handled by bare ipcMain listeners in main/index.ts - no
   // AppChannels entry because they're not part of the ProviderAdapter-facing API.

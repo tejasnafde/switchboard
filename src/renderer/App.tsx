@@ -69,6 +69,7 @@ import { createDesktopNewChatJournal } from './services/desktop-new-chat-journal
 import { WorktreeCreationProgress } from './components/worktree/WorktreeCreationProgress'
 import type { WorktreeCreationRecoveryAction, WorktreeCreationSnapshot } from '@shared/worktree-creation'
 import { draftSessionId, isDraftSessionId } from '@shared/new-chat-draft'
+import { runTriage } from './services/start-triage'
 import { parkFirstSend, peekFirstSend, setDraftMaterializer, takeFirstSend } from './services/draft-chat'
 import { toAgentProvider, type SessionSummary, type ChatMessage } from '@shared/types'
 import { SETTING_DEFAULT_RUNTIME_MODE, isRuntimeMode } from '@shared/session-defaults'
@@ -2039,6 +2040,10 @@ export function App() {
         }}
         onNewChat={() => {
           void showLandingScreen()
+        }}
+        onTriage={() => {
+          setPaletteOpen(false)
+          void runTriage()
         }}
       />
       <GoToChatDialog
