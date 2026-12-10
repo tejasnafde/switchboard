@@ -172,11 +172,26 @@ export const AppChannels = {
   LABS_STATE: 'settings:labs-state',
   /** External IPv4 addresses of this machine - mobile pairing QR host picker. */
   LAN_ADDRESSES: 'app:lan-addresses',
+  /** Machine identity and sleep capability: `{ installId, label, alwaysOn, kind }`. */
+  GET_MACHINE_DESCRIPTOR: 'app:get-machine-descriptor',
   /**
    * Record that a thread was read, and broadcast `thread.read` so every other
    * client drops its badge. Read state is the backend's, not each client's.
    */
   MARK_READ: 'app:mark-read',
+} as const
+
+/**
+ * Project anchor links, Keep separate overrides, dismissed same-name suggestions,
+ * and opt-in `.switchboard-project` UUID files (`shared/project-anchor.ts`).
+ */
+export const ProjectLinkChannels = {
+  LIST_LINKS: 'projects:list-links',
+  LINK_FOLDER: 'projects:link-folder',
+  UNLINK_FOLDER: 'projects:unlink-folder',
+  SET_GROUPING_OVERRIDE: 'projects:set-grouping-override',
+  DISMISS_LINK_SUGGESTION: 'projects:dismiss-link-suggestion',
+  WRITE_ANCHOR_FILE: 'projects:write-anchor-file',
 } as const
 
 /**

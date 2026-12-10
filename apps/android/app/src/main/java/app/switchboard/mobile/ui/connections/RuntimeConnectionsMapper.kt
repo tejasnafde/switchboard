@@ -28,6 +28,7 @@ object RuntimeConnectionsMapper {
                     },
                     detail = live.detail.takeIf(String::isNotBlank),
                     certificateChanged = live.reason == ConnectionTerminalReason.CertificateChanged,
+                    alwaysOn = live.reportedAlwaysOn ?: item.alwaysOn,
                 )
             },
         )

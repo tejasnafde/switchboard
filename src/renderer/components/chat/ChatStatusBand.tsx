@@ -37,7 +37,8 @@ export function useChatStatusBand({
   if (!sessionId) return null
   const offline = health?.band
     ? {
-        title: health.level === 'offline' ? 'Offline' : 'Reconnecting',
+        asleep: health.level === 'asleep',
+        title: health.level === 'asleep' ? 'Asleep' : health.level === 'offline' ? 'Offline' : 'Reconnecting',
         detail: health.detail,
         canReconnect: health.canRetry,
       }
@@ -55,12 +56,20 @@ export function useChatStatusBand({
     return (
       <ComposerStatusBand
         kind="offline"
-        tone="warn"
-        icon={<PlugIcon />}
+        tone={offline.asleep ? 'info' : 'warn'}
+        icon={offline.asleep ? <MoonIcon /> : <PlugIcon />}
         title={offline.title}
         detail={offline.detail}
         actions={
-          offline.canReconnect ? [{ label: 'Reconnect', primary: true, onClick: () => void connect(machineId) }] : []
+          offline.canReconnect
+            ? [
+                {
+                  label: offline.asleep ? 'Check now' : 'Reconnect',
+                  primary: !offline.asleep,
+                  onClick: () => void connect(machineId),
+                },
+              ]
+            : []
         }
       />
     )

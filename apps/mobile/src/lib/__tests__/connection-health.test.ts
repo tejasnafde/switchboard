@@ -24,4 +24,17 @@ describe('phoneConnectionHealth', () => {
     expect(h.level).toBe('offline')
     expect(h.canRetry).toBe(true)
   })
+
+  it('reads an unreachable laptop as Asleep instead of Offline', () => {
+    const h = phoneConnectionHealth({
+      ...base,
+      machineName: 'MacBook',
+      status: 'disconnected',
+      downSince: 99_000,
+      alwaysOn: false,
+    })
+    expect(h.level).toBe('asleep')
+    expect(h.badge).toBe('Asleep')
+    expect(h.detail).toBe('MacBook is asleep. Wake it to reply or start a chat.')
+  })
 })

@@ -203,7 +203,7 @@ private class AuthenticatedFleetCoordinator(
             when {
                 frame is WsFrame.Ready && coordinator.phase == ConnectionPhase.Ready -> {
                     readyCapabilities = frame.capabilities
-                    onEvent(ConnectionRuntimeEvent.Ready(fleetGeneration))
+                    onEvent(ConnectionRuntimeEvent.Ready(fleetGeneration, reportedAlwaysOn = frame.machine?.alwaysOn))
                 }
                 frame is WsFrame.Authed.Failure -> {
                     readyCapabilities = null

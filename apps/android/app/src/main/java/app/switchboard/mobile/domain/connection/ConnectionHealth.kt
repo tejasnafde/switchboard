@@ -9,7 +9,7 @@ import kotlin.math.roundToLong
  */
 enum class ConnectionPhase { CONNECTED, CONNECTING, OFFLINE, ERROR }
 
-enum class HealthLevel { HEALTHY, SLOW, RECONNECTING, OFFLINE }
+enum class HealthLevel { HEALTHY, SLOW, RECONNECTING, ASLEEP, OFFLINE }
 
 data class ConnectionHealthInput(
     val phase: ConnectionPhase?,
@@ -17,6 +17,7 @@ data class ConnectionHealthInput(
     val rttMs: Double?,
     val downForMs: Long?,
     val machineName: String,
+    val alwaysOn: Boolean = true,
 )
 
 data class ConnectionHealthView(
@@ -60,6 +61,15 @@ object ConnectionHealth {
                 "Trying $name again. Your draft is kept.",
                 band = input.downForMs != null && input.downForMs >= RECONNECT_GRACE_MS,
                 canRetry = false,
+            )
+        }
+        if (!input.alwaysOn) {
+            return ConnectionHealthView(
+                HealthLevel.ASLEEP,
+                "Asleep",
+                "$name is asleep. Wake it to reply or start a chat.",
+                band = true,
+                canRetry = true,
             )
         }
         return ConnectionHealthView(

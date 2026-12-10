@@ -131,6 +131,8 @@ data class ConnectionRuntimeState(
     val detail: String,
     /** Why a terminal failure stopped the connection, when one did. */
     val reason: ConnectionTerminalReason? = null,
+    /** Last `alwaysOn` reported by the backend's `ready.machine` descriptor. */
+    val reportedAlwaysOn: Boolean? = null,
 )
 
 enum class ConnectionTerminalReason {
@@ -145,7 +147,10 @@ sealed interface ConnectionRuntimeEvent {
 
     data class Begin(override val generation: Long) : ConnectionRuntimeEvent
 
-    data class Ready(override val generation: Long) : ConnectionRuntimeEvent
+    data class Ready(
+        override val generation: Long,
+        val reportedAlwaysOn: Boolean? = null,
+    ) : ConnectionRuntimeEvent
 
     data class Retrying(
         override val generation: Long,
@@ -176,37 +181,44 @@ object ConnectionStatusReducer {
         } else {
             if (current == null || event.generation != current.generation) return current
         }
+        val rememberedAlwaysOn = current?.reportedAlwaysOn
         return when (event) {
             is ConnectionRuntimeEvent.Begin -> ConnectionRuntimeState(
                 generation = event.generation,
                 status = ConnectionStatus.Connecting,
                 detail = "",
+                reportedAlwaysOn = rememberedAlwaysOn,
             )
             is ConnectionRuntimeEvent.Ready -> ConnectionRuntimeState(
                 generation = event.generation,
                 status = ConnectionStatus.Connected,
                 detail = "",
+                reportedAlwaysOn = event.reportedAlwaysOn ?: rememberedAlwaysOn,
             )
             is ConnectionRuntimeEvent.Retrying -> ConnectionRuntimeState(
                 generation = event.generation,
                 status = ConnectionStatus.Connecting,
                 detail = event.closeCode?.let { "dropped ($it), retry ${event.attempt}" }
                     ?: "retry ${event.attempt}",
+                reportedAlwaysOn = rememberedAlwaysOn,
             )
             is ConnectionRuntimeEvent.Stopped -> ConnectionRuntimeState(
                 generation = event.generation,
                 status = if (event.authenticationRejected) ConnectionStatus.Error else ConnectionStatus.Disconnected,
                 detail = if (event.authenticationRejected) ConnectionSecurityCopy.REMOVED else "offline",
+                reportedAlwaysOn = rememberedAlwaysOn,
             )
             is ConnectionRuntimeEvent.Disconnected -> ConnectionRuntimeState(
                 generation = event.generation,
                 status = ConnectionStatus.Disconnected,
                 detail = "",
+                reportedAlwaysOn = rememberedAlwaysOn,
             )
             is ConnectionRuntimeEvent.TerminalFailure -> ConnectionRuntimeState(
                 generation = event.generation,
                 status = ConnectionStatus.Error,
                 reason = event.reason,
+                reportedAlwaysOn = rememberedAlwaysOn,
                 detail = when (event.reason) {
                     ConnectionTerminalReason.GoogleSignInRequired ->
                         "Sign in to Google to connect through Cloud IAP"

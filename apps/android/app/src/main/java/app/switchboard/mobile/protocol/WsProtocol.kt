@@ -62,7 +62,34 @@ sealed interface WsFrame {
         val replayed: Long,
         val gap: Boolean,
         val capabilities: Set<String> = emptySet(),
+        val machine: MachineDescriptorPayload? = null,
     ) : WsFrame
+
+    data class MachineDescriptorPayload(
+        val installId: String,
+        val label: String,
+        val alwaysOn: Boolean,
+        val kind: String,
+    ) {
+        fun toJson(): JsonObject = JsonObject(
+            linkedMapOf(
+                "installId" to JsonString(installId),
+                "label" to JsonString(label),
+                "alwaysOn" to JsonBoolean(alwaysOn),
+                "kind" to JsonString(kind),
+            ),
+        )
+
+        companion object {
+            fun fromJson(obj: JsonObject): MachineDescriptorPayload? {
+                val installId = (obj.values["installId"] as? JsonString)?.value?.takeIf(String::isNotBlank) ?: return null
+                val label = (obj.values["label"] as? JsonString)?.value?.takeIf(String::isNotBlank) ?: return null
+                val alwaysOn = (obj.values["alwaysOn"] as? JsonBoolean)?.value ?: return null
+                val kind = (obj.values["kind"] as? JsonString)?.value?.takeIf { it == "desktop" || it == "server" } ?: return null
+                return MachineDescriptorPayload(installId, label, alwaysOn, kind)
+            }
+        }
+    }
 
     data class Ping(val timestamp: Long) : WsFrame
 
@@ -145,6 +172,7 @@ fun WsFrame.toJson(): JsonObject {
                 ?.sorted()
                 ?.map(::JsonString)
                 ?.let(::JsonArray),
+            "machine" to machine?.toJson(),
         )
         is WsFrame.Ping -> jsonObject("k" to JsonString("ping"), "t" to number(timestamp))
         is WsFrame.Pong -> jsonObject("k" to JsonString("pong"), "t" to number(timestamp))
@@ -232,6 +260,7 @@ object WsProtocol {
                     }
                     else -> return null
                 },
+                machine = (frame.values["machine"] as? JsonObject)?.let(WsFrame.MachineDescriptorPayload::fromJson),
             )
             "ping" -> WsFrame.Ping(frame.longOrNull("t") ?: return null)
             "pong" -> WsFrame.Pong(frame.longOrNull("t") ?: return null)

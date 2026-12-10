@@ -422,6 +422,8 @@ export interface Project {
   workspaceId?: string | null
   /** The triage project: its chats show in Recents, the project itself in no list. */
   hidden?: boolean
+  /** Repository / anchor identity computed on the owning backend (credentials stripped). */
+  identity?: import('./project-anchor').ProjectIdentity
 }
 
 export interface ProjectOrganizationItem {

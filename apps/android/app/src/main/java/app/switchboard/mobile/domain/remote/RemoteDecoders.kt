@@ -329,6 +329,7 @@ object RemoteDecoders {
         },
         workspaceId = raw.string("workspaceId"),
         raw = raw,
+        identity = ProjectAnchor.decodeIdentity(raw.values["identity"]),
     )
 
     /** `{ parentId }` on an open child, `{ openChildren }` on its parent; null from an older backend or with the flag off. */

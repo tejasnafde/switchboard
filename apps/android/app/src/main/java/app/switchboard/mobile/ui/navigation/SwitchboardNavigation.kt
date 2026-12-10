@@ -77,7 +77,11 @@ import app.switchboard.mobile.domain.remote.ChatSnooze
 import app.switchboard.mobile.domain.remote.Conversation
 import app.switchboard.mobile.domain.remote.ForkConversationOutcome
 import app.switchboard.mobile.domain.remote.ForkDirtySource
+import app.switchboard.mobile.domain.remote.AnchorMachineStatus
 import app.switchboard.mobile.domain.remote.Project
+import app.switchboard.mobile.domain.remote.ProjectAnchor
+import app.switchboard.mobile.domain.remote.ProjectLinkKind
+import app.switchboard.mobile.domain.remote.ProjectLinkRecord
 import app.switchboard.mobile.domain.remote.RemoteOutcome
 import app.switchboard.mobile.domain.remote.TriageIssue
 import app.switchboard.mobile.domain.remote.RuntimeMode
@@ -902,6 +906,7 @@ private fun HomeRouteHost(
                     runtime?.cachedThread(connection.id, session.id)?.let { session.id to it }
                 }
                 .toMap()
+            val projectAnchorCapable = lease != null && ProjectAnchor.CAPABILITY in lease.capabilities
             HomeMachineSnapshot(
                 connectionId = connection.id,
                 connectionLabel = connection.label,
@@ -912,8 +917,20 @@ private fun HomeRouteHost(
                 snoozes = if (snoozeCapable) heldSnoozes[connection.id].orEmpty() else emptyMap(),
                 settle = settleCapable,
                 settled = heldHere.mapValues { it.value.settledAt },
+                projectAnchor = projectAnchorCapable,
+                alwaysOn = connection.alwaysOn,
+                anchorStatus = when (connection.status) {
+                    app.switchboard.mobile.ui.connections.ConnectionStatus.LIVE -> AnchorMachineStatus.CONNECTED
+                    app.switchboard.mobile.ui.connections.ConnectionStatus.CONNECTING -> AnchorMachineStatus.CONNECTING
+                    app.switchboard.mobile.ui.connections.ConnectionStatus.OFFLINE -> AnchorMachineStatus.OFFLINE
+                    app.switchboard.mobile.ui.connections.ConnectionStatus.ERROR -> AnchorMachineStatus.ERROR
+                },
             )
         }
+    }
+    var projectLinks by remember { mutableStateOf<List<ProjectLinkRecord>>(emptyList()) }
+    val anchoredProjects = remember(machineSnapshots, projectLinks) {
+        HomePresenter.anchoredProjects(machineSnapshots, projectLinks)
     }
     val recents = remember(machineSnapshots, recentLimit) {
         HomePresenter.recents(machineSnapshots, recentLimit)
@@ -1035,6 +1052,56 @@ private fun HomeRouteHost(
         onSettle = ::settle,
         settleNotice = settleUndo?.text,
         onUndoSettle = ::undoSettle,
+        anchoredProjects = anchoredProjects,
+        onLinkSuggestion = { suggestion ->
+            val anchorId = "link-${System.currentTimeMillis()}"
+            val now = System.currentTimeMillis()
+            val keys = suggestion.members.mapTo(HashSet()) { it.machineId to it.projectPath }
+            projectLinks = projectLinks.filterNot { (it.machineId to it.projectPath) in keys } +
+                suggestion.members.map { m ->
+                    ProjectLinkRecord(m.machineId, m.projectPath, anchorId, ProjectLinkKind.MANUAL, now)
+                }
+        },
+        onDismissSuggestion = { suggestion ->
+            val now = System.currentTimeMillis()
+            val keys = suggestion.members.mapTo(HashSet()) { it.machineId to it.projectPath }
+            projectLinks = projectLinks.filterNot { (it.machineId to it.projectPath) in keys } +
+                suggestion.members.map { m ->
+                    ProjectLinkRecord(
+                        m.machineId,
+                        m.projectPath,
+                        suggestion.folderName.lowercase(),
+                        ProjectLinkKind.DISMISSED,
+                        now,
+                    )
+                }
+        },
+        onKeepSeparate = { member ->
+            val now = System.currentTimeMillis()
+            projectLinks = projectLinks.filterNot {
+                it.machineId == member.machineId && it.projectPath == member.projectPath
+            } + ProjectLinkRecord(member.machineId, member.projectPath, "", ProjectLinkKind.SEPARATE, now)
+        },
+        onUnlinkMember = { member ->
+            val target = projectLinks.firstOrNull {
+                it.machineId == member.machineId && it.projectPath == member.projectPath
+            }
+            var next = projectLinks.filterNot {
+                it.machineId == member.machineId && it.projectPath == member.projectPath
+            }
+            if (target?.linkKind == ProjectLinkKind.MANUAL && target.anchorId.isNotEmpty()) {
+                val remaining = next.count { it.linkKind == ProjectLinkKind.MANUAL && it.anchorId == target.anchorId }
+                if (remaining <= 1) {
+                    next = next.filterNot { it.linkKind == ProjectLinkKind.MANUAL && it.anchorId == target.anchorId }
+                }
+            }
+            projectLinks = next
+        },
+        onRestoreGrouping = { member ->
+            projectLinks = projectLinks.filterNot {
+                it.machineId == member.machineId && it.projectPath == member.projectPath
+            }
+        },
     )
 }
 

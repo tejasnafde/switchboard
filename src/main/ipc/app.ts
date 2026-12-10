@@ -9,7 +9,17 @@ import {
   regenerateConversationTitle,
   settleBeforeArchive,
 } from '../provider/provider-registry'
-import { AppChannels, BookmarkChannels } from '@shared/ipc-channels'
+import { AppChannels, BookmarkChannels, ProjectLinkChannels } from '@shared/ipc-channels'
+import { currentMachineDescriptor } from '../backend/machine-descriptor'
+import { readProjectIdentities, writeProjectAnchorFile } from '../projects/project-identity'
+import {
+  listProjectLinks,
+  linkProjectFolders,
+  unlinkProjectFolder,
+  setProjectGroupingOverride,
+  dismissProjectLinkSuggestion,
+  type ProjectFolderRef,
+} from '../db/project-links'
 import { historyWindow, type HistoryLoadOptions } from '@shared/phone-history-window'
 import { imagesByReference } from '@shared/history-image-refs'
 import { toolCallsByPreview } from '@shared/history-tool-previews'
@@ -414,20 +424,90 @@ export function registerAppHandlers(host: BackendHost, deps: AppHandlerDependenc
   host.handle(AppChannels.GET_PROJECTS, async (opts?: unknown) => {
     const includeHidden = (opts as { includeHidden?: unknown } | null | undefined)?.includeHidden === true
     const rows = getProjects({ includeHidden })
-    const convsByProject = getManagedRootConversationsForProjects(rows.map((row) => row.path))
+    const paths = rows.map((row) => row.path)
+    const [convsByProject, identities] = await Promise.all([
+      Promise.resolve(getManagedRootConversationsForProjects(paths)),
+      readProjectIdentities(paths),
+    ])
     const openChildren = openHubChildren()
     const bridgeMarkers = bridgeOriginMarkers()
-    const projects: Project[] = rows.map((row) => ({
-      path: row.path,
-      name: row.name,
-      sessions: withBridgeOrigins(
-        withHubFields(projectManagedRootSessions(convsByProject.get(row.path) ?? []), openChildren),
-        bridgeMarkers,
-      ),
-      workspaceId: row.workspace_id ?? null,
-      ...(includeHidden && isHiddenProjectPath(row.path) ? { hidden: true } : {}),
-    }))
+    const projects: Project[] = rows.map((row) => {
+      const identity = identities.get(row.path)
+      return {
+        path: row.path,
+        name: row.name,
+        sessions: withBridgeOrigins(
+          withHubFields(projectManagedRootSessions(convsByProject.get(row.path) ?? []), openChildren),
+          bridgeMarkers,
+        ),
+        workspaceId: row.workspace_id ?? null,
+        ...(includeHidden && isHiddenProjectPath(row.path) ? { hidden: true } : {}),
+        ...(identity ? { identity } : {}),
+      }
+    })
     return projects
+  })
+
+  host.handle(AppChannels.GET_MACHINE_DESCRIPTOR, () => currentMachineDescriptor())
+
+  host.handle(ProjectLinkChannels.LIST_LINKS, () => listProjectLinks())
+
+  host.handle(
+    ProjectLinkChannels.LINK_FOLDER,
+    async (input: { folders: ProjectFolderRef[]; anchorId?: string; writeAnchorFile?: boolean }) => {
+      if (!input || !Array.isArray(input.folders) || input.folders.length === 0) {
+        throw new Error('At least one folder is required to link.')
+      }
+      const folders = input.folders.filter(
+        (f): f is ProjectFolderRef =>
+          Boolean(f) &&
+          typeof f.machineId === 'string' &&
+          typeof f.projectPath === 'string' &&
+          f.projectPath.length > 0,
+      )
+      if (folders.length === 0) throw new Error('At least one valid folder is required to link.')
+      const anchorId = linkProjectFolders(folders, input.anchorId)
+      if (input.writeAnchorFile) {
+        const localFolder = folders.find((f) => f.machineId === 'local')
+        if (localFolder) {
+          try {
+            await writeProjectAnchorFile(localFolder.projectPath, anchorId)
+          } catch (err) {
+            log.warn('could not write .switchboard-project anchor file', err)
+          }
+        }
+      }
+      return { ok: true as const, anchorId, links: listProjectLinks() }
+    },
+  )
+
+  host.handle(ProjectLinkChannels.UNLINK_FOLDER, (machineId: string, projectPath: string) => {
+    unlinkProjectFolder(machineId, projectPath)
+    return { ok: true as const, links: listProjectLinks() }
+  })
+
+  host.handle(
+    ProjectLinkChannels.SET_GROUPING_OVERRIDE,
+    (machineId: string, projectPath: string, override: 'separate' | null) => {
+      setProjectGroupingOverride(machineId, projectPath, override)
+      return { ok: true as const, links: listProjectLinks() }
+    },
+  )
+
+  host.handle(ProjectLinkChannels.DISMISS_LINK_SUGGESTION, (folders: ProjectFolderRef[], folderName: string) => {
+    const valid = Array.isArray(folders)
+      ? folders.filter(
+          (f): f is ProjectFolderRef =>
+            Boolean(f) && typeof f.machineId === 'string' && typeof f.projectPath === 'string',
+        )
+      : []
+    if (valid.length > 0) dismissProjectLinkSuggestion(valid, typeof folderName === 'string' ? folderName : '')
+    return { ok: true as const, links: listProjectLinks() }
+  })
+
+  host.handle(ProjectLinkChannels.WRITE_ANCHOR_FILE, async (projectPath: string, anchorId?: string) => {
+    const id = await writeProjectAnchorFile(projectPath, anchorId)
+    return { ok: true as const, anchorId: id }
   })
 
   // Add a project from an absolute directory path - the transport-agnostic

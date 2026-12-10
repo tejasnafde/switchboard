@@ -24,6 +24,7 @@ import { ensureHtmlLivePagesSchema } from './html-live-pages'
 import { ensureHubSchema } from './hubs'
 import { ensureLimitResumesSchema } from './limit-resumes'
 import { ensureBridgeSchema } from './bridge'
+import { ensureProjectLinksSchema } from './project-links'
 import { perfSpan } from '../perf'
 
 const log = createLogger('db')
@@ -40,6 +41,7 @@ export * from './html-live-pages'
 export * from './hubs'
 export * from './limit-resumes'
 export * from './bridge'
+export * from './project-links'
 
 let db: Database.Database | null = null
 /** The read-only connection for history reads, opened by `getReadDb`. */
@@ -711,6 +713,12 @@ export function migrate(db: Database.Database): void {
   if (!machineCols.some((c) => c.name === 'iap_zone')) {
     db.exec('ALTER TABLE machines ADD COLUMN iap_zone TEXT')
   }
+  if (!machineCols.some((c) => c.name === 'always_on_override')) {
+    db.exec('ALTER TABLE machines ADD COLUMN always_on_override TEXT')
+  }
+  if (!machineCols.some((c) => c.name === 'reported_always_on')) {
+    db.exec('ALTER TABLE machines ADD COLUMN reported_always_on INTEGER')
+  }
 
   // Rows created before managed-root projection may have come from the raw
   // filesystem scanner. Keep only rows with durable app-owned evidence in the
@@ -752,6 +760,7 @@ export function migrate(db: Database.Database): void {
   ensureHubSchema(db)
   ensureLimitResumesSchema(db)
   ensureBridgeSchema(db)
+  ensureProjectLinksSchema(db)
   if (deferSlowMigrations) pendingSlowMigrations = true
   else runSlowMigrationsOn(db)
 

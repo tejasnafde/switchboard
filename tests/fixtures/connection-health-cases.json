@@ -43,5 +43,20 @@
     "id": "never-connected",
     "input": { "phase": null, "reconnecting": false, "rttMs": null, "downForMs": null, "machineName": "vm-1" },
     "expected": { "level": "offline", "badge": "Offline", "detail": "Lost the connection to vm-1. Your draft is kept.", "band": true, "canRetry": true }
+  },
+  {
+    "id": "sleeping-laptop-offline",
+    "input": { "phase": "offline", "reconnecting": false, "rttMs": null, "downForMs": 60000, "machineName": "MacBook", "alwaysOn": false },
+    "expected": { "level": "asleep", "badge": "Asleep", "detail": "MacBook is asleep. Wake it to reply or start a chat.", "band": true, "canRetry": true }
+  },
+  {
+    "id": "sleeping-laptop-error-without-retry",
+    "input": { "phase": "error", "reconnecting": false, "rttMs": null, "downForMs": null, "machineName": "MacBook", "alwaysOn": false },
+    "expected": { "level": "asleep", "badge": "Asleep", "detail": "MacBook is asleep. Wake it to reply or start a chat.", "band": true, "canRetry": true }
+  },
+  {
+    "id": "laptop-while-connected-is-healthy",
+    "input": { "phase": "connected", "reconnecting": false, "rttMs": 20, "downForMs": null, "machineName": "MacBook", "alwaysOn": false },
+    "expected": { "level": "healthy", "badge": null, "detail": "Connected to MacBook, 20 ms round trip.", "band": false, "canRetry": false }
   }
 ]

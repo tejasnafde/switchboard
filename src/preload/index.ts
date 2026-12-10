@@ -37,7 +37,9 @@ import {
   AgentSecretChannels,
   BridgeChannels,
   StorageChannels,
+  ProjectLinkChannels,
 } from '@shared/ipc-channels'
+import type { MachineDescriptor, ProjectLinkRecord } from '@shared/project-anchor'
 import type { AgentSecretAnswer, AgentSecretView } from '@shared/agent-secret-request'
 import type { ClearableStorageId, RemovableStorageId, StorageActionResult, StorageUsage } from '@shared/storage-usage'
 import { DESKTOP_VIEWER_REF } from '@shared/push-policy'
@@ -229,6 +231,7 @@ const api = {
       ),
     removeProject: (projectPath: string): Promise<{ ok: true }> =>
       transport.invoke(AppChannels.REMOVE_PROJECT, projectPath),
+    getMachineDescriptor: (): Promise<MachineDescriptor | null> => transport.invoke(AppChannels.GET_MACHINE_DESCRIPTOR),
     renameProject: (projectPath: string, name: string): Promise<{ ok: true }> =>
       transport.invoke(AppChannels.RENAME_PROJECT, projectPath, name),
     /** External IPv4 addresses of this machine (mobile pairing host picker). */
@@ -579,6 +582,32 @@ const api = {
       ),
   },
 
+  // ─── Project anchor links ───────────────────────────────────────
+  projectLinks: {
+    list: (): Promise<ProjectLinkRecord[]> => transport.invoke(ProjectLinkChannels.LIST_LINKS),
+    linkFolder: (input: {
+      folders: Array<{ machineId: string; projectPath: string }>
+      anchorId?: string
+      writeAnchorFile?: boolean
+    }): Promise<{ ok: true; anchorId: string; links: ProjectLinkRecord[] }> =>
+      transport.invoke(ProjectLinkChannels.LINK_FOLDER, input),
+    unlinkFolder: (machineId: string, projectPath: string): Promise<{ ok: true; links: ProjectLinkRecord[] }> =>
+      transport.invoke(ProjectLinkChannels.UNLINK_FOLDER, machineId, projectPath),
+    setGroupingOverride: (
+      machineId: string,
+      projectPath: string,
+      override: 'separate' | null,
+    ): Promise<{ ok: true; links: ProjectLinkRecord[] }> =>
+      transport.invoke(ProjectLinkChannels.SET_GROUPING_OVERRIDE, machineId, projectPath, override),
+    dismissLinkSuggestion: (
+      folders: Array<{ machineId: string; projectPath: string }>,
+      folderName: string,
+    ): Promise<{ ok: true; links: ProjectLinkRecord[] }> =>
+      transport.invoke(ProjectLinkChannels.DISMISS_LINK_SUGGESTION, folders, folderName),
+    writeAnchorFile: (projectPath: string, anchorId?: string): Promise<{ ok: true; anchorId: string }> =>
+      transport.invoke(ProjectLinkChannels.WRITE_ANCHOR_FILE, projectPath, anchorId),
+  },
+
   // ─── Transport routing (per-session local/remote backend dispatch) ──
   // Renderer-local: these mutate the preload router/table directly, no IPC.
   routing: {
@@ -589,6 +618,9 @@ const api = {
     bindPath: (path: string, machineId: string): void => routingTable.bindPath(path, machineId),
     /** Last ping round trip to a remote's backend in ms, null before the first. */
     rttMs: (machineId: string): number | null => remoteTransports.get(machineId)?.rttMs() ?? null,
+    /** Machine descriptor announced by a connected remote backend in its `ready` frame. */
+    machineDescriptor: (machineId: string): MachineDescriptor | null =>
+      remoteTransports.get(machineId)?.machineDescriptor() ?? null,
     /** The active chat's machine, which wins a path several machines have. */
     setFocus: (machineId: string): void => routingTable.setFocus(machineId),
     /** Invoke a channel on a specific machine's backend, bypassing the resolver. */

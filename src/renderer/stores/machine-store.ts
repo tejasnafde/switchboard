@@ -10,6 +10,7 @@
 import { toAgentProvider } from '@shared/types'
 import { create } from 'zustand'
 import type { Machine, MachineInput, SshHost, MachineSnapshot } from '@shared/machines'
+import type { MachineDescriptor } from '@shared/project-anchor'
 import type { Project, SessionSummary } from '@shared/types'
 import type { ChatSnoozeField } from './snooze-store'
 import { AppChannels } from '@shared/ipc-channels'
@@ -278,6 +279,23 @@ export const useMachineStore = create<MachineStore>((set, get) => ({
       // Route path-keyed IPC (files/git/kanban/workspace) for every project
       // on this machine to it, not just the id-keyed session/terminal calls.
       bindSnapshotPaths(id, snapshot)
+      // Capture reported alwaysOn from the ready descriptor (or RPC fallback) so offline
+      // laptops display as Asleep even after the socket closes.
+      const readyDesc = window.api.routing.machineDescriptor?.(id) ?? null
+      const desc =
+        readyDesc ??
+        (await window.api.routing
+          .invokeOn<MachineDescriptor | null>(id, AppChannels.GET_MACHINE_DESCRIPTOR)
+          .catch(() => null))
+      if (desc && typeof desc.alwaysOn === 'boolean') {
+        const current = get().remotes.find((m) => m.id === id)
+        if (current && current.reportedAlwaysOn !== desc.alwaysOn) {
+          await window.api.machines.update(id, { reportedAlwaysOn: desc.alwaysOn })
+          set((s) => ({
+            remotes: s.remotes.map((m) => (m.id === id ? { ...m, reportedAlwaysOn: desc.alwaysOn } : m)),
+          }))
+        }
+      }
     } catch (err) {
       log.warn('syncMachine failed', err)
     }

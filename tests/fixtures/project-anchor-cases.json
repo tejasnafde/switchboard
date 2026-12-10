@@ -1,0 +1,501 @@
+[
+  {
+    "id": "same-git-repo-collapses-across-machines",
+    "machines": [
+      { "machineId": "local", "machineLabel": "This Mac", "isLocal": true, "alwaysOn": false, "status": "connected" },
+      { "machineId": "vm-1", "machineLabel": "Build VM", "isLocal": false, "alwaysOn": true, "status": "connected" }
+    ],
+    "members": [
+      {
+        "machineId": "local",
+        "projectPath": "/Users/alice/dev/switchboard",
+        "name": "switchboard",
+        "identity": {
+          "canonicalKey": "github.com/tejasnafde/switchboard",
+          "originKey": "github.com/tejasnafde/switchboard",
+          "anchorId": null,
+          "isGit": true
+        },
+        "latestActivityAt": 1000
+      },
+      {
+        "machineId": "vm-1",
+        "projectPath": "/home/ubuntu/projects/switchboard",
+        "name": "switchboard-vm",
+        "identity": {
+          "canonicalKey": "github.com/tejasnafde/switchboard",
+          "originKey": "github.com/tejasnafde/switchboard",
+          "anchorId": null,
+          "isGit": true
+        },
+        "latestActivityAt": 2000
+      }
+    ],
+    "links": [],
+    "expected": {
+      "groups": [
+        {
+          "anchorKey": "git:github.com/tejasnafde/switchboard",
+          "displayName": "switchboard",
+          "matchKind": "git",
+          "canonicalKey": "github.com/tejasnafde/switchboard",
+          "memberKeys": ["local:/Users/alice/dev/switchboard", "vm-1:/home/ubuntu/projects/switchboard"],
+          "latestActivityAt": 2000,
+          "awakeMachineIds": ["local", "vm-1"],
+          "defaultNewChatMachineId": "local"
+        }
+      ],
+      "suggestions": []
+    }
+  },
+  {
+    "id": "fork-upstream-matches-direct-clone",
+    "machines": [
+      { "machineId": "laptop-a", "machineLabel": "MacBook", "isLocal": true, "alwaysOn": false, "status": "connected" },
+      { "machineId": "srv-1", "machineLabel": "Linux Box", "isLocal": false, "alwaysOn": true, "status": "connected" }
+    ],
+    "members": [
+      {
+        "machineId": "laptop-a",
+        "projectPath": "/Users/alice/oss/app",
+        "name": "app",
+        "identity": {
+          "canonicalKey": "github.com/org/app",
+          "originKey": "github.com/alice/app",
+          "anchorId": null,
+          "isGit": true
+        },
+        "latestActivityAt": 500
+      },
+      {
+        "machineId": "srv-1",
+        "projectPath": "/srv/app",
+        "name": "app",
+        "identity": {
+          "canonicalKey": "github.com/org/app",
+          "originKey": "github.com/org/app",
+          "anchorId": null,
+          "isGit": true
+        },
+        "latestActivityAt": 400
+      }
+    ],
+    "links": [],
+    "expected": {
+      "groups": [
+        {
+          "anchorKey": "git:github.com/org/app",
+          "displayName": "app",
+          "matchKind": "git",
+          "canonicalKey": "github.com/org/app",
+          "memberKeys": ["laptop-a:/Users/alice/oss/app", "srv-1:/srv/app"],
+          "latestActivityAt": 500,
+          "awakeMachineIds": ["laptop-a", "srv-1"],
+          "defaultNewChatMachineId": "laptop-a"
+        }
+      ],
+      "suggestions": []
+    }
+  },
+  {
+    "id": "non-git-same-basename-never-silently-merges-but-suggests-link",
+    "machines": [
+      { "machineId": "local", "machineLabel": "This Mac", "isLocal": true, "alwaysOn": false, "status": "connected" },
+      { "machineId": "vm-1", "machineLabel": "Work VM", "isLocal": false, "alwaysOn": true, "status": "connected" }
+    ],
+    "members": [
+      {
+        "machineId": "local",
+        "projectPath": "/Users/alice/Documents/Notes",
+        "name": "Notes",
+        "identity": { "canonicalKey": null, "originKey": null, "anchorId": null, "isGit": false },
+        "latestActivityAt": 300
+      },
+      {
+        "machineId": "vm-1",
+        "projectPath": "/home/alice/notes",
+        "name": "notes",
+        "identity": { "canonicalKey": null, "originKey": null, "anchorId": null, "isGit": false },
+        "latestActivityAt": 100
+      }
+    ],
+    "links": [],
+    "expected": {
+      "groups": [
+        {
+          "anchorKey": "single:local:/Users/alice/Documents/Notes",
+          "displayName": "Notes",
+          "matchKind": "single",
+          "canonicalKey": null,
+          "memberKeys": ["local:/Users/alice/Documents/Notes"],
+          "latestActivityAt": 300,
+          "awakeMachineIds": ["local"],
+          "defaultNewChatMachineId": "local"
+        },
+        {
+          "anchorKey": "single:vm-1:/home/alice/notes",
+          "displayName": "notes",
+          "matchKind": "single",
+          "canonicalKey": null,
+          "memberKeys": ["vm-1:/home/alice/notes"],
+          "latestActivityAt": 100,
+          "awakeMachineIds": ["vm-1"],
+          "defaultNewChatMachineId": "vm-1"
+        }
+      ],
+      "suggestions": [
+        {
+          "id": "suggest:notes",
+          "folderName": "Notes",
+          "memberKeys": ["local:/Users/alice/Documents/Notes", "vm-1:/home/alice/notes"]
+        }
+      ]
+    }
+  },
+  {
+    "id": "same-basename-on-single-machine-does-not-suggest-link",
+    "machines": [
+      { "machineId": "local", "machineLabel": "This Mac", "isLocal": true, "alwaysOn": false, "status": "connected" }
+    ],
+    "members": [
+      {
+        "machineId": "local",
+        "projectPath": "/Users/alice/a/scratch",
+        "name": "scratch",
+        "identity": { "canonicalKey": null, "originKey": null, "anchorId": null, "isGit": false },
+        "latestActivityAt": 200
+      },
+      {
+        "machineId": "local",
+        "projectPath": "/Users/alice/b/scratch",
+        "name": "scratch",
+        "identity": { "canonicalKey": null, "originKey": null, "anchorId": null, "isGit": false },
+        "latestActivityAt": 100
+      }
+    ],
+    "links": [],
+    "expected": {
+      "groups": [
+        {
+          "anchorKey": "single:local:/Users/alice/a/scratch",
+          "displayName": "scratch",
+          "matchKind": "single",
+          "canonicalKey": null,
+          "memberKeys": ["local:/Users/alice/a/scratch"],
+          "latestActivityAt": 200,
+          "awakeMachineIds": ["local"],
+          "defaultNewChatMachineId": "local"
+        },
+        {
+          "anchorKey": "single:local:/Users/alice/b/scratch",
+          "displayName": "scratch",
+          "matchKind": "single",
+          "canonicalKey": null,
+          "memberKeys": ["local:/Users/alice/b/scratch"],
+          "latestActivityAt": 100,
+          "awakeMachineIds": ["local"],
+          "defaultNewChatMachineId": "local"
+        }
+      ],
+      "suggestions": []
+    }
+  },
+  {
+    "id": "opt-in-anchor-file-links-non-git-folders-without-suggestion",
+    "machines": [
+      { "machineId": "local", "machineLabel": "This Mac", "isLocal": true, "alwaysOn": false, "status": "connected" },
+      { "machineId": "mac-2", "machineLabel": "Mac Mini", "isLocal": false, "alwaysOn": true, "status": "connected" }
+    ],
+    "members": [
+      {
+        "machineId": "local",
+        "projectPath": "/Users/alice/iCloud/notes",
+        "name": "notes",
+        "identity": {
+          "canonicalKey": null,
+          "originKey": null,
+          "anchorId": "550e8400-e29b-41d4-a716-446655440000",
+          "isGit": false
+        },
+        "latestActivityAt": 700
+      },
+      {
+        "machineId": "mac-2",
+        "projectPath": "/Users/alice/Sync/notes",
+        "name": "notes",
+        "identity": {
+          "canonicalKey": null,
+          "originKey": null,
+          "anchorId": "550E8400-E29B-41D4-A716-446655440000",
+          "isGit": false
+        },
+        "latestActivityAt": 900
+      }
+    ],
+    "links": [],
+    "expected": {
+      "groups": [
+        {
+          "anchorKey": "file:550e8400-e29b-41d4-a716-446655440000",
+          "displayName": "notes",
+          "matchKind": "file",
+          "canonicalKey": null,
+          "memberKeys": ["local:/Users/alice/iCloud/notes", "mac-2:/Users/alice/Sync/notes"],
+          "latestActivityAt": 900,
+          "awakeMachineIds": ["local", "mac-2"],
+          "defaultNewChatMachineId": "local"
+        }
+      ],
+      "suggestions": []
+    }
+  },
+  {
+    "id": "manual-link-merges-different-names-and-clears-suggestion",
+    "machines": [
+      { "machineId": "local", "machineLabel": "This Mac", "isLocal": true, "alwaysOn": false, "status": "connected" },
+      { "machineId": "vm-1", "machineLabel": "Build VM", "isLocal": false, "alwaysOn": true, "status": "connected" }
+    ],
+    "members": [
+      {
+        "machineId": "local",
+        "projectPath": "/Users/alice/docs",
+        "name": "docs",
+        "identity": { "canonicalKey": null, "originKey": null, "anchorId": null, "isGit": false },
+        "latestActivityAt": 200
+      },
+      {
+        "machineId": "vm-1",
+        "projectPath": "/home/ubuntu/handbook",
+        "name": "handbook",
+        "identity": { "canonicalKey": null, "originKey": null, "anchorId": null, "isGit": false },
+        "latestActivityAt": 500
+      }
+    ],
+    "links": [
+      {
+        "machineId": "local",
+        "projectPath": "/Users/alice/docs",
+        "anchorId": "link-abc",
+        "linkKind": "manual",
+        "updatedAt": 100
+      },
+      {
+        "machineId": "vm-1",
+        "projectPath": "/home/ubuntu/handbook",
+        "anchorId": "link-abc",
+        "linkKind": "manual",
+        "updatedAt": 100
+      }
+    ],
+    "expected": {
+      "groups": [
+        {
+          "anchorKey": "manual:link-abc",
+          "displayName": "docs",
+          "matchKind": "manual",
+          "canonicalKey": null,
+          "memberKeys": ["local:/Users/alice/docs", "vm-1:/home/ubuntu/handbook"],
+          "latestActivityAt": 500,
+          "awakeMachineIds": ["local", "vm-1"],
+          "defaultNewChatMachineId": "local"
+        }
+      ],
+      "suggestions": []
+    }
+  },
+  {
+    "id": "dismissed-link-suppresses-same-basename-suggestion",
+    "machines": [
+      { "machineId": "local", "machineLabel": "This Mac", "isLocal": true, "alwaysOn": false, "status": "connected" },
+      { "machineId": "vm-1", "machineLabel": "Build VM", "isLocal": false, "alwaysOn": true, "status": "connected" }
+    ],
+    "members": [
+      {
+        "machineId": "local",
+        "projectPath": "/Users/alice/notes",
+        "name": "notes",
+        "identity": { "canonicalKey": null, "originKey": null, "anchorId": null, "isGit": false },
+        "latestActivityAt": 200
+      },
+      {
+        "machineId": "vm-1",
+        "projectPath": "/home/ubuntu/notes",
+        "name": "notes",
+        "identity": { "canonicalKey": null, "originKey": null, "anchorId": null, "isGit": false },
+        "latestActivityAt": 100
+      }
+    ],
+    "links": [
+      {
+        "machineId": "vm-1",
+        "projectPath": "/home/ubuntu/notes",
+        "anchorId": "notes",
+        "linkKind": "dismissed",
+        "updatedAt": 150
+      }
+    ],
+    "expected": {
+      "groups": [
+        {
+          "anchorKey": "single:local:/Users/alice/notes",
+          "displayName": "notes",
+          "matchKind": "single",
+          "canonicalKey": null,
+          "memberKeys": ["local:/Users/alice/notes"],
+          "latestActivityAt": 200,
+          "awakeMachineIds": ["local"],
+          "defaultNewChatMachineId": "local"
+        },
+        {
+          "anchorKey": "single:vm-1:/home/ubuntu/notes",
+          "displayName": "notes",
+          "matchKind": "single",
+          "canonicalKey": null,
+          "memberKeys": ["vm-1:/home/ubuntu/notes"],
+          "latestActivityAt": 100,
+          "awakeMachineIds": ["vm-1"],
+          "defaultNewChatMachineId": "vm-1"
+        }
+      ],
+      "suggestions": []
+    }
+  },
+  {
+    "id": "keep-separate-ungroups-git-repo-override",
+    "machines": [
+      { "machineId": "local", "machineLabel": "This Mac", "isLocal": true, "alwaysOn": false, "status": "connected" },
+      { "machineId": "vm-1", "machineLabel": "Mirror VM", "isLocal": false, "alwaysOn": true, "status": "connected" }
+    ],
+    "members": [
+      {
+        "machineId": "local",
+        "projectPath": "/Users/alice/repo",
+        "name": "repo",
+        "identity": {
+          "canonicalKey": "github.com/org/repo",
+          "originKey": "github.com/org/repo",
+          "anchorId": null,
+          "isGit": true
+        },
+        "latestActivityAt": 400
+      },
+      {
+        "machineId": "vm-1",
+        "projectPath": "/srv/repo",
+        "name": "repo-mirror",
+        "identity": {
+          "canonicalKey": "github.com/org/repo",
+          "originKey": "github.com/org/repo",
+          "anchorId": null,
+          "isGit": true
+        },
+        "latestActivityAt": 300
+      }
+    ],
+    "links": [
+      {
+        "machineId": "vm-1",
+        "projectPath": "/srv/repo",
+        "anchorId": "",
+        "linkKind": "separate",
+        "updatedAt": 200
+      }
+    ],
+    "expected": {
+      "groups": [
+        {
+          "anchorKey": "git:github.com/org/repo",
+          "displayName": "repo",
+          "matchKind": "git",
+          "canonicalKey": "github.com/org/repo",
+          "memberKeys": ["local:/Users/alice/repo"],
+          "latestActivityAt": 400,
+          "awakeMachineIds": ["local"],
+          "defaultNewChatMachineId": "local"
+        },
+        {
+          "anchorKey": "separate:vm-1:/srv/repo",
+          "displayName": "repo-mirror",
+          "matchKind": "single",
+          "canonicalKey": null,
+          "memberKeys": ["vm-1:/srv/repo"],
+          "latestActivityAt": 300,
+          "awakeMachineIds": ["vm-1"],
+          "defaultNewChatMachineId": "vm-1"
+        }
+      ],
+      "suggestions": []
+    }
+  },
+  {
+    "id": "sleeping-laptop-groups-cached-project-and-is-skipped-for-new-chat-default",
+    "machines": [
+      { "machineId": "laptop-1", "machineLabel": "Work MacBook", "isLocal": false, "alwaysOn": false, "status": "offline" },
+      { "machineId": "vm-1", "machineLabel": "Build VM", "isLocal": false, "alwaysOn": true, "status": "connected" }
+    ],
+    "members": [
+      {
+        "machineId": "laptop-1",
+        "projectPath": "/Users/alice/app",
+        "name": "app",
+        "identity": {
+          "canonicalKey": "github.com/org/app",
+          "originKey": "github.com/org/app",
+          "anchorId": null,
+          "isGit": true
+        },
+        "latestActivityAt": 900
+      },
+      {
+        "machineId": "vm-1",
+        "projectPath": "/home/ubuntu/app",
+        "name": "app",
+        "identity": {
+          "canonicalKey": "github.com/org/app",
+          "originKey": "github.com/org/app",
+          "anchorId": null,
+          "isGit": true
+        },
+        "latestActivityAt": 400
+      },
+      {
+        "machineId": "laptop-1",
+        "projectPath": "/Users/alice/local-only",
+        "name": "local-only",
+        "identity": {
+          "canonicalKey": "github.com/org/local-only",
+          "originKey": "github.com/org/local-only",
+          "anchorId": null,
+          "isGit": true
+        },
+        "latestActivityAt": 200
+      }
+    ],
+    "links": [],
+    "expected": {
+      "groups": [
+        {
+          "anchorKey": "git:github.com/org/app",
+          "displayName": "app",
+          "matchKind": "git",
+          "canonicalKey": "github.com/org/app",
+          "memberKeys": ["laptop-1:/Users/alice/app", "vm-1:/home/ubuntu/app"],
+          "latestActivityAt": 900,
+          "awakeMachineIds": ["vm-1"],
+          "defaultNewChatMachineId": "vm-1"
+        },
+        {
+          "anchorKey": "git:github.com/org/local-only",
+          "displayName": "local-only",
+          "matchKind": "git",
+          "canonicalKey": "github.com/org/local-only",
+          "memberKeys": ["laptop-1:/Users/alice/local-only"],
+          "latestActivityAt": 200,
+          "awakeMachineIds": [],
+          "defaultNewChatMachineId": null
+        }
+      ],
+      "suggestions": []
+    }
+  }
+]

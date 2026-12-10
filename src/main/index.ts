@@ -145,6 +145,10 @@ import { ptyExitDrainMs } from './terminal/pty-manager'
 import { createDefaultWorktreeCreationRuntime, type WorktreeCreationRuntime } from './worktree-creation/runtime'
 import { configureHubWorktrees } from './hub/hub-start'
 import { setFlagCapabilities } from './backend/flag-capabilities'
+import { setMachineDescriptor } from './backend/machine-descriptor'
+import { resolveLocalAlwaysOn } from './machines/always-on'
+import { hubInstallId } from './db/database'
+import { localMachineLabel } from '@shared/local-os'
 
 const log = createMainLogger('tour')
 import { AppChannels, ProviderInstanceChannels } from '@shared/ipc-channels'
@@ -1094,6 +1098,12 @@ app.whenReady().then(() => {
   worktreeCreationRuntime = createDefaultWorktreeCreationRuntime(backendHost, () => providerRegistry)
   configureHubWorktrees(worktreeCreationRuntime)
   setFlagCapabilities(() => labsFlagCapabilities(process.env, getSetting))
+  setMachineDescriptor(() => ({
+    installId: hubInstallId(),
+    label: localMachineLabel(),
+    alwaysOn: resolveLocalAlwaysOn('desktop', getSetting),
+    kind: 'desktop',
+  }))
   detachPush = attachPushNotifier(providerRegistry.bus, {
     // OS-level idle, so it is true whatever window is in front. The headless
     // server passes nothing and therefore never suppresses.

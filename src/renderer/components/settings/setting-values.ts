@@ -11,6 +11,7 @@ import { SETTING_DEFAULT_RUNTIME_MODE, isRuntimeMode } from '@shared/session-def
 import { AUTO_RESUME_AFTER_LIMIT_SETTING } from '@shared/limit-resume'
 import { HUB_RECONNECT_ON_LAUNCH_SETTING } from '@shared/hub'
 import { LABS_FLAGS } from '@shared/labs'
+import { MACHINE_ALWAYS_ON_OVERRIDE_SETTING, parseAlwaysOnOverride } from '@shared/project-anchor'
 import { BRIDGE_CHATS_AT_ONCE_DEFAULT, BRIDGE_CHATS_AT_ONCE_SETTING } from '@shared/bridge'
 import {
   generateTitlesChoice,
@@ -140,13 +141,20 @@ const BINDINGS: Record<string, Binding> = {
     read: async () => flag((await window.api.settings.get('tour.autoplay')) !== 'false'),
     write: (v) => window.api.settings.set('tour.autoplay', v),
   },
+  [SETTING_ROW.labsMachineAlwaysOn.id]: {
+    read: async () => parseAlwaysOnOverride(await window.api.settings.get(MACHINE_ALWAYS_ON_OVERRIDE_SETTING)),
+    write: (v) => window.api.settings.set(MACHINE_ALWAYS_ON_OVERRIDE_SETTING, parseAlwaysOnOverride(v)),
+  },
   // The stored Labs rows; a missing row is off. The page shows env-forced flags from `settings.labsState()`.
   ...Object.fromEntries(
     LABS_FLAGS.map((f): [string, Binding] => [
       f.setting,
       {
         read: async () => flag((await window.api.settings.get(f.setting)) === 'true'),
-        write: (v) => window.api.settings.set(f.setting, v),
+        write: async (v) => {
+          await window.api.settings.set(f.setting, v)
+          window.dispatchEvent(new CustomEvent('sb:labs-changed', { detail: { id: f.id, on: v === 'true' } }))
+        },
       },
     ]),
   ),

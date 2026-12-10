@@ -12,6 +12,8 @@ import { filterSshHosts } from './ssh-host-filter'
 import { isDuplicateMachine, parsePort, partitionSshHosts } from './add-machine-validation'
 import { createRendererLogger } from '../../logger'
 import type { SshHost, Machine, MachineInput } from '@shared/machines'
+import { parseAlwaysOnOverride, type AlwaysOnOverride } from '@shared/project-anchor'
+import { Combobox } from '../ui/combobox'
 
 const log = createRendererLogger('sidebar:add-machine')
 
@@ -31,6 +33,9 @@ export function AddMachineModal({ onClose, editMachine }: { onClose: () => void;
   // Default to ubuntu: our VMs all run the agent as the ubuntu user (the ssh
   // login user varies per machine). Clear the field to run as the login user.
   const [remoteUser, setRemoteUser] = useState(editing ? (editMachine?.remoteUser ?? '') : 'ubuntu')
+  const [alwaysOnOverride, setAlwaysOnOverride] = useState<AlwaysOnOverride>(
+    parseAlwaysOnOverride(editMachine?.alwaysOnOverride),
+  )
   const [search, setSearch] = useState('')
   // Guards against a double-click firing two CREATE calls before the first
   // one's re-hydrate lands (which would add the same host twice).
@@ -123,6 +128,7 @@ export function AddMachineModal({ onClose, editMachine }: { onClose: () => void;
       sshUser: user.trim() || null,
       sshPort: parsedPort,
       remoteUser: runAs(),
+      alwaysOnOverride,
     }
     if (editing) {
       // An ssh-config alias shadows host/user/port entirely (sshHostArgs
@@ -268,6 +274,19 @@ export function AddMachineModal({ onClose, editMachine }: { onClose: () => void;
             placeholder="e.g. ubuntu - leave blank to use the login user"
             value={remoteUser}
             onChange={(e) => setRemoteUser(e.target.value)}
+          />
+          <div className="machine-modal-label mt-2">Sleep status</div>
+          <Combobox
+            searchable={false}
+            aria-label="Sleep status"
+            value={alwaysOnOverride}
+            onValueChange={(next) => setAlwaysOnOverride(parseAlwaysOnOverride(next))}
+            options={[
+              { value: 'auto', label: 'Auto (reported by machine)' },
+              { value: 'always-on', label: 'Always on (server)' },
+              { value: 'may-sleep', label: 'May sleep (laptop)' },
+            ]}
+            className="w-full"
           />
         </details>
 

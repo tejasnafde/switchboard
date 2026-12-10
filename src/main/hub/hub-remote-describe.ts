@@ -33,6 +33,7 @@ import { listProviderInstances, type ProviderInstanceWire } from '../db/provider
 import { checkRemoteProviderAuth, remoteProviderConfigDir } from '../provider/remote-gate'
 import { createMainLogger } from '../logger'
 import { perfSpan } from '../perf'
+import { readProjectIdentity } from '../projects/project-identity'
 
 const log = createMainLogger('hub:remote-describe')
 const execFileP = promisify(execFile)
@@ -189,14 +190,16 @@ async function git(cwd: string, args: string[]): Promise<string | null> {
 }
 
 async function readProject(path: string): Promise<HubMachineProject> {
-  const [head, remotes] = await Promise.all([
+  const [head, remotes, identity] = await Promise.all([
     git(path, ['symbolic-ref', '--quiet', '--short', 'HEAD']),
     git(path, ['remote', '-v']),
+    readProjectIdentity(path, { useCache: true }),
   ])
   return {
     path,
     branch: head?.trim() || null,
     remoteUrls: remotes ? parseGitRemoteFetchUrls(remotes) : [],
+    identity,
   }
 }
 

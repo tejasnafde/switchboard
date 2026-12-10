@@ -29,6 +29,7 @@ class ConnectionHealthFixturesTest {
                     rttMs = (input.values["rttMs"] as? JsonNumber)?.source?.toDouble(),
                     downForMs = (input.values["downForMs"] as? JsonNumber)?.source?.toLong(),
                     machineName = input.str("machineName")!!,
+                    alwaysOn = (input.values["alwaysOn"] as? JsonBoolean)?.value ?: true,
                 ),
             )
             assertEquals(id, expected.str("level"), actual.level.name.lowercase())

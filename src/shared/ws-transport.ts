@@ -20,6 +20,7 @@
  */
 import { CLIENT_CAPABILITIES } from './client-capabilities'
 import { encodeFrame, decodeFrame, type WsFrame } from './ws-protocol'
+import type { MachineDescriptor } from './project-anchor'
 import type { DeviceIdentity } from './device-identity'
 import type { DeviceScope } from './device-auth'
 import { reconnectDelay } from './backoff'
@@ -164,6 +165,7 @@ export class WsTransport implements Transport {
   /** The server process our sequence belongs to; a change means start over. */
   private epoch: string | null = null
   private capabilities: ReadonlySet<string> | null = null
+  private lastMachineDescriptor: MachineDescriptor | null = null
   /** Live frames that arrived before this connection's replay landed. Held so
    *  the listener never sees a newer event before an older one. */
   private resumeHold: Array<Extract<WsFrame, { k: 'evt' }>> | null = null
@@ -657,6 +659,7 @@ export class WsTransport implements Transport {
 
   private onReady(frame: Extract<WsFrame, { k: 'ready' }>): void {
     this.capabilities = new Set(frame.capabilities ?? [])
+    if (frame.machine) this.lastMachineDescriptor = frame.machine
     this.onBackendReady?.()
     const epochChanged = this.epoch !== null && this.epoch !== frame.epoch
     this.epoch = frame.epoch
@@ -683,6 +686,10 @@ export class WsTransport implements Transport {
 
   supportsCapability(capability: string): boolean | undefined {
     return this.capabilities?.has(capability)
+  }
+
+  machineDescriptor(): MachineDescriptor | null {
+    return this.lastMachineDescriptor
   }
 
   private applyEvent(frame: Extract<WsFrame, { k: 'evt' }>): void {

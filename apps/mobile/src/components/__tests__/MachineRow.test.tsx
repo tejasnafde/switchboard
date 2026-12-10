@@ -64,6 +64,17 @@ describe('MachineRow', () => {
       machineName: 'b',
     })
     expect(row('pinned', {}, 'connected', slow).view.texts()).toContain('Slow')
+    const asleep = connectionHealth({
+      phase: 'offline',
+      reconnecting: false,
+      rttMs: null,
+      downForMs: null,
+      machineName: 'MacBook',
+      alwaysOn: false,
+    })
+    const asleepView = row('pinned', {}, 'disconnected', asleep).view
+    expect(asleepView.texts()).toContain('Asleep')
+    expect(asleepView.iconNames()).toContain('moon-outline')
   })
 
   it('shows a pinned row with the lock, Encrypted, the short fingerprint and the address', () => {
