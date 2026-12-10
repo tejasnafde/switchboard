@@ -1,4 +1,5 @@
 import { perfSpan } from '../perf'
+import { opencodeKeyFromSetting, removeOpencodeKey, writeOpencodeKey } from '../db/opencode-keys'
 import { registerHtmlLiveHandlers } from './html-live'
 import { registerBridgeHandlers } from './bridge'
 import type { BackendHost } from '../backend/host'
@@ -382,13 +383,17 @@ export function registerAppHandlers(host: BackendHost, deps: AppHandlerDependenc
       const written = writeSnoozePresets(parsed, emitPresets)
       if (!written.ok) throw new Error(presetListRefusalText(written.reason, written.index))
     } else {
-      setSetting(key, value)
+      const opencodeKey = opencodeKeyFromSetting(key)
+      if (opencodeKey) writeOpencodeKey(opencodeKey, value)
+      else setSetting(key, value)
     }
     deps.onSettingChanged?.(key)
   })
   host.handle(AppChannels.LABS_STATE, () => labsFlagStates(process.env, getSetting))
   host.handle('settings:remove', (key: string) => {
+    const opencodeKey = opencodeKeyFromSetting(key)
     if (key === SNOOZE_PRESETS_SETTING) clearSnoozePresets(emitPresets)
+    else if (opencodeKey) removeOpencodeKey(opencodeKey)
     else removeSetting(key)
     deps.onSettingChanged?.(key)
   })

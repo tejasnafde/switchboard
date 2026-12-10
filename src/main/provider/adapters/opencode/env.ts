@@ -10,13 +10,13 @@
 import { accessSync, constants } from 'fs'
 import { lookupOnPath } from '../../platform-exec'
 import { createMainLogger as createLogger } from '../../../logger'
-import { getSetting } from '../../../db/database'
+import { readOpencodeKey } from '../../../db/opencode-keys'
 import { _resetShellEnvCacheForTests, peekShellEnv } from '../../../shell-env'
 
 const log = createLogger('provider:opencode:env')
 
 /**
- * API keys persisted in the settings table and injected at spawn time.
+ * API keys persisted in the settings table (sealed, see `db/opencode-keys.ts`) and injected at spawn time.
  * Matches `{env:VAR}` keys users put in their opencode.json. Settings DB
  * wins over shell env so users can override without editing shell profiles.
  */
@@ -84,7 +84,7 @@ export function buildOpencodeEnv(extra?: Record<string, string>): Record<string,
   const injected: string[] = []
   for (const key of OPENCODE_API_KEYS) {
     try {
-      const val = getSetting(`opencode.env.${key}`)
+      const val = readOpencodeKey(key)
       if (val && val.length > 0) {
         merged[key] = val
         injected.push(key)
