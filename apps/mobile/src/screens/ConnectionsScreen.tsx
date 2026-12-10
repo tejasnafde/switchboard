@@ -29,6 +29,7 @@ import { useConnectionsStore, secretsReady, type ConnectionConfig } from '../sto
 import { MachineRow } from '../components/MachineRow'
 import { HomeRecents } from '../components/HomeRecents'
 import { CERTIFICATE_CHANGED_MESSAGE, canPinCertificates } from '../lib/pinned-websocket'
+import { coldMark } from '../lib/perf-marks'
 import { transportRefusal } from '../lib/transport-gate'
 import {
   CONNECTION_SECURITY_COPY,
@@ -90,16 +91,28 @@ export default function ConnectionsScreen() {
   const initials = initialsFromEmail(email)
 
   useEffect(() => {
+    if (configs.length > 0) coldMark('home_painted')
+  }, [configs.length])
+
+  useEffect(() => {
     let cancelled = false
-    // Three things must land before the first dial: the Google token (IAP
-    // configs cannot dial without it), the pairing tokens read back out of the
-    // keystore, and the cached feeds. Dialling early would either present no
-    // token and be rejected with 4001, or finish a fetch and seed a thread only
-    // for the rehydrate to land after and replace it with the stale copy.
-    void Promise.all([warmUpGoogleAuth(), secretsReady, chatCacheReady]).then(() => {
-      if (cancelled) return
+    // Two things must land before the first dial: the pairing tokens read back
+    // out of the keystore, and the cached feeds. Dialling early would either
+    // present no token and be rejected with 4001, or finish a fetch and seed a
+    // thread only for the rehydrate to land after and replace it with the
+    // stale copy. An IAP machine also needs the Google token, which can take a
+    // network refresh, so a direct machine does not wait for it.
+    const local = Promise.all([secretsReady, chatCacheReady])
+    const connectKind = (kind: 'ws' | 'iap'): void => {
       const store = useConnectionsStore.getState()
-      for (const config of store.configs) store.connect(config.id)
+      for (const config of store.configs) if (config.kind === kind) store.connect(config.id)
+    }
+    void local.then(() => {
+      if (!cancelled) connectKind('ws')
+    })
+    void Promise.all([warmUpGoogleAuth(), local]).then(() => {
+      if (cancelled) return
+      connectKind('iap')
       LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut)
       setReady(true)
     })

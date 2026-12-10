@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalContext
+import app.switchboard.mobile.platform.log.PerfMarks
 import app.switchboard.mobile.platform.log.SbLog
 import app.switchboard.mobile.platform.log.ShareLog
 import androidx.compose.ui.platform.LocalUriHandler
@@ -31,6 +32,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -970,6 +972,7 @@ private fun HomeRouteHost(
         }
         snoozeStore.wake(lease.client, row.threadId) { refused -> if (refused != null) snoozeNotice = refused }
     }
+    if (connectionItems.isNotEmpty()) SideEffect { PerfMarks.cold("home_painted") }
     HomeScreen(
         recents = recents,
         machines = ConnectionsPresenter.present(connectionsState, requireEncryption = !BuildConfig.DEBUG),

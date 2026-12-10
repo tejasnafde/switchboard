@@ -64,6 +64,7 @@ private class AuthenticatedFleetCoordinator(
 
     init {
         val reportingDialer = LineDialer { target, callbacks ->
+            if (callbacks is SpareLineCallbacks) return@LineDialer dialer.open(target, spareCallbacks(callbacks))
             val attempt = dialAttempts.incrementAndGet()
             try {
                 dialer.open(target, reportingCallbacks(callbacks, attempt))
@@ -151,6 +152,33 @@ private class AuthenticatedFleetCoordinator(
     override fun destroy() {
         readyCapabilities = null
         coordinator.destroy()
+    }
+
+    /**
+     * The old socket stays the current attempt while a spare races it: its
+     * frames and close still count. Once the coordinator adopts the spare (in
+     * its onOpen), the spare becomes the current attempt.
+     */
+    private fun spareCallbacks(spare: SpareLineCallbacks): LineCallbacks = object : LineCallbacks {
+        @Volatile
+        private var reporting: LineCallbacks? = null
+
+        override fun onOpen(connection: LineConnection) {
+            spare.onOpen(connection)
+            if (spare.adopted) reporting = reportingCallbacks(spare, dialAttempts.incrementAndGet())
+        }
+
+        override fun onText(text: String) {
+            (reporting ?: spare).onText(text)
+        }
+
+        override fun onClosed(cause: DisconnectCause) {
+            (reporting ?: spare).onClosed(cause)
+        }
+
+        override fun onFailure(error: Throwable) {
+            (reporting ?: spare).onFailure(error)
+        }
     }
 
     private fun reportingCallbacks(

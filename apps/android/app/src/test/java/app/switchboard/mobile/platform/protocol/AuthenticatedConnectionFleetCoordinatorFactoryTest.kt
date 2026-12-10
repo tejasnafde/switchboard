@@ -74,6 +74,35 @@ class AuthenticatedConnectionFleetCoordinatorFactoryTest {
     }
 
     @Test
+    fun `a spare racing the old socket leaves the old one current until it is adopted`() {
+        val fixture = Fixture()
+        val coordinator = fixture.create()
+        coordinator.connect(target())
+        val old = fixture.dialer.calls.single()
+        fixture.ready(old)
+        val endpoint = requireNotNull(coordinator.endpoint)
+        val eventsBefore = fixture.events.toList()
+
+        coordinator.resume()
+        val spare = fixture.dialer.calls.last()
+        // The old socket answers first: it still counts, and the spare's loss reports nothing.
+        old.callbacks.onText(WsProtocol.encode(WsFrame.Pong(1)))
+        spare.callbacks.onFailure(IllegalStateException("cancelled"))
+        assertTrue(spare.socket.closed)
+        assertEquals(eventsBefore, fixture.events)
+        assertEquals(endpoint, coordinator.endpoint)
+
+        // Next resume: the spare opens first, is adopted and reports as the current attempt.
+        coordinator.resume()
+        val adopted = fixture.dialer.calls.last()
+        adopted.callbacks.onOpen(adopted.socket)
+        assertTrue(old.socket.closed)
+        fixture.ready(adopted, open = false)
+        assertEquals(ConnectionRuntimeEvent.Ready(FLEET_GENERATION), fixture.events.last())
+        assertNotNull(coordinator.endpoint)
+    }
+
+    @Test
     fun `leased listeners keep receiving events after a redial inside the same lease`() {
         val fixture = Fixture()
         val coordinator = fixture.create()
@@ -237,8 +266,8 @@ class AuthenticatedConnectionFleetCoordinatorFactoryTest {
             },
         ).create("machine", generation, events::add)
 
-        fun ready(call: FakeDialer.Call) {
-            call.callbacks.onOpen(call.socket)
+        fun ready(call: FakeDialer.Call, open: Boolean = true) {
+            if (open) call.callbacks.onOpen(call.socket)
             call.callbacks.onText(
                 WsProtocol.encode(WsFrame.Authed.Success(session = null, scopes = listOf("provider"))),
             )

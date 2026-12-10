@@ -171,6 +171,9 @@ export class WsTransport implements Transport {
   /** The socket already routed through onSocketDead. forceReconnect drives that
    *  path by hand, and the real 'close' event then arrives for the same socket. */
   private deadSocket: TransportSocket | null = null
+  /** A fresh socket dialled beside the probed one on resume: whichever
+   *  answers first wins (see raceFreshSocket). */
+  private spare: TransportSocket | null = null
   /** Defaults true so a caller that never reports keeps always-retry. */
   private online = true
   /** When set, authenticate with an `auth` frame instead of a URL token. */
@@ -182,6 +185,8 @@ export class WsTransport implements Transport {
   onAuthed: ((scopes: string[]) => void) | null = null
   /** Fired on each `ready`, once its capabilities are readable. */
   onBackendReady: (() => void) | null = null
+  /** Fired on every frame received, for timing marks. */
+  onFrame: (() => void) | null = null
   private readonly watchdog: ReturnType<typeof setInterval>
 
   private reconnecting = false
@@ -254,14 +259,15 @@ export class WsTransport implements Transport {
   /**
    * Foreground return. JS timers do not run while the app is suspended, and
    * the OS may have killed the socket meanwhile, so never trust the state as
-   * it was left: a live socket gets a probe, and a transport waiting out a
-   * backoff or parked for an online report that never came dials now. A dial
-   * already in flight is left to finish.
+   * it was left: a live socket gets a probe while a fresh socket dials beside
+   * it, and a transport waiting out a backoff or parked for an online report
+   * that never came dials now. A dial already in flight is left to finish.
    */
   resume(timeoutMs = 3_000): void {
     if (this.closed) return
     if (this.open) {
       this.probe(timeoutMs)
+      this.raceFreshSocket()
       return
     }
     if (!this.reconnecting) return
@@ -296,11 +302,69 @@ export class WsTransport implements Transport {
     this.rawSend(encodeFrame({ k: 'ping', t: Date.now() }))
     setTimeout(() => {
       if (this.closed || !this.open || this.ws !== socket) return
-      if (this.receivedFrames === before) {
-        log.warn('probe went unanswered, reconnecting', this.url)
+      if (this.receivedFrames !== before) return
+      log.warn('probe went unanswered, reconnecting', this.url)
+      if (!this.spare) {
         this.forceReconnect()
+        return
+      }
+      // A fresh socket is already dialing; it takes over when it opens, and
+      // the backoff waits for it to fail (see raceFreshSocket).
+      closeQuietly(socket)
+      this.onSocketDead(socket, null)
+      if (this.reconnectTimer) {
+        clearTimeout(this.reconnectTimer)
+        this.reconnectTimer = null
       }
     }, timeoutMs)
+  }
+
+  /**
+   * A phone's socket can be half-open after a suspension and never answer the
+   * probe. A frame on the old socket first drops the fresh one unused; the
+   * fresh one opening first replaces the old, which saves the probe timeout.
+   * An older backend that never answers a ping always reconnects here.
+   */
+  private raceFreshSocket(): void {
+    if (this.spare) return
+    const old = this.ws
+    const before = this.receivedFrames
+    const spare = this.createSocket(this.url)
+    this.spare = spare
+    spare.addEventListener('open', () => {
+      if (this.spare !== spare) return
+      this.spare = null
+      if (this.closed || this.ws !== old || this.receivedFrames !== before) {
+        closeQuietly(spare)
+        return
+      }
+      log.info('fresh socket answered before the old one, replacing it', this.url)
+      if (this.open) {
+        closeQuietly(old)
+        this.onSocketDead(old, null)
+      }
+      if (this.reconnectTimer) {
+        clearTimeout(this.reconnectTimer)
+        this.reconnectTimer = null
+      }
+      this.reconnectAttempt = 0
+      this.attach(spare, true)
+    })
+    const lost = (): void => {
+      if (this.spare !== spare) return
+      this.spare = null
+      // A probe timeout left the redial to this socket.
+      if (!this.closed && !this.open && this.ws === old) this.scheduleRedial()
+    }
+    spare.addEventListener('close', lost)
+    spare.addEventListener('error', lost)
+  }
+
+  private dropSpare(): void {
+    const spare = this.spare
+    if (!spare) return
+    this.spare = null
+    closeQuietly(spare)
   }
 
   private rawSend(encoded: string): void {
@@ -312,12 +376,16 @@ export class WsTransport implements Transport {
   }
 
   private dial(): void {
-    const sock = this.createSocket(this.url)
+    this.attach(this.createSocket(this.url), false)
+  }
+
+  /** Make `sock` the current socket; `opened` when it is already open. */
+  private attach(sock: TransportSocket, opened: boolean): void {
     this.ws = sock
     this.peerSendsHeartbeat = false
     // Every handler guards on `sock === this.ws` so a superseded socket's late
     // events (a slow close from an abandoned dial) can't corrupt current state.
-    sock.addEventListener('open', () => {
+    const onOpen = (): void => {
       if (sock !== this.ws || this.closed) return
       this.open = true
       this.lastFrameAt = Date.now()
@@ -351,13 +419,17 @@ export class WsTransport implements Transport {
           if (entry) entry.sent = true
         }
       }
-    })
+    }
+    if (opened) onOpen()
+    else sock.addEventListener('open', onOpen)
     sock.addEventListener('message', (ev: MessageEvent) => {
       if (sock !== this.ws) return
       this.lastFrameAt = Date.now()
       const frame = decodeFrame(typeof ev.data === 'string' ? ev.data : String(ev.data))
       if (frame) {
         this.receivedFrames++
+        this.dropSpare()
+        this.onFrame?.()
         this.dispatch(frame)
       }
     })
@@ -471,6 +543,7 @@ export class WsTransport implements Transport {
   private shutdown(): void {
     this.closed = true
     this.open = false
+    this.dropSpare()
     this.resumeHold = null
     clearInterval(this.watchdog)
     if (this.reconnectTimer) {
@@ -649,5 +722,13 @@ export class WsTransport implements Transport {
     } catch (err) {
       log.warn('close() on an already-dead socket', err)
     }
+  }
+}
+
+function closeQuietly(sock: TransportSocket): void {
+  try {
+    sock.close()
+  } catch (err) {
+    log.warn('closing a superseded socket', err)
   }
 }

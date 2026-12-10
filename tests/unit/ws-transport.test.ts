@@ -180,6 +180,7 @@ class FakeSocket {
   static instances: FakeSocket[] = []
   private readonly listeners: Record<string, Array<(ev?: unknown) => void>> = {}
   readonly sent: string[] = []
+  closed = false
   constructor(public url: string) {
     FakeSocket.instances.push(this)
   }
@@ -190,6 +191,7 @@ class FakeSocket {
     this.sent.push(data)
   }
   close(): void {
+    this.closed = true
     this.fire('close')
   }
   fire(ev: string, arg?: unknown): void {
@@ -417,23 +419,104 @@ describe('WsTransport (fake socket)', () => {
       t.close()
     })
 
-    it('probes an open socket and redials at once when the probe goes unanswered', async () => {
+    const ready = (sock: FakeSocket): void =>
+      sock.fire('message', { data: JSON.stringify({ k: 'ready', epoch: 'e', seq: 4, replayed: 0, gap: false }) })
+
+    it('races a fresh socket against the probe and the first to open replaces a silent one', async () => {
       vi.useFakeTimers()
       const { t, sock } = makeOpenTransport()
-      sock.fire('message', { data: JSON.stringify({ k: 'ready', epoch: 'e', seq: 4, replayed: 0, gap: false }) })
+      ready(sock)
 
       t.resume()
       expect(frames(sock).at(-1)).toBe('ping')
-      await vi.advanceTimersByTimeAsync(3_000)
-
+      // The fresh socket dials at once, beside the probe.
       expect(FakeSocket.instances).toHaveLength(2)
-      const next = FakeSocket.instances.at(-1)!
-      next.fire('open')
-      // The re-dial resumes from the last applied sequence and epoch.
-      const hello = next.sent
+      const spare = FakeSocket.instances.at(-1)!
+
+      spare.fire('open')
+
+      expect(sock.closed).toBe(true)
+      expect(t.isConnected()).toBe(true)
+      // It resumes from the last applied sequence and epoch.
+      const hello = spare.sent
         .map((s) => JSON.parse(s) as { k: string; since?: number; epoch?: string })
         .find((f) => f.k === 'hello')
-      expect(hello).toMatchObject({ epoch: 'e' })
+      expect(hello).toMatchObject({ since: 4, epoch: 'e' })
+      // The old socket's late frames are ignored and no backoff dials a third.
+      const events: unknown[] = []
+      t.on('provider:event', (e) => events.push(e))
+      sock.fire('message', { data: JSON.stringify({ k: 'evt', ch: 'provider:event', args: [{}], seq: 5 }) })
+      expect(events).toEqual([])
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(FakeSocket.instances).toHaveLength(2)
+      t.close()
+    })
+
+    it('keeps an answering socket and closes the fresh one unused', async () => {
+      vi.useFakeTimers()
+      const { t, sock } = makeOpenTransport()
+      ready(sock)
+
+      t.resume()
+      const spare = FakeSocket.instances.at(-1)!
+      sock.fire('message', { data: JSON.stringify({ k: 'pong', t: 1 }) })
+
+      expect(spare.closed).toBe(true)
+      // The loser opening late never authenticates or says hello.
+      spare.fire('open')
+      expect(spare.sent).toEqual([])
+      expect(sock.closed).toBe(false)
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(FakeSocket.instances).toHaveLength(2)
+      t.close()
+    })
+
+    it('waits for the fresh socket after an unanswered probe instead of dialing a third', async () => {
+      vi.useFakeTimers()
+      const { t, sock } = makeOpenTransport()
+      ready(sock)
+
+      t.resume()
+      const spare = FakeSocket.instances.at(-1)!
+      await vi.advanceTimersByTimeAsync(3_000)
+      expect(sock.closed).toBe(true)
+      expect(FakeSocket.instances).toHaveLength(2)
+
+      // A slow fresh socket is not raced by the backoff.
+      await vi.advanceTimersByTimeAsync(2_000)
+      expect(FakeSocket.instances).toHaveLength(2)
+      spare.fire('open')
+      expect(frames(spare)).toContain('hello')
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(FakeSocket.instances).toHaveLength(2)
+      t.close()
+    })
+
+    it('redials after a backoff when the fresh socket fails after an unanswered probe', async () => {
+      vi.useFakeTimers()
+      const { t, sock } = makeOpenTransport()
+      ready(sock)
+
+      t.resume()
+      const spare = FakeSocket.instances.at(-1)!
+      await vi.advanceTimersByTimeAsync(3_000)
+      spare.fire('error')
+      await vi.advanceTimersByTimeAsync(5_000)
+
+      expect(FakeSocket.instances).toHaveLength(3)
+      t.close()
+    })
+
+    it('redials at once when both the probe and the fresh socket fail', async () => {
+      vi.useFakeTimers()
+      const { t, sock } = makeOpenTransport()
+      ready(sock)
+
+      t.resume()
+      FakeSocket.instances.at(-1)!.fire('error')
+      await vi.advanceTimersByTimeAsync(3_000)
+
+      expect(FakeSocket.instances).toHaveLength(3)
       t.close()
     })
 

@@ -82,6 +82,15 @@ interface LineCallbacks {
     fun onFailure(error: Throwable)
 }
 
+/**
+ * Callbacks of a socket dialled beside a live one on resume. It serves the
+ * connection only once [adopted]; until then a dialer wrapper must not treat
+ * it as a new attempt.
+ */
+interface SpareLineCallbacks : LineCallbacks {
+    val adopted: Boolean
+}
+
 fun interface LineDialer {
     fun open(target: LineTarget, callbacks: LineCallbacks): LineConnection
 }

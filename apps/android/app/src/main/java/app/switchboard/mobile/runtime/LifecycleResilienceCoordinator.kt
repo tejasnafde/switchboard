@@ -2,6 +2,7 @@ package app.switchboard.mobile.runtime
 
 import app.switchboard.mobile.domain.connection.ConnectionLifecycle
 import app.switchboard.mobile.domain.connection.ForegroundAction
+import app.switchboard.mobile.platform.log.PerfMarks
 import app.switchboard.mobile.platform.log.SbLog
 import java.io.Closeable
 
@@ -51,6 +52,8 @@ class LifecycleResilienceCoordinator(
                 backgroundedAtMs = null
             } to away
         }
+        // A cold start is not a resume: it has no background before it.
+        if (awayMs != null) PerfMarks.foreground()
         SbLog.i(LOG_SCOPE, "foreground after ${awayMs ?: "-"} ms: $action")
         runLogged("renew viewing leases", renewViewingLeases)
         runLogged("wake outbox", wakeOutbox)

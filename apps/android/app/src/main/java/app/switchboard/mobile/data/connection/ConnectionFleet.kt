@@ -39,7 +39,7 @@ interface ConnectionFleetCoordinator {
 
     fun connect(target: WebSocketTarget)
     fun setNetworkAvailable(available: Boolean) = Unit
-    /** Check a ready socket, or dial now if it is waiting to. See AuthenticatedWsCoordinator.resume. */
+    /** Race a ready socket against a fresh dial, or dial now if it is waiting to. See AuthenticatedWsCoordinator.resume. */
     fun resume() = Unit
     fun disconnect()
     fun destroy()
@@ -235,8 +235,15 @@ class ConnectionFleet(
                     }
                 }
                 ForegroundAction.Reconnect -> {
-                    stop(entry)
-                    start(entry, "foreground reconnect")
+                    // A ready socket races a fresh dial (resume), so a socket
+                    // that survived the absence is kept; anything else starts over.
+                    val coordinator = entry.coordinator
+                    if (coordinator != null && endpoint(entry.spec.row.id) != null) {
+                        coordinator.resume()
+                    } else {
+                        stop(entry)
+                        start(entry, "foreground reconnect")
+                    }
                 }
             }
         }

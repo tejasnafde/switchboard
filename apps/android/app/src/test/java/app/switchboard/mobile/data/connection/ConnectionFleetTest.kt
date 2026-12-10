@@ -432,6 +432,20 @@ class ConnectionFleetTest {
         assertTrue(after != null && after != before)
     }
 
+    @Test
+    fun `a long absence resumes a ready connection instead of replacing it`() {
+        val fixture = Fixture(snapshot(ws("a"))).also { it.fleet.startupReady() }
+        val first = fixture.factory.latest("a")
+        first.becomeReady(emptySet())
+        val before = fixture.fleet.endpoint("a")?.scope
+
+        fixture.fleet.onForeground(ForegroundAction.Reconnect)
+
+        assertEquals(1, first.resumes)
+        assertTrue(fixture.factory.latest("a") === first)
+        assertEquals(before, fixture.fleet.endpoint("a")?.scope)
+    }
+
     private class Fixture(
         initial: OfflineSnapshot,
         removeResult: ConnectionRemoveResult = ConnectionRemoveResult.Success,

@@ -60,8 +60,8 @@ test('a short absence resumes the transport so a socket between attempts dials n
   expect(transport.forceReconnect).not.toHaveBeenCalled()
 })
 
-test('a long absence redials outright', async () => {
-  const transport = { resume: jest.fn(), forceReconnect: jest.fn() }
+test('a long absence redials a transport that is not open', async () => {
+  const transport = { resume: jest.fn(), forceReconnect: jest.fn(), isConnected: () => false }
   await connectWith(transport)
   uninstall = installLifecycleReconnect()
 
@@ -69,6 +69,17 @@ test('a long absence redials outright', async () => {
 
   expect(transport.forceReconnect).toHaveBeenCalledTimes(1)
   expect(transport.resume).not.toHaveBeenCalled()
+})
+
+test('a long absence resumes an open socket, which races a fresh dial and keeps a survivor', async () => {
+  const transport = { resume: jest.fn(), forceReconnect: jest.fn(), isConnected: () => true }
+  await connectWith(transport)
+  uninstall = installLifecycleReconnect()
+
+  awayFor(60_000)
+
+  expect(transport.resume).toHaveBeenCalledTimes(1)
+  expect(transport.forceReconnect).not.toHaveBeenCalled()
 })
 
 test('a transport with only a probe, such as an IAP tunnel, is still probed', async () => {
