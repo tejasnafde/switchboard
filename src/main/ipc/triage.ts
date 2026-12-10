@@ -1,8 +1,8 @@
 /**
  * `app:prepare-triage`: writes a triage session folder and returns the prompt
  * the client opens the triage chat with (`main/triage/triage.ts`). Refused
- * while the Labs flag `triage_issue` is off. Registered on the desktop only:
- * phones start triage on a desktop machine.
+ * while the Labs flag `triage_issue` is off. Registered on the desktop and on
+ * the headless server (`machineKind: 'headless'`), so a remote machine can host it.
  */
 import type { BackendHost } from '../backend/host'
 import { AppChannels } from '@shared/ipc-channels'

@@ -23,6 +23,7 @@ import { LaunchConfigsPanel } from './settings/LaunchConfigsPanel'
 import { ArchiveDataPage } from './settings/ArchiveDataPage'
 import { WorktreeProtectionPanel } from './settings/WorktreeProtectionPanel'
 import { SnoozePresetsPanel } from './settings/SnoozePresetsPanel'
+import { MachineScopeChip } from './settings/MachineScopeChip'
 import { StoragePanel } from './settings/StoragePanel'
 import { LabsPage } from './settings/LabsPage'
 import { useSettingValues, type SettingValues } from './settings/setting-values'
@@ -1391,10 +1392,13 @@ export function DiagnosticsSection() {
   const bodyRef = useRef<HTMLDivElement>(null)
   const bodyId = 'sb-diagnostics-body'
 
+  const [machineId, setMachineId] = useState('local')
   useEffect(() => {
     let cancelled = false
+    setSnapshot(null)
+    setError(null)
     window.api.app
-      .getDiagnostics()
+      .getDiagnostics(machineId)
       .then((value) => {
         if (!cancelled) setSnapshot(value)
       })
@@ -1405,7 +1409,7 @@ export function DiagnosticsSection() {
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [machineId])
 
   useEffect(() => {
     let cancelled = false
@@ -1468,7 +1472,7 @@ export function DiagnosticsSection() {
 
   const openLogs = async () => {
     try {
-      const r = await window.api.app.openLogsFolder()
+      const r = await window.api.app.openLogsFolder(machineId)
       if (!r.ok) flash(r.error ?? 'Could not open the logs folder.')
     } catch (err) {
       log.warn('openLogsFolder failed', err)
@@ -1573,6 +1577,7 @@ export function DiagnosticsSection() {
       >
         <div style={{ overflow: 'hidden' }}>
           <div style={{ paddingTop: '10px' }}>
+            <MachineScopeChip value={machineId} onPick={setMachineId} className="mb-2" />
             <DiagnosticsBody
               snapshot={snapshot}
               error={error}

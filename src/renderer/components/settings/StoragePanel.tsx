@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useState } from 'react'
 import type { StorageItemId, StorageUsage } from '@shared/storage-usage'
 import { isClearableStorageId, isRemovableStorageId } from '@shared/storage-usage'
+import { MachineScopeChip } from './MachineScopeChip'
 import { createRendererLogger } from '../../logger'
 import { confirm } from '../ui/confirm'
 import { Button } from '../ui/button'
@@ -29,19 +30,20 @@ export function StoragePanel(): React.ReactElement {
   const [error, setError] = useState<string | null>(null)
   const [note, setNote] = useState<string | null>(null)
   const [busy, setBusy] = useState<StorageItemId | null>(null)
+  const [machineId, setMachineId] = useState('local')
 
   const reload = useCallback(async () => {
     setLoading(true)
     setError(null)
     try {
-      setUsage(await window.api.storage.usage())
+      setUsage(await window.api.storage.usage(machineId))
     } catch (err) {
       log.warn('storage usage failed', err)
       setError(err instanceof Error ? err.message : String(err))
     } finally {
       setLoading(false)
     }
-  }, [])
+  }, [machineId])
 
   useEffect(() => {
     void reload()
@@ -57,9 +59,9 @@ export function StoragePanel(): React.ReactElement {
       try {
         const result =
           row.action === 'clear' && isClearableStorageId(row.id)
-            ? await window.api.storage.clearCache(row.id)
+            ? await window.api.storage.clearCache(row.id, machineId)
             : isRemovableStorageId(row.id)
-              ? await window.api.storage.removeFeature(row.id)
+              ? await window.api.storage.removeFeature(row.id, machineId)
               : { ok: false as const, error: 'Nothing to free here.' }
         if (result.ok) setNote(freedLine(result.freedBytes))
         else setError(result.error)
@@ -71,7 +73,7 @@ export function StoragePanel(): React.ReactElement {
         await reload()
       }
     },
-    [reload],
+    [reload, machineId],
   )
 
   const rows = usage ? storageRowViews(usage) : []
@@ -79,6 +81,7 @@ export function StoragePanel(): React.ReactElement {
   return (
     <div>
       <div className="mb-2 flex items-center gap-3">
+        <MachineScopeChip value={machineId} onPick={setMachineId} />
         <span className="text-[12.5px] text-[var(--text-secondary)]">
           {usage ? storageTotalLabel(usage) : loading ? 'Measuring…' : 'Not measured yet'}
         </span>

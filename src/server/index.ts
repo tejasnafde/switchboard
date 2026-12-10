@@ -39,6 +39,8 @@ import {
   startPullRequestHistoryScan,
 } from '../main/ipc/pull-requests'
 import { registerTerminalHandlers } from '../main/ipc/terminal'
+import { registerHeadlessDiagnosticsHandlers, registerHeadlessStorageHandlers } from '../main/ipc/headless-handlers'
+import { registerTriageHandlers } from '../main/ipc/triage'
 import { ProviderRegistry } from '../main/provider/provider-registry'
 import { disposeUsageProbes } from '../main/provider/usage'
 import { startBridgeHost } from '../main/ide/bridge-host'
@@ -198,6 +200,13 @@ registerKanbanHandlers(host, {
   actOnWorktreeCreation: (request) => worktreeCreationRuntime.actOnWorktreeCreation(request),
 })
 registerWorktreeManagerHandlers(host)
+registerHeadlessStorageHandlers(host)
+registerHeadlessDiagnosticsHandlers(host, {
+  version: __SERVER_VERSION__,
+  machineName: hostname(),
+  liveSessions: () => registry.listSessions().length,
+})
+registerTriageHandlers(host, { env: process.env, machineKind: 'headless' })
 // Notify paired phones about approvals, questions, finished turns and errors.
 attachPushNotifier(registry.bus)
 attachPullRequestAutoLink(registry.bus, host, {

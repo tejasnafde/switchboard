@@ -358,6 +358,8 @@ export interface Bookmark {
   contentExcerpt: string
   messageTimestamp: number
   savedAt: number
+  /** The machine whose database holds it; set by the desktop when it lists, never stored. */
+  machineId?: string
 }
 
 export interface SessionSummary {

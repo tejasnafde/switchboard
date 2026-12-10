@@ -362,10 +362,16 @@ export function App() {
     return () => clearTimeout(t)
   }, [appToast])
 
-  // Load bookmarks on mount
+  // Bookmarks live in each machine's database: list this Mac and every connected remote.
+  const connectedMachineKey = useMachineStore((s) =>
+    Object.keys(s.connections)
+      .filter((id) => s.connections[id] === 'connected')
+      .sort()
+      .join(','),
+  )
   useEffect(() => {
-    void useBookmarkStore.getState().load()
-  }, [])
+    void useBookmarkStore.getState().load(['local', ...connectedMachineKey.split(',').filter(Boolean)])
+  }, [connectedMachineKey])
 
   // A PR an agent opened shows in Reviews without waiting for the next interval.
   useEffect(

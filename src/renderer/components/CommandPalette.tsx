@@ -87,7 +87,7 @@ export function snoozeCommands(shownAt: Date, onClose: () => void): Cmd[] {
       },
     ]
   const needsYou = (session.pendingRequests?.length ?? 0) > 0 || session.status === 'error'
-  const presets: Cmd[] = resolvePresets(shownAt, snoozePresets()).map((option) => ({
+  const presets: Cmd[] = resolvePresets(shownAt, snoozePresets(machineId)).map((option) => ({
     id: `chat.snooze.${option.label}:${option.at}`,
     group: 'Chat',
     label: `Snooze chat: ${option.label}`,

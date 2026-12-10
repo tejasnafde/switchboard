@@ -1,0 +1,67 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "remote-ide-handlers-and-stores",
+  "summary": "First-class remote gap 6: the headless server now answers Settings > Storage, Settings > About > Diagnostics and triage, and a test lists every desktop registrar it skips with the reason; Storage and Diagnostics gain a machine chooser; a remote chat's Snooze menus use that machine's presets and its bookmarks live in that machine's database; the IDE pane says why a remote has no editor instead of waiting forever; Reviews says it reads this Mac's accounts while remotes are connected.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/preload/index.ts",
+        "src/renderer/components/settings/MachineScopeChip.tsx",
+        "src/renderer/components/settings/StoragePanel.tsx",
+        "src/renderer/components/SettingsPage.tsx",
+        "src/renderer/stores/snooze-presets-store.ts",
+        "src/renderer/components/sidebar/SnoozeMenu.tsx",
+        "src/renderer/stores/bookmark-store.ts",
+        "src/renderer/components/chat/MessageBubble.tsx",
+        "src/renderer/components/ide/IdePane.tsx",
+        "src/renderer/components/ide/remote-ide-state.ts",
+        "src/renderer/components/reviews/ReviewsView.tsx"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "Every Expo screen these stores feed is already scoped to one connection: ReviewsScreen takes a connectionId and reads that backend's accounts, Snooze presets are kept per connection (useRecentsStore.setPresets(id, ...)), and the app has no embedded IDE, Storage, Diagnostics or bookmark surface. Its backends answer the new headless handlers, but nothing on the phone calls them."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "The Android Reviews tab sits in the per-connection tab bar (ConnectionTabBar) and reads only that connection's backend, presets come from the connection they are offered for, and the app has no embedded IDE, Storage, Diagnostics or bookmark surface."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/server/index.ts",
+        "src/main/ipc/headless-handlers.ts",
+        "src/main/ipc/storage-handlers.ts",
+        "src/main/ipc/storage.ts",
+        "src/main/ipc/triage.ts",
+        "src/shared/types.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No schema change. Bookmarks keep their table and row shape; a remote chat's new bookmarks are written to its own machine's existing bookmarks table, and Bookmark.machineId is a tag the desktop adds when it lists, never stored. Bookmarks a remote chat saved into this Mac's database before this change stay listed as this Mac's."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "Uses channels that already exist (storage, diagnostics, bookmarks, snooze presets, triage). An older headless server does not answer Storage or Diagnostics, so the chooser shows that call's error for it; an older server without the presets capability gives the default presets. No package identity, signing or update channel change."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/headless-handlers.test.ts: the server's storage and diagnostics handlers answer without Electron, refuse the Electron cache clears with a reason, name where the logs are, and every desktop registrar missing from src/server/index.ts is either registered or listed with its reason.",
+      "tests/unit/snooze-presets-per-machine.test.ts: a remote's presets are read on first use and its broadcast applies to it only.",
+      "tests/unit/bookmark-store-machines.test.ts: bookmarks list from every connected machine tagged with it, save and remove on the chat's machine, and a machine that fails keeps what it had.",
+      "tests/unit/remote-ide-state.test.ts, machine-scope.test.ts and review-states-machine-note.test.ts cover the pure rules behind the new messages and the chooser.",
+      "npm run typecheck and the full vitest suite (383 files) pass."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "The headless server build was not run on a VM: the handlers were tested in process with a fake host.",
+      "v1 does not proxy code-server over the WebSocket backend, so a paired laptop without an SSH tunnel gets the explanation, not an editor.",
+      "Reviews does not merge pull requests across machines' accounts in v1; it says which accounts it reads.",
+      "None of the new UI was looked at in a running app."
+    ]
+  }
+}

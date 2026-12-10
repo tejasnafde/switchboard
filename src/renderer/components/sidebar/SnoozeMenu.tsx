@@ -33,6 +33,7 @@ export function SnoozeMenu({
   onPick,
   onPicked,
   onTriggerGone,
+  machineId = 'local',
   now = () => new Date(),
 }: {
   /** The trigger's accessible name. */
@@ -46,6 +47,8 @@ export function SnoozeMenu({
   onPicked?: () => void
   /** Where Cancel in the custom dialog puts focus when the trigger is no longer shown. */
   onTriggerGone?: () => void
+  /** The chat's machine, whose presets the menu offers. */
+  machineId?: string
   now?: () => Date
 }) {
   const [open, setOpen] = useState(false)
@@ -62,7 +65,7 @@ export function SnoozeMenu({
       // The menu keeps these instants until it closes: a clock-time item sends what it showed.
       const at = now()
       setShownAt(at)
-      setOptions(resolvePresets(at, snoozePresets()))
+      setOptions(resolvePresets(at, snoozePresets(machineId)))
       setPr(null)
       picked.current = false
       const open = ++opens.current
