@@ -11,12 +11,13 @@ Prior art: parts of this design (git repository identity, `alwaysOn`, multi-rout
 - Keep Expo iOS and native Android phones working live alongside desktops and servers.
 - Prepare for a future Cloud Run broker and static web client without proxying chat WebSockets through Cloud Run and without adding third-party vendors.
 
-**Non-goals**
+**Non-goals and later**
 - Continuous multi-master transcript sync or CRDT merging across laptops.
 - Silent cross-machine execution or automatic migration of active work.
 - Matching non-git folders automatically by directory name.
 - Remote browser preview tunneling over SOCKS5.
 - Third-party auth, hosted database, or edge-worker vendors.
+- Later: retargeting an unsent draft to another machine (not in v1).
 
 ## Current state
 
@@ -29,20 +30,21 @@ Prior art: parts of this design (git repository identity, `alwaysOn`, multi-rout
 
 ---
 
-## Step 1: Project anchor, folder linking, and sleep status (Size: M)
+## Step 1: Project anchor, folder linking, and sleep status (Size: M, ~5-7 days)
 
 ### User flow
+- Laptop B sees laptop A's projects by attaching to A as a client over the same `WsHost` protocol that phones use, once paired in Step 2. Without Step 2 laptop pairing, Step 1 on desktop groups only machines already connected (today: SSH and IAP remotes), while phones group across their paired backends.
 - The sidebar groups by project instead of by machine. Git clones of the same repository across laptops and servers collapse into one project row. Each chat row shows a small badge for the machine that owns it.
-- Starting a new chat shows a machine picker on the draft. Switching machines retargets the unsent draft.
+- Starting a new chat lets the user pick which connected machine runs it.
 - For a non-git folder (or a git repo the user wants linked across different remotes), the project menu offers "Link folder to project..." to bind two folders to one shared anchor ID, or "Keep separate" to split an auto-grouped repo.
-- Sleeping laptops advertise `alwaysOn: false`. Offline laptops appear dimmed as "Asleep" with cached read-only lists instead of red disconnect errors.
+- A desktop on battery hardware (a laptop) reports `alwaysOn: false`. A headless server or desktop without a battery reports `alwaysOn: true`. Users can override this per machine in Settings. Offline `alwaysOn: false` laptops appear dimmed as "Asleep" with cached read-only lists instead of red disconnect errors.
 
 ### Data model and migrations
 - **Repository identity**: Each backend computes `RepositoryIdentity { canonicalKey, originKey, rootPath, isGit }` from `git remote -v` using `remoteUrlKey` (`src/shared/hub-remote.ts`). It strips credentials, ignores local/file remotes, and records fork origin when present.
 - **SQLite migration** (`src/main/db/projects.ts` + new `project_links` table):
   - `project_links(machine_id TEXT, project_path TEXT, anchor_id TEXT, link_kind TEXT, updated_at INTEGER, PRIMARY KEY (machine_id, project_path))` where `link_kind` is `'manual' | 'separate'`.
   - Optional opt-in `.switchboard-project` file (plain UUID) inside a non-git folder so syncing that folder via cloud drive or USB auto-links it without guessing by basename.
-  - `machine_uptime` settings row (`machine.uptimeSamples`, 14-day hourly ring) computes `alwaysOn` (`false` if online under 22 h on most days after 48 h of history; defaults `true` before 48 h).
+  - Per-machine `alwaysOn` override stored in Settings (`machine.alwaysOnOverride`); default comes from OS battery-hardware detection on desktop and `true` on headless server.
 - **Upgrade compatibility**: Existing `projects` and `conversations` tables keep `project_path` unchanged. `project_links` starts empty and does not affect `resolveRootThreadId`.
 
 ### Wire protocol and capabilities
@@ -52,7 +54,7 @@ Prior art: parts of this design (git repository identity, `alwaysOn`, multi-rout
 - Local client channels: `projects:link-folder`, `projects:unlink-folder`, `projects:set-grouping-override`.
 
 ### Surface impact
-- **Desktop**: Pure grouper in `src/shared/project-anchor.ts`; project-first sidebar view alongside `MachineLayer.tsx` behind the flag; machine badge on chat rows and draft target picker.
+- **Desktop**: Pure grouper in `src/shared/project-anchor.ts`; project-first sidebar view alongside `MachineLayer.tsx` behind the flag; machine badge on chat rows and new-chat target picker.
 - **iOS and Android**: Port `project-anchor.ts` grouping rules with a shared JSON fixture; group Home/Projects by anchor across connected machines; show machine badges; suppress error banners for offline `alwaysOn: false` laptops.
 - **Headless server**: Computes `RepositoryIdentity` per project and publishes `alwaysOn: true` in its descriptor.
 
@@ -78,7 +80,7 @@ Prior art: parts of this design (git repository identity, `alwaysOn`, multi-rout
 
 ---
 
-## Step 2: Multi-route connection manager and sleep recovery (Size: L)
+## Step 2: Multi-route connection manager and sleep recovery (Size: L, ~8-12 days)
 
 ### User flow
 - Users can pair a second laptop using the existing one-time QR or 6-character code flow, or connect a remote VM via SSH/IAP.
@@ -123,13 +125,20 @@ Prior art: parts of this design (git repository identity, `alwaysOn`, multi-rout
 
 ---
 
-## Step 3: Explicit chat move between machines (Size: L)
+## Step 3: Explicit chat move between machines (Size: L, ~10-14 days)
 
 ### User flow
 - From a chat menu, the user picks "Move to machine..." and selects a connected target.
 - **Git project**: If the repo is absent on the target, Switchboard offers to clone it via `project-clone:*` (with opt-in `.env` copy). Unpushed commits, staged/unstaged edits, and untracked files pack into a bundle (50 MB cap) and unpack into a fresh worktree on the target.
 - **Non-git folder**: User picks a linked folder on the target and confirms a conversation-only move (local files remain on the source).
-- Source transitions `pending` -> `departing` -> `departed` (read-only banner linking to target). Target opens with full visible transcript, a bounded context handoff preamble (`src/shared/handoff.ts`, 64 KB cap), and a `movedFrom` stamp.
+- **Agent continuity**: Target starts a fresh provider session seeded with a bounded handoff preamble (`src/shared/handoff.ts`, 64 KB cap) while keeping the full masked visible transcript in SQLite. Native agent transcripts (Claude JSONL, Codex rollouts, OpenCode segments) are not copied in v1 because they embed machine-specific absolute paths, CLI versions, and unredacted secrets. (If native Claude resume is added later, transcripts must be rewritten and filed under the target path's `encodeClaudeProjectPath` from `src/main/projects/session-scanner.ts`, which replaces every non-alphanumeric char with `-`.)
+- **What travels with the chat**:
+  - Per-conversation settings (runtime mode, provider instance, model, reasoning effort): resolved via `resolveRootThreadId`; mode clamps to `min(sourceMode, targetMaxMoveMode)`. If the source provider instance does not exist on the target, Switchboard falls back to the target's default account for that agent and shows it in the move dialog; if that agent has no enabled account on the target, `chat-move:prepare` refuses with a clear error naming the agent.
+  - Linked PRs (`pull_request_links`) and bookmarks (`bookmarks`): travel with the chat, re-keyed to the target conversation ID.
+  - Kanban card links (`kanban_cards`): stay on the source machine; the dialog warns and clears the live link on the target.
+  - Hub children (`hub_children`, `hub_parents`): a parent chat with open children cannot move (refused until stopped or settled); an open child cannot move.
+  - Secrets (`agent_secret_dirs`, `agent_secrets`, `agent_secret_retired` in `src/main/db/agent-secrets.ts`): never travel; live secret files remain on the source and exported text is masked via `src/main/db/secret-mask.ts`.
+- Source transitions `pending` -> `departing` -> `departed` (read-only banner linking to target). Target opens with `movedFrom` stamped.
 
 ### Data model and migrations
 - **SQLite migration** (`src/main/db/conversations.ts`, always via `resolveRootThreadId`):
@@ -168,14 +177,14 @@ Prior art: parts of this design (git repository identity, `alwaysOn`, multi-rout
 
 ---
 
-## Step 4: Remote server packaging and safe updates (Outline, Size: M)
+## Step 4: Remote server packaging and safe updates (Outline, Size: M, ~5-8 days)
 
 - Replace `src/main/machines/provisioner.ts`'s remote `npm install` and Node >= 20 requirement with a self-contained checksummed server tarball (`SHA256SUMS`) staged under a noclobber lock.
 - Add a thin service launcher that snapshots SQLite (`switchboard.db`, `-wal`, `-shm`) before swapping server versions, runs an activation health gate, rolls back on failure, and never downgrades a newer live server.
 - **Draft parity scope**: `desktop`, `sharedBackendApi`, `storageDataMigration`, `updateRelease` (implemented); `reactNativeIos` and `nativeAndroid` (`not_applicable`: wire protocol unchanged).
 - **Open questions**: Which target platforms ship first (Linux x64/arm64 only, or macOS too)? Should GitHub Releases host the checksummed tarballs?
 
-## Step 5: Cloud Run broker and static web client (Outline, Size: L)
+## Step 5: Cloud Run broker and static web client (Outline, Size: L, ~12-18 days)
 
 - Deploy a minimal Cloud Run broker (Google OIDC sign-in + GCP-native state; no extra vendors) that handles device enrollment via existing ECDSA P-256 `bridge.device` keys, machine/route discovery, short-lived key-bound WS tickets, and push fanout.
 - Host a static web client that connects directly over browser-trusted HTTPS/WSS to each reachable laptop or server (for example via Tailscale HTTPS or a user tunnel), keeping chat WebSockets off Cloud Run to avoid 60 min timeouts and cold starts.
@@ -187,11 +196,13 @@ Prior art: parts of this design (git repository identity, `alwaysOn`, multi-rout
 
 ## Rollout plan
 
+**Phasing**: Step 2 laptop-to-laptop pairing and multi-route supervision first (~8-12 days, L), then Step 1 project anchoring and folder linking (~5-7 days, M), then Step 3 explicit chat move (~10-14 days, L).
+
 All three features land behind off-by-default flags in `src/shared/labs.ts` (admin-only `labs.*` settings, env overrides `SB_MULTI_DEVICE_*`):
 
-1. `multi_device_projects` (`project_anchor_v1`): ship Step 1 across desktop, iOS, Android, and server. Dogfood with two laptops and a phone.
-2. `multi_device_routes` (`machine_routes_v1`): ship Step 2 after packaged upgrade verification. Verify LAN/Tailscale failover and laptop sleep recovery.
-3. `multi_device_move` (`chat_move_v1`, needs `multi_device_projects`): ship Step 3 with git and non-git moves. Complete phone move initiation before enabling by default.
+1. `multi_device_routes` (`machine_routes_v1`): ship Step 2 first after packaged upgrade verification so two laptops can pair and recover across LAN, Tailscale, SSH, and sleep.
+2. `multi_device_projects` (`project_anchor_v1`): ship Step 1 across desktop, iOS, Android, and server. Dogfood project-anchored grouping across paired laptops, VMs, and phones.
+3. `multi_device_move` (`chat_move_v1`, needs `multi_device_projects` and `multi_device_routes`): ship Step 3 with git and non-git moves. Complete phone move initiation before enabling by default.
 4. Enable defaults in order only after each feature's `docs/feature-parity/<feature>.json` passes validation and hardware checks.
 
 ## High-risk changes and packaged verification
@@ -212,7 +223,7 @@ Under `AGENTS.md`, the following parts are **high-risk** and require explicit ow
 ## Open questions for the owner
 
 1. **Non-git folder linking**: Should links live only in Switchboard's DB, or should we also support an opt-in `.switchboard-project` UUID file inside non-git folders?
-2. **Sleeping laptop continuation**: Is explicit move before closing the lid (Step 3) enough, or should we plan an optional encrypted read-only transcript cache later?
+2. **Sleeping laptop continuation**: Is explicit move (Step 3) enough, or should we plan an optional encrypted read-only transcript cache later? **Recommended for v1**: explicit move only ("Move to this laptop" pulled from laptop B while laptop A is awake; a pre-sleep reminder banner on A is not reliable because macOS sleep offers no blocking hook).
 3. **Paired laptop scopes**: Should a second paired laptop start with `chat` + `move` + `terminal`, or start with `chat` and grant `terminal` and `move` per device like `pr-write`?
 4. **Phone-initiated moves**: Is staging phone move initiation behind `multi_device_move` acceptable while shipping `departed` display and `movedFrom` deduplication in Step 3?
 5. **Web client TLS (Step 5)**: Is Tailscale HTTPS acceptable for direct browser-to-laptop WSS so Cloud Run stays strictly a broker?
