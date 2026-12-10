@@ -22,7 +22,6 @@
         "src/renderer/components/GoToChatDialog.tsx",
         "src/renderer/components/SearchModal.tsx",
         "src/preload/index.ts",
-        "tests/unit/add-agent-model.test.ts",
         "e2e/visual-regressions.e2e.mjs",
         "e2e/radix-overlays.e2e.mjs"
       ]
@@ -56,17 +55,13 @@
         "src/main/provider/adapters/acp/agent-env.ts",
         "src/main/provider/adapters/acp/launch-config.ts",
         "src/main/provider/adapters/acp/acp-adapter.ts",
-        "tests/unit/acp-command.test.ts",
         "tests/unit/acp-launch-configs.test.ts",
-        "tests/unit/provider-instance-test-probe-home.test.ts",
-        "tests/unit/device-auth.test.ts",
-        "tests/unit/session-defaults-instance-scope.test.ts",
-        "tests/unit/agent-types.test.ts"
+        "tests/unit/device-auth.test.ts"
       ]
     },
     "storageDataMigration": {
       "status": "implemented",
-      "evidence": ["src/main/db/database.ts", "src/main/db/provider-instances.ts", "tests/unit/agent-types.test.ts"]
+      "evidence": ["src/main/db/database.ts", "src/main/db/provider-instances.ts"]
     },
     "updateRelease": {
       "status": "implemented",

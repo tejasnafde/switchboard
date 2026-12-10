@@ -12,8 +12,7 @@
         "src/renderer/components/chat/lexical/PillChipVisual.tsx",
         "src/main/provider/adapters/demo-adapter.ts",
         "e2e/message-overflow.e2e.mjs",
-        "e2e/visual-regressions.e2e.mjs",
-        "tests/unit/visual-regressions-source.test.ts"
+        "e2e/visual-regressions.e2e.mjs"
       ]
     },
     "reactNativeIos": {

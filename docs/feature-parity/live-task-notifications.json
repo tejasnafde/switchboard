@@ -34,8 +34,7 @@
       "evidence": [
         "src/shared/provider-events.ts",
         "src/shared/synthetic-message.ts",
-        "src/main/provider/adapters/claude-adapter.ts",
-        "tests/unit/live-task-notification.test.ts"
+        "src/main/provider/adapters/claude-adapter.ts"
       ]
     },
     "storageDataMigration": {

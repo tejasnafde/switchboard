@@ -15,8 +15,6 @@
         "src/renderer/App.tsx",
         "src/renderer/styles/global.css",
         "src/renderer/styles/tailwind.css",
-        "tests/unit/chat-details-model.test.ts",
-        "tests/unit/global-keybindings.test.ts",
         "tests/unit/raised-surface-contrast.test.ts"
       ]
     },
@@ -61,11 +59,8 @@
         "src/main/git/refs.ts",
         "src/preload/index.ts",
         "tests/unit/git-refs.test.ts",
-        "tests/unit/usage-left.test.ts",
-        "tests/unit/settings-rows.test.ts",
         "src/shared/chat-details.ts",
-        "src/shared/ws-protocol.ts",
-        "tests/unit/details-sheet-capability.test.ts"
+        "src/shared/ws-protocol.ts"
       ]
     },
     "storageDataMigration": {

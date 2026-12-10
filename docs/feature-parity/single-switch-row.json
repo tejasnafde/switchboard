@@ -11,10 +11,7 @@
         "src/renderer/components/chat/MessageBubble.tsx",
         "src/renderer/components/chat/SwitchHint.tsx",
         "src/renderer/components/chat/switch-hint.ts",
-        "src/renderer/components/chat/ChatPanel.tsx",
-        "tests/unit/switch-rows.test.ts",
-        "tests/unit/switch-hint.test.ts",
-        "tests/unit/system-markers.test.ts"
+        "src/renderer/components/chat/ChatPanel.tsx"
       ]
     },
     "reactNativeIos": {
@@ -22,9 +19,7 @@
       "evidence": [
         "apps/mobile/src/lib/thread-history.ts",
         "apps/mobile/src/stores/chat.ts",
-        "apps/mobile/src/screens/ThreadScreen.tsx",
-        "tests/unit/mobile-switch-rows.test.ts",
-        "tests/unit/mobile-thread-history.test.ts"
+        "apps/mobile/src/screens/ThreadScreen.tsx"
       ]
     },
     "nativeAndroid": {

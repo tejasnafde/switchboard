@@ -11,8 +11,6 @@
         "src/renderer/components/settings/accounts-model.ts",
         "src/renderer/components/settings/settings-rows.ts",
         "src/renderer/components/SettingsPage.tsx",
-        "tests/unit/accounts-model.test.ts",
-        "tests/unit/settings-page-render.test.ts",
         "e2e/visual-regressions.e2e.mjs",
         "e2e/radix-overlays.e2e.mjs"
       ]

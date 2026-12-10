@@ -24,8 +24,7 @@
         "src/main/mcp/switchboard-mcp-server.ts",
         "src/shared/agent-pr-reviewers.ts",
         "tests/unit/project-repos.test.ts",
-        "tests/unit/mcp-pr-create-tool.test.ts",
-        "tests/unit/agent-pr-reviewers.test.ts"
+        "tests/unit/mcp-pr-create-tool.test.ts"
       ]
     },
     "storageDataMigration": {

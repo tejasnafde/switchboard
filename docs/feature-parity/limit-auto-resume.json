@@ -10,10 +10,8 @@
       "followUpRelease": "The release that turns limit_auto_resume on by default (LIMIT_AUTO_RESUME_ENABLED true), after the desktop runner, the Expo and the Android Limited rows ship and beta users run it for a week. That release also drops the settingRows() filter on SETTING_ROW.autoResumeAfterLimit and adds chats.autoResumeAfterLimit to FILE_SETTINGS in settings.json sync.",
       "evidence": [
         "src/shared/limit-resume.ts",
-        "tests/unit/limit-resume-rules.test.ts",
         "src/main/provider/adapters/claude-adapter.ts",
         "src/main/provider/adapters/codex-adapter.ts",
-        "tests/unit/limit-classification.test.ts",
         "tests/unit/acp-generic-adapter.test.ts",
         "src/main/provider/limit-resume.ts",
         "src/main/provider/provider-registry.ts",
@@ -26,7 +24,6 @@
         "src/renderer/components/settings/setting-values.ts",
         "src/renderer/components/ui/switch.tsx",
         "src/renderer/components/settings/WorktreeProtectionPanel.tsx",
-        "tests/unit/settings-rows.test.ts",
         "tests/unit/limit-resume-e2e.test.ts"
       ]
     },

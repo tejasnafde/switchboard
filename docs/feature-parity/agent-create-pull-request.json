@@ -18,10 +18,7 @@
         "e2e/snapshots/host-create-pr-dark-darwin.png",
         "e2e/snapshots/host-create-pr-light-darwin.png",
         "e2e/snapshots/host-create-pr-translucent-darwin.png",
-        "tests/unit/agent-pr-create.test.ts",
-        "tests/unit/demo-adapter.test.ts",
-        "tests/unit/visual-regressions-source.test.ts",
-        "tests/unit/review-store-stale-refresh.test.ts"
+        "tests/unit/agent-pr-create.test.ts"
       ]
     },
     "reactNativeIos": {
@@ -55,12 +52,9 @@
         "src/main/pull-requests/history-scan.ts",
         "tests/unit/mcp-pr-create-tool.test.ts",
         "tests/unit/mcp-pr-tools.test.ts",
-        "tests/unit/pull-request-create-hosts.test.ts",
-        "tests/unit/pull-request-links.test.ts",
         "src/shared/bbpr-command.ts",
         "src/main/pull-requests/bbpr-targets.ts",
-        "src/main/db/pull-request-links.ts",
-        "tests/unit/pull-request-history-scan.test.ts"
+        "src/main/db/pull-request-links.ts"
       ]
     },
     "storageDataMigration": {

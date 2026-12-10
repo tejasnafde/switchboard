@@ -8,8 +8,7 @@
       "status": "implemented",
       "evidence": [
         "src/renderer/components/chat/MarkdownWithCopyControls.tsx",
-        "src/renderer/styles/global.css",
-        "tests/unit/markdown-tables.test.ts"
+        "src/renderer/styles/global.css"
       ]
     },
     "reactNativeIos": {

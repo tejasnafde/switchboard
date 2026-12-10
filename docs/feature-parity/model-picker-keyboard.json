@@ -30,7 +30,6 @@
         "src/shared/model-search.ts",
         "src/shared/models.ts",
         "src/shared/initials-ink.ts",
-        "tests/unit/model-search.test.ts",
         "tests/fixtures/model-catalog.json"
       ]
     },

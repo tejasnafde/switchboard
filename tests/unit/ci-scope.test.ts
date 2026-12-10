@@ -30,24 +30,49 @@ describe('ciScope', () => {
 })
 
 describe('testPlatforms', () => {
-  const oses = (event: string, labels: string[] | null) => {
-    const { full, matrix } = testPlatforms({ event, labels })
-    return { full, oses: [...new Set(matrix.include.map((r: { os: string }) => r.os))] }
+  const summary = (event: string, labels: string[] | null, callPlatforms = '') => {
+    const { full, visual, matrix } = testPlatforms({ event, labels, callPlatforms })
+    return { full, visual, oses: [...new Set(matrix.include.map((r: { os: string }) => r.os))] }
   }
   const all = ['ubuntu-latest', 'macos-15', 'windows-latest']
 
-  it('runs only the Linux rows on a pull request without the full-ci label', () => {
-    expect(oses('pull_request', ['bug'])).toEqual({ full: false, oses: ['ubuntu-latest'] })
+  it('runs only the Linux rows and no visual jobs on a pull request without labels', () => {
+    expect(summary('pull_request', ['bug'])).toEqual({ full: false, visual: false, oses: ['ubuntu-latest'] })
     expect(testPlatforms({ event: 'pull_request', labels: [] }).matrix.include).toHaveLength(2)
   })
 
-  it('runs every platform on a pull request with the full-ci label', () => {
-    expect(oses('pull_request', ['full-ci'])).toEqual({ full: true, oses: all })
+  it('runs every test platform (without visual) on a pull request with the full-ci label', () => {
+    expect(summary('pull_request', ['full-ci'])).toEqual({ full: true, visual: false, oses: all })
   })
 
-  it('runs every platform on a push, a workflow_call from release.yml and a dispatch', () => {
-    // A called workflow sees the caller's event: release.yml runs on push and workflow_dispatch.
-    for (const event of ['push', 'workflow_dispatch']) expect(oses(event, null)).toEqual({ full: true, oses: all })
-    expect(testPlatforms({ event: 'push', labels: null }).matrix.include).toHaveLength(6)
+  it('runs visual jobs only on a pull request with the visual label', () => {
+    expect(summary('pull_request', ['visual'])).toEqual({ full: false, visual: true, oses: ['ubuntu-latest'] })
+    expect(summary('pull_request', ['full-ci', 'visual'])).toEqual({ full: true, visual: true, oses: all })
+  })
+
+  it('runs only the Linux rows and no visual jobs on push to main', () => {
+    expect(summary('push', null)).toEqual({ full: false, visual: false, oses: ['ubuntu-latest'] })
+    expect(testPlatforms({ event: 'push', labels: null }).matrix.include).toHaveLength(2)
+  })
+
+  it('runs every platform and visual jobs on a direct CI workflow_dispatch', () => {
+    expect(summary('workflow_dispatch', null)).toEqual({ full: true, visual: true, oses: all })
+    expect(testPlatforms({ event: 'workflow_dispatch', labels: null }).matrix.include).toHaveLength(6)
+  })
+
+  it('runs macOS and Windows without visual on release workflow_call with release-os', () => {
+    expect(summary('workflow_dispatch', null, 'release-os')).toEqual({
+      full: true,
+      visual: false,
+      oses: ['macos-15', 'windows-latest'],
+    })
+    expect(
+      testPlatforms({ event: 'workflow_dispatch', labels: null, callPlatforms: 'release-os' }).matrix.include,
+    ).toHaveLength(4)
+  })
+
+  it('runs all platforms without visual on release workflow_call fallback with all', () => {
+    expect(summary('push', null, 'all')).toEqual({ full: true, visual: false, oses: all })
+    expect(testPlatforms({ event: 'push', labels: null, callPlatforms: 'all' }).matrix.include).toHaveLength(6)
   })
 })

@@ -9,7 +9,6 @@
       "evidence": [
         "src/renderer/components/reviews/LinkedPrControl.tsx",
         "src/renderer/components/reviews/linked-pr-picker.ts",
-        "tests/unit/linked-pr-picker.test.ts",
         "e2e/review-to-chat.e2e.mjs",
         "e2e/visual-regressions.e2e.mjs"
       ]

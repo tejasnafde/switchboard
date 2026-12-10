@@ -8,8 +8,7 @@
       "status": "implemented",
       "evidence": [
         "src/renderer/services/chat-landing.ts",
-        "src/renderer/components/sidebar/recent-sessions.ts",
-        "tests/unit/chat-landing.test.ts"
+        "src/renderer/components/sidebar/recent-sessions.ts"
       ]
     },
     "reactNativeIos": {

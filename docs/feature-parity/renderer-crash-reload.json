@@ -8,8 +8,7 @@
       "status": "implemented",
       "evidence": [
         "src/main/renderer-crash-recovery.ts",
-        "src/main/index.ts",
-        "tests/unit/renderer-crash-recovery.test.ts"
+        "src/main/index.ts"
       ]
     },
     "reactNativeIos": {

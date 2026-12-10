@@ -9,8 +9,7 @@
       "evidence": [
         "src/renderer/components/chat/ChatInput.tsx",
         "src/renderer/components/kanban/KanbanView.tsx",
-        "src/renderer/components/chat/ContextWindowMeter.tsx",
-        "tests/unit/format-cost-context.test.ts"
+        "src/renderer/components/chat/ContextWindowMeter.tsx"
       ]
     },
     "reactNativeIos": {
@@ -34,7 +33,6 @@
         "src/main/provider/adapters/codex-adapter.ts",
         "src/main/provider/adapters/opencode-acp-adapter.ts",
         "src/main/backend/tcp-host.ts",
-        "tests/unit/claude-adapter-infer-tier.test.ts",
         "tests/unit/tcp-host.test.ts"
       ]
     },

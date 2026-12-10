@@ -12,8 +12,6 @@
         "src/renderer/components/chat/MessageBubble.tsx",
         "src/renderer/services/desktop-turn-submission.ts",
         "src/renderer/stores/draft-store.ts",
-        "tests/unit/desktop-pending-turn.test.ts",
-        "tests/unit/draft-store-transaction.test.ts",
         "e2e/dual-chat-workspace.e2e.mjs"
       ]
     },

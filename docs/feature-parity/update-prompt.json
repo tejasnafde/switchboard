@@ -15,7 +15,6 @@
         "src/renderer/components/UpdateToast.tsx",
         "src/renderer/components/update-toast-policy.ts",
         "src/renderer/services/notifications.ts",
-        "tests/unit/updater-schedule.test.ts",
         "tests/unit/update-toast-policy.test.ts"
       ]
     },

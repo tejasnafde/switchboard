@@ -38,8 +38,7 @@
         "src/main/backend/mobile-server.ts",
         "tests/unit/device-identity.test.ts",
         "tests/unit/device-revoke-e2e.test.ts",
-        "tests/fixtures/mobile-native/protocol/ws-frames.json",
-        "tests/unit/ws-transport-device-identity.test.ts"
+        "tests/fixtures/mobile-native/protocol/ws-frames.json"
       ]
     },
     "storageDataMigration": {

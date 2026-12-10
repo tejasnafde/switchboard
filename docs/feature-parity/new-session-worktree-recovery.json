@@ -15,7 +15,6 @@
         "apps/mobile/src/components/WorktreeCreationCard.tsx",
         "apps/mobile/src/screens/NewSessionScreen.tsx",
         "apps/mobile/src/components/__tests__/WorktreeCreationCard.test.tsx",
-        "tests/unit/mobile-new-session-worktree-recovery.test.ts",
         "tests/unit/mobile-new-session-worktree-integration.test.ts"
       ]
     },

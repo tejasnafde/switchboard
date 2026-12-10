@@ -15,7 +15,6 @@
         "src/renderer/styles/tailwind.css",
         "src/preload/index.ts",
         "src/main/index.ts",
-        "tests/unit/device-list.test.ts",
         "tests/unit/destructive-fill-contrast.test.ts",
         "e2e/visual-regressions.e2e.mjs"
       ]
@@ -39,15 +38,12 @@
         "src/shared/ipc-channels.ts",
         "src/main/backend/device-sessions.ts",
         "src/main/backend/mobile-server.ts",
-        "tests/unit/device-rename.test.ts",
-        "tests/unit/mobile-legacy-token-retired.test.ts",
-        "tests/unit/mobile-endpoint-apply.test.ts"
+        "tests/unit/mobile-legacy-token-retired.test.ts"
       ]
     },
     "storageDataMigration": {
       "status": "implemented",
       "evidence": [
-        "tests/unit/device-rename.test.ts",
         "tests/unit/mobile-legacy-token-retired.test.ts"
       ]
     },

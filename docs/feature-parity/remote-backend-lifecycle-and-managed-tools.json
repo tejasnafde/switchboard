@@ -18,11 +18,7 @@
         "src/main/provider/adapters/codex-adapter.ts",
         "tests/unit/remote-bootstrap-cleanup.test.ts",
         "tests/unit/connect-deps.test.ts",
-        "tests/unit/managed-bin-path.test.ts",
-        "tests/unit/managed-tool-plan.test.ts",
-        "tests/unit/remote-model-catalog-refresh.test.ts",
         "tests/unit/provisioner.test.ts",
-        "tests/unit/provision-setup.test.ts",
         "tests/unit/codex-adapter.test.ts",
         "tests/unit/claude-adapter-instance-env.test.ts"
       ]

@@ -9,9 +9,7 @@
       "evidence": [
         "src/main/updater.ts",
         "src/main/updater-schedule.ts",
-        "src/main/index.ts",
-        "tests/unit/updater-schedule.test.ts",
-        "tests/unit/updater-window-lifecycle.test.ts"
+        "src/main/index.ts"
       ]
     },
     "reactNativeIos": {

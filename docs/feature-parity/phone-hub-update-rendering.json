@@ -32,8 +32,7 @@
       "evidence": [
         "src/shared/system-markers.ts",
         "src/shared/hub.ts",
-        "tests/fixtures/system-marker-cases.json",
-        "tests/unit/system-markers.test.ts"
+        "tests/fixtures/system-marker-cases.json"
       ],
       "reason": "Render-time rules only. No wire change: the blocks, the stored row and hub.children-changed are all unchanged, and the clients only read them differently."
     },

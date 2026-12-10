@@ -15,9 +15,6 @@
         "src/main/ipc/settings-file.ts",
         "src/main/launch-config/launch-config-store.ts",
         "src/main/mcp/switchboard-mcp-server.ts",
-        "tests/unit/shutdown-sequence.test.ts",
-        "tests/unit/app-quit-lifecycle-contract.test.ts",
-        "tests/unit/quit-watcher-close.test.ts",
         "src/main/quit-coordinator.ts",
         "tests/unit/quit-coordinator.test.ts"
       ]

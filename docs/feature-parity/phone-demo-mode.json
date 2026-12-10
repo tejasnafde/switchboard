@@ -39,8 +39,7 @@
       "status": "implemented",
       "evidence": [
         "src/shared/phone-demo/phone-demo.ts",
-        "src/shared/phone-demo/fixture/phone-demo.json",
-        "tests/unit/phone-demo.test.ts"
+        "src/shared/phone-demo/fixture/phone-demo.json"
       ]
     },
     "storageDataMigration": {

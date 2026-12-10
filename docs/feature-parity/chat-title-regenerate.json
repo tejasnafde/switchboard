@@ -12,8 +12,7 @@
         "src/main/conversations/chat-titler.ts",
         "src/main/conversations/first-turn.ts",
         "src/preload/index.ts",
-        "src/renderer/components/sidebar/Sidebar.tsx",
-        "tests/unit/chat-titler.test.ts"
+        "src/renderer/components/sidebar/Sidebar.tsx"
       ]
     },
     "reactNativeIos": {
@@ -35,8 +34,7 @@
       "status": "implemented",
       "evidence": [
         "src/shared/chat-titles.ts",
-        "src/shared/ipc-channels.ts",
-        "tests/unit/chat-titles.test.ts"
+        "src/shared/ipc-channels.ts"
       ]
     },
     "storageDataMigration": {

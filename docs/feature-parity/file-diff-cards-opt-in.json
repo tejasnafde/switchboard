@@ -12,7 +12,6 @@
         "src/renderer/components/chat/turn-presentation.ts",
         "src/renderer/components/SettingsPage.tsx",
         "src/renderer/styles/global.css",
-        "tests/unit/layout-store.test.ts",
         "tests/unit/message-list.test.ts"
       ]
     },
@@ -22,8 +21,7 @@
         "apps/mobile/src/lib/file-groups.ts",
         "apps/mobile/src/screens/ThreadScreen.tsx",
         "apps/mobile/src/screens/ThreadFeedItems.tsx",
-        "apps/mobile/src/screens/__tests__/file-group-item.test.tsx",
-        "tests/unit/mobile-file-groups.test.ts"
+        "apps/mobile/src/screens/__tests__/file-group-item.test.tsx"
       ]
     },
     "nativeAndroid": {

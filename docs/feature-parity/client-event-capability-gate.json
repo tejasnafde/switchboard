@@ -12,8 +12,7 @@
         "src/main/hub/hub-change-coalescer.ts",
         "src/main/provider/provider-registry.ts",
         "tests/unit/ws-host-client-capabilities.test.ts",
-        "tests/unit/tcp-host.test.ts",
-        "tests/unit/hub-change-coalescer.test.ts"
+        "tests/unit/tcp-host.test.ts"
       ]
     },
     "reactNativeIos": {
@@ -43,9 +42,7 @@
         "src/main/backend/tcp-host.ts",
         "src/main/hub/hub-change-coalescer.ts",
         "src/main/provider/provider-registry.ts",
-        "tests/unit/client-capabilities.test.ts",
         "tests/unit/ws-host-client-capabilities.test.ts",
-        "tests/unit/hub-change-coalescer.test.ts",
         "tests/unit/provider-registry-hub.test.ts",
         "src/shared/ws-transport.ts",
         "tests/unit/iap-transport-resume.test.ts",

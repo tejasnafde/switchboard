@@ -32,8 +32,7 @@
     "sharedBackendApi": {
       "status": "implemented",
       "evidence": [
-        "src/shared/agent-digest.ts",
-        "tests/unit/agent-digest.test.ts"
+        "src/shared/agent-digest.ts"
       ]
     },
     "storageDataMigration": {

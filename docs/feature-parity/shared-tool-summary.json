@@ -7,9 +7,7 @@
     "desktop": {
       "status": "implemented",
       "evidence": [
-        "src/renderer/components/chat/ToolCallBlock.tsx",
-        "tests/unit/tool-call-presentation.test.ts",
-        "tests/unit/tool-summary-fixtures.test.ts"
+        "src/renderer/components/chat/ToolCallBlock.tsx"
       ]
     },
     "reactNativeIos": {

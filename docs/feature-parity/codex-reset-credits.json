@@ -14,7 +14,6 @@
         "src/main/provider/usage/codex-reset.ts",
         "src/main/provider/usage/index.ts",
         "src/main/ipc/provider-instances.ts",
-        "tests/unit/codex-reset-controls.test.ts",
         "tests/unit/codex-reset-consume.test.ts",
         "e2e/visual-regressions.e2e.mjs"
       ]
@@ -35,7 +34,6 @@
         "src/shared/provider-usage.ts",
         "src/shared/ipc-channels.ts",
         "src/shared/device-auth.ts",
-        "tests/unit/codex-reset.test.ts",
         "tests/unit/codex-usage-parse.test.ts",
         "tests/unit/device-auth.test.ts"
       ],

@@ -22,8 +22,6 @@
         "src/renderer/stores/layout-store.ts",
         "src/renderer/App.tsx",
         "src/renderer/styles/global.css",
-        "tests/unit/chat-landing.test.ts",
-        "tests/unit/chat-workspace.test.ts",
         "e2e/lib/new-chat.mjs",
         "e2e/visual-regressions.e2e.mjs",
         "e2e/snapshots/landing-dark-darwin.png",

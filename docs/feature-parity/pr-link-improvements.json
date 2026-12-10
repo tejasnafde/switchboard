@@ -56,9 +56,6 @@
         "src/main/ipc/pull-requests.ts",
         "tests/fixtures/pr-link-rows.json",
         "tests/unit/mcp-pr-link-tools.test.ts",
-        "tests/unit/pull-request-link-rules.test.ts",
-        "tests/unit/pull-request-link-sync.test.ts",
-        "tests/unit/pull-request-service.test.ts",
         "tests/unit/mcp-agent-registration.test.ts"
       ]
     },

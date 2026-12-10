@@ -10,8 +10,7 @@
         "src/renderer/components/chat/ChatInput.tsx",
         "src/renderer/components/chat/useChatDropZone.ts",
         "src/renderer/components/chat/chat-icons.tsx",
-        "src/renderer/services/attachment-intake.ts",
-        "tests/unit/composer-attach.test.ts"
+        "src/renderer/services/attachment-intake.ts"
       ]
     },
     "reactNativeIos": {

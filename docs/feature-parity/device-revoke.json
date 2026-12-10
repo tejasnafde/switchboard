@@ -31,8 +31,7 @@
       "status": "implemented",
       "evidence": [
         "src/shared/connection-security.ts",
-        "tests/fixtures/connection-security-copy.json",
-        "tests/unit/connection-security.test.ts"
+        "tests/fixtures/connection-security-copy.json"
       ]
     },
     "storageDataMigration": {

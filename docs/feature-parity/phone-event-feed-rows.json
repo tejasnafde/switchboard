@@ -16,8 +16,7 @@
         "apps/mobile/src/screens/EventRowItem.tsx",
         "apps/mobile/src/screens/ThreadScreen.tsx",
         "apps/mobile/src/screens/__tests__/event-row-item.test.tsx",
-        "tests/unit/mobile-chat-store.test.ts",
-        "tests/unit/mobile-event-rows.test.ts"
+        "tests/unit/mobile-chat-store.test.ts"
       ]
     },
     "nativeAndroid": {

@@ -25,10 +25,7 @@
         "apps/mobile/src/screens/__tests__/app-shell-parity.test.tsx",
         "apps/mobile/src/screens/__tests__/demo-mode.test.tsx",
         "apps/mobile/src/stores/__tests__/push-unpair.test.ts",
-        "apps/mobile/src/stores/__tests__/lifecycle-reconnect.test.ts",
-        "tests/unit/mobile-project-list.test.ts",
-        "tests/unit/mobile-deep-link.test.ts",
-        "tests/unit/mobile-completion-notice.test.ts"
+        "apps/mobile/src/stores/__tests__/lifecycle-reconnect.test.ts"
       ]
     },
     "nativeAndroid": {

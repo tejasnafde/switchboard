@@ -25,12 +25,7 @@
         "src/renderer/services/attachment-intake.ts",
         "src/renderer/services/turn-elapsed.ts",
         "src/renderer/services/queued-turn-actions.ts",
-        "tests/unit/paste-collapse.test.ts",
-        "tests/unit/paste-collapse-undo.test.ts",
-        "tests/unit/pill-chip-model.test.ts",
-        "tests/unit/composer-working-state.test.ts",
         "tests/unit/composer-status-band.test.ts",
-        "tests/unit/composer-attach.test.ts",
         "e2e/visual-regressions.e2e.mjs"
       ]
     },

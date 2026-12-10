@@ -24,12 +24,8 @@
         "src/renderer/components/SettingsPage.tsx",
         "src/renderer/styles/tailwind.css",
         "src/renderer/styles/global.css",
-        "tests/unit/provider-picker-models.test.ts",
         "src/renderer/components/ui/focus-return.ts",
         "src/renderer/components/ui/confirm.tsx",
-        "tests/unit/focus-return.test.ts",
-        "tests/unit/tailwind-sources.test.ts",
-        "tests/unit/workspace-organizer-source.test.ts",
         "e2e/radix-overlays.e2e.mjs",
         "e2e/dual-chat-workspace.e2e.mjs",
         "e2e/snapshots"

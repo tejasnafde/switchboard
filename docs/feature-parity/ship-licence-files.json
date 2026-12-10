@@ -27,8 +27,7 @@
     "updateRelease": {
       "status": "implemented",
       "evidence": [
-        "electron-builder.yml",
-        "tests/unit/licence-files-packaged.test.ts"
+        "electron-builder.yml"
       ]
     }
   },

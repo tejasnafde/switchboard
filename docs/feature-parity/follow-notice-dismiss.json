@@ -29,8 +29,7 @@
         "src/shared/ipc-channels.ts",
         "src/main/ipc/app.ts",
         "src/main/provider/provider-registry.ts",
-        "src/preload/index.ts",
-        "tests/unit/follow-suggestions.test.ts"
+        "src/preload/index.ts"
       ]
     },
     "storageDataMigration": {

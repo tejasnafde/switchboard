@@ -29,11 +29,8 @@
         "src/main/ipc/pull-requests.ts",
         "src/main/pull-requests/history-scan.ts",
         "src/server/index.ts",
-        "tests/unit/pull-request-history-scan.test.ts",
         "src/shared/bbpr-command.ts",
-        "src/main/pull-requests/history-source.ts",
-        "tests/unit/bbpr-command.test.ts",
-        "tests/unit/pull-request-history-source.test.ts"
+        "src/main/pull-requests/history-source.ts"
       ]
     },
     "storageDataMigration": {

@@ -28,9 +28,7 @@
       "evidence": [
         "src/shared/chart-colors.ts",
         "src/shared/html-live.ts",
-        "src/shared/chat-visuals.ts",
-        "tests/fixtures/visual-reply-cases.json",
-        "tests/unit/visual-reply-cases.test.ts"
+        "src/shared/chat-visuals.ts"
       ]
     },
     "storageDataMigration": {

@@ -21,7 +21,6 @@
         "apps/mobile/src/screens/thread-screen.styles.ts",
         "apps/mobile/src/lib/api.ts",
         "apps/mobile/src/screens/__tests__/peer-undelivered-item.test.tsx",
-        "tests/unit/mobile-thread-history.test.ts",
         "tests/unit/mobile-chat-store.test.ts"
       ]
     },
@@ -44,8 +43,7 @@
       "evidence": [
         "src/shared/system-markers.ts",
         "src/shared/rotation-marker.ts",
-        "tests/fixtures/system-marker-cases.json",
-        "tests/unit/system-markers.test.ts"
+        "tests/fixtures/system-marker-cases.json"
       ]
     },
     "storageDataMigration": {

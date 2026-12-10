@@ -1,8 +1,8 @@
 // Decides which CI jobs a pull request needs, from the files it changes.
 //
 // Reads changed paths (one per line) on stdin and prints `code=` and `visual=`
-// lines for $GITHUB_OUTPUT. With `--platforms` it prints `full=` and `matrix=`
-// instead (see testPlatforms below). The rule is a deny-list of files no test or build
+// lines for $GITHUB_OUTPUT. With `--platforms` it prints `full=`, `visual=` and
+// `matrix=` instead (see testPlatforms below). The rule is a deny-list of files no test or build
 // reads: anything not on it runs the whole suite, so a new kind of file costs a
 // CI run rather than slipping past one. Root unit tests read workflow files and
 // Android sources, which is why neither is on the list.
@@ -86,24 +86,37 @@ const TEST_ROWS = [
 ]
 
 export const FULL_CI_LABEL = 'full-ci'
+export const VISUAL_LABEL = 'visual'
 
 /**
- * Which platforms the test job runs on. While the repository is private,
- * macOS minutes count 10x and Windows 2x, so a pull request runs only the
- * Linux rows unless it carries the `full-ci` label. Every other event (a push
- * to main, release.yml's workflow_call, workflow_dispatch) runs all of them.
+ * Which platforms and visual jobs CI runs.
+ *
+ * While the repository is private (macOS 10x, Windows 2x, Linux 1x):
+ * - Pull requests and pushes to main run Linux only unless a PR has `full-ci`.
+ * - Visual regression jobs run only on a direct CI `workflow_dispatch` or a PR
+ *   with the `visual` label (never on push to main or in the release gate).
+ * - `workflow_call` from release.yml passes `callPlatforms`: `release-os` runs
+ *   macOS + Windows (when Linux push CI already ran or is being waited on), and
+ *   `all` runs all three OSes (when no push CI ran on that commit).
  */
-export function testPlatforms({ event, labels }) {
-  const full = event !== 'pull_request' || (labels ?? []).includes(FULL_CI_LABEL)
-  return { full, matrix: { include: full ? TEST_ROWS : TEST_ROWS.filter((r) => r.os === 'ubuntu-latest') } }
+export function testPlatforms({ event, labels, callPlatforms = '' }) {
+  if (callPlatforms) {
+    const rows = callPlatforms === 'release-os' ? TEST_ROWS.filter((r) => r.os !== 'ubuntu-latest') : TEST_ROWS
+    return { full: true, visual: false, matrix: { include: rows } }
+  }
+  const labelList = labels ?? []
+  const full = event === 'workflow_dispatch' || (event === 'pull_request' && labelList.includes(FULL_CI_LABEL))
+  const visual = event === 'workflow_dispatch' || (event === 'pull_request' && labelList.includes(VISUAL_LABEL))
+  return { full, visual, matrix: { include: full ? TEST_ROWS : TEST_ROWS.filter((r) => r.os === 'ubuntu-latest') } }
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1]).href && process.argv[2] === '--platforms') {
-  const { full, matrix } = testPlatforms({
+  const { full, visual, matrix } = testPlatforms({
     event: process.env.CI_EVENT ?? '',
     labels: JSON.parse(process.env.CI_LABELS || 'null'),
+    callPlatforms: process.env.CI_CALL_PLATFORMS ?? '',
   })
-  process.stdout.write(`full=${full}\nmatrix=${JSON.stringify(matrix)}\n`)
+  process.stdout.write(`full=${full}\nvisual=${visual}\nmatrix=${JSON.stringify(matrix)}\n`)
 } else if (import.meta.url === pathToFileURL(process.argv[1]).href) {
   const paths = readFileSync(0, 'utf8')
     .split('\n')

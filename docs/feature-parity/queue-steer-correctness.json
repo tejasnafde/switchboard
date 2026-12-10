@@ -8,8 +8,7 @@
       "status": "implemented",
       "evidence": [
         "src/renderer/components/chat/QueuedTurnBar.tsx",
-        "src/renderer/components/chat/MessageBubble.tsx",
-        "tests/unit/fork-status-gate.test.ts"
+        "src/renderer/components/chat/MessageBubble.tsx"
       ]
     },
     "reactNativeIos": {
@@ -34,12 +33,8 @@
         "src/main/pull-requests/history-scan.ts",
         "tests/unit/codex-adapter.test.ts",
         "tests/unit/claude-adapter-queue.test.ts",
-        "tests/unit/claude-adapter-query-crash.test.ts",
         "tests/unit/opencode-acp-adapter.test.ts",
-        "tests/unit/provider-registry-queued-turns.test.ts",
-        "tests/unit/pr-command-links.test.ts",
-        "tests/unit/pull-request-links.test.ts",
-        "tests/unit/pull-request-history-scan.test.ts"
+        "tests/unit/provider-registry-queued-turns.test.ts"
       ]
     },
     "storageDataMigration": {

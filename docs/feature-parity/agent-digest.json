@@ -15,11 +15,7 @@
         "src/renderer/components/sidebar/RecentSessionsSection.tsx",
         "src/renderer/components/kanban/KanbanView.tsx",
         "src/renderer/styles/global.css",
-        "tests/unit/agent-digest.test.ts",
-        "tests/unit/codex-adapter.test.ts",
-        "tests/unit/sidebar-recents.test.ts",
-        "tests/unit/sidebar-recents-render.test.ts",
-        "tests/unit/session-preview.test.ts"
+        "tests/unit/codex-adapter.test.ts"
       ]
     },
     "reactNativeIos": {
@@ -28,8 +24,7 @@
         "apps/mobile/src/screens/ThreadScreen.tsx",
         "apps/mobile/src/screens/ConversationsScreen.tsx",
         "apps/mobile/src/lib/thread-preview.ts",
-        "apps/mobile/src/screens/__tests__/feed-items.test.tsx",
-        "tests/unit/mobile-thread-preview.test.ts"
+        "apps/mobile/src/screens/__tests__/feed-items.test.tsx"
       ]
     },
     "nativeAndroid": {
@@ -54,8 +49,6 @@
         "src/main/provider/adapters/claude-adapter.ts",
         "src/main/provider/adapters/codex-adapter.ts",
         "src/main/provider/adapters/opencode-acp-adapter.ts",
-        "tests/unit/agent-digest.test.ts",
-        "tests/unit/turn-preview.test.ts",
         "tests/unit/codex-adapter.test.ts"
       ]
     },

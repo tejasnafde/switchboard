@@ -15,7 +15,6 @@
         "src/main/attachments.ts",
         "src/main/ipc/app-desktop.ts",
         "src/preload/index.ts",
-        "tests/unit/composer-attach.test.ts",
         "tests/unit/main-attachments.test.ts"
       ]
     },

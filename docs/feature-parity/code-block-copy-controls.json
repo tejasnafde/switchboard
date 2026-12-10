@@ -10,8 +10,7 @@
         "src/renderer/components/chat/MarkdownWithCopyControls.tsx",
         "src/renderer/services/message-lifecycle.ts",
         "src/renderer/components/chat/ChatPanel.tsx",
-        "tests/unit/code-block-copy-controls.test.ts",
-        "tests/unit/message-copy-lifecycle.test.ts"
+        "tests/unit/code-block-copy-controls.test.ts"
       ]
     },
     "reactNativeIos": {

@@ -12,8 +12,7 @@
         "src/renderer/components/reviews/review-ui.tsx",
         "src/renderer/stores/review-store.ts",
         "src/preload/index.ts",
-        "e2e/review-hidden-repos.e2e.mjs",
-        "tests/unit/review-states.test.ts"
+        "e2e/review-hidden-repos.e2e.mjs"
       ]
     },
     "reactNativeIos": {
@@ -36,18 +35,13 @@
         "src/main/pull-requests/service.ts",
         "src/main/pull-requests/github.ts",
         "src/main/pull-requests/github-map.ts",
-        "src/main/pull-requests/demo.ts",
-        "tests/unit/pull-request-hidden-repos.test.ts",
-        "tests/unit/pull-requests-github-retry.test.ts",
-        "tests/unit/pull-request-service.test.ts",
-        "tests/unit/pull-requests-hidden-ipc.test.ts"
+        "src/main/pull-requests/demo.ts"
       ]
     },
     "storageDataMigration": {
       "status": "implemented",
       "evidence": [
-        "src/main/db/pull-request-hidden.ts",
-        "tests/unit/pull-requests-hidden-ipc.test.ts"
+        "src/main/db/pull-request-hidden.ts"
       ]
     },
     "updateRelease": {

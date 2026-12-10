@@ -9,8 +9,6 @@
       "evidence": [
         "src/renderer/components/ui/combobox.tsx",
         "src/renderer/components/ui/combobox-options.ts",
-        "tests/unit/combobox-selection.test.ts",
-        "tests/unit/combobox-options.test.ts",
         "src/renderer/components/chat/ChatLanding.tsx"
       ]
     },

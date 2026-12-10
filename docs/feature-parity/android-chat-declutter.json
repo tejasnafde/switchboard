@@ -22,8 +22,6 @@
         "apps/mobile/src/components/SendMicButton.tsx",
         "apps/mobile/src/lib/thread-chrome.ts",
         "apps/mobile/src/lib/held-turns.ts",
-        "tests/unit/mobile-thread-chrome.test.ts",
-        "tests/unit/mobile-held-turns.test.ts",
         "apps/mobile/src/components/__tests__/PrLinks.test.tsx",
         "apps/mobile/src/components/__tests__/QueueSegment.test.tsx",
         "apps/mobile/src/components/__tests__/AgentSettingsSheet.test.tsx",

@@ -42,8 +42,6 @@
         "src/main/provider/usage/antigravity-usage.ts",
         "src/main/provider/usage/index.ts",
         "tests/unit/acp-generic-adapter.test.ts",
-        "tests/unit/antigravity-usage.test.ts",
-        "tests/unit/agent-types.test.ts",
         "src/shared/effort.ts"
       ]
     },

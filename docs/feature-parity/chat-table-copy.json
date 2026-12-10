@@ -13,7 +13,6 @@
         "src/renderer/components/chat/MessageBubble.tsx",
         "src/renderer/styles/global.css",
         "tests/unit/table-copy.test.ts",
-        "tests/unit/markdown-tables.test.ts",
         "e2e/table-copy-controls.e2e.mjs"
       ]
     },

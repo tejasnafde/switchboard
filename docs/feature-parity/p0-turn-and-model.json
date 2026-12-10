@@ -19,9 +19,7 @@
         "src/renderer/stores/live-session-merge.ts",
         "src/renderer/styles/tailwind.css",
         "src/preload/index.ts",
-        "tests/unit/chat-session-settings.test.ts",
         "tests/unit/desktop-image-send-contract.test.ts",
-        "tests/unit/live-session-merge.test.ts",
         "tests/unit/pending-request-recovery-orchestration.test.ts"
       ]
     },
@@ -35,9 +33,7 @@
         "apps/mobile/src/lib/held-turns.ts",
         "apps/mobile/src/lib/pending-request-recovery.ts",
         "apps/mobile/src/screens/__tests__/held-turn-bar.test.tsx",
-        "tests/unit/mobile-chat-store.test.ts",
-        "tests/unit/mobile-held-turns.test.ts",
-        "tests/unit/mobile-pending-request-recovery.test.ts"
+        "tests/unit/mobile-chat-store.test.ts"
       ]
     },
     "nativeAndroid": {
@@ -80,12 +76,9 @@
         "tests/unit/provider-registry-stop-during-start.test.ts",
         "tests/unit/provider-registry-expired-requests.test.ts",
         "tests/unit/provider-registry-held-queue.test.ts",
-        "tests/unit/queued-turn-ledger-hold.test.ts",
-        "tests/unit/queued-turns.test.ts",
         "tests/unit/claude-adapter-queue.test.ts",
         "tests/unit/codex-adapter.test.ts",
         "tests/unit/opencode-acp-adapter.test.ts",
-        "tests/unit/provider-option-memory.test.ts",
         "tests/unit/chat-load-payload-bytes.test.ts"
       ]
     },

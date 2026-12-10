@@ -8,8 +8,7 @@
       "status": "implemented",
       "evidence": [
         "src/renderer/components/chat/ChatInput.tsx",
-        "src/preload/index.ts",
-        "tests/unit/chat-input-provider-skills.test.ts"
+        "src/preload/index.ts"
       ]
     },
     "reactNativeIos": {
@@ -31,8 +30,7 @@
       "evidence": [
         "src/main/provider/adapters/opencode-acp-adapter.ts",
         "src/main/provider/provider-registry.ts",
-        "src/shared/models.ts",
-        "tests/unit/claude-adapter-infer-tier.test.ts"
+        "src/shared/models.ts"
       ]
     },
     "storageDataMigration": {

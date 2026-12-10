@@ -41,7 +41,6 @@
         "src/shared/ipc-channels.ts",
         "tests/unit/history-merge-memo.test.ts",
         "tests/unit/dedupe-messages.test.ts",
-        "tests/unit/enrich-display-body.test.ts",
         "tests/unit/conversation-fork-anchor.test.ts",
         "tests/unit/ws-host-deflate.test.ts"
       ]

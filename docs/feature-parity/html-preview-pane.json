@@ -25,7 +25,6 @@
         "src/renderer/App.tsx",
         "src/main/provider/adapters/demo-adapter.ts",
         "tests/unit/html-preview-sandbox.test.ts",
-        "tests/unit/html-preview-open.test.ts",
         "tests/unit/files-read-html.test.ts",
         "e2e/html-preview.e2e.mjs"
       ]

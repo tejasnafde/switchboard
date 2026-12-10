@@ -17,10 +17,7 @@
         "src/renderer/components/sidebar/Sidebar.tsx",
         "src/renderer/components/CommandPalette.tsx",
         "src/preload/index.ts",
-        "tests/unit/snooze-presets-panel.test.ts",
         "tests/unit/snooze-presets-contrast.test.ts",
-        "tests/unit/sidebar-snooze-rows.test.ts",
-        "tests/unit/command-palette-routing.test.ts",
         "e2e/visual-regressions.e2e.mjs",
         "e2e/snapshots/settings-snooze-presets-dark-darwin.png",
         "e2e/snapshots/settings-snooze-preview-dark-darwin.png"

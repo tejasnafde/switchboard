@@ -14,7 +14,6 @@
         "src/renderer/components/chat/MessageBubble.tsx",
         "src/renderer/styles/global.css",
         "tests/unit/system-marker-contrast.test.ts",
-        "tests/unit/chat-visuals-button-reset.test.ts",
         "e2e/visual-regressions.e2e.mjs"
       ]
     },

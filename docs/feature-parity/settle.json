@@ -20,11 +20,6 @@
         "src/renderer/App.tsx",
         "src/renderer/styles/global.css",
         "src/renderer/styles/tailwind.css",
-        "tests/unit/sidebar-recent-groups.test.ts",
-        "tests/unit/global-keybindings.test.ts",
-        "tests/unit/chat-settle.test.ts",
-        "tests/unit/chat-settle-undo.test.ts",
-        "tests/unit/session-activity.test.ts",
         "tests/unit/raised-surface-contrast.test.ts",
         "tests/unit/light-theme-contrast.test.ts"
       ]
@@ -78,7 +73,6 @@
         "src/main/index.ts",
         "src/server/index.ts",
         "src/preload/index.ts",
-        "tests/unit/chat-settle.test.ts",
         "src/main/pull-requests/settle-on-merge.ts",
         "tests/unit/settle-on-merge-retry.test.ts",
         "src/shared/ws-protocol.ts",

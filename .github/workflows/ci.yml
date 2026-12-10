@@ -5,13 +5,23 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-    # `labeled` so adding the full-ci label starts a run with every platform.
+    # `labeled` so adding `full-ci` or `visual` starts a run with those jobs.
     types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
-  # Called by release.yml so a tag cannot publish a tree this suite has not
-  # passed. Keeping the gate in the pipeline means nobody has to remember
-  # the "make sure main is green first" step from docs/releasing.md.
+  # Called by release.yml so a release cannot publish a tree that has not
+  # passed Windows and macOS tests (and Linux too if no push CI ran on it).
   workflow_call:
+    inputs:
+      ref:
+        description: Commit SHA to test (defaults to the caller ref).
+        type: string
+        required: false
+        default: ''
+      platforms:
+        description: Platform set to run (all, or release-os for macOS and Windows only).
+        type: string
+        required: false
+        default: all
 
 # Cancel superseded runs on the same branch / PR - saves CI minutes when
 # someone pushes a fixup commit before the previous run finishes.
@@ -37,11 +47,13 @@ permissions:
 jobs:
   feature-parity:
     name: Cross-surface feature policy
+    if: ${{ inputs.platforms != 'release-os' }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          ref: ${{ inputs.ref }}
           fetch-depth: 0
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
@@ -62,10 +74,13 @@ jobs:
   # job reports one unexpanded "Test (${{ matrix.os }})" check, so the three
   # required "Test (<os>)" checks would never arrive.
   #
-  # `full` and `matrix` choose the platforms. While the repository is private,
-  # macOS minutes count 10x and Windows 2x, so a pull request runs only the
-  # Linux rows and no visual job unless it has the `full-ci` label. Relax this
-  # when the repository is public again.
+  # `full`, `run_visual` and `matrix` choose the platforms and visual jobs.
+  # While the repository is private, macOS minutes count 10x and Windows 2x, so
+  # pull requests and pushes to main run Linux only unless a PR has `full-ci`.
+  # Windows and macOS tests run for releases (workflow_call from release.yml),
+  # direct CI workflow_dispatch, or PRs with `full-ci`. Visual regression jobs
+  # run only on direct CI workflow_dispatch or PRs with the `visual` label.
+  # Relax this when the repository is public again.
   scope:
     name: Change scope
     runs-on: ubuntu-latest
@@ -74,12 +89,18 @@ jobs:
       code: ${{ steps.scope.outputs.code }}
       visual: ${{ steps.scope.outputs.visual }}
       full: ${{ steps.platforms.outputs.full }}
+      run_visual: ${{ steps.platforms.outputs.visual }}
       matrix: ${{ steps.platforms.outputs.matrix }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
+          ref: ${{ inputs.ref }}
           # A pull request checks out its merge commit: HEAD^1 is the base.
+          # Only scripts/ci-scope.mjs is needed in the working tree; git diff
+          # reads commit trees from .git directly.
           fetch-depth: 2
+          sparse-checkout: /scripts/ci-scope.mjs
+          sparse-checkout-cone-mode: false
 
       # No fallback: an empty matrix fails the test job, and with it the
       # required checks, rather than passing with no runner.
@@ -87,11 +108,17 @@ jobs:
         env:
           CI_EVENT: ${{ github.event_name }}
           CI_LABELS: ${{ toJSON(github.event.pull_request.labels.*.name) }}
+          CI_CALL_PLATFORMS: ${{ inputs.platforms }}
         run: node scripts/ci-scope.mjs --platforms >> "$GITHUB_OUTPUT"
 
       - id: scope
+        env:
+          CI_CALL_PLATFORMS: ${{ inputs.platforms }}
+          PUSH_BEFORE: ${{ github.event.before }}
         run: |
-          if [ "${{ github.event_name }}" = pull_request ]; then
+          if [ -n "$CI_CALL_PLATFORMS" ]; then
+            printf 'code=true\nvisual=true\n' >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event_name }}" = pull_request ]; then
             changed=$(git diff --name-only HEAD^1 HEAD)
             # A change to the scope rule or this workflow never decides its own
             # scope: a broken script could otherwise skip the tests that catch it.
@@ -102,6 +129,18 @@ jobs:
               # required check counts as passed.
               printf '%s\n' "$changed" | node scripts/ci-scope.mjs >> "$GITHUB_OUTPUT" \
                 || printf 'code=true\nvisual=true\n' >> "$GITHUB_OUTPUT"
+            fi
+          elif [ "${{ github.event_name }}" = push ]; then
+            if [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then
+              changed=$(git diff --name-only "$PUSH_BEFORE" HEAD)
+              if printf '%s\n' "$changed" | grep -qxE 'scripts/ci-scope\.mjs|\.github/workflows/ci\.yml'; then
+                printf 'code=true\nvisual=true\n' >> "$GITHUB_OUTPUT"
+              else
+                printf '%s\n' "$changed" | node scripts/ci-scope.mjs >> "$GITHUB_OUTPUT" \
+                  || printf 'code=true\nvisual=true\n' >> "$GITHUB_OUTPUT"
+              fi
+            else
+              printf 'code=true\nvisual=true\n' >> "$GITHUB_OUTPUT"
             fi
           else
             printf 'code=true\nvisual=true\n' >> "$GITHUB_OUTPUT"
@@ -136,6 +175,8 @@ jobs:
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         if: needs.scope.outputs.code != 'false'
+        with:
+          ref: ${{ inputs.ref }}
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         id: setup-node
@@ -167,6 +208,25 @@ jobs:
       - name: Install system deps for node-pty (Linux)
         if: needs.scope.outputs.code != 'false' && steps.cache-node-modules.outputs.cache-hit != 'true' && matrix.os == 'ubuntu-latest'
         run: sudo apt-get update && sudo apt-get install -y build-essential python3
+
+      # Cache the Electron binary download by its exact lockfile version so a
+      # node_modules cache miss on an unrelated dependency bump does not
+      # re-download ~100 MB from the GitHub release CDN.
+      - name: Resolve Electron download cache
+        id: electron-cache
+        if: needs.scope.outputs.code != 'false' && steps.cache-node-modules.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "ELECTRON_CACHE=$RUNNER_TEMP/download-cache/electron" >> "$GITHUB_ENV"
+          echo "version=$(node -p "require('./package-lock.json').packages['node_modules/electron'].version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Electron download
+        if: needs.scope.outputs.code != 'false' && steps.cache-node-modules.outputs.cache-hit != 'true'
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/download-cache/electron
+          key: electron-download-${{ runner.os }}-${{ runner.arch }}-${{ steps.electron-cache.outputs.version }}
 
       # Retry on transient flakes - the Electron CDN and the per-platform
       # Claude SDK tarball occasionally 502 on the windows-latest runner.
@@ -276,13 +336,14 @@ jobs:
   #
   # `needs.test.result` is the whole matrix, so one failed shard fails all
   # three names. That is on purpose: it cannot report green for an OS whose
-  # shard failed, and the failed shard itself says which one it was. On a pull
-  # request without full-ci the macOS and Windows names have no shards and
-  # pass with the Linux result; these jobs themselves always run on ubuntu.
+  # shard failed, and the failed shard itself says which one it was. On pull
+  # requests (without full-ci) and pushes to main, the macOS and Windows names
+  # have no shards and pass with the Linux result; these jobs themselves always
+  # run on ubuntu. Skipped on release-os workflow_call (not branch-protected).
   test-required:
     name: Test (${{ matrix.os }})
     needs: [scope, test]
-    if: ${{ !cancelled() }}
+    if: ${{ !cancelled() && inputs.platforms != 'release-os' }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     strategy:
@@ -297,7 +358,7 @@ jobs:
         run: |
           set -euo pipefail
           if [ "$FULL" != true ] && [ "$OS" != ubuntu-latest ]; then
-            echo "$OS: not run on this pull request (add the full-ci label to run it)"
+            echo "$OS: not run for this event (runs on releases, workflow_dispatch, or PRs with the full-ci label)"
           fi
           # A skipped matrix (scope said this change needs no code job) counts
           # as passed, exactly as the single job it replaced did.
@@ -318,12 +379,13 @@ jobs:
   # One job per theme. The phase relaunches the app several times for each of
   # them and shares nothing between them, so one job took 6 min 49 s where
   # three take about a third of that. Not a required check, so the three names
-  # can change without touching branch protection. Skipped on a pull request
-  # without the full-ci label (see the scope job).
+  # can change without touching branch protection. Runs only on a direct CI
+  # workflow_dispatch or on a pull request with the `visual` label (never on
+  # push to main or in the release gate).
   visual:
     name: Visual regressions (${{ matrix.theme }})
     needs: scope
-    if: ${{ !cancelled() && needs.scope.outputs.visual != 'false' && needs.scope.outputs.full == 'true' }}
+    if: ${{ !cancelled() && needs.scope.outputs.run_visual == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -333,6 +395,8 @@ jobs:
 
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.ref }}
 
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         id: setup-node
@@ -348,6 +412,22 @@ jobs:
         with:
           path: node_modules
           key: node-modules-visual-${{ runner.os }}-${{ runner.arch }}-${{ steps.setup-node.outputs.node-version }}-${{ hashFiles('package-lock.json', 'patches/**', 'scripts/install-hooks.mjs', 'scripts/install-native.mjs', '.npmrc') }}
+
+      - name: Resolve Electron download cache
+        id: electron-cache
+        if: steps.cache-node-modules.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          echo "ELECTRON_CACHE=$RUNNER_TEMP/download-cache/electron" >> "$GITHUB_ENV"
+          echo "version=$(node -p "require('./package-lock.json').packages['node_modules/electron'].version")" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Electron download
+        if: steps.cache-node-modules.outputs.cache-hit != 'true'
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
+        with:
+          path: ${{ runner.temp }}/download-cache/electron
+          key: electron-download-${{ runner.os }}-${{ runner.arch }}-${{ steps.electron-cache.outputs.version }}
 
       - name: Install dependencies
         if: steps.cache-node-modules.outputs.cache-hit != 'true'

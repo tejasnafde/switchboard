@@ -16,12 +16,7 @@
         "src/renderer/App.tsx",
         "src/renderer/components/terminal/TerminalWindow.tsx",
         "src/renderer/components/terminal/TerminalStrip.tsx",
-        "src/renderer/components/kanban/KanbanView.tsx",
-        "tests/unit/render-counter.test.ts",
-        "tests/unit/chat-render-isolation.test.ts",
-        "tests/unit/agent-store-noop-writes.test.ts",
-        "tests/unit/relative-time-label.test.ts",
-        "tests/unit/store-subscription-shape.test.ts"
+        "src/renderer/components/kanban/KanbanView.tsx"
       ]
     },
     "reactNativeIos": {

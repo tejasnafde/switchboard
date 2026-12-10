@@ -7,8 +7,7 @@
     "desktop": {
       "status": "implemented",
       "evidence": [
-        "src/renderer/components/reviews/ReviewsView.tsx",
-        "tests/unit/pull-request-groups.test.ts"
+        "src/renderer/components/reviews/ReviewsView.tsx"
       ]
     },
     "reactNativeIos": {
@@ -31,10 +30,7 @@
         "src/main/pull-requests/bitbucket-map.ts",
         "src/main/pull-requests/service.ts",
         "src/main/pull-requests/demo.ts",
-        "tests/unit/pull-requests-github-retry.test.ts",
-        "tests/unit/pull-requests-github-map.test.ts",
         "tests/unit/pull-requests-bitbucket-map.test.ts",
-        "tests/unit/pull-request-service.test.ts",
         "tests/fixtures/pull-requests/bitbucket-pullrequest-commented.json"
       ]
     },

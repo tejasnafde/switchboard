@@ -11,7 +11,6 @@
         "src/renderer/components/settings/accounts-model.ts",
         "src/renderer/components/SettingsPage.tsx",
         "src/renderer/stores/provider-instance-store.ts",
-        "tests/unit/accounts-model.test.ts",
         "e2e/accounts-no-shift.e2e.mjs",
         "e2e/visual-regressions.e2e.mjs"
       ]

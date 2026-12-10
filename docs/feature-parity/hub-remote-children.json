@@ -25,7 +25,6 @@
         "tests/unit/provider-registry-hub.test.ts",
         "src/main/hub/hub-start.ts",
         "src/renderer/components/hub/HubBatchRows.tsx",
-        "tests/unit/hub-remote-propose.test.ts",
         "src/main/hub/hub-settle.ts",
         "src/main/hub/hub-read.ts",
         "src/main/hub/hub-wakes.ts",
@@ -45,15 +44,12 @@
         "src/renderer/components/hub/SidebarChildState.tsx",
         "src/renderer/components/hub/HubChip.tsx",
         "src/renderer/components/hub/child-dot.ts",
-        "tests/unit/hub-remote-ui-render.test.ts",
-        "tests/unit/hub-client-view.test.ts",
         "e2e/visual-regressions.e2e.mjs",
         "src/main/hub/hub-launch-reconnect.ts",
         "src/main/index.ts",
         "src/renderer/components/SettingsPage.tsx",
         "src/renderer/components/settings/settings-rows.ts",
-        "src/renderer/components/settings/setting-values.ts",
-        "tests/unit/hub-remote-reconnect.test.ts"
+        "src/renderer/components/settings/setting-values.ts"
       ]
     },
     "reactNativeIos": {
@@ -94,9 +90,7 @@
         "src/main/mcp/hub-tools.ts",
         "src/renderer/components/hub/HubChildrenList.tsx",
         "tests/unit/hub-remote-control.test.ts",
-        "tests/unit/hub-rules.test.ts",
-        "src/main/db/machines.ts",
-        "tests/unit/hub-remote-reconnect.test.ts"
+        "src/main/db/machines.ts"
       ]
     },
     "storageDataMigration": {

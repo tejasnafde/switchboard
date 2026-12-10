@@ -15,13 +15,9 @@
         "src/renderer/App.tsx",
         "src/main/index.ts",
         "src/main/ipc/app.ts",
-        "tests/unit/settings-rows.test.ts",
         "e2e/shortcut-rebinding.e2e.mjs",
-        "tests/unit/settings-page-render.test.ts",
         "src/preload/index.ts",
-        "tests/unit/keyboard-overrides.test.ts",
-        "src/main/menu-capture.ts",
-        "tests/unit/menu-capture.test.ts"
+        "src/main/menu-capture.ts"
       ]
     },
     "reactNativeIos": {
@@ -36,7 +32,6 @@
       "status": "implemented",
       "evidence": [
         "src/shared/shortcuts.ts",
-        "tests/unit/shortcuts.test.ts",
         "src/shared/device-auth.ts",
         "tests/unit/device-auth.test.ts"
       ]
@@ -44,9 +39,7 @@
     "storageDataMigration": {
       "status": "implemented",
       "evidence": [
-        "tests/unit/shortcuts.test.ts",
-        "tests/unit/settings-rows.test.ts",
-        "tests/unit/keyboard-overrides.test.ts"
+        "tests/unit/settings-file-sync.test.ts"
       ]
     },
     "updateRelease": {

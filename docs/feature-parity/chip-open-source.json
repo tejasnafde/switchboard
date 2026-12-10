@@ -19,10 +19,6 @@
         "src/renderer/components/chat/MessageList.tsx",
         "src/renderer/stores/draft-store.ts",
         "src/renderer/App.tsx",
-        "tests/unit/pill-message-open.test.ts",
-        "tests/unit/pill-chip-card-hints.test.ts",
-        "tests/unit/context-bridge-quote-source.test.ts",
-        "tests/unit/pill-chip-model.test.ts",
         "e2e/snapshots/composer-chip-card-dark-darwin.png",
         "e2e/snapshots/composer-chip-card-light-darwin.png",
         "e2e/snapshots/composer-chip-card-translucent-darwin.png"
@@ -41,7 +37,6 @@
       "evidence": [
         "src/shared/provider-events.ts",
         "src/main/provider/pill-metadata.ts",
-        "tests/unit/pill-metadata.test.ts",
         "tests/unit/user-turn-submission-contract.test.ts"
       ]
     },

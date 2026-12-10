@@ -21,8 +21,7 @@
     "sharedBackendApi": {
       "status": "implemented",
       "evidence": [
-        "src/shared/turn-delivery.ts",
-        "tests/unit/turn-delivery.test.ts"
+        "src/shared/turn-delivery.ts"
       ]
     },
     "storageDataMigration": {

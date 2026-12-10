@@ -20,8 +20,7 @@
         "src/main/ipc/provider-instances.ts",
         "src/main/ide/binary.ts",
         "src/main/terminal/pty-manager.ts",
-        "src/main/index.ts",
-        "tests/unit/windows-platform.test.ts"
+        "src/main/index.ts"
       ]
     },
     "reactNativeIos": {

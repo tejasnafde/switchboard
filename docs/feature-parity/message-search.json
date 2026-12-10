@@ -17,8 +17,6 @@
         "src/renderer/stores/agent-store.ts",
         "src/renderer/App.tsx",
         "src/renderer/styles/tailwind.css",
-        "tests/unit/chat-find-prefill.test.ts",
-        "tests/unit/message-search-machines.test.ts",
         "tests/unit/search-snippet.test.ts",
         "e2e/radix-overlays.e2e.mjs",
         "e2e/visual-regressions.e2e.mjs",
@@ -36,7 +34,6 @@
         "apps/mobile/src/components/MessageSearchButton.tsx",
         "apps/mobile/App.tsx",
         "apps/mobile/src/screens/ConversationsScreen.tsx",
-        "tests/unit/mobile-message-search.test.ts",
         "apps/mobile/src/screens/__tests__/message-search-screen.test.tsx"
       ]
     },
@@ -55,7 +52,6 @@
         "src/shared/message-search.ts",
         "src/shared/archive-intent.ts",
         "src/main/db/message-search.ts",
-        "tests/unit/message-search-query.test.ts",
         "tests/unit/message-search-contract.test.ts"
       ]
     },

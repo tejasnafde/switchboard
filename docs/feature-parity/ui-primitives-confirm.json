@@ -15,9 +15,7 @@
         "src/renderer/components/chat/ChatInput.tsx",
         "src/renderer/App.tsx",
         "e2e/visual-regressions.e2e.mjs",
-        "e2e/snapshots",
-        "tests/unit/confirm-dialog.test.ts",
-        "tests/unit/visual-regressions-source.test.ts"
+        "e2e/snapshots"
       ]
     },
     "reactNativeIos": {

@@ -29,15 +29,13 @@
     "desktop": {
       "status": "implemented",
       "evidence": [
-        "src/renderer/components/sidebar/Sidebar.tsx",
-        "tests/unit/hub-client-view.test.ts"
+        "src/renderer/components/sidebar/Sidebar.tsx"
       ]
     },
     "sharedBackendApi": {
       "status": "implemented",
       "evidence": [
-        "src/shared/hub.ts",
-        "tests/unit/hub-client-view.test.ts"
+        "src/shared/hub.ts"
       ]
     },
     "storageDataMigration": {

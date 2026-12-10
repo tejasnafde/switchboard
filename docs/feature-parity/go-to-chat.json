@@ -12,7 +12,6 @@
         "src/renderer/App.tsx",
         "src/renderer/services/global-keybindings.ts",
         "src/renderer/styles/tailwind.css",
-        "tests/unit/go-to-chat-items.test.ts",
         "e2e/visual-regressions.e2e.mjs",
         "e2e/snapshots/go-to-chat-dark-darwin.png",
         "e2e/snapshots/go-to-chat-light-darwin.png",
@@ -45,8 +44,7 @@
         "src/shared/chat-search.ts",
         "src/shared/shortcuts.ts",
         "src/main/db/conversations.ts",
-        "tests/fixtures/chat-search-cases.json",
-        "tests/unit/chat-search.test.ts"
+        "tests/fixtures/chat-search-cases.json"
       ]
     },
     "storageDataMigration": {

@@ -17,8 +17,7 @@
     "reactNativeIos": {
       "status": "implemented",
       "evidence": [
-        "apps/mobile/src/lib/thread-history.ts",
-        "tests/unit/mobile-thread-history.test.ts"
+        "apps/mobile/src/lib/thread-history.ts"
       ]
     },
     "nativeAndroid": {

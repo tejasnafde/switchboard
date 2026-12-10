@@ -9,8 +9,7 @@
       "evidence": [
         "src/renderer/stores/queued-switch-store.ts",
         "src/renderer/components/chat/ChatPanel.tsx",
-        "src/renderer/components/chat/SwitchHint.tsx",
-        "tests/unit/queued-switch-store.test.ts"
+        "src/renderer/components/chat/SwitchHint.tsx"
       ]
     },
     "reactNativeIos": {

@@ -16,8 +16,7 @@
         "src/renderer/components/sidebar/MachineLayer.tsx",
         "src/renderer/services/draft-chat.ts",
         "src/renderer/services/desktop-new-chat-creation.ts",
-        "src/renderer/stores/agent-store.ts",
-        "tests/unit/new-chat-draft.test.ts"
+        "src/renderer/stores/agent-store.ts"
       ]
     },
     "reactNativeIos": {
@@ -31,8 +30,7 @@
     "sharedBackendApi": {
       "status": "implemented",
       "evidence": [
-        "src/shared/new-chat-draft.ts",
-        "tests/unit/new-chat-draft.test.ts"
+        "src/shared/new-chat-draft.ts"
       ]
     },
     "storageDataMigration": {

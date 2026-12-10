@@ -32,7 +32,6 @@
         "apps/mobile/src/stores/prefs.ts",
         "apps/mobile/src/lib/held-turns.ts",
         "apps/mobile/src/screens/__tests__/held-turn-bar.test.tsx",
-        "tests/unit/mobile-held-turns.test.ts",
         "tests/unit/mobile-chat-store.test.ts"
       ]
     },
@@ -79,11 +78,7 @@
         "tests/unit/provider-registry-queued-turns.test.ts",
         "tests/unit/claude-adapter-queue.test.ts",
         "tests/unit/codex-adapter.test.ts",
-        "tests/unit/opencode-acp-adapter.test.ts",
-        "tests/unit/demo-adapter-queue.test.ts",
-        "tests/unit/queued-turns.test.ts",
-        "tests/unit/turn-delivery.test.ts",
-        "tests/unit/follow-suggestions.test.ts"
+        "tests/unit/opencode-acp-adapter.test.ts"
       ]
     },
     "storageDataMigration": {

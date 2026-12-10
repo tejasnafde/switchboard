@@ -37,7 +37,6 @@
         "scripts/leak-guard.sh",
         "tests/unit/leak-guard.test.ts",
         "scripts/osv-gate.mjs",
-        "tests/unit/osv-gate.test.ts",
         "docs/security.md"
       ]
     }

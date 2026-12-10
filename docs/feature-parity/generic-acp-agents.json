@@ -12,8 +12,7 @@
         "src/renderer/services/acp-agent-availability.ts",
         "src/renderer/components/chat/ChatPanel.tsx",
         "src/renderer/styles/tailwind.css",
-        "src/preload/index.ts",
-        "tests/unit/acp-agent-availability.test.ts"
+        "src/preload/index.ts"
       ]
     },
     "reactNativeIos": {
@@ -23,8 +22,7 @@
       "evidence": [
         "apps/mobile/src/lib/profiles.ts",
         "apps/mobile/src/components/ProfilePicker.tsx",
-        "apps/mobile/src/components/SlashMenu.tsx",
-        "tests/unit/mobile-profile-picker.test.ts"
+        "apps/mobile/src/components/SlashMenu.tsx"
       ]
     },
     "nativeAndroid": {
@@ -63,18 +61,14 @@
         "src/main/ipc/provider-instances.ts",
         "src/main/conversations/fork-provider-artifacts.ts",
         "tests/unit/acp-generic-adapter.test.ts",
-        "tests/unit/acp-launch-configs.test.ts",
-        "tests/unit/acp-session-config.test.ts",
-        "tests/unit/turn-delivery.test.ts",
-        "tests/unit/agent-types.test.ts"
+        "tests/unit/acp-launch-configs.test.ts"
       ]
     },
     "storageDataMigration": {
       "status": "implemented",
       "evidence": [
         "src/main/db/database.ts",
-        "src/main/conversations/fork-provider-artifacts.ts",
-        "tests/unit/agent-types.test.ts"
+        "src/main/conversations/fork-provider-artifacts.ts"
       ]
     },
     "updateRelease": {

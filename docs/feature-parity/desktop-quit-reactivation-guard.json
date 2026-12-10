@@ -9,7 +9,6 @@
       "evidence": [
         "src/main/index.ts",
         "src/main/quit-coordinator.ts",
-        "tests/unit/app-quit-lifecycle-contract.test.ts",
         "tests/unit/quit-coordinator.test.ts"
       ]
     },

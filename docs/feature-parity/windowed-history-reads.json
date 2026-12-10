@@ -9,9 +9,7 @@
       "evidence": [
         "src/renderer/services/history-window.ts",
         "src/renderer/components/chat/MessageList.tsx",
-        "src/renderer/services/perf-chat-open.ts",
-        "tests/unit/desktop-history-window.test.ts",
-        "tests/unit/perf-chat-open.test.ts"
+        "src/renderer/services/perf-chat-open.ts"
       ]
     },
     "reactNativeIos": {

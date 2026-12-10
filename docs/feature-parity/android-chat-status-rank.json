@@ -14,8 +14,7 @@
         "apps/mobile/src/lib/home-recents.ts",
         "apps/mobile/src/components/HomeRecents.tsx",
         "apps/mobile/src/components/UnreadPill.tsx",
-        "apps/mobile/src/components/__tests__/HomeRecents.test.tsx",
-        "tests/unit/mobile-home-recents.test.ts"
+        "apps/mobile/src/components/__tests__/HomeRecents.test.tsx"
       ]
     },
     "nativeAndroid": {

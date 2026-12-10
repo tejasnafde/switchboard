@@ -10,7 +10,6 @@
         "src/renderer/components/chat/MessageList.tsx",
         "src/renderer/components/chat/ChatPanel.tsx",
         "src/renderer/components/ui/popover.tsx",
-        "tests/unit/popover-focus-guard.test.ts",
         "e2e/snapshots"
       ]
     },

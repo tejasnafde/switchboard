@@ -16,8 +16,6 @@
         "src/renderer/services/pill-chip-open.ts",
         "src/renderer/styles/global.css",
         "src/renderer/styles/tailwind.css",
-        "tests/unit/pill-chip-model.test.ts",
-        "tests/unit/pill-chip-keyboard.test.ts",
         "e2e/visual-regressions.e2e.mjs",
         "e2e/review-to-chat.e2e.mjs",
         "e2e/message-overflow.e2e.mjs",

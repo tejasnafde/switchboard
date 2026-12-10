@@ -12,8 +12,7 @@
         "src/main/provider/usage/index.ts",
         "src/main/provider/adapters/claude-adapter.ts",
         "src/renderer/components/settings/AccountsPanel.tsx",
-        "tests/unit/claude-usage-parse.test.ts",
-        "tests/unit/claude-bin-choice.test.ts"
+        "tests/unit/claude-usage-parse.test.ts"
       ]
     },
     "reactNativeIos": {

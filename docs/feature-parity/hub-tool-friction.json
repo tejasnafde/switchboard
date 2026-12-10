@@ -27,9 +27,6 @@
         "src/main/provider/peer-tools.ts",
         "src/main/provider/provider-registry.ts",
         "tests/unit/hub-start.test.ts",
-        "tests/unit/hub-rules.test.ts",
-        "tests/unit/hub-tool-text.test.ts",
-        "tests/unit/hub-remote-propose.test.ts",
         "tests/unit/hub-remote-start.test.ts",
         "tests/unit/peer-links.test.ts",
         "tests/unit/peer-tools.test.ts"

@@ -23,8 +23,6 @@
         "apps/mobile/src/lib/outbox-model.ts",
         "apps/mobile/src/stores/outbox.ts",
         "apps/mobile/src/screens/ThreadScreen.tsx",
-        "tests/unit/mobile-api-turn-compat.test.ts",
-        "tests/unit/mobile-outbox-delivery.test.ts",
         "tests/unit/mobile-outbox.test.ts"
       ]
     },
@@ -67,7 +65,6 @@
         "src/main/provider/provider-registry.ts",
         "apps/mobile/src/lib/api.ts",
         "src/shared/ws-protocol.ts",
-        "tests/unit/mobile-api-turn-compat.test.ts",
         "tests/unit/provider-switch-ws.test.ts",
         "docs/plans/archive/2026-08-23-atomic-user-turn-submission-design.md"
       ]

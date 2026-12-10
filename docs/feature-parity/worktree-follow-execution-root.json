@@ -18,10 +18,6 @@
         "src/renderer/App.tsx",
         "src/renderer/hooks/useTerminalLifecycle.ts",
         "src/preload/index.ts",
-        "tests/unit/renderer-execution-root.test.ts",
-        "tests/unit/terminal-cwd-execution-root.test.ts",
-        "tests/unit/relocation-outcome.test.ts",
-        "tests/unit/apply-execution-root.test.ts",
         "e2e/drift.e2e.mjs",
         "e2e/execution-root-live.e2e.mjs"
       ]
@@ -32,8 +28,7 @@
       "followUpRelease": "React Native/iOS Follow action after the shared contract lands on main",
       "evidence": [
         "src/shared/execution-root.ts",
-        "src/shared/execution-root-relocation.ts",
-        "tests/unit/execution-root.test.ts"
+        "src/shared/execution-root-relocation.ts"
       ]
     },
     "nativeAndroid": {
@@ -42,8 +37,7 @@
       "followUpRelease": "Native Android Follow action after the shared contract lands on main",
       "evidence": [
         "src/shared/execution-root.ts",
-        "src/shared/execution-root-relocation.ts",
-        "tests/unit/execution-root-relocation-contract.test.ts"
+        "src/shared/execution-root-relocation.ts"
       ]
     },
     "sharedBackendApi": {
@@ -55,8 +49,6 @@
         "src/shared/ipc-channels.ts",
         "src/main/provider/execution-root-coordinator.ts",
         "src/main/provider/provider-registry.ts",
-        "tests/unit/execution-root.test.ts",
-        "tests/unit/execution-root-relocation-contract.test.ts",
         "tests/unit/execution-root-coordinator.test.ts"
       ]
     },

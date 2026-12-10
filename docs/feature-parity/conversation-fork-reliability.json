@@ -11,9 +11,7 @@
         "src/renderer/services/open-conversation-at-anchor.ts",
         "src/renderer/components/chat/MessageBubble.tsx",
         "src/renderer/components/chat/ForkLineageBanner.tsx",
-        "src/renderer/stores/agent-store.ts",
-        "tests/unit/fork-session-worktree-projection.test.ts",
-        "tests/unit/fork-lineage-banner.test.ts"
+        "src/renderer/stores/agent-store.ts"
       ]
     },
     "reactNativeIos": {
@@ -51,7 +49,6 @@
         "tests/unit/conversation-fork-coordinator.test.ts",
         "tests/unit/conversation-fork-provider-artifacts.test.ts",
         "tests/unit/conversation-fork-worktree-port.test.ts",
-        "tests/unit/conversation-fork-ipc.test.ts",
         "tests/unit/routing-table.test.ts"
       ]
     },
@@ -61,7 +58,6 @@
         "src/main/db/conversation-fork.ts",
         "src/main/conversations/fork-message-codec.ts",
         "tests/unit/conversation-fork-store.test.ts",
-        "tests/unit/conversation-fork-message-copy.test.ts",
         "tests/unit/worktree-creation-fork-store.test.ts"
       ]
     },

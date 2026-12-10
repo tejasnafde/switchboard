@@ -11,8 +11,7 @@
         "src/renderer/components/chat/ChatPanel.tsx",
         "src/renderer/components/chat/QueuedTurnBar.tsx",
         "src/renderer/stores/agent-store.ts",
-        "tests/unit/held-sends.test.ts",
-        "tests/unit/held-sends-view.test.ts"
+        "tests/unit/held-sends.test.ts"
       ]
     },
     "reactNativeIos": {

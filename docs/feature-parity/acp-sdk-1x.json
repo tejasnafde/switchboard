@@ -10,8 +10,7 @@
         "src/main/provider/adapters/acp/acp-adapter.ts",
         "src/main/provider/adapters/acp/session-config.ts",
         "src/main/provider/adapters/acp/launch-config.ts",
-        "tests/unit/acp-generic-adapter.test.ts",
-        "tests/unit/acp-session-config.test.ts"
+        "tests/unit/acp-generic-adapter.test.ts"
       ]
     },
     "reactNativeIos": {

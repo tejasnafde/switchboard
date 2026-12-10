@@ -4,7 +4,7 @@
   "feature": "picker-name-first-and-header-status",
   "summary": "Desktop: searchable pickers (the shared Combobox, including the landing screen's project picker) list name matches before path-only matches, keeping the given order within each tier; the chat header drops its 'thinking...' word during a running turn, since the in-chat Working... row shows it.",
   "surfaces": {
-    "desktop": { "status": "implemented", "evidence": ["src/renderer/components/ui/combobox-options.ts", "src/renderer/components/chat/ChatPanel.tsx", "tests/unit/combobox-options.test.ts", "e2e/snapshots/queued-message-dark-darwin.png"] },
+    "desktop": { "status": "implemented", "evidence": ["src/renderer/components/ui/combobox-options.ts", "src/renderer/components/chat/ChatPanel.tsx", "e2e/snapshots/queued-message-dark-darwin.png"] },
     "reactNativeIos": { "status": "not_applicable", "reason": "The phone has no landing-screen project picker and no chat header status word." },
     "nativeAndroid": { "status": "not_applicable", "reason": "The phone has no landing-screen project picker and no chat header status word." },
     "sharedBackendApi": { "status": "not_applicable", "reason": "Renderer-only ranking and display change." },

@@ -18,10 +18,8 @@
         "apps/mobile/src/components/HomeRecents.tsx",
         "apps/mobile/src/screens/ConnectionsScreen.tsx",
         "apps/mobile/src/components/__tests__/HomeRecents.test.tsx",
-        "tests/unit/mobile-home-recents.test.ts",
         "tests/unit/mobile-chat-store.test.ts",
-        "apps/mobile/src/stores/connections.ts",
-        "tests/unit/mobile-recents-store.test.ts"
+        "apps/mobile/src/stores/connections.ts"
       ]
     },
     "nativeAndroid": {

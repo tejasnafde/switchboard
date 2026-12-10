@@ -15,8 +15,7 @@
         "src/renderer/components/sidebar/ProjectFavicon.tsx",
         "src/renderer/components/chat/BranchPicker.tsx",
         "src/renderer/services/project-clone.ts",
-        "src/preload/index.ts",
-        "tests/unit/project-clone-service.test.ts"
+        "src/preload/index.ts"
       ]
     },
     "reactNativeIos": {

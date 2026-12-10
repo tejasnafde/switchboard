@@ -20,8 +20,6 @@
         "src/renderer/components/kanban/card-launch.ts",
         "src/renderer/App.tsx",
         "src/preload/index.ts",
-        "tests/unit/project-settings-consumers.test.ts",
-        "tests/unit/project-settings-cold-cache.test.ts",
         "tests/unit/session-runtime-mode-rule.test.ts",
         "e2e/project-scopes.e2e.mjs"
       ]

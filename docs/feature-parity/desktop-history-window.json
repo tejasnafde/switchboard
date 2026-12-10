@@ -12,8 +12,7 @@
         "src/renderer/components/chat/MessageList.tsx",
         "src/renderer/components/chat/MessageImages.tsx",
         "src/renderer/stores/agent-store.ts",
-        "src/renderer/App.tsx",
-        "tests/unit/desktop-history-window.test.ts"
+        "src/renderer/App.tsx"
       ]
     },
     "reactNativeIos": {

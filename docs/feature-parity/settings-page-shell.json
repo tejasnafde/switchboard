@@ -16,12 +16,9 @@
         "src/renderer/components/onboarding/feature-registry.ts",
         "src/renderer/styles/global.css",
         "src/renderer/styles/tailwind.css",
-        "tests/unit/settings-rows.test.ts",
-        "tests/unit/settings-page-render.test.ts",
         "e2e/radix-overlays.e2e.mjs",
         "e2e/visual-regressions.e2e.mjs",
-        "src/renderer/components/settings/launch-config-save.ts",
-        "tests/unit/launch-config-save.test.ts"
+        "src/renderer/components/settings/launch-config-save.ts"
       ]
     },
     "reactNativeIos": {

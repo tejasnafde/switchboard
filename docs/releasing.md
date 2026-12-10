@@ -271,46 +271,33 @@ A desktop release is a tag on `main`. There is no version-bump pull request:
 before it builds, so the artifacts, the update manifests and `app.getVersion()`
 all carry the tag's version while `main` keeps whatever it had.
 
-**Nobody runs a release.** Every merge releases itself with the next patch
-version. `release.yml` runs on the push to `main`, takes the latest release and
-raises its patch, packages both platforms into a hidden draft while main CI
-runs beside it, and publishes once CI has passed on that commit and both
-platforms' assets verify. The only judgement left is a minor or major version,
-which is a manual dispatch.
-
-It starts on the merge rather than after CI concludes on purpose. Both orders
-publish only with a CI pass on the exact commit (`ci_wait`, then `publish`),
-but this one overlaps packaging with CI instead of queueing behind it, which is
-about seven minutes. The cost is a packaging run whose commit then fails CI:
-nothing publishes and nothing is tagged, but the hidden draft and its assets
-stay for you to delete.
+**Releases run on request.** `release.yml` does not start on pushes to `main`.
+Dispatch it manually (`workflow_dispatch`) when you want to cut a patch, minor
+or major release (or push a `v*` tag for recovery). Leave `version` empty to
+take the next free patch version, or pass an explicit `X.Y.Z`. Because pushes
+to `main` run Linux CI only, the release pipeline requires Linux main CI on the
+exact commit AND runs the Windows and macOS unit tests (`gate`) before creating
+the draft release and packaging both platforms.
 
 What that means day to day:
 
-- A merge that cannot change the packaged app releases nothing. The rule is
-  `desktopAffected` in `scripts/ci-scope.mjs`: documents, `.github/`, `tests/`,
-  `e2e/`, `apps/`, and the tooling under `scripts/` except the one script that
-  builds the server bundle inside the app. A kind of file nobody listed counts
-  as app-affecting, so a new one costs a release rather than slipping past one.
-- Merges coalesce. One release runs at a time (`concurrency: release-desktop`),
-  GitHub holds the next one pending, and cancels whichever run was ALREADY
-  pending. Three merges during one release publish the first and the third.
-  Nothing cancels a release that is packaging.
+- One release runs at a time (`concurrency: release-desktop`,
+  `cancel-in-progress: false`). Nothing cancels a release that is packaging.
 - A tag is never reused. The version steps over any `v<x.y.z>` that already
-  exists, so a release abandoned after its tag does not block the next merge.
-- The release notes are the CHANGELOG entries this release adds. `main` keeps
-  its `## Unreleased` section (branch protection refuses a commit from a
-  workflow), so the notes carry the difference between that section now and as
-  it stood at the previous tag. Write the entry on the feature branch, as
-  before, and it appears in the release the merge cuts.
+  exists, so a release abandoned after its tag does not block the next one.
+- The release notes are the CHANGELOG entries added since the previous tag.
+  `main` keeps its `## Unreleased` section (branch protection refuses a commit
+  from a workflow), so the notes carry the difference between that section now
+  and as it stood at the previous tag. Write the entry on the feature branch,
+  and it appears in the next release.
 
-### A minor or major version, or recovery
+### Cutting a release (or recovery)
 
 Run **Release** in GitHub Actions (`release.yml`), choose the workflow ref
-`main`, enter the version as `X.Y.Z` without `v`, and leave `dry_run` enabled
-first. The dry run packages both platforms with that version, but creates no
-tag, draft release, assets or update feed. An empty version takes the next
-patch, which is what a merge does.
+`main`, enter the version as `X.Y.Z` without `v` (or leave it empty for the
+next patch), and leave `dry_run` enabled first. The dry run runs the release
+gate and packages both platforms with that version, without creating a tag,
+draft release, assets or update feed.
 
 ```sh
 gh workflow run release.yml --ref main -f version=0.10.0 -F dry_run=true
@@ -324,18 +311,11 @@ It never follows a newer merge
 partway through a release. Tag creation is atomic, and all desktop release runs are
 serialized without cancelling an active release. GitHub can replace a pending run when another is queued; check the run conclusion. No version-bump PR is needed.
 
-**Dispatch it as soon as the merge lands.** Main CI does not have to be green
-first; it has to have started. The platform builds then package beside it
-instead of after it, which is about seven minutes of the wall clock (measured
-2026-11-08: merge to published macOS release 17 min 44 s before, with CI and
-packaging back to back). What a user can see is unchanged: the builds upload
-into a hidden draft, and `publish` creates the tag and makes the release
-visible only once main CI has passed on that exact commit. A commit whose CI
-has already failed, or that no CI run ever saw, still fails the dispatch.
-
-If main CI fails on the commit, the run stops at `publish`: no tag and no
-visible release, but the hidden draft and its assets stay. Delete that draft
-before dispatching the same version again.
+You can dispatch right after a merge lands while Linux main CI is still running:
+`ci_wait` watches Linux push CI in parallel with `gate` (Windows and macOS
+tests), and packaging starts only once both pass on that exact commit. A commit
+whose Linux main CI has already failed, or that no CI run ever saw, still fails
+the dispatch.
 
 A branch dry run reports both the workflow revision and the packaged main SHA.
 Repeat it on main after merge before using that SHA for a real release.
@@ -360,12 +340,12 @@ green run means it was checked:
 
 | Job | Enforces |
 |---|---|
-| `ci_status` | For a merge: takes the commit CI passed, the next free patch version, and the CHANGELOG entries since the last tag, and decides whether anything merged can change the app. For a dispatch: resolves and pins main, rejects an existing tag, and requires main push CI to have passed or to be running on that SHA. Tag pushes look up CI on the tagged commit. |
-| `gate` | Calls `ci.yml` only when no run of it ever saw the commit (a tag pushed from a branch). A run that passed, or one still going, is watched instead; a second copy of the suite proves nothing. |
-| `ci_wait` | Watches main CI while the builds package, and fails if it does not pass. Only `publish` needs it, which is what lets packaging start on the merge. A main push run is never cancelled by the next merge (`ci.yml` concurrency), so the record for the released commit survives. |
-| `prepare_release` | Creates one hidden draft for both builds to upload into, pinned to the verified SHA. Dry runs create none. |
+| `ci_status` | For a dispatch: resolves and pins main, picks the next free patch when `version` is empty, rejects an existing tag, collects CHANGELOG entries since the last tag, and requires Linux main push CI to have passed or to be running on that SHA. Tag pushes look up CI on the tagged commit. |
+| `gate` | Calls `ci.yml` on the pinned SHA to run Windows and macOS unit tests (+ build and quit smoke) without visual regressions (`platforms: release-os` when Linux push CI already passed or is being watched by `ci_wait`, or `platforms: all` for a tag pushed on a commit push CI never saw). |
+| `ci_wait` | Watches Linux main push CI in parallel with `gate`, and fails if it does not pass. Both `prepare_release` and `publish` require it (unless Linux push CI was already green or `gate` covered all platforms). A main push run is never cancelled by the next merge (`ci.yml` concurrency), so the record for the released commit survives. |
+| `prepare_release` | After `gate` and Linux CI pass: creates one hidden draft for both builds to upload into, pinned to the verified SHA. Dry runs create none. |
 | `build_mac`, `build_win` | `release-build.yml` once per OS, in parallel. Each sets the chosen dispatch or tag version, runs `build:ci` (build plus the packaged-app smoke test; typecheck and tests already passed on this commit) and publishes into the draft only for a real release. Dry runs retain Actions artifacts. |
-| `publish` | Once BOTH builds end and main CI has passed on the commit: asserts the macOS assets and `latest-mac.yml`, then the Windows assets and `latest.yml` (`scripts/verify-release-assets.sh`), creates the tag on that SHA, then publishes the release and marks it Latest. |
+| `publish` | Once BOTH builds end and both `gate` and Linux CI have passed on the commit: asserts the macOS assets and `latest-mac.yml`, then the Windows assets and `latest.yml` (`scripts/verify-release-assets.sh`), creates the tag on that SHA, then publishes the release and marks it Latest. |
 
 The only judgment left to a human is the version: **a patch bump for iterative
 work including feature batches**; reserve a minor bump for headline surface
@@ -489,7 +469,7 @@ team still satisfies the requirement.
 macOS ships as a `.zip` (not `.dmg`), as configured in `electron-builder.yml`.
 CI and the macOS release build run on `macos-15` (PR #492). The screenshot job
 hides the Dock so the capture window fits; native glass checks still run locally.
-While the repository is private, a pull request runs only the Linux test rows, and the macOS and Windows rows and the screenshot jobs run on a push to `main`, in the release gate, on a manual dispatch, or on a pull request with the `full-ci` label (create it once with `gh label create full-ci`). Relax this when the repository is public again, since public repositories get free minutes.
+While the repository is private, pull requests and pushes to `main` run only the Linux test rows and no screenshot jobs. Windows and macOS test rows run in the release gate (`release.yml`), on a manual CI `workflow_dispatch`, or on a pull request with the `full-ci` label (create it once with `gh label create full-ci`). Visual regression jobs run only on a manual CI `workflow_dispatch` or on a pull request with the `visual` label (create it once with `gh label create visual`), and are not required by the release gate. Relax this when the repository is public again, since public repositories get free minutes.
 Users drag `Switchboard.app` from the zip to `/Applications` on first install.
 Auto-update uses the zip directly and works without the DMG.
 
@@ -520,29 +500,25 @@ a real `.zip` / `.exe`.
 Each of these was once a bullet an operator was asked to remember. They are
 listed here as rationale, not as steps to perform.
 
-- **Every merge that changes the app is released.** `release.yml` runs on the
-  push to `main`, packages beside CI, and publishes only once CI has passed on
-  that commit. A merge that cannot change the packaged app is skipped, and a
-  release queued behind another is replaced by the next one rather than run
-  twice. It also accepts a manual dispatch with a human-chosen version, and
-  direct `v*` tag pushes for recovery. A release that nobody has to start is a
-  release nobody forgets.
+- **Releases run only on request.** `release.yml` runs on manual
+  `workflow_dispatch` (or direct `v*` tag pushes for recovery), never on push to
+  `main`. One release runs at a time and an active packaging run is never
+  cancelled.
 - **The version must match the tag** (sans `v`). `release-build.yml` sets it
   from the tag on the runner (`npm version <tag> --no-git-tag-version`), so the
   two cannot differ and `main` needs no bump commit.
-- **CI must pass the tagged tree.** `ci_status` finds a successful `ci.yml` run
-  on the exact commit, `ci_wait` waits for the one still running on it, or the
-  `gate` job runs `ci.yml` itself. A tag pushed from a branch whose CI never ran
-  cannot publish. The builds may start before that proof arrives, because they
-  write only into a hidden draft; `publish` is where it is required, and all
-  three ways of proving it being skipped does not count as a pass.
-- **No screen changed by accident.** `ci.yml`'s `visual` job compares the
-  screen fixtures across the supported themes with committed baselines, and the `gate` job
-  runs `ci.yml` (or `ci_status` found it passed), so a release cannot ship a
-  tree whose screens drifted. The
-  native translucency check is not in it (it cannot run on the runner): run
-  `SB_VISUAL_SCOPE=behaviour npm run test:e2e:visual` on a Mac before tagging
-  a release that touched a theme.
+- **Linux, Windows and macOS CI must pass the released tree.** `ci_status` finds
+  a successful Linux push `ci.yml` run on the exact commit or `ci_wait` waits
+  for one still running, while `gate` runs the Windows and macOS unit tests (+
+  build and quit smoke) via `ci.yml` (`platforms: release-os`, or `platforms: all`
+  for a tag push on a commit push CI never saw). Packaging starts only after
+  both pass.
+- **Visual regressions are on-demand.** `ci.yml`'s `visual` job compares the
+  screen fixtures across the supported themes with committed baselines when run
+  via CI `workflow_dispatch` or on a pull request labeled `visual` (it is not
+  required by the release gate). The native translucency check is not in it (it
+  cannot run on the runner): run `SB_VISUAL_SCOPE=behaviour npm run test:e2e:visual`
+  on a Mac before releasing a theme change.
 - **Both platforms' assets must land before anyone sees the release.**
   `publish` asserts the three macOS ones and the three Windows ones, and only
   then makes the draft public and Latest. A Release missing a `latest*.yml`

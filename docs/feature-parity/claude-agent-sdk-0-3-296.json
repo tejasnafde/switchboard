@@ -7,8 +7,7 @@
     "desktop": {
       "status": "implemented",
       "evidence": [
-        "src/main/provider/adapters/claude-adapter.ts",
-        "tests/unit/claude-adapter-effort.test.ts"
+        "src/main/provider/adapters/claude-adapter.ts"
       ]
     },
     "reactNativeIos": {

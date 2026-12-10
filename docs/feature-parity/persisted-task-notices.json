@@ -7,8 +7,7 @@
     "desktop": {
       "status": "implemented",
       "evidence": [
-        "src/renderer/components/chat/provider-event-reducer.ts",
-        "tests/unit/live-task-notification.test.ts"
+        "src/renderer/components/chat/provider-event-reducer.ts"
       ]
     },
     "reactNativeIos": {

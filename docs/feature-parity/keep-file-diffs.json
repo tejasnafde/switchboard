@@ -14,9 +14,7 @@
         "src/renderer/components/chat/provider-event-reducer.ts",
         "src/renderer/components/settings/settings-rows.ts",
         "src/renderer/components/settings/setting-values.ts",
-        "tests/unit/file-diff-storage.test.ts",
-        "tests/unit/file-diff-storage-registry.test.ts",
-        "tests/unit/file-diff-card-omitted.test.ts"
+        "tests/unit/file-diff-storage-registry.test.ts"
       ]
     },
     "reactNativeIos": {
@@ -26,8 +24,7 @@
         "apps/mobile/src/lib/thread-history.ts",
         "apps/mobile/src/lib/file-groups.ts",
         "apps/mobile/src/screens/FileEditItem.tsx",
-        "apps/mobile/src/screens/__tests__/file-edit-item.test.tsx",
-        "tests/unit/mobile-file-groups.test.ts"
+        "apps/mobile/src/screens/__tests__/file-edit-item.test.tsx"
       ]
     },
     "nativeAndroid": {
@@ -63,8 +60,7 @@
       "evidence": [
         "src/main/db/messages.ts",
         "tests/unit/file-diff-storage-registry.test.ts",
-        "tests/unit/settings-file.test.ts",
-        "tests/unit/file-diff-storage.test.ts"
+        "tests/unit/settings-file.test.ts"
       ]
     },
     "updateRelease": {

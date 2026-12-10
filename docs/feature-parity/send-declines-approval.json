@@ -15,8 +15,7 @@
     "reactNativeIos": {
       "status": "implemented",
       "evidence": [
-        "apps/mobile/src/lib/api.ts",
-        "tests/unit/mobile-api-turn-compat.test.ts"
+        "apps/mobile/src/lib/api.ts"
       ]
     },
     "nativeAndroid": {

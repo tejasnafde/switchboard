@@ -22,15 +22,10 @@
         "src/renderer/components/CommandPalette.tsx",
         "src/renderer/App.tsx",
         "src/renderer/styles/global.css",
-        "tests/unit/chat-inbox-snooze.test.ts",
-        "tests/unit/sidebar-snooze-rows.test.ts",
-        "tests/unit/sidebar-recent-groups.test.ts",
         "tests/unit/snooze-contrast.test.ts",
         "e2e/visual-regressions.e2e.mjs",
         "src/renderer/components/sidebar/SnoozeCustomDialog.tsx",
-        "src/renderer/components/sidebar/snooze-calendar.ts",
-        "tests/unit/snooze-custom-dialog.test.ts",
-        "tests/unit/inbox-notice.test.ts"
+        "src/renderer/components/sidebar/snooze-calendar.ts"
       ]
     },
     "reactNativeIos": {
@@ -95,7 +90,6 @@
         "src/shared/analytics-envelope.ts",
         "src/main/analytics.ts",
         "tests/unit/analytics-envelope.test.ts",
-        "tests/unit/chat-snooze-analytics.test.ts",
         "src/shared/chat-snooze-pr.ts",
         "tests/unit/chat-snooze-rules.test.ts",
         "tests/fixtures/chat-snooze-cases.json"

@@ -10,8 +10,7 @@
         "src/main/quit-source.ts",
         "src/main/index.ts",
         "src/main/ipc/app-desktop.ts",
-        "src/main/updater.ts",
-        "tests/unit/quit-source.test.ts"
+        "src/main/updater.ts"
       ]
     },
     "reactNativeIos": {

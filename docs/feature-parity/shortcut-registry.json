@@ -10,9 +10,7 @@
         "src/renderer/services/global-keybindings.ts",
         "src/main/index.ts",
         "src/renderer/components/SettingsPage.tsx",
-        "src/renderer/components/CommandPalette.tsx",
-        "tests/unit/global-keybindings.test.ts",
-        "tests/unit/global-keybindings-terminal.test.ts"
+        "src/renderer/components/CommandPalette.tsx"
       ]
     },
     "reactNativeIos": {
@@ -26,8 +24,7 @@
     "sharedBackendApi": {
       "status": "implemented",
       "evidence": [
-        "src/shared/shortcuts.ts",
-        "tests/unit/shortcuts.test.ts"
+        "src/shared/shortcuts.ts"
       ]
     },
     "storageDataMigration": {

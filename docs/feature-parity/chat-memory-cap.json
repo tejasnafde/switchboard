@@ -11,9 +11,7 @@
         "src/renderer/services/history-loader.ts",
         "src/renderer/stores/agent-store.ts",
         "src/renderer/components/chat/MessageList.tsx",
-        "src/renderer/components/chat/useChatSearch.ts",
-        "tests/unit/history-memory-budget.test.ts",
-        "tests/unit/history-memory-trim.test.ts"
+        "src/renderer/components/chat/useChatSearch.ts"
       ]
     },
     "reactNativeIos": {

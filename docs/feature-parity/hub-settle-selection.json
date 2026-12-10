@@ -14,8 +14,7 @@
         "src/renderer/components/hub/HubChildrenList.tsx",
         "src/preload/index.ts",
         "tests/unit/hub-settle.test.ts",
-        "tests/unit/provider-registry-hub.test.ts",
-        "tests/unit/hub-children-list.test.ts"
+        "tests/unit/provider-registry-hub.test.ts"
       ]
     },
     "reactNativeIos": {

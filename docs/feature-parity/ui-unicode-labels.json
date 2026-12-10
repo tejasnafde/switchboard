@@ -35,7 +35,7 @@
     "updateRelease": {
       "status": "implemented",
       "evidence": [
-        "tests/unit/ui-ellipsis-literal.test.ts"
+        "src/renderer/components/chat/MessageBubble.tsx"
       ]
     }
   },

@@ -14,7 +14,6 @@
         "src/renderer/components/settings/AccountsPanel.tsx",
         "src/renderer/stores/provider-instance-store.ts",
         "tests/unit/claude-usage-parse.test.ts",
-        "tests/unit/provider-instance-store-usage.test.ts",
         "tests/unit/usage-probe-strength.test.ts"
       ]
     },

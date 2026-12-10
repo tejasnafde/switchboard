@@ -20,7 +20,6 @@
         "apps/mobile/src/components/ImageAttachments.tsx",
         "apps/mobile/src/components/ReviewPillChip.tsx",
         "apps/mobile/src/screens/ThreadScreen.tsx",
-        "tests/unit/mobile-file-attachments.test.ts",
         "tests/unit/mobile-outbox.test.ts",
         "apps/mobile/src/components/__tests__/FileAttachments.test.tsx"
       ]

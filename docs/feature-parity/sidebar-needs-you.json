@@ -26,13 +26,7 @@
         "e2e/ds-flow.e2e.mjs",
         "e2e/ide-syntax.e2e.mjs",
         "e2e/ide-workflow.e2e.mjs",
-        "tests/unit/sidebar-recent-groups.test.ts",
-        "tests/unit/sidebar-recents.test.ts",
-        "tests/unit/sidebar-recents-render.test.ts",
-        "tests/unit/sidebar-recent-limit.test.ts",
-        "tests/unit/layout-store.test.ts",
-        "tests/unit/pending-request-recovery-orchestration.test.ts",
-        "tests/unit/visual-regressions-source.test.ts"
+        "tests/unit/pending-request-recovery-orchestration.test.ts"
       ]
     },
     "reactNativeIos": {
@@ -43,8 +37,7 @@
         "apps/mobile/src/stores/list-pending.ts",
         "apps/mobile/src/screens/ConversationsScreen.tsx",
         "apps/mobile/src/screens/__tests__/conversation-groups.test.tsx",
-        "apps/mobile/src/screens/__tests__/conversation-search.test.tsx",
-        "tests/unit/mobile-chat-activity.test.ts"
+        "apps/mobile/src/screens/__tests__/conversation-search.test.tsx"
       ]
     },
     "nativeAndroid": {
@@ -64,8 +57,7 @@
     "sharedBackendApi": {
       "status": "implemented",
       "evidence": [
-        "src/shared/pending-requests.ts",
-        "tests/unit/pending-requests.test.ts"
+        "src/shared/pending-requests.ts"
       ]
     },
     "storageDataMigration": {

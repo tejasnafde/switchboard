@@ -10,8 +10,7 @@
         "src/renderer/components/reviews/PrDiff.tsx",
         "src/renderer/components/reviews/line-selection.ts",
         "src/renderer/components/reviews/PrConversations.tsx",
-        "src/renderer/components/chat/HostWriteReviewParts.tsx",
-        "tests/unit/review-line-selection.test.ts"
+        "src/renderer/components/chat/HostWriteReviewParts.tsx"
       ]
     },
     "reactNativeIos": {
@@ -35,18 +34,14 @@
         "src/main/pull-requests/github.ts",
         "src/main/pull-requests/github-map.ts",
         "src/main/pull-requests/bitbucket-map.ts",
-        "tests/fixtures/pull-requests/github-threads.json",
         "tests/fixtures/pull-requests/bitbucket-comments.json",
         "tests/unit/agent-pr-review.test.ts",
         "tests/unit/agent-host-writes.test.ts",
         "tests/unit/pull-request-writes.test.ts",
         "tests/unit/pull-request-service-writes.test.ts",
         "tests/unit/mcp-pr-tools.test.ts",
-        "tests/unit/pull-requests-github-map.test.ts",
         "tests/unit/pull-requests-bitbucket-map.test.ts",
-        "tests/unit/pull-requests-github-writes.test.ts",
-        "tests/unit/pull-requests-bitbucket-writes.test.ts",
-        "tests/unit/review-context.test.ts"
+        "tests/unit/pull-requests-github-writes.test.ts"
       ]
     },
     "storageDataMigration": {

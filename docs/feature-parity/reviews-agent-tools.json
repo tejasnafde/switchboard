@@ -31,7 +31,6 @@
         "src/renderer/components/chat/provider-event-reducer.ts",
         "src/renderer/services/pending-request-recovery.ts",
         "src/renderer/styles/tailwind.css",
-        "tests/unit/host-write-card.test.ts",
         "tests/unit/claude-adapter-switchboard-mcp.test.ts",
         "tests/unit/codex-adapter.test.ts",
         "tests/unit/opencode-acp-switchboard-mcp.test.ts",
@@ -40,8 +39,6 @@
         "e2e/visual-regressions.e2e.mjs",
         "e2e/snapshots/host-write-approval-dark-darwin.png",
         "e2e/snapshots/host-write-narrow-dark-darwin.png",
-        "tests/unit/demo-adapter.test.ts",
-        "tests/unit/visual-regressions-source.test.ts",
         "src/renderer/components/chat/HostWriteReviewParts.tsx",
         "e2e/snapshots/host-review-draft-dark-darwin.png"
       ]

@@ -33,9 +33,6 @@
         "src/main/mcp/pr-tools.ts",
         "src/main/mcp/switchboard-mcp-server.ts",
         "tests/unit/project-repos.test.ts",
-        "tests/unit/pull-request-service.test.ts",
-        "tests/unit/pull-request-links.test.ts",
-        "tests/unit/pull-request-history-scan.test.ts",
         "tests/unit/mcp-pr-create-tool.test.ts",
         "tests/unit/agent-pr-create.test.ts"
       ]

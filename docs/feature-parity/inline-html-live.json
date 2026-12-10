@@ -17,8 +17,6 @@
         "src/renderer/services/html-live-frames.ts",
         "src/renderer/services/row-resize-scroll.ts",
         "src/renderer/components/chat/MessageList.tsx",
-        "tests/unit/row-resize-scroll.test.ts",
-        "tests/unit/chat-visuals-button-reset.test.ts",
         "src/renderer/services/html-live-theme.ts",
         "src/renderer/services/html-live-save.ts",
         "src/renderer/services/html-live-open-requests.ts",
@@ -37,8 +35,6 @@
         "resources/sb-live/README.md",
         "electron-builder.yml",
         "src/renderer/services/html-live-still-scheduler.ts",
-        "tests/unit/html-live-still-scheduler.test.ts",
-        "tests/unit/html-live-theme.test.ts",
         "src/renderer/components/chat/visuals/VisualPreviewHost.tsx"
       ]
     },

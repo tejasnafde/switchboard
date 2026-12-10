@@ -7,8 +7,7 @@
     "desktop": {
       "status": "implemented",
       "evidence": [
-        "src/renderer/components/ui/agent-mark.tsx",
-        "tests/unit/agent-marks.test.ts"
+        "src/renderer/components/ui/agent-mark.tsx"
       ]
     },
     "reactNativeIos": {

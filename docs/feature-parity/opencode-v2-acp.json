@@ -19,7 +19,6 @@
         "src/main/provider/catalog-probe.ts",
         "src/main/ipc/provider-instances.ts",
         "tests/unit/opencode-version-gate.test.ts",
-        "tests/unit/opencode-acp-v2-config.test.ts",
         "tests/unit/native-fork-runners.test.ts"
       ]
     },
@@ -37,8 +36,7 @@
       "followUpRelease": "Same release as the desktop entry: the headless server runs the same main-process code and the same flag.",
       "evidence": [
         "src/main/provider/adapters/acp/acp-adapter.ts",
-        "src/main/provider/adapters/opencode/version.ts",
-        "tests/unit/opencode-acp-v2-config.test.ts"
+        "src/main/provider/adapters/opencode/version.ts"
       ]
     },
     "storageDataMigration": {

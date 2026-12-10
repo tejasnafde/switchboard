@@ -7,9 +7,7 @@
     "desktop": {
       "status": "implemented",
       "evidence": [
-        "src/renderer/components/SettingsPage.tsx",
-        "tests/unit/diagnostics-section-render.test.ts",
-        "tests/unit/diagnostics-disclosure.test.ts"
+        "src/renderer/components/SettingsPage.tsx"
       ]
     },
     "reactNativeIos": {
@@ -23,8 +21,7 @@
     "sharedBackendApi": {
       "status": "implemented",
       "evidence": [
-        "src/shared/diagnostics-report.ts",
-        "tests/unit/diagnostics-disclosure.test.ts"
+        "src/shared/diagnostics-report.ts"
       ]
     },
     "storageDataMigration": {

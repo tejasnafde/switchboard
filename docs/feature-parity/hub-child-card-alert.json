@@ -10,8 +10,7 @@
         "src/renderer/components/sidebar/recent-sessions.ts",
         "src/renderer/services/notifications.ts",
         "src/renderer/App.tsx",
-        "src/preload/index.ts",
-        "tests/unit/hub-client-view.test.ts"
+        "src/preload/index.ts"
       ]
     },
     "reactNativeIos": {
@@ -30,7 +29,6 @@
         "src/main/mcp/hub-tools.ts",
         "src/shared/hub.ts",
         "src/shared/ipc-channels.ts",
-        "tests/unit/hub-card-alerts.test.ts",
         "tests/unit/hub-stop-registry.test.ts"
       ],
       "reason": "The update uses the existing blocked wake kind, so a desktop that imports it from a remote child's outbox, and every client that renders the row, reads it with no change. list_children gains one optional field."

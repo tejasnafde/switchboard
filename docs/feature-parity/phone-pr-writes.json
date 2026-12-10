@@ -11,8 +11,7 @@
         "src/main/backend/device-sessions.ts",
         "src/preload/index.ts",
         "src/renderer/components/settings/PairedDevices.tsx",
-        "src/renderer/components/settings/device-list.ts",
-        "tests/unit/device-list.test.ts"
+        "src/renderer/components/settings/device-list.ts"
       ]
     },
     "reactNativeIos": {

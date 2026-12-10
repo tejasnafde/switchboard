@@ -13,8 +13,7 @@
         "src/renderer/components/chat/ApprovalResultRow.tsx",
         "src/renderer/components/chat/MessageBubble.tsx",
         "src/renderer/components/chat/provider-event-reducer.ts",
-        "src/renderer/styles/tailwind.css",
-        "tests/unit/host-write-card.test.ts"
+        "src/renderer/styles/tailwind.css"
       ]
     },
     "reactNativeIos": {

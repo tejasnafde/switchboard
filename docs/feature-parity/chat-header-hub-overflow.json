@@ -10,9 +10,7 @@
         "src/renderer/components/chat/ChatPanel.tsx",
         "src/renderer/components/hub/HubChip.tsx",
         "src/renderer/components/ui/toolbar.tsx",
-        "src/renderer/components/ui/toolbar-steps.ts",
-        "tests/unit/chat-header-hub-overflow.test.ts",
-        "tests/unit/toolbar.test.ts"
+        "src/renderer/components/ui/toolbar-steps.ts"
       ]
     },
     "reactNativeIos": {

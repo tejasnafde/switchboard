@@ -34,7 +34,6 @@
         "src/main/agent/jsonl-parser.ts",
         "src/main/projects/session-scanner.ts",
         "tests/fixtures/synthetic-user-message-cases.json",
-        "tests/unit/synthetic-user-message-fixtures.test.ts",
         "tests/unit/jsonl-parser.test.ts"
       ]
     },

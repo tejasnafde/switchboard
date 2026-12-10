@@ -10,7 +10,6 @@
         "electron-builder.yml",
         "resources/icons/switchboard.ico",
         "src/main/index.ts",
-        "tests/unit/electron-builder-win-config.test.ts",
         "tests/unit/signing-mode.test.ts"
       ]
     },

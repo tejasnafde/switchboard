@@ -23,8 +23,7 @@
         "apps/mobile/src/components/ProfilePicker.tsx",
         "apps/mobile/src/components/ThreadWaitStatus.tsx",
         "apps/mobile/src/components/__tests__/ThreadWaitStatus.test.tsx",
-        "apps/mobile/src/lib/composer.ts",
-        "tests/unit/mobile-composer.test.ts"
+        "apps/mobile/src/lib/composer.ts"
       ]
     },
     "nativeAndroid": {

@@ -9,7 +9,6 @@
       "evidence": [
         "src/main/provider/adapters/codex-cli-path.ts",
         "src/main/provider/adapters/codex-adapter.ts",
-        "tests/unit/codex-cli-path.test.ts",
         "tests/unit/codex-adapter-instance-env.test.ts"
       ]
     },

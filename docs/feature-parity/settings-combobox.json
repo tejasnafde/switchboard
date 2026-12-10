@@ -13,8 +13,6 @@
         "src/renderer/components/settings/LaunchConfigsPanel.tsx",
         "src/renderer/components/settings/MobilePairingTab.tsx",
         "src/renderer/components/SettingsPage.tsx",
-        "tests/unit/combobox-options.test.ts",
-        "tests/unit/project-picker-options.test.ts",
         "e2e/radix-overlays.e2e.mjs",
         "e2e/visual-regressions.e2e.mjs"
       ]

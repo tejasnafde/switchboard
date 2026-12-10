@@ -38,8 +38,6 @@
         "src/main/provider/model-catalog.ts",
         "src/main/provider/adapters/claude-adapter.ts",
         "src/main/provider/adapters/codex-adapter.ts",
-        "tests/unit/model-reconcile.test.ts",
-        "tests/unit/remote-model-catalog-refresh.test.ts",
         "tests/unit/codex-adapter.test.ts"
       ]
     },

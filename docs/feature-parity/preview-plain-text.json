@@ -6,11 +6,11 @@
   "surfaces": {
     "desktop": {
       "status": "implemented",
-      "evidence": ["tests/unit/turn-preview.test.ts"]
+      "evidence": ["src/renderer/components/sidebar/recent-sessions.ts"]
     },
     "reactNativeIos": {
       "status": "implemented",
-      "evidence": ["tests/unit/mobile-thread-preview.test.ts"]
+      "evidence": ["apps/mobile/src/lib/thread-preview.ts"]
     },
     "nativeAndroid": {
       "status": "not_applicable",

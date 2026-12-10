@@ -9,8 +9,7 @@
       "evidence": [
         "src/renderer/components/settings/AccountsPanel.tsx",
         "src/main/provider/usage/claude-usage.ts",
-        "src/main/provider/adapters/claude-adapter.ts",
-        "tests/unit/provider-auth-format.test.ts"
+        "src/main/provider/adapters/claude-adapter.ts"
       ]
     },
     "reactNativeIos": {
@@ -25,8 +24,7 @@
       "status": "implemented",
       "evidence": [
         "src/shared/provider-usage.ts",
-        "src/shared/provider-auth-format.ts",
-        "tests/unit/provider-auth-format.test.ts"
+        "src/shared/provider-auth-format.ts"
       ]
     },
     "storageDataMigration": {

@@ -25,7 +25,6 @@
         "apps/mobile/src/lib/api.ts",
         "apps/mobile/src/stores/outbox.ts",
         "apps/mobile/src/screens/ThreadScreen.tsx",
-        "tests/unit/mobile-api-turn-compat.test.ts",
         "tests/unit/mobile-outbox.test.ts"
       ]
     },

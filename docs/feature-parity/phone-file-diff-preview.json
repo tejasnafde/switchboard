@@ -16,8 +16,7 @@
         "apps/mobile/src/screens/ThreadScreen.tsx",
         "apps/mobile/src/screens/__tests__/file-edit-item.test.tsx",
         "apps/mobile/src/screens/__tests__/file-group-item.test.tsx",
-        "apps/mobile/src/screens/__tests__/demo-screens.test.tsx",
-        "tests/unit/mobile-file-groups.test.ts"
+        "apps/mobile/src/screens/__tests__/demo-screens.test.tsx"
       ]
     },
     "nativeAndroid": {

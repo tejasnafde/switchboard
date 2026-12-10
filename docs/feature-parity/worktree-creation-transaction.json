@@ -13,8 +13,6 @@
         "src/renderer/stores/terminal-store.ts",
         "src/preload/worktree-creation-api.ts",
         "tests/unit/desktop-new-chat-creation.test.ts",
-        "tests/unit/worktree-creation-progress.test.ts",
-        "tests/unit/pty-manager-idempotency.test.ts",
         "e2e/backend-host.e2e.mjs"
       ]
     },
@@ -25,9 +23,7 @@
         "apps/mobile/src/lib/new-session-creation-storage.ts",
         "apps/mobile/src/lib/worktree-capability.ts",
         "apps/mobile/src/screens/NewSessionScreen.tsx",
-        "tests/unit/mobile-new-session-creation-coordinator.test.ts",
-        "tests/unit/mobile-new-session-worktree-integration.test.ts",
-        "tests/unit/mobile-worktree-capability.test.ts"
+        "tests/unit/mobile-new-session-worktree-integration.test.ts"
       ]
     },
     "nativeAndroid": {
@@ -84,7 +80,6 @@
         "apps/android/app/src/main/java/app/switchboard/mobile/ui/navigation/SwitchboardNavigation.kt",
         "docs/plans/archive/2026-08-24-worktree-creation-transaction-design.md",
         "tests/unit/worktree-creation-host.test.ts",
-        "tests/unit/worktree-creation-preload-api.test.ts",
         "tests/unit/ws-host-auth.test.ts",
         "tests/unit/device-auth.test.ts"
       ]

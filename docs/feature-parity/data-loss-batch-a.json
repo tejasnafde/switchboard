@@ -43,7 +43,6 @@
         "src/main/provider/adapters/opencode-acp-adapter.ts",
         "tests/unit/checkpoint.test.ts",
         "tests/unit/checkpoint-tracker.test.ts",
-        "tests/unit/agent-written-paths.test.ts",
         "tests/unit/opencode-acp-adapter.test.ts",
         "tests/unit/claude-adapter-resume-retry.test.ts",
         "tests/unit/provider-registry-queued-turns.test.ts"

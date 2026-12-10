@@ -19,8 +19,7 @@
         "tests/unit/native-fork.test.ts",
         "tests/unit/native-fork-coordinator.test.ts",
         "tests/unit/native-fork-runners.test.ts",
-        "tests/unit/opencode-acp-resume.test.ts",
-        "tests/unit/conversation-history.test.ts"
+        "tests/unit/opencode-acp-resume.test.ts"
       ]
     },
     "reactNativeIos": {

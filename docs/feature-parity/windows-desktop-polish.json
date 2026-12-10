@@ -23,14 +23,7 @@
         "src/renderer/components/settings/AddAgentDialog.tsx",
         "src/renderer/components/settings/update-row-model.ts",
         "e2e/visual-regressions.e2e.mjs",
-        "tests/unit/app-identity.test.ts",
-        "tests/unit/window-placement.test.ts",
-        "tests/unit/local-os.test.ts",
-        "tests/unit/terminal-clipboard-keys.test.ts",
-        "tests/unit/provider-auth-format.test.ts",
-        "tests/unit/windows-platform.test.ts",
-        "tests/unit/updater-error.test.ts",
-        "tests/unit/update-row-model.test.ts"
+        "tests/unit/updater-error.test.ts"
       ]
     },
     "reactNativeIos": {

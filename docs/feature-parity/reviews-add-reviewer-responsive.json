@@ -9,8 +9,7 @@
       "evidence": [
         "src/renderer/components/reviews/PrReviewers.tsx",
         "src/renderer/stores/review-store.ts",
-        "e2e/review-writes.e2e.mjs",
-        "tests/unit/review-store-writes.test.ts"
+        "e2e/review-writes.e2e.mjs"
       ]
     },
     "reactNativeIos": {
@@ -28,8 +27,7 @@
         "src/main/pull-requests/bitbucket.ts",
         "src/main/pull-requests/service.ts",
         "src/main/pull-requests/demo.ts",
-        "tests/unit/pull-request-writes.test.ts",
-        "tests/unit/pull-requests-bitbucket-writes.test.ts"
+        "tests/unit/pull-request-writes.test.ts"
       ]
     },
     "storageDataMigration": {

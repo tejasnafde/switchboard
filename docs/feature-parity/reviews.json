@@ -27,11 +27,7 @@
         "src/preload/index.ts",
         "src/main/index.ts",
         "e2e/visual-regressions.e2e.mjs",
-        "e2e/snapshots",
-        "tests/unit/review-store-stale-load.test.ts",
-        "tests/unit/review-states.test.ts",
-        "tests/unit/app-view.test.ts",
-        "tests/unit/visual-regressions-source.test.ts"
+        "e2e/snapshots"
       ]
     },
     "reactNativeIos": {
@@ -66,14 +62,8 @@
         "src/main/pull-requests/demo.ts",
         "src/server/index.ts",
         "tests/fixtures/pull-requests",
-        "tests/unit/pull-requests-github-map.test.ts",
         "tests/unit/pull-requests-bitbucket-map.test.ts",
-        "tests/unit/pull-request-remote.test.ts",
-        "tests/unit/pull-request-groups.test.ts",
-        "tests/unit/pull-request-refresh.test.ts",
-        "tests/unit/pull-request-service.test.ts",
         "tests/unit/source-control-credentials.test.ts",
-        "tests/unit/pull-requests-ipc.test.ts",
         "tests/unit/device-auth.test.ts"
       ]
     },

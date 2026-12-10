@@ -12,10 +12,7 @@
         "src/renderer/App.tsx",
         "src/renderer/components/chat/MessageList.tsx",
         "src/renderer/services/perf-chat-open.ts",
-        "tests/unit/perf-chat-open.test.ts",
         "src/main/perf-log-paths.ts",
-        "tests/unit/perf-log-paths.test.ts",
-        "tests/unit/perf-summary-cli.test.ts",
         "tests/unit/provider-registry-runtime-mode-sync.test.ts"
       ]
     },
@@ -39,8 +36,6 @@
         "src/main/backend/ws-host.ts",
         "src/main/backend/tcp-host.ts",
         "src/main/provider/provider-registry.ts",
-        "tests/unit/perf-timing.test.ts",
-        "tests/unit/perf-handler.test.ts",
         "tests/unit/status-line-backfill.test.ts"
       ]
     },

@@ -8,8 +8,7 @@
       "status": "implemented",
       "evidence": [
         "src/renderer/components/chat/CompactionOfferBanner.tsx",
-        "src/renderer/components/chat/ChatPanel.tsx",
-        "tests/unit/compaction-offer.test.ts"
+        "src/renderer/components/chat/ChatPanel.tsx"
       ]
     },
     "reactNativeIos": {
@@ -46,7 +45,6 @@
       "status": "implemented",
       "evidence": [
         "src/shared/compaction-offer.ts",
-        "tests/unit/compaction-offer.test.ts",
         "src/main/provider/adapters/claude-adapter.ts"
       ]
     },

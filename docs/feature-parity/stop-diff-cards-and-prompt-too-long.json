@@ -9,8 +9,6 @@
       "evidence": [
         "src/main/provider/adapters/claude-adapter.ts",
         "src/main/provider/claude-prompt-too-long.ts",
-        "tests/unit/claude-adapter-interrupt-turn-end.test.ts",
-        "tests/unit/claude-adapter-prompt-too-long.test.ts",
         "tests/unit/stopped-turn-diff-cards.test.ts"
       ]
     },

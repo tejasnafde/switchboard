@@ -21,9 +21,7 @@
         "src/renderer/stores/review-store.ts",
         "src/preload/index.ts",
         "e2e/review-writes.e2e.mjs",
-        "e2e/snapshots",
-        "tests/unit/review-store-writes.test.ts",
-        "tests/unit/review-states.test.ts"
+        "e2e/snapshots"
       ]
     },
     "reactNativeIos": {
@@ -52,12 +50,9 @@
         "src/main/pull-requests/bitbucket-map.ts",
         "src/main/pull-requests/demo.ts",
         "tests/fixtures/pull-requests/github-write-errors.json",
-        "tests/fixtures/pull-requests/github-detail.json",
         "tests/unit/pull-request-writes.test.ts",
         "tests/unit/pull-request-service-writes.test.ts",
         "tests/unit/pull-requests-github-writes.test.ts",
-        "tests/unit/pull-requests-bitbucket-writes.test.ts",
-        "tests/unit/pull-requests-github-map.test.ts",
         "tests/unit/device-auth.test.ts"
       ]
     },

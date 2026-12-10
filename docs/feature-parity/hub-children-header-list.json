@@ -13,13 +13,10 @@
         "src/renderer/components/hub/HubChip.tsx",
         "src/renderer/components/hub/child-dot.ts",
         "src/renderer/components/chat/ChatPanel.tsx",
-        "tests/unit/hub-children-list.test.ts",
-        "tests/unit/chat-header-hub-overflow.test.ts",
         "e2e/visual-regressions.e2e.mjs",
         "src/renderer/components/hub/hub-actions.ts",
         "src/renderer/services/composer-registry.ts",
-        "src/renderer/components/chat/lexical/RichChatTextarea.tsx",
-        "tests/unit/hub-actions.test.ts"
+        "src/renderer/components/chat/lexical/RichChatTextarea.tsx"
       ]
     },
     "reactNativeIos": {
@@ -42,7 +39,6 @@
         "src/main/provider/provider-registry.ts",
         "src/main/mcp/hub-tools.ts",
         "src/preload/index.ts",
-        "tests/unit/hub-rules.test.ts",
         "tests/unit/hub-limits-registry.test.ts",
         "tests/unit/hub-stop-registry.test.ts"
       ]

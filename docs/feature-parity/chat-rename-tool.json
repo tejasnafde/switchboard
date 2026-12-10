@@ -14,7 +14,6 @@
         "src/main/bridge/delivery-service.ts",
         "src/main/bridge/command-dispatch.ts",
         "src/main/provider/provider-registry.ts",
-        "tests/unit/rename-chat-tool.test.ts",
         "tests/unit/bridge-delivery-service.test.ts",
         "tests/unit/bridge-contract.test.ts"
       ]

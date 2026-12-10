@@ -11,8 +11,7 @@
         "src/main/provider/adapters/claude-adapter.ts",
         "src/main/provider/adapters/codex-adapter.ts",
         "src/main/provider/adapters/opencode-acp-adapter.ts",
-        "src/main/provider/agent-spawn-env.ts",
-        "tests/unit/agent-spawn-env.test.ts"
+        "src/main/provider/agent-spawn-env.ts"
       ]
     },
     "reactNativeIos": {

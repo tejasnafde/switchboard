@@ -54,40 +54,56 @@ describe('Desktop release compatibility gate', () => {
     expect(workflow).not.toContain('verify_windows:')
   })
 
-  // On the merge, not after CI concludes: packaging and CI overlap, which is
-  // what #565 bought. `publish` still needs the CI pass either way.
-  it('plans a release on every push to main, and packages beside CI', () => {
+  // A release is a deliberate act: main push CI runs Linux only, so packaging
+  // on every merge would also pay for Windows and macOS tests on every merge.
+  it('releases only on a manual dispatch or a v* tag push, never on push to main', () => {
     const workflow = readFileSync(resolve('.github/workflows/release.yml'), 'utf8')
-    expect(workflow).toMatch(/push:\n    branches: \[main\]/)
+    const on = workflow.slice(workflow.indexOf('\non:\n'), workflow.indexOf('\nconcurrency:'))
+    expect(on).toMatch(/push:\n    tags:\n      - 'v\*'/)
+    expect(on).toContain('workflow_dispatch:')
+    expect(on).not.toContain('branches:')
     expect(workflow).not.toContain('workflow_run:\n')
-    // Pushes only: a dispatch runs on main too, and the automatic plan would
-    // take a requested minor or major version back down to a patch.
-    expect(workflow).toContain("if: github.event_name == 'push' && github.ref == 'refs/heads/main'")
-    expect(workflow).toContain('RELEASE_SHA: ${{ github.sha }}')
-    // A merge to main is a push too, so the tag-named version step cannot be
-    // keyed on the event: `npm version main` would fail the build.
+    expect(workflow).not.toContain('steps.auto')
+    expect(workflow).not.toContain('WAIT_FOR_CI')
+    // Only a dispatch plans a version; a tag push brings its own tag.
+    expect(workflow).toContain("if: github.event_name == 'workflow_dispatch'")
+    expect(workflow).toContain('tag: ${{ steps.plan.outputs.tag || github.ref_name }}')
+    // A real dispatch release needs the reviewed SHA; dry runs are the default.
+    expect(workflow).toMatch(/dry_run:\n(?:.*\n){1,3}?        default: true/)
+    expect(workflow).toContain("publish: ${{ github.event_name != 'workflow_dispatch' || !inputs.dry_run }}")
+    // The tag-named version step stays keyed on the ref type, not the event.
     const build = readFileSync(resolve('.github/workflows/release-build.yml'), 'utf8')
     expect(build).toMatch(/Set the version from the tag\n        if: github\.ref_type == 'tag'/)
-    // A tag push brings its own tag, and may land on a commit no CI run saw.
-    expect(workflow).toContain("WAIT_FOR_CI: ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}")
+    // A tag push may land on a commit no CI run saw, and creates no tag itself.
     expect(workflow).toContain("if: github.ref_type != 'tag'")
   })
 
-  // One release at a time is also how merges coalesce: GitHub cancels the run
-  // that was already pending, so the middle of three merges is skipped and
-  // packaging is never cancelled midway.
+  // One release at a time, and packaging is never cancelled midway.
   it('runs one desktop release at a time and never cancels one midway', () => {
     const workflow = readFileSync(resolve('.github/workflows/release.yml'), 'utf8')
     expect(workflow).toMatch(/concurrency:\n  group: release-desktop\n  cancel-in-progress: false/)
   })
 
-  it('skips a release when nothing merged can change the packaged app', () => {
+  // Main push CI is Linux only, so the release itself must run the Windows and
+  // macOS tests, on the exact commit it packages, and never skip them.
+  it('always runs the Windows and macOS test gate on the exact release SHA', () => {
     const workflow = readFileSync(resolve('.github/workflows/release.yml'), 'utf8')
-    expect(workflow).toContain("release: ${{ steps.auto.outputs.release != 'false' }}")
-    for (const name of ['gate:', 'ci_wait:', 'prepare_release:']) {
-      const job = workflow.slice(workflow.indexOf(`\n  ${name}`), workflow.indexOf(`\n  ${name}`) + 900)
-      expect(job).toContain("needs.ci_status.outputs.release == 'true'")
-    }
+    const gate = workflow.slice(workflow.indexOf('\n  gate:'), workflow.indexOf('\n  ci_wait:'))
+    expect(gate).toContain('needs: ci_status')
+    expect(gate).not.toContain('if:')
+    expect(gate).toContain('uses: ./.github/workflows/ci.yml')
+    expect(gate).toContain('ref: ${{ needs.ci_status.outputs.sha }}')
+    // Linux too when no push CI ever ran on the commit (a tag on an untested commit).
+    expect(gate).toContain(
+      "platforms: ${{ (needs.ci_status.outputs.green == 'true' || needs.ci_status.outputs.ci_run_id != '') && 'release-os' || 'all' }}",
+    )
+    const ci = readFileSync(resolve('.github/workflows/ci.yml'), 'utf8')
+    expect(ci).toMatch(/workflow_call:\n    inputs:\n      ref:/)
+    expect(ci).toMatch(/      platforms:\n(?:.*\n){1,4}?        default: all/)
+    // Packaging starts only after the gate has passed.
+    const prepare = workflow.slice(workflow.indexOf('\n  prepare_release:'), workflow.indexOf('\n  build_mac:'))
+    expect(prepare).toContain('needs: [ci_status, gate, ci_wait]')
+    expect(prepare).toContain("&& needs.gate.result == 'success'")
   })
 
   // The builds start while main CI is still running, so the tag - the only
@@ -107,24 +123,24 @@ describe('Desktop release compatibility gate', () => {
     )
   })
 
-  it('publishes only with a main CI pass on the same commit, from the gate, the wait or an earlier run', () => {
+  it('publishes only with the gate and a Linux main CI pass on the same commit', () => {
     const workflow = readFileSync(resolve('.github/workflows/release.yml'), 'utf8')
     const publishJob = workflow.slice(workflow.indexOf('\n  publish:'))
-    // event=push: the proof is the full suite main runs on a merge, not a
-    // pull request run that scripts/ci-scope.mjs may have narrowed.
+    // event=push: the proof is the suite main runs on a merge, not a pull
+    // request run that scripts/ci-scope.mjs may have narrowed.
     expect(workflow).toContain('actions/workflows/ci.yml/runs?head_sha=$SHA&status=success&event=push')
-    // A full second CI suite runs only for a commit no run of ci.yml ever saw.
-    expect(workflow).toContain(
-      "needs.ci_status.outputs.release == 'true' && needs.ci_status.outputs.green != 'true' && needs.ci_status.outputs.ci_run_id == ''",
-    )
-    expect(workflow).toContain(
-      "needs.ci_status.outputs.release == 'true' && needs.ci_status.outputs.green != 'true' && needs.ci_status.outputs.ci_run_id != ''",
-    )
-    expect(workflow).toContain("(needs.gate.result == 'success' || needs.gate.result == 'skipped')")
-    // Skipped is not passed: with no proof of any kind, publish does not run.
+    // The wait runs only when the commit's push CI is still going.
+    expect(workflow).toContain("if: needs.ci_status.outputs.green != 'true' && needs.ci_status.outputs.ci_run_id != ''")
+    // Skipped is not passed: the gate must succeed, never merely be skipped.
+    expect(publishJob).toContain("&& needs.gate.result == 'success'")
+    expect(workflow).not.toContain("needs.gate.result == 'skipped'")
+    // Linux proof: green from the start, the wait finishing, or (no push CI
+    // ever ran) the gate itself running every platform.
     expect(publishJob).toContain("(needs.ci_status.outputs.green == 'true'")
     expect(publishJob).toContain("|| needs.ci_wait.result == 'success'")
-    expect(publishJob).toContain("|| needs.gate.result == 'success')")
+    expect(publishJob).toContain("|| needs.ci_status.outputs.ci_run_id == '')")
+    expect(publishJob).toContain("&& needs.build_mac.result == 'success'")
+    expect(publishJob).toContain("&& needs.build_win.result == 'success'")
   })
 
   it('never cancels a main CI run, because a release publishes against it', () => {

@@ -15,10 +15,7 @@
         "src/renderer/components/chat/UnifiedProviderPicker.tsx",
         "src/renderer/components/chat/MessageList.tsx",
         "src/main/provider/adapters/demo-adapter.ts",
-        "src/main/provider/provider-registry.ts",
-        "tests/unit/visual-compare.test.ts",
-        "tests/unit/visual-regressions-source.test.ts",
-        "tests/unit/demo-adapter.test.ts"
+        "src/main/provider/provider-registry.ts"
       ]
     },
     "reactNativeIos": {

@@ -40,10 +40,7 @@
         "src/main/hub/hub-remote-describe.ts",
         "src/shared/hub-remote.ts",
         "src/preload/index.ts",
-        "tests/unit/acp-catalog.test.ts",
-        "tests/unit/acp-catalog-probe.test.ts",
-        "tests/unit/catalog-probe.test.ts",
-        "tests/unit/model-catalog-live-shapes.test.ts"
+        "tests/unit/catalog-probe.test.ts"
       ]
     },
     "storageDataMigration": {

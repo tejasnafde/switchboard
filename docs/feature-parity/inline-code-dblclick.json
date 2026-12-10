@@ -8,8 +8,7 @@
       "status": "implemented",
       "evidence": [
         "src/renderer/components/chat/inline-code-selection.ts",
-        "src/renderer/components/chat/MarkdownWithCopyControls.tsx",
-        "tests/unit/inline-code-dblclick.test.ts"
+        "src/renderer/components/chat/MarkdownWithCopyControls.tsx"
       ]
     },
     "reactNativeIos": {

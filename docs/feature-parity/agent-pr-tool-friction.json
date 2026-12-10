@@ -27,10 +27,8 @@
         "src/main/mcp/pr-tools.ts",
         "src/main/mcp/agent-write-budget.ts",
         "src/main/provider/provider-registry.ts",
-        "tests/unit/pull-request-remote.test.ts",
         "tests/unit/project-repos.test.ts",
         "tests/unit/agent-pr-create.test.ts",
-        "tests/unit/agent-pr-reviewers.test.ts",
         "tests/unit/mcp-pr-create-tool.test.ts",
         "tests/unit/mcp-pr-tools.test.ts"
       ]

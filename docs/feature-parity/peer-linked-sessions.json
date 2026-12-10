@@ -18,9 +18,7 @@
         "src/renderer/components/chat/ChatPanel.tsx",
         "src/renderer/components/chat/slash-commands.ts",
         "src/renderer/styles/tailwind.css",
-        "src/preload/index.ts",
-        "tests/unit/link-command.test.ts",
-        "tests/unit/send-to-command.test.ts"
+        "src/preload/index.ts"
       ]
     },
     "reactNativeIos": {

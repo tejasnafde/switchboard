@@ -15,7 +15,6 @@
         "src/renderer/components/chat/HistoryToolCall.tsx",
         "src/renderer/components/chat/provider-event-reducer.ts",
         "src/renderer/components/ui/collapsible.tsx",
-        "tests/unit/subagent-row.test.ts",
         "e2e/visual-regressions.e2e.mjs"
       ]
     },
@@ -27,8 +26,7 @@
         "apps/mobile/src/screens/ThreadScreen.tsx",
         "apps/mobile/src/stores/chat.ts",
         "apps/mobile/src/lib/thread-history.ts",
-        "apps/mobile/src/screens/__tests__/subagent-item.test.tsx",
-        "tests/unit/mobile-subagent-rows.test.ts"
+        "apps/mobile/src/screens/__tests__/subagent-item.test.tsx"
       ]
     },
     "nativeAndroid": {
@@ -55,9 +53,6 @@
         "src/main/provider/adapters/claude-adapter.ts",
         "src/main/provider/provider-registry.ts",
         "tests/fixtures/subagent-cases.json",
-        "tests/unit/subagent-steps.test.ts",
-        "tests/unit/claude-adapter-subagent.test.ts",
-        "tests/unit/live-task-notification.test.ts",
         "src/main/agent/dedupe-messages.ts",
         "src/main/agent/jsonl-parser.ts",
         "src/main/agent/subagent-transcripts.ts"
@@ -75,8 +70,7 @@
       "status": "implemented",
       "evidence": [
         "src/shared/provider-events.ts",
-        "apps/mobile/src/lib/subagent-rows.ts",
-        "tests/unit/mobile-subagent-rows.test.ts"
+        "apps/mobile/src/lib/subagent-rows.ts"
       ]
     }
   },

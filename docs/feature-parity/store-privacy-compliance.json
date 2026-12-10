@@ -8,9 +8,7 @@
       "status": "implemented",
       "evidence": [
         "src/main/analytics.ts",
-        "tests/unit/analytics-notice-gate.test.ts",
-        "src/renderer/components/settings/settings-rows.ts",
-        "tests/unit/agent-marks.test.ts"
+        "src/renderer/components/settings/settings-rows.ts"
       ]
     },
     "reactNativeIos": {

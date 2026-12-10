@@ -51,10 +51,7 @@
         "src/main/provider/provider-registry.ts",
         "src/main/provider/session-defaults.ts",
         "src/main/provider/types.ts",
-        "tests/unit/effort-control.test.ts",
-        "tests/unit/claude-adapter-effort.test.ts",
-        "tests/unit/codex-adapter.test.ts",
-        "tests/unit/session-defaults.test.ts"
+        "tests/unit/codex-adapter.test.ts"
       ]
     },
     "storageDataMigration": {

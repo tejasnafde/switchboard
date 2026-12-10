@@ -9,8 +9,7 @@
       "evidence": [
         "src/renderer/components/chat/ForwardMenu.tsx",
         "src/renderer/components/chat/MessageBubble.tsx",
-        "src/renderer/styles/global.css",
-        "tests/unit/forward-menu.test.ts"
+        "src/renderer/styles/global.css"
       ]
     },
     "reactNativeIos": {

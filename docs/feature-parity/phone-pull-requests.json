@@ -31,8 +31,7 @@
         "apps/mobile/src/lib/api.ts",
         "apps/mobile/src/screens/__tests__/reviews-screen.test.tsx",
         "apps/mobile/src/screens/__tests__/pr-detail.test.tsx",
-        "tests/unit/mobile-outbox.test.ts",
-        "tests/unit/mobile-new-session-creation-coordinator.test.ts"
+        "tests/unit/mobile-outbox.test.ts"
       ]
     },
     "nativeAndroid": {
@@ -96,7 +95,6 @@
         "src/main/pull-requests/github-map.ts",
         "src/main/pull-requests/bitbucket-map.ts",
         "tests/unit/pull-request-phone.test.ts",
-        "tests/unit/pull-requests-github-map.test.ts",
         "tests/unit/pull-requests-bitbucket-map.test.ts",
         "tests/fixtures/phone-pr-cases.json"
       ],

@@ -14,7 +14,6 @@
         "src/renderer/components/settings/setting-values.ts",
         "src/renderer/components/SettingsPage.tsx",
         "src/preload/index.ts",
-        "tests/unit/link-command.test.ts",
         "tests/unit/settings-file.test.ts"
       ]
     },

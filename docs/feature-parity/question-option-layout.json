@@ -35,8 +35,7 @@
     "sharedBackendApi": {
       "status": "implemented",
       "evidence": [
-        "src/shared/question-answers.ts",
-        "tests/unit/question-answers.test.ts"
+        "src/shared/question-answers.ts"
       ]
     },
     "storageDataMigration": {

@@ -22,11 +22,7 @@
         "src/renderer/components/settings/settings-rows.ts",
         "src/renderer/components/settings/setting-values.ts",
         "src/renderer/stores/agent-store.ts",
-        "src/renderer/styles/global.css",
-        "tests/unit/chat-titler.test.ts",
-        "tests/unit/chat-title-broadcast.test.ts",
-        "tests/unit/title-attempts.test.ts",
-        "tests/unit/first-turn.test.ts"
+        "src/renderer/styles/global.css"
       ]
     },
     "reactNativeIos": {
@@ -37,8 +33,7 @@
         "apps/mobile/src/stores/chat.ts",
         "apps/mobile/src/stores/recents.ts",
         "apps/mobile/src/lib/home-recents.ts",
-        "apps/mobile/src/components/ThreadHeaderTitle.tsx",
-        "tests/unit/mobile-home-recents.test.ts"
+        "apps/mobile/src/components/ThreadHeaderTitle.tsx"
       ]
     },
     "nativeAndroid": {
@@ -60,8 +55,7 @@
         "src/shared/chat-titles.ts",
         "src/shared/ipc-channels.ts",
         "src/shared/types.ts",
-        "src/shared/perf-timing.ts",
-        "tests/unit/chat-titles.test.ts"
+        "src/shared/perf-timing.ts"
       ]
     },
     "storageDataMigration": {

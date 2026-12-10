@@ -12,8 +12,7 @@
         "src/renderer/services/pending-request-recovery.ts",
         "src/renderer/components/chat/ApprovalCard.tsx",
         "tests/unit/claude-adapter-approval-reason.test.ts",
-        "tests/unit/provider-event-reducer.test.ts",
-        "tests/unit/pending-request-recovery-desktop.test.ts"
+        "tests/unit/provider-event-reducer.test.ts"
       ]
     },
     "reactNativeIos": {

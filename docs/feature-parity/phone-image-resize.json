@@ -16,8 +16,7 @@
       "evidence": [
         "apps/mobile/src/components/ImageAttachments.tsx",
         "apps/mobile/src/lib/images.ts",
-        "apps/mobile/package.json",
-        "tests/unit/mobile-images.test.ts"
+        "apps/mobile/package.json"
       ]
     },
     "nativeAndroid": {
@@ -35,8 +34,7 @@
     "sharedBackendApi": {
       "status": "implemented",
       "evidence": [
-        "src/shared/image-resize.ts",
-        "tests/unit/image-resize.test.ts"
+        "src/shared/image-resize.ts"
       ]
     },
     "storageDataMigration": {

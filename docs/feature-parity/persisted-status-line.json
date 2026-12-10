@@ -8,9 +8,7 @@
       "status": "implemented",
       "evidence": [
         "src/renderer/components/sidebar/recent-sessions.ts",
-        "src/renderer/components/kanban/KanbanView.tsx",
-        "tests/unit/sidebar-recents.test.ts",
-        "tests/unit/kanban-stored-status-line.test.ts"
+        "src/renderer/components/kanban/KanbanView.tsx"
       ]
     },
     "reactNativeIos": {
@@ -38,7 +36,6 @@
         "src/main/ipc/terminal-sessions.ts",
         "src/main/ipc/app.ts",
         "tests/unit/assistant-mirror.test.ts",
-        "tests/unit/terminal-sessions-ipc.test.ts",
         "tests/unit/status-line-backfill.test.ts"
       ]
     },

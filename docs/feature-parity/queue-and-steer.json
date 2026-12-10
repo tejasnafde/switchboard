@@ -42,7 +42,6 @@
         "src/main/provider/adapters/codex-adapter.ts",
         "src/main/provider/adapters/opencode-acp-adapter.ts",
         "src/main/provider/adapters/demo-adapter.ts",
-        "tests/unit/turn-delivery.test.ts",
         "tests/unit/codex-adapter.test.ts"
       ]
     },

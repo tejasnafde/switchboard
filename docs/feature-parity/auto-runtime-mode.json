@@ -49,8 +49,7 @@
         "src/main/provider/adapters/claude-adapter.ts",
         "src/main/provider/adapters/codex-adapter.ts",
         "tests/unit/provider-policy.test.ts",
-        "tests/unit/codex-adapter.test.ts",
-        "tests/unit/provider-types.test.ts"
+        "tests/unit/codex-adapter.test.ts"
       ]
     },
     "storageDataMigration": {

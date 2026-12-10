@@ -12,12 +12,10 @@
         "src/main/agent/jsonl-parser.ts",
         "src/main/projects/session-scanner.ts",
         "tests/unit/sender-line-registry.test.ts",
-        "tests/unit/sender-line.test.ts",
         "src/main/provider/adapters/acp/acp-adapter.ts",
         "tests/unit/acp-generic-adapter.test.ts",
         "src/main/terminal/dev-server-watch.ts",
-        "src/main/terminal/pty-manager.ts",
-        "tests/unit/dev-server-watch.test.ts"
+        "src/main/terminal/pty-manager.ts"
       ]
     },
     "reactNativeIos": {
@@ -36,8 +34,7 @@
         "src/main/backend/request-context.ts",
         "src/main/backend/ws-host.ts",
         "src/main/backend/tcp-host.ts",
-        "src/shared/perf-timing.ts",
-        "tests/unit/sender-line.test.ts"
+        "src/shared/perf-timing.ts"
       ]
     },
     "storageDataMigration": {

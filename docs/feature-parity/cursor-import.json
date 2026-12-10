@@ -9,7 +9,6 @@
       "evidence": [
         "src/main/cursor/store.ts",
         "src/renderer/components/sidebar/NativeSessionImportModal.tsx",
-        "tests/unit/cursor-workspace.test.ts",
         "tests/unit/cursor-store.test.ts",
         "tests/unit/cursor-import.test.ts"
       ]
@@ -17,8 +16,7 @@
     "reactNativeIos": {
       "status": "implemented",
       "evidence": [
-        "apps/mobile/src/lib/conversation-source.ts",
-        "tests/unit/mobile-conversation-source.test.ts"
+        "apps/mobile/src/lib/conversation-source.ts"
       ]
     },
     "nativeAndroid": {

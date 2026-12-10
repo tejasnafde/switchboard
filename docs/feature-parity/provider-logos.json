@@ -17,9 +17,7 @@
         "src/renderer/components/hub/HubBatchRows.tsx",
         "src/renderer/components/kanban/KanbanView.tsx",
         "src/renderer/components/reviews/PrLinkedChats.tsx",
-        "src/renderer/styles/global.css",
-        "tests/unit/agent-marks.test.ts",
-        "tests/unit/toolbar.test.ts"
+        "src/renderer/styles/global.css"
       ]
     },
     "reactNativeIos": {

@@ -12,7 +12,6 @@
       "evidence": [
         "src/shared/turn-delivery.ts",
         "src/main/provider/provider-registry.ts",
-        "tests/unit/turn-delivery.test.ts",
         "tests/unit/provider-registry-queued-turns.test.ts",
         "tests/unit/provider-switch-ws.test.ts"
       ]

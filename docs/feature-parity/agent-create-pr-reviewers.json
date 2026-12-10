@@ -9,7 +9,6 @@
       "evidence": [
         "src/renderer/components/chat/HostWriteReviewParts.tsx",
         "src/renderer/components/chat/host-write-card.ts",
-        "tests/unit/host-write-card.test.ts",
         "tests/unit/agent-pr-create.test.ts"
       ]
     },
@@ -42,9 +41,7 @@
         "src/main/pull-requests/github.ts",
         "src/main/pull-requests/bitbucket.ts",
         "src/main/pull-requests/demo.ts",
-        "tests/unit/agent-pr-reviewers.test.ts",
-        "tests/unit/mcp-pr-create-tool.test.ts",
-        "tests/unit/pull-request-create-hosts.test.ts"
+        "tests/unit/mcp-pr-create-tool.test.ts"
       ]
     },
     "storageDataMigration": {

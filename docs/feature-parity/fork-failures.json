@@ -8,8 +8,7 @@
       "status": "implemented",
       "evidence": [
         "src/renderer/components/chat/MessageBubble.tsx",
-        "src/renderer/hooks/useTerminalLifecycle.ts",
-        "tests/unit/fork-status-gate.test.ts"
+        "src/renderer/hooks/useTerminalLifecycle.ts"
       ]
     },
     "reactNativeIos": {
@@ -38,7 +37,6 @@
         "src/shared/conversation-fork.ts",
         "tests/unit/conversation-fork-store.test.ts",
         "tests/unit/conversation-fork-coordinator.test.ts",
-        "tests/unit/conversation-write-columns.test.ts",
         "tests/unit/worktree-creation-git-adapter.test.ts"
       ]
     },
@@ -47,7 +45,6 @@
       "evidence": [
         "src/main/db/conversation-fork.ts",
         "src/main/db/conversations.ts",
-        "tests/unit/conversation-write-columns.test.ts",
         "tests/unit/conversation-fork-store.test.ts"
       ]
     },

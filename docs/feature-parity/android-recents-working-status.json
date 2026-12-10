@@ -13,8 +13,7 @@
       "evidence": [
         "apps/mobile/src/lib/home-recents.ts",
         "apps/mobile/src/stores/recents.ts",
-        "apps/mobile/src/stores/chat.ts",
-        "tests/unit/mobile-home-recents.test.ts"
+        "apps/mobile/src/stores/chat.ts"
       ]
     },
     "nativeAndroid": {

@@ -15,9 +15,6 @@
         "src/renderer/components/settings/storage-panel-model.ts",
         "src/renderer/components/settings/settings-rows.ts",
         "src/renderer/components/SettingsPage.tsx",
-        "tests/unit/storage-usage.test.ts",
-        "tests/unit/ide-stop-for-storage.test.ts",
-        "tests/unit/storage-panel-model.test.ts",
         "e2e/snapshots/settings-dark-darwin.png"
       ]
     },
@@ -34,8 +31,7 @@
       "evidence": [
         "src/shared/ipc-channels.ts",
         "src/shared/storage-usage.ts",
-        "src/shared/device-auth.ts",
-        "tests/unit/storage-usage.test.ts"
+        "src/shared/device-auth.ts"
       ]
     },
     "storageDataMigration": {
