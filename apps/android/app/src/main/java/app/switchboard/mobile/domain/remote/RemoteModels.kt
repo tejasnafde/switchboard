@@ -120,6 +120,7 @@ data class Project(
     val sessions: List<SessionSummary>,
     val workspaceId: String?,
     val raw: JsonObject,
+    val identity: ProjectIdentity? = null,
 )
 
 data class Workspace(

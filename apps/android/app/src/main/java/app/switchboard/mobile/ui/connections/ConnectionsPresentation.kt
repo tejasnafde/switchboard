@@ -39,6 +39,8 @@ data class ConnectionItem(
     val detail: String? = null,
     /** The last dial stopped on a certificate that is not the pinned one. */
     val certificateChanged: Boolean = false,
+    /** False for laptops (may sleep); true for servers or unknown backends. */
+    val alwaysOn: Boolean = true,
 ) : Serializable
 
 sealed interface ConnectionsLoadState : Serializable {
@@ -72,6 +74,8 @@ data class ConnectionRowPresentation(
     val healthBadge: String? = null,
     /** The indicator's full sentence, read by long-press and TalkBack. */
     val healthDetail: String? = null,
+    /** True when the machine is a sleeping laptop (calm Asleep state, not an error). */
+    val asleep: Boolean = false,
 ) : Serializable
 
 sealed interface ConnectionsPresentation : Serializable {
@@ -167,8 +171,10 @@ object ConnectionsPresenter {
                 rttMs = null,
                 downForMs = null,
                 machineName = item.label,
+                alwaysOn = item.alwaysOn,
             ),
         )
+        val isAsleep = health.level == app.switchboard.mobile.domain.connection.HealthLevel.ASLEEP
         return ConnectionRowPresentation(
             id = item.id,
             label = item.label,
@@ -178,15 +184,16 @@ object ConnectionsPresenter {
                 is ConnectionTarget.Iap -> "${target.instance}  ${target.zone}"
             },
             status = item.status,
-            statusLabel = when (item.status) {
-                ConnectionStatus.LIVE -> "live"
-                ConnectionStatus.CONNECTING -> "connecting"
-                ConnectionStatus.OFFLINE -> "offline"
-                ConnectionStatus.ERROR -> "error"
+            statusLabel = when {
+                isAsleep -> "asleep"
+                item.status == ConnectionStatus.LIVE -> "live"
+                item.status == ConnectionStatus.CONNECTING -> "connecting"
+                item.status == ConnectionStatus.OFFLINE -> "offline"
+                else -> "error"
             },
             live = live,
             showProgress = item.status == ConnectionStatus.CONNECTING,
-            detail = item.detail.takeUnless { live },
+            detail = item.detail.takeUnless { live || isAsleep },
             security = security,
             shortFingerprint = url
                 ?.takeIf { ConnectionSecurityPolicy.showsFingerprint(security) }
@@ -197,6 +204,7 @@ object ConnectionsPresenter {
             },
             healthBadge = health.badge,
             healthDetail = health.detail,
+            asleep = isAsleep,
         )
     }
 

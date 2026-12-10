@@ -25,17 +25,34 @@ export function MachineHealthIndicator({ machineId }: { machineId: string }) {
           onFocus={() => setOpen(true)}
           onBlur={() => setOpen(false)}
         >
-          <span
-            aria-hidden
-            className={
-              'size-1.5 rounded-full ' +
-              (health.level === 'healthy'
-                ? 'bg-[var(--success)] opacity-60'
-                : health.level === 'offline'
-                  ? 'bg-[var(--error)]'
-                  : 'bg-[var(--warning)]')
-            }
-          />
+          {health.level === 'asleep' ? (
+            <svg
+              aria-hidden="true"
+              width="10"
+              height="10"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+              className="flex-none text-[var(--text-muted)]"
+            >
+              <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z" />
+            </svg>
+          ) : (
+            <span
+              aria-hidden
+              className={
+                'size-1.5 rounded-full ' +
+                (health.level === 'healthy'
+                  ? 'bg-[var(--success)] opacity-60'
+                  : health.level === 'offline'
+                    ? 'bg-[var(--error)]'
+                    : 'bg-[var(--warning)]')
+              }
+            />
+          )}
           {health.badge}
         </span>
       </PopoverAnchor>

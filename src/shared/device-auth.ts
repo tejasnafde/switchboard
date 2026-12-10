@@ -14,11 +14,13 @@ import { KEYBOARD_OVERRIDES_SETTING } from './shortcuts'
 import { SETTING_KEEP_FILE_DIFFS } from './file-diff-storage'
 import {
   HtmlLiveChannels,
+  ProjectLinkChannels,
   ProviderChannels,
   ProviderInstanceChannels,
   PullRequestPhoneChannels,
   PullRequestWriteChannels,
 } from './ipc-channels'
+import { MACHINE_ALWAYS_ON_OVERRIDE_SETTING } from './project-anchor'
 import { PHONE_PR_WRITE_CHANNELS } from './pull-request-phone-writes'
 import { governedSettingKey } from './project-settings'
 import { LABS_SETTING_KEYS } from './labs'
@@ -106,7 +108,7 @@ const SCOPE_ANY_OF_CHANNELS: ReadonlyMap<string, readonly DeviceScope[]> = new M
 )
 
 const SCOPE_REQUIRED_CHANNELS: Partial<Record<DeviceScope, readonly string[]>> = {
-  terminal: ['app:save-launch-config', ProviderInstanceChannels.TEST_DRAFT],
+  terminal: ['app:save-launch-config', ProviderInstanceChannels.TEST_DRAFT, ProjectLinkChannels.WRITE_ANCHOR_FILE],
   // Removing a worktree can delete uncommitted work once a confirm is passed
   // along, and unprotecting one reopens it to cleanup. Nothing on the phone
   // does either.
@@ -152,6 +154,7 @@ const ADMIN_ONLY_SETTING_KEYS: readonly string[] = [
   SETTING_KEEP_FILE_DIFFS,
   'google.clientId',
   KEYBOARD_OVERRIDES_SETTING,
+  MACHINE_ALWAYS_ON_OVERRIDE_SETTING,
   ...LABS_SETTING_KEYS,
 ]
 
@@ -214,6 +217,13 @@ export function isAccountWriteAllowed(scopes: readonly DeviceScope[], input: unk
 export function isSettingsFrameAllowed(scopes: readonly DeviceScope[], channel: string, args: unknown): boolean {
   const list = Array.isArray(args) ? args : []
   if (channel === ProviderInstanceChannels.UPSERT) return isAccountWriteAllowed(scopes, list[0])
+  if (channel === ProjectLinkChannels.LINK_FOLDER) {
+    const input = list[0]
+    if (input && typeof input === 'object' && (input as { writeAnchorFile?: unknown }).writeAnchorFile === true) {
+      return scopes.includes('terminal')
+    }
+    return true
+  }
   if (channel === 'settings:set' || channel === 'settings:remove') return isSettingWriteAllowed(scopes, list[0])
   if (channel === 'settings:get') return isSettingReadAllowed(scopes, list[0])
   // (projectPath, settingKey, value?)

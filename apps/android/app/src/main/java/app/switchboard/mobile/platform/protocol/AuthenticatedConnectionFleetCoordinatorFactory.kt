@@ -5,6 +5,7 @@ import app.switchboard.mobile.data.connection.ConnectionFleetCoordinatorFactory
 import app.switchboard.mobile.data.connection.ConnectionFleetEndpoint
 import app.switchboard.mobile.data.remote.RemoteRpc
 import app.switchboard.mobile.domain.connection.ConnectionRuntimeEvent
+import app.switchboard.mobile.domain.remote.ProjectAnchor
 import app.switchboard.mobile.protocol.ConnectionPhase
 import app.switchboard.mobile.protocol.DisconnectCause
 import app.switchboard.mobile.protocol.JsonArray
@@ -203,7 +204,14 @@ private class AuthenticatedFleetCoordinator(
             when {
                 frame is WsFrame.Ready && coordinator.phase == ConnectionPhase.Ready -> {
                     readyCapabilities = frame.capabilities
-                    onEvent(ConnectionRuntimeEvent.Ready(fleetGeneration))
+                    val anchorSupported = ProjectAnchor.CAPABILITY in frame.capabilities
+                    onEvent(
+                        ConnectionRuntimeEvent.Ready(
+                            fleetGeneration,
+                            reportedAlwaysOn = if (anchorSupported) frame.machine?.alwaysOn else null,
+                            projectAnchorSupported = anchorSupported,
+                        ),
+                    )
                 }
                 frame is WsFrame.Authed.Failure -> {
                     readyCapabilities = null

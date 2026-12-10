@@ -23,6 +23,7 @@ export type LabsFlagId =
   | 'acp_registry_search'
   | 'instinct_bridge'
   | 'triage_issue'
+  | 'multi_device_projects'
 
 /** When a change takes effect. None is read once at start. */
 export type LabsApplies = 'new_chats' | 'at_once' | 'dialog_open'
@@ -111,6 +112,14 @@ export const LABS_FLAGS: readonly LabsFlag[] = [
     applies: 'at_once',
     capability: 'triage_issue_v1',
     desktopOnly: true,
+  },
+  {
+    id: 'multi_device_projects',
+    setting: 'labs.multi_device_projects',
+    envVar: 'SB_MULTI_DEVICE_PROJECTS',
+    defaultOn: false,
+    applies: 'at_once',
+    capability: 'project_anchor_v1',
   },
 ]
 

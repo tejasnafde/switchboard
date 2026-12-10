@@ -17,6 +17,9 @@ import type { WsTransport } from '@shared/ws-transport'
 import { createLogger } from '@shared/logger'
 import { DEMO_CONNECTION_ID, DemoTransport } from '@shared/phone-demo/phone-demo'
 import { CONNECTION_SECURITY_COPY } from '@shared/connection-security'
+import { PROJECT_ANCHOR_CAPABILITY, resolveAlwaysOn, type AlwaysOnOverride } from '@shared/project-anchor'
+import { useProjectLinksStore } from './project-links'
+import { useProjectVisibilityStore } from './project-visibility'
 export { parsePairingUrl } from '../lib/pairing'
 import { SwitchboardClient } from '../lib/api'
 import { IapTransport, type IapResumeState } from '../lib/iap-transport'
@@ -76,6 +79,10 @@ export interface WsConnectionConfig {
   session?: string
   /** One-time code from the QR, exchanged for `session` on first connect. */
   pairing?: string
+  /** Last alwaysOn reported by this backend's ready descriptor. */
+  reportedAlwaysOn?: boolean
+  /** Per-machine override on this phone ('auto' | 'always-on' | 'may-sleep'). */
+  alwaysOnOverride?: AlwaysOnOverride
 }
 
 export interface IapConnectionConfig {
@@ -94,9 +101,15 @@ export interface IapConnectionConfig {
   port: number
   /** SWITCHBOARD_TOKEN on that VM. */
   token?: string
+  reportedAlwaysOn?: boolean
+  alwaysOnOverride?: AlwaysOnOverride
 }
 
 export type ConnectionConfig = WsConnectionConfig | IapConnectionConfig
+
+export function connectionAlwaysOn(config: Pick<ConnectionConfig, 'alwaysOnOverride' | 'reportedAlwaysOn'>): boolean {
+  return resolveAlwaysOn(config.alwaysOnOverride, config.reportedAlwaysOn, true)
+}
 
 export type ConnectionStatus = 'disconnected' | 'connecting' | 'connected' | 'error'
 
@@ -152,6 +165,8 @@ interface ConnectionsState {
   downSince: Record<string, number>
   /** Why a connection is not live, keyed by id. Cleared on success. */
   detail: Record<string, string>
+  /** Whether each connection advertised `project_anchor_v1` in its `ready` frame. Runtime only. */
+  projectAnchorSupported: Record<string, boolean>
   /** The demo connection is open. Runtime only: it is never in `configs`. */
   demoActive: boolean
   startDemo: () => void
@@ -197,6 +212,7 @@ export const useConnectionsStore = create<ConnectionsState>()(
       status: {},
       downSince: {},
       detail: {},
+      projectAnchorSupported: {},
       demoActive: false,
 
       addConnection: (config) => {
@@ -219,10 +235,14 @@ export const useConnectionsStore = create<ConnectionsState>()(
         keystoreFailures.delete(id)
         const forgettingCredentials = queueCredentialWrite(id, () => deleteConnectionToken(id))
         useSavedProjectsStore.getState().forget(id)
+        useProjectLinksStore.getState().forgetMachine(id)
+        useProjectVisibilityStore.getState().forgetMachine(id)
         set((s) => {
           const status = { ...s.status }
+          const projectAnchorSupported = { ...s.projectAnchorSupported }
           delete status[id]
-          return { configs: s.configs.filter((c) => c.id !== id), status }
+          delete projectAnchorSupported[id]
+          return { configs: s.configs.filter((c) => c.id !== id), status, projectAnchorSupported }
         })
         useRecentsStore.getState().forget(id)
         await usePushStore.getState().unregisterWith(id)
@@ -292,6 +312,20 @@ export const useConnectionsStore = create<ConnectionsState>()(
           })
           transport.onReconnectNeeded = () => get().connect(id)
           transport.onResumeGap = () => reseed(id, config.label)
+          transport.onBackendReady = () => {
+            const supported = transport.supportsCapability(PROJECT_ANCHOR_CAPABILITY) === true
+            set((s) => ({ projectAnchorSupported: { ...s.projectAnchorSupported, [id]: supported } }))
+            if (supported) {
+              const desc = transport.machineDescriptor()
+              if (desc && typeof desc.alwaysOn === 'boolean') {
+                const cur = get().configs.find((c) => c.id === id)
+                if (cur && cur.reportedAlwaysOn !== desc.alwaysOn) {
+                  get().updateConnection(id, { reportedAlwaysOn: desc.alwaysOn })
+                }
+              }
+              void useProjectLinksStore.getState().refresh(id)
+            }
+          }
           transport.onStateChange = (state) => get().setStatus(id, state === 'connected' ? 'connected' : 'disconnected')
           client = new SwitchboardClient(transport)
         } else {
@@ -341,6 +375,20 @@ export const useConnectionsStore = create<ConnectionsState>()(
           }
           transport.onResumeGap = () => reseed(id, config.label)
           transport.onFrame = markLive
+          transport.onBackendReady = () => {
+            const supported = transport.supportsCapability(PROJECT_ANCHOR_CAPABILITY) === true
+            set((s) => ({ projectAnchorSupported: { ...s.projectAnchorSupported, [id]: supported } }))
+            if (supported) {
+              const desc = transport.machineDescriptor()
+              if (desc && typeof desc.alwaysOn === 'boolean') {
+                const cur = get().configs.find((c) => c.id === id)
+                if (cur && cur.reportedAlwaysOn !== desc.alwaysOn) {
+                  get().updateConnection(id, { reportedAlwaysOn: desc.alwaysOn })
+                }
+              }
+              void useProjectLinksStore.getState().refresh(id)
+            }
+          }
           // Status rides the transport's own lifecycle - open/reconnect/terminal
           // all reflect live, so a dropped tunnel can't leave a stale green dot.
           transport.onStateChange = (state) => {

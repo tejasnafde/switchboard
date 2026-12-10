@@ -32,8 +32,11 @@ import {
   type RecentSession,
 } from '../lib/home-recents'
 import { snoozedEvent, snoozeRequestFor, wokenEvent, type SnoozeChoice } from '../lib/snooze-sheet'
+import { PROJECT_ANCHOR_CAPABILITY } from '@shared/project-anchor'
 import { statusMark } from './chat'
 import { getClient } from './connections'
+import { useProjectLinksStore } from './project-links'
+import { useSavedProjectsStore } from './saved-projects'
 
 const log = createLogger('store:recents')
 
@@ -129,8 +132,11 @@ export const useRecentsStore = create<RecentsState>()(
             })
             .then(
               (projects) => {
-                if (current())
-                  set((s) => ({ sessions: { ...s.sessions, [connectionId]: sessionsFromProjects(projects) } }))
+                if (!current()) return
+                set((s) => ({ sessions: { ...s.sessions, [connectionId]: sessionsFromProjects(projects) } }))
+                const saved = useSavedProjectsStore.getState()
+                const existingWorkspaces = saved.byConnection[connectionId]?.workspaces ?? []
+                saved.save(connectionId, { projects, workspaces: existingWorkspaces })
               },
               (err: unknown) => log.warn('could not list chats for Home', err),
             ),
@@ -151,6 +157,9 @@ export const useRecentsStore = create<RecentsState>()(
                 },
                 (err: unknown) => log.warn('could not read the snooze presets', err),
               )
+            : undefined,
+          client.supportsCapability(PROJECT_ANCHOR_CAPABILITY)
+            ? useProjectLinksStore.getState().refresh(connectionId)
             : undefined,
         ])
       },

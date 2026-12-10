@@ -6,6 +6,7 @@ import app.switchboard.mobile.domain.thread.DETAILS_SHEET_CAPABILITY
 import app.switchboard.mobile.domain.composer.ComposerFiles
 import app.switchboard.mobile.platform.outbox.AndroidContentUriSource
 import app.switchboard.mobile.platform.outbox.RemoteComposerFileUploader
+import android.content.Context
 import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
@@ -47,6 +48,7 @@ import app.switchboard.mobile.data.remote.BrowseCoordinator
 import app.switchboard.mobile.data.remote.ChatSettleStore
 import app.switchboard.mobile.data.remote.ChatTitleStore
 import app.switchboard.mobile.data.remote.ChatSnoozeStore
+import app.switchboard.mobile.data.remote.ProjectLinksSync
 import app.switchboard.mobile.data.remote.HtmlLiveImages
 import app.switchboard.mobile.data.remote.NewSessionClock
 import app.switchboard.mobile.data.remote.NewSessionCoordinator
@@ -77,7 +79,12 @@ import app.switchboard.mobile.domain.remote.ChatSnooze
 import app.switchboard.mobile.domain.remote.Conversation
 import app.switchboard.mobile.domain.remote.ForkConversationOutcome
 import app.switchboard.mobile.domain.remote.ForkDirtySource
+import app.switchboard.mobile.domain.remote.AnchorMachineStatus
 import app.switchboard.mobile.domain.remote.Project
+import app.switchboard.mobile.domain.remote.ProjectAnchor
+import app.switchboard.mobile.domain.remote.ProjectAnchorStorage
+import app.switchboard.mobile.domain.remote.ProjectAnchorStore
+import app.switchboard.mobile.domain.remote.ProjectVisibilityFilter
 import app.switchboard.mobile.domain.remote.RemoteOutcome
 import app.switchboard.mobile.domain.remote.TriageIssue
 import app.switchboard.mobile.domain.remote.RuntimeMode
@@ -455,8 +462,13 @@ private fun SwitchboardNavigationHost(
                         is ConnectionIntent.Disconnect -> runtime?.disconnect(intent.connectionId)
                             ?: onConnectionIntent(intent)
 
-                        is ConnectionIntent.Remove -> runtime?.remove(intent.connectionId)
-                            ?: onConnectionIntent(intent)
+                        is ConnectionIntent.Remove -> {
+                            val store = projectAnchorStore(shareContext)
+                            store.saveVisibility(
+                                ProjectAnchorStore.forgetMachineVisibility(store.loadVisibility(), intent.connectionId),
+                            )
+                            runtime?.remove(intent.connectionId) ?: onConnectionIntent(intent)
+                        }
 
                         ConnectionIntent.Retry -> onConnectionIntent(intent)
                     }
@@ -804,6 +816,7 @@ private fun HomeRouteHost(
     val snapshotStore = remember(runtime, snapshot) {
         runtime?.browseSnapshotStore(snapshot)
     }
+    val projectLinksSync = remember { ProjectLinksSync() }
     val machineSnapshots = connectionItems.map { connection ->
         val lease = runtime?.lease(connection.id)
         key(connection.id, lease?.scope) {
@@ -902,6 +915,12 @@ private fun HomeRouteHost(
                     runtime?.cachedThread(connection.id, session.id)?.let { session.id to it }
                 }
                 .toMap()
+            val projectAnchorCapable = lease != null && ProjectAnchor.CAPABILITY in lease.capabilities
+            if (lease != null && projectAnchorCapable) {
+                LaunchedEffect(projectLinksSync, connection.id, lease.scope) {
+                    projectLinksSync.refresh(connection.id, lease.client)
+                }
+            }
             HomeMachineSnapshot(
                 connectionId = connection.id,
                 connectionLabel = connection.label,
@@ -912,8 +931,28 @@ private fun HomeRouteHost(
                 snoozes = if (snoozeCapable) heldSnoozes[connection.id].orEmpty() else emptyMap(),
                 settle = settleCapable,
                 settled = heldHere.mapValues { it.value.settledAt },
+                projectAnchor = projectAnchorCapable,
+                alwaysOn = connection.alwaysOn,
+                anchorStatus = when (connection.status) {
+                    app.switchboard.mobile.ui.connections.ConnectionStatus.LIVE -> AnchorMachineStatus.CONNECTED
+                    app.switchboard.mobile.ui.connections.ConnectionStatus.CONNECTING -> AnchorMachineStatus.CONNECTING
+                    app.switchboard.mobile.ui.connections.ConnectionStatus.OFFLINE -> AnchorMachineStatus.OFFLINE
+                    app.switchboard.mobile.ui.connections.ConnectionStatus.ERROR -> AnchorMachineStatus.ERROR
+                },
             )
         }
+    }
+    val homeContext = LocalContext.current
+    val anchorStore = remember(homeContext) { projectAnchorStore(homeContext) }
+    val linksByConnection by projectLinksSync.linksByConnection.collectAsState()
+    val projectLinks = remember(linksByConnection) { linksByConnection.values.flatten() }
+    var projectVisibility by remember(anchorStore) { mutableStateOf(anchorStore.loadVisibility()) }
+    fun updateVisibility(next: ProjectVisibilityFilter) {
+        projectVisibility = next
+        anchorStore.saveVisibility(next)
+    }
+    val anchoredProjects = remember(machineSnapshots, projectLinks, projectVisibility) {
+        HomePresenter.anchoredProjects(machineSnapshots, projectLinks, projectVisibility)
     }
     val recents = remember(machineSnapshots, recentLimit) {
         HomePresenter.recents(machineSnapshots, recentLimit)
@@ -1025,7 +1064,11 @@ private fun HomeRouteHost(
         onRetryMachines = onRetry,
         onRescan = onRescan,
         onUseIap = onUseIap,
-        onRemoveMachine = onRemoveMachine,
+        onRemoveMachine = { connectionId ->
+            projectLinksSync.forgetMachine(connectionId)
+            updateVisibility(ProjectAnchorStore.forgetMachineVisibility(projectVisibility, connectionId))
+            onRemoveMachine(connectionId)
+        },
         snoozeSheet = snoozeSheet,
         onSnooze = if (machineSnapshots.any { it.snooze || it.settle }) ::openSnooze else null,
         onPickSnooze = ::pickSnooze,
@@ -1035,6 +1078,54 @@ private fun HomeRouteHost(
         onSettle = ::settle,
         settleNotice = settleUndo?.text,
         onUndoSettle = ::undoSettle,
+        anchoredProjects = anchoredProjects,
+        onLinkSuggestion = { suggestion ->
+            projectLinksSync.linkSuggestion(suggestion) { id -> runtime?.lease(id)?.client }
+        },
+        onDismissSuggestion = { suggestion ->
+            projectLinksSync.dismissSuggestion(suggestion) { id -> runtime?.lease(id)?.client }
+        },
+        onKeepSeparate = { member ->
+            projectLinksSync.keepSeparate(member) { id -> runtime?.lease(id)?.client }
+        },
+        onUnlinkMember = { member ->
+            projectLinksSync.unlinkMember(member) { id -> runtime?.lease(id)?.client }
+        },
+        onRestoreGrouping = { member ->
+            projectLinksSync.restoreGrouping(member) { id -> runtime?.lease(id)?.client }
+        },
+        hiddenMachineIds = projectVisibility.hiddenMachineIds,
+        onHideProject = { anchorKey ->
+            updateVisibility(projectVisibility.copy(hiddenAnchorKeys = projectVisibility.hiddenAnchorKeys + anchorKey))
+        },
+        onShowProject = { anchorKey ->
+            updateVisibility(projectVisibility.copy(hiddenAnchorKeys = projectVisibility.hiddenAnchorKeys - anchorKey))
+        },
+        onHideMachine = { machineId ->
+            updateVisibility(projectVisibility.copy(hiddenMachineIds = projectVisibility.hiddenMachineIds + machineId))
+        },
+        onShowMachine = { machineId ->
+            updateVisibility(projectVisibility.copy(hiddenMachineIds = projectVisibility.hiddenMachineIds - machineId))
+        },
+        onShowAllHidden = {
+            updateVisibility(ProjectVisibilityFilter())
+        },
+    )
+}
+
+private const val PROJECT_ANCHOR_PREFS = "sb_project_anchor"
+
+private fun projectAnchorStore(context: Context): ProjectAnchorStore {
+    val prefs = context.getSharedPreferences(PROJECT_ANCHOR_PREFS, Context.MODE_PRIVATE)
+    return ProjectAnchorStore(
+        storage = object : ProjectAnchorStorage {
+            override fun getString(key: String): String? = prefs.getString(key, null)
+
+            override fun putString(key: String, value: String) {
+                prefs.edit().putString(key, value).apply()
+            }
+        },
+        ignoredMachineIds = setOf(PhoneDemoNavigationRuntime.CONNECTION_ID),
     )
 }
 

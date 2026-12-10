@@ -19,6 +19,7 @@ export function phoneConnectionHealth(input: {
   downSince: number | null
   now: number
   machineName: string
+  alwaysOn?: boolean
 }): ConnectionHealth {
   return connectionHealth({
     phase: input.status ? PHASE[input.status] : null,
@@ -26,5 +27,6 @@ export function phoneConnectionHealth(input: {
     rttMs: input.rttMs,
     downForMs: input.downSince === null ? null : input.now - input.downSince,
     machineName: input.machineName,
+    alwaysOn: input.alwaysOn,
   })
 }

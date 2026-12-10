@@ -1,0 +1,165 @@
+[
+  {
+    "id": "empty-filter-shows-everything",
+    "machines": [
+      { "machineId": "local", "machineLabel": "Dock", "isLocal": true, "alwaysOn": true, "status": "connected" },
+      { "machineId": "mac-work", "machineLabel": "Work Mac", "isLocal": false, "alwaysOn": false, "status": "connected" }
+    ],
+    "members": [
+      {
+        "machineId": "local",
+        "projectPath": "/home/me/personal",
+        "name": "personal",
+        "identity": { "canonicalKey": "github.com/me/personal", "originKey": "github.com/me/personal", "anchorId": null, "isGit": true },
+        "latestActivityAt": 500
+      },
+      {
+        "machineId": "mac-work",
+        "projectPath": "/Users/me/work-api",
+        "name": "work-api",
+        "identity": { "canonicalKey": "github.com/work/api", "originKey": "github.com/work/api", "anchorId": null, "isGit": true },
+        "latestActivityAt": 900
+      }
+    ],
+    "links": [],
+    "filter": { "hiddenMachineIds": [], "hiddenAnchorKeys": [] },
+    "expected": {
+      "visibleAnchorKeys": ["git:github.com/work/api", "git:github.com/me/personal"],
+      "visibleMemberKeysByAnchor": {
+        "git:github.com/work/api": ["mac-work:/Users/me/work-api"],
+        "git:github.com/me/personal": ["local:/home/me/personal"]
+      },
+      "hiddenEntries": [],
+      "visibleSuggestionIds": [],
+      "hiddenProjectCount": 0,
+      "hiddenMachineCount": 0,
+      "hiddenSummary": null
+    }
+  },
+  {
+    "id": "hide-single-project-on-client",
+    "machines": [
+      { "machineId": "local", "machineLabel": "Dock", "isLocal": true, "alwaysOn": true, "status": "connected" },
+      { "machineId": "mac-work", "machineLabel": "Work Mac", "isLocal": false, "alwaysOn": false, "status": "connected" }
+    ],
+    "members": [
+      {
+        "machineId": "local",
+        "projectPath": "/home/me/personal",
+        "name": "personal",
+        "identity": { "canonicalKey": "github.com/me/personal", "originKey": "github.com/me/personal", "anchorId": null, "isGit": true },
+        "latestActivityAt": 500
+      },
+      {
+        "machineId": "mac-work",
+        "projectPath": "/Users/me/work-api",
+        "name": "work-api",
+        "identity": { "canonicalKey": "github.com/work/api", "originKey": "github.com/work/api", "anchorId": null, "isGit": true },
+        "latestActivityAt": 900
+      }
+    ],
+    "links": [],
+    "filter": { "hiddenMachineIds": [], "hiddenAnchorKeys": ["git:github.com/work/api"] },
+    "expected": {
+      "visibleAnchorKeys": ["git:github.com/me/personal"],
+      "visibleMemberKeysByAnchor": {
+        "git:github.com/me/personal": ["local:/home/me/personal"]
+      },
+      "hiddenEntries": [{ "anchorKey": "git:github.com/work/api", "reason": "project" }],
+      "visibleSuggestionIds": [],
+      "hiddenProjectCount": 1,
+      "hiddenMachineCount": 0,
+      "hiddenSummary": "1 hidden"
+    }
+  },
+  {
+    "id": "hide-machine-hides-exclusive-projects-and-trims-shared-project-and-suggestions",
+    "machines": [
+      { "machineId": "local", "machineLabel": "Dock", "isLocal": true, "alwaysOn": true, "status": "connected" },
+      { "machineId": "mac-work", "machineLabel": "Work Mac", "isLocal": false, "alwaysOn": false, "status": "connected" }
+    ],
+    "members": [
+      {
+        "machineId": "local",
+        "projectPath": "/home/me/shared-repo",
+        "name": "shared-repo",
+        "identity": { "canonicalKey": "github.com/me/shared", "originKey": "github.com/me/shared", "anchorId": null, "isGit": true },
+        "latestActivityAt": 400
+      },
+      {
+        "machineId": "mac-work",
+        "projectPath": "/Users/me/shared-repo",
+        "name": "shared-repo",
+        "identity": { "canonicalKey": "github.com/me/shared", "originKey": "github.com/me/shared", "anchorId": null, "isGit": true },
+        "latestActivityAt": 700
+      },
+      {
+        "machineId": "mac-work",
+        "projectPath": "/Users/me/work-only",
+        "name": "work-only",
+        "identity": { "canonicalKey": "github.com/work/only", "originKey": "github.com/work/only", "anchorId": null, "isGit": true },
+        "latestActivityAt": 900
+      },
+      {
+        "machineId": "local",
+        "projectPath": "/home/me/notes",
+        "name": "notes",
+        "identity": { "canonicalKey": null, "originKey": null, "anchorId": null, "isGit": false },
+        "latestActivityAt": 200
+      },
+      {
+        "machineId": "mac-work",
+        "projectPath": "/Users/me/notes",
+        "name": "notes",
+        "identity": { "canonicalKey": null, "originKey": null, "anchorId": null, "isGit": false },
+        "latestActivityAt": 100
+      }
+    ],
+    "links": [],
+    "filter": { "hiddenMachineIds": ["mac-work"], "hiddenAnchorKeys": [] },
+    "expected": {
+      "visibleAnchorKeys": ["git:github.com/me/shared", "single:local:/home/me/notes"],
+      "visibleMemberKeysByAnchor": {
+        "git:github.com/me/shared": ["local:/home/me/shared-repo"],
+        "single:local:/home/me/notes": ["local:/home/me/notes"]
+      },
+      "hiddenEntries": [
+        { "anchorKey": "git:github.com/work/only", "reason": "machine" },
+        { "anchorKey": "single:mac-work:/Users/me/notes", "reason": "machine" }
+      ],
+      "visibleSuggestionIds": [],
+      "hiddenProjectCount": 2,
+      "hiddenMachineCount": 1,
+      "hiddenSummary": "2 hidden (1 machine)"
+    }
+  },
+  {
+    "id": "hide-machine-with-no-projects-still-reports-hidden-count",
+    "machines": [
+      { "machineId": "local", "machineLabel": "Dock", "isLocal": true, "alwaysOn": true, "status": "connected" },
+      { "machineId": "idle-vm", "machineLabel": "Idle VM", "isLocal": false, "alwaysOn": true, "status": "offline" }
+    ],
+    "members": [
+      {
+        "machineId": "local",
+        "projectPath": "/home/me/app",
+        "name": "app",
+        "identity": { "canonicalKey": "github.com/me/app", "originKey": "github.com/me/app", "anchorId": null, "isGit": true },
+        "latestActivityAt": 300
+      }
+    ],
+    "links": [],
+    "filter": { "hiddenMachineIds": ["idle-vm"], "hiddenAnchorKeys": [] },
+    "expected": {
+      "visibleAnchorKeys": ["git:github.com/me/app"],
+      "visibleMemberKeysByAnchor": {
+        "git:github.com/me/app": ["local:/home/me/app"]
+      },
+      "hiddenEntries": [],
+      "visibleSuggestionIds": [],
+      "hiddenProjectCount": 0,
+      "hiddenMachineCount": 1,
+      "hiddenSummary": "1 hidden"
+    }
+  }
+]

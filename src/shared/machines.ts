@@ -1,3 +1,5 @@
+import type { AlwaysOnOverride, ProjectIdentity } from './project-anchor'
+
 /** A remote (SSH) host the user has added. The local machine is synthesized in
  *  the renderer and not stored, so every Machine row is a remote. */
 export interface Machine {
@@ -14,6 +16,10 @@ export interface Machine {
   iapInstance: string | null
   iapProject: string | null
   iapZone: string | null
+  /** Per-machine override for alwaysOn ('auto' | 'always-on' | 'may-sleep'), null = auto. */
+  alwaysOnOverride?: AlwaysOnOverride | null
+  /** Last alwaysOn reported by this machine's backend descriptor (null = not yet reported). */
+  reportedAlwaysOn?: boolean | null
   sortOrder: number
   createdAt: number
   updatedAt: number
@@ -31,6 +37,8 @@ export interface MachineInput {
   iapInstance?: string | null
   iapProject?: string | null
   iapZone?: string | null
+  alwaysOnOverride?: AlwaysOnOverride | null
+  reportedAlwaysOn?: boolean | null
 }
 
 /** A host candidate parsed from ~/.ssh/config for the "Add machine" picker. */
@@ -46,7 +54,8 @@ export interface SshHost {
 export interface CachedProject {
   path: string
   name: string
-  sessions: Array<{ id: string; title: string; agentType?: string | null }>
+  sessions: Array<{ id: string; title: string; agentType?: string | null; startedAt?: number }>
+  identity?: ProjectIdentity
 }
 
 export interface MachineSnapshot {

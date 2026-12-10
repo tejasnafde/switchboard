@@ -27,6 +27,7 @@ import { Spinner } from '../ui/spinner'
 import { MachineHealthIndicator } from './MachineHealthIndicator'
 import { useRenderCount } from '../../services/render-counter'
 import { localMachineLabel } from '@shared/local-os'
+import { resolveAlwaysOn } from '@shared/project-anchor'
 
 function SortableMachine({
   id,
@@ -209,6 +210,7 @@ export function MachineLayer({
 }) {
   useRenderCount('MachineLayer')
   const remotes = useMachineStore((s) => s.remotes)
+  const projectAnchorSupported = useMachineStore((s) => s.projectAnchorSupported)
   const connections = useMachineStore((s) => s.connections)
   const downSince = useMachineStore((s) => s.downSince)
   const collapsed = useMachineStore((s) => s.collapsed)
@@ -280,8 +282,13 @@ export function MachineLayer({
     const live = node.status === 'connected' ? machineProjects[node.id] : undefined
     const isReconnecting = node.status === 'error' && reconnecting[node.id]
     const offline = node.status === 'offline' || node.status === 'error'
+    const remoteMeta = remotes.find((m) => m.id === node.id)
+    const alwaysOn = projectAnchorSupported[node.id]
+      ? resolveAlwaysOn(remoteMeta?.alwaysOnOverride, remoteMeta?.reportedAlwaysOn, true)
+      : true
+    const asleep = offline && !isReconnecting && !alwaysOn
     return (
-      <div className="sidebar-machine-cached" data-offline={offline || undefined}>
+      <div className="sidebar-machine-cached" data-offline={offline || undefined} data-asleep={asleep || undefined}>
         <div className="cached-banner">
           {node.status === 'connecting' || isReconnecting ? (
             <>
@@ -304,14 +311,16 @@ export function MachineLayer({
             </>
           ) : (
             <button className="machine-connect" onClick={() => void connect(node.id)}>
-              {node.status === 'error' ? 'Retry connect' : 'Connect'}
+              {asleep ? 'Check now' : node.status === 'error' ? 'Retry connect' : 'Connect'}
             </button>
           )}
           {offline && projects.length > 0 && (
-            <span className="cached-label">{syncedAgoLabel(snap?.syncedAt, Date.now())} · read-only</span>
+            <span className="cached-label">
+              {asleep ? 'Asleep' : syncedAgoLabel(snap?.syncedAt, Date.now())} · read-only
+            </span>
           )}
         </div>
-        {node.status === 'error' && !isReconnecting && lastError[node.id] && (
+        {node.status === 'error' && !isReconnecting && !asleep && lastError[node.id] && (
           <div className="machine-error-reason">{lastError[node.id]}</div>
         )}
         {live && live.length > 0 ? (

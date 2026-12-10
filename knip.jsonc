@@ -46,6 +46,7 @@
     "codex",
     "eas",
     "unset",
-    "tmutil"
+    "tmutil",
+    "pmset"
   ]
 }

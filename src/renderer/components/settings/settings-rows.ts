@@ -23,6 +23,7 @@ import { formatPeerLinkDuration, parsePeerLinkDuration, PEER_LINK_DURATION_CHOIC
 import { AUTO_RESUME_AFTER_LIMIT_SETTING, LIMIT_AUTO_RESUME_ENABLED } from '@shared/limit-resume'
 import { HUB_RECONNECT_ON_LAUNCH_SETTING, HUB_REMOTE_CHILDREN_ENABLED } from '@shared/hub'
 import { labsFlag, type LabsFlagId } from '@shared/labs'
+import { MACHINE_ALWAYS_ON_OVERRIDE_SETTING } from '@shared/project-anchor'
 import { KEEP_FILE_DIFFS_DEFAULT } from '@shared/file-diff-storage'
 import {
   DEFAULT_TITLE_CLAUDE_MODEL,
@@ -565,6 +566,43 @@ const ROWS = {
       ],
     },
   ),
+  labsMultiDeviceProjects: labsRow(
+    'multi_device_projects',
+    'Multi-device',
+    'Project-anchored sidebar',
+    'Groups the same git repository across connected machines into one project row with a machine badge on each chat, offers explicit linking for non-git folders, and shows sleeping laptops calmly as Asleep.',
+    {
+      where: 'Desktop, phones and servers',
+      more: [
+        'Git clones match by normalized remote URL with credentials stripped. Use Keep separate to ungroup any checkout.',
+        'Non-git folders never merge silently by name. Link them manually, accept a one-click suggestion, or write an opt-in .switchboard-project UUID file.',
+        'Chats stay keyed by machine and conversation id so two machines never mix threads.',
+      ],
+    },
+  ),
+  labsMachineAlwaysOn: {
+    id: MACHINE_ALWAYS_ON_OVERRIDE_SETTING,
+    page: 'labs',
+    section: 'Multi-device',
+    label: 'Sleep status of this computer',
+    description:
+      'Whether other devices treat this computer as a sleeping laptop (Asleep) or an always-on server (Offline) when unreachable. Auto checks for battery hardware.',
+    defaultValue: 'auto',
+    defaultLabel: 'Auto',
+    options: [
+      { value: 'auto', label: 'Auto (detect battery)' },
+      { value: 'always-on', label: 'Always on (server)' },
+      { value: 'may-sleep', label: 'May sleep (laptop)' },
+    ],
+    labs: {
+      where: 'This computer',
+      when: 'applies at once',
+      more: [
+        'Laptops with battery hardware report may-sleep automatically; headless servers report always-on.',
+        'Remote machines can also be overridden individually from Edit machine.',
+      ],
+    },
+  },
   labsBridgeChatsAtOnce: {
     id: BRIDGE_CHATS_AT_ONCE_SETTING,
     page: 'labs',

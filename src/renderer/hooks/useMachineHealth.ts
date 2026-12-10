@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { connectionHealth, RECONNECT_GRACE_MS, type ConnectionHealth } from '@shared/connection-health'
+import { resolveAlwaysOn } from '@shared/project-anchor'
 import { useMachineStore } from '../stores/machine-store'
 
 /** The connection indicator for a machine; null for this Mac, which has no link to watch. */
@@ -9,7 +10,10 @@ export function useMachineHealth(machineId: string): ConnectionHealth | null {
   const reconnecting = useMachineStore((s) => Boolean(s.reconnecting[machineId]))
   const rttMs = useMachineStore((s) => s.rtt[machineId] ?? null)
   const downSince = useMachineStore((s) => s.downSince[machineId] ?? null)
-  const machineName = useMachineStore((s) => s.remotes.find((m) => m.id === machineId)?.name ?? machineId)
+  const machine = useMachineStore((s) => (remote ? s.remotes.find((m) => m.id === machineId) : undefined))
+  const anchorSupported = useMachineStore((s) => (remote ? Boolean(s.projectAnchorSupported[machineId]) : false))
+  const machineName = machine?.name ?? machineId
+  const alwaysOn = anchorSupported ? resolveAlwaysOn(machine?.alwaysOnOverride, machine?.reportedAlwaysOn, true) : true
   // Re-render once the grace period runs out, so the band appears without another status event.
   const [, setTick] = useState(0)
   useEffect(() => {
@@ -26,5 +30,6 @@ export function useMachineHealth(machineId: string): ConnectionHealth | null {
     rttMs,
     downForMs: downSince === null ? null : Date.now() - downSince,
     machineName,
+    alwaysOn,
   })
 }

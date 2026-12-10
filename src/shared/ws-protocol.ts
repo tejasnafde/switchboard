@@ -20,6 +20,7 @@
 import { decodeClientCapabilities } from './client-capabilities'
 import { parseDeviceIdentity, type DeviceIdentity } from './device-identity'
 import { isDeviceScope, type DeviceScope } from './device-auth'
+import { parseMachineDescriptor, type MachineDescriptor } from './project-anchor'
 
 /**
  * Channels excluded from the replay buffer. Terminal output is high-volume and
@@ -154,7 +155,15 @@ export type WsFrame =
    * already been evicted (or the epoch changed), so the client must re-seed
    * rather than assume continuity.
    */
-  | { k: 'ready'; epoch: string; seq: number; replayed: number; gap: boolean; capabilities?: string[] }
+  | {
+      k: 'ready'
+      epoch: string
+      seq: number
+      replayed: number
+      gap: boolean
+      capabilities?: string[]
+      machine?: MachineDescriptor
+    }
   | { k: 'ping'; t: number }
   | { k: 'pong'; t: number }
   /**
@@ -234,6 +243,7 @@ export function decodeFrame(data: string): WsFrame | null {
         (!Array.isArray(frame.capabilities) || frame.capabilities.some((item) => typeof item !== 'string'))
       )
         return null
+      const machine = parseMachineDescriptor(frame.machine) ?? undefined
       return {
         k: 'ready',
         epoch: frame.epoch,
@@ -241,6 +251,7 @@ export function decodeFrame(data: string): WsFrame | null {
         replayed: frame.replayed,
         gap: frame.gap,
         capabilities: frame.capabilities as string[] | undefined,
+        ...(machine ? { machine } : {}),
       }
     case 'ping':
       if (typeof frame.t !== 'number') return null

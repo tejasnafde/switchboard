@@ -58,6 +58,8 @@ export interface HubMachineProject {
   branch: string | null
   /** Fetch URLs of its git remotes, deduplicated, without credentials. */
   remoteUrls: string[]
+  /** Repository / anchor identity computed on the owning backend. */
+  identity?: import('./project-anchor').ProjectIdentity
 }
 
 export interface HubMachineRunSlots {
@@ -164,7 +166,9 @@ export function buildHubMachineDescription(f: HubDescribeFacts): HubMachineDescr
       const path = pathFromHome(p.path, f.homeDir)
       if (path === null) return []
       const urls = p.remoteUrls.map(cleanRemoteUrl).filter((u): u is string => u !== null)
-      return [{ path, branch: p.branch, remoteUrls: [...new Set(urls)] }]
+      return [
+        { path, branch: p.branch, remoteUrls: [...new Set(urls)], ...(p.identity ? { identity: p.identity } : {}) },
+      ]
     }),
     freeDiskBytes: f.freeDiskBytes,
     openChildren: f.openChildren,
