@@ -127,3 +127,72 @@ describe('RoutingTable', () => {
     expect(t.resolveThread(['parent-root'])).toBe('local')
   })
 })
+
+// The same absolute project path can exist on two machines. A path-keyed call
+// (files, git, kanban) must reach the machine of the chat it is made for, not
+// whichever machine bound the path last.
+describe('RoutingTable path bindings', () => {
+  it('routes a path bound on one machine to that machine', () => {
+    const t = new RoutingTable()
+    t.bindPath('/repo', 'm1')
+    expect(t.resolve('git:current-branch', [{ repoRoot: '/repo' }])).toBe('m1')
+    expect(t.resolve('files:list', ['/repo'])).toBe('m1')
+  })
+
+  it('keeps both machines for a path bound on two, and picks the focused one', () => {
+    const t = new RoutingTable()
+    t.bindPath('/repo', 'local')
+    t.bindPath('/repo', 'm1')
+    t.setFocus('local')
+    expect(t.resolve('git:current-branch', [{ repoRoot: '/repo' }])).toBe('local')
+    t.setFocus('m1')
+    expect(t.resolve('git:current-branch', [{ repoRoot: '/repo' }])).toBe('m1')
+  })
+
+  it('does not let the last bind win when the focused machine also has the path', () => {
+    const t = new RoutingTable()
+    t.bindPath('/repo', 'm1')
+    t.bindPath('/repo', 'm2')
+    t.setFocus('m1')
+    expect(t.resolve('kanban:list', [{ projectPath: '/repo' }])).toBe('m1')
+  })
+
+  it('prefers local for a shared path when the focused machine does not have it', () => {
+    const t = new RoutingTable()
+    t.bindPath('/repo', 'm1')
+    t.bindPath('/repo', 'local')
+    t.setFocus('m9')
+    expect(t.resolve('files:list', [{ cwd: '/repo' }])).toBe('local')
+  })
+
+  it('an explicit machineId on the payload beats every path binding', () => {
+    const t = new RoutingTable()
+    t.bindPath('/repo', 'm1')
+    t.setFocus('m1')
+    expect(t.resolve('files:list', [{ cwd: '/repo', machineId: 'm2' }])).toBe('m2')
+  })
+
+  it('treats a trailing slash as the same path', () => {
+    const t = new RoutingTable()
+    t.bindPath('/repo/', 'm1')
+    expect(t.resolve('files:list', [{ cwd: '/repo' }])).toBe('m1')
+  })
+
+  it('forgetMachine and unbindPath drop only that machine', () => {
+    const t = new RoutingTable()
+    t.bindPath('/repo', 'm1')
+    t.bindPath('/repo', 'm2')
+    t.setFocus('m1')
+    t.forgetMachine('m1')
+    expect(t.resolve('files:list', [{ cwd: '/repo' }])).toBe('m2')
+    t.unbindPath('/repo', 'm2')
+    expect(t.resolve('files:list', [{ cwd: '/repo' }])).toBe('local')
+  })
+
+  it('an id binding still wins over a path of the same text', () => {
+    const t = new RoutingTable()
+    t.bind('thr_1', 'm3')
+    t.bindPath('thr_1', 'm1')
+    expect(t.resolve('provider:send-turn', ['thr_1'])).toBe('m3')
+  })
+})

@@ -169,8 +169,10 @@ export const MessageBubble = memo(function MessageBubble({
   }, [message.content, isMutable])
 
   const [copied, setCopied] = useState(false)
-  const isBookmarked = useBookmarkStore((s) => s.isBookmarked(sessionId ?? '', message.timestamp))
-  const bookmarkId = useBookmarkStore((s) => s.idFor(sessionId ?? '', message.timestamp))
+  // A chat never changes machine, so a read without a subscription keeps the bubble off every store change.
+  const bookmarkMachineId = useAgentStore.getState().sessions.find((x) => x.id === sessionId)?.machineId ?? 'local'
+  const isBookmarked = useBookmarkStore((s) => s.isBookmarked(sessionId ?? '', message.timestamp, bookmarkMachineId))
+  const bookmarkId = useBookmarkStore((s) => s.idFor(sessionId ?? '', message.timestamp, bookmarkMachineId))
   const [previewImage, setPreviewImage] = useState<string | null>(null)
   const markdownRef = useRef<HTMLDivElement>(null)
   // Right-click → Fork popover. Anchored at the click coordinates;
@@ -486,6 +488,7 @@ export const MessageBubble = memo(function MessageBubble({
         messageRole: message.role as 'user' | 'assistant',
         content: body,
         messageTimestamp: message.timestamp,
+        machineId: bookmarkMachineId,
       })
     }
   }

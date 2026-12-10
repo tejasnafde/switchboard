@@ -865,7 +865,7 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
         label: 'Snooze',
         onClick: () => {},
         submenu: [
-          ...resolvePresets(shownAt, snoozePresets()).map((option) => ({
+          ...resolvePresets(shownAt, snoozePresets(machineId)).map((option) => ({
             label: option.label,
             hint: wakeLabel(option.at, null, shownAt),
             onClick: () => snooze({ option }),
@@ -1148,7 +1148,7 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
       messageCount: 0,
       filePath: '',
     }
-    onSessionSelect?.(syntheticSession, bookmark.projectPath)
+    onSessionSelect?.(syntheticSession, bookmark.projectPath, bookmark.machineId ?? 'local')
     useAgentStore.getState().requestScrollToTimestamp(bookmark.sessionId, bookmark.messageTimestamp)
   }
 

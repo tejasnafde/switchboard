@@ -364,3 +364,17 @@ export function rerunUnavailable(pr: Pick<PrSummary, 'ref'>, check: Pick<PrCheck
   if (!check.rerunId) return 'Only GitHub Actions runs re-run from here. Re-run this check where it ran.'
   return null
 }
+
+/**
+ * Reviews lists pull requests through this Mac's accounts only. With remote
+ * machines connected, a line says so, since an agent there may open a pull
+ * request with an account this Mac does not have. Null with no remote.
+ */
+export function reviewsMachineNote(connectedRemoteNames: readonly string[]): string | null {
+  if (connectedRemoteNames.length === 0) return null
+  const names =
+    connectedRemoteNames.length === 1
+      ? connectedRemoteNames[0]
+      : `${connectedRemoteNames.slice(0, -1).join(', ')} and ${connectedRemoteNames[connectedRemoteNames.length - 1]}`
+  return `Uses this Mac's accounts. A pull request opened with an account only on ${names} shows after you add that account in Settings > Accounts.`
+}

@@ -5,6 +5,7 @@
 import React from 'react'
 import { act } from 'react-test-renderer'
 import type { ConnectionSecurity } from '@shared/connection-security'
+import { connectionHealth, type ConnectionHealth } from '@shared/connection-health'
 import { MachineRow } from '../MachineRow'
 import { OldQrSheet } from '../OldQrSheet'
 import { renderComponent } from '../../test/render'
@@ -16,6 +17,7 @@ function row(
   security: ConnectionSecurity,
   config: Partial<ConnectionConfig> = {},
   status: ConnectionStatus = 'connected',
+  health?: ConnectionHealth,
 ) {
   const handlers = {
     onOpen: jest.fn(),
@@ -37,6 +39,7 @@ function row(
       }
       status={status}
       security={security}
+      health={health}
       {...handlers}
     />,
   )
@@ -44,6 +47,25 @@ function row(
 }
 
 describe('MachineRow', () => {
+  it('shows no health badge while healthy and a short one when slow', () => {
+    const quiet = connectionHealth({
+      phase: 'connected',
+      reconnecting: false,
+      rttMs: 30,
+      downForMs: null,
+      machineName: 'b',
+    })
+    expect(row('pinned', {}, 'connected', quiet).view.texts()).not.toContain('Slow')
+    const slow = connectionHealth({
+      phase: 'connected',
+      reconnecting: false,
+      rttMs: 1500,
+      downForMs: null,
+      machineName: 'b',
+    })
+    expect(row('pinned', {}, 'connected', slow).view.texts()).toContain('Slow')
+  })
+
   it('shows a pinned row with the lock, Encrypted, the short fingerprint and the address', () => {
     const { view } = row('pinned')
     const texts = view.texts()

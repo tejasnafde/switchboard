@@ -10,29 +10,11 @@
  */
 import { app, session } from 'electron'
 import { rm } from 'node:fs/promises'
-import { StorageChannels } from '@shared/ipc-channels'
-import {
-  isClearableStorageId,
-  isRemovableStorageId,
-  type StorageActionResult,
-  type StorageUsage,
-} from '@shared/storage-usage'
 import type { BackendHost } from '../backend/host'
-import { createMainLogger } from '../logger'
-import {
-  clearStorageCache,
-  IDE_PARTITION,
-  pathExists,
-  removeStorageFeature,
-  serialMeasure,
-  type StorageDeps,
-} from '../storage/storage-usage'
+import { IDE_PARTITION, pathExists, type StorageDeps } from '../storage/storage-usage'
 import { defaultSizeProbe } from '../worktree-inspect'
 import { stopIdeServers } from './ide'
-
-const log = createMainLogger('ipc:storage')
-
-const BAD_ITEM: StorageActionResult = { ok: false, error: 'That is not something Switchboard can free here.' }
+import { registerStorageChannels } from './storage-handlers'
 
 export function defaultStorageDeps(): StorageDeps {
   return {
@@ -54,20 +36,5 @@ export function defaultStorageDeps(): StorageDeps {
 }
 
 export function registerStorageHandlers(host: BackendHost, deps: StorageDeps = defaultStorageDeps()): void {
-  const measure = serialMeasure(deps)
-  host.handle(StorageChannels.USAGE, async (): Promise<StorageUsage> => {
-    const usage = await measure()
-    log.debug('measured', { items: usage.items.length })
-    return usage
-  })
-
-  host.handle(StorageChannels.CLEAR_CACHE, async (id: unknown): Promise<StorageActionResult> => {
-    if (!isClearableStorageId(id)) return BAD_ITEM
-    return clearStorageCache(deps, id)
-  })
-
-  host.handle(StorageChannels.REMOVE_FEATURE, async (id: unknown): Promise<StorageActionResult> => {
-    if (!isRemovableStorageId(id)) return BAD_ITEM
-    return removeStorageFeature(deps, id)
-  })
+  registerStorageChannels(host, deps)
 }

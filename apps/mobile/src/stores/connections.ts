@@ -132,6 +132,12 @@ export function getClient(connectionId: string): SwitchboardClient | undefined {
   return clients.get(connectionId)
 }
 
+/** Last ping round trip to a connection's backend in ms; null over IAP or before the first ping. */
+export function connectionRttMs(connectionId: string): number | null {
+  const transport = clients.get(connectionId)?.transport as { rttMs?: () => number | null } | undefined
+  return transport?.rttMs?.() ?? null
+}
+
 interface ConnectionsState {
   configs: ConnectionConfig[]
   /** Runtime status per connection id (rebuilt on app start, not persisted). */
@@ -142,6 +148,8 @@ interface ConnectionsState {
   connect: (id: string) => void
   disconnect: (id: string) => void
   setStatus: (id: string, status: ConnectionStatus) => void
+  /** When each connection last stopped being live (ms); absent while connected. Runtime only. */
+  downSince: Record<string, number>
   /** Why a connection is not live, keyed by id. Cleared on success. */
   detail: Record<string, string>
   /** The demo connection is open. Runtime only: it is never in `configs`. */
@@ -187,6 +195,7 @@ export const useConnectionsStore = create<ConnectionsState>()(
     (set, get) => ({
       configs: [],
       status: {},
+      downSince: {},
       detail: {},
       demoActive: false,
 
@@ -397,7 +406,12 @@ export const useConnectionsStore = create<ConnectionsState>()(
 
       setStatus: (id, status) => {
         if (status !== 'connected') useRecentsStore.getState().dropLive(id)
-        set((s) => ({ status: { ...s.status, [id]: status } }))
+        set((s) => {
+          const downSince = { ...s.downSince }
+          if (status === 'connected') delete downSince[id]
+          else downSince[id] ??= Date.now()
+          return { status: { ...s.status, [id]: status }, downSince }
+        })
       },
     }),
     {

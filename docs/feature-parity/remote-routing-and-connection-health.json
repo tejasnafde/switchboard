@@ -1,0 +1,68 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "remote-routing-and-connection-health",
+  "summary": "First-class remote gap 5: path-keyed calls route by (machine, path), so the same project path on two machines no longer collides, and every surface shows one calm connection indicator (quiet dot when healthy, a short Slow, Reconnecting or Offline badge, the details on hover or long-press) from one shared rule, with the composer band held back during a reconnect shorter than 10 seconds.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/preload/routing-table.ts",
+        "src/preload/index.ts",
+        "src/renderer/App.tsx",
+        "src/renderer/stores/machine-store.ts",
+        "src/renderer/hooks/useMachineHealth.ts",
+        "src/renderer/components/sidebar/MachineHealthIndicator.tsx",
+        "src/renderer/components/sidebar/MachineLayer.tsx",
+        "src/renderer/components/chat/ChatStatusBand.tsx"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/lib/connection-health.ts",
+        "apps/mobile/src/stores/connections.ts",
+        "apps/mobile/src/components/MachineRow.tsx",
+        "apps/mobile/src/screens/ConnectionsScreen.tsx"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/connection/ConnectionHealth.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/connections/ConnectionsPresentation.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/connections/ConnectionsScreen.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/connection-health.ts",
+        "src/shared/ws-transport.ts",
+        "tests/fixtures/connection-health-cases.json"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Nothing is stored. Path bindings, the focused machine, round trips and the down-since times live in memory in the preload routing table and the renderer and phone stores, and are rebuilt on every launch. No schema, setting or persisted store shape changes."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No wire change: the client times its own `ping` frame, which every heartbeat-capable backend already answers with `pong`, and it never pings a backend that does not heartbeat. Older backends and older clients keep working unchanged. No package identity, signing or update channel change."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/routing-table.test.ts: a path bound on two machines routes to the focused chat's machine, then local, never to whichever bound last; an explicit machineId and an id binding still win; forgetMachine drops only that machine.",
+      "tests/unit/connection-health.test.ts and Android ConnectionHealthFixturesTest run the same tests/fixtures/connection-health-cases.json vectors.",
+      "tests/unit/ws-transport.test.ts: the transport measures the round trip of its own periodic ping and never pings a backend that does not heartbeat.",
+      "apps/mobile jest: connection-health.test.ts (status mapping and grace) and MachineRow.test.tsx (no badge while healthy, Slow when slow)."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Two real machines with the same project path were not connected at once; the routing is covered by the routing table unit tests only.",
+      "Android reads no round trip and no down-since time yet: its coordinator does not time pings, so Android shows Reconnecting and Offline badges but never Slow, and never delays a band. The rule and fixture are shared, so adding the inputs later is a data change.",
+      "The desktop indicator popover and the phone badges have not been looked at in a running app."
+    ]
+  }
+}

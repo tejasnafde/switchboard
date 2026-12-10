@@ -9,6 +9,7 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAgentStore } from '../../stores/agent-store'
+import { remoteIdeState } from './remote-ide-state'
 import { useMachineStore } from '../../stores/machine-store'
 import { selectCompanionSessionId, useLayoutStore } from '../../stores/layout-store'
 import { useThemeStore } from '../../stores/theme-store'
@@ -36,6 +37,8 @@ type PaneState =
   | { kind: 'booting'; label: string }
   | { kind: 'ready'; port: number; remote?: boolean }
   | { kind: 'error'; message: string }
+  /** A remote with no editor to reach: says why, with nothing to retry here. */
+  | { kind: 'unavailable'; message: string }
 
 export function IdePane(): React.ReactElement {
   const companionSessionId = useLayoutStore(selectCompanionSessionId)
@@ -66,6 +69,10 @@ export function IdePane(): React.ReactElement {
     return session?.title ?? navBinding?.sessionId.slice(0, 8) ?? 'No chat selected'
   })
   const remoteIdePort = useMachineStore((s) => (navMachineId ? (s.idePorts[navMachineId] ?? null) : null))
+  const remoteMachine = useMachineStore((s) =>
+    navMachineId ? s.remotes.find((m) => m.id === navMachineId) : undefined,
+  )
+  const remoteConnected = useMachineStore((s) => (navMachineId ? s.connections[navMachineId] === 'connected' : false))
   const [state, setState] = useState<PaneState>({ kind: 'idle' })
   const [retryNonce, setRetryNonce] = useState(0)
   const idleTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -177,8 +184,15 @@ export function IdePane(): React.ReactElement {
     // Remote session: the workbench is served by the machine's code-server
     // through the tunnel. Point at the forwarded port; no local server work.
     if (navMachineId) {
-      if (remoteIdePort) setState({ kind: 'ready', port: remoteIdePort, remote: true })
-      else setState({ kind: 'booting', label: 'Waiting for the remote IDE tunnel…' })
+      const remote = remoteIdeState({
+        machineName: remoteMachine?.name ?? navMachineId,
+        tunnelled: remoteMachine !== undefined,
+        connected: remoteConnected,
+        idePort: remoteIdePort,
+      })
+      if (remote.kind === 'ready') setState({ kind: 'ready', port: remote.port, remote: true })
+      else if (remote.kind === 'waiting') setState({ kind: 'booting', label: remote.label })
+      else setState({ kind: 'unavailable', message: remote.message })
       return
     }
     let cancelled = false
@@ -219,7 +233,7 @@ export function IdePane(): React.ReactElement {
     return () => {
       cancelled = true
     }
-  }, [visible, navFolder, retryNonce, navMachineId, remoteIdePort])
+  }, [visible, navFolder, retryNonce, navMachineId, remoteIdePort, remoteMachine, remoteConnected])
 
   // Idle shutdown: hidden long enough -> reclaim the server + guest renderer.
   useEffect(() => {
@@ -343,6 +357,10 @@ export function IdePane(): React.ReactElement {
                 </span>
                 <button onClick={() => setRetryNonce((n) => n + 1)}>Retry</button>
               </>
+            ) : state.kind === 'unavailable' ? (
+              <span role="status" style={{ color: 'var(--text-muted)', maxWidth: 360, textAlign: 'center' }}>
+                {state.message}
+              </span>
             ) : (
               <span>{state.kind === 'booting' ? state.label : 'IDE stopped'}</span>
             )}

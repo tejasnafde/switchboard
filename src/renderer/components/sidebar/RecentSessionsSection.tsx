@@ -185,6 +185,7 @@ export function RecentSessionsSection({
                 label={`Snooze ${title}`}
                 className="sidebar-recent-action sidebar-recent-action-text"
                 loadPr={() => snooze.loadPr(item)}
+                machineId={item.machineId}
                 onPick={pick}
                 onTriggerGone={() => focusRecentRow(id)}
               >
@@ -207,6 +208,7 @@ export function RecentSessionsSection({
                 label={`Actions for ${title}`}
                 className="sidebar-recent-action sidebar-recent-action-more"
                 loadPr={() => snooze.loadPr(item)}
+                machineId={item.machineId}
                 extras={menuExtras}
                 onPick={pick}
                 onTriggerGone={() => focusRecentRow(id)}

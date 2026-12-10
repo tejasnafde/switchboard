@@ -16,6 +16,7 @@ import {
   type PrRowStatus,
 } from '@shared/pull-request-groups'
 import { nextRefreshDelay, PR_REFRESH_INTERVAL_MS } from '@shared/pull-request-refresh'
+import { useShallow } from 'zustand/react/shallow'
 import { findSummary, useReviewStore } from '../../stores/review-store'
 import { cn } from '../../lib/utils'
 import { PrDetailPane } from './PrDetailPane'
@@ -24,12 +25,14 @@ import {
   hideReposConfirmCopy,
   restorableHiddenRepos,
   reviewListState,
+  reviewsMachineNote,
   rowSubtitle,
   type ReviewNotice,
 } from './review-states'
 import { Icon, NoticeView, ROW_ICON } from './review-ui'
 import { AskChatDialog } from './PrLinkedChats'
 import { confirm } from '../ui/confirm'
+import { useMachineStore } from '../../stores/machine-store'
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
 
 /** A status group (`collapsed: null`, never folds) or a repository section. */
@@ -139,6 +142,10 @@ export function ReviewsView({ onOpenSettings }: { onOpenSettings: () => void }) 
   }
 
   const selected = findSummary(list, selectedKey)
+  const connectedRemoteNames = useMachineStore(
+    useShallow((s) => s.remotes.filter((m) => s.connections[m.id] === 'connected').map((m) => m.name)),
+  )
+  const machineNote = reviewsMachineNote(connectedRemoteNames)
 
   return (
     <div
@@ -158,6 +165,7 @@ export function ReviewsView({ onOpenSettings }: { onOpenSettings: () => void }) 
             />
           </label>
           <GroupByToggle value={groupBy} onChange={setGroupBy} />
+          {machineNote && <p className="mt-2 text-[11.5px] leading-4 text-[var(--text-muted)]">{machineNote}</p>}
         </div>
         <div className="min-h-0 flex-1 overflow-auto px-[6px] pb-[10px]" aria-busy={loading && !list}>
           {state.kind === 'loading' && (

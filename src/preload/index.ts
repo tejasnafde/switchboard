@@ -216,8 +216,17 @@ const api = {
     scanSessions: (projectPath: string) => transport.invoke(AppChannels.SCAN_SESSIONS, projectPath),
     importSession: (projectPath: string, sessionId: string, source: 'claude-code' | 'codex' | 'cursor') =>
       transport.invoke(AppChannels.IMPORT_SESSION, projectPath, sessionId, source),
+    // Local projects bind their paths as 'local', so a remote with the same
+    // absolute path does not take this machine's files and git calls.
     getProjects: (opts?: { includeHidden?: boolean }) =>
-      opts ? transport.invoke(AppChannels.GET_PROJECTS, opts) : transport.invoke(AppChannels.GET_PROJECTS),
+      (opts ? transport.invoke(AppChannels.GET_PROJECTS, opts) : transport.invoke(AppChannels.GET_PROJECTS)).then(
+        (projects) => {
+          if (Array.isArray(projects))
+            for (const p of projects as Array<{ path?: unknown }>)
+              if (typeof p?.path === 'string') routingTable.bindPath(p.path, 'local')
+          return projects
+        },
+      ),
     removeProject: (projectPath: string): Promise<{ ok: true }> =>
       transport.invoke(AppChannels.REMOVE_PROJECT, projectPath),
     renameProject: (projectPath: string, name: string): Promise<{ ok: true }> =>
@@ -389,14 +398,16 @@ const api = {
       router.onWithSource<[ConversationSnoozedEvent]>(AppChannels.CONVERSATION_SNOOZED, (machineId, event) =>
         callback({ ...event, machineId }),
       ),
-    /** This desktop's backend's presets, read by every desktop menu (remote chats too). */
-    getSnoozePresets: (): Promise<SnoozePresetSpec[]> => router.invokeOn('local', AppChannels.GET_SNOOZE_PRESETS),
+    /** A machine's presets: this desktop's by default, a remote's for its chats' menus. */
+    getSnoozePresets: (machineId = 'local'): Promise<SnoozePresetSpec[]> =>
+      router.invokeOn(machineId, AppChannels.GET_SNOOZE_PRESETS),
     setSnoozePresets: (specs: SnoozePresetSpec[]): Promise<SnoozePresetsResult> =>
       router.invokeOn('local', AppChannels.SET_SNOOZE_PRESETS, specs),
-    onSnoozePresetsChanged: (callback: (event: SnoozePresetsChangedEvent) => void) =>
-      router.onWithSource<[SnoozePresetsChangedEvent]>(AppChannels.SNOOZE_PRESETS_CHANGED, (machineId, event) => {
-        if (machineId === 'local') callback(event)
-      }),
+    /** Every connected machine's broadcast, tagged with the machine that sent it. */
+    onSnoozePresetsChanged: (callback: (event: SnoozePresetsChangedEvent & { machineId: string }) => void) =>
+      router.onWithSource<[SnoozePresetsChangedEvent]>(AppChannels.SNOOZE_PRESETS_CHANGED, (machineId, event) =>
+        callback({ ...event, machineId }),
+      ),
     exportMarkdown: (params: { suggestedFilename: string; content: string }) =>
       transport.invoke(AppChannels.EXPORT_MARKDOWN, params),
     /** Save dialog, then writes a PNG data URL. A chat visual's Save image. */
@@ -439,8 +450,11 @@ const api = {
       transport.send('app:quit-and-install')
     },
     /** Settings > About > Diagnostics: host snapshot (no env, no home paths but the logs dir). */
-    getDiagnostics: (): Promise<DiagnosticsSnapshot> => transport.invoke(AppChannels.GET_DIAGNOSTICS),
-    openLogsFolder: (): Promise<{ ok: boolean; error?: string }> => transport.invoke(AppChannels.OPEN_LOGS_FOLDER),
+    /** This Mac's snapshot, or a connected remote's (its headless server answers). */
+    getDiagnostics: (machineId = 'local'): Promise<DiagnosticsSnapshot> =>
+      router.invokeOn(machineId, AppChannels.GET_DIAGNOSTICS),
+    openLogsFolder: (machineId = 'local'): Promise<{ ok: boolean; error?: string }> =>
+      router.invokeOn(machineId, AppChannels.OPEN_LOGS_FOLDER),
     /** Triage an issue: writes the session folder and returns the prompt (Labs flag `triage_issue`). */
     prepareTriage: (): Promise<TriagePrepared> => transport.invoke(AppChannels.PREPARE_TRIAGE, { client: 'desktop' }),
 
@@ -571,6 +585,12 @@ const api = {
     /** Bind a threadId/terminal id to a machine so its calls route there. */
     bind: (resourceId: string, machineId: string): void => routingTable.bind(resourceId, machineId),
     unbind: (resourceId: string): void => routingTable.unbind(resourceId),
+    /** Record that a machine has a project at this path. Several machines can. */
+    bindPath: (path: string, machineId: string): void => routingTable.bindPath(path, machineId),
+    /** Last ping round trip to a remote's backend in ms, null before the first. */
+    rttMs: (machineId: string): number | null => remoteTransports.get(machineId)?.rttMs() ?? null,
+    /** The active chat's machine, which wins a path several machines have. */
+    setFocus: (machineId: string): void => routingTable.setFocus(machineId),
     /** Invoke a channel on a specific machine's backend, bypassing the resolver. */
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     invokeOn: <T = any>(machineId: string, channel: string, ...args: unknown[]): Promise<T> =>
@@ -707,11 +727,12 @@ const api = {
 
   // ─── Storage (Settings > Storage) ──────────────────────────────
   storage: {
-    usage: (): Promise<StorageUsage> => transport.invoke(StorageChannels.USAGE),
-    clearCache: (id: ClearableStorageId): Promise<StorageActionResult> =>
-      transport.invoke(StorageChannels.CLEAR_CACHE, id),
-    removeFeature: (id: RemovableStorageId): Promise<StorageActionResult> =>
-      transport.invoke(StorageChannels.REMOVE_FEATURE, id),
+    // This Mac's data folder, or a connected remote's.
+    usage: (machineId = 'local'): Promise<StorageUsage> => router.invokeOn(machineId, StorageChannels.USAGE),
+    clearCache: (id: ClearableStorageId, machineId = 'local'): Promise<StorageActionResult> =>
+      router.invokeOn(machineId, StorageChannels.CLEAR_CACHE, id),
+    removeFeature: (id: RemovableStorageId, machineId = 'local'): Promise<StorageActionResult> =>
+      router.invokeOn(machineId, StorageChannels.REMOVE_FEATURE, id),
   },
 
   // ─── Anonymous usage counts ────────────────────────────────────
@@ -1230,18 +1251,23 @@ const api = {
 
   // ─── Bookmarks ─────────────────────────────────────────────────
   bookmarks: {
-    save: (params: {
-      id: string
-      sessionId: string
-      projectPath: string
-      sessionTitle: string
-      agentType: string
-      messageRole: string
-      contentExcerpt: string
-      messageTimestamp: number
-    }) => transport.invoke(BookmarkChannels.SAVE, params),
-    remove: (id: string) => transport.invoke(BookmarkChannels.REMOVE, id),
-    list: (): Promise<import('@shared/types').Bookmark[]> => transport.invoke(BookmarkChannels.LIST),
+    save: (
+      params: {
+        id: string
+        sessionId: string
+        projectPath: string
+        sessionTitle: string
+        agentType: string
+        messageRole: string
+        contentExcerpt: string
+        messageTimestamp: number
+        // Each call names the machine whose database holds the bookmark: a remote chat's lives on it.
+      },
+      machineId = 'local',
+    ) => router.invokeOn(machineId, BookmarkChannels.SAVE, params),
+    remove: (id: string, machineId = 'local') => router.invokeOn(machineId, BookmarkChannels.REMOVE, id),
+    list: (machineId = 'local'): Promise<import('@shared/types').Bookmark[]> =>
+      router.invokeOn(machineId, BookmarkChannels.LIST),
   },
 
   // Menu events from main process
