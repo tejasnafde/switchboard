@@ -236,9 +236,65 @@ jobs:
             gh release create "$TAG" --repo "$REPO" --draft --target "$SHA" --title "$TAG" --notes-file "$body"
           fi
 
-  build_mac:
+  # The self-contained headless server for Linux x64 and arm64
+  # (scripts/build-server-archive.mjs). Built before the desktop packages so
+  # each one carries these archives' SHA256SUMS and trusts only archives from
+  # this run. One Linux runner builds both CPUs (every native module ships
+  # prebuilt Linux binaries, so nothing compiles) and smoke-tests x64.
+  build_server:
+    name: Server archives (Linux)
     needs: [ci_status, prepare_release]
     if: always() && needs.prepare_release.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ needs.ci_status.outputs.sha }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22.23.4'
+          cache: 'npm'
+      # Install scripts stay off (.npmrc): the server bundle needs esbuild and
+      # the sources, not the Electron native rebuild.
+      - run: npm ci --no-audit --no-fund
+      - name: Set the release version
+        env:
+          VERSION: ${{ needs.ci_status.outputs.version }}
+        run: |
+          set -euo pipefail
+          v="${VERSION:-${GITHUB_REF_NAME#v}}"
+          npm version "$v" --no-git-tag-version --allow-same-version
+          echo "SB_VERSION=$v" >> "$GITHUB_ENV"
+      - run: npm run build:server
+      - name: Build both archives
+        run: |
+          set -euo pipefail
+          node scripts/build-server-archive.mjs --arch x64 --out release/server
+          node scripts/build-server-archive.mjs --arch arm64 --out release/server
+          cat release/server/SHA256SUMS
+      - name: Smoke-test the x64 archive with no host Node
+        run: bash scripts/smoke-server-archive.sh "release/server/switchboard-server-${SB_VERSION}-linux-x64.tar.gz" "$SB_VERSION"
+      - name: Hand the checksums to the desktop builds
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: server-archive-sums
+          path: release/server/SHA256SUMS
+          if-no-files-found: error
+          retention-days: 3
+      - name: Upload to the draft release
+        if: needs.ci_status.outputs.publish == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.ci_status.outputs.tag }}
+          REPO: ${{ github.repository }}
+        run: gh release upload "$TAG" release/server/*.tar.gz release/server/SHA256SUMS --repo "$REPO" --clobber
+
+  build_mac:
+    needs: [ci_status, prepare_release, build_server]
+    if: always() && needs.prepare_release.result == 'success' && needs.build_server.result == 'success'
     permissions:
       contents: write
     uses: ./.github/workflows/release-build.yml
@@ -252,8 +308,8 @@ jobs:
   # windows-2022, not windows-latest: windows-2025 ships no VC++ build toolchain,
   # so node-gyp cannot rebuild node-pty there.
   build_win:
-    needs: [ci_status, prepare_release]
-    if: always() && needs.prepare_release.result == 'success'
+    needs: [ci_status, prepare_release, build_server]
+    if: always() && needs.prepare_release.result == 'success' && needs.build_server.result == 'success'
     permissions:
       contents: write
     uses: ./.github/workflows/release-build.yml
@@ -278,7 +334,7 @@ jobs:
   # build, about 2 minutes behind macOS.
   publish:
     name: Verify both platforms and publish
-    needs: [ci_status, gate, ci_wait, build_mac, build_win]
+    needs: [ci_status, gate, ci_wait, build_server, build_mac, build_win]
     # Dry runs package without publishing, so there are no release assets to
     # check. Everything a user can see is behind this job, so both the Windows
     # and macOS release gate (`gate`) AND Linux CI (`green` from the start,
@@ -287,6 +343,7 @@ jobs:
     if: >-
       always()
       && needs.ci_status.outputs.publish == 'true'
+      && needs.build_server.result == 'success'
       && needs.build_mac.result == 'success'
       && needs.build_win.result == 'success'
       && needs.gate.result == 'success'
@@ -309,6 +366,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash scripts/verify-release-assets.sh "${{ needs.ci_status.outputs.tag }}" "${{ github.repository }}" win
+      - name: Assert the server archives and their SHA256SUMS
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash scripts/verify-release-assets.sh "${{ needs.ci_status.outputs.tag }}" "${{ github.repository }}" server
       # The last thing before the release becomes visible: the tag names a
       # commit whose CI has passed and whose assets have both verified, so no
       # failure in this pipeline leaves a tag behind. A draft release holds its

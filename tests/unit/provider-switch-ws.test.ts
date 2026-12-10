@@ -17,6 +17,8 @@ import { join } from 'node:path'
 import { WebSocketServer, type AddressInfo } from 'ws'
 import Database from 'better-sqlite3'
 
+/** An account the remote machine itself holds, with its own credential home. */
+const VM_ACCOUNT_DIR = '/vm-home/.claude-vm'
 vi.mock('../../src/main/db/provider-instances', () => ({
   resolveProviderInstance: (agentType: string, id?: string) => ({
     id: id ?? `${agentType}-default`,
@@ -24,7 +26,7 @@ vi.mock('../../src/main/db/provider-instances', () => ({
     displayName: id ?? `${agentType}-default`,
     enabled: true,
     env: {},
-    oauthDir: null,
+    oauthDir: id === 'claude-vm' ? VM_ACCOUNT_DIR : null,
   }),
   getProviderInstanceFull: (id: string) =>
     id === 'desktop-only'
@@ -32,11 +34,16 @@ vi.mock('../../src/main/db/provider-instances', () => ({
       : {
           id,
           agentType: id.startsWith('codex-') ? 'codex' : id.startsWith('opencode-') ? 'opencode' : 'claude-code',
-          displayName: id === 'claude-personal' ? 'Personal' : 'Work',
+          displayName: id === 'claude-personal' ? 'Personal' : id === 'claude-vm' ? 'VM' : 'Work',
           enabled: true,
+          authMode: id === 'claude-vm' ? 'oauth_dir' : 'env',
           env: {},
-          oauthDir: null,
+          oauthDir: id === 'claude-vm' ? VM_ACCOUNT_DIR : null,
         },
+  resolveEffectiveOauthDir: (id: string) => ({
+    effectiveOauthDir: id === 'claude-vm' ? VM_ACCOUNT_DIR : null,
+    effectiveOauthDirSource: id === 'claude-vm' ? 'oauth_dir' : 'default',
+  }),
   listOauthDirsForAgent: () => [],
 }))
 vi.mock('../../src/main/provider/remote-gate', async (importOriginal) => {
@@ -75,7 +82,14 @@ let claudePreparationResult: { ok: true; copied: boolean } | { ok: false; reason
   copied: false,
 }
 let allowInstancePersistence = true
+/** The forwarded config-dir name each remote chat keeps (conversations.remote_config_dir). */
+const remoteConfigDirs = new Map<string, string>()
 vi.mock('../../src/main/db/database', () => ({
+  getConversationRemoteConfigDir: (id: string) => remoteConfigDirs.get(id) ?? null,
+  setConversationRemoteConfigDir: (id: string, dir: string | null) => {
+    if (dir) remoteConfigDirs.set(id, dir)
+    else remoteConfigDirs.delete(id)
+  },
   recordThreadSession: () => {},
   recordConversationSegment: (segment: (typeof recordedSegments)[number]) => {
     if (
@@ -589,6 +603,7 @@ async function setup(
 }
 
 afterEach(async () => {
+  remoteConfigDirs.clear()
   allowUserTurnPersistence = true
   conversationExists = true
   resolvedRootThreadId = null
@@ -1127,6 +1142,89 @@ describe('provider switching over the WebSocket boundary', () => {
           expectedCurrentInstanceId: 'desktop-only',
         }),
       ).resolves.toMatchObject({ ok: true, previousInstanceId: 'desktop-only' })
+    } finally {
+      if (previousRemote === undefined) delete process.env.SWITCHBOARD_REMOTE
+      else process.env.SWITCHBOARD_REMOTE = previousRemote
+    }
+  })
+
+  it("runs the remote machine's own account with its own home, never an older profile's dir", async () => {
+    const adapter = new MockEchoAdapter()
+    const { cwd } = await setup(adapter)
+    const previousRemote = process.env.SWITCHBOARD_REMOTE
+    process.env.SWITCHBOARD_REMOTE = '1'
+    try {
+      // An older chat: a desktop profile the machine does not know, forwarded as a dir name.
+      await client!.invoke(ProviderChannels.START_SESSION, {
+        threadId: 't1',
+        provider: 'claude',
+        cwd,
+        instanceId: 'desktop-only',
+        remoteConfigDir: '.claude-tech-team',
+      })
+      expect(adapter.starts[0]?.resolvedOauthDir).toMatch(/\.claude-tech-team$/)
+
+      // The picker now lists the machine's own accounts: no dir name goes along.
+      await expect(
+        client!.invoke(ProviderChannels.SWITCH_INSTANCE, 't1', {
+          targetInstanceId: 'claude-vm',
+          expectedCurrentInstanceId: 'desktop-only',
+        }),
+      ).resolves.toMatchObject({ ok: true, instanceId: 'claude-vm', instanceName: 'VM' })
+      expect(adapter.starts[1]).toMatchObject({ instanceId: 'claude-vm', resolvedOauthDir: VM_ACCOUNT_DIR })
+      expect(adapter.starts[1]?.remoteConfigDir).toBeUndefined()
+
+      // The switch moved the chat off the forwarded dir for good: a restart that names none stays on the account.
+      await client!.invoke(ProviderChannels.STOP_SESSION, 't1')
+      await client!.invoke(ProviderChannels.START_SESSION, {
+        threadId: 't1',
+        provider: 'claude',
+        cwd,
+        instanceId: 'claude-vm',
+      })
+      expect(adapter.starts.at(-1)).toMatchObject({ instanceId: 'claude-vm', resolvedOauthDir: VM_ACCOUNT_DIR })
+
+      // A new chat on the machine's own account.
+      await client!.invoke(ProviderChannels.START_SESSION, {
+        threadId: 't2',
+        provider: 'claude',
+        cwd,
+        instanceId: 'claude-vm',
+      })
+      expect(adapter.starts.at(-1)).toMatchObject({ instanceId: 'claude-vm', resolvedOauthDir: VM_ACCOUNT_DIR })
+    } finally {
+      if (previousRemote === undefined) delete process.env.SWITCHBOARD_REMOTE
+      else process.env.SWITCHBOARD_REMOTE = previousRemote
+    }
+  })
+
+  it('keeps an older chat on its forwarded dir when a machine account later shares its id', async () => {
+    const adapter = new MockEchoAdapter()
+    const { cwd } = await setup(adapter)
+    const previousRemote = process.env.SWITCHBOARD_REMOTE
+    process.env.SWITCHBOARD_REMOTE = '1'
+    try {
+      // Started with the desktop profile "Work", forwarded as ~/.claude-work.
+      await client!.invoke(ProviderChannels.START_SESSION, {
+        threadId: 't1',
+        provider: 'claude',
+        cwd,
+        instanceId: 'claude-work',
+        remoteConfigDir: '.claude-work',
+      })
+      expect(adapter.starts[0]?.resolvedOauthDir).toMatch(/\.claude-work$/)
+      await client!.invoke(ProviderChannels.STOP_SESSION, 't1')
+
+      // This machine now holds an account with the same id (the mock lists claude-work)
+      // and the desktop forwards nothing: the chat still runs from its own dir.
+      await client!.invoke(ProviderChannels.START_SESSION, {
+        threadId: 't1',
+        provider: 'claude',
+        cwd,
+        instanceId: 'claude-work',
+      })
+      expect(adapter.starts[1]).toMatchObject({ remoteConfigDir: '.claude-work' })
+      expect(adapter.starts[1]?.resolvedOauthDir).toMatch(/\.claude-work$/)
     } finally {
       if (previousRemote === undefined) delete process.env.SWITCHBOARD_REMOTE
       else process.env.SWITCHBOARD_REMOTE = previousRemote

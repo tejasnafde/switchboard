@@ -1042,6 +1042,24 @@ export function setConversationProviderInstanceId(id: string, instanceId: string
     .run(instanceId, Date.now(), resolveRootThreadId(id))
 }
 
+/**
+ * The config-dir name a desktop forwarded for this chat on a remote backend
+ * (an account the desktop knew, mapped to `~/<name>` here). Kept once given,
+ * so a later start that names no dir still runs from it even when an account
+ * of this machine has come to share the chat's account id.
+ */
+export function getConversationRemoteConfigDir(id: string): string | null {
+  const row = getDb()
+    .prepare('SELECT remote_config_dir FROM conversations WHERE id = ?')
+    .get(resolveRootThreadId(id)) as { remote_config_dir: string | null } | undefined
+  return row?.remote_config_dir ?? null
+}
+
+/** Null clears it: the chat moved to one of this machine's own accounts. */
+export function setConversationRemoteConfigDir(id: string, dir: string | null): void {
+  getDb().prepare('UPDATE conversations SET remote_config_dir = ? WHERE id = ?').run(dir, resolveRootThreadId(id))
+}
+
 export function commitConversationProviderSwitch(input: {
   conversationId: string
   provider: ConversationSegmentProvider

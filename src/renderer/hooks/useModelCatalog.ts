@@ -39,10 +39,12 @@ export function useModelCatalog(
    * forgotten the old catalog, so the read starts again.
    */
   revision?: number,
+  /** The machine that owns the account (its own ids and models). Absent means this Mac. */
+  machineId?: string,
 ): ModelCatalog {
   // The account the list belongs to travels with it: a slow answer for the
   // account the user just left must never land in the one they are on.
-  const account = `${agentType}:${instanceId ?? ''}:${revision ?? 0}`
+  const account = `${machineId ?? 'local'}:${agentType}:${instanceId ?? ''}:${revision ?? 0}`
   const [answer, setAnswer] = useState<{ account: string; models: ModelOption[] } | null>(null)
   const [loadingFor, setLoadingFor] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
@@ -53,7 +55,13 @@ export function useModelCatalog(
     window.api.provider
       // A Refresh is always a real ask, whatever the mode: the user asked
       // for one, so it is never answered from the cache.
-      .listCatalog?.({ agentType, instanceId, force: attempt > 0, cached: mode === 'cached' && attempt === 0 })
+      .listCatalog?.({
+        ...(machineId ? { machineId } : {}),
+        agentType,
+        instanceId,
+        force: attempt > 0,
+        cached: mode === 'cached' && attempt === 0,
+      })
       .then((catalog) => {
         // An answer with no models is an answer: the backend dropped that
         // account's catalog, so this falls back to the shipped list instead
@@ -68,7 +76,7 @@ export function useModelCatalog(
     return () => {
       cancelled = true
     }
-  }, [account, agentType, instanceId, mode, attempt])
+  }, [account, agentType, instanceId, mode, attempt, machineId])
 
   const refresh = useCallback(() => setAttempt((n) => n + 1), [])
   const live = answer?.account === account && answer.models.length > 0 ? answer.models : null

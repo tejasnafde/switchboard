@@ -15,6 +15,7 @@ import type {
   SnoozeResult,
 } from '@shared/chat-snooze'
 import { RoutingTable } from './routing-table'
+import { legacyRemoteProfile, type InvokeOn } from './remote-profile'
 import {
   TerminalChannels,
   AppChannels,
@@ -176,6 +177,7 @@ const routingTable = new RoutingTable()
 const router = new TransportRouter(baseTransport, (channel, args) => routingTable.resolve(channel, args))
 const remoteTransports = new Map<string, WsTransport>()
 const transport: Transport = router
+const invokeOnMachine: InvokeOn = (machineId, channel, ...args) => router.invokeOn(machineId, channel, ...args)
 
 /**
  * A WsTransport's resume gap (server restart, an evicted replay cursor) is
@@ -803,19 +805,14 @@ const api = {
   // ProviderAdapter interface.
   provider: {
     startSession: async (opts: StartSessionOpts) => {
-      // Remote backends have no local provider-instance DB, so forward the
-      // selected profile's config-dir basename.
+      // An account the remote lists is resolved there; only a desktop profile
+      // it does not know (an older chat) is forwarded as a config-dir name.
       const target = routingTable.resolve(ProviderChannels.START_SESSION, [opts])
       if (target !== 'local' && (opts.provider === 'claude' || opts.provider === 'codex')) {
         try {
           const agentType = opts.provider === 'claude' ? 'claude-code' : 'codex'
-          const seg = await router.invokeOn<string | null>(
-            'local',
-            ProviderInstanceChannels.RESOLVE_OAUTH_DIR,
-            agentType,
-            opts.instanceId,
-          )
-          if (seg) opts = { ...opts, remoteConfigDir: seg }
+          const legacy = await legacyRemoteProfile(invokeOnMachine, target, agentType, opts.instanceId, log.warn)
+          if (legacy?.configDir) opts = { ...opts, remoteConfigDir: legacy.configDir }
         } catch (err) {
           log.warn('resolveOauthDir failed; remote falls back to ~/.claude', err)
         }
@@ -875,6 +872,8 @@ const api = {
     /** An instance's live catalog before any session; `threadId` routes it to that chat's machine. */
     listCatalog: async (req: {
       threadId?: string
+      /** The machine whose account this is, for a chat with no session yet. */
+      machineId?: string
       agentType: string
       instanceId?: string | null
       /** Skip the cached answer and wait for the agent itself (the picker's Refresh). */
@@ -882,17 +881,13 @@ const api = {
       /** Answer from what is already known; never start the agent. */
       cached?: boolean
     }): Promise<Array<{ id: string; label: string; tier: 'fast' | 'balanced' | 'max'; resolvedModel?: string }>> => {
-      // A remote knows no desktop profile ids: forward the profile's config
-      // dir, exactly as startSession does, so the probe lists that account.
+      // The remote probes its own account; a desktop profile it does not know
+      // goes as its config-dir name, exactly as startSession does.
       const target = routingTable.resolve(ProviderChannels.LIST_CATALOG, [req])
       if (target !== 'local' && (req.agentType === 'claude-code' || req.agentType === 'codex')) {
-        const seg = await router.invokeOn<string | null>(
-          'local',
-          ProviderInstanceChannels.RESOLVE_OAUTH_DIR,
-          req.agentType,
-          req.instanceId,
-        )
-        if (seg) return transport.invoke(ProviderChannels.LIST_CATALOG, { ...req, remoteConfigDir: seg })
+        const legacy = await legacyRemoteProfile(invokeOnMachine, target, req.agentType, req.instanceId, log.warn)
+        if (legacy?.configDir)
+          return transport.invoke(ProviderChannels.LIST_CATALOG, { ...req, remoteConfigDir: legacy.configDir })
       }
       return transport.invoke(ProviderChannels.LIST_CATALOG, req)
     },
@@ -1039,22 +1034,21 @@ const api = {
       const target = routingTable.resolve(ProviderChannels.SWITCH_INSTANCE, [threadId, request])
       if (target !== 'local') {
         try {
+          // An account the remote lists switches there as is; a desktop profile
+          // it does not know carries its name and config-dir name.
           const instances = await router.invokeOn<import('@shared/types').ProviderInstance[]>(
             'local',
             ProviderInstanceChannels.LIST,
           )
           const instance = instances.find((candidate) => candidate.id === request.targetInstanceId)
           if (instance && (instance.agentType === 'claude-code' || instance.agentType === 'codex')) {
-            const remoteConfigDir = await router.invokeOn<string | null>(
-              'local',
-              ProviderInstanceChannels.RESOLVE_OAUTH_DIR,
-              instance.agentType,
-              instance.id,
-            )
-            request = {
-              ...request,
-              targetInstanceName: instance.displayName,
-              ...(remoteConfigDir ? { targetRemoteConfigDir: remoteConfigDir } : {}),
+            const legacy = await legacyRemoteProfile(invokeOnMachine, target, instance.agentType, instance.id, log.warn)
+            if (legacy) {
+              request = {
+                ...request,
+                targetInstanceName: legacy.displayName ?? instance.displayName,
+                ...(legacy.configDir ? { targetRemoteConfigDir: legacy.configDir } : {}),
+              }
             }
           }
         } catch (err) {
@@ -1087,8 +1081,10 @@ const api = {
       threadId: string,
       agentType: 'claude-code' | 'codex',
       remoteConfigDir?: string,
+      /** The chat's account: one the remote lists is checked at its own home. */
+      instanceId?: string,
     ): Promise<{ loggedIn: boolean; loginCommand?: string; configDir?: string }> =>
-      transport.invoke(ProviderChannels.CHECK_REMOTE_AUTH, threadId, agentType, remoteConfigDir),
+      transport.invoke(ProviderChannels.CHECK_REMOTE_AUTH, threadId, agentType, remoteConfigDir, instanceId),
 
     // Stamp the emitting transport's machineId so two machines emitting the
     // same threadId don't merge into one chat downstream.

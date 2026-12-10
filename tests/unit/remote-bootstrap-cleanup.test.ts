@@ -223,7 +223,7 @@ describe('buildManagedPathExport', () => {
   it('prepends the managed CLI bin dir so provisioning-installed tools win', () => {
     // The 4th field-evidence item: the ssh non-interactive PATH the tunnel
     // inherits omits ~/.local/bin, where provisioning links claude and codex.
-    expect(frag).toContain(`PATH="${MANAGED_BIN_SHELL_DIR}:$PATH"`)
+    expect(frag).toContain(`PATH="${MANAGED_BIN_SHELL_DIR}:$PATH:`)
     expect(frag).toContain('export PATH')
   })
 
@@ -237,7 +237,7 @@ describe('REMOTE_COMMAND', () => {
   it('kills a lingering server tracked by pidfile before launching a fresh one', () => {
     expect(REMOTE_COMMAND).toContain('server.pid')
     expect(REMOTE_COMMAND).toContain('kill -TERM "$P"')
-    expect(REMOTE_COMMAND).toContain('node $D/index.cjs')
+    expect(REMOTE_COMMAND).toContain('"$NODE" "$D/index.cjs"')
   })
 
   it('bounds the wait for both managed processes and never broadens to pkill', () => {
@@ -266,7 +266,7 @@ describe('REMOTE_COMMAND', () => {
   it('exports the managed bin PATH before BOTH launches', () => {
     const pathAt = REMOTE_COMMAND.indexOf('export PATH')
     const codeServerAt = REMOTE_COMMAND.indexOf('nohup "$D/code-server/bin/code-server"')
-    const nodeAt = REMOTE_COMMAND.indexOf('node $D/index.cjs')
+    const nodeAt = REMOTE_COMMAND.indexOf('"$NODE" "$D/index.cjs"')
     expect(pathAt).toBeGreaterThan(-1)
     expect(pathAt).toBeLessThan(codeServerAt)
     expect(pathAt).toBeLessThan(nodeAt)
@@ -284,7 +284,7 @@ describe('REMOTE_COMMAND', () => {
 
   it('starts the backend and code-server detached, so a tunnel drop does not end them', () => {
     expect(REMOTE_COMMAND).toContain('command -v setsid >/dev/null 2>&1 && S=setsid')
-    expect(REMOTE_COMMAND).toContain('$S nohup node $D/index.cjs > "$D/server.log" 2>&1 < /dev/null & P=$!')
+    expect(REMOTE_COMMAND).toContain('$S nohup "$NODE" "$D/index.cjs" > "$D/server.log" 2>&1 < /dev/null & P=$!')
     expect(REMOTE_COMMAND).toContain('$S nohup "$D/code-server/bin/code-server"')
     // The tunnel lives as long as that server, checked by identity, not kill -0.
     expect(REMOTE_COMMAND).toMatch(
@@ -309,7 +309,7 @@ describe('REMOTE_COMMAND', () => {
     expect(REMOTE_COMMAND).toContain('chmod 600 "$D/token"')
     expect(REMOTE_COMMAND).toContain('chmod 600 "$D/bridge-token"')
     expect(REMOTE_COMMAND).toContain('if [ -z "$SWITCHBOARD_TOKEN" ]; then')
-    expect(REMOTE_COMMAND.indexOf('exit 1; fi;')).toBeLessThan(REMOTE_COMMAND.indexOf('nohup node'))
+    expect(REMOTE_COMMAND.indexOf('exit 1; fi;')).toBeLessThan(REMOTE_COMMAND.indexOf('nohup "$NODE"'))
   })
 
   it('publishes a new token with ln, so two first connects end on one value', () => {
@@ -340,7 +340,7 @@ describe('REMOTE_COMMAND', () => {
     const tokenAt = REMOTE_COMMAND.indexOf('export SB_BRIDGE_TOKEN')
     const portAt = REMOTE_COMMAND.indexOf('export SB_BRIDGE_PORT')
     const codeServerAt = REMOTE_COMMAND.indexOf('nohup "$D/code-server/bin/code-server"')
-    const nodeAt = REMOTE_COMMAND.indexOf('node $D/index.cjs')
+    const nodeAt = REMOTE_COMMAND.indexOf('"$NODE" "$D/index.cjs"')
     expect(tokenAt).toBeGreaterThan(-1)
     expect(tokenAt).toBeLessThan(codeServerAt)
     expect(tokenAt).toBeLessThan(nodeAt)

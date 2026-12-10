@@ -1,24 +1,27 @@
 import { useMemo } from 'react'
 import type { AgentType, ChatMessage } from '@shared/types'
 import { Button } from '../ui/button'
-import { useProviderInstanceStore } from '../../stores/provider-instance-store'
+import { useMachineAccounts } from '../../stores/provider-instance-store'
 import { switchHintState, type SwitchHintState } from './switch-hint'
 
 /** One line above the composer: where the next message goes after a switch. */
 export function SwitchHint({
   messages,
   agentType,
+  machineId,
   instanceId,
   disabled,
   onUndo,
 }: {
   messages: ReadonlyArray<ChatMessage>
   agentType: AgentType
+  /** The machine the chat runs on, whose account names the hint uses. */
+  machineId: string | undefined
   instanceId: string | undefined
   disabled: boolean
   onUndo: (undo: NonNullable<SwitchHintState['undo']>) => void
 }) {
-  const instances = useProviderInstanceStore((s) => s.instances)
+  const instances = useMachineAccounts(machineId, (a) => a.instances)
   const hint = useMemo(
     () => switchHintState(messages, agentType, instanceId, instances),
     [messages, agentType, instanceId, instances],

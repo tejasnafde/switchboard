@@ -41,6 +41,25 @@
 /** Shell-side spelling of the managed CLI bin dir (expanded on the remote). */
 export const MANAGED_BIN_SHELL_DIR = '$HOME/.local/bin'
 
+/** The server archive's Node (expanded on the remote, `$D` is the server dir). */
+const BUNDLED_NODE_SHELL_DIR = '$D/current/node/bin'
+
+/**
+ * The Node that runs the backend: the archive's own, or the system one on an
+ * npm-installed server that has not taken its first archive update.
+ */
+/**
+ * Wait (bounded) while a server update holds its lock (server-install.ts):
+ * starting a backend in the middle of one would take the port from the
+ * update's start check, or hold the database while a rollback restores it.
+ * A lock older than 30 minutes was left by a killed update and is ignored.
+ */
+const UPDATE_LOCK_WAIT =
+  'W=0; while [ -d "$D/update.lock" ] && [ $W -lt 300 ] && ' +
+  '[ -z "$(find "$D/update.lock" -maxdepth 0 -mmin +30 2>/dev/null)" ]; do sleep 1; W=$((W+1)); done; '
+
+const NODE_SELECT = `NODE="$D/current/node/bin/node"; [ -x "$NODE" ] || NODE=node; `
+
 /** Fixed-string /proc/<pid>/cmdline match for the backend process (rule 2 above). */
 export const BACKEND_CMDLINE_MATCH = '$D/index.cjs'
 
@@ -108,7 +127,9 @@ export function buildStaleProcessKill(opts: StaleProcessKillOpts): string {
  */
 export function buildManagedPathExport(): string {
   return (
-    `PATH="${MANAGED_BIN_SHELL_DIR}:$PATH"; export PATH; ` +
+    // The archive's own Node goes LAST: it lets the Codex launcher script run
+    // on a VM without Node, and never shadows a Node the user installed.
+    `PATH="${MANAGED_BIN_SHELL_DIR}:$PATH:${BUNDLED_NODE_SHELL_DIR}"; export PATH; ` +
     `SWITCHBOARD_MANAGED_BIN="${MANAGED_BIN_SHELL_DIR}"; export SWITCHBOARD_MANAGED_BIN;`
   )
 }
@@ -142,7 +163,7 @@ function httpAnswers(port: number): string {
   const probe =
     `require('http').get({host:'127.0.0.1',port:${port},timeout:3000},()=>process.exit(0))` +
     `.on('timeout',()=>process.exit(1)).on('error',()=>process.exit(1))`
-  return `node -e "${probe}" 2>/dev/null`
+  return `"$NODE" -e "${probe}" 2>/dev/null`
 }
 
 function reusableServerTest(port: number): string {
@@ -178,6 +199,8 @@ export function buildRemoteBootstrapCommand(opts: RemoteBootstrapOpts): string {
   const grace = opts.graceSeconds ?? 10
   return (
     `D=${opts.serverDir}; ` +
+    UPDATE_LOCK_WAIT +
+    NODE_SELECT +
     `${buildManagedPathExport()} ` +
     // `ln` publishes the token only if no other connect did first, so two
     // first-time connects from two desktops both read one value.
@@ -227,7 +250,7 @@ export function buildRemoteBootstrapCommand(opts: RemoteBootstrapOpts): string {
     `$S nohup "$D/code-server/bin/code-server" --auth none --bind-addr 127.0.0.1:${opts.idePort} ` +
     `--extensions-dir "$D/ide-extensions" --user-data-dir "$D/ide-data" > "$D/ide.log" 2>&1 < /dev/null & echo $! > "$D/ide.pid"; fi; ` +
     `if [ -n "$FRESH" ]; then cat "$D/version" > "$D/server.version" 2>/dev/null; ` +
-    `SWITCHBOARD_REMOTE=1 PORT=${opts.port} $S nohup node $D/index.cjs > "$D/server.log" 2>&1 < /dev/null & P=$!; ` +
+    `SWITCHBOARD_REMOTE=1 PORT=${opts.port} $S nohup "$NODE" "$D/index.cjs" > "$D/server.log" 2>&1 < /dev/null & P=$!; ` +
     // Until the child execs, its cmdline is still this shell's.
     `sleep 1; fi; ` +
     // Not `kill -0`: a recycled pid would keep the tunnel up on a stranger.

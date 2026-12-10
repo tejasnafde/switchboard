@@ -1,12 +1,13 @@
 /**
- * Parse the JSON line our ssh probe prints on the remote. The probe runs a tiny
- * node script that reports the remote's node/platform/arch/abi, the installed
- * server version (from a marker file), and - because a version marker alone
- * cannot tell us whether the managed CLIs actually work - the RESOLVED
- * executables and their installed versions. node missing -> empty/garbage
- * output -> all-null.
+ * Parse the JSON line our ssh probe prints on the remote. The probe is a shell
+ * script that reports the remote's OS and CPU, the Node that would run the
+ * server (the archive's own, or a system one, or none), the installed server
+ * version (from a marker file), and - because a version marker alone cannot
+ * tell us whether the managed CLIs actually work - the RESOLVED executables
+ * and their installed versions. Empty or garbage output -> all-null.
  */
 export interface RemoteProbe {
+  /** Version of the Node that would run the server; null when there is none (the archive brings one). */
   node: string | null
   platform: string | null
   arch: string | null
@@ -54,7 +55,7 @@ export function parseProbeOutput(stdout: string): RemoteProbe {
   } catch {
     return { ...EMPTY }
   }
-  if (!parsed.node) return { ...EMPTY }
+  if (!parsed || typeof parsed !== 'object') return { ...EMPTY }
   // Every field defaults to null, so a remote running an OLDER probe (one that
   // predates the tool fields) reports "unknown" rather than "fine" - which
   // makes the tool plan do the work instead of skipping it.
