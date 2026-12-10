@@ -123,7 +123,7 @@ object PairingFormPolicy {
         val typedToken = form.token.trim().ifEmpty { null }
         return PairingValidation.Valid(
             PairingSubmission(
-                label = form.label.trim().ifEmpty { parsed.endpoint.removeWebSocketScheme() },
+                label = form.label.trim().ifEmpty { parsed.name ?: parsed.endpoint.removeWebSocketScheme() },
                 url = parsed.endpoint,
                 token = if (parsed.pairingCode != null) null else parsed.token ?: typedToken,
                 pairing = parsed.pairingCode,

@@ -133,6 +133,27 @@ On the WebSocket host `ready` and ping answers shipped together (74dcf945), so a
 `ready` frame is heartbeat proof there. The IAP TCP host needs `heartbeat_v1`; without
 it the phone hands the tunnel to connect() instead of probing.
 
+## Phones on a remote machine (`remote-phone-endpoint.ts`)
+
+A machine the desktop runs over SSH listens on loopback behind the tunnel, so
+it also has its own phone listener, `RemotePhoneEndpoint`, created only by the
+headless server and fanned into its `MultiHost`. It is off until the desktop
+calls `mobile-pairing:remote-configure` on that machine; the config is the
+admin-only row `mobilePairing.remote` there (`shared/remote-phone.ts`). It
+binds the first Tailscale IPv4 address (100.64.0.0/10) and, when chosen, the
+first address of one more interface, never a wildcard. Each listener is a
+`DualWebSocketServer` with `tlsOnly`, which drops a connection that does not
+open with TLS, and no certificate means no listener: plain ws:// off loopback
+is never served. Its `WsHost` has no token (a `?token=` dial gets 4001) and
+redeems and authenticates device sessions in that machine's own store with
+`PHONE_SCOPES`. `mobile-pairing:remote-pair(label, address?)` mints the code
+over the tunnel and answers the QR payload (`remotePhonePairingUrl`, the
+desktop's shape plus `name=`); `mobile-pairing:devices` and `revoke` are
+registered there too, and the endpoint owns the revocation and scope-change
+listeners on that machine. Default port 8768. Planned routes
+(`machines:describe-routes` in the multi-device plan) can list these same
+addresses with kind `tailscale` or `lan`.
+
 ## Push token ownership and revocation
 
 `push:register` records `deviceSessionId` from the backend request context,

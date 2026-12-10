@@ -166,8 +166,9 @@ export default function PairScreen() {
       setOldQr(parsed.url)
       return
     }
-    // Default the name to the host so the scan path needs no typing at all.
-    const name = (rawLabel ?? '').trim() || parsed.url.replace(/^wss?:\/\//, '').replace(/\?.*$/, '')
+    // Default the name to the one the QR carries (a remote machine's), else the
+    // host, so the scan path needs no typing at all.
+    const name = (rawLabel ?? '').trim() || parsed.name || parsed.url.replace(/^wss?:\/\//, '').replace(/\?.*$/, '')
     const store = useConnectionsStore.getState()
     // `session: undefined` on an edit is deliberate: re-pairing with a fresh
     // code must not keep a session minted for the previous credential.
