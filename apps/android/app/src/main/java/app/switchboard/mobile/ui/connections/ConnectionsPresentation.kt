@@ -1,6 +1,9 @@
 package app.switchboard.mobile.ui.connections
 
 import app.switchboard.mobile.domain.connection.CertificatePin
+import app.switchboard.mobile.domain.connection.ConnectionHealth
+import app.switchboard.mobile.domain.connection.ConnectionHealthInput
+import app.switchboard.mobile.domain.connection.ConnectionPhase
 import app.switchboard.mobile.domain.connection.ConnectionSecurity
 import app.switchboard.mobile.domain.connection.ConnectionSecurityCopy
 import app.switchboard.mobile.domain.connection.ConnectionSecurityPolicy
@@ -65,6 +68,10 @@ data class ConnectionRowPresentation(
     val shortFingerprint: String? = null,
     /** Host and port, or the IAP zone: the text after the transport label. */
     val address: String = target,
+    /** The shared connection indicator's word: null while healthy, so a live row stays quiet. */
+    val healthBadge: String? = null,
+    /** The indicator's full sentence, read by long-press and TalkBack. */
+    val healthDetail: String? = null,
 ) : Serializable
 
 sealed interface ConnectionsPresentation : Serializable {
@@ -148,6 +155,20 @@ object ConnectionsPresenter {
             requireEncryption = requireEncryption,
             certificateChanged = item.certificateChanged,
         )
+        val health = ConnectionHealth.of(
+            ConnectionHealthInput(
+                phase = when (item.status) {
+                    ConnectionStatus.LIVE -> ConnectionPhase.CONNECTED
+                    ConnectionStatus.CONNECTING -> ConnectionPhase.CONNECTING
+                    ConnectionStatus.OFFLINE -> ConnectionPhase.OFFLINE
+                    ConnectionStatus.ERROR -> ConnectionPhase.ERROR
+                },
+                reconnecting = false,
+                rttMs = null,
+                downForMs = null,
+                machineName = item.label,
+            ),
+        )
         return ConnectionRowPresentation(
             id = item.id,
             label = item.label,
@@ -174,6 +195,8 @@ object ConnectionsPresenter {
                 is ConnectionTarget.WebSocket -> target.url.removeWebSocketScheme()
                 is ConnectionTarget.Iap -> target.zone
             },
+            healthBadge = health.badge,
+            healthDetail = health.detail,
         )
     }
 

@@ -574,6 +574,14 @@ internal fun ConnectionRow(
                     modifier = Modifier.weight(1f, fill = false),
                 )
                 DemoBadge(Modifier.padding(start = 8.dp))
+                row.healthBadge?.takeIf { row.security != ConnectionSecurity.CERTIFICATE_CHANGED }?.let {
+                    Text(
+                        text = it,
+                        color = TextDim,
+                        fontSize = 12.sp,
+                        modifier = Modifier.padding(start = 8.dp),
+                    )
+                }
                 Spacer(Modifier.weight(1f))
                 row.shortFingerprint?.let {
                     Text(
@@ -769,6 +777,7 @@ object ConnectionsAccessibilityPolicy {
 
     fun stateDescription(row: ConnectionRowPresentation): String = listOfNotNull(
         row.statusLabel,
+        row.healthBadge?.let { row.healthDetail },
         ConnectionSecurityPolicy.label(row.security),
         row.shortFingerprint,
         ConnectionsListPolicy.statusDetail(row),

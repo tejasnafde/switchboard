@@ -42,8 +42,18 @@ export function routingKey(args: unknown[]): string | null {
   return null
 }
 
+/** One spelling per path, so `/repo/` and `/repo` bind together. */
+function pathKey(path: string): string {
+  return path.length > 1 && path.endsWith('/') ? path.slice(0, -1) : path
+}
+
 export class RoutingTable {
   private readonly bindings = new Map<string, string>()
+  /** Project path to every machine that has it, 'local' included: the same
+   *  absolute path can exist on two machines, so a path never names one alone. */
+  private readonly paths = new Map<string, Set<string>>()
+  /** The machine of the chat in front of the user; it breaks a path tie. */
+  private focus = 'local'
 
   bind(resourceId: string, machineId: string): void {
     if (machineId === 'local') this.bindings.delete(resourceId)
@@ -54,8 +64,40 @@ export class RoutingTable {
     this.bindings.delete(resourceId)
   }
 
+  /** Record that `machineId` has a project at `path`. Several machines can. */
+  bindPath(path: string, machineId: string): void {
+    const key = pathKey(path)
+    const machines = this.paths.get(key) ?? new Set<string>()
+    machines.add(machineId)
+    this.paths.set(key, machines)
+  }
+
+  unbindPath(path: string, machineId: string): void {
+    const key = pathKey(path)
+    const machines = this.paths.get(key)
+    if (!machines) return
+    machines.delete(machineId)
+    if (machines.size === 0) this.paths.delete(key)
+  }
+
+  /** The active chat's machine: a path that several machines have routes here. */
+  setFocus(machineId: string): void {
+    this.focus = machineId
+  }
+
   forgetMachine(machineId: string): void {
     for (const [id, m] of this.bindings) if (m === machineId) this.bindings.delete(id)
+    for (const path of [...this.paths.keys()]) this.unbindPath(path, machineId)
+  }
+
+  /** One machine for a path: the only one, else the focused one, else local, else the first bound. */
+  private resolvePath(path: string): string | null {
+    const machines = this.paths.get(pathKey(path))
+    if (!machines || machines.size === 0) return null
+    if (machines.size === 1) return machines.values().next().value as string
+    if (machines.has(this.focus)) return this.focus
+    if (machines.has('local')) return 'local'
+    return machines.values().next().value as string
   }
 
   /** The machine of a chat known by several ids (its root and rotated session ids): the first one bound, else local. */
@@ -82,6 +124,7 @@ export class RoutingTable {
       }
     }
     const key = routingKey(args)
-    return key ? (this.bindings.get(key) ?? 'local') : 'local'
+    if (!key) return 'local'
+    return this.bindings.get(key) ?? this.resolvePath(key) ?? 'local'
   }
 }

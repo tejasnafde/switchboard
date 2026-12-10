@@ -1,0 +1,47 @@
+[
+  {
+    "id": "healthy-without-rtt",
+    "input": { "phase": "connected", "reconnecting": false, "rttMs": null, "downForMs": null, "machineName": "vm-1" },
+    "expected": { "level": "healthy", "badge": null, "detail": "Connected to vm-1.", "band": false, "canRetry": false }
+  },
+  {
+    "id": "healthy-with-rtt",
+    "input": { "phase": "connected", "reconnecting": false, "rttMs": 42.4, "downForMs": null, "machineName": "vm-1" },
+    "expected": { "level": "healthy", "badge": null, "detail": "Connected to vm-1, 42 ms round trip.", "band": false, "canRetry": false }
+  },
+  {
+    "id": "slow-link",
+    "input": { "phase": "connected", "reconnecting": false, "rttMs": 800, "downForMs": null, "machineName": "vm-1" },
+    "expected": { "level": "slow", "badge": "Slow", "detail": "Connected to vm-1. Replies take about 800 ms.", "band": false, "canRetry": false }
+  },
+  {
+    "id": "short-drop-stays-quiet",
+    "input": { "phase": "connecting", "reconnecting": false, "rttMs": 40, "downForMs": 3000, "machineName": "vm-1" },
+    "expected": { "level": "reconnecting", "badge": "Reconnecting", "detail": "Trying vm-1 again. Your draft is kept.", "band": false, "canRetry": false }
+  },
+  {
+    "id": "long-drop-shows-band",
+    "input": { "phase": "error", "reconnecting": true, "rttMs": null, "downForMs": 10000, "machineName": "vm-1" },
+    "expected": { "level": "reconnecting", "badge": "Reconnecting", "detail": "Trying vm-1 again. Your draft is kept.", "band": true, "canRetry": false }
+  },
+  {
+    "id": "unknown-drop-time-stays-quiet",
+    "input": { "phase": "connecting", "reconnecting": false, "rttMs": null, "downForMs": null, "machineName": "vm-1" },
+    "expected": { "level": "reconnecting", "badge": "Reconnecting", "detail": "Trying vm-1 again. Your draft is kept.", "band": false, "canRetry": false }
+  },
+  {
+    "id": "offline",
+    "input": { "phase": "offline", "reconnecting": false, "rttMs": null, "downForMs": 1000, "machineName": "vm-1" },
+    "expected": { "level": "offline", "badge": "Offline", "detail": "Lost the connection to vm-1. Your draft is kept.", "band": true, "canRetry": true }
+  },
+  {
+    "id": "error-without-retry",
+    "input": { "phase": "error", "reconnecting": false, "rttMs": null, "downForMs": null, "machineName": "vm-1" },
+    "expected": { "level": "offline", "badge": "Offline", "detail": "Lost the connection to vm-1. Your draft is kept.", "band": true, "canRetry": true }
+  },
+  {
+    "id": "never-connected",
+    "input": { "phase": null, "reconnecting": false, "rttMs": null, "downForMs": null, "machineName": "vm-1" },
+    "expected": { "level": "offline", "badge": "Offline", "detail": "Lost the connection to vm-1. Your draft is kept.", "band": true, "canRetry": true }
+  }
+]

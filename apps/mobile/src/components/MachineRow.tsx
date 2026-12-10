@@ -18,6 +18,7 @@ import {
 } from '@shared/connection-security'
 import { colors, fonts, radius, space, statusColor, type, HIT } from '../theme'
 import type { ConnectionConfig, ConnectionStatus } from '../stores/connections'
+import type { ConnectionHealth } from '@shared/connection-health'
 
 /** The address after the transport label: host and port, or the IAP zone. */
 function rowAddress(config: ConnectionConfig): string {
@@ -40,6 +41,7 @@ export function MachineRow({
   onScan,
   onUseIap,
   onRemove,
+  health,
 }: {
   config: ConnectionConfig
   status: ConnectionStatus
@@ -50,6 +52,8 @@ export function MachineRow({
   onScan: () => void
   onUseIap: () => void
   onRemove: () => void
+  /** The shared connection indicator: a badge only when not healthy, the detail on long-press reading. */
+  health?: ConnectionHealth
 }) {
   const tint =
     security === 'refused'
@@ -68,6 +72,7 @@ export function MachineRow({
         onPress={onOpen}
         onLongPress={onActions}
         accessibilityRole="button"
+        accessibilityHint={health?.detail}
         style={({ pressed }) => [styles.row, pressed && styles.pressed]}
       >
         {status === 'connecting' && !warns ? (
@@ -80,6 +85,11 @@ export function MachineRow({
             <Text style={styles.name} numberOfLines={1}>
               {config.label}
             </Text>
+            {health?.badge && !warns ? (
+              <Text style={styles.badge} testID="machine-health-badge">
+                {health.badge}
+              </Text>
+            ) : null}
             {short ? (
               <Text style={styles.fingerprint} testID="machine-fingerprint">
                 {short}
@@ -171,6 +181,7 @@ const styles = StyleSheet.create({
   top: { flexDirection: 'row', alignItems: 'baseline', justifyContent: 'space-between', gap: 10 },
   name: { ...type.heading, color: colors.text, flexShrink: 1 },
   fingerprint: { ...type.mono, color: colors.textDim },
+  badge: { fontSize: 12, lineHeight: 16, color: colors.textDim },
   detail: { flexDirection: 'row', alignItems: 'center', gap: 6 },
   detailText: { fontSize: 13, lineHeight: 18, color: colors.textDim },
   sep: { fontSize: 13, lineHeight: 18, color: colors.textFaint },

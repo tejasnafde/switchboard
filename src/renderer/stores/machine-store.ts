@@ -20,6 +20,8 @@ import { createRendererLogger } from '../logger'
 
 const log = createRendererLogger('store:machines')
 const COLLAPSED_MACHINES_KEY = 'sidebar.collapsed.machines'
+/** The transport pings every 15 s; reading a bit faster keeps the hover text current. */
+const RTT_REFRESH_MS = 5_000
 
 const MACHINE_STATUSES: readonly MachineStatus[] = ['connected', 'connecting', 'offline', 'error']
 function toMachineStatus(status: string): MachineStatus {
@@ -28,14 +30,14 @@ function toMachineStatus(status: string): MachineStatus {
 
 /**
  * Bind every cached project path in a snapshot to its machine, so path-keyed
- * IPC (files/git/kanban/workspace) routes to the remote instead of local.
- * Known ceiling: two machines with the same absolute project path collide -
- * the last bind wins.
+ * IPC (files/git/kanban/workspace) routes to the remote instead of local. The
+ * table keeps every machine a path is bound on; the active chat's machine
+ * picks between them (`RoutingTable.resolvePath`).
  */
 function bindSnapshotPaths(machineId: string, snapshot: MachineSnapshot | undefined): void {
   if (!snapshot) return
   for (const project of snapshot.projects) {
-    window.api.routing.bind(project.path, machineId)
+    window.api.routing.bindPath(project.path, machineId)
   }
 }
 
@@ -82,6 +84,12 @@ interface MachineStore {
   progress: Record<string, string | null>
   /** machineId -> true while an errored connection is auto-reconnecting. */
   reconnecting: Record<string, boolean>
+  /** machineId -> when it last stopped being connected (ms); absent while connected. */
+  downSince: Record<string, number>
+  /** machineId -> last ping round trip in ms, read from its transport. */
+  rtt: Record<string, number>
+  /** Read every connected remote's round trip into `rtt`. */
+  refreshRtt: () => void
 
   hydrate: () => Promise<void>
   add: (input: MachineInput) => Promise<Machine | null>
@@ -132,6 +140,20 @@ export const useMachineStore = create<MachineStore>((set, get) => ({
   lastError: {},
   progress: {},
   reconnecting: {},
+  downSince: {},
+  rtt: {},
+
+  refreshRtt: () => {
+    const { connections, rtt } = get()
+    const next: Record<string, number> = {}
+    for (const [id, status] of Object.entries(connections)) {
+      const ms = status === 'connected' ? window.api.routing.rttMs(id) : null
+      if (ms !== null) next[id] = ms
+    }
+    const same =
+      Object.keys(next).length === Object.keys(rtt).length && Object.keys(next).every((id) => next[id] === rtt[id])
+    if (!same) set({ rtt: next })
+  },
 
   hydrate: async () => {
     const api = window.api?.machines
@@ -400,8 +422,9 @@ export const useMachineStore = create<MachineStore>((set, get) => ({
     set((s) => ({ connections: { ...s.connections, [id]: 'offline' } }))
   },
 
-  subscribeStatus: () =>
-    window.api.machines.onStatus((id, status, url, reason, willRetry, idePort) => {
+  subscribeStatus: () => {
+    const rttTimer = setInterval(() => get().refreshRtt(), RTT_REFRESH_MS)
+    const off = window.api.machines.onStatus((id, status, url, reason, willRetry, idePort) => {
       if (status === 'connected' && url) {
         // connectMachine() replaces a stale transport in place, covering reconnect-after-error.
         window.api.routing.connectMachine(id, url)
@@ -436,15 +459,24 @@ export const useMachineStore = create<MachineStore>((set, get) => ({
         // waiting state, not render a webview at a dead port.
         if (status === 'connected' && idePort) idePorts[id] = idePort
         else delete idePorts[id]
+        const downSince = { ...s.downSince }
+        if (status === 'connected') delete downSince[id]
+        else downSince[id] ??= Date.now()
         return {
           connections: { ...s.connections, [id]: toMachineStatus(status) },
           idePorts,
           lastError,
           progress,
           reconnecting,
+          downSince,
         }
       })
-    }),
+    })
+    return () => {
+      clearInterval(rttTimer)
+      off()
+    }
+  },
 
   setActive: (id) => set({ activeMachineId: id }),
 

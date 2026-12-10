@@ -9,7 +9,8 @@ import { snoozeLineText } from '@shared/chat-snooze'
 import { useSnoozeStore } from '../../stores/snooze-store'
 import { useMachineStore } from '../../stores/machine-store'
 import { wakeChat } from '../../services/chat-inbox'
-import { composerStatusKind, limitBandDetail, offlineBand } from '../../services/composer-status'
+import { composerStatusKind, limitBandDetail } from '../../services/composer-status'
+import { useMachineHealth } from '../../hooks/useMachineHealth'
 import { ComposerStatusBand, GaugeIcon, MoonIcon, PlugIcon } from './ComposerStatusBand'
 import { useLimitResumeState } from './use-limit-resume-state'
 
@@ -29,14 +30,18 @@ export function useChatStatusBand({
 }): ReactNode {
   const limit = useLimitResumeState(sessionId)
   const snooze = useSnoozeStore((s) => (sessionId ? s.byId[sessionId] : undefined))
-  const remote = machineId !== 'local'
-  const status = useMachineStore((s) => (remote ? s.connections[machineId] : 'connected'))
-  const reconnecting = useMachineStore((s) => (remote ? Boolean(s.reconnecting[machineId]) : false))
-  const machineName = useMachineStore((s) => s.remotes.find((m) => m.id === machineId)?.name ?? machineId)
+  // Quiet while healthy or briefly reconnecting: the sidebar dot carries that.
+  const health = useMachineHealth(machineId)
   const connect = useMachineStore((s) => s.connect)
 
   if (!sessionId) return null
-  const offline = remote ? offlineBand(status, reconnecting, machineName) : null
+  const offline = health?.band
+    ? {
+        title: health.level === 'offline' ? 'Offline' : 'Reconnecting',
+        detail: health.detail,
+        canReconnect: health.canRetry,
+      }
+    : null
   const limitDetail = limitBandDetail(limit.state, clock)
   const snoozed = primary && snooze?.snoozedAt != null
   const kind = composerStatusKind({

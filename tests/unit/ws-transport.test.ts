@@ -361,6 +361,32 @@ describe('WsTransport (fake socket)', () => {
     t.close()
   })
 
+  // The connection indicator shows the round trip; the client times its own
+  // pings, since the server's ping carries the server's clock.
+  it('measures the round trip of its own periodic ping', async () => {
+    vi.useFakeTimers()
+    const { t, sock } = makeOpenTransport()
+    expect(t.rttMs()).toBeNull()
+    sock.fire('message', { data: JSON.stringify({ k: 'ping', t: 1 }) })
+    await vi.advanceTimersByTimeAsync(15_000)
+    const ping = sock.sent.map((raw: string) => JSON.parse(raw)).find((f: { k: string }) => f.k === 'ping')
+    expect(ping).toBeDefined()
+    const now = vi.spyOn(Date, 'now').mockReturnValue(ping.t + 120)
+    sock.fire('message', { data: JSON.stringify({ k: 'pong', t: ping.t }) })
+    now.mockRestore()
+    expect(t.rttMs()).toBe(120)
+    t.close()
+  })
+
+  it('never pings a backend that does not heartbeat', async () => {
+    vi.useFakeTimers()
+    const { t, sock } = makeOpenTransport()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(sock.sent.map((raw: string) => JSON.parse(raw)).some((f: { k: string }) => f.k === 'ping')).toBe(false)
+    expect(t.rttMs()).toBeNull()
+    t.close()
+  })
+
   it('accepts a pong in the same millisecond as the probe', async () => {
     vi.useFakeTimers()
     const { t, sock } = makeOpenTransport()

@@ -1528,6 +1528,14 @@ export function App() {
     termSetActiveSession(companionAgentSessionId)
   }, [companionAgentSessionId, termSetActiveSession])
 
+  // A project path that two machines both have routes to the focused chat's machine.
+  const focusedMachineId = useAgentStore(
+    (s) => s.sessions.find((x) => x.id === companionAgentSessionId)?.machineId ?? 'local',
+  )
+  useEffect(() => {
+    window.api.routing.setFocus(focusedMachineId)
+  }, [focusedMachineId])
+
   // Terminal lifecycle - spawn/kill PTYs on session change
   useTerminalLifecycle()
   // A phone's "Open on desktop" for an ```html-live page

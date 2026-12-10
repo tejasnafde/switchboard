@@ -218,8 +218,18 @@ const api = {
     scanSessions: (projectPath: string) => transport.invoke(AppChannels.SCAN_SESSIONS, projectPath),
     importSession: (projectPath: string, sessionId: string, source: 'claude-code' | 'codex' | 'cursor') =>
       transport.invoke(AppChannels.IMPORT_SESSION, projectPath, sessionId, source),
+    // Local projects bind their paths as 'local', so a remote with the same
+    // absolute path does not take this machine's files and git calls.
     getProjects: (opts?: { includeHidden?: boolean }) =>
-      opts ? transport.invoke(AppChannels.GET_PROJECTS, opts) : transport.invoke(AppChannels.GET_PROJECTS),
+      (opts
+        ? transport.invoke<unknown>(AppChannels.GET_PROJECTS, opts)
+        : transport.invoke<unknown>(AppChannels.GET_PROJECTS)
+      ).then((projects) => {
+        if (Array.isArray(projects))
+          for (const p of projects as Array<{ path?: unknown }>)
+            if (typeof p?.path === 'string') routingTable.bindPath(p.path, 'local')
+        return projects
+      }),
     removeProject: (projectPath: string): Promise<{ ok: true }> =>
       transport.invoke(AppChannels.REMOVE_PROJECT, projectPath),
     renameProject: (projectPath: string, name: string): Promise<{ ok: true }> =>
@@ -573,6 +583,12 @@ const api = {
     /** Bind a threadId/terminal id to a machine so its calls route there. */
     bind: (resourceId: string, machineId: string): void => routingTable.bind(resourceId, machineId),
     unbind: (resourceId: string): void => routingTable.unbind(resourceId),
+    /** Record that a machine has a project at this path. Several machines can. */
+    bindPath: (path: string, machineId: string): void => routingTable.bindPath(path, machineId),
+    /** Last ping round trip to a remote's backend in ms, null before the first. */
+    rttMs: (machineId: string): number | null => remoteTransports.get(machineId)?.rttMs() ?? null,
+    /** The active chat's machine, which wins a path several machines have. */
+    setFocus: (machineId: string): void => routingTable.setFocus(machineId),
     /** Invoke a channel on a specific machine's backend, bypassing the resolver. */
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     invokeOn: <T = any>(machineId: string, channel: string, ...args: unknown[]): Promise<T> =>

@@ -24,6 +24,7 @@ import { cloneProgressText } from './OpenOnMachineDialog'
 import { AddRemoteProjectModal } from './AddRemoteProjectModal'
 import { confirm } from '../ui/confirm'
 import { Spinner } from '../ui/spinner'
+import { MachineHealthIndicator } from './MachineHealthIndicator'
 import { useRenderCount } from '../../services/render-counter'
 import { localMachineLabel } from '@shared/local-os'
 
@@ -209,6 +210,7 @@ export function MachineLayer({
   useRenderCount('MachineLayer')
   const remotes = useMachineStore((s) => s.remotes)
   const connections = useMachineStore((s) => s.connections)
+  const downSince = useMachineStore((s) => s.downSince)
   const collapsed = useMachineStore((s) => s.collapsed)
   const toggleCollapsed = useMachineStore((s) => s.toggleCollapsed)
   const remove = useMachineStore((s) => s.remove)
@@ -411,15 +413,9 @@ export function MachineLayer({
   const renderNode = (node: MachineNode, dragHandleProps?: Record<string, unknown>) => {
     const isLocal = node.kind === 'local'
     const isCollapsed = isLocal ? !(localExpanded || forceLocalExpanded) : collapsed.has(node.id)
-    const machineState = reconnecting[node.id]
-      ? 'Reconnecting…'
-      : node.status === 'connecting'
-        ? 'Connecting…'
-        : node.status === 'offline'
-          ? 'Offline'
-          : node.status === 'error'
-            ? 'Connection failed'
-            : null
+    // A remote's state is the health indicator's job; only the first dial says "Connecting…".
+    const machineState =
+      node.kind === 'remote' && node.status === 'connecting' && !downSince[node.id] ? 'Connecting…' : null
     return (
       <section className="sidebar-machine">
         <header className="sidebar-machine-header">
@@ -458,6 +454,7 @@ export function MachineLayer({
                 {machineState}
               </span>
             )}
+            {node.kind === 'remote' && !machineState && <MachineHealthIndicator machineId={node.id} />}
           </button>
           {node.kind === 'remote' && onEditMachine && (
             <button

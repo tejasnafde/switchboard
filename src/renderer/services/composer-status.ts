@@ -3,7 +3,6 @@
  * composer and the tests share them. The band shows one state at a time.
  */
 import { limitStateDetail, limitStateText, type LimitState } from '@shared/limit-resume'
-import type { MachineStatus } from '../components/sidebar/machine-list'
 import { parseBodyToSegments } from './chat-input-body'
 
 export type ComposerStatusKind = 'offline' | 'limit' | 'snoozed' | 'long-message'
@@ -57,17 +56,4 @@ export function limitBandDetail(state: LimitState, formatTime: (ms: number) => s
   const rest = text.replace(/^Usage limit\.\s*/, '')
   const next = limitStateDetail(state)
   return [rest, next].filter(Boolean).join(' ')
-}
-
-/** Offline band copy for a chat on a remote machine; null while it is connected. */
-export function offlineBand(
-  status: MachineStatus | undefined,
-  reconnecting: boolean,
-  machineName: string,
-): { title: string; detail: string; canReconnect: boolean } | null {
-  const current = status ?? 'offline'
-  if (current === 'connected') return null
-  if (current === 'connecting' || reconnecting)
-    return { title: 'Reconnecting', detail: `Trying ${machineName} again. Your draft is kept.`, canReconnect: false }
-  return { title: 'Offline', detail: `Lost the connection to ${machineName}. Your draft is kept.`, canReconnect: true }
 }

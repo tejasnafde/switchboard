@@ -25,7 +25,8 @@ import { confirmLeaveDemo } from '../components/DemoStrip'
 import { Ionicons } from '@expo/vector-icons'
 import { DEMO_CONNECTION_ID, DEMO_LABEL, DEMO_PROJECT } from '@shared/phone-demo/phone-demo'
 import { chatCacheReady } from '../stores/chat'
-import { useConnectionsStore, secretsReady, type ConnectionConfig } from '../stores/connections'
+import { useConnectionsStore, secretsReady, connectionRttMs, type ConnectionConfig } from '../stores/connections'
+import { phoneConnectionHealth } from '../lib/connection-health'
 import { MachineRow } from '../components/MachineRow'
 import { HomeRecents } from '../components/HomeRecents'
 import { CERTIFICATE_CHANGED_MESSAGE, canPinCertificates } from '../lib/pinned-websocket'
@@ -83,6 +84,13 @@ export default function ConnectionsScreen() {
   const configs = useConnectionsStore((s) => s.configs)
   const status = useConnectionsStore((s) => s.status)
   const detail = useConnectionsStore((s) => s.detail)
+  const downSince = useConnectionsStore((s) => s.downSince)
+  // Re-reads each row's round trip and the reconnect grace period.
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    const timer = setInterval(() => setNow(Date.now()), HEALTH_REFRESH_MS)
+    return () => clearInterval(timer)
+  }, [])
   const demoActive = useConnectionsStore((s) => s.demoActive)
   const [ready, setReady] = useState(false)
   // Avatar monogram from the signed-in account rather than a hardcoded one.
@@ -273,6 +281,13 @@ export default function ConnectionsScreen() {
             security={item.security}
             status={status[item.key] ?? 'disconnected'}
             detail={detail[item.key]}
+            health={phoneConnectionHealth({
+              status: status[item.key],
+              rttMs: connectionRttMs(item.key),
+              downSince: downSince[item.key] ?? null,
+              now,
+              machineName: item.config.label,
+            })}
             onOpen={() => navigation.navigate('Projects', { connectionId: item.key, label: item.config.label })}
             onActions={() => showRowActions(item.config)}
             onScan={() => navigation.navigate('Pair', { editId: item.key, rescan: true })}
@@ -284,6 +299,9 @@ export default function ConnectionsScreen() {
     />
   )
 }
+
+/** The transport pings every 15 s; reading faster keeps the hint current. */
+const HEALTH_REFRESH_MS = 5_000
 
 const styles = StyleSheet.create({
   devLink: { alignItems: 'center', paddingVertical: space.sm },

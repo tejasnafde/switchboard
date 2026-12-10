@@ -48,6 +48,10 @@ const MAX_QUEUED_FRAMES = 100
  *  not churn the connection, short enough to beat an invoke timeout. */
 const SILENCE_LIMIT_MS = 40_000
 const WATCHDOG_INTERVAL_MS = 5_000
+/** How often the client times its own ping for the connection indicator. */
+const RTT_PING_INTERVAL_MS = 15_000
+/** A pong older than this is a stale echo, not a round trip. */
+const RTT_MAX_MS = 60_000
 
 /** Credentials for the `auth` frame. `device` rides on every auth, the pair
  *  and each session reconnect, so it survives the session swap. */
@@ -164,6 +168,8 @@ export class WsTransport implements Transport {
    *  the listener never sees a newer event before an older one. */
   private resumeHold: Array<Extract<WsFrame, { k: 'evt' }>> | null = null
   private lastFrameAt = 0
+  private lastRttPingAt = 0
+  private lastRtt: number | null = null
   private receivedFrames = 0
   /** Set once the backend sends a `ping` or `ready`. Until then the liveness
    *  checks stay disarmed: an older backend's silence is normal, not fatal. */
@@ -208,7 +214,10 @@ export class WsTransport implements Transport {
     this.reconnectBaseMs = reconnect.baseMs ?? RECONNECT_BASE_MS
     this.reconnectCapMs = reconnect.capMs ?? RECONNECT_CAP_MS
     this.reconnectBudgetMs = reconnect.budgetMs ?? RECONNECT_BUDGET_MS
-    this.watchdog = setInterval(() => this.checkSilence(), WATCHDOG_INTERVAL_MS)
+    this.watchdog = setInterval(() => {
+      this.checkSilence()
+      this.pingForRtt()
+    }, WATCHDOG_INTERVAL_MS)
     // Node keeps a bare interval alive; the renderer and RN ignore this.
     ;(this.watchdog as { unref?: () => void }).unref?.()
     this.dial()
@@ -224,6 +233,20 @@ export class WsTransport implements Transport {
    *  mid-reconnect is still alive (its subscriptions will survive). */
   isAlive(): boolean {
     return !this.closed
+  }
+
+  /** Last measured round trip of this client's own ping, null before the first. */
+  rttMs(): number | null {
+    return this.lastRtt
+  }
+
+  /** Only against a backend that heartbeats: an older one never answers a ping. */
+  private pingForRtt(): void {
+    if (this.closed || !this.open || !this.peerSendsHeartbeat) return
+    const now = Date.now()
+    if (now - this.lastRttPingAt < RTT_PING_INTERVAL_MS) return
+    this.lastRttPingAt = now
+    this.rawSend(encodeFrame({ k: 'ping', t: now }))
   }
 
   /** A half-open connection reports OPEN indefinitely, so elapsed silence is
@@ -597,7 +620,11 @@ export class WsTransport implements Transport {
       this.rawSend(encodeFrame({ k: 'pong', t: frame.t }))
       return
     }
-    if (frame.k === 'pong') return
+    if (frame.k === 'pong') {
+      const rtt = Date.now() - frame.t
+      if (rtt >= 0 && rtt < RTT_MAX_MS) this.lastRtt = rtt
+      return
+    }
     if (frame.k === 'ready') {
       this.peerSendsHeartbeat = true
       this.onReady(frame)
