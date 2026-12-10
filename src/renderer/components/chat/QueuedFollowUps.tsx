@@ -15,6 +15,7 @@ const MAX_CHIPS = 3
 
 export function QueuedFollowUps({ sessionId, provider }: { sessionId: string; provider: string | undefined }) {
   const queuedTurns = useAgentStore((st) => st.sessions.find((s) => s.id === sessionId)?.queuedTurns)
+  const sessionCanSteer = useAgentStore((st) => st.sessions.find((s) => s.id === sessionId)?.canSteer)
   const entries = useMemo(
     () =>
       Object.entries(queuedTurns ?? {})
@@ -27,7 +28,7 @@ export function QueuedFollowUps({ sessionId, provider }: { sessionId: string; pr
   // The oldest entry decides the queue's state: a held or failed head holds the rest.
   const head = entries[0].turn
   const label = head.failed ? 'Not sent' : head.held ? 'Held' : 'Queued'
-  const canPromote = promoteUnavailableReason(provider) === null
+  const canPromote = promoteUnavailableReason(provider, sessionCanSteer) === null
   const hidden = entries.length - MAX_CHIPS
 
   return (

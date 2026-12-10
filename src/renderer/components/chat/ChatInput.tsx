@@ -20,8 +20,12 @@ import { useFollowUpDefault } from '../../services/effective-settings'
 import { ArrowUpIcon, CloseIcon, PaperclipIcon } from './chat-icons'
 import {
   attachmentLabel,
+  hasMismatchedMachineAttachment,
   LARGE_PASTE_BYTES,
+  MAX_ATTACHMENT_BYTES,
+  MAX_UPLOAD_ATTACHMENT_BYTES,
   ONLY_ON_THIS_MAC,
+  saveAttachmentForMachine,
   sortAttachments,
   UPLOAD_FAILED,
   type AttachmentRefusal,
@@ -94,6 +98,7 @@ import { Button } from '../ui/button'
 import { confirm } from '../ui/confirm'
 import { useRenderCount } from '../../services/render-counter'
 import { toComposerImage } from '../../services/image-intake'
+import { modelsCacheKeyFor } from '../../services/machine-accounts'
 
 export type ChatSendResult =
   | { accepted: true }
@@ -227,9 +232,9 @@ const recoveryActionClass = cn(
 
 const LIGHTBOX_KBD = 'rounded-[3px] bg-[rgba(255,255,255,0.14)] px-[4px] text-[11px] text-[#fff]'
 
-/** Attachments other than images need this Mac's disk. */
-function onRemoteMachine(sessionId: string): boolean {
-  return (useAgentStore.getState().sessions.find((s) => s.id === sessionId)?.machineId ?? 'local') !== 'local'
+/** The machine id a session runs on (`'local'` for this Mac). */
+function machineIdOf(sessionId: string): string {
+  return useAgentStore.getState().sessions.find((s) => s.id === sessionId)?.machineId ?? 'local'
 }
 
 /** Copy an image, by its object URL, to the clipboard as a PNG. */
@@ -308,9 +313,16 @@ export function ChatInput({
   // Set once this chat's own session answered; the pre-session catalog never overwrites it.
   const liveListRef = useRef(false)
 
+  // The machine the chat runs on owns its accounts and models: a remote chat
+  // lists and probes that machine's, never this Mac's.
+  // Unset stays unset: the router then routes by threadId, which knows a remote thread.
+  const sessionMachineId = useAgentStore((s) => s.sessions.find((x) => x.id === sessionId)?.machineId)
+  const machineId = sessionMachineId ?? 'local'
+
   // Claude model availability is per account, so the cache key includes the
-  // instance - instance A's list must not hydrate instance B's picker.
-  const modelsCacheKey = `models.dynamic.${agentType}${instanceId ? `.${instanceId}` : ''}`
+  // instance - instance A's list must not hydrate instance B's picker. A remote
+  // machine's ids can repeat this Mac's, so its key names the machine too.
+  const modelsCacheKey = modelsCacheKeyFor(machineId, agentType, instanceId)
 
   const persistDynamicModels = useCallback(
     (models: ModelOption[]) => {
@@ -348,7 +360,7 @@ export function ChatInput({
     // session's own list, once it lands, stays authoritative.
     liveListRef.current = false
     window.api.provider
-      .listCatalog?.({ threadId: sessionId ?? undefined, agentType, instanceId })
+      .listCatalog?.({ threadId: sessionId ?? undefined, machineId: sessionMachineId, agentType, instanceId })
       .then((catalog) => {
         if (cancelled || liveListRef.current || !catalog?.length) return
         persistDynamicModels(catalog)
@@ -358,7 +370,7 @@ export function ChatInput({
     return () => {
       cancelled = true
     }
-  }, [agentType, sessionId, instanceId, persistDynamicModels])
+  }, [agentType, sessionId, machineId, sessionMachineId, instanceId, persistDynamicModels])
 
   // The picker's Refresh: ask the agent itself again, past the backend's
   // cached answer, for a model it started offering minutes ago. It also
@@ -380,7 +392,13 @@ export function ChatInput({
     const askedFor = refreshKey
     setRefreshingModels(true)
     window.api.provider
-      .listCatalog?.({ threadId: sessionId ?? undefined, agentType, instanceId, force: true })
+      .listCatalog?.({
+        threadId: sessionId ?? undefined,
+        machineId: sessionMachineId,
+        agentType,
+        instanceId,
+        force: true,
+      })
       .then((catalog) => {
         if (askedFor !== askedForRef.current) return
         if (catalog?.length) persistDynamicModels(catalog)
@@ -389,7 +407,7 @@ export function ChatInput({
       .finally(() => {
         if (askedFor === askedForRef.current) setRefreshingModels(false)
       })
-  }, [agentType, sessionId, instanceId, refreshKey, persistDynamicModels])
+  }, [agentType, sessionId, machineId, sessionMachineId, instanceId, refreshKey, persistDynamicModels])
 
   // Provider catalogs only exist after startup, so fetch when the first turn
   // activates the session.
@@ -725,13 +743,16 @@ export function ChatInput({
     : 'send'
   const composerErrorColor = recovery?.ambiguous ? 'var(--warning)' : 'var(--error)'
   const followUpDefault = useFollowUpDefault(sessionId)
+  const sessionCanSteer = useAgentStore((st) =>
+    sessionId ? st.sessions.find((s) => s.id === sessionId)?.canSteer : undefined,
+  )
   const sendButton = isSubmitting
     ? { label: 'Sending', tooltip: 'Sending…' }
     : recoveryAction === 'retry-safe'
       ? { label: 'Retry safely', tooltip: 'Retry safely (Enter)' }
       : recoveryAction === 'retry'
         ? { label: 'Retry', tooltip: 'Retry (Enter)' }
-        : sendAction(agentType, isRunning, followUpDefault)
+        : sendAction(agentType, isRunning, followUpDefault, sessionCanSteer)
   const canRestore = Boolean(recovery && (!recovery.restored || recovery.collisionPayload))
   // `sendError` clears on the next edit. A recovery outlives edits, so its
   // error shows only while it still offers Restore: once the failed text is
@@ -878,7 +899,14 @@ export function ChatInput({
   }, [sessionId, removePill])
 
   const attach = useCallback(
-    (targetSessionId: string, kind: AttachmentKind, name: string, path: string, label: string): string => {
+    (
+      targetSessionId: string,
+      kind: AttachmentKind,
+      name: string,
+      path: string,
+      label: string,
+      machineId = 'local',
+    ): string => {
       const id = `att_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
       useDraftStore.getState().addPill(targetSessionId, {
         id,
@@ -886,23 +914,39 @@ export function ChatInput({
         label,
         content: attachmentPromptLine(kind, name, path),
         attached: true,
+        ...(machineId !== 'local' ? { machineId } : {}),
       })
       return id
     },
     [],
   )
 
-  /** Copy one file under the app's attachments folder and attach it; false when the save failed. */
+  /** Copy one file into the active machine's attachments folder and attach it; false when the save failed. */
   const saveFile = useCallback(
     async (target: string, file: File): Promise<boolean> => {
       try {
-        const sourcePath = window.api.app.pathForFile(file)
-        const saved = await window.api.app.saveAttachment(
-          sourcePath
-            ? { name: file.name, sourcePath }
-            : { name: file.name, bytes: new Uint8Array(await file.arrayBuffer()) },
+        const machineId = machineIdOf(target)
+        const sourcePath = machineId === 'local' ? window.api.app.pathForFile(file) : ''
+        const saved = await saveAttachmentForMachine(
+          machineId,
+          {
+            name: file.name,
+            sourcePath: sourcePath || undefined,
+            readBytes: async () => new Uint8Array(await file.arrayBuffer()),
+          },
+          {
+            saveLocal: (input) => window.api.app.saveAttachment(input),
+            uploadRemote: (m, input) => window.api.app.uploadAttachment(m, input),
+          },
         )
-        attach(target, 'file', file.name, saved.path, attachmentLabel(file.name, { pages: saved.pages }))
+        attach(
+          target,
+          'file',
+          file.name,
+          saved.path,
+          attachmentLabel(file.name, { pages: saved.pages }),
+          saved.machineId,
+        )
         return true
       } catch (err) {
         log.warn('attachment not saved', err)
@@ -912,15 +956,16 @@ export function ChatInput({
     [attach],
   )
 
-  // Images go inline as before. Any other file is copied under the app's
-  // attachments folder and sent as its path; a folder is sent as its own path.
-  // Both need this Mac's disk, so a chat on a remote machine takes images only.
+  // Images go inline as before. Other files are copied locally or uploaded to
+  // the remote machine's attachments folder; folders stay local-only.
   const addAttachments = useCallback(
     async (files: File[], isFolder?: (file: File) => boolean) => {
       if (!sessionId) return
       const target = sessionId
+      const machineId = machineIdOf(target)
+      const remote = machineId !== 'local'
       setSendError(null)
-      const sorted = sortAttachments(files, isFolder)
+      const sorted = sortAttachments(files, isFolder, remote ? MAX_UPLOAD_ATTACHMENT_BYTES : MAX_ATTACHMENT_BYTES)
       const refused = [...sorted.refused]
       setSavingCount((n) => n + 1)
       try {
@@ -942,23 +987,22 @@ export function ChatInput({
         if (sessionIdRef.current === target && refused.length > 0)
           setRefusals((current) => [...current, ...refusalTiles(refused)])
       }
-      if (onRemoteMachine(target)) {
-        for (const file of [...sorted.files, ...sorted.folders])
-          refused.push({ name: file.name, reason: ONLY_ON_THIS_MAC, file })
-        show()
-        return
-      }
       setSavingCount((n) => n + 1)
       try {
         for (const file of sorted.files) {
           if (!(await saveFile(target, file)))
             refused.push({ name: file.name, reason: UPLOAD_FAILED, file, retry: true })
         }
-        for (const folder of sorted.folders) {
-          const path = window.api.app.pathForFile(folder)
-          const entries = path ? await window.api.app.folderEntryCount(path) : null
-          if (entries === null) refused.push({ name: folder.name, reason: 'Could not be read' })
-          else attach(target, 'folder', folder.name, path, attachmentLabel(folder.name, { entries }))
+        if (remote) {
+          for (const folder of sorted.folders)
+            refused.push({ name: folder.name, reason: ONLY_ON_THIS_MAC, file: folder })
+        } else {
+          for (const folder of sorted.folders) {
+            const path = window.api.app.pathForFile(folder)
+            const entries = path ? await window.api.app.folderEntryCount(path) : null
+            if (entries === null) refused.push({ name: folder.name, reason: 'Could not be read' })
+            else attach(target, 'folder', folder.name, path, attachmentLabel(folder.name, { entries }))
+          }
         }
       } finally {
         setSavingCount((n) => n - 1)
@@ -1001,15 +1045,22 @@ export function ChatInput({
       if (!sessionId) return false
       const bytes = new TextEncoder().encode(text)
       if (bytes.byteLength <= LARGE_PASTE_BYTES) return false
-      if (onRemoteMachine(sessionId)) return false
       const target = sessionId
+      const machineId = machineIdOf(target)
+      if (machineId !== 'local' && bytes.byteLength > MAX_UPLOAD_ATTACHMENT_BYTES) return false
       const name = nextPastedTextName(pills.map((p) => p.label))
       setSavingCount((n) => n + 1)
-      window.api.app
-        .saveAttachment({ name, bytes })
+      saveAttachmentForMachine(
+        machineId,
+        { name, bytes },
+        {
+          saveLocal: (input) => window.api.app.saveAttachment(input),
+          uploadRemote: (m, input) => window.api.app.uploadAttachment(m, input),
+        },
+      )
         .then((saved) => {
           const lines = text.split('\n').length
-          const pillId = attach(target, 'file', name, saved.path, attachmentLabel(name, { lines }))
+          const pillId = attach(target, 'file', name, saved.path, attachmentLabel(name, { lines }), saved.machineId)
           if (sessionIdRef.current === target)
             setPasteNotice({ pillId, name, text, kb: Math.round(bytes.byteLength / 1024) })
         })
@@ -1078,9 +1129,9 @@ export function ChatInput({
       const trimmed = value.trim()
       const hasPills = pills.length > 0
       if ((!trimmed && images.length === 0 && !hasPills) || disabled || submittingRef.current || savingCount > 0) return
-      // A copied prompt can carry attachments into a remote chat; their paths are on this Mac.
-      if (sessionId && onRemoteMachine(sessionId) && pills.some((p) => p.attached)) {
-        setSendError('Files can be attached only to chats on this Mac. Remove the attached files to send.')
+      // A copied prompt can carry attachments saved on another machine's disk.
+      if (sessionId && hasMismatchedMachineAttachment(pills, machineIdOf(sessionId))) {
+        setSendError('Some attached files belong to another machine. Remove them to send.')
         return
       }
       const submittedSessionId = sessionId
@@ -1163,7 +1214,7 @@ export function ChatInput({
         result = await onSend(
           body,
           // ChatPanel holds a queued message until the running turn ends.
-          waitsForIdle(agentType, isRunning, delivery) ? 'queue' : undefined,
+          waitsForIdle(agentType, isRunning, delivery, sessionCanSteer) ? 'queue' : undefined,
           images.length > 0 ? images : undefined,
           {
             origin,
@@ -2095,6 +2146,7 @@ export function ChatInput({
               agentType={agentType}
               onAgentTypeChange={onAgentTypeChange}
               canChangeAgent={canChangeAgent && !providerWait?.pending}
+              machineId={machineId}
               instanceId={instanceId}
               onInstanceChange={onInstanceChange}
               model={model ?? ''}

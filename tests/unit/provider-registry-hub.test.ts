@@ -52,6 +52,8 @@ vi.mock('../../src/main/db/database', () => ({
   getConversationReasoningEffort: () => null,
   getConversationAgentType: () => null,
   getConversationProviderInstanceId: () => null,
+  getConversationRemoteConfigDir: () => null,
+  setConversationRemoteConfigDir: () => {},
   getSetting: (key: string) =>
     (key === 'labs.hub_children' && hubFlag.on) || (key === 'labs.hub_remote_children' && hubFlag.remote)
       ? 'true'

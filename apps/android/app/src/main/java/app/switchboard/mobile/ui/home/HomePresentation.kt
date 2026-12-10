@@ -1,10 +1,19 @@
 package app.switchboard.mobile.ui.home
 
 import app.switchboard.mobile.data.thread.ThreadState
+import app.switchboard.mobile.domain.remote.AnchorMachineStatus
+import app.switchboard.mobile.domain.remote.AnchoredMachineInput
+import app.switchboard.mobile.domain.remote.AnchoredProjectGroup
+import app.switchboard.mobile.domain.remote.AnchoredProjectMemberInput
 import app.switchboard.mobile.domain.remote.BridgeOrigin
 import app.switchboard.mobile.domain.remote.ChatSettle
 import app.switchboard.mobile.domain.remote.ChatSnooze
+import app.switchboard.mobile.domain.remote.FolderLinkSuggestion
+import app.switchboard.mobile.domain.remote.HiddenProjectEntry
 import app.switchboard.mobile.domain.remote.Project
+import app.switchboard.mobile.domain.remote.ProjectAnchor
+import app.switchboard.mobile.domain.remote.ProjectLinkRecord
+import app.switchboard.mobile.domain.remote.ProjectVisibilityFilter
 import app.switchboard.mobile.domain.thread.FeedItem
 import app.switchboard.mobile.domain.thread.HubChildren
 import app.switchboard.mobile.ui.browse.BrowseThreadActivity
@@ -37,7 +46,41 @@ data class HomeMachineSnapshot(
     val settle: Boolean = false,
     /** Newer settled times than the project list's ([app.switchboard.mobile.data.remote.ChatSettleStore]); null unsettled. */
     val settled: Map<String, Long?> = emptyMap(),
+    /** Whether this backend advertised `project_anchor_v1`. */
+    val projectAnchor: Boolean = false,
+    /** Effective alwaysOn for this machine (false for sleeping laptops). */
+    val alwaysOn: Boolean = true,
+    /** Connection status used for project-anchor awake targeting. */
+    val anchorStatus: AnchorMachineStatus = AnchorMachineStatus.OFFLINE,
 )
+
+data class HomeAnchoredChatRow(
+    val recent: HomeRecentRow,
+    val connected: Boolean,
+    val alwaysOn: Boolean,
+)
+
+data class HomeAnchoredProjectRow(
+    val group: AnchoredProjectGroup,
+    val chats: List<HomeAnchoredChatRow>,
+)
+
+data class HomeHiddenMachine(
+    val connectionId: String,
+    val label: String,
+)
+
+data class HomeAnchoredProjects(
+    val enabled: Boolean = false,
+    val projects: List<HomeAnchoredProjectRow> = emptyList(),
+    val suggestions: List<FolderLinkSuggestion> = emptyList(),
+    val hiddenGroups: List<HiddenProjectEntry> = emptyList(),
+    val hiddenMachines: List<HomeHiddenMachine> = emptyList(),
+    val hiddenSummary: String? = null,
+) {
+    val isEmpty: Boolean
+        get() = !enabled || (projects.isEmpty() && suggestions.isEmpty() && hiddenSummary == null)
+}
 
 data class HomeRecentRow(
     val connectionId: String,
@@ -286,5 +329,102 @@ object HomePresenter {
         // An unread chat is not a state of its own: the row draws its unread
         // count as a badge. A finished turn you have not read is still idle.
         return ChatStatusRank.fromStatus(activity?.status)
+    }
+
+    /**
+     * Groups projects across machines using the shared `ProjectAnchor.group`
+     * rules when at least one paired machine advertises `project_anchor_v1`.
+     * Each chat row keeps its owning `connectionId` and `threadId`.
+     */
+    fun anchoredProjects(
+        machines: List<HomeMachineSnapshot>,
+        links: List<ProjectLinkRecord>,
+        visibility: ProjectVisibilityFilter = ProjectVisibilityFilter(),
+    ): HomeAnchoredProjects {
+        if (machines.none(HomeMachineSnapshot::projectAnchor)) return HomeAnchoredProjects()
+
+        val machineInputs = machines.map { m ->
+            AnchoredMachineInput(
+                machineId = m.connectionId,
+                machineLabel = m.connectionLabel,
+                isLocal = false,
+                alwaysOn = m.alwaysOn,
+                status = m.anchorStatus,
+            )
+        }
+        val memberInputs = mutableListOf<AnchoredProjectMemberInput>()
+        val chatsByMember = HashMap<Pair<String, String>, List<HomeAnchoredChatRow>>()
+
+        for (m in machines) {
+            for (project in m.projects) {
+                val latest = project.sessions.maxOfOrNull { it.startedAt } ?: 0L
+                memberInputs.add(
+                    AnchoredProjectMemberInput(
+                        machineId = m.connectionId,
+                        projectPath = project.path,
+                        name = project.name,
+                        identity = project.identity,
+                        latestActivityAt = latest,
+                        sessionCount = project.sessions.size,
+                    ),
+                )
+                chatsByMember[m.connectionId to project.path] = project.sessions.map { s ->
+                    val threadState = m.threadStates[s.id]
+                    val act = m.activity[s.id]
+                    val recent = HomeRecentRow(
+                        connectionId = m.connectionId,
+                        connectionLabel = m.connectionLabel,
+                        threadId = s.id,
+                        title = s.title,
+                        projectPath = project.path,
+                        projectName = project.name,
+                        provider = s.agentType ?: s.source,
+                        worktreePath = s.worktreePath,
+                        worktreeBranch = s.worktreeBranch,
+                        startedAt = s.startedAt,
+                        status = status(threadState, act),
+                        unread = threadState?.unread ?: 0,
+                        statusLine = s.statusLine,
+                        snoozable = m.snooze,
+                        settleable = m.settle,
+                        bridgeOrigin = s.bridgeOrigin,
+                        hubParentId = s.hubParentId,
+                    )
+                    HomeAnchoredChatRow(
+                        recent = recent,
+                        connected = m.anchorStatus == AnchorMachineStatus.CONNECTED,
+                        alwaysOn = m.alwaysOn,
+                    )
+                }
+            }
+        }
+
+        val grouped = ProjectAnchor.group(machineInputs, memberInputs, links)
+        val knownMachineIds = machines.mapTo(HashSet()) { it.connectionId }
+        val activeHiddenMachines = visibility.hiddenMachineIds.filterTo(LinkedHashSet()) { it in knownMachineIds }
+        val filtered = ProjectAnchor.applyVisibility(
+            grouped,
+            ProjectVisibilityFilter(
+                hiddenMachineIds = activeHiddenMachines,
+                hiddenAnchorKeys = visibility.hiddenAnchorKeys,
+            ),
+        )
+        val projectRows = filtered.visibleGroups.map { group ->
+            val chats = group.members.flatMap { member ->
+                chatsByMember[member.machineId to member.projectPath].orEmpty()
+            }.sortedByDescending { it.recent.startedAt }
+            HomeAnchoredProjectRow(group = group, chats = chats)
+        }
+        val hiddenMachines = machines
+            .filter { it.connectionId in activeHiddenMachines }
+            .map { HomeHiddenMachine(connectionId = it.connectionId, label = it.connectionLabel) }
+        return HomeAnchoredProjects(
+            enabled = true,
+            projects = projectRows,
+            suggestions = filtered.visibleSuggestions,
+            hiddenGroups = filtered.hiddenGroups,
+            hiddenMachines = hiddenMachines,
+            hiddenSummary = ProjectAnchor.hiddenSummaryLabel(filtered.hiddenProjectCount, filtered.hiddenMachineCount),
+        )
     }
 }

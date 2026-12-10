@@ -415,6 +415,7 @@ fun ThreadScreen(
                 pendingDecision = pendingApproval?.let {
                     pendingActions.approvalDecisions[it.source.requestId]
                 },
+                backendLabel = backendLabel,
                 backendTakesPhoneApproval = pendingActions.backendTakesPhoneApproval,
                 backendAsyncApproval = pendingActions.backendAsyncApproval,
                 composer = composer,
@@ -1045,6 +1046,7 @@ private fun ThreadBottomArea(
     contentStatus: ThreadContentStatus?,
     pendingApproval: ThreadRowPresentation.Approval?,
     pendingDecision: ApprovalDecision?,
+    backendLabel: String,
     backendTakesPhoneApproval: Boolean,
     backendAsyncApproval: Boolean,
     composer: ThreadComposerPresentation?,
@@ -1080,7 +1082,14 @@ private fun ThreadBottomArea(
                     .background(MaterialTheme.colorScheme.background)
                     .testTag(ThreadTestTags.APPROVAL_SLOT),
             ) {
-                ApprovalRow(pendingApproval.source, pendingDecision, backendTakesPhoneApproval, backendAsyncApproval, onAction)
+                ApprovalRow(
+                    pendingApproval.source,
+                    pendingDecision,
+                    backendTakesPhoneApproval,
+                    backendAsyncApproval,
+                    machineLabel = backendLabel,
+                    onAction = onAction,
+                )
             }
         }
         if (composer != null && switchHint != null) {
@@ -2051,7 +2060,8 @@ internal fun ThreadRow(
             pendingActions.approvalDecisions[row.source.requestId],
             pendingActions.backendTakesPhoneApproval,
             pendingActions.backendAsyncApproval,
-            onAction,
+            machineLabel = backendLabel,
+            onAction = onAction,
         )
         is ThreadRowPresentation.Retry -> NoticeCard(
             title = if (row.source.active) "Retrying" else "Retry finished",
@@ -2735,12 +2745,13 @@ private fun ApprovalRow(
     pendingDecision: ApprovalDecision?,
     backendTakesPhoneApproval: Boolean,
     backendAsyncApproval: Boolean,
+    machineLabel: String? = null,
     onAction: (ThreadUiAction) -> Unit,
 ) {
     // Only a backend with agent_secret_request_v1 sends the card; an older backend's card stays the plain approval.
     val secret = item.secretRequest
     if (secret != null) {
-        SecretRequestRow(item, secret, pendingDecision, onAction)
+        SecretRequestRow(item, secret, pendingDecision, machineLabel = machineLabel, onAction = onAction)
         return
     }
     val pending = item.state == "pending"
@@ -2771,7 +2782,10 @@ private fun ApprovalRow(
         }
         if (pending) {
             when (actions) {
-                is ApprovalActions.DenyOnly -> Text("Approve this on the desktop. You can deny it here.", color = TextDim)
+                is ApprovalActions.DenyOnly -> {
+                    val target = machineLabel?.trim()?.takeIf { it.isNotEmpty() } ?: "the desktop"
+                    Text("Approve this on $target. You can deny it here.", color = TextDim)
+                }
                 is ApprovalActions.HostWrite -> {
                     Text(if (approvable) "Posts as shown. Edit on the desktop." else "Show the full draft to approve it.", color = TextDim)
                     Text(HostWriteCards.LIFETIME_TEXT, color = TextDim)
@@ -2874,6 +2888,7 @@ internal fun SecretRequestRow(
     item: FeedItem.Approval,
     card: SecretRequestCard,
     pendingDecision: ApprovalDecision?,
+    machineLabel: String? = null,
     onAction: (ThreadUiAction) -> Unit,
 ) {
     if (item.state != "pending") {
@@ -2912,7 +2927,7 @@ internal fun SecretRequestRow(
             style = MaterialTheme.typography.bodyMedium,
             color = TextDim,
         )
-        Text(SecretRequestCards.ANSWER_ON_COMPUTER, color = TextDim)
+        Text(SecretRequestCards.answerOnMachine(card.machineLabel ?: machineLabel), color = TextDim)
         if (pendingDecision != null) {
             Row(
                 modifier = Modifier.heightIn(min = 48.dp),

@@ -115,7 +115,7 @@ export function registerMachineHandlers(host: BackendHost): RemoteHubClients {
       waitForHealth: (url, token) => waitForHealth(url, undefined, undefined, token),
       remotePort: REMOTE_PORT,
       remoteCommand: REMOTE_COMMAND,
-      provision: makeProvision((msg) => log.info(msg)),
+      provision: makeProvision(REMOTE_PORT, (msg) => log.info(msg)),
       maxReconnects: 5,
       onLog: (msg) => log.error(msg),
       onStatus: (machineId, status, url, reason, willRetry, idePort) => {

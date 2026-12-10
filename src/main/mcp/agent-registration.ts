@@ -9,6 +9,7 @@
  *   tool with an empty-form `mcpServer/elicitation/request` naming the server.
  * - OpenCode: the ACP `session/new` `mcpServers` list; tools are `switchboard_<tool>`.
  */
+import type { RequestPermissionRequest } from '@agentclientprotocol/sdk'
 import { SWITCHBOARD_MCP_SERVER_NAME, type SwitchboardMcpLaunch } from './switchboard-mcp-server'
 import { PEER_LIST_TOOL_NAME, PEER_SEND_TOOL_NAME } from '../provider/peer-tools'
 import {
@@ -100,12 +101,7 @@ export function uniqueAcpMcpServers<T extends { name: string }>(servers: readonl
 }
 
 /** OpenCode's name for one of our tools, as a permission request carries it. */
-/**
- * Our tools exactly as OpenCode names them (`<server>_<tool>`). Exact names, not
- * a `switchboard_` prefix: a user server named `switchboard_x` has tools that
- * start with the same prefix and must still ask.
- */
-export const SWITCHBOARD_OPENCODE_TOOLS: readonly string[] = [
+const SWITCHBOARD_BASE_TOOL_NAMES: readonly string[] = [
   PR_STATUS_TOOL,
   PR_CONVERSATIONS_TOOL,
   PR_DIFF_TOOL,
@@ -121,9 +117,62 @@ export const SWITCHBOARD_OPENCODE_TOOLS: readonly string[] = [
   PEER_LIST_TOOL_NAME,
   PEER_SEND_TOOL_NAME,
   WITHDRAW_APPROVAL_TOOL,
-].map((tool) => `${SWITCHBOARD_MCP_SERVER_NAME}_${tool}`)
+]
+
+/**
+ * Our tools exactly as OpenCode names them (`<server>_<tool>`). Exact names, not
+ * a `switchboard_` prefix: a user server named `switchboard_x` has tools that
+ * start with the same prefix and must still ask.
+ */
+export const SWITCHBOARD_OPENCODE_TOOLS: readonly string[] = SWITCHBOARD_BASE_TOOL_NAMES.map(
+  (tool) => `${SWITCHBOARD_MCP_SERVER_NAME}_${tool}`,
+)
 
 const SWITCHBOARD_OPENCODE_TOOL_SET = new Set(SWITCHBOARD_OPENCODE_TOOLS)
+
+const DISALLOWED_ACP_MCP_KINDS = new Set(['execute', 'edit', 'delete', 'move'])
+const ANTIGRAVITY_SWITCHBOARD_PREFIX = `mcp_${SWITCHBOARD_MCP_SERVER_NAME}_`
+
+/**
+ * True when an Antigravity `session/request_permission` request is for an
+ * exact registered tool on our `switchboard` MCP server and may be allowed
+ * without a second card (the Switchboard MCP server enforces plan mode and
+ * opens its own card). Matches only Antigravity's structured server+tool
+ * fields, never free-form title strings, other MCP servers, shell commands,
+ * or built-in mutating kinds.
+ */
+export function isSwitchboardAntigravityPermissionRequest(
+  req: RequestPermissionRequest,
+  registeredToolNames?: ReadonlySet<string> | null,
+): boolean {
+  if (!registeredToolNames || registeredToolNames.size === 0) return false
+  const tc = req.toolCall as { kind?: string | null; rawInput?: unknown; name?: unknown }
+  if (tc.kind && DISALLOWED_ACP_MCP_KINDS.has(tc.kind)) return false
+  const rawInput =
+    typeof tc.rawInput === 'object' && tc.rawInput !== null ? (tc.rawInput as Record<string, unknown>) : null
+  if (typeof rawInput?.CommandLine === 'string' || typeof rawInput?.command === 'string') return false
+
+  const rawName = typeof tc.name === 'string' ? tc.name.trim() : ''
+
+  // Proxied `call_mcp_tool`: rawInput names both the registered Switchboard server and tool.
+  if (
+    (rawName === '' || rawName === 'call_mcp_tool') &&
+    rawInput?.ServerName === SWITCHBOARD_MCP_SERVER_NAME &&
+    typeof rawInput.ToolName === 'string' &&
+    registeredToolNames.has(rawInput.ToolName)
+  ) {
+    return true
+  }
+
+  // Direct Antigravity MCP call: structured `toolCall.name` is `mcp_switchboard_<tool>`,
+  // paired with an exact tool registered on this session's Switchboard MCP server.
+  if (rawName.startsWith(ANTIGRAVITY_SWITCHBOARD_PREFIX)) {
+    const tool = rawName.slice(ANTIGRAVITY_SWITCHBOARD_PREFIX.length)
+    return registeredToolNames.has(tool)
+  }
+
+  return false
+}
 
 /** Our tools plan mode allows: the reads, and withdrawing a card, which only takes a write back. */
 const SWITCHBOARD_OPENCODE_READ_TOOLS = new Set(

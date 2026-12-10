@@ -4,6 +4,7 @@
  * writes copy. Pure, so the tab only renders.
  */
 import { deviceDisplayName, type DeviceSessionView } from '@shared/device-auth'
+import { isDesktopPlatform } from '@shared/device-identity'
 import type { ConfirmOptions } from '../ui/confirm'
 
 /** Not connected for this long, the device folds away and "Revoke inactive" offers it. */
@@ -24,6 +25,9 @@ export function isInactive(device: DeviceSessionView, nowMs: number): boolean {
 export function platformLabel(device: Pick<DeviceSessionView, 'platform'>): string | undefined {
   if (device.platform === 'ios') return 'iOS'
   if (device.platform === 'android') return 'Android'
+  if (device.platform === 'macos') return 'macOS'
+  if (device.platform === 'windows') return 'Windows'
+  if (device.platform === 'linux') return 'Linux'
   return undefined
 }
 
@@ -118,21 +122,33 @@ export function hasPrWrite(device: Pick<DeviceSessionView, 'scopes'>): boolean {
 }
 
 /** The Access block's "Pull request writes" description. */
-export function prWriteDescription(device: Pick<DeviceSessionView, 'scopes' | 'lastPrWriteAt'>, nowMs: number): string {
-  if (!hasPrWrite(device)) return 'Comment, reply, resolve and review as you, from this phone. Never merge.'
+export function prWriteDescription(
+  device: Pick<DeviceSessionView, 'scopes' | 'lastPrWriteAt' | 'platform'>,
+  nowMs: number,
+): string {
+  const noun = isDesktopPlatform(device.platform) ? 'computer' : 'phone'
+  if (!hasPrWrite(device)) return `Comment, reply, resolve and review as you, from this ${noun}. Never merge.`
   if (device.lastPrWriteAt === undefined) return 'Allowed.'
   return `Allowed. Last write: ${relativeTime(device.lastPrWriteAt, nowMs)}.`
 }
 
-/** The confirm before a grant: it names the risk, and when an offline phone gets it. */
+/** The confirm before a grant: it names the risk, and when an offline device gets it. */
 export function prWriteConfirm(device: DeviceSessionView): ConfirmOptions {
-  const body = [
-    'It posts as you on GitHub and Bitbucket, with the accounts signed in on this computer.',
-    'Anyone who can unlock the phone can do the same.',
-    'The Switchboard app asks for Face ID or the passcode and shows each write in full before it posts.',
-    'You can remove this here at any time.',
-  ]
-  if (!device.online) body.push('The phone is offline. This takes effect when it next connects.')
+  const desktop = isDesktopPlatform(device.platform)
+  const body = desktop
+    ? [
+        'It posts as you on GitHub and Bitbucket, with the accounts signed in on this computer.',
+        'Anyone who can unlock this computer can do the same.',
+        'You can remove this here at any time.',
+      ]
+    : [
+        'It posts as you on GitHub and Bitbucket, with the accounts signed in on this computer.',
+        'Anyone who can unlock the phone can do the same.',
+        'The Switchboard app asks for Face ID or the passcode and shows each write in full before it posts.',
+        'You can remove this here at any time.',
+      ]
+  if (!device.online)
+    body.push(`The ${desktop ? 'computer' : 'phone'} is offline. This takes effect when it next connects.`)
   return {
     title: `Let ${deviceDisplayName(device)} write to pull requests?`,
     body: body.join(' '),

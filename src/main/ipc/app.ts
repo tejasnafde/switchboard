@@ -1,6 +1,9 @@
 import { perfSpan } from '../perf'
+import { opencodeKeyFromSetting, removeOpencodeKey, writeOpencodeKey } from '../db/opencode-keys'
 import { registerHtmlLiveHandlers } from './html-live'
 import { registerBridgeHandlers } from './bridge'
+import { currentBackendRequestContext } from '../backend/request-context'
+import { FULL_SCOPES } from '@shared/device-auth'
 import type { BackendHost } from '../backend/host'
 import { stat } from 'fs/promises'
 import {
@@ -9,7 +12,17 @@ import {
   regenerateConversationTitle,
   settleBeforeArchive,
 } from '../provider/provider-registry'
-import { AppChannels, BookmarkChannels } from '@shared/ipc-channels'
+import { AppChannels, BookmarkChannels, ProjectLinkChannels } from '@shared/ipc-channels'
+import { currentMachineDescriptor } from '../backend/machine-descriptor'
+import { readProjectIdentities, writeProjectAnchorFile } from '../projects/project-identity'
+import {
+  listProjectLinks,
+  linkProjectFolders,
+  unlinkProjectFolder,
+  setProjectGroupingOverride,
+  dismissProjectLinkSuggestion,
+  type ProjectFolderRef,
+} from '../db/project-links'
 import { historyWindow, type HistoryLoadOptions } from '@shared/phone-history-window'
 import { imagesByReference } from '@shared/history-image-refs'
 import { toolCallsByPreview } from '@shared/history-tool-previews'
@@ -24,7 +37,7 @@ import { scanAllSessions } from '../projects/session-scanner'
 import { projectManagedRootSessions, sessionSummaryToConversationRow } from './terminal-sessions'
 import { homedir, networkInterfaces } from 'os'
 import { randomUUID } from 'crypto'
-import { basename, join as joinPath } from 'path'
+import { basename, join as joinPath, resolve as resolvePath } from 'path'
 import {
   addProject,
   removeProject,
@@ -136,7 +149,7 @@ import { projectOverrideKey } from '@shared/project-settings'
 import { hubChildrenEnabled, withHubFields } from '@shared/hub'
 import { uploadAttachment } from '../attachments'
 import { storeConversationSettled } from '../conversations/chat-settle'
-import { labsFlagStates } from '@shared/labs'
+import { labsFlagOn, labsFlagStates } from '@shared/labs'
 import { chatSnoozer } from '../conversations/chat-snooze'
 import { clearSnoozePresets, readSnoozePresets, writeSnoozePresets } from '../conversations/snooze-presets'
 import {
@@ -247,6 +260,9 @@ export function registerAppHandlers(host: BackendHost, deps: AppHandlerDependenc
   const emitPresets = (channel: string, payload: unknown) => host.emit(channel, payload)
 
   host.handle(AppChannels.UPLOAD_ATTACHMENT, (input: { name: string; data: string }) => uploadAttachment(input))
+  // Open: a connected device (phone or paired laptop) reads its own grant,
+  // which the owning machine may change live without reconnecting.
+  host.handle(AppChannels.DEVICE_SCOPES, () => currentBackendRequestContext()?.deviceScopes ?? FULL_SCOPES)
 
   host.handle(AppChannels.SCAN_SESSIONS, async (projectPath: string) => {
     log.info(`scan-sessions: ${projectPath}`)
@@ -383,13 +399,17 @@ export function registerAppHandlers(host: BackendHost, deps: AppHandlerDependenc
       const written = writeSnoozePresets(parsed, emitPresets)
       if (!written.ok) throw new Error(presetListRefusalText(written.reason, written.index))
     } else {
-      setSetting(key, value)
+      const opencodeKey = opencodeKeyFromSetting(key)
+      if (opencodeKey) writeOpencodeKey(opencodeKey, value)
+      else setSetting(key, value)
     }
     deps.onSettingChanged?.(key)
   })
   host.handle(AppChannels.LABS_STATE, () => labsFlagStates(process.env, getSetting))
   host.handle('settings:remove', (key: string) => {
+    const opencodeKey = opencodeKeyFromSetting(key)
     if (key === SNOOZE_PRESETS_SETTING) clearSnoozePresets(emitPresets)
+    else if (opencodeKey) removeOpencodeKey(opencodeKey)
     else removeSetting(key)
     deps.onSettingChanged?.(key)
   })
@@ -414,20 +434,105 @@ export function registerAppHandlers(host: BackendHost, deps: AppHandlerDependenc
   host.handle(AppChannels.GET_PROJECTS, async (opts?: unknown) => {
     const includeHidden = (opts as { includeHidden?: unknown } | null | undefined)?.includeHidden === true
     const rows = getProjects({ includeHidden })
-    const convsByProject = getManagedRootConversationsForProjects(rows.map((row) => row.path))
+    const paths = rows.map((row) => row.path)
+    const projectAnchorEnabled = labsFlagOn('multi_device_projects', process.env, getSetting)
+    const [convsByProject, identities] = await Promise.all([
+      Promise.resolve(getManagedRootConversationsForProjects(paths)),
+      projectAnchorEnabled ? readProjectIdentities(paths) : Promise.resolve(new Map()),
+    ])
     const openChildren = openHubChildren()
     const bridgeMarkers = bridgeOriginMarkers()
-    const projects: Project[] = rows.map((row) => ({
-      path: row.path,
-      name: row.name,
-      sessions: withBridgeOrigins(
-        withHubFields(projectManagedRootSessions(convsByProject.get(row.path) ?? []), openChildren),
-        bridgeMarkers,
-      ),
-      workspaceId: row.workspace_id ?? null,
-      ...(includeHidden && isHiddenProjectPath(row.path) ? { hidden: true } : {}),
-    }))
+    const projects: Project[] = rows.map((row) => {
+      const identity = projectAnchorEnabled ? identities.get(row.path) : undefined
+      return {
+        path: row.path,
+        name: row.name,
+        sessions: withBridgeOrigins(
+          withHubFields(projectManagedRootSessions(convsByProject.get(row.path) ?? []), openChildren),
+          bridgeMarkers,
+        ),
+        workspaceId: row.workspace_id ?? null,
+        ...(includeHidden && isHiddenProjectPath(row.path) ? { hidden: true } : {}),
+        ...(identity ? { identity } : {}),
+      }
+    })
     return projects
+  })
+
+  const assertKnownProjectPath = (projectPath: string): string => {
+    if (typeof projectPath !== 'string' || projectPath.trim().length === 0) {
+      throw new Error('Project path is required.')
+    }
+    const target = resolvePath(projectPath)
+    const match = getProjects({ includeHidden: true }).find((p) => resolvePath(p.path) === target)
+    if (!match) {
+      throw new Error('Path is not a registered Switchboard project.')
+    }
+    return match.path
+  }
+
+  host.handle(AppChannels.GET_MACHINE_DESCRIPTOR, () =>
+    labsFlagOn('multi_device_projects', process.env, getSetting) ? currentMachineDescriptor() : null,
+  )
+
+  host.handle(ProjectLinkChannels.LIST_LINKS, () => listProjectLinks())
+
+  host.handle(
+    ProjectLinkChannels.LINK_FOLDER,
+    async (input: { folders: ProjectFolderRef[]; anchorId?: string; writeAnchorFile?: boolean }) => {
+      if (!input || !Array.isArray(input.folders) || input.folders.length === 0) {
+        throw new Error('At least one folder is required to link.')
+      }
+      const folders = input.folders.filter(
+        (f): f is ProjectFolderRef =>
+          Boolean(f) &&
+          typeof f.machineId === 'string' &&
+          typeof f.projectPath === 'string' &&
+          f.projectPath.length > 0,
+      )
+      if (folders.length === 0) throw new Error('At least one valid folder is required to link.')
+      const localFolder = input.writeAnchorFile ? folders.find((f) => f.machineId === 'local') : undefined
+      const verifiedAnchorPath = localFolder ? assertKnownProjectPath(localFolder.projectPath) : null
+      const anchorId = linkProjectFolders(folders, input.anchorId)
+      if (verifiedAnchorPath) {
+        try {
+          await writeProjectAnchorFile(verifiedAnchorPath, anchorId)
+        } catch (err) {
+          log.warn('could not write .switchboard-project anchor file', err)
+        }
+      }
+      return { ok: true as const, anchorId, links: listProjectLinks() }
+    },
+  )
+
+  host.handle(ProjectLinkChannels.UNLINK_FOLDER, (machineId: string, projectPath: string) => {
+    unlinkProjectFolder(machineId, projectPath)
+    return { ok: true as const, links: listProjectLinks() }
+  })
+
+  host.handle(
+    ProjectLinkChannels.SET_GROUPING_OVERRIDE,
+    (machineId: string, projectPath: string, override: 'separate' | null) => {
+      setProjectGroupingOverride(machineId, projectPath, override)
+      return { ok: true as const, links: listProjectLinks() }
+    },
+  )
+
+  host.handle(ProjectLinkChannels.DISMISS_LINK_SUGGESTION, (folders: ProjectFolderRef[], folderName: string) => {
+    const valid = Array.isArray(folders)
+      ? folders.filter(
+          (f): f is ProjectFolderRef =>
+            Boolean(f) && typeof f.machineId === 'string' && typeof f.projectPath === 'string',
+        )
+      : []
+    if (valid.length > 0) dismissProjectLinkSuggestion(valid, typeof folderName === 'string' ? folderName : '')
+    return { ok: true as const, links: listProjectLinks() }
+  })
+
+  host.handle(ProjectLinkChannels.WRITE_ANCHOR_FILE, async (projectPath: string, anchorId?: string) => {
+    const verifiedPath = assertKnownProjectPath(projectPath)
+    const id = await writeProjectAnchorFile(verifiedPath, anchorId)
+    return { ok: true as const, anchorId: id }
   })
 
   // Add a project from an absolute directory path - the transport-agnostic

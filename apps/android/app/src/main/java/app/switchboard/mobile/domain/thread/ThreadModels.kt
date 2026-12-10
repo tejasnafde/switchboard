@@ -161,6 +161,7 @@ sealed interface ThreadEventPayload {
         val instanceId: String?,
         val instanceName: String?,
         val runtimeMode: String? = null,
+        val canSteer: Boolean? = null,
     ) : ThreadEventPayload
     data class ContextWindow(
         val usedTokens: Long,

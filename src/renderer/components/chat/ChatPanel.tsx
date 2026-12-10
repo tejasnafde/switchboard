@@ -17,7 +17,8 @@ import { useAgentStore, adoptStartedRuntimeMode, runtimeModeToSend, type Runtime
 import { ensureFullHistory } from '../../services/history-loader'
 import { useDraftStore, type DraftPayload } from '../../stores/draft-store'
 import { useTerminalStore } from '../../stores/terminal-store'
-import { useProviderInstanceStore } from '../../stores/provider-instance-store'
+import { accountsFor, useProviderInstanceStore } from '../../stores/provider-instance-store'
+import { setSettingOn } from '../../services/machine-accounts'
 import { useMachineStore } from '../../stores/machine-store'
 import { ROTATION_MARKER_PREFIX, AGENT_SWITCH_MARKER_PREFIX } from '@shared/rotation-marker'
 import { QueuedSwitchHint, SwitchHint } from './SwitchHint'
@@ -39,7 +40,7 @@ import { PeerLinkBanner } from './PeerLinkBanner'
 import { CompactionOfferBanner } from './CompactionOfferBanner'
 import { shouldOfferCompaction } from '@shared/compaction-offer'
 import { isDraftSessionId } from '@shared/new-chat-draft'
-import { runningPlaceholder } from '@shared/turn-delivery'
+import { canSteer, runningPlaceholder } from '@shared/turn-delivery'
 import { AGENT_APPROVAL_ID_PREFIX } from '@shared/agent-approval-cards'
 import { firstSendAgentReady, firstSendDraft, materializeDraft, takeFirstSend } from '../../services/draft-chat'
 import { ContextWindowMeter } from './ContextWindowMeter'
@@ -83,7 +84,6 @@ import { useLayoutStore } from '../../stores/layout-store'
 import { useFollowUpDefault } from '../../services/effective-settings'
 import { focusComposer } from '../../services/composer-registry'
 import { providerKindFor } from '@shared/types'
-import { speaksAcp } from '@shared/acp-agents'
 import { confirm } from '../ui/confirm'
 import { Toolbar, ToolbarItem, ToolbarOverflow, useContainerTier } from '../ui/toolbar'
 import { overflowedItems, toolbarTier } from '../ui/toolbar-steps'
@@ -408,9 +408,10 @@ export function ChatPanel({
         storeSetInstanceId(sessionId, nextInstanceId)
         return
       }
-      const account =
-        useProviderInstanceStore.getState().instances.find((i) => i.id === nextInstanceId)?.displayName ??
-        nextInstanceId
+      // Names and the default come from the machine the chat runs on.
+      const chatMachine = useAgentStore.getState().sessions.find((s) => s.id === sessionId)?.machineId
+      const machineInstances = accountsFor(useProviderInstanceStore.getState(), chatMachine).instances
+      const account = machineInstances.find((i) => i.id === nextInstanceId)?.displayName ?? nextInstanceId
       // The switch restarts the session, which would end the running turn: wait for its end instead.
       const turnRunning = () => {
         const live = useAgentStore.getState().sessions.find((s) => s.id === sessionId)?.status
@@ -483,15 +484,19 @@ export function ChatPanel({
         // user actually works with rather than `<agent-type>-default`. Scoped to
         // this agent - the unscoped key used to hand a Codex pick to the next
         // Claude/OpenCode session that started with no instance of its own.
-        window.api.settings
-          ?.set?.(defaultInstanceSettingKey(agentType), nextInstanceId)
-          .catch((err: unknown) => log.warn('could not save the default profile', err))
+        setSettingOn(
+          window.api.routing.invokeOn,
+          window.api.settings?.set,
+          chatMachine,
+          defaultInstanceSettingKey(agentType),
+          nextInstanceId,
+        ).catch((err: unknown) => log.warn('could not save the default profile', err))
         // Record a rotation marker in the chat stream - only when there's
         // actually a prior conversation to attribute (skip on freshly-opened
         // sessions where the picker is just being set up).
         const hasPriorMessages = (activeSession?.messages?.length ?? 0) > 0
         if (hasPriorMessages && prevInstanceId !== nextInstanceId) {
-          const instances = useProviderInstanceStore.getState().instances
+          const instances = machineInstances
           const fromName =
             instances.find((i) => i.id === prevInstanceId)?.displayName ?? prevInstanceId ?? 'previous instance'
           const toName = instances.find((i) => i.id === nextInstanceId)?.displayName ?? nextInstanceId ?? 'default'
@@ -515,8 +520,7 @@ export function ChatPanel({
         }
         // The new instance may map to a different remote config dir - drop the
         // machine's cached auth verdicts so the banner re-probes under it.
-        const machineForSession = useAgentStore.getState().sessions.find((s) => s.id === sessionId)?.machineId
-        if (machineForSession && machineForSession !== 'local') invalidateRemoteAuthCache(machineForSession)
+        if (chatMachine && chatMachine !== 'local') invalidateRemoteAuthCache(chatMachine)
       } finally {
         useChatWaitStore.getState().finish(sessionId)
         switchSpan.end()
@@ -912,10 +916,11 @@ export function ChatPanel({
       // Mid-turn admission happens only after image validation. OpenCode
       // cannot accept another prompt while busy, so keep this draft editable
       // instead of treating an in-memory queue as backend acceptance.
-      const liveStatus = useAgentStore.getState().sessions.find((s) => s.id === sessionId)?.status
+      const liveSession = useAgentStore.getState().sessions.find((s) => s.id === sessionId)
+      const liveStatus = liveSession?.status
       const busy = liveStatus === 'running' || liveStatus === 'thinking'
       // A queued send is held by the backend until the turn ends, so it may pass.
-      if (busy && speaksAcp(agentType) && delivery !== 'queue') {
+      if (busy && !canSteer(agentType, liveSession?.canSteer) && delivery !== 'queue') {
         return {
           accepted: false,
           error: `${agentLabel(agentType)} is still working. Your text and attachments are preserved; send again when it finishes.`,
@@ -1326,6 +1331,7 @@ export function ChatPanel({
         <SwitchHint
           messages={messages}
           agentType={agentType}
+          machineId={activeSession?.machineId}
           instanceId={instanceId}
           disabled={Boolean(wait?.pending) || status === 'running' || status === 'thinking'}
           onUndo={(undo) => void undoSwitch(undo)}
@@ -1354,7 +1360,7 @@ export function ChatPanel({
                 : !hasSession
                   ? (emptyPlaceholder ?? 'Click "+ New Chat" or select a session to start...')
                   : status === 'running' || status === 'thinking'
-                    ? runningPlaceholder(activeSession?.type, followUpDefault)
+                    ? runningPlaceholder(activeSession?.type, followUpDefault, activeSession?.canSteer)
                     : 'Message the agent...'
         }
         agentType={agentType}

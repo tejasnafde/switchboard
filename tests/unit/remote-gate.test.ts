@@ -53,7 +53,6 @@ vi.mock('node:child_process', () => ({
   ),
 }))
 import {
-  remoteBlockedProviderLabel,
   formatRemoteClaudeLoginPrompt,
   remoteClaudeLoginPrompt,
   sanitizeConfigSegment,
@@ -63,17 +62,6 @@ import {
   remoteProviderLoginPrompt,
   __resetRemoteCodexLoginProbeCacheForTests,
 } from '../../src/main/provider/remote-gate'
-
-describe('remoteBlockedProviderLabel', () => {
-  it('allows claude on remote (null label)', () => {
-    expect(remoteBlockedProviderLabel('claude')).toBeNull()
-  })
-
-  it('allows codex but keeps opencode maintenance-only on remote', () => {
-    expect(remoteBlockedProviderLabel('codex')).toBeNull()
-    expect(remoteBlockedProviderLabel('opencode')).toBe('OpenCode')
-  })
-})
 
 describe('remote Codex auth', () => {
   const dirs: string[] = []

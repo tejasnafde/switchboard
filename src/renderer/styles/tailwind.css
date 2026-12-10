@@ -76,6 +76,9 @@
 @source '../components/sidebar/SnoozeMenu.tsx';
 @source '../components/sidebar/MachineHealthIndicator.tsx';
 @source '../components/sidebar/SnoozeCustomDialog.tsx';
+@source '../components/sidebar/ProjectAnchorView.tsx';
+@source '../components/sidebar/LinkFolderDialog.tsx';
+@source '../components/sidebar/AddMachineModal.tsx';
 
 @theme inline {
   --spacing: 0.25rem;

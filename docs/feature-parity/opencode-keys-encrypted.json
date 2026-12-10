@@ -1,0 +1,53 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "opencode-keys-encrypted",
+  "summary": "OpenCode provider API keys in the settings table are sealed with the same safeStorage helper as provider instance env, and old plain-text rows are sealed once at startup.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/db/opencode-keys.ts",
+        "src/main/provider/adapters/opencode/env.ts",
+        "src/main/ipc/app.ts",
+        "src/main/index.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "apps/mobile never reads or writes opencode.env.* rows; there is no OpenCode key setting on the phone. The rows stay in the admin-only settings family, and settings:get never decrypts the sealed rows, so the phone receives no secret it did not receive before."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "apps/android never reads or writes opencode.env.* rows. Same admin-only family and no decryption on settings:get, so nothing new crosses the wire."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/ipc/app.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/db/opencode-keys.ts",
+        "tests/unit/opencode-keys.test.ts"
+      ]
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No package identity, signing, update channel or IPC channel change. Downgrade impact: after the migration an older version reads only the plain opencode.env.<KEY> rows, finds none, and the user has to enter the OpenCode keys again. No downgrade path is added."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/opencode-keys.test.ts: migration of plain rows, idempotency, a crash that left both rows, a sealed copy that does not read back (plain row kept), safeStorage unavailable (plain text kept), and write, read and remove through the sealed path.",
+      "npm run typecheck and the full vitest suite."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Not yet run on a packaged build starting from existing user data with real plain-text keys and the real keychain; scheduled separately.",
+      "The headless server (src/server) does not run the startup migration; its new writes are sealed with SWITCHBOARD_SECRET when set."
+    ]
+  }
+}

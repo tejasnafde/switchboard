@@ -12,7 +12,13 @@ export function projectsToSnapshot(projects: Project[], syncedAt: number): Machi
     projects: projects.map((p) => ({
       path: p.path,
       name: p.name,
-      sessions: p.sessions.map((s) => ({ id: s.id, title: s.title, agentType: s.agentType ?? s.source })),
+      sessions: p.sessions.map((s) => ({
+        id: s.id,
+        title: s.title,
+        agentType: s.agentType ?? s.source,
+        ...(typeof s.startedAt === 'number' ? { startedAt: s.startedAt } : {}),
+      })),
+      ...(p.identity ? { identity: p.identity } : {}),
     })),
   }
 }

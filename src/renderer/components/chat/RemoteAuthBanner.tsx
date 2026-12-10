@@ -13,7 +13,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { ProviderInstanceChannels } from '@shared/ipc-channels'
-import type { AgentType } from '@shared/types'
+import type { AgentType, ProviderInstance } from '@shared/types'
 import { useMachineStore } from '../../stores/machine-store'
 import { createRendererLogger } from '../../logger'
 
@@ -68,20 +68,36 @@ export function invalidateRemoteAuthCache(machineId?: string): void {
 }
 
 /**
- * Same derivation the preload startSession path uses: ask the LOCAL backend
- * to resolve the instance's oauth_dir basename (a path segment, not a
- * secret) so the remote check probes the mirrored per-instance config dir.
+ * Same derivation the preload startSession path uses. An account the machine
+ * lists is its own: the remote checks that account's home (no segment, the
+ * id goes along). Otherwise ask the LOCAL backend for the desktop profile's
+ * oauth_dir basename (a path segment, not a secret) so the remote check
+ * probes the mirrored per-instance config dir.
  */
 async function resolveConfigSegment(
+  machineId: string,
   instanceId: string | undefined,
   agentType: 'claude-code' | 'codex',
 ): Promise<string | null> {
+  if (instanceId) {
+    try {
+      const own = await window.api.routing.invokeOn<ProviderInstance[]>(machineId, ProviderInstanceChannels.LIST)
+      if (own.some((inst) => inst.id === instanceId && inst.agentType === agentType)) return null
+    } catch (err) {
+      log.warn('account list of the machine unreadable; treating the account as a desktop profile', err)
+    }
+  }
   return window.api.routing.invokeOn<string | null>(
     'local',
     ProviderInstanceChannels.RESOLVE_OAUTH_DIR,
     agentType,
     instanceId,
   )
+}
+
+/** Cache segment of one of the machine's own accounts (no forwarded dir). */
+function ownSegment(instanceId: string | undefined): string | null {
+  return instanceId ? `account:${instanceId}` : null
 }
 
 interface RemoteAuthBannerProps {
@@ -119,14 +135,14 @@ export function RemoteAuthBanner({ sessionId, machineId, agentType, instanceId }
     let cancelled = false
     ;(async () => {
       try {
-        const seg = await resolveConfigSegment(instanceId, authAgentType)
-        const key = remoteAuthCacheKey(machineId, seg, authAgentType)
+        const seg = await resolveConfigSegment(machineId, instanceId, authAgentType)
+        const key = remoteAuthCacheKey(machineId, seg ?? ownSegment(instanceId), authAgentType)
         const cached = checkCache.get(key)
         if (cached) {
           if (!cancelled) setResult(cached)
           return
         }
-        const res = await window.api.provider.checkRemoteAuth(sessionId, authAgentType, seg ?? undefined)
+        const res = await window.api.provider.checkRemoteAuth(sessionId, authAgentType, seg ?? undefined, instanceId)
         checkCache.set(key, res)
         if (!cancelled) setResult(res)
       } catch (err) {
@@ -166,10 +182,11 @@ export function RemoteAuthBanner({ sessionId, machineId, agentType, instanceId }
     if (!sessionId || !machineId || !machineConnected || recheckState === 'checking') return
     setRecheckState('checking')
     try {
-      const seg = await resolveConfigSegment(instanceId, authAgentType)
-      checkCache.delete(remoteAuthCacheKey(machineId, seg, authAgentType))
-      const res = await window.api.provider.checkRemoteAuth(sessionId, authAgentType, seg ?? undefined)
-      checkCache.set(remoteAuthCacheKey(machineId, seg, authAgentType), res)
+      const seg = await resolveConfigSegment(machineId, instanceId, authAgentType)
+      const key = remoteAuthCacheKey(machineId, seg ?? ownSegment(instanceId), authAgentType)
+      checkCache.delete(key)
+      const res = await window.api.provider.checkRemoteAuth(sessionId, authAgentType, seg ?? undefined, instanceId)
+      checkCache.set(key, res)
       if (res.loggedIn) {
         // Brief "Logged in" confirmation, then dismiss (setResult flips
         // shouldShowRemoteAuthBanner to false).

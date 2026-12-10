@@ -52,6 +52,7 @@ import {
   getProviderInstanceFull,
   listProviderInstances,
   resolveProviderInstance,
+  resolveEffectiveOauthDir,
   listOauthDirsForAgent,
 } from '../db/provider-instances'
 import { MergeBackService } from '../conversations/merge-back'
@@ -101,6 +102,8 @@ import {
   getConversationAgentType,
   getConversationModel,
   getConversationProviderInstanceId,
+  getConversationRemoteConfigDir,
+  setConversationRemoteConfigDir,
   getConversationPendingHandoff,
   clearConversationPendingHandoff,
   bridgeAutoResumeBlocked,
@@ -347,9 +350,11 @@ import { defaultClaudeDir, prepareClaudeProfileSwitch } from './claude-session-m
 import { writeClaudeTranscript } from './claude-transcript-rebuild'
 import { prepareCodexProfileSwitch } from './codex-session-migrate'
 import {
-  remoteBlockedProviderLabel,
   remoteProviderLoginPrompt,
   remoteProviderConfigDir,
+  remoteCredentialFor,
+  type RemoteCredential,
+  type RemoteOwnAccount,
   checkRemoteProviderAuth,
 } from './remote-gate'
 import type { AgentType, FileDiffAttachment, ToolCall } from '@shared/types'
@@ -411,6 +416,20 @@ const HUB_VIEW_EVENTS: ReadonlySet<RuntimeEvent['type']> = new Set([
 ])
 
 /** One dispatch result from several riders (fork summaries, child updates) on one user turn. */
+/** One of this machine's own account rows, as `remoteCredentialFor` reads it. */
+function remoteOwnAccount(instanceId: string | undefined): RemoteOwnAccount | null {
+  if (!instanceId) return null
+  const row = getProviderInstanceFull(instanceId)
+  if (!row) return null
+  return {
+    agentType: row.agentType,
+    enabled: row.enabled,
+    authMode: row.authMode,
+    envKeyCount: Object.keys(row.env).length,
+    effectiveOauthDir: resolveEffectiveOauthDir(instanceId)?.effectiveOauthDir ?? null,
+  }
+}
+
 function joinDispatched(
   providerText: string,
   parts: ReadonlyArray<Omit<DispatchedUserTurn, 'providerText'> | undefined>,
@@ -723,8 +742,6 @@ export class ProviderRegistry implements PeerToolHost {
     // Invalid mirror edits are fs-watch findings with no tool result to ride
     // on - surface them in chat as error events through this registry's bus.
     notebookManager.setPublisher((event) => this.publish(event))
-    // After the bus exists: an expired card publishes request.closed.
-    this.agentApprovals.expireOld()
     this.limitResumer = limitResume ? new LimitResumer(this.limitResumeHost()) : null
     this.limitResumer?.start()
     this.hubStarter = new HubStarter(this.hubStartHost(), (key) => getSetting(key))
@@ -753,6 +770,8 @@ export class ProviderRegistry implements PeerToolHost {
     this.hubWakes.start()
     if (!adapters) pruneAckedHubOutbox()
     if (!adapters) this.hubReaper.start()
+    // Last: an expired card publishes request.closed, which reads the bus and the hub fields.
+    this.agentApprovals.expireOld()
   }
 
   /**
@@ -802,14 +821,25 @@ export class ProviderRegistry implements PeerToolHost {
    * adapter whose provider has not taken the first turn runs a steer as a
    * turn of its own).
    */
+  private sessionCanSteer(adapter: ProviderAdapter, threadId: string): boolean {
+    return adapter.canSteerSession ? adapter.canSteerSession(threadId) : canSteer(adapter.provider)
+  }
+
+  private hasOpenApprovalOrQuestion(threadId: string, adapter?: ProviderAdapter): boolean {
+    if (adapter?.hasPendingRequest?.(threadId)) return true
+    return this.getPendingRequests(threadId).some((e) => e.type === 'request.opened' || e.type === 'question.asked')
+  }
+
   private bridgeSteerBlocked(threadId: string): boolean {
+    const adapter = this.sessionAdapters.get(threadId)
+    if (adapter && !this.sessionCanSteer(adapter, threadId)) return true
+    if (adapter && speaksAcp(adapter.provider) && this.hasOpenApprovalOrQuestion(threadId, adapter)) return true
     return this.steerBlocked.has(threadId) || this.firstEventSpans.has(threadId) || this.firstContentSpans.has(threadId)
   }
 
-  /** The agent's adapter is installed, and a remote backend does not refuse it. */
+  /** The agent's adapter is installed on this machine. */
   private async agentRunsHere(agent: AgentType): Promise<boolean> {
     const provider = providerKindFor(agent)
-    if (process.env.SWITCHBOARD_REMOTE && remoteBlockedProviderLabel(provider)) return false
     return (await this.getAdapter(provider)?.isAvailable()) === true
   }
 
@@ -2470,7 +2500,8 @@ export class ProviderRegistry implements PeerToolHost {
     if (!turn || !adapter) {
       return { ok: false, reason: 'not-found', message: 'This message is no longer queued.' }
     }
-    const unavailable = action === 'promote' ? promoteUnavailableReason(adapter.provider) : null
+    const unavailable =
+      action === 'promote' ? promoteUnavailableReason(adapter.provider, this.sessionCanSteer(adapter, live)) : null
     const run = action === 'promote' ? adapter.promoteQueuedTurn : adapter.cancelQueuedTurn
     if (unavailable || !run) {
       return { ok: false, reason: 'unsupported', message: unavailable ?? 'This provider cannot change its queue.' }
@@ -3166,8 +3197,12 @@ export class ProviderRegistry implements PeerToolHost {
         message: `"${input.targetLabel}" stopped or changed profiles before the message went out, so it was NOT delivered. Send it again once that session is running.`,
       }
     }
-    // A turn may have started during the checkpoint await; an ACP agent would drop the send.
-    if (!input.canQueue && speaksAcp(input.adapter.provider) && this.hasOutstandingTurn(input.targetThreadId)) {
+    // A turn may have started during the checkpoint await; an agent that cannot steer would drop the send.
+    if (
+      !input.canQueue &&
+      !this.sessionCanSteer(input.adapter, input.targetThreadId) &&
+      this.hasOutstandingTurn(input.targetThreadId)
+    ) {
       return {
         reason: 'target-busy',
         message: `"${input.targetLabel}" is mid-turn and cannot take a message yet. Try again when it finishes.`,
@@ -3399,11 +3434,14 @@ export class ProviderRegistry implements PeerToolHost {
       if (!adapter) {
         throw new Error(`"${targetLabel}" is not running. Open it, then send again.`)
       }
-      // An ACP agent is one prompt per turn and DROPS a mid-turn send, so
-      // delivering into a running turn would record a message the agent never
-      // saw. The other adapters queue or steer, so they are fine. A send that
+      // An ACP agent that cannot steer drops a mid-turn send, so delivering into
+      // a running turn would record a message the agent never saw. A send that
       // names a delivery queues there instead.
-      if (!input.delivery && speaksAcp(adapter.provider) && this.hasOutstandingTurn(targetThreadId)) {
+      if (
+        !input.delivery &&
+        !this.sessionCanSteer(adapter, targetThreadId) &&
+        this.hasOutstandingTurn(targetThreadId)
+      ) {
         throw new Error(`"${targetLabel}" is mid-turn and cannot take a message yet. Try again when it finishes.`)
       }
 
@@ -3559,13 +3597,19 @@ export class ProviderRegistry implements PeerToolHost {
         }
         notebookManager.beginTurn(targetThreadId)
         const midTurn = this.hasOutstandingTurn(targetThreadId)
+        const targetCanSteer = this.sessionCanSteer(adapter, targetThreadId)
+        const targetSteerBlocked =
+          this.steerBlocked.has(targetThreadId) ||
+          (speaksAcp(adapter.provider) && this.hasOpenApprovalOrQuestion(targetThreadId, adapter))
         const delivery = input.delivery
-          ? peerDelivery(adapter.provider, midTurn, input.delivery, this.steerBlocked.has(targetThreadId))
+          ? peerDelivery(adapter.provider, midTurn, input.delivery, targetSteerBlocked, targetCanSteer)
           : undefined
         const startsNewProviderTurn = startsOwnProviderTurn(adapter.provider, midTurn, delivery)
         if (startsNewProviderTurn) this.beginOutstandingTurn(targetThreadId)
         // Listed, promoted and cancelled by the id of the received row every client shows.
         const queuedId = delivery === 'queue' ? verdict.id : undefined
+        const turnMessageId =
+          queuedId ?? (midTurn && speaksAcp(adapter.provider) && targetCanSteer ? verdict.id : undefined)
         if (queuedId) {
           this.queuedTurns.expect(queuedId, `From "${fromLabel}": ${input.text}`, Date.now())
           this.queuedBodies.set(queuedId, { threadId: targetThreadId, body })
@@ -3578,7 +3622,7 @@ export class ProviderRegistry implements PeerToolHost {
         // Before the send: a snooze written while it is pending came after this message.
         const sentAt = Date.now()
         try {
-          if (delivery) await adapter.sendTurn(targetThreadId, body, undefined, undefined, delivery, queuedId)
+          if (delivery) await adapter.sendTurn(targetThreadId, body, undefined, undefined, delivery, turnMessageId)
           else await adapter.sendTurn(targetThreadId, body)
         } catch (err) {
           if (startsNewProviderTurn) this.finishOutstandingTurn(targetThreadId)
@@ -4645,6 +4689,9 @@ export class ProviderRegistry implements PeerToolHost {
     }
     if (event.type === 'turn.queued' || event.type === 'turn.dequeued' || event.type === 'turn.queue-held') {
       const observed = this.queuedTurns.observe(event, this.sessionAdapters.get(event.threadId)?.provider)
+      if (observed.beginsOutstandingTurn) {
+        this.beginOutstandingTurn(event.threadId)
+      }
       if (observed.releasesOutstandingTurn) {
         this.finishOutstandingTurn(event.threadId)
         // A queued message cancelled after its turn ended was the last thing keeping the chat busy.
@@ -5266,7 +5313,7 @@ export class ProviderRegistry implements PeerToolHost {
           } catch (error) {
             throw new TurnNotAcceptedError(errorMessage(error), { cause: error })
           }
-          if (speaksAcp(adapter.provider) && this.hasRunningTurn(threadId) && input.delivery !== 'queue') {
+          if (!this.sessionCanSteer(adapter, threadId) && this.hasRunningTurn(threadId) && input.delivery !== 'queue') {
             throw new TurnNotAcceptedError(
               `${agentLabel(toAgentProvider(adapter.provider))} is mid-turn and cannot take another message yet`,
             )
@@ -5291,12 +5338,20 @@ export class ProviderRegistry implements PeerToolHost {
         finalize: (turn) => this.withPendingHandoff(threadId, adapter, turn),
         dispatch: async (turn) => {
           // Checked again here, at the adapter boundary: compaction or a stop may have begun since the caller chose.
+          const sessionSteers = this.sessionCanSteer(adapter, threadId)
+          const acpCardOpen =
+            this.hasRunningTurn(threadId) &&
+            speaksAcp(adapter.provider) &&
+            sessionSteers &&
+            this.hasOpenApprovalOrQuestion(threadId, adapter)
           const delivery =
-            input.delivery === 'steer' && steerFallback && this.bridgeSteerBlocked(threadId) ? 'queue' : input.delivery
+            acpCardOpen || (input.delivery === 'steer' && steerFallback && this.bridgeSteerBlocked(threadId))
+              ? 'queue'
+              : input.delivery
           // Here, past every check that can still refuse the turn, so an agent
           // is never told of a message that then does not arrive. A message
           // queued on purpose where a steer was possible waits for the card.
-          if (declineApprovals && !(delivery === 'queue' && canSteer(adapter.provider)))
+          if (declineApprovals && !(delivery === 'queue' && sessionSteers))
             await this.declinePendingApprovals(adapter, threadId)
           // A queued message becomes a turn of its own once the running one
           // ends, so it counts; a Codex steer joins the running turn and does not.
@@ -5306,6 +5361,11 @@ export class ProviderRegistry implements PeerToolHost {
           // The chat row id every client already has for this message, which
           // is what a held message is listed, promoted and cancelled by.
           const queuedId = delivery === 'queue' ? echoMessageId(input.origin) : undefined
+          const turnMessageId =
+            queuedId ??
+            (this.hasRunningTurn(threadId) && speaksAcp(adapter.provider) && sessionSteers
+              ? echoMessageId(input.origin)
+              : undefined)
           if (queuedId) {
             this.queuedTurns.expect(
               queuedId,
@@ -5324,7 +5384,7 @@ export class ProviderRegistry implements PeerToolHost {
           const providerText = wakes ? wakes.apply(withMergeBack) : withMergeBack
           try {
             await this.dispatchToAdapter(adapter, threadId, providerText, senderLine, (text) =>
-              adapter.sendTurn(threadId, text, input.runtimeMode, providerImages, delivery, queuedId),
+              adapter.sendTurn(threadId, text, input.runtimeMode, providerImages, delivery, turnMessageId),
             )
           } catch (error) {
             mergeBack?.release()
@@ -5521,8 +5581,6 @@ export class ProviderRegistry implements PeerToolHost {
     registerHubRemoteHandlers(this.host, this.hubDescribeDeps())
     registerHubRemoteControlHandlers(this.host, this.hubRemoteServeDeps())
     this.host.handle(ProviderChannels.IS_AVAILABLE, async (provider: ProviderKind) => {
-      // On a remote VM, gray out the providers that don't run there.
-      if (process.env.SWITCHBOARD_REMOTE && remoteBlockedProviderLabel(provider)) return false
       const adapter = this.getAdapter(provider)
       if (!adapter) return false
       return adapter.isAvailable()
@@ -5550,9 +5608,22 @@ export class ProviderRegistry implements PeerToolHost {
     // still catches any race.
     this.host.handle(
       ProviderChannels.CHECK_REMOTE_AUTH,
-      async (_threadId: string, agentType: Extract<AgentType, 'claude-code' | 'codex'>, remoteConfigDir?: string) => {
+      async (
+        _threadId: string,
+        agentType: Extract<AgentType, 'claude-code' | 'codex'>,
+        remoteConfigDir?: string,
+        instanceId?: string,
+      ) => {
         if (!process.env.SWITCHBOARD_REMOTE) return { loggedIn: true }
-        return await checkRemoteProviderAuth(agentType, remoteProviderConfigDir(agentType, remoteConfigDir))
+        const credential = remoteCredentialFor(
+          agentType,
+          remoteConfigDir,
+          !remoteConfigDir && typeof instanceId === 'string' ? remoteOwnAccount(instanceId) : null,
+        )
+        const dir = credential.kind === 'config-dir' ? credential.dir : credential.loginCheckDir
+        // An own account with env credentials has no login home to check.
+        if (!dir) return { loggedIn: true }
+        return await checkRemoteProviderAuth(agentType, dir)
       },
     )
 
@@ -5802,6 +5873,8 @@ export class ProviderRegistry implements PeerToolHost {
       publishProviderIdentity = true,
       eventGate?: ProviderEventGate,
       credentialSnapshot?: ProviderCredentialSnapshot,
+      /** A profile switch names its target outright: a dir the chat kept from before does not apply. */
+      ignoreStoredRemoteDir = false,
     ): Promise<ProviderSession> => {
       const startSpan = perfSpan('provider.start', { thread: initialOpts.threadId, provider: initialOpts.provider })
       try {
@@ -5821,6 +5894,7 @@ export class ProviderRegistry implements PeerToolHost {
             provider: live?.provider ?? opts.provider,
             instanceId: live?.instanceId ?? null,
             instanceName: liveInstance?.displayName ?? null,
+            ...(adapter.canSteerSession ? { canSteer: this.sessionCanSteer(adapter, opts.threadId) } : {}),
           })
           return {
             ...live,
@@ -5865,23 +5939,7 @@ export class ProviderRegistry implements PeerToolHost {
           perfSpan('provider.first-event', { thread: opts.threadId, provider: opts.provider, switching: !!eventGate }),
         )
         try {
-          // Remote backends support Claude Code and Codex. Reject maintenance-only
-          // OpenCode with a readable message instead of a deep adapter failure.
           let remoteProviderConfig: string | null = null
-          if (process.env.SWITCHBOARD_REMOTE) {
-            const blocked = remoteBlockedProviderLabel(opts.provider)
-            if (blocked) {
-              throw new Error(`${blocked} is not available on remote machines; use Claude Code or Codex.`)
-            }
-            // Per-device login: resolve this VM's per-instance config dir and, if
-            // it has no creds, fail with the provider-specific login command.
-            if (opts.provider === 'claude' || opts.provider === 'codex') {
-              const remoteAgentType = opts.provider === 'claude' ? 'claude-code' : 'codex'
-              remoteProviderConfig = remoteProviderConfigDir(remoteAgentType, opts.remoteConfigDir)
-              const prompt = await remoteProviderLoginPrompt(remoteAgentType, remoteProviderConfig)
-              if (prompt) throw new Error(prompt)
-            }
-          }
 
           // Fill in whatever the client left unsaid from this conversation's own
           // stored state, then the machine default. Without this a chat reopened
@@ -5899,6 +5957,36 @@ export class ProviderRegistry implements PeerToolHost {
             opts.cwd,
           )
           opts = { ...opts, ...defaults }
+
+          // Per-device login on a remote: one of this machine's own accounts runs
+          // as a local one would; an older chat's forwarded config-dir name (or an
+          // id unknown here) runs from `~/<name>`. Either way, a home with no
+          // login fails with the provider-specific login command.
+          if (process.env.SWITCHBOARD_REMOTE && (opts.provider === 'claude' || opts.provider === 'codex')) {
+            const remoteAgentType = opts.provider === 'claude' ? 'claude-code' : 'codex'
+            // A forwarded dir name is kept per chat, so an older chat stays on it even
+            // when an account of this machine later shares its account id.
+            // A switch's target is stored only once the switch commits, so a rollback keeps the old one.
+            if (!credentialSnapshot && !ignoreStoredRemoteDir) {
+              if (opts.remoteConfigDir) setConversationRemoteConfigDir(opts.threadId, opts.remoteConfigDir)
+              else {
+                const stored = getConversationRemoteConfigDir(opts.threadId)
+                if (stored) opts = { ...opts, remoteConfigDir: stored }
+              }
+            }
+            // A rollback restarts with the snapshot's own home, whichever kind it was.
+            const credential: RemoteCredential = credentialSnapshot
+              ? { kind: 'own', loginCheckDir: credentialSnapshot.resolvedOauthDir }
+              : remoteCredentialFor(
+                  remoteAgentType,
+                  opts.remoteConfigDir,
+                  opts.remoteConfigDir ? null : remoteOwnAccount(opts.instanceId),
+                )
+            if (credential.kind === 'config-dir') remoteProviderConfig = credential.dir
+            const loginDir = credential.kind === 'config-dir' ? credential.dir : credential.loginCheckDir
+            const prompt = loginDir ? await remoteProviderLoginPrompt(remoteAgentType, loginDir) : null
+            if (prompt) throw new Error(prompt)
+          }
 
           log.info(
             `startSession ${opts.threadId} provider=${opts.provider} cwd=${opts.cwd} mode=${defaults.runtimeMode} instance=${defaults.instanceId ?? '(default)'}`,
@@ -5999,6 +6087,7 @@ export class ProviderRegistry implements PeerToolHost {
               provider: opts.provider,
               instanceId: resolvedInstanceId ?? null,
               instanceName: resolvedInstanceName ?? null,
+              ...(adapter.canSteerSession ? { canSteer: this.sessionCanSteer(adapter, opts.threadId) } : {}),
             })
           }
           this.sessionAdapters.set(opts.threadId, adapter)
@@ -6167,10 +6256,12 @@ export class ProviderRegistry implements PeerToolHost {
           }
           const targetInstanceId = input.targetInstanceId
           const targetInstanceName = target?.displayName ?? input.targetInstanceName ?? targetInstanceId
+          // A target with no forwarded config-dir name is one of this machine's
+          // own accounts: it must not inherit the old profile's dir.
           let targetOpts: SessionStartOpts = {
             ...oldOpts,
             instanceId: targetInstanceId,
-            ...(input.targetRemoteConfigDir ? { remoteConfigDir: input.targetRemoteConfigDir } : {}),
+            remoteConfigDir: input.targetRemoteConfigDir,
           }
           const targetEventGate: ProviderEventGate = { state: 'staging', events: [] }
           const oldRemoteConfig =
@@ -6242,7 +6333,7 @@ export class ProviderRegistry implements PeerToolHost {
           try {
             const startStart = performance.now()
             this.switchFirstEventSpans.set(threadId, { span: firstEventSpan, startAt: startStart })
-            const targetSession = await startSession(targetOpts, false, targetEventGate)
+            const targetSession = await startSession(targetOpts, false, targetEventGate, undefined, true)
             switchTiming.startMs = performance.now() - startStart
             commitConversationProviderSwitch({
               conversationId: threadId,
@@ -6251,6 +6342,9 @@ export class ProviderRegistry implements PeerToolHost {
               providerSessionId: targetSession.sessionId ?? null,
               ...(startFresh ? { pendingHandoffFrom: agentType } : {}),
             })
+            // The chat now runs on the target: its forwarded dir, or none for an own account.
+            if (process.env.SWITCHBOARD_REMOTE)
+              setConversationRemoteConfigDir(threadId, input.targetRemoteConfigDir ?? null)
           } catch (targetError) {
             targetEventGate.state = 'discarded'
             targetEventGate.events.length = 0
@@ -6382,7 +6476,7 @@ export class ProviderRegistry implements PeerToolHost {
           log.info(
             `sendTurn ${threadId} chars=${message.length} mode=${runtimeMode ?? 'sandbox'} images=${acceptedImages?.length ?? 0}`,
           )
-          if (speaksAcp(adapter.provider) && this.hasRunningTurn(threadId)) {
+          if (!this.sessionCanSteer(adapter, threadId) && this.hasRunningTurn(threadId)) {
             throw new TurnNotAcceptedError(
               `${agentLabel(toAgentProvider(adapter.provider))} is mid-turn and cannot take another message yet`,
             )
@@ -6587,9 +6681,6 @@ export class ProviderRegistry implements PeerToolHost {
         // this build shipped, so a cache-only read takes a stale entry too.
         if (req.cached === true)
           return peekCatalog(req.agentType, req.instanceId, req.remoteConfigDir, { stale: true }) ?? []
-        // No ACP agent runs on a remote machine, so none is started there to
-        // list its models either.
-        if (process.env.SWITCHBOARD_REMOTE && remoteBlockedProviderLabel(providerKindFor(req.agentType))) return []
         return probeCatalog(req.agentType, req.instanceId, req.remoteConfigDir, { force: req.force === true })
       },
     )

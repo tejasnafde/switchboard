@@ -71,8 +71,6 @@ import { registerFilesHandlers } from './ipc/files'
 import { registerProjectCloneHandlers } from './ipc/project-clone'
 import { ElectronIpcHost, type BackendHost } from './backend/host'
 import { MultiHost } from './backend/multi-host'
-import { currentBackendRequestContext } from './backend/request-context'
-import { FULL_SCOPES } from '@shared/device-auth'
 import {
   createPairingCode,
   listSessionViews,
@@ -140,11 +138,16 @@ import { createMainLogger } from './logger'
 import { warmShellEnv } from './shell-env'
 import { attachRendererCrashRecovery, CRASH_RELOAD_URL, isCrashPage } from './renderer-crash-recovery'
 import { applyProductName, PRODUCT_NAME, windowVisibilityRoles } from './app-identity'
+import { migrateOpencodeKeys } from './db/opencode-keys'
 import { placeSavedBounds, type SavedBounds } from './window-placement'
 import { ptyExitDrainMs } from './terminal/pty-manager'
 import { createDefaultWorktreeCreationRuntime, type WorktreeCreationRuntime } from './worktree-creation/runtime'
 import { configureHubWorktrees } from './hub/hub-start'
 import { setFlagCapabilities } from './backend/flag-capabilities'
+import { setMachineDescriptor } from './backend/machine-descriptor'
+import { resolveLocalAlwaysOn } from './machines/always-on'
+import { hubInstallId } from './db/database'
+import { localMachineLabel } from '@shared/local-os'
 
 const log = createMainLogger('tour')
 import { AppChannels, ProviderInstanceChannels } from '@shared/ipc-channels'
@@ -972,6 +975,11 @@ app.whenReady().then(() => {
     app.quit()
     return
   }
+  try {
+    migrateOpencodeKeys()
+  } catch (err) {
+    crashLog.warn('OpenCode key migration failed, plain-text rows left in place', err)
+  }
   registerTourProtocol()
   // Anonymous usage counts (Settings > General > Privacy to turn off). The
   // DB is open, so the enabled flag and install id can be read.
@@ -1023,8 +1031,6 @@ app.whenReady().then(() => {
     if (typeof id !== 'string' || typeof allowed !== 'boolean') throw new Error('invalid pull request write grant')
     return setPrWriteScope(id, allowed)
   })
-  // Open: a phone reads its own grant, which the desktop may change while it is connected.
-  backendHost.handle(AppChannels.DEVICE_SCOPES, () => currentBackendRequestContext()?.deviceScopes ?? FULL_SCOPES)
   // Same scope, for a sharper reason: this one opens a browser on the desktop
   // and hands back a credential that grants cloud-platform access as the user.
   backendHost.handle(AppChannels.GOOGLE_CLIENT_STATUS, () => googleClientStatus())
@@ -1094,6 +1100,12 @@ app.whenReady().then(() => {
   worktreeCreationRuntime = createDefaultWorktreeCreationRuntime(backendHost, () => providerRegistry)
   configureHubWorktrees(worktreeCreationRuntime)
   setFlagCapabilities(() => labsFlagCapabilities(process.env, getSetting))
+  setMachineDescriptor(() => ({
+    installId: hubInstallId(),
+    label: localMachineLabel(),
+    alwaysOn: resolveLocalAlwaysOn('desktop', getSetting),
+    kind: 'desktop',
+  }))
   detachPush = attachPushNotifier(providerRegistry.bus, {
     // OS-level idle, so it is true whatever window is in front. The headless
     // server passes nothing and therefore never suppresses.

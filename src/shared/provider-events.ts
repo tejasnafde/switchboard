@@ -793,6 +793,8 @@ export interface RuntimeTurnQueuedEvent {
   queuedAt?: number
   /** Filled by the registry: the queue this joins is held. */
   held?: boolean
+  /** True when a mid-turn steer moved to the queue and needs its own turn count. */
+  newTurn?: boolean
 }
 
 /** A queued message left the queue; see `QueuedTurnExit` for the reasons. */
@@ -872,6 +874,8 @@ export interface RuntimeSessionProviderEvent {
    * ignores it, where it would render an unknown event type as a raw notice.
    */
   runtimeMode?: RuntimeMode
+  /** Whether the live session supports steering a running turn (e.g. agy 1.5+ yes, older agy no). */
+  canSteer?: boolean
 }
 
 export interface ProviderInstanceSwitchRequest {

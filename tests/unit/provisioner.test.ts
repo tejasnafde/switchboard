@@ -1,12 +1,14 @@
-/** provisionRemote: probe -> plan -> (upload + install) over a faked runner. */
+/** provisionRemote: probe -> plan -> (stage + activate the server archive) over a faked runner. */
 import { describe, it, expect, vi } from 'vitest'
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { provisionRemote } from '../../src/main/machines/provisioner'
+import { provisionRemote, type ProvisionInputs } from '../../src/main/machines/provisioner'
 import { bridgeMarker, REMOTE_CODEX_VERSION } from '../../src/main/machines/provision-setup'
+import { PROBE_MARKER } from '../../src/main/machines/provision-commands'
 import { managedToolsMarker } from '../../src/main/machines/managed-tool-plan'
 import { execProc } from '../../src/main/machines/provision-deps'
+import type { ServerArchiveSource } from '../../src/main/machines/server-archive-source'
 import { _resetShellEnvCacheForTests } from '../../src/main/shell-env'
 import type { Machine } from '@shared/machines'
 
@@ -22,90 +24,100 @@ const machine: Machine = {
   createdAt: 0,
   updatedAt: 0,
 }
-const inputs = {
+
+const SHA = 'a'.repeat(64)
+function fakeArchive(over: Partial<ServerArchiveSource> = {}): ServerArchiveSource & {
+  resolve: ReturnType<typeof vi.fn>
+  localFile: ReturnType<typeof vi.fn>
+} {
+  return {
+    resolve: vi.fn(async (version: string, arch: string) => ({
+      name: `switchboard-server-${version}-linux-${arch}.tar.gz`,
+      sha256: SHA,
+      url: `https://example.com/v${version}/switchboard-server-${version}-linux-${arch}.tar.gz`,
+    })),
+    localFile: vi.fn(async (_v: string, _a: string, onProgress?: (p: number) => void) => {
+      onProgress?.(50)
+      onProgress?.(100)
+      return '/cache/server.tar.gz'
+    }),
+    ...over,
+  } as never
+}
+
+const inputs: ProvisionInputs = {
   appVersion: '0.4.16',
-  betterSqliteVersion: '12.9.0',
   claudeSdkVersion: '0.2.114',
-  bundlePath: '/fake/out/server/index.cjs',
+  remotePort: 3717,
+  archive: fakeArchive(),
   bridgeFiles: [],
 }
 
-// Every remote command (probe or step) is now wrapped through
-// `printf %s '<b64>' | base64 -d | bash`, since asUserScript wraps the
-// login-user passthrough case too (loads nvm for that user). Decode it to
-// inspect the underlying script.
+// Every remote command (probe or step) is wrapped through
+// `printf %s '<b64>' | base64 -d | bash`; decode it to inspect the script.
 const decode = (remote: string): string => {
   const m = remote.match(/printf %s '([A-Za-z0-9+/=]+)'/)
   return m ? Buffer.from(m[1], 'base64').toString('utf8') : remote
 }
 
-function runner(probe: Record<string, unknown>) {
+type Exec = (
+  cmd: string,
+  args: string[],
+  stdin?: string | { file: string },
+  timeoutMs?: number,
+) => Promise<{ code: number; stdout: string; stderr: string }>
+
+function runner(
+  probe: Record<string, unknown>,
+  override?: (remote: string) => { code: number; stderr?: string } | null,
+) {
   const calls: Array<{ args: string[]; stdin?: string | { file: string }; timeoutMs?: number }> = []
-  const exec = vi.fn(async (_cmd: string, args: string[], stdin?: string | { file: string }, timeoutMs?: number) => {
+  const exec = vi.fn<Exec>(async (_cmd, args, stdin, timeoutMs) => {
     calls.push({ args, stdin, timeoutMs })
     const remote = decode(args[args.length - 1])
-    if (remote.includes('node -e')) return { code: 0, stdout: JSON.stringify(probe), stderr: '' }
+    if (remote.includes(PROBE_MARKER)) return { code: 0, stdout: JSON.stringify(probe), stderr: '' }
+    const o = override?.(remote)
+    if (o) return { code: o.code, stdout: '', stderr: o.stderr ?? '' }
     return { code: 0, stdout: '', stderr: '' }
   })
-  return { calls, exec }
+  return { calls, exec, remotes: () => calls.map((c) => decode(c.args[c.args.length - 1])) }
 }
 
-const full = { node: 'v20', platform: 'linux', arch: 'x64', abi: '115', server: '0.4.16' }
+const isStage = (s: string) => s.includes('SUM=') && s.includes('.sb-verified')
+const isActivate = (s: string) => s.includes('failed its start check')
+
+const full = { node: null, platform: 'linux', arch: 'x86_64', server: '0.4.16' }
 
 describe('provisionRemote', () => {
-  it('ready: probes and runs idempotent IDE/tool ensures, with no server upload', async () => {
+  it('ready: probes and runs idempotent IDE/tool ensures, with no server install', async () => {
     const r = runner(full)
     const res = await provisionRemote(machine, inputs, r)
     expect(res.action).toBe('ready')
-    // probe + remote-IDE ensure + codex ensure. The `full` fixture reports no
-    // managed executables at all, so claude's action is `install` - which a
-    // ready server (no npm install this connect) cannot actually satisfy by
-    // relinking, so that step - and the tools marker - are skipped rather than
-    // falsely claimed. See the "leaves claude unconverged" test below.
-    expect(r.exec).toHaveBeenCalledTimes(3)
-    expect(decode(r.calls[1].args[r.calls[1].args.length - 1])).toContain('code-server')
+    // probe + remote-IDE ensure. The fixture reports no managed executables,
+    // so both tools plan `install`, which only a server update can satisfy:
+    // nothing is linked and no marker claims them.
+    expect(r.exec).toHaveBeenCalledTimes(2)
+    expect(r.remotes()[1]).toContain('code-server')
     expect(res.tools?.satisfied).toBe(false)
+    expect(r.remotes().some(isStage)).toBe(false)
   })
 
-  it('leaves claude unconverged (never fakes a version we did not install) when it is missing on a server that probes ready', async () => {
-    // A `ready` server never runs npm install this connect, so a genuinely
-    // missing @anthropic-ai/claude-agent-sdk cannot be fixed by relinking
-    // whatever happens to already be on disk. Attempting it and then writing
-    // the tools marker as if it worked would claim a pinned version we never
-    // actually installed - the exact silent-convergence bug managed-tool-plan.ts
-    // exists to prevent.
-    const r = runner({ ...full, codexBin: '/home/u/.local/bin/codex', codexVersion: REMOTE_CODEX_VERSION })
+  it('needs no Node on the remote: the probe is shell and a node-less machine installs', async () => {
+    const r = runner({ ...full, server: null, node: null })
     const res = await provisionRemote(machine, inputs, r)
-    expect(res.action).toBe('ready')
-    expect(res.tools?.claude.action).toBe('install')
-    expect(res.tools?.satisfied).toBe(false)
-    const remotes = r.calls.map((c) => decode(c.args[c.args.length - 1]))
-    expect(remotes.some((script) => script.includes('ln -sfn "$BIN" "$HOME/.local/bin/claude"'))).toBe(false)
-    expect(remotes.some((script) => script.includes('> tools-version'))).toBe(false)
+    expect(res.action).toBe('install')
+    expect(r.remotes()[0]).not.toContain('node -e')
+    expect(r.remotes().some(isActivate)).toBe(true)
   })
 
   it('still relinks a genuinely repairable claude (correct version, dangling link) on a ready server', async () => {
-    // The case this whole path exists for must keep working: a matching SDK
-    // version already on disk, just missing its ~/.local/bin symlink.
-    const r = runner({
-      ...full,
-      claudeVersion: inputs.claudeSdkVersion,
-      claudeBin: null,
-      codexBin: '/home/u/.local/bin/codex',
-      codexVersion: REMOTE_CODEX_VERSION,
-    })
-    const res = await provisionRemote(machine, inputs, r)
-    expect(res.tools?.claude.action).toBe('repair')
-    const remotes = r.calls.map((c) => decode(c.args[c.args.length - 1]))
-    expect(remotes.some((script) => script.includes('ln -sfn "$BIN" "$HOME/.local/bin/claude"'))).toBe(true)
-    expect(remotes.some((script) => script.includes('> tools-version'))).toBe(true)
+    const r = runner({ ...full, claudeVersion: inputs.claudeSdkVersion, claudeBin: null })
+    await provisionRemote(machine, inputs, r)
+    expect(r.remotes().some((s) => s.includes('ln -sfn "$BIN" "$HOME/.local/bin/claude"'))).toBe(true)
   })
 
   it('skips the whole tool block when the probe proves both CLIs are current', async () => {
-    const marker = managedToolsMarker({
-      claudeSdkVersion: inputs.claudeSdkVersion,
-      codexVersion: REMOTE_CODEX_VERSION,
-    })
+    const marker = managedToolsMarker({ claudeSdkVersion: inputs.claudeSdkVersion, codexVersion: REMOTE_CODEX_VERSION })
     const r = runner({
       ...full,
       claudeBin: '/home/u/.local/bin/claude',
@@ -116,139 +128,150 @@ describe('provisionRemote', () => {
     })
     const res = await provisionRemote(machine, inputs, r)
     expect(res.tools?.satisfied).toBe(true)
-    // probe + remote-IDE ensure only.
     expect(r.exec).toHaveBeenCalledTimes(2)
   })
 
-  it('upgrades a codex CLI pinned to an older version even on a ready server', async () => {
+  it('never installs a CLI on a ready server: an old codex waits for the next server update', async () => {
     const r = runner({
       ...full,
       claudeBin: '/home/u/.local/bin/claude',
       claudeVersion: inputs.claudeSdkVersion,
       codexBin: '/home/u/.local/bin/codex',
       codexVersion: '0.144.1',
-      tools: managedToolsMarker({ claudeSdkVersion: inputs.claudeSdkVersion, codexVersion: '0.144.1' }),
     })
-    const res = await provisionRemote(machine, inputs, r)
-    expect(res.tools?.codex.action).toBe('upgrade')
-    const remotes = r.calls.map((c) => decode(c.args[c.args.length - 1]))
-    expect(remotes.some((script) => script.includes(`@openai/codex@${REMOTE_CODEX_VERSION}`))).toBe(true)
-    // Claude was already current, so its link step is not re-run. (Match the
-    // symlink command, not the bare path - the probe script names it too.)
-    expect(remotes.some((script) => script.includes('ln -sfn "$BIN" "$HOME/.local/bin/claude"'))).toBe(false)
-  })
-
-  it('does not write the tools marker when a tool step failed', async () => {
-    // A partial repair must re-run on the next connect rather than probe done.
-    const r = runner({ ...full })
-    r.exec.mockImplementation(async (_cmd: string, args: string[]) => {
-      const remote = decode(args[args.length - 1])
-      if (remote.includes('node -e')) return { code: 0, stdout: JSON.stringify(full), stderr: '' }
-      if (remote.includes('@openai/codex@')) return { code: 1, stdout: '', stderr: 'npm ERR! network' }
-      return { code: 0, stdout: '', stderr: '' }
-    })
-    await provisionRemote(machine, inputs, r)
-    const remotes = r.exec.mock.calls.map(([, args]) => decode(args[args.length - 1]))
-    expect(remotes.some((script) => script.includes('> tools-version'))).toBe(false)
-  })
-
-  it('ensures Codex is installed for an already-provisioned remote server', async () => {
-    const r = runner(full)
-    await provisionRemote(machine, inputs, r)
-    const remotes = r.calls.map((call) => decode(call.args[call.args.length - 1]))
-    expect(remotes.some((script) => script.includes('@openai/codex@'))).toBe(true)
-    expect(remotes.some((script) => script.includes('.local/bin/codex'))).toBe(true)
-  })
-
-  it('no-node: stops after the probe', async () => {
-    const r = runner({ ...full, node: null })
-    const res = await provisionRemote(machine, inputs, r)
-    expect(res.action).toBe('no-node')
-    expect(r.exec).toHaveBeenCalledTimes(1)
-  })
-
-  it('install: mkdir, upload bundle + package.json, install, symlink, marker, in order', async () => {
-    const r = runner({ ...full, server: null })
-    const res = await provisionRemote(machine, inputs, r)
-    expect(res.action).toBe('install')
-    const remotes = r.calls.map((c) => decode(c.args[c.args.length - 1]))
-    expect(remotes[0]).toContain('node -e')
-    expect(remotes[1]).toContain('code-server') // remote IDE ensure rides every connect
-    expect(remotes[2]).toMatch(/mkdir -p/)
-    expect(remotes[3]).toMatch(/cat > .*index\.cjs/)
-    expect(remotes[4]).toMatch(/cat > .*package\.json/)
-    expect(remotes[5]).toMatch(/npm install/)
-    expect(remotes[6]).toMatch(/ln -sfn .*\.local\/bin\/claude/)
-    expect(remotes[7]).toContain('.local/bin/codex')
-    expect(remotes[8]).toContain('> tools-version')
-    expect(remotes[9]).toMatch(/printf %s 0\.4\.16 > version/)
-    expect(r.calls[3].stdin).toEqual({ file: '/fake/out/server/index.cjs' })
-    expect(r.calls[4].stdin).toContain('better-sqlite3')
-  })
-
-  it('threads a codexVersion override into the uploaded package.json, not just the ensure script', async () => {
-    // remotePackageJson used to always pin REMOTE_CODEX_VERSION regardless of
-    // what the caller asked for, so an override reached codexEnsureScript but
-    // not the package.json npm actually installs from - two different
-    // versions chased on the same connect.
-    const r = runner({ ...full, server: null })
-    await provisionRemote(machine, { ...inputs, codexVersion: '0.150.0' }, r)
-    const packageJsonCall = r.calls.find((c) =>
-      c.stdin && typeof c.stdin === 'string' ? c.stdin.includes('"name": "switchboard-server"') : false,
-    )
-    expect(packageJsonCall?.stdin).toContain('"@openai/codex": "0.150.0"')
-    const remotes = r.calls.map((c) => decode(c.args[c.args.length - 1]))
-    expect(remotes.some((s) => s.includes('@openai/codex@0.150.0'))).toBe(true)
-  })
-
-  it('writes the version marker as the very last step so a half-finished install never probes ready', async () => {
-    const r = runner({ ...full, server: null })
-    await provisionRemote(machine, inputs, r)
-    const remotes = r.calls.map((c) => decode(c.args[c.args.length - 1]))
-    expect(remotes[remotes.length - 1]).toContain('> version')
-    expect(remotes.slice(0, -1).some((s) => s.includes('> version'))).toBe(false)
-  })
-
-  it('a claude CLI symlink failure is non-fatal: logged, and the marker is still written', async () => {
     const logs: string[] = []
+    const res = await provisionRemote(machine, inputs, r, (m) => logs.push(m))
+    expect(res.tools?.codex.action).toBe('upgrade')
+    expect(r.remotes().some((s) => s.includes('npm install'))).toBe(false)
+    expect(r.remotes().some((s) => s.includes('.local/bin/codex"') && s.includes('ln -sfn'))).toBe(false)
+    expect(logs.some((l) => l.includes('codex needs upgrade'))).toBe(true)
+  })
+
+  it('install: resolve, stage on the remote, activate, then link both CLIs and write the tools marker', async () => {
+    const archive = fakeArchive()
     const r = runner({ ...full, server: null })
-    r.exec.mockImplementation(async (_cmd: string, args: string[]) => {
-      const remote = decode(args[args.length - 1])
-      if (remote.includes('node -e')) return { code: 0, stdout: JSON.stringify({ ...full, server: null }), stderr: '' }
-      if (remote.includes('ln -sfn "$BIN" "$HOME/.local/bin/claude"')) {
-        return { code: 1, stdout: '', stderr: 'no bundled claude CLI for linux-x64' }
-      }
-      return { code: 0, stdout: '', stderr: '' }
-    })
-    const res = await provisionRemote(machine, inputs, r, (msg) => logs.push(msg))
+    const res = await provisionRemote(machine, { ...inputs, archive }, r)
     expect(res.action).toBe('install')
-    expect(logs.some((l) => l.includes('symlink failed (non-fatal)'))).toBe(true)
-    const remotes = r.exec.mock.calls.map(([, args]) => decode(args[args.length - 1]))
-    expect(remotes[remotes.length - 1]).toContain('> version')
+    expect(archive.resolve).toHaveBeenCalledWith('0.4.16', 'x64')
+    const remotes = r.remotes()
+    const stage = remotes.findIndex(isStage)
+    const activate = remotes.findIndex(isActivate)
+    expect(stage).toBeGreaterThan(0)
+    expect(activate).toBeGreaterThan(stage)
+    expect(remotes[stage]).toContain(`SUM='${SHA}'`)
+    expect(remotes[stage]).toContain("URL='https://example.com/v0.4.16/switchboard-server-0.4.16-linux-x64.tar.gz'")
+    expect(remotes[activate]).toContain('PORT=3717')
+    const after = remotes.slice(activate + 1)
+    expect(after.some((s) => s.includes('ln -sfn "$BIN" "$HOME/.local/bin/claude"'))).toBe(true)
+    expect(after.some((s) => s.includes('.local/bin/codex'))).toBe(true)
+    expect(after[after.length - 1]).toContain('> tools-version')
+    // The remote downloaded it itself: nothing was uploaded.
+    expect(archive.localFile).not.toHaveBeenCalled()
+    expect(r.calls.some((c) => c.stdin !== undefined)).toBe(false)
+    expect(remotes.some((s) => s.includes('npm install'))).toBe(false)
   })
 
-  it('bounds the probe with a short timeout while install steps keep the runner default', async () => {
+  it('picks the arm64 archive for an aarch64 machine', async () => {
+    const archive = fakeArchive()
+    await provisionRemote(machine, { ...inputs, archive }, runner({ ...full, server: null, arch: 'aarch64' }))
+    expect(archive.resolve).toHaveBeenCalledWith('0.4.16', 'arm64')
+  })
+
+  it('falls back to downloading on the desktop and uploading when the remote cannot download', async () => {
+    const archive = fakeArchive()
+    const steps: string[] = []
+    const r = runner({ ...full, server: null }, (s) =>
+      isStage(s) && s.includes("URL='https") ? { code: 10, stderr: 'could not resolve host' } : null,
+    )
+    const res = await provisionRemote(machine, { ...inputs, archive }, r, undefined, (l) => steps.push(l))
+    expect(res.action).toBe('install')
+    expect(archive.localFile).toHaveBeenCalled()
+    const upload = r.calls.find((c) => c.stdin !== undefined)
+    expect(upload?.stdin).toEqual({ file: '/cache/server.tar.gz' })
+    expect(upload?.args[upload.args.length - 1]).toContain('staging/switchboard-server-0.4.16-linux-x64.tar.gz')
+    // Uploads through an IAP tunnel are slow: far past the runner default.
+    expect(upload?.timeoutMs).toBeGreaterThanOrEqual(30 * 60 * 1000)
+    expect(r.remotes().some((s) => isStage(s) && s.includes("URL=''"))).toBe(true)
+    expect(steps).toContain('downloading server 0.4.16 (50%)')
+  })
+
+  it('falls back to the upload on a checksum mismatch too (a proxy rewrote the download)', async () => {
+    const archive = fakeArchive()
+    const r = runner({ ...full, server: null }, (s) =>
+      isStage(s) && s.includes("URL='https") ? { code: 11, stderr: 'checksum mismatch' } : null,
+    )
+    await provisionRemote(machine, { ...inputs, archive }, r)
+    expect(archive.localFile).toHaveBeenCalled()
+  })
+
+  it('uploads directly when the archive comes from a local folder (no url)', async () => {
+    const archive = fakeArchive({
+      resolve: vi.fn(async () => ({ name: 'switchboard-server-0.4.16-linux-x64.tar.gz', sha256: SHA, url: null })),
+    })
     const r = runner({ ...full, server: null })
-    await provisionRemote(machine, inputs, r)
-    expect(r.calls[0].timeoutMs).toBe(30_000)
-    const installCall = r.calls.find((c) => decode(c.args[c.args.length - 1]).includes('npm install'))
-    expect(installCall?.timeoutMs).toBeUndefined()
+    await provisionRemote(machine, { ...inputs, archive }, r)
+    expect(r.remotes().filter(isStage)).toHaveLength(1)
+    expect(r.calls.some((c) => c.stdin !== undefined)).toBe(true)
   })
 
-  it('upgrade when the installed version differs', async () => {
+  it('throws, without activating, when staging fails for another reason (old server untouched)', async () => {
+    const r = runner({ ...full, server: '0.4.10' }, (s) =>
+      isStage(s) ? { code: 13, stderr: 'server 0.4.16 does not run on this machine' } : null,
+    )
+    await expect(provisionRemote(machine, inputs, r)).rejects.toThrow(/does not run on this machine/)
+    expect(r.remotes().some(isActivate)).toBe(false)
+  })
+
+  it('returns rolled-back with the cause when the new server fails its start check', async () => {
+    const r = runner({ ...full, server: '0.4.10' }, (s) =>
+      isActivate(s)
+        ? { code: 3, stderr: 'server 0.4.16 failed its start check: no answer within 30s\nrolled back to 0.4.10' }
+        : null,
+    )
+    const res = await provisionRemote(machine, inputs, r)
+    expect(res.action).toBe('rolled-back')
+    expect(res.reason).toContain('no answer within 30s')
+    expect(res.reason).toContain('Rolled back to server 0.4.10')
+    // Nothing is linked against a release that is no longer current.
+    const after = r.remotes().slice(r.remotes().findIndex(isActivate) + 1)
+    expect(after).toHaveLength(0)
+  })
+
+  it('keeps a newer server another desktop installed while this one staged', async () => {
+    const r = runner({ ...full, server: '0.4.10' }, (s) =>
+      isActivate(s) ? { code: 4, stderr: 'server 0.5.0 is newer than 0.4.16, not downgrading' } : null,
+    )
+    const res = await provisionRemote(machine, inputs, r)
+    expect(res.action).toBe('ready')
+    expect(res.reason).toContain('not downgrading')
+  })
+
+  it('throws on any other activate failure', async () => {
+    const r = runner({ ...full, server: '0.4.10' }, (s) =>
+      isActivate(s) ? { code: 30, stderr: 'another server update is running on this machine' } : null,
+    )
+    await expect(provisionRemote(machine, inputs, r)).rejects.toThrow(/another server update is running/)
+  })
+
+  it('upgrade when the installed version is older', async () => {
     const res = await provisionRemote(machine, inputs, runner({ ...full, server: '0.4.10' }))
     expect(res.action).toBe('upgrade')
   })
 
-  it('throws when a remote step fails', async () => {
-    const r = runner({ ...full, server: null })
-    r.exec.mockImplementation(async (_cmd: string, args: string[]) => {
-      const remote = decode(args[args.length - 1])
-      if (remote.includes('node -e')) return { code: 0, stdout: JSON.stringify({ ...full, server: null }), stderr: '' }
-      if (remote.includes('npm install')) return { code: 1, stdout: '', stderr: 'npm boom' }
-      return { code: 0, stdout: '', stderr: '' }
-    })
-    await expect(provisionRemote(machine, inputs, r)).rejects.toThrow(/npm boom/)
+  it('never downgrades a newer server', async () => {
+    const r = runner({ ...full, server: '0.5.0' })
+    const res = await provisionRemote(machine, inputs, r)
+    expect(res.action).toBe('ready')
+    expect(res.reason).toMatch(/newer.*not downgrading/)
+    expect(r.remotes().some(isStage)).toBe(false)
+  })
+
+  it('stops with unsupported for a machine no archive exists for', async () => {
+    const r = runner({ ...full, server: null, platform: 'darwin', arch: 'arm64' })
+    const res = await provisionRemote(machine, inputs, r)
+    expect(res.action).toBe('unsupported')
+    expect(res.reason).toContain('darwin-arm64')
+    expect(r.exec).toHaveBeenCalledTimes(1)
   })
 
   it('throws a clear error when the ssh probe itself fails (auth, unreachable, sudo needs password)', async () => {
@@ -259,54 +282,38 @@ describe('provisionRemote', () => {
     expect(exec).toHaveBeenCalledTimes(1)
   })
 
-  it('throws when the remote node is too old for the server bundle (needs >= 20)', async () => {
-    const exec = vi.fn(async () => ({
-      code: 0,
-      stdout: JSON.stringify({ ...full, node: 'v18.19.0' }),
-      stderr: '',
-    }))
-    await expect(provisionRemote(machine, inputs, { exec })).rejects.toThrow(
-      /remote node v18\.19\.0 is too old, need >= 20/,
-    )
+  it('bounds the probe with a short timeout', async () => {
+    const r = runner({ ...full, server: null })
+    await provisionRemote(machine, inputs, r)
+    expect(r.calls[0].timeoutMs).toBe(30_000)
   })
 
   it('reports every install step through onStep, in order', async () => {
     const steps: string[] = []
-    const r = runner({ ...full, server: null })
-    await provisionRemote(machine, inputs, r, undefined, (label) => steps.push(label))
+    await provisionRemote(machine, inputs, runner({ ...full, server: null }), undefined, (l) => steps.push(l))
     expect(steps).toEqual([
       'checking remote',
       'ensure remote IDE (one-time download)',
-      'mkdir server dir',
-      'upload server bundle',
-      'upload package.json',
-      'npm install (this can take a minute)',
+      'preparing server 0.4.16 for linux-x64',
+      'download server 0.4.16 on the remote',
+      'back up database and start server 0.4.16',
       'link claude CLI onto PATH',
-      'ensure Codex CLI',
+      'link Codex CLI onto PATH',
       'write managed tools marker',
-      'write version marker',
     ])
   })
 
-  it('fires only the probe + idempotent ensure steps when the remote is already ready', async () => {
-    const steps: string[] = []
-    const r = runner(full)
-    await provisionRemote(machine, inputs, r, undefined, (label) => steps.push(label))
-    // Codex is genuinely repairable via its own version-pinned install script
-    // even on a ready server, so it still runs. Claude is not (see the
-    // "leaves claude unconverged" test) - its link step and the tools marker
-    // (which would otherwise falsely claim it) are both skipped.
-    expect(steps).toEqual(['checking remote', 'ensure remote IDE (one-time download)', 'ensure Codex CLI'])
-  })
-
-  it('accepts node versions at or above the minimum', async () => {
-    const exec = vi.fn(async () => ({
-      code: 0,
-      stdout: JSON.stringify({ ...full, node: 'v20.11.0' }),
-      stderr: '',
-    }))
-    const res = await provisionRemote(machine, inputs, { exec })
-    expect(res.action).toBe('ready')
+  it('does not write the tools marker when a link step failed', async () => {
+    const r = runner({ ...full, server: null }, (s) =>
+      !isActivate(s) && s.includes('ln -sfn "$BIN" "$HOME/.local/bin/claude"')
+        ? { code: 1, stderr: 'no bundled claude CLI' }
+        : null,
+    )
+    const logs: string[] = []
+    const res = await provisionRemote(machine, inputs, r, (m) => logs.push(m))
+    expect(res.action).toBe('install')
+    expect(logs.some((l) => l.includes('claude CLI link failed (non-fatal)'))).toBe(true)
+    expect(r.remotes().some((s) => s.includes('> tools-version'))).toBe(false)
   })
 })
 
@@ -430,15 +437,16 @@ describe('provisionRemote bridge extension seeding', () => {
     const r = runner({ ...full, server: null })
     r.exec.mockImplementation(async (_cmd: string, args: string[]) => {
       const remote = decode(args[args.length - 1])
-      if (remote.includes('node -e')) return { code: 0, stdout: JSON.stringify({ ...full, server: null }), stderr: '' }
+      if (remote.includes(PROBE_MARKER))
+        return { code: 0, stdout: JSON.stringify({ ...full, server: null }), stderr: '' }
       if (remote.includes('base64 -d >')) return { code: 1, stdout: '', stderr: 'disk full' }
       return { code: 0, stdout: '', stderr: '' }
     })
     const res = await provisionRemote(machine, { ...withBridge, appVersion: '0.4.16' }, r, (m) => logs.push(m))
     expect(res.action).toBe('install')
     expect(logs.some((l) => l.includes('bridge extension seed failed (non-fatal)'))).toBe(true)
-    // The version marker is still the final step, so the remote probes ready.
+    // The server is still installed: the activate step ran.
     const remotes = r.exec.mock.calls.map(([, args]) => decode(args[args.length - 1]))
-    expect(remotes[remotes.length - 1]).toContain('> version')
+    expect(remotes.some((s) => s.includes('.sb-verified" ] || { echo "server $V is not staged'))).toBe(true)
   })
 })

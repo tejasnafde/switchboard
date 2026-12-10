@@ -55,17 +55,21 @@ export function MachineRow({
   /** The shared connection indicator: a badge only when not healthy, the detail on long-press reading. */
   health?: ConnectionHealth
 }) {
+  const asleep = health?.level === 'asleep'
   const tint =
     security === 'refused'
       ? colors.amber
       : security === 'certificate-changed'
         ? colors.red
-        : (statusColor[status] ?? colors.textFaint)
+        : asleep
+          ? colors.textFaint
+          : (statusColor[status] ?? colors.textFaint)
   const fingerprint = config.kind === 'ws' && showsFingerprint(security) ? fingerprintInUrl(config.url) : null
   const short = shortFingerprint(fingerprint)
   const warns = security === 'refused' || security === 'certificate-changed'
-  // The transport line replaces the status word; a dial problem still says why.
-  const why = status !== 'connected' && !warns && detail ? detail : null
+  // The transport line replaces the status word; a dial problem still says why,
+  // except for a sleeping laptop which stays calm with its Asleep badge.
+  const why = status !== 'connected' && !warns && !asleep && detail ? detail : null
   return (
     <View style={styles.card}>
       <Pressable
@@ -77,6 +81,8 @@ export function MachineRow({
       >
         {status === 'connecting' && !warns ? (
           <ActivityIndicator size="small" color={tint} style={styles.spinner} />
+        ) : asleep && !warns ? (
+          <Ionicons name="moon-outline" size={13} color={colors.textDim} testID="machine-asleep-icon" />
         ) : (
           <View testID={`machine-dot-${security}`} style={[styles.dot, { backgroundColor: tint }]} />
         )}

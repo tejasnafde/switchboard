@@ -13,6 +13,8 @@
  */
 import { timeBackendHandler } from './perf-handler'
 import { readyCapabilities } from './flag-capabilities'
+import { currentMachineDescriptor } from './machine-descriptor'
+import { PROJECT_ANCHOR_CAPABILITY } from '@shared/project-anchor'
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import type { Server, Socket } from 'node:net'
 import { encodeFrame, decodeFrame, isReplayableEventChannel, type WsFrame } from '@shared/ws-protocol'
@@ -227,13 +229,16 @@ export class TcpHost implements BackendHost {
   private writeReady(client: Client, result: ReplayResult): void {
     if (client.socket.destroyed) return
     if (!result.gap) for (const encoded of result.frames) client.socket.write(encoded + '\n')
+    const capabilities = readyCapabilities()
+    const machine = capabilities.includes(PROJECT_ANCHOR_CAPABILITY) ? currentMachineDescriptor() : null
     this.write(client, {
       k: 'ready',
       epoch: this.epoch,
       seq: this.seq,
       replayed: result.gap ? 0 : result.frames.length,
       gap: result.gap,
-      capabilities: readyCapabilities(),
+      capabilities,
+      ...(machine ? { machine } : {}),
     })
   }
 

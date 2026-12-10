@@ -1405,7 +1405,7 @@ export default function ThreadScreen({ route, navigation }: Props) {
                 )}
                 {held && (
                   <HeldTurnBar
-                    actions={heldTurnActions(thread.provider ?? provider, held)}
+                    actions={heldTurnActions(thread.provider ?? provider, held, thread.canSteer)}
                     error={heldErrors[held.messageId]}
                     onPromote={() => void actOnHeld(held, 'promote')}
                     onResume={() => void actOnHeld(held, 'resume')}
@@ -1441,12 +1441,14 @@ export default function ThreadScreen({ route, navigation }: Props) {
           )
         case 'approval':
           // Only a backend with agent_secret_request_v1 sends the card; an older backend's card stays the plain approval.
-          if (item.secretRequest) return <SecretRequestItem item={item} onDecide={decideApproval} />
+          if (item.secretRequest)
+            return <SecretRequestItem item={item} machineLabel={backendLabel} onDecide={decideApproval} />
           return (
             <ApprovalItem
               item={item}
               backendTakesPhoneApproval={phoneApprovesHostWrites}
               backendAsyncApproval={asyncApprovals}
+              machineLabel={backendLabel}
               onDecide={decideApproval}
             />
           )
@@ -1611,7 +1613,7 @@ export default function ThreadScreen({ route, navigation }: Props) {
 
   const usage = usageLine(thread)
   const footerShown = composerFocused || isRunning
-  const showsQueueSegment = isRunning && canSteer(thread.provider ?? provider)
+  const showsQueueSegment = isRunning && canSteer(thread.provider ?? provider, thread.canSteer)
   const openPicker = (which: 'model' | 'profile') =>
     which === 'model' ? setModelPickerOpen(true) : setProfilePickerOpen(true)
   const openFromSettings = (which: 'model' | 'profile') => {
@@ -1889,7 +1891,7 @@ export default function ThreadScreen({ route, navigation }: Props) {
               onBlur={() => setComposerFocused(false)}
               placeholder={
                 isRunning
-                  ? canSteer(thread.provider ?? provider) && !toggle.queues
+                  ? canSteer(thread.provider ?? provider, thread.canSteer) && !toggle.queues
                     ? 'Steer the agent…'
                     : 'Queue a follow-up…'
                   : 'Message the agent…'

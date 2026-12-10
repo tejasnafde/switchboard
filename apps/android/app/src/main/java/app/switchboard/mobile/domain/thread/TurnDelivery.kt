@@ -54,7 +54,9 @@ object TurnDeliveryPolicy {
     /** turn.queued / turn.dequeued plus list, promote and cancel. */
     const val QUEUE_CONTROLS_CAPABILITY = "turn_queue_controls_v1"
 
-    fun canSteer(provider: String?): Boolean = !AcpAgents.speaksAcp(provider)
+    fun canSteer(provider: String?, sessionCanSteer: Boolean? = null): Boolean =
+        if (provider == "antigravity") sessionCanSteer == true
+        else sessionCanSteer ?: !AcpAgents.speaksAcp(provider)
 
     /** Anything but an explicit `queue` means steer, which is what a send always did. */
     fun parseFollowUpDefault(value: String?): TurnDelivery =
@@ -76,9 +78,10 @@ object TurnDeliveryPolicy {
         running: Boolean,
         preferred: TurnDelivery,
         flipped: Boolean,
+        sessionCanSteer: Boolean? = null,
     ): TurnDelivery? {
         if (!running) return null
-        val queues = followUpDelivery(preferred, flipped) == TurnDelivery.Queue || !canSteer(provider)
+        val queues = followUpDelivery(preferred, flipped) == TurnDelivery.Queue || !canSteer(provider, sessionCanSteer)
         return if (queues) TurnDelivery.Queue else null
     }
 
@@ -102,13 +105,13 @@ object TurnDeliveryPolicy {
         }
     }
 
-    fun runningPlaceholder(provider: String?, queues: Boolean): String = when {
-        !canSteer(provider) || queues -> "Queue a follow-up…"
+    fun runningPlaceholder(provider: String?, queues: Boolean, sessionCanSteer: Boolean? = null): String = when {
+        !canSteer(provider, sessionCanSteer) || queues -> "Queue a follow-up…"
         else -> "Steer the agent…"
     }
 
-    fun promoteUnavailableReason(provider: String?): String? =
-        if (canSteer(provider)) null else "${cannotSteerName(provider)} cannot take a message mid-turn, so this waits for the turn to end."
+    fun promoteUnavailableReason(provider: String?, sessionCanSteer: Boolean? = null): String? =
+        if (canSteer(provider, sessionCanSteer)) null else "${cannotSteerName(provider)} cannot take a message mid-turn, so this waits for the turn to end."
 
     private fun cannotSteerName(provider: String?): String = when {
         provider == "opencode" -> "OpenCode"
@@ -116,8 +119,8 @@ object TurnDeliveryPolicy {
         else -> "This agent"
     }
 
-    fun heldTurnActions(provider: String?): HeldTurnActions {
-        val blocked = promoteUnavailableReason(provider)
+    fun heldTurnActions(provider: String?, sessionCanSteer: Boolean? = null): HeldTurnActions {
+        val blocked = promoteUnavailableReason(provider, sessionCanSteer)
         return HeldTurnActions(canPromote = blocked == null, hint = blocked ?: "Runs after this turn")
     }
 

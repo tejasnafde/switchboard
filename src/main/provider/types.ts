@@ -117,6 +117,8 @@ export interface ProviderSession {
   instanceId?: string
   /** Persisted Switchboard title when the registry returns a live-session summary. */
   title?: string
+  /** Whether this live session accepts mid-turn steers (gated on agent capability/version). */
+  canSteer?: boolean
 }
 
 // ─── Provider Adapter Interface ────────────────────────────────
@@ -245,6 +247,12 @@ export interface ProviderAdapter {
    * and a full context handoff; absent means a full one.
    */
   resumedNativeSession?(threadId: string): boolean
+
+  /** Whether this live session can steer a running turn (e.g. agy 1.5+ yes, older agy and other ACP no). */
+  canSteerSession?(threadId: string): boolean
+
+  /** True while the adapter holds an open permission card or agent question for this thread. */
+  hasPendingRequest?(threadId: string): boolean
 }
 
 // Re-export Effect for internal adapter use (avoids extra imports elsewhere)

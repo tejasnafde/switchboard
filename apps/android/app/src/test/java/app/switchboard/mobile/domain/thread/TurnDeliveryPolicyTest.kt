@@ -44,10 +44,12 @@ class TurnDeliveryPolicyTest {
 
     @Test
     fun everyAcpAgentQueuesAndIsNamedInTheReason() {
-        for (agent in listOf("opencode", "gemini", "antigravity", "vibe", "cline", "copilot")) {
+        for (agent in listOf("opencode", "gemini", "vibe", "cline", "copilot", "antigravity")) {
             assertFalse(agent, TurnDeliveryPolicy.canSteer(agent))
         }
         assertTrue(TurnDeliveryPolicy.canSteer("claude-code"))
+        assertTrue(TurnDeliveryPolicy.canSteer("antigravity", sessionCanSteer = true))
+        assertFalse(TurnDeliveryPolicy.canSteer("antigravity", sessionCanSteer = false))
         assertEquals(
             "OpenCode cannot take a message mid-turn, so this waits for the turn to end.",
             TurnDeliveryPolicy.promoteUnavailableReason("opencode"),
@@ -56,6 +58,15 @@ class TurnDeliveryPolicyTest {
             "Gemini CLI cannot take a message mid-turn, so this waits for the turn to end.",
             TurnDeliveryPolicy.promoteUnavailableReason("gemini"),
         )
+        assertEquals(
+            "Antigravity cannot take a message mid-turn, so this waits for the turn to end.",
+            TurnDeliveryPolicy.promoteUnavailableReason("antigravity"),
+        )
+        assertEquals(
+            "Antigravity cannot take a message mid-turn, so this waits for the turn to end.",
+            TurnDeliveryPolicy.promoteUnavailableReason("antigravity", sessionCanSteer = false),
+        )
+        assertNull(TurnDeliveryPolicy.promoteUnavailableReason("antigravity", sessionCanSteer = true))
         assertNull(TurnDeliveryPolicy.promoteUnavailableReason("codex"))
     }
 

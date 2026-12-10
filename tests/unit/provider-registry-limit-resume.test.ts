@@ -98,14 +98,17 @@ class FakeHost implements BackendHost {
 }
 
 class Adapter implements ProviderAdapter {
-  readonly provider = 'claude' as const
+  readonly provider: ProviderAdapter['provider']
   onEvent!: (e: RuntimeEvent) => void
   calls: string[] = []
+  constructor(provider: ProviderAdapter['provider'] = 'claude') {
+    this.provider = provider
+  }
   async startSession(opts: SessionStartOpts, onEvent: (e: RuntimeEvent) => void): Promise<ProviderSession> {
     this.onEvent = onEvent
     return {
       threadId: opts.threadId,
-      provider: 'claude',
+      provider: this.provider,
       status: 'idle',
       runtimeMode: 'sandbox',
       cwd: opts.cwd,
@@ -208,6 +211,35 @@ describe('auto-resume in the registry', () => {
     expect(await host.invoke(ProviderChannels.LIMIT_RESUME_GET, 't2')).toEqual({ kind: 'armed', resetAt })
     adapter.onEvent({ type: 'content', threadId: 't2', messageId: 'm1', text: 'working', streamKind: 'assistant' })
     expect(await host.invoke(ProviderChannels.LIMIT_RESUME_GET, 't2')).toEqual({ kind: 'none' })
+    registry.limitResumer?.dispose()
+  })
+
+  it('arms and resumes an Antigravity chat on a classified usage limit', async () => {
+    const host = new FakeHost()
+    const adapter = new Adapter('antigravity')
+    const registry = new ProviderRegistry(
+      host,
+      new Map([['antigravity', adapter]]),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      true,
+    )
+    registry.registerIpcHandlers()
+    await host.invoke(ProviderChannels.START_SESSION, { threadId: 'agy-1', provider: 'antigravity', cwd: tmpdir() })
+    adapter.onEvent({ type: 'status', threadId: 'agy-1', status: 'running', newTurn: true })
+    const resetAt = Date.now() + 120_000
+    adapter.onEvent({ type: 'turn.completed', threadId: 'agy-1', limit: { limitClass: 'usage_limit', resetAt } })
+    adapter.onEvent({ type: 'status', threadId: 'agy-1', status: 'error' })
+
+    expect(rows.get('agy-1')).toMatchObject({ state: 'armed', resetAt, providerInstanceId: 'antigravity-default' })
+    expect(await host.invoke(ProviderChannels.LIMIT_RESUME_GET, 'agy-1')).toEqual({ kind: 'armed', resetAt })
+    expect(await host.invoke(ProviderChannels.LIMIT_RESUME_NOW, 'agy-1')).toEqual({ ok: true })
+    expect(adapter.calls).toEqual([`send:turn:${limitResumeTurn()}`, 'resume-queue'])
     registry.limitResumer?.dispose()
   })
 })

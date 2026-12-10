@@ -19,6 +19,8 @@ import { SETTINGS_CHANGED_ELSEWHERE } from '../services/settings-file-sync'
 import { useProviderInstanceStore } from '../stores/provider-instance-store'
 import { AccountsPanel } from './settings/AccountsPanel'
 import { MobilePairingTab } from './settings/MobilePairingTab'
+import { RemotePhones } from './settings/RemotePhones'
+import { useMachineStore } from '../stores/machine-store'
 import { LaunchConfigsPanel } from './settings/LaunchConfigsPanel'
 import { ArchiveDataPage } from './settings/ArchiveDataPage'
 import { WorktreeProtectionPanel } from './settings/WorktreeProtectionPanel'
@@ -450,6 +452,7 @@ export function SettingsPageBody({
               <MobilePairingTab />
             </SettingAnchor>
           </Section>
+          <RemotePhonesSection />
           <HubMachinesSection />
         </>
       )}
@@ -462,6 +465,18 @@ export function SettingsPageBody({
 function LabsSettings() {
   const { values, set, highlight } = useContext(SettingsContext)
   return <LabsPage values={values} set={set} highlight={highlight} />
+}
+
+/** Hidden while no remote machine is connected. */
+function RemotePhonesSection() {
+  const remotes = useMachineStore((s) => s.remotes)
+  const connections = useMachineStore((s) => s.connections)
+  if (!remotes.some((m) => connections[m.id] === 'connected')) return null
+  return (
+    <Section title="Phones on remote machines">
+      <RemotePhones />
+    </Section>
+  )
 }
 
 /** Shown only while the staged flag hub_remote_children is on in this desktop. */

@@ -1,14 +1,14 @@
-/** Probe a remote, and if needed upload the server bundle + npm-install it. */
+/**
+ * Probe a remote, and if needed install or update the self-contained server
+ * archive on it (see server-install.ts for the remote side and its rollback).
+ */
 import type { Machine } from '@shared/machines'
-import { buildProbeCommand, buildRemoteShellCommand, REMOTE_SERVER_DIR } from './provision-commands'
+import { buildProbeCommand, buildRemoteShellCommand } from './provision-commands'
 import { parseProbeOutput } from './remote-probe'
 import { planProvision, type ProvisionAction } from './provision-plan'
 import {
-  remotePackageJson,
-  remoteInstallScript,
   claudeSymlinkScript,
   codexEnsureScript,
-  versionMarkerScript,
   managedToolsMarkerScript,
   codeServerEnsureScript,
   bridgeSeedScript,
@@ -16,16 +16,25 @@ import {
   REMOTE_CODEX_VERSION,
   type BridgeFile,
 } from './provision-setup'
+import {
+  serverActivateScript,
+  serverStageScript,
+  stageUploadCommand,
+  NEWER_INSTALLED_EXIT,
+  ROLLED_BACK_EXIT,
+  STAGE_CHECKSUM_EXIT,
+  STAGE_DOWNLOAD_FAILED_EXIT,
+} from './server-install'
+import type { ServerArchiveSource } from './server-archive-source'
 import { planManagedTools, type ManagedToolPlan } from './managed-tool-plan'
 import { CODE_SERVER_VERSION } from '../ide/code-server-manager'
 import { asUserScript, asUserUpload } from './remote-exec'
 import { summarizeSshError } from './ssh-error'
 
 export interface ProcRunner {
-  // stdin is either an inline string (small payloads like package.json) or a
-  // file to stream in (the server bundle, which is too large to buffer).
-  // timeoutMs caps the whole command; the runner applies its own default when
-  // omitted (long enough for npm install).
+  // stdin is either an inline string (small payloads) or a file to stream in
+  // (the server archive, which is too large to buffer). timeoutMs caps the
+  // whole command; the runner applies its own default when omitted.
   exec: (
     command: string,
     args: string[],
@@ -36,11 +45,13 @@ export interface ProcRunner {
 
 export interface ProvisionInputs {
   appVersion: string
-  betterSqliteVersion: string
   claudeSdkVersion: string
   /** Pinned `@openai/codex`; defaults to REMOTE_CODEX_VERSION. */
   codexVersion?: string
-  bundlePath: string
+  /** The loopback port the backend binds on the remote; the update's start check uses it. */
+  remotePort: number
+  /** Checksums and files of the server archive. */
+  archive: ServerArchiveSource
   /** Bundled sb-bridge payload, base64'd by the caller (see bundledBridgeFiles).
    *  Empty = seed nothing and log why; the remote still gets a working backend,
    *  just a workbench that cannot reach Switchboard. */
@@ -54,24 +65,18 @@ export interface ProvisionResult {
   tools?: ManagedToolPlan
 }
 
-/** The server bundle targets node20 (scripts/build-server.mjs) and
- *  better-sqlite3@12 needs node >= 20; anything older passes the "has node"
- *  check but crashes at launch behind a generic health-check timeout. */
-const MIN_NODE_MAJOR = 20
-
-/** The probe is a trivial node one-liner and ConnectTimeout=10 already bounds
- *  the ssh connect, so anything past 30s means a wedged remote - fail fast
+/** The probe is a few shell reads and ConnectTimeout=10 already bounds the
+ *  ssh connect, so anything past 30s means a wedged remote - fail fast
  *  instead of eating the runner's install-sized default. */
 const PROBE_TIMEOUT_MS = 30_000
 
-function assertSupportedNode(version: string | null): void {
-  if (!version) return
-  const match = version.match(/^v?(\d+)/)
-  const major = match ? Number(match[1]) : NaN
-  if (!Number.isFinite(major)) return
-  if (major < MIN_NODE_MAJOR) {
-    throw new Error(`remote node ${version} is too old, need >= ${MIN_NODE_MAJOR}`)
-  }
+/** A ~300 MB upload through an IAP tunnel can take far longer than the default. */
+const UPLOAD_TIMEOUT_MS = 60 * 60 * 1000
+
+/** The line the activate script prints when the new server fails, without the noise around it. */
+function rollbackCause(stderr: string): string {
+  const line = stderr.split('\n').find((l) => /failed its start check:/.test(l))
+  return line?.replace(/^.*failed its start check:\s*/, '').trim() || summarizeSshError(stderr)
 }
 
 export async function provisionRemote(
@@ -79,15 +84,11 @@ export async function provisionRemote(
   inputs: ProvisionInputs,
   runner: ProcRunner,
   log?: (msg: string) => void,
-  /** Coarse per-step progress for the connect UI ('upload server bundle', ...). */
+  /** Coarse per-step progress for the connect UI ('download server 1.2.3 on the remote', ...). */
   onStep?: (label: string) => void,
 ): Promise<ProvisionResult> {
-  // Resolved once, up front, so both the uploaded package.json (which pins
-  // the version npm will actually install) and the managed-tool plan/repair
-  // below (which decides whether that pin is already satisfied) agree on the
-  // same override - threading two different values through the same connect
-  // is how a package.json could ask npm for one Codex version while the
-  // repair step separately chased another.
+  // Resolved once, up front, so the managed-tool plan and the link step agree
+  // on the same pin.
   const codexVersion = inputs.codexVersion ?? REMOTE_CODEX_VERSION
   onStep?.('checking remote')
   const probeCmd = buildProbeCommand(machine)
@@ -97,24 +98,28 @@ export async function provisionRemote(
     throw new Error(`ssh probe failed (${probeOut.code})${cause ? `: ${cause}` : ''}`)
   }
   const probe = parseProbeOutput(probeOut.stdout)
-  assertSupportedNode(probe.node)
   const plan = planProvision(probe, inputs.appVersion)
   log?.(`provision ${machine.id}: ${plan.action} (${plan.reason})`)
 
-  const run = async (label: string, remoteCommand: string, stdin?: string | { file: string }) => {
+  if (plan.action === 'unsupported') return plan
+
+  const exec = async (label: string, remoteCommand: string, stdin?: string | { file: string }, timeoutMs?: number) => {
     log?.(`provision ${machine.id}: ${label}`)
     onStep?.(label)
     const c = buildRemoteShellCommand(machine, remoteCommand)
-    const res = await runner.exec(c.command, c.args, stdin)
+    return runner.exec(c.command, c.args, stdin, timeoutMs)
+  }
+  const run = async (label: string, remoteCommand: string, stdin?: string | { file: string }, timeoutMs?: number) => {
+    const res = await exec(label, remoteCommand, stdin, timeoutMs)
     if (res.code !== 0)
-      throw new Error(`${label} failed (${res.code}): ${summarizeSshError(res.stderr) || remoteCommand}`)
+      throw new Error(`${label} failed (${res.code}): ${summarizeSshError(res.stderr) || 'remote command failed'}`)
   }
 
   const u = machine.remoteUser
 
   // Rides every connect (idempotent, fast when installed). Non-fatal: agents
   // and terminals must connect even if the IDE install fails.
-  if (plan.action !== 'no-node') {
+  {
     try {
       await run('ensure remote IDE (one-time download)', asUserScript(u, codeServerEnsureScript(CODE_SERVER_VERSION)))
     } catch (err) {
@@ -166,48 +171,50 @@ export async function provisionRemote(
       return
     }
     let allOk = true
-    if (claudeNeeded) {
-      log?.(`provision ${machine.id}: claude ${toolPlan.claude.action} - ${toolPlan.claude.reason}`)
-      // claudeSymlinkScript only relinks whatever @anthropic-ai/claude-agent-sdk
-      // ALREADY sits under node_modules - it does not (and cannot) install a
-      // different pinned version. On the FORCE path that is fine: `force` means
-      // a fresh npm install just ran with the new pin in package.json, so
-      // whatever is on disk now IS the desired version. On a `ready` server
-      // (force=false), an `install`/`upgrade` action means the desired version
-      // is NOT what's on disk, and no install happened this connect - relinking
-      // would "succeed" against the stale package and the tools marker would
-      // then claim a version we never actually installed. That silent
-      // convergence lie is exactly what managed-tool-plan.ts's marker exists to
-      // prevent, so leave it unconverged here instead: the next connect that
-      // takes the full install path (an app version bump, which is what changes
-      // this pin) will install the real thing.
-      if (!force && toolPlan.claude.action !== 'repair') {
+    // Both link steps only point PATH at what the installed release already
+    // holds; nothing here installs a version. On the FORCE path (a release was
+    // just activated) what is on disk IS the pin. On a `ready` server an
+    // `install`/`upgrade` action means the pin is NOT on disk, and relinking
+    // would "succeed" against the stale package while the tools marker claimed
+    // a version we never installed - the silent convergence lie the marker
+    // exists to prevent. So only `repair` runs there; the next archive update
+    // (an app version bump, which is what changes the pins) brings the rest.
+    const linkTool = async (
+      name: 'claude' | 'codex',
+      decision: ManagedToolPlan['claude'],
+      wanted: string,
+      label: string,
+      script: string,
+    ) => {
+      log?.(`provision ${machine.id}: ${name} ${decision.action} - ${decision.reason}`)
+      if (!force && decision.action !== 'repair') {
         allOk = false
         log?.(
-          `provision ${machine.id}: claude needs ${toolPlan.claude.action} but a ready server can only relink an ` +
-            `already-installed SDK - leaving unconverged until a full reprovision installs ${inputs.claudeSdkVersion}`,
+          `provision ${machine.id}: ${name} needs ${decision.action} but a ready server can only relink what it ` +
+            `holds - leaving unconverged until a server update installs ${wanted}`,
         )
-      } else {
-        try {
-          await run('link claude CLI onto PATH', asUserScript(u, claudeSymlinkScript()))
-        } catch (err) {
-          allOk = false
-          log?.(
-            `provision ${machine.id}: claude CLI symlink failed (non-fatal): ${err instanceof Error ? err.message : String(err)}`,
-          )
-        }
+        return
       }
-    }
-    if (codexNeeded) {
-      log?.(`provision ${machine.id}: codex ${toolPlan.codex.action} - ${toolPlan.codex.reason}`)
       try {
-        await run('ensure Codex CLI', asUserScript(u, codexEnsureScript(codexVersion)))
+        await run(label, asUserScript(u, script))
       } catch (err) {
         allOk = false
         log?.(
-          `provision ${machine.id}: Codex install failed (non-fatal): ${err instanceof Error ? err.message : String(err)}`,
+          `provision ${machine.id}: ${name} CLI link failed (non-fatal): ${err instanceof Error ? err.message : String(err)}`,
         )
       }
+    }
+    if (claudeNeeded) {
+      await linkTool(
+        'claude',
+        toolPlan.claude,
+        inputs.claudeSdkVersion,
+        'link claude CLI onto PATH',
+        claudeSymlinkScript(),
+      )
+    }
+    if (codexNeeded) {
+      await linkTool('codex', toolPlan.codex, codexVersion, 'link Codex CLI onto PATH', codexEnsureScript(codexVersion))
     }
     // Marker last, and only when EVERY tool step succeeded: a partial repair
     // must re-run on the next connect rather than probe as done.
@@ -225,29 +232,85 @@ export async function provisionRemote(
     await ensureManagedTools(false)
     return { ...plan, tools: toolPlan }
   }
-  if (plan.action === 'no-node') return plan
-  await run('mkdir server dir', asUserScript(u, `mkdir -p ${REMOTE_SERVER_DIR}`))
-  await run('upload server bundle', asUserUpload(u, `cat > ${REMOTE_SERVER_DIR}/index.cjs`), {
-    file: inputs.bundlePath,
-  })
-  await run(
-    'upload package.json',
-    asUserUpload(u, `cat > ${REMOTE_SERVER_DIR}/package.json`),
-    JSON.stringify(
-      remotePackageJson(inputs.appVersion, inputs.betterSqliteVersion, inputs.claudeSdkVersion, codexVersion),
-      null,
-      2,
-    ),
+  const version = inputs.appVersion
+  const arch = plan.arch
+  if (!arch) throw new Error(`no server archive CPU for ${machine.name}`)
+
+  onStep?.(`preparing server ${version} for linux-${arch}`)
+  const archive = await inputs.archive.resolve(version, arch)
+  log?.(`provision ${machine.id}: ${archive.name} sha256 ${archive.sha256}`)
+
+  // Stage first: nothing running is touched until the release is unpacked,
+  // checked and able to load its native modules on this machine.
+  let staged = false
+  if (archive.url) {
+    const res = await exec(
+      `download server ${version} on the remote`,
+      asUserScript(
+        u,
+        serverStageScript({ version, archiveName: archive.name, sha256: archive.sha256, url: archive.url }),
+      ),
+    )
+    if (res.code === 0) staged = true
+    else if (res.code === STAGE_DOWNLOAD_FAILED_EXIT || res.code === STAGE_CHECKSUM_EXIT) {
+      // No internet on the VM, a proxy that rewrites downloads, or a GitHub
+      // outage seen from the VM: the desktop fetches it and uploads instead.
+      log?.(`provision ${machine.id}: remote download failed (${res.code}), uploading from this machine`)
+    } else {
+      throw new Error(
+        `staging server ${version} failed (${res.code}): ${summarizeSshError(res.stderr) || 'remote command failed'}`,
+      )
+    }
+  }
+  if (!staged) {
+    const file = await inputs.archive.localFile(version, arch, (pct) =>
+      onStep?.(`downloading server ${version} (${pct}%)`),
+    )
+    await run(
+      `upload server ${version}`,
+      asUserUpload(u, stageUploadCommand(archive.name)),
+      { file },
+      UPLOAD_TIMEOUT_MS,
+    )
+    await run(
+      `verify and unpack server ${version}`,
+      asUserScript(u, serverStageScript({ version, archiveName: archive.name, sha256: archive.sha256, url: null })),
+    )
+  }
+
+  const activate = await exec(
+    `back up database and start server ${version}`,
+    asUserScript(u, serverActivateScript({ version, port: inputs.remotePort })),
   )
-  await run('npm install (this can take a minute)', asUserScript(u, remoteInstallScript()))
+  if (activate.code === ROLLED_BACK_EXIT) {
+    const cause = rollbackCause(activate.stderr)
+    const back = probe.server ? `server ${probe.server}` : 'no server'
+    log?.(`provision ${machine.id}: server ${version} failed to start (${cause}); rolled back to ${back}`)
+    return {
+      action: 'rolled-back',
+      reason: `server ${version} failed to start (${cause}). Rolled back to ${back} with its database restored; details in ~/.switchboard-server/update-health.log on the remote`,
+      tools: toolPlan,
+    }
+  }
+  if (activate.code === NEWER_INSTALLED_EXIT) {
+    // Another, newer desktop finished its update while this one staged.
+    log?.(`provision ${machine.id}: a newer server was installed meanwhile, keeping it`)
+    return {
+      action: 'ready',
+      reason: `a newer server was installed meanwhile, not downgrading to ${version}`,
+      tools: toolPlan,
+    }
+  }
+  if (activate.code !== 0) {
+    throw new Error(
+      `starting server ${version} failed (${activate.code}): ${summarizeSshError(activate.stderr) || 'remote command failed'}`,
+    )
+  }
 
-  // Forced: the install above just replaced node_modules, so the probe's view
-  // of the tools is stale by definition - relink and re-verify unconditionally.
+  // Forced: the release just changed, so the probe's view of the tools is
+  // stale by definition - relink and re-verify unconditionally.
   await ensureManagedTools(true)
-
-  // Marker last: a half-finished install must never probe as ready.
-  await run('write version marker', asUserScript(u, versionMarkerScript(inputs.appVersion)))
-  log?.(`provision ${machine.id}: install complete`)
+  log?.(`provision ${machine.id}: server ${version} installed`)
 
   return { ...plan, tools: toolPlan }
 }

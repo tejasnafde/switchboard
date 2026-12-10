@@ -18,6 +18,7 @@ import { userDataDir } from '../main/runtime'
 import { withCertPin } from '@shared/transport-security'
 import { TcpHost } from '../main/backend/tcp-host'
 import { MultiHost } from '../main/backend/multi-host'
+import { RemotePhoneEndpoint, registerRemotePhoneHandlers } from '../main/backend/remote-phone-endpoint'
 import { registerPushHandlers } from '../main/ipc/push'
 import { attachPushNotifier, pushToThread } from '../main/push/registry'
 import { startChatSnoozer } from '../main/conversations/chat-snooze'
@@ -47,8 +48,10 @@ import { createMainLogger as createLogger } from '../main/logger'
 import { createDefaultWorktreeCreationRuntime } from '../main/worktree-creation/runtime'
 import { configureHubWorktrees } from '../main/hub/hub-start'
 import { setFlagCapabilities } from '../main/backend/flag-capabilities'
+import { setMachineDescriptor } from '../main/backend/machine-descriptor'
+import { resolveLocalAlwaysOn } from '../main/machines/always-on'
 import { labsFlagCapabilities } from '@shared/labs'
-import { getSetting } from '../main/db/database'
+import { getSetting, hubInstallId } from '../main/db/database'
 import { createBindLifecycle } from './lifecycle'
 import { nodePidFileIo } from './pidfile'
 
@@ -164,7 +167,10 @@ if (tcpPortRaw && !token) {
 }
 const tcpServer = tcpEnabled ? createServer() : null
 const tcpHost = tcpServer ? new TcpHost(tcpServer, token) : null
-const host = tcpHost ? new MultiHost(wsHost, tcpHost) : wsHost
+// Phones dialing this machine directly over Tailscale (TLS only, device
+// sessions only). Off until the desktop turns it on for this machine.
+const phoneEndpoint = new RemotePhoneEndpoint({ identity: () => identity })
+const host = new MultiHost(wsHost, phoneEndpoint, ...(tcpHost ? [tcpHost] : []))
 if (tcpServer) {
   const tcpPort = Number(tcpPortRaw) || 8766
   const tcpBind = process.env.TCP_HOST ?? '0.0.0.0'
@@ -191,6 +197,12 @@ registry.setBackendVersion(__SERVER_VERSION__)
 const worktreeCreationRuntime = createDefaultWorktreeCreationRuntime(host, () => registry)
 configureHubWorktrees(worktreeCreationRuntime)
 setFlagCapabilities(() => labsFlagCapabilities(process.env, getSetting, { headless: true }))
+setMachineDescriptor(() => ({
+  installId: hubInstallId(),
+  label: hostname(),
+  alwaysOn: resolveLocalAlwaysOn('server', getSetting),
+  kind: 'server',
+}))
 registerAppHandlers(host, { isTurnInFlight: (id) => registry.isTurnInFlight(id) })
 void pruneAttachments()
 registerWorktreeManagerHandlers(host)
@@ -216,6 +228,8 @@ startChatSnoozer({
   settleMerged: settleChatOnMerge,
 })
 registry.registerIpcHandlers()
+registerRemotePhoneHandlers(host, phoneEndpoint, hostname())
+phoneEndpoint.apply()
 
 // The workbench bridge, when the ssh bootstrap minted a token for us (see
 // machines/connect-deps.ts REMOTE_COMMAND). Absent env = this server was started
@@ -339,6 +353,7 @@ for (const sig of ['SIGINT', 'SIGTERM'] as const) {
     // completes promptly.
     for (const client of wss.clients) client.terminate()
     tcpHost?.dispose()
+    phoneEndpoint.close()
 
     void registry.stopAll().finally(() => {
       wss.close(() => {

@@ -20,7 +20,7 @@ import { hostWriteTitle, type HostWriteResponse } from '@shared/agent-host-write
 import { PR_HOST_LABEL } from '@shared/pull-requests'
 import { peerUndeliveredHeading } from '@shared/peer-links'
 import { AGENT_CARD_LIFETIME_TEXT } from '@shared/agent-approval-cards'
-import { SECRET_CARD_HEADER, SECRET_PHONE_ANSWER_TEXT, secretInstructionParts } from '@shared/agent-secret-request'
+import { SECRET_CARD_HEADER, secretAnswerOnMachineText, secretInstructionParts } from '@shared/agent-secret-request'
 import { peerUndeliveredReasonText } from '@shared/system-markers'
 import { mergeBackRowDetails, mergeBackRowTitle } from '@shared/merge-back'
 import { showsTurnDuration } from '../lib/thread-chrome'
@@ -193,11 +193,13 @@ export const ApprovalItem = memo(function ApprovalItem({
   item,
   backendTakesPhoneApproval,
   backendAsyncApproval = false,
+  machineLabel,
   onDecide,
 }: {
   item: Extract<FeedItem, { kind: 'approval' }>
   backendTakesPhoneApproval: boolean
   backendAsyncApproval?: boolean
+  machineLabel?: string
   onDecide: (requestId: string, decision: 'approve' | 'deny', response?: HostWriteResponse) => void
 }) {
   const pending = item.state === 'pending'
@@ -268,7 +270,9 @@ export const ApprovalItem = memo(function ApprovalItem({
         </Text>
       )}
       {pending && actions.kind === 'deny-only' && (
-        <Text style={styles.toolOutput}>Approve this on the desktop. You can deny it here.</Text>
+        <Text style={styles.toolOutput}>
+          {`Approve this on ${machineLabel?.trim() || 'the desktop'}. You can deny it here.`}
+        </Text>
       )}
       {pending && actions.kind === 'host-write' && <Text style={styles.toolOutput}>{AGENT_CARD_LIFETIME_TEXT}</Text>}
       {pending && actions.kind === 'host-write' && (
@@ -344,9 +348,11 @@ const secretsDeclinedHere = new Set<string>()
  */
 export const SecretRequestItem = memo(function SecretRequestItem({
   item,
+  machineLabel,
   onDecide,
 }: {
   item: Extract<FeedItem, { kind: 'approval' }>
+  machineLabel?: string
   onDecide: (requestId: string, decision: 'approve' | 'deny') => void
 }) {
   const card = item.secretRequest
@@ -378,7 +384,7 @@ export const SecretRequestItem = memo(function SecretRequestItem({
           )}
         </Text>
       </View>
-      <Text style={styles.secretNote}>{SECRET_PHONE_ANSWER_TEXT}</Text>
+      <Text style={styles.secretNote}>{secretAnswerOnMachineText(card.machineLabel ?? machineLabel)}</Text>
       <View style={styles.secretActions}>
         <Pressable
           accessibilityRole="button"

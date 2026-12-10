@@ -11,6 +11,7 @@ import { agentLabel, providerKindFor, type AgentProvider, type ProviderInstance 
 import { defaultModelFor } from '@shared/models'
 import { useModelCatalog } from '../../hooks/useModelCatalog'
 import { useProviderInstanceStore } from '../../stores/provider-instance-store'
+import { isAvailableOn, testDraftOn, useAccountsMachine } from './accounts-machine'
 import { createRendererLogger } from '../../logger'
 import { cn } from '../../lib/utils'
 import { Button } from '../ui/button'
@@ -83,7 +84,10 @@ export function AddAgentDialog({
   onClose: () => void
   onAdded: (added: AddedAgent) => void
 }) {
-  const upsert = useProviderInstanceStore((s) => s.upsert)
+  // The machine Settings > Accounts manages: the account is checked and saved there.
+  const machineId = useAccountsMachine()
+  const upsertOn = useProviderInstanceStore((s) => s.upsert)
+  const upsert = (input: Parameters<typeof upsertOn>[0]) => upsertOn(input, machineId)
   const [step, setStep] = useState<AddAgentStep>('agent')
   const [kind, setKind] = useState<AgentProvider>('claude-code')
   const [installed, setInstalled] = useState<Partial<Record<AgentProvider, boolean>>>({})
@@ -134,8 +138,7 @@ export function AddAgentDialog({
     const seq = ++probeSeq.current
     setInstalled({})
     for (const k of ADD_AGENT_KINDS) {
-      window.api.provider
-        .isAvailable(providerKindFor(k))
+      isAvailableOn(machineId, providerKindFor(k))
         .catch((err: unknown) => {
           log.warn(`availability check for ${k} failed`, err)
           return false
@@ -161,7 +164,7 @@ export function AddAgentDialog({
     setTest({ kind: 'testing', startedAt: Date.now() })
     let result: { ok: boolean; message: string }
     try {
-      result = await window.api.providerInstances.testDraft(draftCredentials(draft()))
+      result = await testDraftOn(machineId, draftCredentials(draft()))
     } catch (err) {
       log.warn('sign-in test failed', err)
       result = { ok: false, message: err instanceof Error ? err.message : 'The test could not run.' }
@@ -193,7 +196,7 @@ export function AddAgentDialog({
     }
     setCheckingLocal(true)
     try {
-      const result = await window.api.providerInstances.testDraft({
+      const result = await testDraftOn(machineId, {
         agentType: ACP_COMMAND_AGENT,
         authMode: 'env',
         configJson: { launch: parsed.config },
@@ -249,7 +252,7 @@ export function AddAgentDialog({
   const nameError = name.trim() && nameTaken(agent, name, instances) ? 'An account with this name exists.' : null
   // The agent's own list where it has one; the shipped list until it answers.
   // No account exists yet, so this is the machine's default credentials.
-  const models = useModelCatalog(agent).models
+  const models = useModelCatalog(agent, undefined, 'probe', undefined, machineId).models
   const stepIndex = ADD_AGENT_STEPS.findIndex((s) => s.id === step)
 
   return (

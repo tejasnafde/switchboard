@@ -4,8 +4,14 @@
  * differ on the wire. Everything else (prompts, permissions, tool calls,
  * plans, usage, skills, resume) is plain Agent Client Protocol.
  */
-import { PROTOCOL_VERSION, type InitializeRequest } from '@agentclientprotocol/sdk'
+import {
+  PROTOCOL_VERSION,
+  type InitializeRequest,
+  type InitializeResponse,
+  type RequestPermissionRequest,
+} from '@agentclientprotocol/sdk'
 import type { GenericAcpAgent } from '@shared/acp-agents'
+import type { TurnLimit } from '@shared/limit-resume'
 import { appVersion } from '../../../runtime'
 import type { ProviderSession, RuntimeMode } from '../../types'
 import type { AcpModelInfo } from './session-config'
@@ -49,7 +55,7 @@ export interface AcpSessionPrep {
    * MCP tools and may be allowed without a second prompt (the Switchboard
    * MCP server shows its own card). Only called when our server is registered.
    */
-  autoAllowSwitchboardTool(toolName: string, mode: RuntimeMode): boolean
+  autoAllowSwitchboardTool(toolName: string, mode: RuntimeMode, request: RequestPermissionRequest): boolean
   /** How a tool name shows on an approval card. */
   displayToolName(toolName: string): string
 }
@@ -88,6 +94,7 @@ export interface AcpLaunchConfig {
     env: Record<string, string>
     runtimeMode: RuntimeMode
     switchboardMcp: boolean
+    switchboardMcpToolNames?: ReadonlySet<string> | null
   }): Promise<AcpSessionPrep>
   /** The file requests `initialize` offers; both when unset. */
   readonly clientFs?: { readTextFile: boolean; writeTextFile: boolean }
@@ -107,6 +114,23 @@ export interface AcpLaunchConfig {
   modelVariants?(meta: unknown): { modelId?: string; variant: string; availableVariants: string[] } | null
   /** Called once, after the first prompt of a session is dispatched. */
   onFirstPrompt?(input: { sessionId: string; message: string; session: ProviderSession }): Promise<void>
+  /**
+   * True when this agent steers a running turn by accepting another
+   * `session/prompt` mid-turn (gated on `initialize`'s `agentInfo.version`).
+   */
+  steersWithPrompt?(init: InitializeResponse): boolean
+  /**
+   * Classify a failed prompt's error as a usage limit or full context window
+   * (e.g. Antigravity quota errors, reading the reset time from `agy usage --json`).
+   */
+  classifyPromptError?(input: {
+    error: unknown
+    message: string
+    instanceId?: string
+    model?: string
+    binPath: string
+    env: Record<string, string>
+  }): Promise<TurnLimit | null> | TurnLimit | null
 }
 
 /**

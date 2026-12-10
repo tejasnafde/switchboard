@@ -4,6 +4,7 @@
  */
 
 import { CERT_PIN_PARAM, isCertFingerprint } from '@shared/transport-security'
+import { PAIR_NAME_PARAM, cleanPairName } from '@shared/remote-phone'
 
 /**
  * Parse a pairing payload, from the QR or typed by hand.
@@ -15,12 +16,14 @@ import { CERT_PIN_PARAM, isCertFingerprint } from '@shared/transport-security'
  *                                 native module is available. Older binaries
  *                                 keep their original scheme and transport gate.
  *                                 A malformed `fp` is refused.
+ *   ...&name=<label>              the machine's name, the default label (a
+ *                                 remote machine's QR carries it)
  *
  * `pair` wins when both are present: a desktop offering a code supports
  * sessions, and taking the shared token there opts back into the credential the
  * code exists to replace.
  */
-export function parsePairingUrl(raw: string): { url: string; token?: string; pairing?: string } | null {
+export function parsePairingUrl(raw: string): { url: string; token?: string; pairing?: string; name?: string } | null {
   const trimmed = raw.trim()
   if (!/^wss?:\/\//.test(trimmed)) return null
   try {
@@ -29,9 +32,15 @@ export function parsePairingUrl(raw: string): { url: string; token?: string; pai
     const token = pairing ? undefined : (u.searchParams.get('token') ?? undefined)
     const fingerprint = u.searchParams.get(CERT_PIN_PARAM)?.toLowerCase()
     if (fingerprint !== undefined && !isCertFingerprint(fingerprint)) return null
+    const name = cleanPairName(u.searchParams.get(PAIR_NAME_PARAM) ?? '')
     u.search = ''
     const url = u.toString().replace(/\/$/, '')
-    return { url: fingerprint ? `${url}?${CERT_PIN_PARAM}=${fingerprint}` : url, token, pairing }
+    return {
+      url: fingerprint ? `${url}?${CERT_PIN_PARAM}=${fingerprint}` : url,
+      token,
+      pairing,
+      ...(name ? { name } : {}),
+    }
   } catch {
     // Validator, not an error path: malformed input is the expected case and the
     // caller shows the message. Logging here would fire on every keystroke.

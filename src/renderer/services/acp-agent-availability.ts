@@ -1,7 +1,8 @@
 /**
- * Which generic ACP agents (Gemini CLI, Mistral Vibe, Cline, Copilot) are
- * installed on the local backend. An agent whose CLI is missing is not
- * offered in the provider picker or in Settings > Accounts.
+ * Which generic ACP agents (Gemini CLI, Mistral Vibe, Cline, Copilot,
+ * Antigravity) are installed on a given backend machine. An agent whose CLI
+ * is missing on that machine is not offered in the provider picker or in
+ * Settings > Accounts.
  */
 import { useEffect, useState } from 'react'
 import { BUILT_IN_ACP_AGENTS, isGenericAcpAgent, type GenericAcpAgent } from '@shared/acp-agents'
@@ -10,8 +11,14 @@ import { createRendererLogger } from '../logger'
 
 const log = createRendererLogger('service:acp-agents')
 
-let installed: ReadonlySet<string> = new Set()
-let probeSeq = 0
+const EMPTY_SET: ReadonlySet<string> = new Set()
+const installedByMachine = new Map<string, ReadonlySet<string>>()
+const probeSeqByMachine = new Map<string, number>()
+
+/** Last probed installed ACP agent set for `machineId` (empty before the first probe). */
+export function cachedInstalledAcpAgents(machineId = 'local'): ReadonlySet<string> {
+  return installedByMachine.get(machineId) ?? EMPTY_SET
+}
 
 /**
  * The agent types to offer, in order: every built-in agent, and a generic
@@ -27,47 +34,52 @@ export function offeredAgentTypes<T extends AgentType>(
 }
 
 /**
- * Asks the backend about every generic ACP agent with a fixed binary (a local
- * command is offered by its accounts alone); a failed answer counts as not
- * installed.
+ * Asks the backend for `machineId` about every generic ACP agent with a fixed
+ * binary (a local command is offered by its accounts alone); a failed answer
+ * counts as not installed.
  */
 export async function probeInstalledAcpAgents(
   isAvailable: (agent: GenericAcpAgent) => Promise<boolean>,
+  machineId = 'local',
 ): Promise<ReadonlySet<string>> {
-  const seq = ++probeSeq
+  const seq = (probeSeqByMachine.get(machineId) ?? 0) + 1
+  probeSeqByMachine.set(machineId, seq)
   const answers = await Promise.all(
     BUILT_IN_ACP_AGENTS.map(async (agent) => {
       try {
         return (await isAvailable(agent)) ? agent : null
       } catch (err) {
-        log.warn(`availability check for ${agent} failed`, err)
+        log.warn(`availability check for ${agent} on ${machineId} failed`, err)
         return null
       }
     }),
   )
   const result: ReadonlySet<string> = new Set(answers.filter((agent) => agent !== null))
   // An older probe finishing late must not replace a newer answer.
-  if (seq === probeSeq) installed = result
+  if (probeSeqByMachine.get(machineId) === seq) installedByMachine.set(machineId, result)
   return result
 }
 
-/** The installed generic ACP agents, re-checked each time `active` turns true. */
-export function useInstalledAcpAgents(active = true): ReadonlySet<string> {
-  const [agents, setAgents] = useState(installed)
+/** The installed generic ACP agents for `machineId`, re-checked each time `active` turns true or `machineId` changes. */
+export function useInstalledAcpAgents(active = true, machineId = 'local'): ReadonlySet<string> {
+  const [agents, setAgents] = useState<ReadonlySet<string>>(() => cachedInstalledAcpAgents(machineId))
   useEffect(() => {
+    setAgents(cachedInstalledAcpAgents(machineId))
     if (!active) return
     let current = true
-    void probeInstalledAcpAgents((agent) => window.api.provider.isAvailable(agent)).then((result) => {
-      if (current) setAgents(result)
-    })
+    void probeInstalledAcpAgents((agent) => window.api.provider.isAvailable(agent, machineId), machineId).then(
+      (result) => {
+        if (current) setAgents(result)
+      },
+    )
     return () => {
       current = false
     }
-  }, [active])
+  }, [active, machineId])
   return agents
 }
 
 export function _resetInstalledAcpAgentsForTests(): void {
-  installed = new Set()
-  probeSeq = 0
+  installedByMachine.clear()
+  probeSeqByMachine.clear()
 }

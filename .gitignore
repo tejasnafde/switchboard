@@ -34,6 +34,8 @@ secrets.json
 # update metadata files (`latest-mac.yml`, `latest.yml`). All of these
 # go to GitHub Releases via CI, never into git.
 release/
+# Written by the release pipeline before packaging (resources/server-archive/README.md).
+resources/server-archive/SHA256SUMS
 *.dmg
 *.exe
 *.zip

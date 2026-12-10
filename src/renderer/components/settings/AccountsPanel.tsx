@@ -35,7 +35,19 @@ import {
 import { defaultModelFor } from '@shared/models'
 import { coversFor } from '@shared/model-reconcile'
 import { useModelCatalog, type ModelCatalog } from '../../hooks/useModelCatalog'
-import { useProviderInstanceStore } from '../../stores/provider-instance-store'
+import { useMachineAccounts, useProviderInstanceStore } from '../../stores/provider-instance-store'
+import { useMachineStore } from '../../stores/machine-store'
+import { LOCAL_MACHINE } from '../../services/machine-accounts'
+import { ChipSelect } from '../ui/chip'
+import {
+  AccountsMachineContext,
+  accountMachineOptions,
+  claudeCliOn,
+  createOauthDirOn,
+  getSettingOn,
+  useAccountsMachine,
+  writeSettingOn,
+} from './accounts-machine'
 import type { ProviderInstanceUpsertInput } from '../../../preload'
 import { credentialHomeDisplay, defaultAuthModeForNewInstance } from '../../shared/provider-instance-display'
 import type { AgentProvider } from '@shared/types'
@@ -86,11 +98,25 @@ function isDefault(inst: ProviderInstance): boolean {
 }
 
 export function AccountsPanel({ Anchor }: { Anchor: ComponentType<{ def: SettingRowDef; children: ReactNode }> }) {
-  const refresh = useProviderInstanceStore((s) => s.refresh)
-  const error = useProviderInstanceStore((s) => s.error)
-  const clearError = useProviderInstanceStore((s) => s.clearError)
-  const instances = useProviderInstanceStore((s) => s.instances)
-  const loaded = useProviderInstanceStore((s) => s.loaded)
+  // Which machine's accounts this page manages: this Mac, or a connected remote.
+  const [machineId, setMachineId] = useState(LOCAL_MACHINE)
+  const remotes = useMachineStore((s) => s.remotes)
+  const connections = useMachineStore((s) => s.connections)
+  const machineOptions = useMemo(
+    () => accountMachineOptions(remotes, connections, machineId),
+    [remotes, connections, machineId],
+  )
+  const chosenMachine = machineId
+  const refreshOn = useProviderInstanceStore((s) => s.refresh)
+  const clearErrorOn = useProviderInstanceStore((s) => s.clearError)
+  const syncUsageOn = useProviderInstanceStore((s) => s.syncUsage)
+  const beginUsageVisitOn = useProviderInstanceStore((s) => s.beginUsageVisit)
+  const loadUsageOn = useProviderInstanceStore((s) => s.loadUsage)
+  const refresh = useCallback(() => refreshOn(chosenMachine), [refreshOn, chosenMachine])
+  const error = useMachineAccounts(chosenMachine, (a) => a.error)
+  const clearError = useCallback(() => clearErrorOn(chosenMachine), [clearErrorOn, chosenMachine])
+  const instances = useMachineAccounts(chosenMachine, (a) => a.instances)
+  const loaded = useMachineAccounts(chosenMachine, (a) => a.loaded)
   // A generic ACP agent shows once its CLI is installed, or when the user has
   // made an account for it beyond the seeded default.
   const installedAcpAgents = useInstalledAcpAgents()
@@ -103,11 +129,14 @@ export function AccountsPanel({ Anchor }: { Anchor: ComponentType<{ def: Setting
       ),
     [installedAcpAgents, instances],
   )
-  const usages = useProviderInstanceStore((s) => s.usages)
-  const usageLoading = useProviderInstanceStore((s) => s.usageLoading)
-  const syncUsage = useProviderInstanceStore((s) => s.syncUsage)
-  const beginUsageVisit = useProviderInstanceStore((s) => s.beginUsageVisit)
-  const loadUsage = useProviderInstanceStore((s) => s.loadUsage)
+  const usages = useMachineAccounts(chosenMachine, (a) => a.usages)
+  const usageLoading = useMachineAccounts(chosenMachine, (a) => a.usageLoading)
+  const syncUsage = useCallback(() => syncUsageOn(chosenMachine), [syncUsageOn, chosenMachine])
+  const beginUsageVisit = useCallback(() => beginUsageVisitOn(chosenMachine), [beginUsageVisitOn, chosenMachine])
+  const loadUsage = useCallback<LoadUsage>(
+    (id, opts) => loadUsageOn(id, opts, chosenMachine),
+    [loadUsageOn, chosenMachine],
+  )
   const [editing, setEditing] = useState<ProviderInstance | null>(null)
   const [adding, setAdding] = useState(false)
   const [added, setAdded] = useState<string | null>(null)
@@ -131,13 +160,19 @@ export function AccountsPanel({ Anchor }: { Anchor: ComponentType<{ def: Setting
   }, [refresh])
 
   useEffect(() => {
-    void readSettings(SETTING_KEYS, (key) => window.api.settings.get(key)).then(({ values, failed }) => {
-      for (const { key, reason } of failed) log.warn(`reading ${key} failed`, reason)
-      if (!mounted.current) return
+    // Another machine's defaults are its own: start from nothing, not this Mac's.
+    setStored({})
+    let current = true
+    void readSettings(SETTING_KEYS, (key) => getSettingOn(chosenMachine, key)).then(({ values, failed }) => {
+      for (const { key, reason } of failed) log.warn(`reading ${key} on ${chosenMachine} failed`, reason)
+      if (!mounted.current || !current) return
       // A pick made before the read landed wins.
       setStored((prev) => ({ ...values, ...prev }))
     })
-  }, [])
+    return () => {
+      current = false
+    }
+  }, [chosenMachine])
 
   // Shown only while the staged flag limit_auto_resume is on.
   useEffect(() => {
@@ -150,18 +185,25 @@ export function AccountsPanel({ Anchor }: { Anchor: ComponentType<{ def: Setting
   }, [])
 
   useEffect(() => {
-    window.api.providerInstances
-      .claudeCli()
+    setClaudeCli(null)
+    let current = true
+    claudeCliOn(chosenMachine)
       .then((source) => {
-        if (mounted.current) setClaudeCli(source)
+        if (mounted.current && current) setClaudeCli(source)
       })
-      .catch((err: unknown) => log.warn('reading the claude binary source failed', err))
-  }, [])
+      .catch((err: unknown) => log.warn(`reading the claude binary source on ${chosenMachine} failed`, err))
+    return () => {
+      current = false
+    }
+  }, [chosenMachine])
 
-  const writeSetting = useCallback((key: string, value: string) => {
-    setStored((prev) => ({ ...prev, [key]: value }))
-    window.api.settings.set(key, value).catch((err: unknown) => log.warn(`writing ${key} failed`, err))
-  }, [])
+  const writeSetting = useCallback(
+    (key: string, value: string) => {
+      setStored((prev) => ({ ...prev, [key]: value }))
+      writeSettingOn(chosenMachine, key, value).catch((err: unknown) => log.warn(`writing ${key} failed`, err))
+    },
+    [chosenMachine],
+  )
 
   const enabled = instances.filter((i) => i.enabled)
 
@@ -187,7 +229,20 @@ export function AccountsPanel({ Anchor }: { Anchor: ComponentType<{ def: Setting
   const summary = accountsSummary(enabled, usages, Date.now(), loaded)
 
   return (
-    <div>
+    <AccountsMachineContext.Provider value={chosenMachine}>
+      {machineOptions.length > 1 && (
+        <div className="mb-[12px] flex items-center gap-[8px] text-[12px] text-[var(--text-secondary)]">
+          <span>Accounts on</span>
+          <ChipSelect
+            label="Machine"
+            full={machineOptions.find((o) => o.value === chosenMachine)?.label ?? 'This Mac'}
+            options={machineOptions}
+            value={chosenMachine}
+            onPick={setMachineId}
+            testId="accounts-machine"
+          />
+        </div>
+      )}
       <Anchor def={SETTING_ROW.accountsSummary}>
         <div className="mb-[14px] grid grid-cols-3 gap-[10px]">
           <SummaryTile title="Most room left" cell={summary.mostRoom} />
@@ -291,7 +346,7 @@ export function AccountsPanel({ Anchor }: { Anchor: ComponentType<{ def: Setting
           }}
         />
       )}
-    </div>
+    </AccountsMachineContext.Provider>
   )
 }
 
@@ -338,9 +393,13 @@ function AccountCard({
   onEdit: () => void
   loadUsage: LoadUsage
 }) {
-  const remove = useProviderInstanceStore((s) => s.remove)
-  const test = useProviderInstanceStore((s) => s.test)
-  const consumeReset = useProviderInstanceStore((s) => s.consumeReset)
+  const machineId = useAccountsMachine()
+  const removeOn = useProviderInstanceStore((s) => s.remove)
+  const testOn = useProviderInstanceStore((s) => s.test)
+  const consumeResetOn = useProviderInstanceStore((s) => s.consumeReset)
+  const remove = (id: string) => removeOn(id, machineId)
+  const test = (id: string) => testOn(id, machineId)
+  const consumeReset = (id: string, creditId: string | null) => consumeResetOn(id, creditId, machineId)
   const [note, setNote] = useState<{ ok: boolean; message: string } | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const mounted = useRef(true)
@@ -409,6 +468,7 @@ function AccountCard({
     instance.id,
     browsedModels ? 'probe' : 'cached',
     instance.updatedAt,
+    machineId,
   )
   // "Covers", not "equals": a live Claude catalog lists aliases, so the row
   // that stands for the saved id is the one to label it and tick.
@@ -739,7 +799,9 @@ function ProviderInstanceDialog({
   agentType?: AgentProvider
   onClose: () => void
 }) {
-  const upsert = useProviderInstanceStore((s) => s.upsert)
+  const machineId = useAccountsMachine()
+  const upsertOn = useProviderInstanceStore((s) => s.upsert)
+  const upsert = (input: ProviderInstanceUpsertInput) => upsertOn(input, machineId)
   const kind = instance?.agentType ?? agentType!
   const [displayName, setDisplayName] = useState(instance?.displayName ?? '')
   const [accentColor, setAccentColor] = useState<string>(instance?.accentColor ?? DEFAULT_ACCENT_PALETTE[0])
@@ -806,7 +868,7 @@ function ProviderInstanceDialog({
 
   async function handleCreateOauthDir() {
     setOauthStatus(null)
-    const result = await window.api.providerInstances.createOauthDir(effectiveOauthDir)
+    const result = await createOauthDirOn(machineId, effectiveOauthDir)
     if (result.ok) {
       if (!oauthDir.trim()) setOauthDir(effectiveOauthDir)
       setOauthStatus(`Created ${result.path ?? effectiveOauthDir}.`)

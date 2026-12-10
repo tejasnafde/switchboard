@@ -552,8 +552,16 @@ describe('describeThisMachine', () => {
     // out. The path rules have their own tests above.
     if (platform() === 'win32') return
     const byPath = new Map(d.projects.map((p) => [p.path, p]))
-    expect(byPath.get(repo)).toEqual({ path: repo, branch: 'trunk', remoteUrls: ['https://example.com/o/r.git'] })
-    expect(byPath.get(join(root, 'missing'))).toEqual({ path: join(root, 'missing'), branch: null, remoteUrls: [] })
+    expect(byPath.get(repo)).toEqual({
+      path: repo,
+      branch: 'trunk',
+      remoteUrls: ['https://example.com/o/r.git'],
+    })
+    expect(byPath.get(join(root, 'missing'))).toEqual({
+      path: join(root, 'missing'),
+      branch: null,
+      remoteUrls: [],
+    })
   })
 
   it('shares one describe between calls that overlap', async () => {

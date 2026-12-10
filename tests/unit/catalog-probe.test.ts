@@ -36,7 +36,6 @@ vi.mock('../../src/main/provider/credential-home', () => ({
 }))
 vi.mock('../../src/main/provider/remote-gate', () => ({
   remoteProviderConfigDir: (_agent: string, seg: string) => `/home/vm/${seg}`,
-  remoteBlockedProviderLabel: (kind: string) => (kind === 'claude' || kind === 'codex' ? null : kind),
 }))
 vi.mock('../../src/main/provider/adapters/opencode/env', () => ({
   findOpencodePath: () => '/bin/opencode',
@@ -285,11 +284,12 @@ describe('accountModels', () => {
     expect(execFile).toHaveBeenCalledTimes(1)
   })
 
-  it('never starts an ACP agent on a remote machine', () => {
+  it('warms an ACP agent catalog on a remote machine too', async () => {
     vi.stubEnv('SWITCHBOARD_REMOTE', '1')
     try {
+      answer('openai/gpt-5')
       expect(accountModels('opencode', 'opencode-jdhs').map((m) => m.id)).toEqual(OPENCODE_MODELS.map((m) => m.id))
-      expect(execFile).not.toHaveBeenCalled()
+      await vi.waitFor(() => expect(execFile).toHaveBeenCalledTimes(1))
     } finally {
       vi.unstubAllEnvs()
     }

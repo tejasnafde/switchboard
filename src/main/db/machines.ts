@@ -6,8 +6,10 @@
 import { randomUUID } from 'node:crypto'
 import { getDb } from './database'
 import type { Machine, MachineInput, MachineSnapshot } from '@shared/machines'
+import { isAlwaysOnOverride, type AlwaysOnOverride } from '@shared/project-anchor'
 import { createMainLogger } from '../logger'
 import { parseErrorKind } from './parse-error'
+import { deleteProjectLinksForMachine } from './project-links'
 
 const log = createMainLogger('db:machines')
 
@@ -25,9 +27,15 @@ interface DbRow {
   iap_instance: string | null
   iap_project: string | null
   iap_zone: string | null
+  always_on_override?: string | null
+  reported_always_on?: number | null
   sort_order: number
   created_at: number
   updated_at: number
+}
+
+function toOverride(value: string | null | undefined): AlwaysOnOverride | null {
+  return isAlwaysOnOverride(value) ? value : null
 }
 
 function toRow(r: DbRow): Machine {
@@ -43,6 +51,8 @@ function toRow(r: DbRow): Machine {
     iapInstance: r.iap_instance ?? null,
     iapProject: r.iap_project ?? null,
     iapZone: r.iap_zone ?? null,
+    alwaysOnOverride: toOverride(r.always_on_override),
+    reportedAlwaysOn: r.reported_always_on === 1 ? true : r.reported_always_on === 0 ? false : null,
     sortOrder: r.sort_order,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
@@ -61,9 +71,11 @@ export function createMachine(input: MachineInput, now: number): Machine {
   getDb()
     .prepare(
       `INSERT INTO machines (id, name, ssh_alias, ssh_host, ssh_user, ssh_port, remote_user,
-       transport_kind, iap_instance, iap_project, iap_zone, sort_order, created_at, updated_at)
+       transport_kind, iap_instance, iap_project, iap_zone, always_on_override, reported_always_on,
+       sort_order, created_at, updated_at)
        VALUES (@id, @name, @sshAlias, @sshHost, @sshUser, @sshPort, @remoteUser,
-       @transportKind, @iapInstance, @iapProject, @iapZone, @sortOrder, @createdAt, @updatedAt)`,
+       @transportKind, @iapInstance, @iapProject, @iapZone, @alwaysOnOverride, @reportedAlwaysOn,
+       @sortOrder, @createdAt, @updatedAt)`,
     )
     .run({
       id,
@@ -77,6 +89,8 @@ export function createMachine(input: MachineInput, now: number): Machine {
       iapInstance: input.iapInstance ?? null,
       iapProject: input.iapProject ?? null,
       iapZone: input.iapZone ?? null,
+      alwaysOnOverride: toOverride(input.alwaysOnOverride),
+      reportedAlwaysOn: input.reportedAlwaysOn === true ? 1 : input.reportedAlwaysOn === false ? 0 : null,
       sortOrder: nextOrder,
       createdAt: now,
       updatedAt: now,
@@ -98,12 +112,15 @@ export function updateMachine(id: string, patch: Partial<MachineInput>, now: num
   if (patch.iapInstance !== undefined) merged.iapInstance = patch.iapInstance
   if (patch.iapProject !== undefined) merged.iapProject = patch.iapProject
   if (patch.iapZone !== undefined) merged.iapZone = patch.iapZone
+  if (patch.alwaysOnOverride !== undefined) merged.alwaysOnOverride = toOverride(patch.alwaysOnOverride)
+  if (patch.reportedAlwaysOn !== undefined) merged.reportedAlwaysOn = patch.reportedAlwaysOn
   getDb()
     .prepare(
       `UPDATE machines SET name=@name, ssh_alias=@sshAlias, ssh_host=@sshHost,
        ssh_user=@sshUser, ssh_port=@sshPort, remote_user=@remoteUser,
        transport_kind=@transportKind, iap_instance=@iapInstance, iap_project=@iapProject,
-       iap_zone=@iapZone, updated_at=@updatedAt WHERE id=@id`,
+       iap_zone=@iapZone, always_on_override=@alwaysOnOverride, reported_always_on=@reportedAlwaysOn,
+       updated_at=@updatedAt WHERE id=@id`,
     )
     .run({
       id,
@@ -117,6 +134,8 @@ export function updateMachine(id: string, patch: Partial<MachineInput>, now: num
       iapInstance: merged.iapInstance,
       iapProject: merged.iapProject,
       iapZone: merged.iapZone,
+      alwaysOnOverride: merged.alwaysOnOverride ?? null,
+      reportedAlwaysOn: merged.reportedAlwaysOn === true ? 1 : merged.reportedAlwaysOn === false ? 0 : null,
       updatedAt: now,
     })
   return toRow(getDb().prepare('SELECT * FROM machines WHERE id = ?').get(id) as DbRow)
@@ -128,6 +147,7 @@ export function deleteMachine(id: string): void {
   // No FK on machine_snapshots - clean it up explicitly so a deleted machine
   // doesn't leave an orphaned snapshot row behind.
   db.prepare('DELETE FROM machine_snapshots WHERE machine_id = ?').run(id)
+  deleteProjectLinksForMachine(id)
 }
 
 export function reorderMachines(ids: string[], now: number): void {

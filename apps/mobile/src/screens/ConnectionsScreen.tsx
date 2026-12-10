@@ -25,10 +25,18 @@ import { confirmLeaveDemo } from '../components/DemoStrip'
 import { Ionicons } from '@expo/vector-icons'
 import { DEMO_CONNECTION_ID, DEMO_LABEL, DEMO_PROJECT } from '@shared/phone-demo/phone-demo'
 import { chatCacheReady } from '../stores/chat'
-import { useConnectionsStore, secretsReady, connectionRttMs, type ConnectionConfig } from '../stores/connections'
+import {
+  useConnectionsStore,
+  secretsReady,
+  connectionRttMs,
+  connectionAlwaysOn,
+  type ConnectionConfig,
+} from '../stores/connections'
+import { useProjectVisibilityStore } from '../stores/project-visibility'
 import { phoneConnectionHealth } from '../lib/connection-health'
 import { MachineRow } from '../components/MachineRow'
 import { HomeRecents } from '../components/HomeRecents'
+import { AnchoredProjectsSection } from '../components/AnchoredProjectsSection'
 import { CERTIFICATE_CHANGED_MESSAGE, canPinCertificates } from '../lib/pinned-websocket'
 import { coldMark } from '../lib/perf-marks'
 import { transportRefusal } from '../lib/transport-gate'
@@ -85,6 +93,7 @@ export default function ConnectionsScreen() {
   const status = useConnectionsStore((s) => s.status)
   const detail = useConnectionsStore((s) => s.detail)
   const downSince = useConnectionsStore((s) => s.downSince)
+  const projectAnchorSupported = useConnectionsStore((s) => s.projectAnchorSupported)
   // Re-reads each row's round trip and the reconnect grace period.
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -169,10 +178,41 @@ export default function ConnectionsScreen() {
   const showRowActions = useCallback(
     (config: ConnectionConfig) => {
       const store = useConnectionsStore.getState()
+      const visibility = useProjectVisibilityStore.getState()
+      const anchorOn = Boolean(store.projectAnchorSupported[config.id])
+      const isHiddenMachine = visibility.hiddenMachineIds.includes(config.id)
       const current = store.status[config.id] ?? 'disconnected'
       const isLive = current === 'connected' || current === 'connecting'
       Alert.alert(config.label, describeTarget(config), [
         { text: 'Edit', onPress: () => navigation.navigate('Pair', { editId: config.id }) },
+        ...(anchorOn
+          ? [
+              {
+                text: isHiddenMachine ? 'Show in projects' : 'Hide from projects',
+                onPress: () =>
+                  isHiddenMachine ? visibility.showMachine(config.id) : visibility.hideMachine(config.id),
+              },
+              {
+                text: 'Sleep status',
+                onPress: () =>
+                  Alert.alert(`${config.label} sleep status`, 'Override how this machine appears when unreachable.', [
+                    {
+                      text: 'Auto (reported)',
+                      onPress: () => store.updateConnection(config.id, { alwaysOnOverride: 'auto' }),
+                    },
+                    {
+                      text: 'Always on (server)',
+                      onPress: () => store.updateConnection(config.id, { alwaysOnOverride: 'always-on' }),
+                    },
+                    {
+                      text: 'May sleep (laptop)',
+                      onPress: () => store.updateConnection(config.id, { alwaysOnOverride: 'may-sleep' }),
+                    },
+                    { text: 'Cancel', style: 'cancel' as const },
+                  ]),
+              },
+            ]
+          : []),
         {
           text: isLive ? 'Disconnect' : 'Connect',
           onPress: () => (isLive ? store.disconnect(config.id) : store.connect(config.id)),
@@ -227,7 +267,15 @@ export default function ConnectionsScreen() {
 
   const liveCount = configs.filter((c) => (status[c.id] ?? 'disconnected') === 'connected').length
   const rows = configs.map((config) => ({ key: config.id, config, security: securityOf(config, detail[config.id]) }))
-  const attention = rows.filter((row) => needsAttention(row.security, status[row.key] ?? 'disconnected'))
+  const effectiveAlwaysOn = (config: ConnectionConfig): boolean =>
+    projectAnchorSupported[config.id] ? connectionAlwaysOn(config) : true
+  const attention = rows.filter((row) => {
+    const s = status[row.key] ?? 'disconnected'
+    const asleep = (s === 'disconnected' || s === 'error') && !effectiveAlwaysOn(row.config)
+    const securityIssue = row.security === 'refused' || row.security === 'certificate-changed'
+    if (asleep && !securityIssue) return false
+    return needsAttention(row.security, s)
+  })
   const items: ListItem[] = [
     {
       key: 'h-live',
@@ -245,18 +293,21 @@ export default function ConnectionsScreen() {
       keyExtractor={(item) => item.key}
       contentContainerStyle={styles.list}
       ListHeaderComponent={
-        <HomeRecents
-          onOpen={(row) =>
-            navigation.navigate('Thread', {
-              connectionId: row.connectionId,
-              threadId: row.id,
-              title: row.title,
-              projectPath: row.projectPath,
-              worktreePath: row.worktreePath ?? null,
-              worktreeBranch: row.worktreeBranch ?? undefined,
-            })
-          }
-        />
+        <View>
+          <HomeRecents
+            onOpen={(row) =>
+              navigation.navigate('Thread', {
+                connectionId: row.connectionId,
+                threadId: row.id,
+                title: row.title,
+                projectPath: row.projectPath,
+                worktreePath: row.worktreePath ?? null,
+                worktreeBranch: row.worktreeBranch ?? undefined,
+              })
+            }
+          />
+          <AnchoredProjectsSection onOpenChat={(params) => navigation.navigate('Thread', params)} />
+        </View>
       }
       ListFooterComponent={
         <View>
@@ -287,6 +338,7 @@ export default function ConnectionsScreen() {
               downSince: downSince[item.key] ?? null,
               now,
               machineName: item.config.label,
+              alwaysOn: effectiveAlwaysOn(item.config),
             })}
             onOpen={() => navigation.navigate('Projects', { connectionId: item.key, label: item.config.label })}
             onActions={() => showRowActions(item.config)}

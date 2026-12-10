@@ -22,6 +22,19 @@ class PairingFormPolicyTest {
     }
 
     @Test
+    fun aRemoteMachineQrLabelsTheMachineByItsNameUnlessOneIsTyped() {
+        val pin = "ab".repeat(32)
+        val address = "ws://100.101.102.103:8768?pair=c0de&name=Build%20box&fp=$pin"
+        val scanned = PairingFormPolicy.validate(PairingForm(address = address)) as PairingValidation.Valid
+        assertEquals("Build box", scanned.submission.label)
+        assertEquals("wss://100.101.102.103:8768?fp=$pin", scanned.submission.url)
+        assertEquals("c0de", scanned.submission.pairing)
+
+        val typed = PairingFormPolicy.validate(PairingForm(label = "Mine", address = address)) as PairingValidation.Valid
+        assertEquals("Mine", typed.submission.label)
+    }
+
+    @Test
     fun pairingCodeInTheAddressWinsOverLegacyAndTypedTokens() {
         val valid = PairingFormPolicy.validate(
             PairingForm(

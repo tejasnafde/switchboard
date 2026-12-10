@@ -1042,6 +1042,7 @@ class ThreadSessionCoordinator(
                 running = thread?.status == "running",
                 preferred = followUpDefault(),
                 flipped = composer.flipNextDelivery,
+                sessionCanSteer = thread?.canSteer,
             ),
             reviewPill = pill?.let { QueuedReviewPill(pillIds(clock.nowMs()), it.label, it.content) },
         )

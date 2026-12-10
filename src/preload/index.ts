@@ -15,6 +15,8 @@ import type {
   SnoozeResult,
 } from '@shared/chat-snooze'
 import { RoutingTable } from './routing-table'
+import { legacyRemoteProfile, type InvokeOn } from './remote-profile'
+import type { RemotePhoneConfig, RemotePhonePairing, RemotePhoneStatus } from '@shared/remote-phone'
 import {
   TerminalChannels,
   AppChannels,
@@ -37,7 +39,9 @@ import {
   AgentSecretChannels,
   BridgeChannels,
   StorageChannels,
+  ProjectLinkChannels,
 } from '@shared/ipc-channels'
+import type { MachineDescriptor, ProjectLinkRecord } from '@shared/project-anchor'
 import type { AgentSecretAnswer, AgentSecretView } from '@shared/agent-secret-request'
 import type { ClearableStorageId, RemovableStorageId, StorageActionResult, StorageUsage } from '@shared/storage-usage'
 import { DESKTOP_VIEWER_REF } from '@shared/push-policy'
@@ -93,7 +97,7 @@ import type {
   UserTurnSubmissionResult,
   UserTurnSubmissionV1,
 } from '@shared/provider-events'
-import type { DeviceSessionView, PairingCode } from '@shared/device-auth'
+import type { DeviceScope, DeviceSessionView, PairingCode } from '@shared/device-auth'
 import type { HostWriteResponse } from '@shared/agent-host-writes'
 import type { PartialClientConfig } from '@shared/google-oauth'
 import type { LiveSessionSummary } from '@shared/live-sessions'
@@ -174,6 +178,7 @@ const routingTable = new RoutingTable()
 const router = new TransportRouter(baseTransport, (channel, args) => routingTable.resolve(channel, args))
 const remoteTransports = new Map<string, WsTransport>()
 const transport: Transport = router
+const invokeOnMachine: InvokeOn = (machineId, channel, ...args) => router.invokeOn(machineId, channel, ...args)
 
 /**
  * A WsTransport's resume gap (server restart, an evicted replay cursor) is
@@ -229,6 +234,7 @@ const api = {
       ),
     removeProject: (projectPath: string): Promise<{ ok: true }> =>
       transport.invoke(AppChannels.REMOVE_PROJECT, projectPath),
+    getMachineDescriptor: (): Promise<MachineDescriptor | null> => transport.invoke(AppChannels.GET_MACHINE_DESCRIPTOR),
     renameProject: (projectPath: string, name: string): Promise<{ ok: true }> =>
       transport.invoke(AppChannels.RENAME_PROJECT, projectPath, name),
     /** External IPv4 addresses of this machine (mobile pairing host picker). */
@@ -250,6 +256,9 @@ const api = {
     /** Grant or remove a device's pull request writes (the pr-write scope). */
     mobileSetPrWrite: (id: string, allowed: boolean): Promise<boolean> =>
       transport.invoke(AppChannels.MOBILE_DEVICE_PR_WRITE, id, allowed),
+    /** Granted scopes on a backend (`'local'` or a remote machine id). */
+    deviceScopes: (machineId?: string): Promise<DeviceScope[]> =>
+      router.invokeOn(machineId ?? 'local', AppChannels.DEVICE_SCOPES),
     /** Whether an OAuth client is configured for minting, and from where. */
     googleClientStatus: (): Promise<GoogleClientStatus> => transport.invoke(AppChannels.GOOGLE_CLIENT_STATUS),
     googleSetClient: (config: PartialClientConfig): Promise<GoogleClientStatus> =>
@@ -289,6 +298,12 @@ const api = {
       sourcePath?: string
       bytes?: Uint8Array
     }): Promise<{ path: string; size: number; pages?: number }> => transport.invoke(AppChannels.SAVE_ATTACHMENT, input),
+    /** Upload a composer attachment (base64, capped at MAX_UPLOAD_ATTACHMENT_BYTES) to a specific machine. */
+    uploadAttachment: (
+      machineId: string,
+      input: { name: string; data: string },
+    ): Promise<{ path: string; size: number; pages?: number }> =>
+      router.invokeOn(machineId, AppChannels.UPLOAD_ATTACHMENT, input),
     // An object, not a bare path: a bare string is read as a routing key and could
     // send the call to a remote machine bound to that project path.
     folderEntryCount: (folder: string): Promise<number | null> =>
@@ -562,6 +577,19 @@ const api = {
     getStatuses: (): Promise<Record<string, { status: string; url: string | null; idePort?: number | null }>> =>
       transport.invoke(MachineChannels.GET_STATUSES),
     hubRemoteEnabled: (): Promise<boolean> => transport.invoke(MachineChannels.HUB_REMOTE_ENABLED),
+    /** Phones on a remote machine: its own listener, codes and devices, asked of that machine's backend. */
+    phones: {
+      status: (machineId: string): Promise<RemotePhoneStatus> =>
+        router.invokeOn(machineId, AppChannels.REMOTE_PHONE_STATUS),
+      configure: (machineId: string, config: RemotePhoneConfig): Promise<RemotePhoneStatus> =>
+        router.invokeOn(machineId, AppChannels.REMOTE_PHONE_CONFIGURE, config),
+      pair: (machineId: string, label: string, address?: string): Promise<RemotePhonePairing> =>
+        router.invokeOn(machineId, AppChannels.REMOTE_PHONE_PAIR, label, address),
+      devices: (machineId: string): Promise<DeviceSessionView[]> =>
+        router.invokeOn(machineId, AppChannels.MOBILE_DEVICES),
+      revoke: (machineId: string, id: string): Promise<boolean> =>
+        router.invokeOn(machineId, AppChannels.MOBILE_DEVICE_REVOKE, id),
+    },
     onStatus: (
       callback: (
         machineId: string,
@@ -579,6 +607,32 @@ const api = {
       ),
   },
 
+  // ─── Project anchor links ───────────────────────────────────────
+  projectLinks: {
+    list: (): Promise<ProjectLinkRecord[]> => transport.invoke(ProjectLinkChannels.LIST_LINKS),
+    linkFolder: (input: {
+      folders: Array<{ machineId: string; projectPath: string }>
+      anchorId?: string
+      writeAnchorFile?: boolean
+    }): Promise<{ ok: true; anchorId: string; links: ProjectLinkRecord[] }> =>
+      transport.invoke(ProjectLinkChannels.LINK_FOLDER, input),
+    unlinkFolder: (machineId: string, projectPath: string): Promise<{ ok: true; links: ProjectLinkRecord[] }> =>
+      transport.invoke(ProjectLinkChannels.UNLINK_FOLDER, machineId, projectPath),
+    setGroupingOverride: (
+      machineId: string,
+      projectPath: string,
+      override: 'separate' | null,
+    ): Promise<{ ok: true; links: ProjectLinkRecord[] }> =>
+      transport.invoke(ProjectLinkChannels.SET_GROUPING_OVERRIDE, machineId, projectPath, override),
+    dismissLinkSuggestion: (
+      folders: Array<{ machineId: string; projectPath: string }>,
+      folderName: string,
+    ): Promise<{ ok: true; links: ProjectLinkRecord[] }> =>
+      transport.invoke(ProjectLinkChannels.DISMISS_LINK_SUGGESTION, folders, folderName),
+    writeAnchorFile: (projectPath: string, anchorId?: string): Promise<{ ok: true; anchorId: string }> =>
+      transport.invoke(ProjectLinkChannels.WRITE_ANCHOR_FILE, projectPath, anchorId),
+  },
+
   // ─── Transport routing (per-session local/remote backend dispatch) ──
   // Renderer-local: these mutate the preload router/table directly, no IPC.
   routing: {
@@ -589,6 +643,9 @@ const api = {
     bindPath: (path: string, machineId: string): void => routingTable.bindPath(path, machineId),
     /** Last ping round trip to a remote's backend in ms, null before the first. */
     rttMs: (machineId: string): number | null => remoteTransports.get(machineId)?.rttMs() ?? null,
+    /** Machine descriptor announced by a connected remote backend in its `ready` frame. */
+    machineDescriptor: (machineId: string): MachineDescriptor | null =>
+      remoteTransports.get(machineId)?.machineDescriptor() ?? null,
     /** The active chat's machine, which wins a path several machines have. */
     setFocus: (machineId: string): void => routingTable.setFocus(machineId),
     /** Invoke a channel on a specific machine's backend, bypassing the resolver. */
@@ -808,19 +865,14 @@ const api = {
   // ProviderAdapter interface.
   provider: {
     startSession: async (opts: StartSessionOpts) => {
-      // Remote backends have no local provider-instance DB, so forward the
-      // selected profile's config-dir basename.
+      // An account the remote lists is resolved there; only a desktop profile
+      // it does not know (an older chat) is forwarded as a config-dir name.
       const target = routingTable.resolve(ProviderChannels.START_SESSION, [opts])
       if (target !== 'local' && (opts.provider === 'claude' || opts.provider === 'codex')) {
         try {
           const agentType = opts.provider === 'claude' ? 'claude-code' : 'codex'
-          const seg = await router.invokeOn<string | null>(
-            'local',
-            ProviderInstanceChannels.RESOLVE_OAUTH_DIR,
-            agentType,
-            opts.instanceId,
-          )
-          if (seg) opts = { ...opts, remoteConfigDir: seg }
+          const legacy = await legacyRemoteProfile(invokeOnMachine, target, agentType, opts.instanceId, log.warn)
+          if (legacy?.configDir) opts = { ...opts, remoteConfigDir: legacy.configDir }
         } catch (err) {
           log.warn('resolveOauthDir failed; remote falls back to ~/.claude', err)
         }
@@ -880,6 +932,8 @@ const api = {
     /** An instance's live catalog before any session; `threadId` routes it to that chat's machine. */
     listCatalog: async (req: {
       threadId?: string
+      /** The machine whose account this is, for a chat with no session yet. */
+      machineId?: string
       agentType: string
       instanceId?: string | null
       /** Skip the cached answer and wait for the agent itself (the picker's Refresh). */
@@ -887,17 +941,13 @@ const api = {
       /** Answer from what is already known; never start the agent. */
       cached?: boolean
     }): Promise<Array<{ id: string; label: string; tier: 'fast' | 'balanced' | 'max'; resolvedModel?: string }>> => {
-      // A remote knows no desktop profile ids: forward the profile's config
-      // dir, exactly as startSession does, so the probe lists that account.
+      // The remote probes its own account; a desktop profile it does not know
+      // goes as its config-dir name, exactly as startSession does.
       const target = routingTable.resolve(ProviderChannels.LIST_CATALOG, [req])
       if (target !== 'local' && (req.agentType === 'claude-code' || req.agentType === 'codex')) {
-        const seg = await router.invokeOn<string | null>(
-          'local',
-          ProviderInstanceChannels.RESOLVE_OAUTH_DIR,
-          req.agentType,
-          req.instanceId,
-        )
-        if (seg) return transport.invoke(ProviderChannels.LIST_CATALOG, { ...req, remoteConfigDir: seg })
+        const legacy = await legacyRemoteProfile(invokeOnMachine, target, req.agentType, req.instanceId, log.warn)
+        if (legacy?.configDir)
+          return transport.invoke(ProviderChannels.LIST_CATALOG, { ...req, remoteConfigDir: legacy.configDir })
       }
       return transport.invoke(ProviderChannels.LIST_CATALOG, req)
     },
@@ -1044,22 +1094,21 @@ const api = {
       const target = routingTable.resolve(ProviderChannels.SWITCH_INSTANCE, [threadId, request])
       if (target !== 'local') {
         try {
+          // An account the remote lists switches there as is; a desktop profile
+          // it does not know carries its name and config-dir name.
           const instances = await router.invokeOn<import('@shared/types').ProviderInstance[]>(
             'local',
             ProviderInstanceChannels.LIST,
           )
           const instance = instances.find((candidate) => candidate.id === request.targetInstanceId)
           if (instance && (instance.agentType === 'claude-code' || instance.agentType === 'codex')) {
-            const remoteConfigDir = await router.invokeOn<string | null>(
-              'local',
-              ProviderInstanceChannels.RESOLVE_OAUTH_DIR,
-              instance.agentType,
-              instance.id,
-            )
-            request = {
-              ...request,
-              targetInstanceName: instance.displayName,
-              ...(remoteConfigDir ? { targetRemoteConfigDir: remoteConfigDir } : {}),
+            const legacy = await legacyRemoteProfile(invokeOnMachine, target, instance.agentType, instance.id, log.warn)
+            if (legacy) {
+              request = {
+                ...request,
+                targetInstanceName: legacy.displayName ?? instance.displayName,
+                ...(legacy.configDir ? { targetRemoteConfigDir: legacy.configDir } : {}),
+              }
             }
           }
         } catch (err) {
@@ -1079,7 +1128,10 @@ const api = {
     ): Promise<import('@shared/execution-root-relocation').RelocateExecutionRootResult> =>
       transport.invoke(ProviderChannels.RELOCATE_EXECUTION_ROOT, request),
 
-    isAvailable: (provider: ProviderKind) => transport.invoke(ProviderChannels.IS_AVAILABLE, provider),
+    isAvailable: (provider: ProviderKind, machineId?: string) =>
+      machineId
+        ? router.invokeOn<boolean>(machineId, ProviderChannels.IS_AVAILABLE, provider)
+        : transport.invoke<boolean>(ProviderChannels.IS_AVAILABLE, provider),
 
     /**
      * Proactive remote-auth preflight. `threadId` is passed purely so the
@@ -1092,8 +1144,10 @@ const api = {
       threadId: string,
       agentType: 'claude-code' | 'codex',
       remoteConfigDir?: string,
+      /** The chat's account: one the remote lists is checked at its own home. */
+      instanceId?: string,
     ): Promise<{ loggedIn: boolean; loginCommand?: string; configDir?: string }> =>
-      transport.invoke(ProviderChannels.CHECK_REMOTE_AUTH, threadId, agentType, remoteConfigDir),
+      transport.invoke(ProviderChannels.CHECK_REMOTE_AUTH, threadId, agentType, remoteConfigDir, instanceId),
 
     // Stamp the emitting transport's machineId so two machines emitting the
     // same threadId don't merge into one chat downstream.

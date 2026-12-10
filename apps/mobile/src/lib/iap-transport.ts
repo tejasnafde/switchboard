@@ -25,6 +25,7 @@ import {
 } from '@shared/iap-tunnel'
 import { CLIENT_CAPABILITIES } from '@shared/client-capabilities'
 import { encodeFrame, decodeFrame, type WsFrame } from '@shared/ws-protocol'
+import type { MachineDescriptor } from '@shared/project-anchor'
 import type { Transport } from '@shared/transport'
 import { createLogger } from '@shared/logger'
 
@@ -86,6 +87,8 @@ export class IapTransport implements Transport {
   private readonly timeoutMs: number
   private readonly backendToken?: string
   private capabilities: ReadonlySet<string> | null = null
+  private lastMachineDescriptor: MachineDescriptor | null = null
+  onBackendReady: (() => void) | null = null
   private readonly resuming: boolean
   private lastSeq: number
   private epoch: string | null
@@ -250,6 +253,8 @@ export class IapTransport implements Transport {
       this.applyEvent(frame)
     } else if (frame.k === 'ready') {
       this.capabilities = new Set(frame.capabilities ?? [])
+      if (frame.machine) this.lastMachineDescriptor = frame.machine
+      this.onBackendReady?.()
       // An old host sends a second ready (after auth, then for hello).
       if (this.resumeHold !== null) this.settle(frame)
     }
@@ -294,6 +299,10 @@ export class IapTransport implements Transport {
 
   supportsCapability(capability: string): boolean | undefined {
     return this.capabilities?.has(capability)
+  }
+
+  machineDescriptor(): MachineDescriptor | null {
+    return this.lastMachineDescriptor
   }
 
   private rawSend(bytes: Uint8Array): void {

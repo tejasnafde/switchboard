@@ -316,6 +316,24 @@ describe('ConnectionManager', () => {
     expect(statuses.find((s) => s[1] === 'error')?.[3]).toBe('no node runtime found on the remote')
   })
 
+  it.each(['rolled-back', 'unsupported'] as const)(
+    'stops on a %s provision result with its reason, no tunnel and no automatic retry',
+    async (action) => {
+      const statuses: Array<[string, string, string | null, string | undefined]> = []
+      const onStatus = (id: string, status: string, url: string | null, reason?: string) =>
+        statuses.push([id, status, url, reason])
+      const spawnTunnel = vi.fn(() => fakeProc())
+      const reason = `server 1.2.0 failed to start (${action})`
+      const provision = vi.fn(async () => ({ action, reason }))
+      const mgr = new ConnectionManager(deps({ provision, onStatus, spawnTunnel }))
+      await mgr.connect(machine())
+      expect(statuses.find((s) => s[1] === 'error')?.[3]).toBe(reason)
+      expect(spawnTunnel).not.toHaveBeenCalled()
+      expect(provision).toHaveBeenCalledTimes(1)
+      expect(mgr.statusOf('m1')).toBe('error')
+    },
+  )
+
   it('surfaces the health failure reason (e.g. version mismatch) on the error transition', async () => {
     const statuses: Array<[string, string, string | null, string | undefined]> = []
     const onStatus = (id: string, status: string, url: string | null, reason?: string) =>

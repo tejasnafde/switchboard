@@ -10,7 +10,7 @@
  */
 
 export type ConnectionPhase = 'connected' | 'connecting' | 'offline' | 'error'
-export type HealthLevel = 'healthy' | 'slow' | 'reconnecting' | 'offline'
+export type HealthLevel = 'healthy' | 'slow' | 'reconnecting' | 'asleep' | 'offline'
 
 /** A round trip at or above this reads as a slow link. */
 export const SLOW_RTT_MS = 800
@@ -27,6 +27,8 @@ export interface ConnectionHealthInput {
   /** How long the machine has been away, null while connected or unknown. */
   downForMs: number | null
   machineName: string
+  /** False for laptops (battery hardware) or machines marked may-sleep. Defaults to true. */
+  alwaysOn?: boolean
 }
 
 export interface ConnectionHealth {
@@ -69,6 +71,14 @@ export function connectionHealth(input: ConnectionHealthInput): ConnectionHealth
       detail: `Trying ${name} again. Your draft is kept.`,
       band: input.downForMs !== null && input.downForMs >= RECONNECT_GRACE_MS,
       canRetry: false,
+    }
+  if (input.alwaysOn === false)
+    return {
+      level: 'asleep',
+      badge: 'Asleep',
+      detail: `${name} is asleep. Wake it to reply or start a chat.`,
+      band: true,
+      canRetry: true,
     }
   return {
     level: 'offline',
