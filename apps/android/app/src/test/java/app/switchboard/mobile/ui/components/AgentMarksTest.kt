@@ -24,7 +24,7 @@ class AgentMarksTest {
                 .toList()
         }
         assertEquals(
-            listOf("claude-code", "cline", "codex", "copilot", "gemini", "opencode", "vibe").sorted(),
+            listOf("antigravity", "claude-code", "cline", "codex", "copilot", "gemini", "opencode", "vibe").sorted(),
             names,
         )
         names.forEach { assertNotNull(it, AgentMarks.drawableFor(it)) }

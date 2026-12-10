@@ -22,6 +22,7 @@ object AgentMarks {
         "codex" -> R.drawable.agent_mark_codex
         "opencode" -> R.drawable.agent_mark_opencode
         "gemini" -> R.drawable.agent_mark_gemini
+        "antigravity" -> R.drawable.agent_mark_antigravity
         "vibe" -> R.drawable.agent_mark_vibe
         "cline" -> R.drawable.agent_mark_cline
         "copilot" -> R.drawable.agent_mark_copilot

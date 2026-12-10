@@ -17,3 +17,9 @@ it('draws nothing for an agent with no published mark', () => {
   const view = renderComponent(<AgentMark agent="acp-command" />)
   expect(view.allByLabel(/./)).toEqual([])
 })
+
+it('draws the Antigravity mark instead of its initials', () => {
+  const view = renderComponent(<AgentMark agent="antigravity" />)
+  expect(view.byLabel('Antigravity')).toBeTruthy()
+  expect(view.countHostType('RNSVGPath')).toBe(1)
+})

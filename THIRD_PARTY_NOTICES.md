@@ -53,6 +53,7 @@ licence grants no trademark right. Tell us and we remove a mark.
 |---|---|---|---|
 | Claude Code | Claude | Simple Icons `icons/claude.svg`, which cites https://claude.ai | CC0-1.0 |
 | Codex | OpenAI | Simple Icons `icons/openai.svg`, which cites https://openai.com/brand | CC0-1.0 |
+| Antigravity | Google Antigravity (Google's trademark) | `apps/marketing/public/harnesses/antigravity.svg` in https://github.com/pingdotgg/t3code, taken on 2026-12-10: the outline only, its colour fill dropped | MIT |
 | Gemini CLI | Google Gemini | Simple Icons `icons/googlegemini.svg`, which cites https://gemini.google.com | CC0-1.0 |
 | Mistral Vibe | Mistral AI | Simple Icons `icons/mistralai.svg`, which cites https://chat.mistral.ai | CC0-1.0 |
 | GitHub Copilot | GitHub Copilot | Simple Icons `icons/githubcopilot.svg`, which cites https://primer.style/foundations/icons/copilot-24 | CC0-1.0 |
@@ -65,3 +66,5 @@ A local ACP command has no published mark, so it draws its initials instead.
   icon paths released under CC0-1.0. Its brand-use notes still apply.
 - OpenCode: MIT, Copyright (c) 2025 opencode.
 - Cline: Apache License 2.0.
+- T3 Code: MIT. The Antigravity mark is not in Simple Icons, so its path
+  comes from T3 Code; Google's trademark terms still apply.
