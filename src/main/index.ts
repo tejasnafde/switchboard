@@ -140,6 +140,7 @@ import { createMainLogger } from './logger'
 import { warmShellEnv } from './shell-env'
 import { attachRendererCrashRecovery, CRASH_RELOAD_URL, isCrashPage } from './renderer-crash-recovery'
 import { applyProductName, PRODUCT_NAME, windowVisibilityRoles } from './app-identity'
+import { migrateOpencodeKeys } from './db/opencode-keys'
 import { placeSavedBounds, type SavedBounds } from './window-placement'
 import { ptyExitDrainMs } from './terminal/pty-manager'
 import { createDefaultWorktreeCreationRuntime, type WorktreeCreationRuntime } from './worktree-creation/runtime'
@@ -971,6 +972,11 @@ app.whenReady().then(() => {
     noteQuitSource('fatal-startup', 'database unavailable')
     app.quit()
     return
+  }
+  try {
+    migrateOpencodeKeys()
+  } catch (err) {
+    crashLog.warn('OpenCode key migration failed, plain-text rows left in place', err)
   }
   registerTourProtocol()
   // Anonymous usage counts (Settings > General > Privacy to turn off). The

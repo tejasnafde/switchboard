@@ -11,8 +11,8 @@
  * Electron `safeStorage` (Keychain on macOS). When safeStorage is not
  * available (Linux without keyring), we log a warning and write the
  * plaintext JSON into the same BLOB column - the schema still works
- * and the user is no worse off than the existing `opencode.env.*`
- * settings keys (which are plaintext today).
+ * and the user is no worse off than OpenCode's settings keys, which
+ * use the same fallback (see `db/opencode-keys.ts`).
  */
 
 import { getSafeStorage } from '../runtime'
@@ -230,6 +230,11 @@ function parseEnvOrNull(json: string): Record<string, string> | null {
 
 function parseEnv(json: string): Record<string, string> {
   return parseEnvOrNull(json) ?? {}
+}
+
+/** Whether `encryptEnv` would encrypt (keychain or SWITCHBOARD_SECRET) rather than fall back to plain text. */
+export function canEncryptEnv(): boolean {
+  return Boolean(getSafeStorage()?.isEncryptionAvailable() || process.env.SWITCHBOARD_SECRET)
 }
 
 export function encryptEnv(env: Record<string, string>): Buffer {
