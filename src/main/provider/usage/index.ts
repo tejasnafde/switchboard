@@ -127,7 +127,7 @@ async function probe(
     const launch = genericAcpLaunchConfig('antigravity')
     const bin = launch.findBinary(id)
     if (!bin) return flat(id, 'antigravity', 'error', launch.notFoundMessage)
-    return runExclusive(() => fetchAntigravityUsage(id, bin, launch.buildEnv(env)))
+    return runExclusive(() => fetchAntigravityUsage(id, bin, launch.buildEnv(env), opts))
   }
   if (isGenericAcpAgent(instance.agentType)) {
     return flat(

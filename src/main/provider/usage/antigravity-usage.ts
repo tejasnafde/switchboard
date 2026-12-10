@@ -64,10 +64,12 @@ export function parseAntigravityUsage(stdout: string): UsageWindow[] | null {
   }
   const groups = parsed?.command?.data?.groups
   if (parsed?.status !== 'SUCCESS' || !Array.isArray(groups)) return null
-  return groups.flatMap((group: { name?: unknown; buckets?: unknown }) => {
+  // Gemini first, then the other models; agy's own order can change.
+  const ordered = [...groups].sort((a, b) => Number(!isGeminiGroup(a)) - Number(!isGeminiGroup(b)))
+  return ordered.flatMap((group: { name?: unknown; buckets?: unknown }) => {
     if (!Array.isArray(group?.buckets)) return []
     const groupName = typeof group.name === 'string' ? group.name : 'Antigravity'
-    return group.buckets.map((bucket: UsageBucket, index: number) => {
+    const rows = group.buckets.map((bucket: UsageBucket, index: number) => {
       const minutes = typeof bucket.window === 'string' ? (WINDOW_MINUTES[bucket.window] ?? null) : null
       const reset = isoToMs(bucket.reset_time)
       const name = minutes ? windowLabelForMinutes(minutes) : typeof bucket.name === 'string' ? bucket.name : 'Usage'
@@ -81,7 +83,15 @@ export function parseAntigravityUsage(stdout: string): UsageWindow[] | null {
         windowMinutes: minutes,
       })
     })
+    // The 5-hour window before the weekly one; a window of unknown length last.
+    return rows.sort(
+      (a, b) => (a.windowMinutes ?? Number.MAX_SAFE_INTEGER) - (b.windowMinutes ?? Number.MAX_SAFE_INTEGER),
+    )
   })
+}
+
+function isGeminiGroup(group: { name?: unknown } | null | undefined): boolean {
+  return typeof group?.name === 'string' && /gemini/i.test(group.name)
 }
 
 /** What a failed `agy usage` run means for the user. */
@@ -129,9 +139,11 @@ export async function fetchAntigravityUsage(
   instanceId: string,
   bin: string,
   env: Record<string, string>,
+  opts: { force?: boolean } = {},
 ): Promise<ProviderUsage> {
-  // Only a reading is kept, so the read after an update or a sign-in runs at once.
-  const last = lastRead.get(instanceId)
+  // Only a reading is kept, so the read after an update or a sign-in runs at
+  // once. A refresh the user pressed (`force`) always reads.
+  const last = opts.force ? undefined : lastRead.get(instanceId)
   if (last && Date.now() - last.fetchedAtMs < MIN_INTERVAL_MS) return last
   const { stdout, stderr, code } = await runUsage(bin, env)
   const windows = code === 0 ? parseAntigravityUsage(stdout) : null

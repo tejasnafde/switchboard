@@ -184,6 +184,8 @@ interface ActiveSession extends VisibleHistoryState {
   currentModeId: string | null
   /** Set when the model picker is a session config option, not `models`. */
   modelConfigId: string | null
+  /** The account's probed catalog, for the effort levels of models not yet picked. */
+  knownModels: ModelOption[]
   /**
    * The config option that carries the model variant (OpenCode 2.x `effort`),
    * from the preflight or the first effort option the agent reports. While
@@ -620,6 +622,7 @@ export class AcpAdapter implements ProviderAdapter {
       advertisedModes: null,
       currentModeId: null,
       modelConfigId: null,
+      knownModels: opts.knownModels ?? [],
       effortConfigId: preflight?.effortConfigId ?? null,
       modelChangeSeq: 0,
       modelChange: Promise.resolve(),
@@ -1186,16 +1189,21 @@ export class AcpAdapter implements ProviderAdapter {
    * the cwd. Empty until a session has started; clients retry.
    */
   async listModels(threadId: string): Promise<ModelOption[]> {
-    const own = this.sessions.get(threadId)?.availableModels ?? []
+    const active = this.sessions.get(threadId)
+    const own = active?.availableModels ?? []
     const catalog =
       own.length > 0
         ? own
         : ([...this.sessions.values()].find((s) => s.availableModels.length > 0)?.availableModels ?? [])
-    return catalog.map((m) => ({
-      id: m.modelId,
-      label: this.config.modelLabel(m),
-      tier: inferModelTier(m.modelId),
-    }))
+    return catalog.map((m) => {
+      const effortLevels = active?.knownModels.find((k) => k.id === m.modelId)?.effortLevels
+      return {
+        id: m.modelId,
+        label: this.config.modelLabel(m),
+        tier: inferModelTier(m.modelId),
+        ...(effortLevels ? { effortLevels } : {}),
+      }
+    })
   }
 
   // ── Internals ────────────────────────────────────────────────

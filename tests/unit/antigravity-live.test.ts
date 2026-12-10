@@ -12,6 +12,7 @@ import { join } from 'node:path'
 import { afterAll, describe, expect, it } from 'vitest'
 import { AcpAdapter } from '../../src/main/provider/adapters/acp/acp-adapter'
 import { genericAcpLaunchConfig } from '../../src/main/provider/adapters/acp/agents'
+import { probeAcpCatalog } from '../../src/main/provider/adapters/acp/acp-catalog'
 import type { RuntimeEvent } from '../../src/shared/provider-events'
 
 const LIVE = process.env.SB_LIVE_AGY === '1'
@@ -22,6 +23,20 @@ afterAll(() => {
 })
 
 describe.skipIf(!LIVE)('Antigravity pickers, live', () => {
+  it('the catalog probe lists every model with its own effort levels', { timeout: 120_000 }, async () => {
+    const scratchHome = process.env.HOME
+    process.env.HOME = userInfo().homedir
+    try {
+      const models = await probeAcpCatalog(genericAcpLaunchConfig('antigravity'), { overlay: {}, timeoutMs: 90_000 })
+      expect(models.length).toBeGreaterThan(1)
+      // Every model was asked: each row says what it takes, none for a model without levels.
+      expect(models.every((m) => Array.isArray(m.effortLevels))).toBe(true)
+      expect(models.filter((m) => m.effortLevels!.length > 0).length).toBeGreaterThan(1)
+    } finally {
+      process.env.HOME = scratchHome
+    }
+  })
+
   it('applies model, effort and mode picks and answers a turn after each', { timeout: 240_000 }, async () => {
     // The test setup gives every test a scratch HOME; agy's sign-in lives in the real one.
     const scratchHome = process.env.HOME
