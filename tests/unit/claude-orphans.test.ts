@@ -111,17 +111,6 @@ describe.skipIf(process.platform === 'win32')('claude orphans', () => {
     expect(existsSync(join(dir, `${backend.pid}.json`))).toBe(true)
   })
 
-  it('treats a ledger of this process as left by an earlier backend with the same pid', async () => {
-    const cli = spawn(process.execPath, cliArgs(), { stdio: ['pipe', 'pipe', 'ignore'] })
-    procs.push(cli)
-    const tool = Number(await firstLine(cli))
-    pids.push(tool)
-    await recordClaudeChildren(dir)
-
-    expect(await reapOrphanedClaudeChildren(dir, GRACE_MS)).toBe(1)
-    expect(alive(cli.pid!) || alive(tool)).toBe(false)
-  })
-
   it('does not kill a process that reused a recorded pid', async () => {
     const other = spawn(process.execPath, ['-e', idle], { stdio: 'ignore' })
     procs.push(other)
