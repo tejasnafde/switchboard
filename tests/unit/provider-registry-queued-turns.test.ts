@@ -357,7 +357,7 @@ describe('ProviderRegistry queued messages', () => {
   })
 
   it('takes an ordinary send on an ACP agent whose only outstanding turns are messages held after Stop', async () => {
-    const t = await setup('antigravity')
+    const t = await setup('gemini')
     await t.submit('a')
     await t.submit('b', 'queue')
     // Stop: the queue is held and the cancelled prompt ends its turn.
@@ -370,11 +370,28 @@ describe('ProviderRegistry queued messages', () => {
     expect(t.outstanding()).toBe(2)
   })
 
-  it('still refuses an ordinary send on an ACP agent while its turn runs', async () => {
-    const t = await setup('antigravity')
+  it('still refuses an ordinary send on a non-steering ACP agent while its turn runs', async () => {
+    const t = await setup('gemini')
     await t.submit('a')
     await t.submit('b', 'queue')
     await expect(t.submit('c')).rejects.toThrow(/mid-turn/)
+    expect(t.outstanding()).toBe(2)
+  })
+
+  it('queues instead of steering on Antigravity when an approval card or question is open', async () => {
+    const t = await setup('antigravity')
+    await t.submit('a')
+    t.adapter.emit({
+      type: 'question.asked',
+      threadId: 't1',
+      requestId: 'q1',
+      questions: [
+        { id: 'q', header: 'Antigravity', question: 'Continue?', options: [{ label: 'Yes' }], multiSelect: false },
+      ],
+    })
+    // A mid-turn send without delivery: 'queue' falls back to queue while a question is open.
+    expect(await t.submit('b')).toMatchObject({ accepted: true })
+    expect(t.adapter.held).toEqual(['remote_b'])
     expect(t.outstanding()).toBe(2)
   })
 

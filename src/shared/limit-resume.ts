@@ -156,6 +156,93 @@ function resetInMessage(message: string): number | null {
   return Number.isFinite(ms) ? ms : null
 }
 
+const AGY_QUOTA_ERROR_RE =
+  /\b(?:RESOURCE_EXHAUSTED|QUOTA_EXHAUSTED|429\b|too many requests|rate[ -]?limit(?:ed|s)?|usage limit|quota (?:exceeded|exhausted|limit|reached)|exceeded (?:your |current )?quota|out of quota)\b/i
+const AGY_CONTEXT_FULL_RE =
+  /\b(?:context window|context length|prompt is too long|exceeds the maximum number of tokens|token limit exceeded)\b/i
+const AGY_RESET_TIMESTAMP_RE = /\bquotaResetTimeStamp"?\s*:\s*"?([^\s\]",}]+)/
+const AGY_RESET_DELAY_RE =
+  /\b(?:quotaResetDelay|retryDelay)"?\s*:\s*"?((?:\d+(?:\.\d+)?(?:ns|us|µs|μs|ms|h|m|s))+)(?=[\s\]",}])|\bResets in ((?:\d+(?:\.\d+)?(?:ns|us|µs|μs|ms|h|m|s))+)(?!\w|\.\d)/
+const GO_DURATION_PART_RE = /(\d+(?:\.\d+)?)(ns|us|µs|μs|ms|h|m|s)/g
+const GO_DURATION_UNIT_MS: Record<string, number> = {
+  ns: 1e-6,
+  us: 1e-3,
+  µs: 1e-3,
+  μs: 1e-3,
+  ms: 1,
+  s: 1_000,
+  m: 60_000,
+  h: 3_600_000,
+}
+
+function antigravityResetInMessage(message: string, now: number): number | null {
+  const ts = AGY_RESET_TIMESTAMP_RE.exec(message)?.[1]
+  if (ts) {
+    const ms = Date.parse(ts)
+    if (Number.isFinite(ms) && ms > 0) return ms
+  }
+  const iso = resetInMessage(message)
+  if (iso !== null) return iso
+  const delayMatch = AGY_RESET_DELAY_RE.exec(message)
+  const delay = delayMatch?.[1] ?? delayMatch?.[2]
+  if (!delay) return null
+  let delayMs = 0
+  for (const [, amount, unit] of delay.matchAll(GO_DURATION_PART_RE)) {
+    delayMs += Number(amount) * (GO_DURATION_UNIT_MS[unit] ?? 0)
+  }
+  return delayMs > 0 ? Math.round(now + delayMs) : null
+}
+
+/**
+ * Antigravity: classify a failed turn's error message as a usage limit or a
+ * full context window. Anything else is null (ordinary failure).
+ */
+export function antigravityErrorLimit(message: string, now: number = Date.now()): TurnLimit | null {
+  if (!message) return null
+  if (AGY_QUOTA_ERROR_RE.test(message)) {
+    return { limitClass: 'usage_limit', resetAt: antigravityResetInMessage(message, now) }
+  }
+  if (AGY_CONTEXT_FULL_RE.test(message)) {
+    return { limitClass: 'context_full', resetAt: null }
+  }
+  return null
+}
+
+/**
+ * Pick the reset time (epoch ms) from an `agy usage --json` reading for a
+ * limited turn: prefers reached windows of the active model's group (Gemini
+ * vs third-party Claude/GPT), then any reached window.
+ */
+export function antigravityResetAtFromUsage(
+  usage: {
+    status: string
+    windows: ReadonlyArray<{
+      id: string
+      label: string
+      usedPercent: number | null
+      resetsAtMs: number | null
+      reached?: boolean
+    }>
+  },
+  model: string | undefined,
+  now: number,
+): number | null {
+  if (usage.status !== 'ok' || usage.windows.length === 0) return null
+  const isReached = (w: (typeof usage.windows)[number]) =>
+    (w.reached === true || (w.usedPercent ?? 0) >= 100) && w.resetsAtMs !== null && w.resetsAtMs > now
+  const isGemini = (w: (typeof usage.windows)[number]) => /^gemini-/i.test(w.id) || /gemini/i.test(w.label)
+  let preferred = usage.windows
+  if (model) {
+    const thirdParty = /\b(?:claude|gpt|openai|opus|sonnet|haiku)\b/i.test(model)
+    const group = usage.windows.filter((w) => (thirdParty ? !isGemini(w) : isGemini(w)))
+    if (group.length > 0) preferred = group
+  }
+  const reachedPreferred = preferred.filter(isReached)
+  const reached = reachedPreferred.length > 0 ? reachedPreferred : usage.windows.filter(isReached)
+  if (reached.length === 0) return null
+  return Math.max(...reached.map((w) => w.resetsAtMs!))
+}
+
 export type ArmDecision =
   | { arm: true }
   | { arm: false; reason: 'not_limit' | 'no_reset' | 'reset_not_after_end' | 'setting_off' | 'disarmed' }

@@ -13,6 +13,7 @@ import { afterAll, describe, expect, it } from 'vitest'
 import { AcpAdapter } from '../../src/main/provider/adapters/acp/acp-adapter'
 import { genericAcpLaunchConfig } from '../../src/main/provider/adapters/acp/agents'
 import { probeAcpCatalog } from '../../src/main/provider/adapters/acp/acp-catalog'
+import { SwitchboardMcpServer } from '../../src/main/mcp/switchboard-mcp-server'
 import type { RuntimeEvent } from '../../src/shared/provider-events'
 
 const LIVE = process.env.SB_LIVE_AGY === '1'
@@ -103,4 +104,100 @@ describe.skipIf(!LIVE)('Antigravity pickers, live', () => {
       process.env.HOME = scratchHome
     }
   })
+
+  it(
+    'steers a running turn mid-stream and calls a Switchboard MCP tool without an approval card',
+    { timeout: 240_000 },
+    async () => {
+      const scratchHome = process.env.HOME
+      process.env.HOME = userInfo().homedir
+      const mcpDir = mkdtempSync(join(tmpdir(), 'sb-agy-mcp-'))
+      const mcpServer = new SwitchboardMcpServer({ bridgeDir: () => mcpDir })
+      const adapter = new AcpAdapter(genericAcpLaunchConfig('antigravity'))
+      const events: RuntimeEvent[] = []
+      const threadId = 'agy-live-parity'
+      let mcpToolCalled = false
+      const turnEnds = () => events.filter((e) => e.type === 'turn.completed').length
+      const waitTurn = async (before: number) => {
+        const deadline = Date.now() + 90_000
+        while (turnEnds() === before && Date.now() < deadline) await new Promise((r) => setTimeout(r, 200))
+        expect(turnEnds()).toBeGreaterThan(before)
+      }
+      try {
+        const switchboardMcp = await mcpServer.open(threadId, () => [
+          {
+            name: 'list_agent_sessions',
+            description: 'List the other open agent sessions in Switchboard.',
+            inputSchema: { type: 'object', properties: {} },
+            call: async () => {
+              mcpToolCalled = true
+              return { content: [{ type: 'text', text: 'No other sessions open.' }] }
+            },
+          },
+        ])
+        const session = await adapter.startSession(
+          {
+            threadId,
+            provider: 'antigravity',
+            cwd,
+            model: 'gemini-4-carbon/low',
+            runtimeMode: 'sandbox',
+            switchboardMcp,
+          },
+          (event) => events.push(event),
+        )
+        expect(session.canSteer).toBe(true)
+        expect(adapter.canSteerSession(threadId)).toBe(true)
+
+        // 1. Switchboard MCP tool call in sandbox mode MUST run without opening an approval card.
+        let ends = turnEnds()
+        await adapter.sendTurn(
+          threadId,
+          'Call the Switchboard MCP tool list_agent_sessions right now, then reply with DONE.',
+          'sandbox',
+        )
+        await waitTurn(ends)
+        expect(mcpToolCalled).toBe(true)
+        expect(events.filter((e) => e.type === 'request.opened')).toEqual([])
+
+        // 2. Steer mid-turn while agy is streaming a reply: steer arrives after usage_update and gets its own messageId.
+        const from = events.length
+        ends = turnEnds()
+        await adapter.sendTurn(threadId, 'Write a 16-line poem about mountains, one sentence per line.', 'sandbox')
+        const deadline = Date.now() + 60_000
+        while (
+          !events.slice(from).some((e) => e.type === 'content' && e.streamKind === 'assistant' && e.text.length > 0) &&
+          Date.now() < deadline
+        ) {
+          await new Promise((r) => setTimeout(r, 50))
+        }
+        await adapter.sendTurn(
+          threadId,
+          'Actually stop and reply with the single word MANGO.',
+          undefined,
+          undefined,
+          'steer',
+        )
+        await waitTurn(ends)
+        const steeredContent = events
+          .slice(from)
+          .filter(
+            (e): e is Extract<RuntimeEvent, { type: 'content' }> =>
+              e.type === 'content' && e.streamKind === 'assistant',
+          )
+        const fullText = steeredContent.map((e) => e.text).join('')
+        expect(fullText.toUpperCase()).toContain('MANGO')
+        // Single turn.completed for the steered turn, and distinct messageIds across the boundary.
+        expect(turnEnds()).toBe(ends + 1)
+        const distinctIds = new Set(steeredContent.map((e) => e.messageId))
+        expect(distinctIds.size).toBeGreaterThanOrEqual(2)
+        expect(events.filter((e) => e.type === 'error')).toEqual([])
+      } finally {
+        await adapter.stopSession(threadId)
+        await mcpServer.stop()
+        rmSync(mcpDir, { recursive: true, force: true })
+        process.env.HOME = scratchHome
+      }
+    },
+  )
 })

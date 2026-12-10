@@ -537,6 +537,7 @@ import { listOauthDirsForAgent } from '../../db/provider-instances'
 import { shapeQuestionAnswers } from './question-answers'
 import { TurnWatchdog, StderrTail, countToolBrackets } from '../turn-watchdog'
 import { SWITCHBOARD_MCP_SERVER_NAME, type SwitchboardMcpLaunch } from '../../mcp/switchboard-mcp-server'
+import { isSwitchboardClaudeTool } from '../../mcp/agent-registration'
 
 /**
  * Silence this long inside a turn is reported to the UI. Generous because
@@ -1199,7 +1200,7 @@ export class ClaudeAdapter implements ProviderAdapter {
       // its own approval card for every write (the peer send, and each pull
       // request write even in full access). Prompting here as well would ask
       // the user twice for one action.
-      if (active.switchboardMcp && toolName.startsWith(`mcp__${SWITCHBOARD_MCP_SERVER_NAME}__`)) {
+      if (active.switchboardMcp && isSwitchboardClaudeTool(toolName)) {
         return { behavior: 'allow', updatedInput: toolInput } as PermissionResult
       }
 

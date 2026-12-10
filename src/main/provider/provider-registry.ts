@@ -802,7 +802,19 @@ export class ProviderRegistry implements PeerToolHost {
    * adapter whose provider has not taken the first turn runs a steer as a
    * turn of its own).
    */
+  private sessionCanSteer(adapter: ProviderAdapter, threadId: string): boolean {
+    return adapter.canSteerSession ? adapter.canSteerSession(threadId) : canSteer(adapter.provider)
+  }
+
+  private hasOpenApprovalOrQuestion(threadId: string, adapter?: ProviderAdapter): boolean {
+    if (adapter?.hasPendingRequest?.(threadId)) return true
+    return this.getPendingRequests(threadId).some((e) => e.type === 'request.opened' || e.type === 'question.asked')
+  }
+
   private bridgeSteerBlocked(threadId: string): boolean {
+    const adapter = this.sessionAdapters.get(threadId)
+    if (adapter && !this.sessionCanSteer(adapter, threadId)) return true
+    if (adapter && speaksAcp(adapter.provider) && this.hasOpenApprovalOrQuestion(threadId, adapter)) return true
     return this.steerBlocked.has(threadId) || this.firstEventSpans.has(threadId) || this.firstContentSpans.has(threadId)
   }
 
@@ -2470,7 +2482,8 @@ export class ProviderRegistry implements PeerToolHost {
     if (!turn || !adapter) {
       return { ok: false, reason: 'not-found', message: 'This message is no longer queued.' }
     }
-    const unavailable = action === 'promote' ? promoteUnavailableReason(adapter.provider) : null
+    const unavailable =
+      action === 'promote' ? promoteUnavailableReason(adapter.provider, this.sessionCanSteer(adapter, live)) : null
     const run = action === 'promote' ? adapter.promoteQueuedTurn : adapter.cancelQueuedTurn
     if (unavailable || !run) {
       return { ok: false, reason: 'unsupported', message: unavailable ?? 'This provider cannot change its queue.' }
@@ -3166,8 +3179,12 @@ export class ProviderRegistry implements PeerToolHost {
         message: `"${input.targetLabel}" stopped or changed profiles before the message went out, so it was NOT delivered. Send it again once that session is running.`,
       }
     }
-    // A turn may have started during the checkpoint await; an ACP agent would drop the send.
-    if (!input.canQueue && speaksAcp(input.adapter.provider) && this.hasOutstandingTurn(input.targetThreadId)) {
+    // A turn may have started during the checkpoint await; an agent that cannot steer would drop the send.
+    if (
+      !input.canQueue &&
+      !this.sessionCanSteer(input.adapter, input.targetThreadId) &&
+      this.hasOutstandingTurn(input.targetThreadId)
+    ) {
       return {
         reason: 'target-busy',
         message: `"${input.targetLabel}" is mid-turn and cannot take a message yet. Try again when it finishes.`,
@@ -3399,11 +3416,14 @@ export class ProviderRegistry implements PeerToolHost {
       if (!adapter) {
         throw new Error(`"${targetLabel}" is not running. Open it, then send again.`)
       }
-      // An ACP agent is one prompt per turn and DROPS a mid-turn send, so
-      // delivering into a running turn would record a message the agent never
-      // saw. The other adapters queue or steer, so they are fine. A send that
+      // An ACP agent that cannot steer drops a mid-turn send, so delivering into
+      // a running turn would record a message the agent never saw. A send that
       // names a delivery queues there instead.
-      if (!input.delivery && speaksAcp(adapter.provider) && this.hasOutstandingTurn(targetThreadId)) {
+      if (
+        !input.delivery &&
+        !this.sessionCanSteer(adapter, targetThreadId) &&
+        this.hasOutstandingTurn(targetThreadId)
+      ) {
         throw new Error(`"${targetLabel}" is mid-turn and cannot take a message yet. Try again when it finishes.`)
       }
 
@@ -3559,8 +3579,12 @@ export class ProviderRegistry implements PeerToolHost {
         }
         notebookManager.beginTurn(targetThreadId)
         const midTurn = this.hasOutstandingTurn(targetThreadId)
+        const targetCanSteer = this.sessionCanSteer(adapter, targetThreadId)
+        const targetSteerBlocked =
+          this.steerBlocked.has(targetThreadId) ||
+          (speaksAcp(adapter.provider) && this.hasOpenApprovalOrQuestion(targetThreadId, adapter))
         const delivery = input.delivery
-          ? peerDelivery(adapter.provider, midTurn, input.delivery, this.steerBlocked.has(targetThreadId))
+          ? peerDelivery(adapter.provider, midTurn, input.delivery, targetSteerBlocked, targetCanSteer)
           : undefined
         const startsNewProviderTurn = startsOwnProviderTurn(adapter.provider, midTurn, delivery)
         if (startsNewProviderTurn) this.beginOutstandingTurn(targetThreadId)
@@ -5256,7 +5280,7 @@ export class ProviderRegistry implements PeerToolHost {
           } catch (error) {
             throw new TurnNotAcceptedError(errorMessage(error), { cause: error })
           }
-          if (speaksAcp(adapter.provider) && this.hasRunningTurn(threadId) && input.delivery !== 'queue') {
+          if (!this.sessionCanSteer(adapter, threadId) && this.hasRunningTurn(threadId) && input.delivery !== 'queue') {
             throw new TurnNotAcceptedError(
               `${agentLabel(toAgentProvider(adapter.provider))} is mid-turn and cannot take another message yet`,
             )
@@ -5281,12 +5305,20 @@ export class ProviderRegistry implements PeerToolHost {
         finalize: (turn) => this.withPendingHandoff(threadId, adapter, turn),
         dispatch: async (turn) => {
           // Checked again here, at the adapter boundary: compaction or a stop may have begun since the caller chose.
+          const sessionSteers = this.sessionCanSteer(adapter, threadId)
+          const acpCardOpen =
+            this.hasRunningTurn(threadId) &&
+            speaksAcp(adapter.provider) &&
+            sessionSteers &&
+            this.hasOpenApprovalOrQuestion(threadId, adapter)
           const delivery =
-            input.delivery === 'steer' && steerFallback && this.bridgeSteerBlocked(threadId) ? 'queue' : input.delivery
+            acpCardOpen || (input.delivery === 'steer' && steerFallback && this.bridgeSteerBlocked(threadId))
+              ? 'queue'
+              : input.delivery
           // Here, past every check that can still refuse the turn, so an agent
           // is never told of a message that then does not arrive. A message
           // queued on purpose where a steer was possible waits for the card.
-          if (declineApprovals && !(delivery === 'queue' && canSteer(adapter.provider)))
+          if (declineApprovals && !(delivery === 'queue' && sessionSteers))
             await this.declinePendingApprovals(adapter, threadId)
           // A queued message becomes a turn of its own once the running one
           // ends, so it counts; a Codex steer joins the running turn and does not.
@@ -5811,6 +5843,7 @@ export class ProviderRegistry implements PeerToolHost {
             provider: live?.provider ?? opts.provider,
             instanceId: live?.instanceId ?? null,
             instanceName: liveInstance?.displayName ?? null,
+            ...(adapter.canSteerSession ? { canSteer: this.sessionCanSteer(adapter, opts.threadId) } : {}),
           })
           return {
             ...live,
@@ -5989,6 +6022,7 @@ export class ProviderRegistry implements PeerToolHost {
               provider: opts.provider,
               instanceId: resolvedInstanceId ?? null,
               instanceName: resolvedInstanceName ?? null,
+              ...(adapter.canSteerSession ? { canSteer: this.sessionCanSteer(adapter, opts.threadId) } : {}),
             })
           }
           this.sessionAdapters.set(opts.threadId, adapter)
@@ -6372,7 +6406,7 @@ export class ProviderRegistry implements PeerToolHost {
           log.info(
             `sendTurn ${threadId} chars=${message.length} mode=${runtimeMode ?? 'sandbox'} images=${acceptedImages?.length ?? 0}`,
           )
-          if (speaksAcp(adapter.provider) && this.hasRunningTurn(threadId)) {
+          if (!this.sessionCanSteer(adapter, threadId) && this.hasRunningTurn(threadId)) {
             throw new TurnNotAcceptedError(
               `${agentLabel(toAgentProvider(adapter.provider))} is mid-turn and cannot take another message yet`,
             )

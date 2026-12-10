@@ -33,10 +33,11 @@ export function QueuedTurnBar({
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const entry = useAgentStore((st) => st.sessions.find((s) => s.id === sessionId)?.queuedTurns?.[messageId])
+  const sessionCanSteer = useAgentStore((st) => st.sessions.find((s) => s.id === sessionId)?.canSteer)
   const failed = entry?.failed
   const held = !failed && entry?.held === true
   const local = heldHere || entry?.local === true
-  const promoteBlocked = promoteUnavailableReason(provider)
+  const promoteBlocked = promoteUnavailableReason(provider, sessionCanSteer)
 
   const act = async (action: QueuedTurnAction) => {
     setBusy(true)

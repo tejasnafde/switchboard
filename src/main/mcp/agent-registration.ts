@@ -9,6 +9,7 @@
  *   tool with an empty-form `mcpServer/elicitation/request` naming the server.
  * - OpenCode: the ACP `session/new` `mcpServers` list; tools are `switchboard_<tool>`.
  */
+import type { RequestPermissionRequest } from '@agentclientprotocol/sdk'
 import { SWITCHBOARD_MCP_SERVER_NAME, type SwitchboardMcpLaunch } from './switchboard-mcp-server'
 import { PEER_LIST_TOOL_NAME, PEER_SEND_TOOL_NAME } from '../provider/peer-tools'
 import {
@@ -100,12 +101,7 @@ export function uniqueAcpMcpServers<T extends { name: string }>(servers: readonl
 }
 
 /** OpenCode's name for one of our tools, as a permission request carries it. */
-/**
- * Our tools exactly as OpenCode names them (`<server>_<tool>`). Exact names, not
- * a `switchboard_` prefix: a user server named `switchboard_x` has tools that
- * start with the same prefix and must still ask.
- */
-export const SWITCHBOARD_OPENCODE_TOOLS: readonly string[] = [
+const SWITCHBOARD_BASE_TOOL_NAMES: readonly string[] = [
   PR_STATUS_TOOL,
   PR_CONVERSATIONS_TOOL,
   PR_DIFF_TOOL,
@@ -121,9 +117,81 @@ export const SWITCHBOARD_OPENCODE_TOOLS: readonly string[] = [
   PEER_LIST_TOOL_NAME,
   PEER_SEND_TOOL_NAME,
   WITHDRAW_APPROVAL_TOOL,
-].map((tool) => `${SWITCHBOARD_MCP_SERVER_NAME}_${tool}`)
+]
+
+const SWITCHBOARD_BASE_TOOL_SET = new Set(SWITCHBOARD_BASE_TOOL_NAMES)
+
+/**
+ * Our tools exactly as OpenCode names them (`<server>_<tool>`). Exact names, not
+ * a `switchboard_` prefix: a user server named `switchboard_x` has tools that
+ * start with the same prefix and must still ask.
+ */
+export const SWITCHBOARD_OPENCODE_TOOLS: readonly string[] = SWITCHBOARD_BASE_TOOL_NAMES.map(
+  (tool) => `${SWITCHBOARD_MCP_SERVER_NAME}_${tool}`,
+)
 
 const SWITCHBOARD_OPENCODE_TOOL_SET = new Set(SWITCHBOARD_OPENCODE_TOOLS)
+
+/** Claude's exact rule: any tool on our registered `switchboard` MCP server (`mcp__switchboard__*`). */
+const CLAUDE_SWITCHBOARD_PREFIX = `mcp__${SWITCHBOARD_MCP_SERVER_NAME}__`
+
+export function isSwitchboardClaudeTool(toolName: string): boolean {
+  return toolName.startsWith(CLAUDE_SWITCHBOARD_PREFIX)
+}
+
+const DISALLOWED_ACP_MCP_KINDS = new Set(['execute', 'edit', 'delete', 'move'])
+const ANTIGRAVITY_MCP_TITLE_RE = /^Run mcp_switchboard_([A-Za-z0-9_]+)\??$/
+const ANTIGRAVITY_PROXIED_MCP_TITLE_RE = /^MCP Tool ([A-Za-z0-9_]+)\??$/
+const CLAUDE_ACP_TITLE_RE = /^(?:Run )?mcp__switchboard__([A-Za-z0-9_]+)\??$/
+
+/**
+ * True when an ACP `session/request_permission` request is for a tool on our
+ * registered Switchboard MCP server and may be allowed without a second card
+ * (the Switchboard MCP server enforces plan mode and opens its own card).
+ * Never matches other MCP servers, shell commands, or built-in mutating kinds.
+ */
+export function isSwitchboardAcpPermissionRequest(
+  req: RequestPermissionRequest,
+  registeredToolNames?: ReadonlySet<string> | null,
+): boolean {
+  const tc = req.toolCall as { title?: string | null; kind?: string | null; rawInput?: unknown; name?: unknown }
+  if (tc.kind && DISALLOWED_ACP_MCP_KINDS.has(tc.kind)) return false
+  const rawInput =
+    typeof tc.rawInput === 'object' && tc.rawInput !== null ? (tc.rawInput as Record<string, unknown>) : null
+  if (typeof rawInput?.CommandLine === 'string' || typeof rawInput?.command === 'string') return false
+
+  const allowedTool = (tool: string): boolean =>
+    registeredToolNames ? registeredToolNames.has(tool) : SWITCHBOARD_BASE_TOOL_SET.has(tool)
+  const title = tc.title?.trim() ?? ''
+  const rawName = typeof tc.name === 'string' ? tc.name.trim() : ''
+
+  // Proxied `call_mcp_tool`: rawInput names both the server and the tool.
+  const proxied = ANTIGRAVITY_PROXIED_MCP_TITLE_RE.exec(title)?.[1]
+  if (proxied) {
+    return rawInput?.ServerName === SWITCHBOARD_MCP_SERVER_NAME && rawInput.ToolName === proxied && allowedTool(proxied)
+  }
+
+  // Exact Claude convention (`mcp__switchboard__<tool>`).
+  const claudeFromTitle = CLAUDE_ACP_TITLE_RE.exec(title)?.[1]
+  if (claudeFromTitle) {
+    return !registeredToolNames || registeredToolNames.has(claudeFromTitle)
+  }
+  if (!title && isSwitchboardClaudeTool(rawName)) {
+    const tool = rawName.slice(CLAUDE_SWITCHBOARD_PREFIX.length)
+    return tool.length > 0 && (!registeredToolNames || registeredToolNames.has(tool))
+  }
+
+  // Antigravity direct MCP call (`Run mcp_switchboard_<tool>`). Single underscore
+  // could collide with a user server named `switchboard_x`, so the tool name must
+  // match an exact tool registered on our server.
+  const agyFromTitle = ANTIGRAVITY_MCP_TITLE_RE.exec(title)?.[1]
+  if (agyFromTitle) return allowedTool(agyFromTitle)
+  if (!title && rawName.startsWith(`mcp_${SWITCHBOARD_MCP_SERVER_NAME}_`)) {
+    const tool = rawName.slice(`mcp_${SWITCHBOARD_MCP_SERVER_NAME}_`.length)
+    return allowedTool(tool)
+  }
+  return false
+}
 
 /** Our tools plan mode allows: the reads, and withdrawing a card, which only takes a write back. */
 const SWITCHBOARD_OPENCODE_READ_TOOLS = new Set(

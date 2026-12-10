@@ -38,7 +38,7 @@ import { PeerLinkBanner } from './PeerLinkBanner'
 import { CompactionOfferBanner } from './CompactionOfferBanner'
 import { shouldOfferCompaction } from '@shared/compaction-offer'
 import { isDraftSessionId } from '@shared/new-chat-draft'
-import { runningPlaceholder } from '@shared/turn-delivery'
+import { canSteer, runningPlaceholder } from '@shared/turn-delivery'
 import { AGENT_APPROVAL_ID_PREFIX } from '@shared/agent-approval-cards'
 import { materializeDraft, takeFirstSend } from '../../services/draft-chat'
 import { ContextWindowMeter } from './ContextWindowMeter'
@@ -82,7 +82,6 @@ import { useLayoutStore } from '../../stores/layout-store'
 import { useFollowUpDefault } from '../../services/effective-settings'
 import { focusComposer } from '../../services/composer-registry'
 import { providerKindFor } from '@shared/types'
-import { speaksAcp } from '@shared/acp-agents'
 import { confirm } from '../ui/confirm'
 import { Toolbar, ToolbarItem, ToolbarOverflow, useContainerTier } from '../ui/toolbar'
 import { overflowedItems, toolbarTier } from '../ui/toolbar-steps'
@@ -905,10 +904,11 @@ export function ChatPanel({
       // Mid-turn admission happens only after image validation. OpenCode
       // cannot accept another prompt while busy, so keep this draft editable
       // instead of treating an in-memory queue as backend acceptance.
-      const liveStatus = useAgentStore.getState().sessions.find((s) => s.id === sessionId)?.status
+      const liveSession = useAgentStore.getState().sessions.find((s) => s.id === sessionId)
+      const liveStatus = liveSession?.status
       const busy = liveStatus === 'running' || liveStatus === 'thinking'
       // A queued send is held by the backend until the turn ends, so it may pass.
-      if (busy && speaksAcp(agentType) && delivery !== 'queue') {
+      if (busy && !canSteer(agentType, liveSession?.canSteer) && delivery !== 'queue') {
         return {
           accepted: false,
           error: `${agentLabel(agentType)} is still working. Your text and attachments are preserved; send again when it finishes.`,
@@ -1341,7 +1341,7 @@ export function ChatPanel({
                 : !hasSession
                   ? (emptyPlaceholder ?? 'Click "+ New Chat" or select a session to start...')
                   : status === 'running' || status === 'thinking'
-                    ? runningPlaceholder(activeSession?.type, followUpDefault)
+                    ? runningPlaceholder(activeSession?.type, followUpDefault, activeSession?.canSteer)
                     : 'Message the agent...'
         }
         agentType={agentType}

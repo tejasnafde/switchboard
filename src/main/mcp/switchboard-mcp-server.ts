@@ -38,6 +38,8 @@ export interface SwitchboardMcpLaunch {
   env: Record<string, string>
   /** This chat's agent guide, the same text the server sends as its MCP `instructions`. */
   instructions: string
+  /** Exact names of the tools registered on this session's Switchboard MCP server. */
+  toolNames?: readonly string[]
 }
 
 export interface SwitchboardMcpServerOptions {
@@ -93,6 +95,7 @@ export class SwitchboardMcpServer {
       args: [script],
       env: { ELECTRON_RUN_AS_NODE: '1', [MCP_PORT_ENV]: String(port), [MCP_TOKEN_FILE_ENV]: tokenFile },
       instructions: guide,
+      toolNames: tools().map((tool) => tool.name),
     }
   }
 

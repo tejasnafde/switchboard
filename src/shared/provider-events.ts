@@ -867,6 +867,8 @@ export interface RuntimeSessionProviderEvent {
    * ignores it, where it would render an unknown event type as a raw notice.
    */
   runtimeMode?: RuntimeMode
+  /** Whether the live session supports steering a running turn (e.g. agy 1.5+ yes, older agy no). */
+  canSteer?: boolean
 }
 
 export interface ProviderInstanceSwitchRequest {

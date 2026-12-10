@@ -47,6 +47,7 @@ data class ThreadState(
     val provider: String? = null,
     val instanceId: String? = null,
     val instanceName: String? = null,
+    val canSteer: Boolean? = null,
     val sessionId: String? = null,
     val usedTokens: Long? = null,
     val maxTokens: Long? = null,
@@ -424,6 +425,7 @@ object ThreadStoreReducer {
                 instanceId = event.instanceId,
                 instanceName = event.instanceName,
                 runtimeMode = event.runtimeMode ?: withJournal.runtimeMode,
+                canSteer = event.canSteer ?: withJournal.canSteer,
             )
             is ThreadEventPayload.ContextWindow -> withJournal.copy(
                 usedTokens = event.usedTokens,

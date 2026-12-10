@@ -18,10 +18,13 @@
  * `session/new` advertises; models from `models` or a model config option.
  */
 import { execFile } from 'child_process'
+import { RequestError, type InitializeResponse } from '@agentclientprotocol/sdk'
 import type { GenericAcpAgent } from '@shared/acp-agents'
 import { ACP_COMMAND_AGENT, GENERIC_ACP_AGENT_INSTALL, GENERIC_ACP_AGENT_LABELS } from '@shared/acp-agents'
 import { acpCommandConfig, type AcpCommandConfig } from '@shared/acp-command'
+import { antigravityErrorLimit, antigravityResetAtFromUsage, type TurnLimit } from '@shared/limit-resume'
 import { expandTilde, getProviderInstanceFull } from '../../../db/provider-instances'
+import { fetchAntigravityUsage } from '../../usage/antigravity-usage'
 import type { AcpLaunchConfig } from './launch-config'
 import { buildAgentEnv, findAgentBinary, resolveAgentCommand } from './agent-env'
 import { crossLaunch } from '../../platform-exec'
@@ -80,6 +83,56 @@ async function assertSupportedAgy(binPath: string, env: Record<string, string>):
   agyVersionPassed.add(binPath)
 }
 
+/**
+ * `agy acp` 1.5.0+ steers a running turn with another `session/prompt`: it
+ * ends the running prompt with `end_turn` and carries on under the new one,
+ * leaving running tools and subagents intact. Older builds queue instead.
+ */
+export function antigravitySteersWithPrompt(init: InitializeResponse): boolean {
+  const version = init.agentInfo?.version?.trim() ?? ''
+  const match = /^(?:v|agy_acp_server_)?(\d+)\.(\d+)(?:\.(\d+))?/.exec(version)
+  if (!match) return false
+  const major = Number(match[1])
+  const minor = Number(match[2])
+  return major > 1 || (major === 1 && minor >= 5)
+}
+
+function errorTextForLimit(error: unknown, message: string): string {
+  if (error instanceof RequestError && error.data !== undefined) {
+    try {
+      const extra = typeof error.data === 'string' ? error.data : JSON.stringify(error.data)
+      return `${message}\n${extra}`
+    } catch {
+      return message
+    }
+  }
+  return message
+}
+
+async function classifyAntigravityPromptError(input: {
+  error: unknown
+  message: string
+  instanceId?: string
+  model?: string
+  binPath: string
+  env: Record<string, string>
+}): Promise<TurnLimit | null> {
+  const now = Date.now()
+  const classified = antigravityErrorLimit(errorTextForLimit(input.error, input.message), now)
+  if (!classified || classified.limitClass !== 'usage_limit') return classified
+  let resetAt = classified.resetAt
+  try {
+    const usage = await fetchAntigravityUsage(input.instanceId ?? 'antigravity-default', input.binPath, input.env, {
+      force: true,
+    })
+    const fromUsage = antigravityResetAtFromUsage(usage, input.model, Date.now())
+    if (fromUsage !== null) resetAt = fromUsage
+  } catch (err) {
+    log.warn(`could not read agy usage for limit reset time: ${err instanceof Error ? err.message : String(err)}`)
+  }
+  return { limitClass: 'usage_limit', resetAt }
+}
+
 const SPECS: Record<Exclude<GenericAcpAgent, typeof ACP_COMMAND_AGENT>, GenericAgentSpec> = {
   gemini: {
     binary: 'gemini',
@@ -109,6 +162,8 @@ const SPECS: Record<Exclude<GenericAcpAgent, typeof ACP_COMMAND_AGENT>, GenericA
         await assertSupportedAgy(binPath, env)
         return { effortConfigId: 'thought_level' }
       },
+      steersWithPrompt: antigravitySteersWithPrompt,
+      classifyPromptError: classifyAntigravityPromptError,
     },
   },
   vibe: {

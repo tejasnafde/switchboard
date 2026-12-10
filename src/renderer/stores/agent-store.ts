@@ -266,6 +266,8 @@ interface AgentSession {
   tokenUsage?: { usedTokens: number; maxTokens: number | null }
   /** Present only on an unsent new chat (see shared/new-chat-draft). */
   draft?: DraftChatOptions
+  /** Reported by `session.provider`: whether the live session supports steering (e.g. agy 1.5+ yes, older agy no). */
+  canSteer?: boolean
 }
 
 interface AgentStore {
@@ -375,6 +377,7 @@ interface AgentStore {
    * restart for the new credentials to take effect.
    */
   setInstanceId: (sessionId: string, instanceId: string | undefined) => void
+  setCanSteer: (sessionId: string, canSteer: boolean | undefined) => void
   setDraftOptions: (sessionId: string, patch: Partial<DraftChatOptions>) => void
   /**
    * Switch the worktree pointer mid-session. Called when the branch
@@ -823,6 +826,7 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
               resolvedModel: undefined,
               instanceId: undefined,
               resumeSessionId: undefined,
+              canSteer: undefined,
             }
           : s,
       ),
@@ -844,6 +848,11 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
         // history on every instance switch.
         s.id === sessionId ? { ...s, instanceId } : s,
       ),
+    })),
+
+  setCanSteer: (sessionId, canSteer) =>
+    set((state) => ({
+      sessions: state.sessions.map((s) => (s.id === sessionId ? { ...s, canSteer } : s)),
     })),
 
   setWorktree: (sessionId, worktreePath, worktreeBranch) =>

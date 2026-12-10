@@ -61,7 +61,11 @@ export interface HeldTurnActions {
   hint: string
 }
 
-export function heldTurnActions(provider: string | undefined, turn?: QueuedTurnSummary): HeldTurnActions {
+export function heldTurnActions(
+  provider: string | undefined,
+  turn?: QueuedTurnSummary,
+  sessionCanSteer?: boolean,
+): HeldTurnActions {
   if (turn?.failed) return { label: 'Not sent', canPromote: false, canResume: false, hint: turn.failed }
   if (turn?.held)
     return {
@@ -70,6 +74,6 @@ export function heldTurnActions(provider: string | undefined, turn?: QueuedTurnS
       canResume: true,
       hint: 'Held after a stop or a failed turn. Resume sends the queue.',
     }
-  const blocked = promoteUnavailableReason(provider)
+  const blocked = promoteUnavailableReason(provider, sessionCanSteer)
   return { label: 'Queued', canPromote: blocked === null, canResume: false, hint: blocked ?? 'Runs after this turn' }
 }

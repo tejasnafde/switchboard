@@ -16,13 +16,19 @@ import { agentLabel, toAgentProvider } from './types'
 export type TurnDelivery = 'steer' | 'queue'
 
 /** Accepts either spelling of Claude (`claude` / `claude-code`). */
-export function canSteer(provider: string | undefined | null): boolean {
-  return !speaksAcp(provider)
+export function canSteer(provider: string | undefined | null, sessionCanSteer?: boolean): boolean {
+  if (typeof sessionCanSteer === 'boolean') return sessionCanSteer
+  return !speaksAcp(provider) || provider === 'antigravity'
 }
 
 /** Should a message sent now wait for the running turn to end? */
-export function waitsForIdle(provider: string | undefined | null, busy: boolean, delivery: TurnDelivery): boolean {
-  return busy && (delivery === 'queue' || !canSteer(provider))
+export function waitsForIdle(
+  provider: string | undefined | null,
+  busy: boolean,
+  delivery: TurnDelivery,
+  sessionCanSteer?: boolean,
+): boolean {
+  return busy && (delivery === 'queue' || !canSteer(provider, sessionCanSteer))
 }
 
 /**
@@ -37,9 +43,10 @@ export function peerDelivery(
   midTurn: boolean,
   requested: TurnDelivery,
   steerBlocked: boolean,
+  sessionCanSteer?: boolean,
 ): TurnDelivery | undefined {
   if (!midTurn) return undefined
-  return requested === 'steer' && canSteer(provider) && !steerBlocked ? 'steer' : 'queue'
+  return requested === 'steer' && canSteer(provider, sessionCanSteer) && !steerBlocked ? 'steer' : 'queue'
 }
 
 /** Settings key for what a plain Enter does while the agent works. */
@@ -73,9 +80,14 @@ export interface SendAction {
  * turn runs it does the user's default follow-up and names the other one's
  * key, except on a provider that cannot steer, where it always queues.
  */
-export function sendAction(provider: string | undefined | null, running: boolean, preferred: TurnDelivery): SendAction {
+export function sendAction(
+  provider: string | undefined | null,
+  running: boolean,
+  preferred: TurnDelivery,
+  sessionCanSteer?: boolean,
+): SendAction {
   if (!running) return { label: 'Send', tooltip: 'Send (Enter) · Newline (Shift+Enter)' }
-  if (!canSteer(provider)) {
+  if (!canSteer(provider, sessionCanSteer)) {
     return {
       label: 'Queue',
       tooltip: `Queue (Enter): ${cannotSteerName(provider)} cannot take a message mid-turn, so it runs after this turn`,
@@ -89,8 +101,12 @@ export function sendAction(provider: string | undefined | null, running: boolean
 }
 
 /** The composer placeholder while a turn runs; it follows the default too. */
-export function runningPlaceholder(provider: string | undefined | null, preferred: TurnDelivery): string {
-  if (!canSteer(provider)) return 'Queue a follow-up'
+export function runningPlaceholder(
+  provider: string | undefined | null,
+  preferred: TurnDelivery,
+  sessionCanSteer?: boolean,
+): string {
+  if (!canSteer(provider, sessionCanSteer)) return 'Queue a follow-up'
   return preferred === 'queue' ? 'Queue a follow-up, or ⌥Enter to steer' : 'Steer the agent, or ⌥Enter to queue'
 }
 
@@ -160,8 +176,11 @@ export type QueuedTurnActionResult =
   | { ok: false; reason: 'not-found' | 'unsupported' | 'failed'; message: string }
 
 /** Why a queued message cannot be sent now, or null when it can. */
-export function promoteUnavailableReason(provider: string | undefined | null): string | null {
-  return canSteer(provider)
+export function promoteUnavailableReason(
+  provider: string | undefined | null,
+  sessionCanSteer?: boolean,
+): string | null {
+  return canSteer(provider, sessionCanSteer)
     ? null
     : `${cannotSteerName(provider)} cannot take a message mid-turn, so this waits for the turn to end.`
 }
