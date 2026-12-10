@@ -32,8 +32,10 @@ import {
   type RecentSession,
 } from '../lib/home-recents'
 import { snoozedEvent, snoozeRequestFor, wokenEvent, type SnoozeChoice } from '../lib/snooze-sheet'
+import { PROJECT_ANCHOR_CAPABILITY } from '@shared/project-anchor'
 import { statusMark } from './chat'
 import { getClient } from './connections'
+import { useProjectLinksStore } from './project-links'
 import { useSavedProjectsStore } from './saved-projects'
 
 const log = createLogger('store:recents')
@@ -155,6 +157,9 @@ export const useRecentsStore = create<RecentsState>()(
                 },
                 (err: unknown) => log.warn('could not read the snooze presets', err),
               )
+            : undefined,
+          client.supportsCapability(PROJECT_ANCHOR_CAPABILITY)
+            ? useProjectLinksStore.getState().refresh(connectionId)
             : undefined,
         ])
       },

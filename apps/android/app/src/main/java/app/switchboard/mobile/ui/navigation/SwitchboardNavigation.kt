@@ -48,6 +48,7 @@ import app.switchboard.mobile.data.remote.BrowseCoordinator
 import app.switchboard.mobile.data.remote.ChatSettleStore
 import app.switchboard.mobile.data.remote.ChatTitleStore
 import app.switchboard.mobile.data.remote.ChatSnoozeStore
+import app.switchboard.mobile.data.remote.ProjectLinksSync
 import app.switchboard.mobile.data.remote.HtmlLiveImages
 import app.switchboard.mobile.data.remote.NewSessionClock
 import app.switchboard.mobile.data.remote.NewSessionCoordinator
@@ -81,8 +82,8 @@ import app.switchboard.mobile.domain.remote.ForkDirtySource
 import app.switchboard.mobile.domain.remote.AnchorMachineStatus
 import app.switchboard.mobile.domain.remote.Project
 import app.switchboard.mobile.domain.remote.ProjectAnchor
-import app.switchboard.mobile.domain.remote.ProjectLinkKind
-import app.switchboard.mobile.domain.remote.ProjectLinkRecord
+import app.switchboard.mobile.domain.remote.ProjectAnchorStorage
+import app.switchboard.mobile.domain.remote.ProjectAnchorStore
 import app.switchboard.mobile.domain.remote.ProjectVisibilityFilter
 import app.switchboard.mobile.domain.remote.RemoteOutcome
 import app.switchboard.mobile.domain.remote.TriageIssue
@@ -461,8 +462,13 @@ private fun SwitchboardNavigationHost(
                         is ConnectionIntent.Disconnect -> runtime?.disconnect(intent.connectionId)
                             ?: onConnectionIntent(intent)
 
-                        is ConnectionIntent.Remove -> runtime?.remove(intent.connectionId)
-                            ?: onConnectionIntent(intent)
+                        is ConnectionIntent.Remove -> {
+                            val store = projectAnchorStore(shareContext)
+                            store.saveVisibility(
+                                ProjectAnchorStore.forgetMachineVisibility(store.loadVisibility(), intent.connectionId),
+                            )
+                            runtime?.remove(intent.connectionId) ?: onConnectionIntent(intent)
+                        }
 
                         ConnectionIntent.Retry -> onConnectionIntent(intent)
                     }
@@ -810,6 +816,7 @@ private fun HomeRouteHost(
     val snapshotStore = remember(runtime, snapshot) {
         runtime?.browseSnapshotStore(snapshot)
     }
+    val projectLinksSync = remember { ProjectLinksSync() }
     val machineSnapshots = connectionItems.map { connection ->
         val lease = runtime?.lease(connection.id)
         key(connection.id, lease?.scope) {
@@ -909,6 +916,11 @@ private fun HomeRouteHost(
                 }
                 .toMap()
             val projectAnchorCapable = lease != null && ProjectAnchor.CAPABILITY in lease.capabilities
+            if (lease != null && projectAnchorCapable) {
+                LaunchedEffect(projectLinksSync, connection.id, lease.scope) {
+                    projectLinksSync.refresh(connection.id, lease.client)
+                }
+            }
             HomeMachineSnapshot(
                 connectionId = connection.id,
                 connectionLabel = connection.label,
@@ -931,24 +943,13 @@ private fun HomeRouteHost(
         }
     }
     val homeContext = LocalContext.current
-    val anchorPrefs = remember(homeContext) {
-        homeContext.getSharedPreferences(PROJECT_ANCHOR_PREFS, Context.MODE_PRIVATE)
-    }
-    var projectLinks by remember { mutableStateOf<List<ProjectLinkRecord>>(emptyList()) }
-    var projectVisibility by remember(anchorPrefs) {
-        mutableStateOf(
-            ProjectVisibilityFilter(
-                hiddenMachineIds = anchorPrefs.getStringSet(KEY_HIDDEN_MACHINES, emptySet()).orEmpty().toSet(),
-                hiddenAnchorKeys = anchorPrefs.getStringSet(KEY_HIDDEN_PROJECTS, emptySet()).orEmpty().toSet(),
-            ),
-        )
-    }
+    val anchorStore = remember(homeContext) { projectAnchorStore(homeContext) }
+    val linksByConnection by projectLinksSync.linksByConnection.collectAsState()
+    val projectLinks = remember(linksByConnection) { linksByConnection.values.flatten() }
+    var projectVisibility by remember(anchorStore) { mutableStateOf(anchorStore.loadVisibility()) }
     fun updateVisibility(next: ProjectVisibilityFilter) {
         projectVisibility = next
-        anchorPrefs.edit()
-            .putStringSet(KEY_HIDDEN_MACHINES, next.hiddenMachineIds)
-            .putStringSet(KEY_HIDDEN_PROJECTS, next.hiddenAnchorKeys)
-            .apply()
+        anchorStore.saveVisibility(next)
     }
     val anchoredProjects = remember(machineSnapshots, projectLinks, projectVisibility) {
         HomePresenter.anchoredProjects(machineSnapshots, projectLinks, projectVisibility)
@@ -1063,7 +1064,11 @@ private fun HomeRouteHost(
         onRetryMachines = onRetry,
         onRescan = onRescan,
         onUseIap = onUseIap,
-        onRemoveMachine = onRemoveMachine,
+        onRemoveMachine = { connectionId ->
+            projectLinksSync.forgetMachine(connectionId)
+            updateVisibility(ProjectAnchorStore.forgetMachineVisibility(projectVisibility, connectionId))
+            onRemoveMachine(connectionId)
+        },
         snoozeSheet = snoozeSheet,
         onSnooze = if (machineSnapshots.any { it.snooze || it.settle }) ::openSnooze else null,
         onPickSnooze = ::pickSnooze,
@@ -1075,53 +1080,19 @@ private fun HomeRouteHost(
         onUndoSettle = ::undoSettle,
         anchoredProjects = anchoredProjects,
         onLinkSuggestion = { suggestion ->
-            val anchorId = "link-${System.currentTimeMillis()}"
-            val now = System.currentTimeMillis()
-            val keys = suggestion.members.mapTo(HashSet()) { it.machineId to it.projectPath }
-            projectLinks = projectLinks.filterNot { (it.machineId to it.projectPath) in keys } +
-                suggestion.members.map { m ->
-                    ProjectLinkRecord(m.machineId, m.projectPath, anchorId, ProjectLinkKind.MANUAL, now)
-                }
+            projectLinksSync.linkSuggestion(suggestion) { id -> runtime?.lease(id)?.client }
         },
         onDismissSuggestion = { suggestion ->
-            val now = System.currentTimeMillis()
-            val keys = suggestion.members.mapTo(HashSet()) { it.machineId to it.projectPath }
-            projectLinks = projectLinks.filterNot { (it.machineId to it.projectPath) in keys } +
-                suggestion.members.map { m ->
-                    ProjectLinkRecord(
-                        m.machineId,
-                        m.projectPath,
-                        suggestion.folderName.lowercase(),
-                        ProjectLinkKind.DISMISSED,
-                        now,
-                    )
-                }
+            projectLinksSync.dismissSuggestion(suggestion) { id -> runtime?.lease(id)?.client }
         },
         onKeepSeparate = { member ->
-            val now = System.currentTimeMillis()
-            projectLinks = projectLinks.filterNot {
-                it.machineId == member.machineId && it.projectPath == member.projectPath
-            } + ProjectLinkRecord(member.machineId, member.projectPath, "", ProjectLinkKind.SEPARATE, now)
+            projectLinksSync.keepSeparate(member) { id -> runtime?.lease(id)?.client }
         },
         onUnlinkMember = { member ->
-            val target = projectLinks.firstOrNull {
-                it.machineId == member.machineId && it.projectPath == member.projectPath
-            }
-            var next = projectLinks.filterNot {
-                it.machineId == member.machineId && it.projectPath == member.projectPath
-            }
-            if (target?.linkKind == ProjectLinkKind.MANUAL && target.anchorId.isNotEmpty()) {
-                val remaining = next.count { it.linkKind == ProjectLinkKind.MANUAL && it.anchorId == target.anchorId }
-                if (remaining <= 1) {
-                    next = next.filterNot { it.linkKind == ProjectLinkKind.MANUAL && it.anchorId == target.anchorId }
-                }
-            }
-            projectLinks = next
+            projectLinksSync.unlinkMember(member) { id -> runtime?.lease(id)?.client }
         },
         onRestoreGrouping = { member ->
-            projectLinks = projectLinks.filterNot {
-                it.machineId == member.machineId && it.projectPath == member.projectPath
-            }
+            projectLinksSync.restoreGrouping(member) { id -> runtime?.lease(id)?.client }
         },
         hiddenMachineIds = projectVisibility.hiddenMachineIds,
         onHideProject = { anchorKey ->
@@ -1143,8 +1114,20 @@ private fun HomeRouteHost(
 }
 
 private const val PROJECT_ANCHOR_PREFS = "sb_project_anchor"
-private const val KEY_HIDDEN_MACHINES = "hidden_machines"
-private const val KEY_HIDDEN_PROJECTS = "hidden_projects"
+
+private fun projectAnchorStore(context: Context): ProjectAnchorStore {
+    val prefs = context.getSharedPreferences(PROJECT_ANCHOR_PREFS, Context.MODE_PRIVATE)
+    return ProjectAnchorStore(
+        storage = object : ProjectAnchorStorage {
+            override fun getString(key: String): String? = prefs.getString(key, null)
+
+            override fun putString(key: String, value: String) {
+                prefs.edit().putString(key, value).apply()
+            }
+        },
+        ignoredMachineIds = setOf(PhoneDemoNavigationRuntime.CONNECTION_ID),
+    )
+}
 
 private const val SNOOZE_NOTICE_MS = 5_000L
 private const val SNOOZE_NOT_CONNECTED = "The machine is not connected"

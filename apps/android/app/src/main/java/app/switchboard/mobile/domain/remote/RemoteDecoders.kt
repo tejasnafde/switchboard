@@ -53,6 +53,30 @@ object RemoteDecoders {
     fun workspaces(value: JsonValue?): List<Workspace> =
         value.array().values.map { workspace(it.obj()) }
 
+    fun projectLinks(value: JsonValue?): List<ProjectLinkRecord> =
+        value.array().values.mapNotNull { entry ->
+            val obj = entry as? JsonObject ?: return@mapNotNull null
+            val machineId = obj.string("machineId") ?: return@mapNotNull null
+            val projectPath = obj.string("projectPath") ?: return@mapNotNull null
+            val anchorId = obj.string("anchorId") ?: ""
+            val kind = obj.string("linkKind")?.let { raw ->
+                runCatching { ProjectLinkKind.valueOf(raw.uppercase()) }.getOrNull()
+            } ?: return@mapNotNull null
+            val updatedAt = obj.long("updatedAt") ?: 0L
+            ProjectLinkRecord(
+                machineId = machineId,
+                projectPath = projectPath,
+                anchorId = anchorId,
+                linkKind = kind,
+                updatedAt = updatedAt,
+            )
+        }
+
+    fun projectLinkMutationLinks(value: JsonValue?): List<ProjectLinkRecord> {
+        val obj = value.obj()
+        return projectLinks(obj.values["links"] ?: JsonArray(emptyList()))
+    }
+
     fun providerInstances(value: JsonValue?): List<ProviderInstance> =
         value.array().values.map {
             val raw = it.obj()

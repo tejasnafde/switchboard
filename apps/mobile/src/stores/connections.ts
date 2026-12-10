@@ -322,6 +322,7 @@ export const useConnectionsStore = create<ConnectionsState>()(
             }
             const supported = transport.supportsCapability(PROJECT_ANCHOR_CAPABILITY) === true
             set((s) => ({ projectAnchorSupported: { ...s.projectAnchorSupported, [id]: supported } }))
+            if (supported) void useProjectLinksStore.getState().refresh(id)
           }
           transport.onStateChange = (state) => get().setStatus(id, state === 'connected' ? 'connected' : 'disconnected')
           client = new SwitchboardClient(transport)
@@ -382,6 +383,7 @@ export const useConnectionsStore = create<ConnectionsState>()(
             }
             const supported = transport.supportsCapability(PROJECT_ANCHOR_CAPABILITY) === true
             set((s) => ({ projectAnchorSupported: { ...s.projectAnchorSupported, [id]: supported } }))
+            if (supported) void useProjectLinksStore.getState().refresh(id)
           }
           // Status rides the transport's own lifecycle - open/reconnect/terminal
           // all reflect live, so a dropped tunnel can't leave a stale green dot.

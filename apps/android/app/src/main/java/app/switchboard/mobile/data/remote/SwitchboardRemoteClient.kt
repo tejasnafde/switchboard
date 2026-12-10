@@ -19,6 +19,7 @@ import app.switchboard.mobile.domain.remote.MessageSearchResult
 import app.switchboard.mobile.domain.remote.MarkReadResult
 import app.switchboard.mobile.domain.remote.ModelOption
 import app.switchboard.mobile.domain.remote.Project
+import app.switchboard.mobile.domain.remote.ProjectLinkRecord
 import app.switchboard.mobile.domain.remote.ProviderSkill
 import app.switchboard.mobile.domain.remote.ProviderInstance
 import app.switchboard.mobile.domain.remote.ProviderInstanceSwitchRequest
@@ -180,6 +181,12 @@ object BackendChannels {
     const val SnoozePresetsChanged = "app:snooze-presets-changed"
     /** Gated behind `attachment_upload_v1` (src/shared/attachments.ts). */
     const val UploadAttachment = "app:upload-attachment"
+    /** Project anchor links (`project_anchor_v1`, `ProjectLinkChannels` in src/shared/ipc-channels.ts). */
+    const val ListProjectLinks = "projects:list-links"
+    const val LinkProjectFolder = "projects:link-folder"
+    const val UnlinkProjectFolder = "projects:unlink-folder"
+    const val SetProjectGroupingOverride = "projects:set-grouping-override"
+    const val DismissProjectLinkSuggestion = "projects:dismiss-link-suggestion"
 }
 
 /** A file the backend saved for a phone: its path there and, for a PDF, its page count. */
@@ -188,7 +195,7 @@ data class UploadedAttachment(val path: String, val pages: Int?)
 class SwitchboardRemoteClient(
     val connectionId: String,
     private val rpc: RemoteRpc,
-) : MessageSearchRemote, GitContextRemote, HtmlLiveRemote, ChatDetailsRemote {
+) : MessageSearchRemote, GitContextRemote, HtmlLiveRemote, ChatDetailsRemote, ProjectLinksRemote {
     fun listIapTargets(callback: (RemoteResponse<List<IapDiscoveredTarget>>) -> Unit) =
         call(BackendChannels.ListIapTargets, decoder = RemoteDecoders::iapTargets, callback = callback)
 
@@ -1078,6 +1085,70 @@ class SwitchboardRemoteClient(
 
     override fun htmlLiveOpenOnDesktop(request: JsonObject, callback: (RemoteResponse<String>) -> Unit) =
         call(BackendChannels.HtmlLiveOpenOnDesktop, array(request), HtmlLivePages::decodeOpened, callback)
+
+    override fun listProjectLinks(callback: (RemoteResponse<List<ProjectLinkRecord>>) -> Unit): RequestSubmission =
+        call(BackendChannels.ListProjectLinks, decoder = RemoteDecoders::projectLinks, callback = callback)
+
+    override fun linkProjectFolders(
+        folders: List<Pair<String, String>>,
+        anchorId: String?,
+        callback: (RemoteResponse<List<ProjectLinkRecord>>) -> Unit,
+    ): RequestSubmission {
+        val folderArray = JsonArray(
+            folders.map { (machineId, projectPath) ->
+                obj("machineId" to JsonString(machineId), "projectPath" to JsonString(projectPath))
+            },
+        )
+        val payload = linkedMapOf<String, JsonValue>("folders" to folderArray)
+        if (!anchorId.isNullOrBlank()) payload["anchorId"] = JsonString(anchorId)
+        return call(
+            BackendChannels.LinkProjectFolder,
+            array(JsonObject(payload)),
+            RemoteDecoders::projectLinkMutationLinks,
+            callback,
+        )
+    }
+
+    override fun unlinkProjectFolder(
+        machineId: String,
+        projectPath: String,
+        callback: (RemoteResponse<List<ProjectLinkRecord>>) -> Unit,
+    ): RequestSubmission = call(
+        BackendChannels.UnlinkProjectFolder,
+        array(JsonString(machineId), JsonString(projectPath)),
+        RemoteDecoders::projectLinkMutationLinks,
+        callback,
+    )
+
+    override fun setProjectGroupingOverride(
+        machineId: String,
+        projectPath: String,
+        override: String?,
+        callback: (RemoteResponse<List<ProjectLinkRecord>>) -> Unit,
+    ): RequestSubmission = call(
+        BackendChannels.SetProjectGroupingOverride,
+        array(JsonString(machineId), JsonString(projectPath), override.jsonStringOrNull()),
+        RemoteDecoders::projectLinkMutationLinks,
+        callback,
+    )
+
+    override fun dismissProjectLinkSuggestion(
+        folders: List<Pair<String, String>>,
+        folderName: String,
+        callback: (RemoteResponse<List<ProjectLinkRecord>>) -> Unit,
+    ): RequestSubmission {
+        val folderArray = JsonArray(
+            folders.map { (machineId, projectPath) ->
+                obj("machineId" to JsonString(machineId), "projectPath" to JsonString(projectPath))
+            },
+        )
+        return call(
+            BackendChannels.DismissProjectLinkSuggestion,
+            array(folderArray, JsonString(folderName)),
+            RemoteDecoders::projectLinkMutationLinks,
+            callback,
+        )
+    }
 
     private fun <T> call(
         channel: String,

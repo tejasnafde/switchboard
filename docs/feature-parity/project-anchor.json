@@ -32,6 +32,7 @@
       "status": "implemented",
       "evidence": [
         "apps/mobile/src/lib/project-anchor.ts",
+        "apps/mobile/src/lib/api.ts",
         "apps/mobile/src/lib/connection-health.ts",
         "apps/mobile/src/lib/iap-transport.ts",
         "apps/mobile/src/stores/project-links.ts",
@@ -47,6 +48,9 @@
       "status": "implemented",
       "evidence": [
         "apps/android/app/src/main/java/app/switchboard/mobile/domain/remote/ProjectAnchor.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/remote/ProjectAnchorStore.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/data/remote/ProjectLinksSync.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/data/remote/SwitchboardRemoteClient.kt",
         "apps/android/app/src/main/java/app/switchboard/mobile/domain/remote/RemoteModels.kt",
         "apps/android/app/src/main/java/app/switchboard/mobile/domain/remote/RemoteDecoders.kt",
         "apps/android/app/src/main/java/app/switchboard/mobile/domain/connection/ConnectionHealth.kt",
@@ -103,7 +107,7 @@
       "tests/unit/project-anchor.test.ts: git remote identity parsing with credential stripping, .switchboard-project UUID validation, battery hardware parsers, alwaysOn override precedence, Labs flag gating, all 9 shared grouping fixture cases, and all 4 shared per-client visibility fixture cases.",
       "tests/unit/project-links-db.test.ts: SQLite migration from pre-existing schema preserving projects, conversations, and resolveRootThreadId rotation fallback; project_links CRUD; machines always_on_override and reported_always_on persistence; .switchboard-project disk read/write.",
       "tests/unit/connection-health.test.ts, apps/mobile jest connection-health.test.ts + MachineRow.test.tsx, and Android ConnectionHealthFixturesTest: shared Asleep and Offline vectors.",
-      "apps/mobile jest src/lib/__tests__/project-anchor.test.ts and Android ProjectAnchorFixturesTest: both run tests/fixtures/project-anchor-cases.json and tests/fixtures/project-visibility-cases.json against the shared grouping and per-client visibility rules."
+      "apps/mobile jest src/lib/__tests__/project-anchor.test.ts and src/stores/__tests__/project-anchor-persistence.test.ts, plus Android ProjectAnchorFixturesTest and ProjectAnchorStoreTest: shared grouping and visibility fixtures, backend project_links read/write sync across owning machines, and client-only visibility restart persistence."
     ],
     "hardware": [],
     "notExercised": [

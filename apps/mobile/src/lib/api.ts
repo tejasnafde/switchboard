@@ -17,6 +17,7 @@ import {
   GitChannels,
   HtmlLiveChannels,
   MachineChannels,
+  ProjectLinkChannels,
   ProviderChannels,
   ProviderInstanceChannels,
   PullRequestChannels,
@@ -71,6 +72,7 @@ import type { PrWriteDone } from '@shared/pull-request-writes'
 import type { ConversationSettledEvent } from '@shared/chat-settle'
 import { parseConversationTitledEvent, type ConversationTitledEvent } from '@shared/chat-titles'
 import type { ForkConversationOutcome, ForkConversationRequest, ForkLineageMetadata } from '@shared/conversation-fork'
+import type { ProjectLinkRecord } from '@shared/project-anchor'
 import type {
   GetWorktreeCreationRequest,
   WorktreeCreationActionRequest,
@@ -721,6 +723,37 @@ export class SwitchboardClient {
    */
   setConversationProviderInstanceId(conversationId: string, instanceId: string): Promise<{ ok: boolean }> {
     return this.transport.invoke(AppChannels.SET_CONVERSATION_PROVIDER_INSTANCE_ID, conversationId, instanceId)
+  }
+
+  // ── project anchor links (`project_anchor_v1`) ──
+  listProjectLinks(): Promise<ProjectLinkRecord[]> {
+    return this.transport.invoke(ProjectLinkChannels.LIST_LINKS)
+  }
+
+  linkProjectFolders(input: {
+    folders: Array<{ machineId: string; projectPath: string }>
+    anchorId?: string
+  }): Promise<{ ok: true; anchorId: string; links: ProjectLinkRecord[] }> {
+    return this.transport.invoke(ProjectLinkChannels.LINK_FOLDER, input)
+  }
+
+  unlinkProjectFolder(machineId: string, projectPath: string): Promise<{ ok: true; links: ProjectLinkRecord[] }> {
+    return this.transport.invoke(ProjectLinkChannels.UNLINK_FOLDER, machineId, projectPath)
+  }
+
+  setProjectGroupingOverride(
+    machineId: string,
+    projectPath: string,
+    override: 'separate' | null,
+  ): Promise<{ ok: true; links: ProjectLinkRecord[] }> {
+    return this.transport.invoke(ProjectLinkChannels.SET_GROUPING_OVERRIDE, machineId, projectPath, override)
+  }
+
+  dismissProjectLinkSuggestion(
+    folders: Array<{ machineId: string; projectPath: string }>,
+    folderName: string,
+  ): Promise<{ ok: true; links: ProjectLinkRecord[] }> {
+    return this.transport.invoke(ProjectLinkChannels.DISMISS_LINK_SUGGESTION, folders, folderName)
   }
 
   onEvent(handler: (event: RuntimeEvent) => void): () => void {
