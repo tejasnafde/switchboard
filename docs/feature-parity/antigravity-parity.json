@@ -1,0 +1,81 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "antigravity-parity",
+  "summary": "Bring Antigravity (agy 1.5+) to parity with Claude Code and Codex: mid-turn prompt steering gated on initialize agentInfo.version (held until usage_update, queued when an approval or question is open, Send now enabled on desktop and phones when sessionCanSteer is true), usage-limit classification with reset times from agy usage --json for limit auto-resume on chats and hub children, and Switchboard MCP tool auto-allow on Antigravity matching structured server+tool fields against exact registered tool names.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/stores/agent-store.ts",
+        "src/renderer/components/chat/provider-event-reducer.ts",
+        "src/renderer/components/chat/ChatPanel.tsx",
+        "src/renderer/components/chat/ChatInput.tsx",
+        "src/renderer/components/chat/QueuedFollowUps.tsx",
+        "src/renderer/components/chat/QueuedTurnBar.tsx"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/stores/chat.ts",
+        "apps/mobile/src/lib/held-turns.ts",
+        "apps/mobile/src/screens/ThreadScreen.tsx",
+        "apps/mobile/src/stores/outbox.ts",
+        "apps/mobile/src/screens/__tests__/held-turn-bar.test.tsx"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/thread/TurnDelivery.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/thread/ThreadModels.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/thread/ThreadEventDecoder.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/data/thread/ThreadStoreReducer.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadSessionPresentation.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/data/thread/ThreadSessionCoordinator.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/domain/thread/TurnDeliveryPolicyTest.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/turn-delivery.ts",
+        "src/shared/limit-resume.ts",
+        "src/shared/provider-events.ts",
+        "src/main/provider/types.ts",
+        "src/main/provider/queued-turn-ledger.ts",
+        "src/main/provider/provider-registry.ts",
+        "src/main/provider/adapters/acp/launch-config.ts",
+        "src/main/provider/adapters/acp/agents.ts",
+        "src/main/provider/adapters/acp/acp-adapter.ts",
+        "src/main/mcp/switchboard-mcp-server.ts",
+        "src/main/mcp/agent-registration.ts",
+        "tests/unit/antigravity-parity.test.ts",
+        "tests/unit/antigravity-live.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No database schema or migration changes. Limit auto-resume reuses the existing limit_resumes table, and canSteer is an optional runtime field on session.provider that older clients ignore."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "Ships in the normal v0.12.0 release across desktop and phones; no package identity, signing, update channel, or new feature flag changes. Limit auto-resume remains behind the existing limit_auto_resume flag."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/antigravity-parity.test.ts: agy 1.5+ version-gated steering, usage_update boundary hold, message ordering, open approval/question queue fallback, resume after steer, permission-race requeue and orphan cancel, quota/rate-limit classification with agy usage --json reset time, Switchboard MCP auto-allow and negative security tests.",
+      "tests/unit/provider-registry-queued-turns.test.ts: registry steering and open-question queue fallback on Antigravity.",
+      "SB_LIVE_AGY=1 tests/unit/antigravity-live.test.ts against agy 1.5.23 in a scratch folder: mid-turn steer and Switchboard MCP list_agent_sessions call in sandbox mode without an approval card.",
+      "apps/mobile Jest (held-turn-bar.test.tsx) and TypeScript check; apps/android unit tests (TurnDeliveryPolicyTest.kt) covering Send now and sessionCanSteer; limit states on both phones remain provider-agnostic via limit-resume.changed and provider:limit-resume-view."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Phone UI interaction (Send now tap and Limited row display on an Antigravity chat) was not exercised on physical iOS or Android devices; covered by unit tests and typecheck.",
+      "Live limit auto-resume timer fire against an exhausted Antigravity account was not triggered on this Mac; classification, agy usage --json reset parsing, and LimitResumer integration are covered by unit tests.",
+      "Packaged Electron app upgrade check required before merging high-risk MCP permission routing changes per AGENTS.md."
+    ]
+  }
+}

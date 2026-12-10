@@ -400,6 +400,7 @@ export function reduceProviderEvent(event: RuntimeEvent, ctx: ProviderEventConte
       useAgentStore.getState().setInstanceId(tid, event.instanceId ?? undefined)
       // A mode set from another client (a phone) or carried by its turn.
       if (event.runtimeMode) useAgentStore.getState().setRuntimeMode(tid, event.runtimeMode)
+      if (typeof event.canSteer === 'boolean') useAgentStore.getState().setCanSteer(tid, event.canSteer)
       break
     }
     case 'spend.blocked': {

@@ -60,8 +60,12 @@ describe('generic ACP launch configs', () => {
       expect(config.notFoundMessage).toContain(expected.install)
       expect(config.signInHint.length).toBeGreaterThan(0)
       expect(config.modes).toEqual({ kind: 'advertised' })
-      // No config reading of its own and no auto-allow of our MCP tools.
-      expect(config.prepareSession).toBeUndefined()
+      if (agent === 'antigravity') {
+        expect(config.prepareSession).toBeTypeOf('function')
+      } else {
+        // No config reading of its own and no auto-allow of our MCP tools.
+        expect(config.prepareSession).toBeUndefined()
+      }
       expect(config.buildEnv({ GEMINI_API_KEY: 'k' })).toEqual({
         BASE: '1',
         GEMINI_API_KEY: 'k',

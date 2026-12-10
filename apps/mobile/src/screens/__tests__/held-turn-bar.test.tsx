@@ -29,6 +29,30 @@ describe('HeldTurnBar', () => {
     expect(v.texts().join(' ')).toMatch(/OpenCode cannot take a message mid-turn/)
   })
 
+  it('enables Send now on Antigravity 1.5+ and disables it when sessionCanSteer is absent or false', () => {
+    const agy15 = renderComponent(
+      <HeldTurnBar
+        actions={heldTurnActions('antigravity', undefined, true)}
+        onPromote={() => {}}
+        onCancel={() => {}}
+      />,
+    )
+    expect(agy15.root.findByProps({ testID: 'held-send-now' }).props.disabled).toBeFalsy()
+    const agyUnknown = renderComponent(
+      <HeldTurnBar actions={heldTurnActions('antigravity')} onPromote={() => {}} onCancel={() => {}} />,
+    )
+    expect(agyUnknown.root.findByProps({ testID: 'held-send-now' }).props.disabled).toBe(true)
+    const agyOld = renderComponent(
+      <HeldTurnBar
+        actions={heldTurnActions('antigravity', undefined, false)}
+        onPromote={() => {}}
+        onCancel={() => {}}
+      />,
+    )
+    expect(agyOld.root.findByProps({ testID: 'held-send-now' }).props.disabled).toBe(true)
+    expect(agyOld.texts().join(' ')).toMatch(/Antigravity cannot take a message mid-turn/)
+  })
+
   it('calls Cancel when tapped', () => {
     const onCancel = jest.fn()
     const v = renderComponent(

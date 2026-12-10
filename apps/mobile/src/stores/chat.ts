@@ -171,6 +171,8 @@ export interface ThreadState {
   provider?: ProviderKind
   instanceId?: string | null
   instanceName?: string | null
+  /** Reported by `session.provider`: whether the live session supports steering. */
+  canSteer?: boolean
   status: ProviderSessionStatus
   /** What the picker shows: a pending pick, else the chat's mode as the backend reports it. */
   runtimeMode: RuntimeMode
@@ -780,6 +782,7 @@ function reduceEvent(t: ThreadState, event: RuntimeEvent, isActive: boolean): Pa
         instanceName: event.instanceName,
         // Announced from any client, so it supersedes a pick not yet sent.
         ...(event.runtimeMode ? { runtimeMode: event.runtimeMode, pickedMode: undefined } : {}),
+        ...(typeof event.canSteer === 'boolean' ? { canSteer: event.canSteer } : {}),
       }
     case 'session':
       return { sessionId: event.sessionId }

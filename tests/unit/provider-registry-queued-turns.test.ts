@@ -89,7 +89,13 @@ class QueueingAdapter implements ProviderAdapter {
   private onEvent: (e: RuntimeEvent) => void = () => {}
   running = false
   held: string[] = []
-  constructor(readonly provider: ProviderKind) {}
+  canSteerSession?: (threadId: string) => boolean
+  constructor(
+    readonly provider: ProviderKind,
+    canSteer?: boolean,
+  ) {
+    if (typeof canSteer === 'boolean') this.canSteerSession = () => canSteer
+  }
 
   async startSession(opts: SessionStartOpts, onEvent: (e: RuntimeEvent) => void): Promise<ProviderSession> {
     this.onEvent = onEvent
@@ -189,9 +195,9 @@ function fakeRowStore(earlier: string[] = []) {
   return { store, calls }
 }
 
-async function setup(provider: ProviderKind, rows = fakeRowStore()) {
+async function setup(provider: ProviderKind, rows = fakeRowStore(), canSteer?: boolean) {
   const host = new FakeHost()
-  const adapter = new QueueingAdapter(provider)
+  const adapter = new QueueingAdapter(provider, canSteer)
   const registry = new ProviderRegistry(
     host,
     new Map([[provider, adapter]]),
@@ -357,7 +363,7 @@ describe('ProviderRegistry queued messages', () => {
   })
 
   it('takes an ordinary send on an ACP agent whose only outstanding turns are messages held after Stop', async () => {
-    const t = await setup('antigravity')
+    const t = await setup('gemini')
     await t.submit('a')
     await t.submit('b', 'queue')
     // Stop: the queue is held and the cancelled prompt ends its turn.
@@ -370,12 +376,52 @@ describe('ProviderRegistry queued messages', () => {
     expect(t.outstanding()).toBe(2)
   })
 
-  it('still refuses an ordinary send on an ACP agent while its turn runs', async () => {
-    const t = await setup('antigravity')
+  it('still refuses an ordinary send on a non-steering ACP agent while its turn runs', async () => {
+    const t = await setup('gemini')
     await t.submit('a')
     await t.submit('b', 'queue')
     await expect(t.submit('c')).rejects.toThrow(/mid-turn/)
     expect(t.outstanding()).toBe(2)
+  })
+
+  it('queues instead of steering on Antigravity when an approval card or question is open', async () => {
+    const t = await setup('antigravity', fakeRowStore(), true)
+    await t.submit('a')
+    t.adapter.emit({
+      type: 'question.asked',
+      threadId: 't1',
+      requestId: 'q1',
+      questions: [
+        { id: 'q', header: 'Antigravity', question: 'Continue?', options: [{ label: 'Yes' }], multiSelect: false },
+      ],
+    })
+    // A mid-turn send without delivery: 'queue' falls back to queue while a question is open.
+    expect(await t.submit('b')).toMatchObject({ accepted: true })
+    expect(t.adapter.held).toEqual(['remote_b'])
+    expect(t.outstanding()).toBe(2)
+  })
+
+  it('counts a demoted steer (turn.queued with newTurn) so cancel and completion stay balanced', async () => {
+    const t = await setup('antigravity', fakeRowStore(), true)
+    await t.submit('a')
+    await t.submit('s', 'steer')
+    expect(t.outstanding()).toBe(1)
+    // Adapter moves the steer into queuedTurns (e.g. Stop or waiting-for-permission race).
+    t.adapter.held.push('remote_s')
+    t.adapter.emit({
+      type: 'turn.queued',
+      threadId: 't1',
+      messageId: 'remote_s',
+      text: 'text of s',
+      queuedAt: 1,
+      newTurn: true,
+    })
+    expect(t.outstanding()).toBe(2)
+    expect(await t.list()).toMatchObject([{ messageId: 'remote_s', text: 'text of s' }])
+    expect(await t.cancel('remote_s')).toMatchObject({ ok: true })
+    expect(t.outstanding()).toBe(1)
+    t.adapter.finishTurn('t1')
+    expect(t.outstanding()).toBe(0)
   })
 
   it('does nothing for a message it does not hold', async () => {

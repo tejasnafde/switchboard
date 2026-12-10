@@ -165,9 +165,21 @@ interface PendingPermission {
   answers?: RequestPermissionRequest['options']
 }
 
+interface HeldSteer {
+  id: string
+  message: string
+  runtimeMode?: RuntimeMode
+  images?: Array<{ url: string; mimeType?: string }>
+  queuedAt: number
+}
+
 interface ActiveSession extends VisibleHistoryState {
   session: ProviderSession
   onEvent: (event: RuntimeEvent) => void
+  /** Resolved binary path used to spawn this session (reused by error classifiers like `agy usage`). */
+  binPath: string
+  /** True when `initialize` confirmed this session supports mid-turn prompt steering. */
+  canSteer: boolean
   /** The session resumed the chat's earlier agent session. */
   resumed?: boolean
   child: ChildProcessWithoutNullStreams | null
@@ -176,6 +188,8 @@ interface ActiveSession extends VisibleHistoryState {
   sessionId: string | null
   /** The Switchboard MCP server was registered on this session. */
   switchboardMcp: boolean
+  /** Exact tool names exposed on this session's Switchboard MCP server, when known. */
+  switchboardMcpToolNames: ReadonlySet<string> | null
   /** What the launch config worked out from the agent's own config. */
   prep: AcpSessionPrep
   /** The modes `session/new` advertised, as it advertised them (null: none). */
@@ -206,6 +220,21 @@ interface ActiveSession extends VisibleHistoryState {
   availableModels: AcpModelInfo[]
   /** In-flight prompt promise (so we know a turn is active). */
   inFlightPrompt: Promise<void> | null
+  /** Monotonic prompt counter and active prompt seqs in the current turn (steering overlaps prompts). */
+  promptSeq: number
+  livePromptSeqs: Set<number>
+  /** True while the agent is mid-reply (chunks arriving before `usage_update` ends the reply). */
+  replyOpen: boolean
+  /** Mid-turn steers held until `usage_update` ends the streaming reply, oldest first. */
+  heldSteers: HeldSteer[]
+  /** Counter for fallback ids when a steer caller did not pass a chat row id. */
+  steerIdSeq: number
+  /** Incremented at each steer boundary so post-steer replies get a fresh messageId. */
+  steerEpoch: number
+  /** Message ids closed before a steer boundary so reused ids never merge across a steer. */
+  closedMessageIds: Set<string>
+  /** True once a fatal prompt failure already finalized the current turn. */
+  turnFailed: boolean
   /** True while drainQueued sets up the next queued prompt (the slot stays taken). */
   drainingQueue: boolean
   /** True while a send applies its mode, before its prompt is in flight. */
@@ -536,6 +565,29 @@ function defaultSessionPrep(env: Record<string, string>): AcpSessionPrep {
   }
 }
 
+function isWaitingForPermissionOrQuestionError(err: unknown): boolean {
+  const msg = errorText(err)
+  return /waiting for a permission or question answer/i.test(msg)
+}
+
+function buildPromptBlocks(message: string, images?: Array<{ url: string; mimeType?: string }>): ContentBlock[] {
+  const prompt: ContentBlock[] = []
+  if (message && message.length > 0) {
+    prompt.push({ type: 'text', text: message })
+  }
+  if (images && images.length > 0) {
+    for (const img of images) {
+      const { mimeType, data } = parseImageInput(img)
+      if (data) {
+        prompt.push({ type: 'image', mimeType: mimeType ?? 'image/png', data })
+      } else if (img.url) {
+        prompt.push({ type: 'image', mimeType: mimeType ?? 'image/png', uri: img.url, data: '' })
+      }
+    }
+  }
+  return prompt
+}
+
 function errorText(err: unknown): string {
   return err instanceof Error ? err.message : String(err)
 }
@@ -574,10 +626,14 @@ const ACP_HANDSHAKE_TIMEOUT_RE = new RegExp(`^${ACP_HANDSHAKE_OP} timed out afte
  */
 export class AcpAdapter implements ProviderAdapter {
   readonly provider: AcpProviderKind
+  promoteQueuedTurn?: (threadId: string, queuedId: string) => Promise<boolean>
   private sessions = new Map<string, ActiveSession>()
 
   constructor(private readonly config: AcpLaunchConfig) {
     this.provider = config.provider
+    if (config.steersWithPrompt) {
+      this.promoteQueuedTurn = (threadId, queuedId) => this.promoteQueuedTurnImpl(threadId, queuedId)
+    }
   }
 
   async isAvailable(): Promise<boolean> {
@@ -610,14 +666,18 @@ export class AcpAdapter implements ProviderAdapter {
       instanceId: opts.instanceId,
     }
 
+    const switchboardMcpToolNames = opts.switchboardMcp?.toolNames ? new Set(opts.switchboardMcp.toolNames) : null
     const active: ActiveSession = {
       session,
       onEvent,
+      binPath,
+      canSteer: false,
       portableHistory: opts.portableHistory,
       child: null,
       connection: null,
       sessionId: null,
       switchboardMcp: !!opts.switchboardMcp,
+      switchboardMcpToolNames,
       prep: defaultSessionPrep(baseEnv),
       advertisedModes: null,
       currentModeId: null,
@@ -631,6 +691,14 @@ export class AcpAdapter implements ProviderAdapter {
       skills: [],
       availableModels: [],
       inFlightPrompt: null,
+      promptSeq: 0,
+      livePromptSeqs: new Set(),
+      replyOpen: false,
+      heldSteers: [],
+      steerIdSeq: 0,
+      steerEpoch: 0,
+      closedMessageIds: new Set(),
+      turnFailed: false,
       drainingQueue: false,
       startingPrompt: false,
       queuedTurns: [],
@@ -648,6 +716,7 @@ export class AcpAdapter implements ProviderAdapter {
         env: baseEnv,
         runtimeMode: session.runtimeMode,
         switchboardMcp: active.switchboardMcp,
+        switchboardMcpToolNames: active.switchboardMcpToolNames,
       })
     }
 
@@ -687,6 +756,9 @@ export class AcpAdapter implements ProviderAdapter {
         )
       }
       active.pendingPermissions.clear()
+      active.livePromptSeqs.clear()
+      this.moveHeldSteersToQueue(opts.threadId, active)
+      active.replyOpen = false
       this.dropQueuedOnExit(opts.threadId, active)
       if (wasActive) {
         active.session.status = code === 0 ? 'stopped' : 'error'
@@ -708,8 +780,11 @@ export class AcpAdapter implements ProviderAdapter {
       const { newSession, resumeId } = await withTimeout(
         (async () => {
           const init = await connection.initialize(acpInitializeRequest(config, true))
+          const canSteer = config.steersWithPrompt?.(init) === true
+          active.canSteer = canSteer
+          session.canSteer = canSteer
           log.info(
-            `acp initialize: protocolVersion=${init.protocolVersion} agent=${init.agentInfo?.name ?? 'unknown'} ${init.agentInfo?.version ?? ''} systemPrompt=${init.agentCapabilities?.sessionCapabilities?.systemPrompt ? 'yes' : 'no'}`,
+            `acp initialize: protocolVersion=${init.protocolVersion} agent=${init.agentInfo?.name ?? 'unknown'} ${init.agentInfo?.version ?? ''} systemPrompt=${init.agentCapabilities?.sessionCapabilities?.systemPrompt ? 'yes' : 'no'} canSteer=${canSteer}`,
           )
           if (init.protocolVersion !== ACP_PROTOCOL_VERSION)
             log.warn(
@@ -917,7 +992,12 @@ export class AcpAdapter implements ProviderAdapter {
     if (!active?.queueHeld) return false
     active.queueHeld = false
     active.onEvent({ type: 'turn.queue-held', threadId, held: false })
-    if (active.inFlightPrompt === null && !active.startingPrompt && !active.drainingQueue)
+    if (
+      active.inFlightPrompt === null &&
+      (active.livePromptSeqs?.size ?? 0) === 0 &&
+      !active.startingPrompt &&
+      !active.drainingQueue
+    )
       this.drainQueued(threadId, active)
     return true
   }
@@ -952,7 +1032,7 @@ export class AcpAdapter implements ProviderAdapter {
     }
   }
 
-  /** ACP has no steer, so a queued message can only be taken back. */
+  /** Take back a held message before it runs. */
   async cancelQueuedTurn(threadId: string, queuedId: string): Promise<boolean> {
     const active = this.sessions.get(threadId)
     const index = active?.queuedTurns.findIndex((turn) => turn.id === queuedId) ?? -1
@@ -960,6 +1040,269 @@ export class AcpAdapter implements ProviderAdapter {
     active.queuedTurns.splice(index, 1)
     active.onEvent({ type: 'turn.dequeued', threadId, messageId: queuedId, reason: 'cancelled' })
     return true
+  }
+
+  /**
+   * Steer a queued message into the running turn now (only exposed on launch
+   * configs with `steersWithPrompt`, and gated on `initialize` version).
+   */
+  private async promoteQueuedTurnImpl(threadId: string, queuedId: string): Promise<boolean> {
+    const active = this.sessions.get(threadId)
+    if (!active?.canSteer) return false
+    if (active.pendingPermissions.size > 0) {
+      throw new Error('Answer the open approval or question before sending now.')
+    }
+    const index = active.queuedTurns.findIndex((turn) => turn.id === queuedId)
+    if (index < 0 || (active.livePromptSeqs.size === 0 && !active.startingPrompt)) return false
+    const [turn] = active.queuedTurns.splice(index, 1)
+    try {
+      this.steerTurn(threadId, active, {
+        id: turn.id ?? queuedId,
+        message: turn.message,
+        runtimeMode: turn.runtimeMode,
+        images: turn.images,
+        queuedAt: Date.now(),
+      })
+    } catch (err) {
+      active.queuedTurns.splice(Math.min(index, active.queuedTurns.length), 0, turn)
+      throw err
+    }
+    active.onEvent({ type: 'turn.dequeued', threadId, messageId: queuedId, reason: 'promoted' })
+    return true
+  }
+
+  canSteerSession(threadId: string): boolean {
+    return this.sessions.get(threadId)?.canSteer === true
+  }
+
+  hasPendingRequest(threadId: string): boolean {
+    return (this.sessions.get(threadId)?.pendingPermissions.size ?? 0) > 0
+  }
+
+  private closeAssistantMessages(active: ActiveSession): void {
+    for (const key of active.assistantMessageText.keys()) {
+      if (!key.startsWith('__fallback_id:')) active.closedMessageIds.add(key)
+    }
+    active.assistantMessageText.delete('__fallback_id:agent_message_chunk')
+    active.assistantMessageText.delete('__fallback_id:agent_thought_chunk')
+    active.steerEpoch += 1
+  }
+
+  private nextSteerId(active: ActiveSession): string {
+    active.steerIdSeq = (active.steerIdSeq ?? 0) + 1
+    return `steer_${Date.now()}_${active.steerIdSeq}`
+  }
+
+  /**
+   * Move any held steers into `queuedTurns` ahead of later queued messages,
+   * announcing each with `turn.queued` so clients and the registry can show,
+   * cancel, resume or mark them not-sent instead of silently dropping them.
+   */
+  private moveHeldSteersToQueue(threadId: string, active: ActiveSession): number {
+    const held = active.heldSteers?.splice(0) ?? []
+    if (held.length === 0) return 0
+    if (active.queuedTurns.length === 0 && active.queueHeld) {
+      active.queueHeld = false
+      active.onEvent({ type: 'turn.queue-held', threadId, held: false })
+    }
+    active.queuedTurns.unshift(
+      ...held.map((steer) => ({
+        id: steer.id,
+        message: steer.message,
+        runtimeMode: steer.runtimeMode,
+        images: steer.images,
+      })),
+    )
+    for (const steer of held) {
+      active.onEvent({
+        type: 'turn.queued',
+        threadId,
+        messageId: steer.id,
+        text: stripSenderLine(steer.message),
+        queuedAt: steer.queuedAt,
+        newTurn: true,
+      })
+    }
+    return held.length
+  }
+
+  /**
+   * Send a mid-turn steer, or hold it until `usage_update` ends the streaming
+   * reply so the prior reply finishes cleanly before the steer's answer starts.
+   */
+  private steerTurn(threadId: string, active: ActiveSession, steer: HeldSteer): void {
+    active.heldSteers ??= []
+    if (active.replyOpen || active.startingPrompt || active.heldSteers.length > 0) {
+      active.heldSteers.push(steer)
+      return
+    }
+    this.closeAssistantMessages(active)
+    this.dispatchPrompt(threadId, active, buildPromptBlocks(steer.message, steer.images), true, false, steer)
+  }
+
+  private flushNextHeldSteer(threadId: string, active: ActiveSession): boolean {
+    if (!active.heldSteers || active.heldSteers.length === 0 || active.pendingPermissions.size > 0 || active.turnFailed)
+      return false
+    if (!active.connection || !active.sessionId) return false
+    const next = active.heldSteers.shift()!
+    this.closeAssistantMessages(active)
+    this.dispatchPrompt(threadId, active, buildPromptBlocks(next.message, next.images), true, false, next)
+    return true
+  }
+
+  private dispatchPrompt(
+    threadId: string,
+    active: ActiveSession,
+    prompt: ContentBlock[],
+    isSteer: boolean,
+    fromQueue: boolean,
+    steerPayload?: HeldSteer,
+  ): void {
+    const connection = active.connection
+    const sessionId = active.sessionId
+    if (!connection || !sessionId) {
+      throw new TurnNotAcceptedError(`${this.config.label} ACP session not initialized`)
+    }
+    const liveSeqs = (active.livePromptSeqs ??= new Set())
+    active.heldSteers ??= []
+    active.closedMessageIds ??= new Set()
+    const seq = (active.promptSeq = (active.promptSeq ?? 0) + 1)
+    liveSeqs.add(seq)
+    let dispatchedPrompt: ReturnType<AcpConnection['prompt']>
+    try {
+      dispatchedPrompt = connection.prompt({ sessionId, prompt })
+    } catch (error) {
+      liveSeqs.delete(seq)
+      if (!isSteer) {
+        active.session.status = 'idle'
+        active.turnStartedAt = null
+        active.startingPrompt = false
+        active.onEvent({ type: 'status', threadId, status: 'idle' })
+        if (!fromQueue) this.drainQueued(threadId, active)
+      }
+      throw new TurnNotAcceptedError(
+        error instanceof Error ? error.message : `${this.config.label} rejected the turn before dispatch`,
+        { cause: error },
+      )
+    }
+
+    const promptPromise = dispatchedPrompt
+      .then((res) => {
+        liveSeqs.delete(seq)
+        if (this.sessions.get(threadId) !== active || active.turnFailed) return
+        // A steered turn has a newer prompt still running; this earlier prompt
+        // settled with end_turn while work continues under the newer prompt.
+        if (liveSeqs.size > 0) return
+        if (res?.stopReason !== 'cancelled' && this.flushNextHeldSteer(threadId, active)) return
+        const movedHeld = this.moveHeldSteersToQueue(threadId, active)
+        if (movedHeld > 0 && (res?.stopReason === 'cancelled' || active.pendingPermissions.size > 0)) {
+          this.holdQueue(
+            threadId,
+            active,
+            res?.stopReason === 'cancelled' ? 'Stopped.' : 'Waiting for an approval or question answer.',
+          )
+        }
+        active.inFlightPrompt = null
+        active.replyOpen = false
+        active.session.status = 'idle'
+        const durationMs = takeTurnDuration(active)
+        active.onEvent({
+          type: 'turn.completed',
+          threadId,
+          ...(res?.usage?.totalTokens !== undefined ? { usedTokens: res.usage.totalTokens } : {}),
+          ...(durationMs !== undefined ? { durationMs } : {}),
+        })
+        active.onEvent({ type: 'status', threadId, status: 'idle' })
+        this.drainQueued(threadId, active)
+      })
+      .catch(async (err: unknown) => {
+        liveSeqs.delete(seq)
+        if (this.sessions.get(threadId) !== active || active.turnFailed) return
+        // Race: the agent opened a permission or question right as we steered.
+        // Keep the running prompt alive and queue the steer behind it instead
+        // of wedging the session or dismissing the open card.
+        if (
+          isSteer &&
+          steerPayload &&
+          liveSeqs.size > 0 &&
+          (active.pendingPermissions.size > 0 || isWaitingForPermissionOrQuestionError(err))
+        ) {
+          log.warn(`acp steer rejected while waiting on permission/question for ${threadId}; queueing behind turn`)
+          if (active.queuedTurns.length === 0 && active.queueHeld) {
+            active.queueHeld = false
+            active.onEvent({ type: 'turn.queue-held', threadId, held: false })
+          }
+          active.queuedTurns.unshift({
+            id: steerPayload.id,
+            message: steerPayload.message,
+            runtimeMode: steerPayload.runtimeMode,
+            images: steerPayload.images,
+          })
+          active.onEvent({
+            type: 'turn.queued',
+            threadId,
+            messageId: steerPayload.id,
+            text: stripSenderLine(steerPayload.message),
+            queuedAt: steerPayload.queuedAt,
+            newTurn: true,
+          })
+          return
+        }
+        active.turnFailed = true
+        const failedSeq = active.promptSeq
+        const hasOrphanedPrompt = liveSeqs.size > 0
+        liveSeqs.clear()
+        active.replyOpen = false
+        // Keep active.inFlightPrompt set until classifyPromptError finishes so a
+        // concurrent send cannot start a new prompt ahead of the error emits below.
+        if (hasOrphanedPrompt) {
+          for (const [reqId, pending] of active.pendingPermissions) {
+            pending.resolve({ outcome: { outcome: 'cancelled' } })
+            active.onEvent({
+              type: 'request.expired',
+              threadId,
+              requestId: reqId,
+              reason: `${this.config.label} prompt failed.`,
+            })
+          }
+          active.pendingPermissions.clear()
+          active.connection?.cancel({ sessionId }).catch((cancelErr) => {
+            log.warn(`acp cancel after failed steer failed: ${errorText(cancelErr)}`)
+          })
+        }
+        // Cancellation surfaces as `cancelled` stopReason - the SDK still
+        // resolves cleanly, so this catch is for hard transport errors.
+        const msg =
+          err instanceof RequestError ? `${err.code}: ${err.message}` : err instanceof Error ? err.message : String(err)
+        log.error(`acp prompt failed: ${msg}`)
+        let limit: Awaited<ReturnType<NonNullable<AcpLaunchConfig['classifyPromptError']>>> = null
+        if (this.config.classifyPromptError) {
+          try {
+            limit = await this.config.classifyPromptError({
+              error: err,
+              message: msg,
+              instanceId: active.session.instanceId,
+              model: active.session.model,
+              binPath: active.binPath,
+              env: active.prep.env,
+            })
+          } catch (classifyErr) {
+            log.warn(`acp prompt error classifier failed: ${errorText(classifyErr)}`)
+          }
+        }
+        if (this.sessions.get(threadId) !== active || active.promptSeq !== failedSeq) return
+        active.inFlightPrompt = null
+        this.moveHeldSteersToQueue(threadId, active)
+        active.session.status = 'error'
+        active.onEvent({ type: 'error', threadId, message: msg })
+        // The failed prompt still ends its turn, which the registry counts.
+        // The queue behind it is held, not started.
+        this.holdQueue(threadId, active, msg)
+        active.onEvent({ type: 'turn.completed', threadId, ...(limit ? { limit } : {}) })
+        active.onEvent({ type: 'status', threadId, status: 'error' })
+        this.drainQueued(threadId, active)
+      })
+    active.inFlightPrompt = promptPromise
   }
 
   private async deliverTurn(
@@ -977,16 +1320,47 @@ export class AcpAdapter implements ProviderAdapter {
     if (!active.connection || !active.sessionId) {
       throw new Error(`${this.config.label} ACP session not initialized`)
     }
-    // An ACP agent cannot take a mid-turn message; a queued one waits here and
-    // is sent when the running prompt settles.
     // While a queued message is being set up the slot counts as busy, or a
     // new send could start a second prompt ahead of it.
-    const busy = active.inFlightPrompt !== null || active.startingPrompt || (active.drainingQueue && !fromQueue)
+    const busy =
+      active.inFlightPrompt !== null ||
+      (active.livePromptSeqs?.size ?? 0) > 0 ||
+      active.startingPrompt ||
+      (active.drainingQueue && !fromQueue)
     if (busy && delivery === 'queue') {
       // A message joining an empty queue starts a new one, not held.
       if (active.queuedTurns.length === 0) active.queueHeld = false
       active.queuedTurns.push({ id: queuedId, message, runtimeMode, images })
       if (queuedId) active.onEvent({ type: 'turn.queued', threadId, messageId: queuedId })
+      return
+    }
+    if (busy && active.canSteer && !active.turnFailed) {
+      // If an approval card or question is open, queue instead of steering:
+      // agy rejects a mid-turn prompt while waiting for an answer.
+      if (active.pendingPermissions.size > 0) {
+        const id = queuedId ?? this.nextSteerId(active)
+        if (active.queuedTurns.length === 0 && active.queueHeld) {
+          active.queueHeld = false
+          active.onEvent({ type: 'turn.queue-held', threadId, held: false })
+        }
+        active.queuedTurns.push({ id, message, runtimeMode, images })
+        active.onEvent({
+          type: 'turn.queued',
+          threadId,
+          messageId: id,
+          text: stripSenderLine(message),
+          queuedAt: Date.now(),
+          newTurn: true,
+        })
+        return
+      }
+      this.steerTurn(threadId, active, {
+        id: queuedId ?? this.nextSteerId(active),
+        message,
+        runtimeMode,
+        images,
+        queuedAt: Date.now(),
+      })
       return
     }
     // Refused, not ignored: resolving here would store the message as sent
@@ -1011,72 +1385,18 @@ export class AcpAdapter implements ProviderAdapter {
     active.session.status = 'running'
     active.turnStartedAt = Date.now()
     active.assistantMessageText.clear()
+    active.closedMessageIds?.clear()
+    active.steerEpoch = 0
+    active.replyOpen = false
+    active.turnFailed = false
     active.onEvent({ type: 'status', threadId, status: 'running' })
 
-    const prompt: ContentBlock[] = []
-    if (message && message.length > 0) {
-      prompt.push({ type: 'text', text: message })
-    }
-    if (images && images.length > 0) {
-      for (const img of images) {
-        const { mimeType, data } = parseImageInput(img)
-        if (data) {
-          prompt.push({ type: 'image', mimeType: mimeType ?? 'image/png', data })
-        } else if (img.url) {
-          prompt.push({ type: 'image', mimeType: mimeType ?? 'image/png', uri: img.url, data: '' })
-        }
-      }
-    }
-
     const sessionId = active.sessionId
-    let dispatchedPrompt: ReturnType<AcpConnection['prompt']>
-    try {
-      dispatchedPrompt = active.connection.prompt({ sessionId, prompt })
-    } catch (error) {
-      active.session.status = 'idle'
-      active.turnStartedAt = null
-      active.startingPrompt = false
-      active.onEvent({ type: 'status', threadId, status: 'idle' })
-      // Messages queued behind this prompt have no settle to wait for.
-      if (!fromQueue) this.drainQueued(threadId, active)
-      throw new TurnNotAcceptedError(
-        error instanceof Error ? error.message : `${this.config.label} rejected the turn before dispatch`,
-        { cause: error },
-      )
-    }
-
-    const promptPromise = dispatchedPrompt
-      .then((res) => {
-        active.session.status = 'idle'
-        const durationMs = takeTurnDuration(active)
-        active.onEvent({
-          type: 'turn.completed',
-          threadId,
-          ...(res?.usage?.totalTokens !== undefined ? { usedTokens: res.usage.totalTokens } : {}),
-          ...(durationMs !== undefined ? { durationMs } : {}),
-        })
-        active.onEvent({ type: 'status', threadId, status: 'idle' })
-      })
-      .catch((err: unknown) => {
-        // Cancellation surfaces as `cancelled` stopReason - the SDK still
-        // resolves cleanly, so this catch is for hard transport errors.
-        const msg =
-          err instanceof RequestError ? `${err.code}: ${err.message}` : err instanceof Error ? err.message : String(err)
-        log.error(`acp prompt failed: ${msg}`)
-        active.session.status = 'error'
-        active.onEvent({ type: 'error', threadId, message: msg })
-        // The failed prompt still ends its turn, which the registry counts.
-        // The queue behind it is held, not started.
-        this.holdQueue(threadId, active, msg)
-        active.onEvent({ type: 'turn.completed', threadId })
-        active.onEvent({ type: 'status', threadId, status: 'error' })
-      })
-      .finally(() => {
-        active.inFlightPrompt = null
-        this.drainQueued(threadId, active)
-      })
-    active.inFlightPrompt = promptPromise
+    this.dispatchPrompt(threadId, active, buildPromptBlocks(message, images), false, fromQueue)
     active.startingPrompt = false
+    if ((active.heldSteers?.length ?? 0) > 0 && !active.replyOpen && active.pendingPermissions.size === 0) {
+      this.flushNextHeldSteer(threadId, active)
+    }
 
     // Only after the ACP connection has accepted the prompt invocation: an
     // OpenCode summary makes the session visible to scanners.
@@ -1095,6 +1415,7 @@ export class AcpAdapter implements ProviderAdapter {
     if (!active?.connection || !active.sessionId) return
     // Stop means stop: the queued messages wait for Resume or Cancel instead
     // of starting when the cancelled prompt ends.
+    this.moveHeldSteersToQueue(threadId, active)
     this.holdQueue(threadId, active, 'Stopped.')
     // ACP: after a cancel the client answers the agent's open questions with `cancelled`.
     for (const [requestId, pending] of active.pendingPermissions) {
@@ -1168,6 +1489,9 @@ export class AcpAdapter implements ProviderAdapter {
       pending.resolve({ outcome: { outcome: 'cancelled' } })
     }
     active.pendingPermissions.clear()
+    active.livePromptSeqs.clear()
+    this.moveHeldSteersToQueue(threadId, active)
+    active.replyOpen = false
     for (const turn of active.queuedTurns.splice(0)) {
       if (turn.id) active.onEvent({ type: 'turn.dequeued', threadId, messageId: turn.id, reason: 'dropped' })
     }
@@ -1439,8 +1763,30 @@ export class AcpAdapter implements ProviderAdapter {
         }
 
         noteToolCall(active.toolCalls, params.update)
-        const events = mapSessionUpdate(threadId, params, active.assistantMessageText)
+        let mappedParams = params
+        if (
+          params.update.sessionUpdate === 'agent_message_chunk' ||
+          params.update.sessionUpdate === 'agent_thought_chunk'
+        ) {
+          active.replyOpen = true
+          if (active.canSteer && params.update.messageId && active.closedMessageIds.has(params.update.messageId)) {
+            mappedParams = {
+              ...params,
+              update: { ...params.update, messageId: `${params.update.messageId}_s${active.steerEpoch}` },
+            }
+          }
+        }
+        const events = mapSessionUpdate(threadId, mappedParams, active.assistantMessageText)
         for (const ev of events) active.onEvent(ev)
+        if (
+          active.canSteer &&
+          params.update.sessionUpdate === 'usage_update' &&
+          (params.update.used > 0 || active.replyOpen)
+        ) {
+          active.replyOpen = false
+          adapter.closeAssistantMessages(active)
+          if (!active.startingPrompt) adapter.flushNextHeldSteer(threadId, active)
+        }
       },
 
       async requestPermission(params: RequestPermissionRequest): Promise<RequestPermissionResponse> {
@@ -1460,7 +1806,7 @@ export class AcpAdapter implements ProviderAdapter {
           active.switchboardMcp &&
           allow &&
           autoAnswer &&
-          active.prep.autoAllowSwitchboardTool(toolName, active.session.runtimeMode)
+          active.prep.autoAllowSwitchboardTool(toolName, active.session.runtimeMode, params)
         ) {
           return { outcome: { outcome: 'selected', optionId: allow } }
         }

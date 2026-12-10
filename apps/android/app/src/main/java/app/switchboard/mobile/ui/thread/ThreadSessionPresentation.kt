@@ -67,7 +67,7 @@ fun ThreadSessionState.toHeldPresentation(): ThreadHeldPresentation {
     if (!followUp.canControlHeld || thread == null) return ThreadHeldPresentation()
     return ThreadHeldPresentation(
         messageIds = thread.heldTurns,
-        actions = TurnDeliveryPolicy.heldTurnActions(thread.provider),
+        actions = TurnDeliveryPolicy.heldTurnActions(thread.provider, thread.canSteer),
         errors = followUp.heldErrors,
         busy = followUp.heldBusy,
         queueHeld = thread.queueHeld,
@@ -94,7 +94,7 @@ fun ThreadSessionState.toComposerPresentation(): ThreadComposerPresentation {
     }
     val running = thread?.status == "running"
     val provider = thread?.provider
-    val toggle = if (running && followUp.canQueue && TurnDeliveryPolicy.canSteer(provider)) {
+    val toggle = if (running && followUp.canQueue && TurnDeliveryPolicy.canSteer(provider, thread?.canSteer)) {
         TurnDeliveryPolicy.queueToggle(followUp.preferred, composer.flipNextDelivery)
     } else {
         null
@@ -105,7 +105,7 @@ fun ThreadSessionState.toComposerPresentation(): ThreadComposerPresentation {
         modelLabel = thread?.resolvedModel,
     ).copy(
         queueToggle = toggle,
-        runningPlaceholder = if (running) TurnDeliveryPolicy.runningPlaceholder(provider, toggle?.queues == true) else null,
+        runningPlaceholder = if (running) TurnDeliveryPolicy.runningPlaceholder(provider, toggle?.queues == true, thread?.canSteer) else null,
     )
 }
 

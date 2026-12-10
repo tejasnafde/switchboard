@@ -743,13 +743,16 @@ export function ChatInput({
     : 'send'
   const composerErrorColor = recovery?.ambiguous ? 'var(--warning)' : 'var(--error)'
   const followUpDefault = useFollowUpDefault(sessionId)
+  const sessionCanSteer = useAgentStore((st) =>
+    sessionId ? st.sessions.find((s) => s.id === sessionId)?.canSteer : undefined,
+  )
   const sendButton = isSubmitting
     ? { label: 'Sending', tooltip: 'Sending…' }
     : recoveryAction === 'retry-safe'
       ? { label: 'Retry safely', tooltip: 'Retry safely (Enter)' }
       : recoveryAction === 'retry'
         ? { label: 'Retry', tooltip: 'Retry (Enter)' }
-        : sendAction(agentType, isRunning, followUpDefault)
+        : sendAction(agentType, isRunning, followUpDefault, sessionCanSteer)
   const canRestore = Boolean(recovery && (!recovery.restored || recovery.collisionPayload))
   // `sendError` clears on the next edit. A recovery outlives edits, so its
   // error shows only while it still offers Restore: once the failed text is
@@ -1211,7 +1214,7 @@ export function ChatInput({
         result = await onSend(
           body,
           // ChatPanel holds a queued message until the running turn ends.
-          waitsForIdle(agentType, isRunning, delivery) ? 'queue' : undefined,
+          waitsForIdle(agentType, isRunning, delivery, sessionCanSteer) ? 'queue' : undefined,
           images.length > 0 ? images : undefined,
           {
             origin,

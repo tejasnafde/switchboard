@@ -12,16 +12,27 @@
  *     (docs.github.com, Copilot CLI ACP server reference)
  *   - Antigravity: `agy acp` (run here on agy 1.5.19, 2026-12-04)
  *
- * None of them is known to name Switchboard's MCP tools in a way the adapter
- * could match safely, so their permission requests for those tools go
- * through the ordinary policy (a card in sandbox mode). Modes come from what
- * `session/new` advertises; models from `models` or a model config option.
+ * Other generic agents are not known to name Switchboard's MCP tools in a way
+ * the adapter could match safely, so their permission requests go through the
+ * ordinary policy (a card in sandbox mode). Antigravity matches only its
+ * structured server+tool fields against the Switchboard MCP tools registered
+ * on this session. Modes come from what `session/new` advertises; models from
+ * `models` or a model config option.
  */
 import { execFile } from 'child_process'
+import { RequestError, type InitializeResponse } from '@agentclientprotocol/sdk'
 import type { GenericAcpAgent } from '@shared/acp-agents'
 import { ACP_COMMAND_AGENT, GENERIC_ACP_AGENT_INSTALL, GENERIC_ACP_AGENT_LABELS } from '@shared/acp-agents'
 import { acpCommandConfig, type AcpCommandConfig } from '@shared/acp-command'
+import {
+  antigravityErrorLimit,
+  antigravityResetAtFromUsage,
+  AGY_MIN_RESET_MS,
+  type TurnLimit,
+} from '@shared/limit-resume'
+import { isSwitchboardAntigravityPermissionRequest } from '../../../mcp/agent-registration'
 import { expandTilde, getProviderInstanceFull } from '../../../db/provider-instances'
+import { fetchAntigravityUsage } from '../../usage/antigravity-usage'
 import type { AcpLaunchConfig } from './launch-config'
 import { buildAgentEnv, findAgentBinary, resolveAgentCommand } from './agent-env'
 import { crossLaunch } from '../../platform-exec'
@@ -80,6 +91,58 @@ async function assertSupportedAgy(binPath: string, env: Record<string, string>):
   agyVersionPassed.add(binPath)
 }
 
+/**
+ * `agy acp` 1.5.0+ steers a running turn with another `session/prompt`: it
+ * ends the running prompt with `end_turn` and carries on under the new one,
+ * leaving running tools and subagents intact. Older builds queue instead.
+ */
+export function antigravitySteersWithPrompt(init: InitializeResponse): boolean {
+  const version = init.agentInfo?.version?.trim() ?? ''
+  const match = /^(?:v|agy_acp_server_)?(\d+)\.(\d+)(?:\.(\d+))?/.exec(version)
+  if (!match) return false
+  const major = Number(match[1])
+  const minor = Number(match[2])
+  return major > 1 || (major === 1 && minor >= 5)
+}
+
+function errorTextForLimit(error: unknown, message: string): string {
+  if (error instanceof RequestError && error.data !== undefined) {
+    try {
+      const extra = typeof error.data === 'string' ? error.data : JSON.stringify(error.data)
+      return `${message}\n${extra}`
+    } catch (err) {
+      log.warn(`could not stringify ACP error data: ${err instanceof Error ? err.message : String(err)}`)
+      return message
+    }
+  }
+  return message
+}
+
+async function classifyAntigravityPromptError(input: {
+  error: unknown
+  message: string
+  instanceId?: string
+  model?: string
+  binPath: string
+  env: Record<string, string>
+}): Promise<TurnLimit | null> {
+  const now = Date.now()
+  const classified = antigravityErrorLimit(errorTextForLimit(input.error, input.message), now)
+  if (!classified || classified.limitClass !== 'usage_limit') return classified
+  let resetAt = classified.resetAt
+  try {
+    const usage = await fetchAntigravityUsage(input.instanceId ?? 'antigravity-default', input.binPath, input.env, {
+      force: true,
+    })
+    const fromUsage = antigravityResetAtFromUsage(usage, input.model, Date.now())
+    if (fromUsage !== null) resetAt = fromUsage
+  } catch (err) {
+    log.warn(`could not read agy usage for limit reset time: ${err instanceof Error ? err.message : String(err)}`)
+  }
+  if (resetAt !== null && resetAt - Date.now() < AGY_MIN_RESET_MS) return null
+  return { limitClass: 'usage_limit', resetAt }
+}
+
 const SPECS: Record<Exclude<GenericAcpAgent, typeof ACP_COMMAND_AGENT>, GenericAgentSpec> = {
   gemini: {
     binary: 'gemini',
@@ -109,6 +172,15 @@ const SPECS: Record<Exclude<GenericAcpAgent, typeof ACP_COMMAND_AGENT>, GenericA
         await assertSupportedAgy(binPath, env)
         return { effortConfigId: 'thought_level' }
       },
+      prepareSession: async ({ env, switchboardMcp, switchboardMcpToolNames }) => ({
+        env,
+        mcpServerNames: [],
+        autoAllowSwitchboardTool: (_toolName, _mode, req) =>
+          switchboardMcp && isSwitchboardAntigravityPermissionRequest(req, switchboardMcpToolNames),
+        displayToolName: (toolName) => toolName,
+      }),
+      steersWithPrompt: antigravitySteersWithPrompt,
+      classifyPromptError: classifyAntigravityPromptError,
     },
   },
   vibe: {

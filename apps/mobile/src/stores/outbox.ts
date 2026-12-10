@@ -267,7 +267,12 @@ async function deliver(message: QueuedMessage): Promise<void> {
   const thread = chat.threads[threadKey(message.connectionId, message.threadId)]
   // Waits for the turn to end: OpenCode always does, Claude and Codex only
   // when the user queued it. A backend with turn_queue_v1 does the waiting.
-  const wantsQueue = waitsForIdle(thread?.provider, thread?.status === 'running', message.whenIdle ? 'queue' : 'steer')
+  const wantsQueue = waitsForIdle(
+    thread?.provider,
+    thread?.status === 'running',
+    message.whenIdle ? 'queue' : 'steer',
+    thread?.canSteer,
+  )
   const action = deliveryAction({
     // `isConnected`, not `isAlive`: the latter stays true through a reconnect,
     // so a send with the radio off sat pending for the 200s provider timeout
