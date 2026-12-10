@@ -356,6 +356,28 @@ describe('ProviderRegistry queued messages', () => {
     expect(t.outstanding()).toBe(1)
   })
 
+  it('takes an ordinary send on an ACP agent whose only outstanding turns are messages held after Stop', async () => {
+    const t = await setup('antigravity')
+    await t.submit('a')
+    await t.submit('b', 'queue')
+    // Stop: the queue is held and the cancelled prompt ends its turn.
+    t.adapter.emit({ type: 'turn.queue-held', threadId: 't1', held: true, reason: 'Stopped.' })
+    t.adapter.running = false
+    t.adapter.emit({ type: 'turn.completed', threadId: 't1' })
+    t.adapter.emit({ type: 'status', threadId: 't1', status: 'idle' })
+    expect(t.outstanding()).toBe(1)
+    expect(await t.submit('c')).toMatchObject({ accepted: true })
+    expect(t.outstanding()).toBe(2)
+  })
+
+  it('still refuses an ordinary send on an ACP agent while its turn runs', async () => {
+    const t = await setup('antigravity')
+    await t.submit('a')
+    await t.submit('b', 'queue')
+    await expect(t.submit('c')).rejects.toThrow(/mid-turn/)
+    expect(t.outstanding()).toBe(2)
+  })
+
   it('does nothing for a message it does not hold', async () => {
     const t = await setup('claude')
     await t.submit('a')

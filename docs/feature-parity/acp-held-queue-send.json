@@ -1,0 +1,51 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "acp-held-queue-send",
+  "summary": "After Stop, messages held in an ACP agent's queue no longer count as a running turn: a new message is accepted and counted as its own turn instead of being refused as mid-turn. The composer's held row gets a Resume button and each queued chip shows its full text on hover.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/chat/QueuedFollowUps.tsx"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/screens/ThreadScreen.tsx"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/data/thread/ThreadSessionCoordinator.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/provider-registry.ts",
+        "tests/unit/provider-registry-queued-turns.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Only in-memory turn accounting changes; nothing stored changes shape."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No new channel, event or capability; older clients get the same accept or refuse answers, only fewer refusals."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/provider-registry-queued-turns.test.ts: an Antigravity send after Stop with a held message is accepted and counted (failed before the fix with 'Antigravity is mid-turn'), and a send while the turn runs is still refused."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Not run against the real agy acp: the desktop log of the reported chat already shows the sequence (Stop, held queue, turn.completed, then two refused sends).",
+      "The phones reuse their existing Resume and send paths; only the backend answer changes for them, not checked on a device."
+    ]
+  }
+}

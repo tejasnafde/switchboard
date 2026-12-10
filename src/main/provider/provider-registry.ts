@@ -2362,6 +2362,15 @@ export class ProviderRegistry implements PeerToolHost {
     return (this.outstandingTurns.get(threadId) ?? 0) > 0
   }
 
+  /**
+   * A turn the agent is working on now. Messages held after a Stop or a failed
+   * turn are still counted, but nothing runs until the user resumes them.
+   */
+  private hasRunningTurn(threadId: string): boolean {
+    const waiting = this.queuedTurns.list(threadId).filter((turn) => !turn.failed).length
+    return (this.outstandingTurns.get(threadId) ?? 0) > waiting
+  }
+
   private beginOutstandingTurn(threadId: string): void {
     this.outstandingTurns.set(threadId, (this.outstandingTurns.get(threadId) ?? 0) + 1)
   }
@@ -5230,7 +5239,7 @@ export class ProviderRegistry implements PeerToolHost {
           } catch (error) {
             throw new TurnNotAcceptedError(errorMessage(error), { cause: error })
           }
-          if (speaksAcp(adapter.provider) && this.hasOutstandingTurn(threadId) && input.delivery !== 'queue') {
+          if (speaksAcp(adapter.provider) && this.hasRunningTurn(threadId) && input.delivery !== 'queue') {
             throw new TurnNotAcceptedError(
               `${agentLabel(toAgentProvider(adapter.provider))} is mid-turn and cannot take another message yet`,
             )
@@ -5264,11 +5273,7 @@ export class ProviderRegistry implements PeerToolHost {
             await this.declinePendingApprovals(adapter, threadId)
           // A queued message becomes a turn of its own once the running one
           // ends, so it counts; a Codex steer joins the running turn and does not.
-          const startsNewProviderTurn = startsOwnProviderTurn(
-            adapter.provider,
-            this.hasOutstandingTurn(threadId),
-            delivery,
-          )
+          const startsNewProviderTurn = startsOwnProviderTurn(adapter.provider, this.hasRunningTurn(threadId), delivery)
           if (startsNewProviderTurn) this.beginOutstandingTurn(threadId)
           releasePreparation()
           // The chat row id every client already has for this message, which
@@ -6349,7 +6354,7 @@ export class ProviderRegistry implements PeerToolHost {
           log.info(
             `sendTurn ${threadId} chars=${message.length} mode=${runtimeMode ?? 'sandbox'} images=${acceptedImages?.length ?? 0}`,
           )
-          if (speaksAcp(adapter.provider) && this.hasOutstandingTurn(threadId)) {
+          if (speaksAcp(adapter.provider) && this.hasRunningTurn(threadId)) {
             throw new TurnNotAcceptedError(
               `${agentLabel(toAgentProvider(adapter.provider))} is mid-turn and cannot take another message yet`,
             )
@@ -6376,7 +6381,7 @@ export class ProviderRegistry implements PeerToolHost {
 
             const startsNewProviderTurn = startsOwnProviderTurn(
               adapter.provider,
-              this.hasOutstandingTurn(threadId),
+              this.hasRunningTurn(threadId),
               undefined,
             )
             if (startsNewProviderTurn) this.beginOutstandingTurn(threadId)

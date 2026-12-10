@@ -3,7 +3,7 @@
  * until the running turn ends, oldest first. Each chip has Send now (steer it
  * into the running turn, where the agent can take it) and Take back (cancel,
  * and return its text to the composer). The bubble footer (QueuedTurnBar)
- * keeps the full controls, Resume included.
+ * keeps the full controls. A held queue gets Resume next to its label.
  */
 import { useMemo, useState, type ReactNode } from 'react'
 import { promoteUnavailableReason } from '@shared/turn-delivery'
@@ -36,6 +36,7 @@ export function QueuedFollowUps({ sessionId, provider }: { sessionId: string; pr
       className="mb-[6px] flex min-w-0 items-center gap-[6px] text-[11px] leading-none text-[var(--text-muted)]"
     >
       <span className="shrink-0">{label}</span>
+      {head.held && !head.failed && <ResumeQueue sessionId={sessionId} messageId={entries[0].messageId} />}
       {entries.slice(0, MAX_CHIPS).map(({ messageId, turn }) => (
         <QueuedChip key={messageId} sessionId={sessionId} messageId={messageId} turn={turn} canPromote={canPromote} />
       ))}
@@ -74,7 +75,7 @@ function QueuedChip({
   return (
     <span
       data-queued-chip={messageId}
-      title={error ?? turn.failed ?? undefined}
+      title={error ?? turn.failed ?? turn.text}
       className="inline-flex h-[20px] min-w-0 max-w-[70%] items-center gap-[5px] rounded-[4px] bg-[var(--bg-tertiary)] pr-[2px] pl-[6px] text-[12px] text-[var(--text-secondary)]"
     >
       <span className="inline-flex shrink-0 text-[var(--text-muted)]">
@@ -108,6 +109,34 @@ function QueuedChip({
         </span>
       )}
     </span>
+  )
+}
+
+/** After a Stop the queue waits; this sends it in order (the same Resume as the bubble footer). */
+function ResumeQueue({ sessionId, messageId }: { sessionId: string; messageId: string }) {
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+  return (
+    <>
+      <ChipAction
+        label="Resume"
+        title={error ?? 'Resume: send the held messages in order'}
+        disabled={busy}
+        onClick={() => {
+          setBusy(true)
+          void runQueuedTurnAction(sessionId, messageId, 'resume', false)
+            .then(setError)
+            .finally(() => setBusy(false))
+        }}
+      >
+        <ArrowUpIcon size={10} />
+      </ChipAction>
+      {error && (
+        <span role="status" className="sr-only">
+          {error}
+        </span>
+      )}
+    </>
   )
 }
 
