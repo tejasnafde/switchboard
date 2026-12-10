@@ -1,0 +1,48 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "acp-approval-card-detail",
+  "summary": "An Antigravity (generic ACP) approval card names the command or files instead of 'tool: [object Object]'. agy's session/request_permission leaves kind, rawInput and title out of its toolCall, so the ACP adapter fills them from the earlier tool_call update with the same toolCallId, names the card after the title, and sends the tool input as the card's detail (the call's title and kind when it has none). The desktop card summary shows an object or array value as bounded JSON, never String(value). Display only: the permission policy still reads the request as the agent sent it, so decidePermission and the approval decision are unchanged.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/chat/ApprovalCard.tsx",
+        "tests/unit/approval-detail-summary.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The Expo card shows request.opened.detail as plain text and never parses it, so it never printed [object Object]. It gets the clearer detail from the backend with no client change."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "The Android card shows request.opened.detail as plain text and never parses it, so it never printed [object Object]. It gets the clearer detail from the backend with no client change."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/adapters/acp/acp-adapter.ts",
+        "tests/unit/acp-generic-adapter.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No stored data. The tool_call fields are kept in memory per session, and detail stays a string on the existing request.opened event."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No package identity, signing, update channel, event field or capability changed; only the text of an existing string field."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/acp-generic-adapter.test.ts: an agy permission request with only a toolCallId, after a tool_call update carrying title, kind and rawInput, opens a card named after the command whose detail parses to the rawInput.",
+      "tests/unit/approval-detail-summary.test.ts: an object value is summarised as JSON, a long one is bounded to 120 characters, and command still wins."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "No live agy approval was run; the request shape is taken from the reported card and the T3 Code fix for the same agy behaviour."
+    ]
+  }
+}

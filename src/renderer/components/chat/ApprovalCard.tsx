@@ -524,7 +524,7 @@ function ApprovalDetail({ detail }: { detail: string }) {
  * Previous bug: fallback was `detail.split('\n')[0]` which produced just
  * `{` for pretty-printed JSON - useless as a summary.
  */
-function extractSummary(detail: string): string {
+export function extractSummary(detail: string): string {
   // Try parsing as complete JSON first.
   try {
     const parsed = JSON.parse(detail)
@@ -534,7 +534,11 @@ function extractSummary(detail: string): string {
       if (typeof parsed.path === 'string') return truncLine(parsed.path)
       if (typeof parsed.url === 'string') return truncLine(parsed.url)
       const firstKey = Object.keys(parsed)[0]
-      if (firstKey) return truncLine(`${firstKey}: ${String(parsed[firstKey]).slice(0, 100)}`)
+      if (firstKey) {
+        const value = parsed[firstKey]
+        const shown = typeof value === 'object' && value !== null ? JSON.stringify(value) : String(value)
+        return truncLine(`${firstKey}: ${shown.slice(0, 100)}`)
+      }
     }
   } catch (err) {
     // JSON is likely truncated. Fall through to regex.

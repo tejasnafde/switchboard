@@ -196,6 +196,8 @@ interface ActiveSession extends VisibleHistoryState {
   modelChange: Promise<void>
   /** Pending `requestPermission` calls awaiting user decision. */
   pendingPermissions: Map<string, PendingPermission>
+  /** What each `tool_call` update said, by toolCallId (`noteToolCall`). */
+  toolCalls: Map<string, ToolCallFields>
   /** Cached skill list, kept fresh by `available_commands_update`. */
   skills: ProviderSkill[]
   /** Catalog from `session/new`: `models.availableModels`, or a model config option. */
@@ -472,6 +474,50 @@ export function canAutoAnswer(options: RequestPermissionRequest['options']): boo
   )
 }
 
+type ToolCallFields = { title?: string | null; kind?: string | null; rawInput?: unknown }
+const TOOL_CALLS_KEPT = 200
+
+/** Remembers the title, kind and input of each tool call the agent announced. */
+export function noteToolCall(seen: Map<string, ToolCallFields>, update: SessionUpdate): void {
+  if (update.sessionUpdate !== 'tool_call' && update.sessionUpdate !== 'tool_call_update') return
+  const { title, kind, rawInput } = update
+  const fields = { ...seen.get(update.toolCallId) }
+  if (title) fields.title = title
+  if (kind) fields.kind = kind
+  if (rawInput !== undefined) fields.rawInput = rawInput
+  seen.delete(update.toolCallId)
+  seen.set(update.toolCallId, fields)
+  // ponytail: oldest-first drop at a fixed count, plenty for the calls one approval can refer to.
+  if (seen.size > TOOL_CALLS_KEPT) seen.delete(seen.keys().next().value!)
+}
+
+/**
+ * Antigravity's `session/request_permission` leaves `kind`, `rawInput` and
+ * `title` out of its toolCall; they come from the earlier `tool_call` with
+ * the same id.
+ */
+export function withSeenToolCall(
+  toolCall: RequestPermissionRequest['toolCall'],
+  seen: Map<string, ToolCallFields>,
+): RequestPermissionRequest['toolCall'] {
+  const earlier = seen.get(toolCall.toolCallId)
+  if (!earlier) return toolCall
+  return {
+    ...toolCall,
+    title: toolCall.title || earlier.title,
+    kind: (toolCall.kind || earlier.kind) as typeof toolCall.kind,
+    rawInput: toolCall.rawInput ?? earlier.rawInput,
+  }
+}
+
+/** The approval card's detail: the tool input, or the call itself when it has none. */
+export function permissionDetail(toolCall: RequestPermissionRequest['toolCall']): string {
+  const { rawInput, title, kind } = toolCall
+  if (typeof rawInput === 'string') return rawInput.slice(0, 2000)
+  const shown = rawInput !== undefined && rawInput !== null ? rawInput : { title, kind }
+  return JSON.stringify(shown, null, 2).slice(0, 2000)
+}
+
 /** Derive a stable tool name string from the agent's permission request. */
 function toolNameFromPermission(req: RequestPermissionRequest): string {
   const tc = req.toolCall as { title?: string; kind?: string } | undefined
@@ -578,6 +624,7 @@ export class AcpAdapter implements ProviderAdapter {
       modelChangeSeq: 0,
       modelChange: Promise.resolve(),
       pendingPermissions: new Map(),
+      toolCalls: new Map(),
       skills: [],
       availableModels: [],
       inFlightPrompt: null,
@@ -1383,6 +1430,7 @@ export class AcpAdapter implements ProviderAdapter {
           if (configModels) active.availableModels = configModels.models
         }
 
+        noteToolCall(active.toolCalls, params.update)
         const events = mapSessionUpdate(threadId, params, active.assistantMessageText)
         for (const ev of events) active.onEvent(ev)
       },
@@ -1430,14 +1478,9 @@ export class AcpAdapter implements ProviderAdapter {
 
         // policy === 'prompt' - bubble up to the user via approval card.
         const requestId = `req_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
-        const detail = JSON.stringify(
-          {
-            tool: params.toolCall,
-            options: params.options.map((o) => ({ id: o.optionId, name: o.name, kind: o.kind })),
-          },
-          null,
-          2,
-        ).slice(0, 2000)
+        // Display only: the policy above still reads the request as the agent sent it.
+        const toolCall = withSeenToolCall(params.toolCall, active.toolCalls)
+        const detail = permissionDetail(toolCall)
 
         return new Promise<RequestPermissionResponse>((resolve) => {
           active.pendingPermissions.set(requestId, {
@@ -1451,7 +1494,7 @@ export class AcpAdapter implements ProviderAdapter {
             threadId,
             requestId,
             requestType: 'tool',
-            toolName: active.prep.displayToolName(toolName),
+            toolName: active.prep.displayToolName(toolNameFromPermission({ ...params, toolCall })),
             detail,
           })
         })

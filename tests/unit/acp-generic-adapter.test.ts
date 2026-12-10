@@ -48,7 +48,9 @@ interface FakeAgentState {
   /** Set: `session/new` fails with this JSON-RPC error. */
   newSessionError?: { code: number; message: string }
   /** Replaces the permission request a prompt sends. */
-  permissionRequest?: { toolCall: { toolCallId: string; title: string }; options: Array<Record<string, string>> }
+  permissionRequest?: { toolCall: { toolCallId: string; title?: string }; options: Array<Record<string, string>> }
+  /** Set: a `tool_call` update the prompt sends before its permission request. */
+  toolCallUpdate?: Record<string, unknown>
 }
 
 const fake = vi.hoisted(() => ({
@@ -143,6 +145,12 @@ function fakeAgent(state: FakeAgentState): AgentApp {
             availableCommands: [{ name: 'review', description: 'Review' }],
           },
         })
+        if (state.toolCallUpdate) {
+          await client.notify(methods.client.session.update, {
+            sessionId: params.sessionId,
+            update: { sessionUpdate: 'tool_call', ...state.toolCallUpdate } as never,
+          })
+        }
         state.permission = await client.request(methods.client.session.requestPermission, {
           sessionId: params.sessionId,
           ...((state.permissionRequest as never) ?? {
@@ -645,6 +653,30 @@ describe('Antigravity', () => {
       sessionCapabilities: { resume: {} },
       _meta: { antigravity: { systemPrompt: { append: true } } },
     }
+  })
+
+  it('names the command on a permission request that leaves out kind, rawInput and title', async () => {
+    const command = 'gh api repos/acme/demo | head -n 45'
+    fake.state!.toolCallUpdate = {
+      toolCallId: 'call-9',
+      title: command,
+      kind: 'execute',
+      status: 'pending',
+      rawInput: { command },
+    }
+    fake.state!.permissionRequest = {
+      toolCall: { toolCallId: 'call-9' },
+      options: [
+        { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+        { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
+      ],
+    }
+    const events: RuntimeEvent[] = []
+    await (await startAgy(events, { runtimeMode: 'sandbox' })).sendTurn('chat-1', 'hi')
+    await vi.waitFor(() => expect(events.some((e) => e.type === 'request.opened')).toBe(true))
+    const opened = events.find((e) => e.type === 'request.opened') as Extract<RuntimeEvent, { type: 'request.opened' }>
+    expect(opened.toolName).toBe(command)
+    expect(JSON.parse(opened.detail ?? '')).toMatchObject({ command })
   })
 
   it('names Switchboard, offers file reads only, and uses the stored Google sign-in as is', async () => {
