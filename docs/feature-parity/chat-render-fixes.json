@@ -1,0 +1,79 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "chat-render-fixes",
+  "summary": "Chat rendering fixes: Codex text directives (file citations, browser completions, unknown ones) read as chips, activity rows or readable names instead of raw syntax; a sent message's attachments show as chips again after a new chat's first send failed; a usage limit shows only the composer band while auto-resume holds it; and a new chat started from the landing composer with Codex no longer starts Claude with the Codex account.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/chat/codex-directive-markdown.ts",
+        "src/renderer/components/chat/MarkdownWithCopyControls.tsx",
+        "src/renderer/components/chat/MessageBubble.tsx",
+        "src/renderer/styles/global.css",
+        "src/renderer/components/chat/ChatPanel.tsx",
+        "src/renderer/components/chat/ChatInput.tsx",
+        "src/renderer/services/draft-chat.ts",
+        "src/renderer/App.tsx",
+        "tests/unit/markdown-codex-directives.test.ts",
+        "tests/unit/first-send-draft.test.ts",
+        "tests/unit/first-send-agent.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/components/Markdown.tsx"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/thread/CodexDirectives.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadRichTextRenderer.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/domain/thread/CodexDirectivesFixturesTest.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/codex-directives.ts",
+        "src/shared/attachments.ts",
+        "src/shared/provider-events.ts",
+        "src/main/ipc/enrich-display-body.ts",
+        "src/main/provider/provider-registry.ts",
+        "src/main/provider/adapters/claude-adapter.ts",
+        "src/main/provider/adapters/codex-adapter.ts",
+        "tests/unit/attachment-display-body.test.ts",
+        "tests/unit/enrich-display-body-attachments.test.ts",
+        "tests/unit/limit-resume-e2e.test.ts",
+        "tests/unit/codex-directives.test.ts",
+        "tests/fixtures/codex-directive-cases.json"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No schema or stored format changes. Rows already stored without a display body get their attachment chips when history is read (enrich-display-body.ts derives them from the stored text); nothing is rewritten. A usage limit error dropped while the band shows is simply not saved."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/provider-events.ts"
+      ],
+      "notes": "RuntimeErrorEvent gains an optional usageLimit flag. Older clients ignore it, and an older backend never sends it, so every pairing keeps today's behaviour or better."
+    }
+  },
+  "verification": {
+    "automated": [
+      "npm run typecheck passed for main and renderer.",
+      "npx vitest run --maxWorkers=2 passed (see the hub report for counts).",
+      "tests/unit/codex-directives.test.ts and tests/fixtures/codex-directive-cases.json pin the directive grammar and the readable fallback, shared with the Android fixture test.",
+      "tests/unit/limit-resume-e2e.test.ts drives the real registry and limit resumer: an armed auto-resume drops the tagged error (neither emitted nor stored), the setting off keeps it, and both real adapters send the turn end before the tagged error."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "The Android Gradle unit test (CodexDirectivesFixturesTest) was not run on this Mac; the hub runs that gate.",
+      "No packaged build or phone was exercised by hand."
+    ]
+  }
+}

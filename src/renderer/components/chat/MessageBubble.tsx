@@ -258,6 +258,29 @@ export const MessageBubble = memo(function MessageBubble({
     return () => clearTimeout(timer)
   }, [markdownContent, isMutable, sessionId])
 
+  // A Codex file citation chip (codex-directive-markdown.ts) opens its file
+  // the way a file pill does: an .html file in the preview pane, else the viewer.
+  useEffect(() => {
+    const root = markdownRef.current
+    if (!root) return
+    const open = (event: Event) => {
+      const chip = (event.target as Element | null)?.closest?.('[data-cite-path]')
+      const path = chip?.getAttribute('data-cite-path')
+      if (!path) return
+      if (event instanceof KeyboardEvent && event.key !== 'Enter' && event.key !== ' ') return
+      event.preventDefault()
+      event.stopPropagation()
+      if (isHtmlPreviewPath(path) && openHtmlPreviewFromChat(path, sessionId)) return
+      useLayoutStore.getState().openInViewer(path, null, sessionId)
+    }
+    root.addEventListener('click', open)
+    root.addEventListener('keydown', open)
+    return () => {
+      root.removeEventListener('click', open)
+      root.removeEventListener('keydown', open)
+    }
+  }, [markdownContent, sessionId])
+
   // Held by the backend until the running turn ends (see QueuedTurnBar).
   // The provider of the session holding it, or null when it is not held.
   const queuedProvider = useAgentStore((st) => {

@@ -2614,12 +2614,9 @@ export class ClaudeAdapter implements ProviderAdapter {
         if (rl) noteClaudeRateLimit(active.session.instanceId, rl)
         if (rl?.status === 'rejected') {
           // Copy branches in shared/claude-rate-limit.ts: an overage rejection
-          // is a spend cap, not a window.
-          active.onEvent({
-            type: 'error',
-            threadId,
-            message: buildRateLimitMessage(rl, Date.now(), active.lastKnownModel),
-          })
+          // is a spend cap, not a window. Built now, sent after the turn end
+          // below so the backend has armed (or not) the auto-resume by then.
+          const limitMessage = buildRateLimitMessage(rl, Date.now(), active.lastKnownModel)
           // Spend blocks only: a real window is not model-specific, so
           // recording one would warn about a model that is fine after it rolls.
           if (isOverageRejection(rl) && active.lastKnownModel) {
@@ -2663,6 +2660,7 @@ export class ClaudeAdapter implements ProviderAdapter {
             ...(durationMs !== undefined ? { durationMs } : {}),
             ...(active.turnLimit ? { limit: active.turnLimit } : {}),
           })
+          active.onEvent({ type: 'error', threadId, message: limitMessage, usageLimit: true })
           active.onEvent({ type: 'status', threadId, status: 'error' })
           // Log the FULL rate_limit_info. The old line dropped everything except
           // rateLimitType/resetsAt, so an empty-payload rejection logged as `{}`

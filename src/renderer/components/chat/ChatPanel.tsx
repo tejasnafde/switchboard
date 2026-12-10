@@ -2,6 +2,7 @@ import { cn } from '../../lib/utils'
 import { useChatWaitStore } from '../../stores/chat-wait-store'
 import { isProjectCloning, waitForProjectClone } from '../../services/project-clone'
 import { cancelHeldSends, holdSend, sendMustWait, settleHeldSends, useHeldSends } from '../../services/held-sends'
+import { attachmentDisplayBody } from '@shared/attachments'
 import { queuedTurnComposerText } from '@shared/queued-turns'
 import { QueuedTurnBar } from './QueuedTurnBar'
 import { ComposerWorkingIndicator } from './ComposerWorkingIndicator'
@@ -14,7 +15,7 @@ import type { HostWriteResponse } from '@shared/agent-host-writes'
 import type { ReasoningEffort } from '@shared/models'
 import { useAgentStore, adoptStartedRuntimeMode, runtimeModeToSend, type RuntimeMode } from '../../stores/agent-store'
 import { ensureFullHistory } from '../../services/history-loader'
-import { useDraftStore } from '../../stores/draft-store'
+import { useDraftStore, type DraftPayload } from '../../stores/draft-store'
 import { useTerminalStore } from '../../stores/terminal-store'
 import { accountsFor, useProviderInstanceStore } from '../../stores/provider-instance-store'
 import { setSettingOn } from '../../services/machine-accounts'
@@ -41,7 +42,7 @@ import { shouldOfferCompaction } from '@shared/compaction-offer'
 import { isDraftSessionId } from '@shared/new-chat-draft'
 import { runningPlaceholder } from '@shared/turn-delivery'
 import { AGENT_APPROVAL_ID_PREFIX } from '@shared/agent-approval-cards'
-import { materializeDraft, takeFirstSend } from '../../services/draft-chat'
+import { firstSendAgentReady, firstSendDraft, materializeDraft, takeFirstSend } from '../../services/draft-chat'
 import { ContextWindowMeter } from './ContextWindowMeter'
 import { onSessionRename, emitSessionRename, onReducedProviderEvent } from '../../services/session-events'
 import { isAssistantStreamingEnabled } from '../../services/streaming-pref'
@@ -122,7 +123,6 @@ export function ChatPanel({
   landing,
   emptyPlaceholder,
 }: ChatPanelProps = {}) {
-  const [agentType, setAgentType] = useState<AgentType>('claude-code')
   const [editingTitle, setEditingTitle] = useState(false)
   const [editTitleValue, setEditTitleValue] = useState('')
   const titleInputRef = useRef<HTMLInputElement>(null)
@@ -137,6 +137,10 @@ export function ChatPanel({
       (landing ? sessionIdOverride : (sessionIdOverride ?? (workspace ? workspaceSessionId : s.activeSessionId)))
     return s.sessions.find((sess) => sess.id === resolvedId)
   })
+  // From the session on mount: the landing hands a new chat's first send to a
+  // freshly mounted panel, which must not start it as a default agent.
+  const [agentType, setAgentType] = useState<AgentType>(() => activeSession?.type ?? 'claude-code')
+  const activeSessionType = activeSession?.type
   // Per-action selectors (stable identities) instead of a bare useAgentStore(),
   // which subscribed ChatPanel to the whole store and re-rendered it on every
   // token of *other* sessions.
@@ -757,6 +761,8 @@ export function ChatPanel({
   const handleSendRef = useRef<typeof handleSend | null>(null)
   useEffect(() => {
     if (!sessionId || isDraftSessionId(sessionId)) return
+    // The send reads this render's agent: wait for the sync from the session.
+    if (!firstSendAgentReady(activeSessionType, agentType)) return
     const parked = takeFirstSend(sessionId)
     if (!parked) return
     if (!parked.keepDraft) useDraftStore.getState().clearDraft(parked.draftId)
@@ -767,10 +773,10 @@ export function ChatPanel({
     useAgentStore.getState().removeSession(parked.draftId)
     void handleSendRef.current?.(parked.message, undefined, parked.images, parked.extras).then((result) => {
       if (result.accepted) return
-      if (!useDraftStore.getState().getDraft(sessionId)) useDraftStore.getState().setDraft(sessionId, parked.message)
+      useDraftStore.getState().restoreDraftPayloadIfEmpty(sessionId, firstSendDraft(parked))
       log.warn('first send from draft was not accepted', result.error)
     })
-  }, [sessionId])
+  }, [sessionId, activeSessionType, agentType])
 
   const handleSend = useCallback(
     async (
@@ -782,6 +788,7 @@ export function ChatPanel({
         confirmedRecoveryOrigin?: string
         displayBody?: string
         pillsMeta?: UserMessagePillsMeta
+        draft?: DraftPayload
       },
     ): Promise<ChatSendResult> => {
       if (!sessionId) return { accepted: false, error: 'This chat is no longer available.' }
@@ -977,18 +984,24 @@ export function ChatPanel({
               type: image.file.type,
               lastModified: image.file.lastModified,
             })),
-            extras,
+            // The payload is the composer's own copy, not part of what is sent.
+            extras: extras && { ...extras, draft: undefined },
           }),
         )
       if (handoff) handoff.markerId = `handoff_${origin}`
 
+      // Text with attachment lines but no chips (typed back by hand, or a
+      // restored older draft) still sends them as chips.
+      const derived = extras?.displayBody === undefined ? attachmentDisplayBody(message) : null
+      const displayBody = extras?.displayBody ?? derived?.displayBody
+      const pillsMeta = extras?.pillsMeta ?? derived?.pillsMeta
       const turn = desktopPreparedTurns.prepare({
         version: 1,
         threadId: sessionId,
         origin,
         providerText: wireMessage,
-        displayBody: handoffInjected ? (extras?.displayBody ?? message) : extras?.displayBody,
-        pillsMeta: handoffInjected ? (extras?.pillsMeta ?? {}) : extras?.pillsMeta,
+        displayBody: handoffInjected ? (displayBody ?? message) : displayBody,
+        pillsMeta: handoffInjected ? (pillsMeta ?? {}) : pillsMeta,
         images: messageImages,
         runtimeMode: modeToSend,
         handoff,

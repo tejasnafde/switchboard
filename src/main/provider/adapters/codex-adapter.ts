@@ -2018,17 +2018,22 @@ export class CodexAdapter implements ProviderAdapter {
         const turnId = notification.params?.turn?.id
         log.error(`codex turn failed: ${message}`, notification.params ?? {})
         active.session.status = 'error'
-        active.onEvent({
-          type: 'error',
+        const limit = mergeTurnLimit(active.turnLimit, codexErrorLimit(notification.params?.turn?.error))
+        // A usage limit is reported after the turn end, once the backend has
+        // armed (or not) the auto-resume whose band may already say it.
+        const usageLimit = limit?.limitClass === 'usage_limit'
+        const error = {
+          type: 'error' as const,
           threadId,
           message,
           ...(typeof turnId === 'string' ? { turnId } : {}),
-        })
+          ...(usageLimit ? { usageLimit: true as const } : {}),
+        }
+        if (!usageLimit) active.onEvent(error)
         // A failed turn still ends: the registry counts it as outstanding
         // until turn.completed. The queue behind it is held, not started.
         this.holdQueue(threadId, active, message)
         const durationMs = takeTurnDuration(active)
-        const limit = mergeTurnLimit(active.turnLimit, codexErrorLimit(notification.params?.turn?.error))
         active.onEvent({
           type: 'turn.completed',
           threadId,
@@ -2036,6 +2041,7 @@ export class CodexAdapter implements ProviderAdapter {
           ...(durationMs !== undefined ? { durationMs } : {}),
           ...(limit ? { limit } : {}),
         })
+        if (usageLimit) active.onEvent(error)
         active.onEvent({ type: 'status', threadId, status: 'error' })
       } else {
         active.session.status = 'idle'

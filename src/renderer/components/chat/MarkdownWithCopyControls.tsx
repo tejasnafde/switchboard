@@ -12,13 +12,17 @@ import {
   type MouseEvent,
   type RefObject,
 } from 'react'
-import { marked, Renderer, type Token, type Tokens } from 'marked'
+import { Marked, marked, Renderer, type Token, type Tokens } from 'marked'
 import { createRendererLogger } from '../../logger'
 import { tableClipboardPayload, tableToCsv, tableToMarkdown, type CopyTableSource } from './table-copy'
 import { TableCopyMenu, type TableCopyFormat } from './TableCopyMenu'
 import { selectInlineCodeOnDoubleClick } from './inline-code-selection'
+import { codexDirectiveExtensions } from './codex-directive-markdown'
 
 const log = createRendererLogger('chat:markdown-copy')
+
+/** Chat markdown: `marked` plus Codex's text directives, drawn as chips and rows. */
+const chatMarked = new Marked({ extensions: codexDirectiveExtensions })
 
 interface RenderMarkdownOptions {
   mutable?: boolean
@@ -280,7 +284,7 @@ export function renderMarkdownDocument(
   const renderLink = renderer.link.bind(renderer)
   const renderImage = renderer.image.bind(renderer)
   const renderTable = renderer.table.bind(renderer)
-  const tokens = marked.lexer(markdown)
+  const tokens = chatMarked.lexer(markdown)
   const provisionalTables = mutable ? trailingTables(tokens) : new Set<Token>()
   const authorAlign = new WeakMap<Token, Tokens.Table['align']>()
   const tables: CopyTableSource[] = []
@@ -316,7 +320,7 @@ export function renderMarkdownDocument(
     return rendered.replace(/^<img src="[^"]*"/, `<img src="${escapeHtml(token.href)}"`)
   }
 
-  return { html: marked.parser(tokens, { async: false, renderer }), tables }
+  return { html: chatMarked.parser(tokens, { ...chatMarked.defaults, async: false, renderer }), tables }
 }
 
 interface AtomicMarkdownRootProps {

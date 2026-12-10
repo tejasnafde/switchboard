@@ -7,6 +7,8 @@
  */
 import type { ChatSendResult } from '../components/chat/ChatInput'
 import type { UserMessagePillsMeta } from '@shared/provider-events'
+import type { DraftPayload } from '../stores/draft-store'
+import type { AgentType } from '@shared/types'
 
 export interface FirstSend {
   message: string
@@ -15,6 +17,8 @@ export interface FirstSend {
     origin?: string
     displayBody?: string
     pillsMeta?: UserMessagePillsMeta
+    /** The composer's text, pills and images, put back if this send fails. */
+    draft?: DraftPayload
   }
   /** Sent from outside the draft's composer (cmd+K), so what it holds stays. */
   keepDraft?: boolean
@@ -53,4 +57,21 @@ export function setDraftMaterializer(fn: Materializer | null): void {
 export function materializeDraft(draftId: string, send: FirstSend): Promise<ChatSendResult> {
   if (!materializer) return Promise.resolve({ accepted: false, error: 'New chats are not ready yet.' })
   return materializer(draftId, send)
+}
+
+/**
+ * What goes back in the composer when a first send fails after its draft is
+ * gone: the composer's own payload, so attachments come back as chips rather
+ * than as the expanded text the agent would have read. Its image previews
+ * were revoked when the draft accepted the send, so each gets a fresh one.
+ */
+export function firstSendDraft(send: FirstSend): DraftPayload {
+  const draft = send.extras?.draft
+  if (!draft) return { text: send.message, pills: [], images: [] }
+  return { ...draft, images: draft.images.map((image) => ({ ...image, previewUrl: URL.createObjectURL(image.file) })) }
+}
+
+/** A pane sends a parked first send only once its agent is the new chat's. */
+export function firstSendAgentReady(sessionType: AgentType | undefined, panelType: AgentType): boolean {
+  return sessionType === undefined || sessionType === panelType
 }

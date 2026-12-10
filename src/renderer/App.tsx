@@ -68,7 +68,13 @@ import { WorktreeCreationProgress } from './components/worktree/WorktreeCreation
 import type { WorktreeCreationRecoveryAction, WorktreeCreationSnapshot } from '@shared/worktree-creation'
 import { draftSessionId, isDraftSessionId } from '@shared/new-chat-draft'
 import { runTriage } from './services/start-triage'
-import { parkFirstSend, peekFirstSend, setDraftMaterializer, takeFirstSend } from './services/draft-chat'
+import {
+  firstSendDraft,
+  parkFirstSend,
+  peekFirstSend,
+  setDraftMaterializer,
+  takeFirstSend,
+} from './services/draft-chat'
 import { toAgentProvider, type SessionSummary, type ChatMessage } from '@shared/types'
 import { SETTING_DEFAULT_RUNTIME_MODE, isRuntimeMode } from '@shared/session-defaults'
 import { NEWEST_HISTORY_WINDOW, ensureFullHistory } from './services/history-loader'
@@ -907,9 +913,7 @@ export function App() {
         gaveBack = true
         materializingDrafts.current.delete(draftId)
         useAgentStore.getState().updateStatus(draftId, 'idle')
-        if (!insideStart && !useDraftStore.getState().getDraft(draftId)) {
-          useDraftStore.getState().setDraft(draftId, parked.message)
-        }
+        if (!insideStart) useDraftStore.getState().restoreDraftPayloadIfEmpty(draftId, firstSendDraft(parked))
       }
       const coordinator = makeNewChatCoordinator((state) => {
         const snapshot = state.snapshot

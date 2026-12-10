@@ -146,6 +146,7 @@ interface ChatInputProps {
       confirmedRecoveryOrigin?: string
       displayBody?: string
       pillsMeta?: UserMessagePillsMeta
+      draft?: DraftPayload
     },
   ) => Promise<ChatSendResult>
   disabled?: boolean
@@ -1218,6 +1219,7 @@ export function ChatInput({
               ? { confirmedRecoveryOrigin: priorRecovery.origin }
               : {}),
             ...(hasPills ? { displayBody: composed, pillsMeta } : {}),
+            draft: submittedPayload,
           },
         )
       } catch (error) {
