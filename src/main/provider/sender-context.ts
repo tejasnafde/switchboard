@@ -1,5 +1,6 @@
 import { hostname } from 'node:os'
 import type { DeviceSession } from '@shared/device-auth'
+import { isDesktopPlatform } from '@shared/device-identity'
 import { formatSenderLine, takesSenderLine, type SenderContext, type SenderSurface } from '@shared/sender-line'
 import { listSessions } from '../backend/device-sessions'
 import { devServerWatch } from '../terminal/dev-server-watch'
@@ -33,7 +34,7 @@ export function resolveSenderContext(
   } else if (request.deviceSessionId) {
     const session = env.deviceSession(request.deviceSessionId)
     const platform = session?.identity?.platform
-    if (platform) surface = platform
+    if (platform) surface = isDesktopPlatform(platform) ? 'desktop' : platform
     deviceName = session?.customName ?? session?.identity?.name ?? session?.label
     deviceKind = session?.identity?.model
   } else if (request.remoteHost === 'ws' && env.headless) {
@@ -44,7 +45,7 @@ export function resolveSenderContext(
     deviceName,
     deviceKind,
     sshMachine,
-    localhostReachesUser: surface === 'desktop' && !sshMachine,
+    localhostReachesUser: surface === 'desktop' && !sshMachine && !request?.deviceSessionId,
   }
 }
 

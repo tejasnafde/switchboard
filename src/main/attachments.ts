@@ -64,9 +64,13 @@ export async function saveAttachment(input: {
 export async function uploadAttachment(input: { name: string; data: string }): Promise<SavedAttachment> {
   if (typeof input?.name !== 'string' || typeof input.data !== 'string') throw new Error('Invalid attachment')
   // base64 is 4 characters for every 3 bytes; check before decoding.
+  const limitMb = MAX_UPLOAD_ATTACHMENT_BYTES / (1024 * 1024)
   if ((input.data.length * 3) / 4 > MAX_UPLOAD_ATTACHMENT_BYTES + 2)
-    throw new Error(`${input.name} is over the ${MAX_UPLOAD_ATTACHMENT_BYTES / (1024 * 1024)} MB upload limit`)
-  return saveAttachment({ name: input.name, bytes: Buffer.from(input.data, 'base64') })
+    throw new Error(`${input.name} is over the ${limitMb} MB upload limit`)
+  const bytes = Buffer.from(input.data, 'base64')
+  if (bytes.byteLength > MAX_UPLOAD_ATTACHMENT_BYTES)
+    throw new Error(`${input.name} is over the ${limitMb} MB upload limit`)
+  return saveAttachment({ name: input.name, bytes })
 }
 
 /** Number of entries directly inside a dropped folder, or null when it is not a readable folder. */

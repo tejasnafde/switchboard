@@ -69,9 +69,11 @@ describe('remoteBlockedProviderLabel', () => {
     expect(remoteBlockedProviderLabel('claude')).toBeNull()
   })
 
-  it('allows codex but keeps opencode maintenance-only on remote', () => {
+  it('allows codex and ACP agents on remote (per-machine CLI availability decides)', () => {
     expect(remoteBlockedProviderLabel('codex')).toBeNull()
-    expect(remoteBlockedProviderLabel('opencode')).toBe('OpenCode')
+    expect(remoteBlockedProviderLabel('opencode')).toBeNull()
+    expect(remoteBlockedProviderLabel('antigravity')).toBeNull()
+    expect(remoteBlockedProviderLabel('gemini')).toBeNull()
   })
 })
 

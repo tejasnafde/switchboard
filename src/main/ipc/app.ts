@@ -1,6 +1,8 @@
 import { perfSpan } from '../perf'
 import { registerHtmlLiveHandlers } from './html-live'
 import { registerBridgeHandlers } from './bridge'
+import { currentBackendRequestContext } from '../backend/request-context'
+import { FULL_SCOPES } from '@shared/device-auth'
 import type { BackendHost } from '../backend/host'
 import { stat } from 'fs/promises'
 import {
@@ -247,6 +249,9 @@ export function registerAppHandlers(host: BackendHost, deps: AppHandlerDependenc
   const emitPresets = (channel: string, payload: unknown) => host.emit(channel, payload)
 
   host.handle(AppChannels.UPLOAD_ATTACHMENT, (input: { name: string; data: string }) => uploadAttachment(input))
+  // Open: a connected device (phone or paired laptop) reads its own grant,
+  // which the owning machine may change live without reconnecting.
+  host.handle(AppChannels.DEVICE_SCOPES, () => currentBackendRequestContext()?.deviceScopes ?? FULL_SCOPES)
 
   host.handle(AppChannels.SCAN_SESSIONS, async (projectPath: string) => {
     log.info(`scan-sessions: ${projectPath}`)

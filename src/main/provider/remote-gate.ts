@@ -16,18 +16,17 @@ import { createMainLogger } from '../logger'
 import { withManagedPath } from './managed-bin'
 import { crossLaunch } from './platform-exec'
 import type { ProviderKind } from './types'
-import { agentLabel, toAgentProvider, type AgentType } from '@shared/types'
-import { speaksAcp } from '@shared/acp-agents'
+import type { AgentType } from '@shared/types'
 
 const log = createMainLogger('provider:remote-gate')
 
 /**
- * Human label for a provider that isn't available on remote machines yet, or
- * null when it is. Drives both the hard-deny at session start and the
- * IS_AVAILABLE gray-out.
+ * Human label for a provider that cannot run on remote machines at all, or
+ * null when availability is decided by per-machine CLI checks. Every built-in
+ * and ACP provider now runs remotely when its CLI is installed on the machine.
  */
-export function remoteBlockedProviderLabel(provider: ProviderKind): string | null {
-  return speaksAcp(provider) ? agentLabel(toAgentProvider(provider)) : null
+export function remoteBlockedProviderLabel(_provider: ProviderKind): string | null {
+  return null
 }
 
 /**

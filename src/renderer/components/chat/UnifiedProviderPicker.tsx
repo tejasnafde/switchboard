@@ -78,6 +78,8 @@ interface UnifiedProviderPickerProps {
    * the useless "Default" that hid `claude-fable-5` on 2026-07-31.
    */
   resolvedModel?: string
+  /** Machine the active chat belongs to (`'local'` or a remote machine id). */
+  machineId?: string
 }
 
 export function UnifiedProviderPicker(props: UnifiedProviderPickerProps) {
@@ -93,6 +95,7 @@ export function UnifiedProviderPicker(props: UnifiedProviderPickerProps) {
     onRefreshModels,
     refreshingModels,
     resolvedModel,
+    machineId = 'local',
     wait,
   } = props
 
@@ -101,8 +104,8 @@ export function UnifiedProviderPicker(props: UnifiedProviderPickerProps) {
   // Lifted so Escape can back out of the custom model field before it closes the picker.
   const [showCustom, setShowCustom] = useState(false)
 
-  // Generic ACP agents get a tab only when their CLI is installed.
-  const installedAcpAgents = useInstalledAcpAgents(open)
+  // Generic ACP agents get a tab only when their CLI is installed on this chat's machine.
+  const installedAcpAgents = useInstalledAcpAgents(open, machineId)
   const agents = useMemo(
     () =>
       offeredAgentTypes(AGENT_TYPES, installedAcpAgents, new Set([agentType])).map((value) => ({

@@ -1441,12 +1441,14 @@ export default function ThreadScreen({ route, navigation }: Props) {
           )
         case 'approval':
           // Only a backend with agent_secret_request_v1 sends the card; an older backend's card stays the plain approval.
-          if (item.secretRequest) return <SecretRequestItem item={item} onDecide={decideApproval} />
+          if (item.secretRequest)
+            return <SecretRequestItem item={item} machineLabel={backendLabel} onDecide={decideApproval} />
           return (
             <ApprovalItem
               item={item}
               backendTakesPhoneApproval={phoneApprovesHostWrites}
               backendAsyncApproval={asyncApprovals}
+              machineLabel={backendLabel}
               onDecide={decideApproval}
             />
           )

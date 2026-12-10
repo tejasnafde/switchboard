@@ -617,7 +617,7 @@ export const MessageBubble = memo(function MessageBubble({
           !message.approval.secretRequest &&
           onApproval &&
           (message.approval.hostWrite ? (
-            <HostWriteApprovalCard message={message} onDecide={onApproval} />
+            <HostWriteApprovalCard message={message} sessionId={sessionId} onDecide={onApproval} />
           ) : (
             <ApprovalCard message={message} onDecide={onApproval} />
           ))}

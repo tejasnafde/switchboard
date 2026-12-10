@@ -277,6 +277,12 @@ export const SECRET_CARD_HEADER = 'Asked by the agent in this chat'
 /** The phone card's line above Decline. Phones never take a value in v1. */
 export const SECRET_PHONE_ANSWER_TEXT = 'Answer this on your computer.'
 
+/** Prompt shown on any peer without `admin` scope (phones, paired laptops). */
+export function secretAnswerOnMachineText(machineLabel?: string | null): string {
+  const name = machineLabel?.trim()
+  return name ? `Answer on ${name}.` : SECRET_PHONE_ANSWER_TEXT
+}
+
 /**
  * A secret result row as the one line a phone shows: "Saved NAME",
  * "Declined NAME" or "NAME expired". Phones cannot read the saved list, so a

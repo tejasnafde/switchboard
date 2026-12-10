@@ -17,7 +17,13 @@
  *  and supersedes a re-paired install's old session. */
 export const DEVICE_IDENTITY_CAPABILITY = 'device_identity_v1'
 
-export type DevicePlatform = 'android' | 'ios'
+export type DevicePlatform = 'android' | 'ios' | 'macos' | 'windows' | 'linux'
+
+const DEVICE_PLATFORMS: readonly DevicePlatform[] = ['android', 'ios', 'macos', 'windows', 'linux']
+
+export function isDesktopPlatform(platform: DevicePlatform | undefined): platform is 'macos' | 'windows' | 'linux' {
+  return platform === 'macos' || platform === 'windows' || platform === 'linux'
+}
 
 export interface DeviceIdentity {
   installId: string
@@ -56,7 +62,9 @@ export function parseDeviceIdentity(raw: unknown): DeviceIdentity | null {
   if (name) identity.name = name
   if (manufacturer) identity.manufacturer = manufacturer
   if (model) identity.model = model
-  if (value.platform === 'android' || value.platform === 'ios') identity.platform = value.platform
+  if (typeof value.platform === 'string' && (DEVICE_PLATFORMS as readonly string[]).includes(value.platform)) {
+    identity.platform = value.platform as DevicePlatform
+  }
   if (osVersion) identity.osVersion = osVersion
   if (appVersion) identity.appVersion = appVersion
   return identity

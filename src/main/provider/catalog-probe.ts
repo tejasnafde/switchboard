@@ -20,7 +20,7 @@ import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'fs'
 import { homedir } from 'os'
 import { dirname, join } from 'path'
 import { formatOpencodeModelLabel, inferModelTier, modelsForAgent, type ModelOption } from '@shared/models'
-import { providerKindFor, type AgentProvider } from '@shared/types'
+import type { AgentProvider } from '@shared/types'
 import { resolveProviderInstance } from '../db/provider-instances'
 import { createMainLogger } from '../logger'
 import { buildClaudeCliEnv, findClaudeBin } from './adapters/claude-adapter'
@@ -34,7 +34,7 @@ import { probeAcpCatalog } from './adapters/acp/acp-catalog'
 import { applyCredentialHome } from './credential-home'
 import { applyEnvOverlay } from './env-overlay'
 import { resolveInstanceEnv } from './instance-env'
-import { remoteBlockedProviderLabel, remoteProviderConfigDir } from './remote-gate'
+import { remoteProviderConfigDir } from './remote-gate'
 import { userDataDir } from '../runtime'
 import { CodexProbeSession } from './usage/codex-usage'
 
@@ -365,10 +365,9 @@ export function accountModels(agentType: AgentProvider, instanceId: string | nul
   return models
 }
 
-/** The same limits `provider:list-catalog` keeps: no probe for the demo adapter, no ACP agent on a remote machine. */
-function shouldWarmCatalog(agentType: AgentProvider): boolean {
-  if (process.env.SB_DEMO_ADAPTER === '1') return false
-  return !(process.env.SWITCHBOARD_REMOTE && remoteBlockedProviderLabel(providerKindFor(agentType)))
+/** The same limit `provider:list-catalog` keeps: no probe for the demo adapter. */
+function shouldWarmCatalog(_agentType: AgentProvider): boolean {
+  return process.env.SB_DEMO_ADAPTER !== '1'
 }
 
 /** Model ids merged in order: the first list's order, then each id a later list adds. */

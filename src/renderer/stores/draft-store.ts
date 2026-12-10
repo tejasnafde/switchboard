@@ -43,6 +43,8 @@ export interface DraftPill extends PillMessageSource {
    * editor instead of inline, and its token is appended to the body on Send.
    */
   attached?: boolean
+  /** Machine whose disk holds an `attached` path; omitted means `'local'`. */
+  machineId?: string
 }
 
 export interface DraftPayload {
@@ -67,6 +69,8 @@ export function draftPayloadEquals(left: DraftPayload, right: DraftPayload): boo
       a.kind !== b.kind ||
       a.label !== b.label ||
       a.content !== b.content ||
+      a.attached !== b.attached ||
+      a.machineId !== b.machineId ||
       a.sourceConversationId !== b.sourceConversationId ||
       a.sourceMessageId !== b.sourceMessageId
     ) {

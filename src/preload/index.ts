@@ -95,7 +95,7 @@ import type {
   UserTurnSubmissionResult,
   UserTurnSubmissionV1,
 } from '@shared/provider-events'
-import type { DeviceSessionView, PairingCode } from '@shared/device-auth'
+import type { DeviceScope, DeviceSessionView, PairingCode } from '@shared/device-auth'
 import type { HostWriteResponse } from '@shared/agent-host-writes'
 import type { PartialClientConfig } from '@shared/google-oauth'
 import type { LiveSessionSummary } from '@shared/live-sessions'
@@ -243,6 +243,9 @@ const api = {
     /** Grant or remove a device's pull request writes (the pr-write scope). */
     mobileSetPrWrite: (id: string, allowed: boolean): Promise<boolean> =>
       transport.invoke(AppChannels.MOBILE_DEVICE_PR_WRITE, id, allowed),
+    /** Granted scopes on a backend (`'local'` or a remote machine id). */
+    deviceScopes: (machineId?: string): Promise<DeviceScope[]> =>
+      router.invokeOn(machineId ?? 'local', AppChannels.DEVICE_SCOPES),
     /** Whether an OAuth client is configured for minting, and from where. */
     googleClientStatus: (): Promise<GoogleClientStatus> => transport.invoke(AppChannels.GOOGLE_CLIENT_STATUS),
     googleSetClient: (config: PartialClientConfig): Promise<GoogleClientStatus> =>
@@ -282,6 +285,12 @@ const api = {
       sourcePath?: string
       bytes?: Uint8Array
     }): Promise<{ path: string; size: number; pages?: number }> => transport.invoke(AppChannels.SAVE_ATTACHMENT, input),
+    /** Upload a composer attachment (base64, capped at MAX_UPLOAD_ATTACHMENT_BYTES) to a specific machine. */
+    uploadAttachment: (
+      machineId: string,
+      input: { name: string; data: string },
+    ): Promise<{ path: string; size: number; pages?: number }> =>
+      router.invokeOn(machineId, AppChannels.UPLOAD_ATTACHMENT, input),
     // An object, not a bare path: a bare string is read as a routing key and could
     // send the call to a remote machine bound to that project path.
     folderEntryCount: (folder: string): Promise<number | null> =>
@@ -1074,7 +1083,10 @@ const api = {
     ): Promise<import('@shared/execution-root-relocation').RelocateExecutionRootResult> =>
       transport.invoke(ProviderChannels.RELOCATE_EXECUTION_ROOT, request),
 
-    isAvailable: (provider: ProviderKind) => transport.invoke(ProviderChannels.IS_AVAILABLE, provider),
+    isAvailable: (provider: ProviderKind, machineId?: string) =>
+      machineId
+        ? router.invokeOn<boolean>(machineId, ProviderChannels.IS_AVAILABLE, provider)
+        : transport.invoke<boolean>(ProviderChannels.IS_AVAILABLE, provider),
 
     /**
      * Proactive remote-auth preflight. `threadId` is passed purely so the

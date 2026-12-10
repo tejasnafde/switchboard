@@ -97,6 +97,11 @@ describe('SecretRequestItem', () => {
     )
     expect(declined.texts().join('')).toBe('Declined TAILSCALE_AUTHKEY')
   })
+
+  it('names the owning machine when machineLabel is provided', () => {
+    const view = renderComponent(<SecretRequestItem item={card()} machineLabel="Work Mac" onDecide={() => {}} />)
+    expect(view.texts().join('')).toContain('Answer on Work Mac.')
+  })
 })
 
 describe('secret result rows', () => {

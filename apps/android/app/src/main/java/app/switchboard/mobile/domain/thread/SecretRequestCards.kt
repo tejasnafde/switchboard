@@ -15,6 +15,8 @@ data class SecretRequestCard(
     val instructions: String,
     /** The payload as it arrived, so the thread snapshot keeps it whole. */
     val raw: JsonObject,
+    /** Optional owning machine label sent by a remote backend. */
+    val machineLabel: String? = null,
 )
 
 sealed interface SecretInstructionPart {
@@ -29,6 +31,12 @@ object SecretRequestCards {
     /** Port of `SECRET_PHONE_ANSWER_TEXT`. */
     const val ANSWER_ON_COMPUTER = "Answer this on your computer."
 
+    /** Port of `secretAnswerOnMachineText`. */
+    fun answerOnMachine(machineLabel: String?): String {
+        val name = machineLabel?.trim()
+        return if (!name.isNullOrEmpty()) "Answer on $name." else ANSWER_ON_COMPUTER
+    }
+
     /** Port of `isSecretCardId`. */
     fun isSecretCard(requestId: String): Boolean = requestId.startsWith("sbsec_")
 
@@ -41,6 +49,7 @@ object SecretRequestCards {
             title = str("title") ?: return null,
             instructions = str("instructions") ?: return null,
             raw = raw,
+            machineLabel = str("machineLabel"),
         )
     }
 
