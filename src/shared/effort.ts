@@ -94,13 +94,40 @@ export interface EffortControlInput {
   resolvedModel?: string
   models: readonly ModelOption[]
   reasoningEffort?: ReasoningEffort
-  /** OpenCode only: what the agent advertised for the selected model. */
-  variants?: { available: readonly string[]; current: string }
+  /** ACP agents: what the agent advertised for the model it runs (`modelId`). */
+  variants?: { available: readonly string[]; current: string; modelId?: string }
+}
+
+/**
+ * The catalog row for an ACP pick, the pick's variant split off. Null when the
+ * catalog does not list the model's levels (only Antigravity's probe does).
+ */
+function acpCatalogEffort(
+  models: readonly ModelOption[],
+  model: string | undefined,
+): { base: string; variant: string; levels: ReasoningEffort[] } | null {
+  if (!model) return null
+  const exact = models.find((row) => row.id === model)
+  if (exact) return exact.effortLevels ? { base: model, variant: '', levels: exact.effortLevels } : null
+  const cut = model.lastIndexOf('/')
+  const row = cut > 0 ? models.find((r) => r.id === model.slice(0, cut)) : undefined
+  return row?.effortLevels ? { base: row.id, variant: model.slice(cut + 1), levels: row.effortLevels } : null
 }
 
 /** The control for this chat, or null when its model offers no levels. */
 export function effortControlFor(input: EffortControlInput): EffortControl | null {
   if (speaksAcp(input.agentType)) {
+    // The catalog knows every model's levels, so a model picked before the
+    // agent reported its variants still gets the right choices.
+    const known = acpCatalogEffort(input.models, input.model || input.variants?.modelId)
+    if (known) {
+      if (known.levels.length === 0) return null
+      const live = input.variants?.modelId === known.base ? input.variants.current : ''
+      return {
+        choices: known.levels.map((v) => ({ value: v, label: effortLabel(v), isDefault: false })),
+        value: known.variant || live,
+      }
+    }
     const available = input.variants?.available ?? []
     if (available.length === 0) return null
     return {

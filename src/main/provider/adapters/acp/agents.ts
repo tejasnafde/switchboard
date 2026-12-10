@@ -17,12 +17,17 @@
  * through the ordinary policy (a card in sandbox mode). Modes come from what
  * `session/new` advertises; models from `models` or a model config option.
  */
+import { execFile } from 'child_process'
 import type { GenericAcpAgent } from '@shared/acp-agents'
 import { ACP_COMMAND_AGENT, GENERIC_ACP_AGENT_INSTALL, GENERIC_ACP_AGENT_LABELS } from '@shared/acp-agents'
 import { acpCommandConfig, type AcpCommandConfig } from '@shared/acp-command'
 import { expandTilde, getProviderInstanceFull } from '../../../db/provider-instances'
 import type { AcpLaunchConfig } from './launch-config'
 import { buildAgentEnv, findAgentBinary, resolveAgentCommand } from './agent-env'
+import { crossLaunch } from '../../platform-exec'
+import { createMainLogger } from '../../../logger'
+
+const log = createMainLogger('provider:acp-agents')
 
 interface GenericAgentSpec {
   binary: string
@@ -46,6 +51,33 @@ export function antigravityEnv(overlay: Record<string, string>): Record<string, 
   )
   // A session never updates the CLI in place under the user.
   return { ...env, AGY_CLI_DISABLE_AUTO_UPDATE: 'true', ...overlay }
+}
+
+const AGY_UPDATE_COMMAND = 'brew upgrade --cask antigravity-cli'
+
+/** Why this `agy --version` output is too old to run, or null. Output it cannot read is let through. */
+export function agyVersionProblem(output: string): string | null {
+  const match = /(\d+)\.(\d+)(?:\.\d+)?/.exec(output)
+  if (!match) return null
+  const [major, minor] = [Number(match[1]), Number(match[2])]
+  if (major > 1 || (major === 1 && minor >= 5)) return null
+  return `Antigravity ${match[0]} is too old: Switchboard needs agy 1.5 or later. Update it with \`${AGY_UPDATE_COMMAND}\`, then try again.`
+}
+
+/** Binaries that passed the check; one that failed is checked again, so an update counts at once. */
+const agyVersionPassed = new Set<string>()
+
+async function assertSupportedAgy(binPath: string, env: Record<string, string>): Promise<void> {
+  if (agyVersionPassed.has(binPath)) return
+  const output = await new Promise<string>((resolve) => {
+    execFile(...crossLaunch(binPath, ['--version'], { env, timeout: 10_000 }), (err, stdout) => {
+      if (err) log.warn(`agy --version failed: ${err.message.split('\n')[0]}`)
+      resolve(String(stdout ?? ''))
+    })
+  })
+  const problem = agyVersionProblem(output)
+  if (problem) throw new Error(problem)
+  agyVersionPassed.add(binPath)
 }
 
 const SPECS: Record<Exclude<GenericAcpAgent, typeof ACP_COMMAND_AGENT>, GenericAgentSpec> = {
@@ -73,7 +105,10 @@ const SPECS: Record<Exclude<GenericAcpAgent, typeof ACP_COMMAND_AGENT>, GenericA
       modelsFromConfig: true,
       // The level is the `thought_level` config option, shown as model variants.
       modelVariants: () => null,
-      preflight: async () => ({ effortConfigId: 'thought_level' }),
+      preflight: async (binPath, env) => {
+        await assertSupportedAgy(binPath, env)
+        return { effortConfigId: 'thought_level' }
+      },
     },
   },
   vibe: {

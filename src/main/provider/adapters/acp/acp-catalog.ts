@@ -11,17 +11,23 @@
  * `acpCatalogModels` is the pure half (a recorded `session/new` reply in,
  * picker rows out); `probeAcpCatalog` is the half that starts the agent.
  */
-import type { NewSessionResponse } from '@agentclientprotocol/sdk'
+import type { NewSessionResponse, SessionConfigOption } from '@agentclientprotocol/sdk'
 import type { ChildProcessWithoutNullStreams } from 'child_process'
 import spawn from 'cross-spawn'
 import { homedir } from 'os'
-import { inferModelTier, type ModelOption } from '@shared/models'
+import { parseEffortLevels } from '@shared/effort'
+import { inferModelTier, type ModelOption, type ReasoningEffort } from '@shared/models'
 import { withTimeout } from '@shared/promise-timeout'
 import { createMainLogger } from '../../../logger'
 import { markAgentSpawnEnv } from '../../agent-spawn-env'
 import { AcpConnection, type AcpClientHandlers } from './connection'
 import { acpInitializeRequest, type AcpLaunchConfig } from './launch-config'
-import { legacyModelCatalog, modelsFromConfigOptions } from './session-config'
+import {
+  CONFIG_EFFORT_DEFAULT,
+  effortFromConfigOptions,
+  legacyModelCatalog,
+  modelsFromConfigOptions,
+} from './session-config'
 
 const log = createMainLogger('provider:acp-catalog')
 
@@ -51,6 +57,38 @@ export function acpCatalogModels(
     seen.add(model.modelId)
     return [{ id: model.modelId, label: config.modelLabel(model), tier: inferModelTier(model.modelId) }]
   })
+}
+
+/** The levels of the effort option in `options`; none when the model has no such option. */
+export function acpEffortLevels(
+  options: readonly SessionConfigOption[] | null | undefined,
+  effortConfigId: string,
+): ReasoningEffort[] {
+  const effort = effortFromConfigOptions(options, effortConfigId)
+  return effort ? parseEffortLevels(effort.values.filter((v) => v !== CONFIG_EFFORT_DEFAULT)) : []
+}
+
+/**
+ * Each model with the levels the agent reports once it is selected
+ * (`select(id)` answers the config options after the switch). The default
+ * model is not the only one with levels, and another model's can differ, so
+ * every model is selected in turn. A model the agent refuses keeps no levels.
+ */
+export async function withEffortLevels(
+  models: ModelOption[],
+  effortConfigId: string,
+  select: (modelId: string) => Promise<readonly SessionConfigOption[] | null | undefined>,
+): Promise<ModelOption[]> {
+  const rows: ModelOption[] = []
+  for (const model of models) {
+    try {
+      rows.push({ ...model, effortLevels: acpEffortLevels(await select(model.id), effortConfigId) })
+    } catch (err) {
+      log.debug(`effort levels of ${model.id} not read`, err)
+      rows.push(model)
+    }
+  }
+  return rows
 }
 
 /**
@@ -138,7 +176,27 @@ export async function probeAcpCatalog(config: AcpLaunchConfig, opts: AcpProbeOpt
       opts.timeoutMs,
       `${config.label} model probe`,
     )
-    const models = acpCatalogModels(created, config)
+    let models = acpCatalogModels(created, config)
+    const modelConfigId = modelsFromConfigOptions(created.configOptions)?.configId
+    const effortConfigId = preflight?.effortConfigId
+    // Only an agent whose effort is its own config option (Antigravity) is walked.
+    if (config.modelsFromConfig && modelConfigId && effortConfigId) {
+      models = await withTimeout(
+        Promise.race([
+          withEffortLevels(models, effortConfigId, async (value) => {
+            const res = await connection.setSessionConfigOption({
+              sessionId: created.sessionId,
+              configId: modelConfigId,
+              value,
+            })
+            return res?.configOptions
+          }),
+          died,
+        ]),
+        opts.timeoutMs,
+        `${config.label} effort probe`,
+      )
+    }
     log.info(`${config.provider} catalog probe: ${models.length} models`)
     return models
   } finally {

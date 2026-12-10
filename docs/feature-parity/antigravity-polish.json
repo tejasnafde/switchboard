@@ -1,0 +1,54 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "antigravity-polish",
+  "summary": "Antigravity: the catalog probe reads every model's thinking levels so the effort picker knows them before a model is picked, usage rows list Gemini first and 5-hour before weekly, a pressed usage refresh skips the 5-minute cache, and agy below 1.5 is refused with the update command.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/chat/ChatInput.tsx"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The React Native app does not offer Antigravity chats yet (staged as mobile_generic_acp_agents) and has no usage page, so it has no effort picker or usage list for it."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "Native Android does not offer Antigravity chats yet (staged as native_generic_acp_agents) and never reads usage. The catalog rows it may read only gain the optional effortLevels field it already accepts for Claude and Codex."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/effort.ts",
+        "src/main/provider/adapters/acp/acp-catalog.ts",
+        "src/main/provider/adapters/acp/acp-adapter.ts",
+        "src/main/provider/adapters/acp/agents.ts",
+        "src/main/provider/usage/antigravity-usage.ts",
+        "src/main/provider/usage/index.ts",
+        "tests/unit/antigravity-live.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No table or migration. The cached model catalog file gains the optional effortLevels field on each Antigravity row; an older cache without it reads as before."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "Desktop-only main and renderer change that ships in the normal desktop release; no flag, channel or package identity change."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/antigravity-polish.test.ts: effort levels read per model and offered for a model picked before the agent reported its variants, usage row order, a forced usage read running agy again inside 5 minutes, the 1.5 version gate.",
+      "SB_LIVE_AGY=1 tests/unit/antigravity-live.test.ts catalog case against agy 1.5.23: every model row carries its own effort levels, and the version preflight passed."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "The effort picker was not clicked in a running app; the composer path is covered through effortControlFor only.",
+      "agy below 1.5 was not installed here; the refusal is covered by the parser test only.",
+      "Clearing the session id when a model cannot be set after a reopen was not done: the config-option path already swallows its own errors, so there is no failure to act on without a larger change."
+    ]
+  }
+}

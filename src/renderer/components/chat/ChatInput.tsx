@@ -438,18 +438,20 @@ export function ChatInput({
         resolvedModel,
         models,
         reasoningEffort,
-        variants: { available: availableVariants, current: currentVariant },
+        variants: { available: availableVariants, current: currentVariant, modelId: variantModelId },
       }),
-    [agentType, model, resolvedModel, models, reasoningEffort, availableVariants, currentVariant],
+    [agentType, model, resolvedModel, models, reasoningEffort, availableVariants, currentVariant, variantModelId],
   )
   const pickEffort = useCallback(
     (value: string) => {
       // With no pinned model, the variants' own model id is the one to rewrite.
-      const pick = effortPick(agentType, value, { model: model || variantModelId, available: availableVariants })
+      // The shown choices can come from the catalog, for a model the agent has not reported yet.
+      const available = [...availableVariants, ...(effortControl?.choices.map((c) => c.value) ?? [])]
+      const pick = effortPick(agentType, value, { model: model || variantModelId, available })
       if (pick?.kind === 'model') onModelChange?.(pick.model)
       else if (pick?.kind === 'effort') onReasoningEffortChange?.(pick.effort)
     },
-    [agentType, model, variantModelId, availableVariants, onModelChange, onReasoningEffortChange],
+    [agentType, model, variantModelId, availableVariants, effortControl, onModelChange, onReasoningEffortChange],
   )
   // Checked against the live (or last cached live) catalog only: the static
   // list is not evidence that a model was retired.
