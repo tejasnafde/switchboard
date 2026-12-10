@@ -1,10 +1,7 @@
 /**
- * Remote-machine helpers for the provider registry.
- *
- * Two concerns live here, both pure enough to unit-test:
- *   1. Gating unsupported providers off remote machines.
- *   2. Detecting missing remote provider credentials and building the
- *      actionable per-device-login prompt shown in chat.
+ * Remote-machine helpers for the provider registry: detecting missing remote
+ * provider credentials and building the actionable per-device-login prompt
+ * shown in chat.
  */
 
 import { execFile } from 'node:child_process'
@@ -15,19 +12,9 @@ import { oauthInteractiveLoginCommand, shellQuoteDir } from '@shared/provider-au
 import { createMainLogger } from '../logger'
 import { withManagedPath } from './managed-bin'
 import { crossLaunch } from './platform-exec'
-import type { ProviderKind } from './types'
 import type { AgentType } from '@shared/types'
 
 const log = createMainLogger('provider:remote-gate')
-
-/**
- * Human label for a provider that cannot run on remote machines at all, or
- * null when availability is decided by per-machine CLI checks. Every built-in
- * and ACP provider now runs remotely when its CLI is installed on the machine.
- */
-export function remoteBlockedProviderLabel(_provider: ProviderKind): string | null {
-  return null
-}
 
 /**
  * Pure: format the per-device-login prompt for a remote Claude session that

@@ -25,7 +25,7 @@ import { HostWriteApprovalCard } from '../../src/renderer/components/chat/HostWr
 import { SecretRequestCard } from '../../src/renderer/components/chat/SecretRequestCard'
 import { useAgentStore } from '../../src/renderer/stores/agent-store'
 import { useMachineStore } from '../../src/renderer/stores/machine-store'
-import { _resetMachineScopesForTests } from '../../src/renderer/services/machine-scopes'
+import { _resetMachineScopesForTests, fetchMachineScopes } from '../../src/renderer/services/machine-scopes'
 
 ;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -153,12 +153,11 @@ describe('Gap 7: hostWriteScopePolicy pure rules', () => {
     expect(policy.scopePrompt).toBe('Posts as drafted. Edit on Work Mac.')
   })
 
-  it('disables Approve when chat and admin scopes are absent', () => {
+  it('disables Approve when chat and admin scopes are absent and prompts Answer on machine', () => {
     const policy = hostWriteScopePolicy('sbmcp_42', REPLY_CARD, [], 'Work Mac')
     expect(policy.canEdit).toBe(false)
     expect(policy.canApprove).toBe(false)
-    expect(policy.scopePrompt).toContain('Settings > Devices')
-    expect(policy.scopePrompt).toContain('Work Mac')
+    expect(policy.scopePrompt).toBe('Answer on Work Mac.')
   })
 })
 
@@ -269,6 +268,15 @@ describe('Gap 7: HostWriteApprovalCard and SecretRequestCard on remote peers', (
     })
     expect(container.querySelector('input[type="password"]')).not.toBeNull()
     expect(container.textContent).toContain('Save securely')
+  })
+
+  it('fetchMachineScopes returns null (never FULL_SCOPES) on transient errors when uncached', async () => {
+    deviceScopesMock.mockRejectedValue(new Error('machine not connected: peer-laptop'))
+    expect(await fetchMachineScopes('peer-laptop')).toBeNull()
+    await act(async () => {
+      root.render(createElement(SecretRequestCard, { message: secretMessage(), sessionId: 'remote-chat' }))
+    })
+    expect(container.querySelector('input[type="password"]')).toBeNull()
   })
 })
 

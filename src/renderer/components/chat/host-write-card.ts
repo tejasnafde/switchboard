@@ -211,7 +211,7 @@ export function hostWriteScopePolicy(
       canEdit: false,
       canApprove: false,
       shownDigest: null,
-      scopePrompt: `Enable PR writes in Settings > Devices or answer on ${where}.`,
+      scopePrompt: `Answer on ${where}.`,
     }
   }
   const shownDigest = hostWriteShownDigest(requestId, card)

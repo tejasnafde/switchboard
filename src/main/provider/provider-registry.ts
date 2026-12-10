@@ -346,12 +346,7 @@ import { approvalChoiceOnly } from '@shared/host-write-phone'
 import { defaultClaudeDir, prepareClaudeProfileSwitch } from './claude-session-migrate'
 import { writeClaudeTranscript } from './claude-transcript-rebuild'
 import { prepareCodexProfileSwitch } from './codex-session-migrate'
-import {
-  remoteBlockedProviderLabel,
-  remoteProviderLoginPrompt,
-  remoteProviderConfigDir,
-  checkRemoteProviderAuth,
-} from './remote-gate'
+import { remoteProviderLoginPrompt, remoteProviderConfigDir, checkRemoteProviderAuth } from './remote-gate'
 import type { AgentType, FileDiffAttachment, ToolCall } from '@shared/types'
 import { fileDiffRowId, storedToolText, toolInputText, toolRowId } from '@shared/turn-activity'
 import { keepFileDiffsFromSetting, omitFileEditContent, SETTING_KEEP_FILE_DIFFS } from '@shared/file-diff-storage'
@@ -807,10 +802,9 @@ export class ProviderRegistry implements PeerToolHost {
     return this.steerBlocked.has(threadId) || this.firstEventSpans.has(threadId) || this.firstContentSpans.has(threadId)
   }
 
-  /** The agent's adapter is installed, and a remote backend does not refuse it. */
+  /** The agent's adapter is installed on this machine. */
   private async agentRunsHere(agent: AgentType): Promise<boolean> {
     const provider = providerKindFor(agent)
-    if (process.env.SWITCHBOARD_REMOTE && remoteBlockedProviderLabel(provider)) return false
     return (await this.getAdapter(provider)?.isAvailable()) === true
   }
 
@@ -5512,7 +5506,6 @@ export class ProviderRegistry implements PeerToolHost {
     registerHubRemoteHandlers(this.host, this.hubDescribeDeps())
     registerHubRemoteControlHandlers(this.host, this.hubRemoteServeDeps())
     this.host.handle(ProviderChannels.IS_AVAILABLE, async (provider: ProviderKind) => {
-      if (process.env.SWITCHBOARD_REMOTE && remoteBlockedProviderLabel(provider)) return false
       const adapter = this.getAdapter(provider)
       if (!adapter) return false
       return adapter.isAvailable()
@@ -5857,10 +5850,6 @@ export class ProviderRegistry implements PeerToolHost {
         try {
           let remoteProviderConfig: string | null = null
           if (process.env.SWITCHBOARD_REMOTE) {
-            const blocked = remoteBlockedProviderLabel(opts.provider)
-            if (blocked) {
-              throw new Error(`${blocked} is not available on remote machines.`)
-            }
             // Per-device login: resolve this VM's per-instance config dir and, if
             // it has no creds, fail with the provider-specific login command.
             if (opts.provider === 'claude' || opts.provider === 'codex') {
@@ -6575,7 +6564,6 @@ export class ProviderRegistry implements PeerToolHost {
         // this build shipped, so a cache-only read takes a stale entry too.
         if (req.cached === true)
           return peekCatalog(req.agentType, req.instanceId, req.remoteConfigDir, { stale: true }) ?? []
-        if (process.env.SWITCHBOARD_REMOTE && remoteBlockedProviderLabel(providerKindFor(req.agentType))) return []
         return probeCatalog(req.agentType, req.instanceId, req.remoteConfigDir, { force: req.force === true })
       },
     )

@@ -69,7 +69,7 @@
   },
   "verification": {
     "automated": [
-      "tests/unit/remote-acp-agents.test.ts verifies remoteBlockedProviderLabel allows all ACP agents, IS_AVAILABLE and START_SESSION use per-machine CLI availability under SWITCHBOARD_REMOTE, LIST_CATALOG probes ACP models remotely, and acp-agent-availability caches per machineId.",
+      "tests/unit/remote-acp-agents.test.ts verifies IS_AVAILABLE and START_SESSION use per-machine CLI availability under SWITCHBOARD_REMOTE, LIST_CATALOG probes ACP models remotely, and acp-agent-availability caches per machineId.",
       "tests/unit/remote-attachments.test.ts verifies 10 MB remote file limit sorting, chunked base64 encoding, per-machine attachment mismatch checks, local vs remote save routing, and WsHost app:upload-attachment storage.",
       "tests/unit/remote-scoped-approvals.test.ts and tests/unit/remote-device-scopes.test.ts verify headless device-session:scopes, paired laptop platform identity and live pr-write toggles, admin-only agent-secret:* enforcement, read-only SecretRequestCard Decline over provider:respond-to-request, and HostWriteApprovalCard shownDigest proof and inline scope prompts.",
       "apps/mobile Jest suite and TypeScript check pass, including machine-named SecretRequestItem tests.",

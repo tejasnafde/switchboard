@@ -53,7 +53,6 @@ vi.mock('node:child_process', () => ({
   ),
 }))
 import {
-  remoteBlockedProviderLabel,
   formatRemoteClaudeLoginPrompt,
   remoteClaudeLoginPrompt,
   sanitizeConfigSegment,
@@ -63,19 +62,6 @@ import {
   remoteProviderLoginPrompt,
   __resetRemoteCodexLoginProbeCacheForTests,
 } from '../../src/main/provider/remote-gate'
-
-describe('remoteBlockedProviderLabel', () => {
-  it('allows claude on remote (null label)', () => {
-    expect(remoteBlockedProviderLabel('claude')).toBeNull()
-  })
-
-  it('allows codex and ACP agents on remote (per-machine CLI availability decides)', () => {
-    expect(remoteBlockedProviderLabel('codex')).toBeNull()
-    expect(remoteBlockedProviderLabel('opencode')).toBeNull()
-    expect(remoteBlockedProviderLabel('antigravity')).toBeNull()
-    expect(remoteBlockedProviderLabel('gemini')).toBeNull()
-  })
-})
 
 describe('remote Codex auth', () => {
   const dirs: string[] = []

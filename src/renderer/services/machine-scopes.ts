@@ -19,7 +19,7 @@ function isNoHandlerError(err: unknown): boolean {
 }
 
 /** Read a machine's scopes once; caches the latest answer per machineId. */
-export async function fetchMachineScopes(machineId: string): Promise<readonly DeviceScope[]> {
+export async function fetchMachineScopes(machineId: string): Promise<readonly DeviceScope[] | null> {
   if (!machineId || machineId === 'local') return FULL_SCOPES
   const api = window.api?.app?.deviceScopes
   if (!api) {
@@ -38,7 +38,7 @@ export async function fetchMachineScopes(machineId: string): Promise<readonly De
       return FULL_SCOPES
     }
     log.warn(`could not read device scopes for ${machineId}`, err)
-    return scopesByMachine.get(machineId) ?? FULL_SCOPES
+    return scopesByMachine.get(machineId) ?? null
   }
 }
 

@@ -34,6 +34,7 @@ export function resolveSenderContext(
   } else if (request.deviceSessionId) {
     const session = env.deviceSession(request.deviceSessionId)
     const platform = session?.identity?.platform
+    // Self-reported by the peer for sender-line display only; never used for access decisions.
     if (platform) surface = isDesktopPlatform(platform) ? 'desktop' : platform
     deviceName = session?.customName ?? session?.identity?.name ?? session?.label
     deviceKind = session?.identity?.model

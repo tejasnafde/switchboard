@@ -354,7 +354,7 @@ export function accountModels(agentType: AgentProvider, instanceId: string | nul
   const key = `${agentType}:${instanceId ?? ''}`
   const now = Date.now()
   if (
-    shouldWarmCatalog(agentType) &&
+    shouldWarmCatalog() &&
     now - (lastWarm.get(key) ?? -Infinity) >= WARM_RETRY_MS &&
     peekCatalog(agentType, instanceId, undefined, { stale: true }) === undefined
   ) {
@@ -366,7 +366,7 @@ export function accountModels(agentType: AgentProvider, instanceId: string | nul
 }
 
 /** The same limit `provider:list-catalog` keeps: no probe for the demo adapter. */
-function shouldWarmCatalog(_agentType: AgentProvider): boolean {
+function shouldWarmCatalog(): boolean {
   return process.env.SB_DEMO_ADAPTER !== '1'
 }
 

@@ -61,9 +61,7 @@ vi.mock('../../src/main/db/database', () => ({
 }))
 
 import { ProviderRegistry } from '../../src/main/provider/provider-registry'
-import { remoteBlockedProviderLabel } from '../../src/main/provider/remote-gate'
 import { ProviderChannels } from '../../src/shared/ipc-channels'
-import { GENERIC_ACP_AGENTS } from '../../src/shared/acp-agents'
 import type { BackendHost } from '../../src/main/backend/host'
 import type { ProviderAdapter, ProviderKind, ProviderSession, SessionStartOpts } from '../../src/main/provider/types'
 import {
@@ -124,12 +122,6 @@ describe('Gap 2: ACP agents on remote machines', () => {
 
   afterEach(() => {
     vi.unstubAllEnvs()
-  })
-
-  it('does not blanket-block any ACP provider in remoteBlockedProviderLabel', () => {
-    for (const provider of ['claude', 'codex', 'opencode', ...GENERIC_ACP_AGENTS] as const) {
-      expect(remoteBlockedProviderLabel(provider)).toBeNull()
-    }
   })
 
   it('uses per-machine CLI availability for IS_AVAILABLE under SWITCHBOARD_REMOTE', async () => {
