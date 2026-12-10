@@ -32,6 +32,7 @@ import {
   connectionAlwaysOn,
   type ConnectionConfig,
 } from '../stores/connections'
+import { useProjectVisibilityStore } from '../stores/project-visibility'
 import { phoneConnectionHealth } from '../lib/connection-health'
 import { MachineRow } from '../components/MachineRow'
 import { HomeRecents } from '../components/HomeRecents'
@@ -176,10 +177,16 @@ export default function ConnectionsScreen() {
   const showRowActions = useCallback(
     (config: ConnectionConfig) => {
       const store = useConnectionsStore.getState()
+      const visibility = useProjectVisibilityStore.getState()
+      const isHiddenMachine = visibility.hiddenMachineIds.includes(config.id)
       const current = store.status[config.id] ?? 'disconnected'
       const isLive = current === 'connected' || current === 'connecting'
       Alert.alert(config.label, describeTarget(config), [
         { text: 'Edit', onPress: () => navigation.navigate('Pair', { editId: config.id }) },
+        {
+          text: isHiddenMachine ? 'Show in projects' : 'Hide from projects',
+          onPress: () => (isHiddenMachine ? visibility.showMachine(config.id) : visibility.hideMachine(config.id)),
+        },
         {
           text: 'Sleep status',
           onPress: () =>

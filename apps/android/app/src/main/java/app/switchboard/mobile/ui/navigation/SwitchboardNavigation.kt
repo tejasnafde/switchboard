@@ -6,6 +6,7 @@ import app.switchboard.mobile.domain.thread.DETAILS_SHEET_CAPABILITY
 import app.switchboard.mobile.domain.composer.ComposerFiles
 import app.switchboard.mobile.platform.outbox.AndroidContentUriSource
 import app.switchboard.mobile.platform.outbox.RemoteComposerFileUploader
+import android.content.Context
 import android.util.Log
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.layout.Box
@@ -82,6 +83,7 @@ import app.switchboard.mobile.domain.remote.Project
 import app.switchboard.mobile.domain.remote.ProjectAnchor
 import app.switchboard.mobile.domain.remote.ProjectLinkKind
 import app.switchboard.mobile.domain.remote.ProjectLinkRecord
+import app.switchboard.mobile.domain.remote.ProjectVisibilityFilter
 import app.switchboard.mobile.domain.remote.RemoteOutcome
 import app.switchboard.mobile.domain.remote.TriageIssue
 import app.switchboard.mobile.domain.remote.RuntimeMode
@@ -928,9 +930,28 @@ private fun HomeRouteHost(
             )
         }
     }
+    val homeContext = LocalContext.current
+    val anchorPrefs = remember(homeContext) {
+        homeContext.getSharedPreferences(PROJECT_ANCHOR_PREFS, Context.MODE_PRIVATE)
+    }
     var projectLinks by remember { mutableStateOf<List<ProjectLinkRecord>>(emptyList()) }
-    val anchoredProjects = remember(machineSnapshots, projectLinks) {
-        HomePresenter.anchoredProjects(machineSnapshots, projectLinks)
+    var projectVisibility by remember(anchorPrefs) {
+        mutableStateOf(
+            ProjectVisibilityFilter(
+                hiddenMachineIds = anchorPrefs.getStringSet(KEY_HIDDEN_MACHINES, emptySet()).orEmpty().toSet(),
+                hiddenAnchorKeys = anchorPrefs.getStringSet(KEY_HIDDEN_PROJECTS, emptySet()).orEmpty().toSet(),
+            ),
+        )
+    }
+    fun updateVisibility(next: ProjectVisibilityFilter) {
+        projectVisibility = next
+        anchorPrefs.edit()
+            .putStringSet(KEY_HIDDEN_MACHINES, next.hiddenMachineIds)
+            .putStringSet(KEY_HIDDEN_PROJECTS, next.hiddenAnchorKeys)
+            .apply()
+    }
+    val anchoredProjects = remember(machineSnapshots, projectLinks, projectVisibility) {
+        HomePresenter.anchoredProjects(machineSnapshots, projectLinks, projectVisibility)
     }
     val recents = remember(machineSnapshots, recentLimit) {
         HomePresenter.recents(machineSnapshots, recentLimit)
@@ -1102,8 +1123,28 @@ private fun HomeRouteHost(
                 it.machineId == member.machineId && it.projectPath == member.projectPath
             }
         },
+        hiddenMachineIds = projectVisibility.hiddenMachineIds,
+        onHideProject = { anchorKey ->
+            updateVisibility(projectVisibility.copy(hiddenAnchorKeys = projectVisibility.hiddenAnchorKeys + anchorKey))
+        },
+        onShowProject = { anchorKey ->
+            updateVisibility(projectVisibility.copy(hiddenAnchorKeys = projectVisibility.hiddenAnchorKeys - anchorKey))
+        },
+        onHideMachine = { machineId ->
+            updateVisibility(projectVisibility.copy(hiddenMachineIds = projectVisibility.hiddenMachineIds + machineId))
+        },
+        onShowMachine = { machineId ->
+            updateVisibility(projectVisibility.copy(hiddenMachineIds = projectVisibility.hiddenMachineIds - machineId))
+        },
+        onShowAllHidden = {
+            updateVisibility(ProjectVisibilityFilter())
+        },
     )
 }
+
+private const val PROJECT_ANCHOR_PREFS = "sb_project_anchor"
+private const val KEY_HIDDEN_MACHINES = "hidden_machines"
+private const val KEY_HIDDEN_PROJECTS = "hidden_projects"
 
 private const val SNOOZE_NOTICE_MS = 5_000L
 private const val SNOOZE_NOT_CONNECTED = "The machine is not connected"

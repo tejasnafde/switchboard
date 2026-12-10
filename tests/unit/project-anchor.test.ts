@@ -1,8 +1,11 @@
 import { describe, it, expect } from 'vitest'
 import cases from '../fixtures/project-anchor-cases.json'
+import visibilityCases from '../fixtures/project-visibility-cases.json'
 import {
   PROJECT_ANCHOR_CAPABILITY,
+  applyProjectVisibility,
   groupAnchoredProjects,
+  hiddenSummaryLabel,
   multiDeviceProjectsEnabled,
   parseGitRemotesForIdentity,
   parseProjectAnchorFile,
@@ -10,6 +13,7 @@ import {
   type AnchoredMachineInput,
   type AnchoredProjectMemberInput,
   type ProjectLinkRecord,
+  type ProjectVisibilityFilter,
 } from '../../src/shared/project-anchor'
 import { labsFlagCapabilities, labsFlagOn } from '../../src/shared/labs'
 import { parseMacOsBatteryOutput, parseLinuxPowerSupplyTypes } from '../../src/main/machines/always-on'
@@ -165,6 +169,33 @@ describe('groupAnchoredProjects shared fixture', () => {
           memberKeys: s.members.map((m) => `${m.machineId}:${m.projectPath}`),
         })),
       ).toEqual(c.expected.suggestions)
+    })
+  }
+})
+
+describe('applyProjectVisibility shared fixture', () => {
+  for (const c of visibilityCases) {
+    it(c.id, () => {
+      const grouped = groupAnchoredProjects(
+        c.machines as AnchoredMachineInput[],
+        c.members as AnchoredProjectMemberInput[],
+        c.links as ProjectLinkRecord[],
+      )
+      const filtered = applyProjectVisibility(grouped, c.filter as ProjectVisibilityFilter)
+      expect(filtered.visibleGroups.map((g) => g.anchorKey)).toEqual(c.expected.visibleAnchorKeys)
+      const membersByAnchor = Object.fromEntries(
+        filtered.visibleGroups.map((g) => [g.anchorKey, g.members.map((m) => `${m.machineId}:${m.projectPath}`)]),
+      )
+      expect(membersByAnchor).toEqual(c.expected.visibleMemberKeysByAnchor)
+      expect(filtered.hiddenGroups.map((h) => ({ anchorKey: h.group.anchorKey, reason: h.reason }))).toEqual(
+        c.expected.hiddenEntries,
+      )
+      expect(filtered.visibleSuggestions.map((s) => s.id)).toEqual(c.expected.visibleSuggestionIds)
+      expect(filtered.hiddenProjectCount).toBe(c.expected.hiddenProjectCount)
+      expect(filtered.hiddenMachineCount).toBe(c.expected.hiddenMachineCount)
+      expect(hiddenSummaryLabel(filtered.hiddenProjectCount, filtered.hiddenMachineCount)).toEqual(
+        c.expected.hiddenSummary,
+      )
     })
   }
 })

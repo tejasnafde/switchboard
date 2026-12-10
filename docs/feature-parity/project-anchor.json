@@ -2,7 +2,7 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "project-anchor",
-  "summary": "Multi-device Step 1 behind the off-by-default Labs flag multi_device_projects (capability project_anchor_v1): repository identity per project with credentials stripped, cross-machine project grouping with machine badges on every chat row, explicit non-git folder linking (stored project_links plus opt-in .switchboard-project UUID file) with one-click same-name suggestions and Keep separate override, and alwaysOn battery-hardware detection with per-machine overrides and calm Asleep state.",
+  "summary": "Multi-device Step 1 behind the off-by-default Labs flag multi_device_projects (capability project_anchor_v1): repository identity per project with credentials stripped, one consolidated cross-machine project list on desktop, iOS, and Android showing holding machines and machine badges on every chat row, per-client visibility controls (hide machine, hide project, inline N hidden disclosure and Show all), explicit non-git folder linking (stored project_links plus opt-in .switchboard-project UUID file) with one-click same-name suggestions and Keep separate override, and alwaysOn battery-hardware detection with per-machine overrides and calm Asleep state.",
   "surfaces": {
     "desktop": {
       "status": "implemented",
@@ -14,6 +14,7 @@
         "src/main/index.ts",
         "src/preload/index.ts",
         "src/renderer/stores/project-links-store.ts",
+        "src/renderer/stores/project-visibility-store.ts",
         "src/renderer/stores/machine-store.ts",
         "src/renderer/hooks/useMachineHealth.ts",
         "src/renderer/components/sidebar/ProjectAnchorView.tsx",
@@ -34,6 +35,8 @@
         "apps/mobile/src/lib/connection-health.ts",
         "apps/mobile/src/lib/iap-transport.ts",
         "apps/mobile/src/stores/project-links.ts",
+        "apps/mobile/src/stores/project-visibility.ts",
+        "apps/mobile/src/stores/recents.ts",
         "apps/mobile/src/stores/connections.ts",
         "apps/mobile/src/components/AnchoredProjectsSection.tsx",
         "apps/mobile/src/components/MachineRow.tsx",
@@ -75,6 +78,7 @@
         "src/main/hub/hub-remote-describe.ts",
         "src/server/index.ts",
         "tests/fixtures/project-anchor-cases.json",
+        "tests/fixtures/project-visibility-cases.json",
         "tests/fixtures/connection-health-cases.json"
       ]
     },
@@ -85,6 +89,7 @@
         "src/main/db/database.ts",
         "src/main/db/machines.ts",
         "apps/mobile/src/stores/project-links.ts",
+        "apps/mobile/src/stores/project-visibility.ts",
         "tests/unit/project-links-db.test.ts"
       ]
     },
@@ -95,10 +100,10 @@
   },
   "verification": {
     "automated": [
-      "tests/unit/project-anchor.test.ts: git remote identity parsing with credential stripping, .switchboard-project UUID validation, battery hardware parsers, alwaysOn override precedence, Labs flag gating, and all 9 shared grouping fixture cases.",
+      "tests/unit/project-anchor.test.ts: git remote identity parsing with credential stripping, .switchboard-project UUID validation, battery hardware parsers, alwaysOn override precedence, Labs flag gating, all 9 shared grouping fixture cases, and all 4 shared per-client visibility fixture cases.",
       "tests/unit/project-links-db.test.ts: SQLite migration from pre-existing schema preserving projects, conversations, and resolveRootThreadId rotation fallback; project_links CRUD; machines always_on_override and reported_always_on persistence; .switchboard-project disk read/write.",
       "tests/unit/connection-health.test.ts, apps/mobile jest connection-health.test.ts + MachineRow.test.tsx, and Android ConnectionHealthFixturesTest: shared Asleep and Offline vectors.",
-      "apps/mobile jest src/lib/__tests__/project-anchor.test.ts and Android ProjectAnchorFixturesTest: both run tests/fixtures/project-anchor-cases.json against the shared grouping rules."
+      "apps/mobile jest src/lib/__tests__/project-anchor.test.ts and Android ProjectAnchorFixturesTest: both run tests/fixtures/project-anchor-cases.json and tests/fixtures/project-visibility-cases.json against the shared grouping and per-client visibility rules."
     ],
     "hardware": [],
     "notExercised": [

@@ -13,7 +13,9 @@ import { useEffect, useMemo, useState, type MouseEvent } from 'react'
 import { toAgentProvider, type Project, type SessionSummary } from '@shared/types'
 import type { Machine } from '@shared/machines'
 import {
+  applyProjectVisibility,
   groupAnchoredProjects,
+  hiddenSummaryLabel,
   resolveAlwaysOn,
   type AnchoredMachineInput,
   type AnchoredProjectGroup,
@@ -24,6 +26,7 @@ import { localMachineLabel } from '@shared/local-os'
 import { useMachineStore } from '../../stores/machine-store'
 import { useLayoutStore } from '../../stores/layout-store'
 import { useProjectLinksStore } from '../../stores/project-links-store'
+import { useProjectVisibilityStore } from '../../stores/project-visibility-store'
 import { cachedProjects } from './machine-snapshot'
 import { ProjectFavicon } from './ProjectFavicon'
 import { SessionAgentMark } from './SessionAgentMark'
@@ -86,8 +89,17 @@ export function ProjectAnchorView({
   const dismissSuggestion = useProjectLinksStore((s) => s.dismissSuggestion)
   const writeAnchorFile = useProjectLinksStore((s) => s.writeAnchorFile)
 
+  const hiddenMachineIds = useProjectVisibilityStore((s) => s.hiddenMachineIds)
+  const hiddenAnchorKeys = useProjectVisibilityStore((s) => s.hiddenAnchorKeys)
+  const hideMachine = useProjectVisibilityStore((s) => s.hideMachine)
+  const showMachine = useProjectVisibilityStore((s) => s.showMachine)
+  const hideProject = useProjectVisibilityStore((s) => s.hideProject)
+  const showProject = useProjectVisibilityStore((s) => s.showProject)
+  const showAllHidden = useProjectVisibilityStore((s) => s.showAll)
+
   const [collapsedAnchors, setCollapsedAnchors] = useState<ReadonlySet<string>>(new Set())
   const [machinesExpanded, setMachinesExpanded] = useState(false)
+  const [hiddenExpanded, setHiddenExpanded] = useState(false)
   const [linkDialogSource, setLinkDialogSource] = useState<LinkableFolderOption | null>(null)
 
   useEffect(() => {
@@ -196,11 +208,28 @@ export function ProjectAnchorView({
   }, [localProjects, localName, remotes, connections, machineProjects, snapshots])
 
   const grouped = useMemo(() => groupAnchoredProjects(machines, memberInputs, links), [machines, memberInputs, links])
+  const activeHiddenMachineIds = useMemo(() => {
+    const known = new Set(machines.map((m) => m.machineId))
+    return hiddenMachineIds.filter((id) => known.has(id))
+  }, [hiddenMachineIds, machines])
+  const filtered = useMemo(
+    () =>
+      applyProjectVisibility(grouped, {
+        hiddenMachineIds: activeHiddenMachineIds,
+        hiddenAnchorKeys,
+      }),
+    [grouped, activeHiddenMachineIds, hiddenAnchorKeys],
+  )
+  const hiddenLabel = useMemo(
+    () => hiddenSummaryLabel(filtered.hiddenProjectCount, filtered.hiddenMachineCount),
+    [filtered.hiddenProjectCount, filtered.hiddenMachineCount],
+  )
+  const hiddenMachineSet = useMemo(() => new Set(activeHiddenMachineIds), [activeHiddenMachineIds])
 
   const query = filterQuery.trim().toLowerCase()
 
   const visibleGroups = useMemo(() => {
-    return grouped.groups
+    return filtered.visibleGroups
       .map((group) => {
         const rows: AnchoredSessionRow[] = []
         for (const member of group.members) {
@@ -228,7 +257,7 @@ export function ProjectAnchorView({
         return { group, rows: matchingRows }
       })
       .filter((x): x is { group: AnchoredProjectGroup; rows: AnchoredSessionRow[] } => x !== null)
-  }, [grouped.groups, sessionsByMemberKey, query])
+  }, [filtered.visibleGroups, sessionsByMemberKey, query])
 
   const toggleAnchor = (anchorKey: string) => {
     setCollapsedAnchors((prev) => {
@@ -248,7 +277,7 @@ export function ProjectAnchorView({
 
   return (
     <div className="flex flex-col gap-1">
-      {grouped.suggestions.map((suggestion) => {
+      {filtered.visibleSuggestions.map((suggestion) => {
         const machineNames = suggestion.members.map((m) => m.machineLabel).join(' & ')
         return (
           <div
@@ -293,7 +322,8 @@ export function ProjectAnchorView({
         const isCollapsed = !query && collapsedAnchors.has(group.anchorKey)
         const primaryMember = group.members[0]!
         const awakeMembers = group.members.filter((m) => m.status === 'connected')
-        const multiMachine = group.members.length > 1
+        const holdingMachineLabels = [...new Set(group.members.map((m) => m.machineLabel))]
+        const showsMachinesOnRow = holdingMachineLabels.length > 1 || group.members.some((m) => m.machineId !== 'local')
         return (
           <div key={group.anchorKey} className="sidebar-project" data-anchor-key={group.anchorKey}>
             <div className="sidebar-project-header">
@@ -306,12 +336,13 @@ export function ProjectAnchorView({
                 <span className="sidebar-chevron">{isCollapsed ? '▶' : '▼'}</span>
                 <ProjectFavicon projectPath={primaryMember.projectPath} />
                 <span className="sidebar-project-name">{group.displayName}</span>
-                {multiMachine && (
+                {showsMachinesOnRow && (
                   <span
-                    className="ml-1 rounded-[4px] bg-[var(--bg-tertiary)] px-1 py-px text-[10px] text-[var(--text-muted)]"
-                    title={group.members.map((m) => m.machineLabel).join(', ')}
+                    className="ml-1 max-w-[110px] truncate rounded-[4px] bg-[var(--bg-tertiary)] px-1 py-px text-[10px] text-[var(--text-muted)]"
+                    title={`On ${holdingMachineLabels.join(', ')}`}
+                    data-project-machines={holdingMachineLabels.join(',')}
                   >
-                    {group.members.length}
+                    {holdingMachineLabels.join(' · ')}
                   </span>
                 )}
                 <GroupUnreadBadge sessionIds={rows.map((r) => r.session.id)} expanded={!isCollapsed} />
@@ -386,6 +417,7 @@ export function ProjectAnchorView({
                     isGit: member.isGit,
                   })
                 }
+                onHideProject={() => hideProject(group.anchorKey)}
                 onKeepSeparate={(member) => void setGroupingOverride(member.machineId, member.projectPath, 'separate')}
                 onRestoreGrouping={(member) => void setGroupingOverride(member.machineId, member.projectPath, null)}
                 onUnlink={(member) => void unlinkFolder(member.machineId, member.projectPath)}
@@ -464,6 +496,70 @@ export function ProjectAnchorView({
         )
       })}
 
+      {hiddenLabel && (
+        <section className="mx-2 mt-1 rounded-[6px] border border-[var(--border)] bg-[var(--bg-surface)] px-2 py-1 text-[11px]">
+          <div className="flex items-center justify-between gap-2">
+            <button
+              type="button"
+              className="flex flex-1 items-center gap-1.5 text-left text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+              onClick={() => setHiddenExpanded((v) => !v)}
+              aria-expanded={hiddenExpanded}
+              data-hidden-summary
+            >
+              <span>{hiddenExpanded ? '▼' : '▶'}</span>
+              <span>{hiddenLabel}</span>
+            </button>
+            <button
+              type="button"
+              className="text-[10.5px] text-[var(--accent)] hover:underline"
+              onClick={() => {
+                showAllHidden()
+                setHiddenExpanded(false)
+              }}
+            >
+              Show all
+            </button>
+          </div>
+          {hiddenExpanded && (
+            <div className="mt-1.5 flex flex-col gap-1 border-t border-[var(--border)] pt-1.5">
+              {machines
+                .filter((m) => hiddenMachineSet.has(m.machineId))
+                .map((m) => (
+                  <div key={`hidden-machine:${m.machineId}`} className="flex items-center justify-between gap-2 py-0.5">
+                    <span className="truncate text-[var(--text-secondary)]">{m.machineLabel} (machine)</span>
+                    <button
+                      type="button"
+                      className="text-[10.5px] text-[var(--accent)] hover:underline"
+                      onClick={() => showMachine(m.machineId)}
+                    >
+                      Show
+                    </button>
+                  </div>
+                ))}
+              {filtered.hiddenGroups
+                .filter((entry) => entry.reason === 'project')
+                .map((entry) => (
+                  <div
+                    key={`hidden-proj:${entry.group.anchorKey}`}
+                    className="flex items-center justify-between gap-2 py-0.5"
+                  >
+                    <span className="truncate text-[var(--text-secondary)]">
+                      {entry.group.displayName} ({entry.group.members.map((m) => m.machineLabel).join(', ')})
+                    </span>
+                    <button
+                      type="button"
+                      className="text-[10.5px] text-[var(--accent)] hover:underline"
+                      onClick={() => showProject(entry.group.anchorKey)}
+                    >
+                      Show
+                    </button>
+                  </div>
+                ))}
+            </div>
+          )}
+        </section>
+      )}
+
       {remotes.length > 0 && (
         <section className="mt-2 border-t border-[var(--border)] pt-1.5">
           <button
@@ -477,19 +573,40 @@ export function ProjectAnchorView({
           </button>
           {machinesExpanded && (
             <div className="flex flex-col gap-1 px-2 py-1 text-[11.5px]">
-              <div className="flex items-center justify-between py-0.5 text-[var(--text-secondary)]">
+              <div className="flex items-center justify-between gap-1.5 py-0.5 text-[var(--text-secondary)]">
                 <span className="truncate">{localName}</span>
-                <span className="text-[10px] text-[var(--text-muted)]">This computer</span>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <span className="text-[10px] text-[var(--text-muted)]">This computer</span>
+                  <button
+                    type="button"
+                    className="machine-connect"
+                    onClick={() => (hiddenMachineSet.has('local') ? showMachine('local') : hideMachine('local'))}
+                  >
+                    {hiddenMachineSet.has('local') ? 'Show' : 'Hide'}
+                  </button>
+                </div>
               </div>
               {remotes.map((m) => {
                 const status = connections[m.id] ?? 'offline'
                 const alwaysOn = resolveAlwaysOn(m.alwaysOnOverride, m.reportedAlwaysOn, true)
                 const asleep = (status === 'offline' || status === 'error') && !alwaysOn
+                const isHidden = hiddenMachineSet.has(m.id)
                 return (
                   <div key={m.id} className="flex items-center justify-between gap-1.5 py-0.5">
-                    <span className="truncate text-[var(--text-primary)]">{m.name}</span>
+                    <span
+                      className={`truncate ${isHidden ? 'text-[var(--text-muted)] line-through' : 'text-[var(--text-primary)]'}`}
+                    >
+                      {m.name}
+                    </span>
                     <div className="flex shrink-0 items-center gap-1.5">
                       <MachineHealthIndicator machineId={m.id} />
+                      <button
+                        type="button"
+                        className="machine-connect"
+                        onClick={() => (isHidden ? showMachine(m.id) : hideMachine(m.id))}
+                      >
+                        {isHidden ? 'Show' : 'Hide'}
+                      </button>
                       {status === 'connected' ? (
                         <button type="button" className="machine-connect" onClick={() => void disconnect(m.id)}>
                           Disconnect
@@ -537,6 +654,7 @@ export function ProjectAnchorView({
 function ProjectAnchorMenu({
   group,
   onOpenLinkDialog,
+  onHideProject,
   onKeepSeparate,
   onRestoreGrouping,
   onUnlink,
@@ -544,6 +662,7 @@ function ProjectAnchorMenu({
 }: {
   group: AnchoredProjectGroup
   onOpenLinkDialog: (member: AnchoredProjectMember) => void
+  onHideProject: () => void
   onKeepSeparate: (member: AnchoredProjectMember) => void
   onRestoreGrouping: (member: AnchoredProjectMember) => void
   onUnlink: (member: AnchoredProjectMember) => void
@@ -572,6 +691,13 @@ function ProjectAnchorMenu({
         </button>
       </PopoverTrigger>
       <PopoverContent side="right" align="start" className="w-56 p-1 text-[12px]">
+        <button
+          type="button"
+          className="flex w-full items-center rounded-[5px] px-2 py-1.5 text-left text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
+          onClick={onHideProject}
+        >
+          Hide on this device
+        </button>
         <button
           type="button"
           className="flex w-full items-center rounded-[5px] px-2 py-1.5 text-left text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"

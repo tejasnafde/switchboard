@@ -19,6 +19,7 @@ import { DEMO_CONNECTION_ID, DemoTransport } from '@shared/phone-demo/phone-demo
 import { CONNECTION_SECURITY_COPY } from '@shared/connection-security'
 import { PROJECT_ANCHOR_CAPABILITY, resolveAlwaysOn, type AlwaysOnOverride } from '@shared/project-anchor'
 import { useProjectLinksStore } from './project-links'
+import { useProjectVisibilityStore } from './project-visibility'
 export { parsePairingUrl } from '../lib/pairing'
 import { SwitchboardClient } from '../lib/api'
 import { IapTransport, type IapResumeState } from '../lib/iap-transport'
@@ -235,6 +236,7 @@ export const useConnectionsStore = create<ConnectionsState>()(
         const forgettingCredentials = queueCredentialWrite(id, () => deleteConnectionToken(id))
         useSavedProjectsStore.getState().forget(id)
         useProjectLinksStore.getState().forgetMachine(id)
+        useProjectVisibilityStore.getState().forgetMachine(id)
         set((s) => {
           const status = { ...s.status }
           const projectAnchorSupported = { ...s.projectAnchorSupported }

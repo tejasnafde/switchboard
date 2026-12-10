@@ -10,11 +10,12 @@ import { useMemo, useState } from 'react'
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import type { SessionSummary } from '@shared/types'
-import type { AnchoredProjectGroup } from '@shared/project-anchor'
+import { applyProjectVisibility, hiddenSummaryLabel, type AnchoredProjectGroup } from '@shared/project-anchor'
 import { colors, fonts, radius, space, type, HIT } from '../theme'
 import { useConnectionsStore } from '../stores/connections'
 import { useSavedProjectsStore } from '../stores/saved-projects'
 import { useProjectLinksStore } from '../stores/project-links'
+import { useProjectVisibilityStore } from '../stores/project-visibility'
 import { groupPhoneAnchoredProjects } from '../lib/project-anchor'
 
 export interface OpenAnchoredChatParams {
@@ -45,7 +46,14 @@ export function AnchoredProjectsSection({ onOpenChat }: { onOpenChat: (params: O
   const unlinkFolder = useProjectLinksStore((s) => s.unlinkFolder)
   const setGroupingOverride = useProjectLinksStore((s) => s.setGroupingOverride)
   const dismissSuggestion = useProjectLinksStore((s) => s.dismissSuggestion)
+  const hiddenMachineIds = useProjectVisibilityStore((s) => s.hiddenMachineIds)
+  const hiddenAnchorKeys = useProjectVisibilityStore((s) => s.hiddenAnchorKeys)
+  const hideProject = useProjectVisibilityStore((s) => s.hideProject)
+  const showProject = useProjectVisibilityStore((s) => s.showProject)
+  const showMachine = useProjectVisibilityStore((s) => s.showMachine)
+  const showAllHidden = useProjectVisibilityStore((s) => s.showAll)
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
+  const [hiddenExpanded, setHiddenExpanded] = useState(false)
 
   const featureEnabled = useMemo(() => Object.values(projectAnchorSupported).some(Boolean), [projectAnchorSupported])
 
@@ -71,14 +79,46 @@ export function AnchoredProjectsSection({ onOpenChat }: { onOpenChat: (params: O
     }
   }, [configs, status, savedByConnection, links])
 
-  if (!featureEnabled || (grouped.groups.length === 0 && grouped.suggestions.length === 0)) {
+  const activeHiddenMachineIds = useMemo(() => {
+    const known = new Set(configs.map((c) => c.id))
+    return hiddenMachineIds.filter((id) => known.has(id))
+  }, [configs, hiddenMachineIds])
+
+  const filtered = useMemo(
+    () =>
+      applyProjectVisibility(grouped, {
+        hiddenMachineIds: activeHiddenMachineIds,
+        hiddenAnchorKeys,
+      }),
+    [grouped, activeHiddenMachineIds, hiddenAnchorKeys],
+  )
+
+  const hiddenLabel = useMemo(
+    () => hiddenSummaryLabel(filtered.hiddenProjectCount, filtered.hiddenMachineCount),
+    [filtered.hiddenProjectCount, filtered.hiddenMachineCount],
+  )
+
+  const hiddenMachines = useMemo(() => {
+    const set = new Set(activeHiddenMachineIds)
+    return configs.filter((c) => set.has(c.id))
+  }, [configs, activeHiddenMachineIds])
+
+  if (
+    !featureEnabled ||
+    (filtered.visibleGroups.length === 0 && filtered.visibleSuggestions.length === 0 && !hiddenLabel)
+  ) {
     return null
   }
 
   const openGroupActions = (group: AnchoredProjectGroup) => {
     const primary = group.members[0]
     if (!primary) return
-    const buttons: Array<{ text: string; style?: 'default' | 'cancel' | 'destructive'; onPress?: () => void }> = []
+    const buttons: Array<{ text: string; style?: 'default' | 'cancel' | 'destructive'; onPress?: () => void }> = [
+      {
+        text: 'Hide on this phone',
+        onPress: () => hideProject(group.anchorKey),
+      },
+    ]
     if (group.members.length > 1 && (group.matchKind === 'git' || group.matchKind === 'file')) {
       for (const m of group.members) {
         buttons.push({
@@ -102,19 +142,18 @@ export function AnchoredProjectsSection({ onOpenChat }: { onOpenChat: (params: O
         })
       }
     }
-    if (buttons.length === 0) return
     buttons.push({ text: 'Cancel', style: 'cancel' })
-    Alert.alert(group.displayName, 'Project grouping', buttons)
+    Alert.alert(group.displayName, 'Project options', buttons)
   }
 
   return (
     <View style={styles.section} testID="anchored-projects-section">
       <View style={styles.headerRow}>
         <Text style={styles.overline}>PROJECTS</Text>
-        <Text style={styles.count}>{grouped.groups.length}</Text>
+        <Text style={styles.count}>{filtered.visibleGroups.length}</Text>
       </View>
 
-      {grouped.suggestions.map((s) => (
+      {filtered.visibleSuggestions.map((s) => (
         <View key={s.id} style={styles.suggestionCard} testID={`link-suggestion-${s.id}`}>
           <Text style={styles.suggestionText}>
             Same folder &quot;{s.folderName}&quot; on {s.members.map((m) => m.machineLabel).join(' & ')}?
@@ -143,7 +182,7 @@ export function AnchoredProjectsSection({ onOpenChat }: { onOpenChat: (params: O
         </View>
       ))}
 
-      {grouped.groups.map((group) => {
+      {filtered.visibleGroups.map((group) => {
         const isOpen = Boolean(expanded[group.anchorKey])
         const rows: AnchoredChatItem[] = []
         for (const m of group.members) {
@@ -180,6 +219,15 @@ export function AnchoredProjectsSection({ onOpenChat }: { onOpenChat: (params: O
                 </Text>
               </View>
               <Text style={styles.chatCount}>{rows.length}</Text>
+              <Pressable
+                onPress={() => openGroupActions(group)}
+                hitSlop={8}
+                accessibilityRole="button"
+                accessibilityLabel={`Project options for ${group.displayName}`}
+                style={({ pressed }) => [styles.moreBtn, pressed && styles.pressed]}
+              >
+                <Ionicons name="ellipsis-horizontal" size={16} color={colors.textDim} />
+              </Pressable>
             </Pressable>
 
             {isOpen && rows.length > 0 && (
@@ -224,6 +272,62 @@ export function AnchoredProjectsSection({ onOpenChat }: { onOpenChat: (params: O
           </View>
         )
       })}
+
+      {hiddenLabel && (
+        <View style={styles.hiddenCard} testID="anchored-hidden-summary">
+          <View style={styles.hiddenHeader}>
+            <Pressable
+              onPress={() => setHiddenExpanded((v) => !v)}
+              accessibilityRole="button"
+              style={({ pressed }) => [styles.hiddenToggle, pressed && styles.pressed]}
+            >
+              <Ionicons name={hiddenExpanded ? 'chevron-down' : 'chevron-forward'} size={13} color={colors.textDim} />
+              <Text style={styles.hiddenLabel}>{hiddenLabel}</Text>
+            </Pressable>
+            <Pressable
+              onPress={() => {
+                showAllHidden()
+                setHiddenExpanded(false)
+              }}
+              hitSlop={8}
+              accessibilityRole="button"
+            >
+              <Text style={styles.showAction}>Show all</Text>
+            </Pressable>
+          </View>
+
+          {hiddenExpanded && (
+            <View style={styles.hiddenList}>
+              {hiddenMachines.map((m) => (
+                <View key={`hidden-machine:${m.id}`} style={styles.hiddenRow}>
+                  <Text style={styles.hiddenItemText} numberOfLines={1}>
+                    {m.label} (machine)
+                  </Text>
+                  <Pressable onPress={() => showMachine(m.id)} hitSlop={8} accessibilityRole="button">
+                    <Text style={styles.showAction}>Show</Text>
+                  </Pressable>
+                </View>
+              ))}
+              {filtered.hiddenGroups
+                .filter((entry) => entry.reason === 'project')
+                .map((entry) => (
+                  <View key={`hidden-proj:${entry.group.anchorKey}`} style={styles.hiddenRow}>
+                    <Text style={styles.hiddenItemText} numberOfLines={1}>
+                      {entry.group.displayName} ({entry.group.members.map((m) => m.machineLabel).join(', ')})
+                    </Text>
+                    <Pressable
+                      onPress={() => showProject(entry.group.anchorKey)}
+                      hitSlop={8}
+                      accessibilityRole="button"
+                    >
+                      <Text style={styles.showAction}>Show</Text>
+                    </Pressable>
+                  </View>
+                ))}
+            </View>
+          )}
+        </View>
+      )}
     </View>
   )
 }
@@ -308,4 +412,48 @@ const styles = StyleSheet.create({
   },
   dot: { width: 6, height: 6, borderRadius: radius.pill },
   machineBadgeText: { fontSize: 11, color: colors.textDim },
+  moreBtn: {
+    paddingHorizontal: 4,
+    paddingVertical: 4,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  hiddenCard: {
+    backgroundColor: colors.surface,
+    borderRadius: radius.md,
+    borderWidth: StyleSheet.hairlineWidth,
+    borderColor: colors.border,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+  },
+  hiddenHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space.sm,
+  },
+  hiddenToggle: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: 28,
+  },
+  hiddenLabel: { ...type.bodySm, color: colors.textDim },
+  showAction: { fontSize: 13, fontFamily: fonts.display, color: colors.accent },
+  hiddenList: {
+    marginTop: 6,
+    paddingTop: 6,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: colors.border,
+    gap: 6,
+  },
+  hiddenRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space.sm,
+    minHeight: 28,
+  },
+  hiddenItemText: { ...type.bodySm, color: colors.text, flex: 1 },
 })

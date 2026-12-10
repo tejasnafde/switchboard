@@ -93,6 +93,26 @@ data class AnchorGroupingResult(
     val suggestions: List<FolderLinkSuggestion>,
 )
 
+enum class HiddenProjectReason { MACHINE, PROJECT }
+
+data class ProjectVisibilityFilter(
+    val hiddenMachineIds: Set<String> = emptySet(),
+    val hiddenAnchorKeys: Set<String> = emptySet(),
+)
+
+data class HiddenProjectEntry(
+    val group: AnchoredProjectGroup,
+    val reason: HiddenProjectReason,
+)
+
+data class FilteredAnchoredProjects(
+    val visibleGroups: List<AnchoredProjectGroup>,
+    val hiddenGroups: List<HiddenProjectEntry>,
+    val visibleSuggestions: List<FolderLinkSuggestion>,
+    val hiddenProjectCount: Int,
+    val hiddenMachineCount: Int,
+)
+
 object ProjectAnchor {
     const val CAPABILITY = "project_anchor_v1"
 
@@ -309,5 +329,86 @@ object ProjectAnchor {
         suggestions.sortBy { it.folderName.lowercase() }
 
         return AnchorGroupingResult(groups = groups, suggestions = suggestions)
+    }
+
+    /**
+     * Apply per-client visibility preferences (`hiddenMachineIds` and
+     * `hiddenAnchorKeys`) to a consolidated grouping result. Checked against
+     * `tests/fixtures/project-visibility-cases.json`.
+     */
+    fun applyVisibility(
+        result: AnchorGroupingResult,
+        filter: ProjectVisibilityFilter,
+    ): FilteredAnchoredProjects {
+        val hiddenMachines = filter.hiddenMachineIds
+        val hiddenAnchors = filter.hiddenAnchorKeys
+
+        val visibleGroups = mutableListOf<AnchoredProjectGroup>()
+        val hiddenGroups = mutableListOf<HiddenProjectEntry>()
+
+        for (group in result.groups) {
+            if (group.anchorKey in hiddenAnchors) {
+                hiddenGroups.add(HiddenProjectEntry(group = group, reason = HiddenProjectReason.PROJECT))
+                continue
+            }
+            val keptMembers = if (hiddenMachines.isEmpty()) {
+                group.members
+            } else {
+                group.members.filterNot { it.machineId in hiddenMachines }
+            }
+            if (keptMembers.isEmpty()) {
+                hiddenGroups.add(HiddenProjectEntry(group = group, reason = HiddenProjectReason.MACHINE))
+                continue
+            }
+            if (keptMembers.size == group.members.size) {
+                visibleGroups.add(group)
+            } else {
+                val awake = LinkedHashSet<String>()
+                for (m in keptMembers) {
+                    if (m.status == AnchorMachineStatus.CONNECTED) awake.add(m.machineId)
+                }
+                val awakeList = awake.toList()
+                visibleGroups.add(
+                    group.copy(
+                        displayName = keptMembers.first().name,
+                        members = keptMembers,
+                        awakeMachineIds = awakeList,
+                        defaultNewChatMachineId = awakeList.firstOrNull(),
+                    ),
+                )
+            }
+        }
+
+        val visibleSuggestions = mutableListOf<FolderLinkSuggestion>()
+        for (s in result.suggestions) {
+            val kept = if (hiddenMachines.isEmpty()) {
+                s.members
+            } else {
+                s.members.filterNot { it.machineId in hiddenMachines }
+            }
+            val distinctMachines = kept.mapTo(HashSet()) { it.machineId }
+            if (distinctMachines.size >= 2) {
+                visibleSuggestions.add(s.copy(members = kept))
+            }
+        }
+
+        return FilteredAnchoredProjects(
+            visibleGroups = visibleGroups,
+            hiddenGroups = hiddenGroups,
+            visibleSuggestions = visibleSuggestions,
+            hiddenProjectCount = hiddenGroups.size,
+            hiddenMachineCount = hiddenMachines.size,
+        )
+    }
+
+    /** Short inline label for the hidden footer, or null when nothing is hidden. */
+    fun hiddenSummaryLabel(hiddenProjectCount: Int, hiddenMachineCount: Int): String? {
+        if (hiddenProjectCount <= 0 && hiddenMachineCount <= 0) return null
+        if (hiddenProjectCount > 0 && hiddenMachineCount > 0) {
+            val noun = if (hiddenMachineCount == 1) "machine" else "machines"
+            return "$hiddenProjectCount hidden ($hiddenMachineCount $noun)"
+        }
+        val n = if (hiddenProjectCount > 0) hiddenProjectCount else hiddenMachineCount
+        return "$n hidden"
     }
 }

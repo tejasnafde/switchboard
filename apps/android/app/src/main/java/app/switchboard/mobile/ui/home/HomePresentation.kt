@@ -9,9 +9,11 @@ import app.switchboard.mobile.domain.remote.BridgeOrigin
 import app.switchboard.mobile.domain.remote.ChatSettle
 import app.switchboard.mobile.domain.remote.ChatSnooze
 import app.switchboard.mobile.domain.remote.FolderLinkSuggestion
+import app.switchboard.mobile.domain.remote.HiddenProjectEntry
 import app.switchboard.mobile.domain.remote.Project
 import app.switchboard.mobile.domain.remote.ProjectAnchor
 import app.switchboard.mobile.domain.remote.ProjectLinkRecord
+import app.switchboard.mobile.domain.remote.ProjectVisibilityFilter
 import app.switchboard.mobile.domain.thread.FeedItem
 import app.switchboard.mobile.domain.thread.HubChildren
 import app.switchboard.mobile.ui.browse.BrowseThreadActivity
@@ -63,12 +65,21 @@ data class HomeAnchoredProjectRow(
     val chats: List<HomeAnchoredChatRow>,
 )
 
+data class HomeHiddenMachine(
+    val connectionId: String,
+    val label: String,
+)
+
 data class HomeAnchoredProjects(
+    val enabled: Boolean = false,
     val projects: List<HomeAnchoredProjectRow> = emptyList(),
     val suggestions: List<FolderLinkSuggestion> = emptyList(),
+    val hiddenGroups: List<HiddenProjectEntry> = emptyList(),
+    val hiddenMachines: List<HomeHiddenMachine> = emptyList(),
+    val hiddenSummary: String? = null,
 ) {
     val isEmpty: Boolean
-        get() = projects.isEmpty() && suggestions.isEmpty()
+        get() = !enabled || (projects.isEmpty() && suggestions.isEmpty() && hiddenSummary == null)
 }
 
 data class HomeRecentRow(
@@ -328,6 +339,7 @@ object HomePresenter {
     fun anchoredProjects(
         machines: List<HomeMachineSnapshot>,
         links: List<ProjectLinkRecord>,
+        visibility: ProjectVisibilityFilter = ProjectVisibilityFilter(),
     ): HomeAnchoredProjects {
         if (machines.none(HomeMachineSnapshot::projectAnchor)) return HomeAnchoredProjects()
 
@@ -388,12 +400,31 @@ object HomePresenter {
         }
 
         val grouped = ProjectAnchor.group(machineInputs, memberInputs, links)
-        val projectRows = grouped.groups.map { group ->
+        val knownMachineIds = machines.mapTo(HashSet()) { it.connectionId }
+        val activeHiddenMachines = visibility.hiddenMachineIds.filterTo(LinkedHashSet()) { it in knownMachineIds }
+        val filtered = ProjectAnchor.applyVisibility(
+            grouped,
+            ProjectVisibilityFilter(
+                hiddenMachineIds = activeHiddenMachines,
+                hiddenAnchorKeys = visibility.hiddenAnchorKeys,
+            ),
+        )
+        val projectRows = filtered.visibleGroups.map { group ->
             val chats = group.members.flatMap { member ->
                 chatsByMember[member.machineId to member.projectPath].orEmpty()
             }.sortedByDescending { it.recent.startedAt }
             HomeAnchoredProjectRow(group = group, chats = chats)
         }
-        return HomeAnchoredProjects(projects = projectRows, suggestions = grouped.suggestions)
+        val hiddenMachines = machines
+            .filter { it.connectionId in activeHiddenMachines }
+            .map { HomeHiddenMachine(connectionId = it.connectionId, label = it.connectionLabel) }
+        return HomeAnchoredProjects(
+            enabled = true,
+            projects = projectRows,
+            suggestions = filtered.visibleSuggestions,
+            hiddenGroups = filtered.hiddenGroups,
+            hiddenMachines = hiddenMachines,
+            hiddenSummary = ProjectAnchor.hiddenSummaryLabel(filtered.hiddenProjectCount, filtered.hiddenMachineCount),
+        )
     }
 }

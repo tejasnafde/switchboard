@@ -114,6 +114,28 @@ export interface AnchorGroupingResult {
   suggestions: FolderLinkSuggestion[]
 }
 
+/**
+ * Client-local visibility preferences: hiding a machine or project hides it on
+ * THIS client only (never deletes data or changes remote access).
+ */
+export interface ProjectVisibilityFilter {
+  hiddenMachineIds: readonly string[]
+  hiddenAnchorKeys: readonly string[]
+}
+
+export interface HiddenProjectEntry {
+  group: AnchoredProjectGroup
+  reason: 'project' | 'machine'
+}
+
+export interface FilteredAnchoredProjects {
+  visibleGroups: AnchoredProjectGroup[]
+  hiddenGroups: HiddenProjectEntry[]
+  visibleSuggestions: FolderLinkSuggestion[]
+  hiddenProjectCount: number
+  hiddenMachineCount: number
+}
+
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
 export function multiDeviceProjectsEnabled(env: NodeJS.ProcessEnv, getSetting: SettingReader): boolean {
@@ -393,4 +415,81 @@ export function groupAnchoredProjects(
   suggestions.sort((a, b) => a.folderName.toLowerCase().localeCompare(b.folderName.toLowerCase()))
 
   return { groups, suggestions }
+}
+
+/**
+ * Apply per-client visibility preferences (`hiddenMachineIds` and
+ * `hiddenAnchorKeys`) to a consolidated grouping result.
+ *
+ * Hiding a machine removes its members from every project group. A project
+ * held on both a hidden machine and a visible machine stays visible with only
+ * its visible machine(s); a project held exclusively on hidden machines moves
+ * into `hiddenGroups` with `reason: 'machine'`.
+ */
+export function applyProjectVisibility(
+  result: AnchorGroupingResult,
+  filter: ProjectVisibilityFilter,
+): FilteredAnchoredProjects {
+  const hiddenMachines = new Set(filter.hiddenMachineIds)
+  const hiddenAnchors = new Set(filter.hiddenAnchorKeys)
+
+  const visibleGroups: AnchoredProjectGroup[] = []
+  const hiddenGroups: HiddenProjectEntry[] = []
+
+  for (const group of result.groups) {
+    if (hiddenAnchors.has(group.anchorKey)) {
+      hiddenGroups.push({ group, reason: 'project' })
+      continue
+    }
+    const keptMembers =
+      hiddenMachines.size === 0 ? group.members : group.members.filter((m) => !hiddenMachines.has(m.machineId))
+    if (keptMembers.length === 0) {
+      hiddenGroups.push({ group, reason: 'machine' })
+      continue
+    }
+    if (keptMembers.length === group.members.length) {
+      visibleGroups.push(group)
+    } else {
+      const awakeMachineIds: string[] = []
+      for (const m of keptMembers) {
+        if (m.status === 'connected' && !awakeMachineIds.includes(m.machineId)) {
+          awakeMachineIds.push(m.machineId)
+        }
+      }
+      visibleGroups.push({
+        ...group,
+        displayName: keptMembers[0]!.name,
+        members: keptMembers,
+        awakeMachineIds,
+        defaultNewChatMachineId: awakeMachineIds[0] ?? null,
+      })
+    }
+  }
+
+  const visibleSuggestions: FolderLinkSuggestion[] = []
+  for (const s of result.suggestions) {
+    const kept = hiddenMachines.size === 0 ? s.members : s.members.filter((m) => !hiddenMachines.has(m.machineId))
+    const distinctMachines = new Set(kept.map((m) => m.machineId))
+    if (distinctMachines.size >= 2) {
+      visibleSuggestions.push({ ...s, members: kept })
+    }
+  }
+
+  return {
+    visibleGroups,
+    hiddenGroups,
+    visibleSuggestions,
+    hiddenProjectCount: hiddenGroups.length,
+    hiddenMachineCount: hiddenMachines.size,
+  }
+}
+
+/** Short inline label for the sidebar / phone hidden footer, or null when nothing is hidden. */
+export function hiddenSummaryLabel(hiddenProjectCount: number, hiddenMachineCount: number): string | null {
+  if (hiddenProjectCount <= 0 && hiddenMachineCount <= 0) return null
+  if (hiddenProjectCount > 0 && hiddenMachineCount > 0) {
+    return `${hiddenProjectCount} hidden (${hiddenMachineCount} ${hiddenMachineCount === 1 ? 'machine' : 'machines'})`
+  }
+  const n = hiddenProjectCount > 0 ? hiddenProjectCount : hiddenMachineCount
+  return `${n} hidden`
 }

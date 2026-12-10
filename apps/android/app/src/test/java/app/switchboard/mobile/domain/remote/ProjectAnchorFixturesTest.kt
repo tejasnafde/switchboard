@@ -96,6 +96,90 @@ class ProjectAnchorFixturesTest {
         }
     }
 
+    @Test
+    fun everyVisibilityFixtureCaseMatchesTheSharedRule() {
+        val cases = (loadFixture("tests/fixtures/project-visibility-cases.json") as JsonArray).values.map { it as JsonObject }
+        assertTrue(cases.isNotEmpty())
+        for (case in cases) {
+            val id = case.str("id")!!
+            val machines = (case.values.getValue("machines") as JsonArray).values.map { raw ->
+                val obj = raw as JsonObject
+                AnchoredMachineInput(
+                    machineId = obj.str("machineId")!!,
+                    machineLabel = obj.str("machineLabel")!!,
+                    isLocal = (obj.values["isLocal"] as? JsonBoolean)?.value == true,
+                    alwaysOn = obj.bool("alwaysOn"),
+                    status = AnchorMachineStatus.valueOf(obj.str("status")!!.uppercase()),
+                )
+            }
+            val members = (case.values.getValue("members") as JsonArray).values.map { raw ->
+                val obj = raw as JsonObject
+                AnchoredProjectMemberInput(
+                    machineId = obj.str("machineId")!!,
+                    projectPath = obj.str("projectPath")!!,
+                    name = obj.str("name")!!,
+                    identity = ProjectAnchor.decodeIdentity(obj.values["identity"]),
+                    latestActivityAt = (obj.values["latestActivityAt"] as? JsonNumber)?.source?.toLong() ?: 0L,
+                )
+            }
+            val links = (case.values.getValue("links") as JsonArray).values.map { raw ->
+                val obj = raw as JsonObject
+                ProjectLinkRecord(
+                    machineId = obj.str("machineId")!!,
+                    projectPath = obj.str("projectPath")!!,
+                    anchorId = obj.str("anchorId") ?: "",
+                    linkKind = ProjectLinkKind.valueOf(obj.str("linkKind")!!.uppercase()),
+                    updatedAt = (obj.values["updatedAt"] as? JsonNumber)?.source?.toLong() ?: 0L,
+                )
+            }
+            val filterObj = case.values.getValue("filter") as JsonObject
+            val filter = ProjectVisibilityFilter(
+                hiddenMachineIds = filterObj.strList("hiddenMachineIds").toSet(),
+                hiddenAnchorKeys = filterObj.strList("hiddenAnchorKeys").toSet(),
+            )
+            val expected = case.values.getValue("expected") as JsonObject
+            val expectedVisibleMemberKeys = expected.values.getValue("visibleMemberKeysByAnchor") as JsonObject
+            val expectedHidden = (expected.values.getValue("hiddenEntries") as JsonArray).values.map { it as JsonObject }
+
+            val grouped = ProjectAnchor.group(machines, members, links)
+            val actual = ProjectAnchor.applyVisibility(grouped, filter)
+
+            assertEquals("$id: visibleAnchorKeys", expected.strList("visibleAnchorKeys"), actual.visibleGroups.map { it.anchorKey })
+            for (group in actual.visibleGroups) {
+                assertEquals(
+                    "$id visibleMemberKeys[${group.anchorKey}]",
+                    expectedVisibleMemberKeys.strList(group.anchorKey),
+                    group.members.map { "${it.machineId}:${it.projectPath}" },
+                )
+            }
+
+            assertEquals("$id: hiddenEntries count", expectedHidden.size, actual.hiddenGroups.size)
+            for (i in expectedHidden.indices) {
+                val exp = expectedHidden[i]
+                val act = actual.hiddenGroups[i]
+                assertEquals("$id hidden[$i] anchorKey", exp.str("anchorKey"), act.group.anchorKey)
+                assertEquals("$id hidden[$i] reason", exp.str("reason"), act.reason.name.lowercase())
+            }
+
+            assertEquals("$id: visibleSuggestionIds", expected.strList("visibleSuggestionIds"), actual.visibleSuggestions.map { it.id })
+            assertEquals(
+                "$id: hiddenProjectCount",
+                (expected.values.getValue("hiddenProjectCount") as JsonNumber).source.toInt(),
+                actual.hiddenProjectCount,
+            )
+            assertEquals(
+                "$id: hiddenMachineCount",
+                (expected.values.getValue("hiddenMachineCount") as JsonNumber).source.toInt(),
+                actual.hiddenMachineCount,
+            )
+            assertEquals(
+                "$id: hiddenSummary",
+                expected.str("hiddenSummary"),
+                ProjectAnchor.hiddenSummaryLabel(actual.hiddenProjectCount, actual.hiddenMachineCount),
+            )
+        }
+    }
+
     private fun JsonObject.str(key: String) = (values[key] as? JsonString)?.value
 
     private fun JsonObject.bool(key: String) = (values.getValue(key) as JsonBoolean).value
@@ -103,13 +187,13 @@ class ProjectAnchorFixturesTest {
     private fun JsonObject.strList(key: String): List<String> =
         (values.getValue(key) as JsonArray).values.map { (it as JsonString).value }
 
-    private fun loadFixture() = JsonCodec.parse(
+    private fun loadFixture(relativePath: String = "tests/fixtures/project-anchor-cases.json") = JsonCodec.parse(
         String(
             Files.readAllBytes(
                 generateSequence(Path.of("").toAbsolutePath()) { it.parent }
-                    .map { it.resolve("tests/fixtures/project-anchor-cases.json") }
+                    .map { it.resolve(relativePath) }
                     .firstOrNull(Files::exists)
-                    ?: error("Missing tests/fixtures/project-anchor-cases.json"),
+                    ?: error("Missing $relativePath"),
             ),
             Charsets.UTF_8,
         ),

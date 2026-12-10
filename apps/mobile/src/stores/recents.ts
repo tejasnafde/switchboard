@@ -34,6 +34,7 @@ import {
 import { snoozedEvent, snoozeRequestFor, wokenEvent, type SnoozeChoice } from '../lib/snooze-sheet'
 import { statusMark } from './chat'
 import { getClient } from './connections'
+import { useSavedProjectsStore } from './saved-projects'
 
 const log = createLogger('store:recents')
 
@@ -129,8 +130,11 @@ export const useRecentsStore = create<RecentsState>()(
             })
             .then(
               (projects) => {
-                if (current())
-                  set((s) => ({ sessions: { ...s.sessions, [connectionId]: sessionsFromProjects(projects) } }))
+                if (!current()) return
+                set((s) => ({ sessions: { ...s.sessions, [connectionId]: sessionsFromProjects(projects) } }))
+                const saved = useSavedProjectsStore.getState()
+                const existingWorkspaces = saved.byConnection[connectionId]?.workspaces ?? []
+                saved.save(connectionId, { projects, workspaces: existingWorkspaces })
               },
               (err: unknown) => log.warn('could not list chats for Home', err),
             ),
