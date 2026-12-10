@@ -42,6 +42,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Button
@@ -498,6 +499,7 @@ fun ThreadScreen(
                             ThreadFileGroups.collapse(ThreadChromePolicy.feedRows(presentation.rows), expandedFileGroups),
                         )
                     }
+                    val feedKeys = remember(feedRows) { ThreadFeedLayoutPolicy.listKeys(feedRows.map { it.key }) }
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxSize()
@@ -505,10 +507,10 @@ fun ThreadScreen(
                         reverseLayout = true,
                         contentPadding = PaddingValues(top = 12.dp, bottom = 8.dp),
                     ) {
-                        items(
+                        itemsIndexed(
                             feedRows,
-                            key = { "feed:${it.key}" },
-                        ) { row ->
+                            key = { index, _ -> feedKeys[index] },
+                        ) { _, row ->
                             if (row == feedRows.lastOrNull()) {
                                 LaunchedEffect(row.key, olderCursor) { onLoadOlder() }
                             }

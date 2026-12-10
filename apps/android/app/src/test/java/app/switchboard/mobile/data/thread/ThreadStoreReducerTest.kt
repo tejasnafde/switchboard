@@ -42,6 +42,36 @@ class ThreadStoreReducerTest {
     }
 
     @Test
+    fun `a replayed echo over a live row and its history copy leaves one row with one id`() {
+        var state = reduce(ThreadStoreState(), ThreadAction.Activate("mac-a", 1))
+        // What an older window merged before: the history copy and the live row of one message.
+        state = state.copy(
+            threads = state.threads + (ThreadKey("mac-a", "thread-1") to ThreadState(
+                feed = listOf(FeedItem.User("h-remote_x", "hi", 1), FeedItem.User("h-2", "next", 2), FeedItem.User("remote_x", "hi", 1)),
+            )),
+        )
+        state = ingestUnsequenced(state, "mac-a", 1, event("user.message", "text" to s("hi"), "origin" to s("x"), "at" to n(1)))
+
+        assertEquals(listOf("remote_x", "h-2"), state.thread("mac-a", "thread-1")!!.feed.map { it.id })
+    }
+
+    @Test
+    fun `a history window that repeats a message installs it once`() {
+        var state = reduce(ThreadStoreState(), ThreadAction.Activate("mac-a", 1))
+        state = reduce(state, ThreadAction.ReplayGap(ThreadEventScope("mac-a", 1)))
+        state = ingest(state, "mac-a", 1, 1, event("user.message", "text" to s("hi"), "origin" to s("x"), "at" to n(1)))
+        state = reduce(
+            state,
+            ThreadAction.InstallSnapshot(
+                ThreadEventScope("mac-a", 1),
+                ThreadSnapshot("thread-1", listOf(FeedItem.User("h-remote_x", "hi", 1), FeedItem.User("remote_x", "hi", 1))),
+            ),
+        )
+
+        assertEquals(listOf("remote_x"), state.thread("mac-a", "thread-1")!!.feed.map { it.id })
+    }
+
+    @Test
     fun `an expired approval or question becomes a notice and an answered card stays`() {
         var state = reduce(ThreadStoreState(), ThreadAction.Activate("mac-a", 1))
         state = ingest(state, "mac-a", 1, 1, event("request.opened", "requestId" to s("r1"), "requestType" to s("tool"), "toolName" to s("Bash"), "detail" to s("ls")))
