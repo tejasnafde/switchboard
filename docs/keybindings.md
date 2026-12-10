@@ -48,19 +48,16 @@ The Switchboard bridge adds these defaults (`resources/sb-bridge/package.json`):
 | `⌘L` | Context bridge (selection → chat draft) |
 | `⌘B` | Toggle sidebar |
 | `⌘⇧E` | Switch right pane (terminal ↔ IDE; preview returns to terminal) |
-| `⌘⇧K` | Toggle kanban board |
-| `⌘⇧\\` (`⌘\|`) | Open a chat beside the current one, or close the secondary chat |
 | `⌘⇧F` | Search across conversations |
 | `⌘,` | Settings |
 
 ## Notes
 
 - `⌘W` is intercepted in main and routed by focus. In the editor the host
-  leaves the tab lifecycle to the workbench; in dual-chat mode it closes the
-  focused chat panel; in a terminal it closes its active tab. Ambiguous focus
+  leaves the tab lifecycle to the workbench; in a terminal it closes its
+  active tab. Ambiguous focus
   does nothing. A focused terminal with no active pane can close the app window.
-- In dual-chat mode, session-scoped shortcuts target the focused chat. Neutral
-  focus falls back to the primary chat. Terminal selections target the
+- Session-scoped shortcuts target the open chat. Terminal selections target the
   terminal's owning session; IDE selections target the session to which the
   workbench was bound when the selection was captured.
 

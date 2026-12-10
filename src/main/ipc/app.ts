@@ -815,7 +815,7 @@ export function registerAppHandlers(host: BackendHost, deps: AppHandlerDependenc
   })
 
   // Read/write the per-conversation runtime mode. The UI calls these so a
-  // kanban card click - or any sidebar reopen - restores the user's last
+  // sidebar reopen restores the user's last
   // selection instead of falling back to 'sandbox'.
   host.handle(AppChannels.GET_CONVERSATION_RUNTIME_MODE, (id: string) => {
     return { mode: getConversationRuntimeMode(id) }
@@ -840,7 +840,7 @@ export function registerAppHandlers(host: BackendHost, deps: AppHandlerDependenc
   })
 
   // Per-conversation provider-instance id. Symmetric with runtime mode:
-  // sidebar reopen / kanban click should restore the user's chosen
+  // sidebar reopen should restore the user's chosen
   // credential set instead of falling through to `<kind>-default`.
   host.handle(AppChannels.GET_CONVERSATION_PROVIDER_INSTANCE_ID, (id: string) => {
     return { instanceId: getConversationProviderInstanceId(id) }
@@ -851,7 +851,7 @@ export function registerAppHandlers(host: BackendHost, deps: AppHandlerDependenc
   })
 
   // Per-conversation pinned model. Same symmetry as runtime mode / provider
-  // instance above: sidebar reopen / kanban click should restore the user's
+  // instance above: sidebar reopen should restore the user's
   // last pin instead of falling back to the adapter's default.
   host.handle(AppChannels.GET_CONVERSATION_MODEL, (id: string) => {
     return { model: getConversationModel(id) }

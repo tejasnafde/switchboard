@@ -26,7 +26,6 @@ interface CommandPaletteProps {
   onClose: () => void
   onOpenSettings: () => void
   onOpenSearch?: () => void
-  onOpenSessionPicker?: () => void
   onOpenQuickPrompt?: () => void
   onContextBridge?: () => void
   /** Go to the landing screen, where a new chat is written. */
@@ -44,19 +43,9 @@ interface Cmd {
   group: 'Navigation' | 'Chat' | 'Terminal' | 'Theme' | 'Sessions'
   label: string
   shortcut?: string
-  /** Hidden unless this predicate returns true (e.g. dual-chat toggle only when >1 session) */
+  /** Hidden unless this predicate returns true (e.g. Stop only while a turn runs) */
   available?: () => boolean
   run: () => void
-}
-
-export function commandTargetSessionId(state: {
-  primarySessionId: string | null
-  secondarySessionId: string | null
-  focusedChatSlot: 'primary' | 'secondary'
-}): string | null {
-  return state.focusedChatSlot === 'secondary'
-    ? (state.secondarySessionId ?? state.primarySessionId)
-    : state.primarySessionId
 }
 
 /**
@@ -68,7 +57,7 @@ export function commandTargetSessionId(state: {
  */
 export function snoozeCommands(shownAt: Date, onClose: () => void): Cmd[] {
   if (!CHAT_SNOOZE_ENABLED) return []
-  const sid = commandTargetSessionId(useLayoutStore.getState())
+  const sid = useLayoutStore.getState().primarySessionId
   const session = sid ? useAgentStore.getState().sessions.find((s) => s.id === sid) : undefined
   if (!sid || !session || isDraftSessionId(sid)) return []
   const machineId = session.machineId ?? 'local'
@@ -122,19 +111,18 @@ function buildCommands(opts: {
   onClose: () => void
   onOpenSettings: () => void
   onOpenSearch?: () => void
-  onOpenSessionPicker?: () => void
   onOpenQuickPrompt?: () => void
   onContextBridge?: () => void
   onNewChat?: () => void
 }): Cmd[] {
-  const { onClose, onOpenSettings, onOpenSearch, onOpenSessionPicker } = opts
+  const { onClose, onOpenSettings, onOpenSearch } = opts
 
   const layout = () => useLayoutStore.getState()
   const agents = () => useAgentStore.getState()
   const terms = () => useTerminalStore.getState()
 
   const withFocusedSession = (fn: (sid: string) => void) => () => {
-    const sid = commandTargetSessionId(layout())
+    const sid = layout().primarySessionId
     if (sid) fn(sid)
     onClose()
   }
@@ -183,23 +171,6 @@ function buildCommands(opts: {
       },
     },
     {
-      id: 'nav.dual-chat',
-      group: 'Navigation',
-      label: 'Open second chat panel (dual-chat)',
-      shortcut: shortcutLabel('chat.dual'),
-      available: () => !!onOpenSessionPicker,
-      run: () => {
-        const l = layout()
-        if (l.secondarySessionId) {
-          l.closeChatSlot('secondary')
-          onClose()
-        } else {
-          onOpenSessionPicker?.()
-          onClose()
-        }
-      },
-    },
-    {
       id: 'nav.quick-prompt',
       group: 'Navigation',
       label: 'Quick prompt (context-aware one-shot)',
@@ -240,7 +211,7 @@ function buildCommands(opts: {
       label: 'Stop current turn',
       shortcut: shortcutLabel('chat.interrupt'),
       available: () => {
-        const sid = commandTargetSessionId(layout())
+        const sid = layout().primarySessionId
         const s = sid ? agents().sessions.find((x) => x.id === sid) : null
         return !!s && (s.status === 'running' || s.status === 'thinking')
       },
@@ -378,7 +349,6 @@ export function CommandPalette({
   onClose,
   onOpenSettings,
   onOpenSearch,
-  onOpenSessionPicker,
   onOpenQuickPrompt,
   onContextBridge,
   onNewChat,
@@ -400,12 +370,11 @@ export function CommandPalette({
         onClose,
         onOpenSettings,
         onOpenSearch,
-        onOpenSessionPicker,
         onOpenQuickPrompt,
         onContextBridge,
         onNewChat,
       }),
-    [onClose, onOpenSettings, onOpenSearch, onOpenSessionPicker, onOpenQuickPrompt, onContextBridge, onNewChat],
+    [onClose, onOpenSettings, onOpenSearch, onOpenQuickPrompt, onContextBridge, onNewChat],
   )
 
   // Resolved each time the palette opens, so its times are the ones it shows.

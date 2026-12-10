@@ -1,6 +1,5 @@
 /**
- * The worktree manager: Settings > Archive & data > Worktrees, and the body
- * of the kanban board's worktree dialog (scoped to one project there).
+ * The worktree manager: Settings > Archive & data > Worktrees.
  *
  * Marks only the exceptions. A clean worktree is plain muted text, one with
  * changes is amber with an icon, one in use has a lock and a disabled

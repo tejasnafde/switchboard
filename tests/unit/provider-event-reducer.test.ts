@@ -8,7 +8,6 @@ vi.mock('../../src/renderer/services/notifications', () => ({
 
 import { reduceProviderEvent, upsertAssistantContent } from '../../src/renderer/components/chat/provider-event-reducer'
 import { useAgentStore } from '../../src/renderer/stores/agent-store'
-import { useKanbanStore } from '../../src/renderer/stores/kanban-store'
 import { useSpendBlockStore } from '../../src/renderer/stores/spend-block-store'
 import { onSessionActivity, onSessionRename, onUserTurnAccepted } from '../../src/renderer/services/session-events'
 import type { ContentCoalescer } from '../../src/renderer/services/content-coalescer'
@@ -268,30 +267,14 @@ describe('reduceProviderEvent (desktop)', () => {
     })
   })
 
-  it('question.asked / question.answered drive the question card and the linked kanban card', () => {
-    const update = vi.fn(async () => {})
-    let status = 'in_progress'
-    useKanbanStore.setState({
-      update,
-      findByConversationId: (id: string) => (id === T ? { id: 'card', status } : undefined),
-    } as never)
+  it('question.asked / question.answered drive the question card', () => {
     reduce({ type: 'question.asked', requestId: 'q1', questions: [] })
     expect(messages()[0]).toMatchObject({
       id: 'question_q1',
       question: { requestId: 'q1', questions: [], status: 'pending' },
     })
-    expect(update).toHaveBeenCalledWith('card', { status: 'needs_input' })
-    status = 'needs_input'
     reduce({ type: 'question.answered', requestId: 'q1', answers: [['yes']] })
     expect(messages()[0].question).toMatchObject({ status: 'answered', answers: [['yes']] })
-    expect(update).toHaveBeenLastCalledWith('card', { status: 'in_progress' })
-  })
-
-  it('question.asked leaves a card that is not in progress alone', () => {
-    const update = vi.fn(async () => {})
-    useKanbanStore.setState({ update, findByConversationId: () => ({ id: 'card', status: 'backlog' }) } as never)
-    reduce({ type: 'question.asked', requestId: 'q1', questions: [] })
-    expect(update).not.toHaveBeenCalled()
   })
 
   it('file.edited appends a pending diff card and coalesces re-edits', () => {

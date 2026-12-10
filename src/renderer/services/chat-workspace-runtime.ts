@@ -5,12 +5,7 @@ type WorkspaceController = {
   removeSession?: (sessionId: string) => void
 }
 
-let workspace: ChatWorkspaceState = {
-  primarySessionId: null,
-  secondarySessionId: null,
-  focusedSlot: 'primary',
-  splitRatio: 0.5,
-}
+let workspace: ChatWorkspaceState = { primarySessionId: null }
 let controller: WorkspaceController = {}
 
 export function publishChatWorkspace(next: ChatWorkspaceState): void {
@@ -40,11 +35,6 @@ export function removeRuntimeChatSession(sessionId: string): void {
 }
 
 export function resetChatWorkspaceRuntimeForTests(): void {
-  workspace = {
-    primarySessionId: null,
-    secondarySessionId: null,
-    focusedSlot: 'primary',
-    splitRatio: 0.5,
-  }
+  workspace = { primarySessionId: null }
   controller = {}
 }

@@ -11,8 +11,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
  * Forward-to-another-agent menu.
  *
  * Lists eligible receiving sessions in a small popover. Clicking one appends
- * source-attributed context to that session's draft, places it without
- * duplicating either slot, and focuses its registered composer.
+ * source-attributed context to that session's draft, opens that chat and
+ * focuses its registered composer.
  *
  * Radix places the popover against the button and keeps it on screen: it
  * flips above the button near the bottom of the window, and its width and
@@ -26,20 +26,17 @@ export function ForwardMenu({ content, sourceSessionId }: { content: string; sou
   // all (and recomputed `others`) on every streamed token.
   const sessions = useAgentStore((s) => (open ? s.sessions : null))
   const appendDraft = useDraftStore((s) => s.appendDraft)
-  const primarySessionId = useLayoutStore((s) => s.primarySessionId)
-  const secondarySessionId = useLayoutStore((s) => s.secondarySessionId)
-  const forwardToChat = useLayoutStore((s) => s.forwardToChat)
+  const selectChatSession = useLayoutStore((s) => s.selectChatSession)
 
-  const displayedSessionIds = [primarySessionId, secondarySessionId].filter((id): id is string => Boolean(id))
   // The button shows even with no targets, so the feature stays
   // discoverable; the popover then shows an empty state.
-  const others = forwardingTargets(sessions ?? [], sourceSessionId, displayedSessionIds)
+  const others = forwardingTargets(sessions ?? [], sourceSessionId)
 
   const handleForward = (targetId: string) => {
     const source = useAgentStore.getState().sessions.find((session) => session.id === sourceSessionId)
     if (!source || targetId === sourceSessionId) return
     appendDraft(targetId, buildForwardedContext(content, forwardingSource(source)))
-    forwardToChat(sourceSessionId, targetId)
+    selectChatSession(targetId)
     requestAnimationFrame(() => focusComposer(targetId))
     setOpen(false)
   }
@@ -145,9 +142,7 @@ export function ForwardMenu({ content, sourceSessionId }: { content: string; sou
             <span style={{ color: 'var(--text-muted)', fontSize: '11px', marginRight: '6px' }}>
               {agentShortLabel(sess.type)}
             </span>
-            {displayedSessionIds.includes(sess.id)
-              ? `Send to other panel · ${sess.title ?? sess.id.slice(0, 8)}`
-              : (sess.title ?? sess.id.slice(0, 8))}
+            {sess.title ?? sess.id.slice(0, 8)}
           </button>
         ))}
       </PopoverContent>

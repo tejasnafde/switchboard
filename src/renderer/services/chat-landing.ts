@@ -1,5 +1,5 @@
 /**
- * The landing screen shown when the primary chat slot is empty: which
+ * The landing screen shown when no chat is open: which
  * project its composer writes for, how the project chip reads, and why Send
  * may be off. The chat itself is the ordinary per-project draft
  * (`draftSessionId`), so nothing here creates anything.

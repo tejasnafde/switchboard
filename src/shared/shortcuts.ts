@@ -24,7 +24,6 @@ export type ShortcutScope =
   | 'search-bar'
   | 'approval'
   | 'question'
-  | 'card-modal'
 
 export type ShortcutGroup = 'App' | 'Navigation' | 'Chat' | 'Panels' | 'Terminal' | 'Search'
 
@@ -77,13 +76,6 @@ export const SHORTCUTS: readonly ShortcutCommand[] = [
     bindings: ['Mod+Shift+E'],
   },
   {
-    id: 'app.toggle-board',
-    label: 'Toggle kanban board',
-    group: 'Navigation',
-    scope: 'global',
-    bindings: ['Mod+Shift+K'],
-  },
-  {
     id: 'app.command-palette',
     label: 'Command palette',
     group: 'Navigation',
@@ -93,7 +85,6 @@ export const SHORTCUTS: readonly ShortcutCommand[] = [
   { id: 'app.search', label: 'Search across chats', group: 'Navigation', scope: 'global', bindings: ['Mod+Shift+F'] },
   { id: 'app.go-to-chat', label: 'Go to chat', group: 'Navigation', scope: 'global', bindings: ['Mod+P'] },
   { id: 'chat.new', label: 'New chat', group: 'Chat', scope: 'global', bindings: ['Mod+Shift+O'] },
-  { id: 'chat.dual', label: 'Toggle dual-chat panel', group: 'Chat', scope: 'global', bindings: ['Mod+Shift+\\'] },
   {
     id: 'chat.interrupt',
     label: 'Stop agent (when running)',
@@ -202,7 +193,6 @@ export const SHORTCUTS: readonly ShortcutCommand[] = [
     bindings: ['Mod+Enter'],
   },
   { id: 'question.pick', label: 'Pick answer N', group: 'Chat', scope: 'question', bindings: digits(''), range: true },
-  { id: 'kanban.card-submit', label: 'Save card', group: 'Navigation', scope: 'card-modal', bindings: ['Mod+Enter'] },
   // In-pane find (TerminalPane, useChatSearch, InPaneSearchBar)
   { id: 'pane.find', label: 'Find in pane', group: 'Search', scope: 'pane', bindings: ['Mod+F'] },
   {

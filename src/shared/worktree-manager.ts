@@ -391,3 +391,19 @@ export function baseName(path: string): string {
       .pop() || path
   )
 }
+
+/** Result of inspecting a project's `git worktree list --porcelain` output. */
+export interface WorktreeInfo {
+  /** Absolute filesystem path. */
+  path: string
+  /** Branch name (without refs/heads/), or null for detached HEAD. */
+  branch: string | null
+  /** HEAD commit SHA at inspection time. */
+  head: string
+  /** True if `git worktree list` reported the worktree as missing/prunable. */
+  prunable: boolean
+  /** True if `git worktree lock` holds it. Optional: older backends do not report it. */
+  locked?: boolean
+  /** True if something owns this path (see `listInUseWorktreePaths`). */
+  inUse: boolean
+}

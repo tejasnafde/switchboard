@@ -11,7 +11,7 @@
 /**
  * Priority when args[0] is an object: `threadId` and `conversationId` name a
  * chat session, `id` a generic resource (terminal, etc), and the path-shaped
- * keys (repoRoot / projectPath / workspaceRoot / cwd) let files/git/lsp/kanban
+ * keys (repoRoot / projectPath / workspaceRoot / cwd) let files/git/lsp
  * calls route by the project path a machine is bound to.
  */
 // `fromThreadId` covers peer messages, whose payload names two threads and

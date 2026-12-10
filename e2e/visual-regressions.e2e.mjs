@@ -986,10 +986,6 @@ async function captureThemeScreens(win, theme) {
   await localTree.click()
   await localTree.and(win.locator('[aria-expanded="false"]')).waitFor({ state: 'visible' })
 
-  await win.getByRole('button', { name: 'Board', exact: true }).click()
-  await win.getByText('Trace webhook retries', { exact: true }).first().waitFor({ state: 'visible' })
-  await snapScreen(win, 'kanban', theme, win, [sidebar])
-
   // Reviews reads the demo pull requests (SB_DEMO_ADAPTER): the mock's data,
   // no host, no credentials. The first row (#612, a failed build) opens.
   await win.getByRole('button', { name: 'Reviews', exact: true }).click()
@@ -1451,7 +1447,7 @@ async function captureChatWaitScreens(win, theme) {
   await win.reload()
   await win.locator('.sidebar-recent-row').filter({ hasText: 'Prepare release notes' }).waitFor({ state: 'visible' })
   await win.addStyleTag({ content: `${FREEZE_CSS} .turn-timestamp { visibility: hidden !important; }` })
-  const panel = win.locator('[data-chat-slot="primary"]')
+  const panel = win.locator('[data-workspace-chat]')
   let release = await holdChatCall('app:load-session-by-id')
   try {
     await openConversation(win, 'Prepare release notes')
@@ -1630,7 +1626,7 @@ async function captureComposerChips(win, theme) {
   const card = win.getByRole('tooltip', { name: 'Terminal: api' })
   await card.waitFor({ state: 'visible', timeout: 5_000 })
   await win.waitForTimeout(250)
-  await snapAsIs('composer-chip-card', theme, win.locator('[data-chat-slot="primary"]'))
+  await snapAsIs('composer-chip-card', theme, win.locator('[data-workspace-chat]'))
   await win.mouse.move(SCREEN_SIZE.width / 2, 2)
   // The viewer: a click on the chip shows all of the text it captured.
   await composer.locator('[data-pill-chip][data-pill-kind="terminal"]').click()

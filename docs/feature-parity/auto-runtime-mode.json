@@ -10,13 +10,10 @@
         "src/renderer/components/chat/ChatInput.tsx",
         "src/renderer/components/chat/slash-commands.ts",
         "src/renderer/components/CommandPalette.tsx",
-        "src/renderer/components/kanban/CardModal.tsx",
-        "src/renderer/components/kanban/KanbanView.tsx",
         "src/renderer/App.tsx",
         "src/renderer/stores/agent-store.ts",
         "src/renderer/services/desktop-new-chat-journal.ts",
-        "src/renderer/services/open-conversation-at-anchor.ts",
-        "src/renderer/components/kanban/card-launch.ts"
+        "src/renderer/services/open-conversation-at-anchor.ts"
       ]
     },
     "reactNativeIos": {
@@ -55,8 +52,7 @@
     "storageDataMigration": {
       "status": "implemented",
       "evidence": [
-        "src/main/db/database.ts",
-        "tests/unit/kanban-db-runtime-mode.test.ts"
+        "src/main/db/database.ts"
       ]
     },
     "updateRelease": {

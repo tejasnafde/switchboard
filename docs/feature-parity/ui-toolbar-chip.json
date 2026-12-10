@@ -13,8 +13,6 @@
         "src/renderer/components/chat/ComposerFooter.tsx",
         "src/renderer/components/chat/ChatPanel.tsx",
         "src/renderer/components/terminal/TerminalHeader.tsx",
-        "src/renderer/components/kanban/KanbanView.tsx",
-        "src/renderer/components/kanban/CardModal.tsx",
         "src/renderer/components/sidebar/WorkspaceManager.tsx"
       ]
     },

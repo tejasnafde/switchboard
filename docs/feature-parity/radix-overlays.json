@@ -13,13 +13,9 @@
         "src/renderer/components/chat/provider-picker-models.ts",
         "src/renderer/components/chat/BranchPicker.tsx",
         "src/renderer/components/CommandPalette.tsx",
-        "src/renderer/components/SessionPickerModal.tsx",
         "src/renderer/components/SearchModal.tsx",
         "src/renderer/components/QuickPromptModal.tsx",
         "src/renderer/components/sidebar/PromptModal.tsx",
-        "src/renderer/components/kanban/CardModal.tsx",
-        "src/renderer/components/kanban/WorktreeManagerModal.tsx",
-        "src/renderer/components/kanban/kanban-modal-classes.ts",
         "src/renderer/components/sidebar/WorkspaceManager.tsx",
         "src/renderer/components/SettingsPage.tsx",
         "src/renderer/styles/tailwind.css",
@@ -27,7 +23,7 @@
         "src/renderer/components/ui/focus-return.ts",
         "src/renderer/components/ui/confirm.tsx",
         "e2e/radix-overlays.e2e.mjs",
-        "e2e/dual-chat-workspace.e2e.mjs",
+        "e2e/chat-workspace.e2e.mjs",
         "e2e/snapshots"
       ]
     },

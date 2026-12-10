@@ -1,7 +1,6 @@
 /**
  * The backend half of the worktree manager: one inventory across projects,
- * and the single guarded removal path both the Settings manager and the
- * kanban board's legacy stale cleanup go through.
+ * and the single guarded removal path the Settings manager goes through.
  *
  * Removal re-lists the repo's worktrees, re-reads ownership, protection and
  * git state, and asks `removalVerdict` again, so nothing the client saw a
@@ -9,7 +8,7 @@
  * (via `removeWorktree`), never a recursive delete.
  */
 
-import type { WorktreeInfo } from '@shared/kanban'
+import type { WorktreeInfo } from '@shared/worktree-manager'
 import {
   WORKTREE_PROTECTION_SETTING,
   applyProtectionPatch,

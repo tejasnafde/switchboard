@@ -14,13 +14,11 @@ export type GlobalKeyAction =
   | { type: 'toggle-data-science' }
   | { type: 'toggle-terminal' }
   | { type: 'toggle-right-pane' }
-  | { type: 'toggle-app-view' }
   | { type: 'new-chat' }
   | { type: 'toggle-palette' }
   | { type: 'toggle-search' }
   | { type: 'go-to-chat' }
   | { type: 'new-terminal-window'; direction: 'column' | 'row' }
-  | { type: 'toggle-dual-chat' }
   | { type: 'interrupt' }
   | { type: 'context-bridge' }
   | { type: 'quick-prompt' }
@@ -37,14 +35,12 @@ const ACTIONS: Record<string, GlobalKeyAction | ((index: number) => GlobalKeyAct
   'app.toggle-data-science': { type: 'toggle-data-science' },
   'app.toggle-terminal': { type: 'toggle-terminal' },
   'app.toggle-right-pane': { type: 'toggle-right-pane' },
-  'app.toggle-board': { type: 'toggle-app-view' },
   'chat.new': { type: 'new-chat' },
   'app.command-palette': { type: 'toggle-palette' },
   'app.search': { type: 'toggle-search' },
   'app.go-to-chat': { type: 'go-to-chat' },
   'terminal.new-window-right': { type: 'new-terminal-window', direction: 'row' },
   'terminal.new-window-below': { type: 'new-terminal-window', direction: 'column' },
-  'chat.dual': { type: 'toggle-dual-chat' },
   'chat.interrupt': { type: 'interrupt' },
   'chat.context-bridge': { type: 'context-bridge' },
   'chat.quick-prompt': { type: 'quick-prompt' },

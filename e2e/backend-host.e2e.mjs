@@ -85,7 +85,6 @@ try {
       listAll: await api.files.listAll(repo),
       resolve: await api.files.resolve(repo, 'package.json'),
       branch: await api.git.currentBranch(repo),
-      kanban: await api.kanban.list(repo),
       providers: await api.providerInstances.list(),
       // app.ts-migrated channels: settings round-trip + projects list
       settingsSet: await api.settings.set('sb-e2e-key', 'sb-e2e-val'),
@@ -103,8 +102,7 @@ try {
   check(r.resolve?.ok && r.resolve.exists === true, 'files:resolve finds package.json')
   // git
   check(r.branch?.ok && typeof r.branch.branch === 'string', 'git:current-branch returns a branch')
-  // kanban + provider-instances
-  check(Array.isArray(r.kanban), 'kanban:list returns an array')
+  // provider-instances
   check(Array.isArray(r.providers), 'provider-instances:list returns an array')
   // app.ts handlers (settings get/set, getProjects) route through the host seam
   check(r.settingsGet === 'sb-e2e-val', 'settings:set→get round-trips through the host seam')

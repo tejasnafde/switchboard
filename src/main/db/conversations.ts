@@ -737,8 +737,7 @@ export function getConversationRuntimeMode(id: string): string | null {
 
 /**
  * Persist the per-conversation runtime mode. Called when the user picks a
- * mode in the chat header so reopening the conversation (incl. via a kanban
- * card click) restores their selection instead of resetting to 'sandbox'.
+ * mode in the chat header so reopening the conversation restores their selection instead of resetting to 'sandbox'.
  *
  * Resolves through `resolveRootThreadId` for the same reason as the getter
  * above, so a pick made while viewing a rotated-id session lands on the same

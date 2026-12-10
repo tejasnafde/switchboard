@@ -1,7 +1,6 @@
 /**
  * One rule for every renderer session: a mode is sent to the backend only if
- * someone chose it (the user, a carried-over mode, a card's own mode, the
- * conversation's stored mode, or the backend's live descriptor). Otherwise
+ * someone chose it (the user, a carried-over mode, the conversation's stored mode, or the backend's live descriptor). Otherwise
  * the session is unresolved: it shows the renderer's default as a guess,
  * sends no mode, and the backend's `sessionDefaultsFor` picks the project's.
  *
@@ -19,8 +18,6 @@ import {
   runtimeModeToSend,
 } from '../../src/renderer/stores/agent-store'
 import { useProjectSettingsStore } from '../../src/renderer/stores/project-settings-store'
-import { launchCardChat } from '../../src/renderer/components/kanban/card-launch'
-import type { KanbanCard } from '../../src/shared/kanban'
 import type { LiveSessionSummary } from '../../src/shared/live-sessions'
 
 const APP = '/work/app'
@@ -74,98 +71,6 @@ describe('every way a session enters the store applies it', () => {
     useAgentStore.getState().adoptLiveSessions([live('phone', 'full-access'), live('bare')], 'local')
     expect(runtimeModeToSend(session('phone'))).toBe('full-access')
     expect(runtimeModeToSend(session('bare'))).toBeUndefined()
-  })
-})
-
-describe('kanban reuse (the reported path)', () => {
-  function api(storedMode: string | null) {
-    const setRuntimeMode = vi.fn(async () => undefined)
-    ;(globalThis as { window?: unknown }).window = {
-      api: {
-        app: {
-          unarchiveConversation: vi.fn(async () => undefined),
-          getConversations: vi.fn(async () => [
-            {
-              id: 'conv',
-              project_path: APP,
-              title: 't',
-              agent_type: 'claude-code',
-              worktree_path: null,
-              worktree_branch: null,
-            },
-          ]),
-          getConversationRuntimeMode: vi.fn(async () => ({ mode: storedMode })),
-          getConversationModel: vi.fn(async () => ({ model: null })),
-        },
-        provider: { setRuntimeMode },
-      },
-    }
-    return setRuntimeMode
-  }
-  const card = (runtimeMode: string | null) =>
-    ({
-      id: 'k',
-      projectPath: APP,
-      title: 't',
-      description: '',
-      runtimeMode,
-      conversationId: 'conv',
-      worktreePath: null,
-      worktreeBranch: null,
-    }) as unknown as KanbanCard
-
-  it('leaves the mode unresolved when neither the conversation nor the card has one', async () => {
-    const setRuntimeMode = api(null)
-    await launchCardChat(card(null), { openChat: true })
-    expect(session('conv')).toMatchObject({ runtimeMode: 'plan', runtimeModeUnresolved: true })
-    expect(runtimeModeToSend(session('conv'))).toBeUndefined()
-    expect(setRuntimeMode).not.toHaveBeenCalled()
-  })
-
-  it("applies the conversation's stored mode before the card's", async () => {
-    api('full-access')
-    await launchCardChat(card('sandbox'), { openChat: true })
-    expect(runtimeModeToSend(session('conv'))).toBe('full-access')
-  })
-
-  it('keeps the mode of a session already in memory', async () => {
-    const setRuntimeMode = api(null)
-    useAgentStore.getState().addSession({
-      id: 'conv',
-      type: 'claude-code',
-      status: 'idle',
-      projectPath: APP,
-      title: 't',
-      runtimeMode: 'full-access',
-    })
-    await launchCardChat(card('sandbox'), { openChat: true })
-    expect(runtimeModeToSend(session('conv'))).toBe('full-access')
-    expect(setRuntimeMode).not.toHaveBeenCalled()
-  })
-
-  it('does not overwrite a mode the user picked while the stored mode was being read', async () => {
-    const setRuntimeMode = api(null)
-    let answer!: (value: { mode: string }) => void
-    const app = (globalThis as { window: { api: { app: Record<string, unknown> } } }).window.api.app
-    app.getConversationRuntimeMode = vi.fn(
-      () =>
-        new Promise((resolve) => {
-          answer = resolve
-        }),
-    )
-    const launch = launchCardChat(card(null), { openChat: true })
-    await vi.waitFor(() => expect(answer).toBeDefined())
-    useAgentStore.getState().setRuntimeMode('conv', 'plan')
-    answer({ mode: 'full-access' })
-    await launch
-    expect(runtimeModeToSend(session('conv'))).toBe('plan')
-    expect(setRuntimeMode).not.toHaveBeenCalled()
-  })
-
-  it("falls back to the card's own mode", async () => {
-    api(null)
-    await launchCardChat(card('sandbox'), { openChat: true })
-    expect(runtimeModeToSend(session('conv'))).toBe('sandbox')
   })
 })
 

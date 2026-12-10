@@ -15,13 +15,12 @@ import { useTerminalLifecycle } from './hooks/useTerminalLifecycle'
 import { useHtmlLiveOpenRequests } from './services/html-live-open-requests'
 import { ResizeHandle } from './components/layout/ResizeHandle'
 import { Sidebar } from './components/sidebar/Sidebar'
-import { ChatWorkspacePanels } from './components/chat/ChatWorkspacePanels'
+import { ChatWorkspace } from './components/chat/ChatWorkspace'
 import { ViewToggle } from './components/layout/ViewToggle'
 import { TerminalStrip } from './components/terminal/TerminalStrip'
 import { IdePane } from './components/ide/IdePane'
 import { HtmlPreviewPane } from './components/preview/HtmlPreviewPane'
 import { ChatVisual } from './components/chat/visuals/ChatVisual'
-import { KanbanView } from './components/kanban/KanbanView'
 import { ReviewsView } from './components/reviews/ReviewsView'
 import { registerReviewChatOpener } from './components/reviews/review-to-chat'
 import { registerPillChatOpener } from './services/pill-chip-open'
@@ -32,7 +31,6 @@ import type { SettingsPageId } from './components/settings/settings-rows'
 import { CommandPalette } from './components/CommandPalette'
 import { SearchModal } from './components/SearchModal'
 import { searchHitReadyId, type MachineSearchHit } from './services/message-search'
-import { SessionPickerModal } from './components/SessionPickerModal'
 import { GoToChatDialog } from './components/GoToChatDialog'
 import { QuickPromptModal } from './components/QuickPromptModal'
 import { FeatureTourModal } from './components/onboarding/FeatureTourModal'
@@ -86,7 +84,7 @@ import {
 import { createRendererLogger } from './logger'
 import { focusComposer } from './services/composer-registry'
 import { useDraftStore } from './stores/draft-store'
-import { nextDualChatShortcutAction, shouldEvictReplacedSession } from './services/chat-workspace'
+import { shouldEvictReplacedSession } from './services/chat-workspace'
 import type { AgentProvider } from '@shared/types'
 import type { ReasoningEffort } from '@shared/models'
 import { recoverPendingRequests } from './services/pending-request-recovery'
@@ -111,15 +109,6 @@ import { notifyChildWaiting } from './services/notifications'
 import { openHubChat } from './components/hub/hub-actions'
 
 const log = createRendererLogger('app')
-
-function toggleDualChatWorkspace(openPicker: () => void): void {
-  const layout = useLayoutStore.getState()
-  if (nextDualChatShortcutAction(layout) === 'close-secondary') {
-    layout.closeChatSlot('secondary')
-  } else {
-    openPicker()
-  }
-}
 
 /**
  * Root layout - flat flex row, no nesting.
@@ -194,7 +183,6 @@ export function App() {
   // app tree on every streamed token of any session.
   const addSession = useAgentStore((s) => s.addSession)
   const selectChatSession = useLayoutStore((s) => s.selectChatSession)
-  const openChatBeside = useLayoutStore((s) => s.openChatBeside)
   const setMessages = useAgentStore((s) => s.setMessages)
   const clearMessages = useAgentStore((s) => s.clearMessages)
   const setTitle = useAgentStore((s) => s.setTitle)
@@ -203,18 +191,16 @@ export function App() {
   const settingsOpen = settingsPage !== null
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
-  const [sessionPickerOpen, setSessionPickerOpen] = useState(false)
   const [goToChatOpen, setGoToChatOpen] = useState(false)
   const [quickPromptOpen, setQuickPromptOpen] = useState(false)
   // Refs mirror modal-open state so the keybinding effect (which only
   // depends on toggle callbacks) reads fresh values without re-binding
   // listeners on every state change.
-  const modalStateRef = useRef({ settings: false, palette: false, search: false, picker: false, quickPrompt: false })
+  const modalStateRef = useRef({ settings: false, palette: false, search: false, quickPrompt: false })
   modalStateRef.current = {
     settings: settingsOpen,
     palette: paletteOpen,
     search: searchOpen,
-    picker: sessionPickerOpen,
     quickPrompt: quickPromptOpen,
   }
   const [appToast, setAppToast] = useState<string | null>(null)
@@ -319,7 +305,7 @@ export function App() {
     if (action.kind === 'focus-chat-with-slash') {
       // Focus the chat input and pre-type "/". ChatInput owns its own
       setTimeout(() => {
-        const sessionId = useLayoutStore.getState().focusedChatSessionId()
+        const sessionId = useLayoutStore.getState().primarySessionId
         if (!sessionId) return
         useDraftStore.getState().setDraft(sessionId, '/')
         focusComposer(sessionId)
@@ -464,7 +450,7 @@ export function App() {
     loadSavedTheme()
     void hydrateSidebarCollapse()
     // Hydrate the default runtime mode so newly-created chats (sidebar new,
-    // kanban card click) seed with the user's last-chosen value instead of
+    // landing screen) seed with the user's last-chosen value instead of
     // the hardcoded 'sandbox'.
     void (async () => {
       try {
@@ -617,13 +603,6 @@ export function App() {
     }
   }, [])
 
-  useEffect(() => {
-    if (typeof window.api?.onOpenChatBeside !== 'function') return
-    return window.api.onOpenChatBeside(
-      unlessConfirmOpen(() => toggleDualChatWorkspace(() => setSessionPickerOpen(true))),
-    )
-  }, [])
-
   // ⌘W  close active TAB (close window when last tab)
   // ⌘⇧W close entire active WINDOW (all tabs)
   // No active window → close the app window.
@@ -640,12 +619,6 @@ export function App() {
         // IDE pane → the workbench webview owns its own tab lifecycle; a ⌘W
         // here should not close the app window out from under it.
         if (focus === 'editor') return
-
-        // Chat panel in dual mode → close that panel.
-        if (layoutState.secondarySessionId && (focus === 'chat-left' || focus === 'chat-right')) {
-          layoutState.closeChatSlot(focus === 'chat-right' ? 'secondary' : 'primary')
-          return
-        }
 
         // Only close a terminal when one is actually focused - never from
         // ambiguous focus (that's how ⌘W was killing SSH'd-in ptys).
@@ -732,14 +705,7 @@ export function App() {
         window.api.app
           .setConversationRuntimeMode?.(session.id, session.runtimeMode)
           .catch((err: unknown) => log.warn('persist runtime mode failed', err))
-      // The new chat takes the slot its draft was written in (the landing
-      // screen is the primary one), not whichever slot has focus.
-      if (parkedDraftId && useLayoutStore.getState().slotForChatSession(parkedDraftId)) {
-        useLayoutStore.getState().rotateChatSessionId(parkedDraftId, session.id)
-        useLayoutStore.getState().selectChatSession(session.id)
-      } else {
-        selectChatSession(session.id)
-      }
+      selectChatSession(session.id)
       if (session.machineId === 'local') {
         emitSessionCreated({
           id: session.id,
@@ -827,9 +793,9 @@ export function App() {
     const id = draftSessionId(machineId, projectPath)
     const store = useAgentStore.getState()
     if (!store.sessions.some((s) => s.id === id)) {
-      // Carry the picks of the focused chat (the secondary pane in dual chat);
+      // Carry the picks of the open chat;
       // the store default covers the rest.
-      const focusedId = useLayoutStore.getState().focusedChatSessionId()
+      const focusedId = useLayoutStore.getState().primarySessionId
       const from = store.sessions.find((s) => s.id === focusedId)
       const carry = from && !from.draft ? from : undefined
       const { runtimeMode, envMode } = await newChatDefaultsFor(projectPath, carry?.runtimeMode)
@@ -873,7 +839,7 @@ export function App() {
       focusComposer(LANDING_COMPOSER_ID)
       return
     }
-    const focused = useAgentStore.getState().sessions.find((s) => s.id === layout.focusedChatSessionId())
+    const focused = useAgentStore.getState().sessions.find((s) => s.id === layout.primarySessionId)
     let pick = landingPickFor(focused, readRememberedPick(localStorage))
     if (!pick) {
       try {
@@ -1092,15 +1058,10 @@ export function App() {
   }, [makeNewChatCoordinator])
 
   // Click a session in sidebar - load its messages from disk. If we're
-  // in kanban view, drop back to chats so the user actually sees the
+  // in Reviews, drop back to chats so the user actually sees the
   // session they just clicked.
   const handleSessionSelect = useCallback(
-    async (
-      session: SessionSummary,
-      projectPath: string,
-      machineId: string = 'local',
-      placement: 'select' | 'beside' = 'select',
-    ) => {
+    async (session: SessionSummary, projectPath: string, machineId: string = 'local') => {
       const openTiming = beginChatOpen(session.id)
       let storeMs = 0
       const setLoadedMessages = (id: string, messages: ChatMessage[], olderCursor: string | null | undefined) => {
@@ -1114,7 +1075,6 @@ export function App() {
         else openTiming.cancel('no-session')
       }
       useLayoutStore.getState().setAppView('chats')
-      const placeSession = placement === 'beside' ? openChatBeside : selectChatSession
 
       const recoveryKey = retainedWorktreeCreationKey(session, machineId)
       if (recoveryKey) {
@@ -1130,14 +1090,10 @@ export function App() {
 
       // Callers that don't track the machine (e.g. bookmarks) default to 'local';
       // prefer the machine the store already knows so we don't clobber a remote binding.
-      const openingSlot = placeSession === openChatBeside ? 'secondary' : useLayoutStore.getState().focusedChatSlot
       const waits = useChatWaitStore.getState()
-      const openingTicket = waits.open(openingSlot, { id: session.id, title: session.title, projectPath })
-      // A focus change while the load runs would place the chat in the other
-      // slot, so the open stops instead.
-      const isCurrentOpen = () =>
-        useChatWaitStore.getState().opening[openingSlot]?.ticket === openingTicket &&
-        (placeSession === openChatBeside || useLayoutStore.getState().focusedChatSlot === openingSlot)
+      const openingTicket = waits.open({ id: session.id, title: session.title, projectPath })
+      // A later open replaces this one, so this one stops.
+      const isCurrentOpen = () => useChatWaitStore.getState().opening?.ticket === openingTicket
       try {
         const storeState = useAgentStore.getState()
         const existing = storeState.sessions.find((s) => s.id === session.id)
@@ -1148,11 +1104,11 @@ export function App() {
         // Keyed by session.id, which is arg0 of all those calls.
         window.api.routing.bind(session.id, effectiveMachineId)
 
-        const currentId = useLayoutStore.getState().focusedChatSessionId()
+        const currentId = useLayoutStore.getState().primarySessionId
         const current = storeState.sessions.find((s) => s.id === currentId)
         const placeAndEvict = (sessionId: string) => {
           if (!isCurrentOpen()) return
-          placeSession(sessionId)
+          selectChatSession(sessionId)
           noteChatOpened(session.id, effectiveMachineId)
           if (
             current &&
@@ -1179,7 +1135,7 @@ export function App() {
                 meta: { id: string; title: string; projectPath: string; agentType: string } | null
               }
               if (!isCurrentOpen()) return
-              waits.settleLoad(openingSlot, openingTicket, session.id)
+              waits.settleLoad(openingTicket, session.id)
               loadDiagnostics = resp ?? null
               if (resp?.messages?.length) {
                 setLoadedMessages(session.id, resp.messages, resp.nextBeforeId)
@@ -1194,12 +1150,7 @@ export function App() {
             } catch (err) {
               loadDiagnostics = null
               log.warn('session history reload failed', { sessionId: session.id, machineId: effectiveMachineId, err })
-              waits.settleLoad(
-                openingSlot,
-                openingTicket,
-                session.id,
-                'Could not load conversation. Select this chat to retry.',
-              )
+              waits.settleLoad(openingTicket, session.id, 'Could not load conversation. Select this chat to retry.')
             }
           }
           if (!isCurrentOpen()) return
@@ -1238,15 +1189,10 @@ export function App() {
         let loaded: LoadedSession | null = null
         try {
           loaded = (await window.api.app.loadSessionById(session.id, NEWEST_HISTORY_WINDOW)) as LoadedSession
-          waits.settleLoad(openingSlot, openingTicket, session.id)
+          waits.settleLoad(openingTicket, session.id)
         } catch (err) {
           log.warn('session history load failed', { sessionId: session.id, machineId: effectiveMachineId, err })
-          waits.settleLoad(
-            openingSlot,
-            openingTicket,
-            session.id,
-            'Could not load conversation. Select this chat to retry.',
-          )
+          waits.settleLoad(openingTicket, session.id, 'Could not load conversation. Select this chat to retry.')
         }
         let loadDiagnostics: ChatLoadDiagnostics | null = loaded
 
@@ -1349,16 +1295,11 @@ export function App() {
           try {
             loaded = (await window.api.app.loadSessionById(session.id, NEWEST_HISTORY_WINDOW)) as LoadedSession
             loadDiagnostics = loaded
-            waits.settleLoad(openingSlot, openingTicket, session.id)
+            waits.settleLoad(openingTicket, session.id)
           } catch (err) {
             loadDiagnostics = null
             log.warn('session history reload after create failed', { sessionId: session.id, err })
-            waits.settleLoad(
-              openingSlot,
-              openingTicket,
-              session.id,
-              'Could not load conversation. Select this chat to retry.',
-            )
+            waits.settleLoad(openingTicket, session.id, 'Could not load conversation. Select this chat to retry.')
           }
         }
 
@@ -1409,10 +1350,10 @@ export function App() {
         readyTiming(session.id, loadDiagnostics)
         void recoverPendingRequests(session.id)
       } finally {
-        waits.finishOpen(openingSlot, openingTicket)
+        waits.finishOpen(openingTicket)
       }
     },
-    [addSession, selectChatSession, openChatBeside, setMessages, clearMessages],
+    [addSession, selectChatSession, setMessages, clearMessages],
   )
 
   // Reviews opens a linked chat through the sidebar path, reusing the session
@@ -1433,7 +1374,7 @@ export function App() {
         open?.projectPath ?? chat.projectPath,
         open?.machineId ?? machineId ?? 'local',
       )
-      return useLayoutStore.getState().focusedChatSessionId()
+      return useLayoutStore.getState().primarySessionId
     })
     return () => registerReviewChatOpener(null)
   }, [handleSessionSelect])
@@ -1452,7 +1393,7 @@ export function App() {
           return probe?.meta ?? null
         },
         openSession: handleSessionSelect,
-        focusedId: () => useLayoutStore.getState().focusedChatSessionId(),
+        focusedId: () => useLayoutStore.getState().primarySessionId,
         latestOpenTicket,
       }),
     )
@@ -1480,39 +1421,13 @@ export function App() {
         open?.machineId ?? hit.machineId,
       )
       return searchHitReadyId(hit, {
-        focusedId: () => useLayoutStore.getState().focusedChatSessionId(),
+        focusedId: () => useLayoutStore.getState().primarySessionId,
         sessionMessages: (conversationId) =>
           useAgentStore.getState().sessions.find((session) => session.id === conversationId)?.messages,
         ensureFullHistory,
       })
     },
     [handleSessionSelect],
-  )
-
-  const handleOpenLoadedSessionBeside = useCallback(
-    async (sessionId: string) => {
-      const session = useAgentStore.getState().sessions.find((candidate) => candidate.id === sessionId)
-      if (!session) {
-        setAppToast('That chat is no longer loaded. Open it from the sidebar and try again.')
-        return
-      }
-      openChatBeside(sessionId)
-      if (needsMessageReload(session)) {
-        try {
-          const loaded = (await window.api.app.loadSessionById(sessionId, NEWEST_HISTORY_WINDOW)) as {
-            messages?: ChatMessage[]
-            nextBeforeId?: string | null
-          } | null
-          if (loaded?.messages?.length) setMessages(sessionId, loaded.messages, loaded.nextBeforeId ?? null)
-        } catch (err) {
-          log.warn('open-beside history reload failed', { sessionId, err })
-          setAppToast('The chat opened, but its history could not be reloaded.')
-        }
-      }
-      void recoverPendingRequests(sessionId)
-      requestAnimationFrame(() => focusComposer(sessionId))
-    },
-    [openChatBeside, setMessages],
   )
 
   useEffect(() => {
@@ -1574,10 +1489,6 @@ export function App() {
           }
           break
         }
-        case 'toggle-app-view':
-          e.preventDefault()
-          useLayoutStore.getState().toggleAppView()
-          break
         case 'new-chat':
           e.preventDefault()
           if (newChatShortcutAction(useLayoutStore.getState().primarySessionId) === 'pick-project') {
@@ -1620,15 +1531,10 @@ export function App() {
           if (ref) setTimeout(() => focusTerminal(ref.paneId), 80)
           break
         }
-        // Opens the most-recent other session on the right, or closes if already dual.
-        case 'toggle-dual-chat':
-          e.preventDefault()
-          toggleDualChatWorkspace(() => setSessionPickerOpen(true))
-          break
         // xterm's helper textarea counts as text input so ⌘+Delete keeps its
         // line-kill behavior.
         case 'interrupt': {
-          const sid = useLayoutStore.getState().focusedChatSessionId()
+          const sid = useLayoutStore.getState().primarySessionId
           const s = useAgentStore.getState().sessions.find((x) => x.id === sid)
           if (s && (s.status === 'running' || s.status === 'thinking')) {
             const active = document.activeElement
@@ -1657,7 +1563,7 @@ export function App() {
           break
         }
         case 'toggle-chat-details': {
-          const sid = useLayoutStore.getState().focusedChatSessionId()
+          const sid = useLayoutStore.getState().primarySessionId
           if (sid) {
             e.preventDefault()
             toggleChatDetails(sid)
@@ -1797,7 +1703,7 @@ export function App() {
       </div>
 
       {/* Body - flat flex row, all panels always mounted. The chat +
-           terminal stack and the kanban view are siblings; we toggle
+           terminal stack and Reviews are siblings; we toggle
            between them with `display: none` so xterm/PTY state and the
            Shiki cache survive the swap (same pattern as the right-pane
            terminal↔files toggle). Avoids the translucent-theme bleed-
@@ -1824,9 +1730,6 @@ export function App() {
               void showLandingScreen()
             }}
             onSessionSelect={handleSessionSelect}
-            onOpenBeside={(session, projectPath, machineId) => {
-              void handleSessionSelect(session, projectPath, machineId, 'beside')
-            }}
           />
         </div>
 
@@ -1842,7 +1745,7 @@ export function App() {
         />
 
         {/* Engineering view: chat + terminal stack. Hidden (not unmounted)
-            when the user switches to the board view - preserves PTY +
+            when the user switches to Reviews - preserves PTY +
             xterm + Shiki state across toggles. */}
         <div
           style={{
@@ -1853,7 +1756,7 @@ export function App() {
             position: 'relative',
           }}
         >
-          {/* Chat - fills remaining space; dual mode renders two ChatPanels.
+          {/* Chat - fills remaining space.
               Data scientist mode (⌘⇧J) swaps size + flex-order with the right
               pane (CSS-only, panes stay mounted). */}
           <div
@@ -1880,9 +1783,7 @@ export function App() {
                 minWidth: 0,
               }}
             >
-              <ChatWorkspacePanels
-                dataScienceMode={dataScienceMode}
-                onOpenBeside={() => setSessionPickerOpen(true)}
+              <ChatWorkspace
                 ensureDraftSession={ensureDraftSession}
                 onOpenChat={(chat) => {
                   void handleSessionSelect(chat.session, chat.projectPath, chat.machineId)
@@ -1969,20 +1870,6 @@ export function App() {
           </div>
         </div>
 
-        {/* PM view: kanban board. Always mounted so the project +
-            workspace lists and the filter dropdowns stay warm across
-            toggles - unmounting on every swap was causing a visible
-            empty-dropdown flicker every time the user came back. */}
-        <div
-          style={{
-            flex: '1 1 0%',
-            display: appView === 'kanban' ? 'flex' : 'none',
-            minWidth: 0,
-          }}
-        >
-          <KanbanView />
-        </div>
-
         {/* Reviews: pull requests from the projects' remotes. Mounted only while
             shown, so nothing polls a host from a hidden view. */}
         {appView === 'reviews' && <ReviewsView onOpenSettings={() => setSettingsPage('accounts')} />}
@@ -2026,10 +1913,6 @@ export function App() {
           setPaletteOpen(false)
           setSearchOpen(true)
         }}
-        onOpenSessionPicker={() => {
-          setPaletteOpen(false)
-          setSessionPickerOpen(true)
-        }}
         onOpenQuickPrompt={() => {
           setPaletteOpen(false)
           setQuickPromptOpen(true)
@@ -2049,18 +1932,9 @@ export function App() {
       <GoToChatDialog
         open={goToChatOpen}
         onClose={() => setGoToChatOpen(false)}
-        onOpenChat={(item, placement) => {
-          void handleSessionSelect(item.session, item.projectPath, item.machineId, placement)
+        onOpenChat={(item) => {
+          void handleSessionSelect(item.session, item.projectPath, item.machineId)
         }}
-      />
-      <SessionPickerModal
-        open={sessionPickerOpen}
-        onClose={() => setSessionPickerOpen(false)}
-        onPick={(id) => {
-          void handleOpenLoadedSessionBeside(id)
-        }}
-        excludeIds={useLayoutStore.getState().displayedChatSessionIds()}
-        title="Open a loaded chat beside this one"
       />
       <QuickPromptModal
         open={quickPromptOpen}

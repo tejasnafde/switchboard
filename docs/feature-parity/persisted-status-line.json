@@ -7,8 +7,7 @@
     "desktop": {
       "status": "implemented",
       "evidence": [
-        "src/renderer/components/sidebar/recent-sessions.ts",
-        "src/renderer/components/kanban/KanbanView.tsx"
+        "src/renderer/components/sidebar/recent-sessions.ts"
       ]
     },
     "reactNativeIos": {

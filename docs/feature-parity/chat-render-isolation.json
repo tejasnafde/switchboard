@@ -15,8 +15,7 @@
         "src/renderer/stores/layout-store.ts",
         "src/renderer/App.tsx",
         "src/renderer/components/terminal/TerminalWindow.tsx",
-        "src/renderer/components/terminal/TerminalStrip.tsx",
-        "src/renderer/components/kanban/KanbanView.tsx"
+        "src/renderer/components/terminal/TerminalStrip.tsx"
       ]
     },
     "reactNativeIos": {

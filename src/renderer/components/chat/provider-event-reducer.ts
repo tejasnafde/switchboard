@@ -11,7 +11,6 @@ import { defaultModelSettingKey } from '@shared/session-defaults'
 import { followSuggestionView } from '@shared/follow-suggestions'
 import type { AgentStatus, ChatMessage } from '@shared/types'
 import { useAgentStore } from '../../stores/agent-store'
-import { useKanbanStore } from '../../stores/kanban-store'
 import { useLayoutStore } from '../../stores/layout-store'
 import { useSpendBlockStore } from '../../stores/spend-block-store'
 import { bufferContent, createStreamingBuffer, drainTurn } from '../../services/streaming-buffer'
@@ -492,13 +491,6 @@ export function reduceProviderEvent(event: RuntimeEvent, ctx: ProviderEventConte
           status: 'pending',
         },
       })
-      // If this session is linked to a kanban card, surface the wait
-      // on the board: in_progress → needs_input. Only auto-promote
-      // from in_progress so we don't disturb backlog/done cards.
-      const askedCard = useKanbanStore.getState().findByConversationId(tid)
-      if (askedCard?.status === 'in_progress') {
-        void useKanbanStore.getState().update(askedCard.id, { status: 'needs_input' })
-      }
       break
     }
     case 'question.answered': {
@@ -509,11 +501,6 @@ export function reduceProviderEvent(event: RuntimeEvent, ctx: ProviderEventConte
         updateMessage(tid, qMsg.id, {
           question: { ...qMsg.question, status: 'answered', answers: event.answers },
         })
-      }
-      // Reverse the auto-promotion from question.asked.
-      const answeredCard = useKanbanStore.getState().findByConversationId(tid)
-      if (answeredCard?.status === 'needs_input') {
-        void useKanbanStore.getState().update(answeredCard.id, { status: 'in_progress' })
       }
       break
     }

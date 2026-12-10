@@ -158,7 +158,7 @@ export const MessageBubble = memo(function MessageBubble({
 
   const markdownContent = useMemo(() => {
     if (!message.content) return ''
-    // Strip <agent_digest> status tags - they drive the sidebar/kanban
+    // Strip <agent_digest> status tags - they drive the sidebar
     // previews (see @shared/agent-digest), not the chat transcript. Raw
     // stored text is untouched; this only affects what renders here.
     const stripped = stripDigest(message.content, { streaming: isMutable })
@@ -407,8 +407,8 @@ export const MessageBubble = memo(function MessageBubble({
   ) => {
     const store = useAgentStore.getState()
     // Prefer the conversation this bubble belongs to (passed from
-    // MessageList) over the global activeSessionId - in dual-chat the
-    // active id tracks focus, not which panel was right-clicked.
+    // MessageList) over the global activeSessionId, which can move on
+    // while a menu is open.
     const sourceId = sessionId
     const session = sourceId ? store.sessions.find((s) => s.id === sourceId) : null
     if (!sourceId || !session) {

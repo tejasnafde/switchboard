@@ -350,7 +350,7 @@ export async function sendQuickPrompt(
   prompt: string,
   opts?: { includeTerminalSelection?: boolean; sessionId?: string | null },
 ): Promise<boolean> {
-  const agentSid = opts?.sessionId ?? useLayoutStore.getState().focusedChatSessionId()
+  const agentSid = opts?.sessionId ?? useLayoutStore.getState().primarySessionId
   if (!agentSid) return false
 
   let message = prompt

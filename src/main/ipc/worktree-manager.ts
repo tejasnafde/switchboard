@@ -1,6 +1,5 @@
 /**
- * IPC for Settings > Archive & data > Worktrees and the kanban board's
- * worktree dialog. The logic lives in `../worktree-manager`.
+ * IPC for Settings > Archive & data > Worktrees. The logic lives in `../worktree-manager`.
  */
 import { isAbsolute } from 'node:path'
 import type { BackendHost } from '../backend/host'

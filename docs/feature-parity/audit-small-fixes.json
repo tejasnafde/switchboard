@@ -8,7 +8,6 @@
       "status": "implemented",
       "evidence": [
         "src/renderer/components/chat/ChatInput.tsx",
-        "src/renderer/components/kanban/KanbanView.tsx",
         "src/renderer/components/chat/ContextWindowMeter.tsx"
       ]
     },

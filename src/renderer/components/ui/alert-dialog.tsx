@@ -7,7 +7,7 @@ export const AlertDialogAction = AlertDialogPrimitive.Action
 export const AlertDialogCancel = AlertDialogPrimitive.Cancel
 
 // Above every app modal (the highest is z-index 2000), because a confirm can
-// open from inside Settings or a kanban card.
+// open from inside Settings or another dialog.
 export const AlertDialogContent = forwardRef<
   ElementRef<typeof AlertDialogPrimitive.Content>,
   ComponentPropsWithoutRef<typeof AlertDialogPrimitive.Content>

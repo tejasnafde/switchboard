@@ -1,7 +1,6 @@
 /**
  * Agent digest: a one-line status the agent reports mid-reply, wrapped in
- * <agent_digest>...</agent_digest>. The sidebar session list and the kanban
- * card preview show this line instead of a raw, mid-sentence cut of the
+ * <agent_digest>...</agent_digest>. The sidebar session list shows this line instead of a raw, mid-sentence cut of the
  * assistant's prose (e.g. "I'll start by looking at the existing cost
  * tracking code in src/main...").
  *

@@ -39,9 +39,8 @@ xattr -dr com.apple.quarantine /Applications/Switchboard.app
 - **Claude Code, Codex & OpenCode chats** - `+ New Chat` on any project in the sidebar.
 - **Terminal panes** - `⌘T` opens one in the chat's worktree or project folder.
 - **Shell keybindings** - `⌘←/→` line start/end, `⌥←/→` word navigation, `⌘⌫` kill line, `⌥⌫` kill word. Works for zsh users without touching your `.zshrc`.
-- **Chat shortcuts** - `⌘K` quick prompt, `⌘L` send selection to chat (terminal / file / chat message), `⌘|` split-chat, `⌘⇧F` full-text search, `⌘,` settings.
+- **Chat shortcuts** - `⌘K` quick prompt, `⌘L` send selection to chat (terminal / file / chat message), `⌘⇧F` full-text search, `⌘,` settings.
 - **Code editor** - `⌘⇧E` switches between terminals and the embedded workbench. The editor binary downloads on demand.
-- **Kanban board** - `⌘⇧K` opens the workspace-scoped board; cards launch agents in their own git worktrees.
 - **Notifications** - when an agent finishes a turn in a backgrounded chat. Allow them via Settings → General → Send test notification.
 - **Auto-update** - Switchboard checks releases on launch, hourly and on resume. When an update is ready you'll see "Restart and install" in Settings → General → Updates. No manual installs after the first one (except the `xattr` quarantine step above).
 

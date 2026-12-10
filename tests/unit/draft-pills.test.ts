@@ -93,7 +93,7 @@ describe('draft text persistence (regression lock)', () => {
   })
 })
 
-describe('dual-chat draft transfer', () => {
+describe('replaceDraftPayload', () => {
   it('replaces the target payload atomically without mutating the source', () => {
     const sourcePill = pill({ id: 'source-pill' })
     useDraftStore.getState().setDraft('source', 'compare [[pill:source-pill]]')

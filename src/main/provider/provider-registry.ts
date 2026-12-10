@@ -597,8 +597,7 @@ export class ProviderRegistry implements PeerToolHost {
 
   /**
    * Event bus that decouples adapter event emission from the consumer.
-   * Today there's one consumer (the renderer bridge); the kanban board
-   * adds a second (a task-state recorder) without touching adapters.
+   * Other consumers subscribe without touching adapters.
    */
   readonly bus: RuntimeEventBus
   /** Unsubscribe fn for the renderer bridge subscription. */
@@ -2218,8 +2217,8 @@ export class ProviderRegistry implements PeerToolHost {
 
   /**
    * Renderer bridge subscriber: forward every event to the client via the
-   * host (which no-ops if the window is gone). Other bus subscribers (kanban
-   * recorder, etc.) receive it independently.
+   * host (which no-ops if the window is gone). Other bus subscribers
+   * receive it independently.
    */
   private forwardToRenderer(event: RuntimeEvent): void {
     this.host.emit(ProviderChannels.EVENT, event)
@@ -6781,7 +6780,7 @@ export function notifyWorktreeSwap(threadId: string, cwd: string | null): void {
 
 /**
  * An archived conversation loses its session links, cards and secrets. Runs
- * on every archive (the sidebar, a kanban card moved to Done) through
+ * on every archive (the sidebar, a phone, an agent) through
  * `onConversationArchived`.
  */
 export function notifyConversationArchived(conversationId: string): void {
