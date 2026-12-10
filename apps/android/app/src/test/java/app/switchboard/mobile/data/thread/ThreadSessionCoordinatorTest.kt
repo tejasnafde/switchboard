@@ -133,6 +133,38 @@ class ThreadSessionCoordinatorTest {
     }
 
     @Test
+    fun `two sends in a row while a turn runs leave one row each and the feed draws`() {
+        val remote = FakeThreadSessionRemote(scope)
+        val enqueue = FakeEnqueuePort()
+        val coordinator = coordinator(remote, enqueue = enqueue, capabilities = setOf("turn_queue_controls_v1"))
+        coordinator.start()
+        remote.completeLoad(success("load", loadedSession(message("remote_origin-0", "user", "first", 1))))
+        remote.emit(scope, event("status", "thread-1", "status" to JsonString("running")))
+        remote.emit(scope, content("thread-1", "reply-0", "working"))
+
+        coordinator.updateDraft("second")
+        enqueue.results += durable("origin-1", "second")
+        assertTrue(coordinator.submit() is ComposerSubmitResult.Durable)
+        remote.emit(scope, event("turn.queued", "thread-1", "messageId" to JsonString("remote_origin-1")))
+        coordinator.updateDraft("third")
+        enqueue.results += durable("origin-2", "third")
+        assertTrue(coordinator.submit() is ComposerSubmitResult.Durable)
+        remote.emit(scope, event("turn.queued", "thread-1", "messageId" to JsonString("remote_origin-2")))
+        remote.emit(scope, event("turn.dequeued", "thread-1", "messageId" to JsonString("remote_origin-1"), "reason" to JsonString("started")))
+        remote.emit(scope, userMessage("thread-1", "origin-1", "second"))
+        remote.emit(scope, content("thread-1", "reply-1", "more"))
+
+        val feed = coordinator.currentThread()!!.feed
+        assertEquals(
+            listOf("h-remote_origin-0", "m-reply-0-assistant", "remote_origin-1", "remote_origin-2", "m-reply-1-assistant"),
+            feed.map(FeedItem::id),
+        )
+        assertEquals("", coordinator.state.value.composer.draft)
+        val keys = app.switchboard.mobile.ui.thread.ThreadPresenter.feedRows(feed).map { it.key }
+        assertEquals(keys.toSet().size, keys.size)
+    }
+
+    @Test
     fun `a live cached thread opens without history reload`() {
         val remote = FakeThreadSessionRemote(scope)
         val coordinator = coordinator(remote, cached = ThreadState(historyLoaded = true))
