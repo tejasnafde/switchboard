@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { buildTriageContext, prepareTriage, sweepTriageFolders, triageProjectPath } from '../../src/main/triage/triage'
+import { buildTriageContext, prepareTriage, sweepTriageFolders, triageRootDir } from '../../src/main/triage/triage'
 import { handlePrepareTriage } from '../../src/main/ipc/triage'
 import { addProject, getProjects } from '../../src/main/db/projects'
 import { getSetting, setSetting } from '../../src/main/db/database'
@@ -14,6 +14,7 @@ import {
   TRIAGE_CAPABILITY,
   TRIAGE_CONTEXT_FILE,
   TRIAGE_PLAYBOOK_FILE,
+  TRIAGE_REPORT_FILE,
   parseTriageSessionStamp,
   triageSessionStamp,
 } from '../../src/shared/triage'
@@ -76,8 +77,9 @@ describe('prepareTriage', () => {
     const now = new Date('2026-12-10T09:30:00.000Z')
     const prepared = prepareTriage({ client: 'desktop', machineKind: 'desktop', now })
 
-    expect(prepared.projectPath).toBe(join(dataDir, 'triage'))
     expect(prepared.sessionDir).toBe(join(dataDir, 'triage', triageSessionStamp(now)))
+    // The session folder is the chat's project and working directory: no chat sees another session's files.
+    expect(prepared.projectPath).toBe(prepared.sessionDir)
     expect(prepared.contextPath).toBe(join(prepared.sessionDir, TRIAGE_CONTEXT_FILE))
     expect(prepared.playbookPath).toBe(join(prepared.sessionDir, TRIAGE_PLAYBOOK_FILE))
     expect(readdirSync(prepared.sessionDir).sort()).toEqual([TRIAGE_CONTEXT_FILE, TRIAGE_PLAYBOOK_FILE].sort())
@@ -110,10 +112,12 @@ describe('prepareTriage', () => {
     expect(parseTriageSessionStamp(b.sessionDir.split(/[\\/]/).pop()!)).not.toBeNull()
   })
 
-  it('registers the triage project hidden from every project list, defaulting to Supervised', () => {
+  it('registers each session as a project hidden from every project list, defaulting to Supervised', () => {
     addProject('/repo/visible', 'visible')
     const prepared = prepareTriage({ client: 'desktop', machineKind: 'desktop' })
+    prepareTriage({ client: 'ios', machineKind: 'desktop' })
     expect(getProjects().map((p) => p.path)).toEqual(['/repo/visible'])
+    expect(getProjects({ includeHidden: true })).toHaveLength(3)
     expect(getProjects({ includeHidden: true }).map((p) => p.path)).toContain(prepared.projectPath)
     expect(getSettingForProject(SETTING_DEFAULT_RUNTIME_MODE, prepared.projectPath)).toBe('sandbox')
   })
@@ -121,7 +125,7 @@ describe('prepareTriage', () => {
 
 describe('sweepTriageFolders', () => {
   it('deletes session folders older than the retention and keeps the rest', () => {
-    const root = triageProjectPath()
+    const root = triageRootDir()
     const now = new Date('2026-12-10T00:00:00.000Z')
     const old = join(root, triageSessionStamp(new Date('2026-10-01T00:00:00.000Z')))
     const fresh = join(root, triageSessionStamp(new Date('2026-12-01T00:00:00.000Z')))
@@ -138,6 +142,14 @@ describe('sweepTriageFolders', () => {
     expect(existsSync(old)).toBe(false)
     expect(existsSync(fresh)).toBe(true)
     expect(existsSync(other)).toBe(true)
+  })
+
+  it('keeps an old session folder that holds a report', () => {
+    const old = join(triageRootDir(), triageSessionStamp(new Date('2026-10-01T00:00:00.000Z')))
+    mkdirSync(old, { recursive: true })
+    writeFileSync(join(old, TRIAGE_REPORT_FILE), '# report')
+    expect(sweepTriageFolders({ now: new Date('2026-12-10T00:00:00.000Z') })).toEqual([])
+    expect(existsSync(join(old, TRIAGE_REPORT_FILE))).toBe(true)
   })
 
   it('does nothing when there is no triage folder', () => {
@@ -161,7 +173,7 @@ describe('triage_issue flag', () => {
 
   it('refuses to prepare while the flag is off, and writes nothing', () => {
     expect(() => handlePrepareTriage({ client: 'desktop' }, { env: {}, machineKind: 'desktop' })).toThrow(/Labs/)
-    expect(existsSync(triageProjectPath())).toBe(false)
+    expect(existsSync(triageRootDir())).toBe(false)
   })
 
   it('prepares once the flag is on and rejects an unknown client', () => {

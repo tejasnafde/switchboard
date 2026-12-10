@@ -14,6 +14,7 @@ import {
   TRIAGE_CONTEXT_FILE,
   TRIAGE_DIR_NAME,
   TRIAGE_PLAYBOOK_FILE,
+  TRIAGE_REPORT_FILE,
   TRIAGE_RETENTION_DAYS,
   TRIAGE_RUNTIME_MODE,
   buildTriagePrompt,
@@ -48,8 +49,8 @@ export interface TriageFacts {
   instances: ReadonlyArray<{ name: string; agent: string; enabled: boolean }>
 }
 
-/** The hidden project every triage chat starts in, and the parent of the session folders. */
-export function triageProjectPath(dataDir: string = userDataDir()): string {
+/** The parent of the session folders. Each session folder is its own hidden project. */
+export function triageRootDir(dataDir: string = userDataDir()): string {
   return join(dataDir, TRIAGE_DIR_NAME)
 }
 
@@ -131,8 +132,8 @@ function freshSessionDir(root: string, now: Date): string {
 
 /**
  * Writes `<userData>/triage/<stamp>/context.md` and `triage-playbook.md`,
- * registers the hidden triage project (Supervised by default) and returns
- * the prompt the client opens the chat with.
+ * registers that folder as a hidden project (Supervised by default) and
+ * returns the prompt the client opens the chat with.
  */
 export function prepareTriage(input: {
   client: TriageClient
@@ -141,9 +142,11 @@ export function prepareTriage(input: {
 }): TriagePrepared {
   const now = input.now ?? new Date()
   const dataDir = userDataDir()
-  const projectPath = triageProjectPath(dataDir)
-  mkdirSync(projectPath, { recursive: true })
-  const sessionDir = freshSessionDir(projectPath, now)
+  const root = triageRootDir(dataDir)
+  mkdirSync(root, { recursive: true })
+  // The chat's project and working directory, so it never sees another session's files.
+  const sessionDir = freshSessionDir(root, now)
+  const projectPath = sessionDir
   const contextPath = join(sessionDir, TRIAGE_CONTEXT_FILE)
   const playbookPath = join(sessionDir, TRIAGE_PLAYBOOK_FILE)
   writeFileSync(
@@ -169,10 +172,11 @@ export function prepareTriage(input: {
 
 /**
  * Deletes triage session folders older than the retention. Only folders whose
- * name is a session stamp are touched; the chats themselves stay.
+ * name is a session stamp are touched, and a folder holding a report is kept;
+ * the chats themselves stay.
  */
 export function sweepTriageFolders(opts: { now?: Date; maxAgeDays?: number } = {}): string[] {
-  const root = triageProjectPath()
+  const root = triageRootDir()
   if (!existsSync(root)) return []
   const cutoff = (opts.now ?? new Date()).getTime() - (opts.maxAgeDays ?? TRIAGE_RETENTION_DAYS) * 86_400_000
   const removed: string[] = []
@@ -181,7 +185,7 @@ export function sweepTriageFolders(opts: { now?: Date; maxAgeDays?: number } = {
     if (!stamp || stamp.getTime() >= cutoff) continue
     const dir = join(root, name)
     try {
-      if (!statSync(dir).isDirectory()) continue
+      if (!statSync(dir).isDirectory() || existsSync(join(dir, TRIAGE_REPORT_FILE))) continue
       rmSync(dir, { recursive: true, force: true })
       removed.push(dir)
     } catch (err) {

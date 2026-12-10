@@ -1,5 +1,5 @@
 import { realpathSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, sep } from 'node:path'
 import Database from 'better-sqlite3'
 import type { ProjectOrganizationItem } from '@shared/types'
 import { getDb } from './database'
@@ -24,12 +24,13 @@ export function addProject(path: string, name: string): void {
     .run(path, name)
 }
 
-/** The hidden triage project (`main/triage/triage.ts`): kept out of every project list. */
+/** A triage session folder (`main/triage/triage.ts`), each its own project: kept out of every project list. */
 export function isHiddenProjectPath(path: string): boolean {
-  return path === join(userDataDir(), TRIAGE_DIR_NAME)
+  const root = join(userDataDir(), TRIAGE_DIR_NAME)
+  return path === root || path.startsWith(root + sep)
 }
 
-/** `includeHidden` adds the triage project, for the sidebar's Recents only. */
+/** `includeHidden` adds the triage projects, for Recents and Go to chat only. */
 export function getProjects(opts: { includeHidden?: boolean } = {}): Array<{
   path: string
   name: string

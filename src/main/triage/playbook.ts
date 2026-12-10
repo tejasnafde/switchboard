@@ -105,7 +105,9 @@ neither.
 
 Do not file a GitHub issue: the Switchboard repository is private. Instead,
 when the user wants a report, write \`${TRIAGE_REPORT_FILE}\` in the same folder
-as this playbook, after showing them its full text and getting a yes. Use these
+as this playbook (your working directory), after showing them its full text and
+getting a yes. Triage folders are deleted after 30 days, but a folder holding a
+report is kept, so tell the user the report's full path. Use these
 sections: What happened, Steps to reproduce, Diagnosis, Environment (from the
 context file), Evidence (short redacted log lines), Workaround. End it with the
 agent and model that wrote it. Then offer to copy it to the clipboard

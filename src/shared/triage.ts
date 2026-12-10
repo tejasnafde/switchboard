@@ -5,7 +5,7 @@
  * The backend prepares a per-session folder under `<userData>/triage/<stamp>/`
  * holding `context.md` (machine facts, no secret values) and
  * `triage-playbook.md`, and returns the prompt that links them. The client then
- * starts an ordinary chat in the hidden triage project with that prompt, in
+ * starts an ordinary chat in that folder, registered as a hidden project, with that prompt, in
  * the Supervised runtime mode, so every tool call still asks first.
  *
  * Behind the Labs flag `triage_issue`; phones show the entry only against a
@@ -15,14 +15,14 @@ import type { RuntimeMode } from './provider-events'
 
 export const TRIAGE_CAPABILITY = 'triage_issue_v1'
 
-/** The folder under userData that is both the hidden project and the parent of the session folders. */
+/** The folder under userData holding the session folders; each session folder is its own hidden project. */
 export const TRIAGE_DIR_NAME = 'triage'
 export const TRIAGE_CONTEXT_FILE = 'context.md'
 export const TRIAGE_PLAYBOOK_FILE = 'triage-playbook.md'
 /** The local report the agent writes instead of filing an issue while the repository is private. */
 export const TRIAGE_REPORT_FILE = 'triage-report.md'
 
-/** Session folders older than this are deleted by the sweep. */
+/** Session folders older than this are deleted by the sweep, unless they hold a report. */
 export const TRIAGE_RETENTION_DAYS = 30
 
 /** Supervised: every tool call shows an approval card. */
@@ -37,9 +37,9 @@ export function isTriageClient(value: unknown): value is TriageClient {
 }
 
 export interface TriagePrepared {
-  /** The hidden project the chat starts in (also its working directory). */
+  /** The hidden project the chat starts in and its working directory: the session folder itself. */
   projectPath: string
-  /** `<projectPath>/<stamp>`: this session's folder. */
+  /** `<userData>/triage/<stamp>`: this session's folder, equal to `projectPath`. */
   sessionDir: string
   contextPath: string
   playbookPath: string

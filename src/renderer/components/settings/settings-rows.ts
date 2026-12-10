@@ -560,7 +560,7 @@ const ROWS = {
       more: [
         'The chat runs in Supervised mode, so every tool call asks first, and the agent asks before any write or fix.',
         'It writes a local report file instead of filing an issue.',
-        'Triage chats live in a hidden project and show in Recents. Their folders are deleted after 30 days.',
+        'Each triage chat runs in its own hidden folder and shows in Recents and Go to chat. Folders are deleted after 30 days unless they hold a report.',
         'Phones start triage on this desktop, not on other machines.',
       ],
     },

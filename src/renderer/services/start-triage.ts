@@ -57,19 +57,19 @@ export async function startTriage(): Promise<string> {
   useLayoutStore.getState().setAppView('chats')
   useLayoutStore.getState().selectChatSession(sessionId)
 
-  await api.app.createConversation({ id: sessionId, projectPath, agentType: 'claude-code', title })
-  await api.app.setConversationRuntimeMode?.(sessionId, runtimeMode)
-  emitSessionCreated({
-    id: sessionId,
-    projectPath,
-    title,
-    startedAt: Date.now(),
-    source: 'switchboard',
-    agentType: 'claude-code',
-  })
-  window.dispatchEvent(new CustomEvent('sidebar-refresh'))
-
+  // Every step after the chat appears: a failure anywhere marks it errored, never left running.
   try {
+    await api.app.createConversation({ id: sessionId, projectPath, agentType: 'claude-code', title })
+    await api.app.setConversationRuntimeMode?.(sessionId, runtimeMode)
+    emitSessionCreated({
+      id: sessionId,
+      projectPath,
+      title,
+      startedAt: Date.now(),
+      source: 'switchboard',
+      agentType: 'claude-code',
+    })
+    window.dispatchEvent(new CustomEvent('sidebar-refresh'))
     const started = await api.provider.startSession({
       threadId: sessionId,
       provider: 'claude',
@@ -77,24 +77,20 @@ export async function startTriage(): Promise<string> {
       runtimeMode,
     })
     adoptStartedRuntimeMode(sessionId, started)
+    const submission = await api.provider.submitUserTurn({
+      version: 1,
+      threadId: sessionId,
+      origin: `triage:${sessionId}:initial-prompt`,
+      providerText: prompt,
+      displayBody: prompt,
+      runtimeMode,
+      autoTitleText: title,
+    })
+    if (!submission.accepted) throw new Error(submission.reason)
   } catch (err) {
-    log.warn('the triage session did not start', err)
+    log.warn('the triage chat did not start', err)
     useAgentStore.getState().updateStatus(sessionId, 'error')
     throw err
-  }
-
-  const submission = await api.provider.submitUserTurn({
-    version: 1,
-    threadId: sessionId,
-    origin: `triage:${sessionId}:initial-prompt`,
-    providerText: prompt,
-    displayBody: prompt,
-    runtimeMode,
-    autoTitleText: title,
-  })
-  if (!submission.accepted) {
-    useAgentStore.getState().updateStatus(sessionId, 'error')
-    throw new Error(submission.reason)
   }
   log.info('triage chat started', { sessionId })
   return sessionId
