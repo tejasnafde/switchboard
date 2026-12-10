@@ -13,7 +13,6 @@
         "src/renderer/components/settings/WorktreeProtectionPanel.tsx",
         "src/renderer/components/settings/settings-rows.ts",
         "src/renderer/components/SettingsPage.tsx",
-        "src/renderer/components/kanban/WorktreeManagerModal.tsx",
         "src/preload/worktree-manager-api.ts",
         "src/preload/index.ts",
         "src/main/index.ts"
@@ -33,12 +32,10 @@
         "src/shared/worktree-manager.ts",
         "src/shared/ipc-channels.ts",
         "src/shared/device-auth.ts",
-        "src/shared/kanban.ts",
         "src/main/worktree-manager.ts",
         "src/main/worktree-inspect.ts",
         "src/main/worktree.ts",
         "src/main/ipc/worktree-manager.ts",
-        "src/main/ipc/kanban.ts",
         "src/main/db/worktree-links.ts",
         "src/server/index.ts",
         "tests/unit/worktree-manager-rules.test.ts",
@@ -56,8 +53,7 @@
     "updateRelease": {
       "status": "implemented",
       "evidence": [
-        "CHANGELOG.md",
-        "src/main/ipc/kanban.ts"
+        "CHANGELOG.md"
       ]
     }
   },

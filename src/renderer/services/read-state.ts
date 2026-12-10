@@ -61,7 +61,7 @@ export function initSharedReadState(): () => void {
   const sync = (): void => {
     const layout = useLayoutStore.getState()
     const appVisible = document.hasFocus() && document.visibilityState === 'visible'
-    const targets = readStateTargets(layout.displayedChatSessionIds(), layout.focusedChatSessionId(), appVisible)
+    const targets = readStateTargets(layout.displayedChatSessionIds(), layout.primarySessionId, appVisible)
     const displayedKey = targets.markReadSessionIds.join('\u0000')
     if (displayedKey !== lastDisplayedKey) {
       lastDisplayedKey = displayedKey

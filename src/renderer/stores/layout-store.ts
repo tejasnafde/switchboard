@@ -8,9 +8,6 @@ import {
   companionWithLanding,
   displayedChatSessionIds,
   reconcileChatWorkspace,
-  sessionForSlot,
-  slotForSession,
-  type ChatSlot,
   type ChatWorkspaceEvent,
   type ChatWorkspaceState,
 } from '../services/chat-workspace'
@@ -72,12 +69,11 @@ export interface PaneVisual {
 
 /**
  * Top-level app view. `'chats'` is the default - sidebar + chat pane +
- * right column (terminal/files). `'kanban'` swaps the chat+right area
- * for a workspace-scoped board; the sidebar stays mounted so workspace
- * + project clicks drive the board's filter (and clicking a session
- * exits back to chats). ⌘⇧K toggles. Persisted via settings DB.
+ * right column (terminal/files). `'reviews'` swaps the chat+right area for
+ * pull requests. Persisted via settings DB; a stored `'kanban'` from a build
+ * that had the board reads as `'chats'`.
  */
-export type AppView = 'chats' | 'kanban' | 'reviews'
+export type AppView = 'chats' | 'reviews'
 
 interface LayoutStore {
   sidebarWidth: number
@@ -113,12 +109,6 @@ interface LayoutStore {
   openHtmlPreview: (target: HtmlPreviewTarget) => void
   closeHtmlPreview: () => void
 
-  /**
-   * Top-level app view ('chats' | 'kanban' | 'reviews'). ⌘⇧K toggles the board.
-   * `kanbanWorkspaceFilter` scopes the board to one workspace id, or null
-   * for "All workspaces" / unassigned. `kanbanProjectFilter` further
-   * narrows to a single project path; null = every project in scope.
-   */
   /** Data scientist mode (⌘⇧J): workbench takes the wide center slot, chat
    *  docks right. CSS order/size swap only - every pane stays mounted. */
   dataScienceMode: boolean
@@ -126,37 +116,21 @@ interface LayoutStore {
 
   appView: AppView
   setAppView: (v: AppView) => void
-  toggleAppView: () => void
-  kanbanWorkspaceFilter: string | null
-  kanbanProjectFilter: string | null
-  setKanbanWorkspaceFilter: (id: string | null) => void
-  setKanbanProjectFilter: (path: string | null) => void
 
   /** Open a file in the embedded IDE workbench, flipping the right pane to it. */
   openInViewer: (path: string, lineRange?: { start: number; end: number } | null, sessionId?: string | null) => void
 
-  // `chatSplitRatio` is the fraction of the combined chat space given to
-  // the primary panel (0.5 = 50/50).
-  chatSplitRatio: number
+  /** The chat the workspace shows. */
   primarySessionId: string | null
-  secondarySessionId: string | null
-  focusedChatSlot: ChatSlot
   selectChatSession: (sessionId: string) => void
-  openChatBeside: (sessionId: string) => void
-  focusChatSlot: (slot: ChatSlot) => void
-  closeChatSlot: (slot: ChatSlot) => void
   reconcileChatSessions: (availableSessionIds: readonly string[]) => void
   rotateChatSessionId: (fromSessionId: string, toSessionId: string) => void
-  forwardToChat: (sourceSessionId: string, targetSessionId: string) => void
-  focusedChatSessionId: () => string | null
   displayedChatSessionIds: () => string[]
-  sessionForChatSlot: (slot: ChatSlot) => string | null
-  slotForChatSession: (sessionId: string) => ChatSlot | null
   companionSessionId: () => string | null
   /** The draft the landing screen's composer writes to while it shows (`ChatLanding`). */
   landingDraftSessionId: string | null
   setLandingDraftSession: (sessionId: string | null) => void
-  /** Show the landing screen, bound to this draft, in the primary slot. */
+  /** Show the landing screen, bound to this draft, in place of the chat. */
   showLanding: (draftSessionId: string) => void
 
   // ─── Persisted sidebar collapse state ────────────────────────
@@ -182,8 +156,6 @@ interface LayoutStore {
   toggleTerminal: () => void
   setSidebarWidth: (width: number) => void
   setTerminalWidth: (width: number) => void
-
-  setChatSplitRatio: (ratio: number) => void
 
   /**
    * Opt-in: render per-file diff cards (with per-hunk accept/reject) inline
@@ -224,8 +196,6 @@ const COLLAPSE_WORKSPACES_KEY = 'sidebar.collapsed.workspaces'
 const RIGHT_PANE_MODE_KEY = 'layout.rightPaneMode'
 const APP_VIEW_KEY = 'layout.appView'
 const DATA_SCIENCE_MODE_KEY = 'layout.dataScienceMode'
-const KANBAN_WS_FILTER_KEY = 'layout.kanbanWorkspaceFilter'
-const KANBAN_PROJECT_FILTER_KEY = 'layout.kanbanProjectFilter'
 const SHOW_FILE_DIFF_CARDS_KEY = SETTING_SHOW_FILE_DIFFS
 const LOCAL_TREE_EXPANDED_KEY = 'sidebar.localTreeExpanded'
 const SNOOZED_COLLAPSED_KEY = 'sidebar.snoozedCollapsed'
@@ -233,12 +203,7 @@ const OFFLINE_MACHINES_EXPANDED_KEY = 'sidebar.offlineMachinesExpanded'
 
 function currentChatWorkspace(): ChatWorkspaceState {
   const state = useLayoutStore.getState()
-  return {
-    primarySessionId: state.primarySessionId,
-    secondarySessionId: state.secondarySessionId,
-    focusedSlot: state.focusedChatSlot,
-    splitRatio: state.chatSplitRatio,
-  }
+  return { primarySessionId: state.primarySessionId }
 }
 
 function canonicalSessionId(sessionId: string): string {
@@ -249,12 +214,7 @@ function canonicalSessionId(sessionId: string): string {
 function applyChatWorkspaceEvent(event: ChatWorkspaceEvent): void {
   const next = reconcileChatWorkspace(currentChatWorkspace(), event, canonicalSessionId)
   publishChatWorkspace(next)
-  useLayoutStore.setState({
-    primarySessionId: next.primarySessionId,
-    secondarySessionId: next.secondarySessionId,
-    focusedChatSlot: next.focusedSlot,
-    chatSplitRatio: next.splitRatio,
-  })
+  useLayoutStore.setState({ primarySessionId: next.primarySessionId })
   useAgentStore.setState((state) => {
     const sessions = clearUnread(state.sessions, next.primarySessionId)
     return state.activeSessionId === next.primarySessionId && sessions === state.sessions
@@ -280,20 +240,9 @@ function persistList(key: string, list: string[]): void {
 
 /** `companionSessionId()` as a selector, for components that re-render on it. */
 export function selectCompanionSessionId(
-  s: Pick<
-    LayoutStore,
-    'primarySessionId' | 'secondarySessionId' | 'focusedChatSlot' | 'chatSplitRatio' | 'landingDraftSessionId'
-  >,
+  s: Pick<LayoutStore, 'primarySessionId' | 'landingDraftSessionId'>,
 ): string | null {
-  return companionWithLanding(
-    {
-      primarySessionId: s.primarySessionId,
-      secondarySessionId: s.secondarySessionId,
-      focusedSlot: s.focusedChatSlot,
-      splitRatio: s.chatSplitRatio,
-    },
-    s.landingDraftSessionId,
-  )
+  return companionWithLanding({ primarySessionId: s.primarySessionId }, s.landingDraftSessionId)
 }
 
 export const useLayoutStore = create<LayoutStore>((set, get) => ({
@@ -302,23 +251,12 @@ export const useLayoutStore = create<LayoutStore>((set, get) => ({
   sidebarVisible: true,
   terminalVisible: true,
 
-  chatSplitRatio: 0.5,
   primarySessionId: null,
-  secondarySessionId: null,
-  focusedChatSlot: 'primary',
   selectChatSession: (sessionId) => applyChatWorkspaceEvent({ type: 'select', sessionId }),
-  openChatBeside: (sessionId) => applyChatWorkspaceEvent({ type: 'open-beside', sessionId }),
-  focusChatSlot: (slot) => applyChatWorkspaceEvent({ type: 'focus', slot }),
-  closeChatSlot: (slot) => applyChatWorkspaceEvent({ type: 'close', slot }),
   reconcileChatSessions: (availableSessionIds) => applyChatWorkspaceEvent({ type: 'restore', availableSessionIds }),
   rotateChatSessionId: (fromSessionId, toSessionId) =>
     applyChatWorkspaceEvent({ type: 'rotate', fromSessionId, toSessionId }),
-  forwardToChat: (sourceSessionId, targetSessionId) =>
-    applyChatWorkspaceEvent({ type: 'forward-target', sourceSessionId, targetSessionId }),
-  focusedChatSessionId: () => companionWithLanding(currentChatWorkspace(), get().landingDraftSessionId),
   displayedChatSessionIds: () => displayedChatSessionIds(currentChatWorkspace()),
-  sessionForChatSlot: (slot) => sessionForSlot(currentChatWorkspace(), slot),
-  slotForChatSession: (sessionId) => slotForSession(currentChatWorkspace(), sessionId, canonicalSessionId),
   companionSessionId: () => companionWithLanding(currentChatWorkspace(), get().landingDraftSessionId),
   landingDraftSessionId: null,
   setLandingDraftSession: (sessionId) => set({ landingDraftSessionId: sessionId }),
@@ -337,7 +275,6 @@ export const useLayoutStore = create<LayoutStore>((set, get) => ({
   },
   toggleRightPaneMode: () => {
     // 2-mode cycle: terminal ↔ files; the preview toggles to the terminal.
-    // (Kanban is now a top-level view - see appView/⌘⇧K - not a right-pane mode.)
     const cur = get().rightPaneMode
     const next: RightPaneMode = cur === 'terminal' ? 'files' : 'terminal'
     try {
@@ -402,36 +339,6 @@ export const useLayoutStore = create<LayoutStore>((set, get) => ({
       log.debug(`failed to persist ${APP_VIEW_KEY}`, err)
     }
     set({ appView: v })
-  },
-  toggleAppView: () => {
-    const next: AppView = get().appView === 'kanban' ? 'chats' : 'kanban'
-    try {
-      persistSetting(APP_VIEW_KEY, next)
-    } catch (err) {
-      log.debug(`failed to persist ${APP_VIEW_KEY}`, err)
-    }
-    set({ appView: next })
-  },
-  kanbanWorkspaceFilter: null,
-  kanbanProjectFilter: null,
-  setKanbanWorkspaceFilter: (id) => {
-    try {
-      persistSetting(KANBAN_WS_FILTER_KEY, id ?? '')
-    } catch (err) {
-      log.debug(`failed to persist ${KANBAN_WS_FILTER_KEY}`, err)
-    }
-    // Clearing workspace also clears project filter - a project belongs
-    // to one workspace, so a stale project filter under a new workspace
-    // would silently render zero cards.
-    set({ kanbanWorkspaceFilter: id, kanbanProjectFilter: null })
-  },
-  setKanbanProjectFilter: (path) => {
-    try {
-      persistSetting(KANBAN_PROJECT_FILTER_KEY, path ?? '')
-    } catch (err) {
-      log.debug(`failed to persist ${KANBAN_PROJECT_FILTER_KEY}`, err)
-    }
-    set({ kanbanProjectFilter: path })
   },
 
   openInViewer: (path, lineRange = null, sessionId = null) => {
@@ -528,10 +435,6 @@ export const useLayoutStore = create<LayoutStore>((set, get) => ({
     set({ terminalWidth: clamped })
   },
 
-  setChatSplitRatio: (ratio: number) => {
-    applyChatWorkspaceEvent({ type: 'set-split-ratio', ratio })
-  },
-
   showFileDiffCards: false,
   setShowFileDiffCards: (value) => {
     try {
@@ -584,8 +487,6 @@ export async function hydrateSidebarCollapse(): Promise<void> {
       wsJson,
       modeStr,
       appViewStr,
-      kanbanWsStr,
-      kanbanProjStr,
       dsModeStr,
       showFileDiffsStr,
       localTreeStr,
@@ -597,8 +498,6 @@ export async function hydrateSidebarCollapse(): Promise<void> {
       window.api.settings.get(COLLAPSE_WORKSPACES_KEY),
       window.api.settings.get(RIGHT_PANE_MODE_KEY),
       window.api.settings.get(APP_VIEW_KEY),
-      window.api.settings.get(KANBAN_WS_FILTER_KEY),
-      window.api.settings.get(KANBAN_PROJECT_FILTER_KEY),
       window.api.settings.get(DATA_SCIENCE_MODE_KEY),
       window.api.settings.get(SHOW_FILE_DIFF_CARDS_KEY),
       window.api.settings.get(LOCAL_TREE_EXPANDED_KEY),
@@ -616,7 +515,7 @@ export async function hydrateSidebarCollapse(): Promise<void> {
       }
     }
     const mode: RightPaneMode = modeStr === 'files' ? 'files' : 'terminal'
-    const appView: AppView = appViewStr === 'kanban' || appViewStr === 'reviews' ? appViewStr : 'chats'
+    const appView: AppView = appViewStr === 'reviews' ? 'reviews' : 'chats'
     const dataScienceMode = dsModeStr === 'true'
     useLayoutStore.setState({
       sidebarCollapsedProjects: parse(projJson),
@@ -625,8 +524,6 @@ export async function hydrateSidebarCollapse(): Promise<void> {
       // persisted right-pane mode.
       rightPaneMode: dataScienceMode ? 'files' : mode,
       appView,
-      kanbanWorkspaceFilter: kanbanWsStr || null,
-      kanbanProjectFilter: kanbanProjStr || null,
       dataScienceMode,
       showFileDiffCards: showFileDiffsStr === 'true',
       sidebarLocalTreeExpanded: localTreeStr === 'true',

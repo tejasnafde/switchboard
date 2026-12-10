@@ -2,7 +2,7 @@
  * The seeded "acme-console" workspace shared by the tour recorder
  * (videos/capture-tour.mjs) and the visual regression suite
  * (e2e/visual-regressions.e2e.mjs): two git repos, sidebar threads across all
- * three providers, kanban cards and remote machines. Needs sqlite3 on PATH.
+ * three providers and remote machines. Needs sqlite3 on PATH.
  */
 import { execFileSync } from 'node:child_process'
 import { mkdirSync, writeFileSync } from 'node:fs'
@@ -184,10 +184,6 @@ export function seedDatabase(
       820000,
     ),
     msg('side-m1', 'side-notes', 'user', 'Export a note as markdown with front matter.', 1400000),
-    `INSERT OR REPLACE INTO kanban_cards (id, project_path, title, description, tags, status, runtime_mode, worktree_path, worktree_branch, created_at, updated_at) VALUES ('card-1', ${sql(projectPath)}, 'Trace webhook retries', 'Compare backoff strategies without touching the main checkout.', '["backend","reliability"]', 'backlog', 'accept-edits', ${sql(join(projectPath, '.switchboard', 'worktrees', 'webhook-retries'))}, 'kanban/webhook-retries', ${now - 500000}, ${now - 500000});`,
-    `INSERT OR REPLACE INTO kanban_cards (id, project_path, title, description, tags, status, runtime_mode, conversation_id, created_at, updated_at) VALUES ('card-2', ${sql(projectPath)}, 'Harden OAuth callback', 'Validate state before exchanging the code.', '["auth","security"]', 'in_progress', 'sandbox', 'promo-context', ${now - 420000}, ${now - 50000});`,
-    `INSERT OR REPLACE INTO kanban_cards (id, project_path, title, description, tags, status, runtime_mode, created_at, updated_at) VALUES ('card-3', ${sql(projectPath)}, 'Choose empty-state copy', 'Review the two strongest product directions.', '["design"]', 'needs_input', 'plan', ${now - 300000}, ${now - 70000});`,
-    `INSERT OR REPLACE INTO kanban_cards (id, project_path, title, description, tags, status, runtime_mode, completed_at, created_at, updated_at) VALUES ('card-4', ${sql(projectPath)}, 'Add rate-limit telemetry', 'Surface provider reset windows in chat.', '["agents"]', 'done', 'accept-edits', ${now - 60000}, ${now - 600000}, ${now - 60000});`,
     `INSERT OR REPLACE INTO machines (id, name, ssh_alias, ssh_host, ssh_user, ssh_port, transport_kind, sort_order, created_at, updated_at) VALUES ('promo-linux', 'Work machine', 'work', 'work.internal', 'dev', 22, 'ssh', 0, ${now}, ${now});`,
     `INSERT OR REPLACE INTO machines (id, name, ssh_alias, ssh_host, ssh_user, ssh_port, transport_kind, sort_order, created_at, updated_at) VALUES ('promo-build', 'Build server', 'build', 'build.internal', 'deploy', 22, 'ssh', 1, ${now}, ${now});`,
     `INSERT OR REPLACE INTO machine_snapshots (machine_id, data, synced_at) VALUES ('promo-linux', ${sql(snapshotA)}, ${now - 42000});`,

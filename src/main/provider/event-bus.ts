@@ -5,11 +5,11 @@
  * Historically that callback wrote directly to `window.webContents.send`,
  * which coupled events 1:1 to the active renderer. That broke any flow
  * where main-process work outlives the renderer (closing a tab, closing
- * a window, background tasks for the kanban board).
+ * a window, background tasks).
  *
  * The bus inverts that: adapters publish to the bus, and N independent
  * subscribers consume. The renderer bridge is one subscriber; the
- * task-state recorder (used by background tasks / kanban) is another.
+ * task-state recorder (used by background tasks) is another.
  * Adding a third - telemetry, replay, whatever - costs one `subscribe()`
  * call instead of a registry refactor.
  *
@@ -32,7 +32,7 @@ export class RuntimeEventBus {
   constructor() {
     this.emitter = new EventEmitter()
     // Default 10 was hitting warnings as we grow subscribers (renderer +
-    // recorder + future telemetry + kanban watcher). 50 leaves headroom
+    // recorder + future telemetry). 50 leaves headroom
     // without masking real leaks.
     this.emitter.setMaxListeners(50)
   }

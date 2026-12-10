@@ -3,7 +3,7 @@
 The one agent-instructions file for this repo. `CLAUDE.md` imports it; do not
 edit `CLAUDE.md` for anything that is not Claude-Code-specific.
 
-Electron workspace that multiplexes terminals, agent chats (Claude Code + Codex + OpenCode), a kanban board, and an embedded VS Code IDE into one surface per project.
+Electron workspace that multiplexes terminals, agent chats (Claude Code + Codex + OpenCode), pull request reviews, and an embedded VS Code IDE into one surface per project.
 
 ## Stack
 
@@ -18,7 +18,7 @@ Electron workspace that multiplexes terminals, agent chats (Claude Code + Codex 
   - Codex via `codex app-server` over stdio JSON-RPC 2.0
   - OpenCode via `opencode acp` over the Agent Client Protocol (`@agentclientprotocol/sdk`), long-lived stdio child
   - Gemini CLI, Mistral Vibe, Cline and GitHub Copilot CLI through the same generic ACP adapter (see Generic ACP agents)
-- **State**: Zustand - `agent-store`, `terminal-store`, `layout-store`, `theme-store`, `draft-store`, `kanban-store`, `provider-instance-store`, `skill-store`, `bookmark-store`
+- **State**: Zustand - `agent-store`, `terminal-store`, `layout-store`, `theme-store`, `draft-store`, `provider-instance-store`, `skill-store`, `bookmark-store`
 - **DB**: `better-sqlite3` at `~/Library/Application Support/switchboard/data/switchboard.db` (FTS5 enabled; path = `app.getPath('userData')/data/switchboard.db`)
 - **Logger**: file-based in `~/Library/Application Support/switchboard/logs/` with 7-day retention
 
@@ -167,18 +167,16 @@ there**. Add new area detail to the nearest one, not to this file.
 ### Git tooling + worktrees
 
 - `ipc/git.ts` (`GitChannels`): `list-refs` (locals + remotes, annotated with current/sha/worktreePath), `switch-ref` (validated), `current-branch`, `diff-stat` (working-tree added/removed totals for Details), and `watch-head`/`unwatch-head` with `head-changed` events. Git primitives live in `git/refs.ts` and `git/head-watcher.ts`.
-- Worktree **creation** lives in one place, not in `worktree.ts`: `worktree-creation/git-adapter.ts` drives the transactional flow behind `KanbanChannels.CREATE_WORKTREE` (kanban card, `<repo>/.switchboard/worktrees/<slug>-<id>`, branch `kanban/<slug>-<id>`) and behind conversation forking (fork-to-worktree, `fork/<name>`). `worktree.ts` itself only lists, finds-stale, and removes worktrees now (`removeWorktree`, `listWorktrees`, `findStaleWorktrees`) - its own creation functions were dead code with no production caller and were deleted.
+- Worktree **creation** lives in one place, not in `worktree.ts`: `worktree-creation/git-adapter.ts` drives the transactional flow behind new-chat worktrees, hub children and conversation forking (fork-to-worktree, `fork/<name>`). It still recovers a `kanban-card` journal an older build left in flight (branch `kanban/<slug>-<id>`). `worktree.ts` itself only lists, finds-stale, and removes worktrees now (`removeWorktree`, `listWorktrees`, `findStaleWorktrees`) - its own creation functions were dead code with no production caller and were deleted.
 - **Worktree manager** (Settings > Archive & data > Worktrees, `WorktreeManagerChannels`): rules in `shared/worktree-manager.ts` (`classifyWorktree`, `removalVerdict`), backend in `main/worktree-manager.ts` + `main/worktree-inspect.ts`. Every removal goes through `removeManagedWorktree`, which re-reads ownership, protection and git state and refuses when the losses exceed what the client acknowledged. Owned worktrees (chat, card, catalog, in-flight creation) are never removed there. Protection is the backend settings row `worktrees.protection` (`{ projects, worktrees }`), honoured by `findStaleWorktrees` too.
 - **Existing branch** (`checkout.existingBranch { name, fetch? }`, capability `worktree_existing_branch_v1`): `planMaterialization` refuses a branch any worktree has checked out (`BranchCheckedOutError`, message names the checkout), fetches `fetch.ref` from a CONFIGURED remote (named, or the first whose configured URL, before any `insteadOf`, is `fetch.repo`: clients cannot know the desktop's remote names) into `refs/switchboard/fetch/<suffix>` and deletes it after reading, then uses the local branch (moved forward by compare-and-swap only when it is an ancestor of the fetched head) or creates it at the fetched commit (upstream set only for a branch-name ref). The plan's `existingBranch.preexisting` means no rollback ever deletes that branch (a compensated one moves a fast-forwarded branch back by compare-and-swap), and `inspectMaterialization` reads such a branch with no worktree as `absent`. Never switch the main checkout for this.
 - Worktrees live under `.switchboard/worktrees/` deliberately - avoids re-tripping the macOS TCC trap on `~/Desktop`-rooted repos and centralizes cleanup.
 - **Agents needing another branch**: the main checkout is shared by many sessions and is often on someone else's branch, so don't switch it. Use `git worktree add .switchboard/worktrees/<name> -b <branch> origin/main`, never `/tmp` - each one is ~1.5GB after `npm install` and nothing reaps `/tmp` (leaked worktrees there have filled the disk). Once the PR merges, `git worktree remove .switchboard/worktrees/<name>`.
 
-### Kanban board (⌘⇧K top-level view)
+### Retired: kanban board and split chat view (2026-12-10)
 
-- Top-level view (not a right-pane mode) swapping the chat area for a workspace-scoped board; sidebar stays mounted. `layout-store.appView: 'chats' | 'kanban' | 'reviews'`.
-- `kanban_cards` table: `(id, project_path, title, description, tags JSON, status, cost_cap_usd, cost_used_usd, runtime_mode, conversation_id, worktree_path, worktree_branch, created_at, updated_at, completed_at)`. Statuses: `backlog | in_progress | needs_input | done`.
-- IPC (`KanbanChannels`): `list / create / update / delete / create-worktree / remove-worktree / list-worktrees`. Moving a card to `done` auto-archives its linked conversation (`applyKanbanArchiveSideEffect`); moving back unarchives.
-- `card-launch.ts` `launchCardChat`: reuses the linked conversation if live, else spins up a new session rooted at `worktree_path ?? project_path`, links card→conversation, seeds + auto-sends the first turn (title + description). `WorktreeManagerModal` is the Settings worktree manager (`settings/WorktreesPanel.tsx`) scoped to the card's project - one list, one removal path.
+- Both are gone from every client. The `kanban_cards` table stays (only worktree ownership and the worktree Chat column read it), so a downgrade still finds its cards: never drop it in a migration. `listOwnedWorktreePaths` still counts a card's `worktree_path` as owned, so the Settings worktree manager never offers it for removal (`retired-kanban-worktrees.test.ts`).
+- A stored `layout.appView = 'kanban'` loads as Chats; the split view was never persisted (`retired-layout-settings.test.ts`). The workspace shows one chat: `layout-store.primarySessionId`, reduced by `services/chat-workspace.ts`.
 
 ### Lexical chat input (pill chips + @-mentions)
 
@@ -209,7 +207,6 @@ Run the whole suite: `npm test`. Vitest runs test files in worker threads (`pool
 - `worktree.test.ts` / `worktree-paths.test.ts` - worktree list/find-stale/remove + deterministic session worktree paths
 - `code-server-manager-*.test.ts` / `ide-bridge-server.test.ts` / `sb-bridge-protocol.test.ts` - embedded IDE: manager lifecycle, bridge routing, extension protocol
 - `at-mention.test.ts` / `render-pill-body.test.ts` / `draft-pills.test.ts` - Lexical pills + @-mentions
-- `kanban-store.test.ts` / `card-launch.test.ts` / `kanban-archive-side-effect.test.ts` - kanban
 - `favicon-resolver.test.ts` / `favicon-html-scan.test.ts` / `favicon-protocol.test.ts` - favicons
 - `visual-image.test.ts` / `visual-preview-tool.test.ts` / `html-live.test.ts` - image actions, agent preview and live-page rules
 - `secret-store.test.ts` / `secret-redactor.test.ts` - secret lifetime and masking
@@ -249,12 +246,12 @@ src/
 │   ├── conversations/                 # conversation-fork-coordinator · conversation-fork-runtime · history · merge-back · chat-snooze
 │   ├── db/
 │   │   ├── database.ts                # getDb + migrate(); re-exports the domain modules below, so import from here
-│   │   ├── projects.ts · conversations.ts (+ thread ancestry, archive) · messages.ts · settings.ts (+ session layouts) · kanban.ts · bookmarks.ts
+│   │   ├── projects.ts · conversations.ts (+ thread ancestry, archive) · messages.ts · settings.ts (+ session layouts) · bookmarks.ts
 │   │   └── provider-instances.ts       # provider_instances CRUD (safeStorage-encrypted env)
 │   ├── files/                         # listing (gitignore-annotated) · writing (atomic+conflict) · gitignore matcher
 │   ├── git/                           # refs · head-watcher · worktree-paths · checkpoint (diff review)
 │   ├── ide/                           # code-server-manager · binary (download) · bridge-server (ws)
-│   ├── worktree-creation/             # git-adapter.ts - transactional kanban/fork worktree creation
+│   ├── worktree-creation/             # git-adapter.ts - transactional new-chat/fork/hub worktree creation
 │   ├── worktree.ts                    # worktree list / find-stale / remove (creation lives elsewhere, see above)
 │   ├── hub/                           # child launch, remote clients, outbox, settle and restart recovery
 │   ├── secrets/                       # private files, redaction, retired matchers and expiry
@@ -262,7 +259,7 @@ src/
 │   ├── mcp/                           # stdio bridge · loopback server · tokens · approval cards · PR + peer + secret tools
 │   ├── ipc/
 │   │   ├── terminal.ts · terminal-sessions.ts · app.ts # PTY · projects/sessions/archive/fork
-│   │   ├── files.ts · git.ts · ide.ts · kanban.ts # files + git + IDE + kanban IPC
+│   │   ├── files.ts · git.ts · ide.ts # files + git + IDE IPC
 │   │   ├── provider-instances.ts       # instance LIST/UPSERT/DELETE/TEST/CREATE_OAUTH_DIR
 │   │   └── enrich-display-body.ts       # pill/display-body enrichment for stored messages
 │   ├── projects/
@@ -295,11 +292,11 @@ src/
 │   ├── services/global-keybindings.ts  # resolveGlobalKeydown: pure keydown → app shortcut action (App dispatches)
 │   ├── components/
 │   │   ├── CommandPalette.tsx (⌘⇧P) · QuickPromptModal.tsx (⌘K) · SearchModal.tsx (⌘⇧F) · GoToChatDialog.tsx (⌘P)
-│   │   ├── SettingsPage.tsx · settings/AccountsPanel.tsx · settings/SnoozePresetsPanel.tsx · SessionPickerModal.tsx
+│   │   ├── SettingsPage.tsx · settings/AccountsPanel.tsx · settings/SnoozePresetsPanel.tsx
 │   │   ├── chat/
 │   │   │   ├── ChatPanel.tsx · ChatInput.tsx · MessageList.tsx · MessageBubble.tsx
 │   │   │   ├── provider-event-reducer.ts # desktop provider event → agent-store reducer (ChatPanel's listener)
-│   │   │   ├── ChatWorkspacePanels.tsx # primary/secondary ChatPanel slots + ChatSplitHandle
+│   │   │   ├── ChatWorkspace.tsx # the one ChatPanel, or ChatLanding when no chat is open
 │   │   │   ├── useChatSearch.ts (in-pane ⌘F) · SlashHelpOverlay.tsx · chat-session-settings.ts (mode/model/effort writes)
 │   │   │   ├── picker-keydown.ts (send-to/@/slash picker keys) · EffortPicker.tsx (thinking effort, rules in shared/effort.ts)
 │   │   │   ├── ApprovalCard · PlanCard · QuestionCard · FileDiffCard · SlashCommandMenu · slash-commands.ts
@@ -307,15 +304,14 @@ src/
 │   │   │   ├── BranchPicker.tsx + branch-picker-policy.ts · SkillChip
 │   │   │   ├── AtMentionMenu.tsx + at-mention.ts · render-pill-body.tsx
 │   │   │   └── lexical/               # RichChatTextarea · PillNode · PillChipVisual
-│   │   ├── layout/                    # ResizeHandle · ViewToggle (Chats/Board title-bar toggle)
+│   │   ├── layout/                    # ResizeHandle · ViewToggle (Chats/Reviews title-bar toggle)
 │   │   ├── ide/                       # IdePane (code-server <webview>)
-│   │   ├── kanban/                    # KanbanView (⌘⇧K) · CardModal · WorktreeManagerModal · card-launch.ts
 │   │   ├── sidebar/                   # Sidebar · ProjectFavicon · WorkspaceManager · dragLogic
 │   │   ├── onboarding/               # FeatureTourModal + featureRegistry
 │   │   └── terminal/                  # TerminalStrip · TerminalWindow · TerminalPane · TerminalHeader · TemplatePicker
 │   ├── hooks/                         # useTerminalLifecycle · useTerminal
 │   ├── services/                      # terminal-registry · session-events · contextBridge · fuzzy-score · notifications
-│   └── stores/                        # agent · terminal · layout · theme · draft · kanban · provider-instance · skill · bookmark
+│   └── stores/                        # agent · terminal · layout · theme · draft · provider-instance · skill · bookmark
 ├── preload/                           # transport.ts (IpcTransport) · ws-transport (via shared) · hybrid-transport · transport-router · routing-table
 └── shared/
     ├── ipc-channels.ts · provider-events.ts · types.ts · auto-title.ts · models.ts · format.ts · file-path-ref.ts

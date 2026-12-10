@@ -12,7 +12,7 @@ if (!existsSync(join(repoRoot, 'out/main/index.js'))) {
   process.exit(1)
 }
 
-const root = mkdtempSync(join(tmpdir(), 'sb-dual-chat-e2e-'))
+const root = mkdtempSync(join(tmpdir(), 'sb-chat-workspace-e2e-'))
 const userDataDir = join(root, 'user-data')
 const isolatedHome = join(root, 'home')
 const isolatedTmp = join(root, 'tmp')
@@ -101,7 +101,7 @@ async function selectSidebarSession(win, title, sessionId) {
     }
     await recent.click()
   }
-  await win.locator(`[data-chat-slot="primary"][data-session-id="${sessionId}"]`).waitFor()
+  await win.locator(`[data-workspace-chat][data-session-id="${sessionId}"]`).waitFor()
 }
 
 async function emitProviderEvents(events) {
@@ -280,7 +280,7 @@ try {
   // result deliberately arrives without a canonical event, exercising the
   // authoritative-result fallback as well as the pending presentation.
   await selectSidebarSession(win, 'Idle Feedback', 'idle-feedback')
-  const idlePanel = win.locator('[data-chat-slot="primary"][data-session-id="idle-feedback"]')
+  const idlePanel = win.locator('[data-workspace-chat][data-session-id="idle-feedback"]')
   const providerStubbed = await app.evaluate(({ ipcMain, BrowserWindow }) => {
     globalThis.__sbIdleRollbackOrigins = []
     globalThis.__sbIdleAmbiguousOrigins = []
@@ -453,7 +453,7 @@ try {
   )
 
   await selectSidebarSession(win, 'Idle Rollback', 'idle-rollback')
-  const rollbackPanel = win.locator('[data-chat-slot="primary"][data-session-id="idle-rollback"]')
+  const rollbackPanel = win.locator('[data-workspace-chat][data-session-id="idle-rollback"]')
   const rollbackComposer = rollbackPanel.getByLabel('Chat message')
   await rollbackComposer.fill('Restore this failed idle send')
   await rollbackComposer.press('Enter')
@@ -489,7 +489,7 @@ try {
   )
 
   await selectSidebarSession(win, 'Idle Collision', 'idle-collision')
-  const collisionPanel = win.locator('[data-chat-slot="primary"][data-session-id="idle-collision"]')
+  const collisionPanel = win.locator('[data-workspace-chat][data-session-id="idle-collision"]')
   const collisionComposer = collisionPanel.getByLabel('Chat message')
   await collisionComposer.fill('Failed message waiting for rollback')
   await collisionComposer.press('Enter')
@@ -525,7 +525,7 @@ try {
   )
 
   await selectSidebarSession(win, 'Idle Acceptance Race', 'idle-acceptance-race')
-  const racePanel = win.locator('[data-chat-slot="primary"][data-session-id="idle-acceptance-race"]')
+  const racePanel = win.locator('[data-workspace-chat][data-session-id="idle-acceptance-race"]')
   const raceComposer = racePanel.getByLabel('Chat message')
   await raceComposer.fill('Acceptance event racing recovery state')
   await raceComposer.press('Enter')
@@ -537,7 +537,7 @@ try {
   )
 
   await selectSidebarSession(win, 'Idle Resolution Failure', 'idle-resolution-failure')
-  const resolutionFailurePanel = win.locator('[data-chat-slot="primary"][data-session-id="idle-resolution-failure"]')
+  const resolutionFailurePanel = win.locator('[data-workspace-chat][data-session-id="idle-resolution-failure"]')
   const resolutionFailureComposer = resolutionFailurePanel.getByLabel('Chat message')
   await resolutionFailureComposer.fill('Original ambiguous payload')
   await resolutionFailureComposer.press('Enter')
@@ -566,7 +566,7 @@ try {
   )
 
   await selectSidebarSession(win, 'Idle Resolution Not Found', 'idle-resolution-not-found')
-  const notFoundPanel = win.locator('[data-chat-slot="primary"][data-session-id="idle-resolution-not-found"]')
+  const notFoundPanel = win.locator('[data-workspace-chat][data-session-id="idle-resolution-not-found"]')
   const notFoundComposer = notFoundPanel.getByLabel('Chat message')
   await notFoundComposer.fill('Ambiguous request with no durable row')
   await notFoundComposer.press('Enter')
@@ -585,7 +585,7 @@ try {
   )
 
   await selectSidebarSession(win, 'Idle Ambiguous', 'idle-ambiguous')
-  const ambiguousPanel = win.locator('[data-chat-slot="primary"][data-session-id="idle-ambiguous"]')
+  const ambiguousPanel = win.locator('[data-workspace-chat][data-session-id="idle-ambiguous"]')
   const ambiguousComposer = ambiguousPanel.getByLabel('Chat message')
   await ambiguousComposer.fill('Ambiguous message awaiting confirmation')
   await ambiguousComposer.press('Enter')
@@ -622,7 +622,7 @@ try {
   assert(unexpectedRecoveryDialog.count === 0, 'late acceptance clears stale recovery state before the next send')
 
   await selectSidebarSession(win, 'Idle Edited Ambiguous', 'idle-edited-ambiguous')
-  const editedPanel = win.locator('[data-chat-slot="primary"][data-session-id="idle-edited-ambiguous"]')
+  const editedPanel = win.locator('[data-workspace-chat][data-session-id="idle-edited-ambiguous"]')
   const editedComposer = editedPanel.getByLabel('Chat message')
   await editedComposer.fill('Ambiguous message before edit')
   await editedComposer.press('Enter')
@@ -665,9 +665,9 @@ try {
   // finish without leaving tall turns at the 120 px estimate, which paints
   // later absolutely positioned turns over their content.
   await selectSidebarSession(win, 'Tall History', 'tall-history')
-  await win.locator('[data-chat-slot="primary"]').getByText('Tall turn 30').waitFor()
+  await win.locator('[data-workspace-chat]').getByText('Tall turn 30').waitFor()
   await win.waitForTimeout(1_000)
-  const transcriptGeometry = await win.locator('[data-chat-slot="primary"] [data-index]').evaluateAll((rows) =>
+  const transcriptGeometry = await win.locator('[data-workspace-chat] [data-index]').evaluateAll((rows) =>
     rows
       .map((row) => {
         const rect = row.getBoundingClientRect()
@@ -718,9 +718,9 @@ try {
     ])
     await win.waitForTimeout(30)
   }
-  await win.locator('[data-chat-slot="primary"]').getByText('Live question 18: choose a layout option').waitFor()
+  await win.locator('[data-workspace-chat]').getByText('Live question 18: choose a layout option').waitFor()
   await win.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-  const liveGeometry = await win.locator('[data-chat-slot="primary"] [data-index]').evaluateAll((rows) =>
+  const liveGeometry = await win.locator('[data-workspace-chat] [data-index]').evaluateAll((rows) =>
     rows
       .map((row) => {
         const rect = row.getBoundingClientRect()
@@ -750,7 +750,7 @@ try {
       streamKind: 'assistant',
     },
   ])
-  await win.locator('[data-chat-slot="primary"]').getByText('same-key start').waitFor()
+  await win.locator('[data-workspace-chat]').getByText('same-key start').waitFor()
   const grownText = Array.from({ length: 90 }, (_, index) => `same-key grown line ${index + 1}`).join('\n')
   await emitProviderEvents([
     {
@@ -761,10 +761,10 @@ try {
       streamKind: 'assistant',
     },
   ])
-  await win.locator('[data-chat-slot="primary"]').getByText('same-key grown line 90').waitFor()
+  await win.locator('[data-workspace-chat]').getByText('same-key grown line 90').waitFor()
   await win.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
   const sameKeyOverlaps = await win
-    .locator('[data-chat-slot="primary"] [data-index]')
+    .locator('[data-workspace-chat] [data-index]')
     .evaluateAll((rows) =>
       rows
         .map((row) => row.getBoundingClientRect())
@@ -772,129 +772,23 @@ try {
     )
   assert(!sameKeyOverlaps, 'an existing virtual turn can grow in place without overlapping its successor')
 
-  // Load both histories once, then restore A as the primary chat.
+  // The workspace shows one chat: opening B replaces A, and A's stream never renders in B.
   await selectSidebarSession(win, 'Dual A', 'dual-a')
-  await win.locator('[data-chat-slot="primary"]').getByText('Seed response from A').waitFor()
+  await win.locator('[data-workspace-chat]').getByText('Seed response from A').waitFor()
   await selectSidebarSession(win, 'Dual B', 'dual-b')
-  await win.locator('[data-chat-slot="primary"]').getByText('Seed response from B').waitFor()
-  await selectSidebarSession(win, 'Dual A', 'dual-a')
-  await win.locator('[data-chat-slot="primary"]').getByText('Seed response from A').waitFor()
-
-  const primary = win.locator('[data-chat-slot="primary"]')
-  await primary.getByRole('button', { name: 'Open beside' }).click()
-  await win
-    .locator('.sb-floating-surface')
-    .getByRole('button', { name: /Dual B/ })
-    .click()
-
-  const secondary = win.locator('[data-chat-slot="secondary"]')
-  await secondary.waitFor()
-  assert((await primary.getAttribute('data-session-id')) === 'dual-a', 'session A remains primary')
-  assert((await secondary.getAttribute('data-session-id')) === 'dual-b', 'session B opens in the secondary slot')
-  await secondary.getByText('Seed response from B').waitFor()
-  console.log('✓ session B loads its historical messages')
-
-  const primaryComposer = primary.getByLabel('Chat message')
-  const secondaryComposer = secondary.getByLabel('Chat message')
-  await primaryComposer.fill('Independent draft A')
-  await secondaryComposer.fill('Independent draft B')
-  assert((await primaryComposer.textContent())?.includes('Independent draft A'), 'primary draft is independent')
-  assert((await secondaryComposer.textContent())?.includes('Independent draft B'), 'secondary draft is independent')
-
-  await secondaryComposer.click()
-  await win.locator('[data-terminal-strip][data-session-id="dual-b"]').waitFor({ state: 'attached' })
-  assert((await secondary.getAttribute('data-focused')) === 'true', 'composer focus establishes the secondary slot')
-  assert(
-    (await primary.getAttribute('data-focused')) === 'false',
-    'primary focus treatment clears when secondary is focused',
-  )
-  console.log('✓ the terminal strip and companion surfaces bind to the focused secondary session')
-
+  const chat = win.locator('[data-workspace-chat][data-session-id="dual-b"]')
+  await chat.getByText('Seed response from B').waitFor()
+  assert((await win.locator('[data-workspace-chat]').count()) === 1, 'the workspace shows one chat')
   await emitProviderEvents([
     { type: 'content', threadId: 'dual-a', messageId: 'stream-a', text: 'STREAM-A-ONLY', streamKind: 'assistant' },
-    { type: 'content', threadId: 'dual-b', messageId: 'stream-b', text: 'STREAM-B-', streamKind: 'assistant' },
-    { type: 'content', threadId: 'dual-b', messageId: 'stream-b', text: 'ONLY', append: true, streamKind: 'assistant' },
+    { type: 'content', threadId: 'dual-b', messageId: 'stream-b', text: 'STREAM-B-ONLY', streamKind: 'assistant' },
     { type: 'turn.completed', threadId: 'dual-b', durationMs: 25 },
-    { type: 'tool.started', threadId: 'dual-a', toolId: 'after-b', toolName: 'Read', input: {} },
     { type: 'turn.completed', threadId: 'dual-a', durationMs: 30 },
   ])
-  await primary.getByText('STREAM-A-ONLY').waitFor()
-  await secondary.getByText('STREAM-B-ONLY').waitFor()
-  assert((await primary.getByText('STREAM-B-ONLY').count()) === 0, 'B stream never renders in A')
-  assert((await secondary.getByText('STREAM-A-ONLY').count()) === 0, 'A stream never renders in B')
+  await chat.getByText('STREAM-B-ONLY').waitFor()
+  assert((await chat.getByText('STREAM-A-ONLY').count()) === 0, 'A stream never renders in B')
 
-  await primary.locator('button[title="Forward to another agent"]').first().click()
-  await win.getByRole('button', { name: /Send to other panel · Dual B/ }).click()
-  await win.waitForFunction(() => {
-    const composer = document.querySelector('[data-chat-slot="secondary"] [aria-label="Chat message"]')
-    return composer?.textContent?.includes('Forwarded from Claude')
-  })
-  const forwardedDraft = await secondaryComposer.textContent()
-  assert(forwardedDraft?.includes('Independent draft B'), 'forwarding preserves the receiving draft')
-  assert(forwardedDraft?.includes('Seed response from A'), 'forwarding uses the message owning session')
-  assert((await secondary.getAttribute('data-focused')) === 'true', 'forwarding focuses the receiving panel')
-
-  await secondary.locator('button[title^="Close this panel"]').evaluate((button) => button.click())
-  await win.locator('[data-chat-slot="primary"][data-session-id="dual-a"]').waitFor()
-  await win.waitForFunction(() => !document.querySelector('[data-chat-slot="secondary"][data-session-id]'))
-  assert(
-    (await win.locator('[data-chat-slot="secondary"][data-session-id]').count()) === 0,
-    'closing secondary leaves A intact',
-  )
-
-  await primary.getByRole('button', { name: 'Open beside' }).click()
-  await win
-    .locator('.sb-floating-surface')
-    .getByRole('button', { name: /Dual B/ })
-    .click()
-  await win.locator('[data-chat-slot="secondary"][data-session-id="dual-b"]').waitFor()
-  assert(
-    (await secondaryComposer.textContent())?.includes('Independent draft B'),
-    'reopening B preserves its independent draft',
-  )
-  assert(
-    (await secondary.getByText('STREAM-B-ONLY').count()) === 1,
-    'reopening B preserves streamed messages without duplication',
-  )
-
-  // Narrow workspaces present dual chats as tabs and retain both panels with
-  // display:none. Messages arriving in the hidden tab must be measured and
-  // bottom-anchored when focus reveals it without changing its session id.
-  await win.setViewportSize({ width: 640, height: 900 })
-  await win.locator('[data-chat-workspace][data-chat-presentation="tabs"]').waitFor()
-  await win.getByRole('tab', { name: 'Dual A' }).click()
-  await win.locator('[data-chat-slot-wrapper="secondary"]').waitFor({ state: 'hidden' })
-  const hiddenEvents = Array.from({ length: 36 }, (_, index) => ({
-    type: index % 2 === 0 ? 'user.message' : 'content',
-    threadId: 'dual-b',
-    ...(index % 2 === 0
-      ? { at: Date.now() + index, origin: `hidden-origin-${index}`, text: `Hidden tab turn ${index + 1}` }
-      : {
-          messageId: `hidden-answer-${index}`,
-          text: `Hidden tab answer ${index + 1}\n${liveParagraph}`,
-          streamKind: 'assistant',
-        }),
-  }))
-  await emitProviderEvents(hiddenEvents)
-  await win.getByRole('tab', { name: 'Dual B' }).click()
-  await win.locator('[data-chat-slot-wrapper="secondary"]').waitFor({ state: 'visible' })
-  await win.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
-  const revealedScroll = await secondary.locator('[data-message-list-scroll]').evaluate((scroller) => {
-    return {
-      scrollTop: scroller.scrollTop,
-      clientHeight: scroller.clientHeight,
-      scrollHeight: scroller.scrollHeight,
-    }
-  })
-  if (revealedScroll.scrollTop + revealedScroll.clientHeight < revealedScroll.scrollHeight - 2) {
-    console.error('revealed hidden chat scroll geometry', JSON.stringify(revealedScroll))
-  }
-  assert(
-    revealedScroll.scrollTop + revealedScroll.clientHeight >= revealedScroll.scrollHeight - 2,
-    'revealing a populated hidden chat restores its bottom anchor',
-  )
-
-  console.log('\nall dual-chat workspace checks passed')
+  console.log('\nall chat workspace checks passed')
 } finally {
   if (app) await app.close().catch(() => {})
   cleanup()

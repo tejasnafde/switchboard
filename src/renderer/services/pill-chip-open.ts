@@ -107,7 +107,7 @@ async function openMessage(
   const ticket = ++openTicket
   const isCurrent = () => ticket === openTicket
   const resolution = await resolvePillMessage(target, hostSessionId, {
-    focusedId: () => useLayoutStore.getState().focusedChatSessionId(),
+    focusedId: () => useLayoutStore.getState().primarySessionId,
     sessionMessages: (id) => useAgentStore.getState().sessions.find((s) => s.id === id)?.messages,
     openChat: async (conversationId) => {
       if (!chatOpener) return null

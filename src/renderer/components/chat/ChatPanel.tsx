@@ -16,7 +16,6 @@ import { useAgentStore, adoptStartedRuntimeMode, runtimeModeToSend, type Runtime
 import { ensureFullHistory } from '../../services/history-loader'
 import { useDraftStore } from '../../stores/draft-store'
 import { useTerminalStore } from '../../stores/terminal-store'
-import { useKanbanStore } from '../../stores/kanban-store'
 import { useProviderInstanceStore } from '../../stores/provider-instance-store'
 import { useMachineStore } from '../../stores/machine-store'
 import { ROTATION_MARKER_PREFIX, AGENT_SWITCH_MARKER_PREFIX } from '@shared/rotation-marker'
@@ -81,13 +80,7 @@ import { defaultInstanceId, agentLabel, type AgentProvider, type AgentType, type
 import { defaultInstanceSettingKey } from '@shared/session-defaults'
 import { useLayoutStore } from '../../stores/layout-store'
 import { useFollowUpDefault } from '../../services/effective-settings'
-import type { ChatSlot } from '../../services/chat-workspace'
 import { focusComposer } from '../../services/composer-registry'
-import {
-  cloneDraftPayload,
-  requiresDraftTransferConfirmation,
-  withDraftProvenance,
-} from '../../services/draft-transfer'
 import { providerKindFor } from '@shared/types'
 import { speaksAcp } from '@shared/acp-agents'
 import { confirm } from '../ui/confirm'
@@ -101,17 +94,11 @@ import { ChildBanner } from '../hub/ChildBanner'
 import { showArchiveRefusal } from '../hub/hub-actions'
 
 interface ChatPanelProps {
-  /**
-   * Override the session this panel renders. Legacy unslotted callers fall
-   * back to the primary mirror; an explicit slot with no binding stays empty.
-   */
+  /** Override the session this panel renders. */
   sessionIdOverride?: string | null
-  chatSlot?: ChatSlot
+  /** The workspace's chat: renders the layout's chat and the one being opened. */
+  workspace?: boolean
   visible?: boolean
-  showFocusIndicator?: boolean
-  /** Optional close button for the right-hand panel in dual mode. */
-  onClose?: () => void
-  onOpenBeside?: () => void
   /**
    * The landing screen (`ChatLanding`), in place of the header and the
    * transcript: `intro` above the composer, `composerLead` first in its
@@ -127,22 +114,10 @@ interface ChatPanelProps {
   emptyPlaceholder?: string
 }
 
-function slotSessions(
-  state: { primarySessionId: string | null; secondarySessionId: string | null },
-  chatSlot: ChatSlot | undefined,
-): { own: string | null; other: string | null } {
-  if (chatSlot === 'primary') return { own: state.primarySessionId, other: state.secondarySessionId }
-  if (chatSlot === 'secondary') return { own: state.secondarySessionId, other: state.primarySessionId }
-  return { own: null, other: null }
-}
-
 export function ChatPanel({
   sessionIdOverride,
-  chatSlot,
+  workspace = false,
   visible = true,
-  showFocusIndicator = false,
-  onClose,
-  onOpenBeside,
   landing,
   emptyPlaceholder,
 }: ChatPanelProps = {}) {
@@ -151,21 +126,19 @@ export function ChatPanel({
   const [editTitleValue, setEditTitleValue] = useState('')
   const titleInputRef = useRef<HTMLInputElement>(null)
 
-  const slotSessionId = useLayoutStore((state) => slotSessions(state, chatSlot).own)
-  const focusedChatSlot = useLayoutStore((state) => state.focusedChatSlot)
-  const focusChatSlot = useLayoutStore((state) => state.focusChatSlot)
-  const opening = useChatWaitStore((s) => (chatSlot && !landing ? s.opening[chatSlot] : undefined))
+  const workspaceSessionId = useLayoutStore((state) => (workspace ? state.primarySessionId : null))
+  const opening = useChatWaitStore((s) => (workspace && !landing ? s.opening : undefined))
   const activeSession = useAgentStore((s) => {
     // The landing screen names its draft itself, and null there means none:
     // the draft in the slot may be for a project no longer listed.
     const resolvedId =
       opening?.id ??
-      (landing ? sessionIdOverride : (sessionIdOverride ?? (chatSlot ? slotSessionId : s.activeSessionId)))
+      (landing ? sessionIdOverride : (sessionIdOverride ?? (workspace ? workspaceSessionId : s.activeSessionId)))
     return s.sessions.find((sess) => sess.id === resolvedId)
   })
   // Per-action selectors (stable identities) instead of a bare useAgentStore(),
   // which subscribed ChatPanel to the whole store and re-rendered it on every
-  // token of *other* sessions (e.g. the other dual-chat panel).
+  // token of *other* sessions.
   const appendMessage = useAgentStore((s) => s.appendMessage)
   const updateMessage = useAgentStore((s) => s.updateMessage)
   const updateStatus = useAgentStore((s) => s.updateStatus)
@@ -237,57 +210,10 @@ export function ChatPanel({
   const hub = useHubView(activeSession?.draft ? null : sessionId)
   const statusBand = useChatStatusBand({
     sessionId,
-    primary: chatSlot === 'primary',
+    primary: workspace,
     title: activeSession?.title ?? 'Untitled chat',
     machineId: activeSession?.machineId ?? 'local',
   })
-  const otherSessionId = useLayoutStore((state) => slotSessions(state, chatSlot).other)
-  const hasDraftPayload = useDraftStore((state) =>
-    Boolean(
-      sessionId &&
-      (state.drafts[sessionId] || state.pillsBySession[sessionId]?.length || state.imagesBySession[sessionId]?.length),
-    ),
-  )
-  const focusSlot = useCallback(() => {
-    if (chatSlot) focusChatSlot(chatSlot)
-  }, [chatSlot, focusChatSlot])
-  const isVisiblyFocused = showFocusIndicator && chatSlot === focusedChatSlot
-  const copyPromptToOtherChat = useCallback(async () => {
-    if (!sessionId || !otherSessionId || !activeSession) return
-    const draftStore = useDraftStore.getState()
-    const source = {
-      text: draftStore.drafts[sessionId] ?? '',
-      pills: draftStore.pillsBySession[sessionId] ?? [],
-      images: draftStore.imagesBySession[sessionId] ?? [],
-    }
-    if (!source.text && source.pills.length === 0 && source.images.length === 0) return
-    const targetSession = useAgentStore.getState().sessions.find((candidate) => candidate.id === otherSessionId)
-    if (!targetSession) return
-    const targetHasDraft = Boolean(
-      draftStore.drafts[otherSessionId] ||
-      draftStore.pillsBySession[otherSessionId]?.length ||
-      draftStore.imagesBySession[otherSessionId]?.length,
-    )
-    const crossesBoundary = requiresDraftTransferConfirmation(activeSession, targetSession)
-    const [title, body] = [
-      targetHasDraft ? 'Replace the other chat’s existing draft?' : '',
-      crossesBoundary ? 'This copies prompt context across a machine or provider profile boundary.' : '',
-    ].filter(Boolean)
-    if (title && !(await confirm({ title, body, confirmLabel: 'Copy' }))) return
-    // Either panel can switch chats while the dialog is open.
-    const now = slotSessions(useLayoutStore.getState(), chatSlot)
-    if ((sessionIdOverride ?? now.own) !== sessionId || now.other !== otherSessionId) return
-    const clone = cloneDraftPayload(source, {
-      nextId: () => crypto.randomUUID(),
-      createPreviewUrl: (file) => URL.createObjectURL(file),
-    })
-    draftStore.replaceDraftPayload(otherSessionId, {
-      ...clone,
-      text: withDraftProvenance(clone.text, `${chatTitle} · ${agentLabel(activeSession.type)}`),
-    })
-    useLayoutStore.getState().selectChatSession(otherSessionId)
-    setTimeout(() => focusComposer(otherSessionId), 0)
-  }, [activeSession, chatSlot, chatTitle, otherSessionId, sessionId, sessionIdOverride])
   const remoteMachine = useMachineStore((state) => state.remotes.find((m) => m.id === activeSession?.machineId))
   const remoteMachineName = remoteMachine?.name
   const identity = useMemo(
@@ -1092,8 +1018,7 @@ export function ChatPanel({
               await waitForProjectClone(sessionForCwd?.machineId ?? 'local', projectPath)
               useChatWaitStore.getState().begin(sessionId, `Starting ${agentLabel(agentType)}...`)
             }
-            const linkedCard = useKanbanStore.getState().findByConversationId(sessionId)
-            const cwd = sessionForCwd?.worktreePath ?? linkedCard?.worktreePath ?? projectPath ?? '.'
+            const cwd = sessionForCwd?.worktreePath ?? projectPath ?? '.'
             window.api.routing.bind(sessionId, sessionForCwd?.machineId ?? 'local')
             const started = await providerApi.startSession({
               threadId: sessionId,
@@ -1308,7 +1233,7 @@ export function ChatPanel({
     handleChatSearchNext,
     handleChatSearchPrev,
     handleChatSearchClose,
-  } = useChatSearch({ messages, sessionId, sessionIdOverride, chatSlot })
+  } = useChatSearch({ messages, sessionId, sessionIdOverride, workspace })
 
   // A narrow header moves the Hub chip into its "..." menu (toolbar-steps.ts).
   const [headerRef, headerTier] = useContainerTier(toolbarTier)
@@ -1480,15 +1405,9 @@ export function ChatPanel({
     <div
       ref={panelRef}
       data-chat-panel="true"
-      data-chat-slot={chatSlot}
+      data-workspace-chat={workspace || undefined}
       data-session-id={sessionId ?? undefined}
-      data-focused={showFocusIndicator ? isVisiblyFocused : undefined}
-      onFocusCapture={focusSlot}
-      onPointerDown={focusSlot}
-      className={cn(
-        'relative flex h-full w-full flex-col bg-[var(--bg-primary)]',
-        isVisiblyFocused && 'shadow-[inset_0_0_0_1px_color-mix(in_srgb,var(--accent)_46%,transparent)]',
-      )}
+      className="relative flex h-full w-full flex-col bg-[var(--bg-primary)]"
     >
       {searchOpen && (
         <InPaneSearchBar
@@ -1602,43 +1521,6 @@ export function ChatPanel({
               </>
             )}
             <ToolbarOverflow entries={headerOverflow} showBelow={480} side="bottom" align="end" />
-
-            {otherSessionId && (
-              <button
-                type="button"
-                onClick={copyPromptToOtherChat}
-                disabled={!hasDraftPayload}
-                aria-label="Copy prompt to other chat"
-                title="Copy this draft and its attachments to the other chat for comparison"
-                className="chat-header-action"
-              >
-                Copy prompt → other
-              </button>
-            )}
-
-            {onOpenBeside && (
-              <button
-                type="button"
-                onClick={onOpenBeside}
-                aria-label="Open beside"
-                title="Compare or delegate with two chats side by side"
-                className="chat-header-action"
-              >
-                Open beside
-              </button>
-            )}
-
-            {/* Right-panel close button (only shown when this is the secondary
-                panel in dual-chat mode - passed via `onClose` prop) */}
-            {onClose && (
-              <button
-                onClick={onClose}
-                title="Close this panel (⌘⇧\\)"
-                className="shrink-0 cursor-pointer rounded-[3px] border-0 bg-transparent px-[6px] py-[2px] text-[14px] leading-none text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-              >
-                ×
-              </button>
-            )}
 
             {/* Status text. A running turn has none: the chat's own
                 Working… row already says so. */}

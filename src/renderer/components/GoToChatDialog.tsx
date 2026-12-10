@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { Command } from 'cmdk'
 import { chatSearchSections, titleMatchRange } from '@shared/chat-search'
 import { formatRelativeTime } from '@shared/format'
-import { formatBinding, matchesBinding } from '@shared/shortcuts'
+import { formatBinding } from '@shared/shortcuts'
 import { agentShortLabel, type Project } from '@shared/types'
 import { useMachineStore } from '../stores/machine-store'
 import { createRendererLogger } from '../logger'
@@ -15,7 +15,7 @@ const log = createRendererLogger('go-to-chat')
 interface GoToChatDialogProps {
   open: boolean
   onClose: () => void
-  onOpenChat: (item: GoToChatItem, placement: 'select' | 'beside') => void
+  onOpenChat: (item: GoToChatItem) => void
 }
 
 /**
@@ -67,20 +67,9 @@ export function GoToChatDialog({ open, onClose, onOpenChat }: GoToChatDialogProp
   const machineName = (machineId: string) =>
     machineId === 'local' ? null : (remotes.find((m) => m.id === machineId)?.name ?? machineId)
 
-  const pick = (item: GoToChatItem | undefined, placement: 'select' | 'beside') => {
-    if (!item) return
+  const pick = (item: GoToChatItem) => {
     onClose()
-    onOpenChat(item, placement)
-  }
-
-  const onKeyDown = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && matchesBinding(e, 'Mod+Enter')) {
-      e.preventDefault()
-      pick(
-        shown.find((item) => item.key === selected),
-        'beside',
-      )
-    }
+    onOpenChat(item)
   }
 
   const keyHint = 'rounded-[4px] border border-[var(--border)] px-[4px] text-[10.5px] [font-family:var(--font-mono)]'
@@ -102,13 +91,7 @@ export function GoToChatDialog({ open, onClose, onOpenChat }: GoToChatDialogProp
         }}
         className="palette-modal-content inset-x-0 top-[20vh] z-[1000] mx-auto flex max-h-[520px] w-[min(620px,92vw)] flex-col overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--bg-secondary)] shadow-[0_16px_48px_rgba(0,0,0,0.3)]"
       >
-        <Command
-          label="Go to chat"
-          shouldFilter={false}
-          value={selected}
-          onValueChange={setSelected}
-          onKeyDown={onKeyDown}
-        >
+        <Command label="Go to chat" shouldFilter={false} value={selected} onValueChange={setSelected}>
           <DialogTitle className="sr-only">Go to chat</DialogTitle>
           <Command.Input
             ref={inputRef}
@@ -133,7 +116,7 @@ export function GoToChatDialog({ open, onClose, onOpenChat }: GoToChatDialogProp
                     item={item}
                     query={query}
                     machine={machineName(item.machineId)}
-                    onSelect={() => pick(item, 'select')}
+                    onSelect={() => pick(item)}
                   />
                 ))}
               </Command.Group>
@@ -143,9 +126,6 @@ export function GoToChatDialog({ open, onClose, onOpenChat }: GoToChatDialogProp
             {query.trim() !== '' && <span>{shown.length === 1 ? '1 chat' : `${shown.length} chats`}</span>}
             <span>
               <span className={keyHint}>{formatBinding('Enter')}</span> open
-            </span>
-            <span>
-              <span className={keyHint}>{formatBinding('Mod+Enter')}</span> open beside
             </span>
             <span>
               <span className={keyHint}>{formatBinding('Escape')}</span> close

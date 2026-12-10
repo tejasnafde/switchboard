@@ -12,7 +12,7 @@
         "src/renderer/components/chat/MessageBubble.tsx",
         "src/renderer/services/desktop-turn-submission.ts",
         "src/renderer/stores/draft-store.ts",
-        "e2e/dual-chat-workspace.e2e.mjs"
+        "e2e/chat-workspace.e2e.mjs"
       ]
     },
     "reactNativeIos": {

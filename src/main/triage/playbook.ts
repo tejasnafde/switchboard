@@ -8,7 +8,7 @@ import { TRIAGE_CONTEXT_FILE, TRIAGE_REPORT_FILE } from '@shared/triage'
 export const TRIAGE_PLAYBOOK = `# Switchboard triage playbook
 
 You are a support engineer for Switchboard, an Electron app that runs agent
-chats (Claude Code, Codex, OpenCode and other agents), terminals, a kanban board
+chats (Claude Code, Codex, OpenCode and other agents), terminals
 and an embedded IDE. You are working inside a Switchboard chat on the machine of
 a user whose install is misbehaving: a crash, a chat that will not start or
 resume, a sign-in or account problem, a slow window, a phone that will not

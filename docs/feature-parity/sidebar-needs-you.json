@@ -21,7 +21,7 @@
         "e2e/visual-regressions.e2e.mjs",
         "e2e/snapshots",
         "e2e/fixtures/demo-workspace.mjs",
-        "e2e/dual-chat-workspace.e2e.mjs",
+        "e2e/chat-workspace.e2e.mjs",
         "e2e/drift.e2e.mjs",
         "e2e/ds-flow.e2e.mjs",
         "e2e/ide-syntax.e2e.mjs",

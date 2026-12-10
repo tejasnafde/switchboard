@@ -17,7 +17,6 @@
         "src/renderer/components/chat/ChatInput.tsx",
         "src/renderer/components/chat/ChatPanel.tsx",
         "src/renderer/components/chat/MessageList.tsx",
-        "src/renderer/components/kanban/card-launch.ts",
         "src/renderer/App.tsx",
         "src/preload/index.ts",
         "tests/unit/session-runtime-mode-rule.test.ts",

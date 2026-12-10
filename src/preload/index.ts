@@ -25,7 +25,6 @@ import {
   PreviewChannels,
   HtmlLiveChannels,
   VisualPreviewChannels,
-  KanbanChannels,
   MachineChannels,
   ProviderInstanceChannels,
   BookmarkChannels,
@@ -48,7 +47,6 @@ import type { PreviewEvent, PreviewOpenRequest, PreviewOpenResult } from '@share
 import type { HtmlLiveState, HtmlLiveTheme } from '@shared/html-live'
 import type { VisualPreviewRequest, VisualPreviewResult } from '@shared/visual-preview'
 import type { ReasoningEffort } from '@shared/models'
-import type { KanbanCard, KanbanCardCreate, KanbanCardUpdate, KanbanWorktreeCreationIntent } from '@shared/kanban'
 import type { Machine, MachineInput, SshHost, MachineSnapshot } from '@shared/machines'
 import type {
   BitbucketCredentialInput,
@@ -707,20 +705,6 @@ const api = {
       transport.invoke(SourceControlChannels.TEST, host, input),
   },
 
-  // ─── Kanban (per-project task cards + per-card worktrees) ─────
-  kanban: {
-    list: (projectPath: string): Promise<KanbanCard[]> => transport.invoke(KanbanChannels.LIST, projectPath),
-    create: (input: KanbanCardCreate): Promise<KanbanCard> => transport.invoke(KanbanChannels.CREATE, input),
-    update: (id: string, patch: KanbanCardUpdate): Promise<KanbanCard | null> =>
-      transport.invoke(KanbanChannels.UPDATE, id, patch),
-    delete: (id: string, opts?: { removeWorktree?: boolean; force?: boolean }): Promise<void> =>
-      transport.invoke(KanbanChannels.DELETE, id, opts),
-    createWorktree: (id: string, intent?: KanbanWorktreeCreationIntent): Promise<KanbanCard | null> =>
-      transport.invoke(KanbanChannels.CREATE_WORKTREE, id, intent),
-    removeWorktree: (id: string, opts?: { force?: boolean }): Promise<KanbanCard | null> =>
-      transport.invoke(KanbanChannels.REMOVE_WORKTREE, id, opts),
-  },
-
   // ─── Storage (Settings > Storage) ──────────────────────────────
   storage: {
     usage: (): Promise<StorageUsage> => transport.invoke(StorageChannels.USAGE),
@@ -1269,8 +1253,6 @@ const api = {
   /** The stored shortcut rebinds changed (main has already rebuilt its menu). */
   onKeyboardOverridesChanged: (callback: () => void) =>
     transport.on('app:keyboard-overrides-changed', () => callback()),
-
-  onOpenChatBeside: (callback: () => void) => transport.on('app:open-chat-beside', () => callback()),
 
   onClosePaneOrWindow: (callback: (opts: { shift?: boolean }) => void) =>
     transport.on<[{ shift?: boolean }]>('app:close-pane-or-window', (opts) => callback(opts ?? {})),

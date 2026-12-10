@@ -50,7 +50,6 @@
         "src/main/worktree-creation/git-adapter.ts",
         "src/main/worktree-creation/authorization.ts",
         "src/main/conversations/fork-worktree-owner.ts",
-        "src/main/kanban/worktree-requests.ts",
         "src/main/ipc/worktree-creation.ts",
         "tests/unit/worktree-creation-service.test.ts",
         "tests/unit/worktree-creation-recovery.test.ts",

@@ -1,6 +1,6 @@
 /**
  * Live preview line for a session/thread's CURRENT TURN - used by the
- * desktop sidebar Recents row, the kanban card tile, and the mobile
+ * desktop sidebar Recents row and the mobile
  * conversation list (see `sessionPreviewLine` below / thread-preview.ts, the thin
  * per-surface adapters that map their own message shape onto
  * `PreviewMessage` and call `turnPreviewLine`).
@@ -92,7 +92,7 @@ export function turnPreviewLine(messages: PreviewMessage[]): string | undefined 
 
 /**
  * `turnPreviewLine` over stored or loaded `ChatMessage[]`: the desktop's
- * Recents row and kanban tile, and the backend's lazy status-line backfill.
+ * Recents row and the backend's lazy status-line backfill.
  */
 export function sessionPreviewLine(messages: ChatMessage[]): string | undefined {
   return turnPreviewLine(

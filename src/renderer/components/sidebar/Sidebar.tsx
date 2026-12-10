@@ -80,7 +80,6 @@ import { OpenOnMachineDialog, type OpenOnMachineTarget } from './OpenOnMachineDi
 
 interface SidebarProps {
   onSessionSelect?: (session: SessionSummary, projectPath: string, machineId?: string) => void
-  onOpenBeside?: (session: SessionSummary, projectPath: string, machineId?: string) => void
   onNewChat?: (projectPath: string, machineId?: string) => void
   /** True while a New Chat create is in flight for that project + machine. */
   /** Opens the new-chat project picker (cmd+shift+O). */
@@ -116,7 +115,7 @@ function SortableProject({
 
 // ── Main Sidebar ─────────────────────────────────────────────────
 
-export function Sidebar({ onSessionSelect, onOpenBeside, onNewChat, onPickNewChat }: SidebarProps) {
+export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarProps) {
   useRenderCount('Sidebar')
   const [projects, setProjects] = useState<Project[]>([])
   // The triage project: no tree row, but its chats show in Recents.
@@ -144,12 +143,8 @@ export function Sidebar({ onSessionSelect, onOpenBeside, onNewChat, onPickNewCha
   const [sidebarView, setSidebarView] = useState<'threads' | 'saved'>('threads')
   const editRef = useRef<HTMLInputElement>(null)
   const createTriggerRef = useRef<HTMLButtonElement>(null)
-  const activeSessionId = useLayoutStore((s) =>
-    s.focusedChatSlot === 'secondary' && s.secondarySessionId ? s.secondarySessionId : s.primarySessionId,
-  )
-  const primarySessionId = useLayoutStore((s) => s.primarySessionId)
-  const secondarySessionId = useLayoutStore((s) => s.secondarySessionId)
-  const displayedSessionIds = [primarySessionId, secondarySessionId]
+  const activeSessionId = useLayoutStore((s) => s.primarySessionId)
+  const displayedSessionIds = [activeSessionId]
   const machineProjects = useMachineStore((s) => s.projects)
   const [recentLimit, setRecentLimit] = useState<RecentSessionLimit>(DEFAULT_RECENT_SESSION_LIMIT)
   const [recentLiveSessions, setRecentLiveSessions] = useState<RecentLiveSession[]>(() =>
@@ -704,7 +699,7 @@ export function Sidebar({ onSessionSelect, onOpenBeside, onNewChat, onPickNewCha
     if (
       !(await confirm({
         title: `Remove "${project.name}"?`,
-        body: 'This also deletes its conversations and kanban cards from Switchboard (the folder on disk is untouched).',
+        body: 'This also deletes its conversations from Switchboard (the folder on disk is untouched).',
         confirmLabel: 'Remove',
         destructive: true,
       }))
@@ -1606,13 +1601,6 @@ export function Sidebar({ onSessionSelect, onOpenBeside, onNewChat, onPickNewCha
           onClose={() => setContextMenu(null)}
           items={[
             {
-              label: 'Open beside',
-              onClick: () => {
-                onOpenBeside?.(contextMenu.session, contextMenu.projectPath)
-                setContextMenu(null)
-              },
-            },
-            {
               label: 'Rename',
               onClick: () => {
                 startRename(contextMenu.session)
@@ -1667,13 +1655,6 @@ export function Sidebar({ onSessionSelect, onOpenBeside, onNewChat, onPickNewCha
           y={remoteMenu.y}
           onClose={() => setRemoteMenu(null)}
           items={[
-            {
-              label: 'Open beside',
-              onClick: () => {
-                onOpenBeside?.(remoteMenu.session, remoteMenu.projectPath, remoteMenu.machineId)
-                setRemoteMenu(null)
-              },
-            },
             {
               label: 'Rename',
               onClick: () => {

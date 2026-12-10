@@ -13,7 +13,7 @@ export function changeRuntimeMode(sessionId: string, mode: RuntimeMode): void {
     log.warn(`setRuntimeMode failed for ${sessionId} - live provider session may not have applied it`, err)
   })
   // Persist as the per-conversation source of truth so reopening this
-  // chat (sidebar, kanban card click, ⌘⇧F search jump) restores the
+  // chat (sidebar, ⌘⇧F search jump) restores the
   // selection instead of falling back to the hardcoded default.
   window.api.app?.setConversationRuntimeMode?.(sessionId, mode).catch((err: unknown) => {
     log.warn(`setConversationRuntimeMode failed for ${sessionId}`, err)
@@ -35,7 +35,7 @@ export function changeModel(sessionId: string, agentType: AgentType, m: string):
     log.warn(`setModel failed for ${sessionId} - live provider session may not have applied it`, err)
   })
   // Persist as the per-conversation source of truth so reopening this
-  // chat (sidebar, kanban card click) restores the pin instead of losing
+  // chat (sidebar) restores the pin instead of losing
   // it the moment the live session object stops matching session.id.
   window.api.app?.setConversationModel?.(sessionId, m).catch((err: unknown) => {
     log.warn(`setConversationModel failed for ${sessionId}`, err)

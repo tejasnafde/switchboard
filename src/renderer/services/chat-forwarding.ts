@@ -6,15 +6,8 @@ interface ForwardSession {
   type: AgentType
 }
 
-export function forwardingTargets<T extends ForwardSession>(
-  sessions: readonly T[],
-  sourceSessionId: string,
-  displayedSessionIds: readonly string[],
-): T[] {
-  const displayed = new Set(displayedSessionIds)
-  return sessions
-    .filter((session) => session.id !== sourceSessionId)
-    .sort((a, b) => Number(displayed.has(b.id)) - Number(displayed.has(a.id)))
+export function forwardingTargets<T extends ForwardSession>(sessions: readonly T[], sourceSessionId: string): T[] {
+  return sessions.filter((session) => session.id !== sourceSessionId)
 }
 
 export function buildForwardedContext(content: string, source: { title: string; provider: string }): string {

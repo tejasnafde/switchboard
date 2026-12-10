@@ -87,7 +87,6 @@ import { MobileEndpoint } from './backend/mobile-server'
 import { registerGitHandlers } from './ipc/git'
 import { registerSttHandlers } from './ipc/stt'
 import { registerIdeHandlers, resumeIdeAfterAbortedQuit, shutdownIde } from './ipc/ide'
-import { registerKanbanHandlers } from './ipc/kanban'
 import { registerWorktreeManagerHandlers } from './ipc/worktree-manager'
 import { registerStorageHandlers } from './ipc/storage'
 import { registerProviderInstanceHandlers } from './ipc/provider-instances'
@@ -309,18 +308,6 @@ function buildAppMenu(): void {
         { role: 'copy' },
         { role: 'paste' },
         { role: 'selectAll' },
-      ],
-    },
-    {
-      label: 'Chat',
-      submenu: [
-        {
-          label: 'Open Chat Beside…',
-          accelerator: shortcutAccelerator('chat.dual'),
-          click: unlessCapturing(() => {
-            mainWindow?.webContents.send('app:open-chat-beside')
-          }),
-        },
       ],
     },
     {
@@ -1060,20 +1047,6 @@ app.whenReady().then(() => {
   registerSttHandlers(backendHost)
   registerIdeHandlers(backendHost)
   registerHtmlPreviewHandlers(() => mainWindow)
-  registerKanbanHandlers(backendHost, {
-    createWorktreeTransaction: (request) => {
-      if (!worktreeCreationRuntime) throw new Error('Worktree creation runtime is not ready.')
-      return worktreeCreationRuntime.createWorktreeTransaction(request)
-    },
-    getWorktreeCreation: (request) => {
-      if (!worktreeCreationRuntime) throw new Error('Worktree creation runtime is not ready.')
-      return worktreeCreationRuntime.getWorktreeCreation(request)
-    },
-    actOnWorktreeCreation: (request) => {
-      if (!worktreeCreationRuntime) throw new Error('Worktree creation runtime is not ready.')
-      return worktreeCreationRuntime.actOnWorktreeCreation(request)
-    },
-  })
   registerWorktreeManagerHandlers(backendHost)
   registerStorageHandlers(backendHost)
   registerProviderInstanceHandlers(backendHost)
@@ -1166,20 +1139,6 @@ app.whenReady().then(() => {
       registerGitHandlers(reactivatedHost)
       registerSttHandlers(reactivatedHost)
       registerIdeHandlers(reactivatedHost)
-      registerKanbanHandlers(reactivatedHost, {
-        createWorktreeTransaction: (request) => {
-          if (!worktreeCreationRuntime) throw new Error('Worktree creation runtime is not ready.')
-          return worktreeCreationRuntime.createWorktreeTransaction(request)
-        },
-        getWorktreeCreation: (request) => {
-          if (!worktreeCreationRuntime) throw new Error('Worktree creation runtime is not ready.')
-          return worktreeCreationRuntime.getWorktreeCreation(request)
-        },
-        actOnWorktreeCreation: (request) => {
-          if (!worktreeCreationRuntime) throw new Error('Worktree creation runtime is not ready.')
-          return worktreeCreationRuntime.actOnWorktreeCreation(request)
-        },
-      })
       registerWorktreeManagerHandlers(reactivatedHost)
       registerStorageHandlers(reactivatedHost)
       worktreeCreationRuntime?.registerHost(reactivatedHost)

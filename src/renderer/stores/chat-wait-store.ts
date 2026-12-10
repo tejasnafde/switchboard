@@ -1,5 +1,4 @@
 import { create } from 'zustand'
-import type { ChatSlot } from '../services/chat-workspace'
 
 interface OpeningChat {
   id: string
@@ -13,11 +12,12 @@ export interface ChatWait {
   error?: boolean
 }
 interface ChatWaitStore {
-  opening: Partial<Record<ChatSlot, OpeningChat>>
+  /** The chat the workspace is opening, shown before its history loads. */
+  opening?: OpeningChat
   waits: Record<string, ChatWait | undefined>
-  open: (slot: ChatSlot, chat: Omit<OpeningChat, 'ticket'>) => number
-  settleLoad: (slot: ChatSlot, ticket: number, id: string, error?: string) => void
-  finishOpen: (slot: ChatSlot, ticket: number) => void
+  open: (chat: Omit<OpeningChat, 'ticket'>) => number
+  settleLoad: (ticket: number, id: string, error?: string) => void
+  finishOpen: (ticket: number) => void
   begin: (id: string, label: string) => void
   fail: (id: string, label: string) => void
   finish: (id: string) => void
@@ -28,33 +28,27 @@ export function latestOpenTicket(): number {
   return ticket
 }
 export const useChatWaitStore = create<ChatWaitStore>((set) => ({
-  opening: {},
+  opening: undefined,
   waits: {},
-  open: (slot, chat) => {
+  open: (chat) => {
     const next = ++ticket
     set((state) => {
       const waits = { ...state.waits }
       if (!waits[chat.id]?.pending) delete waits[chat.id]
-      return { opening: { ...state.opening, [slot]: { ...chat, ticket: next } }, waits }
+      return { opening: { ...chat, ticket: next }, waits }
     })
     return next
   },
-  settleLoad: (slot, completed, id, error) =>
+  settleLoad: (completed, id, error) =>
     set((state) => {
-      if (state.opening[slot]?.ticket !== completed) return state
+      if (state.opening?.ticket !== completed) return state
       if (error) return { waits: { ...state.waits, [id]: { label: error, pending: false, error: true } } }
       if (!state.waits[id]?.error) return state
       const waits = { ...state.waits }
       delete waits[id]
       return { waits }
     }),
-  finishOpen: (slot, completed) =>
-    set((state) => {
-      if (state.opening[slot]?.ticket !== completed) return state
-      const opening = { ...state.opening }
-      delete opening[slot]
-      return { opening }
-    }),
+  finishOpen: (completed) => set((state) => (state.opening?.ticket === completed ? { opening: undefined } : state)),
   begin: (id, label) => set((state) => ({ waits: { ...state.waits, [id]: { label, pending: true } } })),
   fail: (id, label) => set((state) => ({ waits: { ...state.waits, [id]: { label, pending: false, error: true } } })),
   finish: (id) =>

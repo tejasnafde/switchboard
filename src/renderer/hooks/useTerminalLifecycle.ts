@@ -62,10 +62,9 @@ export function terminalHydrationTargets(
 export function useTerminalLifecycle() {
   const hydratedSessionsRef = useRef<Set<string>>(new Set())
   const primarySessionId = useLayoutStore((s) => s.primarySessionId)
-  const secondarySessionId = useLayoutStore((s) => s.secondarySessionId)
 
   useEffect(() => {
-    const displayed = [primarySessionId, secondarySessionId].filter((id): id is string => Boolean(id))
+    const displayed = primarySessionId ? [primarySessionId] : []
     const targets = terminalHydrationTargets(
       displayed,
       hydratedSessionsRef.current,
@@ -77,7 +76,7 @@ export function useTerminalLifecycle() {
       if (!session) continue
       spawnTerminalsForSession(sessionId, executionRootForSession(session)?.path)
     }
-  }, [primarySessionId, secondarySessionId])
+  }, [primarySessionId])
 
   // Watch for launch-config.yaml changes to hot-reload
   useEffect(() => {

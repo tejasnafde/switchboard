@@ -1716,38 +1716,6 @@ html, body, #root {
   cursor: default;
 }
 
-.chat-workspace-tabs {
-  display: flex;
-  gap: 2px;
-  padding: 4px;
-  border-bottom: 1px solid var(--border);
-  background: var(--bg-secondary);
-}
-
-.chat-workspace-tabs button {
-  flex: 1 1 0%;
-  min-width: 0;
-  padding: 5px 8px;
-  border: 1px solid transparent;
-  border-radius: 4px;
-  background: transparent;
-  color: var(--text-muted);
-  font: inherit;
-  font-size: 11px;
-  cursor: pointer;
-}
-
-.chat-workspace-tabs button[aria-selected="true"] {
-  border-color: color-mix(in srgb, var(--accent) 45%, var(--border));
-  background: var(--bg-tertiary);
-  color: var(--text-primary);
-}
-
-.chat-workspace-tabs button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
-}
-
 .sidebar-thread-displayed:not(.sidebar-thread-active),
 .sidebar-recent-row.displayed:not(.active) {
   box-shadow: inset 2px 0 0 color-mix(in srgb, var(--accent) 44%, transparent);
@@ -3023,14 +2991,6 @@ html, body, #root {
 @keyframes pulse {
   0%, 80%, 100% { opacity: 0.3; transform: scale(0.8); }
   40% { opacity: 1; transform: scale(1.2); }
-}
-
-/* Kanban tile liveness pip - soft halo pulse for running/thinking
-   sessions. Distinct from the typing-indicator `pulse` above so we can
-   tune ring color without affecting typing dots. */
-@keyframes sb-kanban-pulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(63,185,80,0.55); }
-  50%      { box-shadow: 0 0 0 5px rgba(63,185,80,0); }
 }
 
 .theme-light ::selection {

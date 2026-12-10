@@ -1,9 +1,18 @@
 import type Database from 'better-sqlite3'
 import type { WorktreeChatLink } from '@shared/worktree-manager'
 import { getDb } from './database'
+import { listOwnedWorktreePaths } from './worktree-creation'
 
 /**
- * The chat (else the kanban card) each worktree path of a project runs in,
+ * Paths a chat, a card from the retired kanban board (its `kanban_cards`
+ * table is kept), a catalog entry or an in-flight creation owns.
+ */
+export function listInUseWorktreePaths(projectPath: string): Set<string> {
+  return listOwnedWorktreePaths(getDb(), projectPath)
+}
+
+/**
+ * The chat (else the card of the retired kanban board) each worktree path of a project runs in,
  * for the worktree manager's Chat column. A live chat wins over an archived
  * one, then the most recently updated.
  */

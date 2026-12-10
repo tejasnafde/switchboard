@@ -1,8 +1,7 @@
 import { useLayoutStore } from '../../stores/layout-store'
 
 /**
- * Segmented "Chats / Board / Reviews" toggle in the title bar. Board mirrors
- * ⌘⇧K so the mode swap is discoverable without the keyboard shortcut. Sits inside
+ * Segmented "Chats / Reviews" toggle in the title bar. Sits inside
  * the drag region but opts out via WebkitAppRegion: 'no-drag' so clicks
  * land on the buttons.
  */
@@ -36,7 +35,7 @@ export function ViewToggle(): React.ReactElement {
         cursor: 'pointer',
         WebkitAppRegion: 'no-drag',
       }}
-      title="Chats, Board (⌘⇧K) or Reviews"
+      title="Chats or Reviews"
     >
       <button
         type="button"
@@ -45,14 +44,6 @@ export function ViewToggle(): React.ReactElement {
         onClick={() => setAppView('chats')}
       >
         Chats
-      </button>
-      <button
-        type="button"
-        className="sb-tr-quick"
-        style={appView === 'kanban' ? activeBtn : baseBtn}
-        onClick={() => setAppView('kanban')}
-      >
-        Board
       </button>
       <button
         type="button"

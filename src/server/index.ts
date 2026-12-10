@@ -28,7 +28,6 @@ import { registerFilesHandlers } from '../main/ipc/files'
 import { registerProjectCloneHandlers } from '../main/ipc/project-clone'
 import { registerGitHandlers } from '../main/ipc/git'
 import { registerSttHandlers } from '../main/ipc/stt'
-import { registerKanbanHandlers } from '../main/ipc/kanban'
 import { registerWorktreeManagerHandlers } from '../main/ipc/worktree-manager'
 import { registerProviderInstanceHandlers } from '../main/ipc/provider-instances'
 import {
@@ -192,11 +191,6 @@ configureHubWorktrees(worktreeCreationRuntime)
 setFlagCapabilities(() => labsFlagCapabilities(process.env, getSetting, { headless: true }))
 registerAppHandlers(host, { isTurnInFlight: (id) => registry.isTurnInFlight(id) })
 void pruneAttachments()
-registerKanbanHandlers(host, {
-  createWorktreeTransaction: (request) => worktreeCreationRuntime.createWorktreeTransaction(request),
-  getWorktreeCreation: (request) => worktreeCreationRuntime.getWorktreeCreation(request),
-  actOnWorktreeCreation: (request) => worktreeCreationRuntime.actOnWorktreeCreation(request),
-})
 registerWorktreeManagerHandlers(host)
 // Notify paired phones about approvals, questions, finished turns and errors.
 attachPushNotifier(registry.bus)

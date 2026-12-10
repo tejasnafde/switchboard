@@ -225,9 +225,7 @@ export function MachineLayer({
   const toggleLocalTree = useLayoutStore((s) => s.toggleSidebarLocalTree)
   const offlineExpanded = useLayoutStore((s) => s.sidebarOfflineMachinesExpanded)
   const toggleOfflineMachines = useLayoutStore((s) => s.toggleSidebarOfflineMachines)
-  const activeSessionId = useLayoutStore((s) =>
-    s.focusedChatSlot === 'secondary' && s.secondarySessionId ? s.secondarySessionId : s.primarySessionId,
-  )
+  const activeSessionId = useLayoutStore((s) => s.primarySessionId)
   const [addProjectFor, setAddProjectFor] = useState<string | null>(null)
   // Per-remote-project collapse, keyed `${machineId}\0${path}`. Session-local
   // (not persisted) - matches how little we persist for remote view state.

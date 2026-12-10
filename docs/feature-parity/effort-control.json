@@ -16,7 +16,7 @@
         "src/renderer/styles/global.css",
         "src/preload/index.ts",
         "e2e/visual-regressions.e2e.mjs",
-        "e2e/dual-chat-workspace.e2e.mjs"
+        "e2e/chat-workspace.e2e.mjs"
       ]
     },
     "reactNativeIos": {

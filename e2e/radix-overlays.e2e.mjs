@@ -287,53 +287,6 @@ async function composerSelectionSurvives() {
   await win.keyboard.press('Backspace')
 }
 
-async function sessionPicker() {
-  // Open beside offers only chats that are already loaded.
-  await openConversation('Compare retry strategies')
-  await openConversation('Debug auth callback')
-  const primary = win.locator('[data-chat-panel]').first()
-  const openBeside = primary.getByRole('button', { name: 'Open beside' })
-  await openBeside.click()
-  const picker = win.getByRole('dialog', { name: 'Open a loaded chat beside this one' })
-  await picker.waitFor({ state: 'visible' })
-  const rows = picker.getByRole('button')
-  check(
-    'session picker: lists the other loaded chat',
-    (await rows.filter({ hasText: 'Compare retry strategies' }).count()) === 1,
-  )
-  await win.keyboard.press('Escape')
-  check('session picker: Escape closes it', await hidden(picker))
-  check(
-    'session picker: focus returns to Open beside',
-    await focusSettlesOn(
-      `document.activeElement?.textContent?.includes('Open beside') || document.activeElement?.getAttribute('aria-label') === 'Open beside'`,
-    ),
-  )
-
-  await openBeside.click()
-  await picker.waitFor({ state: 'visible' })
-  check(
-    'session picker: the dialog, not a row, has focus',
-    await win.evaluate(() => document.activeElement?.getAttribute('role') === 'dialog'),
-  )
-  await win.keyboard.press('ArrowDown')
-  await win.keyboard.press('ArrowUp')
-  await win.keyboard.press(' ')
-  check('session picker: Space picks the highlighted chat', await hidden(picker))
-  check(
-    'session picker: the pick opens beside',
-    await win
-      .locator('.chat-identity-title')
-      .filter({ hasText: 'Compare retry strategies' })
-      .first()
-      .waitFor({ state: 'visible', timeout: 5000 })
-      .then(
-        () => true,
-        () => false,
-      ),
-  )
-}
-
 async function searchModal() {
   await win.locator('.chat-composer [aria-label="Chat message"]').first().click()
   await win.keyboard.press('Meta+Shift+F')
@@ -408,62 +361,6 @@ async function quickPrompt() {
   await prompt.waitFor({ state: 'visible' })
   await clickOutside(8, 400)
   check('quick prompt: an outside click closes it', await hidden(prompt))
-}
-
-async function kanbanModals() {
-  await win.getByRole('button', { name: 'Board', exact: true }).click()
-  await win.getByText('Trace webhook retries', { exact: true }).first().click()
-  const card = win.getByRole('dialog', { name: 'Edit card' })
-  await card.waitFor({ state: 'visible' })
-  check('card: title has focus', (await focused())?.placeholder === 'What needs doing?')
-  const surface = await card.evaluate((el) => getComputedStyle(el).backgroundColor)
-  check('card: surface is opaque', !/rgba\(.*, 0\)$/.test(surface) && surface !== 'transparent', surface)
-
-  // Cancelling this confirm changes nothing, so it is safe to open.
-  await card.getByRole('button', { name: 'Detach', exact: true }).dispatchEvent('click')
-  const confirmDialog = win.getByRole('alertdialog', { name: 'Delete this worktree?' })
-  await confirmDialog.waitFor({ state: 'visible' })
-  await win.keyboard.press('Escape')
-  check('card: Escape answers only the confirm on top', (await hidden(confirmDialog)) && (await card.isVisible()))
-
-  await win.keyboard.press('Escape')
-  check('card: Escape closes it', await hidden(card))
-
-  await win.getByText('Choose empty-state copy', { exact: true }).first().click()
-  await card.waitFor({ state: 'visible' })
-  await win.keyboard.press('Meta+A')
-  await win.keyboard.type('Pick the empty-state copy')
-  await win.keyboard.press('Meta+Enter')
-  check('card: Cmd+Enter saves and closes it', await hidden(card))
-  check(
-    'card: the saved title shows on the board',
-    await win
-      .getByText('Pick the empty-state copy', { exact: true })
-      .first()
-      .waitFor({ state: 'visible', timeout: 3000 })
-      .then(
-        () => true,
-        () => false,
-      ),
-  )
-
-  await win.getByTitle(/^Create card/).click()
-  const newCard = win.getByRole('dialog', { name: 'New card' })
-  await newCard.waitFor({ state: 'visible' })
-  await clickOutside(8, 400)
-  check('card: an outside click closes it', await hidden(newCard))
-
-  await win.getByRole('combobox', { name: 'Filter by project' }).click()
-  await win.getByRole('option', { name: 'acme-console', exact: true }).click()
-  await win.getByTitle('Manage git worktrees for this project').click()
-  const worktrees = win.getByRole('dialog', { name: /^Worktrees - / })
-  await worktrees.waitFor({ state: 'visible' })
-  await win.keyboard.press('Escape')
-  check('worktrees: Escape closes it', await hidden(worktrees))
-  check('worktrees: focus returns to its button', await focusIsTrigger('Manage git worktrees'))
-  await win.getByRole('combobox', { name: 'Filter by project' }).click()
-  await win.getByRole('option', { name: /^All projects/ }).click()
-  await win.getByRole('button', { name: 'Chats', exact: true }).click()
 }
 
 async function workspaceOrganizer() {
@@ -624,10 +521,8 @@ await providerPicker()
 await branchPicker()
 await commandPalette()
 await composerSelectionSurvives()
-await sessionPicker()
 await searchModal()
 await quickPrompt()
-await kanbanModals()
 await workspaceOrganizer()
 await settingsDialog()
 

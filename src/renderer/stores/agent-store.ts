@@ -65,8 +65,8 @@ function keepLocalQueuedTurns(
  * new session is created and the caller doesn't pass an explicit mode. This
  * is the user-visible "source of truth" for the default - it gets hydrated
  * from settings DB at app boot and updated whenever the user picks a mode
- * in any chat. Without this, every newly opened chat (sidebar new, kanban
- * card click, search-modal jump) would silently revert to 'sandbox' even
+ * in any chat. Without this, every newly opened chat (sidebar new,
+ * search-modal jump) would silently revert to 'sandbox' even
  * though the user just toggled to 'full-access' in the previous chat.
  */
 let storeDefaultRuntimeMode: RuntimeMode = 'sandbox'
@@ -260,9 +260,8 @@ interface AgentSession {
    * `context_window` runtime events. Lives on the session (not on the
    * ChatPanel component) so switching sessions immediately shows the
    * correct meter value instead of leaking the previously-active panel's
-   * reading until the next event fires. Both the active panel and the
-   * dual-chat right-hand panel read from this slot, scoped by their own
-   * session id.
+   * reading until the next event fires. Each panel reads from this slot,
+   * scoped by its own session id.
    */
   tokenUsage?: { usedTokens: number; maxTokens: number | null }
   /** Present only on an unsent new chat (see shared/new-chat-draft). */

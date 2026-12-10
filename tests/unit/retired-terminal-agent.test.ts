@@ -6,8 +6,6 @@ import {
   unarchiveConversation,
   createConversation,
   searchMessages,
-  createKanbanCard,
-  updateKanbanCard,
   setConversationProviderSelection,
 } from '../../src/main/db/database'
 import { ProviderRegistry } from '../../src/main/provider/provider-registry'
@@ -92,14 +90,6 @@ describe('retired Terminal agent upgrade', () => {
   it('refuses new Terminal chats from an older client without creating a row', () => {
     expect(() => createConversation('new-terminal', '/repo', 'terminal')).toThrow('Terminal agent has been removed')
     expect(db.prepare('SELECT id FROM conversations WHERE id = ?').get('new-terminal')).toBeUndefined()
-  })
-
-  it('keeps linked Kanban cards movable while the retired chat stays archived', () => {
-    migrate(db)
-    createKanbanCard('card', { projectPath: '/repo', title: 'Legacy task', status: 'done' })
-    updateKanbanCard('card', { conversationId: 'agent_terminal' })
-    expect(updateKanbanCard('card', { status: 'backlog' })?.status).toBe('backlog')
-    expect(db.prepare('SELECT archived FROM conversations WHERE id = ?').get('agent_terminal')).toEqual({ archived: 1 })
   })
 
   it.each([false, true])('excludes retired chats from archived message search, fallback=%s', (fallback) => {

@@ -39,7 +39,7 @@ beforeEach(() => {
   useAgentStore.setState({ sessions: [] })
   useAgentStore.getState().addSession({ id: 's1', type: 'claude-code', status: 'idle' })
   useDraftStore.setState({ drafts: {}, pillsBySession: {}, imagesBySession: {} })
-  useChatWaitStore.setState({ opening: {}, waits: {} })
+  useChatWaitStore.setState({ opening: undefined, waits: {} })
 })
 
 const session = () => useAgentStore.getState().sessions.find((s) => s.id === 's1')!

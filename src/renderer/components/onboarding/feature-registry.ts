@@ -51,12 +51,6 @@ export const FEATURE_TOUR_STEPS: FeatureTourStep[] = [
       'Terminals, AI agents, and project context in one window. Add a folder from the sidebar to get started - everything else flows from there.',
   },
   {
-    id: 'chats-and-board',
-    title: 'Two views: Chats and Board',
-    description:
-      'Flip between the engineering view (chats, terminals, IDE) and a workspace-scoped kanban board with the Chats / Board toggle in the title bar, or ⌘⇧K. Cards double as chats: press ▶ to start a conversation rooted at the card\u2019s worktree.',
-  },
-  {
     id: 'slash-menu',
     title: 'Slash commands and agent skills',
     description:
@@ -74,12 +68,6 @@ export const FEATURE_TOUR_STEPS: FeatureTourStep[] = [
     title: 'Terminals beside every chat',
     description:
       'Each chat owns a tmux-style terminal strip. ⌘T opens a window, ⌘⇧T a new row, ⌘\\ a tab; drag the handles to resize and ⌘W closes the focused pane. Panes start in the project folder.',
-  },
-  {
-    id: 'dual-chat',
-    title: 'Two chats side by side',
-    description:
-      'Open beside (⌘⇧\\) puts a second chat next to the first to compare agents or delegate. The highlighted chat owns the IDE, terminals and shortcuts; Copy prompt → other clones a draft while each send stays independent.',
   },
   {
     id: 'ide',

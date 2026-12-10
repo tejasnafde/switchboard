@@ -16,8 +16,7 @@
         "src/renderer/components/chat/slash-commands.ts",
         "src/renderer/components/chat/provider-event-reducer.ts",
         "src/renderer/styles/tailwind.css",
-        "src/preload/index.ts",
-        "src/renderer/components/SessionPickerModal.tsx"
+        "src/preload/index.ts"
       ]
     },
     "reactNativeIos": {

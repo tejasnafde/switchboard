@@ -38,9 +38,6 @@ than scattered across applications.
 ### Work with the agents you already use
 
 - Run Claude Code, Codex, or OpenCode in dedicated chat panes.
-- Start two agent chats side by side to compare approaches or delegate parallel
-  work. Use **Open beside** in a chat header or session menu (`Cmd+Shift+\\`),
-  then **Copy prompt → other** to give both agents independently editable drafts.
 - Choose permission modes per chat: plan, sandbox, accept edits, auto, or full
   access. Plan mode is enforced by Switchboard, not just requested from the
   provider.
@@ -59,7 +56,7 @@ than scattered across applications.
 ### Keep parallel work under control
 
 - Run real shells in a tree of resizable terminal windows and tabs.
-- Create a kanban card that launches an agent in its own git worktree.
+- Start a chat in its own git worktree.
 - Fork a conversation from any message, optionally into an isolated worktree.
 - Review per-file and per-hunk diffs from a git checkpoint after each agent
   turn.
@@ -99,9 +96,8 @@ the error in context without a copy-paste detour or a screenshot of a terminal.
 
 ### Run several approaches without colliding
 
-Create kanban cards for the work you want to explore. Each card can start an
-agent in an isolated git worktree, so two agents can change the same repository
-without sharing a working tree. Review the resulting diffs in chat and keep
+Start each approach as a chat in its own git worktree, so two agents can
+change the same repository without sharing a working tree. Review the resulting diffs in chat and keep
 the approach you want.
 
 ### Continue work from another machine
@@ -109,16 +105,6 @@ the approach you want.
 Connect to a Linux host over SSH and start a project there. Switchboard
 provisions its helper, tunnels the connection, and keeps chat, terminal, file,
 and git controls on your laptop.
-
-### Compare or delegate with two chats
-
-Open a conversation, choose **Open beside**, and select a second loaded chat.
-The highlighted chat owns the IDE, terminal strip, `Cmd+K`, and
-session-scoped commands; click anywhere in the other chat to switch that
-binding. **Copy prompt → other** clones the current draft, pills, and image
-attachments without linking the two composers. Each side is sent separately,
-so a provider failure never clears the other draft. Message file links, forks,
-and **Send to other panel** always use the message's own conversation.
 
 ## See it in action
 
@@ -129,10 +115,6 @@ https://github.com/user-attachments/assets/50fc2f7f-7913-4941-a4a5-2e9acf50639f
 **Review every edit the agent makes, hunk by hunk**
 
 https://github.com/user-attachments/assets/c84603bb-1918-4288-bdd3-4d10d83a8ffa
-
-**Flip between chats and a worktree-backed board** (experimental)
-
-https://github.com/user-attachments/assets/e10797e1-c693-4149-9d08-00a096a9ebb7
 
 **Hand the same conversation to a different agent**
 

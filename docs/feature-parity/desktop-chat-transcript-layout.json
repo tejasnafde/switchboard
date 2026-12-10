@@ -9,7 +9,7 @@
       "evidence": [
         "src/renderer/components/chat/MessageList.tsx",
         "tests/unit/message-list.test.ts",
-        "e2e/dual-chat-workspace.e2e.mjs"
+        "e2e/chat-workspace.e2e.mjs"
       ]
     },
     "reactNativeIos": {

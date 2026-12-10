@@ -2,7 +2,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ChatMessage } from '@shared/types'
 import { useAgentStore } from '../../stores/agent-store'
 import { ensureFullHistory, holdFullHistory } from '../../services/history-loader'
-import type { ChatSlot } from '../../services/chat-workspace'
 import { matchesShortcut } from '@shared/shortcuts'
 import { textMatchesSearch } from '@shared/message-search'
 import { stripDigest } from '@shared/agent-digest'
@@ -11,10 +10,10 @@ interface ChatSearchOptions {
   messages: ChatMessage[]
   sessionId: string | null | undefined
   sessionIdOverride: string | null | undefined
-  chatSlot: ChatSlot | undefined
+  workspace: boolean
 }
 
-export function useChatSearch({ messages, sessionId, sessionIdOverride, chatSlot }: ChatSearchOptions) {
+export function useChatSearch({ messages, sessionId, sessionIdOverride, workspace }: ChatSearchOptions) {
   // ── In-pane ⌘F search ────────────────────────────────────────────
   // Filters this panel's messages by substring and steps through them.
   // Reuses `requestScrollToMessage` (the same plumbing ⌘⇧F uses) so
@@ -155,8 +154,8 @@ export function useChatSearch({ messages, sessionId, sessionIdOverride, chatSlot
       if (!el) return
       const active = document.activeElement as Element | null
       const inThisPanel = !!active && el.contains(active)
-      // If focus is inside ANOTHER chat panel (dual-chat mode), don't
-      // steal - that panel's listener will handle it.
+      // If focus is inside ANOTHER chat panel, don't steal - that
+      // panel's listener will handle it.
       const inAnyChatPanel = !!active && !!active.closest('[data-chat-panel="true"]')
       // If focus is inside a terminal (xterm), the terminal pane will
       // claim ⌘F via its own listener - bail so we don't double-trigger.
@@ -172,9 +171,9 @@ export function useChatSearch({ messages, sessionId, sessionIdOverride, chatSlot
       if (!inThisPanel) {
         if (inAnyChatPanel) return
         // Focus is somewhere neutral (body, sidebar, etc). Only the
-        // "default" (active-session) panel should claim ⌘F so dual-chat
-        // doesn't double-trigger.
-        const isDefault = chatSlot === 'primary' || (chatSlot == null && sessionIdOverride == null)
+        // "default" (active-session) panel should claim ⌘F so two
+        // mounted panels don't double-trigger.
+        const isDefault = workspace || sessionIdOverride == null
         if (!isDefault) return
       }
       e.preventDefault()
@@ -183,7 +182,7 @@ export function useChatSearch({ messages, sessionId, sessionIdOverride, chatSlot
     }
     document.addEventListener('keydown', onKey, true)
     return () => document.removeEventListener('keydown', onKey, true)
-  }, [sessionIdOverride, chatSlot])
+  }, [sessionIdOverride, workspace])
 
   const chatSearchMatchInfo = searchOpen
     ? {

@@ -229,15 +229,6 @@ export const MachineChannels = {
   BACKEND_TOKEN: 'machines:backend-token',
 } as const
 
-export const KanbanChannels = {
-  LIST: 'kanban:list',
-  CREATE: 'kanban:create',
-  UPDATE: 'kanban:update',
-  DELETE: 'kanban:delete',
-  CREATE_WORKTREE: 'kanban:create-worktree',
-  REMOVE_WORKTREE: 'kanban:remove-worktree',
-} as const
-
 /**
  * Settings > Storage. Every call names an item of `STORAGE_ITEMS`, never a
  * path, and admin-only, since clearing a cache and removing a download are
@@ -253,8 +244,7 @@ export const StorageChannels = {
 } as const
 
 /**
- * Settings > Archive & data > Worktrees, and the kanban board's worktree
- * dialog. Rules in `shared/worktree-manager.ts`; the backend re-checks every
+ * Settings > Archive & data > Worktrees. Rules in `shared/worktree-manager.ts`; the backend re-checks every
  * removal against fresh git state.
  */
 export const WorktreeManagerChannels = {

@@ -1,0 +1,62 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "remove-kanban-and-split-view",
+  "summary": "Remove the unused kanban board and the side-by-side split chat view from the desktop. The board view, its title-bar entry, shortcut, cards, store, IPC channels and preload API go; so do the second chat panel, its split handle, Open beside, the session picker, the menu item and shortcut, and Copy prompt to other chat. The workspace holds one chat. Stored data stays: the kanban_cards table is kept and still read for worktree ownership, so a card's worktree is never offered for removal, and a stored Board view loads as Chats. Worktree creation keeps recovering a kanban-card journal an older build left in flight. Phones never had either feature. Package identity, signing and update channels do not change.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/App.tsx",
+        "src/renderer/components/chat/ChatWorkspace.tsx",
+        "src/renderer/services/chat-workspace.ts",
+        "src/renderer/stores/layout-store.ts",
+        "src/renderer/components/layout/ViewToggle.tsx",
+        "tests/unit/retired-layout-settings.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The Expo app never had a kanban board or a split chat view, and no API it calls changes."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "The Android app never had a kanban board or a split chat view, and no API it calls changes."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/ipc-channels.ts",
+        "src/preload/index.ts",
+        "src/main/index.ts",
+        "src/server/index.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/db/worktree-links.ts",
+        "src/main/db/worktree-creation.ts",
+        "tests/unit/retired-kanban-worktrees.test.ts"
+      ]
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "CHANGELOG.md",
+        "docs/features.md"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "retired-kanban-worktrees.test.ts: a migrated database keeps kanban_cards, a card's worktree is owned, classified in use and refused for removal.",
+      "retired-layout-settings.test.ts: a stored layout.appView of 'kanban' hydrates as Chats, and selecting a second chat replaces the first.",
+      "Typecheck, full Vitest, knip and validate:feature-parity --all are recorded in the hub report."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "No packaged build was started from existing user data; the e2e scripts touched here were syntax-checked, not run."
+    ]
+  }
+}

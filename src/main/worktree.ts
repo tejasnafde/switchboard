@@ -1,9 +1,7 @@
 /**
- * Git worktree listing/removal primitives for the kanban card ->
- * isolated workspace flow.
+ * Git worktree listing/removal primitives.
  *
- * Worktree *creation* used to live here too, but that path is dead:
- * kanban cards create worktrees through the transactional flow in
+ * Worktree *creation* lives in the transactional flow in
  * `src/main/worktree-creation/git-adapter.ts`. See AGENTS.md
  * "Git tooling + worktrees" for the map. This module now only lists,
  * finds stale, and removes worktrees - callers that still need the
@@ -27,7 +25,7 @@ import { access } from 'node:fs/promises'
 import { basename, dirname, join, resolve } from 'node:path'
 import { createMainLogger } from './logger'
 import { removeDependencyLinks } from './git/dependency-links'
-import type { WorktreeInfo } from '@shared/kanban'
+import type { WorktreeInfo } from '@shared/worktree-manager'
 import { protectionSource, type WorktreeProtection, type WorktreeProtectionSource } from '@shared/worktree-manager'
 
 const log = createMainLogger('worktree')
@@ -45,9 +43,9 @@ const defaultRunner: GitRunner = async (args, cwd) => {
 }
 
 /**
- * Subdirectory under the project root where Switchboard parks per-card
+ * Subdirectory under the project root where Switchboard parks its
  * worktrees. `.switchboard/` is also where we'd plausibly stash other
- * per-project artifacts later (recorded transcripts, kanban exports);
+ * per-project artifacts later (recorded transcripts);
  * keeping a single namespaced dir avoids polluting the user's tree.
  */
 export const WORKTREE_DIR_REL = '.switchboard/worktrees'
@@ -209,8 +207,8 @@ export async function listWorktrees(repoPath: string, runner: GitRunner = defaul
 
 /**
  * Find worktrees the user can probably nuke: prunable (per git itself),
- * or reachable on disk but the directory is missing, or referenced by
- * no kanban card. Caller passes the set of paths still in use by cards;
+ * or reachable on disk but the directory is missing, or owned by
+ * nothing. Caller passes the set of paths still in use;
  * everything else under the managed root is considered stale, except what
  * `protection` covers (the whole project, or one worktree) and what git
  * has locked.

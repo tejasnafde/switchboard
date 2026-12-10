@@ -46,7 +46,7 @@ function draftHasContent(id: string): boolean {
 }
 
 /**
- * What the primary chat slot shows when no chat is open, or when cmd+shift+O
+ * What the chat workspace shows when no chat is open, or when cmd+shift+O
  * asked for a new one: a heading, the composer bound to the selected
  * project's draft with the project chip first in its bar, and the latest
  * chats. The first send goes through the draft materializer like any other
@@ -337,7 +337,7 @@ export function ChatLanding({
         />
       )}
       <ChatPanel
-        chatSlot="primary"
+        workspace
         sessionIdOverride={liveDraftId}
         emptyPlaceholder={block ?? 'Message the agent...'}
         landing={{

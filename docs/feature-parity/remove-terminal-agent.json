@@ -12,9 +12,7 @@
         "src/renderer/components/settings/ArchivedPanel.tsx",
         "src/main/ipc/terminal.ts",
         "src/renderer/components/settings/add-agent-model.ts",
-        "src/renderer/components/GoToChatDialog.tsx",
-        "src/renderer/components/kanban/card-launch.ts",
-        "tests/unit/card-launch.test.ts"
+        "src/renderer/components/GoToChatDialog.tsx"
       ]
     },
     "reactNativeIos": {

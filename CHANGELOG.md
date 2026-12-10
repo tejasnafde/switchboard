@@ -5,6 +5,7 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## Unreleased
 
 ### Changed
+- **The kanban board and the split chat view are gone.** Neither was in use. The board (⌘⇧K, the Board button in the title bar, its cards, card dialogs and the `kanban:*` IPC) and the second chat panel (Open beside, ⌘⇧\\, Chat > Open Chat Beside, Copy prompt → other, the chat tabs on a narrow window, the split handle) are removed; the workspace shows one chat. Forward on a message now opens the chat it forwards to. Nothing stored is dropped: the `kanban_cards` table stays, so a downgrade still finds its cards, and a worktree a card owned still counts as in use in Settings > Worktrees, so it is never offered for removal. A saved Board view opens Chats. Phones had neither feature.
 - **Dependency bump.** The Claude Agent SDK moves to 0.3.332, better-sqlite3 to 13.2, node-pty to 1.1, electron-builder to 26.18, Lexical to 0.53, React to 19.3 and vitest to 5.1. Lexical now types a paste as a clipboard, input or key event, so the composer reads the clipboard only from a clipboard event; pasting works as before.
 
 ### Added
