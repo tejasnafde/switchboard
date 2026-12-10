@@ -81,7 +81,6 @@ export function ProjectAnchorView({
   const activeMachineId = useMachineStore((s) => s.activeMachineId)
 
   const links = useProjectLinksStore((s) => s.links)
-  const linksLoaded = useProjectLinksStore((s) => s.loaded)
   const hydrateLinks = useProjectLinksStore((s) => s.hydrate)
   const linkFolders = useProjectLinksStore((s) => s.linkFolders)
   const unlinkFolder = useProjectLinksStore((s) => s.unlinkFolder)
@@ -102,9 +101,15 @@ export function ProjectAnchorView({
   const [hiddenExpanded, setHiddenExpanded] = useState(false)
   const [linkDialogSource, setLinkDialogSource] = useState<LinkableFolderOption | null>(null)
 
+  const connectedRemoteIds = useMemo(
+    () => remotes.filter((m) => connections[m.id] === 'connected').map((m) => m.id),
+    [remotes, connections],
+  )
+  const connectedKey = connectedRemoteIds.join(',')
+
   useEffect(() => {
-    if (!linksLoaded) void hydrateLinks()
-  }, [linksLoaded, hydrateLinks])
+    void hydrateLinks(['local', ...connectedRemoteIds])
+  }, [connectedKey, hydrateLinks])
 
   const localName = localMachineLabel()
 

@@ -313,16 +313,18 @@ export const useConnectionsStore = create<ConnectionsState>()(
           transport.onReconnectNeeded = () => get().connect(id)
           transport.onResumeGap = () => reseed(id, config.label)
           transport.onBackendReady = () => {
-            const desc = transport.machineDescriptor()
-            if (desc && typeof desc.alwaysOn === 'boolean') {
-              const cur = get().configs.find((c) => c.id === id)
-              if (cur && cur.reportedAlwaysOn !== desc.alwaysOn) {
-                get().updateConnection(id, { reportedAlwaysOn: desc.alwaysOn })
-              }
-            }
             const supported = transport.supportsCapability(PROJECT_ANCHOR_CAPABILITY) === true
             set((s) => ({ projectAnchorSupported: { ...s.projectAnchorSupported, [id]: supported } }))
-            if (supported) void useProjectLinksStore.getState().refresh(id)
+            if (supported) {
+              const desc = transport.machineDescriptor()
+              if (desc && typeof desc.alwaysOn === 'boolean') {
+                const cur = get().configs.find((c) => c.id === id)
+                if (cur && cur.reportedAlwaysOn !== desc.alwaysOn) {
+                  get().updateConnection(id, { reportedAlwaysOn: desc.alwaysOn })
+                }
+              }
+              void useProjectLinksStore.getState().refresh(id)
+            }
           }
           transport.onStateChange = (state) => get().setStatus(id, state === 'connected' ? 'connected' : 'disconnected')
           client = new SwitchboardClient(transport)
@@ -374,16 +376,18 @@ export const useConnectionsStore = create<ConnectionsState>()(
           transport.onResumeGap = () => reseed(id, config.label)
           transport.onFrame = markLive
           transport.onBackendReady = () => {
-            const desc = transport.machineDescriptor()
-            if (desc && typeof desc.alwaysOn === 'boolean') {
-              const cur = get().configs.find((c) => c.id === id)
-              if (cur && cur.reportedAlwaysOn !== desc.alwaysOn) {
-                get().updateConnection(id, { reportedAlwaysOn: desc.alwaysOn })
-              }
-            }
             const supported = transport.supportsCapability(PROJECT_ANCHOR_CAPABILITY) === true
             set((s) => ({ projectAnchorSupported: { ...s.projectAnchorSupported, [id]: supported } }))
-            if (supported) void useProjectLinksStore.getState().refresh(id)
+            if (supported) {
+              const desc = transport.machineDescriptor()
+              if (desc && typeof desc.alwaysOn === 'boolean') {
+                const cur = get().configs.find((c) => c.id === id)
+                if (cur && cur.reportedAlwaysOn !== desc.alwaysOn) {
+                  get().updateConnection(id, { reportedAlwaysOn: desc.alwaysOn })
+                }
+              }
+              void useProjectLinksStore.getState().refresh(id)
+            }
           }
           // Status rides the transport's own lifecycle - open/reconnect/terminal
           // all reflect live, so a dropped tunnel can't leave a stale green dot.

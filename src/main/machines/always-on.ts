@@ -51,7 +51,8 @@ export function detectBatteryHardware(platform: NodeJS.Platform = process.platfo
       }
       detected = parseLinuxPowerSupplyTypes(types)
     }
-  } catch {
+  } catch (err) {
+    log.debug('battery hardware probe failed', { platform, err })
     detected = null
   }
   if (platform === process.platform) cachedHasBattery = detected

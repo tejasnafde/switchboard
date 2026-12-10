@@ -556,23 +556,11 @@ describe('describeThisMachine', () => {
       path: repo,
       branch: 'trunk',
       remoteUrls: ['https://example.com/o/r.git'],
-      identity: {
-        canonicalKey: 'example.com/o/r',
-        originKey: 'example.com/o/r',
-        anchorId: null,
-        isGit: true,
-      },
     })
     expect(byPath.get(join(root, 'missing'))).toEqual({
       path: join(root, 'missing'),
       branch: null,
       remoteUrls: [],
-      identity: {
-        canonicalKey: null,
-        originKey: null,
-        anchorId: null,
-        isGit: false,
-      },
     })
   })
 

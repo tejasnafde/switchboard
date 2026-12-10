@@ -210,6 +210,7 @@ export function MachineLayer({
 }) {
   useRenderCount('MachineLayer')
   const remotes = useMachineStore((s) => s.remotes)
+  const projectAnchorSupported = useMachineStore((s) => s.projectAnchorSupported)
   const connections = useMachineStore((s) => s.connections)
   const downSince = useMachineStore((s) => s.downSince)
   const collapsed = useMachineStore((s) => s.collapsed)
@@ -282,7 +283,9 @@ export function MachineLayer({
     const isReconnecting = node.status === 'error' && reconnecting[node.id]
     const offline = node.status === 'offline' || node.status === 'error'
     const remoteMeta = remotes.find((m) => m.id === node.id)
-    const alwaysOn = resolveAlwaysOn(remoteMeta?.alwaysOnOverride, remoteMeta?.reportedAlwaysOn, true)
+    const alwaysOn = projectAnchorSupported[node.id]
+      ? resolveAlwaysOn(remoteMeta?.alwaysOnOverride, remoteMeta?.reportedAlwaysOn, true)
+      : true
     const asleep = offline && !isReconnecting && !alwaysOn
     return (
       <div className="sidebar-machine-cached" data-offline={offline || undefined} data-asleep={asleep || undefined}>

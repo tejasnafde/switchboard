@@ -15,6 +15,7 @@ import { timeBackendHandler } from './perf-handler'
 import { clientAllowsEvent, eventCapability } from '@shared/client-capabilities'
 import { readyCapabilities } from './flag-capabilities'
 import { currentMachineDescriptor } from './machine-descriptor'
+import { PROJECT_ANCHOR_CAPABILITY } from '@shared/project-anchor'
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { WebSocketServer, type ServerOptions, type WebSocket } from 'ws'
 import type { IncomingMessage } from 'node:http'
@@ -509,14 +510,15 @@ export class WsHost implements BackendHost {
         if (socket.readyState === socket.OPEN) socket.send(encoded)
       }
     }
-    const machine = currentMachineDescriptor()
+    const capabilities = readyCapabilities()
+    const machine = capabilities.includes(PROJECT_ANCHOR_CAPABILITY) ? currentMachineDescriptor() : null
     this.reply(socket, {
       k: 'ready',
       epoch: this.epoch,
       seq: this.seq,
       replayed: result.gap ? 0 : result.frames.length,
       gap: result.gap,
-      capabilities: readyCapabilities(),
+      capabilities,
       ...(machine ? { machine } : {}),
     })
     if (result.frames.length > 0 || result.gap) {

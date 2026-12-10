@@ -217,6 +217,13 @@ export function isAccountWriteAllowed(scopes: readonly DeviceScope[], input: unk
 export function isSettingsFrameAllowed(scopes: readonly DeviceScope[], channel: string, args: unknown): boolean {
   const list = Array.isArray(args) ? args : []
   if (channel === ProviderInstanceChannels.UPSERT) return isAccountWriteAllowed(scopes, list[0])
+  if (channel === ProjectLinkChannels.LINK_FOLDER) {
+    const input = list[0]
+    if (input && typeof input === 'object' && (input as { writeAnchorFile?: unknown }).writeAnchorFile === true) {
+      return scopes.includes('terminal')
+    }
+    return true
+  }
   if (channel === 'settings:set' || channel === 'settings:remove') return isSettingWriteAllowed(scopes, list[0])
   if (channel === 'settings:get') return isSettingReadAllowed(scopes, list[0])
   // (projectPath, settingKey, value?)

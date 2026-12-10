@@ -10,9 +10,10 @@
 import { toAgentProvider } from '@shared/types'
 import { create } from 'zustand'
 import type { Machine, MachineInput, SshHost, MachineSnapshot } from '@shared/machines'
-import type { MachineDescriptor } from '@shared/project-anchor'
+import { PROJECT_ANCHOR_CAPABILITY, type MachineDescriptor } from '@shared/project-anchor'
 import type { Project, SessionSummary } from '@shared/types'
 import type { ChatSnoozeField } from './snooze-store'
+import { useProjectLinksStore } from './project-links-store'
 import { AppChannels } from '@shared/ipc-channels'
 import { projectOrganizationItems } from '@shared/workspace-organization'
 import type { MachineStatus } from '../components/sidebar/machine-list'
@@ -89,6 +90,8 @@ interface MachineStore {
   downSince: Record<string, number>
   /** machineId -> last ping round trip in ms, read from its transport. */
   rtt: Record<string, number>
+  /** machineId -> true when that backend advertised `project_anchor_v1` (Labs flag on). */
+  projectAnchorSupported: Record<string, boolean>
   /** Read every connected remote's round trip into `rtt`. */
   refreshRtt: () => void
 
@@ -143,6 +146,7 @@ export const useMachineStore = create<MachineStore>((set, get) => ({
   reconnecting: {},
   downSince: {},
   rtt: {},
+  projectAnchorSupported: {},
 
   refreshRtt: () => {
     const { connections, rtt } = get()
@@ -224,15 +228,18 @@ export const useMachineStore = create<MachineStore>((set, get) => ({
       await get().disconnect(id)
     }
     await window.api.machines.delete(id)
+    useProjectLinksStore.getState().forgetMachine(id)
     await get().hydrate()
     set((s) => {
       const connections = { ...s.connections }
       const snapshots = { ...s.snapshots }
       const projects = { ...s.projects }
+      const projectAnchorSupported = { ...s.projectAnchorSupported }
       delete connections[id]
       delete snapshots[id]
       delete projects[id]
-      return { connections, snapshots, projects }
+      delete projectAnchorSupported[id]
+      return { connections, snapshots, projects, projectAnchorSupported }
     })
   },
 
@@ -279,21 +286,31 @@ export const useMachineStore = create<MachineStore>((set, get) => ({
       // Route path-keyed IPC (files/git/kanban/workspace) for every project
       // on this machine to it, not just the id-keyed session/terminal calls.
       bindSnapshotPaths(id, snapshot)
-      // Capture reported alwaysOn from the ready descriptor (or RPC fallback) so offline
-      // laptops display as Asleep even after the socket closes.
-      const readyDesc = window.api.routing.machineDescriptor?.(id) ?? null
-      const desc =
-        readyDesc ??
-        (await window.api.routing
-          .invokeOn<MachineDescriptor | null>(id, AppChannels.GET_MACHINE_DESCRIPTOR)
-          .catch(() => null))
-      if (desc && typeof desc.alwaysOn === 'boolean') {
-        const current = get().remotes.find((m) => m.id === id)
-        if (current && current.reportedAlwaysOn !== desc.alwaysOn) {
-          await window.api.machines.update(id, { reportedAlwaysOn: desc.alwaysOn })
-          set((s) => ({
-            remotes: s.remotes.map((m) => (m.id === id ? { ...m, reportedAlwaysOn: desc.alwaysOn } : m)),
-          }))
+      const anchorSupported = window.api.routing.supportsCapability?.(id, PROJECT_ANCHOR_CAPABILITY) === true
+      set((s) => ({
+        projectAnchorSupported: { ...s.projectAnchorSupported, [id]: anchorSupported },
+      }))
+      if (anchorSupported) {
+        void useProjectLinksStore.getState().refreshMachine(id)
+        // Capture reported alwaysOn from the ready descriptor (or RPC fallback) so offline
+        // laptops display as Asleep even after the socket closes.
+        const readyDesc = window.api.routing.machineDescriptor?.(id) ?? null
+        const desc =
+          readyDesc ??
+          (await window.api.routing
+            .invokeOn<MachineDescriptor | null>(id, AppChannels.GET_MACHINE_DESCRIPTOR)
+            .catch((err) => {
+              log.debug('GET_MACHINE_DESCRIPTOR failed', { id, err })
+              return null
+            }))
+        if (desc && typeof desc.alwaysOn === 'boolean') {
+          const current = get().remotes.find((m) => m.id === id)
+          if (current && current.reportedAlwaysOn !== desc.alwaysOn) {
+            await window.api.machines.update(id, { reportedAlwaysOn: desc.alwaysOn })
+            set((s) => ({
+              remotes: s.remotes.map((m) => (m.id === id ? { ...m, reportedAlwaysOn: desc.alwaysOn } : m)),
+            }))
+          }
         }
       }
     } catch (err) {

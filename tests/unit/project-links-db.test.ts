@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import Database from 'better-sqlite3'
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import {
@@ -175,6 +175,43 @@ describe('project_links and machines migration', () => {
     deleteMachine('vm-1')
     expect(listProjectLinks()).toEqual([])
   })
+
+  it('setProjectGroupingOverride dissolves orphan manual partner and dismissSuggestion preserves manual links', () => {
+    getDb()
+    const anchorId = linkProjectFolders(
+      [
+        { machineId: 'local', projectPath: '/Users/alice/notes' },
+        { machineId: 'vm-1', projectPath: '/home/ubuntu/notes' },
+      ],
+      '11111111-2222-4333-8444-555555555555',
+      1000,
+    )
+    expect(listProjectLinks()).toHaveLength(2)
+
+    // Setting Keep separate on one member must not leave an orphan manual row on the other
+    setProjectGroupingOverride('vm-1', '/home/ubuntu/notes', 'separate', 1100)
+    expect(listProjectLinks()).toEqual([
+      {
+        machineId: 'vm-1',
+        projectPath: '/home/ubuntu/notes',
+        anchorId: '',
+        linkKind: 'separate',
+        updatedAt: 1100,
+      },
+    ])
+
+    // Re-link both, then dismissSuggestion must skip existing manual rows (never leaving an orphan)
+    linkProjectFolders(
+      [
+        { machineId: 'local', projectPath: '/Users/alice/notes' },
+        { machineId: 'vm-1', projectPath: '/home/ubuntu/notes' },
+      ],
+      anchorId,
+      1200,
+    )
+    dismissProjectLinkSuggestion([{ machineId: 'vm-1', projectPath: '/home/ubuntu/notes' }], 'notes', 1300)
+    expect(listProjectLinks().filter((l) => l.linkKind === 'manual')).toHaveLength(2)
+  })
 })
 
 describe('project-identity on disk', () => {
@@ -202,5 +239,31 @@ describe('project-identity on disk', () => {
     writeFileSync(join(dir, '.switchboard-project'), '/Users/alice/secret-path', 'utf8')
     const invalid = await readProjectIdentity(dir)
     expect(invalid.anchorId).toBeNull()
+  })
+
+  it('refuses to overwrite a different existing UUID and refuses symlinked .switchboard-project', async () => {
+    const first = '11111111-2222-4333-8444-555555555555'
+    const second = 'aaaaaaaa-bbbb-4ccc-8ddd-eeeeeeeeeeee'
+    expect(await writeProjectAnchorFile(dir, first)).toBe(first)
+    // Calling again with the same ID or no ID preserves the existing UUID
+    expect(await writeProjectAnchorFile(dir, first)).toBe(first)
+    expect(await writeProjectAnchorFile(dir)).toBe(first)
+    // Calling with a different UUID refuses to overwrite
+    await expect(writeProjectAnchorFile(dir, second)).rejects.toThrow(/different/i)
+    expect(readFileSync(join(dir, '.switchboard-project'), 'utf8').trim()).toBe(first)
+
+    // Symlinked .switchboard-project pointing outside the folder must be refused
+    const outside = mkdtempSync(join(tmpdir(), 'sb-outside-'))
+    const targetFile = join(outside, 'victim.txt')
+    writeFileSync(targetFile, 'untouched', 'utf8')
+    const symlinkDir = mkdtempSync(join(tmpdir(), 'sb-symlink-proj-'))
+    symlinkSync(targetFile, join(symlinkDir, '.switchboard-project'))
+    try {
+      await expect(writeProjectAnchorFile(symlinkDir, second)).rejects.toThrow(/symlink|regular file/i)
+      expect(readFileSync(targetFile, 'utf8')).toBe('untouched')
+    } finally {
+      rmSync(outside, { recursive: true, force: true })
+      rmSync(symlinkDir, { recursive: true, force: true })
+    }
   })
 })

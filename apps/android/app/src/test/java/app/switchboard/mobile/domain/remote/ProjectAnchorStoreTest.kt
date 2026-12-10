@@ -117,7 +117,7 @@ class ProjectAnchorStoreTest {
         val macBackend = FakeBackendProjectLinks("mac")
         val vmBackend = FakeBackendProjectLinks("vm")
         val remotes = mapOf("mac" to macBackend, "vm" to vmBackend)
-        val sync = ProjectLinksSync(anchorIdFactory = { "link-notes" })
+        val sync = ProjectLinksSync()
 
         val suggestion = FolderLinkSuggestion(
             id = "suggest:notes",
@@ -153,14 +153,17 @@ class ProjectAnchorStoreTest {
         sync.dismissSuggestion(dismissed, remotes::get)
         sync.keepSeparate(vmRepo, remotes::get)
 
+        val generatedAnchorId = macBackend.snapshot().first { it.linkKind == ProjectLinkKind.MANUAL }.anchorId
+        assertEquals(generatedAnchorId, ProjectAnchor.parseAnchorFile(generatedAnchorId))
+
         // Verify writes landed on each owning backend under machine_id = "local".
         assertEquals(
-            setOf("local:/Users/me/notes:manual:link-notes", "local:/Users/me/scratch:dismissed:scratch"),
+            setOf("local:/Users/me/notes:manual:$generatedAnchorId", "local:/Users/me/scratch:dismissed:scratch"),
             macBackend.snapshot().map { "${it.machineId}:${it.projectPath}:${it.linkKind.name.lowercase()}:${it.anchorId}" }.toSet(),
         )
         assertEquals(
             setOf(
-                "local:/home/me/notes:manual:link-notes",
+                "local:/home/me/notes:manual:$generatedAnchorId",
                 "local:/home/me/scratch:dismissed:scratch",
                 "local:/home/me/repo:separate:",
             ),
@@ -175,7 +178,7 @@ class ProjectAnchorStoreTest {
         assertEquals(5, reloaded.size)
         assertEquals(
             setOf("mac:/Users/me/notes", "vm:/home/me/notes"),
-            reloaded.filter { it.linkKind == ProjectLinkKind.MANUAL && it.anchorId == "link-notes" }
+            reloaded.filter { it.linkKind == ProjectLinkKind.MANUAL && it.anchorId == generatedAnchorId }
                 .map { "${it.machineId}:${it.projectPath}" }
                 .toSet(),
         )

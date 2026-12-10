@@ -127,7 +127,7 @@ test('project links, dismissals, Keep separate, and unlink write to each owning 
     { machineId: 'mac', projectPath: '/Users/me/notes' },
     { machineId: 'vm', projectPath: '/home/me/notes' },
   ])
-  expect(anchorId).toBeTruthy()
+  expect(anchorId).toMatch(/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/)
   expect(macBackend.list()).toEqual([
     expect.objectContaining({ machineId: 'local', projectPath: '/Users/me/notes', anchorId, linkKind: 'manual' }),
   ])

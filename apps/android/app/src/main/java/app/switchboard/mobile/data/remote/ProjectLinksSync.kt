@@ -56,7 +56,7 @@ interface ProjectLinksRemote {
  * reach the desktop.
  */
 class ProjectLinksSync(
-    private val anchorIdFactory: () -> String = { "link-${UUID.randomUUID()}" },
+    private val anchorIdFactory: () -> String = { UUID.randomUUID().toString().lowercase() },
 ) {
     private val _linksByConnection = MutableStateFlow<Map<String, List<ProjectLinkRecord>>>(emptyMap())
     val linksByConnection: StateFlow<Map<String, List<ProjectLinkRecord>>> = _linksByConnection.asStateFlow()

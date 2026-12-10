@@ -10,6 +10,7 @@
  * `project-visibility.ts`.
  */
 import { create } from 'zustand'
+import * as Crypto from 'expo-crypto'
 import { createLogger } from '@shared/logger'
 import { PROJECT_ANCHOR_CAPABILITY, type ProjectLinkRecord } from '@shared/project-anchor'
 import { getClient } from './connections'
@@ -45,7 +46,7 @@ function flattenLinks(byConnection: Record<string, ProjectLinkRecord[]>): Projec
 }
 
 function makeAnchorId(): string {
-  return `link-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`
+  return Crypto.randomUUID().toLowerCase()
 }
 
 function sameFolder(

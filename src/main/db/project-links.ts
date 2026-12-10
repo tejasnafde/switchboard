@@ -137,27 +137,29 @@ export function setProjectGroupingOverride(
   now = Date.now(),
 ): void {
   const db = getDb()
-  if (override === null) {
-    db.prepare('DELETE FROM project_links WHERE machine_id = ? AND project_path = ?').run(machineId, projectPath)
-    return
-  }
-  db.prepare(
-    `INSERT INTO project_links (machine_id, project_path, anchor_id, link_kind, updated_at)
-     VALUES (?, ?, '', 'separate', ?)
-     ON CONFLICT(machine_id, project_path) DO UPDATE SET
-       anchor_id = '',
-       link_kind = 'separate',
-       updated_at = excluded.updated_at`,
-  ).run(machineId, projectPath, now)
+  db.transaction(() => {
+    // Always unlink first so replacing a manual link dissolves any orphan single-member partner.
+    unlinkProjectFolder(machineId, projectPath)
+    if (override === null) return
+    db.prepare(
+      `INSERT INTO project_links (machine_id, project_path, anchor_id, link_kind, updated_at)
+       VALUES (?, ?, '', 'separate', ?)
+       ON CONFLICT(machine_id, project_path) DO UPDATE SET
+         anchor_id = '',
+         link_kind = 'separate',
+         updated_at = excluded.updated_at`,
+    ).run(machineId, projectPath, now)
+  })()
 }
 
-/** Suppress same-name non-git link suggestions for the listed folders. */
+/** Suppress same-name non-git link suggestions for the listed folders, skipping existing manual links. */
 export function dismissProjectLinkSuggestion(
   folders: readonly ProjectFolderRef[],
   folderName: string,
   now = Date.now(),
 ): void {
   const db = getDb()
+  const existingKind = db.prepare('SELECT link_kind FROM project_links WHERE machine_id = ? AND project_path = ?')
   const upsert = db.prepare(
     `INSERT INTO project_links (machine_id, project_path, anchor_id, link_kind, updated_at)
      VALUES (?, ?, ?, 'dismissed', ?)
@@ -168,6 +170,8 @@ export function dismissProjectLinkSuggestion(
   )
   db.transaction(() => {
     for (const f of folders) {
+      const existing = existingKind.get(f.machineId, f.projectPath) as { link_kind: string } | undefined
+      if (existing?.link_kind === 'manual') continue
       upsert.run(f.machineId, f.projectPath, folderName.trim().toLowerCase(), now)
     }
   })()

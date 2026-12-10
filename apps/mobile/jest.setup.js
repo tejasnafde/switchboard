@@ -57,6 +57,9 @@ jest.mock('expo-constants', () => ({
 }))
 
 jest.mock('expo-application', () => ({ nativeApplicationVersion: '0.2.0' }))
+jest.mock('expo-crypto', () => ({
+  randomUUID: jest.fn(() => require('node:crypto').randomUUID()),
+}))
 
 // Voice: isVoiceAvailable() gates the mic, so it must answer deterministically.
 //

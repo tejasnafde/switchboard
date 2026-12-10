@@ -133,6 +133,8 @@ data class ConnectionRuntimeState(
     val reason: ConnectionTerminalReason? = null,
     /** Last `alwaysOn` reported by the backend's `ready.machine` descriptor. */
     val reportedAlwaysOn: Boolean? = null,
+    /** Whether the backend advertised `project_anchor_v1` (Labs flag on). */
+    val projectAnchorSupported: Boolean = false,
 )
 
 enum class ConnectionTerminalReason {
@@ -150,6 +152,7 @@ sealed interface ConnectionRuntimeEvent {
     data class Ready(
         override val generation: Long,
         val reportedAlwaysOn: Boolean? = null,
+        val projectAnchorSupported: Boolean = false,
     ) : ConnectionRuntimeEvent
 
     data class Retrying(
@@ -182,18 +185,21 @@ object ConnectionStatusReducer {
             if (current == null || event.generation != current.generation) return current
         }
         val rememberedAlwaysOn = current?.reportedAlwaysOn
+        val rememberedAnchorSupported = current?.projectAnchorSupported == true
         return when (event) {
             is ConnectionRuntimeEvent.Begin -> ConnectionRuntimeState(
                 generation = event.generation,
                 status = ConnectionStatus.Connecting,
                 detail = "",
                 reportedAlwaysOn = rememberedAlwaysOn,
+                projectAnchorSupported = rememberedAnchorSupported,
             )
             is ConnectionRuntimeEvent.Ready -> ConnectionRuntimeState(
                 generation = event.generation,
                 status = ConnectionStatus.Connected,
                 detail = "",
-                reportedAlwaysOn = event.reportedAlwaysOn ?: rememberedAlwaysOn,
+                reportedAlwaysOn = if (event.projectAnchorSupported) (event.reportedAlwaysOn ?: rememberedAlwaysOn) else null,
+                projectAnchorSupported = event.projectAnchorSupported,
             )
             is ConnectionRuntimeEvent.Retrying -> ConnectionRuntimeState(
                 generation = event.generation,
@@ -201,24 +207,28 @@ object ConnectionStatusReducer {
                 detail = event.closeCode?.let { "dropped ($it), retry ${event.attempt}" }
                     ?: "retry ${event.attempt}",
                 reportedAlwaysOn = rememberedAlwaysOn,
+                projectAnchorSupported = rememberedAnchorSupported,
             )
             is ConnectionRuntimeEvent.Stopped -> ConnectionRuntimeState(
                 generation = event.generation,
                 status = if (event.authenticationRejected) ConnectionStatus.Error else ConnectionStatus.Disconnected,
                 detail = if (event.authenticationRejected) ConnectionSecurityCopy.REMOVED else "offline",
                 reportedAlwaysOn = rememberedAlwaysOn,
+                projectAnchorSupported = rememberedAnchorSupported,
             )
             is ConnectionRuntimeEvent.Disconnected -> ConnectionRuntimeState(
                 generation = event.generation,
                 status = ConnectionStatus.Disconnected,
                 detail = "",
                 reportedAlwaysOn = rememberedAlwaysOn,
+                projectAnchorSupported = rememberedAnchorSupported,
             )
             is ConnectionRuntimeEvent.TerminalFailure -> ConnectionRuntimeState(
                 generation = event.generation,
                 status = ConnectionStatus.Error,
                 reason = event.reason,
                 reportedAlwaysOn = rememberedAlwaysOn,
+                projectAnchorSupported = rememberedAnchorSupported,
                 detail = when (event.reason) {
                     ConnectionTerminalReason.GoogleSignInRequired ->
                         "Sign in to Google to connect through Cloud IAP"

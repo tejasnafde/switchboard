@@ -34,7 +34,7 @@ import { scanAllSessions } from '../projects/session-scanner'
 import { projectManagedRootSessions, sessionSummaryToConversationRow } from './terminal-sessions'
 import { homedir, networkInterfaces } from 'os'
 import { randomUUID } from 'crypto'
-import { basename, join as joinPath } from 'path'
+import { basename, join as joinPath, resolve as resolvePath } from 'path'
 import {
   addProject,
   removeProject,
@@ -146,7 +146,7 @@ import { projectOverrideKey } from '@shared/project-settings'
 import { hubChildrenEnabled, withHubFields } from '@shared/hub'
 import { uploadAttachment } from '../attachments'
 import { storeConversationSettled } from '../conversations/chat-settle'
-import { labsFlagStates } from '@shared/labs'
+import { labsFlagOn, labsFlagStates } from '@shared/labs'
 import { chatSnoozer } from '../conversations/chat-snooze'
 import { clearSnoozePresets, readSnoozePresets, writeSnoozePresets } from '../conversations/snooze-presets'
 import {
@@ -425,14 +425,15 @@ export function registerAppHandlers(host: BackendHost, deps: AppHandlerDependenc
     const includeHidden = (opts as { includeHidden?: unknown } | null | undefined)?.includeHidden === true
     const rows = getProjects({ includeHidden })
     const paths = rows.map((row) => row.path)
+    const projectAnchorEnabled = labsFlagOn('multi_device_projects', process.env, getSetting)
     const [convsByProject, identities] = await Promise.all([
       Promise.resolve(getManagedRootConversationsForProjects(paths)),
-      readProjectIdentities(paths),
+      projectAnchorEnabled ? readProjectIdentities(paths) : Promise.resolve(new Map()),
     ])
     const openChildren = openHubChildren()
     const bridgeMarkers = bridgeOriginMarkers()
     const projects: Project[] = rows.map((row) => {
-      const identity = identities.get(row.path)
+      const identity = projectAnchorEnabled ? identities.get(row.path) : undefined
       return {
         path: row.path,
         name: row.name,
@@ -448,7 +449,21 @@ export function registerAppHandlers(host: BackendHost, deps: AppHandlerDependenc
     return projects
   })
 
-  host.handle(AppChannels.GET_MACHINE_DESCRIPTOR, () => currentMachineDescriptor())
+  const assertKnownProjectPath = (projectPath: string): string => {
+    if (typeof projectPath !== 'string' || projectPath.trim().length === 0) {
+      throw new Error('Project path is required.')
+    }
+    const target = resolvePath(projectPath)
+    const match = getProjects({ includeHidden: true }).find((p) => resolvePath(p.path) === target)
+    if (!match) {
+      throw new Error('Path is not a registered Switchboard project.')
+    }
+    return match.path
+  }
+
+  host.handle(AppChannels.GET_MACHINE_DESCRIPTOR, () =>
+    labsFlagOn('multi_device_projects', process.env, getSetting) ? currentMachineDescriptor() : null,
+  )
 
   host.handle(ProjectLinkChannels.LIST_LINKS, () => listProjectLinks())
 
@@ -466,15 +481,14 @@ export function registerAppHandlers(host: BackendHost, deps: AppHandlerDependenc
           f.projectPath.length > 0,
       )
       if (folders.length === 0) throw new Error('At least one valid folder is required to link.')
+      const localFolder = input.writeAnchorFile ? folders.find((f) => f.machineId === 'local') : undefined
+      const verifiedAnchorPath = localFolder ? assertKnownProjectPath(localFolder.projectPath) : null
       const anchorId = linkProjectFolders(folders, input.anchorId)
-      if (input.writeAnchorFile) {
-        const localFolder = folders.find((f) => f.machineId === 'local')
-        if (localFolder) {
-          try {
-            await writeProjectAnchorFile(localFolder.projectPath, anchorId)
-          } catch (err) {
-            log.warn('could not write .switchboard-project anchor file', err)
-          }
+      if (verifiedAnchorPath) {
+        try {
+          await writeProjectAnchorFile(verifiedAnchorPath, anchorId)
+        } catch (err) {
+          log.warn('could not write .switchboard-project anchor file', err)
         }
       }
       return { ok: true as const, anchorId, links: listProjectLinks() }
@@ -506,7 +520,8 @@ export function registerAppHandlers(host: BackendHost, deps: AppHandlerDependenc
   })
 
   host.handle(ProjectLinkChannels.WRITE_ANCHOR_FILE, async (projectPath: string, anchorId?: string) => {
-    const id = await writeProjectAnchorFile(projectPath, anchorId)
+    const verifiedPath = assertKnownProjectPath(projectPath)
+    const id = await writeProjectAnchorFile(verifiedPath, anchorId)
     return { ok: true as const, anchorId: id }
   })
 

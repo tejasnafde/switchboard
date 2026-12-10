@@ -6,7 +6,8 @@
  */
 import { execFile } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { open, stat, writeFile } from 'node:fs/promises'
+import { constants as fsConstants } from 'node:fs'
+import { lstat, open, rename, stat, unlink } from 'node:fs/promises'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import {
@@ -24,14 +25,20 @@ const GIT_TIMEOUT_MS = 3_000
 const IDENTITY_PARALLEL = 8
 const MAX_ANCHOR_FILE_BYTES = 256
 const IDENTITY_CACHE_TTL_MS = 10_000
+const O_NOFOLLOW = fsConstants.O_NOFOLLOW ?? 0
 
 const identityCache = new Map<string, { value: ProjectIdentity; expiresAt: number }>()
+
+function isEnoent(err: unknown): boolean {
+  return typeof err === 'object' && err !== null && (err as NodeJS.ErrnoException).code === 'ENOENT'
+}
 
 async function pathExists(filePath: string): Promise<boolean> {
   try {
     await stat(filePath)
     return true
-  } catch {
+  } catch (err) {
+    if (!isEnoent(err)) log.debug('stat failed while checking path existence', { filePath, err })
     return false
   }
 }
@@ -40,11 +47,17 @@ async function readAnchorFile(projectPath: string): Promise<string | null> {
   const filePath = join(projectPath, PROJECT_ANCHOR_FILE)
   let handle
   try {
-    handle = await open(filePath, 'r')
+    const info = await lstat(filePath)
+    if (info.isSymbolicLink() || !info.isFile()) {
+      log.warn('ignoring non-regular .switchboard-project entry', { filePath })
+      return null
+    }
+    handle = await open(filePath, fsConstants.O_RDONLY | O_NOFOLLOW)
     const buf = Buffer.alloc(MAX_ANCHOR_FILE_BYTES)
     const { bytesRead } = await handle.read(buf, 0, MAX_ANCHOR_FILE_BYTES, 0)
     return parseProjectAnchorFile(buf.subarray(0, bytesRead).toString('utf8'))
-  } catch {
+  } catch (err) {
+    if (!isEnoent(err)) log.debug('reading .switchboard-project failed', { filePath, err })
     return null
   } finally {
     await handle?.close().catch((err) => log.debug('closing anchor file handle failed', { filePath, err }))
@@ -55,7 +68,8 @@ async function readGitRemotes(projectPath: string): Promise<string | null> {
   try {
     const { stdout } = await execFileP('git', ['-C', projectPath, 'remote', '-v'], { timeout: GIT_TIMEOUT_MS })
     return stdout
-  } catch {
+  } catch (err) {
+    log.debug('git remote -v failed while computing project identity', { projectPath, err })
     return null
   }
 }
@@ -106,13 +120,58 @@ export async function readProjectIdentities(paths: readonly string[]): Promise<M
 
 /**
  * Opt-in: write a plain UUID `.switchboard-project` file inside a folder so
- * cloud-synced non-git folders auto-link across machines. Reuses an existing
- * valid UUID if present unless `anchorId` is provided explicitly.
+ * cloud-synced non-git folders auto-link across machines.
+ *
+ * Refuses symlinks/non-regular files and refuses to overwrite an existing
+ * valid UUID with a different one. Writes via an exclusive temp file with
+ * O_EXCL|O_NOFOLLOW and atomic rename.
  */
 export async function writeProjectAnchorFile(projectPath: string, anchorId?: string): Promise<string> {
-  const existing = anchorId ? parseProjectAnchorFile(anchorId) : await readAnchorFile(projectPath)
-  const id = existing ?? randomUUID().toLowerCase()
-  await writeFile(join(projectPath, PROJECT_ANCHOR_FILE), `${id}\n`, 'utf8')
+  const filePath = join(projectPath, PROJECT_ANCHOR_FILE)
+  const requested = anchorId !== undefined ? parseProjectAnchorFile(anchorId) : null
+  if (anchorId !== undefined && requested === null) {
+    throw new Error('Invalid .switchboard-project UUID.')
+  }
+
+  let existingInfo: Awaited<ReturnType<typeof lstat>> | null = null
+  try {
+    existingInfo = await lstat(filePath)
+  } catch (err) {
+    if (!isEnoent(err)) throw err
+  }
+
+  if (existingInfo) {
+    if (existingInfo.isSymbolicLink() || !existingInfo.isFile()) {
+      throw new Error('Refusing to write .switchboard-project: existing path is a symlink or not a regular file.')
+    }
+    const existingId = await readAnchorFile(projectPath)
+    if (existingId) {
+      if (requested && requested !== existingId) {
+        throw new Error('Refusing to overwrite .switchboard-project: folder already has a different project UUID.')
+      }
+      return existingId
+    }
+  }
+
+  const id = requested ?? randomUUID().toLowerCase()
+  const tmpPath = join(projectPath, `.switchboard-project.tmp-${randomUUID()}`)
+  let handle
+  try {
+    handle = await open(tmpPath, fsConstants.O_CREAT | fsConstants.O_EXCL | fsConstants.O_WRONLY | O_NOFOLLOW, 0o644)
+    await handle.writeFile(`${id}\n`, 'utf8')
+    await handle.close()
+    handle = undefined
+    await rename(tmpPath, filePath)
+  } catch (err) {
+    if (handle) {
+      await handle.close().catch((closeErr) => log.debug('closing temp anchor file failed', { tmpPath, closeErr }))
+    }
+    await unlink(tmpPath).catch((unlinkErr) => {
+      if (!isEnoent(unlinkErr)) log.debug('removing temp anchor file failed', { tmpPath, unlinkErr })
+    })
+    throw err
+  }
+
   identityCache.delete(projectPath)
   return id
 }

@@ -25,6 +25,7 @@ import {
   type HubRemoteStartAnswer,
 } from '@shared/hub-remote'
 import { hubRemoteChildrenEnabled, readHubSettings } from '@shared/hub'
+import { labsFlagOn } from '@shared/labs'
 import { ackHubOutboxItems, pullHubOutbox } from './hub-outbox'
 import { AGENT_PROVIDERS, type AgentProvider } from '@shared/types'
 import type { BackendHost } from '../backend/host'
@@ -190,16 +191,17 @@ async function git(cwd: string, args: string[]): Promise<string | null> {
 }
 
 async function readProject(path: string): Promise<HubMachineProject> {
+  const includeIdentity = labsFlagOn('multi_device_projects', process.env, getSetting)
   const [head, remotes, identity] = await Promise.all([
     git(path, ['symbolic-ref', '--quiet', '--short', 'HEAD']),
     git(path, ['remote', '-v']),
-    readProjectIdentity(path, { useCache: true }),
+    includeIdentity ? readProjectIdentity(path, { useCache: true }) : Promise.resolve(undefined),
   ])
   return {
     path,
     branch: head?.trim() || null,
     remoteUrls: remotes ? parseGitRemoteFetchUrls(remotes) : [],
-    identity,
+    ...(identity ? { identity } : {}),
   }
 }
 

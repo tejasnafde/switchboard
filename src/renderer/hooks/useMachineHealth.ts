@@ -11,8 +11,9 @@ export function useMachineHealth(machineId: string): ConnectionHealth | null {
   const rttMs = useMachineStore((s) => s.rtt[machineId] ?? null)
   const downSince = useMachineStore((s) => s.downSince[machineId] ?? null)
   const machine = useMachineStore((s) => (remote ? s.remotes.find((m) => m.id === machineId) : undefined))
+  const anchorSupported = useMachineStore((s) => (remote ? Boolean(s.projectAnchorSupported[machineId]) : false))
   const machineName = machine?.name ?? machineId
-  const alwaysOn = resolveAlwaysOn(machine?.alwaysOnOverride, machine?.reportedAlwaysOn, true)
+  const alwaysOn = anchorSupported ? resolveAlwaysOn(machine?.alwaysOnOverride, machine?.reportedAlwaysOn, true) : true
   // Re-render once the grace period runs out, so the band appears without another status event.
   const [, setTick] = useState(0)
   useEffect(() => {
