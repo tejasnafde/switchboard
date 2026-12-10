@@ -70,6 +70,7 @@ import {
   archiveConversation,
   createConversation,
   getLimitResume,
+  getMessagesForConversation,
   setSetting,
 } from '../../src/main/db/database'
 import { ClaudeAdapter } from '../../src/main/provider/adapters/claude-adapter'
@@ -101,6 +102,13 @@ const fixture = (name: string) => cases.find((c) => c.name === name)!
 
 /** The `limit` the real adapter puts on the turn end for these frames. */
 function classify(provider: 'claude' | 'codex', frames: object[], idle = false): TurnLimit | undefined {
+  return adapterEvents(provider, frames, idle)
+    .filter((e) => e.type === 'turn.completed')
+    .at(-1)?.limit
+}
+
+/** Every event the real adapter sends for these frames. */
+function adapterEvents(provider: 'claude' | 'codex', frames: object[], idle = false): RuntimeEvent[] {
   const events: RuntimeEvent[] = []
   const onEvent = (e: RuntimeEvent) => events.push(e)
   if (provider === 'claude') {
@@ -151,7 +159,7 @@ function classify(provider: 'claude' | 'codex', frames: object[], idle = false):
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     for (const frame of [...frames, end]) (adapter as any).handleNotification('x', active, frame)
   }
-  return events.filter((e) => e.type === 'turn.completed').at(-1)?.limit
+  return events
 }
 
 const claudeRejection = (resetAt: number) => [
@@ -606,5 +614,64 @@ describe('auto-resume end to end', () => {
     expect(adapter.started).toEqual([limitResumeTurn()])
     expect(before.started).toEqual(['work'])
     expect(getLimitResume('c1')?.state).toBe('fired')
+  })
+})
+
+describe('the usage limit error and the composer band', () => {
+  const limitError = 'Claude Code rate limit reached (five-hour window). Resets in 30m.'
+  const storedErrors = () =>
+    getMessagesForConversation('c1').filter((m) => m.role === 'system' && m.content.startsWith('Error:'))
+  /** The order the Claude adapter sends a rejection in: the turn end, then its tagged error. */
+  const endOnLimitWithError = (limit: TurnLimit | undefined) => {
+    adapter.end('c1', limit)
+    adapter.onEvent({ type: 'error', threadId: 'c1', message: limitError, usageLimit: true })
+  }
+
+  it('the Claude adapter ends the turn before it reports the limit, and tags the report', () => {
+    const events = adapterEvents('claude', claudeRejection(Date.now() + 30 * MIN))
+    const types = events.map((e) => e.type)
+    expect(types.indexOf('turn.completed')).toBeGreaterThanOrEqual(0)
+    expect(types.indexOf('turn.completed')).toBeLessThan(types.indexOf('error'))
+    expect(events.find((e) => e.type === 'error')).toMatchObject({ usageLimit: true })
+  })
+
+  it('the Codex adapter does the same for a turn that failed on its usage limit', () => {
+    const frames = fixture(
+      cases.find((c) => c.provider === 'codex' && c.expected.limitClass === 'usage_limit')!.name,
+    ).events
+    const events = adapterEvents('codex', frames)
+    const types = events.map((e) => e.type)
+    expect(types.lastIndexOf('turn.completed')).toBeLessThan(types.lastIndexOf('error'))
+    expect(events.filter((e) => e.type === 'error').at(-1)).toMatchObject({ usageLimit: true })
+  })
+
+  it('shows only the band while auto-resume is armed', async () => {
+    boot()
+    await startChat()
+    await send('work')
+    endOnLimitWithError(claudeLimitAt(Date.now() + 30 * MIN))
+    expect(await limitState()).toMatchObject({ kind: 'armed' })
+    expect(host.emitted.filter((e) => e.type === 'error')).toEqual([])
+    expect(storedErrors()).toEqual([])
+  })
+
+  it('shows the error when auto-resume is off and no band shows', async () => {
+    setSetting('labs.limit_auto_resume', 'false')
+    boot()
+    await startChat()
+    await send('work')
+    endOnLimitWithError(claudeLimitAt(Date.now() + 30 * MIN))
+    expect(await limitState()).toEqual({ kind: 'none' })
+    expect(host.emitted.filter((e) => e.type === 'error')).toHaveLength(1)
+    expect(storedErrors()).toHaveLength(1)
+  })
+
+  it('shows any other error as before', async () => {
+    boot()
+    await startChat()
+    await send('work')
+    adapter.end('c1', claudeLimitAt(Date.now() + 30 * MIN))
+    adapter.onEvent({ type: 'error', threadId: 'c1', message: 'Something else broke' })
+    expect(host.emitted.filter((e) => e.type === 'error')).toHaveLength(1)
   })
 })

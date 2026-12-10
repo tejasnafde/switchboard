@@ -1,0 +1,32 @@
+[
+  {
+    "id": "inline file citation",
+    "text": "See :codex-file-citation{path=\"/x/Abundant Take Home.pdf\" purpose=\"source\"}, page 2.",
+    "markdown": "See `Abundant Take Home.pdf`, page 2."
+  },
+  {
+    "id": "browser completion line",
+    "text": "::browser-complete{title=\"Checked available Chromium connection\"}",
+    "markdown": "_Checked available Chromium connection_"
+  },
+  {
+    "id": "unknown inline directive",
+    "text": "a :mystery-thing{path=\"/q/r.txt\"} b",
+    "markdown": "a `Mystery thing: r.txt` b"
+  },
+  {
+    "id": "unknown block directive without attributes",
+    "text": "intro\n::some-step{}\noutro",
+    "markdown": "intro\n_Some step_\noutro"
+  },
+  {
+    "id": "directives inside code stay",
+    "text": "Use `:codex-file-citation{path=\"/a.pdf\"}` here\n```\n::browser-complete{title=\"x\"}\n```",
+    "markdown": "Use `:codex-file-citation{path=\"/a.pdf\"}` here\n```\n::browser-complete{title=\"x\"}\n```"
+  },
+  {
+    "id": "prose with a colon and braces",
+    "text": "time 10:30 {ok} and https://x.y/{z}",
+    "markdown": "time 10:30 {ok} and https://x.y/{z}"
+  }
+]

@@ -830,6 +830,11 @@ export interface RuntimeErrorEvent {
   threadId: string
   message: string
   turnId?: string
+  /**
+   * The usage limit the turn just ended on (sent after that `turn.completed`).
+   * The backend drops it while the chat's composer band shows the limit.
+   */
+  usageLimit?: true
 }
 
 export interface RuntimeStatusEvent {

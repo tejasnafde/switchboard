@@ -4633,6 +4633,16 @@ export class ProviderRegistry implements PeerToolHost {
   private readonly turnJustEnded = new Set<string>()
 
   private publishEvent(event: RuntimeEvent): void {
+    // The composer band already says the chat hit its usage limit and when it
+    // carries on, so the same news as a red error would say it twice.
+    if (
+      event.type === 'error' &&
+      event.usageLimit &&
+      (this.limitResumer?.view(event.threadId).kind ?? 'none') !== 'none'
+    ) {
+      log.info('usage limit error shown by the limit band', { threadId: event.threadId })
+      return
+    }
     if (event.type === 'turn.queued' || event.type === 'turn.dequeued' || event.type === 'turn.queue-held') {
       const observed = this.queuedTurns.observe(event, this.sessionAdapters.get(event.threadId)?.provider)
       if (observed.releasesOutstandingTurn) {
