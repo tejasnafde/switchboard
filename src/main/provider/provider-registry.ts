@@ -742,8 +742,6 @@ export class ProviderRegistry implements PeerToolHost {
     // Invalid mirror edits are fs-watch findings with no tool result to ride
     // on - surface them in chat as error events through this registry's bus.
     notebookManager.setPublisher((event) => this.publish(event))
-    // After the bus exists: an expired card publishes request.closed.
-    this.agentApprovals.expireOld()
     this.limitResumer = limitResume ? new LimitResumer(this.limitResumeHost()) : null
     this.limitResumer?.start()
     this.hubStarter = new HubStarter(this.hubStartHost(), (key) => getSetting(key))
@@ -772,6 +770,8 @@ export class ProviderRegistry implements PeerToolHost {
     this.hubWakes.start()
     if (!adapters) pruneAckedHubOutbox()
     if (!adapters) this.hubReaper.start()
+    // Last: an expired card publishes request.closed, which reads the bus and the hub fields.
+    this.agentApprovals.expireOld()
   }
 
   /**
