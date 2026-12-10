@@ -1,0 +1,53 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "phone-thread-duplicate-rows",
+  "summary": "A phone chat keeps one row per message. A live row and its history copy (remote_x and h-remote_x) merge into one row on every path, and the Android feed never gives two rows the same list key, which crashed the app.",
+  "surfaces": {
+    "desktop": {
+      "status": "not_applicable",
+      "reason": "The crash and the duplicate rows came from the phone-side feed merge (Android ThreadStoreReducer and ThreadSessionCoordinator, Expo mergeHistoryItems). The desktop renderer and backend are unchanged."
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/lib/thread-history.ts",
+        "apps/mobile/src/lib/__tests__/merge-history-items.test.ts"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/data/thread/ThreadStoreReducer.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/data/thread/ThreadSessionCoordinator.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadFeedLayoutPolicy.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadScreen.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/data/thread/ThreadStoreReducerTest.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/data/thread/ThreadSessionCoordinatorTest.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/ui/thread/ThreadFeedLayoutPolicyTest.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "No wire, event or history window contract changes. The phones only merge what the backend already sends."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No stored format changes. A cached feed is read as before, and the merge rules apply to it in memory."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "Ships in the next ordinary Android and Expo builds. No flag, channel or identity change."
+    }
+  },
+  "verification": {
+    "automated": [
+      "Android unit tests on the dock gate: reducer tests for a replayed echo over a live row and its history copy, and a snapshot holding one message under both ids; coordinator tests for an older window that overlaps a live message and for two quick sends with a replayed echo; a list key test for repeated row keys.",
+      "Expo: jest and tsc --noEmit, with a mergeHistoryItems test for a window that repeats a message plus its live echo."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Not reproduced on the owner's OnePlus 11R: no crash log was available, so the root cause is inferred from code. The list key change makes any remaining duplicate a visible repeat instead of a crash."
+    ]
+  }
+}

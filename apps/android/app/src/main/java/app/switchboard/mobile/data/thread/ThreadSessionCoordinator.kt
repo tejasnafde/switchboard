@@ -955,9 +955,10 @@ class ThreadSessionCoordinator(
                         }
                         val current = currentThread() ?: return@synchronized
                         val older = LoadedSessionSnapshotMapper.map(threadId, outcome.value).feed.filterNot { it.id == "history-window" }
-                        val ids = current.feed.map { it.id }.toSet()
+                        // By identity, not id: a live `remote_x` and the page's `h-remote_x` are one message.
+                        val ids = current.feed.mapTo(mutableSetOf(), ThreadStoreReducer::feedIdentity)
                         val next = current.copy(
-                            feed = older.filterNot { it.id in ids } + current.feed,
+                            feed = ThreadStoreReducer.distinctFeed(older.filterNot { ThreadStoreReducer.feedIdentity(it) in ids } + current.feed),
                             nextBeforeId = (outcome.value.raw.values["nextBeforeId"] as? JsonString)?.value,
                         )
                         store = store.copy(threads = store.threads + (key to next))

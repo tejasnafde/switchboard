@@ -177,8 +177,15 @@ function historyItemIdentity(item: FeedItem): string {
 
 /** A history response must retain rows that arrived while it was in flight. */
 export function mergeHistoryItems(history: FeedItem[], live: FeedItem[]): FeedItem[] {
-  const result = [...history]
-  const indexes = new Map(result.map((item, index) => [historyItemIdentity(item), index]))
+  // One row per identity: a repeated FlatList key shows a message twice.
+  const result: FeedItem[] = []
+  const indexes = new Map<string, number>()
+  for (const item of history) {
+    const identity = historyItemIdentity(item)
+    if (indexes.has(identity)) continue
+    indexes.set(identity, result.length)
+    result.push(item)
+  }
   for (const item of live) {
     const identity = historyItemIdentity(item)
     const index = indexes.get(identity)

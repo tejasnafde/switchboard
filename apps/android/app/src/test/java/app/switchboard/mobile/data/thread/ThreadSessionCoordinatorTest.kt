@@ -89,6 +89,50 @@ class ThreadSessionCoordinatorTest {
     }
 
     @Test
+    fun `an older window that holds a live message keeps one row and a replayed echo cannot repeat its id`() {
+        val remote = FakeThreadSessionRemote(scope)
+        val coordinator = coordinator(remote, capabilities = setOf("history_window_v1"))
+        coordinator.start()
+        remote.completeLoad(
+            success("load", loadedSession(message("new", "user", "newest", 2)).copy(
+                raw = JsonObject(linkedMapOf("nextBeforeId" to JsonString("new"))),
+            )),
+        )
+        remote.emit(scope, userMessage("thread-1", "x", "hello"))
+        coordinator.loadOlder()
+        // The page overlaps the live row: same message, history id.
+        remote.completeLoadAt(1, success("older", loadedSession(message("remote_x", "user", "hello", 1))))
+        assertEquals(listOf("h-new", "remote_x"), coordinator.currentThread()!!.feed.map { it.id })
+
+        remote.emit(scope, userMessage("thread-1", "x", "hello"))
+        val ids = coordinator.currentThread()!!.feed.map { it.id }
+        assertEquals(ids.toSet().size, ids.size)
+        assertEquals(1, ids.count { it.endsWith("remote_x") })
+    }
+
+    @Test
+    fun `two quick sends and their echoes, one replayed, leave one row each`() {
+        val remote = FakeThreadSessionRemote(scope)
+        val enqueue = FakeEnqueuePort()
+        val coordinator = coordinator(remote, enqueue = enqueue)
+        coordinator.start()
+        remote.completeLoad(success("load", loadedSession(message("remote_origin-0", "user", "earlier", 1))))
+        enqueue.results += durable("origin-1", "one")
+        coordinator.submitText("one")
+        enqueue.results += durable("origin-2", "two")
+        coordinator.submitText("two")
+        remote.emit(scope, userMessage("thread-1", "origin-1", "one"))
+        remote.emit(scope, userMessage("thread-1", "origin-2", "two"))
+        remote.emit(scope, userMessage("thread-1", "origin-0", "earlier"))
+        remote.emit(scope, userMessage("thread-1", "origin-1", "one"))
+
+        assertEquals(
+            listOf("remote_origin-0", "remote_origin-1", "remote_origin-2"),
+            coordinator.currentThread()?.feed?.map(FeedItem::id),
+        )
+    }
+
+    @Test
     fun `a live cached thread opens without history reload`() {
         val remote = FakeThreadSessionRemote(scope)
         val coordinator = coordinator(remote, cached = ThreadState(historyLoaded = true))

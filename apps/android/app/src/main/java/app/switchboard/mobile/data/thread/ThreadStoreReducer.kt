@@ -218,9 +218,10 @@ object ThreadStoreReducer {
     private fun installSnapshot(
         state: ThreadStoreState,
         scope: ThreadEventScope,
-        snapshot: ThreadSnapshot,
+        loaded: ThreadSnapshot,
     ): ThreadStoreState {
         if (state.generations[scope.connectionId] != scope.generation) return state
+        val snapshot = loaded.copy(feed = distinctFeed(loaded.feed))
         val key = ThreadKey(scope.connectionId, snapshot.threadId)
         val current = state.threads[key]
         if (current == null) {
@@ -675,8 +676,15 @@ object ThreadStoreReducer {
         val identity = feedIdentity(item)
         val index = feed.indexOfFirst { feedIdentity(it) == identity }
         if (index < 0) return feed + item
-        return feed.toMutableList().also { it[index] = item }
+        // A live row and its history copy share one identity under two ids
+        // (`remote_x`, `h-remote_x`). Replacing only the first left the other,
+        // and the replaced row took its id: two equal LazyColumn keys crash the app.
+        return feed.filterIndexed { i, row -> i <= index || feedIdentity(row) != identity }
+            .toMutableList().also { it[index] = item }
     }
+
+    /** The feed with one row per identity, the first kept: a list key must never repeat. */
+    fun distinctFeed(feed: List<FeedItem>): List<FeedItem> = feed.distinctBy(::feedIdentity)
 
     private fun historyShowsTaskNotification(feed: List<FeedItem>, event: ThreadEventPayload.TaskNotification): Boolean {
         val rows = feed.filterIsInstance<FeedItem.User>()
@@ -685,7 +693,7 @@ object ThreadStoreReducer {
         return SyntheticUserMessage.transcriptShowsTaskNotification(rows, event.taskId, event.status, event.summary, event.at)
     }
 
-    private fun feedIdentity(item: FeedItem): String =
+    fun feedIdentity(item: FeedItem): String =
         if (item is FeedItem.User && item.id.startsWith("h-remote_")) {
             item.id.removePrefix("h-")
         } else {
