@@ -1,0 +1,71 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "remote-machine-phone-pairing",
+  "summary": "Pair a phone directly with a remote machine the desktop set up over SSH. The remote server gets its own phone listener on its Tailscale address (and optionally one more chosen interface), TLS only with the install's pinned certificate, device sessions only with PHONE_SCOPES, off by default and turned on per machine from the desktop. The desktop asks that machine over the tunnel for a one-time code and shows the same QR payload phones already parse, plus the machine's name, and can revoke that machine's phones.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/settings/RemotePhones.tsx",
+        "src/renderer/components/settings/remote-phones-model.ts",
+        "src/renderer/components/SettingsPage.tsx",
+        "src/preload/index.ts",
+        "tests/unit/remote-phones-model.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/lib/pairing.ts",
+        "apps/mobile/src/screens/PairScreen.tsx",
+        "apps/mobile/src/lib/__tests__/pairing.test.ts"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/connection/ConnectionDecisions.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/pairing/PairingFormPolicy.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/domain/connection/ConnectionDecisionsTest.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/ui/pairing/PairingFormPolicyTest.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/remote-phone.ts",
+        "src/shared/ipc-channels.ts",
+        "src/main/backend/remote-phone-endpoint.ts",
+        "src/main/backend/tls.ts",
+        "src/server/index.ts",
+        "tests/unit/remote-phone-endpoint.test.ts",
+        "tests/unit/remote-phone.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No schema change or migration. The only new state is one JSON settings row on the remote machine (mobilePairing.remote, admin-only family), read with an off default when it is missing or unreadable; device sessions use the existing deviceSessions store on that machine. The desktop's own stored data is untouched."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "src/server/index.ts",
+        "src/renderer/components/settings/remote-phones-model.ts"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/remote-phone-endpoint.test.ts runs a real loopback backend listener (the desktop's tunnel, desktop token) beside the phone listener: the listener is off until configured and the choice is saved in that machine's settings row; the desktop mints a code over the tunnel and gets the exact QR payload; a phone redeems it over wss:// with the pinned certificate and is granted ['chat'] only, so terminal and mobile-pairing channels are refused; the code is one-time; plain ws:// and a ?token= dial are refused; no certificate means no listener; the desktop lists the phone and a revoke closes its socket with 4001.",
+      "tests/unit/remote-phone.test.ts pins the config row (off by default, a bad port or interface name refused), the Tailscale range, which interfaces are offered and bound (never loopback, link-local or a wildcard), the QR payload, and that the Expo parser reads the payload and the name; apps/mobile/src/lib/__tests__/pairing.test.ts pins the name on the Expo side.",
+      "Android: ConnectionDecisionsTest and PairingFormPolicyTest pin the name parameter, its cleaning, and the label default."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "No real phone has scanned a remote machine's QR yet: iOS (Expo, pinned wss through the native module) and Android release builds over Tailscale still need a hardware pass.",
+      "No packaged desktop has driven a real SSH machine with this change: the high-risk rule requires a packaged build from existing user data against a real remote before merge.",
+      "Tailscale IPv6 addresses are not bound; only the IPv4 100.64.0.0/10 address is."
+    ]
+  }
+}

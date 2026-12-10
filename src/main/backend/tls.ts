@@ -126,11 +126,14 @@ function upgradeRequired(_req: IncomingMessage, res: ServerResponse): void {
  * A WebSocketServer listening on `port` that accepts both ws:// and wss://.
  * The first byte decides: a TLS ClientHello starts with a handshake record,
  * an HTTP upgrade with a letter. `close()` also stops the shared listener.
+ *
+ * `tlsOnly` drops a connection that does not open with TLS, for a listener
+ * off loopback that must never serve ws://.
  */
 export class DualWebSocketServer extends WebSocketServer {
   private readonly front: NetServer
 
-  constructor(port: number, host: string, identity: TlsIdentity) {
+  constructor(port: number, host: string, identity: TlsIdentity, opts: { tlsOnly?: boolean } = {}) {
     const plain = createHttpServer(upgradeRequired)
     const secure = createHttpsServer({ key: identity.key, cert: identity.cert }, upgradeRequired)
     const { port: _port, host: _host, ...options } = wsServerOptions(port, host)
@@ -139,7 +142,7 @@ export class DualWebSocketServer extends WebSocketServer {
     // listeners funnel there.
     secure.on('upgrade', (req, socket, head) => plain.emit('upgrade', req, socket, head))
     secure.on('tlsClientError', (err) => log.debug('TLS handshake failed', err.message))
-    const front = createNetServer((socket) => route(socket, plain, secure))
+    const front = createNetServer((socket) => route(socket, opts.tlsOnly ? null : plain, secure))
     front.on('listening', () => plain.emit('listening'))
     front.on('error', (err) => plain.emit('error', err))
     front.listen(port, host)
@@ -157,7 +160,7 @@ export class DualWebSocketServer extends WebSocketServer {
   }
 }
 
-function route(socket: Socket, plain: NetServer, secure: NetServer): void {
+function route(socket: Socket, plain: NetServer | null, secure: NetServer): void {
   const onError = (err: Error): void => log.debug('phone socket failed before routing', err.message)
   socket.on('error', onError)
   socket.setTimeout(SNIFF_TIMEOUT_MS, () => socket.destroy())
@@ -168,9 +171,15 @@ function route(socket: Socket, plain: NetServer, secure: NetServer): void {
       socket.once('readable', sniff)
       return
     }
+    const target = first[0] === TLS_HANDSHAKE_RECORD ? secure : plain
+    if (!target) {
+      log.debug('dropped a connection that did not open with TLS')
+      socket.destroy()
+      return
+    }
     socket.unshift(first)
     socket.setTimeout(0)
     socket.off('error', onError)
-    ;(first[0] === TLS_HANDSHAKE_RECORD ? secure : plain).emit('connection', socket)
+    target.emit('connection', socket)
   })
 }

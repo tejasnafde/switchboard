@@ -41,6 +41,20 @@ class ConnectionDecisionsTest {
     }
 
     @Test
+    fun `a remote machine's QR names the machine and keeps the pinned endpoint`() {
+        val pin = "ab".repeat(32)
+        assertEquals(
+            PairingTarget("wss://100.101.102.103:8768?fp=$pin", null, "c0de", "build box & co"),
+            PairingUrl.parse("ws://100.101.102.103:8768?pair=c0de&name=build%20box%20%26%20co&fp=$pin"),
+        )
+        assertEquals(
+            "dev box",
+            PairingUrl.parse("ws://host:8768?pair=c0de&name=%20dev%0Abox%E2%80%AE%20&fp=$pin")?.name,
+        )
+        assertNull(PairingUrl.parse("ws://host:8768?pair=c0de&name=%20&fp=$pin")?.name)
+    }
+
+    @Test
     fun `a malformed pin is refused rather than dropped`() {
         assertNull(PairingUrl.parse("ws://host:8765?pair=c0de&fp=deadbeef"))
     }

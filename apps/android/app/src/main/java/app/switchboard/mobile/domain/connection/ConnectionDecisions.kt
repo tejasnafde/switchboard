@@ -8,6 +8,8 @@ data class PairingTarget(
     val endpoint: String,
     val token: String?,
     val pairingCode: String?,
+    /** The machine's name from the QR (a remote machine's carries it), the default label. */
+    val name: String? = null,
 )
 
 object PairingUrl {
@@ -46,9 +48,25 @@ object PairingUrl {
             }.let {
                 if (it.endsWith('/')) it.dropLast(1) else it
             }
-            PairingTarget(endpoint, token, pairing)
+            val name = parameters.firstOrNull { it.first == NAME_PARAMETER }?.second?.let(::cleanName)
+            PairingTarget(endpoint, token, pairing, name?.ifEmpty { null })
         }.getOrNull()
     }
+
+    private const val NAME_PARAMETER = "name"
+    private const val NAME_MAX = 64
+
+    /** One printable line, bounded, like `cleanPairName` in src/shared/remote-phone.ts. */
+    private fun cleanName(value: String): String =
+        buildString {
+            value.codePoints().forEach { cp ->
+                val type = Character.getType(cp)
+                if (type == Character.CONTROL.toInt() || type == Character.FORMAT.toInt()) append(' ') else appendCodePoint(cp)
+            }
+        }
+            .replace(Regex("(?U)\\s+"), " ")
+            .trim()
+            .take(NAME_MAX)
 
     private fun queryParameters(query: String?): List<Pair<String, String>> =
         query.orEmpty()

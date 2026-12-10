@@ -15,6 +15,7 @@ import type {
   SnoozeResult,
 } from '@shared/chat-snooze'
 import { RoutingTable } from './routing-table'
+import type { RemotePhoneConfig, RemotePhonePairing, RemotePhoneStatus } from '@shared/remote-phone'
 import {
   TerminalChannels,
   AppChannels,
@@ -562,6 +563,19 @@ const api = {
     getStatuses: (): Promise<Record<string, { status: string; url: string | null; idePort?: number | null }>> =>
       transport.invoke(MachineChannels.GET_STATUSES),
     hubRemoteEnabled: (): Promise<boolean> => transport.invoke(MachineChannels.HUB_REMOTE_ENABLED),
+    /** Phones on a remote machine: its own listener, codes and devices, asked of that machine's backend. */
+    phones: {
+      status: (machineId: string): Promise<RemotePhoneStatus> =>
+        router.invokeOn(machineId, AppChannels.REMOTE_PHONE_STATUS),
+      configure: (machineId: string, config: RemotePhoneConfig): Promise<RemotePhoneStatus> =>
+        router.invokeOn(machineId, AppChannels.REMOTE_PHONE_CONFIGURE, config),
+      pair: (machineId: string, label: string, address?: string): Promise<RemotePhonePairing> =>
+        router.invokeOn(machineId, AppChannels.REMOTE_PHONE_PAIR, label, address),
+      devices: (machineId: string): Promise<DeviceSessionView[]> =>
+        router.invokeOn(machineId, AppChannels.MOBILE_DEVICES),
+      revoke: (machineId: string, id: string): Promise<boolean> =>
+        router.invokeOn(machineId, AppChannels.MOBILE_DEVICE_REVOKE, id),
+    },
     onStatus: (
       callback: (
         machineId: string,
