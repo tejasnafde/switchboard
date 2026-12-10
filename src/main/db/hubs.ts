@@ -635,6 +635,23 @@ const toWake = (r: WakeDbRow): HubWakeRow => ({
 })
 
 /**
+ * Deletes the child's undelivered wakes of `kind`, except the ids in `keep`
+ * (wakes a turn already carries). Returns the parents that had one.
+ */
+export function deletePendingHubWakes(childId: string, kind: HubWakeKind, keep: ReadonlySet<string>): string[] {
+  const db = getDb()
+  return db.transaction(() => {
+    const rows = db
+      .prepare('SELECT id, parent_id FROM hub_wakes WHERE child_id = ? AND kind = ? AND delivered_revision IS NULL')
+      .all(resolveRootThreadId(childId), kind) as Array<{ id: string; parent_id: string }>
+    const del = db.prepare('DELETE FROM hub_wakes WHERE id = ? AND delivered_revision IS NULL')
+    const parents = new Set<string>()
+    for (const r of rows) if (!keep.has(r.id) && del.run(r.id).changes > 0) parents.add(r.parent_id)
+    return [...parents]
+  })()
+}
+
+/**
  * A child started a turn again, so the updates it sent before are old news:
  * they stay stored and are still delivered, but `lastHubWakes` stops showing
  * them. Returns how many stopped showing.

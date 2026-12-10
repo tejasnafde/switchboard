@@ -420,14 +420,56 @@ describe('move_child', () => {
       state: 'working',
       lastWake: null,
     })
-    // The update itself is kept for the parent.
-    expect(wakes().map((w) => w.kind)).toEqual(['limited'])
+    // The parent has not read the Limited update yet: it names a limit the
+    // child no longer waits on, so it is dropped, not sent after the move.
+    expect(wakes()).toEqual([])
 
     // It is no longer limited, so it is free to move again at its next boundary.
     event({ type: 'turn.completed', threadId: 'child1' })
     event({ type: 'status', threadId: 'child1', status: 'idle' })
     expect(getLimitResume('child1')?.state).toBe('disarmed')
     expect(text(await move('child1', 'claude-a'))).toMatch(/^Moved Child 1 from Claude B to Claude A\./)
+  })
+
+  // 2026-12-10: a parent mid-turn moved two limited children. Their Limited
+  // updates waited for the parent to idle and went out after the move, naming
+  // the old account's reset.
+  it('sends no Limited update a move made stale, also one stored after the move', async () => {
+    limit('child1', 120 * MIN)
+    limit('child2', 120 * MIN)
+    await vi.waitFor(() => expect(wakes()).toHaveLength(2))
+    expect(text(await move('child1', 'claude-b'))).toMatch(/^Moved Child 1/)
+    expect(wakes().map((w) => w.childId)).toEqual(['child2'])
+    expect(text(await move('child2', 'claude-b'))).toMatch(/^Moved Child 2/)
+    expect(wakes()).toEqual([])
+    for (const id of ['child1', 'child2'])
+      expect(registry.hubView('parent1').children.find((c) => c.chat.id === id)).toMatchObject({
+        state: 'working',
+        limit: 'none',
+      })
+  })
+
+  it('names the new account reset when the moved child hits a limit there', async () => {
+    limit('child1', 120 * MIN)
+    await vi.waitFor(() => expect(wakes()).toHaveLength(1))
+    expect(text(await move('child1', 'claude-b'))).toMatch(/^Moved Child 1/)
+    // The resume turn runs on Claude B, which then hits its own limit.
+    event({ type: 'content', threadId: 'child1', messageId: 'm1', text: 'working', streamKind: 'assistant' })
+    const newReset = Date.now() + 200 * MIN
+    event({
+      type: 'turn.completed',
+      threadId: 'child1',
+      limit: { limitClass: 'usage_limit', resetAt: newReset },
+    })
+    event({ type: 'status', threadId: 'child1', status: 'idle' })
+    await vi.waitFor(() => expect(wakes()).toHaveLength(1))
+    const at = new Date(newReset).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', hour12: false })
+    expect(wakes()[0]).toMatchObject({ childId: 'child1', kind: 'limited', summary: `Usage limit. Resumes ${at}.` })
+    expect(getLimitResume('child1')).toMatchObject({
+      state: 'armed',
+      resetAt: newReset,
+      providerInstanceId: 'claude-b',
+    })
   })
 
   it('refuses another agent, a limited target, an unknown child and plan mode', async () => {

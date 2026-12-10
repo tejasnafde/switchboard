@@ -569,6 +569,8 @@ export class ProviderRegistry implements PeerToolHost {
   private readonly autoMoveChecks = new Map<string, number>()
   /** Children `move_child` is moving, with the slot they take on the target account. */
   private readonly movingChildren = new Map<string, HubRunningChild>()
+  /** Account switches per child id, so a Limited update stored across one is not kept. */
+  private readonly childAccountSwitches = new Map<string, number>()
   /** The SWITCH_INSTANCE handler, for `move_child`. Set with the handlers. */
   private instanceSwitcher:
     | ((
@@ -1419,12 +1421,15 @@ export class ProviderRegistry implements PeerToolHost {
   /** A wake Switchboard writes for a child (stopped, failed, blocked), with a pointer by time and transcript. */
   private childWake(parentId: string, childId: string, kind: HubWakeKind, summary: string): void {
     const at = Date.now()
+    const accountSwitches = this.childAccountSwitches.get(childId) ?? 0
     void transcriptPathOf(childId)
       .catch((err) => {
         log.warn(`could not find the transcript file of child ${childId}`, err)
         return null
       })
       .then((transcriptPath) => {
+        // The child moved while the transcript was looked up: the limit is the old account's.
+        if (kind === 'limited' && (this.childAccountSwitches.get(childId) ?? 0) !== accountSwitches) return
         this.hubWakes.record({
           parentId,
           childId,
@@ -1436,6 +1441,19 @@ export class ProviderRegistry implements PeerToolHost {
         this.publishHubChange(parentId)
       })
       .catch((err) => log.error(`could not store the ${kind} wake of child ${childId}`, err))
+  }
+
+  /**
+   * A chat switched account (`move_child`, or a profile switch). For a child,
+   * a Limited update its parent has not read yet names the old account's
+   * reset, so it is dropped instead of sent after the move.
+   */
+  private childAccountChanged(threadId: string): void {
+    if (!this.hubChildrenOn()) return
+    const childId = resolveRootThreadId(threadId)
+    if (!getHubChild(childId)) return
+    this.childAccountSwitches.set(childId, (this.childAccountSwitches.get(childId) ?? 0) + 1)
+    this.hubWakes.dropLimited(childId)
   }
 
   /**
@@ -6265,6 +6283,7 @@ export class ProviderRegistry implements PeerToolHost {
           // The old account's usage limit is not this one's: the chat's
           // Limited row goes, rather than naming an account it left.
           this.limitResumer?.accountChanged(threadId)
+          this.childAccountChanged(threadId)
 
           this.publish({
             type: 'session.provider',

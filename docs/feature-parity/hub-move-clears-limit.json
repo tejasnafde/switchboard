@@ -1,0 +1,52 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "hub-move-clears-limit",
+  "summary": "A hub child that changes account (move_child, or a profile switch) no longer leaves a stale Limited update for its parent. The Limited wake is stored when the limit hits and delivered when the parent idles, so a parent that moved the child mid-turn read the old account's reset after the move. The switch commit now drops the child's undelivered limited wakes (HubWakeScheduler.dropLimited, keeping wakes a turn already carries), and a limited wake whose transcript lookup spans the switch is not stored. A limit on the new account arms with that account's reset and its wake names it. Backend only: phones read the same hub view and wake rows.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/provider-registry.ts",
+        "src/main/hub/hub-wakes.ts",
+        "src/main/db/hubs.ts",
+        "tests/unit/hub-limits-registry.test.ts",
+        "tests/unit/hub-wakes.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The phone draws the parent's hub update rows and child states the backend stores; it holds no wake logic of its own."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "The Android app draws the parent's hub update rows and child states the backend stores; it holds no wake logic of its own."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/hub/hub-wakes.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No schema change: undelivered hub_wakes rows of kind limited are deleted, which the table already allows."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "CHANGELOG.md"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/hub-limits-registry.test.ts: moving two limited children leaves no pending Limited wake and both read working; a limit on the new account stores one wake naming the new reset and arms with the new account.",
+      "tests/unit/hub-wakes.test.ts: deletePendingHubWakes drops only undelivered wakes of the kind and child asked, and keeps carried ones."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "A real move between two signed-in accounts was not run in the app. A child on another machine moves through that machine's backend, which runs the same switch code, but its outbox path was not tested."
+    ]
+  }
+}

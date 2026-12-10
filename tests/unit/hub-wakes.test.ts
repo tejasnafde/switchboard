@@ -1,9 +1,11 @@
 import { createMigratedDb } from './helpers/test-db'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  deletePendingHubWakes,
   getDb,
   getHubParent,
   insertHubChild,
+  insertHubWake,
   listPendingHubWakes,
   markHubWakesDelivered,
   setHubParentHeld,
@@ -321,5 +323,21 @@ describe('HubWakeScheduler', () => {
     h.s.onIdleChance(PARENT)
     await vi.advanceTimersByTimeAsync(HUB_WAKE_QUIET_MS)
     expect(h.sent).toHaveLength(1)
+  })
+})
+
+describe('deletePendingHubWakes', () => {
+  it("drops a child's undelivered wakes of one kind, keeping delivered and carried ones", () => {
+    const wake = (id: string, childId: string, kind: 'limited' | 'report') =>
+      insertHubWake({ id, parentId: PARENT, childId, kind, summary: id, pointer: null })
+    wake('w1', 'agent_a', 'limited')
+    wake('w2', 'agent_a', 'limited')
+    wake('w3', 'agent_a', 'limited')
+    wake('w4', 'agent_a', 'report')
+    wake('w5', 'agent_b', 'limited')
+    markHubWakesDelivered(['w1'], 1)
+    expect(deletePendingHubWakes('agent_a', 'limited', new Set(['w2']))).toEqual([PARENT])
+    expect(listPendingHubWakes(PARENT).map((w) => w.id)).toEqual(['w2', 'w4', 'w5'])
+    expect(deletePendingHubWakes('agent_a', 'limited', new Set(['w2']))).toEqual([])
   })
 })

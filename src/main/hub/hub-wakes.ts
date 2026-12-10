@@ -36,6 +36,7 @@ import {
   type HubWakeKind,
 } from '@shared/hub'
 import {
+  deletePendingHubWakes,
   getDb,
   getHubChild,
   getHubParent,
@@ -206,6 +207,28 @@ export class HubWakeScheduler {
       return
     }
     this.poke(w.parentId)
+  }
+
+  /**
+   * The child runs on another account now: its undelivered Limited updates
+   * name a limit it no longer waits on, so they are dropped rather than sent.
+   * Wakes a turn already carries stay; that turn says what it says.
+   */
+  dropLimited(childId: string): void {
+    const carried = new Set(this.claimed)
+    for (const f of this.inFlight.values()) for (const id of f.ids) carried.add(id)
+    let parents: string[]
+    try {
+      parents = deletePendingHubWakes(childId, 'limited', carried)
+    } catch (err) {
+      log.warn(`could not drop the Limited updates of ${childId}`, err)
+      return
+    }
+    if (parents.length > 0) log.info('stale limited wakes dropped', { childId, parents: parents.length })
+    for (const parentId of parents) {
+      this.host.changed(parentId)
+      this.consider(parentId)
+    }
   }
 
   /** The owner typed in this child's own chat: its next wake says so. */
