@@ -27,7 +27,8 @@ Keep these Switchboard strengths intact:
 | Banners & status | `ChatPanel.tsx`, `ChatInput.tsx`, `ChatStatusBand.tsx`, `ComposerStatusBand.tsx`, `ForkLineageBanner.tsx`, `PeerLinkBanner.tsx`, `CompactionOfferBanner.tsx`, `RemoteAuthBanner.tsx`, `SwitchHint.tsx`, `ChildBanner.tsx` | Up to 4 strips stack under the header and 7 more stack above/inside the composer (`RemoteAuthBanner`, `SwitchHint`, `QueuedSwitchHint`, `ChildBanner`, `ComposerStatusBand`, `bannerError`, `pasteNotice`, `pickUnavailable`, `spendBlock`, `QueuedFollowUps`). Paddings (`px-6`, `px-[16px]`, `px-[12px]`), radii, and dismiss controls do not match. |
 | Queued follow-ups | `QueuedFollowUps.tsx`, `QueuedTurnBar.tsx`, `MessageBubble.tsx` | A queued message renders twice at once: as a dashed user bubble with `QueuedTurnBar` inside `MessageList` AND as a chip inside `QueuedFollowUps` above the editor. |
 | Composer, pickers & footer | `ChatInput.tsx`, `ComposerFooter.tsx`, `UnifiedProviderPicker.tsx`, `EffortPicker.tsx`, `BranchPicker.tsx`, `DraftWorkspaceChips.tsx`, `AtMentionMenu.tsx`, `SlashCommandMenu.tsx`, `ContextWindowMeter.tsx` | `ComposerFooter` packs lead, provider/model, effort, `driftSuggestion` chip (with contrast-violating white text on `--accent`), branch picker, runtime mode, overflow, working indicator, cost, and a 7 px micro-text `ContextWindowMeter` into one row. Context usage also appears in `ChatDetailsPopover`. Pending switches also add `SwitchHint` / `QueuedSwitchHint` rows above the composer while folded `switch-row` pills render centered in the transcript (`shared/switch-rows.ts`). |
-| Approvals, plans, questions & system rows | `ApprovalCard.tsx`, `PlanCard.tsx`, `QuestionCard.tsx`, `HostWriteApprovalCard.tsx`, `SecretRequestCard.tsx`, `MessageBubble.tsx` | Turn-blocking approvals and questions live inside the scroll list and disappear off-screen when scrolled. `ApprovalCard`, `PlanCard`, and `QuestionCard` use inline styles and raw `<button>` tags (`PlanCard` uses white text on `--accent`, failing 4.5:1 contrast, and never transitions to a resolved state after clicking Implement/Iterate). System rows use 4 incompatible treatments (centered pills, amber boxes, red boxes, left-aligned compact rows). |
+| Approvals, plans & questions | `ApprovalCard.tsx`, `PlanCard.tsx`, `QuestionCard.tsx`, `HostWriteApprovalCard.tsx`, `SecretRequestCard.tsx` | Turn-blocking approvals and questions live inside the scroll list and disappear off-screen when scrolled. `ApprovalCard`, `PlanCard`, and `QuestionCard` use inline styles and raw `<button>` tags (`PlanCard` uses white text on `--accent`, failing 4.5:1 contrast, and never transitions to a resolved state after clicking Implement/Iterate). |
+| Tool-result & system cards | `ApprovalResultRow.tsx`, `HubUpdateRow.tsx`, `SyntheticUserRow.tsx`, `MergeBackRow.tsx`, `PeerUndeliveredRow.tsx`, `hub-start.ts`, `provider-registry.ts`, `agent-approval-cards.ts` | `ApprovalResultRow.text` stores `"What happened, as the agent is told it"` (`agent-approval-cards.ts:259`) and renders it verbatim in a bordered `System` card. After a hub tool call, `hub-start.ts:1785` (`writeStartedRow`) appends a `"Start child chats · Done"` bordered card right after `"Used 1 tool"` that repeats the raw tool output, leaking opaque IDs (`agent_1796975262884_00f96f5f`) and agent-only instructions (`"Ask the user before you merge into a branch checked out there."`). Approved cards also leave BOTH the resolved card AND a second `ApprovalResultRow` card. `HubUpdateRow` and `SyntheticUserRow` break turns with `System`/inline `<details>` noise. |
 
 ---
 
@@ -170,12 +171,43 @@ Keep these Switchboard strengths intact:
 
 ---
 
+### 8. Tool-result cards, hub rows, and agent-vs-user copy
+
+**Reference (`apps/web/src/components/chat/TimelineWorkEntryRow.tsx`, `V2LifecycleRow.tsx`, `TimelineSystemDivider.tsx`)**:
+- Tool results stay inside their tool row; delegated child notifications render as a compact 1-line link (`SubagentNotificationLink`) inside the work log instead of a bordered system card.
+- Agent-facing tool return text and instructions never leak into user-facing system cards.
+
+**Proposed for Switchboard**:
+- **Split `agentText` from `userSummary` at the producer** (`shared/agent-approval-cards.ts`, `src/main/hub/hub-start.ts`, `src/main/provider/provider-registry.ts`):
+  - Keep raw MCP return strings (internal `agent_*` IDs, worktree paths, `"Ask the user before you merge..."`, `"Use read_child..."`) strictly on the agent delivery channel (`deliverApprovalResult` / MCP tool result).
+  - Add structured user-facing fields (`userSummary`, optional `links: Array<{ label, kind, targetId }>`) to `ApprovalResultRow`, matching what `reportSecretCard` (`provider-registry.ts:3867`) already does by sending the file path to the agent while showing only `"Saved <name>."` to the user.
+  - Strip all internal `agent_*` IDs, raw worktree paths, and agent-directed imperative hints from UI copy; render human titles as clickable links instead.
+- **Triage every tool-result and system row**:
+  - **Delete (disappear completely)**:
+    - Auto-started `hub-start` system cards (`hub-start.ts:1785` `writeStartedRow` when no approval card was shown): the `start_children` tool call already lives in the turn's work group. Render a clean 1-line summary on that `WorkLogRow` (`"Started 1 child chat: collapsible projects section"` with an `Open` link) and emit no `system` message.
+    - Duplicate `ApprovalResultRow` cards when the preceding approval card (`ApprovalCard` / `HostWriteApprovalCard`) succeeded in place: collapse the resolved approval card itself into one quiet line (like `SecretResultLine`) instead of printing a second bordered card below it.
+  - **Quiet 1-line row inside the tool group (`WorkLogRow`, never starting a `System` turn)**:
+    - `start_children`, `settle_children`, and `send_agent_message` tool rows (human title + clickable target link, no internal IDs).
+    - Mid-turn background task completions (`SyntheticUserRow` `task-notification` / `command-output`), folded into the active work group instead of splitting the assistant turn as a `user` row.
+    - Resolved secret / quiet approval outcomes (`SecretResultLine` shape: `"Saved STRIPE_KEY"`, `"Settled 1 child chat"`).
+  - **Compact collapsible `TimelineDividerRow` (between turns, no `System` label, no bordered box)**:
+    - Async `HubUpdateRow` child reports: 1-line row (`"Child done: collapsible projects section"` + truncated 1-line summary + `Open` button; click expands full summary).
+    - Async approval outcomes answered later (e.g. from phone): 1-line divider (`"Posted reply on #123"`, `"Declined · Start child chats"`). Drop verbose `DELIVERY_LABEL` prose (`"Sent to the agent after its current turn"`) unless delivery is `hold` or `failed`.
+    - Delivered `MergeBackRow`: fold from a dashed bordered card into a quiet collapsible divider (keep pending `MergeBackRow` as an actionable card).
+  - **Compact `TimelineAlertRow` (left-accented, actionable only)**:
+    - Failed approval/hub outcomes (`outcome === 'failed'`), `PeerUndeliveredRow`, `Error:`, `denial`, and TCC relaunch.
+
+*Before -> After*: Today a hub `start_children` call renders `"Used 1 tool"` followed by a `"System"` turn header and a bordered `"Start child chats · Done"` card repeating `agent_1796975262884_00f96f5f` and `"Ask the user before you merge into a branch checked out there."`. After: the tool row itself shows `"Started 1 child chat: collapsible projects section"` with a clickable link, no duplicate system card appears, and agent-facing hints never reach the UI.
+
+---
+
 ## Priority order and sizing
 
 | Pri | Change | Size | Dependencies | Cross-surface note |
 |---|---|---|---|---|
 | **P0** | **Fix reasoning & thinking pipeline** (handle `streamKind: 'reasoning'` in reducer/registry/parser; distinct thinking row + collapsible `"Thought for Xs"`) | M | None | Desktop + backend event/history persistence; phones ignore unknown reasoning fields safely until parity follow-up (`docs/feature-parity/`). |
 | **P0** | **Delete dead-end `OmittedFileDiffCard` noise** (stop rendering `"Changed N file"` when `diffOmitted` or unactionable) | S | None | Desktop + shared `turn-presentation`; check Android/iOS diff row gating. |
+| **P0** | **Eliminate duplicate tool-result cards & leak of agent copy** (split `agentText` vs `userSummary`, drop auto-start `writeStartedRow` system card, collapse resolved approval/hub/background rows into quiet 1-line rows) | M | None | Backend + shared markers (`agent-approval-cards.ts`, `hub-start.ts`, `provider-registry.ts`); phones benefit automatically from clean `userSummary` (`docs/feature-parity/`). |
 | **P0** | **Clean message timeline & contrast fixes** (bubble-less assistant prose, readable max-width, fix `PlanCard`/`drift` button contrast, add `PlanCard` resolved state) | M | None | Desktop-only UI polish (no wire/DB change). |
 | **P1** | **Unify `WorkLogRow` & live tool groups** (live active step while running, semantic collapsed summaries, real tool status/duration, error badges, remove duplicate `TodoWrite` view) | M | P0 reasoning | Desktop UI + `ToolCall` status/duration fields in shared types/reducer. |
 | **P1** | **Unify `ComposerBannerStack` & deduplicate queued messages** (merge 11 banners into 1 attached stack + 1 lineage strip; drop duplicate `QueuedTurnBar` bubbles; move drift chip out of footer; clean header status) | M | None | Desktop-only layout consolidation. |
