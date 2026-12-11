@@ -20,7 +20,7 @@ interface TaggedPendingApproval extends PendingBrowserApproval {
 export function BrowserApprovalHost() {
   const [byMachine, setByMachine] = useState<Record<string, PendingBrowserApproval[]>>({})
   const [busyKey, setBusyKey] = useState<string | null>(null)
-  const machines = useMachineStore((s) => s.machines)
+  const machines = useMachineStore((s) => s.remotes)
 
   useEffect(() => {
     if (!window.api?.webAccess) return
