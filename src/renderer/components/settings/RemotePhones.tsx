@@ -29,7 +29,7 @@ const REFRESH_MS = 10_000
 export function RemotePhones() {
   const remotes = useMachineStore((s) => s.remotes)
   const connections = useMachineStore((s) => s.connections)
-  const connected = remotes.filter((m) => connections[m.id] === 'connected')
+  const connected = remotes.filter((m) => m.transportKind !== 'peer' && connections[m.id] === 'connected')
   return (
     <div className="flex flex-col gap-3">
       {connected.map((machine) => (

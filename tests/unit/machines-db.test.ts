@@ -103,6 +103,9 @@ function prepare(sql: string) {
   if (sql.startsWith('DELETE FROM machines')) {
     return { run: (id: string) => store.delete(id) }
   }
+  if (sql.includes('machine_routes')) {
+    return { all: () => [], get: () => undefined, run: () => undefined }
+  }
   if (sql.includes('FROM project_links')) {
     return { all: () => [], get: () => undefined, run: () => undefined }
   }

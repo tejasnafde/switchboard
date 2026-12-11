@@ -8,7 +8,9 @@
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import {
   deviceSessionScopes,
+  laptopPairingScopes,
   isPairingCodeUsable,
+  PAIR_BACK_WINDOW_MS,
   isRevoked,
   toView,
   DEVICE_NAME_MAX,
@@ -20,6 +22,7 @@ import {
   type PairingCode,
 } from '@shared/device-auth'
 import { parseDeviceIdentity, type DeviceIdentity } from '@shared/device-identity'
+import { generateShortCode, isPairingShortCode, normalizeShortCode } from '@shared/machine-routes'
 import { getSetting, setSetting } from '../db/database'
 import { createMainLogger } from '../logger'
 import { unregisterSessionDevices } from '../push/registry'
@@ -98,14 +101,39 @@ function withContext(session: DeviceSession, context: DeviceConnectContext): Dev
   }
 }
 
-/** Mint a pairing code for the QR. Replaces any previous unused one. */
-export function createPairingCode(nowMs: number = Date.now()): PairingCode {
+export interface LaptopPairingOptions {
+  kind: 'laptop'
+  scopes: readonly DeviceScope[]
+  mutual?: boolean
+}
+
+/**
+ * Mint a pairing code for the QR. Replaces any previous unused one. A laptop
+ * code also carries the scopes its card ticked (never `admin` or `hub`) and a
+ * six-character code to type.
+ */
+export function createPairingCode(nowMs: number = Date.now(), laptop?: LaptopPairingOptions): PairingCode {
   const code: PairingCode = {
     code: randomBytes(9).toString('base64url'),
     expiresAt: nowMs + PAIRING_CODE_TTL_MS,
+    ...(laptop
+      ? {
+          kind: 'laptop' as const,
+          scopes: laptopPairingScopes(laptop.scopes),
+          shortCode: generateShortCode(),
+          mutual: laptop.mutual === true,
+        }
+      : {}),
   }
   setSetting(PAIRING_KEY, JSON.stringify(code))
   return code
+}
+
+/** The long code always matches; a laptop code also takes its typed short code. */
+function pairingCodeMatches(stored: PairingCode, presented: string): boolean {
+  if (hashMatches(hashToken(stored.code), hashToken(presented))) return true
+  if (stored.kind !== 'laptop' || !stored.shortCode || !isPairingShortCode(presented)) return false
+  return hashMatches(hashToken(stored.shortCode), hashToken(normalizeShortCode(presented)))
 }
 
 export function readPairingCode(): PairingCode | null {
@@ -146,11 +174,18 @@ export function redeemPairingCode(
   if (!isPairingCodeUsable(stored, nowMs) || !stored) {
     return { ok: false, error: 'pairing code expired or already used' }
   }
-  if (!hashMatches(hashToken(stored.code), hashToken(presented))) {
+  if (!pairingCodeMatches(stored, presented)) {
+    // Counted for a laptop code, so its typed six-character code cannot be
+    // guessed in a loop. A phone code is 72 random bits and is not counted, so
+    // junk auths cannot burn a QR before the phone scans it.
+    if (stored.kind === 'laptop') {
+      setSetting(PAIRING_KEY, JSON.stringify({ ...stored, failedAttempts: (stored.failedAttempts ?? 0) + 1 }))
+    }
     return { ok: false, error: 'pairing code not recognised' }
   }
   setSetting(PAIRING_KEY, JSON.stringify({ ...stored, usedAt: nowMs }))
-  scopes = deviceSessionScopes(scopes)
+  // A laptop code grants what its card ticked, whatever the endpoint's default.
+  scopes = stored.kind === 'laptop' ? laptopPairingScopes(stored.scopes ?? []) : deviceSessionScopes(scopes)
 
   const token = randomBytes(24).toString('base64url')
   const session = withContext(
@@ -161,6 +196,10 @@ export function redeemPairingCode(
       scopes,
       createdAt: nowMs,
       lastSeenAt: nowMs,
+      ...(stored.kind === 'laptop' && stored.mutual ? { pairBackUntil: nowMs + PAIR_BACK_WINDOW_MS } : {}),
+      // Fixed at pairing: the identity a session reports changes on every auth,
+      // so laptop-to-laptop calls trust this one instead.
+      ...(stored.kind === 'laptop' && context.device ? { pairedInstallId: context.device.installId } : {}),
     },
     context,
   )
@@ -306,4 +345,62 @@ export function revokeSession(id: string, nowMs: number = Date.now()): boolean {
     onRevoked?.(id)
   }
   return true
+}
+
+/**
+ * The one pair-back a mutual laptop pairing allows: true once, inside the
+ * window, for the session that pairing made. Cleared whether or not the
+ * caller succeeds afterwards, so a retry needs a fresh pairing.
+ */
+export function consumePairBackGrant(id: string, nowMs: number = Date.now()): boolean {
+  const sessions = listSessions()
+  const target = sessions.find((s) => s.id === id)
+  if (!target || isRevoked(target) || target.pairBackUntil === undefined) return false
+  const { pairBackUntil, ...rest } = target
+  saveSessions(sessions.map((s) => (s.id === id ? rest : s)))
+  return pairBackUntil >= nowMs
+}
+
+/**
+ * A session this machine mints for a laptop it joined with "Pair both ways":
+ * no pairing code, because the joining laptop already proved it holds this
+ * machine's admin (it ran the join from its own Settings). Laptop scopes only.
+ */
+export function mintPeerSession(
+  label: string,
+  scopes: readonly DeviceScope[],
+  identity: DeviceIdentity | undefined,
+  nowMs: number = Date.now(),
+): { token: string; id: string; scopes: DeviceScope[] } {
+  const token = randomBytes(24).toString('base64url')
+  const granted = laptopPairingScopes(scopes)
+  const session: DeviceSession = {
+    id: randomUUID(),
+    tokenHash: hashToken(token),
+    label: label.trim().slice(0, DEVICE_NAME_MAX) || 'laptop',
+    scopes: granted,
+    createdAt: nowMs,
+    lastSeenAt: nowMs,
+    ...(identity ? { identity, pairedInstallId: identity.installId } : {}),
+  }
+  const existing = listSessions()
+  saveSessions([...existing, session])
+  log.info(`minted a paired laptop session (${session.label}) with scopes ${granted.join(',')}`)
+  if (identity) {
+    for (const old of existing) {
+      if (old.identity?.installId === identity.installId && !isRevoked(old)) revokeSession(old.id, nowMs)
+    }
+  }
+  return { token, id: session.id, scopes: granted }
+}
+
+/** Revoke every live session of one install: unpairing a laptop drops its sockets at once. */
+export function revokeSessionsForInstall(installId: string, nowMs: number = Date.now()): number {
+  let count = 0
+  for (const session of listSessions()) {
+    const owner = session.pairedInstallId ?? session.identity?.installId
+    if (owner !== installId || isRevoked(session)) continue
+    if (revokeSession(session.id, nowMs)) count++
+  }
+  return count
 }

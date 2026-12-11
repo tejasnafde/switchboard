@@ -19,6 +19,7 @@ import { SETTINGS_CHANGED_ELSEWHERE } from '../services/settings-file-sync'
 import { useProviderInstanceStore } from '../stores/provider-instance-store'
 import { AccountsPanel } from './settings/AccountsPanel'
 import { MobilePairingTab } from './settings/MobilePairingTab'
+import { LaptopPairingPanel } from './settings/LaptopPairing'
 import { RemotePhones } from './settings/RemotePhones'
 import { useMachineStore } from '../stores/machine-store'
 import { LaunchConfigsPanel } from './settings/LaunchConfigsPanel'
@@ -452,6 +453,7 @@ export function SettingsPageBody({
               <MobilePairingTab />
             </SettingAnchor>
           </Section>
+          <LaptopsSection />
           <RemotePhonesSection />
           <HubMachinesSection />
         </>
@@ -471,10 +473,40 @@ function LabsSettings() {
 function RemotePhonesSection() {
   const remotes = useMachineStore((s) => s.remotes)
   const connections = useMachineStore((s) => s.connections)
-  if (!remotes.some((m) => connections[m.id] === 'connected')) return null
+  // A paired laptop pairs its own phones from its own Settings.
+  if (!remotes.some((m) => m.transportKind !== 'peer' && connections[m.id] === 'connected')) return null
   return (
     <Section title="Phones on remote machines">
       <RemotePhones />
+    </Section>
+  )
+}
+
+/** Shown while `labs.multi_device_routes` is on. */
+function LaptopsSection() {
+  const [shown, setShown] = useState(false)
+  useEffect(() => {
+    let live = true
+    const read = () =>
+      window.api.settings
+        .labsState()
+        .then((states) => {
+          if (live) setShown(states.some((s) => s.id === 'multi_device_routes' && s.on))
+        })
+        .catch((err: unknown) => log.warn('reading the multi_device_routes flag failed', err))
+    void read()
+    window.addEventListener('sb:labs-changed', read)
+    window.addEventListener(SETTINGS_CHANGED_ELSEWHERE, read)
+    return () => {
+      live = false
+      window.removeEventListener('sb:labs-changed', read)
+      window.removeEventListener(SETTINGS_CHANGED_ELSEWHERE, read)
+    }
+  }, [])
+  if (!shown) return null
+  return (
+    <Section title="Laptops">
+      <LaptopPairingPanel />
     </Section>
   )
 }

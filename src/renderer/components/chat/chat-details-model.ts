@@ -2,6 +2,7 @@
  * The rows of the chat header's Details popover, as data. Pure, so the
  * labels, empty states and tones are tested without a DOM.
  */
+import type { MachineTransportKind } from '@shared/machines'
 import type { BranchRead, DiffRead } from '@shared/chat-details'
 import type { ProviderUsage, UsageWindowKind } from '@shared/provider-usage'
 import { leftPercent, leftTone, type LeftTone } from '@shared/usage-left'
@@ -25,11 +26,10 @@ function isLocal(machineId: string | undefined): boolean {
 export function machineValue(
   machineId: string | undefined,
   machineName: string | undefined,
-  transport: 'ssh' | 'gcloud-iap' = 'ssh',
+  transport: MachineTransportKind = 'ssh',
 ): string {
-  return isLocal(machineId)
-    ? localMachineLabel()
-    : `${machineName ?? machineId} · ${transport === 'gcloud-iap' ? 'IAP' : 'SSH'}`
+  const via = transport === 'gcloud-iap' ? 'IAP' : transport === 'peer' ? 'Paired laptop' : 'SSH'
+  return isLocal(machineId) ? localMachineLabel() : `${machineName ?? machineId} · ${via}`
 }
 
 export function editorLabel(machineId: string | undefined, machineName: string | undefined): string {

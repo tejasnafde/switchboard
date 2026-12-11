@@ -569,4 +569,36 @@ describe('remote IDE forward', () => {
 
     expect(idePortCalls).toBeGreaterThanOrEqual(2) // re-allocated, not reused
   })
+
+  it('keeps a tunnel that answers after wake and replaces one that does not', async () => {
+    const procs: Array<ReturnType<typeof fakeProc>> = []
+    const timers: Array<() => void | Promise<void>> = []
+    let alive = true
+    const probeLive = vi.fn(async () => alive)
+    const d = deps({
+      spawnTunnel: () => {
+        const p = fakeProc()
+        procs.push(p)
+        return p
+      },
+      probeLive,
+      maxReconnects: 2,
+      setTimer: (fn) => {
+        timers.push(fn)
+      },
+    })
+    const mgr = new ConnectionManager(d)
+    await mgr.connect(machine())
+    await mgr.checkAfterResume([machine()])
+    expect(probeLive).toHaveBeenCalledWith('ws://127.0.0.1:7681', undefined)
+    expect(procs[0].kill).not.toHaveBeenCalled()
+    expect(mgr.statusOf('m1')).toBe('connected')
+
+    alive = false
+    await mgr.checkAfterResume([machine()])
+    expect(procs[0].kill).toHaveBeenCalled()
+    await timers[0]()
+    expect(procs).toHaveLength(2)
+    expect(mgr.statusOf('m1')).toBe('connected')
+  })
 })

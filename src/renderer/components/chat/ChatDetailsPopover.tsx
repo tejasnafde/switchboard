@@ -43,7 +43,7 @@ export interface ChatDetailsProps {
   sessionId: string
   machineId: string | undefined
   machineName: string | undefined
-  machineTransport: 'ssh' | 'gcloud-iap' | undefined
+  machineTransport: import('@shared/machines').MachineTransportKind | undefined
   /** The agent's working folder: the worktree, else the project. */
   cwd: string | null
   /** The provider account whose usage limits the bars show. */

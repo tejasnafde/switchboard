@@ -62,6 +62,8 @@ export interface ConnectionManagerDeps {
   setTimer?: (fn: () => void | Promise<void>, ms: number) => void
   /** Optional log sink - this module is DI-pure and takes no logger dependency directly. */
   onLog?: (msg: string) => void
+  /** One short health check of a live tunnel (after wake). Omitted = no wake probe. */
+  probeLive?: (url: string, token: string | undefined) => Promise<boolean>
 }
 
 interface Conn {
@@ -136,6 +138,28 @@ export class ConnectionManager {
     conn.epoch++ // invalidate any in-flight attempt + pending reconnect
     conn.proc?.kill()
     this.transition(machineId, 'disconnect')
+  }
+
+  /**
+   * After the computer wakes: probe each connected tunnel before replacing
+   * it. A tunnel that still answers is kept (its sessions and subscriptions
+   * with it); a dead one is torn down and redialled with a fresh budget.
+   */
+  async checkAfterResume(machines: readonly Machine[]): Promise<void> {
+    const probe = this.deps.probeLive
+    if (!probe) return
+    await Promise.all(
+      machines.map(async (machine) => {
+        const conn = this.conns.get(machine.id)
+        if (!conn || conn.intentional || conn.status !== 'connected') return
+        const epoch = conn.epoch
+        const alive = await probe(conn.url, conn.token ?? undefined)
+        if (alive || conn.epoch !== epoch || conn.status !== 'connected') return
+        this.deps.onLog?.(`${machine.name} did not answer after wake, reconnecting`)
+        conn.attempts = 0
+        this.onFailure(machine, epoch, 'no answer after wake')
+      }),
+    )
   }
 
   /** Kill every tracked tunnel (app quit) so ssh doesn't reparent to launchd. */

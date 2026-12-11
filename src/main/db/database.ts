@@ -724,6 +724,38 @@ export function migrate(db: Database.Database): void {
   if (!machineCols.some((c) => c.name === 'reported_always_on')) {
     db.exec('ALTER TABLE machines ADD COLUMN reported_always_on INTEGER')
   }
+  // One machine across routes (multi-device phase 1): a paired laptop names
+  // itself by install id, so a second route to it never makes a second row.
+  if (!machineCols.some((c) => c.name === 'install_id')) {
+    db.exec('ALTER TABLE machines ADD COLUMN install_id TEXT')
+  }
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS machine_routes (
+      id             TEXT PRIMARY KEY,
+      machine_id     TEXT NOT NULL REFERENCES machines(id) ON DELETE CASCADE,
+      kind           TEXT NOT NULL,
+      priority       INTEGER NOT NULL,
+      endpoint       TEXT NOT NULL,
+      tls_fingerprint TEXT,
+      last_ok_at     INTEGER,
+      cooldown_until INTEGER
+    );
+    CREATE INDEX IF NOT EXISTS idx_machine_routes_machine ON machine_routes(machine_id, priority);
+  `)
+  // Every SSH or IAP machine keeps its parameters in its own row and gets the
+  // one tunnel route that describes them. Idempotent: a machine that has its
+  // route already is skipped.
+  db.exec(`
+    INSERT INTO machine_routes (id, machine_id, kind, priority, endpoint, tls_fingerprint, last_ok_at, cooldown_until)
+    SELECT m.id || ':tunnel', m.id, m.transport_kind,
+           CASE m.transport_kind WHEN 'gcloud-iap' THEN 50 ELSE 40 END,
+           CASE m.transport_kind WHEN 'gcloud-iap' THEN COALESCE(m.iap_instance, m.ssh_alias, m.ssh_host)
+                ELSE COALESCE(m.ssh_alias, m.ssh_host) END,
+           NULL, NULL, NULL
+    FROM machines m
+    WHERE m.transport_kind IN ('ssh', 'gcloud-iap')
+      AND NOT EXISTS (SELECT 1 FROM machine_routes r WHERE r.id = m.id || ':tunnel')
+  `)
 
   // Rows created before managed-root projection may have come from the raw
   // filesystem scanner. Keep only rows with durable app-owned evidence in the

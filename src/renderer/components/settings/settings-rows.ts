@@ -580,6 +580,22 @@ const ROWS = {
       ],
     },
   ),
+  labsMultiDeviceRoutes: labsRow(
+    'multi_device_routes',
+    'Multi-device',
+    'Pair another laptop',
+    'Adds Laptops to Settings > Devices: pair a second computer running Switchboard with a code, and reach it over the fastest route (LAN, then Tailscale, then a typed address).',
+    {
+      warning:
+        'A paired laptop can run chats here, and terminals and chat moves when its card allows them. It never gets admin: it cannot pair or remove devices.',
+      where: 'Desktop only',
+      more: [
+        "Both computers pin each other's certificate. A changed certificate stops the connection until you pair again.",
+        'After sleep or a network change, the live connection is tested before it is replaced, and a faster route is taken back when it returns.',
+        'Remove on either computer revokes the pairing at once.',
+      ],
+    },
+  ),
   labsMachineAlwaysOn: {
     id: MACHINE_ALWAYS_ON_OVERRIDE_SETTING,
     page: 'labs',
