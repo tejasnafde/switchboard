@@ -132,7 +132,9 @@ jobs:
           PR: ${{ steps.merge.outputs.pr }}
         with:
           timeout_minutes: 35
-          max_attempts: 3
+          # Checks on a private repo can take several minutes to appear;
+          # `gh pr checks` exits at once while none are reported.
+          max_attempts: 20
           retry_wait_seconds: 30
           command: gh pr checks "$PR" --required --watch --interval 60
       - name: Wait for the current-head review and verify merge gates
