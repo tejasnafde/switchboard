@@ -8,7 +8,7 @@ import { execFile } from 'node:child_process'
 import { readdirSync, statSync } from 'node:fs'
 import { homedir } from 'node:os'
 import { basename, join, resolve } from 'node:path'
-import { oauthInteractiveLoginCommand, shellQuoteDir } from '@shared/provider-auth-format'
+import { envCommand, oauthInteractiveLoginCommand } from '@shared/provider-auth-format'
 import { createMainLogger } from '../logger'
 import { withManagedPath } from './managed-bin'
 import { crossLaunch } from './platform-exec'
@@ -187,11 +187,12 @@ export async function checkRemoteProviderAuth(
       (await codexLoginStatusSaysLoggedIn(configDir))
     : Boolean(process.env.ANTHROPIC_API_KEY) ||
       (hasNonEmptyFile(join(configDir, '.credentials.json')) && !claudeLoginRefused(configDir))
-  // The dir reaches a shell the user pastes into, so it is quoted by the one
-  // POSIX-safe quoter rather than a local regex that leaves `$` live.
+  // The dir reaches a shell the user pastes into, so the shared quoters
+  // write it, for PowerShell when the server runs on Windows.
+  const shell = process.platform === 'win32' ? 'powershell' : 'posix'
   const loginCommand = codex
-    ? `CODEX_HOME=${shellQuoteDir(configDir)} codex login --device-auth`
-    : oauthInteractiveLoginCommand('claude-code', configDir) || 'claude'
+    ? envCommand('CODEX_HOME', configDir, 'codex login --device-auth', shell)
+    : oauthInteractiveLoginCommand('claude-code', configDir, shell) || 'claude'
   return { loggedIn, loginCommand, configDir }
 }
 

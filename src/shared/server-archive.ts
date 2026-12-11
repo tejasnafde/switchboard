@@ -1,5 +1,6 @@
 /**
- * The self-contained headless server archive: one tarball per Linux CPU,
+ * The self-contained headless server archive: one tarball per Linux CPU and
+ * one for Windows x64,
  * holding the bundled server, its own Node runtime and every native and
  * external module, built by `scripts/build-server-archive.mjs` in the release
  * pipeline and listed in a `SHA256SUMS` file next to it on the release.
@@ -12,6 +13,8 @@ export type ServerArchiveArch = 'x64' | 'arm64'
 
 export const SERVER_ARCHIVE_ARCHES: readonly ServerArchiveArch[] = ['x64', 'arm64']
 
+export type ServerArchiveOs = 'linux' | 'win32'
+
 /** Node runtime shipped inside the archive. Native modules are prebuilt for its ABI. */
 export const SERVER_ARCHIVE_NODE_VERSION = '22.23.4'
 
@@ -20,8 +23,8 @@ export const SERVER_ARCHIVE_SUMS_FILE = 'SHA256SUMS'
 /** Where release assets live. Overridable for a mirror with `SB_SERVER_ARCHIVE_BASE_URL`. */
 export const DEFAULT_SERVER_ARCHIVE_BASE_URL = 'https://github.com/tejasnafde/switchboard/releases/download'
 
-export function serverArchiveName(version: string, arch: ServerArchiveArch): string {
-  return `switchboard-server-${version}-linux-${arch}.tar.gz`
+export function serverArchiveName(version: string, arch: ServerArchiveArch, os: ServerArchiveOs = 'linux'): string {
+  return `switchboard-server-${version}-${os}-${arch}.tar.gz`
 }
 
 export function serverArchiveUrl(baseUrl: string, version: string, file: string): string {
@@ -34,7 +37,27 @@ export function serverArchiveUrl(baseUrl: string, version: string, file: string)
  * Null means no archive exists for that machine.
  */
 export function serverArchiveArch(platform: string | null, arch: string | null): ServerArchiveArch | null {
-  if (!platform || platform.toLowerCase() !== 'linux' || !arch) return null
+  const t = serverArchiveTarget(platform, arch)
+  return t?.os === 'linux' ? t.arch : null
+}
+
+/**
+ * The archive OS and CPU for a probed remote. Windows reports `windows` (the
+ * PowerShell probe) or `win32` (Node), and its CPU as `AMD64`; only x64 is built.
+ */
+export function serverArchiveTarget(
+  platform: string | null,
+  arch: string | null,
+): { os: ServerArchiveOs; arch: ServerArchiveArch } | null {
+  const p = platform?.toLowerCase()
+  const os: ServerArchiveOs | null = p === 'linux' ? 'linux' : p === 'windows' || p === 'win32' ? 'win32' : null
+  if (!os || !arch) return null
+  const a = cpu(arch)
+  if (!a || (os === 'win32' && a !== 'x64')) return null
+  return { os, arch: a }
+}
+
+function cpu(arch: string): ServerArchiveArch | null {
   switch (arch.toLowerCase()) {
     case 'x86_64':
     case 'amd64':

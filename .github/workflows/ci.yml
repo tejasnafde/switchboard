@@ -88,6 +88,7 @@ jobs:
     outputs:
       code: ${{ steps.scope.outputs.code }}
       visual: ${{ steps.scope.outputs.visual }}
+      server_archive: ${{ steps.scope.outputs.server_archive }}
       full: ${{ steps.platforms.outputs.full }}
       run_visual: ${{ steps.platforms.outputs.visual }}
       matrix: ${{ steps.platforms.outputs.matrix }}
@@ -117,33 +118,33 @@ jobs:
           PUSH_BEFORE: ${{ github.event.before }}
         run: |
           if [ -n "$CI_CALL_PLATFORMS" ]; then
-            printf 'code=true\nvisual=true\n' >> "$GITHUB_OUTPUT"
+            printf 'code=true\nvisual=true\nserver_archive=true\n' >> "$GITHUB_OUTPUT"
           elif [ "${{ github.event_name }}" = pull_request ]; then
             changed=$(git diff --name-only HEAD^1 HEAD)
             # A change to the scope rule or this workflow never decides its own
             # scope: a broken script could otherwise skip the tests that catch it.
             if printf '%s\n' "$changed" | grep -qxE 'scripts/ci-scope\.mjs|\.github/workflows/ci\.yml'; then
-              printf 'code=true\nvisual=true\n' >> "$GITHUB_OUTPUT"
+              printf 'code=true\nvisual=true\nserver_archive=true\n' >> "$GITHUB_OUTPUT"
             else
               # Any failure runs everything (see the test job's `if`): a skipped
               # required check counts as passed.
               printf '%s\n' "$changed" | node scripts/ci-scope.mjs >> "$GITHUB_OUTPUT" \
-                || printf 'code=true\nvisual=true\n' >> "$GITHUB_OUTPUT"
+                || printf 'code=true\nvisual=true\nserver_archive=true\n' >> "$GITHUB_OUTPUT"
             fi
           elif [ "${{ github.event_name }}" = push ]; then
             if [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then
               changed=$(git diff --name-only "$PUSH_BEFORE" HEAD)
               if printf '%s\n' "$changed" | grep -qxE 'scripts/ci-scope\.mjs|\.github/workflows/ci\.yml'; then
-                printf 'code=true\nvisual=true\n' >> "$GITHUB_OUTPUT"
+                printf 'code=true\nvisual=true\nserver_archive=true\n' >> "$GITHUB_OUTPUT"
               else
                 printf '%s\n' "$changed" | node scripts/ci-scope.mjs >> "$GITHUB_OUTPUT" \
-                  || printf 'code=true\nvisual=true\n' >> "$GITHUB_OUTPUT"
+                  || printf 'code=true\nvisual=true\nserver_archive=true\n' >> "$GITHUB_OUTPUT"
               fi
             else
-              printf 'code=true\nvisual=true\n' >> "$GITHUB_OUTPUT"
+              printf 'code=true\nvisual=true\nserver_archive=true\n' >> "$GITHUB_OUTPUT"
             fi
           else
-            printf 'code=true\nvisual=true\n' >> "$GITHUB_OUTPUT"
+            printf 'code=true\nvisual=true\nserver_archive=true\n' >> "$GITHUB_OUTPUT"
           fi
 
   test:
@@ -482,3 +483,58 @@ jobs:
           name: visual-regressions-${{ matrix.theme }}
           path: e2e/artifacts/visual
           retention-days: 3
+
+  # The Windows server archive (scripts/build-server-archive.mjs --os win32),
+  # built on Linux like the release does, whenever a change can break it
+  # (scripts/ci-scope.mjs serverArchiveAffected) and always in the release
+  # gate, so a packaging problem shows up before publish requires the archive.
+  server-archive-win:
+    name: Server archive (win32-x64)
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.server_archive != 'false' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.ref }}
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: '22.23.4'
+          cache: 'npm'
+      - run: npm ci --no-audit --no-fund
+      - run: npm run build:server
+      - run: node scripts/build-server-archive.mjs --os win32 --arch x64 --out release/server
+      # Only the Windows smoke below needs the archive (about 375 MB).
+      - if: ${{ inputs.platforms != '' || github.event_name == 'workflow_dispatch' }}
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: server-archive-win32-x64
+          path: release/server/*.tar.gz
+          if-no-files-found: error
+          retention-days: 1
+
+  # Runs the archive on Windows the way a remote does: unpack with the system
+  # tar, native modules, both CLIs, server:version, stop on its stop file.
+  # Release gate and manual runs only, to keep Windows minutes down.
+  server-archive-win-smoke:
+    name: Server archive smoke (windows-latest)
+    needs: server-archive-win
+    if: ${{ !cancelled() && needs.server-archive-win.result == 'success' && (inputs.platforms != '' || github.event_name == 'workflow_dispatch') }}
+    runs-on: windows-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          ref: ${{ inputs.ref }}
+          sparse-checkout: /scripts/smoke-server-archive.ps1
+          sparse-checkout-cone-mode: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: server-archive-win32-x64
+          path: archive
+      - shell: powershell
+        run: |
+          $a = Get-ChildItem archive -Filter '*.tar.gz' | Select-Object -First 1
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/smoke-server-archive.ps1 -Archive $a.FullName
+          exit $LASTEXITCODE
