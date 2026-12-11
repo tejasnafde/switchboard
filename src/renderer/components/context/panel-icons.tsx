@@ -1,4 +1,4 @@
-/** Line icons for the Context Panel and the terminal drawer controls (16 px, currentColor). */
+/** Line icons for the Context Panel and the terminal drawer controls (14 px, currentColor). */
 const common = {
   width: 14,
   height: 14,

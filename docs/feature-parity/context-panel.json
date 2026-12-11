@@ -40,8 +40,6 @@
     "storageDataMigration": {
       "status": "implemented",
       "evidence": [
-        "src/renderer/services/context-panel.ts",
-        "src/renderer/stores/layout-store.ts",
         "tests/unit/context-panel-layout.test.ts"
       ]
     },
