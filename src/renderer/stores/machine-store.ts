@@ -92,6 +92,8 @@ interface MachineStore {
   rtt: Record<string, number>
   /** machineId -> true when that backend advertised `project_anchor_v1` (Labs flag on). */
   projectAnchorSupported: Record<string, boolean>
+  /** machineId -> install id from the machine's own descriptor, for rows that do not store one (SSH, IAP). */
+  installIds: Record<string, string>
   /** Read every connected remote's round trip into `rtt`. */
   refreshRtt: () => void
 
@@ -147,6 +149,7 @@ export const useMachineStore = create<MachineStore>((set, get) => ({
   downSince: {},
   rtt: {},
   projectAnchorSupported: {},
+  installIds: {},
 
   refreshRtt: () => {
     const { connections, rtt } = get()
@@ -290,6 +293,20 @@ export const useMachineStore = create<MachineStore>((set, get) => ({
       set((s) => ({
         projectAnchorSupported: { ...s.projectAnchorSupported, [id]: anchorSupported },
       }))
+      // Moved chats are matched by install id: learn it for rows that store none.
+      // Not gated on the capability: this runs before the machine's ready frame
+      // arrives, and the descriptor is null anyway while its flags are off.
+      if (!get().remotes.find((m) => m.id === id)?.installId && !get().installIds[id]) {
+        const desc =
+          window.api.routing.machineDescriptor?.(id) ??
+          (await window.api.routing
+            .invokeOn<MachineDescriptor | null>(id, AppChannels.GET_MACHINE_DESCRIPTOR)
+            .catch((err) => {
+              log.debug('GET_MACHINE_DESCRIPTOR failed', { id, err })
+              return null
+            }))
+        if (desc?.installId) set((s) => ({ installIds: { ...s.installIds, [id]: desc.installId } }))
+      }
       if (anchorSupported) {
         void useProjectLinksStore.getState().refreshMachine(id)
         // Capture reported alwaysOn from the ready descriptor (or RPC fallback) so offline

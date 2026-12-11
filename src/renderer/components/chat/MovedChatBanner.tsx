@@ -42,12 +42,13 @@ export function MovedChatBanner({ move }: { move: SessionMoveField }) {
   const localInstallId = useLocalInstallId()
   const remotes = useMachineStore((s) => s.remotes)
   const connections = useMachineStore((s) => s.connections)
+  const installIds = useMachineStore((s) => s.installIds)
   const to = move.movedTo
   const targetMachine = !to
     ? null
     : to.installId === localInstallId
       ? 'local'
-      : (remotes.find((m) => m.installId === to.installId)?.id ?? null)
+      : (remotes.find((m) => (m.installId ?? installIds[m.id]) === to.installId)?.id ?? null)
   const reachable = targetMachine === 'local' || (targetMachine !== null && connections[targetMachine] === 'connected')
   const text = move.state === 'departing' ? 'Moving to another machine' : departedBannerText(to?.label)
   return (

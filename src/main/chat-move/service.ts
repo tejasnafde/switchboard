@@ -68,6 +68,8 @@ const log = createMainLogger('chat-move')
 /** Raw bundle bytes per `chat-move:import` chunk frame (base64 grows it by a third). */
 export const MOVE_CHUNK_BYTES = 8 * 1024 * 1024
 const IMPORT_TIMEOUT_MS = 5 * 60_000
+/** `AppChannels.GET_MACHINE_DESCRIPTOR`, open to any chat session. */
+const DESCRIPTOR_CHANNEL = 'app:get-machine-descriptor'
 const CALL_TIMEOUT_MS = 30_000
 const STAGED_CHUNK_TTL_MS = 10 * 60_000
 /** Bundle bytes the target holds for every move at once. */
@@ -177,6 +179,8 @@ export class ChatMoveService {
   /** Exports the holder keeps for a machine taking a chat back, until it commits or cancels. */
   private readonly releases = new Map<string, { payload: MovePayload; bundle: Buffer | null }>()
   private readonly takingOver = new Map<string, Promise<ChatTakeOverResult>>()
+  /** Install ids learned from machines whose row has none (SSH and IAP servers), by machine id. */
+  private readonly learnedInstallIds = new Map<string, string>()
 
   constructor(private readonly deps: ChatMoveDeps) {
     try {
@@ -549,7 +553,7 @@ export class ChatMoveService {
     const scope = (await this.deps.identity(row.project_path)).isGit ? 'git' : 'conversation'
     // The holder may have moved it on: follow it a few hops.
     for (let hop = 0; hop < 4; hop++) {
-      const machine = this.deps.targets().find((t) => t.installId === holder.installId)
+      const machine = await this.findTarget(holder.installId)
       if (!machine)
         throw new ChatMoveError(`This computer is not paired with ${holderLabel}, which holds this chat now.`)
       if (!machine.connected) {
@@ -611,6 +615,32 @@ export class ChatMoveService {
       }
     }
     throw new ChatMoveError('This chat moved too many times to follow.')
+  }
+
+  /**
+   * The machine with this install id. A paired laptop's row names its install
+   * id; an SSH or IAP server's does not, so a connected one is asked once.
+   */
+  private async findTarget(installId: string): Promise<MoveTargetMachine | null> {
+    const targets = this.deps.targets()
+    const known = targets.find((t) => (t.installId ?? this.learnedInstallIds.get(t.machineId)) === installId)
+    if (known) return known
+    for (const t of targets) {
+      if (t.installId || this.learnedInstallIds.has(t.machineId) || !t.connected) continue
+      try {
+        const client = await this.deps.openTarget(t.machineId)
+        try {
+          const d = await client.invoke<{ installId?: string } | null>(DESCRIPTOR_CHANNEL, [], CALL_TIMEOUT_MS)
+          if (d?.installId) this.learnedInstallIds.set(t.machineId, d.installId)
+        } finally {
+          client.close()
+        }
+      } catch (err) {
+        log.debug('could not read a machine descriptor', { machineId: t.machineId, err: errorText(err) })
+      }
+      if (this.learnedInstallIds.get(t.machineId) === installId) return t
+    }
+    return null
   }
 
   /** The holder commits; retried, since the chat is already live here. */

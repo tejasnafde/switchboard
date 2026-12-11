@@ -456,6 +456,8 @@ describe('taking a moved chat back', () => {
             return svc.releaseCommit(x, y) as T
           case ChatMoveChannels.RELEASE_CANCEL:
             return svc.releaseCancel(x, y) as T
+          case 'app:get-machine-descriptor':
+            return { installId: svc === b ? 'install-b' : 'install-a' } as T
         }
         throw new Error(`unexpected ${channel}`)
       },
@@ -538,6 +540,19 @@ describe('taking a moved chat back', () => {
     expect([...hidden].sort()).toEqual([moveRowKey('install-a', 'agent_src'), moveRowKey('install-b', onB)].sort())
     // Again from the old copy: it already points here.
     expect(await a.takeOver('agent_src', 'mv_back0002')).toEqual({ conversationId: back })
+  })
+
+  it('finds a holder whose machine row names no install id (an SSH server) by asking it', async () => {
+    await moveToB()
+    a = new ChatMoveService(
+      makeDeps({
+        local: () => ({ installId: 'install-a', label: 'Laptop A' }),
+        targets: () => [{ machineId: 'm-b', installId: null, label: 'Server', connected: true, asleep: false }],
+        openTarget: async () => linkTo(() => b),
+      }),
+    )
+    const { conversationId } = await a.takeOver('agent_src', 'mv_back0005')
+    expect(getConversationMove(conversationId)?.movedFrom?.installId).toBe('install-b')
   })
 
   it('keeps the chat where it is when its machine is unreachable or busy', async () => {

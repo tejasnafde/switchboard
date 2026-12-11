@@ -245,18 +245,19 @@ export function useMovedChatVisibility(localProjects: readonly Project[]): {
   const remotes = useMachineStore((s) => s.remotes)
   const connections = useMachineStore((s) => s.connections)
   const machineProjects = useMachineStore((s) => s.projects)
+  const installIds = useMachineStore((s) => s.installIds)
   const verdict = useMemo(
     () =>
       sidebarMoveVisibility([
         { machineId: 'local', installId: localInstall, connected: true, projects: localProjects },
         ...remotes.map((m) => ({
           machineId: m.id,
-          installId: m.installId ?? null,
+          installId: m.installId ?? installIds[m.id] ?? null,
           connected: connections[m.id] === 'connected',
           projects: machineProjects[m.id] ?? [],
         })),
       ]),
-    [localInstall, localProjects, remotes, connections, machineProjects],
+    [localInstall, localProjects, remotes, connections, machineProjects, installIds],
   )
   useEffect(() => {
     useMovedChatsStore.getState().set(verdict.hidden, verdict.diverged)
