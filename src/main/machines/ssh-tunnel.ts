@@ -8,7 +8,7 @@
  */
 import type { Machine } from '@shared/machines'
 import { asUserScript } from './remote-exec'
-import { powershellStdinCommand } from './windows-remote'
+import { powershellStdinCommand, type WindowsShell } from './windows-remote'
 
 export interface TunnelOpts {
   localPort: number
@@ -16,8 +16,8 @@ export interface TunnelOpts {
   /** Additional -L forwards riding the same tunnel (e.g. the remote IDE). */
   extraForwards?: Array<{ localPort: number; remotePort: number }>
   remoteCommand: string
-  /** A Windows remote: remoteCommand is a PowerShell script, sent on stdin to the fixed launcher. */
-  windows?: boolean
+  /** A Windows remote and its ssh shell: remoteCommand is a PowerShell script, sent on stdin to the launcher. */
+  windows?: WindowsShell
 }
 
 /**
@@ -161,7 +161,10 @@ export function buildTunnelCommand(
     ...(opts.extraForwards ?? []).flatMap((f) => ['-L', `${f.localPort}:127.0.0.1:${f.remotePort}`]),
   ]
   if (opts.windows) {
-    return { ...buildMachineRemoteCommand(machine, powershellStdinCommand(), sshFlags), stdin: opts.remoteCommand }
+    return {
+      ...buildMachineRemoteCommand(machine, powershellStdinCommand(opts.windows), sshFlags),
+      stdin: opts.remoteCommand,
+    }
   }
   return buildMachineRemoteCommand(machine, asUserScript(machine.remoteUser, opts.remoteCommand), sshFlags)
 }

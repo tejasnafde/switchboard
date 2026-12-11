@@ -77,6 +77,23 @@ describe('Desktop release compatibility gate', () => {
     expect(server).toBeLessThan(publishJob.indexOf('gh release edit "$TAG" --repo "$REPO" --draft=false --latest'))
   })
 
+  // Publish requires the Windows archive, so CI builds it before a release can
+  // need it: on a change that can break it, and always in the release gate,
+  // where windows-latest also runs it (only there, to keep Windows minutes down).
+  it('builds the Windows server archive in CI and smokes it on Windows in the release gate', () => {
+    const ci = readFileSync(resolve('.github/workflows/ci.yml'), 'utf8')
+    const build = ci.slice(ci.indexOf('\n  server-archive-win:'), ci.indexOf('\n  server-archive-win-smoke:'))
+    expect(build).toContain("needs.scope.outputs.server_archive != 'false'")
+    expect(build).toContain('runs-on: ubuntu-latest')
+    expect(build).toContain('--os win32 --arch x64')
+    const smoke = ci.slice(ci.indexOf('\n  server-archive-win-smoke:'))
+    expect(smoke).toContain('runs-on: windows-latest')
+    expect(smoke).toContain("inputs.platforms != '' || github.event_name == 'workflow_dispatch'")
+    expect(smoke).toContain('scripts/smoke-server-archive.ps1')
+    // Every fallback that runs everything also builds the archive.
+    expect(ci).not.toContain("printf 'code=true\\nvisual=true\\n'")
+  })
+
   // A release is a deliberate act: main push CI runs Linux only, so packaging
   // on every merge would also pay for Windows and macOS tests on every merge.
   it('releases only on a manual dispatch or a v* tag push, never on push to main', () => {

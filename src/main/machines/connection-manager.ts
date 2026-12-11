@@ -8,6 +8,7 @@
  */
 import type { Machine } from '@shared/machines'
 import { buildTunnelCommand } from './ssh-tunnel'
+import type { WindowsShell } from './windows-remote'
 import { nextConnectionStatus, type ConnectionStatus } from './connection-status'
 import { reconnectDelay } from '@shared/backoff'
 
@@ -61,7 +62,7 @@ export interface ConnectionManagerDeps {
   provision?: (
     machine: Machine,
     onStep?: (label: string) => void,
-  ) => Promise<{ action: string; reason?: string; os?: string }>
+  ) => Promise<{ action: string; reason?: string; os?: string; windowsShell?: WindowsShell }>
   /** Auto-reconnect a dropped tunnel this many times before giving up (default 0). */
   maxReconnects?: number
   reconnectDelayMs?: (attempt: number) => number
@@ -182,9 +183,9 @@ export class ConnectionManager {
       claimed.idePort = idePort
       claimed.url = url
 
-      let windows = false
+      let windows: WindowsShell | undefined
       if (this.deps.provision) {
-        let res: { action: string; reason?: string; os?: string }
+        let res: { action: string; reason?: string; os?: string; windowsShell?: WindowsShell }
         try {
           res = await this.deps.provision(machine, (label) => this.progress(machine.id, epoch, label))
         } catch (err) {
@@ -204,7 +205,7 @@ export class ConnectionManager {
           return void this.transition(machine.id, 'fail', reason)
         }
         if (this.conns.get(machine.id)?.epoch !== epoch) return
-        windows = res.os === 'win32' && !!this.deps.windowsRemoteCommand
+        if (res.os === 'win32' && this.deps.windowsRemoteCommand) windows = res.windowsShell ?? 'cmd'
       }
 
       this.progress(machine.id, epoch, 'opening ssh tunnel')

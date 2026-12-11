@@ -58,26 +58,57 @@ function utf16Base64(text: string): string {
   return Buffer.from(text, 'utf16le').toString('base64')
 }
 
+/**
+ * The shell OpenSSH runs a command in: cmd.exe unless the host set
+ * `HKLM\SOFTWARE\OpenSSH\DefaultShell` to PowerShell. The probe reports it.
+ * Under PowerShell a native tool's exit code collapses to 1 unless the
+ * command ends with `exit $LASTEXITCODE`, which cmd.exe cannot parse.
+ */
+export type WindowsShell = 'cmd' | 'powershell'
+
 const PS = 'powershell -NoProfile -NonInteractive -ExecutionPolicy Bypass -EncodedCommand'
 
-/** The ssh command that runs the PowerShell script sent on its stdin. */
-export function powershellStdinCommand(): string {
-  return `${PS} ${utf16Base64('$s=[Console]::In.ReadToEnd(); & ([scriptblock]::Create($s))')}`
+/**
+ * The ssh command that runs the PowerShell script sent on its stdin. Without
+ * a shell (the probe, which cannot know it yet) it is valid in both shells,
+ * and only success or failure survives a PowerShell default shell.
+ */
+export function powershellStdinCommand(shell: WindowsShell = 'cmd'): string {
+  const cmd = `${PS} ${utf16Base64('$s=[Console]::In.ReadToEnd(); & ([scriptblock]::Create($s))')}`
+  return shell === 'powershell' ? `${cmd}; exit $LASTEXITCODE` : cmd
+}
+
+/** Percent-encode a Windows path for a file URL: only unreserved characters stay, so no shell reads anything into it. */
+function fileUrl(path: string): string {
+  const parts = path
+    .split('\\')
+    .map((seg, i) =>
+      i === 0 && /^[A-Za-z]:$/.test(seg)
+        ? seg
+        : encodeURIComponent(seg).replace(/[!'()*]/g, (c) => `%${c.charCodeAt(0).toString(16).toUpperCase()}`),
+    )
+  return `file:///${parts.join('/')}`
 }
 
 /**
- * The ssh command (cmd.exe syntax) that writes its stdin to
- * `<server dir>\staging\<archive>`: the upload fallback. Not PowerShell,
- * which holds a redirected stdin itself and stalls a binary stream; the
- * curl.exe that ships with Windows 10 and 11 writes it byte for byte to a
- * file URL. `serverDir` is the absolute folder the probe reported.
+ * The ssh command that writes its stdin to `<server dir>\staging\<archive>`:
+ * the upload fallback. Not PowerShell code reading stdin, which stalls a
+ * binary stream; the curl.exe in System32 (Windows 10 and 11) writes it byte
+ * for byte to a file URL. `serverDir` is the absolute folder the probe
+ * reported. Windows paths cannot hold `"`, so double quotes are safe in cmd.
  */
-export function windowsUploadCommand(archiveName: string, serverDir: string): string {
+export function windowsUploadCommand(archiveName: string, serverDir: string, shell: WindowsShell = 'cmd'): string {
   assertSafe('archive name', archiveName)
-  if (!SAFE_DIR.test(serverDir)) throw new Error(`cannot upload to "${serverDir}": unusual characters in the path`)
-  const staging = `${serverDir}\\staging`
-  const url = `file:///${staging.replace(/\\/g, '/').replace(/ /g, '%20')}/${archiveName}`
-  return `mkdir "${staging}" 2>nul & curl.exe -sS -T - "${url}"`
+  if (!/^[A-Za-z]:\\/.test(serverDir) || /["\x00-\x1f]/.test(serverDir)) {
+    throw new Error(`cannot upload to "${serverDir}": not an absolute Windows path`)
+  }
+  const staging = `${serverDir.replace(/\\+$/, '')}\\staging`
+  const url = `${fileUrl(staging)}/${archiveName}`
+  if (shell === 'powershell') {
+    const q = (v: string) => `'${v.replace(/'/g, "''")}'`
+    return `New-Item -ItemType Directory -Force ${q(staging)} | Out-Null; & "$env:SystemRoot\\System32\\curl.exe" -sS -T - ${q(url)}; exit $LASTEXITCODE`
+  }
+  return `mkdir "${staging}" 2>nul & "%SystemRoot%\\System32\\curl.exe" -sS -T - "${url}"`
 }
 
 /**
@@ -105,18 +136,37 @@ export function windowsProbeScript(serverDir?: string): string {
     '$arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }',
     "$ver = $null; if (Test-Path (Join-Path $D 'version')) { $ver = ((Get-Content -Raw (Join-Path $D 'version')) -replace '[^A-Za-z0-9._+-]', '') }",
     "$node = $null; $n = Join-Path $D 'current\\node\\node.exe'; if (Test-Path $n) { $node = ((& $n --version) -replace '[^A-Za-z0-9._+-]', '') }",
+    "$ds = (Get-ItemProperty 'HKLM:\\SOFTWARE\\OpenSSH' -Name DefaultShell -ErrorAction SilentlyContinue).DefaultShell",
+    "$shell = if ($ds -match 'powershell|pwsh') { 'powershell' } else { 'cmd' }",
     // `dir`: the absolute server folder, which the upload fallback needs (windowsUploadCommand).
-    "$o = [ordered]@{ node = $node; platform = 'windows'; arch = $arch; server = $(if ($ver) { $ver } else { $null }); dir = $D }",
+    "$o = [ordered]@{ node = $node; platform = 'windows'; arch = $arch; server = $(if ($ver) { $ver } else { $null }); dir = $D; shell = $shell }",
+    // UTF-8, so a profile path outside the console code page arrives intact.
+    '[Console]::OutputEncoding = New-Object Text.UTF8Encoding $false',
     '[Console]::Out.WriteLine(($o | ConvertTo-Json -Compress))',
   ].join('\n')
 }
 
-/** A lock older than 30 minutes was left by a killed update. */
-const LOCK = [
+/**
+ * The update lock records its owner's pid. An ssh drop ends the owner (sshd
+ * ends the session's processes), so a lock whose owner is gone is free at
+ * once; one older than 30 minutes is free too (a reused pid).
+ */
+const LOCK_BUSY = [
   "$L = Join-Path $D 'update.lock'",
-  'if (Test-Path $L) { if ((Get-Item $L).LastWriteTime -lt (Get-Date).AddMinutes(-30)) { Remove-Item -Recurse -Force $L } }',
+  'function lock_busy() {',
+  '  if (-not (Test-Path $L)) { return $false }',
+  "  $o = 0; [void][int]::TryParse(((Get-Content -Raw (Join-Path $L 'owner')) -replace '[^0-9]', ''), [ref]$o)",
+  '  if ($o -gt 0 -and -not (Get-Process -Id $o -ErrorAction SilentlyContinue)) { return $false }',
+  '  (Get-Item $L).LastWriteTime -gt (Get-Date).AddMinutes(-30)',
+  '}',
+].join('\n')
+
+const LOCK = [
+  LOCK_BUSY,
+  'if ((Test-Path $L) -and -not (lock_busy)) { Remove-Item -Recurse -Force $L }',
   // New-Item on an existing directory fails without -Force: an atomic take.
   'try { New-Item -ItemType Directory -Path $L -ErrorAction Stop | Out-Null } catch { fail 30 "another server update is running on this machine, try again in a minute" }',
+  '[IO.File]::WriteAllText((Join-Path $L \'owner\'), "$PID")',
 ].join('\n')
 const UNLOCK = "Remove-Item -Recurse -Force (Join-Path $D 'update.lock') -ErrorAction SilentlyContinue"
 
@@ -158,7 +208,7 @@ export function windowsStageScript(opts: WindowsStageOpts): string {
     '  $F = Join-Path $D "staging\\$A"',
     '  if ($URL) {',
     '    Remove-Item -Force "$F.part" -ErrorAction SilentlyContinue',
-    '    & curl.exe -fsSL --retry 2 --connect-timeout 20 -o "$F.part" $URL',
+    '    & "$env:SystemRoot\\System32\\curl.exe" -fsSL --retry 2 --connect-timeout 20 -o "$F.part" $URL',
     `    if ($LASTEXITCODE -ne 0) { Remove-Item -Force "$F.part" -ErrorAction SilentlyContinue; fail ${STAGE_DOWNLOAD_FAILED_EXIT} "the remote could not download $URL" }`,
     '    Move-Item -Force "$F.part" $F',
     '  }',
@@ -167,8 +217,8 @@ export function windowsStageScript(opts: WindowsStageOpts): string {
     '  $T = "$R.partial.$PID"',
     '  Remove-Item -Recurse -Force $T -ErrorAction SilentlyContinue',
     '  New-Item -ItemType Directory -Force $T | Out-Null',
-    // Windows 10 1803+ ships bsdtar as tar.exe; it reads .tar.gz.
-    '  & tar.exe -xzf $F -C $T --strip-components=1 2>$null',
+    // Windows 10 1803+ ships bsdtar in System32; a GNU tar from Git or MSYS on PATH reads `C:` as a host.
+    '  & "$env:SystemRoot\\System32\\tar.exe" -xzf $F -C $T --strip-components=1 2>$null',
     '  if ($LASTEXITCODE -ne 0) { Remove-Item -Recurse -Force $T; fail 12 "could not unpack $A" }',
     '  if ((readv "$T\\version") -ne $V) { Remove-Item -Recurse -Force $T; fail 12 "$A does not hold server $V" }',
     // Both native modules load before anything is stopped.
@@ -258,6 +308,8 @@ const WAIT_PID = [
 
 export interface WindowsActivateOpts {
   version: string
+  /** The checksum the release was staged with; activation refuses any other. */
+  sha256: string
   port: number
   healthSeconds?: number
   serverDir?: string
@@ -271,6 +323,7 @@ export interface WindowsActivateOpts {
  */
 export function windowsActivateScript(opts: WindowsActivateOpts): string {
   assertSafe('version', opts.version)
+  if (!SHA.test(opts.sha256)) throw new Error('refusing a malformed sha256')
   if (!Number.isInteger(opts.port) || opts.port < 1 || opts.port > 65535) throw new Error('invalid port')
   const health = opts.healthSeconds ?? 30
   const versionCheck =
@@ -282,7 +335,7 @@ export function windowsActivateScript(opts: WindowsActivateOpts): string {
     `w.onerror=()=>process.exit(1);`
   return [
     head(opts.serverDir),
-    `$V = '${opts.version}'`,
+    `$V = '${opts.version}'; $SUM = '${opts.sha256}'`,
     '$R = Join-Path $D "releases\\$V"',
     "$CUR = Join-Path $D 'current'",
     "$UD = Join-Path $D 'userdata'",
@@ -291,9 +344,9 @@ export function windowsActivateScript(opts: WindowsActivateOpts): string {
     RMLINK,
     backendFns(opts.port),
     WAIT_PID,
-    `if (-not (Test-Path "$R\\.sb-verified")) { fail 40 "server $V is not staged" }`,
-    LOCK,
     "function readv([string]$p) { if (Test-Path $p) { ((Get-Content -Raw $p) -replace '[^A-Za-z0-9._+-]', '') } else { '' } }",
+    'if ((readv "$R\\.sb-verified") -ne $SUM) { fail 40 "server $V is not staged from this archive" }',
+    LOCK,
     "$OLD = readv (Join-Path $D 'version')",
     '$PREV = $null; if (Test-Path $CUR) { $PREV = (Get-Item $CUR).Target | Select-Object -First 1 }',
     'if ($OLD -eq $V -and $PREV -eq $R) { "server $V already active"; ' + UNLOCK + '; exit 0 }',
@@ -336,6 +389,9 @@ export function windowsActivateScript(opts: WindowsActivateOpts): string {
     'rmlink $CUR',
     'try { New-Item -ItemType Junction -Path $CUR -Target $R -ErrorAction Stop | Out-Null } catch { rollback "could not switch current: $_" }',
     // 4. Health gate on the real port and the real database (migrations run here).
+    // Without server.version no bootstrap reuses the health server (it runs
+    // with a throwaway token) if this session dies before stopping it.
+    "Remove-Item -Force (Join-Path $D 'server.version') -ErrorAction SilentlyContinue",
     '$HT = [guid]::NewGuid().ToString("N")',
     "$hc = Join-Path $D 'health-check.cjs'",
     `[IO.File]::WriteAllText($hc, "${versionCheck}")`,
@@ -376,9 +432,9 @@ export function windowsBootstrapScript(opts: WindowsBootstrapOpts): string {
     head(opts.serverDir),
     backendFns(opts.port),
     WAIT_PID,
-    // Wait (bounded) while a server update holds its lock.
-    "$L = Join-Path $D 'update.lock'",
-    '$w = 0; while ((Test-Path $L) -and $w -lt 300 -and (Get-Item $L).LastWriteTime -gt (Get-Date).AddMinutes(-30)) { Start-Sleep 1; $w++ }',
+    // Wait (bounded) while a live server update holds its lock.
+    LOCK_BUSY,
+    '$w = 0; while ((lock_busy) -and $w -lt 300) { Start-Sleep 1; $w++ }',
     "$tf = Join-Path $D 'token'",
     // The user profile is private to its user, so the token file needs no ACL of its own.
     'if (-not (Test-Path $tf) -or -not (Get-Content -Raw $tf)) { [IO.File]::WriteAllText($tf, [guid]::NewGuid().ToString("N")) }',

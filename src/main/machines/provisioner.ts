@@ -37,6 +37,7 @@ import {
   windowsProbeScript,
   windowsStageScript,
   windowsUploadCommand,
+  type WindowsShell,
 } from './windows-remote'
 import type { RemoteProbe } from './remote-probe'
 import type { ProvisionPlan } from './provision-plan'
@@ -77,6 +78,8 @@ export interface ProvisionResult {
   tools?: ManagedToolPlan
   /** `win32`: the tunnel must boot the server with the PowerShell bootstrap. */
   os?: ServerArchiveOs
+  /** The Windows host's ssh shell, which the tunnel's launcher must match. */
+  windowsShell?: WindowsShell
 }
 
 /** The probe is a few shell reads and ConnectTimeout=10 already bounds the
@@ -87,9 +90,15 @@ const PROBE_TIMEOUT_MS = 30_000
 /** A ~300 MB upload through an IAP tunnel can take far longer than the default. */
 const UPLOAD_TIMEOUT_MS = 60 * 60 * 1000
 
-/** stderr of an ssh connection that never reached a remote shell. */
-const SSH_FAILURE =
-  /^ssh: |Permission denied|Host key verification failed|Connection (refused|timed out|closed)|Could not resolve hostname/m
+/**
+ * cmd.exe and PowerShell both refuse the POSIX probe by naming `printf`, in
+ * every display language; bash runs it as a builtin. So only that output
+ * sends a connect on to the PowerShell probe.
+ */
+const NOT_POSIX = /\bprintf\b/
+
+/** Machines last seen as Windows, with their ssh shell: their next connect probes PowerShell first. */
+const windowsShells = new Map<string, WindowsShell>()
 
 /** The line the activate script prints when the new server fails, without the noise around it. */
 function rollbackCause(stderr: string): string {
@@ -109,15 +118,22 @@ export async function provisionRemote(
   // on the same pin.
   const codexVersion = inputs.codexVersion ?? REMOTE_CODEX_VERSION
   onStep?.('checking remote')
+  if (windowsShells.has(machine.id)) {
+    const win = await probeWindows(machine, inputs, runner)
+    if (win) return provisionWindows(machine, inputs, runner, win, log, onStep)
+    windowsShells.delete(machine.id)
+  }
   const probeCmd = buildProbeCommand(machine)
   const probeOut = await runner.exec(probeCmd.command, probeCmd.args, undefined, PROBE_TIMEOUT_MS)
   const shellProbe = probeOut.code === 0 ? parseProbeOutput(probeOut.stdout) : null
-  // The POSIX probe fails on a Windows host (cmd.exe has no printf, and exits
-  // 255 like ssh itself), or prints nothing when a `bash` there is WSL's. An
-  // ssh-level failure (no route, refused key) skips the second try.
-  if (!shellProbe?.platform && !SSH_FAILURE.test(probeOut.stderr)) {
+  // A Windows shell refuses the POSIX probe (with exit 255, like ssh itself,
+  // or 0 with no JSON when a `bash` there is WSL's).
+  if (!shellProbe?.platform && NOT_POSIX.test(probeOut.stderr)) {
     const win = await probeWindows(machine, inputs, runner)
-    if (win) return provisionWindows(machine, inputs, runner, win, log, onStep)
+    if (win) {
+      windowsShells.set(machine.id, win.shell)
+      return provisionWindows(machine, inputs, runner, win, log, onStep)
+    }
   }
   if (!shellProbe) {
     const cause = summarizeSshError(probeOut.stderr)
@@ -344,6 +360,7 @@ export async function provisionRemote(
 interface WindowsProbe extends RemoteProbe {
   /** The absolute server folder on the remote. */
   dir: string | null
+  shell: WindowsShell
 }
 
 /** The PowerShell probe; null when the remote is not a Windows host. */
@@ -359,7 +376,11 @@ async function probeWindows(
   if (probe.platform !== 'windows') return null
   // parseProbeOutput just read this same JSON, so it parses.
   const raw = JSON.parse(res.stdout.slice(res.stdout.indexOf('{'), res.stdout.lastIndexOf('}') + 1))
-  return { ...probe, dir: typeof raw.dir === 'string' ? raw.dir : null }
+  return {
+    ...probe,
+    dir: typeof raw.dir === 'string' ? raw.dir : null,
+    shell: raw.shell === 'powershell' ? 'powershell' : 'cmd',
+  }
 }
 
 /**
@@ -384,9 +405,10 @@ async function provisionWindows(
       reason: 'Windows machines run the server as the SSH login user: clear "Run as user" for this machine',
     }
   }
-  if (plan.action === 'ready') return { ...plan, os: 'win32' }
+  const shell = probe.shell
+  if (plan.action === 'ready') return { ...plan, os: 'win32', windowsShell: shell }
   const dir = inputs.windowsServerDir
-  const ps = powershellStdinCommand()
+  const ps = powershellStdinCommand(shell)
   const exec = async (label: string, remoteCommand: string, stdin: string | { file: string }, timeoutMs?: number) => {
     log?.(`provision ${machine.id}: ${label}`)
     onStep?.(label)
@@ -426,14 +448,19 @@ async function provisionWindows(
       'win32',
     )
     if (!probe.dir) throw new Error('the Windows probe did not report the server folder')
-    await run(`upload server ${version}`, windowsUploadCommand(archive.name, probe.dir), { file }, UPLOAD_TIMEOUT_MS)
+    await run(
+      `upload server ${version}`,
+      windowsUploadCommand(archive.name, probe.dir, shell),
+      { file },
+      UPLOAD_TIMEOUT_MS,
+    )
     await run(`verify and unpack server ${version}`, ps, stage(null))
   }
 
   const activate = await exec(
     `back up database and start server ${version}`,
     ps,
-    windowsActivateScript({ version, port: inputs.remotePort, serverDir: dir }),
+    windowsActivateScript({ version, sha256: archive.sha256, port: inputs.remotePort, serverDir: dir }),
   )
   if (activate.code === ROLLED_BACK_EXIT) {
     const cause = rollbackCause(activate.stderr)
@@ -443,6 +470,7 @@ async function provisionWindows(
       action: 'rolled-back',
       reason: `server ${version} failed to start (${cause}). Rolled back to ${back} with its database restored; details in %USERPROFILE%\\.switchboard-server\\update-health.log on the remote`,
       os: 'win32',
+      windowsShell: shell,
     }
   }
   if (activate.code === NEWER_INSTALLED_EXIT) {
@@ -450,6 +478,7 @@ async function provisionWindows(
       action: 'ready',
       reason: `a newer server was installed meanwhile, not downgrading to ${version}`,
       os: 'win32',
+      windowsShell: shell,
     }
   }
   if (activate.code !== 0) {
@@ -458,5 +487,5 @@ async function provisionWindows(
     )
   }
   log?.(`provision ${machine.id}: server ${version} installed`)
-  return { ...plan, os: 'win32' }
+  return { ...plan, os: 'win32', windowsShell: shell }
 }

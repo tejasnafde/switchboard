@@ -495,7 +495,10 @@ The desktop installs and updates a remote from these archives
 (`src/main/machines/server-install.ts`): stage (download or upload, sha256,
 native module check), then activate (stop, database snapshot, switch, start
 check, rollback on failure). A Windows host runs the same steps in PowerShell
-(`windows-remote.ts`). It trusts the packaged `SHA256SUMS`; a build
+(`windows-remote.ts`). CI builds the Windows archive on Linux when a change can
+break it (`serverArchiveAffected` in `scripts/ci-scope.mjs`) and always in the
+release gate, where `windows-latest` also runs it
+(`scripts/smoke-server-archive.ps1`). It trusts the packaged `SHA256SUMS`; a build
 without one fetches the release's copy. To test a server change before a
 release, build an archive locally and point the desktop at it:
 
