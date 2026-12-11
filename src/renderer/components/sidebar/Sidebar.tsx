@@ -12,7 +12,7 @@ import { snoozePresets } from '../../stores/snooze-presets-store'
 import { useLayoutStore } from '../../stores/layout-store'
 import { useProjectSettingsStore } from '../../stores/project-settings-store'
 import { onSessionRename, emitSessionRename, onSessionCreated, onSessionActivity } from '../../services/session-events'
-import { bumpSessionActivity, patchSession } from './session-activity'
+import { bumpSessionActivity, patchSession, updateSessionsInTrees, type LocalTrees } from './session-activity'
 import { InboxNotice } from './InboxNotice'
 import {
   applySettledEvent,
@@ -119,9 +119,21 @@ function SortableProject({
 
 export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarProps) {
   useRenderCount('Sidebar')
-  const [projects, setProjects] = useState<Project[]>([])
-  // The triage project: no tree row, but its chats show in Recents.
-  const [hiddenProjects, setHiddenProjects] = useState<Project[]>([])
+  // `hidden` is the triage project: no tree row, but its chats show in Recents.
+  const [localTrees, setLocalTrees] = useState<LocalTrees>({ projects: [], hidden: [] })
+  const projects = localTrees.projects
+  const hiddenProjects = localTrees.hidden
+  /** Change the saved projects (order, workspace, add or remove a project). */
+  const setProjects = useCallback((update: Project[] | ((prev: Project[]) => Project[])) => {
+    setLocalTrees((trees) => {
+      const next = typeof update === 'function' ? update(trees.projects) : update
+      return next === trees.projects ? trees : { ...trees, projects: next }
+    })
+  }, [])
+  /** Change a chat wherever it is listed, the hidden triage project included. */
+  const updateSessions = useCallback((update: (prev: Project[]) => Project[]) => {
+    setLocalTrees((trees) => updateSessionsInTrees(trees, update))
+  }, [])
   /** Parents whose children the user folded away. */
   const [foldedHubs, setFoldedHubs] = useState<ReadonlySet<string>>(new Set())
   const [workspaces, setWorkspaces] = useState<Workspace[]>([])
@@ -323,8 +335,7 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
       if (firstRun && useLayoutStore.getState().sidebarCollapsedProjects.length === 0) {
         setSidebarCollapsedProjects(saved.map((p) => p.path))
       }
-      setProjects(saved)
-      setHiddenProjects(all.filter((p) => p.hidden))
+      setLocalTrees({ projects: saved, hidden: all.filter((p) => p.hidden) })
       void useProjectSettingsStore.getState().load(saved.map((p) => p.path))
     },
     [setSidebarCollapsedProjects],
@@ -416,7 +427,7 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
         setEditingId(null)
         return
       }
-      setProjects((prev) =>
+      updateSessions((prev) =>
         prev.map((p) => {
           if (p.path !== projectPath) return p
           return {
@@ -437,7 +448,7 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
   // Listen for renames from other places (ChatPanel) and update local projects state
   useEffect(() => {
     return onSessionRename((sid, title) => {
-      setProjects((prev) =>
+      updateSessions((prev) =>
         prev.map((p) => ({
           ...p,
           sessions: p.sessions.map((s) => (s.id === sid ? { ...s, title } : s)),
@@ -450,7 +461,7 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
   // without waiting for a reload (the DB updated_at is already maintained).
   useEffect(() => {
     return onSessionActivity((sid, ts) => {
-      setProjects((prev) => bumpSessionActivity(prev, sid, ts))
+      updateSessions((prev) => bumpSessionActivity(prev, sid, ts))
       useMachineStore.getState().patchSnapshotSession(sid, { startedAt: ts, settledAt: null })
     })
   }, [])
@@ -458,12 +469,12 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
   // Settle, its undo and a merged PR's settle, from this window or any client.
   useEffect(() => {
     const offLocal = onSettledChange((id, settledAt) => {
-      setProjects((prev) => patchSession(prev, id, { settledAt }))
+      updateSessions((prev) => patchSession(prev, id, { settledAt }))
       useMachineStore.getState().patchSnapshotSession(id, { settledAt })
     })
     const offBackend = window.api.app.onConversationSettled(applySettledEvent)
     const offSnoozeLocal = onSnoozeChange((id, fields) => {
-      setProjects((prev) => patchSession(prev, id, fields))
+      updateSessions((prev) => patchSession(prev, id, fields))
       useMachineStore.getState().patchSnapshotSession(id, fields)
     })
     const offSnoozeBackend = window.api.app.onConversationSnoozed(applySnoozedEvent)
@@ -474,7 +485,7 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
       // this chat may rename it here.
       if (titleMachineMismatch(event.machineId, event.conversationId)) return
       const fields = { title: event.title, titlePending: event.pending }
-      setProjects((prev) => patchSession(prev, event.conversationId, fields))
+      updateSessions((prev) => patchSession(prev, event.conversationId, fields))
       useMachineStore.getState().patchSnapshotSession(event.conversationId, fields)
       useAgentStore.getState().setTitle(event.conversationId, event.title, event.pending)
     })
@@ -505,7 +516,7 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
   // Listen for newly-created sessions from ChatPanel (e.g. "+ New Chat")
   useEffect(() => {
     return onSessionCreated((newSession) => {
-      setProjects((prev) =>
+      updateSessions((prev) =>
         prev.map((p) => {
           if (p.path !== newSession.projectPath) return p
           // Skip if already present
@@ -584,7 +595,7 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
       try {
         await window.api.app.attachToThread(fragment.sessionId, rootThreadId)
         // Optimistic UI: remove the fragment from its project list in the sidebar
-        setProjects((prev) =>
+        updateSessions((prev) =>
           prev.map((p) =>
             p.path !== fragment.projectPath
               ? p
@@ -603,13 +614,13 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
 
   const handleArchive = useCallback((projectPath: string, session: SessionSummary) => {
     // Optimistically remove from sidebar
-    setProjects((prev) =>
+    updateSessions((prev) =>
       prev.map((p) => (p.path !== projectPath ? p : { ...p, sessions: p.sessions.filter((s) => s.id !== session.id) })),
     )
     window.api.app.archiveConversation(session.id, projectPath, session.title).catch((err) => {
       showArchiveRefusal(err)
       // Rollback on error
-      setProjects((prev) =>
+      updateSessions((prev) =>
         prev.map((p) =>
           p.path !== projectPath
             ? p

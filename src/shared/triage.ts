@@ -12,6 +12,7 @@
  * desktop that advertises `triage_issue_v1`.
  */
 import type { RuntimeMode } from './provider-events'
+import { isAgentType, type AgentType } from './types'
 
 export const TRIAGE_CAPABILITY = 'triage_issue_v1'
 
@@ -47,6 +48,42 @@ export interface TriagePrepared {
   prompt: string
   title: string
   runtimeMode: RuntimeMode
+  /** The agent, account and model to start on. Absent from a backend older than the triage picker: start on Claude. */
+  agent?: TriageAgentChoice
+}
+
+/** The agent a triage chat runs on: the last one picked on this machine, for the desktop and the phones. */
+export interface TriageAgentChoice {
+  agentType: AgentType
+  /** Absent: the agent's default account. */
+  instanceId?: string
+  /** Absent: the account's default model. */
+  model?: string
+}
+
+/** Backend settings key holding the last `TriageAgentChoice` as JSON. */
+export const TRIAGE_AGENT_SETTING = 'triage.agent'
+
+export const DEFAULT_TRIAGE_AGENT: TriageAgentChoice = { agentType: 'claude-code' }
+
+/** A choice from a request or the stored JSON; null for anything else, an unknown agent included. */
+export function parseTriageAgentChoice(value: unknown): TriageAgentChoice | null {
+  let raw = value
+  if (typeof raw === 'string') {
+    try {
+      raw = JSON.parse(raw)
+    } catch {
+      return null
+    }
+  }
+  if (!raw || typeof raw !== 'object') return null
+  const v = raw as Record<string, unknown>
+  if (!isAgentType(v.agentType)) return null
+  return {
+    agentType: v.agentType,
+    ...(typeof v.instanceId === 'string' && v.instanceId ? { instanceId: v.instanceId } : {}),
+    ...(typeof v.model === 'string' && v.model ? { model: v.model } : {}),
+  }
 }
 
 /** A folder name per session, sortable and safe on every OS: `2026-12-10T09-30-00-000Z`. */

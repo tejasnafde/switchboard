@@ -17,6 +17,9 @@ import {
   TRIAGE_REPORT_FILE,
   parseTriageSessionStamp,
   triageSessionStamp,
+  DEFAULT_TRIAGE_AGENT,
+  TRIAGE_AGENT_SETTING,
+  parseTriageAgentChoice,
 } from '../../src/shared/triage'
 import { SETTING_DEFAULT_RUNTIME_MODE } from '../../src/shared/session-defaults'
 
@@ -182,5 +185,53 @@ describe('triage_issue flag', () => {
     const prepared = handlePrepareTriage({ client: 'android' }, { env: {}, machineKind: 'desktop' })
     expect(existsSync(prepared.contextPath)).toBe(true)
     expect(readFileSync(prepared.contextPath, 'utf8')).toContain('android')
+  })
+})
+
+describe('triage agent choice', () => {
+  it('parses a stored choice and refuses an unknown agent', () => {
+    expect(parseTriageAgentChoice('{"agentType":"codex","model":"gpt-5"}')).toEqual({
+      agentType: 'codex',
+      model: 'gpt-5',
+    })
+    expect(parseTriageAgentChoice({ agentType: 'claude-code', instanceId: 'x' })).toEqual({
+      agentType: 'claude-code',
+      instanceId: 'x',
+    })
+    expect(parseTriageAgentChoice('{"agentType":"fridge"}')).toBeNull()
+    expect(parseTriageAgentChoice('not json')).toBeNull()
+    expect(parseTriageAgentChoice(null)).toBeNull()
+  })
+
+  it('starts on Claude when nobody chose an agent', () => {
+    expect(prepareTriage({ client: 'desktop', machineKind: 'desktop' }).agent).toEqual(DEFAULT_TRIAGE_AGENT)
+  })
+
+  it('remembers the chosen agent, so the next triage (a phone too) starts on it', () => {
+    const work = upsertProviderInstance({ agentType: 'codex', displayName: 'Work Codex', authMode: 'env', env: {} })
+    const chosen = { agentType: 'codex' as const, instanceId: work.id, model: 'gpt-5' }
+    expect(prepareTriage({ client: 'desktop', machineKind: 'desktop', agent: chosen }).agent).toEqual(chosen)
+    expect(parseTriageAgentChoice(getSetting(TRIAGE_AGENT_SETTING))).toEqual(chosen)
+    expect(prepareTriage({ client: 'ios', machineKind: 'desktop' }).agent).toEqual(chosen)
+  })
+
+  it('drops a remembered account that no longer exists or is another agent', () => {
+    setSetting(TRIAGE_AGENT_SETTING, JSON.stringify({ agentType: 'codex', instanceId: 'gone', model: 'gpt-5' }))
+    expect(prepareTriage({ client: 'android', machineKind: 'desktop' }).agent).toEqual({
+      agentType: 'codex',
+      model: 'gpt-5',
+    })
+    const claude = upsertProviderInstance({ agentType: 'claude-code', displayName: 'C', authMode: 'env', env: {} })
+    setSetting(TRIAGE_AGENT_SETTING, JSON.stringify({ agentType: 'codex', instanceId: claude.id }))
+    expect(prepareTriage({ client: 'android', machineKind: 'desktop' }).agent).toEqual({ agentType: 'codex' })
+  })
+
+  it('the handler passes a requested agent through and refuses a malformed one', () => {
+    setSetting('labs.triage_issue', 'true')
+    const deps = { env: {}, machineKind: 'desktop' as const }
+    expect(handlePrepareTriage({ client: 'desktop', agent: { agentType: 'opencode' } }, deps).agent).toEqual({
+      agentType: 'opencode',
+    })
+    expect(() => handlePrepareTriage({ client: 'desktop', agent: { agentType: 'fridge' } }, deps)).toThrow(/agent/)
   })
 })

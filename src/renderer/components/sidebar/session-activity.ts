@@ -38,3 +38,20 @@ export function patchSession(projects: Project[], sessionId: string, patch: Sess
       : p,
   )
 }
+
+/**
+ * The sidebar's local projects: the saved ones, and the hidden triage project
+ * whose chats Recents lists too. A session change must reach both, or a triage
+ * chat keeps its old state in Recents (a settled one stayed in Done recently).
+ */
+export interface LocalTrees {
+  projects: Project[]
+  hidden: Project[]
+}
+
+/** Apply a session update to both trees; the same object when neither changed. */
+export function updateSessionsInTrees(trees: LocalTrees, update: (projects: Project[]) => Project[]): LocalTrees {
+  const projects = update(trees.projects)
+  const hidden = update(trees.hidden)
+  return projects === trees.projects && hidden === trees.hidden ? trees : { projects, hidden }
+}

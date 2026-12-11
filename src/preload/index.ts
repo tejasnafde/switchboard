@@ -104,7 +104,7 @@ import type { LiveSessionSummary } from '@shared/live-sessions'
 import type { GoogleClientStatus } from '../main/google/client-config'
 import type { UpdateStatus } from '@shared/update-status'
 import type { DiagnosticsSnapshot } from '@shared/diagnostics-report'
-import type { TriagePrepared } from '@shared/triage'
+import type { TriageAgentChoice, TriagePrepared } from '@shared/triage'
 import { createRendererLogger } from '../renderer/logger'
 import { createWorktreeCreationApi } from './worktree-creation-api'
 import { createWorktreeManagerApi } from './worktree-manager-api'
@@ -471,7 +471,9 @@ const api = {
     openLogsFolder: (machineId = 'local'): Promise<{ ok: boolean; error?: string }> =>
       router.invokeOn(machineId, AppChannels.OPEN_LOGS_FOLDER),
     /** Triage an issue: writes the session folder and returns the prompt (Labs flag `triage_issue`). */
-    prepareTriage: (): Promise<TriagePrepared> => transport.invoke(AppChannels.PREPARE_TRIAGE, { client: 'desktop' }),
+    /** `agent`: the user's pick, remembered by the backend; absent, the backend answers the last one. */
+    prepareTriage: (agent?: TriageAgentChoice): Promise<TriagePrepared> =>
+      transport.invoke(AppChannels.PREPARE_TRIAGE, { client: 'desktop', ...(agent ? { agent } : {}) }),
 
     // ─── Workspaces (sidebar grouping above projects) ──────────
     workspaces: {

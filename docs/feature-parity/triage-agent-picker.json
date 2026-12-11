@@ -1,0 +1,70 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "triage-agent-picker",
+  "summary": "Triage an issue asks which agent to run on. On the desktop, the command palette entry and the Settings > About row open a small dialog (ui/dialog) holding the composer's agent, account and model picker (UnifiedProviderPicker), preselected with the last pick; Start triage starts the chat on that agent, account and model, still in Supervised (sandbox) mode. app:prepare-triage takes an optional agent {agentType, instanceId?, model?} (parseTriageAgentChoice; an unknown agent is refused), stores it in the backend setting triage.agent and answers agent: the requested pick, else the stored one, else Claude, with an account that no longer exists, is off or belongs to another agent dropped. Phones show no picker: they start on the agent the prepare answer names, so a phone triage uses the machine's last triage pick (Expo for every agent type; Android for Claude, Codex and OpenCode, the agents its new-chat screen offers, and Claude on its defaults otherwise). An older desktop answers no agent and phones start on Claude as before.",
+  "surfaces": {
+    "desktop": {
+      "status": "staged",
+      "flag": "triage_issue",
+      "followUpRelease": "triage-v2: turn triage_issue on by default after a packaged-build test (the same follow-up as triage-an-issue).",
+      "evidence": [
+        "src/renderer/components/TriageAgentDialog.tsx",
+        "src/renderer/services/start-triage.ts",
+        "src/renderer/components/SettingsPage.tsx",
+        "src/renderer/App.tsx",
+        "src/preload/index.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "staged",
+      "flag": "triage_issue",
+      "followUpRelease": "triage-v2: retarget an unsent triage chat to another machine; a phone-side agent picker if the machine's last pick proves not enough.",
+      "evidence": [
+        "apps/mobile/src/lib/triage.ts"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "staged",
+      "flag": "triage_issue",
+      "followUpRelease": "triage-v2: retarget an unsent triage chat to another machine; a phone-side agent picker if the machine's last pick proves not enough.",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/remote/TriageIssue.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/data/remote/NewSessionCoordinator.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/triage.ts",
+        "src/main/ipc/triage.ts",
+        "src/main/triage/triage.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No schema change or migration: the last pick is one JSON row in the existing settings table under triage.agent, and a missing or malformed row reads as Claude."
+    },
+    "updateRelease": {
+      "status": "staged",
+      "flag": "triage_issue",
+      "followUpRelease": "triage-v2: the flag stays off until a packaged build is tested. The new agent field is optional both ways: an older desktop answers none (phones start on Claude) and an older phone ignores it.",
+      "evidence": [
+        "docs/feature-parity/triage-agent-picker.json"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/triage.test.ts: parseTriageAgentChoice accepts a stored or requested choice and refuses an unknown agent; prepare answers Claude when nobody chose, remembers a pick for the next prepare (a phone's too), drops a missing or other-agent account; the handler passes an agent through and refuses a malformed one.",
+      "tests/unit/start-triage.test.ts: the desktop sends the pick and starts on the agent, account and model the backend answers (conversation agent type, stored instance and model, startSession provider), uses its own pick against a backend that answers none, and Claude with neither.",
+      "apps/mobile/src/lib/__tests__/triage.test.ts: the prepare answer's agent becomes the new chat's agent type, provider kind, account and model; no agent or an unknown one starts on Claude.",
+      "apps/android TriageIssueTest and NewSessionCoordinatorTest: the answer's agent becomes the launch's provider, account and model, an agent the phone cannot start falls back to Claude on its defaults, and the coordinator starts on the remembered agent, account and model over the machine's chat defaults."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "The dialog was not driven in a packaged build or a screenshot test: the picker popover over the dialog was checked by its z-index only.",
+      "Phones were not run on a device against a desktop with the flag on."
+    ]
+  }
+}

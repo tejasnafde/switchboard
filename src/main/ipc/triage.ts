@@ -7,7 +7,7 @@
 import type { BackendHost } from '../backend/host'
 import { AppChannels } from '@shared/ipc-channels'
 import { labsFlagOn } from '@shared/labs'
-import { isTriageClient, type TriagePrepared } from '@shared/triage'
+import { isTriageClient, parseTriageAgentChoice, type TriagePrepared } from '@shared/triage'
 import { getSetting } from '../db/database'
 import { prepareTriage, type TriageMachineKind } from '../triage/triage'
 
@@ -20,9 +20,11 @@ export function handlePrepareTriage(request: unknown, deps: TriageHandlerDeps): 
   if (!labsFlagOn('triage_issue', deps.env, getSetting)) {
     throw new Error('Triage an issue is off. Turn it on in Settings > Labs.')
   }
-  const client = (request as { client?: unknown } | null)?.client
+  const { client, agent: rawAgent } = (request as { client?: unknown; agent?: unknown } | null) ?? {}
   if (!isTriageClient(client)) throw new Error('Triage needs a known client: desktop, ios or android.')
-  return prepareTriage({ client, machineKind: deps.machineKind })
+  const agent = rawAgent === undefined ? undefined : parseTriageAgentChoice(rawAgent)
+  if (agent === null) throw new Error('Triage was asked for an agent this machine does not know.')
+  return prepareTriage({ client, machineKind: deps.machineKind, agent })
 }
 
 export function registerTriageHandlers(host: BackendHost, deps: TriageHandlerDeps): void {

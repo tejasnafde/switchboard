@@ -10,7 +10,8 @@ import java.io.Serializable
  * "Triage an issue" (src/shared/triage.ts): the desktop writes a session folder
  * with the context and the playbook, and answers the prompt that links them.
  * The phone then starts a new chat in that hidden project with the prompt as
- * its first message.
+ * its first message, on the agent the desktop last picked for triage (Claude
+ * when it names none, or one this phone cannot start).
  */
 object TriageIssue {
     /** Advertised only by a desktop with the Labs flag on; never by the headless server. */
@@ -30,6 +31,10 @@ object TriageIssue {
         val prompt: String,
         val title: String,
         val runtimeMode: String,
+        /** `agent.agentType`, `agent.instanceId` and `agent.model`; null from a desktop older than the triage picker. */
+        val agentType: String? = null,
+        val instanceId: String? = null,
+        val model: String? = null,
     )
 
     /** What the new-session screen needs; plain values so the navigation stack can save it. */
@@ -38,6 +43,10 @@ object TriageIssue {
         val title: String,
         val firstMessage: String,
         val runtimeMode: RuntimeMode,
+        val provider: ProviderKind = ProviderKind.Claude,
+        /** Null: the agent's default account and model. */
+        val instanceId: String? = null,
+        val modelId: String? = null,
     ) : Serializable
 
     /** The machines that advertise [CAPABILITY], in the order given. A machine with no live lease is skipped. */
@@ -54,6 +63,7 @@ object TriageIssue {
         val raw = value as? JsonObject ?: error("Expected triage response object")
         fun field(key: String): String =
             raw.stringOrNull(key)?.takeIf(String::isNotBlank) ?: error("Triage response is missing $key")
+        val agent = raw.values["agent"] as? JsonObject
         return Prepared(
             projectPath = field("projectPath"),
             sessionDir = field("sessionDir"),
@@ -62,14 +72,24 @@ object TriageIssue {
             prompt = field("prompt"),
             title = field("title"),
             runtimeMode = field("runtimeMode"),
+            agentType = agent?.stringOrNull("agentType"),
+            instanceId = agent?.stringOrNull("instanceId")?.takeIf(String::isNotBlank),
+            model = agent?.stringOrNull("model")?.takeIf(String::isNotBlank),
         )
     }
 
     /** An unknown mode falls back to Supervised: triage never runs with fewer approvals than the desktop asked. */
-    fun launch(prepared: Prepared): Launch = Launch(
-        projectPath = prepared.projectPath,
-        title = prepared.title,
-        firstMessage = prepared.prompt,
-        runtimeMode = RuntimeMode.entries.firstOrNull { it.wire == prepared.runtimeMode } ?: RuntimeMode.Sandbox,
-    )
+    fun launch(prepared: Prepared): Launch {
+        // Only an agent this phone's new-chat screen offers; its account and model go with it.
+        val provider = NewSessionDecisions.providers.firstOrNull { it.agentType == prepared.agentType }?.kind
+        return Launch(
+            projectPath = prepared.projectPath,
+            title = prepared.title,
+            firstMessage = prepared.prompt,
+            runtimeMode = RuntimeMode.entries.firstOrNull { it.wire == prepared.runtimeMode } ?: RuntimeMode.Sandbox,
+            provider = provider ?: ProviderKind.Claude,
+            instanceId = prepared.instanceId.takeIf { provider != null },
+            modelId = prepared.model.takeIf { provider != null },
+        )
+    }
 }

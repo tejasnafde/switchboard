@@ -65,3 +65,24 @@ describe('triageChatRequest', () => {
     })
   })
 })
+
+describe('triage on the agent the machine remembers', () => {
+  it('starts on the agent, account and model the backend answers', () => {
+    const answer = { ...prepared, agent: { agentType: 'codex', instanceId: 'work-codex', model: 'gpt-5' } }
+    const parsed = parseTriagePrepared(answer)
+    expect(parsed.agent).toEqual({ agentType: 'codex', instanceId: 'work-codex', model: 'gpt-5' })
+    const request = triageChatRequest(parsed, { connectionId: 'a', threadId: 'mob-1', creationId: 'triage-1' })
+    expect(request.conversation).toEqual({ id: 'mob-1', agentType: 'codex' })
+    expect(request.provider).toEqual({
+      kind: 'codex',
+      instanceId: 'work-codex',
+      model: 'gpt-5',
+      runtimeMode: 'sandbox',
+    })
+  })
+
+  it('starts on Claude when the answer names no agent or an unknown one', () => {
+    expect(parseTriagePrepared(prepared).agent).toBeUndefined()
+    expect(parseTriagePrepared({ ...prepared, agent: { agentType: 'fridge' } }).agent).toBeUndefined()
+  })
+})

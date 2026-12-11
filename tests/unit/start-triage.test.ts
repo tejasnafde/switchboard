@@ -25,6 +25,8 @@ function installApi(failAt?: Step, opts: { refuse?: boolean } = {}) {
       prepareTriage: vi.fn(async () => prepared),
       createConversation: vi.fn(fail('createConversation')),
       setConversationRuntimeMode: vi.fn(fail('setConversationRuntimeMode')),
+      setConversationModel: vi.fn(async () => ({ ok: true })),
+      setConversationProviderInstanceId: vi.fn(async () => ({ ok: true })),
     },
     provider: {
       startSession: vi.fn(async () => {
@@ -65,6 +67,31 @@ describe('startTriage', () => {
       expect(status()).toBe('error')
     },
   )
+
+  it('sends the chosen agent, then starts the chat on the agent, account and model the backend answers', async () => {
+    const api = installApi()
+    const choice = { agentType: 'codex' as const, instanceId: 'work-codex', model: 'gpt-5' }
+    api.app.prepareTriage.mockResolvedValueOnce({ ...prepared, agent: choice })
+    await startTriage(choice)
+    expect(api.app.prepareTriage).toHaveBeenCalledWith(choice)
+    expect(api.app.createConversation).toHaveBeenCalledWith(expect.objectContaining({ agentType: 'codex' }))
+    expect(api.app.setConversationProviderInstanceId).toHaveBeenCalledWith(expect.any(String), 'work-codex')
+    expect(api.app.setConversationModel).toHaveBeenCalledWith(expect.any(String), 'gpt-5')
+    expect(api.provider.startSession).toHaveBeenCalledWith(
+      expect.objectContaining({ provider: 'codex', instanceId: 'work-codex', model: 'gpt-5', runtimeMode: 'sandbox' }),
+    )
+    const session = useAgentStore.getState().sessions[0]
+    expect(session).toMatchObject({ type: 'codex', instanceId: 'work-codex', model: 'gpt-5' })
+  })
+
+  it('uses its own choice against a backend that answers no agent, and Claude with neither', async () => {
+    const api = installApi()
+    await startTriage({ agentType: 'codex' })
+    expect(api.provider.startSession).toHaveBeenLastCalledWith(expect.objectContaining({ provider: 'codex' }))
+    await startTriage()
+    expect(api.provider.startSession).toHaveBeenLastCalledWith(expect.objectContaining({ provider: 'claude' }))
+    expect(api.app.setConversationModel).not.toHaveBeenCalled()
+  })
 
   it('marks the chat as errored when the first turn is refused', async () => {
     installApi(undefined, { refuse: true })

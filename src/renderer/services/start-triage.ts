@@ -1,18 +1,21 @@
 /**
  * Triage an issue, desktop half: ask the local backend to prepare a triage
- * session (`app:prepare-triage`), then start an ordinary Claude chat in the
- * hidden triage project whose first message links the playbook and the
- * context file. The chat runs in the Supervised mode the backend returns, so
+ * session (`app:prepare-triage`), then start an ordinary chat in the hidden
+ * triage project whose first message links the playbook and the context file.
+ * It runs on the agent, account and model picked in the triage dialog (the
+ * backend remembers the pick), in the Supervised mode the backend returns, so
  * every tool call shows an approval card.
  */
 import { useEffect, useState } from 'react'
 import type { LabsFlagState } from '@shared/labs'
-import type { TriagePrepared } from '@shared/triage'
+import { DEFAULT_TRIAGE_AGENT, type TriageAgentChoice, type TriagePrepared } from '@shared/triage'
+import { providerKindFor } from '@shared/types'
 import { adoptStartedRuntimeMode, useAgentStore } from '../stores/agent-store'
 import { useLayoutStore } from '../stores/layout-store'
 import { emitSessionCreated } from './session-events'
 import { createRendererLogger } from '../logger'
 import { confirm } from '../components/ui/confirm'
+import { openTriageAgentDialog } from '../components/TriageAgentDialog'
 
 const log = createRendererLogger('triage:start')
 
@@ -39,42 +42,53 @@ export function useTriageEnabled(when: boolean): boolean {
   return on
 }
 
-/** Starts the triage chat and focuses it. Resolves to the chat id; rejects with the backend's message. */
-export async function startTriage(): Promise<string> {
+/**
+ * Starts the triage chat on `choice` and focuses it. Resolves to the chat id;
+ * rejects with the backend's message.
+ */
+export async function startTriage(choice?: TriageAgentChoice): Promise<string> {
   const api = window.api
-  const prepared: TriagePrepared = await api.app.prepareTriage()
+  const prepared: TriagePrepared = await api.app.prepareTriage(choice)
   const { projectPath, title, prompt, runtimeMode } = prepared
+  // The backend's answer drops an account that is gone; an older backend answers none.
+  const { agentType, instanceId, model } = prepared.agent ?? choice ?? DEFAULT_TRIAGE_AGENT
   const sessionId = `agent_${Date.now()}`
 
   useAgentStore.getState().addSession({
     id: sessionId,
-    type: 'claude-code',
+    type: agentType,
     status: 'running',
     projectPath,
     title,
     runtimeMode,
+    ...(instanceId ? { instanceId } : {}),
+    ...(model ? { model } : {}),
   })
   useLayoutStore.getState().setAppView('chats')
   useLayoutStore.getState().selectChatSession(sessionId)
 
   // Every step after the chat appears: a failure anywhere marks it errored, never left running.
   try {
-    await api.app.createConversation({ id: sessionId, projectPath, agentType: 'claude-code', title })
+    await api.app.createConversation({ id: sessionId, projectPath, agentType, title })
     await api.app.setConversationRuntimeMode?.(sessionId, runtimeMode)
+    if (instanceId) await api.app.setConversationProviderInstanceId(sessionId, instanceId)
+    if (model) await api.app.setConversationModel?.(sessionId, model)
     emitSessionCreated({
       id: sessionId,
       projectPath,
       title,
       startedAt: Date.now(),
       source: 'switchboard',
-      agentType: 'claude-code',
+      agentType,
     })
     window.dispatchEvent(new CustomEvent('sidebar-refresh'))
     const started = await api.provider.startSession({
       threadId: sessionId,
-      provider: 'claude',
+      provider: providerKindFor(agentType),
       cwd: projectPath,
       runtimeMode,
+      ...(instanceId ? { instanceId } : {}),
+      ...(model ? { model } : {}),
     })
     adoptStartedRuntimeMode(sessionId, started)
     const submission = await api.provider.submitUserTurn({
@@ -96,10 +110,14 @@ export async function startTriage(): Promise<string> {
   return sessionId
 }
 
-/** `startTriage` for a click: a failure is shown as a notice, never thrown. */
-export async function runTriage(): Promise<void> {
+/** Opens the triage dialog; its Start runs `startTriage` with the pick, showing a failure as a notice. */
+export function runTriage(): void {
+  openTriageAgentDialog({ onStart: (choice) => void startPicked(choice) })
+}
+
+async function startPicked(choice: TriageAgentChoice): Promise<void> {
   try {
-    await startTriage()
+    await startTriage(choice)
   } catch (err) {
     log.warn('triage did not start', err)
     await confirm({
