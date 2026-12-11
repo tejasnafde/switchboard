@@ -225,7 +225,7 @@ describe('mapSessionUpdate', () => {
       } as any,
       new Map(),
     )
-    expect(events[0]).toMatchObject({ streamKind: 'reasoning', text: 'thinking…' })
+    expect(events[0]).toMatchObject({ streamKind: 'reasoning', text: 'thinking…', messageId: 'm2:thought' })
   })
 
   it('skips empty content chunks', () => {

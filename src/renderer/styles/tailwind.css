@@ -34,6 +34,8 @@
 @source '../components/chat/HostWriteApprovalCard.tsx';
 @source '../components/chat/HostWriteReviewParts.tsx';
 @source '../components/chat/TableCopyMenu.tsx';
+@source '../components/chat/FileMentionMenu.tsx';
+@source '../components/chat/tool-results';
 @source '../components/chat/PeerLinkBanner.tsx';
 @source '../components/chat/PeerUndeliveredRow.tsx';
 @source '../components/chat/ApprovalResultRow.tsx';
@@ -55,6 +57,7 @@
 @source '../components/chat/MessageImages.tsx';
 @source '../components/chat/HistoryToolCall.tsx';
 @source '../components/chat/ToolCallBlock.tsx';
+@source '../components/chat/WorkLog.tsx';
 @source '../components/chat/SubagentRow.tsx';
 @source '../components/chat/MessageList.tsx';
 @source '../components/chat/lexical/RichChatTextarea.tsx';

@@ -307,6 +307,10 @@ function enrichDiskMessage(disk: ChatMessage, database: ChatMessage): ChatMessag
       ? { displayBody: database.displayBody }
       : {}),
     ...(disk.pillsMeta === undefined && database.pillsMeta !== undefined ? { pillsMeta: database.pillsMeta } : {}),
+    // A transcript does not say how long the agent thought; the stored row does.
+    ...(disk.reasoning && disk.reasoning.durationMs === undefined && database.reasoning?.durationMs !== undefined
+      ? { reasoning: { durationMs: database.reasoning.durationMs } }
+      : {}),
   }
 }
 
@@ -337,7 +341,8 @@ function semanticMessageKey(message: ChatMessage): string {
   // A transcript's slash-command record pairs with the `/name args` Switchboard stored.
   const content =
     message.role === 'user' ? (slashCommandRecordText(message.content) ?? message.content) : message.content
-  return JSON.stringify([message.role, content])
+  // Thinking pairs only with thinking: its text can equal a reply's.
+  return JSON.stringify([message.role, content, message.reasoning !== undefined])
 }
 
 /** Fields that decide whether two copies of one id are the same message. */

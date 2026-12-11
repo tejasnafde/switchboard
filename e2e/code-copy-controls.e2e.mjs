@@ -251,8 +251,8 @@ try {
     toolId: 'tool-e2e',
     output: Array.from({ length: 80 }, (_, index) => `tool output ${index}`).join('\n'),
   })
-  const activity = win.locator('details.turn-activity').last()
-  await activity.locator('summary').click()
+  const activity = win.locator('.sb-work-summary').last()
+  if ((await activity.getAttribute('aria-expanded')) !== 'true') await activity.click()
   const toolTrigger = win.getByRole('button', { name: /printf fixture/ }).last()
   await toolTrigger.click()
   const toolBlock = win.locator('.tool-code-block').last()

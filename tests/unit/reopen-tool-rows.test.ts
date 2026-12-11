@@ -80,7 +80,9 @@ function renderedTurn(messages: ChatMessage[]): string[] {
     item.kind === 'message'
       ? `text:${item.message.content.split(' ')[0]}`
       : item.kind === 'activity'
-        ? `tools:${item.toolCount}`
+        ? item.toolCount === 0
+          ? 'thought'
+          : `tools:${item.toolCount}`
         : `files:${item.messages.length}`,
   )
 }
@@ -90,12 +92,17 @@ describe('reopening a Claude chat', () => {
   const edit: ToolCall = { id: 'toolu_01Redacted', name: 'Edit', input: '{}', output: 'The file has been updated.' }
 
   it('the transcript alone keeps the tool call but not the changed files', () => {
-    expect(renderedTurn(mergeConversationMessages(disk, []))).toEqual(['text:Moving', 'tools:1', 'text:Done.'])
+    expect(renderedTurn(mergeConversationMessages(disk, []))).toEqual([
+      'thought',
+      'text:Moving',
+      'tools:1',
+      'text:Done.',
+    ])
   })
 
   it('shows one tool row, with its output, and the changed files', () => {
     const merged = mergeConversationMessages(disk, mirrorRows([edit], [at('04.050')]))
-    expect(renderedTurn(merged)).toEqual(['text:Moving', 'tools:1', 'text:Done.', 'files:1'])
+    expect(renderedTurn(merged)).toEqual(['thought', 'text:Moving', 'tools:1', 'text:Done.', 'files:1'])
     const calls = merged.flatMap((m) => m.toolCalls ?? [])
     expect(calls).toEqual([expect.objectContaining({ id: 'toolu_01Redacted', output: 'The file has been updated.' })])
     expect(merged.find((m) => m.fileDiff)?.fileDiff?.status).toBe('accepted')

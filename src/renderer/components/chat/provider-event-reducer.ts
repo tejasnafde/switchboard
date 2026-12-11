@@ -25,6 +25,7 @@ import { clearProviderRetry, upsertProviderRetry } from './provider-retry'
 import { expireRequestCard } from './expired-request'
 import { isSecretCardId } from '@shared/agent-secret-request'
 import { COMPACTING_STATUS_ID_PREFIX, COMPACTION_MARKER_PREFIX } from '@shared/system-markers'
+import { isReasoningNoticeId } from '@shared/reasoning'
 
 const log = createRendererLogger('chat:panel')
 
@@ -55,6 +56,40 @@ export function upsertAssistantContent(threadId: string, messageId: string, chun
       timestamp: Date.now(),
     })
   }
+}
+
+function sessionMessages(threadId: string): ChatMessage[] | undefined {
+  return useAgentStore.getState().sessions.find((s) => s.id === threadId)?.messages
+}
+
+/** Newest first: a streaming message is near the end, so this rarely walks far. */
+function hasMessage(threadId: string, messageId: string): boolean {
+  const messages = sessionMessages(threadId) ?? []
+  for (let i = messages.length - 1; i >= 0; i--) if (messages[i].id === messageId) return true
+  return false
+}
+
+/**
+ * Thinking ends when the agent does anything else: stamp how long it took on
+ * each open thinking row of the current turn.
+ */
+function closeOpenReasoning(threadId: string, now: number): void {
+  const messages = sessionMessages(threadId) ?? []
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i]
+    if (message.role === 'user') break
+    if (message.reasoning && message.reasoning.durationMs === undefined) {
+      useAgentStore.getState().updateMessage(threadId, message.id, {
+        reasoning: { ...message.reasoning, durationMs: Math.max(0, now - message.timestamp) },
+      })
+    }
+  }
+}
+
+/** The cheap check for every reply token: only the newest row can still be thinking. */
+function closeReasoningBeforeReply(threadId: string, now: number): void {
+  const last = sessionMessages(threadId)?.at(-1)
+  if (last?.reasoning && last.reasoning.durationMs === undefined) closeOpenReasoning(threadId, now)
 }
 
 export interface ProviderEventContext {
@@ -134,6 +169,21 @@ export function reduceProviderEvent(event: RuntimeEvent, ctx: ProviderEventConte
         break
       }
       const chunk = { text: event.text, append: event.append }
+      // Thinking is its own row, shown live whatever the streaming setting:
+      // the row is made here (after committing pending text, so the order
+      // holds) and the text then streams like a reply's.
+      if (event.streamKind === 'reasoning' && !isReasoningNoticeId(event.messageId)) {
+        if (!hasMessage(tid, event.messageId)) {
+          ctx.coalescer?.flushThread(tid)
+          const now = Date.now()
+          closeOpenReasoning(tid, now)
+          appendMessage(tid, { id: event.messageId, role: 'assistant', content: '', reasoning: {}, timestamp: now })
+        }
+        if (ctx.coalescer) ctx.coalescer.push(tid, event.messageId, chunk)
+        else upsertAssistantContent(tid, event.messageId, chunk)
+        break
+      }
+      closeReasoningBeforeReply(tid, Date.now())
       if (!ctx.streamingEnabled) {
         bufferContent(streamingBuffer, tid, event.messageId, chunk)
         break
@@ -233,6 +283,7 @@ export function reduceProviderEvent(event: RuntimeEvent, ctx: ProviderEventConte
       break
     }
     case 'tool.started': {
+      closeOpenReasoning(tid, Date.now())
       const existing = useAgentStore
         .getState()
         .sessions.find((s) => s.id === tid)
@@ -240,7 +291,15 @@ export function reduceProviderEvent(event: RuntimeEvent, ctx: ProviderEventConte
       if (existing) {
         updateMessage(tid, existing.id, {
           toolCalls: existing.toolCalls?.map((tc) =>
-            tc.id === event.toolId ? { ...tc, name: event.toolName, input: toolInputText(event.input) } : tc,
+            tc.id === event.toolId
+              ? {
+                  ...tc,
+                  name: event.toolName,
+                  input: toolInputText(event.input),
+                  startedAt: tc.startedAt ?? Date.now(),
+                  status: tc.status ?? 'running',
+                }
+              : tc,
           ),
         })
         break
@@ -254,6 +313,8 @@ export function reduceProviderEvent(event: RuntimeEvent, ctx: ProviderEventConte
             id: event.toolId,
             name: event.toolName,
             input: toolInputText(event.input),
+            status: 'running',
+            startedAt: Date.now(),
             ...(event.parentToolCallId ? { parentToolCallId: event.parentToolCallId } : {}),
           },
         ],
@@ -269,7 +330,13 @@ export function reduceProviderEvent(event: RuntimeEvent, ctx: ProviderEventConte
         updateMessage(tid, toolMsg.id, {
           toolCalls: toolMsg.toolCalls?.map((tc) =>
             tc.id === event.toolId
-              ? { ...tc, output: event.output, ...(event.isError ? { isError: true as const } : {}) }
+              ? {
+                  ...tc,
+                  output: event.output,
+                  status: event.isError ? ('error' as const) : ('completed' as const),
+                  ...(tc.startedAt !== undefined ? { durationMs: Math.max(0, Date.now() - tc.startedAt) } : {}),
+                  ...(event.isError ? { isError: true as const } : {}),
+                }
               : tc,
           ),
         })
@@ -293,6 +360,7 @@ export function reduceProviderEvent(event: RuntimeEvent, ctx: ProviderEventConte
       break
     }
     case 'request.opened': {
+      closeOpenReasoning(tid, Date.now())
       appendMessage(tid, {
         id: `approval_${event.requestId}`,
         role: 'assistant',
@@ -340,6 +408,7 @@ export function reduceProviderEvent(event: RuntimeEvent, ctx: ProviderEventConte
           upsertAssistantContent(tid, entry.messageId, { text: entry.text })
         }
       }
+      closeOpenReasoning(tid, Date.now())
       // Token usage comes from context_window events only - this event's
       // usedTokens is input_tokens sans cache reads, misleadingly tiny.
       // Stamp wall-clock duration on the last assistant message so the
@@ -452,6 +521,7 @@ export function reduceProviderEvent(event: RuntimeEvent, ctx: ProviderEventConte
       break
     }
     case 'plan.proposed': {
+      closeOpenReasoning(tid, Date.now())
       appendMessage(tid, {
         id: `plan_${event.planId}`,
         role: 'assistant',
@@ -481,6 +551,7 @@ export function reduceProviderEvent(event: RuntimeEvent, ctx: ProviderEventConte
       break
     }
     case 'question.asked': {
+      closeOpenReasoning(tid, Date.now())
       appendMessage(tid, {
         id: `question_${event.requestId}`,
         role: 'assistant',
@@ -580,6 +651,7 @@ export function reduceProviderEvent(event: RuntimeEvent, ctx: ProviderEventConte
     }
     case 'error': {
       clearProviderRetry(tid)
+      closeOpenReasoning(tid, Date.now())
       const errMsg: ChatMessage = {
         id: `error_${Date.now()}`,
         role: 'system',

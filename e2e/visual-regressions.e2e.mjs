@@ -2026,27 +2026,27 @@ async function runBehaviourChecks() {
   })
 
   const toolLayout = await win.evaluate(() => {
-    const fixture = document.createElement('details')
-    fixture.className = 'turn-activity'
-    fixture.open = true
+    const fixture = document.createElement('div')
+    fixture.className = 'sb-work-group'
     fixture.dataset.visualFixture = 'tool-summary'
     fixture.style.cssText =
       'position:fixed;left:20px;top:20px;width:440px;height:104px;margin:0;padding:12px;background:rgb(8,10,14);z-index:99999'
     fixture.innerHTML = `
-      <summary><span data-summary-label>Used 3 tools</span></summary>
-      <div class="turn-activity-body">
-        <div class="message-bubble-row"><div class="message-bubble">
-          <div class="tool-call-row"><button class="tool-call-trigger" type="button">
-            <span data-tool-icon style="display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"></path></svg></span>
-            <span>Edit</span>
-          </button></div>
-        </div></div>
+      <button class="sb-work-row sb-work-summary" type="button" aria-expanded="true">
+        <span style="display:inline-flex;width:24px;justify-content:center;font-size:9px">▸</span>
+        <span data-summary-label>Edited 1 file, ran 2 commands</span>
+      </button>
+      <div class="sb-work-steps">
+        <div class="tool-call-row"><button class="tool-call-trigger" type="button">
+          <span style="display:inline-flex;align-items:center;justify-content:center;width:24px;height:16px"><svg data-tool-icon width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M12 20h9"></path><path d="M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"></path></svg></span>
+          <span>Edit</span>
+        </button></div>
       </div>`
     document.body.append(fixture)
-    const summary = fixture.querySelector('summary')
+    const summary = fixture.querySelector('.sb-work-summary')
     const summaryLabel = fixture.querySelector('[data-summary-label]')
     const icon = fixture.querySelector('[data-tool-icon]')
-    const row = fixture.querySelector('.message-bubble-row')
+    const row = fixture.querySelector('.tool-call-row')
     const result = {
       summaryDisplay: getComputedStyle(summary).display,
       summaryAlign: getComputedStyle(summary).alignItems,

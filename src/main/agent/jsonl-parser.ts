@@ -116,8 +116,14 @@ export class JsonlParser {
         if (event.isApiErrorMessage === true) return null
         const content = extractContent(event.message)
         const toolCalls = extractToolCalls(event.message)
-        // Skip assistant messages with no visible content (e.g., thinking-only)
-        if (!content && toolCalls.length === 0) return null
+        if (!content && toolCalls.length === 0) {
+          // Claude Code writes each thinking block on a line of its own: a
+          // thinking row, shown as "Thought" and never as the reply.
+          const thinking = extractThinking(event.message)
+          return thinking
+            ? { id: stableId(event), role: 'assistant', content: thinking, reasoning: {}, timestamp: ts }
+            : null
+        }
         for (const call of toolCalls) this.toolCalls.set(call.id, call)
         return {
           id: stableId(event),
@@ -211,6 +217,18 @@ function extractContent(message: unknown): string {
 
   if (typeof msg.content === 'string') return msg.content
   return ''
+}
+
+/** The text of a line's thinking blocks; empty when the model did not show it (redacted). */
+function extractThinking(message: unknown): string {
+  if (!message || typeof message !== 'object') return ''
+  const content = (message as Record<string, unknown>).content
+  if (!Array.isArray(content)) return ''
+  return content
+    .filter((block: Record<string, unknown>) => block.type === 'thinking' && typeof block.thinking === 'string')
+    .map((block: Record<string, unknown>) => block.thinking as string)
+    .filter((text) => text.trim())
+    .join('\n\n')
 }
 
 /**

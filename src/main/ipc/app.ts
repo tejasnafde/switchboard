@@ -159,6 +159,8 @@ import {
   type SnoozeResult,
 } from '@shared/chat-snooze'
 
+import { withoutReasoning } from '@shared/reasoning'
+
 const log = createLogger('ipc:app')
 
 // Data handlers - transport-agnostic, run on either ElectronIpcHost or WsHost.
@@ -186,7 +188,9 @@ function presentHistory<T extends { messages: ChatMessage[]; truncated: boolean;
   opts?: HistoryLoadOptions,
   imageThreadId?: string,
 ): T {
-  const previewed = opts?.toolPreviews ? { ...result, messages: toolCallsByPreview(result.messages) } : result
+  // A client that does not ask for thinking would show it as the agent's reply.
+  const shown = opts?.reasoning ? result : { ...result, messages: withoutReasoning(result.messages) }
+  const previewed = opts?.toolPreviews ? { ...shown, messages: toolCallsByPreview(shown.messages) } : shown
   const referenced =
     opts?.imageRefs && imageThreadId
       ? {

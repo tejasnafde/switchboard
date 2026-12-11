@@ -25,14 +25,13 @@ import { useAgentStore } from '../../stores/agent-store'
 import { useSkillStore } from '../../stores/skill-store'
 import { useShowFileDiffCards } from '../../services/effective-settings'
 import {
-  activitySummaryLabel,
   changedFilesLabel,
   findCollapsedFilesGroupKey,
   isFilesGroupExpanded,
   projectTurnPresentation,
 } from './turn-presentation'
-import { isSyntheticOnlyMessage } from './SyntheticUserRow'
 import { SubagentRow } from './SubagentRow'
+import { WorkGroup } from './WorkLog'
 import { groupChatSubagents, subagentCallsOf } from './subagent-messages'
 import { PREFETCH_OLDER_POINTER_SHARE, shouldLoadOlder, turnIndexHolding } from '../../services/history-window'
 import {
@@ -120,7 +119,8 @@ function MeasuredTurn({
       className="absolute top-0 left-0 w-full mb-[4px]"
       style={{ transform: `translateY(${start}px)` }}
     >
-      {children}
+      {/* A readable measure: prose does not stretch across a wide window. */}
+      <div className="mx-auto w-full max-w-[820px]">{children}</div>
     </div>
   )
 }
@@ -159,6 +159,7 @@ export function groupIntoTurns(messages: ChatMessage[]): ChatMessage[][] {
     // (QuestionCard, PlanCard, FileDiffCard, DenialPill, etc).
     if (
       (!msg.content || isDigestOnly(msg.content)) &&
+      !msg.reasoning &&
       !msg.toolCalls?.length &&
       !msg.approval &&
       !msg.question &&
@@ -784,12 +785,15 @@ export function MessageList({
           const isSystem = role === 'system'
           const timestamp = group[group.length - 1].timestamp
           const presentation = projectTurnPresentation(group)
-          const activity = presentation.find((item) => item.kind === 'activity')
+          const workGroups = presentation.filter((item) => item.kind === 'activity')
           const turnDurationMs = group.reduce<number | undefined>(
             (duration, message) => (typeof message.turnDurationMs === 'number' ? message.turnDurationMs : duration),
             undefined,
           )
-          const hasActivity = activity?.kind === 'activity'
+          // "Worked for" sits on the work line when the turn used tools, else under the reply.
+          const hasActivity = workGroups.some((item) => item.kind === 'activity' && item.toolCount > 0)
+          // The newest turn's work is live while the agent runs.
+          const liveTurn = Boolean(busy) && vi.index === turns.length - 1
 
           const renderMessage = (msg: ChatMessage, hideTurnDuration = hasActivity) => (
             <MessageBubble
@@ -802,6 +806,7 @@ export function MessageList({
               onPlanAction={onPlanAction}
               onFileDiffResolve={onFileDiffResolve}
               hideTurnDuration={hideTurnDuration}
+              liveTurn={liveTurn}
             />
           )
 
@@ -823,8 +828,9 @@ export function MessageList({
               group={group}
               measureElement={virtualizer.measureElement}
             >
-              {/* Turn role label. A group of provider-generated user rows is not "You". */}
-              {!(isUser && group.every(isSyntheticOnlyMessage)) && (
+              {/* Turn role label: the agent's name over its replies. A user bubble
+                  speaks for itself, so it has none. */}
+              {!isUser && (
                 <div
                   className={cn(
                     'pt-[4px] px-[16px] pb-0 text-[11px] [font-weight:500]',
@@ -861,12 +867,12 @@ export function MessageList({
                 if (item.kind === 'activity') {
                   return (
                     <Fragment key={item.messages[0].id}>
-                      <details className="turn-activity">
-                        <summary>{activitySummaryLabel(item.toolCount, turnDurationMs)}</summary>
-                        <div className="turn-activity-body">
-                          {item.messages.map((message) => renderMessage(message, true))}
-                        </div>
-                      </details>
+                      <WorkGroup
+                        messages={item.messages}
+                        live={liveTurn && item === presentation.at(-1)}
+                        turnDurationMs={workGroups.length === 1 ? turnDurationMs : undefined}
+                        sessionId={sessionId ?? undefined}
+                      />
                       {renderHtmlFileCards(item.messages)}
                     </Fragment>
                   )

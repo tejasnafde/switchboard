@@ -127,7 +127,7 @@ describe('reduceProviderEvent (desktop)', () => {
     ])
     reduce({ type: 'tool.started', toolId: 't1', toolName: 'Write', input: 'raw' })
     expect(messages()).toHaveLength(1)
-    expect(messages()[0].toolCalls).toEqual([{ id: 't1', name: 'Write', input: 'raw' }])
+    expect(messages()[0].toolCalls).toMatchObject([{ id: 't1', name: 'Write', input: 'raw', status: 'running' }])
   })
 
   it('tool.completed stores output on the matching call, and ignores unknown ids', () => {

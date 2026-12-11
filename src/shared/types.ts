@@ -194,6 +194,12 @@ export interface ToolCall {
   /** The provider reported the result as an error (a failed command, a
    *  subagent that failed). Absent when it did not say. */
   isError?: true
+  /** Set by the clients and the turn mirror from `tool.started` / `tool.completed`.
+   *  Absent on transcript calls; read it with `toolCallStatus` (shared/work-log). */
+  status?: 'running' | 'completed' | 'error'
+  /** When the call started and how long it ran, in ms, where it was measured. */
+  startedAt?: number
+  durationMs?: number
 }
 
 export interface HistoryImageRef {
@@ -278,6 +284,13 @@ export interface ChatMessage {
   content: string
   /** A subagent's own text: the Agent/Task call it belongs to. */
   parentToolCallId?: string
+  /**
+   * The agent's thinking, not its reply: `content` is the thinking text and
+   * the timeline shows it as a "Thought for Xs" row (shared/work-log).
+   * `durationMs` is set once the thinking ended. Readers that take assistant
+   * text as the reply drop these with `withoutReasoning`.
+   */
+  reasoning?: { durationMs?: number }
   toolCalls?: ToolCall[]
   images?: MessageImage[]
   timestamp: number

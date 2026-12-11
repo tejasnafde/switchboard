@@ -1,10 +1,12 @@
 import type { ChatMessage } from '@shared/types'
-import { fmtDuration } from '@shared/format'
 import { isDigestOnly } from '@shared/agent-digest'
+import { isReasoningMessage, thoughtLabel } from '@shared/reasoning'
+import { stepDurationLabel, workSummary } from '@shared/work-log'
 import { subagentCallsOf } from './subagent-messages'
 
 export type TurnPresentationItem =
   | { kind: 'message'; message: ChatMessage }
+  /** A run of the agent's work: thinking rows and tool-only rows, one work-log group. */
   | { kind: 'activity'; messages: ChatMessage[]; toolCount: number }
   | { kind: 'files'; messages: ChatMessage[] }
   /** A row of Agent/Task calls: one agent row each, never inside "Used N tools". */
@@ -42,10 +44,64 @@ export function findCollapsedFilesGroupKey(
   return null
 }
 
-export function activitySummaryLabel(toolCount: number, durationMs?: number): string {
-  const tools = `Used ${toolCount} ${toolCount === 1 ? 'tool' : 'tools'}`
-  const duration = durationMs === undefined ? undefined : fmtDuration(durationMs).replace(/\.0s$/, 's')
-  return duration === undefined ? tools : `${tools} · ${duration}`
+export interface WorkGroupView {
+  /** "Read 2 files, ran 1 command", or "Thought for 6s" / "Thinking" for thinking alone. */
+  summary: string
+  failed: number
+  /** The group's measured span ("41s"), else the turn's for its only group, else empty. */
+  durationLabel: string
+  thoughtOnly: boolean
+  /** The group is the work happening now. */
+  live: boolean
+}
+
+/** Start and end of each step that was timed: thinking rows and tool calls. */
+function measuredSpan(messages: ChatMessage[]): number | undefined {
+  let start = Infinity
+  let end = -Infinity
+  for (const message of messages) {
+    if (message.reasoning?.durationMs !== undefined) {
+      start = Math.min(start, message.timestamp)
+      end = Math.max(end, message.timestamp + message.reasoning.durationMs)
+    }
+    for (const call of message.toolCalls ?? []) {
+      if (call.startedAt === undefined || call.durationMs === undefined) continue
+      start = Math.min(start, call.startedAt)
+      end = Math.max(end, call.startedAt + call.durationMs)
+    }
+  }
+  return end >= start ? end - start : undefined
+}
+
+/**
+ * What a work group's collapsed line says. `turnDurationMs` is passed only
+ * for a turn's sole work group, whose span it then is when nothing was timed
+ * (a transcript records no step times).
+ */
+export function workGroupView(
+  messages: ChatMessage[],
+  opts: { live: boolean; turnDurationMs?: number },
+): WorkGroupView {
+  const thoughts = messages.filter(isReasoningMessage)
+  const calls = messages.flatMap((message) => message.toolCalls ?? [])
+  const thoughtOnly = calls.length === 0 && thoughts.length > 0
+  const span = measuredSpan(messages) ?? opts.turnDurationMs
+  if (thoughtOnly) {
+    const open = thoughts.some((m) => m.reasoning?.durationMs === undefined)
+    const thought = thoughts.reduce<number | undefined>(
+      (sum, m) => (m.reasoning?.durationMs === undefined ? sum : (sum ?? 0) + m.reasoning.durationMs),
+      undefined,
+    )
+    return {
+      summary: opts.live && open ? 'Thinking' : thoughtLabel(open ? undefined : thought),
+      failed: 0,
+      durationLabel: '',
+      thoughtOnly,
+      live: opts.live,
+    }
+  }
+  const { text, failed } = workSummary(calls)
+  return { summary: text, failed, durationLabel: stepDurationLabel(span), thoughtOnly, live: opts.live }
 }
 
 function isToolOnly(message: ChatMessage): boolean {
@@ -63,6 +119,7 @@ function isToolOnly(message: ChatMessage): boolean {
 }
 
 function itemKind(message: ChatMessage): TurnPresentationItem['kind'] {
+  if (isReasoningMessage(message)) return 'activity'
   if (isToolOnly(message) && subagentCallsOf(message).length > 0) return 'subagents'
   if (isToolOnly(message)) return 'activity'
   if (message.fileDiff && (!message.content || isDigestOnly(message.content))) return 'files'

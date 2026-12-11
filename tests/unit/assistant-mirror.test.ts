@@ -26,6 +26,13 @@ const activity: Array<{
   fileDiff?: { status: string }
 }> = []
 const statusLines: Array<{ id: string; line: string }> = []
+const reasoningRows: Array<{
+  id: string
+  conversationId: string
+  content: string
+  timestamp: number
+  durationMs?: number
+}> = []
 vi.mock('../../src/main/db/database', () => ({
   // A rotated id `uuid-1` belongs to thread `t1`.
   threadFamilyIds: (id: string) => (id === 't1' || id === 'uuid-1' ? ['t1', 'uuid-1'] : [id]),
@@ -34,6 +41,10 @@ vi.mock('../../src/main/db/database', () => ({
   },
   saveActivityMessageIfAbsent: (row: (typeof activity)[number]) => {
     activity.push(row)
+    return true
+  },
+  saveReasoningMessageIfAbsent: (row: (typeof reasoningRows)[number]) => {
+    reasoningRows.push(row)
     return true
   },
   recordThreadSession: () => {},
@@ -101,6 +112,7 @@ describe('live assistant mirror', () => {
     activity.length = 0
     statusLines.length = 0
     emitted.length = 0
+    reasoningRows.length = 0
   })
 
   it('persists the folded reply once the turn completes', () => {
@@ -229,7 +241,17 @@ describe('live assistant mirror', () => {
           id: 'tool_t1:call_1',
           conversationId: 't1',
           timestamp: 1_000,
-          toolCalls: [{ id: 'call_1', name: 'Bash', input: '{\n  "command": "ls"\n}', output: 'a.ts' }],
+          toolCalls: [
+            {
+              id: 'call_1',
+              name: 'Bash',
+              input: '{\n  "command": "ls"\n}',
+              output: 'a.ts',
+              status: 'completed',
+              startedAt: 1_000,
+              durationMs: 1_000,
+            },
+          ],
         },
       ])
     } finally {
@@ -256,9 +278,10 @@ describe('live assistant mirror', () => {
     })
     publish({ type: 'tool.completed', threadId: 't1', toolId: 'bash_1', output: 'Exit code 1', isError: true })
     publish(turnEnd('t1'))
-    expect(activity[0].toolCalls).toEqual([
+    expect(activity[0].toolCalls).toMatchObject([
       {
         id: 'bash_1',
+        status: 'error',
         name: 'Bash',
         input: '{\n  "command": "npx expo-doctor"\n}',
         parentToolCallId: 'agent_1',
@@ -366,5 +389,52 @@ describe('live task notice mirror', () => {
     const { publish } = makeRegistry()
     publish(notice({ threadId: 'rotated-session' }))
     expect(saved).toEqual([expect.objectContaining({ id: storedTaskNoticeId('t1', 'task_u1'), conversationId: 't1' })])
+  })
+})
+
+describe('reasoning mirror', () => {
+  beforeEach(() => {
+    saved.length = 0
+    activity.length = 0
+    statusLines.length = 0
+    reasoningRows.length = 0
+    vi.useRealTimers()
+  })
+
+  const thinking = (threadId: string, messageId: string, text: string, append?: boolean): RuntimeEvent =>
+    ({ type: 'content', threadId, messageId, text, append, streamKind: 'reasoning' }) as RuntimeEvent
+
+  it('stores thinking as its own row with how long it took, never as the reply', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(1_000)
+    const { publish } = makeRegistry()
+    publish(thinking('t1', 'think_1', 'Weighing'))
+    publish(thinking('t1', 'think_1', ' options', true))
+    vi.setSystemTime(7_000)
+    publish(content('t1', 'm1', 'Done.'))
+    publish(turnEnd('t1'))
+    expect(reasoningRows).toEqual([
+      { id: 'think_1', conversationId: 't1', content: 'Weighing options', timestamp: 1_000, durationMs: 6_000 },
+    ])
+    expect(saved.map((m) => m.id)).toEqual(['m1'])
+    expect(statusLines).toEqual([{ id: 't1', line: 'Done.' }])
+  })
+
+  it('leaves Switchboard notices on the reasoning stream unstored, as before', () => {
+    const { publish } = makeRegistry()
+    publish(thinking('t1', 'sys_retry_1', '(Retrying)'))
+    publish(turnEnd('t1'))
+    expect(reasoningRows).toEqual([])
+  })
+
+  it('stores a tool call with its status and duration', () => {
+    vi.useFakeTimers()
+    vi.setSystemTime(1_000)
+    const { publish } = makeRegistry()
+    publish({ type: 'tool.started', threadId: 't1', toolId: 'c1', toolName: 'Bash', input: {} } as RuntimeEvent)
+    vi.setSystemTime(1_400)
+    publish({ type: 'tool.completed', threadId: 't1', toolId: 'c1', output: '' } as RuntimeEvent)
+    publish(turnEnd('t1'))
+    expect(activity[0].toolCalls).toMatchObject([{ id: 'c1', status: 'completed', startedAt: 1_000, durationMs: 400 }])
   })
 })
