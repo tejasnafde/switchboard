@@ -4,7 +4,7 @@
  * same rows with its own components (MessageBubble); this is the one rule both
  * phones follow, ported to Android as `SystemMarkers.kt` with the same vectors.
  */
-import { approvalResultLabel, parseApprovalResultMarker } from './agent-approval-cards'
+import { approvalResultLabel, approvalResultLine, parseApprovalResultMarker } from './agent-approval-cards'
 import { secretResultLine } from './agent-secret-request'
 import { hubUpdateRowLines, hubUpdateRowTitle, parseHubUpdateMarker } from './hub'
 import { LIMIT_RESUME_MARKER_PREFIX } from './limit-resume'
@@ -67,7 +67,8 @@ export function systemRowView(content: string): SystemRowView {
     // A secret card's row is its one line, as on the desktop.
     const secret = secretResultLine(approval)
     if (secret) return { kind: 'notice', title: secret.text, body: '' }
-    return { kind: 'notice', title: approvalResultLabel(approval), body: approval.text }
+    // The user's summary, never the text the agent was told (ids, instructions).
+    return { kind: 'notice', title: approvalResultLabel(approval), body: approvalResultLine(approval).text }
   }
   // Read-only on a phone: the card's heading and bullets, not the whole summary.
   const mergeBack = parseMergeBackMarker(content)

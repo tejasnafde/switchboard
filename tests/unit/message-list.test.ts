@@ -43,6 +43,50 @@ function msg(partial: Partial<ChatMessage>): ChatMessage {
   }
 }
 
+const NOTICE =
+  '<task-notification>\n<status>completed</status>\n<summary>Build finished</summary>\n</task-notification>'
+const AUTO_START =
+  '[[sb:approval-result]] {"requestId":"hb_1_ab","title":"Start child chats","outcome":"done","text":"Starting 1 child chat.","delivery":"none"}'
+
+describe('Switchboard rows in the timeline', () => {
+  it("leaves out an older build's auto-start row, which repeated the tool row", () => {
+    const groups = groupIntoTurns([
+      msg({
+        id: 'tool',
+        role: 'assistant',
+        toolCalls: [{ id: 't', name: 'mcp__switchboard__start_children', input: '{}' }],
+      }),
+      msg({ id: 'row', role: 'system', content: AUTO_START }),
+      msg({ id: 'after', role: 'assistant', content: 'Started.' }),
+    ])
+    expect(groups.map((g) => g.map((m) => m.id))).toEqual([['tool', 'after']])
+  })
+
+  it('keeps a background notice inside the running agent turn and its work group', () => {
+    const tool = (id: string) =>
+      msg({ id, role: 'assistant', toolCalls: [{ id: `t${id}`, name: 'Bash', input: '{}' }] })
+    const groups = groupIntoTurns([
+      msg({ id: 'u', role: 'user', content: 'go' }),
+      tool('a'),
+      msg({ id: 'n', role: 'user', content: NOTICE }),
+      tool('b'),
+      msg({ id: 'r', role: 'assistant', content: 'Done.' }),
+    ])
+    expect(groups.map((g) => g.map((m) => m.id))).toEqual([['u'], ['a', 'n', 'b', 'r']])
+    const items = projectTurnPresentation(groups[1])
+    expect(items.map((i) => i.kind)).toEqual(['activity', 'message'])
+    expect(items[0]).toMatchObject({ toolCount: 2 })
+  })
+
+  it('still starts a turn of its own for a notice after the user spoke', () => {
+    const groups = groupIntoTurns([
+      msg({ id: 'u', role: 'user', content: 'go' }),
+      msg({ id: 'n', role: 'user', content: NOTICE }),
+    ])
+    expect(groups.map((g) => g.map((m) => m.id))).toEqual([['u', 'n']])
+  })
+})
+
 describe('groupIntoTurns', () => {
   it('drops a message that holds only agent_digest tags (Codex commentary)', () => {
     const groups = groupIntoTurns([

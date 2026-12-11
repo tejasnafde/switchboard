@@ -83,10 +83,11 @@ object SystemMarkers {
         "stopped" to "Closed with the session",
         "expired" to "Closed after 7 days without an answer",
     )
+    /** Only a held result is worth a word: the agent is told at once otherwise. */
     private val DELIVERY_LABELS = mapOf(
         "none" to "",
-        "turn" to "Sent to the agent",
-        "queue" to "Sent to the agent after its current turn",
+        "turn" to "",
+        "queue" to "",
         "hold" to "The agent hears about it when the chat runs again",
     )
 
@@ -179,7 +180,34 @@ object SystemMarkers {
         if (SecretRequestCards.isSecretCard(requestId)) {
             return SystemRowView.Notice(SecretRequestCards.resultLine(title, outcomeKey), "")
         }
-        return SystemRowView.Notice(listOf(title, outcome, delivery).filter(String::isNotEmpty).joinToString(" · "), text)
+        // The user's summary, never the text the agent was told (ids, instructions).
+        val line = ResultCopy.approvalResultLine(title, outcomeKey, text, links(raw))
+        return SystemRowView.Notice(listOf(title, outcome, delivery).filter(String::isNotEmpty).joinToString(" · "), line.text)
+    }
+
+    /** The chats a result row names (the children a batch started); null when it names none. */
+    private fun links(raw: JsonObject): List<ResultLink>? {
+        val list = raw.values["links"] as? JsonArray ?: return null
+        val links = list.values.mapNotNull { value ->
+            val o = value as? JsonObject ?: return@mapNotNull null
+            val label = o.str("label") ?: return@mapNotNull null
+            val targetId = o.str("targetId") ?: return@mapNotNull null
+            if (o.str("kind") != "chat") return@mapNotNull null
+            ResultLink(label = label, targetId = targetId)
+        }
+        return links.takeIf { it.isNotEmpty() }
+    }
+
+    /**
+     * A stored row the feed leaves out: the row an older build wrote after
+     * child chats started without a card, which the `start_children` tool row
+     * already says. Port of `isAutoHubStartRow`.
+     */
+    fun hidesRow(content: String): Boolean {
+        val raw = payload(content, APPROVAL_RESULT_PREFIX) ?: return false
+        val requestId = raw.str("requestId") ?: return false
+        val title = raw.str("title") ?: return false
+        return ResultCopy.isAutoHubStartRow(title, requestId)
     }
 
     /**

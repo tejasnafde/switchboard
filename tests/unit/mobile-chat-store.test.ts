@@ -346,9 +346,53 @@ describe('an approval card that closed later', () => {
         kind: 'notice',
         // The id a reload gives the stored row, so the two never both show.
         id: 'h-apr_sbmcp_9',
-        text: 'Re-run a failed check · Done · Sent to the agent: Re-running integration.',
+        text: 'Re-run a failed check · Done: Re-running integration.',
       },
     ])
+  })
+})
+
+describe('an agent card and its result', () => {
+  it('leaves one line: the result row replaces the open card', () => {
+    ingest({
+      type: 'request.opened',
+      threadId: THREAD,
+      requestId: 'sbmcp_4',
+      toolName: 'mcp__switchboard__rerun_check',
+      detail: 'integration',
+      requestType: 'tool',
+    } as RuntimeEvent)
+    flushQueue()
+    expect(items().map((i) => i.id)).toEqual(['a-sbmcp_4'])
+    ingest({
+      type: 'approval.result',
+      threadId: THREAD,
+      messageId: 'apr_sbmcp_4',
+      requestId: 'sbmcp_4',
+      content: formatApprovalResultMarker({
+        requestId: 'sbmcp_4',
+        title: 'Re-run a failed check',
+        outcome: 'done',
+        text: 'Re-running integration.',
+        delivery: 'turn',
+      }),
+      at: 1,
+    })
+    flushQueue()
+    expect(items()).toEqual([
+      { kind: 'notice', id: 'h-apr_sbmcp_4', text: 'Re-run a failed check · Done: Re-running integration.' },
+    ])
+  })
+
+  it('hides the row an older build wrote after children started without a card', () => {
+    const row = formatApprovalResultMarker({
+      requestId: 'hb_1',
+      title: 'Start child chats',
+      outcome: 'done',
+      text: 'Starting 1 child chat. Each starts in its own worktree (or the project folder) and gets its brief as its first turn:\n- Docs: agent_1_a',
+      delivery: 'turn',
+    })
+    expect(historyToItems([{ id: 'apr_hb_1', role: 'system', content: row, timestamp: 1 }])).toEqual([])
   })
 })
 

@@ -161,6 +161,16 @@ describe('reduceProviderEvent (desktop)', () => {
     expect(messages()[1].approval?.status).toBe('rejected')
   })
 
+  it("an agent card's result row takes the answered card's place; a provider approval stays", () => {
+    reduce({ type: 'request.opened', requestId: 'sbmcp_1_ab', requestType: 'tool', toolName: 'x', detail: 'd' })
+    reduce({ type: 'request.opened', requestId: 'toolu_1', requestType: 'command', toolName: 'Bash', detail: 'ls' })
+    reduce({ type: 'request.closed', requestId: 'sbmcp_1_ab', decision: 'approve' })
+    const content =
+      '[[sb:approval-result]] {"requestId":"sbmcp_1_ab","title":"T","outcome":"done","text":"Done.","delivery":"turn"}'
+    reduce({ type: 'approval.result', messageId: 'apr_sbmcp_1_ab', requestId: 'sbmcp_1_ab', content, at: 5 })
+    expect(messages().map((m) => m.id)).toEqual(['approval_toolu_1', 'apr_sbmcp_1_ab'])
+  })
+
   it('request.opened carries the reason onto the approval card', () => {
     reduce({
       type: 'request.opened',

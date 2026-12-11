@@ -134,6 +134,7 @@ import { FORK_MERGE_BACK_CAPABILITY } from '@shared/merge-back'
 import { DETAILS_SHEET_CAPABILITY } from '@shared/chat-details'
 import { LIMIT_AUTO_RESUME_CAPABILITY } from '@shared/limit-resume'
 import { HUB_CHILDREN_CAPABILITY, HUB_REMOTE_CHILDREN_CAPABILITY, type HubChatRef } from '@shared/hub'
+import type { ResultLink } from '@shared/result-copy'
 import { CHAT_SNOOZE_CAPABILITY, isWoke } from '@shared/chat-snooze'
 import { styles } from './thread-screen.styles'
 import { blockedSendReason } from '../lib/composer'
@@ -1320,6 +1321,18 @@ export default function ThreadScreen({ route, navigation }: Props) {
     (chat: HubChatRef) => navigation.push('Thread', hubChatRoute(connectionId, chat)),
     [connectionId, navigation],
   )
+  // A tool row's chat link (a child start_children started) lives in this chat's project; its history says where it runs.
+  const openResultChat = useCallback(
+    (link: ResultLink) =>
+      navigation.push('Thread', {
+        connectionId,
+        threadId: link.targetId,
+        title: link.label,
+        projectPath,
+        worktreePath: null,
+      }),
+    [connectionId, navigation, projectPath],
+  )
   const snoozeCapable = currentClient?.supportsCapability(CHAT_SNOOZE_CAPABILITY) === true
   const [mergeBackSheet, setMergeBackSheet] = useState<MergeBackSheetMode | null>(null)
   // The client is looked up per call: a reconnect replaces it while the sheet is open.
@@ -1428,7 +1441,7 @@ export default function ThreadScreen({ route, navigation }: Props) {
             />
           )
         case 'tool':
-          return <ToolItem item={item} />
+          return <ToolItem item={item} onOpenChat={openResultChat} />
         case 'subagent':
           return <SubagentItem row={item} />
         case 'denial':
@@ -1517,6 +1530,7 @@ export default function ThreadScreen({ route, navigation }: Props) {
     },
     [
       markdownThread,
+      openResultChat,
       decideApproval,
       phoneApprovesHostWrites,
       asyncApprovals,

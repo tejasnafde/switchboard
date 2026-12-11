@@ -19,6 +19,7 @@ import app.switchboard.mobile.domain.composer.ComposerImageSource
 import app.switchboard.mobile.domain.composer.OutboxUiAction
 import app.switchboard.mobile.domain.outbox.QueuedTurn
 import app.switchboard.mobile.domain.thread.HubChatRef
+import app.switchboard.mobile.domain.thread.ResultLink
 import app.switchboard.mobile.ui.navigation.ThreadViewingLeaseLifecycle
 import java.io.Closeable
 import kotlinx.coroutines.CoroutineScope
@@ -56,6 +57,7 @@ fun ThreadSessionScreen(
     onFork: (messageId: String, withWorktree: Boolean) -> Unit = { _, _ -> },
     offerWorktreeFork: Boolean = true,
     onOpenHubChat: (HubChatRef) -> Unit = {},
+    onOpenResultChat: ((ResultLink) -> Unit)? = null,
     snoozeLine: @Composable () -> Unit = {},
     details: ThreadDetails? = null,
 ) {
@@ -155,6 +157,7 @@ fun ThreadSessionScreen(
             (commandDispatcher ?: ProcessThreadCommandDispatcher).dispatch { coordinator.stopAllHubChildren() }
         },
         onOpenHubChat = onOpenHubChat,
+        onOpenResultChat = onOpenResultChat,
         snoozeLine = snoozeLine,
         details = details,
     )
