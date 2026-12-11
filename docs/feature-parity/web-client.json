@@ -17,7 +17,7 @@
         "src/renderer/components/settings/WebAccessPanel.tsx",
         "src/renderer/components/BrowserApprovalHost.tsx",
         "src/renderer/components/settings/device-list.ts",
-        "src/renderer/components/settings/LabsPage.tsx",
+        "src/renderer/components/SettingsPage.tsx",
         "tests/unit/web-auth.test.ts"
       ]
     },
