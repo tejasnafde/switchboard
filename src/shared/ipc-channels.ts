@@ -728,3 +728,25 @@ export const HubRemoteChannels = {
   /** (HubRemoteStopAllRequest) → HubRemoteStopAllAnswer: stops every child of the stub. Idempotent. */
   STOP_ALL: 'hub-remote:stop-all',
 } as const
+
+/**
+ * Browser-facing Web Access configuration, broker enrollment, Tailscale HTTPS
+ * setup, and per-machine browser key approvals. All channels are `admin` scope
+ * only (`SCOPE_REQUIRED_PREFIXES.admin` includes `web-access:`).
+ */
+export const WebAccessChannels = {
+  STATUS: 'web-access:status',
+  APPLY: 'web-access:apply',
+  SET_ENABLED: 'web-access:set-enabled',
+  SET_REQUIRE_APPROVAL: 'web-access:set-require-approval',
+  SET_BROKER_ORIGIN: 'web-access:set-broker-origin',
+  ENROLL_START: 'web-access:enroll-start',
+  UNLINK: 'web-access:unlink',
+  TAILSCALE_STATUS: 'web-access:tailscale-status',
+  TAILSCALE_SERVE: 'web-access:tailscale-serve',
+  PENDING_APPROVALS: 'web-access:pending-approvals',
+  APPROVE_BROWSER: 'web-access:approve-browser',
+  DENY_BROWSER: 'web-access:deny-browser',
+  /** backend -> renderer push: pending browser approval list changed. */
+  PENDING_CHANGED: 'web-access:pending-changed',
+} as const

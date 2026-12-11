@@ -580,6 +580,22 @@ const ROWS = {
       ],
     },
   ),
+  labsWebClient: labsRow(
+    'web_client',
+    'Multi-device',
+    'Web client access',
+    'Starts a dedicated loopback WebSocket listener for the Switchboard web client over Tailscale HTTPS, verified locally with short-lived key-bound broker tickets and per-machine browser approval.',
+    {
+      warning:
+        'Approved browsers can view and continue chats on this computer (chat scope only; never terminal, admin, or hub).',
+      where: 'Desktop and headless servers',
+      more: [
+        'Listens on 127.0.0.1:8769 and relies on Tailscale HTTPS (tailscale serve). Never binds 0.0.0.0.',
+        'Checks the HTTP Origin header on upgrade and requires a fresh WebCrypto challenge signature with every broker ticket.',
+        'First-time browser approval is on by default. Revoke any approved browser from Settings > Devices.',
+      ],
+    },
+  ),
   labsMachineAlwaysOn: {
     id: MACHINE_ALWAYS_ON_OVERRIDE_SETTING,
     page: 'labs',

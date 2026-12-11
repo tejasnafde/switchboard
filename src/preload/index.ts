@@ -40,7 +40,14 @@ import {
   BridgeChannels,
   StorageChannels,
   ProjectLinkChannels,
+  WebAccessChannels,
 } from '@shared/ipc-channels'
+import type {
+  PendingBrowserApproval,
+  TailscaleHttpsStatus,
+  WebAccessStatus,
+  WebEnrollStartResult,
+} from '@shared/web-auth'
 import type { MachineDescriptor, ProjectLinkRecord } from '@shared/project-anchor'
 import type { AgentSecretAnswer, AgentSecretView } from '@shared/agent-secret-request'
 import type { ClearableStorageId, RemovableStorageId, StorageActionResult, StorageUsage } from '@shared/storage-usage'
@@ -1345,6 +1352,29 @@ const api = {
 
   closeWindow: () => {
     transport.send('app:close-window')
+  },
+
+  // Browser-facing Web Access (behind Labs flag `labs.web_client`)
+  webAccess: {
+    status: (): Promise<WebAccessStatus> => transport.invoke(WebAccessChannels.STATUS),
+    apply: (): Promise<WebAccessStatus> => transport.invoke(WebAccessChannels.APPLY),
+    setEnabled: (enabled: boolean): Promise<WebAccessStatus> =>
+      transport.invoke(WebAccessChannels.SET_ENABLED, enabled),
+    setRequireApproval: (required: boolean): Promise<WebAccessStatus> =>
+      transport.invoke(WebAccessChannels.SET_REQUIRE_APPROVAL, required),
+    setBrokerOrigin: (origin: string): Promise<WebAccessStatus> =>
+      transport.invoke(WebAccessChannels.SET_BROKER_ORIGIN, origin),
+    enrollStart: (): Promise<WebEnrollStartResult> => transport.invoke(WebAccessChannels.ENROLL_START),
+    unlink: (): Promise<WebAccessStatus> => transport.invoke(WebAccessChannels.UNLINK),
+    tailscaleStatus: (): Promise<TailscaleHttpsStatus> => transport.invoke(WebAccessChannels.TAILSCALE_STATUS),
+    tailscaleServe: (): Promise<TailscaleHttpsStatus> => transport.invoke(WebAccessChannels.TAILSCALE_SERVE),
+    pendingApprovals: (): Promise<PendingBrowserApproval[]> => transport.invoke(WebAccessChannels.PENDING_APPROVALS),
+    approveBrowser: (browserKeyId: string): Promise<boolean> =>
+      transport.invoke(WebAccessChannels.APPROVE_BROWSER, browserKeyId),
+    denyBrowser: (browserKeyId: string): Promise<boolean> =>
+      transport.invoke(WebAccessChannels.DENY_BROWSER, browserKeyId),
+    onPendingChanged: (callback: (pending: PendingBrowserApproval[]) => void): (() => void) =>
+      transport.on<[PendingBrowserApproval[]]>(WebAccessChannels.PENDING_CHANGED, (list) => callback(list)),
   },
 }
 

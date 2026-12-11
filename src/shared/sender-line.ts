@@ -16,7 +16,7 @@ export const SENDER_LINE_CLOSE = '</switchboard-sender>'
 /** The whole line, tags included, stays at or under this. */
 export const SENDER_LINE_MAX_CHARS = 200
 
-export type SenderSurface = 'desktop' | 'ios' | 'android' | 'other'
+export type SenderSurface = 'desktop' | 'ios' | 'android' | 'web' | 'other'
 
 export interface SenderContext {
   surface: SenderSurface
@@ -35,6 +35,7 @@ const SURFACE_LABEL: Record<SenderSurface, string> = {
   desktop: 'desktop app',
   ios: 'iOS app',
   android: 'Android app',
+  web: 'web app',
   other: 'another client',
 }
 

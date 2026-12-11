@@ -38,6 +38,7 @@ import { UpdateToast } from './components/UpdateToast'
 import { AnalyticsNotice } from './components/AnalyticsNotice'
 import { VisualPreviewHost } from './components/chat/visuals/VisualPreviewHost'
 import { ConfirmHost, unlessConfirmOpen } from './components/ui/confirm'
+import { BrowserApprovalHost } from './components/BrowserApprovalHost'
 import { startSnoozePresetsSync } from './stores/snooze-presets-store'
 import { SnoozeCustomHost } from './components/sidebar/SnoozeCustomDialog'
 import { loadKeyboardOverrides, reloadKeyboardOverrides } from './services/keyboard-overrides'
@@ -1998,6 +1999,7 @@ export function App() {
       <UpdateToast />
       <AnalyticsNotice />
       <ConfirmHost />
+      <BrowserApprovalHost />
       <SnoozeCustomHost />
       <TriageAgentHost />
       <VisualPreviewHost />

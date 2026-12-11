@@ -17,6 +17,7 @@ import { BridgeProjectsPanel } from './BridgeProjectsPanel'
 import { BridgeChecksPanel } from './BridgeChecksPanel'
 import { BridgeDevicePanel } from './BridgeDevicePanel'
 import { BridgeStopPanel } from './BridgeStopPanel'
+import { WebAccessPanel } from './WebAccessPanel'
 import { createRendererLogger } from '../../logger'
 
 const log = createRendererLogger('settings:labs')
@@ -62,6 +63,8 @@ export function LabsPage({
   const forced = useForcedFlags()
   const bridge = rowForFlag('instinct_bridge')
   const bridgeOn = forced.has('instinct_bridge') || values[bridge.id] === 'true'
+  const webClient = rowForFlag('web_client')
+  const webClientOn = forced.has('web_client') || values[webClient.id] === 'true'
   return (
     <>
       {SECTIONS.map((section) => (
@@ -81,6 +84,7 @@ export function LabsPage({
               ))}
             </div>
           </section>
+          {section === webClient.section && webClientOn && <WebAccessPanel />}
           {section === bridge.section && (
             <>
               {bridgeOn && (

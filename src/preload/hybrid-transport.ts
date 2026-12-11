@@ -12,6 +12,7 @@ import {
   AnalyticsChannels,
   SettingsFileChannels,
   PreviewChannels,
+  WebAccessChannels,
 } from '@shared/ipc-channels'
 
 const LOCAL_CHANNELS = new Set<string>([
@@ -53,6 +54,7 @@ const LOCAL_CHANNELS = new Set<string>([
   AppChannels.GOOGLE_MINT,
   AppChannels.GOOGLE_CLIENT_STATUS,
   AppChannels.GOOGLE_CLIENT_SET,
+  ...Object.values(WebAccessChannels),
 ])
 
 export class HybridTransport implements Transport {

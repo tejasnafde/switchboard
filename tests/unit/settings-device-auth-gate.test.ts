@@ -156,6 +156,7 @@ describe('protected settings families', () => {
         'opencode.env.',
         'google.clientSecret',
         'bridge.',
+        'webBroker.',
       ].sort(),
     )
   })

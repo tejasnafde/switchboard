@@ -82,6 +82,7 @@
 @source '../components/sidebar/ProjectAnchorView.tsx';
 @source '../components/sidebar/LinkFolderDialog.tsx';
 @source '../components/sidebar/AddMachineModal.tsx';
+@source '../components/BrowserApprovalHost.tsx';
 
 @theme inline {
   --spacing: 0.25rem;

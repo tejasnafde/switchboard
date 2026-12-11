@@ -24,6 +24,7 @@ export type LabsFlagId =
   | 'instinct_bridge'
   | 'triage_issue'
   | 'multi_device_projects'
+  | 'web_client'
 
 /** When a change takes effect. None is read once at start. */
 export type LabsApplies = 'new_chats' | 'at_once' | 'dialog_open'
@@ -120,6 +121,14 @@ export const LABS_FLAGS: readonly LabsFlag[] = [
     defaultOn: false,
     applies: 'at_once',
     capability: 'project_anchor_v1',
+  },
+  {
+    id: 'web_client',
+    setting: 'labs.web_client',
+    envVar: 'SB_WEB_CLIENT',
+    defaultOn: false,
+    applies: 'at_once',
+    capability: 'web_client_v1',
   },
 ]
 

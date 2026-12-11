@@ -82,6 +82,7 @@ import { currentGoogleClient, googleClientStatus, setGoogleClient } from './goog
 import { mintGoogleCredentials } from './google/mint'
 import type { PartialClientConfig } from '@shared/google-oauth'
 import { MobileEndpoint } from './backend/mobile-server'
+import { WebEndpoint, registerWebAccessHandlers } from './backend/web-endpoint'
 import { registerGitHandlers } from './ipc/git'
 import { registerSttHandlers } from './ipc/stt'
 import { registerIdeHandlers, resumeIdeAfterAbortedQuit, shutdownIde } from './ipc/ide'
@@ -177,6 +178,8 @@ let providerRegistry: ProviderRegistry | null = null
 let worktreeCreationRuntime: WorktreeCreationRuntime | null = null
 /** Mobile pairing WS endpoint (null when no token is configured). */
 let mobileEndpoint: MobileEndpoint | null = null
+/** Dedicated browser-facing WS endpoint behind Labs flag `labs.web_client`. */
+let webEndpoint: WebEndpoint | null = null
 
 // One ordered, awaited teardown (see shutdown-sequence.ts). PTYs first - see
 // shutdownTerminals for why the old synchronous kill still crashed on quit.
@@ -221,6 +224,7 @@ const quitCoordinator = new QuitCoordinator(
         { name: 'usage-probes', run: disposeUsageProbes },
         { name: 'machines', run: stopAllMachineConnections },
         { name: 'mobile-endpoint', run: () => mobileEndpoint?.close() },
+        { name: 'web-endpoint', run: () => webEndpoint?.close() },
         {
           name: 'file-watchers',
           run: () => {
@@ -425,6 +429,7 @@ function onSettingChanged(key: string): void {
   if (isSettingsFileKey(key)) settingsFileSync()?.onDbChanged()
   if (key === HUB_REMOTE_CHILDREN_LABS_SETTING || key === HUB_CHILDREN_LABS_SETTING) hubRemoteSettingChanged()
   if (key === INSTINCT_BRIDGE_LABS_SETTING) bridgeDeviceLink().reconcile()
+  if (key === 'labs.web_client' || key.startsWith('webBroker.')) webEndpoint?.apply()
 }
 
 // Custom protocol for onboarding tour videos. Must be registered as
@@ -1013,13 +1018,31 @@ app.whenReady().then(() => {
   // decided by apply() from the saved enabled flag - and re-decided live whenever
   // Settings > Mobile saves, so a fresh QR is never a lie about a dead port.
   mobileEndpoint = new MobileEndpoint()
-  const backendHost: BackendHost = new MultiHost(new ElectronIpcHost(mainWindow), mobileEndpoint)
+  webEndpoint = new WebEndpoint({
+    kind: 'desktop',
+    machineId: () => hubInstallId(),
+    machineLabel: () => localMachineLabel(),
+    alwaysOn: () => resolveLocalAlwaysOn('desktop', getSetting),
+    emitToDesktop: (channel, ...args) => {
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.send(channel, ...args)
+      }
+    },
+  })
+  const backendHost: BackendHost = new MultiHost(new ElectronIpcHost(mainWindow), mobileEndpoint, webEndpoint)
   backendHost.handle(AppChannels.MOBILE_PAIRING_APPLY, () => mobileEndpoint!.apply())
+  registerWebAccessHandlers(backendHost, webEndpoint)
   // These sit behind the `admin` scope (see device-auth): a paired phone must
   // not be able to mint itself another session or revoke the devices that
   // could remove it.
   backendHost.handle(AppChannels.MOBILE_PAIRING_CODE, () => createPairingCode())
-  backendHost.handle(AppChannels.MOBILE_DEVICES, () => listSessionViews(mobileEndpoint?.onlineSessionIds()))
+  backendHost.handle(AppChannels.MOBILE_DEVICES, () => {
+    const online = new Set<string>([
+      ...(mobileEndpoint?.onlineSessionIds() ?? []),
+      ...(webEndpoint?.onlineSessionIds() ?? []),
+    ])
+    return listSessionViews(online)
+  })
   backendHost.handle(AppChannels.MOBILE_DEVICE_REVOKE, (id: string) => revokeSession(id))
   backendHost.handle(AppChannels.MOBILE_DEVICE_RENAME, (id: unknown, name: unknown) => {
     if (typeof id !== 'string' || (name !== null && typeof name !== 'string')) throw new Error('invalid rename request')
@@ -1117,12 +1140,14 @@ app.whenReady().then(() => {
   powerMonitor.on('resume', () => {
     chatSnoozer()?.resync()
     void bridgeStopService()?.onWake().catch(failedStop('wake'))
+    void webEndpoint?.sendHeartbeatNow()
   })
   providerRegistry.registerIpcHandlers()
 
   // All handlers are recorded on the endpoint now; start listening if a token
   // is already saved. Later Settings saves re-apply() live over IPC.
   mobileEndpoint.apply()
+  webEndpoint.apply()
 
   if (isQuitSmoke()) {
     // On failure no teardown report is printed, which the launcher counts as a failed run.
@@ -1139,9 +1164,12 @@ app.whenReady().then(() => {
       mainWindow = createWindow()
       // Re-point the renderer half at the new window; the mobile endpoint is
       // already listening, so reuse it rather than binding the port again.
-      const reactivatedHost: BackendHost = mobileEndpoint
-        ? new MultiHost(new ElectronIpcHost(mainWindow), mobileEndpoint)
-        : new ElectronIpcHost(mainWindow)
+      const reactivatedHost: BackendHost = new MultiHost(
+        new ElectronIpcHost(mainWindow),
+        ...(mobileEndpoint ? [mobileEndpoint] : []),
+        ...(webEndpoint ? [webEndpoint] : []),
+      )
+      if (webEndpoint) registerWebAccessHandlers(reactivatedHost, webEndpoint)
       registerTerminalHandlers(reactivatedHost)
       registerAppHandlers(reactivatedHost, desktopAppHandlerDeps())
       registerPushHandlers(reactivatedHost)

@@ -16,7 +16,7 @@ import { clientAllowsEvent, eventCapability } from '@shared/client-capabilities'
 import { readyCapabilities } from './flag-capabilities'
 import { currentMachineDescriptor } from './machine-descriptor'
 import { PROJECT_ANCHOR_CAPABILITY } from '@shared/project-anchor'
-import { randomUUID, timingSafeEqual } from 'node:crypto'
+import { randomBytes, randomUUID, timingSafeEqual } from 'node:crypto'
 import { WebSocketServer, type ServerOptions, type WebSocket } from 'ws'
 import type { IncomingMessage } from 'node:http'
 import { encodeFrame, decodeFrame, isReplayableEventChannel, type WsFrame } from '@shared/ws-protocol'
@@ -30,6 +30,13 @@ import {
   type DeviceScope,
 } from '@shared/device-auth'
 import type { DeviceIdentity } from '@shared/device-identity'
+import {
+  BROWSER_APPROVAL_REQUIRED_CLOSE,
+  WEB_SESSION_TTL_MS,
+  isOriginAllowed,
+  type EcPublicKeyJwk,
+  type PendingBrowserApproval,
+} from '@shared/web-auth'
 import { EventReplayBuffer, resumeFrom } from '@shared/event-replay-buffer'
 import { FilesChannels } from '@shared/ipc-channels'
 import { createMainLogger as createLogger } from '../logger'
@@ -114,6 +121,10 @@ interface ClientState {
    *  so, and empty for every client that predates the field, which is what
    *  keeps a gated event away from a phone that cannot handle it. */
   capabilities: readonly string[]
+  /** Challenge nonce currently valid for web ticket auth or in-place re-auth. */
+  webChallenge?: string
+  /** Absolute epoch ms after which a web ticket session must have re-authenticated. */
+  sessionExpiresAt?: number
 }
 
 /**
@@ -138,6 +149,28 @@ export interface DeviceAuthPort {
    *  once per `touchIntervalMs` per connection. */
   touch?: (sessionId: string) => void
   touchIntervalMs?: number
+}
+
+export interface WebTicketAuthInput {
+  ticket: string
+  browserPublicKeyJwk: EcPublicKeyJwk
+  challenge: string
+  challengeSig: string
+  device?: DeviceIdentity
+  address?: string
+}
+
+export type WebTicketAuthDecision =
+  | { status: 'approved'; sessionId: string; scopes: DeviceScope[] }
+  | { status: 'pending'; pending: PendingBrowserApproval }
+  | { status: 'rejected'; error: string }
+
+export interface WebAuthOptions {
+  machineId: string
+  allowedOrigins: readonly string[]
+  authenticateWebTicket: (input: WebTicketAuthInput) => WebTicketAuthDecision
+  /** Non-renewable browser session TTL (defaults to WEB_SESSION_TTL_MS = 1 hour). */
+  sessionTtlMs?: number
 }
 
 const NO_DEVICE_AUTH: DeviceAuthPort = {
@@ -175,14 +208,26 @@ export class WsHost implements BackendHost {
     /** A second token that grants FULL_SCOPES, for a host whose `token` is a
      *  phone credential: the headless backend's desktop token. */
     private readonly fullScopeToken?: string,
+    /** Dedicated browser-facing auth: strict Origin check, challenge-response,
+     *  key-bound short-lived broker tickets, and 1-hour non-renewable sessions. */
+    private readonly webAuth?: WebAuthOptions,
   ) {
     this.wss.on('connection', (socket, req: IncomingMessage) => {
+      if (this.webAuth) {
+        const origin = typeof req.headers.origin === 'string' ? req.headers.origin : undefined
+        if (!isOriginAllowed(origin, this.webAuth.allowedOrigins)) {
+          log.warn(`rejected web connection from disallowed origin: ${origin ?? '<missing>'}`)
+          socket.close(4001, 'unauthorized')
+          return
+        }
+      }
       // Legacy path: the shared token in the URL. Still accepted so an already
       // paired phone keeps working, but it cannot be revoked per device, which
-      // is why the auth frame exists.
-      let legacyScopes: readonly DeviceScope[] | null = token || requireAuth ? null : FULL_SCOPES
+      // is why the auth frame exists. Web-auth listeners NEVER accept URL tokens
+      // or tokenless loopback trust.
+      let legacyScopes: readonly DeviceScope[] | null = token || requireAuth || this.webAuth ? null : FULL_SCOPES
       let matchedToken: string | null = null
-      if (token || requireAuth) {
+      if (token || requireAuth || this.webAuth) {
         let presented: string | null = null
         let url: URL | null = null
         try {
@@ -196,7 +241,7 @@ export class WsHost implements BackendHost {
         // that now instead of discovering every request is refused. The flag
         // carries no secret.
         const framed = url?.searchParams.get('auth') === 'frame'
-        matchedToken = this.serverToken(presented)
+        matchedToken = this.webAuth ? null : this.serverToken(presented)
         if (matchedToken) {
           legacyScopes = matchedToken === token ? legacyTokenScopes : FULL_SCOPES
         } else if (!framed) {
@@ -208,6 +253,7 @@ export class WsHost implements BackendHost {
       const clientScope = matchedToken
         ? hashClientScope('legacy-ws-token', matchedToken)
         : hashClientScope('trusted-ws', 'local-trust-boundary')
+      const webChallenge = this.webAuth ? randomBytes(32).toString('base64url') : undefined
       this.clients.set(socket, {
         missedPings: 0,
         sawPong: false,
@@ -216,8 +262,12 @@ export class WsHost implements BackendHost {
         address: req.socket?.remoteAddress,
         touchedAt: 0,
         capabilities: [],
+        webChallenge,
       })
       log.info(`client connected (${this.clients.size} total)`)
+      if (this.webAuth && webChallenge) {
+        this.reply(socket, { k: 'challenge', nonce: webChallenge, machineId: this.webAuth.machineId })
+      }
       if (legacyScopes === null) {
         // Anything still unauthenticated past this is not a slow client.
         const deadline = setTimeout(() => {
@@ -253,9 +303,17 @@ export class WsHost implements BackendHost {
    * is the exact state this exists to clear.
    */
   private sweep(): void {
-    const frame = encodeFrame({ k: 'ping', t: Date.now() })
+    const now = Date.now()
+    const frame = encodeFrame({ k: 'ping', t: now })
     for (const [socket, state] of this.clients) {
       if (socket.readyState !== socket.OPEN) continue
+      if (state.sessionExpiresAt !== undefined && now >= state.sessionExpiresAt) {
+        log.info('web ticket session expired without re-authentication, closing socket')
+        state.scopes = null
+        this.clients.delete(socket)
+        socket.close(4001, 'session expired')
+        continue
+      }
       if (state.sawPong && state.missedPings >= HEARTBEAT_MISS_LIMIT) {
         log.warn('client missed heartbeats, terminating socket')
         this.clients.delete(socket)
@@ -278,6 +336,12 @@ export class WsHost implements BackendHost {
       return
     }
     const state = this.clients.get(socket)
+    if (state?.sessionExpiresAt !== undefined && Date.now() >= state.sessionExpiresAt) {
+      state.scopes = null
+      this.clients.delete(socket)
+      socket.close(4001, 'session expired')
+      return
+    }
     if (state) this.touch(state)
     // Everything below acts on the user's machine, so it needs a credential.
     if ((frame.k === 'req' || frame.k === 'snd') && !state?.scopes) {
@@ -395,6 +459,10 @@ export class WsHost implements BackendHost {
   private onAuth(socket: WebSocket, frame: Extract<WsFrame, { k: 'auth' }>): void {
     const state = this.clients.get(socket)
     if (!state) return
+    if (this.webAuth) {
+      this.onWebAuth(socket, state, frame)
+      return
+    }
     const context: DeviceAuthContext = { device: frame.device, address: state.address }
     if (frame.pairing) {
       const result = this.deviceAuth.redeem(frame.pairing, frame.label ?? 'device', context)
@@ -446,6 +514,63 @@ export class WsHost implements BackendHost {
     state.clientScope = hashClientScope('device-session', session.id)
     state.touchedAt = Date.now()
     this.reply(socket, { k: 'authed', ok: true, scopes: [...state.scopes] })
+  }
+
+  private onWebAuth(socket: WebSocket, state: ClientState, frame: Extract<WsFrame, { k: 'auth' }>): void {
+    if (!this.webAuth) return
+    if (!frame.webTicket || !frame.browserPublicKeyJwk || !frame.challengeSig || !state.webChallenge) {
+      this.reply(socket, { k: 'authed', ok: false, error: 'web ticket authentication required' })
+      socket.close(4001, 'unauthorized')
+      return
+    }
+    const challenge = state.webChallenge
+    // Single-use challenge: rotate immediately so a failed or repeated auth cannot reuse it.
+    state.webChallenge = undefined
+    const decision = this.webAuth.authenticateWebTicket({
+      ticket: frame.webTicket,
+      browserPublicKeyJwk: frame.browserPublicKeyJwk,
+      challenge,
+      challengeSig: frame.challengeSig,
+      device: frame.device,
+      address: state.address,
+    })
+    if (decision.status === 'pending') {
+      this.reply(socket, {
+        k: 'authed',
+        ok: false,
+        error: 'browser approval required on this machine',
+        pendingApproval: {
+          browserKeyId: decision.pending.browserKeyId,
+          fingerprint: decision.pending.fingerprint,
+          expiresAt: decision.pending.expiresAt,
+        },
+      })
+      socket.close(BROWSER_APPROVAL_REQUIRED_CLOSE, 'approval required')
+      return
+    }
+    if (decision.status === 'rejected') {
+      this.reply(socket, { k: 'authed', ok: false, error: decision.error })
+      socket.close(4001, 'unauthorized')
+      return
+    }
+    const now = Date.now()
+    const nextChallenge = randomBytes(32).toString('base64url')
+    const sessionExpiresAt = now + (this.webAuth.sessionTtlMs ?? WEB_SESSION_TTL_MS)
+    // Web sessions NEVER receive admin, terminal, or hub regardless of store contents.
+    const scopes = withoutHub(decision.scopes).filter((s) => s === 'chat' || s === 'pr-write')
+    state.scopes = scopes.includes('chat') ? scopes : ['chat', ...scopes]
+    state.sessionId = decision.sessionId
+    state.clientScope = hashClientScope('device-session', decision.sessionId)
+    state.touchedAt = now
+    state.sessionExpiresAt = sessionExpiresAt
+    state.webChallenge = nextChallenge
+    this.reply(socket, {
+      k: 'authed',
+      ok: true,
+      scopes: [...state.scopes],
+      sessionExpiresAt,
+      nextChallenge,
+    })
   }
 
   /**
