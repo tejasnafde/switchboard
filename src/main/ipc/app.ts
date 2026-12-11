@@ -475,8 +475,12 @@ export function registerAppHandlers(host: BackendHost, deps: AppHandlerDependenc
     return match.path
   }
 
+  // Moved-chat lists match rows by install id, so chat moves need it too.
   host.handle(AppChannels.GET_MACHINE_DESCRIPTOR, () =>
-    labsFlagOn('multi_device_projects', process.env, getSetting) ? currentMachineDescriptor() : null,
+    labsFlagOn('multi_device_projects', process.env, getSetting) ||
+    labsFlagOn('multi_device_move', process.env, getSetting)
+      ? currentMachineDescriptor()
+      : null,
   )
 
   host.handle(ProjectLinkChannels.LIST_LINKS, () => listProjectLinks())

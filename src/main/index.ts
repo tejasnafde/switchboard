@@ -73,6 +73,7 @@ import {
   moveTargetMachines,
 } from './ipc/machines'
 import { attachChatMove, type ChatMoveHostOptions } from './ipc/chat-move'
+import { localPeerLabel } from './machines/peer-runtime'
 import { registerFilesHandlers } from './ipc/files'
 import { registerProjectCloneHandlers } from './ipc/project-clone'
 import { ElectronIpcHost, type BackendHost } from './backend/host'
@@ -174,7 +175,8 @@ const isDev = !app.isPackaged
 let detachPush: (() => void) | null = null
 let detachChatMove: (() => void) | null = null
 const chatMoveHostOptions: Omit<ChatMoveHostOptions, 'turnRunning'> = {
-  label: () => localMachineLabel(),
+  // The name other machines show ("Moved to <name>"), not "This Mac".
+  label: () => localPeerLabel(),
   targets: () => moveTargetMachines(),
   dial: (machineId) => machineDialInfo(machineId),
 }
