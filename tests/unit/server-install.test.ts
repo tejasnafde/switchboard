@@ -342,7 +342,14 @@ describeShell('server activate script (real bash)', () => {
       })
       expect(answer).toBe('1.2.0')
     } finally {
-      if (pid) process.kill(pid)
+      // ponytail: the server may already have exited; ESRCH is fine here.
+      if (pid) {
+        try {
+          process.kill(pid)
+        } catch (err) {
+          if ((err as NodeJS.ErrnoException).code !== 'ESRCH') throw err
+        }
+      }
     }
   }, 40_000)
 
