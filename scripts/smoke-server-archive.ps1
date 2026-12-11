@@ -18,6 +18,7 @@ try {
   if ($LASTEXITCODE -ne 0) { throw "could not unpack $name" }
   $got = (Get-Content -Raw (Join-Path $R 'version')).Trim()
   if ($got -ne $V) { throw "archive holds version $got, not $V" }
+  # Loops count with $i: PowerShell names are case-insensitive, so a $n would overwrite $N.
   $N = Join-Path $R 'node\node.exe'
 
   Push-Location $R
@@ -50,7 +51,7 @@ w.onmessage = (e) => { const f = JSON.parse(String(e.data)); process.exit(f.ok &
 w.onerror = () => process.exit(1)
 "@)
   $ok = $false
-  for ($n = 0; $n -lt 30 -and -not $server.HasExited; $n++) {
+  for ($i = 0; $i -lt 30 -and -not $server.HasExited; $i++) {
     & $N $check
     if ($LASTEXITCODE -eq 0) { $ok = $true; break }
     Start-Sleep 1
