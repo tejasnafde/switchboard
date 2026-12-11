@@ -173,11 +173,14 @@ import app.switchboard.mobile.data.thread.ThreadModelState
 import app.switchboard.mobile.data.thread.ThreadProfileState
 import app.switchboard.mobile.data.thread.ThreadSessionCoordinator
 import app.switchboard.mobile.ui.theme.Accent
-import app.switchboard.mobile.ui.theme.Amber
+import app.switchboard.mobile.ui.theme.StatusError
+import app.switchboard.mobile.ui.theme.StatusSuccess
+import app.switchboard.mobile.ui.theme.StatusWarning
+import app.switchboard.mobile.ui.theme.TextError
+import app.switchboard.mobile.ui.theme.TextSuccess
+import app.switchboard.mobile.ui.theme.TextWarning
 import app.switchboard.mobile.ui.theme.ChipLabel
 import app.switchboard.mobile.ui.theme.GeistMono
-import app.switchboard.mobile.ui.theme.Green
-import app.switchboard.mobile.ui.theme.Red
 import app.switchboard.mobile.ui.theme.Surface
 import app.switchboard.mobile.ui.theme.SurfaceRaised
 import app.switchboard.mobile.ui.theme.TextDim
@@ -1244,16 +1247,16 @@ private fun ThreadComposer(
         verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         state.error?.let {
-            Text(it, color = Red, style = MaterialTheme.typography.bodySmall)
+            Text(it, color = TextError, style = MaterialTheme.typography.bodySmall)
         }
         state.controlMessage?.let {
-            Text(it, color = Amber, style = MaterialTheme.typography.bodySmall)
+            Text(it, color = TextWarning, style = MaterialTheme.typography.bodySmall)
         }
         demoNotice?.let {
             Text(it, color = Violet, style = MaterialTheme.typography.bodySmall)
         }
         pasteError?.let {
-            Text(it, color = Red, style = MaterialTheme.typography.bodySmall)
+            Text(it, color = TextError, style = MaterialTheme.typography.bodySmall)
         }
         if (state.sendWaits) {
             val files = if (state.uploading == 1) "1 file" else "${state.uploading} files"
@@ -1966,7 +1969,7 @@ private fun OutboxTray(
                     if (turn.text.isNotBlank()) {
                         Text(turn.text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                     }
-                    reason?.let { Text(it, color = Red, style = MaterialTheme.typography.labelSmall) }
+                    reason?.let { Text(it, color = TextError, style = MaterialTheme.typography.labelSmall) }
                     Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                         OutboxPresentationPolicy.actions(turn).forEach { action ->
                             TextButton(onClick = { onAction(turn.origin, action) }) {
@@ -2059,7 +2062,7 @@ internal fun ThreadRow(
         is ThreadRowPresentation.Denial -> NoticeCard(
             title = "Blocked · ${row.source.toolName}",
             body = "${row.source.reason} (${row.source.mode})",
-            tint = Red,
+            tint = StatusError,
         )
 
         is ThreadRowPresentation.Approval -> ApprovalRow(
@@ -2073,11 +2076,11 @@ internal fun ThreadRow(
         is ThreadRowPresentation.Retry -> NoticeCard(
             title = if (row.source.active) "Retrying" else "Retry finished",
             body = row.source.message,
-            tint = Amber,
+            tint = StatusWarning,
             progress = row.source.active,
         )
 
-        is ThreadRowPresentation.Error -> NoticeCard("Error", row.source.message, Red)
+        is ThreadRowPresentation.Error -> NoticeCard("Error", row.source.message, StatusError)
         is ThreadRowPresentation.Plan -> PlanRow(
             row.source,
             row.source.planId in pendingActions.planIds,
@@ -2096,7 +2099,7 @@ internal fun ThreadRow(
         is ThreadRowPresentation.Drift -> NoticeCard(
             "Worktree changed",
             "${row.source.branch}\n${row.source.worktreePath}",
-            Amber,
+            StatusWarning,
         )
 
         is ThreadRowPresentation.SpendBlocked -> SpendRow(row.source)
@@ -2134,9 +2137,9 @@ internal fun ThreadRow(
 internal fun SyntheticRow(row: ThreadRowPresentation.Synthetic) {
     var expanded by rememberSaveable(row.key) { mutableStateOf(false) }
     val tint = when (row.tone) {
-        SyntheticTone.OK -> Green
-        SyntheticTone.ERROR -> Red
-        SyntheticTone.WARN -> Amber
+        SyntheticTone.OK -> StatusSuccess
+        SyntheticTone.ERROR -> StatusError
+        SyntheticTone.WARN -> StatusWarning
         SyntheticTone.MUTED -> TextFaint
     }
     Column(
@@ -2268,7 +2271,7 @@ private fun HeldTurnBar(
     ) {
         Text(
             text = label,
-            color = if (error != null) Red else onBubble.copy(alpha = 0.8f),
+            color = if (error != null) TextError else onBubble.copy(alpha = 0.8f),
             style = MaterialTheme.typography.labelSmall,
             maxLines = 2,
             modifier = Modifier.semantics { liveRegion = LiveRegionMode.Polite },
@@ -2642,7 +2645,7 @@ internal fun ToolRow(
                 } else {
                     Text(
                         text = toolGlyph(row.iconKind),
-                        color = Green.copy(alpha = 0.78f),
+                        color = TextSuccess.copy(alpha = 0.78f),
                         fontFamily = GeistMono,
                         fontSize = 12.sp,
                         maxLines = 1,
@@ -2663,7 +2666,7 @@ internal fun ToolRow(
             Spacer(Modifier.width(8.dp))
             Text(
                 text = detail,
-                color = if (row.resultLine?.failed == true) Red else TextDim,
+                color = if (row.resultLine?.failed == true) TextError else TextDim,
                 fontFamily = if (row.monospaceDetail && row.resultLine == null) GeistMono else null,
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 1,
@@ -2791,7 +2794,7 @@ private fun ApprovalRow(
     val offersQuiet = ThreadInteractionPolicy.offersQuiet(item, backendAsyncApproval)
     var quiet by rememberSaveable(item.requestId) { mutableStateOf(false) }
     val approvable = actions !is ApprovalActions.HostWrite || ThreadInteractionPolicy.hostWriteApprovable(actions, expanded)
-    CardContainer(tint = if (pending) Amber else TextDim) {
+    CardContainer(tint = if (pending) StatusWarning else TextDim) {
         Text(
             if (pending) "Approval needed" else item.state.replaceFirstChar(Char::uppercaseChar),
             fontWeight = FontWeight.SemiBold,
@@ -2930,7 +2933,7 @@ internal fun SecretRequestRow(
         NoticeCard(title = line, body = "", tint = TextDim)
         return
     }
-    CardContainer(tint = Amber) {
+    CardContainer(tint = StatusWarning) {
         Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Text(toolGlyph(ToolIconKind.SHELL), color = TextDim, fontFamily = GeistMono)
             Text(
@@ -3133,7 +3136,7 @@ private fun PlanRow(
 
 @Composable
 private fun FileGroupRow(row: ThreadRowPresentation.FileGroup, onToggle: () -> Unit) {
-    CardContainer(tint = Green) {
+    CardContainer(tint = StatusSuccess) {
         PressableLine(
             enabled = true,
             onClick = onToggle,
@@ -3142,8 +3145,8 @@ private fun FileGroupRow(row: ThreadRowPresentation.FileGroup, onToggle: () -> U
                 .semantics { stateDescription = if (row.expanded) "Expanded" else "Collapsed" },
         ) {
             Text(row.label, fontWeight = FontWeight.SemiBold, modifier = Modifier.weight(1f))
-            Text("+${row.addedLines}", color = Green, fontFamily = GeistMono)
-            Text("-${row.removedLines}", color = Red, fontFamily = GeistMono, modifier = Modifier.padding(start = 8.dp))
+            Text("+${row.addedLines}", color = TextSuccess, fontFamily = GeistMono)
+            Text("-${row.removedLines}", color = TextError, fontFamily = GeistMono, modifier = Modifier.padding(start = 8.dp))
             Text(
                 if (row.expanded) "Hide" else "Show",
                 color = Accent,
@@ -3160,7 +3163,7 @@ private fun FileEditRow(
     backendLabel: String,
 ) {
     var expanded by rememberSaveable(row.key) { mutableStateOf(false) }
-    CardContainer(tint = Green) {
+    CardContainer(tint = StatusSuccess) {
         PressableLine(
             enabled = row.diff.lines.isNotEmpty(),
             onClick = { expanded = !expanded },
@@ -3175,8 +3178,8 @@ private fun FileEditRow(
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     val approximation = if (row.diff.countsExact) "" else "~"
-                    Text("$approximation+${row.addedLines}", color = Green, fontFamily = GeistMono)
-                    Text("$approximation-${row.removedLines}", color = Red, fontFamily = GeistMono)
+                    Text("$approximation+${row.addedLines}", color = TextSuccess, fontFamily = GeistMono)
+                    Text("$approximation-${row.removedLines}", color = TextError, fontFamily = GeistMono)
                     Text(
                         "Changed on $backendLabel · ${row.source.changeKind}",
                         color = TextDim,
@@ -3232,13 +3235,13 @@ private fun CompactDiffRow(line: CompactDiffLine) {
         DiffLineKind.Omitted -> "…"
     }
     val tint = when (line.kind) {
-        DiffLineKind.Added -> Green.copy(alpha = 0.09f)
-        DiffLineKind.Removed -> Red.copy(alpha = 0.09f)
+        DiffLineKind.Added -> StatusSuccess.copy(alpha = 0.09f)
+        DiffLineKind.Removed -> StatusError.copy(alpha = 0.09f)
         else -> Color.Transparent
     }
     val textColor = when (line.kind) {
-        DiffLineKind.Added -> Green
-        DiffLineKind.Removed -> Red
+        DiffLineKind.Added -> StatusSuccess
+        DiffLineKind.Removed -> StatusError
         DiffLineKind.Omitted -> TextDim
         DiffLineKind.Context -> MaterialTheme.colorScheme.onSurface
     }
@@ -3291,7 +3294,7 @@ private fun SpendRow(item: FeedItem.SpendBlocked) {
         "scope: ${item.scope}",
         item.resetsAtMs?.let { "resets: $it" },
     ).joinToString("\n")
-    NoticeCard("Spend blocked", detail, Red)
+    NoticeCard("Spend blocked", detail, StatusError)
 }
 
 @Composable

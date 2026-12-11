@@ -44,8 +44,8 @@ import app.switchboard.mobile.domain.thread.SubagentStatus
 import app.switchboard.mobile.ui.reviews.ReviewsGlyph
 import app.switchboard.mobile.ui.reviews.ReviewsGlyphIcon
 import app.switchboard.mobile.ui.theme.Accent
-import app.switchboard.mobile.ui.theme.Green
-import app.switchboard.mobile.ui.theme.Red
+import app.switchboard.mobile.ui.theme.StatusError
+import app.switchboard.mobile.ui.theme.StatusSuccess
 import app.switchboard.mobile.ui.theme.SurfaceRaised
 import app.switchboard.mobile.ui.theme.TextDim
 import app.switchboard.mobile.ui.theme.TextFaint
@@ -99,8 +99,8 @@ internal fun SubagentRow(row: ThreadRowPresentation.Subagent) {
                     SubagentStatus.RUNNING ->
                         CircularProgressIndicator(color = Accent, modifier = Modifier.size(12.dp), strokeWidth = 2.dp)
                     SubagentStatus.DONE ->
-                        Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = Green, modifier = Modifier.size(20.dp))
-                    SubagentStatus.FAILED -> ReviewsGlyphIcon(ReviewsGlyph.Failed, tint = Red, size = 20.dp)
+                        Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = StatusSuccess, modifier = Modifier.size(20.dp))
+                    SubagentStatus.FAILED -> ReviewsGlyphIcon(ReviewsGlyph.Failed, tint = StatusError, size = 20.dp)
                 }
             }
             Column(modifier = Modifier.weight(1f)) {

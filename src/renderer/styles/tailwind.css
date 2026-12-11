@@ -77,6 +77,8 @@
 @source '../components/sidebar/WorkspaceManager.tsx';
 @source '../components/SettingsPage.tsx';
 @source '../components/settings';
+@source '../components/usage';
+@source '../components/chat/ContextWindowMeter.tsx';
 @source '../components/reviews';
 @source '../components/sidebar/OpenOnMachineDialog.tsx';
 @source '../components/sidebar/SnoozeMenu.tsx';
@@ -112,6 +114,9 @@
   --color-primary-fill-hover: #1a5bc9;
   --color-border: var(--border);
   --color-ring: var(--border-focus);
+  --color-bar-fill: var(--bar-fill);
+  --color-bar-track: var(--bar-track);
+  --color-tick: var(--tick);
 
   /* No default theme means no animations: each animate-* utility needs its own
      entry. sb-spin lives in global.css and stops under reduced motion. */

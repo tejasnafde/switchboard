@@ -15,6 +15,7 @@ import { colors, space, type } from '../theme'
 // is nothing for a hook to track.
 const STAMP = formatBuildStamp({
   version: Application.nativeApplicationVersion,
+  build: Application.nativeBuildVersion,
   updateId: Updates.updateId,
   channel: Updates.channel,
   isEmbedded: Updates.isEmbeddedLaunch,

@@ -72,9 +72,11 @@ import app.switchboard.mobile.domain.reviews.WorkOnPrPlace
 import app.switchboard.mobile.domain.reviews.WorkOnPrPlan
 import app.switchboard.mobile.ui.components.SectionLabel
 import app.switchboard.mobile.ui.theme.Accent
-import app.switchboard.mobile.ui.theme.Green
+import app.switchboard.mobile.ui.theme.StatusError
+import app.switchboard.mobile.ui.theme.StatusSuccess
+import app.switchboard.mobile.ui.theme.StatusWarning
+import app.switchboard.mobile.ui.theme.TextError
 import app.switchboard.mobile.ui.theme.OnAccent
-import app.switchboard.mobile.ui.theme.Red
 import app.switchboard.mobile.ui.theme.Surface
 import app.switchboard.mobile.ui.theme.SurfaceRaised
 import app.switchboard.mobile.ui.theme.SwitchboardDimensions
@@ -129,7 +131,7 @@ fun PullRequestDetailScreen(
             Box(modifier = Modifier.weight(1f).fillMaxWidth(), contentAlignment = Alignment.Center) {
                 if (state.error != null) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.padding(24.dp)) {
-                        Text(state.error, color = Red, style = MaterialTheme.typography.bodyMedium)
+                        Text(state.error, color = TextError, style = MaterialTheme.typography.bodyMedium)
                         TextButton(onClick = onRetry) { Text("Try again", color = Accent) }
                     }
                 } else {
@@ -394,8 +396,8 @@ private fun ChecksList(detail: PrDetail, onAskAgent: () -> Unit) {
                 Text(
                     PhonePullRequests.checkTrailing(check),
                     color = when (check.state) {
-                        "failure" -> Red
-                        "pending" -> app.switchboard.mobile.ui.theme.Amber
+                        "failure" -> StatusError
+                        "pending" -> StatusWarning
                         else -> TextDim
                     },
                     style = MaterialTheme.typography.labelSmall,
@@ -484,7 +486,7 @@ private fun ChatPickerSheet(
             chats.isEmpty() && linkable == null -> CircularProgressIndicator(modifier = Modifier.padding(24.dp).align(Alignment.CenterHorizontally))
             chats.isEmpty() -> Text(
                 error ?: "No chat in this repository's projects yet.",
-                color = if (error != null) Red else TextDim,
+                color = if (error != null) TextError else TextDim,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier.padding(16.dp),
             )
@@ -574,9 +576,9 @@ private fun Card(modifier: Modifier = Modifier, content: @Composable () -> Unit)
 private fun StatePill(state: String, draft: Boolean) {
     val (label, color) = when {
         state == "merged" -> "Merged" to Accent
-        state == "closed" -> "Closed" to Red
+        state == "closed" -> "Closed" to StatusError
         draft -> "Draft" to TextDim
-        else -> "Open" to Green
+        else -> "Open" to StatusSuccess
     }
     Text(
         label,

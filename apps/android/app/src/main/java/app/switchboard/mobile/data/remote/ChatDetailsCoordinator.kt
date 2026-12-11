@@ -6,7 +6,7 @@ import app.switchboard.mobile.domain.remote.RemoteResponse
 import app.switchboard.mobile.domain.thread.BranchName
 import app.switchboard.mobile.domain.thread.DetailsRead
 import app.switchboard.mobile.domain.thread.DiffStat
-import app.switchboard.mobile.domain.thread.UsageLimits
+import app.switchboard.mobile.domain.usage.ProviderUsage
 import app.switchboard.mobile.platform.protocol.RequestSubmission
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,14 +16,14 @@ import kotlinx.coroutines.flow.asStateFlow
 interface ChatDetailsRemote {
     fun currentBranch(cwd: String, callback: (RemoteResponse<CurrentBranchResult>) -> Unit): RequestSubmission
     fun diffStat(cwd: String, callback: (RemoteResponse<DiffStat?>) -> Unit): RequestSubmission
-    fun instanceUsage(instanceId: String, callback: (RemoteResponse<UsageLimits?>) -> Unit): RequestSubmission
+    fun instanceUsage(instanceId: String, callback: (RemoteResponse<ProviderUsage>) -> Unit): RequestSubmission
 }
 
 data class ChatDetailsState(
     val branch: DetailsRead<BranchName> = DetailsRead.Reading,
     val diff: DetailsRead<DiffStat> = DetailsRead.Reading,
-    /** Null while reading, or when the limits cannot be read. */
-    val usage: UsageLimits? = null,
+    /** The account's whole reading; null while reading, or when the call failed. */
+    val usage: ProviderUsage? = null,
     val usageReading: Boolean = false,
 )
 

@@ -3,8 +3,11 @@ package app.switchboard.mobile.domain.remote
 import app.switchboard.mobile.domain.iap.IapDiscoveredTarget
 import app.switchboard.mobile.domain.thread.DiffStat
 import app.switchboard.mobile.domain.thread.FileDiffStorage
-import app.switchboard.mobile.domain.thread.UsageLimits
 import app.switchboard.mobile.domain.thread.decodeMessagePills
+import app.switchboard.mobile.domain.usage.ProviderUsage
+import app.switchboard.mobile.domain.usage.UsageOverage
+import app.switchboard.mobile.domain.usage.UsageStatus
+import app.switchboard.mobile.domain.usage.UsageWindow
 import app.switchboard.mobile.protocol.JsonArray
 import app.switchboard.mobile.protocol.JsonBoolean
 import app.switchboard.mobile.protocol.JsonNull
@@ -151,14 +154,53 @@ object RemoteDecoders {
         return DiffStat(added = raw.longRequired("added"), removed = raw.longRequired("removed"))
     }
 
-    /** `provider-instances:usage`: the weekly and 5-hour windows; null unless the status is `ok`. */
-    fun usageLimits(value: JsonValue?): UsageLimits? {
+    /**
+     * `provider-instances:usage`: the whole reading. Lenient, since older
+     * backends leave fields out: a window or overage without an id or label is
+     * dropped, and an unknown status reads as an error.
+     */
+    fun providerUsage(value: JsonValue?): ProviderUsage {
         val raw = value.obj()
-        if (raw.string("status") != "ok") return null
-        val windows = raw.optionalArray("windows").map { it.obj() }
-        fun used(kind: String): Double? = windows.firstOrNull { it.string("kind") == kind }
-            ?.let { (it.values["usedPercent"] as? JsonNumber)?.source?.toDoubleOrNull() }
-        return UsageLimits(weeklyUsed = used("weekly"), sessionUsed = used("session"))
+        fun JsonObject.text(key: String): String? = (values[key] as? JsonString)?.value
+        fun JsonObject.number(key: String): Double? =
+            (values[key] as? JsonNumber)?.source?.toDoubleOrNull()?.takeIf { it.isFinite() }
+        fun JsonObject.whole(key: String): Long? = number(key)?.toLong()
+        val windows = raw.lenientArray("windows").mapNotNull { item ->
+            val w = item as? JsonObject ?: return@mapNotNull null
+            UsageWindow(
+                id = w.text("id") ?: return@mapNotNull null,
+                label = w.text("label") ?: return@mapNotNull null,
+                kind = w.text("kind") ?: "other",
+                usedPercent = w.number("usedPercent"),
+                resetsAtMs = w.whole("resetsAtMs"),
+                windowMinutes = w.whole("windowMinutes"),
+                severity = w.text("severity") ?: "ok",
+                detail = w.text("detail"),
+                reached = (w.values["reached"] as? JsonBoolean)?.value == true,
+            )
+        }
+        val overage = raw.lenientArray("overage").mapNotNull { item ->
+            val o = item as? JsonObject ?: return@mapNotNull null
+            UsageOverage(
+                id = o.text("id") ?: return@mapNotNull null,
+                label = o.text("label") ?: return@mapNotNull null,
+                enabled = (o.values["enabled"] as? JsonBoolean)?.value == true,
+                usedPercent = o.number("usedPercent"),
+                detail = o.text("detail"),
+            )
+        }
+        return ProviderUsage(
+            instanceId = raw.text("instanceId") ?: "",
+            agentType = raw.text("agentType") ?: "",
+            status = UsageStatus.fromWire(raw.text("status")),
+            plan = raw.text("plan"),
+            account = raw.text("account"),
+            windows = windows,
+            overage = overage,
+            resetCreditsAvailable = (raw.values["resetCredits"] as? JsonObject)?.whole("availableCount")?.toInt() ?: 0,
+            message = raw.text("message"),
+            fetchedAtMs = raw.whole("fetchedAtMs"),
+        )
     }
 
     fun skills(value: JsonValue?): List<ProviderSkill>? {
@@ -495,6 +537,9 @@ object RemoteDecoders {
 
     private fun JsonObject.boolean(key: String): Boolean? =
         (values[key] as? JsonBoolean)?.value
+
+    private fun JsonObject.lenientArray(key: String): List<JsonValue> =
+        (values[key] as? JsonArray)?.values ?: emptyList()
 
     private fun JsonObject.optionalArray(key: String): List<JsonValue> =
         when (val value = values[key]) {

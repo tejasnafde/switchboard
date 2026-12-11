@@ -1,0 +1,282 @@
+import { describe, expect, it } from 'vitest'
+import { buildWindow, type ProviderUsage, type UsageWindow } from '@shared/provider-usage'
+import {
+  agentFilterOptions,
+  buildUsageGroups,
+  columnLabel,
+  filterUsageGroups,
+  reportsUsageLimits,
+  runningLow,
+  tightestWindow,
+  usageCellsFor,
+  usageFreshness,
+  type UsageAccountInput,
+} from '@shared/usage-view'
+
+const NOW = Date.UTC(2026, 11, 11, 16, 26)
+const MIN = 60_000
+const OPTS = { locale: 'en-GB', timeZone: 'UTC' }
+
+function win(
+  id: string,
+  label: string,
+  used: number | null,
+  minutes: number | null,
+  resetIn: number | null,
+): UsageWindow {
+  return buildWindow({
+    id,
+    label,
+    kind: minutes === null ? 'other' : minutes <= 720 ? 'session' : 'weekly',
+    percent: used,
+    resetsAtMs: resetIn === null ? null : NOW + resetIn * MIN,
+    windowMinutes: minutes,
+  })
+}
+
+function usage(instanceId: string, agentType: ProviderUsage['agentType'], over: Partial<ProviderUsage>): ProviderUsage {
+  return {
+    instanceId,
+    agentType,
+    status: 'ok',
+    plan: null,
+    account: null,
+    windows: [],
+    overage: [],
+    fetchedAtMs: NOW - 2 * MIN,
+    ...over,
+  }
+}
+
+const claudePersonal: UsageAccountInput = {
+  instanceId: 'claude-code-default',
+  agentType: 'claude-code',
+  name: 'Personal',
+  isDefault: true,
+  usage: usage('claude-code-default', 'claude-code', {
+    plan: 'max',
+    account: 'dev@example.com',
+    windows: [
+      win('opus', 'Weekly (Opus)', 82, 10080, 4 * 24 * 60),
+      win('five_hour', '5-hour session', 38, 300, 134),
+      win('seven_day', 'Weekly', 59, 10080, 4 * 24 * 60),
+    ],
+  }),
+}
+
+const claudeAcme: UsageAccountInput = {
+  instanceId: 'claude-acme',
+  agentType: 'claude-code',
+  name: 'acme',
+  isDefault: false,
+  usage: usage('claude-acme', 'claude-code', {
+    plan: 'team',
+    account: 'dev@acme.example',
+    fetchedAtMs: NOW - 9 * MIN,
+    windows: [win('five_hour', '5-hour session', 92, 300, 47), win('seven_day', 'Weekly', 45, 10080, 3 * 24 * 60)],
+  }),
+}
+
+const codex: UsageAccountInput = {
+  instanceId: 'codex-default',
+  agentType: 'codex',
+  name: 'Personal',
+  isDefault: true,
+  usage: usage('codex-default', 'codex', {
+    plan: 'plus',
+    account: 'dev@example.com',
+    windows: [win('p', '5-hour', 26, 300, 220), win('s', 'Weekly', 67, 10080, 2 * 24 * 60)],
+    overage: [{ id: 'codex_credits', label: 'Credits', enabled: true, usedPercent: null, detail: '12 available' }],
+    resetCredits: { availableCount: 1, credits: null },
+  }),
+}
+
+const antigravity: UsageAccountInput = {
+  instanceId: 'antigravity-default',
+  agentType: 'antigravity',
+  name: 'Personal',
+  isDefault: true,
+  usage: usage('antigravity-default', 'antigravity', {
+    windows: [
+      win('g5', 'Gemini models · 5-hour', 20, 300, 65),
+      win('gw', 'Gemini models · Weekly', 36, 10080, 3 * 24 * 60),
+      win('c5', 'Claude and GPT models · 5-hour', 85, 300, 65),
+      win('cw', 'Claude and GPT models · Weekly', 54, 10080, 3 * 24 * 60),
+    ],
+  }),
+}
+
+const opencode: UsageAccountInput = {
+  instanceId: 'opencode-default',
+  agentType: 'opencode',
+  name: 'Default',
+  isDefault: true,
+  usage: usage('opencode-default', 'opencode', { status: 'not-applicable' }),
+}
+
+const ALL = [antigravity, codex, claudePersonal, claudeAcme, opencode]
+
+describe('column labels', () => {
+  it('shortens the session window and turns a model scope into a comma', () => {
+    expect(columnLabel('5-hour session')).toBe('5-hour')
+    expect(columnLabel('Weekly (Opus)')).toBe('Weekly, Opus')
+    expect(columnLabel('Weekly')).toBe('Weekly')
+  })
+})
+
+describe('which agents are usage groups', () => {
+  it('drops agents with no limits and accounts that report none', () => {
+    expect(reportsUsageLimits('opencode')).toBe(false)
+    expect(reportsUsageLimits('claude-code')).toBe(true)
+    expect(reportsUsageLimits('claude-code', claudePersonal.usage)).toBe(true)
+    expect(reportsUsageLimits('claude-code', { ...claudePersonal.usage!, status: 'not-applicable' })).toBe(false)
+    const groups = buildUsageGroups(ALL, NOW, OPTS)
+    expect(groups.map((g) => g.agentType)).toEqual(['claude-code', 'codex', 'antigravity'])
+    expect(groups.map((g) => g.name)).toEqual(['Claude Code', 'Codex', 'Antigravity'])
+  })
+})
+
+describe('buildUsageGroups', () => {
+  const groups = buildUsageGroups(ALL, NOW, OPTS)
+  const claude = groups[0]
+
+  it('orders the columns 5-hour, Weekly, then model-scoped windows', () => {
+    expect(claude.columns).toEqual(['5-hour', 'Weekly', 'Weekly, Opus'])
+  })
+
+  it('aligns each account cell to its column, empty where it has none', () => {
+    const [personal, acme] = claude.accounts
+    expect(personal.cells.map((c) => (c?.kind === 'limit' ? c.left : null))).toEqual([62, 41, 18])
+    expect(acme.cells[2]).toBeNull()
+  })
+
+  it('fills a cell with left, tone, pace tick and reset labels', () => {
+    const cell = claude.accounts[1].cells[0]
+    expect(cell).toEqual({
+      kind: 'limit',
+      column: '5-hour',
+      left: 8,
+      tone: 'error',
+      paceLeft: Math.round((47 / 300) * 100),
+      reset: 'resets in 47m',
+      resetExact: expect.any(String),
+    })
+    expect(claude.accounts[0].cells[2]).toMatchObject({ tone: 'warning', reset: 'resets Tue 15 Dec' })
+  })
+
+  it('names the plan and the email', () => {
+    expect(claude.accounts[0]).toMatchObject({
+      name: 'Personal',
+      plan: 'Max',
+      email: 'dev@example.com',
+      isDefault: true,
+    })
+  })
+
+  it('shows Codex credits as a text cell after the limits, and counts reset credits', () => {
+    const cx = groups[1]
+    expect(cx.columns).toEqual(['5-hour', 'Weekly', 'Credits'])
+    expect(cx.accounts[0].cells[2]).toEqual({ kind: 'text', column: 'Credits', text: '12 available' })
+    expect(cx.accounts[0].resetCredits).toBe(1)
+  })
+
+  it('splits Antigravity buckets into child rows under one account', () => {
+    const ag = groups[2]
+    expect(ag.columns).toEqual(['5-hour', 'Weekly'])
+    const account = ag.accounts[0]
+    expect(account.cells).toEqual([null, null])
+    expect(account.buckets.map((b) => b.name)).toEqual(['Gemini models', 'Claude and GPT models'])
+    expect(account.buckets[1].cells.map((c) => (c?.kind === 'limit' ? c.left : null))).toEqual([15, 46])
+  })
+
+  it('marks a window the provider flagged reached as an error whatever its number', () => {
+    const reached = { ...win('p', '5-hour', 50, 300, 30), reached: true, severity: 'critical' as const }
+    const [g] = buildUsageGroups([{ ...codex, usage: { ...codex.usage!, windows: [reached], overage: [] } }], NOW, OPTS)
+    expect(g.accounts[0].cells[0]).toMatchObject({ left: 50, tone: 'error' })
+  })
+
+  it('reads an unread, signed-out or failed account as its state, with no cells', () => {
+    const groupsOf = (u: ProviderUsage | undefined) =>
+      buildUsageGroups([{ ...claudeAcme, usage: u }], NOW, OPTS)[0].accounts[0]
+    expect(groupsOf(undefined)).toMatchObject({ state: 'loading', cells: [] })
+    expect(groupsOf({ ...claudeAcme.usage!, status: 'unauthenticated', windows: [] })).toMatchObject({
+      state: 'signed-out',
+    })
+    expect(groupsOf({ ...claudeAcme.usage!, status: 'error', windows: [], message: 'Timed out.' })).toMatchObject({
+      state: 'error',
+      message: 'Timed out.',
+    })
+  })
+
+  it('says not started for a window with no reset yet', () => {
+    const [g] = buildUsageGroups(
+      [{ ...claudeAcme, usage: { ...claudeAcme.usage!, windows: [win('five_hour', '5-hour session', 0, 300, null)] } }],
+      NOW,
+      OPTS,
+    )
+    expect(g.accounts[0].cells[0]).toMatchObject({ left: 100, reset: 'not started', paceLeft: null })
+  })
+})
+
+describe('running low', () => {
+  it('lists every limit at 20% left or less, lowest first', () => {
+    const low = runningLow(buildUsageGroups(ALL, NOW, OPTS))
+    expect(low.map((l) => [l.left, l.text])).toEqual([
+      [8, 'Claude Code · acme · 5-hour'],
+      [15, 'Antigravity · Personal, Claude and GPT models · 5-hour'],
+      [18, 'Claude Code · Personal · Weekly, Opus'],
+    ])
+    expect(low[0]).toMatchObject({ tone: 'error', reset: 'resets in 47m' })
+  })
+
+  it('follows the agent filter', () => {
+    const groups = buildUsageGroups(ALL, NOW, OPTS)
+    expect(runningLow(filterUsageGroups(groups, 'antigravity')).map((l) => l.left)).toEqual([15])
+  })
+})
+
+describe('agent filter', () => {
+  it('offers All agents and each agent present', () => {
+    expect(agentFilterOptions(buildUsageGroups(ALL, NOW, OPTS))).toEqual([
+      { value: 'all', label: 'All agents' },
+      { value: 'claude-code', label: 'Claude Code' },
+      { value: 'codex', label: 'Codex' },
+      { value: 'antigravity', label: 'Antigravity' },
+    ])
+  })
+})
+
+describe('tightest window', () => {
+  it('is the limit with the least left, across buckets', () => {
+    const [claude, cx, ag] = buildUsageGroups(ALL, NOW, OPTS)
+    expect(tightestWindow(claude.accounts[0])).toMatchObject({ left: 18, column: 'Weekly, Opus' })
+    expect(tightestWindow(cx.accounts[0])).toMatchObject({ left: 33, column: 'Weekly' })
+    expect(tightestWindow(ag.accounts[0])).toMatchObject({ left: 15, column: '5-hour' })
+  })
+
+  it('is null for an account with no numbers', () => {
+    const [g] = buildUsageGroups([{ ...claudeAcme, usage: undefined }], NOW, OPTS)
+    expect(tightestWindow(g.accounts[0])).toBeNull()
+  })
+})
+
+describe('one account, flat', () => {
+  it('lists every window of one usage with its bucket in the label', () => {
+    expect(usageCellsFor(antigravity.usage, NOW, OPTS).map((c) => [c.label, c.cell.kind])).toEqual([
+      ['Gemini models · 5-hour', 'limit'],
+      ['Gemini models · Weekly', 'limit'],
+      ['Claude and GPT models · 5-hour', 'limit'],
+      ['Claude and GPT models · Weekly', 'limit'],
+    ])
+    expect(usageCellsFor(codex.usage, NOW, OPTS).map((c) => c.label)).toEqual(['5-hour', 'Weekly', 'Credits'])
+    expect(usageCellsFor(opencode.usage, NOW, OPTS)).toEqual([])
+    expect(usageCellsFor(undefined, NOW, OPTS)).toEqual([])
+  })
+})
+
+describe('freshness', () => {
+  it('reports the newest and the oldest reading', () => {
+    expect(usageFreshness(ALL)).toEqual({ newestMs: NOW - 2 * MIN, oldestMs: NOW - 9 * MIN })
+    expect(usageFreshness([{ ...claudeAcme, usage: undefined }])).toEqual({ newestMs: null, oldestMs: null })
+  })
+})

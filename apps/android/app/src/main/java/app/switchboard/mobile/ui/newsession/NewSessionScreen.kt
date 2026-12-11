@@ -62,7 +62,7 @@ import app.switchboard.mobile.domain.remote.NewSessionModelOption
 import app.switchboard.mobile.domain.remote.ProviderInstance
 import app.switchboard.mobile.domain.remote.ProviderKind
 import app.switchboard.mobile.domain.remote.RuntimeMode
-import app.switchboard.mobile.ui.theme.Red
+import app.switchboard.mobile.ui.theme.TextError
 import app.switchboard.mobile.ui.theme.Surface
 import app.switchboard.mobile.ui.theme.TextDim
 import app.switchboard.mobile.ui.components.SectionLabel
@@ -280,7 +280,7 @@ fun NewSessionScreen(
                 state.error?.takeIf { worktreePresentation == null }?.let { message ->
                     Text(
                         text = message,
-                        color = Red,
+                        color = TextError,
                         style = MaterialTheme.typography.bodySmall,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -394,7 +394,7 @@ private fun WorktreeCreationStatusCard(
         presentation.detail?.let {
             Text(
                 text = it,
-                color = Red,
+                color = TextError,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier
                     .padding(top = 10.dp)

@@ -39,20 +39,38 @@ export const colors = {
   textFaint: '#484f58',
 
   accent: '#58a6ff',
+  /** Chart series hues. Status colours use the tokens below (error, warning, success). */
   green: '#3fb950',
   amber: '#d29922',
   red: '#f85149',
   purple: '#bc8cff',
   /** The demo strip and badges. */
   purpleWash: 'rgba(188,140,255,0.10)',
+
+  /*
+   * Status tokens, the same names as the desktop's (global.css, tailwind.css).
+   * Every status colour in the app goes through these, so a palette change is
+   * one edit here.
+   */
+  error: '#f85149',
+  warning: '#d29922',
+  success: '#3fb950',
+  textError: '#f85149',
+  textWarning: '#d29922',
+  textSuccess: '#3fb950',
+  destructiveFill: '#f85149',
+  /** Usage bars: the neutral fill, the track and the pace tick. */
+  barFill: '#9aa4b0',
+  barTrack: 'rgba(255,255,255,0.09)',
+  tick: '#e2e8f0',
 } as const
 
 export const statusColor: Record<string, string> = {
-  connected: colors.green,
-  connecting: colors.amber,
+  connected: colors.success,
+  connecting: colors.warning,
   running: colors.accent,
-  idle: colors.green,
-  error: colors.red,
+  idle: colors.success,
+  error: colors.error,
   disconnected: colors.textFaint,
   stopped: colors.textFaint,
 }
@@ -120,3 +138,12 @@ export const chat = {
   target: 48,
   sheetRow: 64,
 } as const
+
+/**
+ * A `#rrggbb` token at an alpha, for the tinted wash and edge of a status
+ * banner: `withAlpha(colors.error, 0.08)`. Keeps the hue in the token.
+ */
+export function withAlpha(hex: string, alpha: number): string {
+  const n = parseInt(hex.slice(1, 7), 16)
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`
+}

@@ -701,9 +701,14 @@ export class SwitchboardClient {
     return this.transport.invoke(ProviderInstanceChannels.LIST)
   }
 
-  /** The account's usage limits, read on the backend (cached there for 45 s). Never rejects on a failed read: see `status`. */
-  instanceUsage(instanceId: string): Promise<ProviderUsage> {
-    return this.transport.invoke(ProviderInstanceChannels.USAGE, instanceId)
+  /**
+   * The account's usage limits, read on the backend (cached there for 45 s;
+   * `force` reads again). Never rejects on a failed read: see `status`.
+   */
+  instanceUsage(instanceId: string, opts?: { force?: boolean }): Promise<ProviderUsage> {
+    return opts?.force
+      ? this.transport.invoke(ProviderInstanceChannels.USAGE, instanceId, { force: true })
+      : this.transport.invoke(ProviderInstanceChannels.USAGE, instanceId)
   }
 
   // ── git (the Details sheet, `details_sheet_v1`) ──

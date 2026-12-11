@@ -88,8 +88,8 @@ export const RowMeta = memo(function RowMeta({
 
 /** The dot carries the colour; an error outranks an open card, a card the status. */
 function dotColor(status: string | undefined, activity: ChatActivity): string {
-  if (activity === 'failed') return colors.red
-  if (activity !== null && activity !== 'working') return colors.amber
+  if (activity === 'failed') return colors.error
+  if (activity !== null && activity !== 'working') return colors.warning
   return (status && statusColor[status]) ?? colors.textFaint
 }
 

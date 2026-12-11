@@ -1,7 +1,7 @@
 /**
  * The chat Details sheet (`details_sheet_v1`): the machine, branch, linked
- * pull request and working-tree changes of the chat, then the account's
- * weekly and 5-hour limits beside the chat's context use. The reads run each
+ * pull request and working-tree changes of the chat, then every limit of the
+ * account with its reset, and the chat's context use. The reads run each
  * time the sheet opens; the rows are built in lib/chat-details.ts.
  */
 import React, { useEffect, useState, type ReactNode } from 'react'
@@ -11,19 +11,21 @@ import { createLogger } from '@shared/logger'
 import type { BranchRead, DiffRead } from '@shared/chat-details'
 import type { PrLink } from '@shared/pull-request-links'
 import type { ProviderUsage } from '@shared/provider-usage'
-import type { LeftTone } from '@shared/usage-left'
+import type { AgentType } from '@shared/types'
 import {
   barAccessibilityLabel,
   branchValue,
   changesValue,
+  contextBar,
+  detailsLimits,
   prValue,
-  usageBars,
   type DetailsValue,
   type UsageBar,
 } from '../lib/chat-details'
+import { LimitBar, TONE_TEXT, UsageLimitRow } from './UsageLimit'
 import { getClient } from '../stores/connections'
 import { reviewsEntry, useReviewsStore } from '../stores/reviews'
-import { chat, colors, radius, space, type } from '../theme'
+import { chat, colors, space, type } from '../theme'
 
 const log = createLogger('chat:details')
 
@@ -94,8 +96,6 @@ function useDetailsReads(connectionId: string, open: boolean, cwd: string | null
   return { branch, diff, usage, usageReading }
 }
 
-const LEFT_COLOUR: Record<LeftTone, string> = { neutral: colors.textDim, warning: colors.amber, error: colors.red }
-
 function Row({ label, children }: { label: string; children: ReactNode }) {
   return (
     <View style={styles.row} accessible>
@@ -113,28 +113,24 @@ function Value({ value }: { value: DetailsValue }) {
   )
 }
 
-function Bar({ bar }: { bar: UsageBar }) {
+function ContextBar({ bar }: { bar: UsageBar }) {
   return (
     <View
       style={styles.bar}
       accessible
       accessibilityRole="progressbar"
       accessibilityLabel={barAccessibilityLabel(bar)}
-      accessibilityValue={bar.used === null ? undefined : { min: 0, max: 100, now: bar.used }}
+      accessibilityValue={bar.left === null ? undefined : { min: 0, max: 100, now: bar.left }}
     >
       <View style={styles.barHead}>
         <Text style={styles.primary}>{bar.label}</Text>
         {bar.left === null ? (
-          <Text style={[styles.primary, styles.muted]}>{bar.pending ? '…' : 'Unavailable'}</Text>
+          <Text style={[styles.primary, styles.muted]}>Unavailable</Text>
         ) : (
-          <Text style={[styles.left, { color: LEFT_COLOUR[bar.tone] }]}>{`${bar.left}% left`}</Text>
+          <Text style={[styles.left, { color: TONE_TEXT[bar.tone] }]}>{`${bar.left}% left`}</Text>
         )}
       </View>
-      <View style={styles.track}>
-        {bar.used !== null && (
-          <View style={[styles.fill, { width: `${bar.used}%`, backgroundColor: LEFT_COLOUR[bar.tone] }]} />
-        )}
-      </View>
+      {bar.left !== null && <LimitBar left={bar.left} tone={bar.tone} paceLeft={null} />}
     </View>
   )
 }
@@ -146,6 +142,7 @@ export function ChatDetailsSheet({
   machine,
   cwd,
   instanceId,
+  agentType,
   links,
   contextUsed,
 }: {
@@ -158,6 +155,8 @@ export function ChatDetailsSheet({
   cwd: string | null
   /** The provider account whose limits the bars show. */
   instanceId: string
+  /** The chat's agent: one with no plan limits shows no limit rows. */
+  agentType: AgentType
   links: PrLink[]
   /** The chat's context use, 0..100; null when the agent has not reported it. */
   contextUsed: number | null
@@ -166,7 +165,7 @@ export function ChatDetailsSheet({
   const list = useReviewsStore((s) => reviewsEntry(s, connectionId).data)
   const pr = prValue(links, list)
   const changes = changesValue(reads.diff)
-  const bars = usageBars(reads.usage, reads.usageReading, contextUsed)
+  const limits = detailsLimits(agentType, reads.usage, reads.usageReading, Date.now())
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -212,9 +211,24 @@ export function ChatDetailsSheet({
             )}
           </Row>
           <View style={styles.divider} />
-          {bars.map((bar) => (
-            <Bar key={bar.label} bar={bar} />
-          ))}
+          {limits.rows.length > 0 && (
+            <View style={styles.limits} testID="chat-details-limits">
+              {limits.rows.map(({ label, cell }) => (
+                <UsageLimitRow key={label} cell={cell} label={label} />
+              ))}
+            </View>
+          )}
+          {limits.note !== null && (
+            <View
+              style={[styles.bar, styles.barHead]}
+              accessible
+              accessibilityLabel={`Usage limits, ${limits.note === '…' ? 'reading' : 'unavailable'}`}
+            >
+              <Text style={styles.primary}>Usage limits</Text>
+              <Text style={[styles.primary, styles.muted]}>{limits.note}</Text>
+            </View>
+          )}
+          <ContextBar bar={contextBar(contextUsed)} />
         </Pressable>
       </Pressable>
     </Modal>
@@ -248,13 +262,12 @@ const styles = StyleSheet.create({
   primary: { color: colors.text, fontSize: 15, lineHeight: 20 },
   secondary: { color: colors.textDim, ...type.meta },
   muted: { color: colors.textDim },
-  bad: { color: colors.red },
-  added: { color: colors.green },
+  bad: { color: colors.textError },
+  added: { color: colors.textSuccess },
   changes: { flexDirection: 'row', gap: space.sm },
   divider: { height: 1, backgroundColor: colors.border, marginVertical: space.sm, marginHorizontal: space.xl },
   bar: { paddingHorizontal: space.xl, paddingVertical: space.sm },
   barHead: { flexDirection: 'row', justifyContent: 'space-between' },
   left: { fontSize: 15, lineHeight: 20, fontVariant: ['tabular-nums'] },
-  track: { marginTop: 6, height: 4, borderRadius: radius.sm, backgroundColor: colors.wash, overflow: 'hidden' },
-  fill: { height: '100%', borderRadius: radius.sm },
+  limits: { paddingHorizontal: space.xl, paddingBottom: space.sm },
 })

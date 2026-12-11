@@ -19,9 +19,9 @@ import androidx.compose.ui.unit.dp
 import app.switchboard.mobile.domain.reviews.PhonePrTone
 import app.switchboard.mobile.domain.reviews.PrRowIcon
 import app.switchboard.mobile.ui.theme.Accent
-import app.switchboard.mobile.ui.theme.Amber
-import app.switchboard.mobile.ui.theme.Green
-import app.switchboard.mobile.ui.theme.Red
+import app.switchboard.mobile.ui.theme.StatusError
+import app.switchboard.mobile.ui.theme.StatusSuccess
+import app.switchboard.mobile.ui.theme.StatusWarning
 import app.switchboard.mobile.ui.theme.TextDim
 
 /**
@@ -43,17 +43,17 @@ fun PrRowIcon.glyph(): ReviewsGlyph = when (this) {
 }
 
 fun PrRowIcon.tint(): Color = when (this) {
-    PrRowIcon.Failed, PrRowIcon.Conflict -> Red
+    PrRowIcon.Failed, PrRowIcon.Conflict -> StatusError
     PrRowIcon.Review, PrRowIcon.Merged -> Accent
-    PrRowIcon.Ready -> Green
-    PrRowIcon.Running, PrRowIcon.Conversation -> Amber
+    PrRowIcon.Ready -> StatusSuccess
+    PrRowIcon.Running, PrRowIcon.Conversation -> StatusWarning
     PrRowIcon.Waiting, PrRowIcon.Draft -> TextDim
 }
 
 fun PhonePrTone.color(): Color = when (this) {
-    PhonePrTone.Failure -> Red
-    PhonePrTone.Pending -> Amber
-    PhonePrTone.Success -> Green
+    PhonePrTone.Failure -> StatusError
+    PhonePrTone.Pending -> StatusWarning
+    PhonePrTone.Success -> StatusSuccess
     PhonePrTone.Dim -> TextDim
 }
 
@@ -67,9 +67,9 @@ fun PhonePrTone.glyph(): ReviewsGlyph = when (this) {
 
 /** A check's state as a row glyph. */
 fun checkGlyph(state: String): Pair<ReviewsGlyph, Color> = when (state) {
-    "failure" -> ReviewsGlyph.Failed to Red
-    "pending" -> ReviewsGlyph.Running to Amber
-    "success" -> ReviewsGlyph.Ready to Green
+    "failure" -> ReviewsGlyph.Failed to StatusError
+    "pending" -> ReviewsGlyph.Running to StatusWarning
+    "success" -> ReviewsGlyph.Ready to StatusSuccess
     else -> ReviewsGlyph.Draft to TextDim
 }
 

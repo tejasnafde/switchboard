@@ -1,9 +1,11 @@
 /**
- * App settings, also reached by the switchboard://settings link. Same sections
- * as Android's Settings screen; machines are the home screen under this one.
+ * App settings, also reached by the switchboard://settings link. The same six
+ * sections, labels and help as Android's Settings screen: Account,
+ * Connections, Usage, Chat, Labs and App. Machines are the home screen under
+ * this one.
  */
 import { useCallback, useState } from 'react'
-import { ActivityIndicator, Linking, Pressable, ScrollView, StyleSheet, Switch, Text, View } from 'react-native'
+import { ActivityIndicator, Linking, Pressable, ScrollView, Share, StyleSheet, Switch, Text, View } from 'react-native'
 import { useFocusEffect, useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import type { TurnDelivery } from '@shared/turn-delivery'
@@ -19,8 +21,19 @@ import { usePrefsStore } from '../stores/prefs'
 import { getClient, useConnectionsStore } from '../stores/connections'
 import { useTriage } from '../hooks/useTriage'
 import { triageMachines } from '../lib/triage'
+import { appLogText } from '../lib/app-log'
 
 type Nav = NativeStackNavigationProp<RootStackParamList, 'Settings'>
+
+/** One sentence of help per row; Android's Settings uses the same words. */
+export const SETTINGS_COPY = {
+  usage: "How much of each agent's limits is left.",
+  followUp: 'Enter steers the running turn or queues the message.',
+  livePages: 'Run supported live pages on this phone, one at a time.',
+  triage: 'A chat that reads your logs and database, read-only, to find what went wrong.',
+  appLog: 'Connection events from this phone for a bug report, with no keys or messages.',
+  leaveDemo: 'Sample data on this phone. Leaving keeps nothing.',
+} as const
 
 const log = createLogger('screen:settings')
 
@@ -46,23 +59,6 @@ export default function SettingsScreen() {
 
   return (
     <ScrollView contentContainerStyle={styles.list}>
-      {demoActive && (
-        <>
-          <Text style={styles.overline}>Demo</Text>
-          <Pressable
-            onPress={() => confirmLeaveDemo(() => navigation.popToTop())}
-            testID="settings-leave-demo"
-            accessibilityRole="button"
-            style={({ pressed }) => [styles.row, pressed && styles.pressed]}
-          >
-            <View style={styles.rowBody}>
-              <Text style={styles.rowTitle}>Leave demo</Text>
-              <Text style={styles.rowDetail}>Sample data on this phone. Leaving keeps nothing.</Text>
-            </View>
-          </Pressable>
-        </>
-      )}
-
       <Text style={styles.overline}>Account</Text>
       <Pressable
         onPress={() => navigation.navigate('SignIn')}
@@ -91,14 +87,41 @@ export default function SettingsScreen() {
         <Text style={styles.rowAction}>Open</Text>
       </Pressable>
 
-      <TriageSection navigation={navigation} />
+      <Text style={styles.overline}>Usage</Text>
+      <Pressable
+        onPress={() => navigation.navigate('Usage')}
+        testID="settings-usage"
+        accessibilityRole="button"
+        style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+      >
+        <View style={styles.rowBody}>
+          <Text style={styles.rowTitle}>Usage limits</Text>
+          <Text style={styles.rowDetail}>{SETTINGS_COPY.usage}</Text>
+        </View>
+        <Text style={styles.rowAction}>Open</Text>
+      </Pressable>
 
       <Text style={styles.overline}>Chat</Text>
       <FollowUpDefaultSetting />
+
+      <Text style={styles.overline}>Labs</Text>
       <LiveHtmlPagesSetting />
+      <TriageRows navigation={navigation} />
 
       <Text style={styles.overline}>App</Text>
       <BuildStamp />
+      <Pressable
+        onPress={() => void shareAppLog()}
+        testID="settings-share-log"
+        accessibilityRole="button"
+        style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+      >
+        <View style={styles.rowBody}>
+          <Text style={styles.rowTitle}>App log</Text>
+          <Text style={styles.rowDetail}>{SETTINGS_COPY.appLog}</Text>
+        </View>
+        <Text style={styles.rowAction}>Share</Text>
+      </Pressable>
       <Pressable
         onPress={() => Linking.openURL(PRIVACY_POLICY_URL).catch((err) => log.warn('privacy policy open failed', err))}
         testID="settings-privacy-policy"
@@ -111,23 +134,42 @@ export default function SettingsScreen() {
         </View>
         <Text style={styles.rowAction}>Open</Text>
       </Pressable>
+      {demoActive && (
+        <Pressable
+          onPress={() => confirmLeaveDemo(() => navigation.popToTop())}
+          testID="settings-leave-demo"
+          accessibilityRole="button"
+          style={({ pressed }) => [styles.row, pressed && styles.pressed]}
+        >
+          <View style={styles.rowBody}>
+            <Text style={styles.rowTitle}>Leave demo</Text>
+            <Text style={styles.rowDetail}>{SETTINGS_COPY.leaveDemo}</Text>
+          </View>
+        </Pressable>
+      )}
     </ScrollView>
   )
+}
+
+async function shareAppLog(): Promise<void> {
+  try {
+    await Share.share({ title: 'Switchboard app log', message: appLogText() })
+  } catch (err) {
+    log.warn('sharing the app log failed', err)
+  }
 }
 
 /**
  * "Triage an issue", one row per connected desktop that advertises
  * `triage_issue_v1` (its Labs flag is on). Hidden when none does.
  */
-function TriageSection({ navigation }: { navigation: Nav }) {
+function TriageRows({ navigation }: { navigation: Nav }) {
   const configs = useConnectionsStore((s) => s.configs)
   const status = useConnectionsStore((s) => s.status)
   const machines = triageMachines(configs, status, (id, capability) => getClient(id)?.supportsCapability(capability))
   const { busyId, start } = useTriage(navigation)
-  if (machines.length === 0) return null
   return (
     <>
-      <Text style={styles.overline}>Help</Text>
       {machines.map((machine) => (
         <Pressable
           key={machine.id}
@@ -139,10 +181,10 @@ function TriageSection({ navigation }: { navigation: Nav }) {
           style={({ pressed }) => [styles.row, pressed && styles.pressed]}
         >
           <View style={styles.rowBody}>
-            <Text style={styles.rowTitle}>Triage an issue</Text>
-            <Text style={styles.rowDetail}>
-              {machines.length > 1 ? `On ${machine.label}. ` : ''}An agent reads the logs and asks before every step.
+            <Text style={styles.rowTitle}>
+              {machines.length > 1 ? `Triage an issue on ${machine.label}` : 'Triage an issue'}
             </Text>
+            <Text style={styles.rowDetail}>{SETTINGS_COPY.triage}</Text>
           </View>
           {busyId === machine.id ? (
             <ActivityIndicator color={colors.accent} />
@@ -156,8 +198,8 @@ function TriageSection({ navigation }: { navigation: Nav }) {
 }
 
 /**
- * This device's "Follow-up while the agent works": what a send does while a
- * turn runs. The composer's chip flips it for one send.
+ * This device's "Follow-up while working": what a send does while a turn
+ * runs. The composer's chip flips it for one send.
  */
 function FollowUpDefaultSetting() {
   const value = usePrefsStore((s) => s.followUpDefault)
@@ -168,7 +210,10 @@ function FollowUpDefaultSetting() {
   ]
   return (
     <View style={styles.followUp}>
-      <Text style={styles.rowTitle}>Follow-up while the agent works</Text>
+      <View style={styles.rowBody}>
+        <Text style={styles.rowTitle}>Follow-up while working</Text>
+        <Text style={styles.rowDetail}>{SETTINGS_COPY.followUp}</Text>
+      </View>
       <View style={styles.followUpOptions} accessibilityRole="radiogroup">
         {options.map((option) => {
           const on = option.value === value
@@ -198,9 +243,7 @@ function LiveHtmlPagesSetting() {
     <View style={styles.row}>
       <View style={styles.rowBody}>
         <Text style={styles.rowTitle}>Run live pages</Text>
-        <Text style={styles.rowDetail}>
-          Experimental. Runs a live page from the agent on this phone, with no network.
-        </Text>
+        <Text style={styles.rowDetail}>{SETTINGS_COPY.livePages}</Text>
       </View>
       <Switch
         value={value}

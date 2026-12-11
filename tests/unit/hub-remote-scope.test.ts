@@ -147,9 +147,12 @@ describe('hubRemoteChildrenEnabled', () => {
   const settings = (rows: Record<string, string>) => (key: string) => rows[key] ?? null
 
   it('is off by default and needs hub_children too', () => {
+    const childrenOff = { [HUB_CHILDREN_LABS_SETTING]: 'false' }
     expect(hubRemoteChildrenEnabled({}, settings({}))).toBe(false)
-    expect(hubRemoteChildrenEnabled({ SB_HUB_REMOTE_CHILDREN: '1' }, settings({}))).toBe(false)
-    expect(hubRemoteChildrenEnabled({}, settings({ [HUB_REMOTE_CHILDREN_LABS_SETTING]: 'true' }))).toBe(false)
+    expect(hubRemoteChildrenEnabled({ SB_HUB_REMOTE_CHILDREN: '1' }, settings(childrenOff))).toBe(false)
+    expect(hubRemoteChildrenEnabled({}, settings({ ...childrenOff, [HUB_REMOTE_CHILDREN_LABS_SETTING]: 'true' }))).toBe(
+      false,
+    )
   })
 
   it('turns on with the env or the labs setting while hub_children is on', () => {

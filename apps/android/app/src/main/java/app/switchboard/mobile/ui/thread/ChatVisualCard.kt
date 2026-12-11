@@ -51,10 +51,11 @@ import app.switchboard.mobile.protocol.JsonObject
 import app.switchboard.mobile.platform.share.ShareImage
 import app.switchboard.mobile.protocol.JsonString
 import app.switchboard.mobile.ui.theme.Accent
-import app.switchboard.mobile.ui.theme.Amber
+import app.switchboard.mobile.ui.theme.StatusError
+import app.switchboard.mobile.ui.theme.StatusSuccess
+import app.switchboard.mobile.ui.theme.StatusWarning
+import app.switchboard.mobile.ui.theme.TextError
 import app.switchboard.mobile.ui.theme.GeistMono
-import app.switchboard.mobile.ui.theme.Green
-import app.switchboard.mobile.ui.theme.Red
 import app.switchboard.mobile.ui.theme.SurfaceRaised
 import app.switchboard.mobile.ui.theme.SurfaceSoft
 import app.switchboard.mobile.ui.theme.TextDim
@@ -110,7 +111,7 @@ private fun requestJson(kind: VisualKind, source: String): String = JsonCodec.en
                     "border" to JsonString("rgba(255,255,255,0.14)"),
                     "font" to JsonString("sans-serif"),
                     "series" to JsonArray(
-                        listOf(Accent, Green, Amber, Color(0xFFBC8CFF), Color(0xFF39C5CF), Color(0xFFDB61A2), Red, TextDim)
+                        listOf(Accent, StatusSuccess, StatusWarning, Color(0xFFBC8CFF), Color(0xFF39C5CF), Color(0xFFDB61A2), StatusError, TextDim)
                             .map { JsonString(hex(it)) },
                     ),
                 ),
@@ -201,12 +202,12 @@ fun ChatVisualCard(kind: VisualKind, source: String) {
             }
         }
         shareError?.let {
-            Text(it, color = Red, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 10.dp))
+            Text(it, color = TextError, fontSize = 12.sp, modifier = Modifier.padding(horizontal = 10.dp))
         }
         if (invalid != null) {
             Text(
                 "This ${noun.lowercase()} could not be drawn: $invalid",
-                color = Red,
+                color = TextError,
                 fontSize = 12.sp,
                 modifier = Modifier.padding(horizontal = 10.dp),
             )

@@ -134,5 +134,5 @@ const styles = StyleSheet.create({
   chips: { flexDirection: 'row', flexWrap: 'wrap', columnGap: space.sm },
   refusals: { flexDirection: 'row', alignItems: 'flex-start', gap: space.sm, marginBottom: space.sm },
   refusalLines: { flex: 1, minWidth: 0 },
-  refusalText: { ...type.bodySm, color: colors.red },
+  refusalText: { ...type.bodySm, color: colors.error },
 })

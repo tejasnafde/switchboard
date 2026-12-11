@@ -34,7 +34,7 @@ export const styles = StyleSheet.create({
   compactBannerText: { flex: 1 },
   compactAction: { color: colors.accent, fontSize: 11, lineHeight: 15 },
   limitResumeTitle: { color: colors.text, fontSize: 13, lineHeight: 18, fontWeight: '600' },
-  limitResumeNote: { color: colors.red, fontSize: 11, lineHeight: 15, marginTop: 2 },
+  limitResumeNote: { color: colors.error, fontSize: 11, lineHeight: 15, marginTop: 2 },
   snoozeLineRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   snoozeLineText: { flex: 1 },
   // Inverted: paddingBottom sits under the header, paddingTop above the composer.
@@ -136,7 +136,7 @@ export const styles = StyleSheet.create({
     color: colors.textFaint,
   },
   deliveryFailed: {
-    color: colors.red,
+    color: colors.error,
   },
   // Prose is the hero: it gets the widest measure and the most contrast, while
   // tool cards below deliberately recede.
@@ -240,7 +240,7 @@ export const styles = StyleSheet.create({
   toolMeta: { color: colors.textFaint, ...type.meta },
   toolOutputFooter: { flexDirection: 'row', justifyContent: 'space-between', marginTop: space.xs },
   toolCopyText: { color: colors.accent, ...type.meta },
-  toolResultFailed: { color: colors.red },
+  toolResultFailed: { color: colors.error },
   toolLinks: { marginLeft: 24, gap: space.xs, paddingBottom: space.xs },
   toolLink: { alignSelf: 'flex-start' },
   toolLinkText: { color: colors.accent, ...type.meta },
@@ -258,13 +258,13 @@ export const styles = StyleSheet.create({
     borderColor: 'rgba(229, 84, 74, 0.5)',
   },
   denialText: {
-    color: colors.red,
+    color: colors.error,
     fontSize: 12,
   },
   approvalCard: {
     backgroundColor: 'rgba(229, 165, 58, 0.06)',
     borderWidth: 1,
-    borderColor: colors.amber,
+    borderColor: colors.warning,
     borderRadius: 8,
     padding: 10,
     gap: 6,
@@ -274,7 +274,7 @@ export const styles = StyleSheet.create({
     backgroundColor: colors.surface,
   },
   approvalTitle: {
-    color: colors.amber,
+    color: colors.warning,
     fontSize: 11,
     fontWeight: '700',
     textTransform: 'uppercase',
@@ -292,10 +292,10 @@ export const styles = StyleSheet.create({
     alignItems: 'center',
   },
   approveButton: {
-    backgroundColor: colors.green,
+    backgroundColor: colors.success,
   },
   denyButton: {
-    backgroundColor: colors.red,
+    backgroundColor: colors.error,
   },
   /** An approve button that is not the suggested one: a review's verdicts, "Post and resolve". */
   secondaryButton: {
@@ -340,7 +340,7 @@ export const styles = StyleSheet.create({
   secretCard: {
     backgroundColor: 'rgba(229, 165, 58, 0.06)',
     borderWidth: 1,
-    borderColor: colors.amber,
+    borderColor: colors.warning,
     borderRadius: 8,
     overflow: 'hidden',
   },
@@ -414,13 +414,13 @@ export const styles = StyleSheet.create({
   questionCard: {
     backgroundColor: 'rgba(229, 165, 58, 0.04)',
     borderWidth: 1,
-    borderColor: colors.amber,
+    borderColor: colors.warning,
     borderRadius: 8,
     padding: 10,
     gap: 8,
   },
   questionHeader: {
-    color: colors.amber,
+    color: colors.warning,
     fontSize: 11,
     fontWeight: '700',
     textTransform: 'uppercase',
@@ -549,7 +549,7 @@ export const styles = StyleSheet.create({
   errorText: {
     marginHorizontal: 14,
     marginVertical: 4,
-    color: colors.red,
+    color: colors.error,
     fontSize: 13,
   },
   pressed: {

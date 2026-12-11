@@ -26,7 +26,7 @@ import { createLogger } from '@shared/logger'
 import { PHONE_PR_WRITE_COPY, prTextLimitNote } from '@shared/pull-request-phone-writes'
 import { REVIEW_EVENT_LABEL, type PrWriteDone, type ReviewEvent } from '@shared/pull-request-writes'
 import type { PrDetail, PrRef, PrResult } from '@shared/pull-requests'
-import { colors, fonts, radius, space, type, HIT } from '../theme'
+import { colors, fonts, radius, space, type, HIT, withAlpha } from '../theme'
 import type { DeviceUnlock } from '../lib/device-unlock'
 import {
   buildWriteRequest,
@@ -295,7 +295,7 @@ export function PrWriteSheet({
       <>
         <Text style={styles.title}>{PHONE_PR_WRITE_COPY.notSureTitle}</Text>
         <View style={[styles.banner, styles.bannerWarn]}>
-          <Ionicons name="warning-outline" size={16} color={colors.amber} />
+          <Ionicons name="warning-outline" size={16} color={colors.warning} />
           <Text style={styles.bannerText}>{PHONE_PR_WRITE_COPY.notSureBody}</Text>
         </View>
         {facts}
@@ -384,7 +384,7 @@ export function PrWriteSheet({
             <Ionicons
               name={banner.kind === 'no-passcode' ? 'warning-outline' : 'alert-circle-outline'}
               size={16}
-              color={banner.kind === 'no-passcode' ? colors.amber : colors.red}
+              color={banner.kind === 'no-passcode' ? colors.warning : colors.error}
             />
             <Text style={styles.bannerText} accessibilityLiveRegion="polite">
               {bannerText(banner)}
@@ -468,7 +468,7 @@ const styles = StyleSheet.create({
   factText: { ...type.bodySm, color: colors.text },
   factMono: { fontFamily: fonts.mono, fontSize: 12, lineHeight: 18, color: colors.text },
   factDim: { ...type.bodySm, color: colors.textDim },
-  factError: { ...type.bodySm, color: colors.red },
+  factError: { ...type.bodySm, color: colors.error },
   quote: {
     ...type.bodySm,
     color: colors.textDim,
@@ -488,8 +488,8 @@ const styles = StyleSheet.create({
   exactText: { ...type.bodySm, color: colors.text },
   lockLine: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
   banner: { flexDirection: 'row', gap: space.sm, borderRadius: radius.sm, borderWidth: 1, padding: space.sm },
-  bannerError: { borderColor: 'rgba(248,81,73,0.4)', backgroundColor: 'rgba(248,81,73,0.08)' },
-  bannerWarn: { borderColor: 'rgba(210,153,34,0.4)', backgroundColor: 'rgba(210,153,34,0.08)' },
+  bannerError: { borderColor: withAlpha(colors.error, 0.4), backgroundColor: withAlpha(colors.error, 0.08) },
+  bannerWarn: { borderColor: withAlpha(colors.warning, 0.4), backgroundColor: withAlpha(colors.warning, 0.08) },
   bannerText: { ...type.bodySm, color: colors.text, flex: 1 },
   chips: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm },
   chip: {
@@ -515,8 +515,8 @@ const styles = StyleSheet.create({
     textAlignVertical: 'top',
     ...type.bodySm,
   },
-  inputError: { borderColor: colors.red },
-  error: { color: colors.red, ...type.bodySm },
+  inputError: { borderColor: colors.error },
+  error: { color: colors.error, ...type.bodySm },
   buttons: { flexDirection: 'row', justifyContent: 'flex-end', gap: space.sm, marginTop: space.xs },
   button: {
     minHeight: HIT,

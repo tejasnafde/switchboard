@@ -833,7 +833,7 @@ async function captureThemeScreens(win, theme) {
   await settings.locator('[data-setting-row="sidebar.snoozePresets"]').evaluate((el) => {
     for (let p = el.parentElement; p; p = p.parentElement) if (p.scrollHeight > p.clientHeight) p.scrollTop = 0
   })
-  await settings.getByRole('button', { name: /^Accounts & models/ }).click()
+  await settings.getByRole('button', { name: /^Accounts/ }).click()
   await settings.locator('[data-account]').nth(4).waitFor({ state: 'visible' })
   await win.waitForFunction(() => document.querySelectorAll('.settings-page [aria-busy="true"]').length === 0)
   // The credential line names this machine's home directory, so its length
@@ -885,7 +885,7 @@ async function captureThemeScreens(win, theme) {
   )
   // The page lists accounts when it opens, so leave it and come back.
   await settings.getByRole('button', { name: /^Appearance/ }).click()
-  await settings.getByRole('button', { name: /^Accounts & models/ }).click()
+  await settings.getByRole('button', { name: /^Accounts/ }).click()
   const limitCard = settings.locator('[data-account="codex-limit"]')
   await limitCard.getByRole('button', { name: 'Use reset', exact: true }).waitFor({ state: 'visible' })
   await snapScreen(win, 'accounts-codex-reset', theme, limitCard, [limitCard.locator('[data-credential]')])
@@ -1390,7 +1390,7 @@ async function captureDevicesScreens(win, theme, settings) {
   const phones = []
   try {
     for (const session of [iphone, pixel]) phones.push(await connectPhone(port, session))
-    await settings.getByRole('button', { name: /^Devices & machines/ }).click()
+    await settings.getByRole('button', { name: /^Devices/ }).click()
     const list = settings.getByTestId('paired-devices')
     await list.getByText('Online now').waitFor({ state: 'visible' })
     await list.getByText('Show 2 more inactive devices').waitFor({ state: 'visible' })

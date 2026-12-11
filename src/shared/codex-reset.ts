@@ -6,7 +6,8 @@
  * Pure, so the renderer, the main process and the tests share one copy.
  */
 
-import { fmtResetsIn, type ProviderUsage, type UsageResetCredit, type UsageWindow } from './provider-usage'
+import type { ProviderUsage, UsageResetCredit, UsageWindow } from './provider-usage'
+import { formatReset, resetLabel } from './usage-left'
 
 /**
  * `reset` and `alreadyRedeemed` both mean a reset was applied (the second on a
@@ -34,7 +35,7 @@ export function isTerminalOutcome(outcome: CodexResetOutcome): boolean {
   return outcome !== 'unknown'
 }
 
-/** Above 85% (`critical`) or flagged reached by Codex. */
+/** 10% left or less (`critical`, the shared scale) or flagged reached by Codex. */
 function isCritical(w: UsageWindow): boolean {
   return w.severity === 'critical' || w.reached === true
 }
@@ -46,7 +47,7 @@ function isAtLimit(w: UsageWindow): boolean {
 
 /**
  * Show "Use reset" only when a reset can help: a window is critical and a
- * reset is banked. After Codex answered `nothingToReset`, our 85% rule was
+ * reset is banked. After Codex answered `nothingToReset`, our 10%-left rule was
  * looser than its own, so the button waits for a window at its limit.
  */
 export function canOfferReset(usage: ProviderUsage | undefined, afterNothingToReset = false): boolean {
@@ -68,25 +69,25 @@ export function soonestCreditId(usage: ProviderUsage | undefined): string | null
   return spendableCredits(usage)[0]?.id ?? null
 }
 
-/** "Oct 30". Pinned to en-US so the card reads the same on every machine. */
-export function fmtExpiryDate(ms: number): string {
-  return new Date(ms).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+/** When a credit expires, in the shared reset format: "in 3h 10m" or "Tue 15 Dec". */
+export function fmtExpiry(ms: number, nowMs: number): string {
+  return formatReset(ms, nowMs) ?? ''
 }
 
-/** The muted part of the "Resets available" line: "next expires Oct 30", or null. */
-export function resetsExpiryNote(usage: ProviderUsage | undefined): string | null {
+/** The muted part of the "Resets available" line: "next expires Tue 15 Dec", or null. */
+export function resetsExpiryNote(usage: ProviderUsage | undefined, nowMs = Date.now()): string | null {
   const dated = spendableCredits(usage).filter((c) => c.expiresAtMs !== null)
   const first = dated[0]
   if (!first || first.expiresAtMs === null) return null
-  const date = fmtExpiryDate(first.expiresAtMs)
+  const date = fmtExpiry(first.expiresAtMs, nowMs)
   return (usage?.resetCredits?.availableCount ?? 0) > 1 ? `next expires ${date}` : `expires ${date}`
 }
 
 /** One line per known credit, for the count's hover text. */
-export function resetCreditLines(usage: ProviderUsage | undefined): string[] {
+export function resetCreditLines(usage: ProviderUsage | undefined, nowMs = Date.now()): string[] {
   return spendableCredits(usage).map((c) => {
     const title = c.title ?? 'Reset'
-    return c.expiresAtMs === null ? title : `${title} · expires ${fmtExpiryDate(c.expiresAtMs)}`
+    return c.expiresAtMs === null ? title : `${title} · expires ${fmtExpiry(c.expiresAtMs, nowMs)}`
   })
 }
 
@@ -95,7 +96,7 @@ export interface ResetConfirmRow {
   value: string
 }
 
-export function resetConfirmRows(usage: ProviderUsage | undefined): ResetConfirmRow[] {
+export function resetConfirmRows(usage: ProviderUsage | undefined, nowMs = Date.now()): ResetConfirmRow[] {
   const count = usage?.resetCredits?.availableCount ?? 0
   const rows: ResetConfirmRow[] = [
     { key: 'Clears', value: 'Codex usage limits' },
@@ -103,7 +104,7 @@ export function resetConfirmRows(usage: ProviderUsage | undefined): ResetConfirm
   ]
   const first = spendableCredits(usage)[0]
   if (first?.expiresAtMs != null)
-    rows.push({ key: 'Uses', value: `The reset expiring ${fmtExpiryDate(first.expiresAtMs)}` })
+    rows.push({ key: 'Uses', value: `The reset expiring ${fmtExpiry(first.expiresAtMs, nowMs)}` })
   return rows
 }
 
@@ -143,14 +144,12 @@ export function resetResultBanner(outcome: CodexResetOutcome, usage: ProviderUsa
       return { tone: 'info', retry: false, text: 'No limit is eligible for a reset yet. Nothing was used.' }
     case 'noCredit': {
       const w = soonestCriticalWindow(usage, nowMs)
-      // fmtResetsIn answers "in 3h 52m", or "resets Oct 30" past a week.
-      const when = w ? fmtResetsIn(w.resetsAtMs, nowMs) : ''
-      const phrase = when.startsWith('in ') ? `resets ${when}` : when.startsWith('resets ') ? when : null
       return {
         tone: 'bad',
         retry: false,
-        text:
-          w && phrase ? `No resets available. The ${sentenceLabel(w.label)} limit ${phrase}.` : 'No resets available.',
+        text: w
+          ? `No resets available. The ${sentenceLabel(w.label)} limit ${resetLabel(w.resetsAtMs, nowMs)}.`
+          : 'No resets available.',
       }
     }
     case 'unknown':

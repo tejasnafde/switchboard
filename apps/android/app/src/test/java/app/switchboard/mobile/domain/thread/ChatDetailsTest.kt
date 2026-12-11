@@ -7,8 +7,8 @@ import app.switchboard.mobile.domain.reviews.PrPerson
 import app.switchboard.mobile.domain.reviews.PrRef
 import app.switchboard.mobile.domain.reviews.PrSummary
 import app.switchboard.mobile.domain.reviews.PrViewer
-import app.switchboard.mobile.ui.theme.Green
-import app.switchboard.mobile.ui.theme.Red
+import app.switchboard.mobile.ui.theme.StatusError
+import app.switchboard.mobile.ui.theme.StatusSuccess
 import app.switchboard.mobile.ui.theme.TextPrimary
 import app.switchboard.mobile.ui.thread.DETAILS_SURFACE
 import app.switchboard.mobile.ui.thread.LEFT_COLOUR
@@ -17,29 +17,17 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import app.switchboard.mobile.domain.usage.LeftTone
+import app.switchboard.mobile.domain.usage.ProviderUsage
+import app.switchboard.mobile.domain.usage.UsageOverage
+import app.switchboard.mobile.domain.usage.UsageStatus
+import app.switchboard.mobile.domain.usage.UsageWindow
+import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.pow
 
-/** `ChatDetails` and `UsageLeft`: ports of the desktop's chat-details-model.ts and src/shared/usage-left.ts. */
+/** `ChatDetails`: port of the desktop's chat-details-model.ts. */
 class ChatDetailsTest {
-    @Test
-    fun `percent left is clamped and rounded half up, null when unknown`() {
-        assertEquals(58, UsageLeft.percent(42.4))
-        assertEquals(59, UsageLeft.percent(41.5))
-        assertEquals(0, UsageLeft.percent(130.0))
-        assertEquals(100, UsageLeft.percent(-5.0))
-        assertNull(UsageLeft.percent(null))
-        assertNull(UsageLeft.percent(Double.NaN))
-    }
-
-    @Test
-    fun `tone turns error at 10 left and warning at 20 left`() {
-        assertEquals(LeftTone.Error, UsageLeft.tone(10))
-        assertEquals(LeftTone.Warning, UsageLeft.tone(11))
-        assertEquals(LeftTone.Warning, UsageLeft.tone(20))
-        assertEquals(LeftTone.Neutral, UsageLeft.tone(21))
-        assertEquals(LeftTone.Neutral, UsageLeft.tone(null))
-    }
-
     @Test
     fun `branch shows the name, a detached HEAD, None and an ellipsis`() {
         assertEquals(DetailsValue("feat/x"), ChatDetails.branch(DetailsRead.Read(BranchName("feat/x"))))
@@ -85,20 +73,50 @@ class ChatDetailsTest {
     }
 
     @Test
-    fun `bars show percent left with tones, Unavailable and reading`() {
-        val (weekly, session, context) = ChatDetails.usageBars(UsageLimits(85.0, 91.0), reading = false, contextUsed = 40.0)
-        assertEquals(UsageBar("Weekly", 85, 15, LeftTone.Warning, pending = false), weekly)
-        assertEquals(UsageBar("5-hour session", 91, 9, LeftTone.Error, pending = false), session)
-        assertEquals(UsageBar("Context", 40, 60, LeftTone.Neutral, pending = false), context)
+    fun `bars list every window of the account as percent left, then the context`() {
+        val bars = ChatDetails.usageBars(
+            ProviderUsage(
+                instanceId = "claude-acme",
+                agentType = "claude-code",
+                status = UsageStatus.Ok,
+                windows = listOf(
+                    UsageWindow("seven_day", "Weekly", "weekly", 85.0, NOW + 3 * DAY, 10080),
+                    UsageWindow("five_hour", "5-hour session", "session", 91.0, NOW + 47 * MIN, 300),
+                    UsageWindow("opus", "Weekly (Opus)", "model", null, null, null),
+                ),
+                overage = listOf(UsageOverage("credits", "Credits", enabled = true, usedPercent = null, detail = "12 available")),
+            ),
+            reading = false,
+            contextUsed = 40.0,
+            nowMs = NOW,
+            locale = Locale.UK,
+            zone = UTC,
+        )
+        assertEquals(
+            listOf(
+                UsageBar("5-hour", 9, LeftTone.Error, paceLeft = 16, reset = "resets in 47m"),
+                UsageBar("Weekly", 15, LeftTone.Warning, paceLeft = 43, reset = "resets Mon 14 Dec"),
+                UsageBar("Weekly, Opus", null, LeftTone.Neutral),
+                UsageBar("Credits", null, LeftTone.Neutral, text = "12 available"),
+                UsageBar("Context", 60, LeftTone.Neutral),
+            ),
+            bars,
+        )
+        assertEquals("5-hour, 9 percent left, resets in 47m", ChatDetails.barDescription(bars[0]))
+        assertEquals("Credits, 12 available", ChatDetails.barDescription(bars[3]))
+    }
 
-        assertEquals(
-            listOf("Weekly, unavailable", "5-hour session, unavailable", "Context, unavailable"),
-            ChatDetails.usageBars(null, reading = false, contextUsed = null).map(ChatDetails::barDescription),
-        )
-        assertEquals(
-            listOf(true, true, false),
-            ChatDetails.usageBars(null, reading = true, contextUsed = null).map { it.pending },
-        )
+    @Test
+    fun `an agent with no limits shows only the context, a failed read one Unavailable row`() {
+        fun labels(usage: ProviderUsage?, reading: Boolean = false) =
+            ChatDetails.usageBars(usage, reading, contextUsed = null, nowMs = NOW).map(ChatDetails::barDescription)
+        val ok = ProviderUsage("claude-code-default", "claude-code", UsageStatus.Ok)
+        assertEquals(listOf("Context, unavailable"), labels(ok.copy(status = UsageStatus.NotApplicable)))
+        assertEquals(listOf("Context, unavailable"), labels(ok))
+        assertEquals(listOf("Context, unavailable"), labels(ProviderUsage("opencode-default", "opencode", UsageStatus.Ok)))
+        assertEquals(listOf("Limits, unavailable", "Context, unavailable"), labels(null))
+        assertEquals(listOf("Limits, unavailable", "Context, unavailable"), labels(ok.copy(status = UsageStatus.Error)))
+        assertEquals(listOf("Limits, reading", "Context, unavailable"), labels(null, reading = true))
     }
 
     @Test
@@ -111,9 +129,17 @@ class ChatDetailsTest {
     @Test
     fun `the sheet's text colours read at 4_5 to 1 or better on its surface`() {
         // The app has one dark theme.
-        (listOf(TextPrimary, Green, Red) + LEFT_COLOUR.values).forEach { colour ->
+        (listOf(TextPrimary, StatusSuccess, StatusError) + LEFT_COLOUR.values).forEach { colour ->
             assertTrue("$colour", contrast(colour, DETAILS_SURFACE) >= 4.5)
         }
+    }
+
+    private companion object {
+        const val MIN = 60_000L
+        const val DAY = 24 * 60 * MIN
+        /** 2026-12-11T16:26Z, a Friday. */
+        const val NOW = 1_797_006_360_000L
+        val UTC: TimeZone = TimeZone.getTimeZone("UTC")
     }
 
     private fun luminance(colour: Color): Double {

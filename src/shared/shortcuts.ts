@@ -25,7 +25,7 @@ export type ShortcutScope =
   | 'approval'
   | 'question'
 
-export type ShortcutGroup = 'App' | 'Navigation' | 'Chat' | 'Panels' | 'Terminal' | 'Search'
+export type ShortcutGroup = 'General' | 'App' | 'Navigation' | 'Chat' | 'Panels' | 'Terminal' | 'Search'
 
 export interface ShortcutCommand {
   id: string
@@ -91,6 +91,7 @@ export const SHORTCUTS: readonly ShortcutCommand[] = [
   },
   { id: 'app.search', label: 'Search across chats', group: 'Navigation', scope: 'global', bindings: ['Mod+Shift+F'] },
   { id: 'app.go-to-chat', label: 'Go to chat', group: 'Navigation', scope: 'global', bindings: ['Mod+P'] },
+  { id: 'app.usage', label: 'Usage', group: 'General', scope: 'global', bindings: ['Mod+Shift+U'] },
   { id: 'chat.new', label: 'New chat', group: 'Chat', scope: 'global', bindings: ['Mod+Shift+O'] },
   {
     id: 'chat.interrupt',

@@ -32,6 +32,8 @@ import { registerPillChatOpener } from './services/pill-chip-open'
 import { moveHeldSends } from './services/held-sends'
 import { openPillSourceChat } from './services/pill-chat-opener'
 import { SettingsPage } from './components/SettingsPage'
+import { UsageView } from './components/usage/UsageView'
+import { OPEN_USAGE_EVENT } from './components/usage/open-usage'
 import type { SettingsPageId } from './components/settings/settings-rows'
 import { CommandPalette } from './components/CommandPalette'
 import { SearchModal } from './components/SearchModal'
@@ -192,6 +194,8 @@ export function App() {
   const loadSavedTheme = useThemeStore((s) => s.loadSavedTheme)
   const [settingsPage, setSettingsPage] = useState<SettingsPageId | null>(null)
   const settingsOpen = settingsPage !== null
+  // Usage covers the window like Settings; opening one closes the other.
+  const [usageOpen, setUsageOpen] = useState(false)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [goToChatOpen, setGoToChatOpen] = useState(false)
@@ -327,6 +331,16 @@ export function App() {
     }
     window.addEventListener('tour:replay', handler)
     return () => window.removeEventListener('tour:replay', handler)
+  }, [])
+
+  // Settings, Accounts, chat Details and the sidebar open Usage with this event.
+  useEffect(() => {
+    const handler = () => {
+      setSettingsPage(null)
+      setUsageOpen(true)
+    }
+    window.addEventListener(OPEN_USAGE_EVENT, handler)
+    return () => window.removeEventListener(OPEN_USAGE_EVENT, handler)
   }, [])
 
   // Toast when a session's launch config was deleted from launch-config.yaml and
@@ -1202,7 +1216,7 @@ export function App() {
         if (!isCurrentOpen()) return
         if (session.agentType === 'terminal' || loaded?.meta?.agentType === 'terminal') {
           openTiming.cancel('retired-terminal')
-          setAppToast('Terminal agent has been removed. Its history remains in Archive & data.')
+          setAppToast('Terminal agent has been removed. Its history remains in Storage & data.')
           return
         }
         const targetId = resolveSessionSelectTarget(
@@ -1526,6 +1540,11 @@ export function App() {
         case 'go-to-chat':
           e.preventDefault()
           setGoToChatOpen((prev) => !prev)
+          break
+        case 'toggle-usage':
+          e.preventDefault()
+          setSettingsPage(null)
+          setUsageOpen((prev) => !prev)
           break
         // On the landing screen the companion is its draft, so the terminal
         // opens in the project its chip shows.
@@ -1862,6 +1881,14 @@ export function App() {
       )}
 
       <SettingsPage page={settingsPage} onNavigate={setSettingsPage} onClose={() => setSettingsPage(null)} />
+      <UsageView
+        open={usageOpen}
+        onClose={() => setUsageOpen(false)}
+        onOpenAccounts={() => {
+          setUsageOpen(false)
+          setSettingsPage('accounts')
+        }}
+      />
       <SearchModal open={searchOpen} onClose={() => setSearchOpen(false)} onOpenChat={handleOpenSearchHit} />
       <CommandPalette
         open={paletteOpen}

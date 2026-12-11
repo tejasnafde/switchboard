@@ -214,6 +214,13 @@ describe('reduceProviderEvent (desktop)', () => {
     expect(JSON.stringify(session())).toContain('"usedTokens":10')
   })
 
+  it('turn.completed records the session cost Claude and Codex report', () => {
+    reduce({ type: 'turn.completed', costUsd: 1.25 })
+    expect(session().costUsd).toBe(1.25)
+    reduce({ type: 'turn.completed' })
+    expect(session().costUsd).toBe(1.25)
+  })
+
   it('session.provider sets the instance id', () => {
     reduce({ type: 'session.provider', provider: 'codex', instanceId: 'inst-2', instanceName: 'Work' })
     expect(session().instanceId).toBe('inst-2')

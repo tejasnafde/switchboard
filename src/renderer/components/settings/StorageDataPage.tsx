@@ -1,8 +1,9 @@
 import { useState, type ComponentType, type ReactNode } from 'react'
 import { ArchivedPanel } from './ArchivedPanel'
+import { StoragePanel } from './StoragePanel'
 import { WorktreesPanel, useWorktreeInventory } from './WorktreesPanel'
 import { inventorySummary } from './worktree-list'
-import { SETTING_ROW, type SettingRowDef, type SettingsPage } from './settings-rows'
+import { SETTING_ROW, type SettingRowDef } from './settings-rows'
 import { Button } from '../ui/button'
 
 type Anchor = ComponentType<{ def: SettingRowDef; children: ReactNode }>
@@ -10,17 +11,19 @@ type Anchor = ComponentType<{ def: SettingRowDef; children: ReactNode }>
 const sectionTitleClass = 'mb-2 text-[11px] font-[500] leading-4 text-[var(--text-muted)]'
 
 /**
- * Settings > Archive & data. "Review" swaps the page for the worktree
+ * Settings > Storage & data: disk space, what chats keep, archived chats and
+ * worktree cleanup on one page. "Review" swaps the page for the worktree
  * manager, with a link back, as its own screen rather than a dialog on top.
  */
-export function ArchiveDataPage({
-  meta,
+export function StorageDataPage({
   Anchor,
   onOpenProjects,
+  keepDiffs,
 }: {
-  meta: SettingsPage
   Anchor: Anchor
   onOpenProjects?: () => void
+  /** The Keep file diffs card, a Settings row the page renders. */
+  keepDiffs: ReactNode
 }) {
   const [reviewing, setReviewing] = useState(false)
   const worktrees = useWorktreeInventory()
@@ -33,12 +36,11 @@ export function ArchiveDataPage({
           onClick={() => setReviewing(false)}
           className="mb-1 cursor-pointer border-0 bg-transparent p-0 text-[12.5px] text-[var(--accent)] outline-none hover:underline focus-visible:underline"
         >
-          ‹ {meta.title}
+          ‹ Storage &amp; data
         </button>
-        <h2 className="mb-1 text-[18px] font-[600]">Worktrees</h2>
-        <p className="mb-[18px] text-[13px] text-[var(--text-secondary)]">
-          Remove what you no longer need. A worktree with uncommitted changes, ignored local files (such as a .env) or
-          unpushed commits is never removed in a batch.
+        <h3 className="mb-1 text-[15px] font-[600]">Worktree cleanup</h3>
+        <p className="mb-[18px] text-[12.5px] text-[var(--text-secondary)]">
+          A worktree with uncommitted changes, ignored local files or unpushed commits is never removed in a batch.
         </p>
         <WorktreesPanel state={worktrees} onManageProtection={onOpenProjects} />
       </>
@@ -47,8 +49,13 @@ export function ArchiveDataPage({
 
   return (
     <>
-      <h2 className="mb-1 text-[18px] font-[600]">{meta.title}</h2>
-      <p className="mb-[18px] text-[13px] text-[var(--text-secondary)]">{meta.description}</p>
+      <section className="mb-[18px]">
+        <h3 className={sectionTitleClass}>{SETTING_ROW.storageUsage.section}</h3>
+        <Anchor def={SETTING_ROW.storageUsage}>
+          <StoragePanel />
+        </Anchor>
+      </section>
+      {keepDiffs}
       <section className="mb-[18px]">
         <h3 className={sectionTitleClass}>{SETTING_ROW.archived.section}</h3>
         <Anchor def={SETTING_ROW.archived}>
@@ -64,7 +71,8 @@ export function ArchiveDataPage({
               <div className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
                 {worktrees.inventory
                   ? inventorySummary(worktrees.inventory.rows)
-                  : (worktrees.error ?? (worktrees.loading ? 'Reading worktrees…' : SETTING_ROW.worktrees.description))}
+                  : (worktrees.error ??
+                    (worktrees.loading ? 'Reading worktrees...' : SETTING_ROW.worktrees.description))}
               </div>
             </div>
             <Button variant="outline" size="sm" onClick={() => setReviewing(true)}>

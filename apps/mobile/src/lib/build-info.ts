@@ -12,6 +12,8 @@
 export interface BuildFacts {
   /** Native app version, from the installed binary. */
   version: string | null
+  /** Native build number (the App Store build), when the binary reports one. */
+  build?: string | null
   /**
    * expo-updates id of the running bundle.
    *
@@ -37,13 +39,14 @@ export interface BuildFacts {
 }
 
 /**
- * One short line, e.g. `v0.3.0 · production · ota 019fbd3f`.
+ * One short line, e.g. `v0.3.0 (12) · production · ota 019fbd3f`.
  *
  * The update id is truncated: eight characters is enough to match against
  * `eas update:list` output without dominating the line.
  */
 export function formatBuildStamp(facts: BuildFacts): string {
-  const parts: string[] = [facts.version ? `v${facts.version}` : 'version unknown']
+  const version = facts.version ? `v${facts.version}` : 'version unknown'
+  const parts: string[] = [facts.build ? `${version} (${facts.build})` : version]
   if (facts.channel) parts.push(facts.channel)
   // Checked before the embedded/ota split: a fallback launch IS embedded, and
   // reporting only that would hide the failure that caused it.

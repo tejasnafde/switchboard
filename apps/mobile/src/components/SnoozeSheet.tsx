@@ -101,6 +101,6 @@ const styles = StyleSheet.create({
   settle: { marginTop: space.sm, borderTopWidth: StyleSheet.hairlineWidth, borderTopColor: colors.border },
   label: { ...type.body, color: colors.text },
   detail: { ...type.monoSm, color: colors.textDim },
-  notice: { ...type.bodySm, color: colors.amber, paddingTop: space.sm },
+  notice: { ...type.bodySm, color: colors.warning, paddingTop: space.sm },
   pressed: { opacity: 0.55 },
 })

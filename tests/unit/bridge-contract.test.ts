@@ -12,7 +12,6 @@ import {
   BRIDGE_ERROR_CODES,
   BRIDGE_TOOL_NAMES,
   DEFAULT_BRIDGE_ACTIONS,
-  INSTINCT_BRIDGE_ENABLED,
   bridgeCallTransitionAllowed,
   bridgeError,
   bridgeInputHash,
@@ -50,7 +49,6 @@ const policy = defaultBridgeProjectPolicy({
 
 describe('instinct_bridge flag', () => {
   it('is off by default and on by the env var or the labs row', () => {
-    expect(INSTINCT_BRIDGE_ENABLED).toBe(false)
     expect(instinctBridgeEnabled({}, () => null)).toBe(false)
     expect(instinctBridgeEnabled({ SB_INSTINCT_BRIDGE: '1' }, () => null)).toBe(true)
     expect(instinctBridgeEnabled({}, (k) => (k === 'labs.instinct_bridge' ? 'true' : null))).toBe(true)

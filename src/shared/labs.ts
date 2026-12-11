@@ -1,12 +1,14 @@
 /**
- * Labs: the staged flags the Settings > Labs page switches, in one list.
+ * Feature switches stored as `labs.<flag>` rows, in one list: the unfinished
+ * ones the Settings > Labs page shows, and the ones that graduated to a normal
+ * page (`page`) but keep their row, so a stored value still applies.
  *
- * Each flag is on when its compiled default is on, when its env var is `1` in
- * Switchboard's own env (fixed for the process, so the page shows it as forced),
- * or when its `labs.<flag>` backend settings row is `'true'`. A flag that needs
+ * A flag is on when its env var is `1` in Switchboard's own env (fixed for the
+ * process, so the page shows it as forced); else when its row is `'true'`; else
+ * off when its row is `'false'`; else its compiled default. A flag that needs
  * another is off while that one is off, whatever its own row says. The
- * features read the same rows; `tests/unit/labs.test.ts` keeps their readers
- * equal to `labsFlagOn`.
+ * features read through `labsFlagOn`; `tests/unit/labs-graduation.test.ts`
+ * covers the graduated defaults.
  *
  * Writes go through `settings:set`. The rows are in `ADMIN_ONLY_SETTING_KEYS`,
  * so a phone credential cannot turn on a tool that reads the user's files.
@@ -20,21 +22,24 @@ export type LabsFlagId =
   | 'opencode_v2_acp'
   | 'hub_children'
   | 'hub_remote_children'
-  | 'acp_registry_search'
   | 'instinct_bridge'
   | 'triage_issue'
   | 'multi_device_projects'
   | 'multi_device_routes'
 
 /** When a change takes effect. None is read once at start. */
-export type LabsApplies = 'new_chats' | 'at_once' | 'dialog_open'
+export type LabsApplies = 'new_chats' | 'at_once'
+
+/** The Settings page that shows the switch: Labs for unfinished flags, a normal page once graduated. */
+export type LabsFlagPage = 'labs' | 'chat' | 'accounts' | 'integrations'
 
 export interface LabsFlag {
   id: LabsFlagId
   setting: `labs.${LabsFlagId}`
   envVar?: string
-  /** The compiled default. Every flag is off until its feature ships. */
+  /** The compiled default, used while the row holds neither 'true' nor 'false'. */
   defaultOn: boolean
+  page: LabsFlagPage
   applies: LabsApplies
   needs?: LabsFlagId
   /** Advertised in `ready` only while the flag is on. */
@@ -48,7 +53,8 @@ export const LABS_FLAGS: readonly LabsFlag[] = [
     id: 'agent_secret_request',
     setting: 'labs.agent_secret_request',
     envVar: 'SB_AGENT_SECRET_REQUEST',
-    defaultOn: false,
+    defaultOn: true,
+    page: 'chat',
     applies: 'new_chats',
     capability: 'agent_secret_request_v1',
   },
@@ -56,7 +62,8 @@ export const LABS_FLAGS: readonly LabsFlag[] = [
     id: 'agent_visual_preview',
     setting: 'labs.agent_visual_preview',
     envVar: 'SB_AGENT_VISUAL_PREVIEW',
-    defaultOn: false,
+    defaultOn: true,
+    page: 'chat',
     applies: 'new_chats',
   },
   // limit_auto_resume_v1 stays in the fixed list: its get answers `none` while this is off.
@@ -64,7 +71,8 @@ export const LABS_FLAGS: readonly LabsFlag[] = [
     id: 'limit_auto_resume',
     setting: 'labs.limit_auto_resume',
     envVar: 'SB_LIMIT_AUTO_RESUME',
-    defaultOn: false,
+    defaultOn: true,
+    page: 'accounts',
     applies: 'at_once',
   },
   {
@@ -72,13 +80,15 @@ export const LABS_FLAGS: readonly LabsFlag[] = [
     setting: 'labs.opencode_v2_acp',
     envVar: 'SB_OPENCODE_V2_ACP',
     defaultOn: false,
+    page: 'labs',
     applies: 'new_chats',
   },
   {
     id: 'hub_children',
     setting: 'labs.hub_children',
     envVar: 'SB_HUB_CHILDREN',
-    defaultOn: false,
+    defaultOn: true,
+    page: 'chat',
     applies: 'new_chats',
     capability: 'hub_children_v1',
   },
@@ -87,21 +97,17 @@ export const LABS_FLAGS: readonly LabsFlag[] = [
     setting: 'labs.hub_remote_children',
     envVar: 'SB_HUB_REMOTE_CHILDREN',
     defaultOn: false,
+    page: 'labs',
     applies: 'new_chats',
     needs: 'hub_children',
     capability: 'hub_remote_children_v1',
-  },
-  {
-    id: 'acp_registry_search',
-    setting: 'labs.acp_registry_search',
-    defaultOn: false,
-    applies: 'dialog_open',
   },
   {
     id: 'instinct_bridge',
     setting: 'labs.instinct_bridge',
     envVar: 'SB_INSTINCT_BRIDGE',
     defaultOn: false,
+    page: 'integrations',
     applies: 'at_once',
     capability: 'instinct_bridge_v1',
   },
@@ -110,6 +116,7 @@ export const LABS_FLAGS: readonly LabsFlag[] = [
     setting: 'labs.triage_issue',
     envVar: 'SB_TRIAGE_ISSUE',
     defaultOn: false,
+    page: 'labs',
     applies: 'at_once',
     capability: 'triage_issue_v1',
     desktopOnly: true,
@@ -119,6 +126,7 @@ export const LABS_FLAGS: readonly LabsFlag[] = [
     setting: 'labs.multi_device_projects',
     envVar: 'SB_MULTI_DEVICE_PROJECTS',
     defaultOn: false,
+    page: 'labs',
     applies: 'at_once',
     capability: 'project_anchor_v1',
   },
@@ -127,6 +135,7 @@ export const LABS_FLAGS: readonly LabsFlag[] = [
     setting: 'labs.multi_device_routes',
     envVar: 'SB_MULTI_DEVICE_ROUTES',
     defaultOn: false,
+    page: 'labs',
     applies: 'at_once',
     capability: 'machine_routes_v1',
     // Laptop pairing serves from the desktop's phone endpoint; the headless
@@ -149,7 +158,16 @@ export function labsEnvForced(flag: LabsFlag, env: NodeJS.ProcessEnv): boolean {
 export function labsFlagOn(id: LabsFlagId, env: NodeJS.ProcessEnv, getSetting: SettingReader): boolean {
   const flag = labsFlag(id)
   if (flag.needs && !labsFlagOn(flag.needs, env, getSetting)) return false
-  return flag.defaultOn || labsEnvForced(flag, env) || getSetting(flag.setting) === 'true'
+  if (labsEnvForced(flag, env)) return true
+  const stored = getSetting(flag.setting)
+  if (stored === 'true') return true
+  if (stored === 'false') return false
+  return flag.defaultOn
+}
+
+/** The flags the Labs page shows, in its order. */
+export function labsPageFlags(): LabsFlag[] {
+  return LABS_FLAGS.filter((f) => f.page === 'labs')
 }
 
 export interface LabsFlagState {

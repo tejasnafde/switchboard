@@ -253,7 +253,8 @@ export function FeatureTourModal({ open, onClose, startAt = 0, onTryIt }: Featur
                 key={s.id}
                 type="button"
                 onClick={() => setIdx(i)}
-                aria-label={`Go to step ${i + 1}`}
+                aria-label={`Go to step ${i + 1}: ${s.title}`}
+                title={s.title}
                 style={{
                   width: '8px',
                   height: '8px',

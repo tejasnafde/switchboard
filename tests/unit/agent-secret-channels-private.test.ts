@@ -65,10 +65,10 @@ describe('agent secret channels', () => {
     }
   })
 
-  it('are advertised only while the flag is on, not in the fixed list', () => {
+  it('are advertised while the feature is on (the default), not in the fixed list', () => {
     expect(BACKEND_CAPABILITIES).not.toContain(AGENT_SECRET_REQUEST_CAPABILITY)
-    expect(labsFlagCapabilities({}, () => null)).not.toContain(AGENT_SECRET_REQUEST_CAPABILITY)
-    expect(labsFlagCapabilities({}, (k) => (k === AGENT_SECRET_REQUEST_LABS_SETTING ? 'true' : null))).toContain(
+    expect(labsFlagCapabilities({}, () => null)).toContain(AGENT_SECRET_REQUEST_CAPABILITY)
+    expect(labsFlagCapabilities({}, (k) => (k === AGENT_SECRET_REQUEST_LABS_SETTING ? 'false' : null))).not.toContain(
       AGENT_SECRET_REQUEST_CAPABILITY,
     )
   })

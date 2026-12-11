@@ -13,35 +13,27 @@ import type { LimitState, SettingReader } from './limit-resume'
 import type { PendingBlockingEvent } from './pending-requests'
 import type { PrLinkChat } from './pull-request-links'
 import { isAgentProvider, type AgentProvider } from './types'
+import { labsFlagOn } from './labs'
 
 /**
- * Staged flag `hub_children`. Off until children ship on every surface.
- * `SB_HUB_CHILDREN=1` in Switchboard's own env, or the labs setting, turns it
- * on for testing.
+ * Child chats (`hub_children`): on by default since 2026-12-12. Settings >
+ * Chat > Child chats writes 'false' to the row to turn them off.
  */
-export const HUB_CHILDREN_ENABLED = false
 export const HUB_CHILDREN_LABS_SETTING = 'labs.hub_children'
 
 export function hubChildrenEnabled(env: NodeJS.ProcessEnv, getSetting: SettingReader): boolean {
-  return HUB_CHILDREN_ENABLED || env.SB_HUB_CHILDREN === '1' || getSetting(HUB_CHILDREN_LABS_SETTING) === 'true'
+  return labsFlagOn('hub_children', env, getSetting)
 }
 
 /**
- * Staged flag `hub_remote_children`: children on other machines. On only while
- * `hub_children` is on too. `SB_HUB_REMOTE_CHILDREN=1` or the labs setting
- * turns it on for testing. It must be on at both ends: a machine with it off
+ * Labs flag `hub_remote_children`: children on other machines. On only while
+ * `hub_children` is on too. It must be on at both ends: a machine with it off
  * refuses new starts but still answers `hub-remote:describe`.
  */
-export const HUB_REMOTE_CHILDREN_ENABLED = false
 export const HUB_REMOTE_CHILDREN_LABS_SETTING = 'labs.hub_remote_children'
 
 export function hubRemoteChildrenEnabled(env: NodeJS.ProcessEnv, getSetting: SettingReader): boolean {
-  if (!hubChildrenEnabled(env, getSetting)) return false
-  return (
-    HUB_REMOTE_CHILDREN_ENABLED ||
-    env.SB_HUB_REMOTE_CHILDREN === '1' ||
-    getSetting(HUB_REMOTE_CHILDREN_LABS_SETTING) === 'true'
-  )
+  return labsFlagOn('hub_remote_children', env, getSetting)
 }
 
 /**

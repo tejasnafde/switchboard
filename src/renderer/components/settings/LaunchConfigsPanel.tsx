@@ -46,11 +46,15 @@ const SETUP_STARTUP_POLICY_OPTIONS: ComboboxOption[] = [
 
 const SETUP_SELECT_CLASS = 'mt-1 flex w-full rounded-[3px] bg-[var(--bg-primary)] px-[7px] py-[5px] text-[11px]'
 
-/** Settings > Projects: each project's `.switchboard/launch-config.yaml`. */
-export function LaunchConfigsPanel() {
+/**
+ * Settings > Projects: a project's `.switchboard/launch-config.yaml`. Given
+ * `projectPath`, it edits that project only and shows no project picker.
+ */
+export function LaunchConfigsPanel({ projectPath }: { projectPath?: string } = {}) {
   const [launchConfigProjects, setLaunchConfigProjectRows] = useState<PickerProject[]>([])
   const [workspaces, setWorkspaces] = useState<Workspace[]>([])
-  const [selectedLaunchConfigProject, setSelectedLaunchConfigProject] = useState<string | null>(null)
+  const [pickedProject, setSelectedLaunchConfigProject] = useState<string | null>(null)
+  const selectedLaunchConfigProject = projectPath ?? pickedProject
   // Parsed config drives the launch config list. The body editor is a per-launch config
   // YAML buffer; on save we feed it back into the reducer + serialize.
   const [launchConfigFile, setLaunchConfigFile] = useState<LaunchConfigFile>({
@@ -307,29 +311,26 @@ export function LaunchConfigsPanel() {
 
   return (
     <>
-      <div style={{ fontSize: '11px', color: 'var(--text-muted)', marginBottom: '10px', lineHeight: 1.6 }}>
-        Each project defines named terminal configs in{' '}
-        <code style={{ fontFamily: 'var(--font-mono)' }}>&lt;project&gt;/.switchboard/launch-config.yaml</code>. New
-        chats start from the <code style={{ fontFamily: 'var(--font-mono)' }}>default</code> launch config; switch
-        configs per chat from the terminal strip header.
-      </div>
+      <p className="mb-2.5 text-[11.5px] leading-[1.5] text-[var(--text-muted)]">
+        New chats open the default config. Switch configs per chat from the terminal strip.
+      </p>
 
-      {launchConfigProjects.length === 0 ? (
-        <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-          No projects added yet. Click "+ Add Project" in the sidebar first.
-        </div>
+      {launchConfigProjects.length === 0 && !projectPath ? (
+        <div className="text-[12px] text-[var(--text-muted)]">No projects added yet. Add one from the sidebar.</div>
       ) : (
         <>
-          <Combobox
-            aria-label="Project"
-            value={selectedLaunchConfigProject ?? ''}
-            onValueChange={setSelectedLaunchConfigProject}
-            options={projectOptions}
-            placeholder="Choose a project"
-            searchPlaceholder="Search projects"
-            emptyText="No project matches."
-            className="mb-2.5 flex w-full rounded-[4px] px-2 py-1.5"
-          />
+          {!projectPath && (
+            <Combobox
+              aria-label="Project"
+              value={selectedLaunchConfigProject ?? ''}
+              onValueChange={setSelectedLaunchConfigProject}
+              options={projectOptions}
+              placeholder="Choose a project"
+              searchPlaceholder="Search projects"
+              emptyText="No project matches."
+              className="mb-2.5 flex w-full rounded-[4px] px-2 py-1.5"
+            />
+          )}
 
           <div
             style={{

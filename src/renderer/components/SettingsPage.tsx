@@ -1,5 +1,4 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { FEATURE_TOUR_STEPS } from './onboarding/feature-registry'
 import type { UpdateStatus } from '@shared/update-status'
 import { updateRowView, updateStatusLabel } from './settings/update-row-model'
 import { updateFooterCopy } from './settings/update-footer-copy'
@@ -9,11 +8,9 @@ import {
   formatMb,
   sortProcessesByMemory,
   diagnosticsAppFootprintMb,
-  diagnosticsGist,
-  diagnosticsDefaultExpanded,
-  DIAGNOSTICS_EXPANDED_SETTING_KEY,
 } from '@shared/diagnostics-report'
 import type { DiagnosticsSnapshot } from '@shared/diagnostics-report'
+import { labsFlag, type LabsFlagId, type LabsFlagState } from '@shared/labs'
 import { createRendererLogger } from '../logger'
 import { SETTINGS_CHANGED_ELSEWHERE } from '../services/settings-file-sync'
 import { useProviderInstanceStore } from '../stores/provider-instance-store'
@@ -23,18 +20,20 @@ import { LaptopPairingPanel } from './settings/LaptopPairing'
 import { RemotePhones } from './settings/RemotePhones'
 import { useMachineStore } from '../stores/machine-store'
 import { LaunchConfigsPanel } from './settings/LaunchConfigsPanel'
-import { ArchiveDataPage } from './settings/ArchiveDataPage'
-import { WorktreeProtectionPanel } from './settings/WorktreeProtectionPanel'
+import { StorageDataPage } from './settings/StorageDataPage'
+import { WorktreeProtectionSwitch } from './settings/WorktreeProtectionPanel'
 import { SnoozePresetsPanel } from './settings/SnoozePresetsPanel'
+import { SourceControlPanel } from './settings/SourceControlPanel'
+import { BridgeSetupPanel } from './settings/BridgeSetupPanel'
+import { BridgeProjectsPanel } from './settings/BridgeProjectsPanel'
+import { BridgeChecksPanel } from './settings/BridgeChecksPanel'
+import { BridgeDevicePanel } from './settings/BridgeDevicePanel'
+import { BridgeStopPanel } from './settings/BridgeStopPanel'
 import { MachineScopeChip } from './settings/MachineScopeChip'
-import { StoragePanel } from './settings/StoragePanel'
-import { LabsPage } from './settings/LabsPage'
 import { useSettingValues, type SettingValues } from './settings/setting-values'
 import {
   ALL_PROJECTS_SCOPE,
-  launchConfigCount,
   overrideCount,
-  projectSummary,
   scopedRow,
   scopeOptions,
   valueLabel,
@@ -48,6 +47,7 @@ import { settingsFileBanner, type SettingsFileStatus } from '@shared/settings-fi
 import { settingsJsonOpenTarget } from './settings/settings-json-open'
 import type { Workspace } from '@shared/types'
 import {
+  SETTINGS_GROUPS,
   SETTINGS_PAGES,
   SETTING_ROW,
   PRIVACY_POLICY_URL,
@@ -55,7 +55,9 @@ import {
   defaultValueLabel,
   isSettingChanged,
   pageTitle,
+  rowShown,
   searchSettingRows,
+  settingRows,
   shortcutRows,
   type SettingRowDef,
   type SettingsPageId,
@@ -67,7 +69,9 @@ import { runTriage, useTriageEnabled } from '../services/start-triage'
 import { Spinner } from './ui/spinner'
 import { Combobox } from './ui/combobox'
 import { Switch } from './ui/switch'
-import { onEscapeFirst } from './ui/escape-first'
+import { Popover, PopoverContent, PopoverTrigger } from './ui/popover'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from './ui/collapsible'
+import { ToggleGroup, ToggleGroupItem } from './ui/toggle-group'
 import { cn } from '../lib/utils'
 import {
   chordFromEvent,
@@ -79,6 +83,9 @@ import {
 
 const log = createRendererLogger('component:settings')
 
+/** Opens the Usage view; App listens. Accounts and the Settings sidebar send it. */
+export const OPEN_USAGE_EVENT = 'sb:open-usage'
+
 interface SettingsPageProps {
   /** The page to show; null closes Settings. */
   page: SettingsPageId | null
@@ -86,15 +93,25 @@ interface SettingsPageProps {
   onClose: () => void
 }
 
+/** The flags the backend reports: which are on, and which its env forces on. */
+interface FlagStates {
+  on: ReadonlySet<LabsFlagId>
+  forced: ReadonlySet<LabsFlagId>
+}
+
+const NO_FLAGS: FlagStates = { on: new Set(), forced: new Set() }
+
 interface SettingsContextValue extends SettingValues {
   highlight: string | null
-  /** The project whose overrides Chat & agents shows and edits; null is All projects. */
+  /** The project whose overrides the scopable Chat rows show and edit; null is All projects. */
   scope: string | null
   setScope: (scope: string | null) => void
   projects: PickerProject[]
   workspaces: Workspace[]
+  flags: FlagStates
   /** Close Settings, for a row that opens something behind it. */
   close: () => void
+  navigate: (page: SettingsPageId, rowId?: string | null) => void
 }
 
 const SettingsContext = createContext<SettingsContextValue>({
@@ -105,12 +122,14 @@ const SettingsContext = createContext<SettingsContextValue>({
   setScope: () => {},
   projects: [],
   workspaces: [],
+  flags: NO_FLAGS,
   close: () => {},
+  navigate: () => {},
 })
 
 /**
- * Settings as a full-window page: navigation and search on the left, one
- * page on the right. Still a Radix dialog underneath, for the focus trap,
+ * Settings as a full-window page: grouped navigation and search on the left,
+ * one page on the right. Still a Radix dialog underneath, for the focus trap,
  * Escape and returning focus to wherever it was on open.
  */
 export function SettingsPage({ page, onNavigate, onClose }: SettingsPageProps) {
@@ -124,9 +143,9 @@ export function SettingsPage({ page, onNavigate, onClose }: SettingsPageProps) {
     setHighlight(null)
   }, [page])
 
-  // The account list is prewarmed so Accounts & models lays out its cards at
-  // once. Usage is not: each read starts the agent's CLI, so only Accounts
-  // itself reads it.
+  // The account list is prewarmed so Accounts lays out its cards at once.
+  // Usage is not: each read starts the agent's CLI, so only Accounts and the
+  // Usage view read it.
   const open = page !== null
   useEffect(() => {
     if (open) void useProviderInstanceStore.getState().refresh()
@@ -179,6 +198,34 @@ export function SettingsPage({ page, onNavigate, onClose }: SettingsPageProps) {
   )
 }
 
+/** The backend's flag states, read on open, after a flag write here and after a settings.json save. */
+function useFlagStates(): FlagStates {
+  const [states, setStates] = useState<FlagStates>(NO_FLAGS)
+  useEffect(() => {
+    let live = true
+    const read = () =>
+      window.api.settings
+        .labsState()
+        .then((list: LabsFlagState[]) => {
+          if (!live) return
+          setStates({
+            on: new Set(list.filter((s) => s.on).map((s) => s.id)),
+            forced: new Set(list.filter((s) => s.forced).map((s) => s.id)),
+          })
+        })
+        .catch((err: unknown) => log.warn('reading the flag states failed; flag rows show their stored value', err))
+    void read()
+    window.addEventListener('sb:labs-changed', read)
+    window.addEventListener(SETTINGS_CHANGED_ELSEWHERE, read)
+    return () => {
+      live = false
+      window.removeEventListener('sb:labs-changed', read)
+      window.removeEventListener(SETTINGS_CHANGED_ELSEWHERE, read)
+    }
+  }, [])
+  return states
+}
+
 function SettingsBody({
   page,
   query,
@@ -197,22 +244,57 @@ function SettingsBody({
   onClose: () => void
 }) {
   const settingValues = useSettingValues()
+  const flags = useFlagStates()
   const [scope, setScope] = useState<string | null>(null)
+  const [closedGroups, setClosedGroups] = useState<ReadonlySet<string>>(new Set())
   const { projects, workspaces } = useSettingsProjects()
-  const changed = useMemo(() => changedCountByPage(settingValues.values), [settingValues.values])
+  const shownRows = useMemo(() => settingRows().filter((row) => rowShown(row, flags.on)), [flags.on])
+  const changed = useMemo(() => changedCountByPage(settingValues.values, shownRows), [settingValues.values, shownRows])
   // Values in the deps: a rebind changes which keys a shortcut row is found by.
-  const results = useMemo(() => searchSettingRows(query), [query, settingValues.values])
+  const results = useMemo(
+    () => searchSettingRows(query, settingRows(), flags.on),
+    [query, settingValues.values, flags.on],
+  )
   const searching = query.trim() !== ''
   const context = useMemo(
-    () => ({ ...settingValues, highlight, scope, setScope, projects, workspaces, close: onClose }),
-    [settingValues, highlight, scope, projects, workspaces, onClose],
+    () => ({
+      ...settingValues,
+      highlight,
+      scope,
+      setScope,
+      projects,
+      workspaces,
+      flags,
+      close: onClose,
+      navigate: onNavigate,
+    }),
+    [settingValues, highlight, scope, projects, workspaces, flags, onClose, onNavigate],
+  )
+  const usageKeys = shortcutRows().find((row) => row.label === 'Usage')?.keys
+
+  const navItem = (id: SettingsPageId) => (
+    <button
+      key={id}
+      type="button"
+      aria-current={!searching && id === page ? 'page' : undefined}
+      onClick={() => onNavigate(id)}
+      className={cn(
+        'flex cursor-pointer items-center justify-between gap-2 rounded-[6px] border-0 px-2.5 py-1.5 text-left text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring',
+        !searching && id === page
+          ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
+          : 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]',
+      )}
+    >
+      <span>{pageTitle(id)}</span>
+      {changed[id] > 0 && <span className="text-[10.5px] text-[var(--text-muted)]">{changed[id]} changed</span>}
+    </button>
   )
 
   return (
     <SettingsContext.Provider value={context}>
       <nav
         aria-label="Settings pages"
-        className="flex w-[212px] shrink-0 flex-col gap-[2px] border-r border-[var(--border)] bg-[var(--bg-secondary)] px-2 py-3"
+        className="flex w-[212px] shrink-0 flex-col gap-[2px] overflow-y-auto border-r border-[var(--border)] bg-[var(--bg-secondary)] px-2 py-3"
       >
         <Button
           variant="ghost"
@@ -220,7 +302,7 @@ function SettingsBody({
           onClick={onClose}
           className="mb-1 self-start font-[500] text-[var(--text-secondary)]"
         >
-          <ChevronLeftIcon />
+          <ChevronIcon direction="left" />
           Back
         </Button>
         <DialogTitle className="px-2.5 pb-2 text-[15px] font-[600]">Settings</DialogTitle>
@@ -240,25 +322,43 @@ function SettingsBody({
           }}
           className="mx-[2px] mb-2.5 rounded-[7px] border border-[var(--border)] bg-[var(--bg-primary)] px-2 py-1.5 text-[12.5px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] focus-visible:border-[var(--border-focus)]"
         />
-        {SETTINGS_PAGES.map((p) => (
+        {SETTINGS_GROUPS.map((group) =>
+          group.name ? (
+            <Collapsible
+              key={group.name}
+              open={!closedGroups.has(group.name)}
+              onOpenChange={(next) =>
+                setClosedGroups((prev) => {
+                  const out = new Set(prev)
+                  if (next) out.delete(group.name)
+                  else out.add(group.name)
+                  return out
+                })
+              }
+              className="mt-2.5 flex flex-col gap-[2px]"
+            >
+              <CollapsibleTrigger className="flex cursor-pointer items-center gap-1 rounded-[5px] border-0 bg-transparent px-2.5 py-1 text-left text-[11px] font-[500] text-[var(--text-muted)] outline-none hover:text-[var(--text-secondary)] focus-visible:ring-2 focus-visible:ring-ring">
+                <ChevronIcon direction={closedGroups.has(group.name) ? 'right' : 'down'} />
+                {group.name}
+              </CollapsibleTrigger>
+              <CollapsibleContent className="flex flex-col gap-[2px]">{group.pages.map(navItem)}</CollapsibleContent>
+            </Collapsible>
+          ) : (
+            <div key="top" className="flex flex-col gap-[2px]">
+              {group.pages.map(navItem)}
+            </div>
+          ),
+        )}
+        <div className="mt-auto border-t border-[var(--border)] pt-2">
           <button
-            key={p.id}
             type="button"
-            aria-current={!searching && p.id === page ? 'page' : undefined}
-            onClick={() => onNavigate(p.id)}
-            className={cn(
-              'flex cursor-pointer items-center justify-between gap-2 rounded-[6px] border-0 px-2.5 py-1.5 text-left text-[13px] outline-none focus-visible:ring-2 focus-visible:ring-ring',
-              !searching && p.id === page
-                ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
-                : 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]',
-            )}
+            onClick={() => window.dispatchEvent(new CustomEvent(OPEN_USAGE_EVENT))}
+            className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[6px] border-0 bg-transparent px-2.5 py-1.5 text-left text-[13px] text-[var(--text-secondary)] outline-none hover:bg-[var(--bg-hover)] focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <span>{p.title}</span>
-            {changed[p.id] > 0 && (
-              <span className="text-[10.5px] text-[var(--text-muted)]">{changed[p.id]} changed</span>
-            )}
+            <span>Usage</span>
+            {usageKeys && <Kbd>{usageKeys}</Kbd>}
           </button>
-        ))}
+        </div>
       </nav>
       <main className="min-w-0 flex-1 overflow-auto bg-[var(--bg-primary)] px-[30px] py-[22px]">
         <div className="max-w-[760px]">
@@ -266,7 +366,7 @@ function SettingsBody({
           {searching ? (
             <SearchResults query={query} results={results} onOpen={(row) => onNavigate(row.page, row.id)} />
           ) : (
-            <SettingsPageBody page={page} onNavigate={onNavigate} />
+            <SettingsPageBody page={page} />
           )}
         </div>
       </main>
@@ -274,16 +374,16 @@ function SettingsBody({
   )
 }
 
-function ChevronLeftIcon() {
+function ChevronIcon({ direction }: { direction: 'left' | 'right' | 'down' }) {
+  const d =
+    direction === 'left'
+      ? 'M7.5 2.5 L4 6 L7.5 9.5'
+      : direction === 'right'
+        ? 'M4.5 2.5 L8 6 L4.5 9.5'
+        : 'M2.5 4.5 L6 8 L9.5 4.5'
   return (
     <svg viewBox="0 0 12 12" width="12" height="12" fill="none" aria-hidden="true">
-      <path
-        d="M7.5 2.5 L4 6 L7.5 9.5"
-        stroke="currentColor"
-        strokeWidth="1.5"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
+      <path d={d} stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" />
     </svg>
   )
 }
@@ -330,7 +430,7 @@ function SearchResults({
         {results.length} result{results.length === 1 ? '' : 's'} for "{trimmed}"
       </h2>
       <p className="mb-[18px] text-[13px] text-[var(--text-secondary)]">
-        Every page is searched.{scope && ` Chat & agents values are for ${projectName(projects, scope)}.`}
+        Every page is searched.{scope && ` Chat values are for ${projectName(projects, scope)}.`}
       </p>
       <SettingsCard>
         {results.length === 0 ? (
@@ -400,187 +500,71 @@ function Highlighted({ text, query }: { text: string; query: string }) {
   )
 }
 
-export function SettingsPageBody({
-  page,
-  onNavigate,
-}: {
-  page: SettingsPageId
-  onNavigate?: (page: SettingsPageId) => void
-}) {
+const PAGE_COMPONENTS: Record<SettingsPageId, () => ReactNode> = {
+  general: GeneralPage,
+  chat: ChatPage,
+  keyboard: KeyboardPage,
+  accounts: AccountsPage,
+  projects: ProjectsPage,
+  integrations: IntegrationsPage,
+  devices: DevicesPage,
+  storage: StoragePage,
+  labs: LabsPage,
+  about: AboutPage,
+}
+
+export function SettingsPageBody({ page }: { page: SettingsPageId }) {
   const meta = SETTINGS_PAGES.find((p) => p.id === page)!
-  if (page === 'data') {
-    return (
-      <ArchiveDataPage
-        meta={meta}
-        Anchor={SettingAnchor}
-        onOpenProjects={onNavigate && (() => onNavigate('projects'))}
-      />
-    )
-  }
+  const Page = PAGE_COMPONENTS[page]
   return (
     <>
       <h2 className="mb-1 text-[18px] font-[600]">{meta.title}</h2>
       <p className="mb-[18px] text-[13px] text-[var(--text-secondary)]">{meta.description}</p>
-      {page === 'general' && <GeneralPage />}
-      {page === 'appearance' && <AppearancePage />}
-      {page === 'chat' && <ChatPage />}
-      {page === 'accounts' && <AccountsPanel Anchor={SettingAnchor} />}
-      {page === 'projects' && (
-        <>
-          <Section title={SETTING_ROW.projectList.section}>
-            <SettingAnchor def={SETTING_ROW.projectList}>
-              <ProjectList onNavigate={onNavigate} />
-            </SettingAnchor>
-          </Section>
-          <Section title={SETTING_ROW.launchConfigs.section}>
-            <SettingAnchor def={SETTING_ROW.launchConfigs}>
-              <LaunchConfigsPanel />
-            </SettingAnchor>
-          </Section>
-          <Section title={SETTING_ROW.worktreeProtection.section}>
-            <SettingAnchor def={SETTING_ROW.worktreeProtection}>
-              <WorktreeProtectionPanel />
-            </SettingAnchor>
-          </Section>
-        </>
-      )}
-      {page === 'storage' && <StoragePage />}
-      {page === 'keyboard' && <KeyboardPage />}
-      {page === 'devices' && (
-        <>
-          <Section title={SETTING_ROW.mobile.section}>
-            <SettingAnchor def={SETTING_ROW.mobile}>
-              <MobilePairingTab />
-            </SettingAnchor>
-          </Section>
-          <LaptopsSection />
-          <RemotePhonesSection />
-          <HubMachinesSection />
-        </>
-      )}
-      {page === 'labs' && <LabsSettings />}
-      {page === 'about' && <AboutPage />}
+      <Page />
     </>
   )
 }
 
-function LabsSettings() {
-  const { values, set, highlight } = useContext(SettingsContext)
-  return <LabsPage values={values} set={set} highlight={highlight} />
-}
-
-/** Hidden while no remote machine is connected. */
-function RemotePhonesSection() {
-  const remotes = useMachineStore((s) => s.remotes)
-  const connections = useMachineStore((s) => s.connections)
-  // A paired laptop pairs its own phones from its own Settings.
-  if (!remotes.some((m) => m.transportKind !== 'peer' && connections[m.id] === 'connected')) return null
+/** A link to another Settings page, opening at a row when given. */
+function PageLink({ page, row, children }: { page: SettingsPageId; row?: string; children: ReactNode }) {
+  const { navigate } = useContext(SettingsContext)
   return (
-    <Section title="Phones on remote machines">
-      <RemotePhones />
-    </Section>
+    <button
+      type="button"
+      onClick={() => navigate(page, row ?? null)}
+      className="cursor-pointer border-0 bg-transparent p-0 text-[var(--accent)] outline-none hover:underline focus-visible:underline"
+    >
+      {children}
+    </button>
   )
 }
 
-/** Shown while `labs.multi_device_routes` is on. */
-function LaptopsSection() {
-  const [shown, setShown] = useState(false)
-  useEffect(() => {
-    let live = true
-    const read = () =>
-      window.api.settings
-        .labsState()
-        .then((states) => {
-          if (live) setShown(states.some((s) => s.id === 'multi_device_routes' && s.on))
-        })
-        .catch((err: unknown) => log.warn('reading the multi_device_routes flag failed', err))
-    void read()
-    window.addEventListener('sb:labs-changed', read)
-    window.addEventListener(SETTINGS_CHANGED_ELSEWHERE, read)
-    return () => {
-      live = false
-      window.removeEventListener('sb:labs-changed', read)
-      window.removeEventListener(SETTINGS_CHANGED_ELSEWHERE, read)
-    }
-  }, [])
-  if (!shown) return null
-  return (
-    <Section title="Laptops">
-      <LaptopPairingPanel />
-    </Section>
-  )
-}
-
-/** Shown only while the staged flag hub_remote_children is on in this desktop. */
-export function HubMachinesSection() {
-  const [shown, setShown] = useState(false)
-  useEffect(() => {
-    let live = true
-    const read = () =>
-      window.api.machines
-        .hubRemoteEnabled()
-        .then((on) => {
-          if (live) setShown(on)
-        })
-        .catch((err: unknown) => log.warn('reading the hub_remote_children flag failed', err))
-    void read()
-    // The labs setting can change in settings.json while this page is open.
-    window.addEventListener(SETTINGS_CHANGED_ELSEWHERE, read)
-    return () => {
-      live = false
-      window.removeEventListener(SETTINGS_CHANGED_ELSEWHERE, read)
-    }
-  }, [])
-  if (!shown) return null
-  return (
-    <Section title={SETTING_ROW.hubReconnectOnLaunch.section} card>
-      <SettingRow def={SETTING_ROW.hubReconnectOnLaunch}>
-        <ToggleControl def={SETTING_ROW.hubReconnectOnLaunch} />
-      </SettingRow>
-    </Section>
-  )
-}
+// ─── General ────────────────────────────────────────────────────
 
 function GeneralPage() {
   return (
     <>
-      <Section title="Notifications" card>
-        <NotificationRows />
-      </Section>
-      <Section title="Updates" card>
-        <SettingRow
-          def={SETTING_ROW.updates}
-          below={
-            <div className="mt-2">
-              <UpdateCheckRow />
-            </div>
-          }
-        />
-      </Section>
-      <Section title="Sidebar" card>
+      <Section title="Window" card>
+        <SettingRow def={SETTING_ROW.theme}>
+          <SegmentedControl def={SETTING_ROW.theme} options={SETTING_ROW.theme.options!} />
+        </SettingRow>
         <SettingRow def={SETTING_ROW.recentLimit}>
           <SelectControl
             def={SETTING_ROW.recentLimit}
-            options={RECENT_SESSION_LIMITS.map((n) => ({ value: String(n), label: `${n} conversations` }))}
+            options={RECENT_SESSION_LIMITS.map((n) => ({ value: String(n), label: String(n) }))}
           />
         </SettingRow>
-      </Section>
-      <div className="mb-[18px]">
-        <SettingAnchor def={SETTING_ROW.snoozePresets}>
-          <SnoozePresetsPanel />
-        </SettingAnchor>
-      </div>
-      <Section title="Embedded IDE" card>
         <SettingRow def={SETTING_ROW.ideIdleTtl}>
           <IdleMinutesControl />
         </SettingRow>
       </Section>
-      <Section title="Privacy" card>
+      <Section title="Notifications and privacy" card>
+        <NotificationRow />
         <SettingRow
           def={SETTING_ROW.analytics}
           extra={
             <a href={PRIVACY_POLICY_URL} className="text-[var(--accent)] no-underline hover:underline">
-              Read the privacy policy
+              Privacy policy
             </a>
           }
         >
@@ -591,86 +575,176 @@ function GeneralPage() {
   )
 }
 
-function AppearancePage() {
+const IDLE_MINUTES = [5, 15, 30, 60]
+
+function minutesLabel(minutes: number): string {
+  if (minutes === 60) return '1 hour'
+  return `${minutes} minute${minutes === 1 ? '' : 's'}`
+}
+
+/** A few common timeouts; a value set elsewhere (settings.json) is kept as its own choice. */
+function IdleMinutesControl() {
+  const def = SETTING_ROW.ideIdleTtl
+  const [value] = useRowValue(def)
+  const current = Number(value)
+  const choices =
+    Number.isFinite(current) && current > 0 && !IDLE_MINUTES.includes(current)
+      ? [...IDLE_MINUTES, current]
+      : IDLE_MINUTES
   return (
-    <Section title="Theme" card>
-      <SettingRow def={SETTING_ROW.theme}>
-        <SegmentedControl
-          def={SETTING_ROW.theme}
-          options={[
-            { value: 'dark', label: 'Dark' },
-            { value: 'light', label: 'Light' },
-            { value: 'translucent', label: 'Translucent' },
-            { value: 'system', label: 'System' },
-          ]}
-        />
+    <SelectControl
+      def={def}
+      options={choices.sort((a, b) => a - b).map((n) => ({ value: String(n), label: minutesLabel(n) }))}
+    />
+  )
+}
+
+function osName(): string {
+  const platform = typeof navigator === 'undefined' ? '' : navigator.platform
+  if (platform.startsWith('Mac')) return 'macOS'
+  if (platform.startsWith('Win')) return 'Windows'
+  return 'the system'
+}
+
+/**
+ * Notify when a turn finishes: the switch asks the system for permission when
+ * it is switched on; the status and Test sit beside it.
+ */
+function NotificationRow() {
+  const [enabled] = useRowValue(SETTING_ROW.notifyTurnEnd)
+  const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>(() =>
+    currentNotificationPermission(),
+  )
+  const [testResult, setTestResult] = useState<string | null>(null)
+
+  const onToggle = async (next: boolean) => {
+    if (!next || typeof Notification === 'undefined' || Notification.permission !== 'default') return
+    try {
+      await Notification.requestPermission()
+    } catch (err) {
+      log.debug('Notification.requestPermission failed', err)
+    }
+    setPermission(currentNotificationPermission())
+  }
+
+  const test = async () => {
+    setTestResult('Sending...')
+    const r = await fireTestNotification()
+    setPermission(currentNotificationPermission())
+    setTestResult(r.ok ? 'Sent.' : (r.reason ?? 'Failed.'))
+    setTimeout(() => setTestResult(null), 6000)
+  }
+
+  const os = osName()
+  const status =
+    permission === 'granted'
+      ? { text: `Allowed by ${os}`, className: 'text-[var(--text-success)]' }
+      : permission === 'denied'
+        ? { text: `Blocked by ${os}`, className: 'text-[var(--text-error)]' }
+        : permission === 'default'
+          ? { text: 'Not asked yet', className: 'text-[var(--text-warning)]' }
+          : { text: 'Not available', className: 'text-[var(--text-muted)]' }
+
+  return (
+    <SettingRow
+      def={SETTING_ROW.notifyTurnEnd}
+      below={
+        testResult && (
+          <div role="status" className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
+            {testResult}
+          </div>
+        )
+      }
+    >
+      <span className={cn('text-[12px]', status.className)}>{status.text}</span>
+      <Button variant="outline" size="sm" onClick={() => void test()} disabled={enabled === 'false'}>
+        Test
+      </Button>
+      <ToggleControl def={SETTING_ROW.notifyTurnEnd} onToggle={(next) => void onToggle(next)} />
+    </SettingRow>
+  )
+}
+
+// ─── Chat ───────────────────────────────────────────────────────
+
+const SCOPABLE_CHAT_ROWS = [SETTING_ROW.followUp, SETTING_ROW.envMode, SETTING_ROW.runtimeMode, SETTING_ROW.fileDiffs]
+
+/** The four rows a project can override, with their controls. `bare` drops the help, for the Projects view. */
+function ScopableChatRows({ bare = false }: { bare?: boolean }) {
+  return (
+    <>
+      <SettingRow def={SETTING_ROW.followUp} bare={bare}>
+        <SegmentedControl def={SETTING_ROW.followUp} options={SETTING_ROW.followUp.options!} />
       </SettingRow>
-    </Section>
+      <SettingRow def={SETTING_ROW.envMode} bare={bare}>
+        <SegmentedControl def={SETTING_ROW.envMode} options={SETTING_ROW.envMode.options!} />
+      </SettingRow>
+      <SettingRow def={SETTING_ROW.runtimeMode} bare={bare}>
+        <SelectControl def={SETTING_ROW.runtimeMode} options={SETTING_ROW.runtimeMode.options!} />
+      </SettingRow>
+      <SettingRow
+        def={SETTING_ROW.fileDiffs}
+        bare={bare}
+        extra={
+          !bare && (
+            <PageLink page="storage" row={SETTING_ROW.keepFileDiffs.id}>
+              Keep file diffs
+            </PageLink>
+          )
+        }
+      >
+        <ToggleControl def={SETTING_ROW.fileDiffs} />
+      </SettingRow>
+    </>
   )
 }
 
 function ChatPage() {
+  const { values } = useContext(SettingsContext)
   return (
     <>
       <ScopeControl />
-      <Section title="While the agent works" card>
-        <SettingRow def={SETTING_ROW.followUp}>
-          <SegmentedControl def={SETTING_ROW.followUp} options={SETTING_ROW.followUp.options!} />
-        </SettingRow>
+      <Section title="New chats" hint="A project can override these" card>
+        <ScopableChatRows />
+      </Section>
+      <Section title="All projects" card>
         <SettingRow def={SETTING_ROW.streaming}>
           <ToggleControl def={SETTING_ROW.streaming} />
-        </SettingRow>
-        <SettingRow def={SETTING_ROW.linkDuration}>
-          <SelectControl def={SETTING_ROW.linkDuration} options={SETTING_ROW.linkDuration.options!} />
-        </SettingRow>
-      </Section>
-      <Section title="Defaults for new chats" card>
-        <SettingRow def={SETTING_ROW.envMode}>
-          <SelectControl def={SETTING_ROW.envMode} options={SETTING_ROW.envMode.options!} />
-        </SettingRow>
-        <SettingRow def={SETTING_ROW.runtimeMode}>
-          <SelectControl def={SETTING_ROW.runtimeMode} options={SETTING_ROW.runtimeMode.options!} />
         </SettingRow>
         <SettingRow def={SETTING_ROW.generateTitles}>
           <ToggleControl def={SETTING_ROW.generateTitles} />
         </SettingRow>
         <SettingRow def={SETTING_ROW.titleModel}>
-          <SelectControl def={SETTING_ROW.titleModel} options={SETTING_ROW.titleModel.options!} />
+          <SelectControl
+            def={SETTING_ROW.titleModel}
+            options={SETTING_ROW.titleModel.options!}
+            disabled={values[SETTING_ROW.generateTitles.id] === 'false'}
+          />
         </SettingRow>
       </Section>
-      <Section title="In the chat" card>
-        <SettingRow def={SETTING_ROW.fileDiffs}>
-          <ToggleControl def={SETTING_ROW.fileDiffs} />
-        </SettingRow>
+      <Section title="What agents can do" card>
+        {[SETTING_ROW.hubChildren, SETTING_ROW.secretRequest, SETTING_ROW.visualPreview].map((def) => (
+          <SettingRow key={def.id} def={def}>
+            <FlagControl def={def} />
+          </SettingRow>
+        ))}
       </Section>
+      <FoldedSection
+        title="Advanced"
+        summary="Link duration, snooze presets"
+        rowIds={[SETTING_ROW.linkDuration.id, SETTING_ROW.snoozePresets.id]}
+      >
+        <SettingRow def={SETTING_ROW.linkDuration}>
+          <SelectControl def={SETTING_ROW.linkDuration} options={SETTING_ROW.linkDuration.options!} />
+        </SettingRow>
+        <SettingRow def={SETTING_ROW.snoozePresets} below={<SnoozePresetsPanel />} />
+      </FoldedSection>
     </>
   )
 }
 
 /**
- * Settings > Storage. The sizes and their actions are one panel; the diff
- * setting is an ordinary row, because turning it off changes what new chats
- * store rather than freeing anything now.
- */
-function StoragePage() {
-  return (
-    <>
-      <Section title={SETTING_ROW.storageUsage.section}>
-        <SettingAnchor def={SETTING_ROW.storageUsage}>
-          <StoragePanel />
-        </SettingAnchor>
-      </Section>
-      <Section title={SETTING_ROW.keepFileDiffs.section} card>
-        <SettingRow def={SETTING_ROW.keepFileDiffs}>
-          <ToggleControl def={SETTING_ROW.keepFileDiffs} />
-        </SettingRow>
-      </Section>
-    </>
-  )
-}
-
-/**
- * Chat & agents' Scope: All projects edits the global values; a project
+ * Chat's "Settings for": All projects edits the global values; a project
  * shows its effective values and edits its overrides.
  */
 function ScopeControl() {
@@ -680,9 +754,9 @@ function ScopeControl() {
   return (
     <div className="mb-[18px]">
       <div className="flex items-center gap-2">
-        <span className="text-[12px] text-[var(--text-secondary)]">Scope</span>
+        <span className="text-[12px] text-[var(--text-secondary)]">Settings for</span>
         <Combobox
-          aria-label="Scope"
+          aria-label="Settings for"
           value={scope ?? ALL_PROJECTS_SCOPE}
           onValueChange={(value) => setScope(value === ALL_PROJECTS_SCOPE ? null : value)}
           options={options}
@@ -701,82 +775,53 @@ function ScopeControl() {
   )
 }
 
-/** Settings > Projects: one row per project with its counts, and Open, which shows its scope on Chat & agents. */
-function ProjectList({ onNavigate }: { onNavigate?: (page: SettingsPageId) => void }) {
-  const { projects, setScope } = useContext(SettingsContext)
-  const byProject = useProjectSettingsStore((state) => state.byProject)
-  const [launchConfigs, setLaunchConfigs] = useState<Record<string, number>>({})
-
-  useEffect(() => {
-    let cancelled = false
-    for (const project of projects) {
-      window.api.app
-        .getLaunchConfig(project.path)
-        .then((yaml: string | null) => {
-          if (!cancelled) setLaunchConfigs((prev) => ({ ...prev, [project.path]: launchConfigCount(yaml) }))
-        })
-        .catch((err: unknown) => log.warn(`could not count the launch configs of ${project.path}`, err))
-    }
-    return () => {
-      cancelled = true
-    }
-  }, [projects])
-
-  if (projects.length === 0) {
-    return <div className="text-[12px] text-[var(--text-muted)]">No projects added yet.</div>
-  }
+/**
+ * A flag's switch. It shows the flag's effective state: forced on by how
+ * Switchboard was started (disabled, nothing to reset), off while the flag it
+ * needs is off (disabled, the stored row kept), else the stored row it writes.
+ */
+function FlagControl({ def }: { def: SettingRowDef }) {
+  const { flags } = useContext(SettingsContext)
+  const [value, setValue] = useRowValue(def)
+  const flag = labsFlag(def.flag!)
+  const forced = flags.forced.has(flag.id)
+  const parent = flag.needs ? labsFlag(flag.needs) : undefined
+  const parentOff = parent !== undefined && !flags.on.has(parent.id)
+  const parentLabel = parent && settingRows().find((row) => row.flag === parent.id)?.label
   return (
-    <SettingsCard>
-      {projects.map((project) => (
-        <div
-          key={project.path}
-          data-project-row={project.path}
-          className="flex items-center gap-4 border-t border-[var(--border)] px-[14px] py-2.5 first:border-t-0"
-        >
-          <div className="min-w-0 flex-1">
-            <div className="truncate text-[13px] font-[500]" title={project.path}>
-              {project.name}
-            </div>
-            <div className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
-              {projectSummary(launchConfigs[project.path], overrideCount(byProject[project.path]))}
-            </div>
-          </div>
-          <Button
-            variant="outline"
-            size="sm"
-            aria-label={`Open ${project.name} overrides`}
-            onClick={() => {
-              setScope(project.path)
-              onNavigate?.('chat')
-            }}
-          >
-            Open
-          </Button>
-        </div>
-      ))}
-    </SettingsCard>
+    <span
+      title={
+        forced
+          ? 'On for this run: Switchboard was started with it on.'
+          : parentOff
+            ? `Needs ${parentLabel}.`
+            : undefined
+      }
+    >
+      <Switch
+        checked={forced || (!parentOff && value === 'true')}
+        aria-labelledby={labelId(def.id)}
+        disabled={forced || parentOff || value === undefined}
+        onCheckedChange={(on) => setValue(String(on))}
+      />
+    </span>
   )
 }
 
+// ─── Keyboard ───────────────────────────────────────────────────
+
 function KeyboardPage() {
   const { values, set } = useContext(SettingsContext)
-  const [filter, setFilter] = useState('')
-  // Rebuilt each render so labels and filtering follow the keys in effect.
+  // Rebuilt each render so labels follow the keys in effect.
   const rows = shortcutRows()
-  const shown = filter.trim() ? searchSettingRows(filter, rows) : rows
   const changed = rows.filter((row) => isSettingChanged(row, values))
-  const groups = [...new Set(shown.map((row) => row.section))]
+  const groups = [...new Set(rows.map((row) => row.section))]
   return (
     <>
       <div className="mb-3 flex items-center gap-2.5">
-        <input
-          type="search"
-          aria-label="Filter shortcuts"
-          placeholder="Filter shortcuts"
-          value={filter}
-          onChange={(event) => setFilter(event.target.value)}
-          className="min-w-0 flex-1 rounded-[7px] border border-[var(--border)] bg-[var(--bg-surface)] px-2 py-1.5 text-[12.5px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] focus-visible:border-[var(--border-focus)]"
-        />
+        <span className="flex-1 text-[12.5px] text-[var(--text-secondary)]">
+          Click a shortcut to record. Esc cancels, Backspace clears.
+        </span>
         <Button
           variant="outline"
           size="sm"
@@ -788,10 +833,9 @@ function KeyboardPage() {
           Reset all
         </Button>
       </div>
-      {groups.length === 0 && <p className="text-[12.5px] text-[var(--text-secondary)]">No shortcut matches.</p>}
       {groups.map((group) => (
         <Section key={group} title={group} card>
-          {shown
+          {rows
             .filter((row) => row.section === group)
             .map((def) => (
               <SettingRow key={def.id} def={def}>
@@ -889,44 +933,265 @@ function ShortcutRecorder({ def }: { def: SettingRowDef }) {
   )
 }
 
-function AboutPage() {
+// ─── Accounts, Projects, Integrations ───────────────────────────
+
+function AccountsPage() {
+  return <AccountsPanel Anchor={SettingAnchor} />
+}
+
+/** One project list; the selected project shows its Chat overrides, launch configs and worktree protection. */
+function ProjectsPage() {
+  const context = useContext(SettingsContext)
+  const { projects } = context
+  const byProject = useProjectSettingsStore((state) => state.byProject)
+  const [selected, setSelected] = useState<string | null>(null)
+  const current = projects.find((p) => p.path === selected) ?? projects[0]
+  const scoped = useMemo(() => ({ ...context, scope: current?.path ?? null }), [context, current?.path])
+
+  if (!current) {
+    return (
+      <SettingAnchor def={SETTING_ROW.projectList}>
+        <p className="text-[12.5px] text-[var(--text-muted)]">No projects added yet. Add one from the sidebar.</p>
+      </SettingAnchor>
+    )
+  }
+  return (
+    <div className="grid grid-cols-[minmax(160px,200px)_minmax(0,1fr)] items-start gap-5">
+      <SettingAnchor def={SETTING_ROW.projectList}>
+        <div role="list" aria-label="Projects" className="flex flex-col gap-[2px]">
+          {projects.map((project) => {
+            const overrides = overrideCount(byProject[project.path])
+            return (
+              <button
+                key={project.path}
+                type="button"
+                role="listitem"
+                aria-current={project.path === current.path}
+                data-project-row={project.path}
+                onClick={() => setSelected(project.path)}
+                className={cn(
+                  'flex cursor-pointer flex-col rounded-[6px] border-0 px-2.5 py-1.5 text-left outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                  project.path === current.path ? 'bg-[var(--bg-active)]' : 'bg-transparent hover:bg-[var(--bg-hover)]',
+                )}
+              >
+                <span className="truncate text-[13px] text-[var(--text-primary)]">{project.name}</span>
+                <span className="truncate text-[11.5px] text-[var(--text-muted)]" title={project.path}>
+                  {overrides > 0 ? `${overrides} override${overrides === 1 ? '' : 's'}` : project.path}
+                </span>
+              </button>
+            )
+          })}
+        </div>
+      </SettingAnchor>
+      <div className="min-w-0">
+        <SettingsContext.Provider value={scoped}>
+          <Section
+            title="Chat overrides"
+            hint={
+              <>
+                Unchanged rows follow <PageLink page="chat">Chat</PageLink>
+              </>
+            }
+            card
+          >
+            <ScopableChatRows bare />
+          </Section>
+        </SettingsContext.Provider>
+        <Section title={SETTING_ROW.launchConfigs.section}>
+          <SettingAnchor def={SETTING_ROW.launchConfigs}>
+            <LaunchConfigsPanel key={current.path} projectPath={current.path} />
+          </SettingAnchor>
+        </Section>
+        <Section title={SETTING_ROW.worktreeProtection.section} card>
+          <SettingRow def={SETTING_ROW.worktreeProtection}>
+            <WorktreeProtectionSwitch key={current.path} projectPath={current.path} projectName={current.name} />
+          </SettingRow>
+        </Section>
+      </div>
+    </div>
+  )
+}
+
+function IntegrationsPage() {
+  const { flags } = useContext(SettingsContext)
+  const bridgeOn = flags.on.has('instinct_bridge')
   return (
     <>
-      <Section title="Switchboard" card>
-        <SettingRow def={SETTING_ROW.about} />
-      </Section>
-      <Section title="Feature tour" card>
-        <TourRows />
-      </Section>
-      <Section title={SETTING_ROW.settingsJson.section} card>
-        <SettingsJsonRow />
-      </Section>
-      <SettingAnchor def={SETTING_ROW.diagnostics}>
-        <DiagnosticsSection />
-        <TriageRow />
+      <SettingAnchor def={SETTING_ROW.sourceControl}>
+        <SourceControlPanel />
       </SettingAnchor>
+      <Section title="Instinct bridge" card>
+        <SettingRow def={SETTING_ROW.instinctBridge}>
+          <FlagControl def={SETTING_ROW.instinctBridge} />
+        </SettingRow>
+        <SettingRow def={SETTING_ROW.bridgeChatsAtOnce}>
+          <SelectControl def={SETTING_ROW.bridgeChatsAtOnce} options={SETTING_ROW.bridgeChatsAtOnce.options!} />
+        </SettingRow>
+      </Section>
+      {bridgeOn && (
+        <>
+          <BridgeSetupPanel />
+          <BridgeProjectsPanel />
+          <BridgeDevicePanel />
+          <BridgeChecksPanel />
+        </>
+      )}
+      <BridgeStopPanel flagOn={bridgeOn} />
     </>
   )
 }
 
-/** Next to Diagnostics while the Labs flag `triage_issue` is on: starts a triage chat and closes Settings. */
+// ─── Devices ────────────────────────────────────────────────────
+
+function DevicesPage() {
+  const { flags } = useContext(SettingsContext)
+  const machineRows = [SETTING_ROW.hubReconnectOnLaunch, SETTING_ROW.machineAlwaysOn].filter((row) =>
+    rowShown(row, flags.on),
+  )
+  return (
+    <>
+      <Section title="Phones">
+        <SettingAnchor def={SETTING_ROW.mobile}>
+          <MobilePairingTab />
+        </SettingAnchor>
+      </Section>
+      {flags.on.has('multi_device_routes') && (
+        <Section title="Laptops">
+          <LaptopPairingPanel />
+        </Section>
+      )}
+      <RemotePhonesSection />
+      {machineRows.length > 0 && (
+        <Section title="Machines" card>
+          {flags.on.has('hub_remote_children') && (
+            <SettingRow def={SETTING_ROW.hubReconnectOnLaunch}>
+              <ToggleControl def={SETTING_ROW.hubReconnectOnLaunch} />
+            </SettingRow>
+          )}
+          {flags.on.has('multi_device_projects') && (
+            <SettingRow def={SETTING_ROW.machineAlwaysOn}>
+              <SelectControl def={SETTING_ROW.machineAlwaysOn} options={SETTING_ROW.machineAlwaysOn.options!} />
+            </SettingRow>
+          )}
+        </Section>
+      )}
+    </>
+  )
+}
+
+/** Hidden while no remote machine is connected. */
+function RemotePhonesSection() {
+  const remotes = useMachineStore((s) => s.remotes)
+  const connections = useMachineStore((s) => s.connections)
+  // A paired laptop pairs its own phones from its own Settings.
+  if (!remotes.some((m) => m.transportKind !== 'peer' && connections[m.id] === 'connected')) return null
+  return (
+    <Section title="Phones on other machines">
+      <RemotePhones />
+    </Section>
+  )
+}
+
+// ─── Storage & data, Labs, About ────────────────────────────────
+
+function StoragePage() {
+  const { navigate } = useContext(SettingsContext)
+  return (
+    <StorageDataPage
+      Anchor={SettingAnchor}
+      onOpenProjects={() => navigate('projects')}
+      keepDiffs={
+        <Section title={SETTING_ROW.keepFileDiffs.section} card>
+          <SettingRow
+            def={SETTING_ROW.keepFileDiffs}
+            extra={
+              <PageLink page="chat" row={SETTING_ROW.fileDiffs.id}>
+                Show file diff cards
+              </PageLink>
+            }
+          >
+            <ToggleControl def={SETTING_ROW.keepFileDiffs} />
+          </SettingRow>
+        </Section>
+      }
+    />
+  )
+}
+
+const LABS_ROWS = settingRows().filter((row) => row.page === 'labs')
+
+function LabsPage() {
+  return (
+    <SettingsCard>
+      {LABS_ROWS.map((def) => (
+        <SettingRow key={def.id} def={def}>
+          <FlagControl def={def} />
+        </SettingRow>
+      ))}
+    </SettingsCard>
+  )
+}
+
+function AboutPage() {
+  return (
+    <>
+      <Section card>
+        <VersionRow />
+      </Section>
+      <Section title="Feature tour" card>
+        <SettingRow def={SETTING_ROW.tourReplay}>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={() => window.dispatchEvent(new CustomEvent('tour:replay', { detail: { startAt: 0 } }))}
+          >
+            Replay tour
+          </Button>
+        </SettingRow>
+        <SettingRow def={SETTING_ROW.tourAutoplay}>
+          <ToggleControl def={SETTING_ROW.tourAutoplay} />
+        </SettingRow>
+      </Section>
+      <FoldedSection
+        title="Diagnostics"
+        summary="Copy a report, open logs, triage an issue"
+        rowIds={[SETTING_ROW.diagnostics.id]}
+      >
+        <DiagnosticsRows />
+      </FoldedSection>
+      <FoldedSection title="Advanced" summary="Open settings.json" rowIds={[SETTING_ROW.settingsJson.id]}>
+        <SettingsJsonRow />
+      </FoldedSection>
+      <p className="mt-4 text-[12px] text-[var(--text-muted)]">
+        <a href={PRIVACY_POLICY_URL} className="text-[var(--accent)] no-underline hover:underline">
+          Privacy policy
+        </a>
+      </p>
+    </>
+  )
+}
+
+/** The Triage row in About > Diagnostics while the Labs flag `triage_issue` is on: starts a triage chat and closes Settings. */
 function TriageRow() {
   const { close } = useContext(SettingsContext)
   const enabled = useTriageEnabled(true)
   if (!enabled) return null
-  const start = () => {
-    close()
-    runTriage()
-  }
   return (
-    <div className="mb-5 flex items-center gap-3">
+    <div className="flex items-center gap-4 border-t border-[var(--border)] px-[14px] py-3">
       <div className="min-w-0 flex-1">
-        <div className="text-[13px] text-[var(--text-primary)]">Triage an issue</div>
+        <div className="text-[13px] font-[500]">Triage an issue</div>
         <div className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
-          An agent chat reads the logs and the database read-only to find what went wrong. It asks before any change.
+          A chat that reads your logs and database, read-only, to find what went wrong.
         </div>
       </div>
-      <Button variant="outline" size="sm" onClick={start}>
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={() => {
+          close()
+          runTriage()
+        }}
+      >
         Start triage
       </Button>
     </div>
@@ -962,11 +1227,11 @@ function SettingsJsonRow() {
       below={
         !available ? (
           <div className="mt-0.5 text-[11.5px] text-[var(--text-muted)]">
-            The file is beside this Mac's settings, and this window uses a remote backend's.
+            This window uses another machine, so its settings.json is not on this computer.
           </div>
         ) : (
           problem && (
-            <div role="alert" className="mt-0.5 text-[11.5px] text-[var(--warning)]">
+            <div role="alert" className="mt-0.5 text-[11.5px] text-[var(--text-warning)]">
               {problem}
             </div>
           )
@@ -1013,10 +1278,28 @@ function SettingsFileBanner() {
   )
 }
 
-function Section({ title, card = false, children }: { title: string; card?: boolean; children: ReactNode }) {
+// ─── Row anatomy ────────────────────────────────────────────────
+
+function Section({
+  title,
+  hint,
+  card = false,
+  children,
+}: {
+  title?: string
+  /** A quiet note after the title. */
+  hint?: ReactNode
+  card?: boolean
+  children: ReactNode
+}) {
   return (
     <section className="mb-[18px]">
-      <h3 className="mb-2 text-[11px] font-[500] leading-4 text-[var(--text-muted)]">{title}</h3>
+      {title && (
+        <h3 className="mb-2 flex items-baseline gap-2 text-[11px] font-[500] leading-4 text-[var(--text-muted)]">
+          {title}
+          {hint && <span className="font-[400]">{hint}</span>}
+        </h3>
+      )}
       {card ? <SettingsCard>{children}</SettingsCard> : children}
     </section>
   )
@@ -1027,6 +1310,44 @@ export function SettingsCard({ children }: { children: ReactNode }) {
     <div className="overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--bg-surface)]">
       {children}
     </div>
+  )
+}
+
+/**
+ * A card behind a one-line summary. Opening a row in it from search opens it,
+ * so search never jumps to a hidden row.
+ */
+function FoldedSection({
+  title,
+  summary,
+  rowIds,
+  children,
+}: {
+  title: string
+  summary: string
+  rowIds: readonly string[]
+  children: ReactNode
+}) {
+  const { highlight } = useContext(SettingsContext)
+  const [open, setOpen] = useState(false)
+  useEffect(() => {
+    if (highlight && rowIds.includes(highlight)) setOpen(true)
+  }, [highlight, rowIds])
+  return (
+    <section className="mb-[18px]">
+      <Collapsible
+        open={open}
+        onOpenChange={setOpen}
+        className="overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--bg-surface)]"
+      >
+        <CollapsibleTrigger className="flex w-full cursor-pointer items-center gap-3 border-0 bg-transparent px-[14px] py-3 text-left outline-none hover:bg-[var(--bg-hover)] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+          <span className="text-[13px] font-[500] text-[var(--text-primary)]">{title}</span>
+          <span className="min-w-0 flex-1 truncate text-[12px] text-[var(--text-muted)]">{summary}</span>
+          <ChevronIcon direction={open ? 'down' : 'right'} />
+        </CollapsibleTrigger>
+        <CollapsibleContent className="border-t border-[var(--border)]">{children}</CollapsibleContent>
+      </Collapsible>
+    </section>
   )
 }
 
@@ -1078,31 +1399,99 @@ function SettingAnchor({ def, children }: { def: SettingRowDef; children: ReactN
   )
 }
 
+/** The details behind a row's info button: one short paragraph each, in a popover. */
+function InfoButton({ label, paragraphs }: { label: string; paragraphs: readonly string[] }) {
+  return (
+    <Popover>
+      <PopoverTrigger
+        aria-label={`More about ${label}`}
+        className="inline-flex size-[18px] shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 text-[var(--text-muted)] outline-none hover:text-[var(--text-primary)] focus-visible:ring-2 focus-visible:ring-ring"
+      >
+        <svg
+          width="14"
+          height="14"
+          viewBox="0 0 16 16"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.4"
+          aria-hidden="true"
+        >
+          <circle cx="8" cy="8" r="6" />
+          <path d="M8 7.3v3.6M8 5.1v.1" strokeLinecap="round" />
+        </svg>
+      </PopoverTrigger>
+      <PopoverContent
+        side="bottom"
+        align="start"
+        className="sb-floating-surface z-[1100] flex max-w-[300px] flex-col gap-1.5 rounded-[8px] border border-[var(--border)] px-3 py-2.5 text-[12px] leading-[1.45] text-[var(--text-secondary)] shadow-[var(--shadow-md)]"
+      >
+        {paragraphs.map((p) => (
+          <p key={p} className="m-0">
+            {p}
+          </p>
+        ))}
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+function ResetIconButton({ label, title, onClick }: { label: string; title: string; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      data-setting-reset
+      aria-label={label}
+      title={title}
+      onClick={onClick}
+      className="inline-flex size-[18px] shrink-0 cursor-pointer items-center justify-center rounded-[4px] border-0 bg-transparent p-0 text-[var(--text-muted)] outline-none hover:text-[var(--text-primary)] focus-visible:ring-2 focus-visible:ring-ring"
+    >
+      <svg
+        width="13"
+        height="13"
+        viewBox="0 0 16 16"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="1.4"
+        aria-hidden="true"
+      >
+        <path d="M3 8a5 5 0 1 0 1.6-3.7" strokeLinecap="round" />
+        <path d="M3 3v3h3" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    </button>
+  )
+}
+
 /**
- * One row: label and description from its definition, a muted "Changed"
- * after the label and a Reset beside the control once its value differs from
- * the default, and the control. In a project's scope the marker is
- * "Overridden" instead and Reset removes the override.
+ * One row: a short label, an info button when the row has details, a reset
+ * icon once its value differs from the default, at most one short sentence of
+ * help, and the control on the right. In a project's scope the marker is
+ * "Overridden" and the reset removes the override. A row that needs a flag
+ * renders nothing while that flag is off.
  */
 export function SettingRow({
   def,
   extra,
   below,
+  bare = false,
   children,
 }: {
   def: SettingRowDef
-  /** Shown after the description, e.g. a link or a live status. */
+  /** Shown after the help, e.g. a link. */
   extra?: ReactNode
   /** A block under the text, for rows whose control is more than one widget. */
   below?: ReactNode
+  /** Label and control only: no help line (the Projects view repeats Chat's rows). */
+  bare?: boolean
   children?: ReactNode
 }) {
-  const { values, set, scope } = useContext(SettingsContext)
+  const { values, set, scope, flags } = useContext(SettingsContext)
   const { ref, active } = useHighlightTarget(def.id)
   const scoped = useScopedRow(def)
+  const removeOverride = useProjectSettingsStore((state) => state.removeOverride)
+  if (!rowShown(def, flags.on)) return null
   const inScope = scope !== null && def.page === 'chat'
   const changed = !inScope && isSettingChanged(def, values)
-  const removeOverride = useProjectSettingsStore((state) => state.removeOverride)
+  const help = bare ? undefined : def.description
   return (
     <div
       ref={ref}
@@ -1116,33 +1505,39 @@ export function SettingRow({
       )}
     >
       <div className="min-w-0 flex-1">
-        <div className="flex items-baseline">
+        <div className="flex items-center gap-1.5">
           <div id={labelId(def.id)} className="text-[13px] font-[500]">
             {def.label}
           </div>
-          {changed && (
-            <span
-              title={`Changed from the default (${defaultValueLabel(def)})`}
-              className="ml-2 inline-flex shrink-0 cursor-default items-center gap-[5px] text-[11px] font-[500] tracking-[0.02em] text-[var(--text-muted)]"
-            >
-              <span aria-hidden="true" className="size-[5px] rounded-full bg-[var(--text-secondary)]" />
-              Changed
-            </span>
+          {def.info && !bare && <InfoButton label={def.label} paragraphs={def.info} />}
+          {changed && def.defaultValue !== undefined && (
+            <ResetIconButton
+              label={`Reset ${def.label}`}
+              title={`Reset to ${defaultValueLabel(def)}`}
+              onClick={() => set(def.id, def.defaultValue!)}
+            />
           )}
           {scoped.overridden && (
             <span
               title={`Overrides the All projects value (${valueLabel(def, values[def.id]) ?? ''})`}
-              className="ml-2 inline-flex shrink-0 cursor-default items-center gap-[5px] text-[11px] font-[500] tracking-[0.02em] text-[var(--text-muted)]"
+              className="ml-1 inline-flex shrink-0 cursor-default items-center gap-[5px] text-[11px] font-[500] text-[var(--text-muted)]"
             >
               <span aria-hidden="true" className="size-[5px] rounded-full bg-[var(--text-secondary)]" />
               Overridden
             </span>
           )}
+          {scoped.overridden && def.scopeKey && scope && (
+            <ResetIconButton
+              label={`Reset ${def.label} override`}
+              title="Use the All projects value"
+              onClick={() => void removeOverride(scope, def.scopeKey!)}
+            />
+          )}
         </div>
-        {(def.description || extra) && (
+        {(help || (extra && !bare)) && (
           <div className="mt-0.5 text-[12px] leading-[1.45] text-[var(--text-secondary)]">
-            {def.description}
-            {def.description && extra ? ' ' : null}
+            {help}
+            {help && extra ? ' ' : null}
             {extra}
           </div>
         )}
@@ -1151,29 +1546,9 @@ export function SettingRow({
         )}
         {below}
       </div>
-      {scoped.overridden && def.scopeKey && scope && (
-        <button
-          type="button"
-          data-setting-reset
-          aria-label={`Reset ${def.label} override`}
-          onClick={() => void removeOverride(scope, def.scopeKey!)}
-          className="shrink-0 cursor-pointer rounded-[4px] border-0 bg-transparent px-1 text-[11.5px] text-[var(--text-muted)] outline-none hover:text-[var(--text-primary)] focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          Reset
-        </button>
+      {children !== undefined && children !== null && (
+        <div className="flex shrink-0 items-center gap-2">{children}</div>
       )}
-      {changed && def.defaultValue !== undefined && (
-        <button
-          type="button"
-          data-setting-reset
-          aria-label={`Reset ${def.label}`}
-          onClick={() => set(def.id, def.defaultValue!)}
-          className="shrink-0 cursor-pointer rounded-[4px] border-0 bg-transparent px-1 text-[11.5px] text-[var(--text-muted)] outline-none hover:text-[var(--text-primary)] focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          Reset
-        </button>
-      )}
-      {children}
     </div>
   )
 }
@@ -1217,9 +1592,12 @@ export function ToggleControl({ def, onToggle }: { def: SettingRowDef; onToggle?
 function SelectControl({
   def,
   options,
+  disabled: off = false,
 }: {
   def: SettingRowDef
   options: ReadonlyArray<{ value: string; label: string }>
+  /** Off while another row makes this one meaningless (Title model while titles are off). */
+  disabled?: boolean
 }) {
   const [value, setValue, disabled] = useRowValue(def)
   return (
@@ -1227,7 +1605,7 @@ function SelectControl({
       searchable={false}
       aria-label={def.label}
       value={value ?? def.defaultValue ?? ''}
-      disabled={disabled}
+      disabled={disabled || off}
       onValueChange={setValue}
       options={[...options]}
       className="shrink-0"
@@ -1244,196 +1622,41 @@ function SegmentedControl({
 }) {
   const [value, setValue, disabled] = useRowValue(def)
   return (
-    <div
-      role="group"
+    <ToggleGroup
+      type="single"
       aria-labelledby={labelId(def.id)}
-      className="inline-flex shrink-0 overflow-hidden rounded-[6px] border border-[var(--border)]"
+      value={value ?? ''}
+      disabled={disabled}
+      // A pressed item clicked again reports '': keep the choice.
+      onValueChange={(next) => {
+        if (next) setValue(next)
+      }}
+      className="shrink-0"
     >
       {options.map((o) => (
-        <button
-          key={o.value}
-          type="button"
-          aria-pressed={value === o.value}
-          disabled={disabled}
-          onClick={() => setValue(o.value)}
-          className={cn(
-            'cursor-pointer border-0 border-l border-solid border-l-[var(--border)] px-2.5 py-[3px] text-[12px] outline-none first:border-l-0 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring',
-            value === o.value
-              ? 'bg-[var(--bg-active)] text-[var(--text-primary)]'
-              : 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)]',
-          )}
-        >
+        <ToggleGroupItem key={o.value} value={o.value} aria-label={o.label}>
           {o.label}
-        </button>
+        </ToggleGroupItem>
       ))}
-    </div>
+    </ToggleGroup>
   )
 }
 
-/** Holds what was typed; the binding stores it only when it is a positive number. */
-function IdleMinutesControl() {
-  const def = SETTING_ROW.ideIdleTtl
-  const [value, setValue] = useRowValue(def)
-  return (
-    <span className="flex shrink-0 items-center gap-1.5">
-      <input
-        type="number"
-        min={1}
-        step={1}
-        aria-label={def.label}
-        value={value ?? ''}
-        onChange={(event) => setValue(event.target.value)}
-        className="w-20 rounded-[6px] border border-[var(--border)] bg-[var(--bg-tertiary)] px-2 py-1 text-[12px] text-[var(--text-primary)] outline-none focus-visible:ring-2 focus-visible:ring-ring"
-      />
-      <span className="text-[11px] text-[var(--text-muted)]">minutes</span>
-    </span>
-  )
-}
+// ─── About: diagnostics and version ─────────────────────────────
 
-/**
- * Notifications: the turn-finished toggle, which asks macOS for permission
- * when it is switched on, and a test send that reports the permission state.
- */
-function NotificationRows() {
-  const [enabled] = useRowValue(SETTING_ROW.notifyTurnEnd)
-  const [permission, setPermission] = useState<NotificationPermission | 'unsupported'>(() =>
-    currentNotificationPermission(),
-  )
-  const [testResult, setTestResult] = useState<string | null>(null)
-
-  const onToggle = async (next: boolean) => {
-    if (!next || typeof Notification === 'undefined' || Notification.permission !== 'default') return
-    try {
-      await Notification.requestPermission()
-    } catch (err) {
-      log.debug('Notification.requestPermission failed', err)
-    }
-    setPermission(currentNotificationPermission())
-  }
-
-  const test = async () => {
-    setTestResult('Firing…')
-    const r = await fireTestNotification()
-    setPermission(currentNotificationPermission())
-    setTestResult(r.ok ? 'Sent - check Notification Center.' : (r.reason ?? 'Failed.'))
-    setTimeout(() => setTestResult(null), 6000)
-  }
-
-  const permissionBadge =
-    permission === 'granted'
-      ? { text: 'Permission: granted', className: 'text-[var(--text-muted)]' }
-      : permission === 'denied'
-        ? { text: 'Permission: denied (fix in macOS Settings)', className: 'text-[var(--error)]' }
-        : permission === 'default'
-          ? { text: 'Permission: not requested yet', className: 'text-[var(--warning)]' }
-          : { text: 'Notification API unavailable', className: 'text-[var(--text-muted)]' }
-
-  return (
-    <>
-      <SettingRow def={SETTING_ROW.notifyTurnEnd}>
-        <ToggleControl def={SETTING_ROW.notifyTurnEnd} onToggle={(next) => void onToggle(next)} />
-      </SettingRow>
-      <SettingRow
-        def={SETTING_ROW.notifyTest}
-        below={
-          <div className="mt-1 text-[11.5px]">
-            <span className={permissionBadge.className}>{permissionBadge.text}</span>
-            {testResult && <span className="ml-2 text-[var(--text-muted)]">{testResult}</span>}
-          </div>
-        }
-      >
-        <Button variant="outline" size="sm" onClick={test} disabled={enabled === 'false'}>
-          Send test
-        </Button>
-      </SettingRow>
-    </>
-  )
-}
-
-/**
- * About > Feature tour. Replaying uses a window-level CustomEvent
- * (`tour:replay`) so App, which owns the tour modal, opens it at the
- * requested step and closes Settings.
- */
-function TourRows() {
-  const replay = (startAt = 0) => {
-    window.dispatchEvent(new CustomEvent('tour:replay', { detail: { startAt } }))
-  }
-  return (
-    <>
-      <SettingRow def={SETTING_ROW.tourReplay}>
-        <Button size="sm" onClick={() => replay(0)}>
-          Replay tour
-        </Button>
-      </SettingRow>
-      <SettingRow def={SETTING_ROW.tourAutoplay}>
-        <ToggleControl def={SETTING_ROW.tourAutoplay} />
-      </SettingRow>
-      <SettingRow
-        def={SETTING_ROW.tourSteps}
-        below={
-          <div className="mt-2 flex flex-col gap-1">
-            {FEATURE_TOUR_STEPS.map((step, i) => (
-              <button
-                key={step.id}
-                type="button"
-                onClick={() => replay(i)}
-                className="flex cursor-pointer items-baseline gap-3 rounded-[5px] border border-[var(--border)] bg-[var(--bg-tertiary)] px-3 py-2 text-left text-[var(--text-primary)] outline-none hover:bg-[var(--bg-hover)] focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <span className="min-w-5 [font-family:var(--font-mono)] text-[11px] text-[var(--text-muted)]">
-                  {String(i + 1).padStart(2, '0')}
-                </span>
-                <span className="text-[12.5px] font-[500]">{step.title}</span>
-                <span className="ml-auto text-[11px] text-[var(--text-muted)]">Play</span>
-              </button>
-            ))}
-          </div>
-        }
-      />
-    </>
-  )
-}
-
-/**
- * About > Diagnostics, behind a disclosure.
- *
- * Collapsed by default: this page is opened to read a version number far more
- * often than to debug a slow machine. Three things keep the fold honest.
- *
- *   - The collapsed row carries a GIST (chip, live terminals, footprint), so
- *     it previews its own contents instead of being a blind door.
- *   - The snapshot still loads on MOUNT, not on expand. Collecting on click
- *     would put a visible "Collecting..." delay on an interaction that should
- *     feel instant, and it costs one call either way.
- *   - A translated build forces the section open. That is the one diagnostic
- *     here that is a call to action rather than a fact: an x64 build on Apple
- *     silicon is slow for a reason the user can fix.
- *
- * `diagnosticsGist` and `diagnosticsDefaultExpanded` hold those rules and are
- * unit-tested in `tests/unit/diagnostics-disclosure.test.ts`.
- */
 const DIAGNOSTICS_TOP_PROCESSES = 6
 
-export function DiagnosticsSection() {
+/**
+ * About > Diagnostics, inside its folded card: the system report with Copy,
+ * the logs folder, and Triage while its Labs flag is on. The snapshot loads
+ * when the card opens (the card renders nothing while folded).
+ */
+function DiagnosticsRows() {
+  const [machineId, setMachineId] = useState('local')
   const [snapshot, setSnapshot] = useState<DiagnosticsSnapshot | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [feedback, setFeedback] = useState<string | null>(null)
-  const [expanded, setExpanded] = useState(false)
-  const [storedPreference, setStoredPreference] = useState<string | null>(null)
-  /**
-   * `storedPreference` is null both before the read finishes and when there is
-   * no preference, so the default cannot be derived until this is true. A
-   * translated build whose snapshot arrived first would otherwise open, then
-   * shut again when the persisted "false" landed.
-   */
-  const [preferenceLoaded, setPreferenceLoaded] = useState(false)
-  /** Once the user has an opinion this session, stop re-deriving the default. */
-  const userToggled = useRef(false)
-  const headerRef = useRef<HTMLButtonElement>(null)
-  const bodyRef = useRef<HTMLDivElement>(null)
-  const bodyId = 'sb-diagnostics-body'
 
-  const [machineId, setMachineId] = useState('local')
   useEffect(() => {
     let cancelled = false
     setSnapshot(null)
@@ -1451,49 +1674,6 @@ export function DiagnosticsSection() {
       cancelled = true
     }
   }, [machineId])
-
-  useEffect(() => {
-    let cancelled = false
-    window.api.settings
-      .get(DIAGNOSTICS_EXPANDED_SETTING_KEY)
-      .then((value) => {
-        if (cancelled) return
-        setStoredPreference(typeof value === 'string' ? value : null)
-        setPreferenceLoaded(true)
-      })
-      .catch((err) => {
-        log.warn('diagnostics preference read failed', err)
-        // A failed read is an answer too: "no preference". Without this the
-        // section would never derive a default at all.
-        if (!cancelled) setPreferenceLoaded(true)
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [])
-
-  // The default depends on two async loads, so it is derived rather than set
-  // once - the snapshot can arrive after the preference and flip `translated`.
-  useEffect(() => {
-    if (userToggled.current || !preferenceLoaded) return
-    setExpanded(diagnosticsDefaultExpanded(snapshot, storedPreference))
-  }, [snapshot, storedPreference, preferenceLoaded])
-
-  const toggle = () => {
-    userToggled.current = true
-    const next = !expanded
-    // Collapsing marks the body `inert`, and the spec then blurs whatever was
-    // focused inside it straight to the document root. A keyboard user would
-    // lose their place with no indication of where focus went, so bring it
-    // back to the control they just operated.
-    if (!next && bodyRef.current?.contains(document.activeElement)) {
-      headerRef.current?.focus()
-    }
-    setExpanded(next)
-    window.api.settings
-      .set(DIAGNOSTICS_EXPANDED_SETTING_KEY, String(next))
-      .catch((err) => log.warn('diagnostics preference write failed', err))
-  }
 
   const flash = (text: string) => {
     setFeedback(text)
@@ -1521,116 +1701,30 @@ export function DiagnosticsSection() {
     }
   }
 
-  const buttonStyle: React.CSSProperties = {
-    padding: '5px 12px',
-    background: 'var(--bg-tertiary)',
-    border: '1px solid var(--border)',
-    borderRadius: '5px',
-    color: 'var(--text-primary)',
-    fontSize: '12px',
-    cursor: 'pointer',
-  }
-
-  const gist = error ? 'unavailable' : snapshot ? diagnosticsGist(snapshot) : 'Collecting...'
-
   return (
-    <div style={{ marginBottom: '20px' }}>
-      <button
-        ref={headerRef}
-        type="button"
-        className="sb-disclosure-header"
-        onClick={toggle}
-        aria-expanded={expanded}
-        aria-controls={bodyId}
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '8px',
-          width: 'calc(100% + 16px)',
-          margin: '0 -8px',
-          padding: '6px 8px',
-          border: 'none',
-          borderRadius: 'var(--radius)',
-          cursor: 'pointer',
-          textAlign: 'left',
-          font: 'inherit',
-          color: 'var(--text-primary)',
-        }}
-      >
-        <svg
-          className="sb-disclosure-chevron sb-tr-turn"
-          viewBox="0 0 12 12"
-          width="12"
-          height="12"
-          fill="none"
-          aria-hidden="true"
-          style={{
-            flex: 'none',
-            color: 'var(--text-muted)',
-            transform: expanded ? 'rotate(90deg)' : 'rotate(0deg)',
-          }}
-        >
-          <path
-            d="M4.5 2.5 L8 6 L4.5 9.5"
-            stroke="currentColor"
-            strokeWidth="1.5"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        </svg>
-        <span
-          style={{
-            fontSize: '11px',
-            fontWeight: 600,
-            color: 'var(--text-muted)',
-            textTransform: 'uppercase',
-            letterSpacing: '0.5px',
-          }}
-        >
-          Diagnostics
-        </span>
-        <span
-          style={{
-            marginLeft: 'auto',
-            fontSize: '11px',
-            color: error ? 'var(--error)' : snapshot?.translated ? 'var(--warning)' : 'var(--text-muted)',
-            fontVariantNumeric: 'tabular-nums',
-            whiteSpace: 'nowrap',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-          }}
-        >
-          {gist}
-        </span>
-      </button>
-
-      {/* `0fr` to `1fr` animates to the content's own height, so a longer
-          process list cannot outgrow a hardcoded max-height. */}
-      <div
-        ref={bodyRef}
-        id={bodyId}
-        className="sb-disclosure-reveal sb-tr-reveal"
-        inert={!expanded}
-        style={{
-          display: 'grid',
-          gridTemplateRows: expanded ? '1fr' : '0fr',
-        }}
-      >
-        <div style={{ overflow: 'hidden' }}>
-          <div style={{ paddingTop: '10px' }}>
-            <MachineScopeChip value={machineId} onPick={setMachineId} className="mb-2" />
-            <DiagnosticsBody
-              snapshot={snapshot}
-              error={error}
-              feedback={feedback}
-              buttonStyle={buttonStyle}
-              onCopy={copy}
-              onOpenLogs={openLogs}
-            />
-          </div>
-        </div>
+    <>
+      <div className="px-[14px] pt-3">
+        <MachineScopeChip value={machineId} onPick={setMachineId} />
       </div>
-    </div>
+      <SettingRow
+        def={SETTING_ROW.diagnostics}
+        below={<DiagnosticsBody snapshot={snapshot} error={error} feedback={feedback} />}
+      >
+        <Button variant="outline" size="sm" disabled={!snapshot} onClick={() => void copy()}>
+          Copy report
+        </Button>
+      </SettingRow>
+      <div className="flex items-center gap-4 border-t border-[var(--border)] px-[14px] py-3">
+        <div className="min-w-0 flex-1">
+          <div className="text-[13px] font-[500]">Logs</div>
+          <div className="mt-0.5 text-[12px] text-[var(--text-secondary)]">Seven days of logs are kept.</div>
+        </div>
+        <Button variant="outline" size="sm" onClick={() => void openLogs()}>
+          Open logs
+        </Button>
+      </div>
+      <TriageRow />
+    </>
   )
 }
 
@@ -1638,28 +1732,18 @@ export function DiagnosticsBody({
   snapshot,
   error,
   feedback,
-  buttonStyle,
-  onCopy,
-  onOpenLogs,
 }: {
   snapshot: DiagnosticsSnapshot | null
   error: string | null
   feedback: string | null
-  buttonStyle: React.CSSProperties
-  onCopy: () => void
-  onOpenLogs: () => void
 }) {
-  if (error) {
-    return <div style={{ fontSize: '12px', color: 'var(--error)' }}>Diagnostics unavailable: {error}</div>
-  }
-  if (!snapshot) {
-    return <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Collecting...</div>
-  }
+  if (error) return <div className="mt-2 text-[12px] text-[var(--text-error)]">Diagnostics unavailable: {error}</div>
+  if (!snapshot) return <div className="mt-2 text-[12px] text-[var(--text-muted)]">Collecting...</div>
 
   const top = sortProcessesByMemory(snapshot.processes).slice(0, DIAGNOSTICS_TOP_PROCESSES)
   const appMb = diagnosticsAppFootprintMb(snapshot.processes)
   const facts: Array<[string, string]> = [
-    ['Chip', `${snapshot.arch}${snapshot.translated ? ' (running translated - install the native build)' : ''}`],
+    ['Chip', `${snapshot.arch}${snapshot.translated ? ' (running translated: install the native build)' : ''}`],
     ['OS', `${snapshot.platform} ${snapshot.osVersion}`],
     ['Electron', `${snapshot.versions.electron} (Chrome ${snapshot.versions.chrome}, Node ${snapshot.versions.node})`],
     [
@@ -1670,74 +1754,62 @@ export function DiagnosticsBody({
   ]
 
   return (
-    <div style={{ fontSize: '12px', color: 'var(--text-secondary)' }}>
-      <div style={{ display: 'grid', gridTemplateColumns: 'auto 1fr', gap: '4px 12px', lineHeight: 1.6 }}>
+    <div className="mt-2 text-[12px] text-[var(--text-secondary)]">
+      <div className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 leading-[1.6]">
         {facts.map(([label, value]) => (
-          <div key={label} style={{ display: 'contents' }}>
-            <span style={{ color: 'var(--text-muted)' }}>{label}</span>
-            <span style={{ color: snapshot.translated && label === 'Chip' ? 'var(--warning)' : 'var(--text-primary)' }}>
+          <div key={label} className="contents">
+            <span className="text-[var(--text-muted)]">{label}</span>
+            <span
+              className={
+                snapshot.translated && label === 'Chip' ? 'text-[var(--text-warning)]' : 'text-[var(--text-primary)]'
+              }
+            >
               {value}
             </span>
           </div>
         ))}
       </div>
-      <div style={{ marginTop: '10px', color: 'var(--text-muted)', fontSize: '11px' }}>Largest processes</div>
-      <div
-        style={{
-          fontFamily: 'var(--font-mono, ui-monospace, monospace)',
-          fontSize: '11px',
-          marginTop: '4px',
-          display: 'grid',
-          gridTemplateColumns: 'auto auto auto 1fr',
-          gap: '2px 14px',
-          color: 'var(--text-primary)',
-        }}
-      >
+      <div className="mt-2.5 text-[11px] text-[var(--text-muted)]">Largest processes</div>
+      <div className="mt-1 grid grid-cols-[auto_auto_auto_1fr] gap-x-3.5 gap-y-0.5 [font-family:var(--font-mono)] text-[11px] text-[var(--text-primary)]">
         {top.map((p) => (
-          <div key={p.pid} style={{ display: 'contents' }}>
+          <div key={p.pid} className="contents">
             <span>{p.type}</span>
-            <span style={{ textAlign: 'right' }}>{p.cpuPercent.toFixed(1)}%</span>
-            <span style={{ textAlign: 'right' }}>{formatMb(p.memoryMb)}</span>
-            <span
-              style={{ color: 'var(--text-muted)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}
-            >
-              {p.name ?? ''}
-            </span>
+            <span className="text-right tabular-nums">{p.cpuPercent.toFixed(1)}%</span>
+            <span className="text-right tabular-nums">{formatMb(p.memoryMb)}</span>
+            <span className="truncate text-[var(--text-muted)]">{p.name ?? ''}</span>
           </div>
         ))}
       </div>
-      <div style={{ display: 'flex', alignItems: 'center', gap: '8px', marginTop: '12px' }}>
-        <button type="button" onClick={onCopy} style={buttonStyle}>
-          Copy report
-        </button>
-        <button type="button" onClick={onOpenLogs} style={buttonStyle}>
-          Open logs folder
-        </button>
-        {feedback && <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>{feedback}</span>}
-      </div>
+      {feedback && (
+        <div role="status" className="mt-2 text-[11px] text-[var(--text-muted)]">
+          {feedback}
+        </div>
+      )}
     </div>
   )
 }
 
 /**
- * About → Updates row. Renders the current updater status (idle /
- * checking / available / downloaded / etc.) plus a manual "Check for
- * updates" button that bypasses the launch-time auto-check, and -
- * once an update has been downloaded - a "Restart and install"
- * button. In dev (non-packaged) builds the row reports the
- * "unsupported" status since electron-updater has nothing to compare
- * against.
+ * About's first row: "Switchboard <version>", the updater status as its help
+ * line, Check for updates, and Restart to install once one has downloaded. In
+ * dev (non-packaged) builds the updater reports "unsupported".
  */
-function UpdateCheckRow() {
+function VersionRow() {
+  const [version, setVersion] = useState<string | null>(null)
   const [status, setStatus] = useState<UpdateStatus>({ kind: 'idle' })
   const [busy, setBusy] = useState(false)
   const [restarting, setRestarting] = useState(false)
-  const [helpOpen, setHelpOpen] = useState(false)
-  const helpRef = useRef<HTMLDivElement>(null)
   // Main drops repeat fires too; this keeps the UI honest while teardown runs.
   const restartFired = useRef(false)
+  // Unknown until main answers: claim nothing about signing meanwhile.
+  const [signed, setSigned] = useState<boolean | null>(null)
 
   useEffect(() => {
+    window.api.app
+      .getDiagnostics('local')
+      .then((snapshot) => setVersion(snapshot.appVersion))
+      .catch((err: unknown) => log.warn('reading the app version failed', err))
+    void window.api.app.isSignedBuild().then(setSigned)
     let receivedLiveStatus = false
     const unsubscribe = window.api.app.onUpdateStatus((s) => {
       receivedLiveStatus = true
@@ -1755,31 +1827,10 @@ function UpdateCheckRow() {
     return unsubscribe
   }, [])
 
-  // Unknown until main answers: claim nothing about signing meanwhile.
-  const [signed, setSigned] = useState<boolean | null>(null)
-  useEffect(() => {
-    void window.api.app.isSignedBuild().then(setSigned)
-  }, [])
-
-  useEffect(() => {
-    if (!helpOpen) return
-    const closeOnPointerDown = (event: PointerEvent) => {
-      if (!helpRef.current?.contains(event.target as Node)) setHelpOpen(false)
-    }
-    // Escape dismisses only the help, not Settings around it.
-    const offEscape = onEscapeFirst(() => setHelpOpen(false))
-    document.addEventListener('pointerdown', closeOnPointerDown)
-    return () => {
-      document.removeEventListener('pointerdown', closeOnPointerDown)
-      offEscape()
-    }
-  }, [helpOpen])
-
   const check = useCallback(async () => {
     setBusy(true)
     try {
-      const result = await window.api.app.checkForUpdates()
-      setStatus(result)
+      setStatus(await window.api.app.checkForUpdates())
     } finally {
       setBusy(false)
     }
@@ -1793,99 +1844,44 @@ function UpdateCheckRow() {
   }, [])
 
   const view = updateRowView(status, { checking: busy, restarting })
-  const footerCopy = updateFooterCopy(
+  const footer = updateFooterCopy(
     navigator.platform.startsWith('Mac') ? 'darwin' : navigator.platform.startsWith('Win') ? 'win32' : 'linux',
     signed !== false,
   )
-
   const label = restarting ? updateStatusLabel({ kind: 'installing' }) : updateStatusLabel(status)
-
-  // `slow` deliberately stays secondary: the check is still running, so red
-  // would report a failure that has not happened.
-  const labelColor =
+  // `slow` stays secondary: the check is still running, so red would report a failure that has not happened.
+  const tone =
     status.kind === 'error'
-      ? 'var(--error, #f85149)'
+      ? 'text-[var(--text-error)]'
       : status.kind === 'downloaded' || status.kind === 'available'
-        ? 'var(--accent)'
-        : 'var(--text-secondary)'
+        ? 'text-[var(--accent)]'
+        : 'text-[var(--text-secondary)]'
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', gap: '10px' }}>
-      <div style={{ fontSize: '12px', color: labelColor, lineHeight: 1.5 }}>{label}</div>
-      <div style={{ display: 'flex', gap: '8px' }}>
-        <button
-          type="button"
-          onClick={check}
-          disabled={view.checkDisabled}
-          style={{
-            padding: '6px 14px',
-            background: 'var(--bg-tertiary)',
-            border: '1px solid var(--border)',
-            borderRadius: '5px',
-            color: 'var(--text-primary)',
-            fontSize: '12px',
-            cursor: view.checkDisabled ? 'default' : 'pointer',
-            opacity: view.checkDisabled ? 0.6 : 1,
-          }}
-        >
-          Check for updates
-        </button>
-        {view.showRestart && (
-          <button
-            type="button"
-            onClick={restart}
-            disabled={view.restartDisabled}
-            style={{
-              display: 'inline-flex',
-              alignItems: 'center',
-              gap: '6px',
-              padding: '6px 14px',
-              background: 'var(--accent)',
-              border: '1px solid var(--accent)',
-              borderRadius: '5px',
-              color: 'var(--bg)',
-              fontSize: '12px',
-              fontWeight: 600,
-              cursor: view.restartDisabled ? 'default' : 'pointer',
-              opacity: view.restartDisabled ? 0.7 : 1,
-            }}
-          >
-            {view.restartSpinning && <Spinner size={11} />}
-            {view.restartLabel}
-          </button>
-        )}
-      </div>
-      <div ref={helpRef} style={{ display: 'flex', flexDirection: 'column', gap: '8px' }}>
-        <div
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '6px',
-            fontSize: '10.5px',
-            color: 'var(--text-muted)',
-            lineHeight: 1.5,
-          }}
-        >
-          <span>{footerCopy.line}</span>
-          {footerCopy.tooltip && (
-            <button
-              type="button"
-              className="update-help-button"
-              aria-label="About unsigned updates"
-              aria-expanded={helpOpen}
-              aria-describedby={helpOpen ? 'update-help-tooltip' : undefined}
-              onClick={() => setHelpOpen((open) => !open)}
-            >
-              ?
-            </button>
-          )}
-        </div>
-        {footerCopy.tooltip && helpOpen && (
-          <div id="update-help-tooltip" role="tooltip" className="update-help-tooltip">
-            {footerCopy.tooltip}
+    <SettingRow
+      def={{
+        ...SETTING_ROW.updates,
+        label: version ? `Switchboard ${version}` : 'Switchboard',
+        description: undefined,
+      }}
+      below={
+        <>
+          <div className={cn('mt-0.5 text-[12px] leading-[1.45]', tone)}>{label}</div>
+          <div className="mt-0.5 text-[11px] text-[var(--text-muted)]" title={footer.tooltip ?? undefined}>
+            {footer.line}
           </div>
-        )}
-      </div>
-    </div>
+        </>
+      }
+    >
+      <Button variant="outline" size="sm" onClick={() => void check()} disabled={view.checkDisabled}>
+        Check for updates
+      </Button>
+      {view.showRestart && (
+        <Button size="sm" onClick={restart} disabled={view.restartDisabled}>
+          {view.restartSpinning && <Spinner size={11} />}
+          {view.restartLabel}
+        </Button>
+      )}
+    </SettingRow>
   )
 }

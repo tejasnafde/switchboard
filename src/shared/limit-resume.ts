@@ -12,13 +12,14 @@
  */
 import { runSlotFree, type HubRunningChild } from './hub'
 import { unixSecondsToMs } from './provider-usage'
+import { labsFlagOn } from './labs'
 
 /**
- * Staged flag `limit_auto_resume`. Off until auto-resume ships on every
- * surface. `SB_LIMIT_AUTO_RESUME=1` in Switchboard's own env, or the labs
- * setting, turns it on for testing.
+ * Auto-resume (`limit_auto_resume`): on by default since 2026-12-12. The
+ * Settings > Accounts switch "Resume after a limit resets" turns it off
+ * (`AUTO_RESUME_AFTER_LIMIT_SETTING`); a stored 'false' in the old Labs row
+ * still turns it off too.
  */
-export const LIMIT_AUTO_RESUME_ENABLED = false
 export const LIMIT_AUTO_RESUME_LABS_SETTING = 'labs.limit_auto_resume'
 /** The backend serves the `provider:limit-resume-*` channels and `limit-resume.changed`. */
 export const LIMIT_AUTO_RESUME_CAPABILITY = 'limit_auto_resume_v1'
@@ -27,11 +28,7 @@ export const LIMIT_AUTO_RESUME_CAPABILITY = 'limit_auto_resume_v1'
 export type SettingReader = (key: string) => string | null
 
 export function limitAutoResumeEnabled(env: NodeJS.ProcessEnv, getSetting: SettingReader): boolean {
-  return (
-    LIMIT_AUTO_RESUME_ENABLED ||
-    env.SB_LIMIT_AUTO_RESUME === '1' ||
-    getSetting(LIMIT_AUTO_RESUME_LABS_SETTING) === 'true'
-  )
+  return labsFlagOn('limit_auto_resume', env, getSetting)
 }
 
 /** Settings, Accounts: "Resume after a usage limit resets". On by default. */

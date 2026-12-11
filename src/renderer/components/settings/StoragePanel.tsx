@@ -1,5 +1,5 @@
 /**
- * Settings > Storage: how much of this Mac Switchboard uses, and the two
+ * Settings > Storage & data: how much of this computer Switchboard uses, and the two
  * ways to make it smaller.
  *
  * The sizes are measured in the main process, one folder at a time, so this

@@ -197,7 +197,7 @@ const styles = StyleSheet.create({
   title: { color: colors.text, ...type.heading },
   note: { color: colors.textDim, ...type.bodySm },
   body: { color: colors.text, ...type.bodySm },
-  error: { color: colors.red, ...type.bodySm },
+  error: { color: colors.error, ...type.bodySm },
   input: {
     minHeight: 160,
     maxHeight: 320,

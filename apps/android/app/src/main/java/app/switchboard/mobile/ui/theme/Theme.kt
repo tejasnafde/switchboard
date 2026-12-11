@@ -21,10 +21,10 @@ private val SwitchboardColors = darkColorScheme(
     onSurfaceVariant = TextDim,
     outline = Outline,
     outlineVariant = Outline,
-    error = Red,
+    error = StatusError,
     onError = Background,
     errorContainer = SurfaceRaised,
-    onErrorContainer = Red,
+    onErrorContainer = StatusError,
 )
 
 @Composable

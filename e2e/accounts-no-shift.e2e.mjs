@@ -123,7 +123,7 @@ try {
   await startRecording()
   await win.getByTitle('Settings').click()
   await settings.waitFor({ state: 'visible' })
-  await settings.getByRole('button', { name: /^Accounts & models/ }).click()
+  await settings.getByRole('button', { name: /^Accounts/ }).click()
   await settings.locator('[data-account]').first().waitFor({ state: 'visible' })
   const skeletons = await settings.locator('[data-account] [aria-busy="true"]').count()
   console.log(
@@ -152,7 +152,7 @@ try {
   await settings.waitFor({ state: 'hidden' })
   await startRecording()
   await win.getByTitle('Settings').click()
-  await settings.getByRole('button', { name: /^Accounts & models/ }).click()
+  await settings.getByRole('button', { name: /^Accounts/ }).click()
   await settings.locator('[data-account]').first().waitFor({ state: 'visible' })
   const cachedBars = await settings.getByRole('progressbar').count()
   console.log(`${cachedBars === 6 ? 'PASS' : 'FAIL'} reopened page shows ${cachedBars} cached bars at once`)

@@ -352,9 +352,7 @@ export function IdePane(): React.ReactElement {
               <span>Open a session to browse its project</span>
             ) : state.kind === 'error' ? (
               <>
-                <span style={{ color: 'var(--color-error, #e5534b)', maxWidth: 360, textAlign: 'center' }}>
-                  {state.message}
-                </span>
+                <span style={{ color: 'var(--text-error)', maxWidth: 360, textAlign: 'center' }}>{state.message}</span>
                 <button onClick={() => setRetryNonce((n) => n + 1)}>Retry</button>
               </>
             ) : state.kind === 'unavailable' ? (

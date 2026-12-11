@@ -129,7 +129,7 @@ try {
   check('the banner names the skipped shortcut', /keyboard\.app\.search/.test(bannerText), bannerText)
   await settings
     .getByRole('navigation', { name: 'Settings pages' })
-    .getByRole('button', { name: /^Chat & agents/ })
+    .getByRole('button', { name: /^Chat\b/ })
     .click()
   check(
     'the follow-up row changed',

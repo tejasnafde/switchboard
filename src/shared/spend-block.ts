@@ -1,4 +1,5 @@
 import type { OverageScope } from './claude-rate-limit'
+import { resetLabel } from './usage-left'
 
 /**
  * Remembered extra-usage rejections, so the composer can warn before a send
@@ -65,19 +66,20 @@ export function pruneSpendBlocks(blocks: SpendBlock[], nowMs: number): SpendBloc
   return blocks.filter((b) => isSpendBlockActive(b, nowMs))
 }
 
-/** Composer warning. Names the model, which the picker can render as "Default". */
-export function describeSpendBlock(block: SpendBlock): string {
+/** Composer warning. Names the model, which the picker can render as "Default", and when the credit resets. */
+export function describeSpendBlock(block: SpendBlock, nowMs = Date.now()): string {
   const reason = block.reason ? ` (${block.reason})` : ''
   const head =
     `${block.model} billed to extra usage here and was refused${reason}. ` +
     `Pick ${PLAN_COVERED_HINT.join(', ')} or another model your plan covers`
+  const reset = block.resetsAtMs !== null ? ` Extra usage ${resetLabel(block.resetsAtMs, nowMs)}.` : ''
   // Only an org-wide cap makes profile rotation pointless. Saying it for an
   // account-scoped block would contradict the chat error, which correctly
   // offers another instance in that case.
-  if (block.scope === 'account') return `${head}, or switch to another profile.`
-  if (block.scope === 'not-provisioned') return `${head}, or ask an org admin to enable extra usage.`
+  if (block.scope === 'account') return `${head}, or switch to another profile.${reset}`
+  if (block.scope === 'not-provisioned') return `${head}, or ask an org admin to enable extra usage.${reset}`
   return (
     `${head}, or ask an org admin to raise the spend limit. ` +
-    `Switching profile inside the same organisation will not help.`
+    `Switching profile inside the same organisation will not help.${reset}`
   )
 }

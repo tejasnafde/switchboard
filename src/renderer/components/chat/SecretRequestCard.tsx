@@ -169,7 +169,7 @@ function ReadOnlySecretCard({
       data-read-only="true"
       onKeyDown={stopKeys}
       onKeyUp={stopKeys}
-      className="mt-2 overflow-hidden rounded-md border border-[var(--warning)] bg-[rgba(210,153,34,0.06)]"
+      className="mt-2 overflow-hidden rounded-md border border-[var(--warning)] bg-[color-mix(in_srgb,var(--warning)_6%,transparent)]"
     >
       <div className="flex items-center gap-2 border-b border-[var(--border)] px-3 py-2">
         <TerminalIcon />
@@ -268,7 +268,7 @@ function PendingSecretCard({
       data-status="pending"
       onKeyDown={stopKeys}
       onKeyUp={stopKeys}
-      className="mt-2 overflow-hidden rounded-md border border-[var(--warning)] bg-[rgba(210,153,34,0.06)]"
+      className="mt-2 overflow-hidden rounded-md border border-[var(--warning)] bg-[color-mix(in_srgb,var(--warning)_6%,transparent)]"
     >
       <div className="flex items-center gap-2 border-b border-[var(--border)] px-3 py-2">
         <TerminalIcon />

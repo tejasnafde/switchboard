@@ -34,6 +34,10 @@
   --text-success: #3fb950;
   --text-warning: #d29922;
   --text-error: #f85149;
+  /* Usage bars: neutral fill, track and the pace tick. */
+  --bar-fill: #9aa4b0;
+  --bar-track: rgba(255, 255, 255, 0.09);
+  --tick: #e2e8f0;
   --font-mono: 'JetBrains Mono', 'Fira Code', 'SF Mono', Menlo, monospace;
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
   --radius: 6px;
@@ -53,7 +57,7 @@
   --workspace-color-6: #ff7b72; /* rose */
   /* Context chip tints per source kind (PillChipVisual), and its remove cross. */
   --chip-tint-file: var(--accent);
-  --chip-tint-terminal: #d29922;
+  --chip-tint-terminal: var(--warning);
   --chip-tint-chat: #a371f7;
   --chip-tint-you: #8b949e;
   --chip-tint-review: #3fb9a0;
@@ -91,6 +95,10 @@
   --text-success: #15803d;
   --text-warning: #9a6700;
   --text-error: #b91c1c;
+  /* Usage bars: neutral fill, track and the pace tick. */
+  --bar-fill: #6b7380;
+  --bar-track: rgba(0, 0, 0, 0.09);
+  --tick: #1a1d21;
   --terminal-bg: #ffffff;
   --terminal-fg: #1a1d21;
   --terminal-cursor: #2563eb;
@@ -105,7 +113,7 @@
   --workspace-color-6: #be123c;
   /* Darker chip tints, so tinted text keeps its contrast on paper. */
   --chip-tint-file: var(--accent);
-  --chip-tint-terminal: #9a6700;
+  --chip-tint-terminal: var(--text-warning);
   --chip-tint-chat: #8250df;
   --chip-tint-you: #57606a;
   --chip-tint-review: #1a7f6b;
@@ -144,6 +152,10 @@
   --text-success: #3fb950;
   --text-warning: #d29922;
   --text-error: #f85149;
+  /* Usage bars: neutral fill, track and the pace tick. */
+  --bar-fill: #9aa4b0;
+  --bar-track: rgba(255, 255, 255, 0.09);
+  --tick: #e2e8f0;
   --terminal-bg: rgba(0, 0, 0, 0.03);
   --terminal-fg: rgba(255, 255, 255, 0.95);
   --terminal-cursor: #58a6ff;
@@ -157,7 +169,7 @@
   --workspace-color-5: #aedcff;
   --workspace-color-6: #ffaaa3;
   --chip-tint-file: var(--accent);
-  --chip-tint-terminal: #d29922;
+  --chip-tint-terminal: var(--warning);
   --chip-tint-chat: #a371f7;
   --chip-tint-you: #8b949e;
   --chip-tint-review: #3fb9a0;

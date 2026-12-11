@@ -16,7 +16,7 @@ import {
   fingerprintInUrl,
   type ConnectionSecurity,
 } from '@shared/connection-security'
-import { colors, fonts, radius, space, statusColor, type, HIT } from '../theme'
+import { colors, fonts, radius, space, statusColor, type, HIT, withAlpha } from '../theme'
 import type { ConnectionConfig, ConnectionStatus } from '../stores/connections'
 import type { ConnectionHealth } from '@shared/connection-health'
 
@@ -26,10 +26,10 @@ function rowAddress(config: ConnectionConfig): string {
 }
 
 const ON_ACCENT = '#08131f'
-const AMBER_WASH = 'rgba(210,153,34,0.08)'
-const AMBER_EDGE = 'rgba(210,153,34,0.35)'
-const RED_WASH = 'rgba(248,81,73,0.08)'
-const RED_EDGE = 'rgba(248,81,73,0.35)'
+const AMBER_WASH = withAlpha(colors.warning, 0.08)
+const AMBER_EDGE = withAlpha(colors.warning, 0.35)
+const RED_WASH = withAlpha(colors.error, 0.08)
+const RED_EDGE = withAlpha(colors.error, 0.35)
 
 export function MachineRow({
   config,
@@ -58,9 +58,9 @@ export function MachineRow({
   const asleep = health?.level === 'asleep'
   const tint =
     security === 'refused'
-      ? colors.amber
+      ? colors.warning
       : security === 'certificate-changed'
-        ? colors.red
+        ? colors.error
         : asleep
           ? colors.textFaint
           : (statusColor[status] ?? colors.textFaint)

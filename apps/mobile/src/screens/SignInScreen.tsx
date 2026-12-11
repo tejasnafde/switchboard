@@ -28,7 +28,6 @@ export default function SignInScreen() {
   const headerHeight = useHeaderHeight()
   const [email, setEmail] = useState<string | null>(null)
   const [busy, setBusy] = useState(true)
-  const [showWhy, setShowWhy] = useState(false)
   const [error, setError] = useState('')
   const [blob, setBlob] = useState('')
   const [scanning, setScanning] = useState(false)
@@ -102,6 +101,12 @@ export default function SignInScreen() {
     setScanning(true)
   }
 
+  const confirmSignOut = () =>
+    Alert.alert('Sign out of Google?', 'Work machines stop connecting until you sign in again.', [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Sign out', style: 'destructive', onPress: () => void handleSignOut() },
+    ])
+
   const handleSignOut = async () => {
     setBusy(true)
     setError('')
@@ -121,20 +126,7 @@ export default function SignInScreen() {
     <KeyboardAvoidingView style={styles.screen} {...keyboardAvoidance(Platform.OS, headerHeight)}>
       <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         <Text style={styles.title}>Google account</Text>
-        <Text style={styles.body}>Needed to reach work VMs with your laptop closed.</Text>
-        {/* The full rationale is worth having, but not worth reading twice - RN has
-            no tooltip, so it collapses behind a disclosure instead. */}
-        <Pressable onPress={() => setShowWhy((v) => !v)} hitSlop={8}>
-          <Text style={styles.whyToggle}>{showWhy ? 'Hide details' : 'Why this is needed'}</Text>
-        </Pressable>
-        {showWhy ? (
-          <Text style={styles.bodyDim}>
-            Work VMs are reached through Google Cloud IAP, a relay needing no VPN and no inbound port. IAP only forwards
-            for a signed-in Google identity, so the app asks Google directly for an access token with cloud-platform
-            scope. The token lives in the device keychain, never in app storage, and refreshes silently. Signing out
-            revokes it at Google.
-          </Text>
-        ) : null}
+        <Text style={styles.body}>Sign in with Google to reach work machines.</Text>
 
         {email ? (
           <View style={styles.accountCard}>
@@ -153,7 +145,7 @@ export default function SignInScreen() {
           </View>
         ) : email ? (
           <Pressable
-            onPress={handleSignOut}
+            onPress={confirmSignOut}
             style={({ pressed }) => [styles.secondaryButton, pressed && styles.pressed]}
           >
             <Text style={styles.secondaryButtonText}>Sign out</Text>
@@ -161,10 +153,9 @@ export default function SignInScreen() {
         ) : (
           <View>
             <Text style={styles.stepTitle}>Connect your Google account</Text>
-            <Text style={styles.stepBody}>Needed only to reach work VMs over IAP.</Text>
             <Text style={styles.stepBody}>
-              On the desktop app, open Settings, then Devices & machines, then select Connect Google account. Sign in
-              when the browser opens. Scan the QR it shows you.
+              On your computer, open Settings, then Devices, then Google credentials. Sign in when the browser opens,
+              then scan the QR it shows you.
             </Text>
 
             {scanning ? (
@@ -308,7 +299,7 @@ const styles = StyleSheet.create({
   },
   error: {
     ...type.bodySm,
-    color: colors.red,
+    color: colors.error,
   },
   busyRow: {
     alignItems: 'center',

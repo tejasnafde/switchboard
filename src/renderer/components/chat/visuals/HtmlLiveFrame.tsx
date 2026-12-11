@@ -68,8 +68,8 @@ const headerButton =
   'rounded-[5px] border border-[var(--border)] bg-[var(--bg-tertiary)] px-[7px] py-[1px] text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
 const actionButton =
   'rounded-[5px] border border-[var(--border)] bg-[var(--bg-tertiary)] px-[9px] py-[3px] text-[11.5px] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
-/** The light theme's --warning is too faint for text (2.9:1 on white). */
-const warningText = 'text-[var(--warning)] [.theme-light_&]:text-[#a16207]'
+/** --text-warning: the light theme's --warning is too faint for text (2.9:1 on white). */
+const warningText = 'text-[var(--text-warning)]'
 const WRITING_TAIL_LINES = 8
 /** A hidden capture of a page that never goes quiet is taken this long after it opens. */
 const HIDDEN_STILL_MAX_MS = 8000

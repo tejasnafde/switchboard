@@ -20,8 +20,8 @@ import { SETTING_DEFAULT_RUNTIME_MODE } from '@shared/session-defaults'
 import { SETTING_SESSION_ENV_MODE, SETTING_SHOW_FILE_DIFFS, type ScopableSettingKey } from '@shared/project-settings'
 import { RUNTIME_MODE_OPTIONS } from '../chat/runtime-mode-options'
 import { formatPeerLinkDuration, parsePeerLinkDuration, PEER_LINK_DURATION_CHOICES } from '@shared/peer-links'
-import { AUTO_RESUME_AFTER_LIMIT_SETTING, LIMIT_AUTO_RESUME_ENABLED } from '@shared/limit-resume'
-import { HUB_RECONNECT_ON_LAUNCH_SETTING, HUB_REMOTE_CHILDREN_ENABLED } from '@shared/hub'
+import { AUTO_RESUME_AFTER_LIMIT_SETTING } from '@shared/limit-resume'
+import { HUB_RECONNECT_ON_LAUNCH_SETTING } from '@shared/hub'
 import { labsFlag, type LabsFlagId } from '@shared/labs'
 import { MACHINE_ALWAYS_ON_OVERRIDE_SETTING } from '@shared/project-anchor'
 import { KEEP_FILE_DIFFS_DEFAULT } from '@shared/file-diff-storage'
@@ -39,13 +39,12 @@ import {
 
 export type SettingsPageId =
   | 'general'
-  | 'appearance'
   | 'chat'
+  | 'keyboard'
   | 'accounts'
   | 'projects'
-  | 'keyboard'
+  | 'integrations'
   | 'devices'
-  | 'data'
   | 'storage'
   | 'labs'
   | 'about'
@@ -57,43 +56,52 @@ export interface SettingsPage {
 }
 
 export const SETTINGS_PAGES: readonly SettingsPage[] = [
-  { id: 'general', title: 'General', description: 'How Switchboard behaves on this Mac.' },
-  { id: 'appearance', title: 'Appearance', description: 'How the window looks.' },
-  { id: 'chat', title: 'Chat & agents', description: 'Defaults for new and running chats.' },
-  {
-    id: 'accounts',
-    title: 'Accounts & models',
-    description:
-      'The accounts each agent signs in with, how much of each one is used, and the source control accounts for Reviews.',
-  },
-  { id: 'projects', title: 'Projects', description: 'Settings that belong to one project.' },
+  { id: 'general', title: 'General', description: 'The window, notifications and privacy.' },
+  { id: 'chat', title: 'Chat', description: 'Defaults for new and running chats.' },
   { id: 'keyboard', title: 'Keyboard', description: 'Every shortcut, with the keys for this computer.' },
-  { id: 'devices', title: 'Devices & machines', description: 'Phones paired with this Mac.' },
-  { id: 'data', title: 'Archive & data', description: 'Archived chats and worktrees.' },
+  { id: 'accounts', title: 'Accounts', description: 'The accounts each agent signs in with on this computer.' },
+  { id: 'projects', title: 'Projects', description: 'Settings that belong to one project.' },
+  { id: 'integrations', title: 'Integrations', description: 'Source control and the Instinct assistant.' },
+  { id: 'devices', title: 'Devices', description: 'Phones and other machines.' },
   {
     id: 'storage',
-    title: 'Storage',
-    description: 'What Switchboard keeps on this Mac, and what you can free.',
+    title: 'Storage & data',
+    description: 'What Switchboard keeps on this computer, and what you can free.',
   },
   {
     id: 'labs',
     title: 'Labs',
-    description:
-      'Unfinished features that can break, change or go away in an update. A switch here applies to this Mac and its paired phones, not to other machines.',
+    description: 'Unfinished features. They can break, and they apply to this computer and its paired phones.',
   },
-  {
-    id: 'about',
-    title: 'About',
-    description: 'A unified developer workspace that multiplexes terminals and agent chats.',
-  },
+  { id: 'about', title: 'About', description: 'Version, updates and diagnostics.' },
 ]
+
+/** The sidebar: three pages on top, then three quiet groups. */
+export const SETTINGS_GROUPS: ReadonlyArray<{ name: string; pages: readonly SettingsPageId[] }> = [
+  { name: '', pages: ['general', 'chat', 'keyboard'] },
+  { name: 'Agents & code', pages: ['accounts', 'projects', 'integrations'] },
+  { name: 'Devices & data', pages: ['devices', 'storage'] },
+  { name: 'System', pages: ['labs', 'about'] },
+]
+
+/** Pages that were merged away: Appearance into General, Archive & data into Storage & data. */
+const RETIRED_PAGES: Readonly<Record<string, SettingsPageId>> = { appearance: 'general', data: 'storage' }
+
+/** A page id from an older build, a deep link or the tour, as a page that exists now. */
+export function resolveSettingsPage(id: string): SettingsPageId {
+  if (SETTINGS_PAGES.some((p) => p.id === id)) return id as SettingsPageId
+  return RETIRED_PAGES[id] ?? 'general'
+}
 
 export interface SettingRowDef {
   id: string
   page: SettingsPageId
   section: string
   label: string
+  /** At most one short sentence; `settings-copy.test.ts` caps it at 180 characters. */
   description?: string
+  /** The details behind the row's info button, one short paragraph each. */
+  info?: readonly string[]
   /** The value a row holds before the user changes it. Only rows that hold a value have one. */
   defaultValue?: string
   /** How the default reads in the UI, when the raw value does not ('dark' is Dark). */
@@ -106,133 +114,91 @@ export interface SettingRowDef {
   scopeKey?: ScopableSettingKey
   /** A select or segmented row's choices, shown in the control and in search results. */
   options?: ReadonlyArray<{ value: string; label: string }>
-  /** A Labs page row. */
-  labs?: LabsRowCopy
-}
-
-export interface LabsRowCopy {
-  /** The flag the switch sets; a row without one is read-only and shows `note` instead. */
+  /** The switch writes this flag's `labs.<flag>` row. */
   flag?: LabsFlagId
-  note?: string
-  warning?: string
-  /** Where the feature runs, the first part of the meta line. */
-  where: string
-  /** The second part, for a row whose flag does not say when a change applies. */
-  when?: string
-  /** The bullets behind the disclosure. */
-  more: readonly string[]
-  /** What the closed disclosure is called, when "More" is too vague. */
-  moreLabel?: string
+  /** Shown, and found by search, only while this flag is on. */
+  requiresFlag?: LabsFlagId
 }
 
-const APPLIES_TEXT = {
-  new_chats: 'applies to new chats',
-  at_once: 'applies at once',
-  dialog_open: 'applies when the dialog opens',
-} as const
-
-/** The meta line's "when" part. */
-export function labsWhen(copy: LabsRowCopy): string {
-  return copy.flag ? APPLIES_TEXT[labsFlag(copy.flag).applies] : (copy.when ?? '')
-}
-
-/** A switch row: the flag's setting key, off by default like the flag. */
-function labsRow(
+/** A switch row for a flag: its setting key, its compiled default. */
+function flagRow(
   flag: LabsFlagId,
+  page: SettingsPageId,
   section: string,
   label: string,
   description: string,
-  copy: Omit<LabsRowCopy, 'flag'>,
-) {
+  info: readonly string[],
+): SettingRowDef {
   const def = labsFlag(flag)
-  return {
-    id: def.setting,
-    page: 'labs',
-    section,
-    label,
-    description,
-    defaultValue: String(def.defaultOn),
-    labs: { flag, ...copy },
-  } satisfies SettingRowDef
+  return { id: def.setting, page, section, label, description, info, defaultValue: String(def.defaultOn), flag }
 }
 
 export { PRIVACY_POLICY_URL } from '@shared/privacy-policy'
 
+/** The key that does the other follow-up: Option on macOS, Alt elsewhere. */
+const ALT_KEY = currentPlatform() === 'mac' ? 'Option' : 'Alt'
+
 const ROWS = {
-  notifyTurnEnd: {
-    id: 'notifications.turnEnd',
+  theme: {
+    id: 'appearance.theme',
     page: 'general',
-    section: 'Notifications',
-    label: 'Notify when an agent finishes a turn',
-    description: "Only fires when the app isn't focused or you're on a different chat.",
-    defaultValue: 'true',
-  },
-  notifyTest: {
-    id: 'notifications.test',
-    page: 'general',
-    section: 'Notifications',
-    label: 'Send test notification',
-    description: 'Checks that macOS lets Switchboard notifications through.',
-  },
-  updates: {
-    id: 'updates.check',
-    page: 'general',
-    section: 'Updates',
-    label: 'Update status',
-    description: 'Check for a newer Switchboard, and restart to install one that has downloaded.',
+    section: 'Window',
+    label: 'Theme',
+    description: 'System follows your computer.',
+    info: ['Translucent blurs the desktop behind the window. macOS only.'],
+    defaultValue: 'dark',
+    defaultLabel: 'Dark',
+    options: [
+      { value: 'dark', label: 'Dark' },
+      { value: 'light', label: 'Light' },
+      { value: 'translucent', label: 'Translucent' },
+      { value: 'system', label: 'System' },
+    ],
   },
   recentLimit: {
     id: 'sidebar.recentLimit',
     page: 'general',
-    section: 'Sidebar',
-    label: 'Recent conversations',
-    description: 'Rows shown before the Recents section offers Show more.',
+    section: 'Window',
+    label: 'Recent chats shown',
+    description: 'Rows in the sidebar before Show more.',
     defaultValue: String(DEFAULT_RECENT_SESSION_LIMIT),
-    defaultLabel: `${DEFAULT_RECENT_SESSION_LIMIT} conversations`,
-  },
-  snoozePresets: {
-    id: 'sidebar.snoozePresets',
-    page: 'general',
-    section: 'Snooze presets',
-    label: 'Snooze presets',
-    description: 'The times in the Snooze menu, from 1 to 8. Your phones use them too.',
+    defaultLabel: String(DEFAULT_RECENT_SESSION_LIMIT),
   },
   ideIdleTtl: {
     id: 'ide.idleTtl',
     page: 'general',
-    section: 'Embedded IDE',
-    label: 'Shut down when hidden after',
-    description:
-      'Idle minutes before the code-server workbench is killed to free CPU/RAM. Reopening (⌘⇧E) relaunches it in ~2s.',
+    section: 'Window',
+    label: 'Close hidden editor after',
+    description: 'Frees memory. Reopening takes about 2 seconds.',
     defaultValue: '5',
     defaultLabel: '5 minutes',
+  },
+  notifyTurnEnd: {
+    id: 'notifications.turnEnd',
+    page: 'general',
+    section: 'Notifications and privacy',
+    label: 'Notify when a turn finishes',
+    description: 'Only when the app is in the background or you are in another chat.',
+    defaultValue: 'true',
   },
   analytics: {
     id: 'privacy.analytics',
     page: 'general',
-    section: 'Privacy',
+    section: 'Notifications and privacy',
     label: 'Share anonymous usage counts',
-    description:
-      'Sends launch, session, tour and crash counts with the app version, platform, chip and a random install id, never a path, name or message; one click here turns it off.',
+    description: 'Launch and crash counts only. No paths, names or chat content.',
+    info: [
+      'Counts of launches, sessions, tour views and crashes, with the app version, platform and a random install id.',
+    ],
     defaultValue: 'true',
-  },
-  theme: {
-    id: 'appearance.theme',
-    page: 'appearance',
-    section: 'Theme',
-    label: 'Theme',
-    description:
-      'Translucent blurs the desktop behind the window (macOS). System follows the macOS light or dark appearance.',
-    defaultValue: 'dark',
-    defaultLabel: 'Dark',
   },
   followUp: {
     id: 'chat.followUp',
     page: 'chat',
-    section: 'While the agent works',
-    label: 'Follow-up while the agent works',
-    description:
-      'What Enter does with a message sent mid-turn. Steer hands it to the agent at its next step; Queue holds it until the turn ends. ⌥Enter does the other one. OpenCode always queues.',
+    section: 'New chats',
+    label: 'Follow-up while working',
+    description: `Enter steers the running turn or queues the message. ${ALT_KEY}+Enter does the other.`,
+    info: ['OpenCode always queues.'],
     defaultValue: 'steer',
     defaultLabel: 'Steer',
     scopeKey: FOLLOW_UP_DEFAULT_KEY,
@@ -241,74 +207,27 @@ const ROWS = {
       { value: 'queue', label: 'Queue' },
     ],
   },
-  streaming: {
-    id: 'chat.streaming',
-    page: 'chat',
-    section: 'While the agent works',
-    label: 'Stream assistant messages',
-    description:
-      'Show token-by-token output while a response is in progress. Off renders the final reply in one shot when the turn completes.',
-    defaultValue: 'true',
-  },
-  linkDuration: {
-    id: 'chat.linkDuration',
-    page: 'chat',
-    section: 'While the agent works',
-    label: 'Link duration',
-    description:
-      'How long a /link lasts when you do not give a time, renewed whenever you type in either chat. /link <session> 4h picks one for a single link.',
-    defaultValue: '30m',
-    defaultLabel: '30 minutes',
-    options: PEER_LINK_DURATION_CHOICES.map((value) => ({
-      value,
-      label: formatPeerLinkDuration(parsePeerLinkDuration(value)!),
-    })),
-  },
-  generateTitles: {
-    id: 'chat.generateTitles',
-    page: 'chat',
-    section: 'Defaults for new chats',
-    label: 'Generate chat titles',
-    description:
-      'After the first turn of a new chat, a small model writes a short title from that turn. Off keeps the first words of your message, which is what the chat is called until then. Renaming a chat always wins, and an existing chat is never renamed.',
-    defaultValue: 'true',
-  },
-  titleModel: {
-    id: 'chat.titleModel',
-    page: 'chat',
-    section: 'Defaults for new chats',
-    label: 'Model that writes titles',
-    description:
-      'Automatic uses Claude Haiku on the account with the most room left in its 5-hour window, and a cheap Codex model when no Claude account has room. A chat keeps the first words of your message when none of them answers.',
-    defaultValue: TITLE_MODEL_AUTO,
-    defaultLabel: 'Automatic',
-    options: [
-      { value: TITLE_MODEL_AUTO, label: 'Automatic' },
-      { value: DEFAULT_TITLE_CLAUDE_MODEL, label: 'Claude Haiku 5.5' },
-      { value: DEFAULT_TITLE_CODEX_MODEL, label: 'GPT-6-Luna' },
-    ] satisfies Array<{ value: (typeof TITLE_MODEL_CHOICES)[number]; label: string }>,
-  },
   envMode: {
     id: 'chat.envMode',
     page: 'chat',
-    section: 'Defaults for new chats',
-    label: 'Recommended workspace',
-    description:
-      "Which option is highlighted first. You still choose for every new thread. Local runs the agent in the project root; New worktree creates a fresh git worktree off HEAD so parallel threads don't trample each other.",
+    section: 'New chats',
+    label: 'Default workspace',
+    description: 'Where a new chat works. A worktree gives each chat its own folder.',
     defaultValue: 'local',
-    defaultLabel: 'Local (project root)',
+    defaultLabel: 'Local',
     scopeKey: SETTING_SESSION_ENV_MODE,
     options: [
-      { value: 'local', label: 'Local (project root)' },
-      { value: 'worktree', label: 'New worktree' },
+      { value: 'local', label: 'Local' },
+      { value: 'worktree', label: 'Worktree' },
     ],
   },
   runtimeMode: {
     id: 'chat.runtimeMode',
     page: 'chat',
-    section: 'Defaults for new chats',
-    label: 'Runtime mode',
-    description: 'The mode a new chat starts in. Picking a mode in a chat also makes it the default for the next one.',
+    section: 'New chats',
+    label: 'Default runtime mode',
+    description: 'The mode a new chat starts in.',
+    info: ['Changing the mode inside a chat does not change this default.'],
     defaultValue: 'sandbox',
     defaultLabel: 'Supervised',
     scopeKey: SETTING_DEFAULT_RUNTIME_MODE,
@@ -317,406 +236,319 @@ const ROWS = {
   fileDiffs: {
     id: 'chat.fileDiffs',
     page: 'chat',
-    section: 'In the chat',
-    label: 'Show file diff cards in chat',
-    description:
-      'Show per-file diffs inline after each turn. Off shows a "Changed N files" button that expands them for that turn only.',
+    section: 'New chats',
+    label: 'Show file diff cards',
+    description: 'Show each changed file inline after a turn.',
+    info: ['Needs Keep file diffs, in Storage & data.'],
     defaultValue: 'false',
     scopeKey: SETTING_SHOW_FILE_DIFFS,
   },
-  accountsSummary: {
-    id: 'accounts.summary',
-    page: 'accounts',
-    section: 'Summary',
-    label: 'Usage summary',
-    description:
-      'The account with the most room left, the next reset, and how many accounts are signed out or failing.',
+  streaming: {
+    id: 'chat.streaming',
+    page: 'chat',
+    section: 'All projects',
+    label: 'Stream replies',
+    defaultValue: 'true',
+  },
+  generateTitles: {
+    id: 'chat.generateTitles',
+    page: 'chat',
+    section: 'All projects',
+    label: 'Generate chat titles',
+    description: 'Names a chat after its first reply. A title you set is kept.',
+    defaultValue: 'true',
+  },
+  titleModel: {
+    id: 'chat.titleModel',
+    page: 'chat',
+    section: 'All projects',
+    label: 'Title model',
+    description: 'Automatic picks a low-cost model on an account with room.',
+    defaultValue: TITLE_MODEL_AUTO,
+    defaultLabel: 'Automatic',
+    options: [
+      { value: TITLE_MODEL_AUTO, label: 'Automatic' },
+      { value: DEFAULT_TITLE_CLAUDE_MODEL, label: 'Claude Haiku 5.5' },
+      { value: DEFAULT_TITLE_CODEX_MODEL, label: 'GPT-6-Luna' },
+    ] satisfies Array<{ value: (typeof TITLE_MODEL_CHOICES)[number]; label: string }>,
+  },
+  hubChildren: flagRow(
+    'hub_children',
+    'chat',
+    'What agents can do',
+    'Child chats',
+    'Let a chat start child chats, usually in their own worktrees.',
+    [
+      'Children use your agent accounts and run with the permissions of the parent chat.',
+      'Not available in plan mode.',
+    ],
+  ),
+  secretRequest: flagRow(
+    'agent_secret_request',
+    'chat',
+    'What agents can do',
+    'Secret requests',
+    'Let an agent ask for a secret with a card. It gets a file path, never the value.',
+    ['The agent can read that file, so save a secret only in a chat you trust. Each file expires.'],
+  ),
+  visualPreview: flagRow(
+    'agent_visual_preview',
+    'chat',
+    'What agents can do',
+    'Visual preview',
+    'Let an agent render a chart, diagram or page and check it before posting.',
+    ['Desktop only. Five renders per turn, 20 seconds each.'],
+  ),
+  linkDuration: {
+    id: 'chat.linkDuration',
+    page: 'chat',
+    section: 'Advanced',
+    label: 'Link duration',
+    description: 'How long a /link lasts when you give no time.',
+    defaultValue: '30m',
+    defaultLabel: '30 minutes',
+    options: PEER_LINK_DURATION_CHOICES.map((value) => ({
+      value,
+      label: formatPeerLinkDuration(parsePeerLinkDuration(value)!),
+    })),
+  },
+  snoozePresets: {
+    id: 'sidebar.snoozePresets',
+    page: 'chat',
+    section: 'Advanced',
+    label: 'Snooze presets',
+    description: "Presets use each device's local time and sync to paired phones.",
+    info: [
+      'The Snooze menu always sorts by soonest wake time.',
+      'If a clock change skips a time, it moves forward by the skipped amount. If a time occurs twice, the first is used.',
+    ],
   },
   providers: {
     id: 'accounts.instances',
     page: 'accounts',
     section: 'Accounts',
-    label: 'Provider accounts',
-    description:
-      "Named credential sets for Claude Code, Codex and OpenCode with their usage limits and reset times. Each account's menu sets the default account and default model, renames it, tests or repeats the sign-in, refreshes usage, copies its folder path, or deletes it.",
+    label: 'Agent accounts',
+    description: 'Agent accounts, sign-in status and default models for this computer.',
   },
   addAccount: {
     id: 'accounts.add',
     page: 'accounts',
     section: 'Accounts',
     label: 'Add agent',
-    description:
-      'A new named account for a built-in agent (Claude Code, Codex, OpenCode, Gemini CLI, Mistral Vibe, Cline, GitHub Copilot) or for any local command that speaks the Agent Client Protocol: pick the agent, sign it in and test it, then name it.',
+    description: 'Connect a built-in agent or a custom local agent command.',
   },
   autoResumeAfterLimit: {
     id: AUTO_RESUME_AFTER_LIMIT_SETTING,
     page: 'accounts',
     section: 'Usage limits',
-    label: 'Resume after a usage limit resets',
-    description:
-      'A chat stopped by a usage limit continues by itself when the limit resets. Stop, or Cancel auto-resume in the chat, turns it off for that chat.',
+    label: 'Resume after a limit resets',
+    description: 'A chat stopped by a usage limit continues by itself when the limit resets.',
+    info: ['Stop, or Cancel auto-resume in the chat, turns it off for that chat. Claude and Codex only.'],
     defaultValue: 'true',
-  },
-  sourceControl: {
-    id: 'accounts.sourceControl',
-    page: 'accounts',
-    section: 'Source control',
-    label: 'Source control',
-    description:
-      'The Bitbucket Cloud email and API token, and the GitHub gh login, that Reviews reads pull requests with. The token is stored encrypted on this computer.',
   },
   projectList: {
     id: 'projects.list',
     page: 'projects',
     section: 'Projects',
     label: 'Project overrides',
-    description:
-      "Each project with its launch configs and the Chat & agents settings it overrides. Open shows that project's scope.",
+    description: 'Chat settings one project changes.',
   },
   launchConfigs: {
     id: 'projects.launchConfigs',
     page: 'projects',
-    section: 'Launch configs',
-    label: 'Project launch configs',
-    description: 'The terminals a chat in each project opens with, and the worktree setup command.',
+    section: 'Launch',
+    label: 'Terminals opened with a chat',
+    description: 'The terminals a chat opens with, and the worktree setup command.',
   },
   worktreeProtection: {
     id: 'projects.worktreeProtection',
     page: 'projects',
-    section: 'Worktree protection',
-    label: 'Protected projects',
-    description: "A protected project's worktrees are never offered for cleanup or counted as stale.",
+    section: 'Worktrees',
+    label: 'Protect worktrees',
+    description: "Never offer this project's worktrees for cleanup.",
+  },
+  sourceControl: {
+    id: 'accounts.sourceControl',
+    page: 'integrations',
+    section: 'Source control',
+    label: 'GitHub and Bitbucket',
+    description: 'The accounts Reviews reads and writes pull requests with.',
+  },
+  instinctBridge: flagRow(
+    'instinct_bridge',
+    'integrations',
+    'Instinct bridge',
+    'Instinct bridge',
+    'Let your Instinct assistant start, message and stop chats in projects you allow.',
+    [
+      'Instinct then acts as you: its chats can edit files and run commands in those projects.',
+      'Nothing is allowed until you choose projects.',
+    ],
+  ),
+  bridgeChatsAtOnce: {
+    id: BRIDGE_CHATS_AT_ONCE_SETTING,
+    page: 'integrations',
+    section: 'Instinct bridge',
+    label: 'Bridge chats at once',
+    info: ['Chats in one project share its folder, so two of them can change the same files.'],
+    defaultValue: BRIDGE_CHATS_AT_ONCE_DEFAULT,
+    defaultLabel: '3 chats',
+    options: BRIDGE_CHATS_AT_ONCE_CHOICES,
+    requiresFlag: 'instinct_bridge',
   },
   mobile: {
     id: 'devices.mobile',
     page: 'devices',
-    section: 'Mobile pairing',
-    label: 'Mobile pairing',
-    description: 'Pair a phone by QR code, revoke paired devices, and connect the Google account phones use for IAP.',
+    section: 'Phones',
+    label: 'Allow phones to connect',
+    description: 'Paired phones on your local network can reach this computer.',
+    info: ['Nothing listens while this is off. Paired phones keep their pairing and reconnect when it is on again.'],
   },
   hubReconnectOnLaunch: {
     id: HUB_RECONNECT_ON_LAUNCH_SETTING,
     page: 'devices',
     section: 'Machines',
-    label: 'Reconnect machines with running children on launch',
-    description:
-      'At launch, connect each machine that runs child chats of your chats here, so their updates arrive. A machine that needs a sign-in stays offline.',
+    label: 'Reconnect machines on launch',
+    description: 'Connect machines that run child chats of your chats, so their updates arrive.',
+    info: ['A machine that needs a sign-in stays offline.'],
     defaultValue: 'true',
+    requiresFlag: 'hub_remote_children',
   },
-  archived: {
-    id: 'data.archived',
-    page: 'data',
-    section: 'Archived conversations',
-    label: 'Archived conversations',
-    description: 'Search and unarchive the chats you archived from the sidebar.',
-  },
-  worktrees: {
-    id: 'data.worktrees',
-    page: 'data',
-    section: 'Worktrees',
-    label: 'Worktrees',
-    description: 'Size, git state and linked chat of every worktree, with a cleanup that never loses work unasked.',
+  machineAlwaysOn: {
+    id: MACHINE_ALWAYS_ON_OVERRIDE_SETTING,
+    page: 'devices',
+    section: 'Machines',
+    label: 'Sleep status of this computer',
+    description: 'How other devices show this computer when they cannot reach it.',
+    info: ['Auto checks for a battery: a laptop shows as Asleep, a server as Offline.'],
+    defaultValue: 'auto',
+    defaultLabel: 'Auto',
+    options: [
+      { value: 'auto', label: 'Auto' },
+      { value: 'always-on', label: 'Always on' },
+      { value: 'may-sleep', label: 'May sleep' },
+    ],
+    requiresFlag: 'multi_device_projects',
   },
   storageUsage: {
     id: 'storage.usage',
     page: 'storage',
-    section: 'On this Mac',
-    label: 'Space used',
-    description:
-      'How much each part of Switchboard keeps on disk, with a way to free the parts that rebuild themselves.',
+    section: 'Disk space',
+    label: 'Disk space',
+    description: 'How much each part of Switchboard keeps on disk, and what you can free.',
   },
   keepFileDiffs: {
     id: 'storage.keepFileDiffs',
     page: 'storage',
     section: 'What chats keep',
     label: 'Keep file diffs',
-    description:
-      'Keep both versions of every file an agent changes, so you can read the diff and revert single hunks later. Off keeps the path and the line counts only, and new cards offer no diff and no revert.',
+    description: 'Keeps both versions of each changed file, for diffs and undo.',
+    info: ['Show file diff cards, in Chat, needs this.'],
     defaultValue: KEEP_FILE_DIFFS_DEFAULT ? 'true' : 'false',
   },
-  labsSecretRequest: labsRow(
-    'agent_secret_request',
-    'Agents',
-    'Secret request card',
-    'The agent can ask for a secret with a card. Saving it makes a temporary private file, and the agent gets the file path, not the value.',
-    {
-      warning: 'The agent can read that file and may expose the value in commands or output.',
-      where: 'Desktop and phones',
-      more: [
-        'Save a secret only for a chat you trust. Each file expires after the lifetime the card asks for.',
-        "Phones can view and decline a card but not save. A chat on an SSH machine keeps the file in that machine's data folder.",
-        'Not in plan mode or in an open child chat. Up to 3 open requests and 5 requests per 10 minutes.',
-        'Delete saved secrets before you turn this off. Off blocks save, list, extend and delete, and does not remove existing files. Stop does not delete them.',
-        'A running chat keeps the request tool until it restarts. A restart inside a chat picks up the change.',
-      ],
-    },
-  ),
-  labsVisualPreview: labsRow(
-    'agent_visual_preview',
-    'Agents',
-    'Visual preview',
-    'The agent can draw a chart, a diagram or a live page in a hidden window and check the image before it posts it.',
-    {
-      warning: 'A page from the agent runs in the hidden window with the same limits as a posted page.',
-      where: 'Desktop only',
-      more: [
-        'Five renders per turn, 20 seconds each.',
-        'Not on other machines: they have no window to draw in.',
-        'A running chat keeps its tools until it restarts.',
-      ],
-    },
-  ),
-  labsLimitResume: labsRow(
-    'limit_auto_resume',
-    'Agents',
-    'Resume after a usage limit',
-    'A chat stopped by a Claude or Codex usage limit starts again by itself after the reset time, when auto-resume is also on in Accounts.',
-    {
-      where: 'Desktop and phones',
-      more: [
-        'Stop, Cancel or archive cancels the pending resume. A later limit can arm it again.',
-        'Waits at least one minute after the reset and gives up after three quick failures. A closed chat waits until it is opened again.',
-        'OpenCode and other agents are not recognized.',
-      ],
-    },
-  ),
-  labsOpencode2: labsRow(
-    'opencode_v2_acp',
-    'Agents',
-    'OpenCode 2',
-    'Lets OpenCode version 2 run in Switchboard instead of being refused at start.',
-    {
-      warning: 'OpenCode 2 upgrades its own data and sign-ins, and turning this off does not undo that.',
-      where: 'Desktop and phones',
-      more: [
-        'Going back to OpenCode 1.x may not work cleanly.',
-        'Not on other machines: they refuse OpenCode 2 whatever this switch says.',
-        'Question handling and signed-in approval flows are not fully verified.',
-      ],
-    },
-  ),
-  labsHubChildren: labsRow(
-    'hub_children',
-    'Child chats',
-    'Child chats',
-    'A chat can start child chats, usually in their own worktrees, and gets their updates in batches while it is idle.',
-    {
-      warning: "Children use your agent accounts and can run commands with the parent's permissions.",
-      where: 'Desktop and phones',
-      more: [
-        'Not in plan mode. An open child cannot start children of its own.',
-        'In auto-accept edits mode or above, a local child starts without a separate approval card. Check the child count and running limits before a batch.',
-        'Phones list, open and stop children. Settle children and deliver held updates on the desktop.',
-        "Stop or settle children before you turn this off. Off hides running children at once, and the parent's Stop no longer stops them.",
-      ],
-    },
-  ),
-  labsHubRemoteChildren: labsRow(
+  archived: {
+    id: 'data.archived',
+    page: 'storage',
+    section: 'Archived chats',
+    label: 'Archived chats',
+    description: 'Search, unarchive or delete the chats you archived.',
+  },
+  worktrees: {
+    id: 'data.worktrees',
+    page: 'storage',
+    section: 'Worktree cleanup',
+    label: 'Worktree cleanup',
+    description: 'Remove worktrees you no longer need, without losing work.',
+  },
+  labsHubRemoteChildren: flagRow(
     'hub_remote_children',
-    'Child chats',
+    'labs',
+    'Labs',
     'Children on other machines',
-    'After you approve the batch, a chat on this desktop can start a child on a saved machine. Needs Child chats, and this switch on at both ends.',
-    {
-      warning: "The child uses that machine's account and data, within that machine's permission limit.",
-      where: 'Desktop, phones and other machines',
-      more: [
-        'Off closes the connections at once.',
-        'Phones show status, the latest report and Stop. They keep no remote history and cannot approve a batch.',
-      ],
-    },
-  ),
-  labsRegistrySearch: labsRow(
-    'acp_registry_search',
-    'Agent catalog',
-    'Agent registry search',
-    'Shows a search box in the Add agent dialog. Its source is a placeholder that always reports unavailable.',
-    { where: 'Desktop only', more: [] },
-  ),
-  labsInstinctBridge: labsRow(
-    'instinct_bridge',
-    'Assistant',
-    'Instinct bridge',
-    'Lets your Instinct assistant start, message and stop chats in the projects you allow here.',
-    {
-      warning: 'Instinct then acts as you: its chats can edit files and run commands in those projects.',
-      where: 'Desktop only',
-      moreLabel: 'How it works',
-      more: [
-        'You tick the projects. Nothing is allowed until you do.',
-        'You enroll this Mac, so the relay can reach it. It sends project names, never folder paths.',
-        'Instinct can then find, open, message and stop chats in those projects, as you.',
-        'Off refuses new bridge work. Stop and status keep working for chats it already started.',
-      ],
-    },
-  ),
-  labsTriageIssue: labsRow(
-    'triage_issue',
-    'Support',
-    'Triage an issue',
-    'Adds Triage an issue to the command palette and Settings > About. It starts a chat that reads the logs and the database read-only and helps find what went wrong.',
-    {
-      warning:
-        'The agent reads your logs, the database and chat transcripts. It is told to mask secrets, but check what it quotes.',
-      where: 'Desktop and phones',
-      more: [
-        'The chat runs in Supervised mode, so every tool call asks first, and the agent asks before any write or fix.',
-        'It writes a local report file instead of filing an issue.',
-        'Each triage chat runs in its own hidden folder and shows in Recents and Go to chat. Folders are deleted after 30 days unless they hold a report.',
-        'Phones start triage on this desktop, not on other machines.',
-      ],
-    },
-  ),
-  labsMultiDeviceProjects: labsRow(
-    'multi_device_projects',
-    'Multi-device',
-    'Project-anchored sidebar',
-    'Groups the same git repository across connected machines into one project row with a machine badge on each chat, offers explicit linking for non-git folders, and shows sleeping laptops calmly as Asleep.',
-    {
-      where: 'Desktop, phones and servers',
-      more: [
-        'Git clones match by normalized remote URL with credentials stripped. Use Keep separate to ungroup any checkout.',
-        'Non-git folders never merge silently by name. Link them manually, accept a one-click suggestion, or write an opt-in .switchboard-project UUID file.',
-        'Chats stay keyed by machine and conversation id so two machines never mix threads.',
-      ],
-    },
-  ),
-  labsMultiDeviceRoutes: labsRow(
-    'multi_device_routes',
-    'Multi-device',
-    'Pair another laptop',
-    'Adds Laptops to Settings > Devices: pair a second computer running Switchboard with a code, and reach it over the fastest route (LAN, then Tailscale, then a typed address).',
-    {
-      warning:
-        'A paired laptop can run chats here, and terminals and chat moves when its card allows them. It never gets admin: it cannot pair or remove devices.',
-      where: 'Desktop only',
-      more: [
-        "Both computers pin each other's certificate. A changed certificate stops the connection until you pair again.",
-        'After sleep or a network change, the live connection is tested before it is replaced, and a faster route is taken back when it returns.',
-        'Remove on either computer revokes the pairing at once.',
-      ],
-    },
-  ),
-  labsMachineAlwaysOn: {
-    id: MACHINE_ALWAYS_ON_OVERRIDE_SETTING,
-    page: 'labs',
-    section: 'Multi-device',
-    label: 'Sleep status of this computer',
-    description:
-      'Whether other devices treat this computer as a sleeping laptop (Asleep) or an always-on server (Offline) when unreachable. Auto checks for battery hardware.',
-    defaultValue: 'auto',
-    defaultLabel: 'Auto',
-    options: [
-      { value: 'auto', label: 'Auto (detect battery)' },
-      { value: 'always-on', label: 'Always on (server)' },
-      { value: 'may-sleep', label: 'May sleep (laptop)' },
+    'Let a chat start a child chat on a saved machine after you approve the batch.',
+    [
+      'The child uses the account and data of that machine, within its permission limit.',
+      'Needs this switch on at both ends. Desktop, phones and other machines.',
     ],
-    labs: {
-      where: 'This computer',
-      when: 'applies at once',
-      more: [
-        'Laptops with battery hardware report may-sleep automatically; headless servers report always-on.',
-        'Remote machines can also be overridden individually from Edit machine.',
-      ],
-    },
-  },
-  labsBridgeChatsAtOnce: {
-    id: BRIDGE_CHATS_AT_ONCE_SETTING,
-    page: 'labs',
-    section: 'Assistant',
-    label: 'Bridge chats at once',
-    description:
-      'How many chats the bridge may have running on this Mac at the same time. A start past the limit is refused and names the chats that hold it.',
-    defaultValue: BRIDGE_CHATS_AT_ONCE_DEFAULT,
-    defaultLabel: '3 chats',
-    options: BRIDGE_CHATS_AT_ONCE_CHOICES,
-    labs: {
-      warning: 'Chats in one project share its folder, so two of them can change the same files at the same time.',
-      where: 'This Mac only',
-      when: 'applies to the next start',
-      more: [
-        'A chat counts while it starts or while its agent works. An idle chat holds no slot.',
-        'Each chat runs with your own access, so more at once means more unattended work.',
-        'Stop all bridge work still stops every bridge chat, whatever the limit is.',
-      ],
-    },
-  },
-  labsPhoneLivePages: {
-    id: 'labsInfo.phoneLivePages',
-    page: 'labs',
-    section: 'Phones',
-    label: 'Run live pages on a phone',
-    description:
-      "Runs supported pages on the phone, one at a time, when Run live pages is on in the phone's settings. Off by default while device testing is unfinished.",
-    labs: {
-      note: 'Set on each phone',
-      where: 'Phones only',
-      when: 'off by default',
-      more: [
-        'iOS: Settings > Chat. Android: Settings > Labs.',
-        'Some pages still show a still image. On iOS press Run to start a page; Android may also ask for Run.',
-      ],
-    },
-  },
-  labsSnooze: {
-    id: 'labsInfo.snooze',
-    page: 'labs',
-    section: 'Shipped',
-    label: 'Snooze',
-    description:
-      "Hides a chat from Recents until a chosen time or a linked pull request event. It returns earlier if it needs you, fails or gets a person's message.",
-    labs: {
-      note: 'Always on',
-      where: 'Desktop, phones and other machines',
-      when: 'shipped',
-      more: [
-        'The agent keeps running while the chat is hidden.',
-        'Snooze controls on a phone need a desktop version that has Snooze.',
-      ],
-    },
-  },
-  about: {
-    id: 'about.app',
+  ),
+  labsOpencode2: flagRow(
+    'opencode_v2_acp',
+    'labs',
+    'Labs',
+    'OpenCode 2',
+    'Run OpenCode version 2 instead of refusing it at start.',
+    [
+      'OpenCode 2 upgrades its own data and sign-ins, and turning this off does not undo that.',
+      'Desktop and phones. Applies to new chats.',
+    ],
+  ),
+  labsTriageIssue: flagRow(
+    'triage_issue',
+    'labs',
+    'Labs',
+    'Triage an issue',
+    'A chat that reads your logs and database, read-only, to find what went wrong.',
+    [
+      'The agent reads logs, the database and chat transcripts. It masks secrets, but check what it quotes.',
+      'It writes a local report and files nothing.',
+    ],
+  ),
+  labsMultiDeviceProjects: flagRow(
+    'multi_device_projects',
+    'labs',
+    'Labs',
+    'Projects across machines',
+    'Group the same repository on connected machines into one sidebar project.',
+    [
+      'Clones match by remote URL. Use Keep separate to ungroup a checkout.',
+      'Folders without git never merge by name. Link them by hand.',
+    ],
+  ),
+  labsMultiDeviceRoutes: flagRow(
+    'multi_device_routes',
+    'labs',
+    'Labs',
+    'Pair another laptop',
+    'Pair a second computer that runs Switchboard.',
+    [
+      'A paired laptop can run chats here. It cannot pair or remove devices.',
+      'Desktop only. Remove on either computer ends the pairing at once.',
+    ],
+  ),
+  updates: {
+    id: 'updates.check',
     page: 'about',
-    section: 'Switchboard',
+    section: 'Version',
     label: 'Switchboard',
-    description: 'Built with Electron + React + TypeScript + Love',
+    description: 'The version on this computer, and updates.',
   },
   tourReplay: {
     id: 'about.tourReplay',
     page: 'about',
     section: 'Feature tour',
-    label: 'Replay the feature tour',
-    description:
-      "A short, replayable walk-through of what's shipped. Auto-opens on first launch after a release adds new features.",
+    label: 'Replay the tour',
+    info: ['The step list lives inside the tour.'],
   },
   tourAutoplay: {
     id: 'about.tourAutoplay',
     page: 'about',
     section: 'Feature tour',
-    label: 'Auto-open the tour after a release adds new features',
+    label: 'Open the tour after updates',
     defaultValue: 'true',
-  },
-  tourSteps: {
-    id: 'about.tourSteps',
-    page: 'about',
-    section: 'Feature tour',
-    label: 'Jump to a step',
-    description: 'Play one clip of the tour.',
-  },
-  settingsJson: {
-    id: 'about.settingsJson',
-    page: 'about',
-    section: 'Advanced',
-    label: 'Open settings as JSON',
-    description:
-      'For power users. The file is the same source as this page: saving it changes the settings here, and a change here rewrites it.',
   },
   diagnostics: {
     id: 'about.diagnostics',
     page: 'about',
     section: 'Diagnostics',
-    label: 'Diagnostics',
-    description: 'Chip, OS, memory and the largest processes, with a report to copy and the logs folder.',
+    label: 'System report',
+    description: 'Chip, OS, memory and the largest processes.',
+  },
+  settingsJson: {
+    id: 'about.settingsJson',
+    page: 'about',
+    section: 'Advanced',
+    label: 'Open settings.json',
+    description: 'Local preferences as JSON. Accounts, devices and Labs are not in it.',
   },
 } satisfies Record<string, SettingRowDef>
 
@@ -745,15 +577,7 @@ export function shortcutRows(platform: ShortcutPlatform = currentPlatform()): Se
 
 /** Every row above plus one per shortcut, in page order, with the keys in effect now. */
 export function settingRows(): SettingRowDef[] {
-  // Off the search and the changed counts until the staged flag ships on.
-  const rows: SettingRowDef[] = [
-    ...Object.values(ROWS).filter(
-      (row) =>
-        (LIMIT_AUTO_RESUME_ENABLED || row !== ROWS.autoResumeAfterLimit) &&
-        (HUB_REMOTE_CHILDREN_ENABLED || row !== ROWS.hubReconnectOnLaunch),
-    ),
-    ...shortcutRows(),
-  ]
+  const rows: SettingRowDef[] = [...Object.values(ROWS), ...shortcutRows()]
   const order = SETTINGS_PAGES.map((p) => p.id)
   return rows.sort((a, b) => order.indexOf(a.page) - order.indexOf(b.page))
 }
@@ -765,29 +589,27 @@ export function pageTitle(id: SettingsPageId): string {
   return SETTINGS_PAGES.find((p) => p.id === id)?.title ?? id
 }
 
+/** Whether a row shows now: a row that needs a flag shows only while it is on. */
+export function rowShown(row: SettingRowDef, flagsOn: ReadonlySet<LabsFlagId>): boolean {
+  return row.requiresFlag === undefined || flagsOn.has(row.requiresFlag)
+}
+
 /**
  * Rows matching every whitespace-separated term of `query`, case-insensitive,
- * across the label, description, section, page title and keys, and a Labs
- * row's warning, More text, setting key and env var. Empty query,
- * no results: the page shows its own content instead.
+ * across the label, description, details, section, page title and keys.
+ * Rows that need a flag are found only while it is on. Empty query, no
+ * results: the page shows its own content instead.
  */
-export function searchSettingRows(query: string, rows: readonly SettingRowDef[] = settingRows()): SettingRowDef[] {
+export function searchSettingRows(
+  query: string,
+  rows: readonly SettingRowDef[] = settingRows(),
+  flagsOn: ReadonlySet<LabsFlagId> = new Set(),
+): SettingRowDef[] {
   const terms = query.toLowerCase().split(/\s+/).filter(Boolean)
   if (terms.length === 0) return []
   return rows.filter((row) => {
-    const flag = row.labs?.flag && labsFlag(row.labs.flag)
-    const haystack = [
-      row.label,
-      row.description,
-      row.section,
-      pageTitle(row.page),
-      row.keys,
-      row.labs?.warning,
-      row.labs?.where,
-      ...(row.labs?.more ?? []),
-      flag && flag.setting,
-      flag && flag.envVar,
-    ]
+    if (!rowShown(row, flagsOn)) return false
+    const haystack = [row.label, row.description, ...(row.info ?? []), row.section, pageTitle(row.page), row.keys]
       .filter(Boolean)
       .join(' ')
       .toLowerCase()

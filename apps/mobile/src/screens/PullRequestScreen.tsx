@@ -38,7 +38,7 @@ import {
 } from '@shared/pull-request-phone'
 import { agentLabel, isAgentType } from '@shared/types'
 import type { RootStackParamList } from '../../App'
-import { colors, fonts, radius, space, type, HIT } from '../theme'
+import { colors, fonts, radius, space, type, HIT, withAlpha } from '../theme'
 import { Markdown } from '../components/Markdown'
 import { WorkOnPrSheet } from '../components/WorkOnPrSheet'
 import { PrConversations } from '../components/PrConversations'
@@ -53,9 +53,9 @@ const log = createLogger('screen:pull-request')
 type Props = NativeStackScreenProps<RootStackParamList, 'PullRequest'>
 
 const TONE: Record<PhonePrTone, string> = {
-  failure: colors.red,
-  pending: colors.amber,
-  success: colors.green,
+  failure: colors.error,
+  pending: colors.warning,
+  success: colors.success,
   dim: colors.textDim,
 }
 
@@ -66,9 +66,9 @@ const CHECK_ICON: Record<
     color: string
   }
 > = {
-  failure: { name: 'close-circle-outline', color: colors.red },
-  pending: { name: 'sync-outline', color: colors.amber },
-  success: { name: 'checkmark-circle-outline', color: colors.green },
+  failure: { name: 'close-circle-outline', color: colors.error },
+  pending: { name: 'sync-outline', color: colors.warning },
+  success: { name: 'checkmark-circle-outline', color: colors.success },
   neutral: { name: 'remove-circle-outline', color: colors.textDim },
   skipped: { name: 'remove-circle-outline', color: colors.textDim },
 }
@@ -102,7 +102,7 @@ function StatusRow({
       <Ionicons name={icon} size={18} color={TONE[line.tone]} />
       <Text style={styles.statusLabel}>{label}</Text>
       <Text
-        style={[styles.statusValue, { color: line.tone === 'failure' ? colors.red : colors.textDim }]}
+        style={[styles.statusValue, { color: line.tone === 'failure' ? colors.error : colors.textDim }]}
         numberOfLines={1}
       >
         {line.text}
@@ -283,7 +283,7 @@ export function PrDetailView({
       </ScrollView>
       {notice && (
         <View style={styles.notice} testID="pr-write-notice" accessibilityLiveRegion="polite">
-          <Ionicons name="checkmark-circle-outline" size={16} color={colors.green} />
+          <Ionicons name="checkmark-circle-outline" size={16} color={colors.success} />
           <Text style={styles.noticeText}>{notice}</Text>
         </View>
       )}
@@ -556,9 +556,9 @@ const styles = StyleSheet.create({
     paddingVertical: 2,
     backgroundColor: colors.surfaceRaised,
   },
-  statePillOpen: { backgroundColor: 'rgba(63,185,80,0.15)' },
+  statePillOpen: { backgroundColor: withAlpha(colors.success, 0.15) },
   stateText: { fontFamily: fonts.display, fontSize: 13, color: colors.textDim },
-  stateTextOpen: { color: colors.green },
+  stateTextOpen: { color: colors.success },
   mono: { fontFamily: fonts.mono, fontSize: 13, color: colors.textDim },
   branch: { fontFamily: fonts.mono, fontSize: 13, color: colors.text, flexShrink: 1 },
   meta: { ...type.bodySm, color: colors.textDim },

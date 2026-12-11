@@ -1826,6 +1826,7 @@ export default function ThreadScreen({ route, navigation }: Props) {
         machine={backendLabel}
         cwd={chatCwd}
         instanceId={effectiveInstanceId ?? defaultInstanceId(toAgentProvider(effectiveProvider))}
+        agentType={toAgentProvider(effectiveProvider)}
         links={prLinks}
         contextUsed={thread.usedTokens != null ? contextPercent(thread.usedTokens, thread.maxTokens) : null}
       />

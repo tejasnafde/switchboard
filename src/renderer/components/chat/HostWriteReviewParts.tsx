@@ -24,7 +24,7 @@ export function DiffExcerpt({ lines }: { lines: HostWriteDiffLine[] }) {
             'flex gap-2 border-l-2 px-1.5',
             l.target ? 'border-[var(--accent)]' : 'border-transparent',
             l.kind === 'add' && 'bg-[var(--diff-add-bg,rgba(46,160,67,0.15))]',
-            l.kind === 'del' && 'bg-[var(--diff-del-bg,rgba(248,81,73,0.15))]',
+            l.kind === 'del' && 'bg-[color-mix(in_srgb,var(--error)_15%,transparent)]',
           )}
         >
           <span className="w-[4ch] shrink-0 text-right text-[var(--text-muted)] select-none">

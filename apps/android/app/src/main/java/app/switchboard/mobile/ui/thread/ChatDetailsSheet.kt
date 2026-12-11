@@ -3,11 +3,13 @@ package app.switchboard.mobile.ui.thread
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -34,12 +36,17 @@ import app.switchboard.mobile.domain.reviews.PrListData
 import app.switchboard.mobile.domain.thread.ChangesValue
 import app.switchboard.mobile.domain.thread.ChatDetails
 import app.switchboard.mobile.domain.thread.DetailsValue
-import app.switchboard.mobile.domain.thread.LeftTone
 import app.switchboard.mobile.domain.thread.PrLink
 import app.switchboard.mobile.domain.thread.UsageBar
-import app.switchboard.mobile.ui.theme.Amber
-import app.switchboard.mobile.ui.theme.Green
-import app.switchboard.mobile.ui.theme.Red
+import app.switchboard.mobile.domain.usage.LeftTone
+import app.switchboard.mobile.ui.theme.BarFill
+import app.switchboard.mobile.ui.theme.BarTrack
+import app.switchboard.mobile.ui.theme.StatusError
+import app.switchboard.mobile.ui.theme.StatusWarning
+import app.switchboard.mobile.ui.theme.TextError
+import app.switchboard.mobile.ui.theme.TextSuccess
+import app.switchboard.mobile.ui.theme.TextWarning
+import app.switchboard.mobile.ui.theme.Tick
 import app.switchboard.mobile.ui.theme.SurfaceRaised
 import app.switchboard.mobile.ui.theme.TextDim
 import app.switchboard.mobile.ui.theme.TextPrimary
@@ -58,11 +65,14 @@ class ThreadDetails(
 
 /** Every text colour of the sheet reads at 4.5:1 or better on [DETAILS_SURFACE] (`ChatDetailsTest`). */
 internal val DETAILS_SURFACE = SurfaceRaised
-internal val LEFT_COLOUR = mapOf(LeftTone.Neutral to TextDim, LeftTone.Warning to Amber, LeftTone.Error to Red)
+internal val LEFT_COLOUR = mapOf(LeftTone.Neutral to TextDim, LeftTone.Warning to TextWarning, LeftTone.Error to TextError)
+
+/** A bar's fill: neutral grey, or the status colour when the limit runs low. */
+internal val LEFT_FILL = mapOf(LeftTone.Neutral to BarFill, LeftTone.Warning to StatusWarning, LeftTone.Error to StatusError)
 
 /**
- * Machine, branch, linked pull request and working-tree changes, then the
- * account's weekly and 5-hour limits beside the chat's context use. Same rows
+ * Machine, branch, linked pull request and working-tree changes, then every
+ * limit of the chat's account beside the chat's context use. Same rows
  * as the desktop's Details popover and the iOS ChatDetailsSheet.tsx.
  */
 @OptIn(ExperimentalMaterial3Api::class)
@@ -101,7 +111,7 @@ internal fun ChatDetailsSheet(
                         buildAnnotatedString {
                             pr.detail.forEachIndexed { i, part ->
                                 if (i > 0) append(" · ")
-                                if (part.bad) withStyle(SpanStyle(color = Red)) { append(part.text) } else append(part.text)
+                                if (part.bad) withStyle(SpanStyle(color = TextError)) { append(part.text) } else append(part.text)
                             }
                         },
                         color = TextDim,
@@ -115,13 +125,13 @@ internal fun ChatDetailsSheet(
                 when (val changes = ChatDetails.changes(state.diff)) {
                     is ChangesValue.Text -> Value(changes.value)
                     is ChangesValue.Lines -> Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text("+${changes.added}", color = Green)
-                        Text("-${changes.removed}", color = Red)
+                        Text("+${changes.added}", color = TextSuccess)
+                        Text("-${changes.removed}", color = TextError)
                     }
                 }
             }
             HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
-            ChatDetails.usageBars(state.usage, state.usageReading, contextUsed).forEach { Bar(it) }
+            ChatDetails.usageBars(state.usage, state.usageReading, contextUsed, System.currentTimeMillis()).forEach { Bar(it) }
         }
     }
 }
@@ -152,7 +162,6 @@ private fun Value(value: DetailsValue) {
 
 @Composable
 private fun Bar(bar: UsageBar) {
-    val colour = LEFT_COLOUR.getValue(bar.tone)
     Column(
         Modifier
             .fillMaxWidth()
@@ -160,28 +169,47 @@ private fun Bar(bar: UsageBar) {
             .semantics(mergeDescendants = true) { contentDescription = ChatDetails.barDescription(bar) },
     ) {
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-            Text(bar.label, color = TextPrimary)
+            Text(bar.label, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             when {
-                bar.left != null -> Text("${bar.left}% left", color = colour)
+                bar.text != null -> Text(bar.text, color = TextDim)
+                bar.left != null -> Text("${bar.left}% left", color = LEFT_COLOUR.getValue(bar.tone))
                 else -> Text(if (bar.pending) "…" else "Unavailable", color = TextDim)
             }
         }
-        Box(
-            Modifier
-                .padding(top = 6.dp)
-                .fillMaxWidth()
-                .height(4.dp)
-                .clip(RoundedCornerShape(2.dp))
-                .background(Color.White.copy(alpha = 0.05f)),
-        ) {
-            bar.used?.let { used ->
-                Box(
-                    Modifier
-                        .fillMaxWidth(used / 100f)
-                        .fillMaxHeight()
-                        .background(colour),
-                )
-            }
+        bar.reset?.let { Text(it, color = TextDim, style = MaterialTheme.typography.bodySmall) }
+        if (bar.text == null && (bar.left != null || bar.pending)) {
+            UsageMeter(left = bar.left, paceLeft = bar.paceLeft, fill = LEFT_FILL.getValue(bar.tone), modifier = Modifier.padding(top = 6.dp))
+        }
+    }
+}
+
+/** A 4dp bar filled to [left] percent, with the pace tick when known. Shared with the Usage screen. */
+@Composable
+internal fun UsageMeter(left: Int?, paceLeft: Int?, fill: Color, modifier: Modifier = Modifier) {
+    BoxWithConstraints(
+        modifier
+            .fillMaxWidth()
+            .height(4.dp)
+            .clip(RoundedCornerShape(2.dp))
+            .background(BarTrack),
+    ) {
+        left?.let {
+            Box(
+                Modifier
+                    .fillMaxWidth(it.coerceIn(0, 100) / 100f)
+                    .fillMaxHeight()
+                    .background(fill),
+            )
+        }
+        paceLeft?.let { pace ->
+            val x = (maxWidth - 2.dp) * (pace.coerceIn(0, 100) / 100f)
+            Box(
+                Modifier
+                    .offset(x = x)
+                    .width(2.dp)
+                    .fillMaxHeight()
+                    .background(Tick),
+            )
         }
     }
 }

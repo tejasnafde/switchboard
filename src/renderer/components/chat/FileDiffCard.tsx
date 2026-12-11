@@ -252,7 +252,7 @@ function FullFileDiffCard({ fileDiff, onResolve }: Props): React.ReactElement {
           style={{
             padding: '5px 10px',
             borderBottom: '1px solid var(--border)',
-            color: 'var(--error, #f85149)',
+            color: 'var(--text-error)',
             fontSize: 11,
           }}
         >
@@ -293,8 +293,8 @@ function FullFileDiffCard({ fileDiff, onResolve }: Props): React.ReactElement {
 
 function StatusBadge({ status }: { status: FileDiffAttachment['status'] }): React.ReactElement {
   const map: Record<string, { label: string; color: string }> = {
-    accepted: { label: '✓ kept', color: 'var(--success, #2ea043)' },
-    rejected: { label: '↩ reverted', color: 'var(--error, #f85149)' },
+    accepted: { label: '✓ kept', color: 'var(--text-success)' },
+    rejected: { label: '↩ reverted', color: 'var(--text-error)' },
     partial: { label: '◐ partial', color: 'var(--accent)' },
     pending: { label: 'pending', color: 'var(--text-muted)' },
   }
@@ -353,7 +353,7 @@ function HunkBlock({
                 row.kind === 'add'
                   ? 'var(--diff-add-bg, rgba(46,160,67,0.15))'
                   : row.kind === 'del'
-                    ? 'var(--diff-del-bg, rgba(248,81,73,0.15))'
+                    ? 'color-mix(in srgb, var(--error) 15%, transparent)'
                     : 'transparent',
             }}
           >
