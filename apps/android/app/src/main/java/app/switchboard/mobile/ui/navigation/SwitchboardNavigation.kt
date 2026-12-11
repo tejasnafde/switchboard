@@ -1540,7 +1540,7 @@ private fun ThreadRouteHost(
                 onRemoveImage = { attachmentId ->
                     runtime?.removeComposerImage(composerKey, attachmentId)
                 },
-                onSend = moveSend ?: { runtime?.submitSavedComposerDraft(composerKey) },
+                onSend = moveSend ?: { runtime?.submitSavedComposerDraft(composerKey); Unit },
                 onSendOverride = { text ->
                     runtime?.submitComposerText(composerKey, text, localDraft.runtimeMode)
                 },
