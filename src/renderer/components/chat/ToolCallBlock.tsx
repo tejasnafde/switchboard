@@ -1,10 +1,12 @@
 import { useState, useMemo, useRef } from 'react'
 import type { ToolCall } from '@shared/types'
 import { summarizeTool as summarizeToolShared } from '@shared/tool-summary'
+import { hubToolResultLine, type ResultLine } from '@shared/result-copy'
 import { toolResultMeta } from '@shared/tool-results'
 import { stepDurationLabel, toolCallStatus } from '@shared/work-log'
 import { createRendererLogger } from '../../logger'
 import { cn } from '../../lib/utils'
+import { ChatLinkButtons } from './TimelineRows'
 import { ToolResultBody } from './tool-results/ToolResultBody'
 
 const log = createRendererLogger('chat:tool-call')
@@ -19,11 +21,13 @@ interface ToolCallBlockProps {
   statusLabel?: string
   /** The turn this call belongs to is running, so a call with no result is still running. */
   liveTurn?: boolean
+  /** The chat the row is in, for the Open links of a hub tool's result line. */
+  sessionId?: string
 }
 
 // ─── Per-tool metadata ────────────────────────────────────────────
 
-type ToolKind = 'bash' | 'read' | 'edit' | 'write' | 'glob' | 'grep' | 'agent' | 'web' | 'todo' | 'other'
+type ToolKind = 'bash' | 'read' | 'edit' | 'write' | 'glob' | 'grep' | 'agent' | 'web' | 'todo' | 'hub' | 'other'
 
 function classifyTool(name: string): ToolKind {
   const n = name.toLowerCase()
@@ -106,6 +110,15 @@ function Icon({ kind }: { kind: ToolKind }) {
         <svg {...props}>
           <polyline points="9 11 12 14 22 4" />
           <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+        </svg>
+      )
+    case 'hub':
+      return (
+        <svg {...props}>
+          <circle cx="12" cy="5" r="2" />
+          <circle cx="5" cy="18" r="2" />
+          <circle cx="19" cy="18" r="2" />
+          <path d="M12 7v5M12 12l-5.5 4.5M12 12l5.5 4.5" />
         </svg>
       )
     default:
@@ -326,11 +339,66 @@ function parsedInput(input: string): unknown {
 }
 
 /**
+ * A start_children or settle_children call, finished: one quiet line in the
+ * user's words with Open per child. Its raw result is the agent's (child ids,
+ * instructions), so the row does not expand to it.
+ */
+function HubToolResultRow({ line, sessionId, duration }: { line: ResultLine; sessionId?: string; duration: string }) {
+  return (
+    <div className="tool-call-row" data-testid="hub-tool-result">
+      <div className="tool-call-trigger cursor-default">
+        <span
+          className={cn(
+            'inline-flex h-[16px] w-[24px] shrink-0 items-center justify-center',
+            line.failed ? 'text-[var(--error)]' : 'text-[var(--text-muted)]',
+          )}
+        >
+          <Icon kind="hub" />
+        </span>
+        <span
+          className={cn(
+            'min-w-0 flex-1 truncate text-[12px] font-[500]',
+            line.failed ? 'text-[var(--error)]' : 'text-[var(--text-primary)]',
+          )}
+          title={line.text}
+        >
+          {line.text}
+        </span>
+        <ChatLinkButtons links={line.links} sessionId={sessionId} />
+        {duration && (
+          <span className="w-[40px] shrink-0 text-right text-[10.5px] text-[var(--text-muted)] [font-variant-numeric:tabular-nums]">
+            {duration}
+          </span>
+        )}
+      </div>
+    </div>
+  )
+}
+
+export function ToolCallBlock({ toolCall, step, emphasis, statusLabel, liveTurn, sessionId }: ToolCallBlockProps) {
+  const hubLine = useMemo(
+    () => hubToolResultLine(toolCall.name, toolCall.output, toolCall.isError === true),
+    [toolCall.name, toolCall.output, toolCall.isError],
+  )
+  if (hubLine)
+    return <HubToolResultRow line={hubLine} sessionId={sessionId} duration={stepDurationLabel(toolCall.durationMs)} />
+  return (
+    <ToolCallRow toolCall={toolCall} step={step} emphasis={emphasis} statusLabel={statusLabel} liveTurn={liveTurn} />
+  )
+}
+
+/**
  * One step of the work log: a 24 px glyph slot, what the call did, its
  * result in a few words ("5 matches in 3 files", "Exit 1"), and how long it
  * ran. A click opens the typed result.
  */
-export function ToolCallBlock({ toolCall, step, emphasis, statusLabel, liveTurn = false }: ToolCallBlockProps) {
+function ToolCallRow({
+  toolCall,
+  step,
+  emphasis,
+  statusLabel,
+  liveTurn = false,
+}: Omit<ToolCallBlockProps, 'sessionId'>) {
   const [expanded, setExpanded] = useState(false)
   const kind = classifyTool(toolCall.name)
   const summary = useMemo(() => summarizeTool(toolCall.name, toolCall.input), [toolCall.name, toolCall.input])

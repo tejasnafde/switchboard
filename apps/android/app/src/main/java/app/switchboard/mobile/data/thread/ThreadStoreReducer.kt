@@ -5,6 +5,7 @@ import app.switchboard.mobile.domain.thread.DriftSuggestion
 import app.switchboard.mobile.domain.thread.EXPIRED_EVENT_TYPE
 import app.switchboard.mobile.domain.thread.ExpiredRequests
 import app.switchboard.mobile.domain.thread.FeedItem
+import app.switchboard.mobile.domain.thread.HostWriteCards
 import app.switchboard.mobile.domain.thread.PeerUndelivered
 import app.switchboard.mobile.domain.thread.SecretRequestCards
 import app.switchboard.mobile.domain.thread.SpendBlock
@@ -615,9 +616,11 @@ object ThreadStoreReducer {
             return thread.copy(feed = thread.feed.filterNot { it.id == "h-$messageId" })
         }
         if (event is ThreadRuntimeEvent.Extension) systemRow(event)?.let { row ->
-            // A secret card's result row is its one line, and the card goes, as a reload shows it.
+            // A secret or agent card's result row is its one line, and the card goes, as a reload shows it.
             val requestId = (event.raw.values["requestId"] as? JsonString)?.value
-            val feed = if (event.type == "approval.result" && requestId != null && SecretRequestCards.isSecretCard(requestId)) {
+            val replacesCard = requestId != null &&
+                (SecretRequestCards.isSecretCard(requestId) || HostWriteCards.isServerCard(requestId))
+            val feed = if (event.type == "approval.result" && replacesCard) {
                 thread.feed.filterNot { it.id == "a-$requestId" }
             } else {
                 thread.feed

@@ -9,6 +9,7 @@ import { questionAnswersComplete, resolveQuestionAnswers } from '@shared/questio
 import { fmtDuration } from '@shared/format'
 import { isDigestOnly, stripDigest } from '@shared/agent-digest'
 import { summarizeTool, toolIcon } from '@shared/tool-summary'
+import { hubToolResultLine, type ResultLink } from '@shared/result-copy'
 import { colors } from '../theme'
 import { Markdown } from '../components/Markdown'
 import type { MarkdownThread } from '../components/HtmlLiveCard'
@@ -118,12 +119,24 @@ export const TextItem = memo(function TextItem({
   )
 })
 
-export const ToolItem = memo(function ToolItem({ item }: { item: Extract<FeedItem, { kind: 'tool' }> }) {
+export const ToolItem = memo(function ToolItem({
+  item,
+  onOpenChat,
+}: {
+  item: Extract<FeedItem, { kind: 'tool' }>
+  /** Opens a chat a result names (a started child) on this connection. */
+  onOpenChat?: (link: ResultLink) => void
+}) {
   const [expanded, setExpanded] = useState(false)
   const summary = useMemo(() => summarizeTool(item.toolName, item.input), [item.toolName, item.input])
   const icon = useMemo(() => toolIcon(item.toolName), [item.toolName])
+  // start_children and settle_children show the user's one line, never the text the agent read.
+  const resultLine = useMemo(
+    () => (item.state === 'done' ? hubToolResultLine(item.toolName, item.output, item.isError === true) : null),
+    [item.state, item.toolName, item.output, item.isError],
+  )
   const output = item.output ?? ''
-  const hasOutput = item.state === 'done' && output.length > 0
+  const hasOutput = item.state === 'done' && output.length > 0 && resultLine === null
   const lineCount = hasOutput ? output.split('\n').length : 0
   const [copied, setCopied] = useState(false)
 
@@ -156,17 +169,46 @@ export const ToolItem = memo(function ToolItem({ item }: { item: Extract<FeedIte
           <Ionicons name={icon as never} size={14} color={colors.textFaint} style={styles.toolIcon} />
         )}
         <Text style={styles.toolTitle}>{summary.title}</Text>
-        {summary.detail.length > 0 && (
+        {resultLine ? (
           <Text
-            style={[styles.toolDetail, summary.mono ? styles.toolDetailMono : null]}
-            numberOfLines={1}
-            ellipsizeMode={summary.mono ? 'head' : 'tail'}
+            style={[styles.toolDetail, resultLine.failed && styles.toolResultFailed]}
+            numberOfLines={2}
+            testID="tool-result-line"
           >
-            {summary.detail}
+            {resultLine.text}
           </Text>
+        ) : (
+          summary.detail.length > 0 && (
+            <Text
+              style={[styles.toolDetail, summary.mono ? styles.toolDetailMono : null]}
+              numberOfLines={1}
+              ellipsizeMode={summary.mono ? 'head' : 'tail'}
+            >
+              {summary.detail}
+            </Text>
+          )
         )}
         {hasOutput && <Ionicons name={expanded ? 'chevron-up' : 'chevron-down'} size={13} color={colors.textFaint} />}
       </Pressable>
+
+      {onOpenChat && resultLine && resultLine.links.length > 0 && (
+        <View style={styles.toolLinks}>
+          {resultLine.links.map((link) => (
+            <Pressable
+              key={link.targetId}
+              onPress={() => onOpenChat(link)}
+              hitSlop={8}
+              accessibilityRole="button"
+              accessibilityLabel={`Open ${link.label}`}
+              style={({ pressed }) => [styles.toolLink, pressed && styles.pressed]}
+            >
+              <Text style={styles.toolLinkText} numberOfLines={1}>
+                {`Open ${link.label}`}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
 
       {expanded && hasOutput && (
         <View style={styles.toolOutputBox}>

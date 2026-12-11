@@ -1,6 +1,7 @@
 package app.switchboard.mobile.ui.navigation
 
 import app.switchboard.mobile.domain.thread.HubChatRef
+import app.switchboard.mobile.domain.thread.ResultCopy
 import app.switchboard.mobile.domain.reviews.PullRequestRefresh
 import app.switchboard.mobile.domain.thread.DETAILS_SHEET_CAPABILITY
 import app.switchboard.mobile.domain.composer.ComposerFiles
@@ -752,7 +753,8 @@ private fun SwitchboardNavigationHost(
                             projectPath = chat.projectPath,
                             worktreePath = chat.worktreePath,
                             title = chat.title,
-                            provider = chat.agentType,
+                            // Empty for a chat a tool result names: its history says which agent.
+                            provider = chat.agentType.ifEmpty { null },
                         ),
                     )
                 },
@@ -1783,6 +1785,8 @@ private fun ConnectedThreadRoute(
             viewingLeaseLifecycle = viewingLeaseLifecycle,
             registerViewingLeaseRenewal = viewingRenewalRegistration,
             onOpenHubChat = onOpenHubChat,
+            // A child a start_children row names: same open path as the hub row.
+            onOpenResultChat = { link -> onOpenHubChat(ResultCopy.chatRef(link, route.projectPath)) },
             snoozeLine = {
                 snooze?.takeIf { it.snoozed }?.let { state ->
                     ThreadSnoozeLine(state) { onDone -> snoozeStore.wake(lease.client, route.threadId, onDone) }

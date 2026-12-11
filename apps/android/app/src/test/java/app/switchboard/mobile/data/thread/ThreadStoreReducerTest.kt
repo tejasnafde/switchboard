@@ -880,6 +880,26 @@ class ThreadStoreReducerTest {
     }
 
     @Test
+    fun anAgentCardGoesWhenItsResultRowArrives() {
+        var state = reduce(ThreadStoreState(), ThreadAction.Activate("mac-a", 1))
+        state = ingest(
+            state, "mac-a", 1, 1,
+            event("request.opened", "requestId" to s("sbmcp_4"), "requestType" to s("tool"), "toolName" to s("mcp__switchboard__rerun_check"), "detail" to s("integration")),
+        )
+        assertEquals(listOf("a-sbmcp_4"), state.thread("mac-a", "thread-1")!!.feed.map { it.id })
+
+        val content = "[[sb:approval-result]] {\"requestId\":\"sbmcp_4\",\"title\":\"Re-run a failed check\",\"outcome\":\"done\",\"text\":\"Re-running integration.\",\"delivery\":\"turn\"}"
+        state = ingest(state, "mac-a", 1, 2, event("approval.result", "messageId" to s("apr_sbmcp_4"), "requestId" to s("sbmcp_4"), "content" to s(content), "at" to n(2)))
+
+        val feed = state.thread("mac-a", "thread-1")!!.feed
+        assertEquals(listOf("h-apr_sbmcp_4"), feed.map { it.id })
+        assertEquals(
+            SystemRowView.Notice("Re-run a failed check · Done", "Re-running integration."),
+            SystemMarkers.view((feed.single() as FeedItem.RawNotice).text),
+        )
+    }
+
+    @Test
     fun aForkSummaryCardUpdatesInPlaceAndGoesAwayWhenDiscarded() {
         var state = reduce(ThreadStoreState(), ThreadAction.Activate("mac-a", 1))
         val pending = "[[sb:merge-back]] {\"id\":\"mb1\",\"fork\":\"f\",\"forkTitle\":\"paging\",\"state\":\"pending\",\"turns\":1,\"omittedTurns\":0,\"files\":[],\"moreFiles\":0,\"text\":\"x\"}"

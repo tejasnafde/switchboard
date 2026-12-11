@@ -329,11 +329,13 @@ import {
   PEER_HELD_PER_EDGE_MAX,
 } from '@shared/peer-held-messages'
 import {
+  agentResultUserCopy,
   approvalResultDelivery,
   approvalResultTurn,
   closeWakesAgent,
   declinedResultText,
   formatApprovalResultMarker,
+  HUB_START_RESULT_TITLE,
   memoryApprovalCardStore,
   type ApprovalCardClose,
   type ApprovalCardStore,
@@ -961,13 +963,6 @@ export class ProviderRegistry implements PeerToolHost {
           detail: input.detail,
           plan: input.plan,
         }),
-      announceRow: (parentId: string, row: { messageId: string; requestId: string; content: string }) =>
-        this.publish({
-          type: 'approval.result',
-          threadId: this.liveSessionId(parentId) ?? parentId,
-          ...row,
-          at: Date.now(),
-        }),
       // Its blocked wake is written: the stop adds no wake of its own.
       stopChild: async (childId: string) => {
         this.hubNotes.tell(childId)
@@ -1152,6 +1147,8 @@ export class ProviderRegistry implements PeerToolHost {
     }
     const result = await this.hubSettler.run(root, cwd, 'auto', only)
     if (!result.ok) return { status: 'refused', text: withNote(result.text) }
+    // A settle_children call's own tool row says what it did (`hubToolResultLine`); only an archive leaves a row.
+    if (!archiveParent) return { status: 'done', text: withNote(result.text) }
     const at = Date.now()
     const messageId = `hubsettle_${at}_${++this.savedMessageSeq}`
     const content = formatApprovalResultMarker({
@@ -3868,13 +3865,14 @@ export class ProviderRegistry implements PeerToolHost {
       title: card.hostWrite
         ? hostWriteTitle(card.hostWrite)
         : isHubBatchPlan(plan)
-          ? 'Start child chats'
+          ? HUB_START_RESULT_TITLE
           : isHubSettlePlan(plan)
             ? 'Settle child chats'
             : 'Message another session',
       outcome,
-      text,
       delivery,
+      // The agent's text went to it above; the row gets the user's words.
+      ...agentResultUserCopy(outcome, text, isHubBatchPlan(plan)),
     })
     try {
       saveMessageIfAbsent(messageId, card.chatId, 'system', content)

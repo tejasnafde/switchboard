@@ -1,3 +1,4 @@
+import { timelineMessages } from '../../services/composer-notices'
 import { chatMessagesCommitted, chatMessagesUnmounted } from '../../services/perf-chat-open'
 import {
   Fragment,
@@ -30,6 +31,8 @@ import {
   isFilesGroupExpanded,
   projectTurnPresentation,
 } from './turn-presentation'
+import { isSyntheticOnlyMessage } from './SyntheticUserRow'
+import { drawsOwnTimelineRow, isHiddenSystemRow } from './timeline-rows'
 import { SubagentRow } from './SubagentRow'
 import { WorkGroup } from './WorkLog'
 import { groupChatSubagents, subagentCallsOf } from './subagent-messages'
@@ -170,6 +173,14 @@ export function groupIntoTurns(messages: ChatMessage[]): ChatMessage[][] {
       !msg.denial
     )
       continue
+    if (isHiddenSystemRow(msg)) continue
+
+    // A background notice (a task finished, command output) that arrives while
+    // the agent works stays in its turn instead of splitting it as a user row.
+    if (currentRole === 'assistant' && isSyntheticOnlyMessage(msg)) {
+      currentGroup.push(msg)
+      continue
+    }
 
     if (msg.role !== currentRole) {
       if (currentGroup.length > 0) groups.push(currentGroup)
@@ -264,7 +275,8 @@ export function MessageList({
   const prevSessionIdRef = useRef<string | null | undefined>(sessionId)
 
   // A subagent's rows render inside its agent's row, so they never open a turn.
-  const subagents = useMemo(() => groupChatSubagents(messages), [messages])
+  const queuedTurns = useAgentStore((s) => s.sessions.find((session) => session.id === sessionId)?.queuedTurns)
+  const subagents = useMemo(() => groupChatSubagents(timelineMessages(messages, queuedTurns)), [messages, queuedTurns])
   // Account names come from the machine the chat runs on.
   const machineId = useAgentStore((s) => s.sessions.find((x) => x.id === sessionId)?.machineId)
   const instances = useMachineAccounts(machineId, (a) => a.instances)
@@ -829,8 +841,9 @@ export function MessageList({
               measureElement={virtualizer.measureElement}
             >
               {/* Turn role label: the agent's name over its replies. A user bubble
-                  speaks for itself, so it has none. */}
-              {!isUser && (
+                  speaks for itself, and Switchboard's own rows (dividers, alerts)
+                  carry no "System" header. */}
+              {!isUser && !(isSystem && group.every(drawsOwnTimelineRow)) && (
                 <div
                   className={cn(
                     'pt-[4px] px-[16px] pb-0 text-[11px] [font-weight:500]',

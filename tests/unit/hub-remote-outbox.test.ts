@@ -197,7 +197,6 @@ function desktop(machines: Record<string, { url: string }>, opts: DesktopOpts = 
       startSession: async () => ({}),
       submitTurn: async () => ({ status: 'accepted' }) as never,
       openCard: () => ({ ok: false, message: 'no' }),
-      announceRow() {},
       async stopChild() {},
     },
     () => null,

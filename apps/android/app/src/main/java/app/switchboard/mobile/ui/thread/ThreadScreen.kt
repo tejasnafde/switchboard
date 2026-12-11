@@ -144,6 +144,7 @@ import app.switchboard.mobile.domain.thread.HostWritePreview
 import app.switchboard.mobile.domain.thread.HUB_REMOTE_CHILD_NO_REPORT
 import app.switchboard.mobile.domain.thread.HUB_REMOTE_CHILD_READ_NOTE
 import app.switchboard.mobile.domain.thread.HubChatRef
+import app.switchboard.mobile.domain.thread.ResultLink
 import app.switchboard.mobile.domain.thread.HubChildView
 import app.switchboard.mobile.domain.thread.HubChildren
 import app.switchboard.mobile.domain.thread.LimitResume
@@ -272,6 +273,8 @@ fun ThreadScreen(
     onStopHubChild: (childId: String) -> Unit = {},
     onStopAllHubChildren: () -> Unit = {},
     onOpenHubChat: (HubChatRef) -> Unit = {},
+    /** Opens a chat a tool result names (a child start_children started); null shows no Open. */
+    onOpenResultChat: ((ResultLink) -> Unit)? = null,
     /** The snoozed chat's line ([ThreadSnoozeLine]); empty when it is not snoozed. */
     snoozeLine: @Composable () -> Unit = {},
     details: ThreadDetails? = null,
@@ -532,6 +535,7 @@ fun ThreadScreen(
                                 mergeBack = mergeBack,
                                 onOpenMergeBackEdit = onOpenMergeBackEdit,
                                 onDiscardMergeBack = onDiscardMergeBack,
+                                onOpenResultChat = onOpenResultChat,
                             )
                         }
                     }
@@ -2035,6 +2039,7 @@ internal fun ThreadRow(
     mergeBack: ThreadMergeBackState = ThreadMergeBackState(),
     onOpenMergeBackEdit: (id: String, forkTitle: String, text: String) -> Unit = { _, _, _ -> },
     onDiscardMergeBack: (id: String) -> Unit = {},
+    onOpenResultChat: ((ResultLink) -> Unit)? = null,
 ) {
     when (row) {
         is ThreadRowPresentation.User -> UserRow(
@@ -2050,7 +2055,7 @@ internal fun ThreadRow(
             row,
             onFork.takeIf { row.source.id.startsWith("h-") },
         )
-        is ThreadRowPresentation.Tool -> ToolRow(row)
+        is ThreadRowPresentation.Tool -> ToolRow(row, onOpenChat = onOpenResultChat)
         is ThreadRowPresentation.Denial -> NoticeCard(
             title = "Blocked · ${row.source.toolName}",
             body = "${row.source.reason} (${row.source.mode})",
@@ -2556,12 +2561,15 @@ internal fun ToolRow(
     /** A subagent's step: no side inset, a lighter label. */
     quiet: Boolean = false,
     initiallyExpanded: Boolean = false,
+    /** Opens a chat the result names (a started child); null leaves the links out. */
+    onOpenChat: ((ResultLink) -> Unit)? = null,
 ) {
     var expanded by rememberSaveable(row.key) { mutableStateOf(initiallyExpanded) }
     val interactionSource = remember { MutableInteractionSource() }
     val pressed by interactionSource.collectIsPressedAsState()
     val toggle = { expanded = !expanded }
-    val accessibilityLabel = listOf(row.label, row.detail)
+    val detail = row.resultLine?.text ?: row.detail
+    val accessibilityLabel = listOf(row.label, detail)
         .filter(String::isNotBlank)
         .joinToString(", ")
     val interactionModifier = if (row.hasOutput) {
@@ -2654,9 +2662,9 @@ internal fun ToolRow(
             )
             Spacer(Modifier.width(8.dp))
             Text(
-                text = row.detail,
-                color = TextDim,
-                fontFamily = if (row.monospaceDetail) GeistMono else null,
+                text = detail,
+                color = if (row.resultLine?.failed == true) Red else TextDim,
+                fontFamily = if (row.monospaceDetail && row.resultLine == null) GeistMono else null,
                 style = MaterialTheme.typography.bodySmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -2679,6 +2687,25 @@ internal fun ToolRow(
                         color = TextDim,
                         fontSize = 14.sp,
                     )
+                }
+            }
+        }
+        val links = row.resultLine?.links.orEmpty()
+        if (onOpenChat != null && links.isNotEmpty()) {
+            Column(modifier = Modifier.padding(start = 24.dp)) {
+                links.forEach { link ->
+                    TextButton(
+                        onClick = { onOpenChat(link) },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text(
+                            text = "Open ${link.label}",
+                            color = Accent,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
                 }
             }
         }

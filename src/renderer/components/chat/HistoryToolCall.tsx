@@ -64,7 +64,7 @@ export function HistoryToolCall({
 
   return (
     <div className="contents" onClickCapture={load}>
-      <ToolCallBlock toolCall={current ?? toolCall} {...row} />
+      <ToolCallBlock toolCall={current ?? toolCall} sessionId={sessionId} {...row} />
     </div>
   )
 }

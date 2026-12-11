@@ -29,7 +29,13 @@ import type { OverageScope } from '@shared/claude-rate-limit'
 import { applyContentText, mergeContentChunks } from '@shared/content-stream'
 import { echoMessageId, expiredRequestNotice } from '@shared/provider-events'
 import { transcriptShowsTaskNotification, type SyntheticUserPart } from '@shared/synthetic-message'
-import { splitLegacyCachedItems, splitTranscriptUserItem, systemRowItem, userBubbleBody } from '../lib/thread-history'
+import {
+  hidesSystemRow,
+  splitLegacyCachedItems,
+  splitTranscriptUserItem,
+  systemRowItem,
+  userBubbleBody,
+} from '../lib/thread-history'
 import {
   applyQueuedTurnEvent,
   queuedRowRemoved,
@@ -40,6 +46,7 @@ import type { QueuedTurnSummary } from '@shared/turn-delivery'
 import type { HostWriteCard } from '@shared/agent-host-writes'
 import type { CodexPermissionView } from '@shared/codex-permission-request'
 import { isSecretCardId, type SecretRequestCard } from '@shared/agent-secret-request'
+import { isAgentApprovalCardId } from '@shared/agent-approval-cards'
 import type { PeerUndelivered } from '@shared/peer-links'
 import { parseMergeBackMarker, type MergeBackRow } from '@shared/merge-back'
 import { withoutDemo } from '@shared/phone-demo/phone-demo'
@@ -827,9 +834,14 @@ function reduceEvent(t: ThreadState, event: RuntimeEvent, isActive: boolean): Pa
           ),
         }
       }
+      if (hidesSystemRow(event.content)) return {}
       // Every stored system row rides this event, a parent's child updates
       // included, so it takes the row a reload builds: same rule, same `h-` id.
-      return { items: upsertItem(t.items, systemRowItem(event.messageId, event.content)) }
+      // An agent card's row replaces the card, so a resolved approval is one line.
+      const kept = isAgentApprovalCardId(event.requestId)
+        ? t.items.filter((i) => i.id !== `a-${event.requestId}`)
+        : t.items
+      return { items: upsertItem(kept, systemRowItem(event.messageId, event.content)) }
     }
     // A link refused a message, or the user sent a kept one: same id as the
     // history row, so a reload and a live event land on one row.

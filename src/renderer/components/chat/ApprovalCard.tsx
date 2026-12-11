@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react'
+import { Button } from '../ui/button'
 import type { ChatMessage } from '@shared/types'
 import { createRendererLogger } from '../../logger'
 import { matchesShortcut } from '@shared/shortcuts'
@@ -53,8 +54,8 @@ export function ApprovalCard({ message, onDecide }: ApprovalCardProps) {
 
   const title = pending ? 'Approval needed' : accepted ? 'Approved' : 'Rejected'
   const accentColor = pending ? 'var(--warning)' : accepted ? 'var(--success)' : 'var(--error)'
-  const borderColor = pending ? 'var(--warning)' : 'var(--border)'
-  const bgTint = pending ? 'rgba(210, 153, 34, 0.06)' : accepted ? 'rgba(63, 185, 80, 0.05)' : 'rgba(248, 81, 73, 0.05)'
+  const borderColor = 'var(--border)'
+  const bgTint = 'var(--bg-secondary)'
 
   const commit = (decision: 'approve' | 'deny', quiet = false) => {
     if (submitRef.current) return
@@ -77,7 +78,6 @@ export function ApprovalCard({ message, onDecide }: ApprovalCardProps) {
   return (
     <div
       style={{
-        marginTop: '8px',
         border: `1px solid ${borderColor}`,
         borderRadius: 'var(--radius)',
         background: bgTint,
@@ -100,8 +100,6 @@ export function ApprovalCard({ message, onDecide }: ApprovalCardProps) {
             fontSize: '11px',
             fontWeight: 600,
             color: accentColor,
-            textTransform: 'uppercase',
-            letterSpacing: '0.4px',
           }}
         >
           {title}
@@ -193,25 +191,24 @@ export function ApprovalCard({ message, onDecide }: ApprovalCardProps) {
                 }}
               />
               <div style={{ display: 'flex', gap: '6px', justifyContent: 'flex-end' }}>
-                <button
+                <Button
+                  size="sm"
                   onClick={() => {
                     setNoteMode(null)
                     setNote('')
                   }}
                   disabled={submitting !== null}
                   className="sb-tr-quick"
-                  style={withDisabled(btnStyles.ghost, submitting !== null)}
+                  variant="ghost"
                 >
                   Cancel
-                </button>
-                <button
+                </Button>
+                <Button
+                  size="sm"
                   onClick={() => commit(noteMode)}
                   disabled={submitting !== null}
                   className="sb-tr-quick"
-                  style={withDisabled(
-                    noteMode === 'approve' ? btnStyles.primary : btnStyles.danger,
-                    submitting !== null,
-                  )}
+                  variant={noteMode === 'approve' ? 'default' : 'ghost'}
                 >
                   {submitting
                     ? submitting === 'approve'
@@ -220,71 +217,62 @@ export function ApprovalCard({ message, onDecide }: ApprovalCardProps) {
                     : noteMode === 'approve'
                       ? 'Approve with note'
                       : 'Deny with note'}
-                </button>
+                </Button>
               </div>
             </>
           ) : (
             <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap' }}>
-              <button
-                onClick={() => commit('approve')}
-                disabled={submitting !== null}
-                className="sb-tr-quick"
-                style={withDisabled(btnStyles.primary, submitting !== null)}
-              >
-                {submitting === 'approve' ? (
-                  'Approving…'
-                ) : (
-                  <>
-                    <CheckIcon /> Approve
-                  </>
-                )}
-              </button>
-              <button
+              <Button
+                size="sm"
                 onClick={() => setNoteMode('approve')}
                 disabled={submitting !== null}
                 className="sb-tr-quick"
-                style={withDisabled(btnStyles.secondary, submitting !== null)}
+                variant="ghost"
                 title="Approve and add extra instructions"
               >
                 {'Yes, and…'}
-              </button>
+              </Button>
               {queuedCard && (
-                <button
+                <Button
+                  size="sm"
                   onClick={() => commit('approve', true)}
                   disabled={submitting !== null}
                   className="sb-tr-quick"
-                  style={withDisabled(btnStyles.secondary, submitting !== null)}
+                  variant="ghost"
                   title="Approve without sending the agent a message about it"
                 >
                   Approve quietly
-                </button>
+                </Button>
               )}
               <span style={{ flex: 1 }} />
               {queuedCard && (
-                <button
+                <Button
+                  size="sm"
                   onClick={() => commit('deny', true)}
                   disabled={submitting !== null}
                   className="sb-tr-quick"
-                  style={withDisabled(btnStyles.ghost, submitting !== null)}
+                  variant="ghost"
                   title="Close the card without sending anything or telling the agent"
                 >
                   Dismiss
-                </button>
+                </Button>
               )}
-              <button
+              <Button
+                size="sm"
                 onClick={() => setNoteMode('deny')}
                 disabled={submitting !== null}
                 className="sb-tr-quick"
-                style={withDisabled(btnStyles.secondary, submitting !== null)}
+                variant="ghost"
                 title="Deny and tell agent what to do instead"
               >
                 {'No, do…'}
-              </button>
-              <button
+              </Button>
+              <Button
+                size="sm"
                 onClick={() => commit('deny')}
                 disabled={submitting !== null}
                 className="sb-tr-quick"
-                style={withDisabled(btnStyles.danger, submitting !== null)}
+                variant="ghost"
               >
                 {submitting === 'deny' ? (
                   'Denying…'
@@ -293,7 +281,22 @@ export function ApprovalCard({ message, onDecide }: ApprovalCardProps) {
                     <XIcon /> Deny
                   </>
                 )}
-              </button>
+              </Button>
+              <Button
+                size="sm"
+                onClick={() => commit('approve')}
+                disabled={submitting !== null}
+                className="sb-tr-quick"
+                variant="default"
+              >
+                {submitting === 'approve' ? (
+                  'Approving…'
+                ) : (
+                  <>
+                    <CheckIcon /> Approve
+                  </>
+                )}
+              </Button>
             </div>
           )}
         </div>
@@ -357,52 +360,6 @@ function XIcon() {
       <line x1="6" y1="6" x2="18" y2="18" />
     </svg>
   )
-}
-
-// ─── Button styles ─────────────────────────────────────────────
-
-function withDisabled(style: React.CSSProperties, disabled: boolean): React.CSSProperties {
-  return disabled ? { ...style, opacity: 0.6, cursor: 'default' } : style
-}
-
-const btnBase: React.CSSProperties = {
-  padding: '5px 12px',
-  borderRadius: '4px',
-  cursor: 'pointer',
-  fontSize: '11.5px',
-  fontWeight: 500,
-  display: 'inline-flex',
-  alignItems: 'center',
-  gap: '4px',
-}
-
-const btnStyles: Record<string, React.CSSProperties> = {
-  primary: {
-    ...btnBase,
-    background: 'var(--success)',
-    color: '#fff',
-    border: '1px solid var(--success)',
-    fontWeight: 600,
-  },
-  danger: {
-    ...btnBase,
-    background: 'var(--error)',
-    color: '#fff',
-    border: '1px solid var(--error)',
-    fontWeight: 600,
-  },
-  secondary: {
-    ...btnBase,
-    background: 'var(--bg-tertiary)',
-    color: 'var(--text-secondary)',
-    border: '1px solid var(--border)',
-  },
-  ghost: {
-    ...btnBase,
-    background: 'transparent',
-    color: 'var(--text-muted)',
-    border: '1px solid var(--border)',
-  },
 }
 
 /**
@@ -501,7 +458,7 @@ function ApprovalDetail({ detail }: { detail: string }) {
           wordBreak: 'break-word',
           maxHeight: '260px',
           overflow: 'auto',
-          background: 'rgba(0,0,0,0.1)',
+          background: 'var(--bg-primary)',
           borderRadius: '4px',
           border: '1px solid var(--border)',
         }}

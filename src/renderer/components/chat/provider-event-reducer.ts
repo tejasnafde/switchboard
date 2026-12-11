@@ -24,6 +24,7 @@ import { formatUndeliveredMarker } from '@shared/peer-links'
 import { clearProviderRetry, upsertProviderRetry } from './provider-retry'
 import { expireRequestCard } from './expired-request'
 import { isSecretCardId } from '@shared/agent-secret-request'
+import { isAgentApprovalCardId } from '@shared/agent-approval-cards'
 import { COMPACTING_STATUS_ID_PREFIX, COMPACTION_MARKER_PREFIX } from '@shared/system-markers'
 import { isReasoningNoticeId } from '@shared/reasoning'
 
@@ -234,8 +235,10 @@ export function reduceProviderEvent(event: RuntimeEvent, ctx: ProviderEventConte
         ?.messages.some((m) => m.id === event.messageId)
       if (!exists)
         appendMessage(tid, { id: event.messageId, role: 'system', content: event.content, timestamp: event.at })
-      // A secret card's result row is its collapsed line (saved, declined, expired), as a reload shows it.
-      if (isSecretCardId(event.requestId)) useAgentStore.getState().removeMessage(tid, `approval_${event.requestId}`)
+      // The result row is the card's one line from now on (a secret's saved, declined or expired line too),
+      // as a reload shows it: the answered card does not stay above it.
+      if (isSecretCardId(event.requestId) || isAgentApprovalCardId(event.requestId))
+        useAgentStore.getState().removeMessage(tid, `approval_${event.requestId}`)
       break
     }
     case 'limit-resume.changed': {

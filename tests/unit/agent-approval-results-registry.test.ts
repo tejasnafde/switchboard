@@ -296,7 +296,10 @@ describe('an approved card', () => {
     const [turn] = s.resultTurns('hub')
     expect(turn.delivery).toBe('queue')
     expect(turn.message).toContain('The user declined')
-    expect(s.rows('hub')).toEqual([expect.objectContaining({ outcome: 'declined', delivery: 'queue' })])
+    // The agent's instruction stays in its turn; the row says only what happened.
+    expect(s.rows('hub')).toEqual([
+      expect.objectContaining({ outcome: 'declined', delivery: 'queue', text: 'Nothing was sent.' }),
+    ])
   })
 })
 
@@ -318,6 +321,7 @@ describe('other ways a card closes', () => {
       [withdrawn, 'withdrawn', 'none'],
       [stopped, 'stopped', 'none'],
     ])
+    expect(s.rows('hub').map((r) => r.text)).toEqual(['Nothing was sent.', 'Nothing was sent.', 'Nothing was sent.'])
   })
 })
 

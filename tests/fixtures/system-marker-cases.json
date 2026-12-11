@@ -79,7 +79,7 @@
     "content": "[[sb:approval-result]] {\"requestId\": \"sbmcp_1\", \"title\": \"Reply to a review conversation\", \"outcome\": \"done\", \"text\": \"Posted the reply.\", \"delivery\": \"turn\"}",
     "expected": {
       "kind": "notice",
-      "title": "Reply to a review conversation · Done · Sent to the agent",
+      "title": "Reply to a review conversation · Done",
       "body": "Posted the reply."
     }
   },
@@ -99,6 +99,42 @@
       "kind": "notice",
       "title": "Open a pull request · Closed after 7 days without an answer",
       "body": "Nothing was sent."
+    }
+  },
+  {
+    "id": "approval-legacy-hub-start",
+    "content": "[[sb:approval-result]] {\"requestId\": \"sbmcp_5\", \"title\": \"Start child chats\", \"outcome\": \"done\", \"text\": \"Starting 1 child chat. Each starts in its own worktree (or the project folder) and gets its brief as its first turn:\\n- Audit webhook retries: agent_1796975262884_00f96f5f\\nThis chat works in the main checkout. Merging children here changes its branch.\\nAsk the user before you merge into a branch checked out there.\", \"delivery\": \"queue\"}",
+    "expected": {
+      "kind": "notice",
+      "title": "Start child chats · Done",
+      "body": "Started 1 child chat: Audit webhook retries"
+    }
+  },
+  {
+    "id": "approval-legacy-agent-text",
+    "content": "[[sb:approval-result]] {\"requestId\": \"sbmcp_6\", \"title\": \"Message another session\", \"outcome\": \"withdrawn\", \"text\": \"You withdrew the message to session agent_9_ff. Nothing was sent.\", \"delivery\": \"none\"}",
+    "expected": {
+      "kind": "notice",
+      "title": "Message another session · Withdrawn by the agent",
+      "body": "Nothing was sent."
+    }
+  },
+  {
+    "id": "approval-with-links",
+    "content": "[[sb:approval-result]] {\"requestId\": \"sbmcp_7\", \"title\": \"Start child chats\", \"outcome\": \"done\", \"text\": \"Started 1 child chat: Docs\", \"delivery\": \"turn\", \"links\": [{\"label\": \"Docs\", \"kind\": \"chat\", \"targetId\": \"agent_1_a\"}]}",
+    "expected": {
+      "kind": "notice",
+      "title": "Start child chats · Done",
+      "body": "Started 1 child chat: Docs"
+    }
+  },
+  {
+    "id": "approval-held",
+    "content": "[[sb:approval-result]] {\"requestId\": \"sbmcp_8\", \"title\": \"Settle child chats\", \"outcome\": \"done\", \"text\": \"Settled 1 child chat. Branches with commits stay.\", \"delivery\": \"hold\"}",
+    "expected": {
+      "kind": "notice",
+      "title": "Settle child chats · Done · The agent hears about it when the chat runs again",
+      "body": "Settled 1 child chat. Branches with commits stay."
     }
   },
   {

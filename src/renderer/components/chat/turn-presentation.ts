@@ -3,6 +3,7 @@ import { isDigestOnly } from '@shared/agent-digest'
 import { isReasoningMessage, thoughtLabel } from '@shared/reasoning'
 import { stepDurationLabel, workSummary } from '@shared/work-log'
 import { subagentCallsOf } from './subagent-messages'
+import { isSyntheticOnlyMessage } from './SyntheticUserRow'
 
 export type TurnPresentationItem =
   | { kind: 'message'; message: ChatMessage }
@@ -133,7 +134,10 @@ export function projectTurnPresentation(messages: ChatMessage[]): TurnPresentati
     const kind = itemKind(message)
     const previous = items.at(-1)
 
-    if (kind === 'activity' && previous?.kind === 'activity') {
+    // A background notice between tool calls is one more line of that work.
+    if (previous?.kind === 'activity' && isSyntheticOnlyMessage(message)) {
+      previous.messages.push(message)
+    } else if (kind === 'activity' && previous?.kind === 'activity') {
       previous.messages.push(message)
       previous.toolCount += message.toolCalls?.length ?? 0
     } else if (kind === 'files' && previous?.kind === 'files') {

@@ -1027,10 +1027,10 @@ async function captureThemeScreens(win, theme) {
   )
   if (runningProblem) screenFailures.push(runningProblem)
   await snapScreen(win, 'composer-running', theme, win.locator('.chat-composer').first())
-  // The draft queued behind that approval: the dashed Queued bubble.
+  // The draft queued behind that approval appears once, as a composer chip.
   await editor.click()
   await win.keyboard.press('Alt+Enter')
-  await win.locator('[data-queued-turn]').waitFor({ state: 'visible', timeout: 10_000 })
+  await win.locator('[data-queued-follow-ups]').waitFor({ state: 'visible', timeout: 10_000 })
   const queuedProblem = await footerRowProblem(
     win.locator('.chat-composer').first(),
     `queued-message-${theme.toLowerCase()}`,
@@ -1497,7 +1497,7 @@ async function captureChatWaitScreens(win, theme) {
     await input.click()
     await win.keyboard.type('Queue this during the switch.')
     await win.keyboard.press('Enter')
-    const queued = panel.locator('[data-queued-turn]').filter({ hasText: 'sends when the chat is ready' })
+    const queued = panel.locator('[data-queued-follow-ups]').filter({ hasText: 'sends when the chat is ready' })
     await queued.waitFor({ state: 'visible', timeout: 5_000 })
     const queuedBubble = panel.getByText('Queue this during the switch.', { exact: true })
     if (!(await queuedBubble.count())) throw new Error('The queued row does not show the sent message')
@@ -1655,8 +1655,8 @@ async function captureLongMessage(win, theme) {
   await win.waitForFunction(() => !!window.api?.settings, null, { timeout: 20_000 })
   await win.addStyleTag({ content: `${FREEZE_CSS} .turn-timestamp { visibility: hidden !important; }` })
   await openConversation(win, CHIP_CHAT.title)
-  const composer = win.locator('.chat-composer').first()
-  await composer.locator('[data-composer-status="long-message"]').waitFor({ state: 'visible', timeout: 20_000 })
+  const composer = win.locator('.chat-composer').first().locator('..')
+  await composer.locator('[data-composer-notice="long-message"]').waitFor({ state: 'visible', timeout: 20_000 })
   await snapScreen(win, 'composer-status-long', theme, composer)
   // Leave the chat's draft as the chips capture wrote it.
   await win.evaluate(
@@ -1714,8 +1714,6 @@ async function captureHubScreens(fixture, theme) {
   const turnTimes = win.locator('.turn-timestamp')
 
   await openConversation(win, HUB_PARENT.title)
-  const chip = win.getByTestId('hub-chip')
-  await chip.waitFor({ state: 'visible' })
   // The sidebar first: a click outside the popover closes it, so everything
   // that clicks elsewhere happens before the list is open.
   // The three open children nest under the parent in its project; the failed one is not open.
@@ -1728,7 +1726,9 @@ async function captureHubScreens(fixture, theme) {
   await win.locator('.sidebar-thread-child').nth(2).waitFor({ state: 'visible', timeout: 20_000 })
   await snapScreen(win, 'hub-parent', theme, win, [turnTimes])
 
-  await chip.click()
+  await win.keyboard.press('Meta+Shift+P')
+  await win.getByPlaceholder('Type a command...').fill('Open child chats')
+  await win.getByRole('option', { name: 'Open child chats' }).click()
   const children = win.getByTestId('hub-children-list')
   await children.locator('[data-hub-child]').nth(3).waitFor({ state: 'visible', timeout: 20_000 })
   const working = children.locator('[data-hub-child="working"]')
@@ -1772,10 +1772,9 @@ async function captureRemoteHubScreens(fixture, theme) {
   const turnTimes = win.locator('.turn-timestamp')
 
   await openConversation(win, HUB_REMOTE_PARENT.title)
-  const chip = win.getByTestId('hub-chip')
-  await chip.getByText('2 children on 2 machines').waitFor({ state: 'visible' })
-  await snapScreen(win, 'hub-remote-chip', theme, chip)
-  await chip.click()
+  await win.keyboard.press('Meta+Shift+P')
+  await win.getByPlaceholder('Type a command...').fill('Open child chats')
+  await win.getByRole('option', { name: 'Open child chats' }).click()
   const children = win.getByTestId('hub-children-list')
   const remoteRow = children.locator('li').filter({ has: win.getByTestId('hub-machine-badge') })
   await remoteRow.getByText(`${HUB_REMOTE_MACHINE.name} offline, last seen 3 h ago`).waitFor({ timeout: 20_000 })
