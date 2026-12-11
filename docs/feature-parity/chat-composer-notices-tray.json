@@ -1,0 +1,20 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "chat-composer-notices-tray",
+  "summary": "Desktop composer notices share one quiet actionable line, with priority ordering, a full list and Dismiss. Unavailable actions stay hidden. Blocking provider approvals and questions dock above the input, with a compact timeline link. Approval, question and plan actions use ui/button and theme tokens. Queued messages appear only in the composer. Empty running drafts show Stop. The header Hub chip is replaced by Open child chats in the command palette.",
+  "surfaces": {
+    "desktop": { "status": "implemented", "evidence": ["src/renderer/components/chat/ChatPanel.tsx", "src/renderer/components/chat/ChatInput.tsx", "src/renderer/components/chat/ComposerNoticeLine.tsx", "src/renderer/components/chat/ComposerActionTray.tsx", "src/renderer/services/composer-notices.ts",
+        "src/renderer/components/chat/ComposerSendButton.tsx", "src/renderer/components/CommandPalette.tsx"] },
+    "reactNativeIos": { "status": "not_applicable", "reason": "The requested composer redesign is Electron-only. Expo owns its composer and approval presentation, imports none of the changed renderer code, and keeps its current behavior." },
+    "nativeAndroid": { "status": "not_applicable", "reason": "Native Android owns its Kotlin composer and cards, imports none of the changed renderer code, and keeps its current behavior as requested." },
+    "sharedBackendApi": { "status": "not_applicable", "reason": "Only desktop presentation changes. Provider decisions, question answers, send, queue and hub actions use their existing API contracts. Permission policy is unchanged." },
+    "storageDataMigration": { "status": "not_applicable", "reason": "Notice dismissal and plan card resolution are renderer state. Timeline filtering leaves stored queued messages intact. No persisted format, encryption or migration changes." },
+    "updateRelease": { "status": "implemented", "evidence": ["CHANGELOG.md", "src/renderer/components/chat/ChatPanel.tsx"] }
+  },
+  "verification": {
+    "automated": ["tests/unit/composer-notices.test.ts: actionable priority, unavailable actions, provider-only blocking decisions and queue filtering without history mutation.", "tests/unit/composer-notice-tray.test.ts: one filled approval action, Deny, duplicate submit prevention, plan resolution, number-key question answers, notice popover dismissal and recurrence, assertive failure announcements, docking, opening-time held sends, queue failures, and overflow access to every queued message."],
+    "hardware": [],
+    "notExercised": ["Packaged desktop visual verification in dark, light and translucent themes, long approval scrolling and window resizing. E2e selectors were updated but Electron e2e and screenshot baselines were not run or refreshed here.", "Phone hardware was not exercised; phone implementation and shared contracts are unchanged."]
+  }
+}

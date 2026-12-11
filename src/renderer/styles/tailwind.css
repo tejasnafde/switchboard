@@ -41,11 +41,9 @@
 @source '../components/chat/ForkLineageBanner.tsx';
 @source '../components/chat/MergeBackDialog.tsx';
 @source '../components/chat/MergeBackRow.tsx';
-@source '../components/chat/QueuedTurnBar.tsx';
 @source '../components/chat/SwitchHint.tsx';
 @source '../components/chat/ComposerWorkingIndicator.tsx';
 @source '../components/chat/QueuedFollowUps.tsx';
-@source '../components/chat/ComposerStatusBand.tsx';
 @source '../components/chat/ChatStatusBand.tsx';
 @source '../components/chat/AttachmentRefusalTile.tsx';
 @source '../components/hub';
@@ -112,3 +110,13 @@
   --animate-spin: sb-spin 1s linear infinite;
   --animate-shimmer: sb-shimmer 1.4s ease-in-out infinite;
 }
+
+@source '../components/chat/ComposerNoticeLine.tsx';
+@source '../components/chat/ComposerActionTray.tsx';
+@source '../components/chat/ApprovalCard.tsx';
+@source '../components/chat/QuestionCard.tsx';
+@source '../components/chat/PlanCard.tsx';
+
+@source '../components/chat/MessageBubble.tsx';
+
+@source '../components/chat/ComposerSendButton.tsx';

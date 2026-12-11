@@ -1,6 +1,6 @@
 import { useChatWaitStore } from '../../stores/chat-wait-store'
 import { createPortal } from 'react-dom'
-import { useState, useCallback, useMemo, useRef, useEffect, type CSSProperties, type ReactNode } from 'react'
+import { useState, useCallback, useMemo, useRef, useEffect, type ReactNode } from 'react'
 import { cn } from '../../lib/utils'
 import { createRendererLogger } from '../../logger'
 
@@ -17,7 +17,7 @@ import { coversFor, reconcileSelectedModel } from '@shared/model-reconcile'
 import { followUpDelivery, sendAction, waitsForIdle, type TurnDelivery } from '@shared/turn-delivery'
 import { followOffNotice, followSuggestionView, type FollowSuggestionMode } from '@shared/follow-suggestions'
 import { useFollowUpDefault } from '../../services/effective-settings'
-import { ArrowUpIcon, CloseIcon, PaperclipIcon } from './chat-icons'
+import { CloseIcon, PaperclipIcon } from './chat-icons'
 import {
   attachmentLabel,
   hasMismatchedMachineAttachment,
@@ -31,7 +31,9 @@ import {
   type AttachmentRefusal,
 } from '../../services/attachment-intake'
 import { AttachmentRefusalTile } from './AttachmentRefusalTile'
-import { ComposerStatusBand, LinesIcon } from './ComposerStatusBand'
+import { ComposerNoticeLine } from './ComposerNoticeLine'
+import { ComposerSendButton } from './ComposerSendButton'
+import type { ComposerNotice } from '../../services/composer-notices'
 import { longMessageState, typedText } from '../../services/composer-status'
 import { attachmentPromptLine, nextPastedTextName, type AttachmentKind } from '@shared/attachments'
 import { PillChipVisual } from './lexical/PillChipVisual'
@@ -75,7 +77,7 @@ import { pinLinkTarget } from './link-command'
 import { fuzzyScore } from '../../services/fuzzy-score'
 import { AtMentionMenu } from './AtMentionMenu'
 import { ComposerFooter } from './ComposerFooter'
-import { ComposerWorkingIndicator, type ComposerActivity } from './ComposerWorkingIndicator'
+import type { ComposerActivity } from './ComposerWorkingIndicator'
 import { QueuedFollowUps } from './QueuedFollowUps'
 import {
   droppedFolders,
@@ -169,12 +171,9 @@ interface ChatInputProps {
   onReasoningEffortChange?: (effort: ReasoningEffort) => void
   /** True when the agent is currently generating a response */
   isRunning?: boolean
-  /** Stops the running turn: the toolbar's Stop button and `/stop`. */
+  /** Stops the running turn from the empty draft's Stop button or `/stop`. */
   onInterrupt?: () => void
-  /**
-   * What the toolbar's live indicator says: a running turn (with its timer
-   * and Stop), a send in flight, or a draft chat being created. None hides it.
-   */
+  /** Announced while working, sending, or creating a chat. */
   activity?: ComposerActivity | null
   /** Clear all messages in the current session (for /clear slash command) */
   onClearMessages?: () => void
@@ -186,11 +185,9 @@ interface ChatInputProps {
   onMergeBack?: () => void
   /** Rendered first in the footer bar (the landing screen's project chip). */
   leadingControl?: ReactNode
-  /**
-   * The chat-level status band (offline, usage limit, snoozed) that won
-   * `composerStatusKind`. It outranks the composer's own Long message band.
-   */
-  statusBand?: ReactNode
+  notices?: ComposerNotice[]
+  actionTray?: ReactNode
+  turnBlocked?: boolean
 }
 
 /** A refused file shown as a tile until it is removed, retried, sent past or the chat changes. */
@@ -210,25 +207,6 @@ function newPastePill(text: string) {
     content: text,
   }
 }
-
-/** The text-link buttons in the drift chip and its "off" line. */
-const driftLinkClass = 'cursor-pointer border-0 bg-transparent p-0 text-[11px] text-[var(--accent,#4a7dff)]'
-
-/** The model-unavailable and spend-limit notes above the editor. */
-const composerWarningClass =
-  'mb-[6px] flex gap-[8px] rounded-[var(--radius)] border border-[var(--warning)] bg-[var(--bg-tertiary)] px-[9px] py-[7px] text-[11px] leading-[1.45] text-[var(--text-secondary)]'
-
-const bannerFocusClass = 'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[var(--accent)]'
-
-const bannerDismissClass = cn(
-  'absolute top-[4px] right-[4px] h-[20px] w-[20px] cursor-pointer rounded-[4px] border-0 bg-transparent p-0 [color:inherit] [font-family:inherit] [font-size:inherit] [font-weight:inherit] [line-height:inherit] hover:bg-[color-mix(in_srgb,currentColor_10%,transparent)]',
-  bannerFocusClass,
-)
-
-const recoveryActionClass = cn(
-  'mt-[6px] min-h-[30px] cursor-pointer rounded-[5px] border border-current bg-transparent px-[10px] py-[5px] text-[11px] font-[600] [color:inherit] [font-family:inherit] [line-height:inherit] transition-[background-color,transform] duration-[120ms] ease-[ease-out] hover:bg-[color-mix(in_srgb,currentColor_10%,transparent)] active:[transform:scale(0.96)]',
-  bannerFocusClass,
-)
 
 const LIGHTBOX_KBD = 'rounded-[3px] bg-[rgba(255,255,255,0.14)] px-[4px] text-[11px] text-[#fff]'
 
@@ -302,7 +280,9 @@ export function ChatInput({
   onShowSlashHelp,
   onMergeBack,
   leadingControl,
-  statusBand = null,
+  notices = [],
+  actionTray,
+  turnBlocked = false,
 }: ChatInputProps) {
   useRenderCount('ChatInput')
   // Static fallback list - used until a dynamic fetch returns (OpenCode
@@ -741,7 +721,6 @@ export function ChatInput({
   const recoveryAction = recovery
     ? desktopComposerRecoveryAction(recovery.fingerprint, composerFingerprint, recovery.ambiguous, recovery.restored)
     : 'send'
-  const composerErrorColor = recovery?.ambiguous ? 'var(--warning)' : 'var(--error)'
   const followUpDefault = useFollowUpDefault(sessionId)
   const sessionCanSteer = useAgentStore((st) =>
     sessionId ? st.sessions.find((s) => s.id === sessionId)?.canSteer : undefined,
@@ -1823,441 +1802,347 @@ export function ChatInput({
   const previewIndex = images.findIndex((image) => image.id === previewImageId)
   const previewImage = previewIndex === -1 ? null : images[previewIndex]
 
+  const focusDraft = () => richRef.current?.focus()
+  const pickProvider = () =>
+    composerRef.current?.querySelector<HTMLButtonElement>('[data-provider-picker] button')?.click()
+  const composerNotices: ComposerNotice[] = [...notices]
+  if (bannerError)
+    composerNotices.push({
+      id: 'send-error',
+      alert: true,
+      priority: 25,
+      text: bannerError,
+      actions: [
+        {
+          label: bannerError === SEND_TO_EMPTY_MESSAGE ? 'Write the message' : canRestore ? 'Restore' : 'Review draft',
+          onClick:
+            bannerError === SEND_TO_EMPTY_MESSAGE
+              ? () => {
+                  richRef.current?.replaceRange(value.length, value.length, '')
+                  focusDraft()
+                }
+              : canRestore
+                ? restoreRecovery
+                : focusDraft,
+        },
+      ],
+      onDismiss: dismissBanner,
+    })
+  if (pasteNotice && attachedPills.some((p) => p.id === pasteNotice.pillId))
+    composerNotices.push({
+      id: 'paste',
+      priority: 80,
+      text: `Pasted ${pasteNotice.kb} KB as ${pasteNotice.name}.`,
+      actions: [{ label: 'Keep inline', onClick: keepPasteInline }],
+      onDismiss: () => setPasteNotice(null),
+    })
+  if (longMessage?.canChip)
+    composerNotices.push({
+      id: 'long-message',
+      priority: 90,
+      text: `${longMessage.chars.toLocaleString('en-US')} characters. It takes more of the context.`,
+      actions: [{ label: 'Make it a chip', onClick: makeLongMessageChip }],
+    })
+  if (pickUnavailable && onModelChange)
+    composerNotices.push({
+      id: 'model',
+      priority: 35,
+      text: `${model} is no longer available on this account.`,
+      actions: [{ label: 'Use default', onClick: () => onModelChange('') }],
+    })
+  if (spendBlock && onInstanceChange)
+    composerNotices.push({
+      id: 'spend',
+      priority: 15,
+      text: describeSpendBlock(spendBlock),
+      actions: [{ label: 'Choose account', onClick: pickProvider }],
+    })
+  if (driftSuggestion && driftView && driftView.kind !== 'hidden')
+    composerNotices.push({
+      id: 'drift',
+      priority: 75,
+      text: driftView.kind === 'chip' ? `Agent is working in ${driftSuggestion.branch}` : followOffNotice(driftView),
+      available: !isRunning && !turnBlocked && !providerWait?.pending,
+      actions:
+        driftView.kind === 'chip'
+          ? [
+              { label: 'Follow', onClick: followDrift },
+              { label: 'Not in this chat', onClick: () => setFollowSuggestions('muted') },
+            ]
+          : [{ label: 'Turn back on', onClick: () => setFollowSuggestions('on') }],
+      onDismiss: dismissDrift,
+    })
+
   return (
-    <div
-      ref={composerRef}
-      className="chat-composer shrink-0 border-t border-[var(--border)] bg-[var(--bg-secondary)] px-[12px] pt-[8px] pb-[10px]"
-      data-runtime-mode={runtimeMode}
-    >
-      {statusBand ? (
-        <div className="-mx-[12px] -mt-[8px] mb-[8px]">{statusBand}</div>
-      ) : (
-        longMessage && (
-          <ComposerStatusBand
-            kind="long-message"
-            tone="warn"
-            icon={<LinesIcon />}
-            title="Long message"
-            detail={`${longMessage.chars.toLocaleString('en-US')} characters. It takes more of the context.`}
-            actions={
-              longMessage.canChip ? [{ label: 'Make it a chip', primary: true, onClick: makeLongMessageChip }] : []
-            }
-            className="-mx-[12px] -mt-[8px] mb-[8px]"
-          />
-        )
-      )}
-
-      {bannerError && (
-        <div
-          data-composer-send-error
-          data-composer-recovery={recovery ? '' : undefined}
-          role="alert"
-          style={{ '--composer-error': composerErrorColor } as CSSProperties}
-          className="relative mb-[6px] rounded-[6px] border border-[color-mix(in_srgb,var(--composer-error)_45%,transparent)] bg-[color-mix(in_srgb,var(--composer-error)_10%,transparent)] px-[9px] py-[7px] text-[12px] leading-[1.4] text-[var(--composer-error)]"
-        >
-          <button type="button" className={bannerDismissClass} aria-label="Dismiss" onClick={dismissBanner}>
-            x
-          </button>
-          <div className="pr-[18px]">{bannerError}</div>
-          {canRestore && (
-            <button type="button" className={recoveryActionClass} onClick={restoreRecovery}>
-              Restore
-            </button>
-          )}
-          {bannerError === SEND_TO_EMPTY_MESSAGE && (
-            <button
-              type="button"
-              className={recoveryActionClass}
-              onClick={() => {
-                richRef.current?.replaceRange(value.length, value.length, '')
-                richRef.current?.focus()
-              }}
-            >
-              Write the message
-            </button>
-          )}
-        </div>
-      )}
-
-      {pasteNotice && attachedPills.some((p) => p.id === pasteNotice.pillId) && (
-        <div
-          data-paste-notice
-          className="mb-[6px] flex items-center gap-[8px] rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-tertiary)] px-[9px] py-[6px] text-[11px] leading-[1.45] text-[var(--text-secondary)]"
-        >
-          <span aria-hidden className="font-[600] text-[var(--warning)]">
-            !
+    <div ref={composerRef} className="shrink-0 px-[12px] pb-[12px]" data-runtime-mode={runtimeMode}>
+      <ComposerNoticeLine key={sessionId} notices={composerNotices} />
+      {sessionId && <QueuedFollowUps sessionId={sessionId} provider={agentType} />}
+      <div className="chat-composer rounded-[12px] border border-[var(--border-strong)] bg-[var(--bg-secondary)] px-[12px] pt-[8px] pb-[10px] focus-within:border-[var(--border-focus)]">
+        {activity && (
+          <span role="status" className="sr-only">
+            {activity === 'creating' ? 'Creating the chat' : activity === 'sending' ? 'Sending' : 'Working'}
           </span>
-          <span>
-            Pasted {pasteNotice.kb} KB as <span className="text-[var(--text-primary)]">{pasteNotice.name}</span>.{' '}
-            <kbd className="mr-[2px] rounded-[3px] bg-[var(--bg-secondary)] px-[4px] text-[11px]">{'⌘⇧V'}</kbd> pastes
-            text inline.
-          </span>
-          <button
-            type="button"
-            className="ml-auto cursor-pointer border-0 bg-transparent p-0 text-[11px] whitespace-nowrap text-[var(--accent)]"
-            onClick={keepPasteInline}
-          >
-            Keep inline
-          </button>
-        </div>
-      )}
-
-      {/* Attachments: image tiles, file and folder chips, then the files that were not attached */}
-      {(images.length > 0 || attachedPills.length > 0 || refusals.length > 0) && (
-        <div data-composer-attachments className="mb-[6px] flex flex-wrap items-center gap-[6px]">
-          {images.map((img) => (
-            <div
-              key={img.id}
-              className="relative h-[56px] w-[56px] overflow-hidden rounded-[6px] border border-[var(--border)]"
-            >
-              <img
-                src={img.previewUrl}
-                alt={img.file.name}
-                onClick={() => setPreviewImageId(img.id)}
-                className="h-full w-full cursor-pointer object-cover"
-              />
-              <button
-                type="button"
-                aria-label={`Remove image ${img.file.name}`}
-                onClick={() => removeImage(img.id)}
-                className="absolute top-[2px] right-[2px] flex h-[16px] w-[16px] cursor-pointer items-center justify-center rounded-[50%] border-0 bg-[rgba(0,0,0,0.6)] text-[10px] leading-none text-[#fff]"
+        )}
+        {actionTray}
+        {/* Attachments: image tiles, file and folder chips, then the files that were not attached */}
+        {(images.length > 0 || attachedPills.length > 0 || refusals.length > 0) && (
+          <div data-composer-attachments className="mb-[6px] flex flex-wrap items-center gap-[6px]">
+            {images.map((img) => (
+              <div
+                key={img.id}
+                className="relative h-[56px] w-[56px] overflow-hidden rounded-[6px] border border-[var(--border)]"
               >
-                x
-              </button>
-            </div>
-          ))}
-          {attachedPills.map((pill) => (
-            <PillChipVisual
-              key={pill.id}
-              label={pill.label}
-              kind={pill.kind}
-              content={pill.content}
-              selectable={false}
-              onRemove={() => sessionId && removePill(sessionId, pill.id)}
-            />
-          ))}
-          {refusals.map((refusal) => (
-            <AttachmentRefusalTile
-              key={refusal.id}
-              name={refusal.name}
-              reason={refusal.reason}
-              file={refusal.file}
-              retrying={refusal.retrying}
-              onRetry={refusal.retry ? () => void retryRefusal(refusal.id) : undefined}
-              onRemove={() => removeRefusal(refusal.id)}
-            />
-          ))}
-        </div>
-      )}
-
-      {dropZone.dragging &&
-        dropZone.panel &&
-        createPortal(
-          <div
-            role="status"
-            data-chat-drop-overlay
-            className="pointer-events-none absolute inset-[6px] z-10 grid place-items-center rounded-[8px] border-[1.5px] border-dashed border-[color-mix(in_srgb,var(--accent)_60%,transparent)] bg-[color-mix(in_srgb,var(--bg-primary)_72%,transparent)] text-center text-[13px] font-[500] text-[var(--text-primary)]"
-          >
-            <div>
-              Drop files to attach
-              <small className="mt-[3px] block text-[11.5px] font-[400] text-[var(--text-secondary)]">
-                Images, PDFs, logs or a folder
-              </small>
-            </div>
-          </div>,
-          dropZone.panel,
+                <img
+                  src={img.previewUrl}
+                  alt={img.file.name}
+                  onClick={() => setPreviewImageId(img.id)}
+                  className="h-full w-full cursor-pointer object-cover"
+                />
+                <button
+                  type="button"
+                  aria-label={`Remove image ${img.file.name}`}
+                  onClick={() => removeImage(img.id)}
+                  className="absolute top-[2px] right-[2px] flex h-[16px] w-[16px] cursor-pointer items-center justify-center rounded-[50%] border-0 bg-[rgba(0,0,0,0.6)] text-[10px] leading-none text-[#fff]"
+                >
+                  x
+                </button>
+              </div>
+            ))}
+            {attachedPills.map((pill) => (
+              <PillChipVisual
+                key={pill.id}
+                label={pill.label}
+                kind={pill.kind}
+                content={pill.content}
+                selectable={false}
+                onRemove={() => sessionId && removePill(sessionId, pill.id)}
+              />
+            ))}
+            {refusals.map((refusal) => (
+              <AttachmentRefusalTile
+                key={refusal.id}
+                name={refusal.name}
+                reason={refusal.reason}
+                file={refusal.file}
+                retrying={refusal.retrying}
+                onRetry={refusal.retry ? () => void retryRefusal(refusal.id) : undefined}
+                onRemove={() => removeRefusal(refusal.id)}
+              />
+            ))}
+          </div>
         )}
 
-      {/* Hidden file picker: the Attach button and the /image slash command */}
-      <input
-        ref={filePickerRef}
-        type="file"
-        multiple
-        onChange={(e) => {
-          const files = Array.from(e.target.files ?? [])
-          if (files.length > 0) void addAttachments(files)
-          if (filePickerRef.current) filePickerRef.current.value = ''
-          richRef.current?.focus()
-        }}
-        className="hidden"
-      />
-
-      {/* Before the send: a retired pick would otherwise fall back silently. */}
-      {pickUnavailable && (
-        <div data-model-unavailable-warning className={cn(composerWarningClass, 'items-center')}>
-          <span aria-hidden className="font-[600] text-[var(--warning)]">
-            !
-          </span>
-          <span className="min-w-0 flex-1">
-            {model} is not available on this account any more. Your next message uses the default model, or pick another
-            one.
-          </span>
-          {onModelChange && (
-            <button
-              type="button"
-              onClick={() => onModelChange('')}
-              className="cursor-pointer whitespace-nowrap border-0 bg-transparent text-[11px] text-[var(--accent)]"
+        {dropZone.dragging &&
+          dropZone.panel &&
+          createPortal(
+            <div
+              role="status"
+              data-chat-drop-overlay
+              className="pointer-events-none absolute inset-[6px] z-10 grid place-items-center rounded-[8px] border-[1.5px] border-dashed border-[color-mix(in_srgb,var(--accent)_60%,transparent)] bg-[color-mix(in_srgb,var(--bg-primary)_72%,transparent)] text-center text-[13px] font-[500] text-[var(--text-primary)]"
             >
-              Use default
-            </button>
+              <div>
+                Drop files to attach
+                <small className="mt-[3px] block text-[11.5px] font-[400] text-[var(--text-secondary)]">
+                  Images, PDFs, logs or a folder
+                </small>
+              </div>
+            </div>,
+            dropZone.panel,
           )}
-        </div>
-      )}
 
-      {/* Shown before the send: the plan windows read normal in this case. */}
-      {spendBlock && (
-        <div data-spend-block-warning className={cn(composerWarningClass, 'items-start')}>
-          <span aria-hidden className="font-[600] text-[var(--warning)]">
-            !
-          </span>
-          <span className="min-w-0 flex-1">{describeSpendBlock(spendBlock)}</span>
-        </div>
-      )}
+        {/* Hidden file picker: the Attach button and the /image slash command */}
+        <input
+          ref={filePickerRef}
+          type="file"
+          multiple
+          onChange={(e) => {
+            const files = Array.from(e.target.files ?? [])
+            if (files.length > 0) void addAttachments(files)
+            if (filePickerRef.current) filePickerRef.current.value = ''
+            richRef.current?.focus()
+          }}
+          className="hidden"
+        />
 
-      {sessionId && <QueuedFollowUps sessionId={sessionId} provider={agentType} />}
-
-      {/* Rich text input - Lexical-backed contenteditable that renders
+        {/* Rich text input - Lexical-backed contenteditable that renders
           pill chips inline at the caret position. The host
           sees a plain string body with `[[pill:id]]` tokens; pillsById
           maps tokens to chip metadata + serialized content. */}
-      <div className="relative flex" onKeyDownCapture={handleEditorKeyDown}>
-        {/* Slash command popover - positioned above the editor */}
-        {slashQuery !== null && (
-          <SlashCommandMenu
-            query={slashQuery}
-            onSelect={runSlashCommand}
-            onDismiss={dismissSlash}
-            activeIndex={slashActiveIdx}
-            onActiveIndexChange={(i) => setSlashActiveIdx(i)}
-            commands={mergedCommands}
-          />
-        )}
-        {/* `/send-to` target picker - reuses the at-mention menu below. */}
-        {sendToQuery !== null && sendToMatches.length > 0 && (
-          <AtMentionMenu
-            query={sendToQuery}
-            heading="Chats"
-            matches={sendToMatches}
-            onSelect={runSendToPick}
-            onDismiss={() => setSendToQuery(null)}
-            activeIndex={sendToActiveIdx}
-            onActiveIndexChange={setSendToActiveIdx}
-          />
-        )}
-        {/* @-mention popover - same anchor; never simultaneously open. */}
-        {atQuery !== null && (
-          <AtMentionMenu
-            query={atQuery}
-            matches={atMatches}
-            loading={atLoading}
-            onSelect={runAtMention}
-            onDismiss={dismissAt}
-            activeIndex={atActiveIdx}
-            onActiveIndexChange={(i) => setAtActiveIdx(i)}
-          />
-        )}
-        {/* IMPORTANT: this wrapper must NOT use display:flex - Lexical's
+        <div className="relative flex" onKeyDownCapture={handleEditorKeyDown}>
+          {/* Slash command popover - positioned above the editor */}
+          {slashQuery !== null && (
+            <SlashCommandMenu
+              query={slashQuery}
+              onSelect={runSlashCommand}
+              onDismiss={dismissSlash}
+              activeIndex={slashActiveIdx}
+              onActiveIndexChange={(i) => setSlashActiveIdx(i)}
+              commands={mergedCommands}
+            />
+          )}
+          {/* `/send-to` target picker - reuses the at-mention menu below. */}
+          {sendToQuery !== null && sendToMatches.length > 0 && (
+            <AtMentionMenu
+              query={sendToQuery}
+              heading="Chats"
+              matches={sendToMatches}
+              onSelect={runSendToPick}
+              onDismiss={() => setSendToQuery(null)}
+              activeIndex={sendToActiveIdx}
+              onActiveIndexChange={setSendToActiveIdx}
+            />
+          )}
+          {/* @-mention popover - same anchor; never simultaneously open. */}
+          {atQuery !== null && (
+            <AtMentionMenu
+              query={atQuery}
+              matches={atMatches}
+              loading={atLoading}
+              onSelect={runAtMention}
+              onDismiss={dismissAt}
+              activeIndex={atActiveIdx}
+              onActiveIndexChange={(i) => setAtActiveIdx(i)}
+            />
+          )}
+          {/* IMPORTANT: this wrapper must NOT use display:flex - Lexical's
             ContentEditable warns that flex parents cause Chrome focusing
             bugs (caret hiding, click-outside selection drift). Use block
             layout and let the inner ContentEditable size itself. */}
-        <div
-          data-chat-input-textarea
-          className="relative block min-w-0 flex-1"
-          onBlur={() => {
-            setTimeout(() => {
-              dismissSlash()
-              dismissAt()
-            }, 120)
-          }}
-        >
-          <RichChatTextarea
-            ref={richRef}
-            value={value}
-            onChange={handleEditorChange}
-            onCaretChange={handleEditorCaret}
-            onEnter={({ altKey }) => {
-              void handleSend(followUpDelivery(followUpDefault, altKey))
-            }}
-            onPasteFiles={addAttachments}
-            onPasteText={handlePasteText}
-            pillsById={pillsById}
-            placeholder={placeholder}
-            disabled={disabled}
-            trailingInset={longMessage ? COMPOSER_ACTIONS_COUNTER_INSET : COMPOSER_ACTIONS_INSET}
-          />
           <div
-            data-composer-actions
-            className="absolute flex"
-            style={{ right: COMPOSER_ACTION_INSET, bottom: COMPOSER_ACTION_INSET, gap: COMPOSER_ACTION_GAP }}
+            data-chat-input-textarea
+            className="relative block min-w-0 flex-1"
+            onBlur={() => {
+              setTimeout(() => {
+                dismissSlash()
+                dismissAt()
+              }, 120)
+            }}
           >
-            {longMessage && (
-              <span
-                data-composer-char-count
-                title={`${longMessage.chars.toLocaleString('en-US')} characters`}
-                className="mr-[4px] self-center text-[11px] text-[var(--text-muted)] [font-variant-numeric:tabular-nums]"
-              >
-                {longMessage.label}
-              </span>
-            )}
-            <Button
-              variant="outline"
-              size="icon-round"
-              className="text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
-              // Keep focus and the caret in the editor.
-              onPointerDown={(e) => e.preventDefault()}
-              onClick={() => filePickerRef.current?.click()}
-              disabled={disabled}
-              aria-label="Attach files"
-              title="Attach files"
-            >
-              <PaperclipIcon />
-            </Button>
-            <Button
-              size="icon-round"
-              onClick={() => {
-                void handleSend(followUpDefault)
+            <RichChatTextarea
+              ref={richRef}
+              value={value}
+              onChange={handleEditorChange}
+              onCaretChange={handleEditorCaret}
+              onEnter={({ altKey }) => {
+                void handleSend(followUpDelivery(followUpDefault, altKey))
               }}
-              disabled={
-                disabled ||
-                isSubmitting ||
-                savingCount > 0 ||
-                (!value.trim() && images.length === 0 && pills.length === 0)
-              }
-              aria-label={sendButton.label}
-              title={sendButton.tooltip}
-            >
-              <ArrowUpIcon />
-            </Button>
-          </div>
-        </div>
-      </div>
-
-      {/* Footer: one row of chips that never wraps; lower priorities shorten,
-          then move into "..." as the pane narrows (ui/toolbar-steps.ts). */}
-      <ComposerFooter
-        lead={leadingControl}
-        // Unified provider/instance/model picker - single drop-up popover
-        // consolidating what used to be three separate footer controls.
-        provider={
-          onModelChange &&
-          onInstanceChange && (
-            <UnifiedProviderPicker
-              wait={providerWait}
-              agentType={agentType}
-              onAgentTypeChange={onAgentTypeChange}
-              canChangeAgent={canChangeAgent && !providerWait?.pending}
-              machineId={machineId}
-              instanceId={instanceId}
-              onInstanceChange={onInstanceChange}
-              model={model ?? ''}
-              onModelChange={onModelChange}
-              dynamicModels={dynamicModels}
-              onRefreshModels={refreshModels}
-              refreshingModels={refreshingModels}
-              resolvedModel={resolvedModel}
+              onPasteFiles={addAttachments}
+              onPasteText={handlePasteText}
+              pillsById={pillsById}
+              placeholder={placeholder}
+              disabled={disabled}
+              trailingInset={longMessage ? COMPOSER_ACTIONS_COUNTER_INSET : COMPOSER_ACTIONS_INSET}
             />
-          )
-        }
-        effort={effortControl ? { control: effortControl, onPick: pickEffort } : null}
-        notice={
-          driftSuggestion &&
-          driftView &&
-          driftView.kind !== 'hidden' && (
-            <span
-              data-drift-banner
-              data-drift-view={driftView.kind}
-              className={cn(
-                'inline-flex h-[24px] min-w-0 shrink items-center gap-[6px] whitespace-nowrap rounded-[4px] border border-[var(--border)] bg-[var(--bg-tertiary)] px-[8px] text-[11px]',
-                driftView.kind === 'off' ? 'text-[var(--text-muted)]' : 'text-[var(--text-secondary)]',
-              )}
+            <div
+              data-composer-actions
+              className="absolute flex"
+              style={{ right: COMPOSER_ACTION_INSET, bottom: COMPOSER_ACTION_INSET, gap: COMPOSER_ACTION_GAP }}
             >
-              {driftView.kind === 'chip' ? (
-                <>
-                  <span className="min-w-0 overflow-hidden text-ellipsis">
-                    Agent is working in <strong>{driftSuggestion.branch}</strong>
-                  </span>
-                  <button
-                    type="button"
-                    onClick={followDrift}
-                    className="cursor-pointer rounded-[3px] border-0 bg-[var(--accent,#4a7dff)] px-[8px] py-[2px] text-[11px] text-[#fff]"
-                  >
-                    Follow
-                  </button>
-                  <button
-                    type="button"
-                    title="Stop suggesting a branch to follow in this chat"
-                    onClick={() => setFollowSuggestions('muted')}
-                    className={driftLinkClass}
-                  >
-                    Not in this chat
-                  </button>
-                </>
-              ) : (
-                <>
-                  <span className="min-w-0 overflow-hidden text-ellipsis">{followOffNotice(driftView)}</span>
-                  <button type="button" onClick={() => setFollowSuggestions('on')} className={driftLinkClass}>
-                    Turn back on
-                  </button>
-                </>
-              )}
-              <button
-                type="button"
-                title="Dismiss"
-                aria-label="Dismiss"
-                onClick={dismissDrift}
-                className="cursor-pointer border-0 bg-transparent text-[12px] text-[var(--text-secondary)]"
-              >
-                ×
-              </button>
-            </span>
-          )
-        }
-        sessionId={sessionId ?? null}
-        cwd={repoRoot}
-        draft={draftOptions}
-        // Per-thread branch picker. On `swap-cwd` (picked branch already has
-        // a worktree elsewhere) we update the store + persist to the
-        // conversations row; the running adapter keeps its old cwd until
-        // session restart, then picks up the new pointer.
-        branch={{
-          followSessionId: sessionId ?? undefined,
-          onTurnFollowBackOn: () => setFollowSuggestions('on'),
-          onSwapWorktree: swapWorktreePointer,
-          onCwdMissing: healOrphanedWorktree,
-        }}
-        mode={runtimeMode && onRuntimeModeChange ? { value: runtimeMode, onChange: onRuntimeModeChange } : null}
-        live={
-          activity && (
-            <ComposerWorkingIndicator
-              sessionId={sessionId ?? null}
-              activity={activity}
-              onStop={isRunning ? onInterrupt : undefined}
-            />
-          )
-        }
-        // Context meter (24px), last so it sits centred under the Send
-        // button. shrink-0: it must never be squeezed under the pane edge.
-        meter={
-          (contextUsage || costLabel) && (
-            <span
-              className="inline-flex h-[24px] shrink-0 items-center gap-[8px]"
-              style={{ marginRight: `calc(${COMPOSER_ACTION_INSET} + (${COMPOSER_ACTION_SIZE} - 24px) / 2)` }}
-            >
-              {/* What the agent reported this session has cost (OpenCode). */}
-              {costLabel && (
+              {longMessage && (
                 <span
-                  title="Session cost reported by the agent"
-                  className="text-[11px] tabular-nums text-[var(--text-muted)]"
+                  data-composer-char-count
+                  title={`${longMessage.chars.toLocaleString('en-US')} characters`}
+                  className="mr-[4px] self-center text-[11px] text-[var(--text-muted)] [font-variant-numeric:tabular-nums]"
                 >
-                  {costLabel}
+                  {longMessage.label}
                 </span>
               )}
-              {contextUsage && <ContextWindowMeter usage={contextUsage} />}
-            </span>
-          )
-        }
-      />
+              <Button
+                variant="outline"
+                size="icon-round"
+                className="text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                // Keep focus and the caret in the editor.
+                onPointerDown={(e) => e.preventDefault()}
+                onClick={() => filePickerRef.current?.click()}
+                disabled={disabled}
+                aria-label="Attach files"
+                title="Attach files"
+              >
+                <PaperclipIcon />
+              </Button>
+              <ComposerSendButton
+                running={isRunning}
+                empty={!value.trim() && images.length === 0 && pills.length === 0}
+                disabled={disabled}
+                submitting={isSubmitting}
+                canSend={savingCount === 0 && (!!value.trim() || images.length > 0 || pills.length > 0)}
+                label={sendButton.label}
+                tooltip={sendButton.tooltip}
+                onSend={() => {
+                  void handleSend(followUpDefault)
+                }}
+                onStop={onInterrupt}
+              />
+            </div>
+          </div>
+        </div>
 
+        {/* Footer: one row of chips that never wraps; lower priorities shorten,
+          then move into "..." as the pane narrows (ui/toolbar-steps.ts). */}
+        <ComposerFooter
+          lead={leadingControl}
+          // Unified provider/instance/model picker - single drop-up popover
+          // consolidating what used to be three separate footer controls.
+          provider={
+            onModelChange &&
+            onInstanceChange && (
+              <span data-provider-picker className="contents">
+                <UnifiedProviderPicker
+                  wait={providerWait}
+                  agentType={agentType}
+                  onAgentTypeChange={onAgentTypeChange}
+                  canChangeAgent={canChangeAgent && !providerWait?.pending}
+                  machineId={machineId}
+                  instanceId={instanceId}
+                  onInstanceChange={onInstanceChange}
+                  model={model ?? ''}
+                  onModelChange={onModelChange}
+                  dynamicModels={dynamicModels}
+                  onRefreshModels={refreshModels}
+                  refreshingModels={refreshingModels}
+                  resolvedModel={resolvedModel}
+                />
+              </span>
+            )
+          }
+          effort={effortControl ? { control: effortControl, onPick: pickEffort } : null}
+          sessionId={sessionId ?? null}
+          cwd={repoRoot}
+          draft={draftOptions}
+          // Per-thread branch picker. On `swap-cwd` (picked branch already has
+          // a worktree elsewhere) we update the store + persist to the
+          // conversations row; the running adapter keeps its old cwd until
+          // session restart, then picks up the new pointer.
+          branch={{
+            followSessionId: sessionId ?? undefined,
+            onTurnFollowBackOn: () => setFollowSuggestions('on'),
+            onSwapWorktree: swapWorktreePointer,
+            onCwdMissing: healOrphanedWorktree,
+          }}
+          mode={runtimeMode && onRuntimeModeChange ? { value: runtimeMode, onChange: onRuntimeModeChange } : null}
+          // Context meter (24px), last so it sits centred under the Send
+          // button. shrink-0: it must never be squeezed under the pane edge.
+          meter={
+            (contextUsage || costLabel) && (
+              <span
+                className="inline-flex h-[24px] shrink-0 items-center gap-[8px]"
+                style={{ marginRight: `calc(${COMPOSER_ACTION_INSET} + (${COMPOSER_ACTION_SIZE} - 24px) / 2)` }}
+              >
+                {/* What the agent reported this session has cost (OpenCode). */}
+                {costLabel && (
+                  <span
+                    title="Session cost reported by the agent"
+                    className="text-[11px] tabular-nums text-[var(--text-muted)]"
+                  >
+                    {costLabel}
+                  </span>
+                )}
+                {contextUsage && <ContextWindowMeter usage={contextUsage} />}
+              </span>
+            )
+          }
+        />
+      </div>
       <Dialog open={!!previewImage} onOpenChange={(open) => !open && setPreviewImageId(null)}>
         {previewImage && (
           <DialogContent

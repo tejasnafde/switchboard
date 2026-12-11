@@ -51,7 +51,8 @@ import { useMessageMutable } from '../../services/message-lifecycle'
 import { ForwardMenu } from './ForwardMenu'
 import { createRendererLogger } from '../../logger'
 import { confirm } from '../ui/confirm'
-import { QueuedTurnBar } from './QueuedTurnBar'
+import { blockingDecision } from '../../services/composer-notices'
+import { Button } from '../ui/button'
 import { LinkContextMenu, type LinkMenuState } from './LinkContextMenu'
 import { externalLinkAt } from '../../services/external-link'
 
@@ -281,7 +282,7 @@ export const MessageBubble = memo(function MessageBubble({
     }
   }, [markdownContent, sessionId])
 
-  // Held by the backend until the running turn ends (see QueuedTurnBar).
+  // Queued messages stay in the composer until the backend delivers them.
   // The provider of the session holding it, or null when it is not held.
   const queuedProvider = useAgentStore((st) => {
     if (message.role !== 'user' || sessionId === undefined) return null
@@ -637,9 +638,25 @@ export const MessageBubble = memo(function MessageBubble({
           <HistoryToolCall key={tc.id} toolCall={tc} sessionId={sessionId} messageId={message.id} />
         ))}
 
+        {blockingDecision(message) && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              const tray = [...document.querySelectorAll<HTMLElement>('[data-composer-decision]')].find(
+                (el) => el.dataset.composerDecision === message.id,
+              )
+              tray?.scrollIntoView({ block: 'nearest' })
+              tray?.querySelector<HTMLButtonElement>('button')?.focus()
+            }}
+          >
+            {blockingDecision(message) === 'approval' ? 'Approval needed' : 'Answer needed'} · Review above the input
+          </Button>
+        )}
         {/* Approval request */}
         {message.approval?.secretRequest && <SecretRequestCard message={message} sessionId={sessionId} />}
         {message.approval &&
+          !blockingDecision(message) &&
           !message.approval.secretRequest &&
           onApproval &&
           (message.approval.hostWrite ? (
@@ -661,7 +678,7 @@ export const MessageBubble = memo(function MessageBubble({
         {message.todos && message.todos.items.length > 0 && <TodoList items={message.todos.items} />}
 
         {/* AskUserQuestion request */}
-        {message.question && (
+        {message.question && !blockingDecision(message) && (
           <QuestionCard
             question={message.question}
             onAnswer={(answers) => onAnswerQuestion?.(message.question!.requestId, answers)}
@@ -769,9 +786,6 @@ export const MessageBubble = memo(function MessageBubble({
               Relaunch to Apply Permissions
             </button>
           </div>
-        )}
-        {queued && sessionId && (
-          <QueuedTurnBar sessionId={sessionId} messageId={message.id} provider={queuedProvider} />
         )}
       </div>
 
