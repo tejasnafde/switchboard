@@ -66,14 +66,25 @@ describe('composer decisions', () => {
   it('gives approval the only filled action and keeps Deny quiet', async () => {
     const decide = vi.fn()
     act(() => root.render(createElement(ApprovalCard, { message: approval, onDecide: decide })))
-    expect(button('Approve').className).toContain('bg-primary-fill')
+    expect(button('Approve once').className).toContain('bg-primary-fill')
     expect(button('Deny').className).not.toContain('bg-destructive-fill')
     expect(button('Deny').className).toContain('bg-transparent')
     await act(async () => {
-      button('Approve').click()
-      button('Approve').click()
+      button('Approve once').click()
+      button('Approve once').click()
     })
     expect(decide).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows the whole command, wrapped, above the buttons', () => {
+    const command = `git push origin ${'feature/long-branch-name-'.repeat(12)}end --force-with-lease`
+    const long = { ...approval, approval: { ...approval.approval!, detail: JSON.stringify({ command }, null, 2) } }
+    act(() => root.render(createElement(ApprovalCard, { message: long, onDecide: vi.fn() })))
+    const shown = container.querySelector('[data-testid="approval-command"] pre')!
+    expect(shown.textContent).toBe(command)
+    expect(shown.className).toContain('whitespace-pre-wrap')
+    const approve = button('Approve once')
+    expect(shown.compareDocumentPosition(approve) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
   it('resolves an iterated plan and removes both live actions', () => {
     const reject = vi.fn()

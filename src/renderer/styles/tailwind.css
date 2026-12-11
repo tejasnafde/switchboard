@@ -61,6 +61,7 @@
 @source '../components/chat/HistoryToolCall.tsx';
 @source '../components/chat/ToolCallBlock.tsx';
 @source '../components/chat/WorkLog.tsx';
+@source '../components/chat/FileDiffCard.tsx';
 @source '../components/chat/SubagentRow.tsx';
 @source '../components/chat/MessageList.tsx';
 @source '../components/chat/lexical/RichChatTextarea.tsx';

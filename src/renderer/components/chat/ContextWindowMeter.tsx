@@ -1,5 +1,7 @@
 import { memo } from 'react'
-import { contextPercent, formatTokens } from '@shared/format'
+import { formatTokens } from '@shared/format'
+import { contextMeterView } from '@shared/context-meter'
+import type { LeftTone } from '@shared/usage-left'
 
 export interface ContextWindowUsage {
   usedTokens: number
@@ -7,35 +9,40 @@ export interface ContextWindowUsage {
   totalProcessedTokens?: number
 }
 
+const STROKE: Record<LeftTone, string> = {
+  neutral: 'var(--text-muted)',
+  warning: 'var(--warning, #d29922)',
+  error: 'var(--error)',
+}
+
 /**
- * Circular SVG meter showing context window usage.
- * Renders as a small ring with percentage in the center. Hover shows
- * detailed tooltip. See THIRD_PARTY_NOTICES.md.
+ * Circular SVG meter of the context window, on the usage rule: the ring fills
+ * to the % left, the number is the % left, and it warns at 20% left and errors
+ * at 10%, like a usage limit. The word "Context" names the lone percent. Hover
+ * shows the tokens. See THIRD_PARTY_NOTICES.md.
  */
 export const ContextWindowMeter = memo(function ContextWindowMeter({ usage }: { usage: ContextWindowUsage }) {
-  const percentage = contextPercent(usage.usedTokens, usage.maxTokens)
+  const view = contextMeterView(usage.usedTokens, usage.maxTokens)
 
   const radius = 9.75
   const circumference = 2 * Math.PI * radius
-  const dashOffset = percentage !== null ? circumference - (percentage / 100) * circumference : circumference
-
-  // Color based on usage level
-  const strokeColor =
-    percentage !== null && percentage > 85
-      ? 'var(--error)'
-      : percentage !== null && percentage > 60
-        ? 'var(--warning, #d29922)'
-        : 'var(--text-muted)'
+  const dashOffset = view.left !== null ? circumference - (view.left / 100) * circumference : circumference
 
   return (
     <div
-      style={{ position: 'relative', display: 'inline-flex' }}
+      role="img"
+      aria-label={view.label}
+      data-context-meter
+      style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: '5px' }}
       title={
-        percentage !== null
-          ? `Context: ${Math.round(percentage)}% - ${formatTokens(usage.usedTokens)}/${formatTokens(usage.maxTokens)} tokens`
-          : `${formatTokens(usage.usedTokens)} tokens used`
+        view.left !== null
+          ? `${view.label} - ${formatTokens(usage.usedTokens)}/${formatTokens(usage.maxTokens)} tokens used`
+          : view.label
       }
     >
+      <span aria-hidden style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
+        Context
+      </span>
       <span
         style={{
           position: 'relative',
@@ -64,7 +71,7 @@ export const ContextWindowMeter = memo(function ContextWindowMeter({ usage }: { 
             cy="12"
             r={radius}
             fill="none"
-            stroke={strokeColor}
+            stroke={STROKE[view.tone]}
             strokeWidth="3"
             strokeLinecap="round"
             strokeDasharray={circumference}
@@ -73,6 +80,7 @@ export const ContextWindowMeter = memo(function ContextWindowMeter({ usage }: { 
           />
         </svg>
         <span
+          aria-hidden
           style={{
             position: 'relative',
             fontSize: '7px',
@@ -81,7 +89,7 @@ export const ContextWindowMeter = memo(function ContextWindowMeter({ usage }: { 
             lineHeight: 1,
           }}
         >
-          {percentage !== null ? Math.round(percentage) : formatTokens(usage.usedTokens)}
+          {view.left !== null ? view.left : formatTokens(usage.usedTokens)}
         </span>
       </span>
     </div>

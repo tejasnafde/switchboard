@@ -1,0 +1,67 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "chat-ui-followups",
+  "summary": "Five fixes from the design review of the chat UI rethink. The approval tray shows the command it runs whole and wrapped (monospace, six lines, then Show all) above the buttons, and the primary button reads Approve once; no lasting permission exists on any surface, so decidePermission and stored approvals are unchanged. A work-log group whose failed step passed on a later run of the same step (same tool and main input) reads '14 passed on retry' (or 'Passed on retry', 'N steps passed on retry') instead of '1 failed'; the failed attempt stays in the expanded group, and only a failure no later run fixed counts as failed. The composer's context meter follows the usage rule in src/shared/usage-left.ts (USAGE_WARN_LEFT 20, USAGE_ERROR_LEFT 10, toneForUsed, matching the settings rebuild branch): it shows % left, fills to % left, warns at 20% left and errors at 10%, and carries a visible 'Context' label. The Details card is keyed by chat as well as folder, reads git in a child chat's own worktree (from the hub view when the session does not carry it yet), and ignores to-dos a fork inherited before its anchor. The file diff card gets the code block's Wrap control and scrolls long lines sideways inside the card instead of clipping them.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/chat/ApprovalCard.tsx",
+        "src/renderer/components/chat/approval-command.ts",
+        "src/shared/work-log.ts",
+        "src/renderer/components/chat/WorkLog.tsx",
+        "src/renderer/components/chat/turn-presentation.ts",
+        "src/shared/usage-left.ts",
+        "src/shared/context-meter.ts",
+        "src/renderer/components/chat/ContextWindowMeter.tsx",
+        "src/renderer/components/chat/chat-details-model.ts",
+        "src/renderer/components/chat/ContextSummaryCard.tsx",
+        "src/renderer/components/chat/ChatPanel.tsx",
+        "src/renderer/components/chat/FileDiffCard.tsx",
+        "tests/unit/work-log.test.ts",
+        "tests/unit/context-meter-rule.test.ts",
+        "tests/unit/approval-command.test.ts",
+        "tests/unit/chat-details-scope.test.ts",
+        "tests/unit/composer-notice-tray.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/lib/thread-chrome.ts",
+        "apps/mobile/src/lib/__tests__/thread-chrome-context.test.ts"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "Android already shows context as % left with the 20%/10% tones in its Details sheet (ChatDetails.usageBars) and has no other context percent, no work-log group summary with a failure count, no approval command clamp to change and no file diff card."
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "No IPC channel, WebSocket frame, capability or permission decision changes. The retry rule and the context rule are pure shared functions over data every client already holds."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Nothing new is stored: the Wrap toggle and Show all are per-card view state, and approval decisions store what they stored before."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "Ships with the next desktop and Expo builds; no flag, update lane or packaging change."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/work-log.test.ts: a failure a retry of the same step passed folds into 'N passed on retry', an unfixed failure still counts, a failure after a passing retry counts, a running retry is not a pass, several fixed steps are named as a count.",
+      "tests/unit/context-meter-rule.test.ts: % left, the 20%/10% thresholds shared with usage limits, no percent without a window size.",
+      "tests/unit/approval-command.test.ts and composer-notice-tray.test.ts: the whole command (argv and cut-off JSON too) shows wrapped above Approve once.",
+      "tests/unit/chat-details-scope.test.ts: fork-inherited to-dos are skipped and a child chat reads its own worktree.",
+      "apps/mobile thread-chrome-context.test.ts: the spoken usage label says context percent left (runs in the dock gate; the local Expo install lacks react-native-view-shot)."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "The desktop app was not launched: the approval clamp, the meter label width in a narrow footer and the diff Wrap toggle were not looked at on screen.",
+      "Screenshot baselines that show the composer meter, an approval card or a file diff card were not refreshed."
+    ]
+  }
+}

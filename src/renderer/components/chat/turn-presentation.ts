@@ -48,7 +48,10 @@ export function findCollapsedFilesGroupKey(
 export interface WorkGroupView {
   /** "Read 2 files, ran 1 command", or "Thought for 6s" / "Thinking" for thinking alone. */
   summary: string
+  /** Failed steps no retry fixed. */
   failed: number
+  /** "14 passed on retry", shown in place of a failure a retry fixed. */
+  retried?: string
   /** The group's measured span ("41s"), else the turn's for its only group, else empty. */
   durationLabel: string
   thoughtOnly: boolean
@@ -101,8 +104,8 @@ export function workGroupView(
       live: opts.live,
     }
   }
-  const { text, failed } = workSummary(calls)
-  return { summary: text, failed, durationLabel: stepDurationLabel(span), thoughtOnly, live: opts.live }
+  const { text, failed, retried } = workSummary(calls)
+  return { summary: text, failed, retried, durationLabel: stepDurationLabel(span), thoughtOnly, live: opts.live }
 }
 
 function isToolOnly(message: ChatMessage): boolean {
