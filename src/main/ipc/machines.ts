@@ -18,6 +18,8 @@ import {
   inspectAddress,
   joinLaptop,
   removePeerMachine,
+  requireLocalOrAdmin,
+  withoutPeerFields,
   type JoinLaptopInput,
 } from '../machines/laptop-pairing'
 import { listRoutes } from '../db/machine-routes'
@@ -189,6 +191,7 @@ export function registerMachineHandlers(host: BackendHost): RemoteHubClients {
     const saved = listMachines().find((m) => m.id === id)
     if (!saved) return { ok: false as const, error: 'unknown machine' }
     if (saved.transportKind === 'peer') {
+      requireLocalOrAdmin()
       void peer.connect(id)
       return { ok: true as const }
     }
@@ -200,16 +203,27 @@ export function registerMachineHandlers(host: BackendHost): RemoteHubClients {
   host.handle(MachineChannels.LIST, () => listMachines())
 
   host.handle(MachineChannels.CREATE, async (input: MachineInput) =>
-    enrichIapTransport(createMachine(input, Date.now())),
+    enrichIapTransport(createMachine(withoutPeerFields(input), Date.now())),
   )
 
-  host.handle(MachineChannels.UPDATE, (id: string, patch: Partial<MachineInput>) =>
-    updateMachine(id, patch, Date.now()),
-  )
+  host.handle(MachineChannels.UPDATE, (id: string, patch: Partial<MachineInput>) => {
+    if (peer.isPeer(id)) {
+      requireLocalOrAdmin()
+      // Only the name and the sleep override are the user's to edit.
+      const { name, alwaysOnOverride } = patch
+      return updateMachine(
+        id,
+        { ...(name !== undefined ? { name } : {}), ...(alwaysOnOverride !== undefined ? { alwaysOnOverride } : {}) },
+        Date.now(),
+      )
+    }
+    return updateMachine(id, withoutPeerFields(patch), Date.now())
+  })
 
   host.handle(MachineChannels.DELETE, async (id: string) => {
     // A paired laptop is unpaired on both sides, not only forgotten here.
     if (peer.isPeer(id)) {
+      requireLocalOrAdmin()
       await removePeerMachine(peer.pairingDeps, id)
       return { ok: true }
     }
@@ -285,6 +299,7 @@ export function registerMachineHandlers(host: BackendHost): RemoteHubClients {
 
   host.handle(MachineChannels.DISCONNECT, async (id: string) => {
     if (peer.isPeer(id)) {
+      requireLocalOrAdmin()
       await peer.disconnect(id)
       return { ok: true as const }
     }

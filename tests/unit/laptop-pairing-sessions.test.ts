@@ -77,6 +77,12 @@ describe('laptop pairing codes', () => {
     expect(result.scopes).toEqual(['chat'])
   })
 
+  it('never counts misses against a phone QR', () => {
+    const code = sessions.createPairingCode()
+    for (let i = 0; i < PAIRING_MAX_FAILED_ATTEMPTS + 2; i++) sessions.redeemPairingCode('junk', 'x', ['chat'])
+    expect(sessions.redeemPairingCode(code.code, 'Phone', [...PHONE_SCOPES]).ok).toBe(true)
+  })
+
   it('burns the code after too many wrong guesses', () => {
     const card = sessions.createPairingCode(Date.now(), { kind: 'laptop', scopes: ['chat'] })
     for (let i = 0; i < PAIRING_MAX_FAILED_ATTEMPTS; i++) {

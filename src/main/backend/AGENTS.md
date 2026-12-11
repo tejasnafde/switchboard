@@ -172,7 +172,9 @@ flow, `shared/machine-routes.ts` the rules.
 - **Join** (`peer-pairing:join`): a link carries `wss://` routes, the
   fingerprint and the long code. The typed path first reads the certificate at
   the address (`peer-pairing:inspect`), the person compares its
-  `fingerprintCheck` with the card, and only that fingerprint is pinned.
+  `fingerprintCheck` (the first 80 bits, five groups: a 32-bit check can be
+  ground out by a machine in the middle in seconds) with the card, and only
+  that fingerprint is pinned.
   `PeerClient.open` checks the pin on `secureConnect` before the first frame,
   so a mismatch never sends the code. Then `machines:describe-routes` (open to
   any session: install id, label, alwaysOn, fingerprint, LAN/Tailscale routes)
@@ -195,9 +197,21 @@ flow, `shared/machine-routes.ts` the rules.
   answering route; a dead one cools 5 min; a 60 s check moves back to a
   faster one; `powerMonitor` resume or a dropped upstream probes the live route
   (3 s) before failing over; `pin_mismatch` or `unauthorized` stops for good;
-  unreachable shows `offline` (Asleep for a laptop) and retries with backoff
+  unreachable shows Asleep for a laptop (see Status) and retries with backoff
   to 5 min. SSH and IAP machines stay with `ConnectionManager`, which gets the
   same probe-before-replace after resume (`checkAfterResume`).
+- **Who manages them**: `machines:*` is open to every paired device, so a
+  peer row is changed, connected, disconnected or removed only from this
+  desktop or an admin session (`requireLocalOrAdmin`), and `machines:create`
+  and `update` never set `transportKind: 'peer'` or `installId`
+  (`withoutPeerFields`): only pairing makes a peer row. Laptop-to-laptop calls
+  trust the session's `pairedInstallId`, fixed at pairing, never the identity
+  a later auth reports. Misses count only against a laptop code; a phone QR
+  (72 random bits) is never burned by junk auths.
+- **Status**: an unreachable laptop is emitted as `error` with no text and no
+  retry flag (the renderer reads Asleep from alwaysOn), never `offline`, which
+  the renderer treats as a deliberate disconnect and drops chat bindings for.
+  A (re)pairing starts a fresh relay port so the renderer rereads the token.
 - **Removal**: deleting a peer machine (Settings or `machines:delete`) revokes
   this side's sessions for that install (sockets close at once), calls
   `peer-link:unpair` on the other side (it revokes the caller and forgets its

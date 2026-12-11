@@ -84,6 +84,25 @@ export interface LaptopPairingDeps {
 
 export class PairingError extends Error {}
 
+/**
+ * A paired laptop is changed or removed only from this desktop or an admin
+ * session: `machines:*` is open to every paired device, and removing a peer
+ * revokes sessions on both sides.
+ */
+export function requireLocalOrAdmin(): void {
+  const context = currentBackendRequestContext()
+  if (context?.transport === 'remote' && !context.deviceScopes?.includes('admin')) {
+    throw new Error('not permitted: paired laptops are managed on this computer')
+  }
+}
+
+/** Peer rows are made only by pairing, never by a create or update call. */
+export function withoutPeerFields<T extends { transportKind?: unknown; installId?: unknown }>(input: T): T {
+  if (input.transportKind === 'peer') throw new Error('paired laptops are added by pairing')
+  const { installId: _dropped, ...rest } = input
+  return rest as T
+}
+
 function listeningEndpoint(deps: LaptopPairingDeps): { port: number; fingerprint: string } {
   const status = deps.endpoint()
   if (!status.listening || !status.port || !status.fingerprint) {
@@ -149,7 +168,8 @@ export function addressToRouteUrl(address: string): string | null {
   let url: URL
   try {
     url = new URL(withScheme)
-  } catch {
+  } catch (err) {
+    log.debug('not an address', err instanceof Error ? err.message : String(err))
     return null
   }
   if (url.protocol !== 'wss:') return null
@@ -316,7 +336,8 @@ function callerSession(): { id: string; installId: string | null } {
   const id = currentBackendRequestContext()?.deviceSessionId
   if (!id) throw new PairingError('not permitted')
   const session = listSessions().find((s) => s.id === id)
-  return { id, installId: session?.identity?.installId ?? null }
+  // The install id fixed at pairing, never the one this auth reported.
+  return { id, installId: session?.pairedInstallId ?? null }
 }
 
 /**
@@ -344,9 +365,10 @@ export function handlePairBack(deps: LaptopPairingDeps, input: unknown): { ok: t
 /** Laptop A: the other laptop removed this pairing; drop it here too. */
 export async function handleUnpair(deps: LaptopPairingDeps): Promise<{ ok: true }> {
   const caller = callerSession()
-  revokeSession(caller.id)
   const machine = caller.installId ? findMachineByInstallId(caller.installId) : null
   if (machine) await forgetPeerMachine(deps, machine)
+  // After the reply: revoking closes the socket this request came on.
+  setImmediate(() => revokeSession(caller.id))
   return { ok: true }
 }
 

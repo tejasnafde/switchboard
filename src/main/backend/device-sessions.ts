@@ -175,8 +175,12 @@ export function redeemPairingCode(
     return { ok: false, error: 'pairing code expired or already used' }
   }
   if (!pairingCodeMatches(stored, presented)) {
-    // Counted, so the typed six-character code cannot be guessed in a loop.
-    setSetting(PAIRING_KEY, JSON.stringify({ ...stored, failedAttempts: (stored.failedAttempts ?? 0) + 1 }))
+    // Counted for a laptop code, so its typed six-character code cannot be
+    // guessed in a loop. A phone code is 72 random bits and is not counted, so
+    // junk auths cannot burn a QR before the phone scans it.
+    if (stored.kind === 'laptop') {
+      setSetting(PAIRING_KEY, JSON.stringify({ ...stored, failedAttempts: (stored.failedAttempts ?? 0) + 1 }))
+    }
     return { ok: false, error: 'pairing code not recognised' }
   }
   setSetting(PAIRING_KEY, JSON.stringify({ ...stored, usedAt: nowMs }))
@@ -193,6 +197,9 @@ export function redeemPairingCode(
       createdAt: nowMs,
       lastSeenAt: nowMs,
       ...(stored.kind === 'laptop' && stored.mutual ? { pairBackUntil: nowMs + PAIR_BACK_WINDOW_MS } : {}),
+      // Fixed at pairing: the identity a session reports changes on every auth,
+      // so laptop-to-laptop calls trust this one instead.
+      ...(stored.kind === 'laptop' && context.device ? { pairedInstallId: context.device.installId } : {}),
     },
     context,
   )
@@ -374,7 +381,7 @@ export function mintPeerSession(
     scopes: granted,
     createdAt: nowMs,
     lastSeenAt: nowMs,
-    ...(identity ? { identity } : {}),
+    ...(identity ? { identity, pairedInstallId: identity.installId } : {}),
   }
   const existing = listSessions()
   saveSessions([...existing, session])
@@ -391,7 +398,8 @@ export function mintPeerSession(
 export function revokeSessionsForInstall(installId: string, nowMs: number = Date.now()): number {
   let count = 0
   for (const session of listSessions()) {
-    if (session.identity?.installId !== installId || isRevoked(session)) continue
+    const owner = session.pairedInstallId ?? session.identity?.installId
+    if (owner !== installId || isRevoked(session)) continue
     if (revokeSession(session.id, nowMs)) count++
   }
   return count

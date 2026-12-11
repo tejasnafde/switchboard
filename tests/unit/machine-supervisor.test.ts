@@ -127,8 +127,10 @@ describe('connect', () => {
 
   it('shows a sleeping laptop as quiet Asleep, never an error', async () => {
     await h.sup.connect('m1')
-    expect(last()).toMatchObject({ status: 'offline', asleep: true })
-    expect(h.statuses.some((s) => s.status === 'error')).toBe(false)
+    // 'error' keeps the renderer's chat bindings; no text and no retry flag reads as Asleep.
+    expect(last()).toMatchObject({ status: 'error', asleep: true })
+    expect(last().reason).toBeUndefined()
+    expect(last().willRetry).toBeUndefined()
   })
 
   it('shows an always-on machine as Offline with a retry', async () => {

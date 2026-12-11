@@ -337,6 +337,9 @@ export interface DeviceSession {
   /** Set by a mutual laptop pairing: until then the new laptop may call
    *  `peer-link:pair-back` once. Cleared when used. */
   pairBackUntil?: number
+  /** A laptop session's install id as it was at pairing. Unlike `identity`,
+   *  which every auth may rewrite, this never changes. */
+  pairedInstallId?: string
 }
 
 /**

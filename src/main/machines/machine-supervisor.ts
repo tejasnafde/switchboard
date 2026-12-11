@@ -267,7 +267,16 @@ export class MachineSupervisor {
   }
 
   private async activate(machineId: string, state: MachineState, epoch: number, route: MachineRoute): Promise<void> {
-    const url = await this.deps.ensureRelay(machineId)
+    let url: string
+    try {
+      url = await this.deps.ensureRelay(machineId)
+    } catch (err) {
+      this.deps.onLog?.(
+        `could not open the local relay for ${machineId}: ${err instanceof Error ? err.message : String(err)}`,
+      )
+      if (state.epoch === epoch) this.unreachable(machineId, state)
+      return
+    }
     if (state.epoch !== epoch) return
     this.deps.setRelayTarget(machineId, route)
     state.active = route
@@ -283,8 +292,11 @@ export class MachineSupervisor {
     this.deps.setRelayTarget(machineId, null)
     state.active = null
     state.attempts++
+    // 'error', never 'offline': the renderer treats 'offline' as a deliberate
+    // disconnect and drops the machine's chat bindings. A laptop that may
+    // sleep shows Asleep from its alwaysOn, without an error text.
     const asleep = !this.deps.alwaysOn(machineId)
-    if (asleep) this.emit(machineId, state, 'offline', { asleep: true, reason: 'asleep' })
+    if (asleep) this.emit(machineId, state, 'error', { asleep: true })
     else this.emit(machineId, state, 'error', { willRetry: true, reason: 'No route to this machine answered.' })
     const delay = reconnectDelay(state.attempts, { baseMs: RETRY_BASE_MS, capMs: RETRY_CAP_MS, jitter: 0 })
     const epoch = state.epoch

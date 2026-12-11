@@ -100,7 +100,7 @@ describe('the pairing card', () => {
     const card = pairing.createLaptopPairingCard(fake().deps, {})
     expect(card.scopes).toEqual(['chat', 'move', 'terminal'])
     expect(card.mutual).toBe(true)
-    expect(card.fingerprintCheck).toBe('BBBB-BBBB')
+    expect(card.fingerprintCheck).toBe('BBBB-BBBB-BBBB-BBBB-BBBB')
     expect(card.routes).toEqual([{ kind: 'lan', url: 'wss://192.168.1.9:8765' }])
     expect(parseLaptopPairingLink(card.link)).toMatchObject({ fingerprint: FP_B, code: card.code })
     expect(sessions.readPairingCode()?.shortCode).toBe(card.shortCode)
@@ -229,5 +229,65 @@ describe('removing a paired laptop', () => {
     expect(f.forgotten).toEqual([machine.id])
     expect(f.invoked.some((i) => i.channel === 'peer-link:unpair')).toBe(true)
     expect(sessions.listSessionViews()).toEqual([])
+  })
+})
+
+describe('unpair from the other laptop', () => {
+  const asSession = <T>(id: string, fn: () => T): T =>
+    withBackendRequestContext(
+      { clientScope: 'x', transport: 'remote', deviceScopes: ['chat'], deviceSessionId: id },
+      fn,
+    )
+
+  it('forgets the caller machine, answers, then revokes the caller', async () => {
+    const f = fake()
+    const card = sessions.createPairingCode(Date.now(), { kind: 'laptop', scopes: [], mutual: true })
+    const paired = sessions.redeemPairingCode(card.code, 'Laptop B', ['chat'], {
+      device: { installId: 'hub-bbbbbbbb-0001' },
+    })
+    const id = sessions.listSessions()[0].id
+    asSession(id, () =>
+      pairing.handlePairBack(f.deps, {
+        token: 't',
+        description: { ...A_DESCRIPTION, installId: 'hub-bbbbbbbb-0001', label: 'Laptop B', tlsFingerprint: FP_B },
+      }),
+    )
+    await asSession(id, () => pairing.handleUnpair(f.deps))
+    expect(listMachines()).toEqual([])
+    expect(sessions.authenticateSession(paired.session!)).not.toBeNull()
+    await new Promise((resolve) => setImmediate(resolve))
+    expect(sessions.authenticateSession(paired.session!)).toBeNull()
+  })
+
+  it('trusts the install id fixed at pairing, not one a later auth reports', async () => {
+    const f = fake()
+    const victim = (await import('../../src/main/db/machines')).createMachine(
+      { name: 'Laptop C', sshHost: 'x', transportKind: 'peer', installId: 'hub-cccccccc-0001' },
+      1,
+    )
+    const card = sessions.createPairingCode(Date.now(), { kind: 'laptop', scopes: [] })
+    const paired = sessions.redeemPairingCode(card.code, 'B', ['chat'], { device: { installId: 'hub-bbbbbbbb-0001' } })
+    // The same session now claims to be laptop C.
+    sessions.authenticateSession(paired.session!, { device: { installId: 'hub-cccccccc-0001' } })
+    const id = sessions.listSessions()[0].id
+    await asSession(id, () => pairing.handleUnpair(f.deps))
+    expect(listMachines().map((m) => m.id)).toEqual([victim.id])
+  })
+})
+
+describe('who may manage paired laptops', () => {
+  const as = (scopes: string[]) => (fn: () => void) =>
+    withBackendRequestContext(
+      { clientScope: 'x', transport: 'remote', deviceScopes: scopes as never, deviceSessionId: 's' },
+      fn,
+    )
+  it('this desktop and admin sessions only', () => {
+    expect(() => pairing.requireLocalOrAdmin()).not.toThrow()
+    expect(() => as(['chat', 'move', 'terminal'])(() => pairing.requireLocalOrAdmin())).toThrow(/not permitted/)
+    expect(() => as(['chat', 'admin'])(() => pairing.requireLocalOrAdmin())).not.toThrow()
+  })
+  it('never makes a peer row from a create or update call', () => {
+    expect(() => pairing.withoutPeerFields({ transportKind: 'peer' })).toThrow(/pairing/)
+    expect(pairing.withoutPeerFields({ transportKind: 'ssh', installId: 'hub-x' })).toEqual({ transportKind: 'ssh' })
   })
 })

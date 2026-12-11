@@ -14,6 +14,9 @@ import WebSocket from 'ws'
 import { decodeFrame, encodeFrame, type WsFrame } from '@shared/ws-protocol'
 import type { DeviceIdentity } from '@shared/device-identity'
 import type { ProbeOutcome } from './machine-supervisor'
+import { createMainLogger } from '../logger'
+
+const log = createMainLogger('machines:peer-client')
 
 export class PinMismatchError extends Error {
   readonly code = 'pin_mismatch'
@@ -146,7 +149,8 @@ export class PeerClient {
         clearTimeout(timer)
         ws.removeAllListeners('close')
         ws.removeAllListeners('error')
-        ws.on('error', () => {})
+        // The close that follows reaches every pending request.
+        ws.on('error', (err) => log.debug('peer socket error', err.message))
         resolve({ client: new PeerClient(ws), session: frame.session, scopes: frame.scopes })
       })
     })

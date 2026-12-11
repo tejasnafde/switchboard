@@ -95,7 +95,9 @@ export class PeerRuntime {
       saveToken: (id, token) => savePeerSession(id, token),
       loadToken: (id) => loadPeerSession(id),
       deleteToken: (id) => deletePeerSession(id),
-      connect: (id) => void this.connect(id),
+      // A new relay port after a (re)pairing: the renderer keeps a transport
+      // while its URL is unchanged, and a new URL makes it read the new token.
+      connect: (id) => void this.forget(id).then(() => this.connect(id)),
       forget: (id) => this.forget(id),
     }
   }

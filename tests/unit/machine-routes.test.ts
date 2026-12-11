@@ -121,8 +121,8 @@ describe('short pairing code', () => {
 })
 
 describe('fingerprintCheck', () => {
-  it('shows the first eight hex characters in two groups', () => {
-    expect(fingerprintCheck('0123456789abcdef'.repeat(4))).toBe('0123-4567')
+  it('shows the first 80 bits in five groups', () => {
+    expect(fingerprintCheck('0123456789abcdef'.repeat(4))).toBe('0123-4567-89AB-CDEF-0123')
   })
 })
 

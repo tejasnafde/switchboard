@@ -202,13 +202,17 @@ export function isPairingShortCode(input: string): boolean {
 
 /**
  * What a person compares on both screens before a typed code is sent: the
- * start of the certificate fingerprint. The joining laptop shows the check of
- * the machine it actually reached, so a different machine in the middle shows
- * a different check.
+ * first 80 bits of the certificate fingerprint, in five groups. The joining
+ * laptop shows the check of the machine it actually reached, so a machine in
+ * the middle must present a certificate whose hash starts with the same 80
+ * bits, which cannot be ground out in the five minutes a code lives (a 32-bit
+ * check could be, in seconds).
  */
+export const FINGERPRINT_CHECK_HEX = 20
+
 export function fingerprintCheck(fingerprint: string): string {
-  const head = fingerprint.slice(0, 8).toUpperCase()
-  return `${head.slice(0, 4)}-${head.slice(4, 8)}`
+  const head = fingerprint.slice(0, FINGERPRINT_CHECK_HEX).toUpperCase()
+  return (head.match(/.{1,4}/g) ?? []).join('-')
 }
 
 // ── Pairing link (the QR and the copyable text) ──
