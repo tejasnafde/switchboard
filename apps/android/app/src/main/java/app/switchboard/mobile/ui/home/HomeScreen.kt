@@ -29,6 +29,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountCircle
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
 import androidx.compose.material.icons.filled.Settings
@@ -53,6 +54,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
@@ -73,6 +75,7 @@ import app.switchboard.mobile.domain.remote.ChatSnooze
 import app.switchboard.mobile.domain.remote.FolderLinkSuggestion
 import app.switchboard.mobile.domain.remote.AnchoredProjectMember
 import app.switchboard.mobile.domain.remote.HiddenProjectReason
+import app.switchboard.mobile.domain.remote.ProjectAnchor
 import app.switchboard.mobile.platform.google.GoogleAccountPresentation
 import app.switchboard.mobile.ui.components.InlineStatus
 import app.switchboard.mobile.ui.components.InlineStatusProgress
@@ -148,6 +151,8 @@ fun HomeScreen(
     val childrenOpen = remember { mutableStateMapOf<String, Boolean>() }
     val anchoredOpen = remember { mutableStateMapOf<String, Boolean>() }
     var hiddenOpen by rememberSaveable { mutableStateOf(false) }
+    var machinesExpanded by rememberSaveable { mutableStateOf(false) }
+    var projectOptionsRow by remember { mutableStateOf<HomeAnchoredProjectRow?>(null) }
     var removeRow by remember { mutableStateOf<ConnectionRowPresentation?>(null) }
     var shelfOpen by rememberSaveable { mutableStateOf(false) }
     Column(modifier = modifier.fillMaxSize()) {
@@ -241,46 +246,26 @@ fun HomeScreen(
                 }
             }
 
-            if (!anchoredProjects.isEmpty) {
+            val anchorReplacesMachines = !anchoredProjects.isEmpty
+            if (anchorReplacesMachines) {
                 item(key = "anchored-projects-header") {
                     HomeSectionHeader(label = "PROJECTS")
-                }
-                items(anchoredProjects.suggestions, key = { it.id }) { suggestion ->
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 6.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
-                            .padding(12.dp),
-                    ) {
-                        val labels = suggestion.members.joinToString(" & ") { it.machineLabel }
-                        Text(
-                            text = "Same folder \"${suggestion.folderName}\" on $labels?",
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        Row(
-                            modifier = Modifier.padding(top = 6.dp),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        ) {
-                            TextButton(onClick = { onLinkSuggestion(suggestion) }) {
-                                Text("Link")
-                            }
-                            TextButton(onClick = { onDismissSuggestion(suggestion) }) {
-                                Text("Dismiss", color = TextDim)
-                            }
-                        }
-                    }
                 }
                 items(anchoredProjects.projects, key = { "anchor:${it.group.anchorKey}" }) { projectRow ->
                     val expanded = anchoredOpen[projectRow.group.anchorKey] == true
                     val group = projectRow.group
+                    val badge = ProjectAnchor.projectMachineBadge(group)
                     Column(modifier = Modifier.fillMaxWidth()) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .heightIn(min = 48.dp)
-                                .clickable { anchoredOpen[group.anchorKey] = !expanded }
+                                .combinedClickable(
+                                    role = Role.Button,
+                                    onLongClickLabel = "Project options",
+                                    onClick = { anchoredOpen[group.anchorKey] = !expanded },
+                                    onLongClick = { projectOptionsRow = projectRow },
+                                )
                                 .padding(vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -298,29 +283,15 @@ fun HomeScreen(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                Text(
-                                    text = group.members.joinToString(" · ") { it.machineLabel },
-                                    color = TextDim,
-                                    style = MaterialTheme.typography.bodySmall,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                            }
-                            if (group.members.size > 1 && (group.matchKind == AnchorMatchKind.GIT || group.matchKind == AnchorMatchKind.FILE)) {
-                                TextButton(onClick = { onKeepSeparate(group.members.last()) }) {
-                                    Text("Keep separate", fontSize = 11.sp, color = TextDim)
+                                if (badge != null) {
+                                    Text(
+                                        text = badge.compactLabel,
+                                        color = TextDim,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
                                 }
-                            } else if (group.members.firstOrNull()?.keptSeparate == true) {
-                                TextButton(onClick = { onRestoreGrouping(group.members.first()) }) {
-                                    Text("Group", fontSize = 11.sp, color = Accent)
-                                }
-                            } else if (group.matchKind == AnchorMatchKind.MANUAL && group.members.size > 1) {
-                                TextButton(onClick = { onUnlinkMember(group.members.last()) }) {
-                                    Text("Unlink", fontSize = 11.sp, color = TextDim)
-                                }
-                            }
-                            TextButton(onClick = { onHideProject(group.anchorKey) }) {
-                                Text("Hide", fontSize = 11.sp, color = TextDim)
                             }
                             Text(
                                 text = projectRow.chats.size.toString(),
@@ -331,10 +302,12 @@ fun HomeScreen(
                         }
                         if (expanded) {
                             for (chat in projectRow.chats) {
+                                val machineBadge = ProjectAnchor.chatRowMachineBadge(group, chat.recent.connectionLabel)
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .heightIn(min = 44.dp)
+                                        .alpha(if (chat.connected) 1f else 0.6f)
                                         .clickable { onRecent(chat.recent) }
                                         .padding(start = 26.dp, top = 6.dp, bottom = 6.dp),
                                     verticalAlignment = Alignment.CenterVertically,
@@ -346,21 +319,56 @@ fun HomeScreen(
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.weight(1f),
                                     )
-                                    Spacer(Modifier.width(8.dp))
-                                    val asleep = !chat.connected && !chat.alwaysOn
-                                    Text(
-                                        text = if (asleep) "${chat.recent.connectionLabel} · Asleep" else chat.recent.connectionLabel,
-                                        color = TextDim,
-                                        fontSize = 11.sp,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(999.dp))
-                                            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f))
-                                            .padding(horizontal = 8.dp, vertical = 2.dp),
-                                    )
+                                    if (machineBadge != null) {
+                                        Spacer(Modifier.width(8.dp))
+                                        Text(
+                                            text = machineBadge,
+                                            color = TextDim,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
                             }
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                    }
+                }
+                anchoredProjects.suggestionBanner?.let { banner ->
+                    item(key = "anchored-suggestion-banner") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 40.dp)
+                                .padding(top = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = banner.label,
+                                color = TextDim,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f),
+                            )
+                            TextButton(onClick = { onLinkSuggestion(banner.primary) }) {
+                                Text("Link", fontSize = 12.sp, color = Accent)
+                            }
+                            IconButton(
+                                onClick = { onDismissSuggestion(banner.primary) },
+                                modifier = Modifier
+                                    .size(32.dp)
+                                    .semantics { contentDescription = "Dismiss link suggestion" },
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Close,
+                                    contentDescription = null,
+                                    tint = TextDim,
+                                    modifier = Modifier.size(15.dp),
+                                )
+                            }
+                        }
                     }
                 }
                 anchoredProjects.hiddenSummary?.let { summary ->
@@ -368,35 +376,23 @@ fun HomeScreen(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 6.dp, bottom = 4.dp)
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f))
-                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                                .padding(top = 2.dp),
                         ) {
                             Row(
-                                modifier = Modifier.fillMaxWidth(),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 36.dp),
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Row(
+                                Text(
+                                    text = summary,
+                                    color = TextDim,
+                                    style = MaterialTheme.typography.bodySmall,
                                     modifier = Modifier
                                         .weight(1f)
-                                        .heightIn(min = 36.dp)
-                                        .clickable { hiddenOpen = !hiddenOpen },
-                                    verticalAlignment = Alignment.CenterVertically,
-                                ) {
-                                    Icon(
-                                        imageVector = if (hiddenOpen) Icons.Default.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
-                                        contentDescription = null,
-                                        tint = TextDim,
-                                        modifier = Modifier.size(16.dp),
-                                    )
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        text = summary,
-                                        color = TextDim,
-                                        style = MaterialTheme.typography.bodySmall,
-                                    )
-                                }
+                                        .clickable { hiddenOpen = !hiddenOpen }
+                                        .padding(vertical = 8.dp),
+                                )
                                 TextButton(
                                     onClick = {
                                         onShowAllHidden()
@@ -429,7 +425,6 @@ fun HomeScreen(
                                 }
                                 for (entry in anchoredProjects.hiddenGroups) {
                                     if (entry.reason != HiddenProjectReason.PROJECT) continue
-                                    val machineNames = entry.group.members.joinToString(", ") { it.machineLabel }
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
@@ -437,7 +432,7 @@ fun HomeScreen(
                                         verticalAlignment = Alignment.CenterVertically,
                                     ) {
                                         Text(
-                                            text = "${entry.group.displayName} ($machineNames)",
+                                            text = entry.group.displayName,
                                             style = MaterialTheme.typography.bodySmall,
                                             color = TextDim,
                                             maxLines = 1,
@@ -453,95 +448,150 @@ fun HomeScreen(
                         }
                     }
                 }
+                item(key = "anchored-quiet-machines") {
+                    val machineCount = anchoredProjects.quietMachines.entries.size
+                    val footerLabel = anchoredProjects.quietMachines.summaryLine
+                        ?: "$machineCount ${if (machineCount == 1) "machine" else "machines"}"
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(min = 40.dp)
+                            .padding(top = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = footerLabel,
+                            color = TextDim,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clickable { machinesExpanded = !machinesExpanded }
+                                .padding(vertical = 8.dp),
+                        )
+                        TextButton(onClick = { machinesExpanded = !machinesExpanded }) {
+                            Text(
+                                text = if (machinesExpanded) "Hide" else "Machines",
+                                fontSize = 12.sp,
+                                color = Accent,
+                            )
+                        }
+                    }
+                }
             }
 
-            item {
-                HomeSectionHeader(
-                    label = "MACHINES",
-                    action = "Manage",
-                    onAction = onManageMachines,
-                )
-            }
-            when (machines) {
-                ConnectionsPresentation.Loading -> item {
-                    InlineStatus(
-                        message = "Loading machines",
-                        progress = InlineStatusProgress.Indeterminate,
-                        modifier = Modifier.fillMaxWidth(),
+            if (!anchorReplacesMachines || machinesExpanded) {
+                item {
+                    HomeSectionHeader(
+                        label = "MACHINES",
+                        action = "Manage",
+                        onAction = onManageMachines,
                     )
                 }
-
-                ConnectionsPresentation.Empty -> item {
-                    InlineStatus(
-                        message = "Nothing paired yet",
-                        detail = "Add a machine to reach its projects and chats.",
-                        actionLabel = "Add",
-                        onAction = onAddMachine,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                    onTryDemo?.let { TryDemoButton(onClick = it, modifier = Modifier.padding(top = 12.dp)) }
-                }
-
-                is ConnectionsPresentation.Failure -> item {
-                    InlineStatus(
-                        message = "Could not load machines",
-                        detail = machines.message,
-                        tone = StatusTone.ERROR,
-                        actionLabel = "Retry",
-                        onAction = onRetryMachines,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
-                }
-
-                is ConnectionsPresentation.Content -> {
-                    items(machines.rows.take(HOME_MACHINE_LIMIT), key = { it.id }) { row ->
-                        Row(
+                when (machines) {
+                    ConnectionsPresentation.Loading -> item {
+                        InlineStatus(
+                            message = "Loading machines",
+                            progress = InlineStatusProgress.Indeterminate,
                             modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(modifier = Modifier.weight(1f)) {
-                                ConnectionRow(
-                                    row = row,
-                                    onOpen = {
-                                        if (row.security == ConnectionSecurity.CERTIFICATE_CHANGED) {
-                                            certificateRow = row
-                                        } else {
-                                            onMachine(row.id)
-                                        }
-                                    },
-                                )
-                            }
-                            if (anchoredProjects.enabled) {
-                                val isHidden = row.id in hiddenMachineIds
-                                TextButton(
-                                    onClick = {
-                                        if (isHidden) onShowMachine(row.id) else onHideMachine(row.id)
-                                    },
-                                ) {
-                                    Text(
-                                        text = if (isHidden) "Show" else "Hide",
-                                        fontSize = 11.sp,
-                                        color = if (isHidden) Accent else TextDim,
+                        )
+                    }
+
+                    ConnectionsPresentation.Empty -> item {
+                        InlineStatus(
+                            message = "Nothing paired yet",
+                            detail = "Add a machine to reach its projects and chats.",
+                            actionLabel = "Add",
+                            onAction = onAddMachine,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                        onTryDemo?.let { TryDemoButton(onClick = it, modifier = Modifier.padding(top = 12.dp)) }
+                    }
+
+                    is ConnectionsPresentation.Failure -> item {
+                        InlineStatus(
+                            message = "Could not load machines",
+                            detail = machines.message,
+                            tone = StatusTone.ERROR,
+                            actionLabel = "Retry",
+                            onAction = onRetryMachines,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    }
+
+                    is ConnectionsPresentation.Content -> {
+                        items(machines.rows.take(HOME_MACHINE_LIMIT), key = { it.id }) { row ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Box(modifier = Modifier.weight(1f)) {
+                                    ConnectionRow(
+                                        row = row,
+                                        onOpen = {
+                                            if (row.security == ConnectionSecurity.CERTIFICATE_CHANGED) {
+                                                certificateRow = row
+                                            } else {
+                                                onMachine(row.id)
+                                            }
+                                        },
                                     )
                                 }
+                                if (anchoredProjects.enabled) {
+                                    val isHidden = row.id in hiddenMachineIds
+                                    TextButton(
+                                        onClick = {
+                                            if (isHidden) onShowMachine(row.id) else onHideMachine(row.id)
+                                        },
+                                    ) {
+                                        Text(
+                                            text = if (isHidden) "Show" else "Hide",
+                                            fontSize = 11.sp,
+                                            color = if (isHidden) Accent else TextDim,
+                                        )
+                                    }
+                                }
+                            }
+                            if (row.security == ConnectionSecurity.REFUSED) {
+                                RefusedHint(onScan = { onRescan(row.id) }, onUseIap = onUseIap)
+                            }
+                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+                        }
+                        machines.recoveryMessage?.let { message ->
+                            item {
+                                InlineStatus(
+                                    message = "Some machines need attention",
+                                    detail = message,
+                                    tone = StatusTone.WARNING,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 12.dp),
+                                )
                             }
                         }
+                    }
+                }
+            } else if (machines is ConnectionsPresentation.Content) {
+                val securityRows = machines.rows.filter {
+                    it.security == ConnectionSecurity.REFUSED || it.security == ConnectionSecurity.CERTIFICATE_CHANGED
+                }
+                if (securityRows.isNotEmpty()) {
+                    items(securityRows, key = { "security:${it.id}" }) { row ->
+                        ConnectionRow(
+                            row = row,
+                            onOpen = {
+                                if (row.security == ConnectionSecurity.CERTIFICATE_CHANGED) {
+                                    certificateRow = row
+                                } else {
+                                    onMachine(row.id)
+                                }
+                            },
+                        )
                         if (row.security == ConnectionSecurity.REFUSED) {
                             RefusedHint(onScan = { onRescan(row.id) }, onUseIap = onUseIap)
                         }
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-                    }
-                    machines.recoveryMessage?.let { message ->
-                        item {
-                            InlineStatus(
-                                message = "Some machines need attention",
-                                detail = message,
-                                tone = StatusTone.WARNING,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 12.dp),
-                            )
-                        }
                     }
                 }
             }
@@ -569,6 +619,29 @@ fun HomeScreen(
             onPick = onPickSnooze,
             onSettle = if (sheet.row.canSettle) ({ onSettle(sheet.row) }) else null,
             onDismiss = onCloseSnooze,
+        )
+    }
+
+    projectOptionsRow?.let { projectRow ->
+        ProjectOptionsSheet(
+            projectRow = projectRow,
+            onHideProject = {
+                projectOptionsRow = null
+                onHideProject(projectRow.group.anchorKey)
+            },
+            onKeepSeparate = { member ->
+                projectOptionsRow = null
+                onKeepSeparate(member)
+            },
+            onRestoreGrouping = { member ->
+                projectOptionsRow = null
+                onRestoreGrouping(member)
+            },
+            onUnlinkMember = { member ->
+                projectOptionsRow = null
+                onUnlinkMember(member)
+            },
+            onDismiss = { projectOptionsRow = null },
         )
     }
 
@@ -1027,6 +1100,80 @@ private fun SnoozeSheet(
                     .padding(horizontal = 24.dp, vertical = 8.dp)
                     .semantics { liveRegion = LiveRegionMode.Polite },
             )
+        }
+        Spacer(Modifier.height(16.dp))
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun ProjectOptionsSheet(
+    projectRow: HomeAnchoredProjectRow,
+    onHideProject: () -> Unit,
+    onKeepSeparate: (AnchoredProjectMember) -> Unit,
+    onRestoreGrouping: (AnchoredProjectMember) -> Unit,
+    onUnlinkMember: (AnchoredProjectMember) -> Unit,
+    onDismiss: () -> Unit,
+) {
+    val group = projectRow.group
+    val primary = group.members.firstOrNull()
+    ModalBottomSheet(onDismissRequest = onDismiss) {
+        Text(
+            text = group.displayName,
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier
+                .padding(horizontal = 24.dp, vertical = 4.dp)
+                .semantics { heading() },
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 52.dp)
+                .clickable(role = Role.Button, onClick = onHideProject)
+                .padding(horizontal = 24.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(text = "Hide on this device", style = MaterialTheme.typography.bodyLarge)
+        }
+        if (group.members.size > 1 && (group.matchKind == AnchorMatchKind.GIT || group.matchKind == AnchorMatchKind.FILE)) {
+            for (member in group.members) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .clickable(role = Role.Button) { onKeepSeparate(member) }
+                        .padding(horizontal = 24.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(text = "Keep ${member.machineLabel} separate", style = MaterialTheme.typography.bodyLarge)
+                }
+            }
+        }
+        if (primary != null && primary.keptSeparate) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 52.dp)
+                    .clickable(role = Role.Button) { onRestoreGrouping(primary) }
+                    .padding(horizontal = 24.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(text = "Restore auto-grouping", style = MaterialTheme.typography.bodyLarge)
+            }
+        }
+        if (group.matchKind == AnchorMatchKind.MANUAL) {
+            for (member in group.members) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 52.dp)
+                        .clickable(role = Role.Button) { onUnlinkMember(member) }
+                        .padding(horizontal = 24.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(text = "Unlink ${member.machineLabel}", style = MaterialTheme.typography.bodyLarge)
+                }
+            }
         }
         Spacer(Modifier.height(16.dp))
     }

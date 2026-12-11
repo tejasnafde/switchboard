@@ -33,7 +33,10 @@ import {
   type ConnectionConfig,
 } from '../stores/connections'
 import { useProjectVisibilityStore } from '../stores/project-visibility'
+import { useSavedProjectsStore } from '../stores/saved-projects'
 import { phoneConnectionHealth } from '../lib/connection-health'
+import { toAnchoredMachineInputs } from '../lib/project-anchor'
+import { summarizeQuietMachines } from '@shared/project-anchor'
 import { MachineRow } from '../components/MachineRow'
 import { HomeRecents } from '../components/HomeRecents'
 import { AnchoredProjectsSection } from '../components/AnchoredProjectsSection'
@@ -94,6 +97,10 @@ export default function ConnectionsScreen() {
   const detail = useConnectionsStore((s) => s.detail)
   const downSince = useConnectionsStore((s) => s.downSince)
   const projectAnchorSupported = useConnectionsStore((s) => s.projectAnchorSupported)
+  const savedByConnection = useSavedProjectsStore((s) => s.byConnection)
+  const hiddenMachineIds = useProjectVisibilityStore((s) => s.hiddenMachineIds)
+  const hiddenAnchorKeys = useProjectVisibilityStore((s) => s.hiddenAnchorKeys)
+  const [machinesExpanded, setMachinesExpanded] = useState(false)
   // Re-reads each row's round trip and the reconnect grace period.
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -269,6 +276,25 @@ export default function ConnectionsScreen() {
   const rows = configs.map((config) => ({ key: config.id, config, security: securityOf(config, detail[config.id]) }))
   const effectiveAlwaysOn = (config: ConnectionConfig): boolean =>
     projectAnchorSupported[config.id] ? connectionAlwaysOn(config) : true
+  const anchorReplacesMachines =
+    Object.values(projectAnchorSupported).some(Boolean) &&
+    (configs.some((c) => (savedByConnection[c.id]?.projects?.length ?? 0) > 0) ||
+      hiddenMachineIds.length > 0 ||
+      hiddenAnchorKeys.length > 0)
+  const quietMachines = anchorReplacesMachines
+    ? summarizeQuietMachines(
+        toAnchoredMachineInputs(
+          configs.map((c) => ({
+            id: c.id,
+            label: c.label,
+            status: status[c.id],
+            alwaysOnOverride: c.alwaysOnOverride,
+            reportedAlwaysOn: c.reportedAlwaysOn,
+          })),
+        ),
+      )
+    : null
+  const securityAttention = rows.filter((row) => row.security === 'refused' || row.security === 'certificate-changed')
   const attention = rows.filter((row) => {
     const s = status[row.key] ?? 'disconnected'
     const asleep = (s === 'disconnected' || s === 'error') && !effectiveAlwaysOn(row.config)
@@ -276,16 +302,24 @@ export default function ConnectionsScreen() {
     if (asleep && !securityIssue) return false
     return needsAttention(row.security, s)
   })
-  const items: ListItem[] = [
-    {
-      key: 'h-live',
-      header: CONNECTION_SECURITY_COPY.sectionLive,
-      count: ready ? fillCopy('liveCount', { live: liveCount, total: configs.length }) : 'connecting',
-    },
-    ...rows.filter((row) => !attention.includes(row)),
-    ...(attention.length > 0 ? [{ key: 'h-attention', header: CONNECTION_SECURITY_COPY.sectionAttention }] : []),
-    ...attention,
-  ]
+  const items: ListItem[] =
+    anchorReplacesMachines && !machinesExpanded
+      ? [
+          ...(securityAttention.length > 0
+            ? [{ key: 'h-attention', header: CONNECTION_SECURITY_COPY.sectionAttention }]
+            : []),
+          ...securityAttention,
+        ]
+      : [
+          {
+            key: 'h-live',
+            header: CONNECTION_SECURITY_COPY.sectionLive,
+            count: ready ? fillCopy('liveCount', { live: liveCount, total: configs.length }) : 'connecting',
+          },
+          ...rows.filter((row) => !attention.includes(row)),
+          ...(attention.length > 0 ? [{ key: 'h-attention', header: CONNECTION_SECURITY_COPY.sectionAttention }] : []),
+          ...attention,
+        ]
 
   return (
     <FlatList
@@ -307,6 +341,19 @@ export default function ConnectionsScreen() {
             }
           />
           <AnchoredProjectsSection onOpenChat={(params) => navigation.navigate('Thread', params)} />
+          {anchorReplacesMachines && (
+            <Pressable
+              onPress={() => setMachinesExpanded((v) => !v)}
+              accessibilityRole="button"
+              testID="quiet-machines-footer"
+              style={({ pressed }) => [styles.quietMachinesRow, pressed && styles.pressed]}
+            >
+              <Text style={styles.quietMachinesText} numberOfLines={1}>
+                {quietMachines?.summaryLine ?? `${configs.length} ${configs.length === 1 ? 'machine' : 'machines'}`}
+              </Text>
+              <Text style={styles.quietMachinesAction}>{machinesExpanded ? 'Hide machines' : 'Machines'}</Text>
+            </Pressable>
+          )}
         </View>
       }
       ListFooterComponent={
@@ -387,6 +434,24 @@ const styles = StyleSheet.create({
   count: {
     ...type.monoSm,
     color: colors.textDim,
+  },
+  quietMachinesRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: space.sm,
+    paddingHorizontal: 2,
+    paddingVertical: 8,
+  },
+  quietMachinesText: {
+    ...type.bodySm,
+    color: colors.textDim,
+    flex: 1,
+  },
+  quietMachinesAction: {
+    fontSize: 13,
+    fontFamily: fonts.display,
+    color: colors.accent,
   },
 
   headerAction: {

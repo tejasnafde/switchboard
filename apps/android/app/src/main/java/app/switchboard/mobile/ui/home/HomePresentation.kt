@@ -10,10 +10,12 @@ import app.switchboard.mobile.domain.remote.ChatSettle
 import app.switchboard.mobile.domain.remote.ChatSnooze
 import app.switchboard.mobile.domain.remote.FolderLinkSuggestion
 import app.switchboard.mobile.domain.remote.HiddenProjectEntry
+import app.switchboard.mobile.domain.remote.LinkSuggestionBanner
 import app.switchboard.mobile.domain.remote.Project
 import app.switchboard.mobile.domain.remote.ProjectAnchor
 import app.switchboard.mobile.domain.remote.ProjectLinkRecord
 import app.switchboard.mobile.domain.remote.ProjectVisibilityFilter
+import app.switchboard.mobile.domain.remote.QuietMachineSummary
 import app.switchboard.mobile.domain.thread.FeedItem
 import app.switchboard.mobile.domain.thread.HubChildren
 import app.switchboard.mobile.ui.browse.BrowseThreadActivity
@@ -74,6 +76,8 @@ data class HomeAnchoredProjects(
     val enabled: Boolean = false,
     val projects: List<HomeAnchoredProjectRow> = emptyList(),
     val suggestions: List<FolderLinkSuggestion> = emptyList(),
+    val suggestionBanner: LinkSuggestionBanner? = null,
+    val quietMachines: QuietMachineSummary = QuietMachineSummary(),
     val hiddenGroups: List<HiddenProjectEntry> = emptyList(),
     val hiddenMachines: List<HomeHiddenMachine> = emptyList(),
     val hiddenSummary: String? = null,
@@ -422,6 +426,8 @@ object HomePresenter {
             enabled = true,
             projects = projectRows,
             suggestions = filtered.visibleSuggestions,
+            suggestionBanner = ProjectAnchor.summarizeLinkSuggestions(filtered.visibleSuggestions),
+            quietMachines = ProjectAnchor.summarizeQuietMachines(machineInputs),
             hiddenGroups = filtered.hiddenGroups,
             hiddenMachines = hiddenMachines,
             hiddenSummary = ProjectAnchor.hiddenSummaryLabel(filtered.hiddenProjectCount, filtered.hiddenMachineCount),

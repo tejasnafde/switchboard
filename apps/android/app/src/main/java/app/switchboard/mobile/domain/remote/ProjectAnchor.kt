@@ -113,6 +113,35 @@ data class FilteredAnchoredProjects(
     val hiddenMachineCount: Int,
 )
 
+data class ProjectMachineBadge(
+    val count: Int,
+    val labels: List<String>,
+    val compactLabel: String,
+    val tooltip: String,
+)
+
+enum class QuietMachineState { CONNECTED, CONNECTING, ASLEEP, OFFLINE }
+
+data class QuietMachineEntry(
+    val machineId: String,
+    val machineLabel: String,
+    val state: QuietMachineState,
+)
+
+data class QuietMachineSummary(
+    val entries: List<QuietMachineEntry> = emptyList(),
+    val asleepLabels: List<String> = emptyList(),
+    val offlineLabels: List<String> = emptyList(),
+    val connectingLabels: List<String> = emptyList(),
+    val summaryLine: String? = null,
+)
+
+data class LinkSuggestionBanner(
+    val primary: FolderLinkSuggestion,
+    val extraCount: Int,
+    val label: String,
+)
+
 object ProjectAnchor {
     const val CAPABILITY = "project_anchor_v1"
 
@@ -410,5 +439,101 @@ object ProjectAnchor {
         }
         val n = if (hiddenProjectCount > 0) hiddenProjectCount else hiddenMachineCount
         return "$n hidden"
+    }
+
+    /** True only when a consolidated project lives on more than one distinct machine. */
+    fun projectSpansMultipleMachines(group: AnchoredProjectGroup): Boolean {
+        val seen = HashSet<String>()
+        for (member in group.members) {
+            seen.add(member.machineId)
+            if (seen.size > 1) return true
+        }
+        return false
+    }
+
+    /** Quiet machine badge for a project row; null for single-machine projects. */
+    fun projectMachineBadge(group: AnchoredProjectGroup): ProjectMachineBadge? {
+        val machineIds = LinkedHashSet<String>()
+        val labels = ArrayList<String>()
+        for (member in group.members) {
+            if (!machineIds.add(member.machineId)) continue
+            if (member.machineLabel !in labels) labels.add(member.machineLabel)
+        }
+        if (machineIds.size <= 1) return null
+        return ProjectMachineBadge(
+            count = machineIds.size,
+            labels = labels,
+            compactLabel = labels.joinToString(" · "),
+            tooltip = "On ${labels.joinToString(", ")}",
+        )
+    }
+
+    /** Quiet machine label for a chat row; shown only when the parent project spans multiple machines. */
+    fun chatRowMachineBadge(group: AnchoredProjectGroup, machineLabel: String): String? =
+        if (projectSpansMultipleMachines(group)) machineLabel else null
+
+    /** Summarize non-local machines once per machine for a single quiet footer line. */
+    fun summarizeQuietMachines(machines: List<AnchoredMachineInput>): QuietMachineSummary {
+        val entries = ArrayList<QuietMachineEntry>()
+        val asleepLabels = ArrayList<String>()
+        val offlineLabels = ArrayList<String>()
+        val connectingLabels = ArrayList<String>()
+
+        for (m in machines) {
+            if (m.isLocal) continue
+            val state = when {
+                m.status == AnchorMachineStatus.CONNECTED -> QuietMachineState.CONNECTED
+                m.status == AnchorMachineStatus.CONNECTING -> {
+                    connectingLabels.add(m.machineLabel)
+                    QuietMachineState.CONNECTING
+                }
+                !m.alwaysOn -> {
+                    asleepLabels.add(m.machineLabel)
+                    QuietMachineState.ASLEEP
+                }
+                else -> {
+                    offlineLabels.add(m.machineLabel)
+                    QuietMachineState.OFFLINE
+                }
+            }
+            entries.add(QuietMachineEntry(machineId = m.machineId, machineLabel = m.machineLabel, state = state))
+        }
+
+        val nonAwakeTotal = asleepLabels.size + offlineLabels.size + connectingLabels.size
+        val summaryLine = if (nonAwakeTotal > 0) {
+            val parts = ArrayList<String>()
+            if (nonAwakeTotal <= 2) {
+                if (asleepLabels.isNotEmpty()) parts.add("${asleepLabels.joinToString(", ")} asleep")
+                if (offlineLabels.isNotEmpty()) parts.add("${offlineLabels.joinToString(", ")} offline")
+                if (connectingLabels.isNotEmpty()) parts.add("${connectingLabels.joinToString(", ")} connecting")
+            } else {
+                if (asleepLabels.isNotEmpty()) parts.add("${asleepLabels.size} asleep")
+                if (offlineLabels.isNotEmpty()) parts.add("${offlineLabels.size} offline")
+                if (connectingLabels.isNotEmpty()) parts.add("${connectingLabels.size} connecting")
+            }
+            parts.joinToString(" · ")
+        } else {
+            null
+        }
+
+        return QuietMachineSummary(
+            entries = entries,
+            asleepLabels = asleepLabels,
+            offlineLabels = offlineLabels,
+            connectingLabels = connectingLabels,
+            summaryLine = summaryLine,
+        )
+    }
+
+    /** Collapse all pending folder-link suggestions into one single dismissible line. */
+    fun summarizeLinkSuggestions(suggestions: List<FolderLinkSuggestion>): LinkSuggestionBanner? {
+        val primary = suggestions.firstOrNull() ?: return null
+        val extraCount = suggestions.size - 1
+        val label = if (extraCount > 0) {
+            "Link \"${primary.folderName}\"? (+$extraCount more)"
+        } else {
+            "Link \"${primary.folderName}\" (${primary.members.joinToString(" & ") { it.machineLabel }})?"
+        }
+        return LinkSuggestionBanner(primary = primary, extraCount = extraCount, label = label)
     }
 }

@@ -1,26 +1,37 @@
 /**
  * Project-anchored sidebar view (behind Labs flag `multi_device_projects`).
  *
- * Groups git repositories (by normalized remote URL) and explicitly linked or
- * `.switchboard-project` non-git folders across local and remote machines into
- * one top-level project list sorted by recent activity.
+ * Replaces the flag-off machine/workspace tree with one calm, flat list of
+ * consolidated projects across local and remote machines using the same
+ * `.sidebar-project` and `.sidebar-thread` primitives, row height, spacing,
+ * and typography as the flag-off sidebar.
  *
- * Every chat row carries a compact machine badge and stays keyed by
- * `(machineId, sessionId)` so two machines never mix chats. Sleeping laptops
- * (`alwaysOn: false`) appear calmly as Asleep with their cached list intact.
+ * Calm presentation rules (shared via `@shared/project-anchor`):
+ * - Projects start collapsed by default (matching the flag-off sidebar).
+ * - Machine badges appear only when a project spans more than one machine;
+ *   single-machine projects and their chats stay clean at rest.
+ * - Asleep and offline states appear once per machine in one quiet footer line,
+ *   never repeated per project or chat row.
+ * - Link suggestions collapse to one dismissible line; hidden items sit in one
+ *   small footer line backed by a Radix Popover.
  */
 import { useEffect, useMemo, useState, type MouseEvent } from 'react'
 import { toAgentProvider, type Project, type SessionSummary } from '@shared/types'
 import type { Machine } from '@shared/machines'
 import {
   applyProjectVisibility,
+  chatRowMachineBadge,
   groupAnchoredProjects,
   hiddenSummaryLabel,
+  projectMachineBadge,
   resolveAlwaysOn,
+  summarizeLinkSuggestions,
+  summarizeQuietMachines,
   type AnchoredMachineInput,
   type AnchoredProjectGroup,
   type AnchoredProjectMember,
   type AnchoredProjectMemberInput,
+  type QuietMachineState,
 } from '@shared/project-anchor'
 import { localMachineLabel } from '@shared/local-os'
 import { useMachineStore } from '../../stores/machine-store'
@@ -32,10 +43,8 @@ import { ProjectFavicon } from './ProjectFavicon'
 import { SessionAgentMark } from './SessionAgentMark'
 import { UnreadBadge, GroupUnreadBadge } from './UnreadBadge'
 import { RelativeTimeLabel } from './RelativeTimeLabel'
-import { MachineHealthIndicator } from './MachineHealthIndicator'
 import { LinkFolderDialog, type LinkableFolderOption } from './LinkFolderDialog'
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
-import { Button } from '../ui/button'
 
 interface AnchoredSessionRow {
   machineId: string
@@ -52,6 +61,38 @@ function memberLatestActivity(sessions: ReadonlyArray<{ startedAt?: number }>): 
     if (typeof s.startedAt === 'number' && s.startedAt > max) max = s.startedAt
   }
   return max
+}
+
+function quietStateLabel(state: QuietMachineState): string {
+  switch (state) {
+    case 'connected':
+      return 'Connected'
+    case 'connecting':
+      return 'Connecting'
+    case 'asleep':
+      return 'Asleep'
+    case 'offline':
+      return 'Offline'
+  }
+}
+
+function ComposeIcon() {
+  return (
+    <svg
+      aria-hidden="true"
+      width="12"
+      height="12"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2.5"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      <path d="M12 20h9" />
+      <path d="M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z" />
+    </svg>
+  )
 }
 
 export function ProjectAnchorView({
@@ -96,9 +137,9 @@ export function ProjectAnchorView({
   const showProject = useProjectVisibilityStore((s) => s.showProject)
   const showAllHidden = useProjectVisibilityStore((s) => s.showAll)
 
-  const [collapsedAnchors, setCollapsedAnchors] = useState<ReadonlySet<string>>(new Set())
-  const [machinesExpanded, setMachinesExpanded] = useState(false)
-  const [hiddenExpanded, setHiddenExpanded] = useState(false)
+  // Collapsed by default, matching the flag-off sidebar.
+  const [expandedAnchors, setExpandedAnchors] = useState<ReadonlySet<string>>(new Set())
+  const [openMenuAnchor, setOpenMenuAnchor] = useState<string | null>(null)
   const [linkDialogSource, setLinkDialogSource] = useState<LinkableFolderOption | null>(null)
 
   const connectedRemoteIds = useMemo(
@@ -230,6 +271,11 @@ export function ProjectAnchorView({
     [filtered.hiddenProjectCount, filtered.hiddenMachineCount],
   )
   const hiddenMachineSet = useMemo(() => new Set(activeHiddenMachineIds), [activeHiddenMachineIds])
+  const quietMachines = useMemo(() => summarizeQuietMachines(machines), [machines])
+  const suggestionBanner = useMemo(
+    () => summarizeLinkSuggestions(filtered.visibleSuggestions),
+    [filtered.visibleSuggestions],
+  )
 
   const query = filterQuery.trim().toLowerCase()
 
@@ -265,7 +311,7 @@ export function ProjectAnchorView({
   }, [filtered.visibleGroups, sessionsByMemberKey, query])
 
   const toggleAnchor = (anchorKey: string) => {
-    setCollapsedAnchors((prev) => {
+    setExpandedAnchors((prev) => {
       const next = new Set(prev)
       next.has(anchorKey) ? next.delete(anchorKey) : next.add(anchorKey)
       return next
@@ -280,157 +326,152 @@ export function ProjectAnchorView({
     if (targetMember) onNewChat(targetMember.projectPath, targetMember.machineId)
   }
 
-  return (
-    <div className="flex flex-col gap-1">
-      {filtered.visibleSuggestions.map((suggestion) => {
-        const machineNames = suggestion.members.map((m) => m.machineLabel).join(' & ')
-        return (
-          <div
-            key={suggestion.id}
-            className="mx-2 my-1 rounded-[8px] border border-[var(--border)] bg-[var(--bg-surface)] px-2.5 py-2 text-[11.5px] leading-4"
-            data-link-suggestion={suggestion.id}
-          >
-            <div className="text-[var(--text-primary)]">
-              Same folder <span className="font-medium">{suggestion.folderName}</span> on {machineNames}?
-            </div>
-            <div className="mt-1.5 flex items-center gap-1.5">
-              <Button
-                size="sm"
-                className="h-6 px-2 text-[11px]"
-                onClick={() =>
-                  void linkFolders(
-                    suggestion.members.map((m) => ({ machineId: m.machineId, projectPath: m.projectPath })),
-                  )
-                }
-              >
-                Link
-              </Button>
-              <Button
-                variant="ghost"
-                size="sm"
-                className="h-6 px-2 text-[11px]"
-                onClick={() =>
-                  void dismissSuggestion(
-                    suggestion.members.map((m) => ({ machineId: m.machineId, projectPath: m.projectPath })),
-                    suggestion.folderName,
-                  )
-                }
-              >
-                Dismiss
-              </Button>
-            </div>
-          </div>
-        )
-      })}
+  const showFooter = Boolean(suggestionBanner || hiddenLabel || remotes.length > 0)
 
+  return (
+    <div data-project-anchor-list>
       {visibleGroups.map(({ group, rows }) => {
-        const isCollapsed = !query && collapsedAnchors.has(group.anchorKey)
+        const isCollapsed = !query && !expandedAnchors.has(group.anchorKey)
         const primaryMember = group.members[0]!
         const awakeMembers = group.members.filter((m) => m.status === 'connected')
-        const holdingMachineLabels = [...new Set(group.members.map((m) => m.machineLabel))]
-        const showsMachinesOnRow = holdingMachineLabels.length > 1 || group.members.some((m) => m.machineId !== 'local')
+        const badge = projectMachineBadge(group)
+        const projectTitle = badge
+          ? `${group.displayName} (${badge.tooltip})`
+          : primaryMember.machineId !== 'local'
+            ? `${group.displayName} (${primaryMember.machineLabel})`
+            : group.displayName
+
         return (
           <div key={group.anchorKey} className="sidebar-project" data-anchor-key={group.anchorKey}>
-            <div className="sidebar-project-header">
+            <div
+              className="sidebar-project-header"
+              onContextMenu={(e) => {
+                e.preventDefault()
+                e.stopPropagation()
+                setOpenMenuAnchor(group.anchorKey)
+              }}
+            >
               <button
                 type="button"
                 className="sidebar-project-toggle"
                 onClick={() => toggleAnchor(group.anchorKey)}
                 aria-expanded={!isCollapsed}
+                title={projectTitle}
               >
                 <span className="sidebar-chevron">{isCollapsed ? '▶' : '▼'}</span>
                 <ProjectFavicon projectPath={primaryMember.projectPath} />
                 <span className="sidebar-project-name">{group.displayName}</span>
-                {showsMachinesOnRow && (
+                {badge && (
                   <span
-                    className="ml-1 max-w-[110px] truncate rounded-[4px] bg-[var(--bg-tertiary)] px-1 py-px text-[10px] text-[var(--text-muted)]"
-                    title={`On ${holdingMachineLabels.join(', ')}`}
-                    data-project-machines={holdingMachineLabels.join(',')}
+                    role="img"
+                    aria-label={badge.tooltip}
+                    className="inline-flex shrink-0 items-center text-[var(--text-muted)] opacity-75"
+                    title={badge.tooltip}
+                    data-project-machines={badge.labels.join(',')}
                   >
-                    {holdingMachineLabels.join(' · ')}
+                    <svg
+                      aria-hidden="true"
+                      width="11"
+                      height="11"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                      strokeLinejoin="round"
+                    >
+                      <rect x="3" y="4" width="18" height="6" rx="1" />
+                      <rect x="3" y="14" width="18" height="6" rx="1" />
+                    </svg>
                   </span>
                 )}
                 <GroupUnreadBadge sessionIds={rows.map((r) => r.session.id)} expanded={!isCollapsed} />
                 <span className="sidebar-project-count">{rows.length || ''}</span>
               </button>
 
-              {onNewChat && awakeMembers.length === 1 && (
-                <button
-                  type="button"
-                  className="sidebar-project-compose"
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    handleNewChatDefault(group)
+              <div className="sidebar-project-actions-hover">
+                {onNewChat && awakeMembers.length === 1 && (
+                  <button
+                    type="button"
+                    className="sidebar-project-compose"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      handleNewChatDefault(group)
+                    }}
+                    title={`New thread on ${awakeMembers[0]!.machineLabel}`}
+                  >
+                    <ComposeIcon />
+                  </button>
+                )}
+
+                {onNewChat && awakeMembers.length > 1 && (
+                  <Popover>
+                    <PopoverTrigger asChild>
+                      <button
+                        type="button"
+                        className="sidebar-project-compose"
+                        onClick={(e) => e.stopPropagation()}
+                        title="New thread (choose machine)"
+                      >
+                        <ComposeIcon />
+                      </button>
+                    </PopoverTrigger>
+                    <PopoverContent side="right" align="start" className="w-52 p-1 text-[12px]">
+                      <div className="px-2 py-1 text-[10.5px] font-medium text-[var(--text-muted)]">
+                        Start new thread on
+                      </div>
+                      {group.members.map((m) => {
+                        const awake = m.status === 'connected'
+                        return (
+                          <button
+                            key={`${m.machineId}\0${m.projectPath}`}
+                            type="button"
+                            disabled={!awake}
+                            className="flex w-full cursor-pointer items-center justify-between rounded-[5px] border-0 bg-transparent px-2 py-1.5 text-left text-[12px] text-[var(--text-primary)] [font:inherit] hover:bg-[var(--bg-hover)] disabled:cursor-default disabled:opacity-50"
+                            onClick={() => onNewChat(m.projectPath, m.machineId)}
+                          >
+                            <span className="truncate">{m.machineLabel}</span>
+                            <span className="text-[10.5px] text-[var(--text-muted)]">
+                              {awake
+                                ? m.machineId === group.defaultNewChatMachineId
+                                  ? 'Default'
+                                  : 'Ready'
+                                : m.alwaysOn
+                                  ? 'Offline'
+                                  : 'Asleep'}
+                            </span>
+                          </button>
+                        )
+                      })}
+                    </PopoverContent>
+                  </Popover>
+                )}
+
+                <ProjectAnchorMenu
+                  group={group}
+                  open={openMenuAnchor === group.anchorKey}
+                  onOpenChange={(open) => setOpenMenuAnchor(open ? group.anchorKey : null)}
+                  onOpenLinkDialog={(member) =>
+                    setLinkDialogSource({
+                      machineId: member.machineId,
+                      machineLabel: member.machineLabel,
+                      projectPath: member.projectPath,
+                      name: member.name,
+                      isGit: member.isGit,
+                    })
+                  }
+                  onHideProject={() => hideProject(group.anchorKey)}
+                  onKeepSeparate={(member) =>
+                    void setGroupingOverride(member.machineId, member.projectPath, 'separate')
+                  }
+                  onRestoreGrouping={(member) => void setGroupingOverride(member.machineId, member.projectPath, null)}
+                  onUnlink={(member) => void unlinkFolder(member.machineId, member.projectPath)}
+                  onWriteAnchorFile={async (member) => {
+                    const id = await writeAnchorFile(member.projectPath)
+                    if (id) onReloadLocalProjects?.()
                   }}
-                  title={`New chat on ${awakeMembers[0]!.machineLabel}`}
-                >
-                  +
-                </button>
-              )}
-
-              {onNewChat && awakeMembers.length > 1 && (
-                <Popover>
-                  <PopoverTrigger asChild>
-                    <button
-                      type="button"
-                      className="sidebar-project-compose"
-                      onClick={(e) => e.stopPropagation()}
-                      title="New chat (choose machine)"
-                    >
-                      +
-                    </button>
-                  </PopoverTrigger>
-                  <PopoverContent side="right" align="start" className="w-52 p-1 text-[12px]">
-                    <div className="px-2 py-1 text-[10.5px] font-medium text-[var(--text-muted)]">
-                      Start new chat on
-                    </div>
-                    {group.members.map((m) => {
-                      const awake = m.status === 'connected'
-                      return (
-                        <button
-                          key={`${m.machineId}\0${m.projectPath}`}
-                          type="button"
-                          disabled={!awake}
-                          className="flex w-full items-center justify-between rounded-[5px] px-2 py-1.5 text-left text-[12px] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:cursor-default disabled:opacity-50"
-                          onClick={() => onNewChat(m.projectPath, m.machineId)}
-                        >
-                          <span className="truncate">{m.machineLabel}</span>
-                          <span className="text-[10.5px] text-[var(--text-muted)]">
-                            {awake
-                              ? m.machineId === group.defaultNewChatMachineId
-                                ? 'Default'
-                                : 'Ready'
-                              : m.alwaysOn
-                                ? 'Offline'
-                                : 'Asleep'}
-                          </span>
-                        </button>
-                      )
-                    })}
-                  </PopoverContent>
-                </Popover>
-              )}
-
-              <ProjectAnchorMenu
-                group={group}
-                onOpenLinkDialog={(member) =>
-                  setLinkDialogSource({
-                    machineId: member.machineId,
-                    machineLabel: member.machineLabel,
-                    projectPath: member.projectPath,
-                    name: member.name,
-                    isGit: member.isGit,
-                  })
-                }
-                onHideProject={() => hideProject(group.anchorKey)}
-                onKeepSeparate={(member) => void setGroupingOverride(member.machineId, member.projectPath, 'separate')}
-                onRestoreGrouping={(member) => void setGroupingOverride(member.machineId, member.projectPath, null)}
-                onUnlink={(member) => void unlinkFolder(member.machineId, member.projectPath)}
-                onWriteAnchorFile={async (member) => {
-                  const id = await writeAnchorFile(member.projectPath)
-                  if (id) onReloadLocalProjects?.()
-                }}
-              />
+                />
+              </div>
             </div>
 
             {!isCollapsed && (
@@ -440,6 +481,7 @@ export function ProjectAnchorView({
                   const isActive = activeSessionId === row.session.id && activeMachineId === row.machineId
                   const openable = row.connected && Boolean(onOpenSession)
                   const asleep = !row.connected && !row.alwaysOn
+                  const machineBadge = chatRowMachineBadge(group, row.machineLabel)
                   return (
                     <div
                       key={rowKey}
@@ -456,7 +498,7 @@ export function ProjectAnchorView({
                     >
                       <button
                         type="button"
-                        className="sidebar-thread-main"
+                        className={`sidebar-thread-main ${openable ? '' : 'opacity-60'}`}
                         aria-current={isActive ? 'page' : undefined}
                         disabled={!openable}
                         title={
@@ -470,23 +512,14 @@ export function ProjectAnchorView({
                       >
                         <SessionAgentMark session={row.session} />
                         <span className="sidebar-thread-title">{row.session.title}</span>
-                        <span
-                          className="ml-1 inline-flex shrink-0 items-center gap-1 rounded-[4px] bg-[var(--bg-tertiary)] px-1 py-px text-[10px] text-[var(--text-muted)]"
-                          data-machine-badge={row.machineId}
-                        >
+                        {machineBadge && (
                           <span
-                            aria-hidden="true"
-                            className={
-                              'size-1.5 rounded-full ' +
-                              (row.connected
-                                ? 'bg-[var(--success)] opacity-70'
-                                : asleep
-                                  ? 'bg-[var(--text-muted)] opacity-60'
-                                  : 'bg-[var(--error)] opacity-70')
-                            }
-                          />
-                          {row.machineLabel}
-                        </span>
+                            className="max-w-[72px] shrink-0 truncate text-[10px] text-[var(--text-muted)]"
+                            data-machine-badge={row.machineId}
+                          >
+                            {machineBadge}
+                          </span>
+                        )}
                         <UnreadBadge sessionId={row.session.id} />
                         {row.session.startedAt > 0 && (
                           <RelativeTimeLabel className="sidebar-thread-time" timestamp={row.session.startedAt} />
@@ -501,147 +534,213 @@ export function ProjectAnchorView({
         )
       })}
 
-      {hiddenLabel && (
-        <section className="mx-2 mt-1 rounded-[6px] border border-[var(--border)] bg-[var(--bg-surface)] px-2 py-1 text-[11px]">
-          <div className="flex items-center justify-between gap-2">
-            <button
-              type="button"
-              className="flex flex-1 items-center gap-1.5 text-left text-[var(--text-muted)] hover:text-[var(--text-primary)]"
-              onClick={() => setHiddenExpanded((v) => !v)}
-              aria-expanded={hiddenExpanded}
-              data-hidden-summary
-            >
-              <span>{hiddenExpanded ? '▼' : '▶'}</span>
-              <span>{hiddenLabel}</span>
-            </button>
-            <button
-              type="button"
-              className="text-[10.5px] text-[var(--accent)] hover:underline"
-              onClick={() => {
-                showAllHidden()
-                setHiddenExpanded(false)
-              }}
-            >
-              Show all
-            </button>
-          </div>
-          {hiddenExpanded && (
-            <div className="mt-1.5 flex flex-col gap-1 border-t border-[var(--border)] pt-1.5">
-              {machines
-                .filter((m) => hiddenMachineSet.has(m.machineId))
-                .map((m) => (
-                  <div key={`hidden-machine:${m.machineId}`} className="flex items-center justify-between gap-2 py-0.5">
-                    <span className="truncate text-[var(--text-secondary)]">{m.machineLabel} (machine)</span>
-                    <button
-                      type="button"
-                      className="text-[10.5px] text-[var(--accent)] hover:underline"
-                      onClick={() => showMachine(m.machineId)}
-                    >
-                      Show
-                    </button>
-                  </div>
-                ))}
-              {filtered.hiddenGroups
-                .filter((entry) => entry.reason === 'project')
-                .map((entry) => (
-                  <div
-                    key={`hidden-proj:${entry.group.anchorKey}`}
-                    className="flex items-center justify-between gap-2 py-0.5"
-                  >
-                    <span className="truncate text-[var(--text-secondary)]">
-                      {entry.group.displayName} ({entry.group.members.map((m) => m.machineLabel).join(', ')})
-                    </span>
-                    <button
-                      type="button"
-                      className="text-[10.5px] text-[var(--accent)] hover:underline"
-                      onClick={() => showProject(entry.group.anchorKey)}
-                    >
-                      Show
-                    </button>
-                  </div>
-                ))}
-            </div>
-          )}
-        </section>
+      {query && visibleGroups.length === 0 && (
+        <div className="sidebar-empty" style={{ padding: '14px', textAlign: 'center' }}>
+          No matches for &quot;{filterQuery}&quot;
+        </div>
       )}
 
-      {remotes.length > 0 && (
-        <section className="mt-2 border-t border-[var(--border)] pt-1.5">
-          <button
-            type="button"
-            className="sidebar-machine-toggle w-full px-2 py-1 text-[11px] text-[var(--text-muted)]"
-            onClick={() => setMachinesExpanded((v) => !v)}
-            aria-expanded={machinesExpanded}
-          >
-            <span className="sidebar-chevron">{machinesExpanded ? '▼' : '▶'}</span>
-            <span className="sidebar-machine-name">Machines ({remotes.length + 1})</span>
-          </button>
-          {machinesExpanded && (
-            <div className="flex flex-col gap-1 px-2 py-1 text-[11.5px]">
-              <div className="flex items-center justify-between gap-1.5 py-0.5 text-[var(--text-secondary)]">
-                <span className="truncate">{localName}</span>
-                <div className="flex shrink-0 items-center gap-1.5">
-                  <span className="text-[10px] text-[var(--text-muted)]">This computer</span>
-                  <button
-                    type="button"
-                    className="machine-connect"
-                    onClick={() => (hiddenMachineSet.has('local') ? showMachine('local') : hideMachine('local'))}
-                  >
-                    {hiddenMachineSet.has('local') ? 'Show' : 'Hide'}
-                  </button>
-                </div>
-              </div>
-              {remotes.map((m) => {
-                const status = connections[m.id] ?? 'offline'
-                const alwaysOn = resolveAlwaysOn(m.alwaysOnOverride, m.reportedAlwaysOn, true)
-                const asleep = (status === 'offline' || status === 'error') && !alwaysOn
-                const isHidden = hiddenMachineSet.has(m.id)
-                return (
-                  <div key={m.id} className="flex items-center justify-between gap-1.5 py-0.5">
-                    <span
-                      className={`truncate ${isHidden ? 'text-[var(--text-muted)] line-through' : 'text-[var(--text-primary)]'}`}
-                    >
-                      {m.name}
-                    </span>
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      <MachineHealthIndicator machineId={m.id} />
-                      <button
-                        type="button"
-                        className="machine-connect"
-                        onClick={() => (isHidden ? showMachine(m.id) : hideMachine(m.id))}
-                      >
-                        {isHidden ? 'Show' : 'Hide'}
-                      </button>
-                      {status === 'connected' ? (
-                        <button type="button" className="machine-connect" onClick={() => void disconnect(m.id)}>
-                          Disconnect
-                        </button>
-                      ) : status === 'connecting' ? (
-                        <button type="button" className="machine-connect" onClick={() => void disconnect(m.id)}>
-                          Cancel
-                        </button>
-                      ) : (
-                        <button type="button" className="machine-connect" onClick={() => void connect(m.id)}>
-                          {asleep ? 'Wake check' : 'Connect'}
-                        </button>
-                      )}
-                      {onEditMachine && (
-                        <button
-                          type="button"
-                          className="machine-edit"
-                          title="Edit machine"
-                          onClick={() => onEditMachine(m)}
-                        >
-                          ✎
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                )
-              })}
+      {showFooter && (
+        <div className="mt-1 flex flex-col gap-0.5 px-3.5 py-1 text-[11px] text-[var(--text-muted)]">
+          {suggestionBanner && (
+            <div
+              className="flex items-center gap-1.5 py-0.5"
+              data-link-suggestion={suggestionBanner.primary.id}
+              title={suggestionBanner.label}
+            >
+              <span className="min-w-0 flex-1 truncate">{suggestionBanner.label}</span>
+              <button
+                type="button"
+                className="shrink-0 cursor-pointer border-0 bg-transparent p-0 text-[11px] text-[var(--accent)] [font:inherit] hover:underline"
+                onClick={() =>
+                  void linkFolders(
+                    suggestionBanner.primary.members.map((m) => ({
+                      machineId: m.machineId,
+                      projectPath: m.projectPath,
+                    })),
+                  )
+                }
+              >
+                Link
+              </button>
+              <button
+                type="button"
+                className="shrink-0 cursor-pointer border-0 bg-transparent px-0.5 py-0 text-[12px] leading-none text-[var(--text-muted)] [font:inherit] hover:text-[var(--text-primary)]"
+                aria-label="Dismiss link suggestion"
+                title="Dismiss"
+                onClick={() =>
+                  void dismissSuggestion(
+                    suggestionBanner.primary.members.map((m) => ({
+                      machineId: m.machineId,
+                      projectPath: m.projectPath,
+                    })),
+                    suggestionBanner.primary.folderName,
+                  )
+                }
+              >
+                ×
+              </button>
             </div>
           )}
-        </section>
+
+          {remotes.length > 0 && (
+            <Popover>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  className="flex w-full cursor-pointer items-center gap-1.5 border-0 bg-transparent px-0 py-0.5 text-left text-[11px] text-[var(--text-muted)] [font:inherit] hover:text-[var(--text-secondary)]"
+                  data-quiet-machines-footer
+                  title={quietMachines.summaryLine ?? `Machines (${remotes.length + 1})`}
+                >
+                  <span className="min-w-0 flex-1 truncate">
+                    {quietMachines.summaryLine ?? `${remotes.length + 1} machines`}
+                  </span>
+                </button>
+              </PopoverTrigger>
+              <PopoverContent side="right" align="end" className="w-64 p-1.5 text-[12px]">
+                <div className="px-2 py-1 text-[10.5px] font-medium text-[var(--text-muted)]">Machines</div>
+                <div className="flex items-center justify-between gap-2 rounded-[5px] px-2 py-1.5 text-[var(--text-secondary)]">
+                  <span className="truncate">{localName}</span>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span className="text-[10.5px] text-[var(--text-muted)]">This computer</span>
+                    <button
+                      type="button"
+                      className="cursor-pointer border-0 bg-transparent p-0 text-[11px] text-[var(--accent)] [font:inherit] hover:underline"
+                      onClick={() => (hiddenMachineSet.has('local') ? showMachine('local') : hideMachine('local'))}
+                    >
+                      {hiddenMachineSet.has('local') ? 'Show' : 'Hide'}
+                    </button>
+                  </div>
+                </div>
+                {remotes.map((m) => {
+                  const status = connections[m.id] ?? 'offline'
+                  const entry = quietMachines.entries.find((e) => e.machineId === m.id)
+                  const asleep = entry?.state === 'asleep'
+                  const isHidden = hiddenMachineSet.has(m.id)
+                  return (
+                    <div key={m.id} className="flex items-center justify-between gap-2 rounded-[5px] px-2 py-1.5">
+                      <div className="min-w-0 flex-1">
+                        <div
+                          className={`truncate text-[12px] ${isHidden ? 'text-[var(--text-muted)] line-through' : 'text-[var(--text-primary)]'}`}
+                        >
+                          {m.name}
+                        </div>
+                        {entry && (
+                          <div className="text-[10.5px] text-[var(--text-muted)]">{quietStateLabel(entry.state)}</div>
+                        )}
+                      </div>
+                      <div className="flex shrink-0 items-center gap-2">
+                        <button
+                          type="button"
+                          className="cursor-pointer border-0 bg-transparent p-0 text-[11px] text-[var(--text-muted)] [font:inherit] hover:text-[var(--text-primary)]"
+                          onClick={() => (isHidden ? showMachine(m.id) : hideMachine(m.id))}
+                        >
+                          {isHidden ? 'Show' : 'Hide'}
+                        </button>
+                        {status === 'connected' ? (
+                          <button
+                            type="button"
+                            className="cursor-pointer border-0 bg-transparent p-0 text-[11px] text-[var(--text-muted)] [font:inherit] hover:text-[var(--text-primary)]"
+                            onClick={() => void disconnect(m.id)}
+                          >
+                            Disconnect
+                          </button>
+                        ) : status === 'connecting' ? (
+                          <button
+                            type="button"
+                            className="cursor-pointer border-0 bg-transparent p-0 text-[11px] text-[var(--text-muted)] [font:inherit] hover:text-[var(--text-primary)]"
+                            onClick={() => void disconnect(m.id)}
+                          >
+                            Cancel
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            className="cursor-pointer border-0 bg-transparent p-0 text-[11px] text-[var(--accent)] [font:inherit] hover:underline"
+                            onClick={() => void connect(m.id)}
+                          >
+                            {asleep ? 'Wake check' : 'Connect'}
+                          </button>
+                        )}
+                        {onEditMachine && (
+                          <button
+                            type="button"
+                            className="cursor-pointer border-0 bg-transparent p-0 text-[11px] text-[var(--text-muted)] [font:inherit] hover:text-[var(--text-primary)]"
+                            title="Edit machine"
+                            aria-label={`Edit ${m.name}`}
+                            onClick={() => onEditMachine(m)}
+                          >
+                            Edit
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  )
+                })}
+              </PopoverContent>
+            </Popover>
+          )}
+
+          {hiddenLabel && (
+            <Popover>
+              <PopoverTrigger asChild>
+                <button
+                  type="button"
+                  className="flex w-full cursor-pointer items-center justify-between border-0 bg-transparent px-0 py-0.5 text-left text-[11px] text-[var(--text-muted)] [font:inherit] hover:text-[var(--text-secondary)]"
+                  data-hidden-summary
+                >
+                  <span className="truncate">{hiddenLabel}</span>
+                </button>
+              </PopoverTrigger>
+              <PopoverContent side="right" align="end" className="w-60 p-1.5 text-[12px]">
+                <div className="flex items-center justify-between px-2 py-1">
+                  <span className="text-[10.5px] font-medium text-[var(--text-muted)]">Hidden on this device</span>
+                  <button
+                    type="button"
+                    className="cursor-pointer border-0 bg-transparent p-0 text-[11px] text-[var(--accent)] [font:inherit] hover:underline"
+                    onClick={() => showAllHidden()}
+                  >
+                    Show all
+                  </button>
+                </div>
+                {machines
+                  .filter((m) => hiddenMachineSet.has(m.machineId))
+                  .map((m) => (
+                    <div
+                      key={`hidden-machine:${m.machineId}`}
+                      className="flex items-center justify-between gap-2 rounded-[5px] px-2 py-1"
+                    >
+                      <span className="truncate text-[var(--text-secondary)]">{m.machineLabel} (machine)</span>
+                      <button
+                        type="button"
+                        className="shrink-0 cursor-pointer border-0 bg-transparent p-0 text-[11px] text-[var(--accent)] [font:inherit] hover:underline"
+                        onClick={() => showMachine(m.machineId)}
+                      >
+                        Show
+                      </button>
+                    </div>
+                  ))}
+                {filtered.hiddenGroups
+                  .filter((entry) => entry.reason === 'project')
+                  .map((entry) => (
+                    <div
+                      key={`hidden-proj:${entry.group.anchorKey}`}
+                      className="flex items-center justify-between gap-2 rounded-[5px] px-2 py-1"
+                    >
+                      <span className="truncate text-[var(--text-secondary)]">{entry.group.displayName}</span>
+                      <button
+                        type="button"
+                        className="shrink-0 cursor-pointer border-0 bg-transparent p-0 text-[11px] text-[var(--accent)] [font:inherit] hover:underline"
+                        onClick={() => showProject(entry.group.anchorKey)}
+                      >
+                        Show
+                      </button>
+                    </div>
+                  ))}
+              </PopoverContent>
+            </Popover>
+          )}
+        </div>
       )}
 
       {linkDialogSource && (
@@ -658,6 +757,8 @@ export function ProjectAnchorView({
 
 function ProjectAnchorMenu({
   group,
+  open,
+  onOpenChange,
   onOpenLinkDialog,
   onHideProject,
   onKeepSeparate,
@@ -666,6 +767,8 @@ function ProjectAnchorMenu({
   onWriteAnchorFile,
 }: {
   group: AnchoredProjectGroup
+  open: boolean
+  onOpenChange: (open: boolean) => void
   onOpenLinkDialog: (member: AnchoredProjectMember) => void
   onHideProject: () => void
   onKeepSeparate: (member: AnchoredProjectMember) => void
@@ -679,13 +782,18 @@ function ProjectAnchorMenu({
   const isManual = group.matchKind === 'manual'
   const localNonGitWithoutFile = group.members.find((m) => m.machineId === 'local' && !m.isGit && !m.anchorId)
 
+  const run = (fn: () => void) => {
+    onOpenChange(false)
+    fn()
+  }
+
   return (
-    <Popover>
+    <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
         <button
           type="button"
-          className="sidebar-workspace-actions"
-          aria-label={`Project grouping options for ${group.displayName}`}
+          className="sidebar-project-more"
+          aria-label={`Project options for ${group.displayName}`}
           onClick={(e) => e.stopPropagation()}
         >
           <svg aria-hidden="true" width="12" height="12" viewBox="0 0 24 24" fill="currentColor">
@@ -698,23 +806,23 @@ function ProjectAnchorMenu({
       <PopoverContent side="right" align="start" className="w-56 p-1 text-[12px]">
         <button
           type="button"
-          className="flex w-full items-center rounded-[5px] px-2 py-1.5 text-left text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-          onClick={onHideProject}
+          className="flex w-full cursor-pointer items-center rounded-[5px] border-0 bg-transparent px-2 py-1.5 text-left text-[var(--text-primary)] [font:inherit] hover:bg-[var(--bg-hover)]"
+          onClick={() => run(onHideProject)}
         >
           Hide on this device
         </button>
         <button
           type="button"
-          className="flex w-full items-center rounded-[5px] px-2 py-1.5 text-left text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-          onClick={() => onOpenLinkDialog(primary)}
+          className="flex w-full cursor-pointer items-center rounded-[5px] border-0 bg-transparent px-2 py-1.5 text-left text-[var(--text-primary)] [font:inherit] hover:bg-[var(--bg-hover)]"
+          onClick={() => run(() => onOpenLinkDialog(primary))}
         >
-          Link folder to project…
+          Link folder to project...
         </button>
         {localNonGitWithoutFile && (
           <button
             type="button"
-            className="flex w-full items-center rounded-[5px] px-2 py-1.5 text-left text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-            onClick={() => onWriteAnchorFile(localNonGitWithoutFile)}
+            className="flex w-full cursor-pointer items-center rounded-[5px] border-0 bg-transparent px-2 py-1.5 text-left text-[var(--text-primary)] [font:inherit] hover:bg-[var(--bg-hover)]"
+            onClick={() => run(() => onWriteAnchorFile(localNonGitWithoutFile))}
           >
             Write .switchboard-project ID file
           </button>
@@ -724,8 +832,8 @@ function ProjectAnchorMenu({
             <button
               key={`sep:${m.machineId}\0${m.projectPath}`}
               type="button"
-              className="flex w-full items-center rounded-[5px] px-2 py-1.5 text-left text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-              onClick={() => onKeepSeparate(m)}
+              className="flex w-full cursor-pointer items-center rounded-[5px] border-0 bg-transparent px-2 py-1.5 text-left text-[var(--text-primary)] [font:inherit] hover:bg-[var(--bg-hover)]"
+              onClick={() => run(() => onKeepSeparate(m))}
             >
               Keep {m.machineLabel} separate
             </button>
@@ -733,8 +841,8 @@ function ProjectAnchorMenu({
         {isKeptSeparate && (
           <button
             type="button"
-            className="flex w-full items-center rounded-[5px] px-2 py-1.5 text-left text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-            onClick={() => onRestoreGrouping(primary)}
+            className="flex w-full cursor-pointer items-center rounded-[5px] border-0 bg-transparent px-2 py-1.5 text-left text-[var(--text-primary)] [font:inherit] hover:bg-[var(--bg-hover)]"
+            onClick={() => run(() => onRestoreGrouping(primary))}
           >
             Restore auto-grouping
           </button>
@@ -744,8 +852,8 @@ function ProjectAnchorMenu({
             <button
               key={`unlink:${m.machineId}\0${m.projectPath}`}
               type="button"
-              className="flex w-full items-center rounded-[5px] px-2 py-1.5 text-left text-[var(--text-primary)] hover:bg-[var(--bg-hover)]"
-              onClick={() => onUnlink(m)}
+              className="flex w-full cursor-pointer items-center rounded-[5px] border-0 bg-transparent px-2 py-1.5 text-left text-[var(--text-primary)] [font:inherit] hover:bg-[var(--bg-hover)]"
+              onClick={() => run(() => onUnlink(m))}
             >
               Unlink {m.machineLabel}
             </button>

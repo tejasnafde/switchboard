@@ -1,16 +1,28 @@
 /**
- * Anchored Projects section on Home (ConnectionsScreen), rendered when any
+ * Anchored Projects list on Home (ConnectionsScreen), rendered when any
  * paired backend advertises `project_anchor_v1` (Labs flag `multi_device_projects`).
  *
- * Groups identical git repos and explicitly linked / `.switchboard-project`
- * non-git folders across paired machines using the shared `@shared/project-anchor`
- * rules. Each chat row shows a machine badge and opens on its owning machine.
+ * Applies the same calm presentation rules as desktop (`@shared/project-anchor`):
+ * - Machine badges only when a project lives on more than one machine.
+ * - No per-row asleep/offline badges or dots; machine status sits once per
+ *   machine in the quiet Home footer.
+ * - Link suggestions collapse into one dismissible line; hidden items sit in
+ *   one small footer line.
+ * - Project options (Hide, Keep separate, Unlink) live on long-press rather
+ *   than an always-visible button on every row.
  */
 import { useMemo, useState } from 'react'
 import { Alert, Pressable, StyleSheet, Text, View } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import type { SessionSummary } from '@shared/types'
-import { applyProjectVisibility, hiddenSummaryLabel, type AnchoredProjectGroup } from '@shared/project-anchor'
+import {
+  applyProjectVisibility,
+  chatRowMachineBadge,
+  hiddenSummaryLabel,
+  projectMachineBadge,
+  summarizeLinkSuggestions,
+  type AnchoredProjectGroup,
+} from '@shared/project-anchor'
 import { colors, fonts, radius, space, type, HIT } from '../theme'
 import { useConnectionsStore } from '../stores/connections'
 import { useSavedProjectsStore } from '../stores/saved-projects'
@@ -33,7 +45,6 @@ interface AnchoredChatItem {
   projectPath: string
   session: SessionSummary
   connected: boolean
-  alwaysOn: boolean
 }
 
 export function AnchoredProjectsSection({ onOpenChat }: { onOpenChat: (params: OpenAnchoredChatParams) => void }) {
@@ -98,6 +109,11 @@ export function AnchoredProjectsSection({ onOpenChat }: { onOpenChat: (params: O
     [filtered.hiddenProjectCount, filtered.hiddenMachineCount],
   )
 
+  const suggestionBanner = useMemo(
+    () => summarizeLinkSuggestions(filtered.visibleSuggestions),
+    [filtered.visibleSuggestions],
+  )
+
   const hiddenMachines = useMemo(() => {
     const set = new Set(activeHiddenMachineIds)
     return configs.filter((c) => set.has(c.id))
@@ -153,35 +169,6 @@ export function AnchoredProjectsSection({ onOpenChat }: { onOpenChat: (params: O
         <Text style={styles.count}>{filtered.visibleGroups.length}</Text>
       </View>
 
-      {filtered.visibleSuggestions.map((s) => (
-        <View key={s.id} style={styles.suggestionCard} testID={`link-suggestion-${s.id}`}>
-          <Text style={styles.suggestionText}>
-            Same folder &quot;{s.folderName}&quot; on {s.members.map((m) => m.machineLabel).join(' & ')}?
-          </Text>
-          <View style={styles.suggestionActions}>
-            <Pressable
-              style={[styles.actionBtn, styles.actionBtnPrimary]}
-              onPress={() =>
-                linkFolders(s.members.map((m) => ({ machineId: m.machineId, projectPath: m.projectPath })))
-              }
-            >
-              <Text style={styles.actionBtnPrimaryText}>Link</Text>
-            </Pressable>
-            <Pressable
-              style={styles.actionBtn}
-              onPress={() =>
-                dismissSuggestion(
-                  s.members.map((m) => ({ machineId: m.machineId, projectPath: m.projectPath })),
-                  s.folderName,
-                )
-              }
-            >
-              <Text style={styles.actionBtnText}>Dismiss</Text>
-            </Pressable>
-          </View>
-        </View>
-      ))}
-
       {filtered.visibleGroups.map((group) => {
         const isOpen = Boolean(expanded[group.anchorKey])
         const rows: AnchoredChatItem[] = []
@@ -194,12 +181,11 @@ export function AnchoredProjectsSection({ onOpenChat }: { onOpenChat: (params: O
               projectPath: m.projectPath,
               session,
               connected: m.status === 'connected',
-              alwaysOn: m.alwaysOn,
             })
           }
         }
         rows.sort((a, b) => (b.session.startedAt || 0) - (a.session.startedAt || 0))
-        const machineSummary = group.members.map((m) => m.machineLabel).join(' · ')
+        const badge = projectMachineBadge(group)
 
         return (
           <View key={group.anchorKey} style={styles.card}>
@@ -207,6 +193,7 @@ export function AnchoredProjectsSection({ onOpenChat }: { onOpenChat: (params: O
               onPress={() => setExpanded((prev) => ({ ...prev, [group.anchorKey]: !prev[group.anchorKey] }))}
               onLongPress={() => openGroupActions(group)}
               accessibilityRole="button"
+              accessibilityHint="Long press for project options"
               style={({ pressed }) => [styles.projectRow, pressed && styles.pressed]}
             >
               <Ionicons name={isOpen ? 'chevron-down' : 'chevron-forward'} size={14} color={colors.textDim} />
@@ -214,26 +201,19 @@ export function AnchoredProjectsSection({ onOpenChat }: { onOpenChat: (params: O
                 <Text style={styles.projectName} numberOfLines={1}>
                   {group.displayName}
                 </Text>
-                <Text style={styles.projectSub} numberOfLines={1}>
-                  {machineSummary}
-                </Text>
+                {badge ? (
+                  <Text style={styles.projectSub} numberOfLines={1} testID={`project-machines-${group.anchorKey}`}>
+                    {badge.compactLabel}
+                  </Text>
+                ) : null}
               </View>
               <Text style={styles.chatCount}>{rows.length}</Text>
-              <Pressable
-                onPress={() => openGroupActions(group)}
-                hitSlop={8}
-                accessibilityRole="button"
-                accessibilityLabel={`Project options for ${group.displayName}`}
-                style={({ pressed }) => [styles.moreBtn, pressed && styles.pressed]}
-              >
-                <Ionicons name="ellipsis-horizontal" size={16} color={colors.textDim} />
-              </Pressable>
             </Pressable>
 
             {isOpen && rows.length > 0 && (
               <View style={styles.chatList}>
                 {rows.map((row) => {
-                  const asleep = !row.connected && !row.alwaysOn
+                  const machineBadge = chatRowMachineBadge(group, row.machineLabel)
                   return (
                     <Pressable
                       key={`${row.connectionId}\0${row.session.id}`}
@@ -247,23 +227,20 @@ export function AnchoredProjectsSection({ onOpenChat }: { onOpenChat: (params: O
                           worktreeBranch: row.session.worktreeBranch ?? undefined,
                         })
                       }
-                      style={({ pressed }) => [styles.chatRow, pressed && styles.pressed]}
+                      style={({ pressed }) => [
+                        styles.chatRow,
+                        !row.connected && styles.chatRowMuted,
+                        pressed && styles.pressed,
+                      ]}
                     >
                       <Text style={styles.chatTitle} numberOfLines={1}>
                         {row.session.title}
                       </Text>
-                      <View style={styles.machineBadge}>
-                        {asleep ? (
-                          <Ionicons name="moon-outline" size={10} color={colors.textDim} />
-                        ) : (
-                          <View
-                            style={[styles.dot, { backgroundColor: row.connected ? colors.green : colors.textFaint }]}
-                          />
-                        )}
-                        <Text style={styles.machineBadgeText} numberOfLines={1}>
-                          {row.machineLabel}
+                      {machineBadge ? (
+                        <Text style={styles.chatMachine} numberOfLines={1} testID={`chat-machine-${row.session.id}`}>
+                          {machineBadge}
                         </Text>
-                      </View>
+                      ) : null}
                     </Pressable>
                   )
                 })}
@@ -273,15 +250,52 @@ export function AnchoredProjectsSection({ onOpenChat }: { onOpenChat: (params: O
         )
       })}
 
+      {suggestionBanner && (
+        <View style={styles.suggestionLine} testID={`link-suggestion-${suggestionBanner.primary.id}`}>
+          <Text style={styles.suggestionText} numberOfLines={1}>
+            {suggestionBanner.label}
+          </Text>
+          <Pressable
+            hitSlop={8}
+            accessibilityRole="button"
+            onPress={() =>
+              linkFolders(
+                suggestionBanner.primary.members.map((m) => ({
+                  machineId: m.machineId,
+                  projectPath: m.projectPath,
+                })),
+              )
+            }
+          >
+            <Text style={styles.showAction}>Link</Text>
+          </Pressable>
+          <Pressable
+            hitSlop={8}
+            accessibilityRole="button"
+            accessibilityLabel="Dismiss link suggestion"
+            onPress={() =>
+              dismissSuggestion(
+                suggestionBanner.primary.members.map((m) => ({
+                  machineId: m.machineId,
+                  projectPath: m.projectPath,
+                })),
+                suggestionBanner.primary.folderName,
+              )
+            }
+          >
+            <Ionicons name="close" size={14} color={colors.textDim} />
+          </Pressable>
+        </View>
+      )}
+
       {hiddenLabel && (
-        <View style={styles.hiddenCard} testID="anchored-hidden-summary">
+        <View style={styles.hiddenFooter} testID="anchored-hidden-summary">
           <View style={styles.hiddenHeader}>
             <Pressable
               onPress={() => setHiddenExpanded((v) => !v)}
               accessibilityRole="button"
               style={({ pressed }) => [styles.hiddenToggle, pressed && styles.pressed]}
             >
-              <Ionicons name={hiddenExpanded ? 'chevron-down' : 'chevron-forward'} size={13} color={colors.textDim} />
               <Text style={styles.hiddenLabel}>{hiddenLabel}</Text>
             </Pressable>
             <Pressable
@@ -313,7 +327,7 @@ export function AnchoredProjectsSection({ onOpenChat }: { onOpenChat: (params: O
                 .map((entry) => (
                   <View key={`hidden-proj:${entry.group.anchorKey}`} style={styles.hiddenRow}>
                     <Text style={styles.hiddenItemText} numberOfLines={1}>
-                      {entry.group.displayName} ({entry.group.members.map((m) => m.machineLabel).join(', ')})
+                      {entry.group.displayName}
                     </Text>
                     <Pressable
                       onPress={() => showProject(entry.group.anchorKey)}
@@ -333,7 +347,7 @@ export function AnchoredProjectsSection({ onOpenChat }: { onOpenChat: (params: O
 }
 
 const styles = StyleSheet.create({
-  section: { marginBottom: space.md },
+  section: { marginBottom: space.sm },
   headerRow: {
     flexDirection: 'row',
     alignItems: 'baseline',
@@ -344,32 +358,12 @@ const styles = StyleSheet.create({
   },
   overline: { ...type.label, color: colors.textDim, textTransform: 'uppercase' },
   count: { ...type.monoSm, color: colors.textDim },
-  suggestionCard: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.lg,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.borderStrong,
-    padding: space.md,
-    marginBottom: space.sm,
-  },
-  suggestionText: { ...type.bodySm, color: colors.text },
-  suggestionActions: { flexDirection: 'row', gap: space.sm, marginTop: space.sm },
-  actionBtn: {
-    minHeight: 34,
-    paddingHorizontal: 12,
-    borderRadius: radius.md,
-    justifyContent: 'center',
-    backgroundColor: colors.surfaceRaised,
-  },
-  actionBtnPrimary: { backgroundColor: colors.accent },
-  actionBtnText: { fontSize: 13, color: colors.text },
-  actionBtnPrimaryText: { fontSize: 13, fontFamily: fonts.display, color: '#08131f' },
   card: {
     backgroundColor: colors.surface,
     borderRadius: radius.lg,
     borderWidth: StyleSheet.hairlineWidth,
     borderColor: colors.border,
-    marginBottom: space.sm,
+    marginBottom: space.xs,
     overflow: 'hidden',
   },
   projectRow: {
@@ -399,32 +393,20 @@ const styles = StyleSheet.create({
     minHeight: 40,
     paddingVertical: 6,
   },
+  chatRowMuted: { opacity: 0.6 },
   chatTitle: { ...type.bodySm, color: colors.text, flex: 1 },
-  machineBadge: {
+  chatMachine: { fontSize: 12, color: colors.textDim, maxWidth: 110 },
+  suggestionLine: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 5,
-    backgroundColor: colors.surfaceRaised,
-    paddingHorizontal: 7,
-    paddingVertical: 2,
-    borderRadius: radius.pill,
-    maxWidth: 120,
+    gap: space.sm,
+    paddingHorizontal: 2,
+    paddingVertical: 6,
   },
-  dot: { width: 6, height: 6, borderRadius: radius.pill },
-  machineBadgeText: { fontSize: 11, color: colors.textDim },
-  moreBtn: {
-    paddingHorizontal: 4,
-    paddingVertical: 4,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  hiddenCard: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
+  suggestionText: { ...type.bodySm, color: colors.textDim, flex: 1 },
+  hiddenFooter: {
+    paddingHorizontal: 2,
+    paddingTop: 2,
   },
   hiddenHeader: {
     flexDirection: 'row',
@@ -434,19 +416,17 @@ const styles = StyleSheet.create({
   },
   hiddenToggle: {
     flex: 1,
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
+    justifyContent: 'center',
     minHeight: 28,
   },
   hiddenLabel: { ...type.bodySm, color: colors.textDim },
   showAction: { fontSize: 13, fontFamily: fonts.display, color: colors.accent },
   hiddenList: {
-    marginTop: 6,
-    paddingTop: 6,
+    marginTop: 4,
+    paddingTop: 4,
     borderTopWidth: StyleSheet.hairlineWidth,
     borderTopColor: colors.border,
-    gap: 6,
+    gap: 4,
   },
   hiddenRow: {
     flexDirection: 'row',

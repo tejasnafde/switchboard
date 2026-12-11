@@ -32,17 +32,23 @@ export interface PhoneMachineProjectsInput {
   projects: readonly Project[]
 }
 
-export function groupPhoneAnchoredProjects(
-  inputs: readonly PhoneMachineProjectsInput[],
-  links: readonly ProjectLinkRecord[],
-): AnchorGroupingResult {
-  const machines: AnchoredMachineInput[] = inputs.map((m) => ({
+export function toAnchoredMachineInputs(
+  inputs: readonly Omit<PhoneMachineProjectsInput, 'projects'>[],
+): AnchoredMachineInput[] {
+  return inputs.map((m) => ({
     machineId: m.id,
     machineLabel: m.label,
     isLocal: false,
     alwaysOn: resolveAlwaysOn(m.alwaysOnOverride, m.reportedAlwaysOn, true),
     status: m.status ? STATUS_TO_PHASE[m.status] : 'offline',
   }))
+}
+
+export function groupPhoneAnchoredProjects(
+  inputs: readonly PhoneMachineProjectsInput[],
+  links: readonly ProjectLinkRecord[],
+): AnchorGroupingResult {
+  const machines = toAnchoredMachineInputs(inputs)
 
   const members: AnchoredProjectMemberInput[] = []
   for (const m of inputs) {

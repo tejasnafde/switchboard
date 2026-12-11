@@ -2,7 +2,7 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "project-anchor",
-  "summary": "Multi-device Step 1 behind the off-by-default Labs flag multi_device_projects (capability project_anchor_v1): repository identity per project with credentials stripped, one consolidated cross-machine project list on desktop, iOS, and Android showing holding machines and machine badges on every chat row, per-client visibility controls (hide machine, hide project, inline N hidden disclosure and Show all), explicit non-git folder linking (stored project_links plus opt-in .switchboard-project UUID file) with one-click same-name suggestions and Keep separate override, and alwaysOn battery-hardware detection with per-machine overrides and calm Asleep state.",
+  "summary": "Multi-device Step 1 behind the off-by-default Labs flag multi_device_projects (capability project_anchor_v1): repository identity per project with credentials stripped, one consolidated cross-machine project list replacing the per-machine list on desktop, iOS, and Android with quiet machine badges only on multi-machine projects, asleep/offline shown once per machine in a quiet footer, one dismissible link-suggestion line, one small N hidden footer line, per-client visibility controls, explicit non-git folder linking with Keep separate override, and alwaysOn battery-hardware detection.",
   "surfaces": {
     "desktop": {
       "status": "implemented",
@@ -83,6 +83,7 @@
         "src/server/index.ts",
         "tests/fixtures/project-anchor-cases.json",
         "tests/fixtures/project-visibility-cases.json",
+        "tests/fixtures/project-anchor-presentation-cases.json",
         "tests/fixtures/connection-health-cases.json"
       ]
     },
@@ -104,10 +105,10 @@
   },
   "verification": {
     "automated": [
-      "tests/unit/project-anchor.test.ts: git remote identity parsing with credential stripping, .switchboard-project UUID validation, battery hardware parsers, alwaysOn override precedence, Labs flag gating, all 9 shared grouping fixture cases, and all 4 shared per-client visibility fixture cases.",
+      "tests/unit/project-anchor.test.ts: git remote identity parsing with credential stripping, .switchboard-project UUID validation, battery hardware parsers, alwaysOn override precedence, Labs flag gating, all 9 shared grouping fixture cases, all 4 shared per-client visibility fixture cases, and all 6 shared calm presentation fixture cases.",
       "tests/unit/project-links-db.test.ts and tests/unit/project-links-store.test.ts: SQLite migration preserving projects/conversations/resolveRootThreadId, project_links CRUD + orphan cleanup on Keep separate + preserving manual links on dismiss, atomic/symlink-safe .switchboard-project writes refusing UUID overwrite, terminal-scope auth gate for writeAnchorFile, and desktop distributed owning-backend link sync.",
       "tests/unit/connection-health.test.ts, apps/mobile jest connection-health.test.ts + MachineRow.test.tsx, and Android ConnectionHealthFixturesTest: shared Asleep and Offline vectors.",
-      "apps/mobile jest src/lib/__tests__/project-anchor.test.ts and src/stores/__tests__/project-anchor-persistence.test.ts, plus Android ProjectAnchorFixturesTest and ProjectAnchorStoreTest: shared grouping and visibility fixtures, backend project_links read/write sync across owning machines, and client-only visibility restart persistence."
+      "apps/mobile jest src/lib/__tests__/project-anchor.test.ts, src/components/__tests__/AnchoredProjectsSection.test.tsx, and src/stores/__tests__/project-anchor-persistence.test.ts, plus Android ProjectAnchorFixturesTest and ProjectAnchorStoreTest: shared grouping, visibility, and calm presentation fixtures, quiet multi-machine badge rendering, single-line suggestion collapsing, backend project_links read/write sync across owning machines, and client-only visibility restart persistence."
     ],
     "hardware": [],
     "notExercised": [
