@@ -290,7 +290,7 @@ export class WebEndpoint implements BackendHost {
       host: '127.0.0.1',
       maxPayload: MAX_FRAME_BYTES,
       perMessageDeflate: { threshold: 4 * 1024, serverNoContextTakeover: true, clientNoContextTakeover: true },
-      verifyClient: ({ origin }) => isOriginAllowed(origin, allowedOrigins),
+      verifyClient: (info: { origin: string }) => isOriginAllowed(info.origin, allowedOrigins),
     })
 
     const inner = new WsHost(
