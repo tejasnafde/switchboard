@@ -97,6 +97,7 @@ import { HubChildrenRow } from '../components/HubChildrenRow'
 import { hubChatRoute } from '../lib/hub-children'
 import { SnoozeLine } from '../components/SnoozeLine'
 import { markWokeSeen, useRecentsStore, wakeChat } from '../stores/recents'
+import { isMoveReadOnly, moveBanner } from '../lib/chat-move'
 import { ReviewPillChip } from '../components/ReviewPillChip'
 import { unlinkPrLink } from '../lib/pr-link-unlink'
 import type { PrLink } from '@shared/pull-request-links'
@@ -235,6 +236,20 @@ export default function ThreadScreen({ route, navigation }: Props) {
   )
 
   const recentSession = useRecentsStore((s) => s.sessions[connectionId]?.find((x) => x.id === threadId))
+  // A chat that moved to another machine is read-only here: a banner, no composer.
+  const moveReadOnly = isMoveReadOnly(recentSession?.move)
+  const installIds = useConnectionsStore((s) => s.installIds)
+  const moved = useMemo(
+    () =>
+      moveBanner(
+        recentSession?.move,
+        Object.entries(installIds).map(([id, installId]) => ({ connectionId: id, installId })),
+      ),
+    [recentSession?.move, installIds],
+  )
+  const movedTarget = useRecentsStore((s) =>
+    moved?.open ? s.sessions[moved.open.connectionId]?.find((x) => x.id === moved.open?.conversationId) : undefined,
+  )
   const woke =
     recentSession !== undefined &&
     isWoke({ snoozedAt: recentSession.snoozedAt ?? null, wokeAt: recentSession.wokeAt ?? null })
@@ -1681,7 +1696,34 @@ export default function ThreadScreen({ route, navigation }: Props) {
         </Text>
       )}
 
-      {offerCompaction && thread.usedTokens != null && (
+      {moved && (
+        <View style={[styles.forkBanner, styles.compactBanner]} accessibilityRole="summary" testID="moved-banner">
+          <Text style={[styles.forkBannerText, styles.compactBannerText]} numberOfLines={1}>
+            {moved.text}
+          </Text>
+          {moved.open && (
+            <Pressable
+              onPress={() =>
+                moved.open &&
+                navigation.push('Thread', {
+                  connectionId: moved.open.connectionId,
+                  threadId: moved.open.conversationId,
+                  title: movedTarget?.title ?? route.params.title,
+                  projectPath: movedTarget?.projectPath ?? projectPath,
+                  worktreePath: movedTarget?.worktreePath ?? null,
+                })
+              }
+              accessibilityRole="button"
+              hitSlop={8}
+              testID="moved-open"
+            >
+              <Text style={styles.compactAction}>Open chat</Text>
+            </Pressable>
+          )}
+        </View>
+      )}
+
+      {offerCompaction && !moveReadOnly && thread.usedTokens != null && (
         <View
           style={[styles.forkBanner, styles.compactBanner]}
           accessibilityRole="summary"
@@ -1858,98 +1900,100 @@ export default function ThreadScreen({ route, navigation }: Props) {
       {/* The inset, not a constant: under edge-to-edge the gesture bar overlays
           the app, and it is a different height on every device. Floored so the
           composer keeps its breathing room on a phone that reports none. */}
-      <View style={[styles.composer, { paddingBottom: Math.max(insets.bottom, 8) }]}>
-        {voiceNote && <VoiceNoteBar note={voiceNote} />}
-        {dictation.refining && <Text style={styles.queuedNote}>Refining transcript…</Text>}
-        {switchHint && (
-          <Text style={styles.queuedNote} testID="switch-hint">
-            {switchHint}
-          </Text>
-        )}
-        {waitingCount > 0 && (
-          <Text style={styles.queuedNote}>
-            {waitingCount} {waitingCount === 1 ? 'message' : 'messages'} awaiting confirmation
-          </Text>
-        )}
-        {slashQuery !== null && <SlashMenu commands={slashMatches} onPick={runSlash} />}
-        <AttachRefusals lines={composerFiles.refusals} onDismiss={() => composerFiles.setRefusals([])} />
-        {uploading > 0 && (
-          <Text style={styles.queuedNote}>
-            Uploading {uploading} {uploading === 1 ? 'file' : 'files'}. Send waits until it is done.
-          </Text>
-        )}
-        <AttachmentStrip attachments={attachments} onRemove={removeAttachment} />
-        {reviewPill && (
-          <ReviewPillChip
-            label={reviewPill.label}
-            onRemove={() => usePrefsStore.getState().setReviewPill(key, undefined)}
-          />
-        )}
-        <FileChips files={composerFiles.files} onRemove={composerFiles.remove} />
-        <View style={styles.inputCard}>
-          <View style={styles.inputRow}>
-            {/* Attach sits left of the input, the primary button right of it. */}
-            <AttachButton
-              existing={attachments}
-              onAdd={addAttachments}
-              onFiles={composerFiles.addPicked}
-              onRefused={composerFiles.setRefusals}
-              canUploadFiles={composerFiles.canUpload}
-            />
-            <TextInput
-              ref={composerRef}
-              style={styles.input}
-              value={draft}
-              onChangeText={(next) => setDraft(composerFiles.foldPaste(draftRef.current, next))}
-              onFocus={() => setComposerFocused(true)}
-              onBlur={() => setComposerFocused(false)}
-              placeholder={
-                isRunning
-                  ? canSteer(thread.provider ?? provider, thread.canSteer) && !toggle.queues
-                    ? 'Steer the agent…'
-                    : 'Queue a follow-up…'
-                  : 'Message the agent…'
-              }
-              placeholderTextColor={colors.textFaint}
-              multiline
-            />
-            <SendMicButton
-              canSend={canSend}
-              isRunning={isRunning}
-              dictation={dictation}
-              onSend={() => send()}
-              onStopTurn={stop}
-            />
-          </View>
-          {/* Hidden at rest; shown while typing or while a turn runs. */}
-          {footerShown && (
-            <View style={styles.composerFooter}>
-              {showsQueueSegment && (
-                <QueueSegment toggle={toggle} flipped={flipNext} onFlip={() => setFlipNext((v) => !v)} />
-              )}
-              <Pressable
-                onPress={() => {
-                  // The keyboard would cover the bottom of the sheet.
-                  Keyboard.dismiss()
-                  setSettingsOpen(true)
-                }}
-                accessibilityRole="button"
-                accessibilityLabel={`Agent settings: ${settingsChip}`}
-                testID="agent-settings-action"
-                style={styles.settingsChipTarget}
-              >
-                {({ pressed }) => (
-                  <View style={[styles.settingsChip, pressed && styles.pressed]}>
-                    <Text style={styles.settingsChipText} numberOfLines={1}>
-                      {settingsChip}
-                    </Text>
-                  </View>
-                )}
-              </Pressable>
-            </View>
+      {!moveReadOnly && (
+        <View style={[styles.composer, { paddingBottom: Math.max(insets.bottom, 8) }]}>
+          {voiceNote && <VoiceNoteBar note={voiceNote} />}
+          {dictation.refining && <Text style={styles.queuedNote}>Refining transcript…</Text>}
+          {switchHint && (
+            <Text style={styles.queuedNote} testID="switch-hint">
+              {switchHint}
+            </Text>
           )}
+          {waitingCount > 0 && (
+            <Text style={styles.queuedNote}>
+              {waitingCount} {waitingCount === 1 ? 'message' : 'messages'} awaiting confirmation
+            </Text>
+          )}
+          {slashQuery !== null && <SlashMenu commands={slashMatches} onPick={runSlash} />}
+          <AttachRefusals lines={composerFiles.refusals} onDismiss={() => composerFiles.setRefusals([])} />
+          {uploading > 0 && (
+            <Text style={styles.queuedNote}>
+              Uploading {uploading} {uploading === 1 ? 'file' : 'files'}. Send waits until it is done.
+            </Text>
+          )}
+          <AttachmentStrip attachments={attachments} onRemove={removeAttachment} />
+          {reviewPill && (
+            <ReviewPillChip
+              label={reviewPill.label}
+              onRemove={() => usePrefsStore.getState().setReviewPill(key, undefined)}
+            />
+          )}
+          <FileChips files={composerFiles.files} onRemove={composerFiles.remove} />
+          <View style={styles.inputCard}>
+            <View style={styles.inputRow}>
+              {/* Attach sits left of the input, the primary button right of it. */}
+              <AttachButton
+                existing={attachments}
+                onAdd={addAttachments}
+                onFiles={composerFiles.addPicked}
+                onRefused={composerFiles.setRefusals}
+                canUploadFiles={composerFiles.canUpload}
+              />
+              <TextInput
+                ref={composerRef}
+                style={styles.input}
+                value={draft}
+                onChangeText={(next) => setDraft(composerFiles.foldPaste(draftRef.current, next))}
+                onFocus={() => setComposerFocused(true)}
+                onBlur={() => setComposerFocused(false)}
+                placeholder={
+                  isRunning
+                    ? canSteer(thread.provider ?? provider, thread.canSteer) && !toggle.queues
+                      ? 'Steer the agent…'
+                      : 'Queue a follow-up…'
+                    : 'Message the agent…'
+                }
+                placeholderTextColor={colors.textFaint}
+                multiline
+              />
+              <SendMicButton
+                canSend={canSend}
+                isRunning={isRunning}
+                dictation={dictation}
+                onSend={() => send()}
+                onStopTurn={stop}
+              />
+            </View>
+            {/* Hidden at rest; shown while typing or while a turn runs. */}
+            {footerShown && (
+              <View style={styles.composerFooter}>
+                {showsQueueSegment && (
+                  <QueueSegment toggle={toggle} flipped={flipNext} onFlip={() => setFlipNext((v) => !v)} />
+                )}
+                <Pressable
+                  onPress={() => {
+                    // The keyboard would cover the bottom of the sheet.
+                    Keyboard.dismiss()
+                    setSettingsOpen(true)
+                  }}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Agent settings: ${settingsChip}`}
+                  testID="agent-settings-action"
+                  style={styles.settingsChipTarget}
+                >
+                  {({ pressed }) => (
+                    <View style={[styles.settingsChip, pressed && styles.pressed]}>
+                      <Text style={styles.settingsChipText} numberOfLines={1}>
+                        {settingsChip}
+                      </Text>
+                    </View>
+                  )}
+                </Pressable>
+              </View>
+            )}
+          </View>
         </View>
-      </View>
+      )}
     </AnimatedKeyboardAvoidingView>
   )
 }

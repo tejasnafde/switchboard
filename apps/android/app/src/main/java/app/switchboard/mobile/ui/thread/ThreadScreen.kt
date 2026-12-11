@@ -278,6 +278,8 @@ fun ThreadScreen(
     /** The snoozed chat's line ([ThreadSnoozeLine]); empty when it is not snoozed. */
     snoozeLine: @Composable () -> Unit = {},
     details: ThreadDetails? = null,
+    /** A moved chat's banner ([ThreadMoveBanner]); empty for a chat that is not leaving. */
+    moveBanner: @Composable () -> Unit = {},
 ) {
     BackHandler(onBack = onBack)
     var selections by rememberSaveable(threadId) { mutableStateOf(QuestionSelections.empty()) }
@@ -448,6 +450,7 @@ fun ThreadScreen(
                 .fillMaxSize()
                 .padding(scaffoldPadding),
         ) {
+            moveBanner()
             if (usageVisible) usageLine?.let { ThreadUsageLine(it) }
             if (profiles.changing) {
                 InlineStatus(

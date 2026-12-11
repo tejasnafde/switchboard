@@ -153,6 +153,8 @@ data class ConnectionRuntimeState(
     val reportedAlwaysOn: Boolean? = null,
     /** Whether the backend advertised `project_anchor_v1` (Labs flag on). */
     val projectAnchorSupported: Boolean = false,
+    /** The backend's install id from `ready.machine`; kept across reconnects, null until one reports it. */
+    val installId: String? = null,
 )
 
 enum class ConnectionTerminalReason {
@@ -171,6 +173,7 @@ sealed interface ConnectionRuntimeEvent {
         override val generation: Long,
         val reportedAlwaysOn: Boolean? = null,
         val projectAnchorSupported: Boolean = false,
+        val installId: String? = null,
     ) : ConnectionRuntimeEvent
 
     data class Retrying(
@@ -204,6 +207,7 @@ object ConnectionStatusReducer {
         }
         val rememberedAlwaysOn = current?.reportedAlwaysOn
         val rememberedAnchorSupported = current?.projectAnchorSupported == true
+        val rememberedInstallId = current?.installId
         return when (event) {
             is ConnectionRuntimeEvent.Begin -> ConnectionRuntimeState(
                 generation = event.generation,
@@ -211,6 +215,7 @@ object ConnectionStatusReducer {
                 detail = "",
                 reportedAlwaysOn = rememberedAlwaysOn,
                 projectAnchorSupported = rememberedAnchorSupported,
+                installId = rememberedInstallId,
             )
             is ConnectionRuntimeEvent.Ready -> ConnectionRuntimeState(
                 generation = event.generation,
@@ -218,6 +223,7 @@ object ConnectionStatusReducer {
                 detail = "",
                 reportedAlwaysOn = if (event.projectAnchorSupported) (event.reportedAlwaysOn ?: rememberedAlwaysOn) else null,
                 projectAnchorSupported = event.projectAnchorSupported,
+                installId = event.installId ?: rememberedInstallId,
             )
             is ConnectionRuntimeEvent.Retrying -> ConnectionRuntimeState(
                 generation = event.generation,
@@ -226,6 +232,7 @@ object ConnectionStatusReducer {
                     ?: "retry ${event.attempt}",
                 reportedAlwaysOn = rememberedAlwaysOn,
                 projectAnchorSupported = rememberedAnchorSupported,
+                installId = rememberedInstallId,
             )
             is ConnectionRuntimeEvent.Stopped -> ConnectionRuntimeState(
                 generation = event.generation,
@@ -233,6 +240,7 @@ object ConnectionStatusReducer {
                 detail = if (event.authenticationRejected) ConnectionSecurityCopy.REMOVED else "offline",
                 reportedAlwaysOn = rememberedAlwaysOn,
                 projectAnchorSupported = rememberedAnchorSupported,
+                installId = rememberedInstallId,
             )
             is ConnectionRuntimeEvent.Disconnected -> ConnectionRuntimeState(
                 generation = event.generation,
@@ -240,6 +248,7 @@ object ConnectionStatusReducer {
                 detail = "",
                 reportedAlwaysOn = rememberedAlwaysOn,
                 projectAnchorSupported = rememberedAnchorSupported,
+                installId = rememberedInstallId,
             )
             is ConnectionRuntimeEvent.TerminalFailure -> ConnectionRuntimeState(
                 generation = event.generation,
@@ -247,6 +256,7 @@ object ConnectionStatusReducer {
                 reason = event.reason,
                 reportedAlwaysOn = rememberedAlwaysOn,
                 projectAnchorSupported = rememberedAnchorSupported,
+                installId = rememberedInstallId,
                 detail = when (event.reason) {
                     ConnectionTerminalReason.GoogleSignInRequired ->
                         "Sign in to Google to connect through Cloud IAP"

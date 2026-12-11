@@ -35,6 +35,8 @@ import { ChatInput, type ChatSendResult } from './ChatInput'
 import { chatIdentity } from './chat-identity'
 import { RemoteAuthBanner, invalidateRemoteAuthCache } from './RemoteAuthBanner'
 import { ForkLineageBanner } from './ForkLineageBanner'
+import { MovedChatBanner, useChatMoveField } from './MovedChatBanner'
+import { isMoveReadOnly } from '@shared/chat-move'
 import { MergeBackDialog } from './MergeBackDialog'
 import { PeerLinkBanner } from './PeerLinkBanner'
 import { CompactionOfferBanner } from './CompactionOfferBanner'
@@ -219,6 +221,9 @@ export function ChatPanel({
     machineId: activeSession?.machineId ?? 'local',
   })
   const remoteMachine = useMachineStore((state) => state.remotes.find((m) => m.id === activeSession?.machineId))
+  // A chat that moved to another machine (or is moving) is read-only here.
+  const moveField = useChatMoveField(activeSession?.machineId ?? 'local', activeSession?.draft ? null : sessionId)
+  const movedAway = isMoveReadOnly(moveField)
   const remoteMachineName = remoteMachine?.name
   const identity = useMemo(
     () =>
@@ -1570,6 +1575,8 @@ export function ChatPanel({
             />
           )}
 
+          {moveField && isMoveReadOnly(moveField) && <MovedChatBanner move={moveField} />}
+
           {sessionId && !activeSession?.draft && <PeerLinkBanner sessionId={sessionId} />}
 
           {offerCompaction && activeSession && (
@@ -1624,7 +1631,7 @@ export function ChatPanel({
             />
           )}
 
-          {composer}
+          {!movedAway && composer}
         </>
       )}
       {mergeBackFor && mergeBackFor === sessionId && (

@@ -24,6 +24,7 @@ import { MACHINE_ALWAYS_ON_OVERRIDE_SETTING } from './project-anchor'
 import { PHONE_PR_WRITE_CHANNELS } from './pull-request-phone-writes'
 import { governedSettingKey } from './project-settings'
 import { LABS_SETTING_KEYS } from './labs'
+import { CHAT_MOVE_MAX_MODE_SETTING, CHAT_MOVE_PREFIX } from './chat-move'
 import { ACP_COMMAND_AGENT } from './acp-agents'
 import type { DeviceIdentity, DevicePlatform } from './device-identity'
 
@@ -180,6 +181,8 @@ const ADMIN_ONLY_SETTING_KEYS: readonly string[] = [
   'google.clientId',
   KEYBOARD_OVERRIDES_SETTING,
   MACHINE_ALWAYS_ON_OVERRIDE_SETTING,
+  // The widest mode a chat moved here keeps: raising it widens what arrives.
+  CHAT_MOVE_MAX_MODE_SETTING,
   ...LABS_SETTING_KEYS,
 ]
 
@@ -270,6 +273,9 @@ export function isSettingsFrameAllowed(scopes: readonly DeviceScope[], channel: 
 export function isChannelAllowed(scopes: readonly DeviceScope[], channel: string): boolean {
   if (channel.startsWith(HUB_REMOTE_CHANNEL_PREFIX)) return scopes.includes('hub') || scopes.includes('admin')
   if (!scopes.includes('chat')) return false
+  // The owner's own console or SSH session (admin) may move a chat too: it
+  // can already read every chat and file a move carries.
+  if (channel.startsWith(CHAT_MOVE_PREFIX)) return scopes.includes('move') || scopes.includes('admin')
   for (const [scope, prefixes] of Object.entries(SCOPE_REQUIRED_PREFIXES) as Array<[DeviceScope, readonly string[]]>) {
     if (prefixes.some((prefix) => channel.startsWith(prefix)) && !scopes.includes(scope)) return false
   }

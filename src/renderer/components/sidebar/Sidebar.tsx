@@ -82,6 +82,15 @@ import { confirm } from '../ui/confirm'
 import { historyScanSummary, type PrHistoryScanResult } from '@shared/pull-request-links'
 import { useRenderCount } from '../../services/render-counter'
 import { OpenOnMachineDialog, type OpenOnMachineTarget } from './OpenOnMachineDialog'
+import { MoveChatDialog, type MoveChatTarget } from '../chat/MoveChatDialog'
+import { CHAT_MOVE_CHANGED_EVENT } from '../chat/MovedChatBanner'
+import { CHAT_MOVE_CAPABILITY } from '@shared/chat-move'
+import {
+  useChatMoveEnabled,
+  useMovedChatVisibility,
+  useVisibleMachineProjects,
+  withoutMovedRows,
+} from '../../services/chat-move'
 
 interface SidebarProps {
   onSessionSelect?: (session: SessionSummary, projectPath: string, machineId?: string) => void
@@ -163,7 +172,8 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
   const createTriggerRef = useRef<HTMLButtonElement>(null)
   const activeSessionId = useLayoutStore((s) => s.primarySessionId)
   const displayedSessionIds = [activeSessionId]
-  const machineProjects = useMachineStore((s) => s.projects)
+  // Without chats hidden because they moved to another machine.
+  const machineProjects = useVisibleMachineProjects()
   const machineSnapshots = useMachineStore((s) => s.snapshots)
   const hasRemoteProjects = useMemo(
     () =>
@@ -266,6 +276,8 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
     session: SessionSummary
   } | null>(null)
   const [openOnMachine, setOpenOnMachine] = useState<OpenOnMachineTarget | null>(null)
+  const [moveChat, setMoveChat] = useState<MoveChatTarget | null>(null)
+  const localMoveOn = useChatMoveEnabled('local')
   const [projectMenu, setProjectMenu] = useState<{
     x: number
     y: number
@@ -823,16 +835,21 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
   // The filter expansion sets are merged with the persisted collapse sets:
   // when filtering, matching ancestors auto-expand without clobbering the
   // user's saved collapse state - clearing the filter restores it.
-  const groups: WorkspaceGroup[] = useMemo(() => groupProjectsByWorkspace(projects, workspaces), [projects, workspaces])
+  const moveVerdict = useMovedChatVisibility(projects)
+  const shownProjects = useMemo(() => withoutMovedRows(projects, 'local', moveVerdict.hidden), [projects, moveVerdict])
+  const groups: WorkspaceGroup[] = useMemo(
+    () => groupProjectsByWorkspace(shownProjects, workspaces),
+    [shownProjects, workspaces],
+  )
   const filtered = useMemo(() => applySidebarFilter(filterQuery, groups), [filterQuery, groups])
   const recentSessions = useMemo(
     () =>
       deriveRecentSessions({
-        localProjects: [...projects, ...hiddenProjects],
+        localProjects: [...shownProjects, ...hiddenProjects],
         remoteProjects: machineProjects,
         liveSessions: recentLiveSessions,
       }),
-    [projects, hiddenProjects, machineProjects, recentLiveSessions],
+    [shownProjects, hiddenProjects, machineProjects, recentLiveSessions],
   )
   // The composer line and the palette read each chat's snooze from this store.
   useEffect(() => {
@@ -1399,7 +1416,7 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
             {projectAnchorOn ? (
               <ProjectAnchorView
                 onGroupCount={setAnchorGroupCount}
-                localProjects={projects}
+                localProjects={shownProjects}
                 filterQuery={filterQuery}
                 onOpenSession={(session, projectPath, machineId) => onSessionSelect?.(session, projectPath, machineId)}
                 onNewChat={(projectPath, machineId) => onNewChat?.(projectPath, machineId)}
@@ -1745,6 +1762,21 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
               },
             },
             ...snoozeMenuItem('local', contextMenu.session, menuShownAt, menuPr, () => setContextMenu(null)),
+            ...(localMoveOn && contextMenu.session.move?.state !== 'departed'
+              ? [
+                  {
+                    label: 'Move to another machine…',
+                    onClick: () => {
+                      setMoveChat({
+                        machineId: 'local',
+                        conversationId: contextMenu.session.id,
+                        title: contextMenu.session.title ?? 'Untitled chat',
+                      })
+                      setContextMenu(null)
+                    },
+                  },
+                ]
+              : []),
             {
               label: 'Archive',
               danger: true,
@@ -1786,6 +1818,22 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
               },
             },
             ...snoozeMenuItem(remoteMenu.machineId, remoteMenu.session, menuShownAt, menuPr, () => setRemoteMenu(null)),
+            ...(window.api.routing.supportsCapability(remoteMenu.machineId, CHAT_MOVE_CAPABILITY) === true &&
+            remoteMenu.session.move?.state !== 'departed'
+              ? [
+                  {
+                    label: 'Move to another machine…',
+                    onClick: () => {
+                      setMoveChat({
+                        machineId: remoteMenu.machineId,
+                        conversationId: remoteMenu.session.id,
+                        title: remoteMenu.session.title ?? 'Untitled chat',
+                      })
+                      setRemoteMenu(null)
+                    },
+                  },
+                ]
+              : []),
             {
               label: 'Archive',
               danger: true,
@@ -1951,6 +1999,16 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
       )}
 
       {openOnMachine && <OpenOnMachineDialog project={openOnMachine} onClose={() => setOpenOnMachine(null)} />}
+      {moveChat && (
+        <MoveChatDialog
+          chat={moveChat}
+          onClose={() => {
+            setMoveChat(null)
+            window.dispatchEvent(new Event(CHAT_MOVE_CHANGED_EVENT))
+            void loadProjects(false)
+          }}
+        />
+      )}
 
       {/* Workspace manager modal - rename / recolor / delete */}
       {managerOpen && (

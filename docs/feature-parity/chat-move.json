@@ -1,0 +1,101 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "chat-move",
+  "summary": "Multi-device phase 3 behind the off-by-default Labs flag multi_device_move (capability chat_move_v1, desktop and headless server): Move to another machine on a chat's menu. The chat's own machine prepares the move and asks the target (accounts with provider-reported identity, projects, models, its mode cap), so a client never talks to the target and a bundle never crosses a phone. The target account is the unique enabled account of the same agent whose email or org matches, else the remembered pick for this machine pair, else the target default; never a display name. No enabled account for the agent blocks the move. The chat arrives in min(its mode, the target's chatMove.maxMode, auto by default), with the account's default model when the target lacks the chat's model, and starts a fresh agent session whose first turn carries the visible conversation (pending_handoff_from). A git project carries one bundle (snapshot of tracked edits and untracked files through a temporary index plus unpushed commits, 50 MB cap on both ends, symlinks and submodules refused) unpacked into a new worktree on branch moved/<name>; a folder that is not git moves the conversation only, after a confirm. Masked history, linked pull requests and bookmarks travel, re-keyed to the new id; saved secrets and ignored files never do. The source goes pending (a running turn; a send cancels), departing, departed, and is read-only with a Moved to banner; the target row carries movedFrom. Move ids make start and import idempotent. Lists hide a departed source while its target is connected and a stale source the moved chat names.",
+  "surfaces": {
+    "desktop": {
+      "status": "staged",
+      "flag": "multi_device_move",
+      "followUpRelease": "The release that turns multi_device_move on, after the two-machine check (Mac and the Windows laptop) recorded in the pull request passes on packaged builds started from existing user data. The Diverged from moved chat row badge and the inline Clone repo first step (today the dialog points to Open on another machine) land in that release.",
+      "evidence": [
+        "src/main/chat-move/service.ts",
+        "src/main/chat-move/git-bundle.ts",
+        "src/main/ipc/chat-move.ts",
+        "src/main/ipc/machines.ts",
+        "src/main/provider/provider-registry.ts",
+        "src/main/ipc/terminal-sessions.ts",
+        "src/main/index.ts",
+        "src/renderer/components/chat/MoveChatDialog.tsx",
+        "src/renderer/components/chat/MovedChatBanner.tsx",
+        "src/renderer/components/chat/ChatPanel.tsx",
+        "src/renderer/components/sidebar/Sidebar.tsx",
+        "src/renderer/components/sidebar/MachineLayer.tsx",
+        "src/renderer/components/sidebar/ProjectAnchorView.tsx",
+        "src/renderer/services/chat-move.ts",
+        "src/renderer/App.tsx",
+        "tests/unit/chat-move-service.test.ts",
+        "tests/unit/chat-move-git-bundle.test.ts",
+        "tests/unit/chat-move-sidebar.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "staged",
+      "flag": "multi_device_move",
+      "followUpRelease": "Multi-device phase 3b: the iOS move sheet (target machine, matched or picked account, progress, auto-open). Until then the app shows a departed chat read-only with its Moved to banner, hides moved rows by the shared rules, marks diverged rows and refreshes on chat-move:changed; a move starts from a desktop.",
+      "evidence": [
+        "apps/mobile/src/lib/chat-move.ts",
+        "apps/mobile/src/lib/__tests__/chat-move.test.ts",
+        "apps/mobile/src/screens/ThreadScreen.tsx",
+        "apps/mobile/src/lib/home-recents.ts",
+        "apps/mobile/src/screens/ConversationsScreen.tsx",
+        "apps/mobile/src/stores/connections.ts"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "staged",
+      "flag": "multi_device_move",
+      "followUpRelease": "Multi-device phase 3b: the Android move sheet and a live refresh on chat-move:changed (Android does not advertise chat_move_events_v1 yet, so a chat that departs while open shows its banner on reopen). Until then Android shows a departed chat read-only with its Moved to banner and hides moved rows by the shared rules; a move starts from a desktop.",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/remote/ChatMove.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadMoveBanner.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/home/HomePresentation.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/remote/RemoteDecoders.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "staged",
+      "flag": "multi_device_move",
+      "followUpRelease": "The same release as the desktop. The headless server hosts every chat-move channel and takes moves; it lists no machines of its own, so a chat on a server cannot move off it yet.",
+      "evidence": [
+        "src/shared/chat-move.ts",
+        "src/shared/device-auth.ts",
+        "src/shared/client-capabilities.ts",
+        "src/shared/labs.ts",
+        "src/shared/types.ts",
+        "src/server/index.ts",
+        "tests/fixtures/chat-move-cases.json",
+        "tests/unit/chat-move-rules.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/db/chat-moves.ts",
+        "src/main/db/database.ts",
+        "tests/unit/chat-move-service.test.ts"
+      ]
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "CHANGELOG.md"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/chat-move-rules.test.ts: the shared fixture (account by identity within the agent only, never the display name, remembered pick while enabled, default, missing agent; mode clamp with unknown modes as sandbox; list visibility and divergence), model fallback, move id shape, safe paths.",
+      "tests/unit/chat-move-git-bundle.test.ts: against real git, unpushed commits, staged and unstaged edits, deletions and untracked files arrive unstaged in a new worktree on its own branch, ignored files stay, the source index, HEAD and refs are untouched, the cap on both ends, a damaged bundle, a symlink, a repository with no commits.",
+      "tests/unit/chat-move-service.test.ts: on a migrated database, prepare with an identity match, a conversation move that clamps full access to auto, masks a saved secret, re-keys pull request links and bookmarks, schedules the handoff and marks the source departed; a pending move cancelled by a send and run at the turn end; a rotated session id; an idempotent import; refusals for another agent's account and an unknown project; retry after a failure with the same id; chunked bundle transfer; hub and empty chat blockers; flag off.",
+      "tests/unit/chat-move-sidebar.test.ts: the desktop's hidden and diverged rows across machines, the dialog's scope and moves and stays lists.",
+      "apps/mobile/src/lib/__tests__/chat-move.test.ts and apps/android ChatMoveFixturesTest.kt: the shared visibility fixture, malformed move parsing and the banner rules."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "No chat has moved between two real machines yet: the Mac to the Windows laptop dock and back, on packaged builds started from existing user data (git and non-git, a pending move, a 50 MB refusal, the clamped mode on arrival), is the check the pull request must record.",
+      "The phones' banner and list rules were checked by unit tests only, not on a device.",
+      "A move onto a headless server over its SSH tunnel was not exercised."
+    ]
+  }
+}

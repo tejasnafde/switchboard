@@ -36,6 +36,8 @@ import {
   type MachineInput,
 } from '../db/machines'
 import type { MachineSnapshot } from '@shared/machines'
+import type { MoveTargetMachine } from '@shared/chat-move'
+import { resolveAlwaysOn } from '@shared/project-anchor'
 import { iapTransportForMachine, parseSshConfig, parseIapTargets } from '../machines/ssh-config'
 import { ConnectionManager } from '../machines/connection-manager'
 import {
@@ -382,4 +384,36 @@ export function connectPairedLaptopsOnLaunch(): void {
 export function machinesOnResume(): void {
   void connections?.checkAfterResume(listMachines().filter((m) => m.transportKind !== 'peer'))
   void peers?.onResume()
+}
+
+/**
+ * The machines a chat on this desktop can move to (paired laptops and
+ * connected SSH or IAP servers), for `chat-move/service.ts`.
+ */
+export function moveTargetMachines(): MoveTargetMachine[] {
+  return listMachines().map((m) => {
+    const status =
+      m.transportKind === 'peer' ? (peers?.statusOf(m.id) ?? 'offline') : (connections?.statusOf(m.id) ?? 'offline')
+    const connected = status === 'connected'
+    const alwaysOn = resolveAlwaysOn(m.alwaysOnOverride, m.reportedAlwaysOn, m.transportKind !== 'peer')
+    return { machineId: m.id, label: m.name, connected, asleep: !connected && !alwaysOn }
+  })
+}
+
+/**
+ * Where main dials a connected machine and the session it presents: the
+ * loopback relay and peer session of a paired laptop, or the tunnel and
+ * server token of an SSH or IAP machine. Never sent to a client.
+ */
+export function machineDialInfo(machineId: string): { url: string; token: string } | null {
+  const machine = listMachines().find((m) => m.id === machineId)
+  if (!machine) return null
+  if (machine.transportKind === 'peer') {
+    const url = peers?.urlOf(machineId) ?? null
+    const token = peers?.tokenOf(machineId) ?? null
+    return url && token ? { url, token } : null
+  }
+  const url = connections?.urlOf(machineId) ?? null
+  const token = connections?.tokenOf(machineId) ?? null
+  return url && token ? { url, token } : null
 }

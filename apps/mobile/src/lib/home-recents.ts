@@ -34,7 +34,9 @@ import {
 } from '@shared/chat-snooze'
 import { parseBridgeOriginMarker, type BridgeOriginMarker } from '@shared/bridge'
 import { hubChildrenSummary, nestHubChildren, type SessionHubField } from '@shared/hub'
+import type { SessionMoveField } from '@shared/chat-move'
 import type { FeedItem, ThreadState } from '../stores/chat'
+import { parseMoveField, phoneMoveKey, phoneMoveVisibility } from './chat-move'
 
 export const HOME_RECENT_PAGE_SIZE = 5
 
@@ -65,6 +67,8 @@ export interface RecentSession {
   bridgeOrigin?: BridgeOriginMarker
   /** Child chats: its parent while it is an open child, its open child count while it has any. */
   hub?: SessionHubField
+  /** Moved to or from another machine (`lib/chat-move.ts`); absent otherwise. */
+  move?: SessionMoveField
 }
 
 /** A `provider:list-sessions` reply, with the `statusMark()` taken before asking. */
@@ -83,6 +87,8 @@ export interface HomeMachine {
   snooze?: boolean
   /** The backend has `chat_settle_v1`. */
   settle?: boolean
+  /** The backend's install id: moved chats are matched across machines by it. */
+  installId?: string | null
 }
 
 export interface HomeRecentRow extends RecentSession {
@@ -96,6 +102,8 @@ export interface HomeRecentRow extends RecentSession {
   settleable?: boolean
   /** Woke from a snooze and not opened since, itself or in one of its open children. */
   woke: boolean
+  /** A copy of a moved chat that was edited on both machines: both rows stay, marked. */
+  diverged?: boolean
   /**
    * Its open children, most urgent first. A child is never its own Recents row
    * while its parent is in the list, so `status` and `startedAt` here are the
@@ -140,6 +148,7 @@ export function sessionsFromProjects(projects: Project[]): RecentSession[] {
         statusLine: session.statusLine,
         bridgeOrigin: parseBridgeOriginMarker(session.bridgeOrigin),
         hub: session.hub,
+        move: parseMoveField(session.move),
       })
     }
   }
@@ -229,8 +238,18 @@ export function homeRecents(
   threads: Record<string, ThreadActivity>,
   limit = HOME_RECENT_PAGE_SIZE,
 ): HomeRecentsPage {
+  const moved = phoneMoveVisibility(
+    machines.map((m) => ({
+      connectionId: m.connectionId,
+      installId: m.installId,
+      connected: m.connected,
+      rows: m.sessions.map((s) => ({ id: s.id, updatedAt: s.startedAt, move: s.move })),
+    })),
+  )
   const all: HomeRecentRow[] = machines.flatMap((machine) =>
-    machine.sessions.map((session) => {
+    machine.sessions.flatMap<HomeRecentRow>((session) => {
+      const key = phoneMoveKey(machine.connectionId, session.id)
+      if (moved.hidden.has(key)) return []
       const thread = threads[`${machine.connectionId}:${session.id}`]
       const snoozable = machine.snooze === true
       return {
@@ -243,6 +262,7 @@ export function homeRecents(
         snoozable,
         settleable: machine.settle === true,
         woke: snoozable && isWoke({ snoozedAt: session.snoozedAt ?? null, wokeAt: session.wokeAt ?? null }),
+        ...(moved.diverged.has(key) ? { diverged: true } : {}),
         children: [],
       }
     }),

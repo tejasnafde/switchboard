@@ -16,6 +16,7 @@ import { clientAllowsEvent, eventCapability } from '@shared/client-capabilities'
 import { readyCapabilities } from './flag-capabilities'
 import { currentMachineDescriptor } from './machine-descriptor'
 import { PROJECT_ANCHOR_CAPABILITY } from '@shared/project-anchor'
+import { CHAT_MOVE_CAPABILITY } from '@shared/chat-move'
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import { WebSocketServer, type ServerOptions, type WebSocket } from 'ws'
 import type { IncomingMessage } from 'node:http'
@@ -511,7 +512,11 @@ export class WsHost implements BackendHost {
       }
     }
     const capabilities = readyCapabilities()
-    const machine = capabilities.includes(PROJECT_ANCHOR_CAPABILITY) ? currentMachineDescriptor() : null
+    // Moved-chat lists match rows by install id, so a move needs it too.
+    const machine =
+      capabilities.includes(PROJECT_ANCHOR_CAPABILITY) || capabilities.includes(CHAT_MOVE_CAPABILITY)
+        ? currentMachineDescriptor()
+        : null
     this.reply(socket, {
       k: 'ready',
       epoch: this.epoch,

@@ -223,6 +223,51 @@ flow, `shared/machine-routes.ts` the rules.
 - Phones and the headless server do not use routes yet (manifest
   `laptop-pairing-routes`, staged).
 
+## Chat moves (`multi_device_move`, `chat_move_v1`)
+
+Off by default (Labs; desktop and headless server). Rules in
+`shared/chat-move.ts` (fixture `tests/fixtures/chat-move-cases.json`, also run
+by the phones), flow in `main/chat-move/service.ts`, git in
+`main/chat-move/git-bundle.ts`, channels in `main/ipc/chat-move.ts`, rows in
+`main/db/chat-moves.ts`.
+
+- **Scope**: every `chat-move:*` channel needs `move` or `admin`
+  (`isChannelAllowed`). A paired laptop holds `move` by default; a phone never
+  does unless granted. `chatMove.maxMode` is an admin-only setting.
+- **Who talks to whom**: a client asks the chat's own machine
+  (`chat-move:prepare`, `chat-move:start`); that machine dials the target from
+  main (`machineDialInfo`: the peer relay and peer session, or the SSH tunnel
+  and token), refuses one without `chat_move_v1`, and sends the bundle in 8 MB
+  `chat-move:import` chunks, then the commit (at most 100 MB staged for all
+  moves at once). The source marks itself departed from the import's answer;
+  there is no client channel for that. The headless server lists no machines,
+  so it only takes moves.
+- **The target decides**: the account must be an enabled one of the same agent,
+  the project one it has open, the mode `clampMoveMode(source, chatMove.maxMode)`,
+  the model the account lists (else its default). Nothing from the source
+  widens these. It writes the row with `moved_from_*` and
+  `pending_handoff_from` (the first turn carries the conversation), messages
+  under new ids (`<id>~<conversation>`), links and bookmarks re-keyed.
+  No setup script runs; the worktree is made with `--no-checkout` and
+  `core.hooksPath` at a folder that does not exist, so no hook runs either.
+  Every moved commit is scanned (one `git log --raw`, more than 2000 refused)
+  for symlinks and submodules, on both ends.
+- **States**: `conversation_moves` (`move_id`, `direction` out or in) makes
+  start and import idempotent; a failed move can be started again with the
+  same id unless the chat changed after the failure. `conversations.move_state`
+  pending (a running turn: a user send cancels it), departing and departed
+  (`moved_to_*` names the target). The registry's `setMoveTurnGate` refuses
+  every turn to a departing or departed chat: user sends, managed turns, peer
+  messages, approval results and resume turns. A quit mid-move cannot finish
+  it, so the service marks open moves failed at start and frees their chats.
+  Every read and write goes through `resolveRootThreadId`.
+- **Lists**: `SessionSummary.move` (and the phone row's `move`) carries the
+  fields; `movedRowVisibility` hides a departed source while its target is
+  connected, and a source the moved chat names unless it was written after the
+  move (diverged: both stay).
+- Never copied: native agent transcripts (Claude JSONL, Codex rollouts),
+  saved secrets, ignored files. History goes through `maskStoredValue`.
+
 ## Push token ownership and revocation
 
 `push:register` records `deviceSessionId` from the backend request context,

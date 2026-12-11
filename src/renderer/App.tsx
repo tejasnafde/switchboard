@@ -24,6 +24,7 @@ import { ChatVisual } from './components/chat/visuals/ChatVisual'
 import { ReviewsView } from './components/reviews/ReviewsView'
 import { registerReviewChatOpener } from './components/reviews/review-to-chat'
 import { registerPillChatOpener } from './services/pill-chip-open'
+import { findMovedSession, registerMovedChatOpener } from './services/chat-move'
 import { moveHeldSends } from './services/held-sends'
 import { openPillSourceChat } from './services/pill-chat-opener'
 import { SettingsPage } from './components/SettingsPage'
@@ -76,7 +77,7 @@ import {
   setDraftMaterializer,
   takeFirstSend,
 } from './services/draft-chat'
-import { toAgentProvider, type SessionSummary, type ChatMessage } from '@shared/types'
+import { toAgentProvider, type SessionSummary, type ChatMessage, type Project } from '@shared/types'
 import { SETTING_DEFAULT_RUNTIME_MODE, isRuntimeMode } from '@shared/session-defaults'
 import { NEWEST_HISTORY_WINDOW, ensureFullHistory } from './services/history-loader'
 import {
@@ -1409,6 +1410,23 @@ export function App() {
       }),
     )
     return () => registerPillChatOpener(null)
+  }, [handleSessionSelect])
+
+  // A moved chat (the move dialog, the Moved to banner) opens on its machine the sidebar way.
+  useEffect(() => {
+    registerMovedChatOpener(async (machineId, conversationId) => {
+      let projects: Project[]
+      if (machineId === 'local') projects = (await window.api.app.getProjects()) as Project[]
+      else {
+        await useMachineStore.getState().syncMachine(machineId)
+        projects = useMachineStore.getState().projects[machineId] ?? []
+      }
+      const found = findMovedSession(projects, conversationId)
+      if (!found) return false
+      await handleSessionSelect(found.session, found.projectPath, machineId === 'local' ? undefined : machineId)
+      return true
+    })
+    return () => registerMovedChatOpener(null)
   }, [handleSessionSelect])
 
   // A message search hit opens through the sidebar path too, on the machine

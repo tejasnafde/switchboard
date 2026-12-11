@@ -3354,6 +3354,11 @@ export class ProviderRegistry implements PeerToolHost {
     input: UserTurnSubmissionV1,
     opts: { steerFallback?: boolean } = {},
   ): Promise<UserTurnSubmissionResult> {
+    const refusal = typeof input?.threadId === 'string' ? this.moveGate?.blocked(input.threadId) : null
+    if (refusal) {
+      const rejected = rejectedAtomicTurn(refusal)
+      return rejected.status === 'rejected' ? { ...rejected, retryable: false } : rejected
+    }
     return this.submitAtomicUserTurn(input, null, false, opts.steerFallback === true)
   }
 
@@ -3391,6 +3396,8 @@ export class ProviderRegistry implements PeerToolHost {
     // A "not delivered" row names its target by root id, so a session running
     // under another id of that root is found too.
     let targetThreadId = this.liveSessionId(input.targetThreadId) ?? resolveRootThreadId(input.targetThreadId)
+    const moveRefusal = this.moveGate?.blocked(targetThreadId)
+    if (moveRefusal) throw new Error(moveRefusal)
     // An open child hears only from its parent (`/send-to` from the user included).
     const childParent = this.hubStarter.parentOfOpenChild(targetThreadId)
     if (childParent && (initiator === 'user' || resolveRootThreadId(input.fromThreadId) !== childParent)) {
@@ -3975,6 +3982,11 @@ export class ProviderRegistry implements PeerToolHost {
   ): Promise<boolean> {
     const adapter = this.sessionAdapters.get(threadId)
     if (!adapter) return false
+    const moveRefusal = this.moveGate?.blocked(threadId)
+    if (moveRefusal) {
+      log.info('turn not sent: the chat moved or is moving', { threadId, requestId })
+      return false
+    }
     this.beginPreparingTurn(threadId)
     let preparing = true
     const release = (): void => {
@@ -5183,7 +5195,35 @@ export class ProviderRegistry implements PeerToolHost {
    * A turn a client sent. Any sender line it carries is dropped and the
    * backend's own goes to the provider in its place.
    */
+  /**
+   * Chat moves (`chat-move/service.ts`). `clientSend` answers a user's send: a
+   * refusal for a chat that left or is leaving, and it cancels a pending move.
+   * `blocked` answers every other turn (peer messages, managed and resume
+   * turns, approval results): a refusal while the chat is leaving or left.
+   */
+  private moveGate: { clientSend(threadId: string): string | null; blocked(threadId: string): string | null } | null =
+    null
+
+  setMoveTurnGate(
+    gate: { clientSend(threadId: string): string | null; blocked(threadId: string): string | null } | null,
+  ): void {
+    this.moveGate = gate
+  }
+
+  /** Whether the chat's live session is running a turn, for a move waiting on it. */
+  isConversationTurnRunning(conversationId: string): boolean {
+    return this.liveTurnRunning(conversationId)
+  }
+
   private async submitClientUserTurn(input: UserTurnSubmissionV1): Promise<UserTurnSubmissionResult> {
+    if (typeof input?.threadId === 'string' && this.moveGate) {
+      const refusal = this.moveGate.clientSend(input.threadId)
+      if (refusal) {
+        const rejected = rejectedAtomicTurn(refusal)
+        // A moved chat stays moved: retrying the same send cannot succeed.
+        return rejected.status === 'rejected' ? { ...rejected, retryable: false } : rejected
+      }
+    }
     if (typeof input?.threadId === 'string' && input.runtimeMode)
       input = { ...input, runtimeMode: this.capChildMode(input.threadId, input.runtimeMode) }
     const result = await this.submitClientTurnText(input)
@@ -6449,6 +6489,8 @@ export class ProviderRegistry implements PeerToolHost {
           return legacyAcceptanceResult(result)
         }
         if (runtimeMode) runtimeMode = this.capChildMode(threadId, runtimeMode)
+        const moveRefusal = this.moveGate?.clientSend(threadId)
+        if (moveRefusal) throw new TurnNotAcceptedError(moveRefusal)
         if (this.switchingSessions.has(threadId)) {
           // "queue full" intentionally classifies this as retryable in the
           // durable mobile outbox. The reservation has not crossed the provider

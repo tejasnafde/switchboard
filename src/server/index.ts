@@ -41,6 +41,7 @@ import {
 import { registerTerminalHandlers } from '../main/ipc/terminal'
 import { registerHeadlessDiagnosticsHandlers, registerHeadlessStorageHandlers } from '../main/ipc/headless-handlers'
 import { registerTriageHandlers } from '../main/ipc/triage'
+import { attachChatMove } from '../main/ipc/chat-move'
 import { ProviderRegistry } from '../main/provider/provider-registry'
 import { disposeUsageProbes } from '../main/provider/usage'
 import { startBridgeHost } from '../main/ide/bridge-host'
@@ -213,6 +214,8 @@ registerHeadlessDiagnosticsHandlers(host, {
   liveSessions: () => registry.listSessions().length,
 })
 registerTriageHandlers(host, { env: process.env, machineKind: 'headless' })
+// A chat can move onto this server, or off it to nowhere yet: it dials no machines.
+attachChatMove(host, registry, { label: () => hostname(), targets: () => [], dial: () => null })
 // Notify paired phones about approvals, questions, finished turns and errors.
 attachPushNotifier(registry.bus)
 attachPullRequestAutoLink(registry.bus, host, {

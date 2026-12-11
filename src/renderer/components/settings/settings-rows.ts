@@ -596,6 +596,22 @@ const ROWS = {
       ],
     },
   ),
+  labsMultiDeviceMove: labsRow(
+    'multi_device_move',
+    'Multi-device',
+    'Move a chat to another machine',
+    'Adds Move to machine to the chat menu: the chat, its git changes (up to 50 MB) and its linked pull requests and bookmarks go to a paired laptop or server, and the agent there starts fresh with the conversation so far.',
+    {
+      warning:
+        "The moved chat starts in its own mode or the target machine's move limit, whichever is narrower. Secrets, ignored files and .env never travel.",
+      where: 'Desktop, phones and servers',
+      more: [
+        'The source chat stays readable, with a banner that opens the moved chat.',
+        'A move waits for a running turn to end. Sending a message there cancels it.',
+        'A folder that is not a git repository moves the conversation only; its files stay here.',
+      ],
+    },
+  ),
   labsMachineAlwaysOn: {
     id: MACHINE_ALWAYS_ON_OVERRIDE_SETTING,
     page: 'labs',

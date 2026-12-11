@@ -210,6 +210,7 @@ private class AuthenticatedFleetCoordinator(
                             fleetGeneration,
                             reportedAlwaysOn = if (anchorSupported) frame.machine?.alwaysOn else null,
                             projectAnchorSupported = anchorSupported,
+                            installId = frame.machine?.installId,
                         ),
                     )
                 }

@@ -92,6 +92,8 @@ data class SessionSummary(
     /** The chat this one was forked from, when it is a fork. */
     val forkParentId: String? = null,
     val forkParentTitle: String? = null,
+    /** The chat moved to another machine, is moving, or arrived from one; null otherwise and from an older backend. */
+    val move: ChatMove.Field? = null,
 ) {
     /** The parent of an open child chat; null for every other chat. */
     val hubParentId: String?

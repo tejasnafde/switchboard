@@ -15,6 +15,7 @@ import { timeBackendHandler } from './perf-handler'
 import { readyCapabilities } from './flag-capabilities'
 import { currentMachineDescriptor } from './machine-descriptor'
 import { PROJECT_ANCHOR_CAPABILITY } from '@shared/project-anchor'
+import { CHAT_MOVE_CAPABILITY } from '@shared/chat-move'
 import { randomUUID, timingSafeEqual } from 'node:crypto'
 import type { Server, Socket } from 'node:net'
 import { encodeFrame, decodeFrame, isReplayableEventChannel, type WsFrame } from '@shared/ws-protocol'
@@ -230,7 +231,11 @@ export class TcpHost implements BackendHost {
     if (client.socket.destroyed) return
     if (!result.gap) for (const encoded of result.frames) client.socket.write(encoded + '\n')
     const capabilities = readyCapabilities()
-    const machine = capabilities.includes(PROJECT_ANCHOR_CAPABILITY) ? currentMachineDescriptor() : null
+    // Moved-chat lists match rows by install id, so a move needs it too.
+    const machine =
+      capabilities.includes(PROJECT_ANCHOR_CAPABILITY) || capabilities.includes(CHAT_MOVE_CAPABILITY)
+        ? currentMachineDescriptor()
+        : null
     this.write(client, {
       k: 'ready',
       epoch: this.epoch,

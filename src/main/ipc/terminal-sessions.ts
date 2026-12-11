@@ -2,6 +2,7 @@
 import type { ConversationRow } from '../db/database'
 import type { SessionSummary, SessionSource } from '@shared/types'
 import type { WakeReason } from '@shared/chat-snooze'
+import { moveFieldOf } from '@shared/chat-move'
 
 function retainedWorktreeRecovery(conversation: ConversationRow): SessionSummary['worktreeRecovery'] {
   if (conversation.worktree_creation_status !== 'cleanup_required') return undefined
@@ -13,6 +14,11 @@ function retainedWorktreeRecovery(conversation: ConversationRow): SessionSummary
   } catch {
     return undefined
   }
+}
+
+function movedField(conversation: ConversationRow): Pick<SessionSummary, 'move'> {
+  const move = moveFieldOf(conversation as Parameters<typeof moveFieldOf>[0])
+  return move ? { move } : {}
 }
 
 /** Project the app-owned roots that are allowed in the normal sidebar. */
@@ -50,6 +56,7 @@ export function projectManagedRootSessions(
       snoozeRev: conversation.snooze_rev ?? 0,
       wokeAt: conversation.woke_at ?? null,
       wokeReason: (conversation.woke_reason as WakeReason | null) ?? null,
+      ...movedField(conversation),
     }))
     .sort((a, b) => b.startedAt - a.startedAt)
 }
@@ -92,5 +99,6 @@ export function sessionSummaryToConversationRow(s: SessionSummary, projectPath: 
     woke_at: s.wokeAt ?? null,
     woke_reason: s.wokeReason ?? null,
     ...(s.hub ? { hub: s.hub } : {}),
+    ...(s.move ? { move: s.move } : {}),
   } as ConversationRow
 }

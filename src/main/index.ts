@@ -69,7 +69,10 @@ import {
   setLaptopEndpointStatus,
   connectPairedLaptopsOnLaunch,
   machinesOnResume,
+  machineDialInfo,
+  moveTargetMachines,
 } from './ipc/machines'
+import { attachChatMove, type ChatMoveHostOptions } from './ipc/chat-move'
 import { registerFilesHandlers } from './ipc/files'
 import { registerProjectCloneHandlers } from './ipc/project-clone'
 import { ElectronIpcHost, type BackendHost } from './backend/host'
@@ -169,6 +172,12 @@ const isDev = !app.isPackaged
 
 /** Unsubscribe for the push notifier, so a reactivated window can re-attach. */
 let detachPush: (() => void) | null = null
+let detachChatMove: (() => void) | null = null
+const chatMoveHostOptions: Omit<ChatMoveHostOptions, 'turnRunning'> = {
+  label: () => localMachineLabel(),
+  targets: () => moveTargetMachines(),
+  dial: (machineId) => machineDialInfo(machineId),
+}
 let detachAutoLink: (() => void) | null = null
 const linkedChatActivity = {
   busy: (id: string) => providerRegistry?.isBusy(id) ?? false,
@@ -1097,6 +1106,7 @@ app.whenReady().then(() => {
   // Provider registry - new agent bridge (SDK-based)
   providerRegistry = new ProviderRegistry(backendHost)
   providerRegistry.setRemoteHubClients(remoteHubClients)
+  detachChatMove = attachChatMove(backendHost, providerRegistry, chatMoveHostOptions)
   void reconnectHubMachinesOnLaunch()
   startBridgeCommandDispatch(providerRegistry)
   bridgeDeviceLink().reconcile()
@@ -1173,6 +1183,8 @@ app.whenReady().then(() => {
 
       providerRegistry = new ProviderRegistry(reactivatedHost)
       providerRegistry.setRemoteHubClients(reactivatedHubClients)
+      detachChatMove?.()
+      detachChatMove = attachChatMove(reactivatedHost, providerRegistry, chatMoveHostOptions)
       // New registry means a new bus. Without re-attaching, notifications stop
       // after the window has been closed and reopened once.
       detachPush?.()

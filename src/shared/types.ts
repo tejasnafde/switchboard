@@ -408,6 +408,8 @@ export interface SessionSummary {
   wokePrSummary?: string | null
   /** Child chats (flag `hub_children` on): `{ parentId }` on an open child, `{ openChildren }` on its parent. */
   hub?: import('./hub').SessionHubField
+  /** The chat moved to another machine, is moving, or arrived from one (`shared/chat-move.ts`). Absent otherwise. */
+  move?: import('./chat-move').SessionMoveField
   /** The chat was started or messaged through the Instinct bridge, with its last stop state. Absent otherwise. */
   bridgeOrigin?: import('./bridge').BridgeOriginMarker
   /** A model is writing this chat's title (`shared/chat-titles.ts`): the row shows what it has, dimmed. */
@@ -507,6 +509,8 @@ export interface ConversationRow {
   status_line?: string | null
   /** See `SessionSummary.hub`: an open child names its parent (flag `hub_children` on). */
   hub?: import('./hub').SessionHubField
+  /** See `SessionSummary.move`. */
+  move?: import('./chat-move').SessionMoveField
 }
 
 /** A chat visual's Save image: the chosen path, a cancelled dialog, or why the write failed. */

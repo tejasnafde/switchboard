@@ -60,6 +60,9 @@ fun ThreadSessionScreen(
     onOpenResultChat: ((ResultLink) -> Unit)? = null,
     snoozeLine: @Composable () -> Unit = {},
     details: ThreadDetails? = null,
+    /** The chat moved or is moving to another machine: no composer, [moveBanner] instead. */
+    readOnly: Boolean = false,
+    moveBanner: @Composable () -> Unit = {},
 ) {
     val session by coordinator.state.collectAsState()
     val router = remember(coordinator, commandDispatcher) {
@@ -85,8 +88,12 @@ fun ThreadSessionScreen(
         onAction = router::perform,
         onBack = onBack,
         modifier = modifier,
-        composer = session.toComposerPresentation().let { presentation ->
-            if (composerError == null) presentation else presentation.copy(error = composerError)
+        composer = if (readOnly) {
+            null
+        } else {
+            session.toComposerPresentation().let { presentation ->
+                if (composerError == null) presentation else presentation.copy(error = composerError)
+            }
         },
         onDraftChange = coordinator::updateDraft,
         onSend = router::send,
@@ -160,6 +167,7 @@ fun ThreadSessionScreen(
         onOpenResultChat = onOpenResultChat,
         snoozeLine = snoozeLine,
         details = details,
+        moveBanner = moveBanner,
     )
 }
 
