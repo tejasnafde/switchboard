@@ -1,0 +1,284 @@
+[
+  {
+    "id": "single-local-project-has-no-badges-or-status-line",
+    "machines": [
+      { "machineId": "local", "machineLabel": "This Mac", "isLocal": true, "alwaysOn": false, "status": "connected" }
+    ],
+    "members": [
+      {
+        "machineId": "local",
+        "projectPath": "/Users/alice/dev/switchboard",
+        "name": "switchboard",
+        "identity": {
+          "canonicalKey": "github.com/tejasnafde/switchboard",
+          "originKey": "github.com/tejasnafde/switchboard",
+          "anchorId": null,
+          "isGit": true
+        },
+        "latestActivityAt": 1000
+      }
+    ],
+    "links": [],
+    "expected": {
+      "projectBadges": {
+        "git:github.com/tejasnafde/switchboard": null
+      },
+      "chatBadges": {
+        "git:github.com/tejasnafde/switchboard": {
+          "local": null
+        }
+      },
+      "quietMachines": {
+        "asleepLabels": [],
+        "offlineLabels": [],
+        "connectingLabels": [],
+        "summaryLine": null
+      },
+      "suggestionBanner": null
+    }
+  },
+  {
+    "id": "single-remote-asleep-project-hides-row-badges-and-shows-machine-status-once",
+    "machines": [
+      { "machineId": "local", "machineLabel": "This Mac", "isLocal": true, "alwaysOn": false, "status": "connected" },
+      { "machineId": "laptop-1", "machineLabel": "Work Mac", "isLocal": false, "alwaysOn": false, "status": "offline" }
+    ],
+    "members": [
+      {
+        "machineId": "laptop-1",
+        "projectPath": "/Users/alice/work-api",
+        "name": "work-api",
+        "identity": {
+          "canonicalKey": "github.com/work/api",
+          "originKey": "github.com/work/api",
+          "anchorId": null,
+          "isGit": true
+        },
+        "latestActivityAt": 800
+      }
+    ],
+    "links": [],
+    "expected": {
+      "projectBadges": {
+        "git:github.com/work/api": null
+      },
+      "chatBadges": {
+        "git:github.com/work/api": {
+          "laptop-1": null
+        }
+      },
+      "quietMachines": {
+        "asleepLabels": ["Work Mac"],
+        "offlineLabels": [],
+        "connectingLabels": [],
+        "summaryLine": "Work Mac asleep"
+      },
+      "suggestionBanner": null
+    }
+  },
+  {
+    "id": "multi-machine-project-shows-badges-and-quiet-per-machine-footer",
+    "machines": [
+      { "machineId": "local", "machineLabel": "This Mac", "isLocal": true, "alwaysOn": false, "status": "connected" },
+      { "machineId": "laptop-1", "machineLabel": "Work Mac", "isLocal": false, "alwaysOn": false, "status": "offline" },
+      { "machineId": "vm-1", "machineLabel": "Build VM", "isLocal": false, "alwaysOn": true, "status": "error" }
+    ],
+    "members": [
+      {
+        "machineId": "local",
+        "projectPath": "/Users/alice/dev/switchboard",
+        "name": "switchboard",
+        "identity": {
+          "canonicalKey": "github.com/tejasnafde/switchboard",
+          "originKey": "github.com/tejasnafde/switchboard",
+          "anchorId": null,
+          "isGit": true
+        },
+        "latestActivityAt": 2000
+      },
+      {
+        "machineId": "vm-1",
+        "projectPath": "/srv/switchboard",
+        "name": "switchboard",
+        "identity": {
+          "canonicalKey": "github.com/tejasnafde/switchboard",
+          "originKey": "github.com/tejasnafde/switchboard",
+          "anchorId": null,
+          "isGit": true
+        },
+        "latestActivityAt": 1500
+      },
+      {
+        "machineId": "laptop-1",
+        "projectPath": "/Users/alice/solo",
+        "name": "solo",
+        "identity": {
+          "canonicalKey": "github.com/alice/solo",
+          "originKey": "github.com/alice/solo",
+          "anchorId": null,
+          "isGit": true
+        },
+        "latestActivityAt": 900
+      }
+    ],
+    "links": [],
+    "expected": {
+      "projectBadges": {
+        "git:github.com/tejasnafde/switchboard": {
+          "count": 2,
+          "labels": ["This Mac", "Build VM"],
+          "compactLabel": "This Mac · Build VM",
+          "tooltip": "On This Mac, Build VM"
+        },
+        "git:github.com/alice/solo": null
+      },
+      "chatBadges": {
+        "git:github.com/tejasnafde/switchboard": {
+          "local": "This Mac",
+          "vm-1": "Build VM"
+        },
+        "git:github.com/alice/solo": {
+          "laptop-1": null
+        }
+      },
+      "quietMachines": {
+        "asleepLabels": ["Work Mac"],
+        "offlineLabels": ["Build VM"],
+        "connectingLabels": [],
+        "summaryLine": "Work Mac asleep · Build VM offline"
+      },
+      "suggestionBanner": null
+    }
+  },
+  {
+    "id": "three-or-more-non-awake-machines-collapse-into-counts",
+    "machines": [
+      { "machineId": "local", "machineLabel": "This Mac", "isLocal": true, "alwaysOn": false, "status": "connected" },
+      { "machineId": "laptop-1", "machineLabel": "Work Mac", "isLocal": false, "alwaysOn": false, "status": "offline" },
+      { "machineId": "laptop-2", "machineLabel": "Travel Air", "isLocal": false, "alwaysOn": false, "status": "error" },
+      { "machineId": "vm-1", "machineLabel": "Build VM", "isLocal": false, "alwaysOn": true, "status": "offline" },
+      { "machineId": "vm-2", "machineLabel": "GPU Box", "isLocal": false, "alwaysOn": true, "status": "connecting" }
+    ],
+    "members": [],
+    "links": [],
+    "expected": {
+      "projectBadges": {},
+      "chatBadges": {},
+      "quietMachines": {
+        "asleepLabels": ["Work Mac", "Travel Air"],
+        "offlineLabels": ["Build VM"],
+        "connectingLabels": ["GPU Box"],
+        "summaryLine": "2 asleep · 1 offline · 1 connecting"
+      },
+      "suggestionBanner": null
+    }
+  },
+  {
+    "id": "single-link-suggestion-renders-as-one-dismissible-line",
+    "machines": [
+      { "machineId": "local", "machineLabel": "This Mac", "isLocal": true, "alwaysOn": false, "status": "connected" },
+      { "machineId": "vm-1", "machineLabel": "Build VM", "isLocal": false, "alwaysOn": true, "status": "connected" }
+    ],
+    "members": [
+      {
+        "machineId": "local",
+        "projectPath": "/Users/alice/Notes",
+        "name": "Notes",
+        "identity": { "canonicalKey": null, "originKey": null, "anchorId": null, "isGit": false },
+        "latestActivityAt": 500
+      },
+      {
+        "machineId": "vm-1",
+        "projectPath": "/home/alice/notes",
+        "name": "notes",
+        "identity": { "canonicalKey": null, "originKey": null, "anchorId": null, "isGit": false },
+        "latestActivityAt": 400
+      }
+    ],
+    "links": [],
+    "expected": {
+      "projectBadges": {
+        "single:local:/Users/alice/Notes": null,
+        "single:vm-1:/home/alice/notes": null
+      },
+      "chatBadges": {
+        "single:local:/Users/alice/Notes": { "local": null },
+        "single:vm-1:/home/alice/notes": { "vm-1": null }
+      },
+      "quietMachines": {
+        "asleepLabels": [],
+        "offlineLabels": [],
+        "connectingLabels": [],
+        "summaryLine": null
+      },
+      "suggestionBanner": {
+        "primaryId": "suggest:notes",
+        "extraCount": 0,
+        "label": "Link \"Notes\" (This Mac & Build VM)?"
+      }
+    }
+  },
+  {
+    "id": "multiple-link-suggestions-collapse-to-one-line-with-more-count",
+    "machines": [
+      { "machineId": "local", "machineLabel": "This Mac", "isLocal": true, "alwaysOn": false, "status": "connected" },
+      { "machineId": "vm-1", "machineLabel": "Build VM", "isLocal": false, "alwaysOn": true, "status": "connected" }
+    ],
+    "members": [
+      {
+        "machineId": "local",
+        "projectPath": "/Users/alice/Notes",
+        "name": "Notes",
+        "identity": { "canonicalKey": null, "originKey": null, "anchorId": null, "isGit": false },
+        "latestActivityAt": 500
+      },
+      {
+        "machineId": "vm-1",
+        "projectPath": "/home/alice/notes",
+        "name": "notes",
+        "identity": { "canonicalKey": null, "originKey": null, "anchorId": null, "isGit": false },
+        "latestActivityAt": 400
+      },
+      {
+        "machineId": "local",
+        "projectPath": "/Users/alice/Scratch",
+        "name": "Scratch",
+        "identity": { "canonicalKey": null, "originKey": null, "anchorId": null, "isGit": false },
+        "latestActivityAt": 300
+      },
+      {
+        "machineId": "vm-1",
+        "projectPath": "/home/alice/scratch",
+        "name": "scratch",
+        "identity": { "canonicalKey": null, "originKey": null, "anchorId": null, "isGit": false },
+        "latestActivityAt": 200
+      }
+    ],
+    "links": [],
+    "expected": {
+      "projectBadges": {
+        "single:local:/Users/alice/Notes": null,
+        "single:vm-1:/home/alice/notes": null,
+        "single:local:/Users/alice/Scratch": null,
+        "single:vm-1:/home/alice/scratch": null
+      },
+      "chatBadges": {
+        "single:local:/Users/alice/Notes": { "local": null },
+        "single:vm-1:/home/alice/notes": { "vm-1": null },
+        "single:local:/Users/alice/Scratch": { "local": null },
+        "single:vm-1:/home/alice/scratch": { "vm-1": null }
+      },
+      "quietMachines": {
+        "asleepLabels": [],
+        "offlineLabels": [],
+        "connectingLabels": [],
+        "summaryLine": null
+      },
+      "suggestionBanner": {
+        "primaryId": "suggest:notes",
+        "extraCount": 1,
+        "label": "Link \"Notes\"? (+1 more)"
+      }
+    }
+  }
+]

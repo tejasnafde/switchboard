@@ -1,15 +1,21 @@
 import { describe, it, expect } from 'vitest'
 import cases from '../fixtures/project-anchor-cases.json'
 import visibilityCases from '../fixtures/project-visibility-cases.json'
+import presentationCases from '../fixtures/project-anchor-presentation-cases.json'
 import {
   PROJECT_ANCHOR_CAPABILITY,
   applyProjectVisibility,
+  chatRowMachineBadge,
   groupAnchoredProjects,
   hiddenSummaryLabel,
   multiDeviceProjectsEnabled,
   parseGitRemotesForIdentity,
   parseProjectAnchorFile,
+  projectMachineBadge,
+  projectSpansMultipleMachines,
   resolveAlwaysOn,
+  summarizeLinkSuggestions,
+  summarizeQuietMachines,
   type AnchoredMachineInput,
   type AnchoredProjectMemberInput,
   type ProjectLinkRecord,
@@ -196,6 +202,47 @@ describe('applyProjectVisibility shared fixture', () => {
       expect(hiddenSummaryLabel(filtered.hiddenProjectCount, filtered.hiddenMachineCount)).toEqual(
         c.expected.hiddenSummary,
       )
+    })
+  }
+})
+
+describe('project-anchor calm presentation shared fixture', () => {
+  for (const c of presentationCases) {
+    it(c.id, () => {
+      const machines = c.machines as AnchoredMachineInput[]
+      const grouped = groupAnchoredProjects(
+        machines,
+        c.members as AnchoredProjectMemberInput[],
+        c.links as ProjectLinkRecord[],
+      )
+
+      const actualProjectBadges = Object.fromEntries(grouped.groups.map((g) => [g.anchorKey, projectMachineBadge(g)]))
+      expect(actualProjectBadges).toEqual(c.expected.projectBadges)
+
+      const actualChatBadges = Object.fromEntries(
+        grouped.groups.map((g) => [
+          g.anchorKey,
+          Object.fromEntries(g.members.map((m) => [m.machineId, chatRowMachineBadge(g, m.machineLabel)])),
+        ]),
+      )
+      expect(actualChatBadges).toEqual(c.expected.chatBadges)
+
+      for (const g of grouped.groups) {
+        expect(projectSpansMultipleMachines(g)).toBe(projectMachineBadge(g) !== null)
+      }
+
+      const quiet = summarizeQuietMachines(machines)
+      expect({
+        asleepLabels: quiet.asleepLabels,
+        offlineLabels: quiet.offlineLabels,
+        connectingLabels: quiet.connectingLabels,
+        summaryLine: quiet.summaryLine,
+      }).toEqual(c.expected.quietMachines)
+
+      const banner = summarizeLinkSuggestions(grouped.suggestions)
+      expect(
+        banner ? { primaryId: banner.primary.id, extraCount: banner.extraCount, label: banner.label } : null,
+      ).toEqual(c.expected.suggestionBanner)
     })
   }
 })

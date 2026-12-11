@@ -180,6 +180,93 @@ class ProjectAnchorFixturesTest {
         }
     }
 
+    @Test
+    fun everyPresentationFixtureCaseMatchesTheSharedRule() {
+        val cases = (loadFixture("tests/fixtures/project-anchor-presentation-cases.json") as JsonArray).values.map { it as JsonObject }
+        assertTrue(cases.isNotEmpty())
+        for (case in cases) {
+            val id = case.str("id")!!
+            val machines = (case.values.getValue("machines") as JsonArray).values.map { raw ->
+                val obj = raw as JsonObject
+                AnchoredMachineInput(
+                    machineId = obj.str("machineId")!!,
+                    machineLabel = obj.str("machineLabel")!!,
+                    isLocal = (obj.values["isLocal"] as? JsonBoolean)?.value == true,
+                    alwaysOn = obj.bool("alwaysOn"),
+                    status = AnchorMachineStatus.valueOf(obj.str("status")!!.uppercase()),
+                )
+            }
+            val members = (case.values.getValue("members") as JsonArray).values.map { raw ->
+                val obj = raw as JsonObject
+                AnchoredProjectMemberInput(
+                    machineId = obj.str("machineId")!!,
+                    projectPath = obj.str("projectPath")!!,
+                    name = obj.str("name")!!,
+                    identity = ProjectAnchor.decodeIdentity(obj.values["identity"]),
+                    latestActivityAt = (obj.values["latestActivityAt"] as? JsonNumber)?.source?.toLong() ?: 0L,
+                )
+            }
+            val links = (case.values.getValue("links") as JsonArray).values.map { raw ->
+                val obj = raw as JsonObject
+                ProjectLinkRecord(
+                    machineId = obj.str("machineId")!!,
+                    projectPath = obj.str("projectPath")!!,
+                    anchorId = obj.str("anchorId") ?: "",
+                    linkKind = ProjectLinkKind.valueOf(obj.str("linkKind")!!.uppercase()),
+                    updatedAt = (obj.values["updatedAt"] as? JsonNumber)?.source?.toLong() ?: 0L,
+                )
+            }
+            val expected = case.values.getValue("expected") as JsonObject
+            val expectedProjectBadges = expected.values.getValue("projectBadges") as JsonObject
+            val expectedChatBadges = expected.values.getValue("chatBadges") as JsonObject
+            val expectedQuiet = expected.values.getValue("quietMachines") as JsonObject
+            val expectedBanner = expected.values["suggestionBanner"] as? JsonObject
+
+            val grouped = ProjectAnchor.group(machines, members, links)
+
+            for (group in grouped.groups) {
+                val badge = ProjectAnchor.projectMachineBadge(group)
+                val expBadge = expectedProjectBadges.values[group.anchorKey] as? JsonObject
+                if (expBadge == null) {
+                    assertEquals("$id projectBadge[${group.anchorKey}]", null, badge)
+                } else {
+                    assertEquals("$id projectBadge count", (expBadge.values.getValue("count") as JsonNumber).source.toInt(), badge?.count)
+                    assertEquals("$id projectBadge labels", expBadge.strList("labels"), badge?.labels)
+                    assertEquals("$id projectBadge compactLabel", expBadge.str("compactLabel"), badge?.compactLabel)
+                    assertEquals("$id projectBadge tooltip", expBadge.str("tooltip"), badge?.tooltip)
+                }
+
+                val expChats = expectedChatBadges.values.getValue(group.anchorKey) as JsonObject
+                for (member in group.members) {
+                    assertEquals(
+                        "$id chatBadge[${group.anchorKey}][${member.machineId}]",
+                        expChats.str(member.machineId),
+                        ProjectAnchor.chatRowMachineBadge(group, member.machineLabel),
+                    )
+                }
+            }
+
+            val quiet = ProjectAnchor.summarizeQuietMachines(machines)
+            assertEquals("$id quietMachines asleepLabels", expectedQuiet.strList("asleepLabels"), quiet.asleepLabels)
+            assertEquals("$id quietMachines offlineLabels", expectedQuiet.strList("offlineLabels"), quiet.offlineLabels)
+            assertEquals("$id quietMachines connectingLabels", expectedQuiet.strList("connectingLabels"), quiet.connectingLabels)
+            assertEquals("$id quietMachines summaryLine", expectedQuiet.str("summaryLine"), quiet.summaryLine)
+
+            val banner = ProjectAnchor.summarizeLinkSuggestions(grouped.suggestions)
+            if (expectedBanner == null) {
+                assertEquals("$id suggestionBanner", null, banner)
+            } else {
+                assertEquals("$id suggestionBanner primaryId", expectedBanner.str("primaryId"), banner?.primary?.id)
+                assertEquals(
+                    "$id suggestionBanner extraCount",
+                    (expectedBanner.values.getValue("extraCount") as JsonNumber).source.toInt(),
+                    banner?.extraCount,
+                )
+                assertEquals("$id suggestionBanner label", expectedBanner.str("label"), banner?.label)
+            }
+        }
+    }
+
     private fun JsonObject.str(key: String) = (values[key] as? JsonString)?.value
 
     private fun JsonObject.bool(key: String) = (values.getValue(key) as JsonBoolean).value

@@ -493,3 +493,134 @@ export function hiddenSummaryLabel(hiddenProjectCount: number, hiddenMachineCoun
   const n = hiddenProjectCount > 0 ? hiddenProjectCount : hiddenMachineCount
   return `${n} hidden`
 }
+
+export interface ProjectMachineBadge {
+  count: number
+  labels: string[]
+  compactLabel: string
+  tooltip: string
+}
+
+export type QuietMachineState = 'connected' | 'connecting' | 'asleep' | 'offline'
+
+export interface QuietMachineEntry {
+  machineId: string
+  machineLabel: string
+  state: QuietMachineState
+}
+
+export interface QuietMachineSummary {
+  entries: QuietMachineEntry[]
+  asleepLabels: string[]
+  offlineLabels: string[]
+  connectingLabels: string[]
+  /** Single quiet footer line summarizing asleep/offline/connecting machines once per machine, or null when all are awake. */
+  summaryLine: string | null
+}
+
+export interface LinkSuggestionBanner {
+  primary: FolderLinkSuggestion
+  extraCount: number
+  label: string
+}
+
+/** True only when a consolidated project lives on more than one distinct machine. */
+export function projectSpansMultipleMachines(group: Pick<AnchoredProjectGroup, 'members'>): boolean {
+  const seen = new Set<string>()
+  for (const member of group.members) {
+    seen.add(member.machineId)
+    if (seen.size > 1) return true
+  }
+  return false
+}
+
+/**
+ * Quiet machine badge for a project row. Returns null when the project lives on
+ * a single machine so single-machine rows stay visually identical to the calm
+ * flag-off sidebar.
+ */
+export function projectMachineBadge(group: Pick<AnchoredProjectGroup, 'members'>): ProjectMachineBadge | null {
+  const machineIds = new Set<string>()
+  const labels: string[] = []
+  for (const member of group.members) {
+    if (machineIds.has(member.machineId)) continue
+    machineIds.add(member.machineId)
+    if (!labels.includes(member.machineLabel)) labels.push(member.machineLabel)
+  }
+  if (machineIds.size <= 1) return null
+  return {
+    count: machineIds.size,
+    labels,
+    compactLabel: labels.join(' · '),
+    tooltip: `On ${labels.join(', ')}`,
+  }
+}
+
+/**
+ * Quiet machine label for a chat row inside an expanded project. Shown only
+ * when the parent project spans multiple machines; never per-row on single-machine
+ * projects and never carrying per-row asleep/offline badges.
+ */
+export function chatRowMachineBadge(group: Pick<AnchoredProjectGroup, 'members'>, machineLabel: string): string | null {
+  if (!projectSpansMultipleMachines(group)) return null
+  return machineLabel
+}
+
+/**
+ * Summarize non-local machines once per machine so Asleep and Offline states
+ * appear calmly in one footer line instead of repeating on every project or chat row.
+ */
+export function summarizeQuietMachines(machines: readonly AnchoredMachineInput[]): QuietMachineSummary {
+  const entries: QuietMachineEntry[] = []
+  const asleepLabels: string[] = []
+  const offlineLabels: string[] = []
+  const connectingLabels: string[] = []
+
+  for (const m of machines) {
+    if (m.isLocal) continue
+    let state: QuietMachineState
+    if (m.status === 'connected') {
+      state = 'connected'
+    } else if (m.status === 'connecting') {
+      state = 'connecting'
+      connectingLabels.push(m.machineLabel)
+    } else if (!m.alwaysOn) {
+      state = 'asleep'
+      asleepLabels.push(m.machineLabel)
+    } else {
+      state = 'offline'
+      offlineLabels.push(m.machineLabel)
+    }
+    entries.push({ machineId: m.machineId, machineLabel: m.machineLabel, state })
+  }
+
+  const nonAwakeTotal = asleepLabels.length + offlineLabels.length + connectingLabels.length
+  let summaryLine: string | null = null
+  if (nonAwakeTotal > 0) {
+    const parts: string[] = []
+    if (nonAwakeTotal <= 2) {
+      if (asleepLabels.length > 0) parts.push(`${asleepLabels.join(', ')} asleep`)
+      if (offlineLabels.length > 0) parts.push(`${offlineLabels.join(', ')} offline`)
+      if (connectingLabels.length > 0) parts.push(`${connectingLabels.join(', ')} connecting`)
+    } else {
+      if (asleepLabels.length > 0) parts.push(`${asleepLabels.length} asleep`)
+      if (offlineLabels.length > 0) parts.push(`${offlineLabels.length} offline`)
+      if (connectingLabels.length > 0) parts.push(`${connectingLabels.length} connecting`)
+    }
+    summaryLine = parts.join(' · ')
+  }
+
+  return { entries, asleepLabels, offlineLabels, connectingLabels, summaryLine }
+}
+
+/** Collapse all pending folder-link suggestions into one single dismissible line. */
+export function summarizeLinkSuggestions(suggestions: readonly FolderLinkSuggestion[]): LinkSuggestionBanner | null {
+  const primary = suggestions[0]
+  if (!primary) return null
+  const extraCount = suggestions.length - 1
+  const label =
+    extraCount > 0
+      ? `Link "${primary.folderName}"? (+${extraCount} more)`
+      : `Link "${primary.folderName}" (${primary.members.map((m) => m.machineLabel).join(' & ')})?`
+  return { primary, extraCount, label }
+}

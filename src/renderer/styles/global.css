@@ -1432,13 +1432,61 @@ html, body, #root {
   transition: opacity 0.12s ease, color 0.12s ease, background 0.12s ease;
 }
 
-.sidebar-project-header:hover .sidebar-project-compose {
+.sidebar-project-header:hover .sidebar-project-compose,
+.sidebar-project-header:focus-within .sidebar-project-compose,
+.sidebar-project-header:has([data-state='open']) .sidebar-project-compose {
   opacity: 1;
   pointer-events: auto;
 }
 
-.sidebar-project-header:hover .sidebar-project-count {
+.sidebar-project-header:hover .sidebar-project-count,
+.sidebar-project-header:focus-within .sidebar-project-count,
+.sidebar-project-header:has([data-state='open']) .sidebar-project-count {
   opacity: 0;
+}
+
+.sidebar-project-actions-hover {
+  position: absolute;
+  right: 10px;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.12s ease;
+}
+
+.sidebar-project-header:hover .sidebar-project-actions-hover,
+.sidebar-project-header:focus-within .sidebar-project-actions-hover,
+.sidebar-project-header:has([data-state='open']) .sidebar-project-actions-hover {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.sidebar-project-actions-hover .sidebar-project-compose {
+  position: static;
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.sidebar-project-more {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 4px;
+  border: none;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  transition: color 0.12s ease, background 0.12s ease;
+}
+
+.sidebar-project-more:hover,
+.sidebar-project-more[data-state='open'] {
+  background: var(--bg-hover);
+  color: var(--text-primary);
 }
 
 .sidebar-project-header:hover .sidebar-drag-handle {

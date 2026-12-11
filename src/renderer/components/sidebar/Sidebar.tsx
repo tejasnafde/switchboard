@@ -149,6 +149,13 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
   const activeSessionId = useLayoutStore((s) => s.primarySessionId)
   const displayedSessionIds = [activeSessionId]
   const machineProjects = useMachineStore((s) => s.projects)
+  const machineSnapshots = useMachineStore((s) => s.snapshots)
+  const hasRemoteProjects = useMemo(
+    () =>
+      Object.values(machineProjects).some((list) => list.length > 0) ||
+      Object.values(machineSnapshots).some((snap) => (snap?.projects?.length ?? 0) > 0),
+    [machineProjects, machineSnapshots],
+  )
   const [recentLimit, setRecentLimit] = useState<RecentSessionLimit>(DEFAULT_RECENT_SESSION_LIMIT)
   const [recentLiveSessions, setRecentLiveSessions] = useState<RecentLiveSession[]>(() =>
     useAgentStore.getState().sessions.map(({ id, machineId, status, messages, unreadCount, pendingRequests }) => ({
@@ -1296,7 +1303,9 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
         </div>
       )}
       {/* Filter input - debounced 100ms, fuzzy substring on session titles */}
-      {sidebarView === 'threads' && projects.length > 0 && <SidebarFilter onChange={setFilterQuery} />}
+      {sidebarView === 'threads' && (projects.length > 0 || (projectAnchorOn && hasRemoteProjects)) && (
+        <SidebarFilter onChange={setFilterQuery} />
+      )}
 
       {/* Project + thread list */}
       {sidebarView === 'threads' && (
@@ -1457,7 +1466,7 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
             </MachineLayer>
           )}
 
-          {projects.length === 0 && (
+          {projects.length === 0 && !(projectAnchorOn && hasRemoteProjects) && (
             <div className="sidebar-empty-state">
               <div className="sidebar-empty-icon">
                 <svg
