@@ -2,13 +2,13 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "chat-header-hub-overflow",
-  "summary": "Below 480 px the desktop chat header moves the Hub chip (a parent chat with child chats, behind hub_children) into a \"...\" More options menu, using the ui/toolbar ToolbarItem and ToolbarOverflow pair the composer footer uses. The menu's Hub row shows the child count and, like the chip, scrolls the children strip into view, then closes the menu. ToolbarOverflow gains action rows (onSelect, no list) and a side and align for a header. A child chat's Child chip leaves the header at the same width; its banner still names the parent.",
+  "summary": "The desktop header has no Hub chip or overflow row. Open child chats in the command palette opens the same children list in a Radix dialog, including held updates and child actions. The context panel owns visible Hub status in the chat UI redesign. Toolbar overflow remains available to other controls.",
   "surfaces": {
     "desktop": {
       "status": "implemented",
       "evidence": [
         "src/renderer/components/chat/ChatPanel.tsx",
-        "src/renderer/components/hub/HubChip.tsx",
+        "src/renderer/components/hub/HubDialog.tsx",
         "src/renderer/components/ui/toolbar.tsx",
         "src/renderer/components/ui/toolbar-steps.ts"
       ]

@@ -1,3 +1,4 @@
+import { timelineMessages } from '../../services/composer-notices'
 import { chatMessagesCommitted, chatMessagesUnmounted } from '../../services/perf-chat-open'
 import {
   Fragment,
@@ -272,7 +273,8 @@ export function MessageList({
   const prevSessionIdRef = useRef<string | null | undefined>(sessionId)
 
   // A subagent's rows render inside its agent's row, so they never open a turn.
-  const subagents = useMemo(() => groupChatSubagents(messages), [messages])
+  const queuedTurns = useAgentStore((s) => s.sessions.find((session) => session.id === sessionId)?.queuedTurns)
+  const subagents = useMemo(() => groupChatSubagents(timelineMessages(messages, queuedTurns)), [messages, queuedTurns])
   // Account names come from the machine the chat runs on.
   const machineId = useAgentStore((s) => s.sessions.find((x) => x.id === sessionId)?.machineId)
   const instances = useMachineAccounts(machineId, (a) => a.instances)

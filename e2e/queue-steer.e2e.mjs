@@ -108,7 +108,7 @@ try {
   await win.getByText('queued message').first().waitFor({ timeout: 5000 })
   check('Alt+Enter posts the message at once (the backend holds it)', true)
   const queuedChip = await win
-    .locator('[data-queued-turn]')
+    .locator('[data-queued-follow-ups]')
     .getByText('Queued', { exact: true })
     .waitFor({ timeout: 5000 })
     .then(
@@ -131,7 +131,7 @@ try {
   await win.waitForTimeout(1000)
   const users = q(`SELECT count(*) FROM messages WHERE role = 'user';`)
   check('both user turns are recorded', Number(users) === 2, `user rows: ${users}`)
-  check('the Queued bubble is gone once it ran', (await win.locator('[data-queued-turn]').count()) === 0)
+  check('the queued composer row is gone once it ran', (await win.locator('[data-queued-follow-ups]').count()) === 0)
 
   // A turn held open on an approval, so the queue stays put while we act on it.
   await editor.click()
@@ -144,7 +144,7 @@ try {
   await editor.click()
   await win.keyboard.type('steer this in')
   await win.keyboard.press('Alt+Enter')
-  const steerRow = win.locator('[data-queued-turn]')
+  const steerRow = win.locator('[data-queued-follow-ups]')
   await steerRow.waitFor({ timeout: 5000 })
   await steerRow.getByRole('button', { name: 'Send now', exact: true }).click()
   const promoted = await steerRow.waitFor({ state: 'detached', timeout: 5000 }).then(
@@ -168,9 +168,9 @@ try {
   await editor.click()
   await win.keyboard.type('take this back')
   await win.keyboard.press('Alt+Enter')
-  const cancelRow = win.locator('[data-queued-turn]')
+  const cancelRow = win.locator('[data-queued-follow-ups]')
   await cancelRow.waitFor({ timeout: 5000 })
-  await cancelRow.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await cancelRow.getByRole('button', { name: 'Take back', exact: true }).click()
   const removed = await win
     .locator('.message-bubble', { hasText: 'take this back' })
     .first()
@@ -181,7 +181,10 @@ try {
     )
   const composerText = (await editor.innerText()).trim()
   check('Cancel puts the text back in the composer', composerText === 'take this back', JSON.stringify(composerText))
-  check('the cancelled bubble leaves the chat', (await win.locator('[data-queued-turn]').count()) === 0 && removed)
+  check(
+    'the cancelled chip leaves the composer',
+    (await win.locator('[data-queued-follow-ups]').count()) === 0 && removed,
+  )
   await win.waitForTimeout(500)
   const cancelledRows = q(`SELECT count(*) FROM messages WHERE role = 'user' AND content = 'take this back';`)
   check('the cancelled message is not stored', Number(cancelledRows) === 0, `rows: ${cancelledRows}`)

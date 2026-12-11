@@ -10,7 +10,7 @@
         "src/renderer/components/chat/ChatInput.tsx",
         "src/renderer/components/chat/ChatPanel.tsx",
         "src/renderer/components/chat/MessageBubble.tsx",
-        "src/renderer/components/chat/QueuedTurnBar.tsx",
+        "src/renderer/components/chat/QueuedFollowUps.tsx",
         "src/renderer/components/chat/chat-icons.tsx",
         "src/renderer/components/ui/button.tsx",
         "src/renderer/components/SettingsPage.tsx",

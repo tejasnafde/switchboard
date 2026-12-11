@@ -2,7 +2,7 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "composer-design-pass",
-  "summary": "Desktop composer design pass: a long paste collapses into a Pasted text chip that still sends the exact text, a running turn shows Working with the elapsed time and a quiet Stop in the toolbar with queued follow-ups as chips above the input, and offline, usage limit, snoozed and long message states share one status band while file problems show on the attachment tile.",
+  "summary": "Long pastes remain Pasted text chips with exact outgoing text, queued follow-ups live only in the desktop composer, and an empty running draft offers Stop. Actionable offline, limit, snooze and long-message notices share one quiet notice line with overflow and Dismiss. File problems stay on attachment tiles. See chat-composer-notices-tray for the current desktop presentation.",
   "surfaces": {
     "desktop": {
       "status": "implemented",
@@ -17,7 +17,7 @@
         "src/renderer/components/chat/ComposerFooter.tsx",
         "src/renderer/components/chat/ComposerWorkingIndicator.tsx",
         "src/renderer/components/chat/QueuedFollowUps.tsx",
-        "src/renderer/components/chat/ComposerStatusBand.tsx",
+        "src/renderer/components/chat/ComposerNoticeLine.tsx",
         "src/renderer/components/chat/ChatStatusBand.tsx",
         "src/renderer/components/chat/AttachmentRefusalTile.tsx",
         "src/renderer/components/chat/use-limit-resume-state.ts",

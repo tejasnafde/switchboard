@@ -1,13 +1,11 @@
 import { cn } from '../../lib/utils'
 import { useChatWaitStore } from '../../stores/chat-wait-store'
 import { isProjectCloning, waitForProjectClone } from '../../services/project-clone'
-import { cancelHeldSends, holdSend, sendMustWait, settleHeldSends, useHeldSends } from '../../services/held-sends'
+import { cancelHeldSends, holdSend, sendMustWait, settleHeldSends } from '../../services/held-sends'
 import { attachmentDisplayBody } from '@shared/attachments'
-import { queuedTurnComposerText } from '@shared/queued-turns'
-import { QueuedTurnBar } from './QueuedTurnBar'
-import { ComposerWorkingIndicator } from './ComposerWorkingIndicator'
-import { useChatStatusBand } from './ChatStatusBand'
-import { LoadingStatus } from '../ui/loading-status'
+import { useChatStatusNotices } from './ChatStatusBand'
+import { ComposerActionTray } from './ComposerActionTray'
+import { blockingDecision, type ComposerNotice } from '../../services/composer-notices'
 import { ChatSkeleton } from '../ui/chat-skeleton'
 import { perfSpan } from '../../perf'
 import { useState, useCallback, useRef, useEffect, useMemo, type ReactNode } from 'react'
@@ -21,7 +19,7 @@ import { accountsFor, useProviderInstanceStore } from '../../stores/provider-ins
 import { setSettingOn } from '../../services/machine-accounts'
 import { useMachineStore } from '../../stores/machine-store'
 import { ROTATION_MARKER_PREFIX, AGENT_SWITCH_MARKER_PREFIX } from '@shared/rotation-marker'
-import { QueuedSwitchHint, SwitchHint } from './SwitchHint'
+import { useSwitchNotice } from './SwitchHint'
 import { useQueuedSwitchStore } from '../../stores/queued-switch-store'
 import { isHandoffSource, nextPendingHandoffFrom, planTurnHandoff } from '@shared/handoff'
 import { parseSendTo, resolveSendToTarget } from './send-to-command'
@@ -33,15 +31,13 @@ import { useChatSearch } from './useChatSearch'
 import { SlashHelpOverlay } from './SlashHelpOverlay'
 import { ChatInput, type ChatSendResult } from './ChatInput'
 import { chatIdentity } from './chat-identity'
-import { RemoteAuthBanner, invalidateRemoteAuthCache } from './RemoteAuthBanner'
+import { useRemoteAuthNotice, invalidateRemoteAuthCache } from './RemoteAuthBanner'
 import { ForkLineageBanner } from './ForkLineageBanner'
 import { MergeBackDialog } from './MergeBackDialog'
 import { PeerLinkBanner } from './PeerLinkBanner'
-import { CompactionOfferBanner } from './CompactionOfferBanner'
 import { shouldOfferCompaction } from '@shared/compaction-offer'
 import { isDraftSessionId } from '@shared/new-chat-draft'
 import { canSteer, runningPlaceholder } from '@shared/turn-delivery'
-import { AGENT_APPROVAL_ID_PREFIX } from '@shared/agent-approval-cards'
 import { firstSendAgentReady, firstSendDraft, materializeDraft, takeFirstSend } from '../../services/draft-chat'
 import { ContextWindowMeter } from './ContextWindowMeter'
 import { onSessionRename, emitSessionRename, onReducedProviderEvent } from '../../services/session-events'
@@ -85,12 +81,11 @@ import { useFollowUpDefault } from '../../services/effective-settings'
 import { focusComposer } from '../../services/composer-registry'
 import { providerKindFor } from '@shared/types'
 import { confirm } from '../ui/confirm'
-import { Toolbar, ToolbarItem, ToolbarOverflow, useContainerTier } from '../ui/toolbar'
-import { overflowedItems, toolbarTier } from '../ui/toolbar-steps'
+import { Toolbar } from '../ui/toolbar'
 import { isSyntheticOnlyMessage } from './SyntheticUserRow'
 import { fileDiffNoRevertMessage } from '@shared/file-diff-revert'
 import { useHubView } from '../../stores/hub-store'
-import { HubChip, hubOverflowEntry } from '../hub/HubChip'
+import { HubDialog } from '../hub/HubDialog'
 import { ChildBanner } from '../hub/ChildBanner'
 import { showArchiveRefusal } from '../hub/hub-actions'
 
@@ -190,15 +185,7 @@ export function ChatPanel({
   // agent's own cards (host writes, child batches, peer sends) do not hold the
   // turn and are left open.
   const approvalHoldsTurn = useMemo(
-    () =>
-      messages.some(
-        (m) =>
-          m.approval?.status === 'pending' &&
-          !m.approval.hostWrite &&
-          !m.approval.hubBatch &&
-          !m.approval.secretRequest &&
-          !m.id.startsWith(`approval_${AGENT_APPROVAL_ID_PREFIX}`),
-      ),
+    () => messages.some((message) => blockingDecision(message) === 'approval'),
     [messages],
   )
   const hasSession = activeSession !== undefined || opening !== undefined
@@ -212,7 +199,7 @@ export function ChatPanel({
   const resumeSessionId = activeSession?.resumeSessionId
   const chatTitle = opening?.title ?? activeSession?.title ?? 'New conversation'
   const hub = useHubView(activeSession?.draft ? null : sessionId)
-  const statusBand = useChatStatusBand({
+  const statusNotices = useChatStatusNotices({
     sessionId,
     primary: workspace,
     title: activeSession?.title ?? 'Untitled chat',
@@ -1222,7 +1209,6 @@ export function ChatPanel({
   const waitPending = wait?.pending === true
   const waitFailed = wait?.error === true
   const openingRef = useRef(false)
-  const heldSends = useHeldSends(sessionId)
   openingRef.current = opening !== undefined
   useEffect(() => {
     if (!sessionId) return
@@ -1252,11 +1238,6 @@ export function ChatPanel({
     handleChatSearchPrev,
     handleChatSearchClose,
   } = useChatSearch({ messages, sessionId, sessionIdOverride, workspace })
-
-  // A narrow header moves the Hub chip into its "..." menu (toolbar-steps.ts).
-  const [headerRef, headerTier] = useContainerTier(toolbarTier)
-  const hubEntry = hasSession ? hubOverflowEntry(hub) : null
-  const headerOverflow = overflowedItems(hubEntry ? [{ ...hubEntry, hideBelow: 480 as const }] : [], headerTier)
 
   const interruptTurn = async () => {
     if (!sessionId) return
@@ -1315,39 +1296,73 @@ export function ChatPanel({
     [handleAgentTypeChange, sessionId],
   )
 
+  const remoteAuthNotice = useRemoteAuthNotice({
+    sessionId,
+    machineId: activeSession?.machineId,
+    agentType,
+    instanceId,
+  })
+  const switchNotice = useSwitchNotice({
+    messages,
+    agentType,
+    machineId: activeSession?.machineId,
+    instanceId,
+    disabled:
+      !sessionId ||
+      Boolean(hub.self && hub.parent) ||
+      Boolean(wait?.pending) ||
+      status === 'running' ||
+      status === 'thinking',
+    onUndo: (undo) => void undoSwitch(undo),
+  })
+  const notices: ComposerNotice[] = [...statusNotices]
+  if (remoteAuthNotice) notices.push(remoteAuthNotice)
+  if (switchNotice) notices.push(switchNotice)
+  if (sessionId && queuedSwitch)
+    notices.push({
+      id: 'queued-switch',
+      priority: 45,
+      text: `Switches to ${queuedSwitch.account} after this turn`,
+      actions: [{ label: 'Undo', onClick: () => useQueuedSwitchStore.getState().cancel(sessionId) }],
+    })
+  if (offerCompaction && activeSession)
+    notices.push({
+      id: 'compaction',
+      priority: 70,
+      text: 'Resume with less context',
+      actions: [
+        {
+          label: 'Compact',
+          onClick: () => {
+            void handleSend('/compact')
+          },
+        },
+      ],
+      onDismiss: () => setCompactionDismissedFor(activeSession.id),
+    })
+  if (wait?.error)
+    notices.push({
+      id: 'open-error',
+      priority: 25,
+      text: wait.label,
+      actions: [
+        {
+          label: 'Review draft',
+          onClick: () => {
+            if (sessionId) focusComposer(sessionId)
+          },
+        },
+      ],
+    })
   const composer = (
     <>
-      {/* Remote-auth preflight - warns at chat-open when this session's VM
-          has no Claude credentials, instead of erroring at first send.
-          Non-blocking; the START_SESSION backstop still guards the race. */}
-      <RemoteAuthBanner
-        sessionId={sessionId}
-        machineId={activeSession?.machineId}
-        agentType={agentType}
-        instanceId={instanceId}
-      />
-
-      {sessionId && !(hub.self && hub.parent) && (
-        <SwitchHint
-          messages={messages}
-          agentType={agentType}
-          machineId={activeSession?.machineId}
-          instanceId={instanceId}
-          disabled={Boolean(wait?.pending) || status === 'running' || status === 'thinking'}
-          onUndo={(undo) => void undoSwitch(undo)}
-        />
-      )}
-      {sessionId && queuedSwitch && (
-        <QueuedSwitchHint
-          account={queuedSwitch.account}
-          onUndo={() => useQueuedSwitchStore.getState().cancel(sessionId)}
-        />
-      )}
-
-      {hub.self && hub.parent && <ChildBanner parent={hub.parent} child={hub.self} />}
       <ChatInput
         sessionId={sessionId}
-        statusBand={statusBand}
+        notices={notices}
+        turnBlocked={messages.some((message) => blockingDecision(message) !== null)}
+        actionTray={
+          <ComposerActionTray messages={messages} onApproval={handleApproval} onAnswerQuestion={handleAnswerQuestion} />
+        }
         onSend={handleSend}
         disabled={!hasSession || status === 'exited'}
         placeholder={
@@ -1453,7 +1468,6 @@ export function ChatPanel({
         <>
           {/* ── Top bar: folder / chat name ──────────────────────── */}
           <Toolbar
-            ref={headerRef}
             // The linked-PR control hides itself when the header is too narrow for it (container query).
             className="chat-panel-header min-h-[32px] shrink-0 gap-[6px] border-b border-[var(--border)] bg-[var(--bg-secondary)] px-[16px] py-[7px] text-[12px]"
           >
@@ -1519,12 +1533,6 @@ export function ChatPanel({
             )}
 
             <span className="flex-1" />
-            {hasSession && (
-              <ToolbarItem hideBelow={480}>
-                <HubChip view={hub} />
-              </ToolbarItem>
-            )}
-
             {activeSession && (
               <>
                 <LinkedPrControl sessionId={activeSession.id} />
@@ -1539,30 +1547,13 @@ export function ChatPanel({
                 />
               </>
             )}
-            <ToolbarOverflow entries={headerOverflow} showBelow={480} side="bottom" align="end" />
 
-            {/* Status text. A running turn has none: the chat's own
-                Working… row already says so. */}
-            {hasSession && (activeSession?.draft || (status !== 'running' && status !== 'thinking')) && (
-              <span
-                className={cn(
-                  'text-[11px] font-[400]',
-                  status === 'error' ? 'text-[var(--error,#f85149)]' : 'text-[var(--text-muted)]',
-                )}
-              >
-                {activeSession?.draft
-                  ? status === 'running'
-                    ? 'creating…'
-                    : 'draft'
-                  : status === 'idle' && pendingDeliveryState === 'pending'
-                    ? 'sending…'
-                    : status === 'idle'
-                      ? 'ready'
-                      : status}
-              </span>
+            {hasSession && (status === 'error' || status === 'exited') && (
+              <span className="text-[11px] text-[var(--text-error)]">{status}</span>
             )}
           </Toolbar>
 
+          {hub.self && hub.parent && <ChildBanner parent={hub.parent} child={hub.self} />}
           {activeSession?.forkMetadata && (
             <ForkLineageBanner
               metadata={activeSession.forkMetadata}
@@ -1572,43 +1563,12 @@ export function ChatPanel({
 
           {sessionId && !activeSession?.draft && <PeerLinkBanner sessionId={sessionId} />}
 
-          {offerCompaction && activeSession && (
-            <CompactionOfferBanner
-              usedTokens={activeSession.tokenUsage?.usedTokens ?? 0}
-              onCompact={() => {
-                void handleSend('/compact')
-              }}
-              onDismiss={() => setCompactionDismissedFor(activeSession.id)}
-            />
-          )}
-
-          {/* Messages */}
-          {/* A pending switch shows in the picker button and the composer; only a failure needs a row here. */}
-          {wait?.error && <LoadingStatus label={wait.label} error />}
           {/* Always mounted, only its text changes: a live region inserted already filled is often not announced. */}
           <span role="status" aria-live="polite" className="sr-only">
             {wait?.pending ? wait.label : ''}
           </span>
           {opening ? (
-            <>
-              <ChatSkeleton label="Loading conversation..." />
-              {/* The list is hidden while the chat opens, so its queued rows show here. */}
-              {heldSends.length > 0 && sessionId && (
-                <div className="flex max-h-[40%] shrink-0 flex-col items-end gap-[8px] overflow-y-auto px-6 pb-3">
-                  {heldSends.map((send) => (
-                    <div
-                      key={send.messageId}
-                      className="max-w-[80%] rounded-[10px] bg-[var(--bg-tertiary)] px-[12px] py-[8px] text-[13px] text-[var(--text-primary)]"
-                    >
-                      <div className="line-clamp-3 whitespace-pre-wrap break-words">
-                        {queuedTurnComposerText(send.message, send.extras?.displayBody, send.extras?.pillsMeta)}
-                      </div>
-                      <QueuedTurnBar sessionId={sessionId} messageId={send.messageId} provider={agentType} local />
-                    </div>
-                  ))}
-                </div>
-              )}
-            </>
+            <ChatSkeleton label="Loading conversation..." />
           ) : (
             <MessageList
               messages={messages}
@@ -1637,6 +1597,7 @@ export function ChatPanel({
           onClose={() => setMergeBackFor(null)}
         />
       )}
+      <HubDialog view={hub} />
       {slashHelpOpen && <SlashHelpOverlay onClose={() => setSlashHelpOpen(false)} />}
     </div>
   )

@@ -29,7 +29,6 @@ export function ComposerFooter({
   lead,
   provider,
   effort,
-  notice,
   sessionId,
   cwd,
   draft,
@@ -41,8 +40,6 @@ export function ComposerFooter({
   lead?: ReactNode
   provider?: ReactNode
   effort?: { control: EffortControl; onPick: (value: string) => void } | null
-  /** The drift suggestion: it truncates but never moves. */
-  notice?: ReactNode
   sessionId: string | null
   cwd: string | null
   /** A draft chat picks its checkout; a live chat switches its branch. */
@@ -120,7 +117,6 @@ export function ComposerFooter({
             <EffortPicker control={effort.control} onPick={effort.onPick} />
           </ToolbarItem>
         )}
-        {notice}
         <ToolbarItem hideBelow={480}>
           {isDraft ? (
             <DraftWorkspaceChips sections={draftSections} />

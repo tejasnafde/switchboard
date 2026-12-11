@@ -2,7 +2,7 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "hub-children-header-list",
-  "summary": "The desktop's children list moves from the strip above the composer into a popover on the chat header's Hub chip, which now shows a dot for the most urgent child and the number running; the strip is gone. The list drops a token figure it does not have (no more \"0k\"), reads \"2 updates waiting\" with Show now instead of \"2 updates held . Deliver\", names whose state it shows (\"This chat is working\", so a hub with no running child never reads Working), and offers Resume on a stopped child. Stop on a parent chat ends that chat's own turn only: Stop all is the one Stop that reaches the children. move_child moves a child to another account of its agent at any time, waiting for the end of a running turn rather than interrupting it. A child a usage limit stopped moves at once even when it holds messages it never read: the switch restarts its session, so the move sends those messages again behind the resume turn and says how many came with it. Also, the backend setting hub.autoMoveAtPercent (off unless set to 50-99) moves a child off an account that passes that share of its five-hour window. A parent can also wake a child whose session this process never ran: a message to it, or Resume on its row, starts the session again from the child's stored row, so a restart no longer leaves an idle child that the parent cannot reach and that cannot answer for itself. interrupt_child gives the parent back the text of every message that waited behind the stopped turn instead of dropping it in silence. Nudge leaves the caret after the chip it adds to the composer, where the words for the child go.",
+  "summary": "The desktop children list is available from Open child chats in the command palette. It shows each child state, update, account and actions, plus held updates and Show now. The old header chip and its popover are removed by chat-composer-notices-tray. Hub lifecycle and backend behavior are unchanged.",
   "surfaces": {
     "desktop": {
       "status": "staged",
@@ -10,7 +10,7 @@
       "followUpRelease": "The release that turns hub_children on by default (HUB_CHILDREN_ENABLED true), after children ship on desktop, Expo and Android and one hub runs end to end on the beta channel.",
       "evidence": [
         "src/renderer/components/hub/HubChildrenList.tsx",
-        "src/renderer/components/hub/HubChip.tsx",
+        "src/renderer/components/hub/HubDialog.tsx",
         "src/renderer/components/hub/child-dot.ts",
         "src/renderer/components/chat/ChatPanel.tsx",
         "e2e/visual-regressions.e2e.mjs",
