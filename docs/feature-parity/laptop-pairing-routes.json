@@ -66,7 +66,9 @@
     },
     "updateRelease": {
       "status": "implemented",
-      "evidence": ["CHANGELOG.md"]
+      "evidence": [
+        "CHANGELOG.md"
+      ]
     }
   },
   "verification": {
@@ -80,12 +82,18 @@
       "tests/unit/connection-manager.test.ts: after wake a tunnel that answers is kept and one that does not is replaced.",
       "tests/unit/laptop-pairing-model.test.ts: scope boxes, countdown, Join enabled only with a valid link or a checked and confirmed certificate, the Asleep and Offline row text."
     ],
-    "hardware": [],
+    "hardware": [
+      "2026-12-11, packaged builds of 264f5cdb8 (unsigned Mac arm64 --dir, mock keychain; Windows x64 --dir on the Windows laptop dock), scratch user data on both, Labs multi_device_routes on. Dock made the card (chat and move ticked, terminal not); the Mac read the certificate check at the typed Tailscale address (it matched the card) and paired with the typed code.",
+      "Dock listed the Mac with scopes chat and move only; from the Mac, chat calls worked and mobile-pairing:devices, peer-pairing:create-card, terminal:create and a read of machine.peerSessions were refused.",
+      "The two machines sit on different LANs: the LAN route and the Tailscale IPv6 route timed out and went into cooldown, and the Mac connected over Tailscale IPv4 through the relay (RTT 18 ms). A session started on dock from the Mac (scripted demo agent) received the Mac's message and streamed its reply back to the Mac.",
+      "Stopping the dock app: the Mac probed, failed over, then showed the quiet Asleep state. Restarting it: the Mac reconnected over Tailscale on the same relay URL. Revoking the Mac on dock: the Mac's connection dropped and stopped with 'This pairing was removed on the other laptop. Pair again.' about 3 s later; Remove on the Mac deleted the row and its stored token.",
+      "Upgrade: the packaged Mac app started on a profile holding an old-schema ssh machine, a gcloud-iap machine and a paired phone session: both machines loaded unchanged with one tunnel route each, and the phone kept scopes chat."
+    ],
     "notExercised": [
-      "No two real laptops have paired yet: the Mac to the Windows laptop dock over LAN, then Tailscale, on packaged builds started from existing user data, is the check the pull request must record.",
-      "powerMonitor resume and a real network change (leaving the LAN) were exercised only through the injected supervisor, not on hardware.",
-      "Windows safeStorage (DPAPI) for machine.peerSessions was not exercised.",
-      "Already-paired phones and existing SSH machines after the upgrade were not checked on a packaged build."
+      "Pair both ways on hardware: the Mac's application firewall would ask the owner about an unsigned app listening, so the Mac never listened; the joiner side reported the expected 'turn on connections' note. The pair-back path is covered by unit tests only.",
+      "The pairing link (paste) path, powerMonitor resume after a real sleep, and moving back from Tailscale to LAN (the two machines were on different LANs).",
+      "Windows safeStorage (DPAPI) on the dock side was not exercised (dock held no laptop token), and the Mac used the mock keychain.",
+      "A real phone and a real SSH machine after upgrade (only seeded rows were loaded)."
     ]
   }
 }
