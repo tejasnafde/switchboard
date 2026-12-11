@@ -52,6 +52,7 @@ vi.mock('../../src/main/db/database', () => ({
   getConversationAgentType: () => null,
   getConversationProviderInstanceId: () => null,
   getSetting: (key: string) => (key === 'labs.limit_auto_resume' ? 'true' : null),
+  getHubChild: () => null,
   getConversationExecutionRoot: () => null,
   commitConversationExecutionRoot: () => {},
   commitConversationProviderSwitch: () => {},

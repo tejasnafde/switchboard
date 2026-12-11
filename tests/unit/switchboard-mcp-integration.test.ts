@@ -56,7 +56,8 @@ vi.mock('../../src/main/db/database', () => ({
   getConversationReasoningEffort: () => null,
   getConversationAgentType: () => null,
   getConversationProviderInstanceId: () => null,
-  getSetting: () => null,
+  // The row says off, so SB_AGENT_VISUAL_PREVIEW alone turns preview_visual on.
+  getSetting: (key: string) => (key === 'labs.agent_visual_preview' ? 'false' : null),
   getConversationExecutionRoot: () => null,
   commitConversationExecutionRoot: () => {},
   commitConversationProviderSwitch: () => {},

@@ -196,6 +196,10 @@ export function App() {
   const settingsOpen = settingsPage !== null
   // Usage covers the window like Settings; opening one closes the other.
   const [usageOpen, setUsageOpen] = useState(false)
+  // Settings and Usage are both full-window dialogs: opening Settings closes Usage.
+  useEffect(() => {
+    if (settingsPage !== null) setUsageOpen(false)
+  }, [settingsPage])
   const [usageTarget, setUsageTarget] = useState<UsageTarget | null>(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
