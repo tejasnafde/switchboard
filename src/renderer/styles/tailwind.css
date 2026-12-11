@@ -61,6 +61,7 @@
 @source '../components/chat/HistoryToolCall.tsx';
 @source '../components/chat/ToolCallBlock.tsx';
 @source '../components/chat/WorkLog.tsx';
+@source '../components/chat/FileDiffCard.tsx';
 @source '../components/chat/SubagentRow.tsx';
 @source '../components/chat/MessageList.tsx';
 @source '../components/chat/lexical/RichChatTextarea.tsx';
@@ -88,6 +89,7 @@
 @source '../components/sidebar/ProjectAnchorView.tsx';
 @source '../components/sidebar/LinkFolderDialog.tsx';
 @source '../components/sidebar/AddMachineModal.tsx';
+@source '../components/BrowserApprovalHost.tsx';
 
 @theme inline {
   --spacing: 0.25rem;

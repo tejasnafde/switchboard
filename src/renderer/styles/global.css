@@ -3358,7 +3358,8 @@ html, body, #root {
 }
 
 .markdown-content pre .code-block-actions .code-copy-btn,
-.markdown-content pre .code-block-actions .code-wrap-btn {
+.markdown-content pre .code-block-actions .code-wrap-btn,
+.file-diff-actions .code-wrap-btn {
   position: static;
   padding: 2px 6px;
   border: 1px solid transparent;
@@ -3370,7 +3371,8 @@ html, body, #root {
 }
 
 .markdown-content pre .code-block-actions .code-copy-btn:hover,
-.markdown-content pre .code-block-actions .code-wrap-btn:hover {
+.markdown-content pre .code-block-actions .code-wrap-btn:hover,
+.file-diff-actions .code-wrap-btn:hover {
   color: var(--text-primary);
   background: var(--bg-hover);
 }
@@ -3380,7 +3382,8 @@ html, body, #root {
   border-color: transparent;
 }
 
-.markdown-content pre .code-wrap-btn[aria-pressed='true'] {
+.markdown-content pre .code-wrap-btn[aria-pressed='true'],
+.file-diff-actions .code-wrap-btn[aria-pressed='true'] {
   color: var(--text-primary);
   background: var(--bg-tertiary);
 }

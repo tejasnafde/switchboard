@@ -236,13 +236,13 @@ jobs:
             gh release create "$TAG" --repo "$REPO" --draft --target "$SHA" --title "$TAG" --notes-file "$body"
           fi
 
-  # The self-contained headless server for Linux x64 and arm64
+  # The self-contained headless server for Linux x64 and arm64 and Windows x64
   # (scripts/build-server-archive.mjs). Built before the desktop packages so
   # each one carries these archives' SHA256SUMS and trusts only archives from
-  # this run. One Linux runner builds both CPUs (every native module ships
-  # prebuilt Linux binaries, so nothing compiles) and smoke-tests x64.
+  # this run. One Linux runner builds all three (every native module ships
+  # prebuilt binaries, so nothing compiles) and smoke-tests Linux x64.
   build_server:
-    name: Server archives (Linux)
+    name: Server archives (Linux, Windows)
     needs: [ci_status, prepare_release]
     if: always() && needs.prepare_release.result == 'success'
     runs-on: ubuntu-latest
@@ -269,11 +269,12 @@ jobs:
           npm version "$v" --no-git-tag-version --allow-same-version
           echo "SB_VERSION=$v" >> "$GITHUB_ENV"
       - run: npm run build:server
-      - name: Build both archives
+      - name: Build the archives
         run: |
           set -euo pipefail
           node scripts/build-server-archive.mjs --arch x64 --out release/server
           node scripts/build-server-archive.mjs --arch arm64 --out release/server
+          node scripts/build-server-archive.mjs --os win32 --arch x64 --out release/server
           cat release/server/SHA256SUMS
       - name: Smoke-test the x64 archive with no host Node
         run: bash scripts/smoke-server-archive.sh "release/server/switchboard-server-${SB_VERSION}-linux-x64.tar.gz" "$SB_VERSION"

@@ -23,6 +23,12 @@ import { encodeFrame, decodeFrame, type WsFrame } from './ws-protocol'
 import type { MachineDescriptor } from './project-anchor'
 import type { DeviceIdentity } from './device-identity'
 import type { DeviceScope } from './device-auth'
+import {
+  BROWSER_APPROVAL_REQUIRED_CLOSE,
+  BROWSER_REVOKED_CLOSE,
+  type EcPublicKeyJwk,
+  type PendingBrowserApprovalNotice,
+} from './web-auth'
 import { reconnectDelay } from './backoff'
 import type { Transport } from './transport'
 import { createLogger } from './logger'
@@ -54,6 +60,15 @@ const RTT_PING_INTERVAL_MS = 15_000
 /** A pong older than this is a stale echo, not a round trip. */
 const RTT_MAX_MS = 60_000
 
+export interface WebAuthChallengeAnswer {
+  ticket: string
+  browserPublicKeyJwk: EcPublicKeyJwk
+  challengeSig: string
+  device?: DeviceIdentity
+}
+
+export type WebAuthProvider = (challenge: { nonce: string; machineId: string }) => Promise<WebAuthChallengeAnswer>
+
 /** Credentials for the `auth` frame. `device` rides on every auth, the pair
  *  and each session reconnect, so it survives the session swap. */
 export interface WsAuth {
@@ -63,6 +78,8 @@ export interface WsAuth {
   device?: DeviceIdentity
   /** Narrows the server token (the hub client asks for `['hub']`). */
   scopes?: DeviceScope[]
+  /** Browser web-client ticket + challenge-response signer. */
+  webAuthProvider?: WebAuthProvider
 }
 
 export interface WsReconnectOptions {
@@ -94,8 +111,20 @@ export type WsTransportState = 'connected' | 'reconnecting' | 'closed'
  */
 export type WsCloseReason = 'transient' | 'blocked'
 
-export function classifyCloseCode(code: number | null): WsCloseReason {
-  return code === CLOSE_UNAUTHORIZED || code === CERTIFICATE_CHANGED_CLOSE ? 'blocked' : 'transient'
+export function classifyCloseCode(code: number | null, isWebAuth = false): WsCloseReason {
+  if (
+    code === CERTIFICATE_CHANGED_CLOSE ||
+    code === BROWSER_APPROVAL_REQUIRED_CLOSE ||
+    code === BROWSER_REVOKED_CLOSE
+  ) {
+    return 'blocked'
+  }
+  if (code === CLOSE_UNAUTHORIZED) {
+    // On web-ticket transports, 4001 covers transient cases (uncached JWKS on first
+    // connect, clock skew, expired 1h session); explicit revocation uses 4005.
+    return isWebAuth ? 'transient' : 'blocked'
+  }
+  return 'transient'
 }
 
 interface PendingInvoke {
@@ -139,6 +168,9 @@ export class WsTransport implements Transport {
    *  instead of spinning on "connecting". */
   authRejected = false
   certificateChanged = false
+  approvalRequired = false
+  browserRevoked = false
+  pendingApproval: PendingBrowserApprovalNotice | null = null
   /**
    * Why the last socket died, and how many re-dials since the last success.
    *
@@ -195,7 +227,12 @@ export class WsTransport implements Transport {
   onBackendReady: (() => void) | null = null
   /** Fired on every frame received, for timing marks. */
   onFrame: (() => void) | null = null
+  /** Fired when a machine requires first-time approval for this browser key. */
+  onPendingApproval: ((notice: PendingBrowserApprovalNotice) => void) | null = null
   private readonly watchdog: ReturnType<typeof setInterval>
+  private webRenewalTimer: ReturnType<typeof setTimeout> | null = null
+  private webMachineId: string | null = null
+  private webHelloSent = false
 
   private reconnecting = false
   private reconnectAttempt = 0
@@ -424,26 +461,19 @@ export class WsTransport implements Transport {
       // Hold live events until the replay lands, so a resumed client does not
       // see turn N+1 before the turn N it missed.
       this.resumeHold = []
+      this.webHelloSent = false
+      // Browser challenge-response auth waits for the server's `challenge` frame
+      // before sending `auth` + `hello` and flushing queued invokes.
+      if (this.auth?.webAuthProvider) {
+        this.onStateChange?.('connected')
+        return
+      }
       // Before hello: the server refuses everything until this lands.
       if (this.auth) this.rawSend(encodeFrame({ k: 'auth', ...this.auth }))
       // Guarded: a throw here would skip onStateChange and the outbox flush
       // below, leaving the UI on "connecting" with this.open already true.
-      this.rawSend(
-        encodeFrame({
-          k: 'hello',
-          since: this.lastSeq,
-          epoch: this.epoch ?? undefined,
-          capabilities: [...CLIENT_CAPABILITIES],
-        }),
-      )
+      this.sendHelloAndFlush(sock)
       this.onStateChange?.('connected')
-      for (const frame of this.outbox.splice(0)) {
-        sock.send(frame.encoded)
-        if (frame.id !== undefined) {
-          const entry = this.pending.get(frame.id)
-          if (entry) entry.sent = true
-        }
-      }
     }
     if (opened) onOpen()
     else sock.addEventListener('open', onOpen)
@@ -486,12 +516,14 @@ export class WsTransport implements Transport {
       this.pending.delete(id)
     }
     this.lastCloseCode = code
-    this.lastCloseReason = classifyCloseCode(code)
-    // Auth rejection and a pin mismatch require re-pairing, never retries.
+    this.lastCloseReason = classifyCloseCode(code, Boolean(this.auth?.webAuthProvider))
+    // Auth rejection, revocation, approval-pending and pin mismatch stop retries.
     if (this.lastCloseReason === 'blocked') {
       log.error('connection blocked, closing transport', { code })
       this.authRejected = code === CLOSE_UNAUTHORIZED
       this.certificateChanged = code === CERTIFICATE_CHANGED_CLOSE
+      this.approvalRequired = code === BROWSER_APPROVAL_REQUIRED_CLOSE
+      this.browserRevoked = code === BROWSER_REVOKED_CLOSE
       this.shutdown()
       this.onStateChange?.('closed')
       return
@@ -571,6 +603,10 @@ export class WsTransport implements Transport {
     this.dropSpare()
     this.resumeHold = null
     clearInterval(this.watchdog)
+    if (this.webRenewalTimer) {
+      clearTimeout(this.webRenewalTimer)
+      this.webRenewalTimer = null
+    }
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer)
       this.reconnectTimer = null
@@ -632,9 +668,17 @@ export class WsTransport implements Transport {
       this.onReady(frame)
       return
     }
+    if (frame.k === 'challenge') {
+      this.onChallenge(frame)
+      return
+    }
     if (frame.k === 'authed') {
       if (!frame.ok) {
-        // A verdict, not a blip; the 4001 close that follows is terminal.
+        if (frame.pendingApproval) {
+          this.pendingApproval = frame.pendingApproval
+          this.onPendingApproval?.(frame.pendingApproval)
+        }
+        // A verdict, not a blip; the 4001/4004 close that follows is terminal.
         log.error('backend refused our credential', frame.error)
         return
       }
@@ -643,6 +687,13 @@ export class WsTransport implements Transport {
         // persisted it still authenticates.
         this.auth = { session: frame.session, device: this.auth?.device }
         this.onSessionIssued?.(frame.session)
+      }
+      if (this.auth?.webAuthProvider && !this.webHelloSent) {
+        this.webHelloSent = true
+        this.sendHelloAndFlush(this.ws)
+      }
+      if (this.auth?.webAuthProvider && frame.sessionExpiresAt && frame.nextChallenge && this.webMachineId) {
+        this.scheduleWebRenewal(frame.sessionExpiresAt, frame.nextChallenge, this.webMachineId)
       }
       this.onAuthed?.(frame.scopes)
       return
@@ -655,6 +706,82 @@ export class WsTransport implements Transport {
       }
       this.applyEvent(frame)
     }
+  }
+
+  private sendHelloAndFlush(sock: TransportSocket): void {
+    this.rawSend(
+      encodeFrame({
+        k: 'hello',
+        since: this.lastSeq,
+        epoch: this.epoch ?? undefined,
+        capabilities: [...CLIENT_CAPABILITIES],
+      }),
+    )
+    for (const frame of this.outbox.splice(0)) {
+      sock.send(frame.encoded)
+      if (frame.id !== undefined) {
+        const entry = this.pending.get(frame.id)
+        if (entry) entry.sent = true
+      }
+    }
+  }
+
+  private onChallenge(frame: Extract<WsFrame, { k: 'challenge' }>): void {
+    const provider = this.auth?.webAuthProvider
+    if (!provider || this.closed) return
+    this.webMachineId = frame.machineId
+    const sock = this.ws
+    void provider({ nonce: frame.nonce, machineId: frame.machineId })
+      .then((ans) => {
+        if (this.closed || sock !== this.ws) return
+        this.rawSend(
+          encodeFrame({
+            k: 'auth',
+            webTicket: ans.ticket,
+            browserPublicKeyJwk: ans.browserPublicKeyJwk,
+            challengeSig: ans.challengeSig,
+            device: ans.device ?? this.auth?.device,
+          }),
+        )
+      })
+      .catch((err) => {
+        log.warn('failed to fetch or sign web auth ticket', err)
+      })
+  }
+
+  private scheduleWebRenewal(sessionExpiresAt: number, nextChallenge: string, machineId: string): void {
+    if (this.webRenewalTimer) {
+      clearTimeout(this.webRenewalTimer)
+      this.webRenewalTimer = null
+    }
+    const provider = this.auth?.webAuthProvider
+    if (!provider || this.closed) return
+    // Renew 5 minutes before expiry (or halfway through shorter test sessions).
+    const remainingMs = Math.max(0, sessionExpiresAt - Date.now())
+    const leadMs = Math.min(5 * 60_000, Math.floor(remainingMs / 2))
+    const delayMs = Math.max(1_000, remainingMs - leadMs)
+    const sock = this.ws
+    this.webRenewalTimer = setTimeout(() => {
+      this.webRenewalTimer = null
+      if (this.closed || !this.open || sock !== this.ws) return
+      void provider({ nonce: nextChallenge, machineId })
+        .then((ans) => {
+          if (this.closed || !this.open || sock !== this.ws) return
+          this.rawSend(
+            encodeFrame({
+              k: 'auth',
+              webTicket: ans.ticket,
+              browserPublicKeyJwk: ans.browserPublicKeyJwk,
+              challengeSig: ans.challengeSig,
+              device: ans.device ?? this.auth?.device,
+            }),
+          )
+        })
+        .catch((err) => {
+          log.warn('in-place web ticket renewal failed', err)
+        })
+    }, delayMs)
+    ;(this.webRenewalTimer as { unref?: () => void }).unref?.()
   }
 
   private onReady(frame: Extract<WsFrame, { k: 'ready' }>): void {

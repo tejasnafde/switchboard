@@ -29,6 +29,7 @@ import { BridgeProjectsPanel } from './settings/BridgeProjectsPanel'
 import { BridgeChecksPanel } from './settings/BridgeChecksPanel'
 import { BridgeDevicePanel } from './settings/BridgeDevicePanel'
 import { BridgeStopPanel } from './settings/BridgeStopPanel'
+import { WebAccessPanel } from './settings/WebAccessPanel'
 import { MachineScopeChip } from './settings/MachineScopeChip'
 import { useSettingValues, type SettingValues } from './settings/setting-values'
 import {
@@ -1124,14 +1125,22 @@ function StoragePage() {
 const LABS_ROWS = settingRows().filter((row) => row.page === 'labs')
 
 function LabsPage() {
+  const { flags } = useContext(SettingsContext)
   return (
-    <SettingsCard>
-      {LABS_ROWS.map((def) => (
-        <SettingRow key={def.id} def={def}>
-          <FlagControl def={def} />
-        </SettingRow>
-      ))}
-    </SettingsCard>
+    <>
+      <SettingsCard>
+        {LABS_ROWS.map((def) => (
+          <SettingRow key={def.id} def={def}>
+            <FlagControl def={def} />
+          </SettingRow>
+        ))}
+      </SettingsCard>
+      {flags.on.has('web_client') && (
+        <div className="mt-[18px]">
+          <WebAccessPanel />
+        </div>
+      )}
+    </>
   )
 }
 

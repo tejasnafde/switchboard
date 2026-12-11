@@ -41,7 +41,14 @@ import {
   BridgeChannels,
   StorageChannels,
   ProjectLinkChannels,
+  WebAccessChannels,
 } from '@shared/ipc-channels'
+import type {
+  PendingBrowserApproval,
+  TailscaleHttpsStatus,
+  WebAccessStatus,
+  WebEnrollStartResult,
+} from '@shared/web-auth'
 import type { MachineDescriptor, ProjectLinkRecord } from '@shared/project-anchor'
 import type { AgentSecretAnswer, AgentSecretView } from '@shared/agent-secret-request'
 import type { ClearableStorageId, RemovableStorageId, StorageActionResult, StorageUsage } from '@shared/storage-usage'
@@ -1357,6 +1364,37 @@ const api = {
 
   closeWindow: () => {
     transport.send('app:close-window')
+  },
+
+  // Browser-facing Web Access (behind Labs flag `labs.web_client`).
+  // Routed through `router.invokeOn(machineId, ...)` and `router.onWithSource`
+  // so both the local desktop and connected remote headless servers work.
+  webAccess: {
+    status: (machineId = 'local'): Promise<WebAccessStatus> => router.invokeOn(machineId, WebAccessChannels.STATUS),
+    apply: (machineId = 'local'): Promise<WebAccessStatus> => router.invokeOn(machineId, WebAccessChannels.APPLY),
+    setEnabled: (enabled: boolean, machineId = 'local'): Promise<WebAccessStatus> =>
+      router.invokeOn(machineId, WebAccessChannels.SET_ENABLED, enabled),
+    setRequireApproval: (required: boolean, machineId = 'local'): Promise<WebAccessStatus> =>
+      router.invokeOn(machineId, WebAccessChannels.SET_REQUIRE_APPROVAL, required),
+    setBrokerOrigin: (origin: string, machineId = 'local'): Promise<WebAccessStatus> =>
+      router.invokeOn(machineId, WebAccessChannels.SET_BROKER_ORIGIN, origin),
+    enrollStart: (machineId = 'local'): Promise<WebEnrollStartResult> =>
+      router.invokeOn(machineId, WebAccessChannels.ENROLL_START),
+    unlink: (machineId = 'local'): Promise<WebAccessStatus> => router.invokeOn(machineId, WebAccessChannels.UNLINK),
+    tailscaleStatus: (machineId = 'local'): Promise<TailscaleHttpsStatus> =>
+      router.invokeOn(machineId, WebAccessChannels.TAILSCALE_STATUS),
+    tailscaleServe: (machineId = 'local'): Promise<TailscaleHttpsStatus> =>
+      router.invokeOn(machineId, WebAccessChannels.TAILSCALE_SERVE),
+    pendingApprovals: (machineId = 'local'): Promise<PendingBrowserApproval[]> =>
+      router.invokeOn(machineId, WebAccessChannels.PENDING_APPROVALS),
+    approveBrowser: (browserKeyId: string, machineId = 'local'): Promise<boolean> =>
+      router.invokeOn(machineId, WebAccessChannels.APPROVE_BROWSER, browserKeyId),
+    denyBrowser: (browserKeyId: string, machineId = 'local'): Promise<boolean> =>
+      router.invokeOn(machineId, WebAccessChannels.DENY_BROWSER, browserKeyId),
+    onPendingChanged: (callback: (pending: PendingBrowserApproval[], machineId: string) => void): (() => void) =>
+      router.onWithSource<[PendingBrowserApproval[]]>(WebAccessChannels.PENDING_CHANGED, (machineId, list) =>
+        callback(list, machineId),
+      ),
   },
 }
 

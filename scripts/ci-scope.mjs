@@ -1,7 +1,7 @@
 // Decides which CI jobs a pull request needs, from the files it changes.
 //
-// Reads changed paths (one per line) on stdin and prints `code=` and `visual=`
-// lines for $GITHUB_OUTPUT. With `--platforms` it prints `full=`, `visual=` and
+// Reads changed paths (one per line) on stdin and prints `code=`, `visual=`,
+// `desktop=` and `server_archive=` lines for $GITHUB_OUTPUT. With `--platforms` it prints `full=`, `visual=` and
 // `matrix=` instead (see testPlatforms below). The rule is a deny-list of files no test or build
 // reads: anything not on it runs the whole suite, so a new kind of file costs a
 // CI run rather than slipping past one. Root unit tests read workflow files and
@@ -58,6 +58,23 @@ const NOT_PACKAGED = [
   // headless server bundle that ships inside the app (out/server).
   /^scripts\/(?!build-server\.mjs$)/,
 ]
+
+// Paths that can break the Windows server archive (built on Linux, run on
+// Windows): its build and smoke scripts, the dependencies it installs, the
+// server entry and the PowerShell that installs it. The release gate always
+// builds it; these make a pull request build it too.
+const SERVER_ARCHIVE = [
+  /^scripts\/(build-server|build-server-archive)\.mjs$/,
+  /^scripts\/smoke-server-archive\.ps1$/,
+  /^package(-lock)?\.json$/,
+  /^src\/server\//,
+  /^src\/main\/machines\/windows-remote\.ts$/,
+  /^\.github\/workflows\/ci\.yml$/,
+]
+
+export function serverArchiveAffected(paths) {
+  return paths.some((p) => SERVER_ARCHIVE.some((re) => re.test(p)))
+}
 
 /** Can these paths change the packaged desktop app, and so deserve a release? */
 export function desktopAffected(paths) {
@@ -124,5 +141,8 @@ if (import.meta.url === pathToFileURL(process.argv[1]).href && process.argv[2] =
     .filter(Boolean)
   // No diff to read (an empty or unreadable range) must not skip anything.
   const scope = paths.length === 0 ? { code: true, visual: true, desktop: true } : ciScope(paths)
-  process.stdout.write(`code=${scope.code}\nvisual=${scope.visual}\ndesktop=${scope.desktop}\n`)
+  const archive = paths.length === 0 || serverArchiveAffected(paths)
+  process.stdout.write(
+    `code=${scope.code}\nvisual=${scope.visual}\ndesktop=${scope.desktop}\nserver_archive=${archive}\n`,
+  )
 }

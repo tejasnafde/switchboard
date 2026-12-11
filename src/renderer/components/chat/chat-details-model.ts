@@ -3,6 +3,7 @@
  * labels, empty states and tones are tested without a DOM.
  */
 import type { MachineTransportKind } from '@shared/machines'
+import type { ChatMessage } from '@shared/types'
 import type { BranchRead, DiffRead } from '@shared/chat-details'
 import type { ProviderUsage } from '@shared/provider-usage'
 import type { AgentType } from '@shared/types'
@@ -133,4 +134,37 @@ export function usageBars(
   if (contextUsed === null) return rows
   const left = leftPercent(contextUsed)
   return [...rows, { label: 'Context', left, tone: leftTone(left), paceLeft: null, reset: null, pending: false }]
+}
+
+type TodoItem = NonNullable<ChatMessage['todos']>['items'][number]
+const NO_TODOS: readonly TodoItem[] = []
+
+/**
+ * The chat's newest to-do list, its own only: a fork's messages up to its
+ * anchor are the parent's history, so their list is the parent's tasks.
+ */
+export function latestOwnTodos(
+  messages: readonly ChatMessage[],
+  forkAnchorTimestamp: number | undefined,
+): readonly TodoItem[] {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i]
+    if (forkAnchorTimestamp !== undefined && message.timestamp <= forkAnchorTimestamp) return NO_TODOS
+    const items = message.todos?.items
+    if (items?.length) return items
+  }
+  return NO_TODOS
+}
+
+/**
+ * The folder the card reads git in: the chat's own worktree, else the one the
+ * hub recorded for a child chat (its session may not carry it yet), else the
+ * project. Falling back to the project first showed a child its parent's diff.
+ */
+export function detailsCwd(
+  session: { worktreePath?: string | null },
+  hubWorktreePath: string | null | undefined,
+  projectPath: string | null | undefined,
+): string | null {
+  return session.worktreePath || hubWorktreePath || projectPath || null
 }

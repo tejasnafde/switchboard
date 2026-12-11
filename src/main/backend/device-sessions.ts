@@ -293,8 +293,15 @@ function activeScopes(session: DeviceSession, nowMs: number): DeviceScope[] {
  * new set at once: a removed grant must not wait for a reconnect.
  */
 let onScopesChanged: ((id: string, scopes: readonly DeviceScope[]) => void) | null = null
+const extraScopeChangeListeners = new Set<(id: string, scopes: readonly DeviceScope[]) => void>()
+
 export function setScopeChangeListener(fn: ((id: string, scopes: readonly DeviceScope[]) => void) | null): void {
   onScopesChanged = fn
+}
+
+export function addScopeChangeListener(fn: (id: string, scopes: readonly DeviceScope[]) => void): () => void {
+  extraScopeChangeListeners.add(fn)
+  return () => extraScopeChangeListeners.delete(fn)
 }
 
 /**
@@ -313,6 +320,7 @@ export function setPrWriteScope(id: string, allowed: boolean, nowMs: number = Da
   )
   log.info(`${allowed ? 'granted' : 'removed'} pull request writes for device ${target.label}`)
   onScopesChanged?.(id, scopes)
+  for (const fn of extraScopeChangeListeners) fn(id, scopes)
   return true
 }
 
@@ -328,8 +336,15 @@ export function recordPrWrite(id: string, nowMs: number = Date.now()): void {
  * Set by whoever owns the listener; a tombstone alone is not revocation.
  */
 let onRevoked: ((id: string) => void) | null = null
+const extraRevocationListeners = new Set<(id: string) => void>()
+
 export function setRevocationListener(fn: ((id: string) => void) | null): void {
   onRevoked = fn
+}
+
+export function addRevocationListener(fn: (id: string) => void): () => void {
+  extraRevocationListeners.add(fn)
+  return () => extraRevocationListeners.delete(fn)
 }
 
 /** Tombstoned: the store keeps when a device was revoked, the list hides it. */
@@ -343,6 +358,7 @@ export function revokeSession(id: string, nowMs: number = Date.now()): boolean {
     unregisterSessionDevices(id)
   } finally {
     onRevoked?.(id)
+    for (const fn of extraRevocationListeners) fn(id)
   }
   return true
 }

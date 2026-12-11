@@ -1,0 +1,18 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "switchboard-web-edge",
+  "main": "worker.js",
+  "compatibility_date": "2026-10-01",
+  "routes": [
+    {
+      "pattern": "switchboard.tn07.dev",
+      "custom_domain": true
+    }
+  ],
+  "vars": {
+    "PAGES_ORIGIN": "https://switchboard-web.pages.dev",
+    "APK_REDIRECT_URL": "https://github.com/tejasnafde/switchboard/releases/latest"
+  }
+  // Set BROKER_ORIGIN (https://switchboard-broker-<hash>-el.a.run.app) and
+  // SWITCHBOARD_EDGE_SECRET (matching Secret Manager) with `npx wrangler secret put`.
+}

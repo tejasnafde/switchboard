@@ -512,6 +512,17 @@ const ROWS = {
       'Desktop only. Remove on either computer ends the pairing at once.',
     ],
   ),
+  labsWebClient: flagRow(
+    'web_client',
+    'labs',
+    'Labs',
+    'Web client access',
+    'Let approved browsers open and continue chats on this computer over Tailscale HTTPS.',
+    [
+      'Approved browsers get chats only, never terminals or admin. Revoke a browser from Settings > Devices.',
+      'Desktop and headless servers. Listens on this computer only and needs Tailscale HTTPS.',
+    ],
+  ),
   updates: {
     id: 'updates.check',
     page: 'about',

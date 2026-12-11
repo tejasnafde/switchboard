@@ -78,7 +78,14 @@ describe('the Labs page', () => {
         .map((f) => f.id)
         .sort(),
     ).toEqual(
-      ['hub_remote_children', 'opencode_v2_acp', 'triage_issue', 'multi_device_projects', 'multi_device_routes'].sort(),
+      [
+        'hub_remote_children',
+        'opencode_v2_acp',
+        'triage_issue',
+        'multi_device_projects',
+        'multi_device_routes',
+        'web_client',
+      ].sort(),
     )
   })
 

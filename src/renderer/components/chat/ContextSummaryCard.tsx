@@ -32,6 +32,7 @@ import {
   branchValue,
   changesValue,
   editorLabel,
+  latestOwnTodos,
   machineValue,
   prValue,
   usageBars,
@@ -64,21 +65,15 @@ export interface ChatDetailsProps {
   contextUsage: { usedTokens: number; maxTokens: number | null } | undefined
   /** Fork lineage: the chat this one was forked from. */
   forkParentTitle?: string
+  /** A fork's anchor time: messages up to it are the parent's history. */
+  forkAnchorTimestamp?: number
 }
 
-const EMPTY_TODOS: readonly { text: string; status: string }[] = []
-
-/** The agent's newest to-do list in this chat. */
-function useLatestTodos(sessionId: string) {
-  return useAgentStore((s) => {
-    const messages = s.sessions.find((x) => x.id === sessionId)?.messages
-    if (!messages) return EMPTY_TODOS
-    for (let i = messages.length - 1; i >= 0; i--) {
-      const items = messages[i].todos?.items
-      if (items?.length) return items
-    }
-    return EMPTY_TODOS
-  })
+/** The agent's newest to-do list in this chat, not one a fork inherited. */
+function useLatestTodos(sessionId: string, forkAnchorTimestamp: number | undefined) {
+  return useAgentStore((s) =>
+    latestOwnTodos(s.sessions.find((x) => x.id === sessionId)?.messages ?? [], forkAnchorTimestamp),
+  )
 }
 
 const linkClass =
@@ -98,8 +93,8 @@ function Section({ title, aside, children }: { title?: string; aside?: ReactNode
   )
 }
 
-function Tasks({ sessionId }: { sessionId: string }) {
-  const items = useLatestTodos(sessionId)
+function Tasks({ sessionId, forkAnchorTimestamp }: { sessionId: string; forkAnchorTimestamp?: number }) {
+  const items = useLatestTodos(sessionId, forkAnchorTimestamp)
   if (items.length === 0) return null
   const done = items.filter((i) => i.status === 'completed').length
   return (
@@ -216,6 +211,7 @@ function DetailsBody({
   instanceId,
   contextUsage,
   forkParentTitle,
+  forkAnchorTimestamp,
   onOpenEditor,
   onNavigate,
 }: ChatDetailsProps & { onOpenEditor: () => void; onNavigate: () => void }) {
@@ -319,7 +315,7 @@ function DetailsBody({
           </Row>
         )}
       </Section>
-      <Tasks sessionId={sessionId} />
+      <Tasks sessionId={sessionId} forkAnchorTimestamp={forkAnchorTimestamp} />
       {(bars.length > 0 || limited) && (
         <Section>
           <div className="flex flex-col gap-[2px]">
@@ -351,6 +347,10 @@ function DetailsBody({
   )
 }
 
+function detailsKey(props: ChatDetailsProps): string {
+  return `${props.sessionId}\0${props.cwd ?? ''}`
+}
+
 function openEditorTab(sessionId: string) {
   useLayoutStore.getState().openContextTab('files', sessionId)
 }
@@ -363,9 +363,9 @@ export function ContextSummaryInline(props: ChatDetailsProps) {
       data-testid="context-summary-inline"
       className="m-[12px_16px_0_0] w-[236px] shrink-0 self-start overflow-hidden rounded-[8px] border border-[var(--border)] bg-[var(--bg-secondary)] text-[12px]"
     >
-      {/* Keyed by folder, so a chat switch drops the old git reads. */}
+      {/* Keyed by chat and folder, so a chat switch never shows the last chat's git reads. */}
       <DetailsBody
-        key={props.cwd ?? ''}
+        key={detailsKey(props)}
         {...props}
         onOpenEditor={() => openEditorTab(props.sessionId)}
         onNavigate={() => {}}
@@ -404,8 +404,8 @@ export function ChatDetailsPopover(props: ChatDetailsProps) {
         aria-label="Chat details"
         className="sb-floating-surface z-[1200] w-[300px] overflow-hidden rounded-[8px] border border-[var(--border-strong)] text-[12px] shadow-[0_6px_24px_rgba(0,0,0,0.45)]"
       >
-        {/* Keyed by folder, so a chat switch with the popover open drops the old git reads. */}
-        <DetailsBody key={props.cwd ?? ''} {...props} onOpenEditor={openEditor} onNavigate={() => setOpen(false)} />
+        {/* Keyed by chat and folder, so a chat switch with the popover open drops the old git reads. */}
+        <DetailsBody key={detailsKey(props)} {...props} onOpenEditor={openEditor} onNavigate={() => setOpen(false)} />
       </PopoverContent>
     </Popover>
   )

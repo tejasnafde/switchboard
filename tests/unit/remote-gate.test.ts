@@ -93,7 +93,12 @@ describe('remote Codex auth', () => {
     // back to single-quoting on win32's os.tmpdir(), whose backslashes aren't
     // shell-safe to leave inside double quotes - both are the quoter's
     // documented, correct behavior for the character set it was given.
-    expect(missing.loginCommand).toMatch(/^CODEX_HOME=(".+"|'.+') codex login --device-auth$/)
+    // A Windows server's terminal is PowerShell.
+    expect(missing.loginCommand).toMatch(
+      process.platform === 'win32'
+        ? /^\$env:CODEX_HOME='.+'; codex login --device-auth; Remove-Item Env:CODEX_HOME$/
+        : /^CODEX_HOME=(".+"|'.+') codex login --device-auth$/,
+    )
     expect(await remoteProviderLoginPrompt('codex', dir)).toContain('codex login --device-auth')
 
     writeFileSync(join(dir, 'auth.json'), '{"tokens":{}}')

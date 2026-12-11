@@ -7,6 +7,7 @@
 import { GENERIC_ACP_AGENT_LABELS, isGenericAcpAgent } from '@shared/acp-agents'
 import { contextPercent, fmtDuration, formatCostUsd } from '@shared/format'
 import type { ProviderSessionStatus, RuntimeMode } from '@shared/provider-events'
+import { leftPercent } from '@shared/usage-left'
 
 /** A turn this long shows "Worked for"; a shorter one shows it on long press. */
 export const TURN_DURATION_VISIBLE_MS = 30_000
@@ -85,12 +86,12 @@ export function usageLine(usage: ThreadUsage): string | null {
   return parts.length > 0 ? parts.join(' · ') : null
 }
 
-/** The usage line as one spoken sentence: "context 58 percent, 576,511 of 1,000,000 tokens, cost 904.67 dollars, last turn 1.3s". */
+/** The usage line as one spoken sentence, context on the usage rule (% left): "context 42 percent left, 576,511 of 1,000,000 tokens, cost 904.67 dollars, last turn 1.3s". */
 export function usageAccessibilityLabel(usage: ThreadUsage): string | null {
   const { tokens, lastTurn } = usageParts(usage)
-  const percent = usage.usedTokens != null ? contextPercent(usage.usedTokens, usage.maxTokens) : null
+  const left = usage.usedTokens != null ? leftPercent(contextPercent(usage.usedTokens, usage.maxTokens)) : null
   const parts = [
-    percent != null ? `context ${Math.round(percent)} percent` : null,
+    left != null ? `context ${left} percent left` : null,
     tokens,
     usage.costUsd != null ? `cost ${formatCostUsd(usage.costUsd).slice(1)} dollars` : null,
     lastTurn,

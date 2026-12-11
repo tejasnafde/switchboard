@@ -26,6 +26,7 @@ export type LabsFlagId =
   | 'triage_issue'
   | 'multi_device_projects'
   | 'multi_device_routes'
+  | 'web_client'
 
 /** When a change takes effect. None is read once at start. */
 export type LabsApplies = 'new_chats' | 'at_once'
@@ -141,6 +142,15 @@ export const LABS_FLAGS: readonly LabsFlag[] = [
     // Laptop pairing serves from the desktop's phone endpoint; the headless
     // server keeps its SSH route.
     desktopOnly: true,
+  },
+  {
+    id: 'web_client',
+    setting: 'labs.web_client',
+    envVar: 'SB_WEB_CLIENT',
+    defaultOn: false,
+    page: 'labs',
+    applies: 'at_once',
+    capability: 'web_client_v1',
   },
 ]
 

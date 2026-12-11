@@ -53,6 +53,7 @@ import {
 } from '../../services/message-lifecycle'
 import { LinkedPrControl } from '../reviews/LinkedPrControl'
 import { ChatDetailsPopover, ContextSummaryInline } from './ContextSummaryCard'
+import { detailsCwd } from './chat-details-model'
 import { shortcutLabel } from '@shared/shortcuts'
 import { useElementWidth } from '../../hooks/useElementWidth'
 import { summaryPlacement } from '../../services/context-panel'
@@ -1407,11 +1408,12 @@ export function ChatPanel({
         machineId: activeSession.machineId,
         machineName: remoteMachineName,
         machineTransport: remoteMachine?.transportKind,
-        cwd: activeSession.worktreePath ?? projectPath ?? null,
+        cwd: detailsCwd(activeSession, hub.self?.worktreePath, projectPath),
         agentType: activeSession.type,
         instanceId: instanceId ?? defaultInstanceId(activeSession.type),
         contextUsage,
         forkParentTitle: activeSession.forkMetadata?.parentTitle,
+        forkAnchorTimestamp: activeSession.forkMetadata?.anchor.timestamp,
       }
     : null
   const summaryInline = detailsProps !== null && !landing && summaryPlacement(chatWidth, contextPanelOpen) === 'inline'
