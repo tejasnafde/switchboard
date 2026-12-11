@@ -2,9 +2,9 @@
 /**
  * Data-scientist-mode HUMAN FLOW e2e: the journey a data scientist takes,
  * driven through the real UI - add a project containing a notebook, open a
- * new thread from the sidebar, hit cmd+shift+J, and end with the workbench
- * (notebook rendered as cells) in the wide center slot and the chat column
- * docked right, mirror created by the session attach.
+ * new thread from the sidebar, hit cmd+shift+J, pick the Files tab, and end
+ * with the workbench (notebook rendered as cells) in the maximized Context
+ * Panel, mirror created by the session attach.
  *
  * Point SB_DS_FLOW_PROJECT at a project dir with an .ipynb (defaults to a
  * generated throwaway). Cold extensions dir exercises the Jupyter seed.
@@ -75,16 +75,16 @@ const app = await electron.launch({
 
 const layoutProbe = (win) =>
   win.evaluate(() => {
-    const handle = document.querySelector('[data-handle-id="terminal"]')
+    const handle = document.querySelector('[data-handle-id="context-panel"]')
     if (!handle) return null
     const kids = [...handle.parentElement.children]
     const idx = kids.indexOf(handle)
     const cs = (el) => getComputedStyle(el)
+    // DOM order: chat column (chat over the terminal drawer), handle, Context Panel.
     return {
-      chatGrow: cs(kids[idx - 1]).flexGrow,
-      chatOrder: cs(kids[idx - 1]).order,
-      rightGrow: cs(kids[idx + 1]).flexGrow,
-      rightOrder: cs(kids[idx + 1]).order,
+      chatDisplay: cs(kids[idx - 1]).display,
+      panelGrow: cs(kids[idx + 1]).flexGrow,
+      panelWidth: kids[idx + 1].getBoundingClientRect().width,
     }
   })
 
@@ -109,12 +109,13 @@ try {
   await win.waitForTimeout(1500)
   check(true, 'new thread created from the sidebar')
 
-  // 3. cmd+shift+J: data scientist mode.
+  // 3. cmd+shift+J: the maximized Context Panel, on its Files tab.
   await win.keyboard.press('Meta+Shift+J')
   await win.waitForTimeout(400)
+  await win.getByRole('tab', { name: 'Files' }).click()
   const ds = await layoutProbe(win)
-  check(ds?.rightGrow === '1' && ds?.rightOrder === '1', 'workbench pane took the wide center slot')
-  check(ds?.chatGrow === '0' && ds?.chatOrder === '3', 'chat column docked right at fixed width')
+  check(ds?.panelGrow === '1', 'the panel took the whole chat column')
+  check(ds?.chatDisplay === 'none', 'the chat column is hidden under it')
   check(await win.locator('[data-ide-pane]').isVisible(), 'IDE pane visible')
 
   // 4. Workbench boots inside the webview (cold extensions -> Jupyter seed runs).
@@ -158,11 +159,11 @@ try {
   const rawJson = await workbench.getByText('"cell_type"').count()
   check(rawJson === 0, 'no raw notebook JSON visible')
 
-  // 7. Chat column is really the chat (composer present) on the right.
+  // 7. The chat stays mounted under the maximized panel (composer in the DOM).
   check(
     (await win.locator('[data-chat-panel] textarea, [data-chat-panel] [contenteditable]').count()) > 0 ||
       (await win.locator('[contenteditable="true"]').count()) > 0,
-    'chat composer present in the docked column',
+    'chat composer still mounted',
   )
 
   // 8. Toggle back restores the default layout. Focus may be inside the
@@ -171,7 +172,10 @@ try {
   await win.keyboard.press('Meta+Shift+J')
   await win.waitForTimeout(400)
   const restored = await layoutProbe(win)
-  check(restored?.chatGrow === '1' && restored?.rightGrow === '0', 'cmd+shift+J again restores the default layout')
+  check(
+    restored?.chatDisplay === 'flex' && restored?.panelGrow === '0',
+    'cmd+shift+J again puts the panel beside the chat',
+  )
 } finally {
   await app.close()
 }

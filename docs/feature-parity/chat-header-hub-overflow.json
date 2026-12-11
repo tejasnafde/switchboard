@@ -8,7 +8,7 @@
       "status": "implemented",
       "evidence": [
         "src/renderer/components/chat/ChatPanel.tsx",
-        "src/renderer/components/hub/HubDialog.tsx",
+        "src/renderer/components/context/ContextPanel.tsx",
         "src/renderer/components/ui/toolbar.tsx",
         "src/renderer/components/ui/toolbar-steps.ts"
       ]

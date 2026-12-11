@@ -2,7 +2,14 @@ import type { ChatLoadDiagnostics } from '@shared/perf-chat'
 import { latestOpenTicket, useChatWaitStore } from './stores/chat-wait-store'
 import { beginChatOpen } from './services/perf-chat-open'
 import { useEffect, useRef, useCallback, useState } from 'react'
-import { useLayoutStore, hydrateSidebarCollapse, paneMaxWidth, selectCompanionSessionId } from './stores/layout-store'
+import {
+  CONTEXT_PANEL_MIN,
+  focusedPanelOf,
+  hydrateSidebarCollapse,
+  paneMaxWidth,
+  selectCompanionSessionId,
+  useLayoutStore,
+} from './stores/layout-store'
 import { useShallow } from 'zustand/react/shallow'
 import { useAgentStore, setStoreDefaultRuntimeMode, runtimeModeToSend, type RuntimeMode } from './stores/agent-store'
 import { classifyCloseFocus, type ClosestEl } from './close-focus'
@@ -17,10 +24,8 @@ import { ResizeHandle } from './components/layout/ResizeHandle'
 import { Sidebar } from './components/sidebar/Sidebar'
 import { ChatWorkspace } from './components/chat/ChatWorkspace'
 import { ViewToggle } from './components/layout/ViewToggle'
-import { TerminalStrip } from './components/terminal/TerminalStrip'
-import { IdePane } from './components/ide/IdePane'
-import { HtmlPreviewPane } from './components/preview/HtmlPreviewPane'
-import { ChatVisual } from './components/chat/visuals/ChatVisual'
+import { TerminalDrawer } from './components/terminal/TerminalDrawer'
+import { ContextPanel } from './components/context/ContextPanel'
 import { ReviewsView } from './components/reviews/ReviewsView'
 import { registerReviewChatOpener } from './components/reviews/review-to-chat'
 import { registerPillChatOpener } from './services/pill-chip-open'
@@ -100,7 +105,7 @@ import type { LiveSessionSummary } from '@shared/live-sessions'
 import { isUndoKeydown, resolveGlobalKeydown } from './services/global-keybindings'
 import { noteChatOpened, undoLastInbox } from './services/chat-inbox'
 import { focusUndoneRow } from './components/sidebar/recent-row-focus'
-import { toggleChatDetails } from './components/chat/ChatDetailsPopover'
+import { toggleChatDetails } from './components/chat/ContextSummaryCard'
 import { isSecretCardKeyTarget } from './components/chat/secret-request-card-model'
 import {
   LANDING_COMPOSER_ID,
@@ -125,10 +130,7 @@ const log = createRendererLogger('app')
 export function App() {
   useRenderCount('App')
   const sidebarRef = useRef<HTMLDivElement>(null)
-  const terminalRef = useRef<HTMLDivElement>(null)
-  // Chat column wrapper - the resize target while data scientist mode has
-  // the chat docked right (the right pane is flex:1 then, not resizable).
-  const dsChatRef = useRef<HTMLDivElement>(null)
+  const contextPanelRef = useRef<HTMLDivElement>(null)
   const newChatCoordinators = useRef(new Map<string, DesktopNewChatCoordinator>())
   const materializingDrafts = useRef(new Set<string>())
   const newChatJournal = useRef(createDesktopNewChatJournal(window.localStorage))
@@ -138,39 +140,33 @@ export function App() {
 
   const {
     sidebarWidth,
-    terminalWidth,
+    contextPanelWidth,
     sidebarVisible,
-    terminalVisible,
+    contextPanelOpen,
+    contextMaximized,
     toggleSidebar,
-    toggleTerminal,
     setSidebarWidth,
-    setTerminalWidth,
+    setContextPanelWidth,
     registerSidebarEl,
-    registerTerminalEl,
-    rightPaneMode,
-    toggleRightPaneMode,
-    paneVisual,
+    registerContextPanelEl,
     appView,
-    dataScienceMode,
   } = useLayoutStore(
     useShallow((s) => ({
       sidebarWidth: s.sidebarWidth,
-      terminalWidth: s.terminalWidth,
+      contextPanelWidth: s.contextPanelWidth,
       sidebarVisible: s.sidebarVisible,
-      terminalVisible: s.terminalVisible,
+      contextPanelOpen: focusedPanelOf(s).open,
+      contextMaximized: s.contextMaximized,
       toggleSidebar: s.toggleSidebar,
-      toggleTerminal: s.toggleTerminal,
       setSidebarWidth: s.setSidebarWidth,
-      setTerminalWidth: s.setTerminalWidth,
+      setContextPanelWidth: s.setContextPanelWidth,
       registerSidebarEl: s.registerSidebarEl,
-      registerTerminalEl: s.registerTerminalEl,
-      rightPaneMode: s.rightPaneMode,
-      toggleRightPaneMode: s.toggleRightPaneMode,
-      paneVisual: s.paneVisual,
+      registerContextPanelEl: s.registerContextPanelEl,
       appView: s.appView,
-      dataScienceMode: s.dataScienceMode,
     })),
   )
+  // The panel fills the chat column only while it is open.
+  const panelMaximized = contextPanelOpen && contextMaximized
 
   // Track viewport width so the panes' max width can be viewport-relative
   // (no fixed cap) while still keeping the chat + the opposite pane's handle
@@ -182,8 +178,8 @@ export function App() {
     return () => window.removeEventListener('resize', onResize)
   }, [])
   useEffect(() => startSnoozePresetsSync(), [])
-  const sidebarMax = paneMaxWidth(140, terminalVisible ? terminalWidth : 0, viewportW)
-  const terminalMax = paneMaxWidth(200, sidebarVisible ? sidebarWidth : 0, viewportW)
+  const sidebarMax = paneMaxWidth(140, contextPanelOpen ? contextPanelWidth : 0, viewportW)
+  const contextPanelMax = paneMaxWidth(CONTEXT_PANEL_MIN, sidebarVisible ? sidebarWidth : 0, viewportW)
 
   // Select actions individually (stable identities) so App does NOT subscribe
   // to the whole agent store - a bare useAgentStore() re-renders the entire
@@ -230,14 +226,12 @@ export function App() {
   // the user has switched off `tour.autoplay`. Settings tab provides a
   // manual replay path either way.
   // Terminal intent inside the workbench (ctrl+` or cmd+j): the webview
-  // swallows Switchboard's global keys, so the bridge forwards it - flip the
-  // right pane to the terminal strip.
+  // swallows Switchboard's global keys, so the bridge forwards it - show the
+  // terminals (the drawer, or the panel's Terminal tab).
   useEffect(
     () =>
       window.api.ide.onTerminalRequest(() => {
-        const layout = useLayoutStore.getState()
-        layout.setRightPaneMode('terminal')
-        if (!layout.terminalVisible) layout.toggleTerminal()
+        useLayoutStore.getState().revealTerminals()
         // Pull focus out of the workbench webview into the terminal so app-level
         // keys (cmd+b toggles the Switchboard sidebar) work again.
         const sid = useLayoutStore.getState().companionSessionId()
@@ -248,13 +242,11 @@ export function App() {
   )
 
   // cmd+shift+J inside the workbench webview: VS Code owns the keys there, so
-  // the sb-bridge forwards the intent and we toggle data scientist mode here.
+  // the sb-bridge forwards the intent and we maximize or restore the panel here.
   useEffect(
     () =>
       window.api.ide.onDsModeRequest(() => {
-        const layout = useLayoutStore.getState()
-        layout.toggleDataScienceMode()
-        if (!layout.terminalVisible) layout.toggleTerminal()
+        useLayoutStore.getState().toggleContextMaximized()
       }),
     [],
   )
@@ -1443,8 +1435,8 @@ export function App() {
 
   useEffect(() => {
     registerSidebarEl(sidebarRef.current)
-    registerTerminalEl(terminalRef.current)
-  }, [registerSidebarEl, registerTerminalEl])
+    registerContextPanelEl(contextPanelRef.current)
+  }, [registerSidebarEl, registerContextPanelEl])
 
   // The single companion terminal strip follows chat focus, not primary identity.
   const companionAgentSessionId = useLayoutStore(selectCompanionSessionId)
@@ -1492,26 +1484,28 @@ export function App() {
           break
         case 'toggle-data-science':
           e.preventDefault()
-          useLayoutStore.getState().toggleDataScienceMode()
-          if (!useLayoutStore.getState().terminalVisible) toggleTerminal()
+          useLayoutStore.getState().toggleContextMaximized()
           break
-        case 'toggle-terminal':
+        case 'toggle-terminal': {
           e.preventDefault()
-          toggleTerminal()
-          break
-        case 'toggle-right-pane': {
-          e.preventDefault()
-          toggleRightPaneMode()
-          if (!useLayoutStore.getState().terminalVisible) toggleTerminal()
-          // Flipping to terminal: focus it (IdePane focuses the webview on the
-          // flip to files). Keeps cmd+b/cmd+p routed to the pane you're in.
-          if (useLayoutStore.getState().rightPaneMode === 'terminal') {
-            const sid = useLayoutStore.getState().companionSessionId()
+          const layout = useLayoutStore.getState()
+          layout.toggleTerminalDrawer()
+          // Opening the terminals: focus the active pane, so typing goes there.
+          const after = useLayoutStore.getState()
+          const panel = after.contextPanel()
+          const shown =
+            after.terminalDock === 'drawer' ? after.terminalDrawerOpen : panel.open && panel.tab === 'terminal'
+          if (shown) {
+            const sid = after.companionSessionId()
             const pid = sid ? useTerminalStore.getState().getActivePaneId(sid) : null
             if (pid) setTimeout(() => focusTerminal(pid), 40)
           }
           break
         }
+        case 'toggle-right-pane':
+          e.preventDefault()
+          useLayoutStore.getState().toggleContextPanel()
+          break
         case 'new-chat':
           e.preventDefault()
           if (newChatShortcutAction(useLayoutStore.getState().primarySessionId) === 'pick-project') {
@@ -1550,7 +1544,7 @@ export function App() {
             ids.length === 0
               ? st.addWindow(sid, { label, cwd })
               : st.splitActiveWindow(sid, action.direction, { label, cwd })
-          if (!useLayoutStore.getState().terminalVisible) toggleTerminal()
+          useLayoutStore.getState().revealTerminals()
           if (ref) setTimeout(() => focusTerminal(ref.paneId), 80)
           break
         }
@@ -1606,7 +1600,7 @@ export function App() {
             const ids = st.getAllPaneIds(sid)
             const cwd = sessionExecutionRootPath(sid)
             const pid = st.addPaneToActiveWindow(sid, { label: `Terminal ${ids.length + 1}`, cwd })
-            if (!useLayoutStore.getState().terminalVisible) toggleTerminal()
+            useLayoutStore.getState().revealTerminals()
             if (pid) setTimeout(() => focusTerminal(pid), 80)
           }
           break
@@ -1648,11 +1642,11 @@ export function App() {
     // Capture phase so we get events before element-level handlers (xterm, etc.)
     window.addEventListener('keydown', handleKeyDown, true)
     return () => window.removeEventListener('keydown', handleKeyDown, true)
-  }, [toggleSidebar, toggleTerminal, toggleRightPaneMode, showLandingScreen])
+  }, [toggleSidebar, showLandingScreen])
 
   const handleSidebarResizeEnd = useCallback((px: number) => setSidebarWidth(px), [setSidebarWidth])
 
-  const handleTerminalResizeEnd = useCallback((px: number) => setTerminalWidth(px), [setTerminalWidth])
+  const handleContextPanelResizeEnd = useCallback((px: number) => setContextPanelWidth(px), [setContextPanelWidth])
 
   return (
     <div style={{ height: '100%', display: 'flex', flexDirection: 'column' }}>
@@ -1725,12 +1719,11 @@ export function App() {
         </span>
       </div>
 
-      {/* Body - flat flex row, all panels always mounted. The chat +
-           terminal stack and Reviews are siblings; we toggle
-           between them with `display: none` so xterm/PTY state and the
-           Shiki cache survive the swap (same pattern as the right-pane
-           terminal↔files toggle). Avoids the translucent-theme bleed-
-           through that an absolute overlay caused. */}
+      {/* Body - flat flex row, all panels always mounted. The chat
+           workspace and Reviews are siblings; we toggle between them with
+           `display: none` so xterm/PTY state and the Shiki cache survive the
+           swap (the Context Panel's tabs work the same way). Avoids the
+           translucent-theme bleed-through that an absolute overlay caused. */}
       <div style={{ flex: '1 1 0%', display: 'flex', minHeight: 0 }}>
         {/* Sidebar - width + visibility driven from JSX (not imperatively
              mutated in the store) so React reconciles drag-time writes
@@ -1767,7 +1760,7 @@ export function App() {
           handleId="sidebar"
         />
 
-        {/* Engineering view: chat + terminal stack. Hidden (not unmounted)
+        {/* Engineering view: chat, terminal drawer and Context Panel. Hidden (not unmounted)
             when the user switches to Reviews - preserves PTY +
             xterm + Shiki state across toggles. */}
         <div
@@ -1779,33 +1772,18 @@ export function App() {
             position: 'relative',
           }}
         >
-          {/* Chat - fills remaining space.
-              Data scientist mode (⌘⇧J) swaps size + flex-order with the right
-              pane (CSS-only, panes stay mounted). */}
+          {/* Chat column: the chat over the terminal drawer (Cmd+J). Hidden,
+              not unmounted, while the Context Panel is maximized. */}
           <div
-            ref={dsChatRef}
-            style={
-              dataScienceMode
-                ? {
-                    width: terminalVisible ? `${terminalWidth}px` : '0px',
-                    visibility: terminalVisible ? 'visible' : 'hidden',
-                    flexShrink: 0,
-                    overflow: 'hidden',
-                    display: 'flex',
-                    order: 3,
-                    borderLeft: terminalVisible ? '1px solid var(--border)' : 'none',
-                  }
-                : { flex: '1 1 0%', display: 'flex', minWidth: 0, overflow: 'hidden' }
-            }
+            style={{
+              flex: '1 1 0%',
+              display: panelMaximized ? 'none' : 'flex',
+              flexDirection: 'column',
+              minWidth: 0,
+              overflow: 'hidden',
+            }}
           >
-            <div
-              style={{
-                width: '100%',
-                height: '100%',
-                display: 'flex',
-                minWidth: 0,
-              }}
-            >
+            <div style={{ flex: '1 1 0%', display: 'flex', minHeight: 0, minWidth: 0 }}>
               <ChatWorkspace
                 ensureDraftSession={ensureDraftSession}
                 onOpenChat={(chat) => {
@@ -1813,83 +1791,43 @@ export function App() {
                 }}
               />
             </div>
+            <TerminalDrawer />
           </div>
 
-          {/* Terminal divider - `beforeRef` intentionally omitted; the chat
-              panel between sidebar and terminal is flex:1, no width to pin.
+          {/* Panel divider - `beforeRef` intentionally omitted; the chat
+              column between sidebar and panel is flex:1, no width to pin.
               Wiring sidebarRef here causes the "can't resize either pane"
               bug; pinned by tests/unit/resize-handle-wiring.test.ts. */}
           <ResizeHandle
             direction="horizontal"
-            afterRef={dataScienceMode ? dsChatRef : terminalRef}
+            afterRef={contextPanelRef}
             invert
-            min={200}
-            max={terminalMax}
-            onResizeEnd={handleTerminalResizeEnd}
-            visible={terminalVisible}
-            handleId="terminal"
-            {...(dataScienceMode ? { style: { order: 2 } } : {})}
+            min={CONTEXT_PANEL_MIN}
+            max={contextPanelMax}
+            onResizeEnd={handleContextPanelResizeEnd}
+            visible={contextPanelOpen && !panelMaximized}
+            handleId="context-panel"
           />
 
-          {/* Right pane: terminal OR files (⌘⇧E), both stay mounted. Takes
-               the wide center slot in data scientist mode. */}
+          {/* Context Panel: Diff, Files, Preview, Visual, Hub and an optional
+              Terminal tab, per chat. Mounted while closed (width 0), so the IDE
+              webview and the preview keep their state. */}
           <div
-            ref={terminalRef}
+            ref={contextPanelRef}
             style={
-              dataScienceMode
-                ? {
-                    flex: '1 1 0%',
-                    minWidth: 0,
-                    overflow: 'hidden',
-                    display: 'flex',
-                    order: 1,
-                    position: 'relative',
-                  }
+              panelMaximized
+                ? { flex: '1 1 0%', minWidth: 0, overflow: 'hidden', display: 'flex' }
                 : {
-                    width: terminalVisible ? `${terminalWidth}px` : '0px',
-                    visibility: terminalVisible ? 'visible' : 'hidden',
+                    width: contextPanelOpen ? `${contextPanelWidth}px` : '0px',
+                    visibility: contextPanelOpen ? 'visible' : 'hidden',
                     flexShrink: 0,
                     overflow: 'hidden',
                     display: 'flex',
-                    borderLeft: terminalVisible ? '1px solid var(--border)' : 'none',
-                    position: 'relative',
+                    borderLeft: contextPanelOpen ? '1px solid var(--border)' : 'none',
                   }
             }
           >
-            <div
-              style={{
-                position: 'absolute',
-                inset: 0,
-                display: rightPaneMode === 'terminal' && !paneVisual ? 'flex' : 'none',
-              }}
-            >
-              <TerminalStrip />
-            </div>
-            <div
-              style={{
-                position: 'absolute',
-                inset: 0,
-                display: rightPaneMode === 'files' && !paneVisual ? 'flex' : 'none',
-              }}
-            >
-              <IdePane />
-            </div>
-            <div
-              style={{
-                position: 'absolute',
-                inset: 0,
-                display: rightPaneMode === 'preview' && !paneVisual ? 'flex' : 'none',
-              }}
-            >
-              <HtmlPreviewPane />
-            </div>
-            {/* Open in pane: the panes above stay mounted, hidden (the
-                translucent theme would show them through it). */}
-            {paneVisual && (
-              <div style={{ position: 'absolute', inset: 0, display: 'flex' }}>
-                <ChatVisual key={paneVisual.source} kind={paneVisual.kind} source={paneVisual.source} variant="pane" />
-              </div>
-            )}
+            <ContextPanel />
           </div>
         </div>
 

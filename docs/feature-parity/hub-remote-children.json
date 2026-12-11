@@ -42,7 +42,7 @@
         "tests/unit/hub-remote-control.test.ts",
         "src/renderer/components/hub/MachineBadge.tsx",
         "src/renderer/components/hub/SidebarChildState.tsx",
-        "src/renderer/components/hub/HubDialog.tsx",
+        "src/renderer/components/context/ContextPanel.tsx",
         "src/renderer/components/hub/child-dot.ts",
         "e2e/visual-regressions.e2e.mjs",
         "src/main/hub/hub-launch-reconnect.ts",

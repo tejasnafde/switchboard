@@ -1781,6 +1781,63 @@ html, body, #root {
   outline-offset: -2px;
 }
 
+.turn-files-summary {
+  display: flex;
+  align-items: center;
+}
+
+.turn-files-summary .turn-files-toggle {
+  flex: 1 1 0%;
+  min-width: 0;
+}
+
+.turn-files-diff-link {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 8px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.turn-files-diff-link:hover > span:last-child {
+  text-decoration: underline;
+}
+
+.turn-files-diff-link:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
+}
+
+.chat-header-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.chat-header-icon:hover,
+.chat-header-icon:focus-visible {
+  color: var(--text-primary);
+  background: var(--bg-tertiary);
+}
+
+.chat-header-icon[aria-pressed='true'] {
+  color: var(--text-primary);
+}
+
 /* ─── Chat identity and composer ────────────────────────────────── */
 
 .chat-panel-header {

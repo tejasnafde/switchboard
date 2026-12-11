@@ -10,7 +10,7 @@
       "followUpRelease": "The release that turns hub_children on by default (HUB_CHILDREN_ENABLED true), after children ship on desktop, Expo and Android and one hub runs end to end on the beta channel.",
       "evidence": [
         "src/renderer/components/hub/HubChildrenList.tsx",
-        "src/renderer/components/hub/HubDialog.tsx",
+        "src/renderer/components/context/ContextPanel.tsx",
         "src/renderer/components/hub/child-dot.ts",
         "src/renderer/components/chat/ChatPanel.tsx",
         "e2e/visual-regressions.e2e.mjs",

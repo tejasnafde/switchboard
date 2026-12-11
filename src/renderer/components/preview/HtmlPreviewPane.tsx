@@ -1,6 +1,6 @@
 /**
  * HTML preview pane: an agent-written .html file in a sandboxed <webview>,
- * shown under rightPaneMode === 'preview'. Main (main/preview/) enforces the
+ * shown on the Context Panel's Preview tab. Main (main/preview/) enforces the
  * sandbox: its own partition, no Node, no popups, no navigation off the file,
  * and no network beyond the file and the files in its folder.
  *
@@ -19,7 +19,7 @@ import {
   type PreviewOpenResult,
   type PreviewTheme,
 } from '@shared/html-preview'
-import { useLayoutStore, type HtmlPreviewTarget } from '../../stores/layout-store'
+import { selectContextTabShown, useLayoutStore, type HtmlPreviewTarget } from '../../stores/layout-store'
 import { useThemeStore } from '../../stores/theme-store'
 import { useDraftStore } from '../../stores/draft-store'
 import { htmlPreviewAbsolutePath, htmlPreviewDisplay, loadHtmlPreview } from '../../services/html-preview-open'
@@ -117,7 +117,7 @@ function ErrorState({
 
 export function HtmlPreviewPane(): React.ReactElement {
   const target = useLayoutStore((s) => s.htmlPreview)
-  const visible = useLayoutStore((s) => s.rightPaneMode === 'preview')
+  const visible = useLayoutStore(selectContextTabShown('preview'))
   const appTheme = useThemeStore((s) => s.theme)
   const [state, setState] = useState<LoadState>({ kind: 'loading' })
   const [idled, setIdled] = useState(false)
