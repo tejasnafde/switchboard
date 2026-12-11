@@ -9,11 +9,8 @@
       "evidence": [
         "src/renderer/components/chat/ApprovalCard.tsx",
         "src/renderer/components/chat/approval-command.ts",
-        "src/shared/work-log.ts",
         "src/renderer/components/chat/WorkLog.tsx",
         "src/renderer/components/chat/turn-presentation.ts",
-        "src/shared/usage-left.ts",
-        "src/shared/context-meter.ts",
         "src/renderer/components/chat/ContextWindowMeter.tsx",
         "src/renderer/components/chat/chat-details-model.ts",
         "src/renderer/components/chat/ContextSummaryCard.tsx",
@@ -38,8 +35,12 @@
       "reason": "Android already shows context as % left with the 20%/10% tones in its Details sheet (ChatDetails.usageBars) and has no other context percent, no work-log group summary with a failure count, no approval command clamp to change and no file diff card."
     },
     "sharedBackendApi": {
-      "status": "not_applicable",
-      "reason": "No IPC channel, WebSocket frame, capability or permission decision changes. The retry rule and the context rule are pure shared functions over data every client already holds."
+      "status": "implemented",
+      "evidence": [
+        "src/shared/work-log.ts",
+        "src/shared/usage-left.ts",
+        "src/shared/context-meter.ts"
+      ]
     },
     "storageDataMigration": {
       "status": "not_applicable",
