@@ -1,7 +1,12 @@
 import type { AlwaysOnOverride, ProjectIdentity } from './project-anchor'
 
-/** A remote (SSH) host the user has added. The local machine is synthesized in
- *  the renderer and not stored, so every Machine row is a remote. */
+/** How a remote is reached. `peer` is a paired laptop: direct pinned wss over
+ *  its routes (`machine_routes`), no ssh. */
+export type MachineTransportKind = 'ssh' | 'gcloud-iap' | 'peer'
+
+/** A remote host the user has added: an SSH or IAP machine, or a paired
+ *  laptop. The local machine is synthesized in the renderer and not stored,
+ *  so every Machine row is a remote. */
 export interface Machine {
   id: string
   name: string
@@ -12,7 +17,10 @@ export interface Machine {
   /** Run remote work as this user via sudo (e.g. 'ubuntu'); null = the ssh login user. */
   remoteUser: string | null
   /** Connection launcher. `gcloud-iap` delegates SSH identity/key resolution to gcloud. */
-  transportKind: 'ssh' | 'gcloud-iap'
+  transportKind: MachineTransportKind
+  /** The machine's own install id, when it told us (paired laptops). One
+   *  machine reachable over several routes keeps one row. */
+  installId?: string | null
   iapInstance: string | null
   iapProject: string | null
   iapZone: string | null
@@ -33,7 +41,8 @@ export interface MachineInput {
   sshUser?: string | null
   sshPort?: number
   remoteUser?: string | null
-  transportKind?: 'ssh' | 'gcloud-iap'
+  transportKind?: MachineTransportKind
+  installId?: string | null
   iapInstance?: string | null
   iapProject?: string | null
   iapZone?: string | null

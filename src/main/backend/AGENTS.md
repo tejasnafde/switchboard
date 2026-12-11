@@ -154,6 +154,61 @@ listeners on that machine. Default port 8768. Planned routes
 (`machines:describe-routes` in the multi-device plan) can list these same
 addresses with kind `tailscale` or `lan`.
 
+## Paired laptops and machine routes (`multi_device_routes`, `machine_routes_v1`)
+
+Off by default (Labs, desktop only). A laptop pairs with another through the
+same `MobileEndpoint` a phone uses; `main/machines/laptop-pairing.ts` holds the
+flow, `shared/machine-routes.ts` the rules.
+
+- **Card** (`peer-pairing:create-card`, admin like every `peer-pairing:*`):
+  `createPairingCode(now, { kind: 'laptop', scopes, mutual })` stores the
+  ticked scopes (`laptopPairingScopes`: chat always, `move`/`terminal`/`pr-write`
+  optional, never `admin` or `hub`) and a six-character `shortCode` on the
+  one code slot (a laptop card replaces an unused phone QR). `redeemPairingCode`
+  grants a laptop code's own scopes whatever the endpoint passes, accepts the
+  long code or the normalised short code, and counts misses: five
+  (`PAIRING_MAX_FAILED_ATTEMPTS`) burn the code. The card needs the endpoint
+  listening with a certificate; it never turns it on.
+- **Join** (`peer-pairing:join`): a link carries `wss://` routes, the
+  fingerprint and the long code. The typed path first reads the certificate at
+  the address (`peer-pairing:inspect`), the person compares its
+  `fingerprintCheck` with the card, and only that fingerprint is pinned.
+  `PeerClient.open` checks the pin on `secureConnect` before the first frame,
+  so a mismatch never sends the code. Then `machines:describe-routes` (open to
+  any session: install id, label, alwaysOn, fingerprint, LAN/Tailscale routes)
+  and one `peer` machine row per install id (`machines.install_id`), routes in
+  `machine_routes`, the session token in `machine.peerSessions`
+  (`peer-credentials.ts`, safeStorage with the `\0SBE` sentinel, admin-only
+  family; no keychain means no pairing).
+- **Pair both ways**: a mutual card stamps `pairBackUntil` (2 min) on the new
+  session. The joiner mints a session for the other install
+  (`mintPeerSession`) and calls `peer-link:pair-back` once; the handler takes
+  the caller's `deviceSessionId` from the request context, consumes the grant
+  and requires the description's install id to be the caller's.
+- **Connection**: `PeerRuntime` (`peer-runtime.ts`) runs one
+  `MachineSupervisor` (DI-pure, `machine-supervisor.ts`) over every peer
+  machine and one `PeerRelay` per machine: a loopback TCP port piped to the
+  active route over pinned TLS. The renderer dials it as `ws://127.0.0.1:<port>/?auth=frame`
+  and sends the peer session from `machines:backend-token`, exactly like an ssh
+  tunnel. A route change drops the relayed sockets; the transport resumes on
+  the same URL from its cursor and never replays a mutation. Rules: fastest
+  answering route; a dead one cools 5 min; a 60 s check moves back to a
+  faster one; `powerMonitor` resume or a dropped upstream probes the live route
+  (3 s) before failing over; `pin_mismatch` or `unauthorized` stops for good;
+  unreachable shows `offline` (Asleep for a laptop) and retries with backoff
+  to 5 min. SSH and IAP machines stay with `ConnectionManager`, which gets the
+  same probe-before-replace after resume (`checkAfterResume`).
+- **Removal**: deleting a peer machine (Settings or `machines:delete`) revokes
+  this side's sessions for that install (sockets close at once), calls
+  `peer-link:unpair` on the other side (it revokes the caller and forgets its
+  machine), then drops routes, token and row here.
+- **Upgrade**: migration adds `machines.install_id` and `machine_routes`, and
+  gives every ssh and gcloud-iap machine one `<id>:tunnel` route that mirrors
+  its row (kept in sync on edit). An older build ignores both and reads a peer
+  row's `ssh_host` as an ssh host, which fails to connect and nothing more.
+- Phones and the headless server do not use routes yet (manifest
+  `laptop-pairing-routes`, staged).
+
 ## Push token ownership and revocation
 
 `push:register` records `deviceSessionId` from the backend request context,
