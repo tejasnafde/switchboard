@@ -154,6 +154,41 @@ class RemoteHistoryDecoderTest {
     }
 
     @Test
+    fun `a counted card for a change made outside the chat builds no file row`() {
+        fun card(noRevert: String) = obj(
+            "id" to JsonString("filediff_ab-1:$noRevert"),
+            "role" to JsonString("assistant"),
+            "content" to JsonString(""),
+            "timestamp" to JsonNumber("42"),
+            "fileDiff" to obj(
+                "fileEditId" to JsonString("ab-1:$noRevert"),
+                "repoRoot" to JsonString("/repo"),
+                "relPath" to JsonString(".switchboard/worktrees/x"),
+                "changeKind" to JsonString("add"),
+                "oldContent" to JsonString(""),
+                "newContent" to JsonString(""),
+                "noRevert" to JsonString(noRevert),
+                "diffOmitted" to obj(
+                    "reason" to JsonString("setting"),
+                    "addedLines" to JsonNumber("517"),
+                    "removedLines" to JsonNumber("0"),
+                    "countsExact" to JsonBoolean(true),
+                ),
+            ),
+        )
+        val loaded = RemoteDecoders.loadedSession(
+            obj(
+                "messages" to JsonArray(listOf(card("outside"), card("unknown"))),
+                "meta" to JsonNull,
+                "total" to JsonNumber("2"),
+                "truncated" to JsonBoolean(false),
+            ),
+        )
+
+        assertEquals(listOf(null, "ab-1:unknown"), loaded.messages.map { it.fileDiff?.fileEditId })
+    }
+
+    @Test
     fun `a malformed changed-file card is dropped, not the whole history`() {
         val loaded = RemoteDecoders.loadedSession(
             obj(

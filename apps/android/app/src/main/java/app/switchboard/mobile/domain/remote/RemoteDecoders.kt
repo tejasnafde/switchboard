@@ -422,6 +422,7 @@ object RemoteDecoders {
     /** A malformed card is dropped rather than failing the whole thread load. */
     private fun messageFileDiff(raw: JsonObject): MessageFileDiff? {
         fun field(key: String) = (raw.values[key] as? JsonString)?.value
+        if (FileDiffStorage.isQuiet(raw)) return null
         return MessageFileDiff(
             fileEditId = field("fileEditId") ?: return null,
             repoRoot = field("repoRoot") ?: return null,

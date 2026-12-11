@@ -66,7 +66,8 @@ type Internals = {
   emitFileEdits: (threadId: string, turnEndedAt: number) => Promise<void>
 }
 
-async function oneEditedFile(): Promise<RuntimeFileEditedEvent[]> {
+/** `viaTool: false` writes the file the way another chat or the user's editor would. */
+async function oneEditedFile({ viaTool = true } = {}): Promise<RuntimeFileEditedEvent[]> {
   const cwd = await repo()
   const host = { handle: () => {}, emit: () => {}, on: () => {} }
   const registry = new ProviderRegistry(host as never, new Map())
@@ -76,6 +77,15 @@ async function oneEditedFile(): Promise<RuntimeFileEditedEvent[]> {
     if (e.type === 'file.edited') cards.push(e)
   })
   await internals.checkpoints.beginTurn('t1', cwd)
+  if (!viaTool) await writeFile(join(cwd, 'a.txt'), 'one\ntwo changed\nthree\n')
+  else await writeThroughTool(internals, cwd)
+  const emitFileEdits = vi.spyOn(internals, 'emitFileEdits')
+  internals.publish({ type: 'turn.completed', threadId: 't1' } as RuntimeEvent)
+  await emitFileEdits.mock.results[0]?.value
+  return cards
+}
+
+async function writeThroughTool(internals: Internals, cwd: string): Promise<void> {
   internals.publish({
     type: 'tool.started',
     threadId: 't1',
@@ -85,10 +95,6 @@ async function oneEditedFile(): Promise<RuntimeFileEditedEvent[]> {
   } as RuntimeEvent)
   await writeFile(join(cwd, 'a.txt'), 'one\ntwo changed\nthree\n')
   internals.publish({ type: 'tool.completed', threadId: 't1', toolId: 'tool-1', output: '' } as RuntimeEvent)
-  const emitFileEdits = vi.spyOn(internals, 'emitFileEdits')
-  internals.publish({ type: 'turn.completed', threadId: 't1' } as RuntimeEvent)
-  await emitFileEdits.mock.results[0]?.value
-  return cards
 }
 
 /** The mirror also writes tool rows; only the card rows matter here. */
@@ -134,5 +140,18 @@ describe('keep file diffs', () => {
       removedLines: 1,
       countsExact: true,
     })
+  })
+
+  it('sends and stores no card for a change made outside the chat while the setting is off', async () => {
+    // No diff, no revert, nothing to do: a card would be noise.
+    settings.set(SETTING_KEEP_FILE_DIFFS, 'false')
+    expect(await oneEditedFile({ viaTool: false })).toEqual([])
+    expect(diffRows()).toEqual([])
+  })
+
+  it('still shows a change made outside the chat while the setting is on', async () => {
+    const [card] = await oneEditedFile({ viaTool: false })
+    expect(card?.noRevert).toBe('outside')
+    expect(diffRows()).toHaveLength(1)
   })
 })

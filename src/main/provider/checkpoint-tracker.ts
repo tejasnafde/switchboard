@@ -14,6 +14,9 @@
  * only this turn's to revert when one of this chat's edit tools wrote it
  * (`noteToolStarted` / `noteToolCompleted`). Every other card ships with
  * `noRevert: 'outside'`.
+ *
+ * Nothing under the repo's `.switchboard/` folder (other chats' worktrees,
+ * previews) is ever a chat's change.
  */
 import { randomUUID } from 'node:crypto'
 import { resolve } from 'node:path'
@@ -27,6 +30,11 @@ import { createMainLogger } from '../logger'
 import { absolutePaths, agentWrittenPaths, pathKey } from './agent-written-paths'
 
 const log = createMainLogger('provider:checkpoint-tracker')
+
+/** What Switchboard itself writes inside a repo, relative to its root. */
+function isSwitchboardOwnPath(relPath: string): boolean {
+  return relPath === '.switchboard' || relPath.startsWith('.switchboard/')
+}
 
 export interface StoredTurnCheckpoint {
   turnId: string
@@ -171,23 +179,25 @@ export class CheckpointTracker {
         })
         if (this.startsNext.delete(threadId)) this.keepBaseline(threadId)
       }
-      return res.files.map((f) => {
-        const wroteIt = entry.written.has(pathKey(resolve(entry.repoRoot, f.relPath)))
-        const noRevert = f.noRevert ?? (wroteIt ? undefined : 'outside')
-        return {
-          type: 'file.edited',
-          threadId,
-          turnId: entry.turnId,
-          fileEditId: `${entry.turnId}:${f.relPath}`,
-          repoRoot: entry.repoRoot,
-          relPath: f.relPath,
-          changeKind: f.changeKind,
-          oldContent: f.oldContent,
-          newContent: f.newContent,
-          wroteIt,
-          ...(noRevert ? { noRevert } : {}),
-        }
-      })
+      return res.files
+        .filter((f) => !isSwitchboardOwnPath(f.relPath))
+        .map((f) => {
+          const wroteIt = entry.written.has(pathKey(resolve(entry.repoRoot, f.relPath)))
+          const noRevert = f.noRevert ?? (wroteIt ? undefined : 'outside')
+          return {
+            type: 'file.edited',
+            threadId,
+            turnId: entry.turnId,
+            fileEditId: `${entry.turnId}:${f.relPath}`,
+            repoRoot: entry.repoRoot,
+            relPath: f.relPath,
+            changeKind: f.changeKind,
+            oldContent: f.oldContent,
+            newContent: f.newContent,
+            wroteIt,
+            ...(noRevert ? { noRevert } : {}),
+          }
+        })
     } catch (err) {
       log.warn('finishTurn failed', { threadId, err })
       return []

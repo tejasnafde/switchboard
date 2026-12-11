@@ -14,6 +14,7 @@ import {
   type SwitchFold,
   type SwitchRowOptions,
 } from '@shared/switch-rows'
+import { isQuietFileDiff } from '@shared/file-diff-storage'
 import type { ChatMessage } from '@shared/types'
 import type { FeedItem } from '../stores/chat'
 
@@ -116,7 +117,7 @@ export function historyToItems(messages: ChatMessage[]): FeedItem[] {
       })
     }
     const diff = message.fileDiff
-    if (diff) {
+    if (diff && !isQuietFileDiff(diff)) {
       // Same id as the live row, so a reload and a live event coalesce.
       items.push({
         kind: 'fileEdit',
