@@ -133,10 +133,12 @@ jobs:
         with:
           timeout_minutes: 35
           # Checks on a private repo can take several minutes to appear;
-          # `gh pr checks` exits at once while none are reported.
+          # `gh pr checks` exits at once while none are reported. A private
+          # repo on the free plan has no branch protection, so no check is
+          # "required": wait for every check instead (stricter).
           max_attempts: 20
           retry_wait_seconds: 30
-          command: gh pr checks "$PR" --required --watch --interval 60
+          command: gh pr checks "$PR" --watch --interval 60
       - name: Wait for the current-head review and verify merge gates
         uses: nick-fields/retry@ce71cc2ab81d554ebbe88c79ab5975992d79ba08 # v3.0.2
         env:
@@ -161,7 +163,7 @@ jobs:
               echo '::error::CodeRabbit requested changes; no merge or upload'
               exit 1
             fi
-            gh pr checks "$PR" --required
+            gh pr checks "$PR"
       - name: Merge the verified bump
         id: merged
         env:
@@ -170,7 +172,7 @@ jobs:
           EXPECTED_HEAD: ${{ steps.merge.outputs.head }}
         run: |
           set -euo pipefail
-          gh pr checks "$PR" --required
+          gh pr checks "$PR"
           gh pr merge "$PR" --merge --match-head-commit "$EXPECTED_HEAD"
           SHA=$(gh pr view "$PR" --json mergeCommit --jq .mergeCommit.oid)
           test -n "$SHA" && [ "$SHA" != null ]
