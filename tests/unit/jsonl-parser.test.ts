@@ -491,11 +491,10 @@ describe('JsonlParser', () => {
     expect(messages[0].content).toBe('Here is the output:')
   })
 
-  it('skips assistant messages with no text and no tool calls', () => {
+  it('reads a thinking-only assistant message as a thinking row, not a reply', () => {
     const messages: any[] = []
     const parser = new JsonlParser((msg) => messages.push(msg))
 
-    // Assistant message with only a thinking block - no visible content
     parser.feed(
       JSON.stringify({
         type: 'assistant',
@@ -508,7 +507,8 @@ describe('JsonlParser', () => {
       }) + '\n',
     )
 
-    expect(messages).toHaveLength(0)
+    expect(messages).toHaveLength(1)
+    expect(messages[0]).toMatchObject({ content: 'Let me think...', reasoning: {} })
   })
 
   it('extracts thinking blocks from assistant messages', () => {

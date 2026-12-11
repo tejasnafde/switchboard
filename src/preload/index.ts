@@ -28,6 +28,7 @@ import {
   HtmlLiveChannels,
   VisualPreviewChannels,
   MachineChannels,
+  PeerPairingChannels,
   ProviderInstanceChannels,
   BookmarkChannels,
   PushChannels,
@@ -59,6 +60,7 @@ import type { HtmlLiveState, HtmlLiveTheme } from '@shared/html-live'
 import type { VisualPreviewRequest, VisualPreviewResult } from '@shared/visual-preview'
 import type { ReasoningEffort } from '@shared/models'
 import type { Machine, MachineInput, SshHost, MachineSnapshot } from '@shared/machines'
+import type { JoinLaptopInput, JoinLaptopResult, LaptopPairingCard, MachineRoute } from '@shared/machine-routes'
 import type {
   BitbucketCredentialInput,
   PrChangedFile,
@@ -586,6 +588,16 @@ const api = {
     getStatuses: (): Promise<Record<string, { status: string; url: string | null; idePort?: number | null }>> =>
       transport.invoke(MachineChannels.GET_STATUSES),
     hubRemoteEnabled: (): Promise<boolean> => transport.invoke(MachineChannels.HUB_REMOTE_ENABLED),
+    listRoutes: (id: string): Promise<MachineRoute[]> => transport.invoke(MachineChannels.LIST_ROUTES, id),
+    /** Laptop pairing on this computer (`labs.multi_device_routes`). */
+    laptops: {
+      createCard: (input: { scopes: string[]; mutual: boolean }): Promise<LaptopPairingCard> =>
+        transport.invoke(PeerPairingChannels.CREATE_CARD, input),
+      inspect: (address: string): Promise<{ url: string; fingerprint: string; fingerprintCheck: string }> =>
+        transport.invoke(PeerPairingChannels.INSPECT, address),
+      join: (input: JoinLaptopInput): Promise<JoinLaptopResult> => transport.invoke(PeerPairingChannels.JOIN, input),
+      remove: (id: string): Promise<{ ok: true }> => transport.invoke(PeerPairingChannels.REMOVE, id),
+    },
     /** Phones on a remote machine: its own listener, codes and devices, asked of that machine's backend. */
     phones: {
       status: (machineId: string): Promise<RemotePhoneStatus> =>

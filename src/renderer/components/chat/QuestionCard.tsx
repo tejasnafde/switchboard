@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef } from 'react'
+import { Button } from '../ui/button'
 import type { QuestionAttachment } from '@shared/types'
 import { createRendererLogger } from '../../logger'
 import { matchShortcut } from '@shared/shortcuts'
@@ -38,7 +39,7 @@ export function QuestionCard({ question, onAnswer }: QuestionCardProps) {
   const activeOtherOpen = otherOpen[qIdx] ?? false
 
   const submitAll = (all: string[][]) => {
-    if (answered) return
+    if (answered || submitting) return
     // `answered` only flips when the question.answered event round-trips, so
     // without this the Submit button and the auto-advance timer can both fire.
     if (submitRef.current) return
@@ -66,7 +67,7 @@ export function QuestionCard({ question, onAnswer }: QuestionCardProps) {
   }
 
   const toggleOption = (label: string) => {
-    if (answered) return
+    if (answered || submitting) return
     const q = activeQ
     const currentForQ = selections[qIdx] ?? []
     let nextForQ: string[]
@@ -94,7 +95,7 @@ export function QuestionCard({ question, onAnswer }: QuestionCardProps) {
 
   // Keyboard shortcut handler - number keys 1-9
   useEffect(() => {
-    if (answered || !activeQ) return
+    if (answered || submitting || !activeQ) return
     const handler = (e: KeyboardEvent) => {
       const idx = matchShortcut(e, 'question.pick')
       if (idx < 0) return
@@ -119,7 +120,7 @@ export function QuestionCard({ question, onAnswer }: QuestionCardProps) {
     }
     document.addEventListener('keydown', handler)
     return () => document.removeEventListener('keydown', handler)
-  }, [qIdx, selections, answered, activeQ?.id])
+  }, [qIdx, selections, answered, submitting, activeQ?.id])
 
   // Cleanup auto-advance timer on unmount
   useEffect(() => {
@@ -137,10 +138,9 @@ export function QuestionCard({ question, onAnswer }: QuestionCardProps) {
   return (
     <div
       style={{
-        marginTop: '8px',
-        border: '1px solid var(--warning)',
+        border: '1px solid var(--border)',
         borderRadius: 'var(--radius)',
-        background: 'rgba(210, 153, 34, 0.04)',
+        background: 'var(--bg-secondary)',
         overflow: 'hidden',
       }}
     >
@@ -187,8 +187,6 @@ export function QuestionCard({ question, onAnswer }: QuestionCardProps) {
             fontSize: '10.5px',
             fontWeight: 600,
             color: 'var(--text-muted)',
-            textTransform: 'uppercase',
-            letterSpacing: '0.7px',
             flex: 1,
             overflow: 'hidden',
             textOverflow: 'ellipsis',
@@ -233,11 +231,13 @@ export function QuestionCard({ question, onAnswer }: QuestionCardProps) {
           const shortcut = i < 9 ? i + 1 : null
 
           return (
-            <button
+            <Button
+              size="sm"
+              variant="ghost"
               key={`${activeQ.id}:${opt.label}`}
-              className="sb-tr-quick"
+              className="sb-tr-quick h-auto justify-start whitespace-normal"
               type="button"
-              disabled={answered}
+              disabled={answered || submitting}
               onClick={() => toggleOption(opt.label)}
               style={{
                 display: 'flex',
@@ -246,8 +246,8 @@ export function QuestionCard({ question, onAnswer }: QuestionCardProps) {
                 width: '100%',
                 padding: '7px 10px',
                 borderRadius: '6px',
-                border: selected ? '1px solid rgba(88, 166, 255, 0.4)' : '1px solid transparent',
-                background: selected ? 'rgba(88, 166, 255, 0.08)' : 'rgba(255, 255, 255, 0.02)',
+                border: selected ? '1px solid var(--border-focus)' : '1px solid transparent',
+                background: selected ? 'var(--accent-subtle)' : 'var(--bg-secondary)',
                 color: 'var(--text-primary)',
                 cursor: answered ? 'default' : 'pointer',
                 textAlign: 'left',
@@ -261,7 +261,7 @@ export function QuestionCard({ question, onAnswer }: QuestionCardProps) {
               }}
               onMouseLeave={(e) => {
                 if (!selected && !answered) {
-                  ;(e.currentTarget as HTMLElement).style.background = 'rgba(255, 255, 255, 0.02)'
+                  ;(e.currentTarget as HTMLElement).style.background = 'var(--bg-secondary)'
                   ;(e.currentTarget as HTMLElement).style.borderColor = 'transparent'
                 }
               }}
@@ -280,7 +280,7 @@ export function QuestionCard({ question, onAnswer }: QuestionCardProps) {
                     fontSize: '11px',
                     fontWeight: 500,
                     flexShrink: 0,
-                    background: selected ? 'rgba(88, 166, 255, 0.2)' : 'var(--bg-tertiary)',
+                    background: selected ? 'var(--accent-subtle)' : 'var(--bg-tertiary)',
                     color: selected ? 'var(--accent)' : 'var(--text-muted)',
                   }}
                 >
@@ -328,7 +328,7 @@ export function QuestionCard({ question, onAnswer }: QuestionCardProps) {
                   <polyline points="20 6 9 17 4 12" />
                 </svg>
               )}
-            </button>
+            </Button>
           )
         })}
 
@@ -374,7 +374,7 @@ export function QuestionCard({ question, onAnswer }: QuestionCardProps) {
             gap: '8px',
             padding: '6px 10px',
             borderTop: '1px solid var(--border)',
-            background: 'rgba(0, 0, 0, 0.04)',
+            background: 'var(--bg-secondary)',
           }}
         >
           <span style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
@@ -391,17 +391,13 @@ export function QuestionCard({ question, onAnswer }: QuestionCardProps) {
           </span>
           <span style={{ flex: 1 }} />
           {qIdx > 0 && (
-            <button onClick={() => setQIdx(qIdx - 1)} style={btnGhost}>
+            <Button size="sm" variant="ghost" onClick={() => setQIdx(qIdx - 1)}>
               Back
-            </button>
+            </Button>
           )}
-          <button
-            onClick={() => advance(selections)}
-            disabled={!canAdvance || submitting}
-            style={canAdvance && !submitting ? btnPrimary : btnDisabled}
-          >
+          <Button size="sm" onClick={() => advance(selections)} disabled={!canAdvance || submitting}>
             {submitting ? 'Submitting…' : isLast ? 'Submit' : 'Next'}
-          </button>
+          </Button>
         </div>
       )}
     </div>
@@ -415,34 +411,6 @@ const kbdStyle: React.CSSProperties = {
   borderRadius: '3px',
   background: 'var(--bg-tertiary)',
   color: 'var(--text-secondary)',
-}
-
-const btnPrimary: React.CSSProperties = {
-  padding: '4px 12px',
-  borderRadius: '4px',
-  border: 'none',
-  background: 'var(--accent)',
-  color: '#fff',
-  cursor: 'pointer',
-  fontSize: '11.5px',
-  fontWeight: 600,
-}
-
-const btnDisabled: React.CSSProperties = {
-  ...btnPrimary,
-  background: 'var(--bg-tertiary)',
-  color: 'var(--text-muted)',
-  cursor: 'default',
-}
-
-const btnGhost: React.CSSProperties = {
-  padding: '4px 12px',
-  borderRadius: '4px',
-  border: '1px solid var(--border)',
-  background: 'transparent',
-  color: 'var(--text-muted)',
-  cursor: 'pointer',
-  fontSize: '11.5px',
 }
 
 /**
@@ -481,9 +449,11 @@ function OtherOption({
 
   if (!isOpen) {
     return (
-      <button
+      <Button
+        size="sm"
+        variant="ghost"
         type="button"
-        className="sb-tr-quick"
+        className="sb-tr-quick h-auto justify-start whitespace-normal"
         onClick={onOpen}
         style={{
           display: 'flex',
@@ -511,7 +481,7 @@ function OtherOption({
       >
         <span style={{ flexShrink: 0, opacity: 0.7 }}>+</span>
         <span>None of the above - let me explain…</span>
-      </button>
+      </Button>
     )
   }
 
@@ -523,8 +493,8 @@ function OtherOption({
         gap: '6px',
         padding: '4px',
         borderRadius: '6px',
-        border: '1px solid rgba(88, 166, 255, 0.4)',
-        background: 'rgba(88, 166, 255, 0.06)',
+        border: '1px solid var(--border-focus)',
+        background: 'var(--accent-subtle)',
       }}
     >
       <textarea
@@ -555,7 +525,9 @@ function OtherOption({
           maxHeight: '140px',
         }}
       />
-      <button
+      <Button
+        size="sm"
+        variant="ghost"
         type="button"
         onClick={onCancel}
         title="Cancel - back to preset options"
@@ -571,7 +543,7 @@ function OtherOption({
         }}
       >
         ×
-      </button>
+      </Button>
       {hasOther && (
         <span
           style={{

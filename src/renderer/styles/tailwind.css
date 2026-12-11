@@ -18,6 +18,7 @@
 
 @import 'tailwindcss/utilities.css' layer(utilities) source(none);
 @source '../components/ui';
+@source '../components/settings/LaptopPairing.tsx';
 @source '../components/chat/UnifiedProviderPicker.tsx';
 @source '../components/chat/EffortPicker.tsx';
 @source '../components/chat/FooterIcons.tsx';
@@ -30,10 +31,14 @@
 @source '../components/chat/ChatLanding.tsx';
 @source '../components/chat/ChatPanel.tsx';
 @source '../components/chat/BranchPicker.tsx';
-@source '../components/chat/ChatDetailsPopover.tsx';
+@source '../components/chat/ContextSummaryCard.tsx';
+@source '../components/context';
+@source '../components/terminal/TerminalDrawer.tsx';
 @source '../components/chat/HostWriteApprovalCard.tsx';
 @source '../components/chat/HostWriteReviewParts.tsx';
 @source '../components/chat/TableCopyMenu.tsx';
+@source '../components/chat/FileMentionMenu.tsx';
+@source '../components/chat/tool-results';
 @source '../components/chat/PeerLinkBanner.tsx';
 @source '../components/chat/PeerUndeliveredRow.tsx';
 @source '../components/chat/ApprovalResultRow.tsx';
@@ -43,11 +48,9 @@
 @source '../components/chat/MergeBackRow.tsx';
 @source '../components/chat/TimelineRows.tsx';
 @source '../components/hub/HubUpdateRow.tsx';
-@source '../components/chat/QueuedTurnBar.tsx';
 @source '../components/chat/SwitchHint.tsx';
 @source '../components/chat/ComposerWorkingIndicator.tsx';
 @source '../components/chat/QueuedFollowUps.tsx';
-@source '../components/chat/ComposerStatusBand.tsx';
 @source '../components/chat/ChatStatusBand.tsx';
 @source '../components/chat/AttachmentRefusalTile.tsx';
 @source '../components/hub';
@@ -57,6 +60,7 @@
 @source '../components/chat/MessageImages.tsx';
 @source '../components/chat/HistoryToolCall.tsx';
 @source '../components/chat/ToolCallBlock.tsx';
+@source '../components/chat/WorkLog.tsx';
 @source '../components/chat/SubagentRow.tsx';
 @source '../components/chat/MessageList.tsx';
 @source '../components/chat/lexical/RichChatTextarea.tsx';
@@ -115,3 +119,13 @@
   --animate-spin: sb-spin 1s linear infinite;
   --animate-shimmer: sb-shimmer 1.4s ease-in-out infinite;
 }
+
+@source '../components/chat/ComposerNoticeLine.tsx';
+@source '../components/chat/ComposerActionTray.tsx';
+@source '../components/chat/ApprovalCard.tsx';
+@source '../components/chat/QuestionCard.tsx';
+@source '../components/chat/PlanCard.tsx';
+
+@source '../components/chat/MessageBubble.tsx';
+
+@source '../components/chat/ComposerSendButton.tsx';

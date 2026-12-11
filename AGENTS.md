@@ -308,7 +308,8 @@ src/
 │   │   ├── ide/                       # IdePane (code-server <webview>)
 │   │   ├── sidebar/                   # Sidebar · ProjectFavicon · WorkspaceManager · dragLogic
 │   │   ├── onboarding/               # FeatureTourModal + featureRegistry
-│   │   └── terminal/                  # TerminalStrip · TerminalWindow · TerminalPane · TerminalHeader · TemplatePicker
+│   │   ├── context/                   # ContextPanel (Diff/Files/Preview/Visual/Hub/Terminal tabs) · ContextDiffTab
+│   │   └── terminal/                  # TerminalDrawer · TerminalStrip · TerminalWindow · TerminalPane · TerminalHeader · TemplatePicker
 │   ├── hooks/                         # useTerminalLifecycle · useTerminal
 │   ├── services/                      # terminal-registry · session-events · contextBridge · fuzzy-score · notifications
 │   └── stores/                        # agent · terminal · layout · theme · draft · provider-instance · skill · bookmark

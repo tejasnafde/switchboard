@@ -112,7 +112,9 @@ describe('Markdown code-block copy controls', () => {
   it('keeps ordinary Markdown and inline file references intact', () => {
     const markup = renderAssistant('See `src/main/index.ts:42` and **keep this bold**.\n\n```ts\nconst ok = true\n```')
 
-    expect(markup).toContain('<code>src/main/index.ts:42</code>')
+    // An inline file path becomes a file chip that keeps the full text in its title.
+    expect(markup).toContain('data-file-mention="src/main/index.ts" data-file-line="42"')
+    expect(markup).toContain('title="src/main/index.ts:42"')
     expect(markup).toContain('<strong>keep this bold</strong>')
     expect(copyControls(markup)).toHaveLength(1)
   })

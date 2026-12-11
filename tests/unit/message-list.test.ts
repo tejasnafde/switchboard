@@ -3,11 +3,11 @@ import { describe, it, expect } from 'vitest'
 import type { ChatMessage } from '../../src/shared/types'
 import { groupIntoTurns, roleLabel } from '../../src/renderer/components/chat/MessageList'
 import {
-  activitySummaryLabel,
   changedFilesLabel,
   findCollapsedFilesGroupKey,
   isFilesGroupExpanded,
   projectTurnPresentation,
+  workGroupView,
 } from '../../src/renderer/components/chat/turn-presentation'
 
 const messageListSource = readFileSync(
@@ -310,9 +310,66 @@ describe('projectTurnPresentation', () => {
     expect(messageListSource).not.toMatch(/<details[^>]*open=\{running\}/)
   })
 
-  it('formats a restrained tool-and-duration summary', () => {
-    expect(activitySummaryLabel(1)).toBe('Used 1 tool')
-    expect(activitySummaryLabel(6, 18_000)).toBe('Used 6 tools · 18s')
+  it('summarises a work group by what it did, with failures and its measured span', () => {
+    const view = workGroupView(
+      [
+        msg({ id: 'think', content: 'hmm', reasoning: { durationMs: 8_000 }, timestamp: 1_000 }),
+        msg({
+          toolCalls: [
+            { id: 'a', name: 'Read', input: '{"file_path":"a.ts"}', output: 'x', startedAt: 9_000, durationMs: 100 },
+          ],
+        }),
+        msg({
+          toolCalls: [
+            {
+              id: 'b',
+              name: 'Bash',
+              input: '{"command":"npm test"}',
+              output: 'boom',
+              isError: true,
+              startedAt: 10_000,
+              durationMs: 32_000,
+            },
+          ],
+        }),
+      ],
+      { live: false },
+    )
+    expect(view).toMatchObject({
+      summary: 'Read 1 file, ran 1 command',
+      failed: 1,
+      durationLabel: '41s',
+      thoughtOnly: false,
+    })
+  })
+
+  it('uses the turn duration for the only work group when nothing was measured', () => {
+    const tools = [msg({ toolCalls: [{ id: 'a', name: 'Read', input: '{}', output: 'x' }] })]
+    expect(workGroupView(tools, { live: false, turnDurationMs: 18_000 }).durationLabel).toBe('18s')
+    expect(workGroupView(tools, { live: false }).durationLabel).toBe('')
+  })
+
+  it('reads thinking alone as a thought, and as Thinking while it runs', () => {
+    const done = [msg({ content: 'hmm', reasoning: { durationMs: 6_000 } })]
+    expect(workGroupView(done, { live: false })).toMatchObject({ summary: 'Thought for 6s', thoughtOnly: true })
+    const open = [msg({ content: 'hmm', reasoning: {} })]
+    expect(workGroupView(open, { live: true })).toMatchObject({ summary: 'Thinking', thoughtOnly: true, live: true })
+    expect(workGroupView(open, { live: false }).summary).toBe('Thought')
+  })
+
+  it('folds thinking into the tool group that follows it', () => {
+    const think = msg({ id: 'think', content: 'hmm', reasoning: {} })
+    const tool = msg({ id: 'tool', toolCalls: [{ id: 'a', name: 'Read', input: 'a.ts' }] })
+    const answer = msg({ id: 'answer', content: 'Done.' })
+    expect(projectTurnPresentation([think, tool, answer])).toEqual([
+      { kind: 'activity', messages: [think, tool], toolCount: 1 },
+      { kind: 'message', message: answer },
+    ])
+  })
+
+  it('keeps a thinking row that has no text yet, so Thinking shows at once', () => {
+    const groups = groupIntoTurns([msg({ id: 'think', content: '', reasoning: {} })])
+    expect(groups.flat().map((m) => m.id)).toEqual(['think'])
   })
 
   it('formats the changed-files label used by both the header and the collapsed toggle', () => {

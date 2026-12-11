@@ -14,6 +14,7 @@ import type { AddressInfo } from 'node:net'
 import { WebSocketServer, WebSocket } from 'ws'
 import {
   ADMIN_ONLY_SETTING_FAMILIES,
+  LAPTOP_DEFAULT_SCOPES,
   WEB_SCOPES,
   isChannelAllowed,
   isSettingReadAllowed,
@@ -81,16 +82,25 @@ describe('WEB_SCOPES and Labs flag', () => {
     expect(isChannelAllowed(WEB_SCOPES, 'storage:summary')).toBe(false)
     expect(isChannelAllowed(WEB_SCOPES, 'worktree-manager:remove')).toBe(false)
     expect(isChannelAllowed(WEB_SCOPES, 'hub-remote:describe')).toBe(false)
+    expect(isChannelAllowed(WEB_SCOPES, 'chat-move:start')).toBe(false)
+    expect(isChannelAllowed(WEB_SCOPES, 'peer-pairing:create-card')).toBe(false)
     expect(isChannelAllowed(WEB_SCOPES, 'web-access:approve-browser')).toBe(false)
     expect(isChannelAllowed(WEB_SCOPES, 'web-access:status')).toBe(false)
+    expect(isChannelAllowed(LAPTOP_DEFAULT_SCOPES, 'web-access:approve-browser')).toBe(false)
+    expect(isChannelAllowed(LAPTOP_DEFAULT_SCOPES, 'web-access:status')).toBe(false)
   })
 
-  it('protects webBroker.* settings from chat-scoped reads and writes', () => {
+  it('protects webBroker.* and machine.peerSessions settings from non-admin reads and writes', () => {
     expect(ADMIN_ONLY_SETTING_FAMILIES).toContain('webBroker.')
+    expect(ADMIN_ONLY_SETTING_FAMILIES).toContain('machine.peerSessions')
     expect(isSettingReadAllowed(WEB_SCOPES, 'webBroker.origin')).toBe(false)
     expect(isSettingWriteAllowed(WEB_SCOPES, 'webBroker.enabled')).toBe(false)
     expect(isSettingReadAllowed(WEB_SCOPES, 'webBroker.jwks')).toBe(false)
     expect(isSettingWriteAllowed(WEB_SCOPES, 'webBroker.requireApproval')).toBe(false)
+    expect(isSettingReadAllowed(WEB_SCOPES, 'machine.peerSessions')).toBe(false)
+    expect(isSettingWriteAllowed(WEB_SCOPES, 'machine.peerSessions')).toBe(false)
+    expect(isSettingReadAllowed(LAPTOP_DEFAULT_SCOPES, 'webBroker.origin')).toBe(false)
+    expect(isSettingWriteAllowed(LAPTOP_DEFAULT_SCOPES, 'webBroker.enabled')).toBe(false)
   })
 
   it('keeps labs.web_client off by default and turns on via setting or env', () => {

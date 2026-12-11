@@ -28,7 +28,7 @@ Protocol behavior beyond plain RPC, all driven by the phone case:
 
 `src/shared/*` is the transport-agnostic contract layer (channels, wire protocol, transport interface, events, types) - **no `electron`, no `react` imports**. Consumed by preload AND both backend hosts.
 
-**Remote machines / SSH** (`src/main/machines/`): `ssh-tunnel.ts` builds `ssh -L localPort:127.0.0.1:remotePort … <bootstrap>` (uses the system `ssh` binary - no `ssh2`/native deps; `BatchMode`, `accept-new`), `connection-manager.ts` owns connect/provision/health-probe/auto-reconnect, plus `provisioner.ts`/`remote-exec.ts`/`src/shared/backoff.ts`/`ssh-config.ts`. The renderer then connects to `ws://127.0.0.1:<localPort>` as if local. The bootstrap (`remote-bootstrap.ts`) starts the backend and code-server detached and reuses a live backend of the installed version on the next connect (reaped only on a version change or a failed 3 s HTTP probe), so a tunnel drop or a quit does not end the VM's sessions. The backend always has a token (`~/.switchboard-server/token`, 0600), printed once on the ssh channel as `SWITCHBOARD_BACKEND_TOKEN=`; `spawnTunnel` reads that line and never logs it, the health probe sends it, and the renderer gets it from `machines:backend-token`, an `ipcMain` handler and never a backend-host channel (the host also serves phones). The renderer sends it in an auth frame, which `WsHost` accepts like the URL token. Install and update (2026-12-10): `provisioner.ts` probes with plain shell (`provision-commands.ts`, no Node needed), then installs the release's self-contained archive (`src/shared/server-archive.ts`, `server-archive-source.ts`, built by `scripts/build-server-archive.mjs`) in two steps from `server-install.ts`: stage (remote download or desktop upload, sha256, native module load) and activate (stop, snapshot `~/.switchboard/data/switchboard.db` with `-wal`/`-shm`, switch `releases/<v>` via the `current` and `index.cjs` links, start check on `server:version`, rollback of release, database and marker on failure, exit 3 = `rolled-back`). An npm-installed server becomes `releases/legacy-<v>` on its first update. A newer server is never downgraded, and the health check accepts one. `rolled-back` and `unsupported` fail the connect without automatic retry. Docs: `docs/notes/ssh-remote-plan.md`, `docs/notes/remote-machines-handoff.md`, `docs/releasing.md` (Remote server archives). The desktop uses the SSH tunnel. Phones connect to a paired desktop or headless backend through WebSocket or IAP; there is no hosted cloud relay. At launch, `reconnectHubMachinesOnLaunch` (`ipc/machines.ts`) connects the machines that hold open hub children (see the hub section of `src/main/mcp/AGENTS.md`); it uses the same `connect` and backoff as a user's connect.
+**Remote machines / SSH** (`src/main/machines/`): `ssh-tunnel.ts` builds `ssh -L localPort:127.0.0.1:remotePort … <bootstrap>` (uses the system `ssh` binary - no `ssh2`/native deps; `BatchMode`, `accept-new`), `connection-manager.ts` owns connect/provision/health-probe/auto-reconnect, plus `provisioner.ts`/`remote-exec.ts`/`src/shared/backoff.ts`/`ssh-config.ts`. The renderer then connects to `ws://127.0.0.1:<localPort>` as if local. The bootstrap (`remote-bootstrap.ts`) starts the backend and code-server detached and reuses a live backend of the installed version on the next connect (reaped only on a version change or a failed 3 s HTTP probe), so a tunnel drop or a quit does not end the VM's sessions. The backend always has a token (`~/.switchboard-server/token`, 0600), printed once on the ssh channel as `SWITCHBOARD_BACKEND_TOKEN=`; `spawnTunnel` reads that line and never logs it, the health probe sends it, and the renderer gets it from `machines:backend-token`, an `ipcMain` handler and never a backend-host channel (the host also serves phones). The renderer sends it in an auth frame, which `WsHost` accepts like the URL token. Install and update (2026-12-10): `provisioner.ts` probes with plain shell (`provision-commands.ts`, no Node needed), then installs the release's self-contained archive (`src/shared/server-archive.ts`, `server-archive-source.ts`, built by `scripts/build-server-archive.mjs`) in two steps from `server-install.ts`: stage (remote download or desktop upload, sha256, native module load) and activate (stop, snapshot `~/.switchboard/data/switchboard.db` with `-wal`/`-shm`, switch `releases/<v>` via the `current` and `index.cjs` links, start check on `server:version`, rollback of release, database and marker on failure, exit 3 = `rolled-back`). An npm-installed server becomes `releases/legacy-<v>` on its first update. A newer server is never downgraded, and the health check accepts one. `rolled-back` and `unsupported` fail the connect without automatic retry. Windows hosts (2026-12-11, `windows-remote.ts`): a PowerShell probe runs only when the POSIX probe's stderr names `printf` (cmd.exe and PowerShell refuse it that way in every language; they exit 255 like ssh), and a machine once seen as Windows is probed with PowerShell first (in-memory per machine). The probe reports the host's OpenSSH `DefaultShell`: under PowerShell a native exit code survives only through `; exit $LASTEXITCODE`, which cmd.exe cannot parse, so every later command is built for that shell. Every Windows script travels on stdin to a fixed `powershell -EncodedCommand` launcher (cmd.exe cuts a command line at 8191 characters). The upload fallback is System32 `curl.exe -T - file:///...` (path percent-encoded), because PowerShell code reading stdin stalls a binary stream; `tar.exe` also comes from System32, never PATH (a GNU tar reads `C:` as a host). The update lock records its owner pid, so an ssh drop frees it at once; activation checks the staged sha256 and removes `server.version` before the health server starts, so a health server orphaned by a drop is never reused. Layout `%USERPROFILE%\.switchboard-server` with a `current` junction (remove it with `rmdir`, never `Remove-Item -Recurse`, which empties the target) and the database under `userdata\` (`SWITCHBOARD_DATA_DIR`). The server starts through WMI `Win32_Process.Create`, outside the ssh session's job, so it survives the tunnel; it stops gracefully on `server.stop` (`SWITCHBOARD_STOP_FILE`, polled by `src/server/index.ts`), then `taskkill /T /F` after 10 s. Processes are matched by the full `current\index.cjs` path in their command line. No remote IDE (code-server has no Windows build), no managed-CLI links (the release's own `claude.exe` and `codex.exe` are found by the server), and no run-as user. Docs: `docs/notes/ssh-remote-plan.md`, `docs/notes/remote-machines-handoff.md`, `docs/releasing.md` (Remote server archives). The desktop uses the SSH tunnel. Phones connect to a paired desktop or headless backend through WebSocket or IAP; there is no hosted cloud relay. At launch, `reconnectHubMachinesOnLaunch` (`ipc/machines.ts`) connects the machines that hold open hub children (see the hub section of `src/main/mcp/AGENTS.md`); it uses the same `connect` and backoff as a user's connect.
 
 **Open a project on another machine** (`shared/project-clone.ts`, `main/ipc/project-clone.ts`, `renderer/services/project-clone.ts`, capabilities `project_clone_v1` and `project_clone_folder_v1` (the optional request `path`, a folder other than `~/projects/<name>`; an older target drops it, so the desktop refuses a changed folder without the capability), channels `project-clone:*` behind the `terminal` scope). The source backend picks the remote the current branch tracks (`chooseCloneRemote`: tracked remote, then `origin`, then the first) and lists ignored files that may be copied; the target clones into the chosen folder (`resolveCloneTarget`: absolute or `~/`, no `.`/`..` or `-` parts; an existing folder must be empty) in the background, records it in `<data dir>/project-clones.json` (`project-clone-journal.ts`, with the folder's device and inode) until it ends, and on the next start removes what a cut-off clone made, only when the folder is still that device and inode, answering status `failed`; lists the project at once, and answers `project-clone:status` (the desktop polls it, so no invoke waits on a transfer). The desktop then reads each picked file from the source and writes it to the target (`write-ignored`: a finished clone made by that backend, ignored there too, never overwrites, mode 0600). Copying is opt-in with nothing checked. `waitForProjectClone` holds a chat start in that project; a clone's end bumps `readyVersion`, which `ProjectFavicon` and `useCurrentBranch` read to drop a cached miss.
 
@@ -153,6 +153,75 @@ registered there too, and the endpoint owns the revocation and scope-change
 listeners on that machine. Default port 8768. Planned routes
 (`machines:describe-routes` in the multi-device plan) can list these same
 addresses with kind `tailscale` or `lan`.
+
+## Paired laptops and machine routes (`multi_device_routes`, `machine_routes_v1`)
+
+Off by default (Labs, desktop only). A laptop pairs with another through the
+same `MobileEndpoint` a phone uses; `main/machines/laptop-pairing.ts` holds the
+flow, `shared/machine-routes.ts` the rules.
+
+- **Card** (`peer-pairing:create-card`, admin like every `peer-pairing:*`):
+  `createPairingCode(now, { kind: 'laptop', scopes, mutual })` stores the
+  ticked scopes (`laptopPairingScopes`: chat always, `move`/`terminal`/`pr-write`
+  optional, never `admin` or `hub`) and a six-character `shortCode` on the
+  one code slot (a laptop card replaces an unused phone QR). `redeemPairingCode`
+  grants a laptop code's own scopes whatever the endpoint passes, accepts the
+  long code or the normalised short code, and counts misses: five
+  (`PAIRING_MAX_FAILED_ATTEMPTS`) burn the code. The card needs the endpoint
+  listening with a certificate; it never turns it on.
+- **Join** (`peer-pairing:join`): a link carries `wss://` routes, the
+  fingerprint and the long code. The typed path first reads the certificate at
+  the address (`peer-pairing:inspect`), the person compares its
+  `fingerprintCheck` (the first 80 bits, five groups: a 32-bit check can be
+  ground out by a machine in the middle in seconds) with the card, and only
+  that fingerprint is pinned.
+  `PeerClient.open` checks the pin on `secureConnect` before the first frame,
+  so a mismatch never sends the code. Then `machines:describe-routes` (open to
+  any session: install id, label, alwaysOn, fingerprint, LAN/Tailscale routes)
+  and one `peer` machine row per install id (`machines.install_id`), routes in
+  `machine_routes`, the session token in `machine.peerSessions`
+  (`peer-credentials.ts`, safeStorage with the `\0SBE` sentinel, admin-only
+  family; no keychain means no pairing).
+- **Pair both ways**: a mutual card stamps `pairBackUntil` (2 min) on the new
+  session. The joiner mints a session for the other install
+  (`mintPeerSession`) and calls `peer-link:pair-back` once; the handler takes
+  the caller's `deviceSessionId` from the request context, consumes the grant
+  and requires the description's install id to be the caller's.
+- **Connection**: `PeerRuntime` (`peer-runtime.ts`) runs one
+  `MachineSupervisor` (DI-pure, `machine-supervisor.ts`) over every peer
+  machine and one `PeerRelay` per machine: a loopback TCP port piped to the
+  active route over pinned TLS. The renderer dials it as `ws://127.0.0.1:<port>/?auth=frame`
+  and sends the peer session from `machines:backend-token`, exactly like an ssh
+  tunnel. A route change drops the relayed sockets; the transport resumes on
+  the same URL from its cursor and never replays a mutation. Rules: fastest
+  answering route; a dead one cools 5 min; a 60 s check moves back to a
+  faster one; `powerMonitor` resume or a dropped upstream probes the live route
+  (3 s) before failing over; `pin_mismatch` or `unauthorized` stops for good;
+  unreachable shows Asleep for a laptop (see Status) and retries with backoff
+  to 5 min. SSH and IAP machines stay with `ConnectionManager`, which gets the
+  same probe-before-replace after resume (`checkAfterResume`).
+- **Who manages them**: `machines:*` is open to every paired device, so a
+  peer row is changed, connected, disconnected or removed only from this
+  desktop or an admin session (`requireLocalOrAdmin`), and `machines:create`
+  and `update` never set `transportKind: 'peer'` or `installId`
+  (`withoutPeerFields`): only pairing makes a peer row. Laptop-to-laptop calls
+  trust the session's `pairedInstallId`, fixed at pairing, never the identity
+  a later auth reports. Misses count only against a laptop code; a phone QR
+  (72 random bits) is never burned by junk auths.
+- **Status**: an unreachable laptop is emitted as `error` with no text and no
+  retry flag (the renderer reads Asleep from alwaysOn), never `offline`, which
+  the renderer treats as a deliberate disconnect and drops chat bindings for.
+  A (re)pairing starts a fresh relay port so the renderer rereads the token.
+- **Removal**: deleting a peer machine (Settings or `machines:delete`) revokes
+  this side's sessions for that install (sockets close at once), calls
+  `peer-link:unpair` on the other side (it revokes the caller and forgets its
+  machine), then drops routes, token and row here.
+- **Upgrade**: migration adds `machines.install_id` and `machine_routes`, and
+  gives every ssh and gcloud-iap machine one `<id>:tunnel` route that mirrors
+  its row (kept in sync on edit). An older build ignores both and reads a peer
+  row's `ssh_host` as an ssh host, which fails to connect and nothing more.
+- Phones and the headless server do not use routes yet (manifest
+  `laptop-pairing-routes`, staged).
 
 ## Push token ownership and revocation
 

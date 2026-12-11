@@ -49,7 +49,9 @@ export const HUB_DESCRIBE_MAX_AGE_MS = 60_000
 export type HubRemoteEvent = typeof HubRemoteChannels.OUTBOX | typeof HubRemoteChannels.CHILDREN_CHANGED
 const HUB_REMOTE_EVENTS: readonly HubRemoteEvent[] = [HubRemoteChannels.OUTBOX, HubRemoteChannels.CHILDREN_CHANGED]
 
-export type HubMachineRow = Pick<Machine, 'id' | 'name' | 'transportKind'>
+/** A machine the hub client can reach: an SSH or IAP machine. A paired
+ *  laptop's session never holds `hub`, so it is not one. */
+export type HubMachineRow = Pick<Machine, 'id' | 'name'> & { transportKind: 'ssh' | 'gcloud-iap' }
 
 export interface RemoteHubClientsDeps {
   /** `hub_remote_children`, read on every use. */

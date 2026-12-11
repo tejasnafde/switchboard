@@ -324,14 +324,22 @@ export function messageRowsToChatMessages(rows: MessageRow[]): ChatMessage[] {
     images: row.images ? tryParseJson(row.images) : undefined,
     displayBody: row.display_body ?? undefined,
     pillsMeta: parsePersistedPillsMeta(row.pills_meta),
-    ...fileDiffFromAttachments(row.attachments_json),
+    ...attachmentsOf(row.attachments_json),
   }))
 }
 
-/** Only the changed-file card: the other fork attachments are live-only cards. */
-function fileDiffFromAttachments(json: string | null | undefined): Pick<ChatMessage, 'fileDiff'> {
-  const fileDiff = json ? tryParseJson<{ fileDiff?: FileDiffAttachment }>(json)?.fileDiff : undefined
-  return fileDiff ? { fileDiff } : {}
+/** The changed-file card and the thinking marker: the other fork attachments are live-only cards. */
+function attachmentsOf(json: string | null | undefined): Pick<ChatMessage, 'fileDiff' | 'reasoning'> {
+  const parsed = json
+    ? tryParseJson<{ fileDiff?: FileDiffAttachment; reasoning?: { durationMs?: unknown } }>(json)
+    : undefined
+  const durationMs = parsed?.reasoning?.durationMs
+  return {
+    ...(parsed?.fileDiff ? { fileDiff: parsed.fileDiff } : {}),
+    ...(parsed?.reasoning
+      ? { reasoning: typeof durationMs === 'number' && Number.isFinite(durationMs) ? { durationMs } : {} }
+      : {}),
+  }
 }
 
 /** Pill enrichments for user messages, keyed by content. See
@@ -476,6 +484,35 @@ export function saveActivityMessageIfAbsent(row: {
       row.timestamp,
       fileDiff ? JSON.stringify({ fileDiff }) : null,
     ).changes > 0
+  )
+}
+
+/**
+ * Mirror one block of the agent's thinking, if that id is absent. Stored as an
+ * assistant row whose `attachments_json` marks it (`{ reasoning }`), so the
+ * schema is unchanged and a fork copies it like any card.
+ */
+export function saveReasoningMessageIfAbsent(row: {
+  id: string
+  conversationId: string
+  content: string
+  timestamp: number
+  durationMs?: number
+}): boolean {
+  const db = getDb()
+  if (!saveMessageStmts(db).convExists.get(row.conversationId)) {
+    log.warn(`saveReasoningMessageIfAbsent: conversation ${row.conversationId} not found, skipping`)
+    return false
+  }
+  const content = maskStoredText(row.conversationId, row.content)
+  const reasoning = row.durationMs === undefined ? {} : { durationMs: row.durationMs }
+  return (
+    db
+      .prepare(
+        `INSERT OR IGNORE INTO messages (id, conversation_id, role, content, timestamp, attachments_json)
+         VALUES (?, ?, 'assistant', ?, ?, ?)`,
+      )
+      .run(row.id, row.conversationId, content, row.timestamp, JSON.stringify({ reasoning })).changes > 0
   )
 }
 

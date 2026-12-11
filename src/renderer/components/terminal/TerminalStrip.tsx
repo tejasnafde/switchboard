@@ -1,4 +1,4 @@
-import { Fragment, useCallback, useRef } from 'react'
+import { Fragment, useCallback, useRef, type ReactNode } from 'react'
 import { useTerminalStore } from '../../stores/terminal-store'
 import { useShallow } from 'zustand/react/shallow'
 import { useAgentStore } from '../../stores/agent-store'
@@ -19,8 +19,9 @@ function getSessionCwd(sessionId: string | null): string | undefined {
 
 /**
  * TerminalGrid - rows of windows. Each window holds stacked panes (tabs).
+ * `trailing` ends the toolbar: the drawer's or the panel tab's dock controls.
  */
-export function TerminalStrip() {
+export function TerminalStrip({ trailing }: { trailing?: ReactNode } = {}) {
   useRenderCount('TerminalStrip')
   const activeSessionId = useTerminalStore((s) => s.activeSessionId)
   const layout = useTerminalStore((s) => (s.activeSessionId ? s.getLayout(s.activeSessionId) : null))
@@ -207,6 +208,7 @@ export function TerminalStrip() {
             </button>
           </>
         )}
+        {trailing}
       </div>
 
       {/* Grid area */}

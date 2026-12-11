@@ -1,3 +1,6 @@
+import { useLayoutStore } from '../../stores/layout-store'
+import { chatFileDiffRows, diffTotals } from '../../services/context-diff'
+import { timelineMessages } from '../../services/composer-notices'
 import { chatMessagesCommitted, chatMessagesUnmounted } from '../../services/perf-chat-open'
 import {
   Fragment,
@@ -25,7 +28,6 @@ import { useAgentStore } from '../../stores/agent-store'
 import { useSkillStore } from '../../stores/skill-store'
 import { useShowFileDiffCards } from '../../services/effective-settings'
 import {
-  activitySummaryLabel,
   changedFilesLabel,
   findCollapsedFilesGroupKey,
   isFilesGroupExpanded,
@@ -34,6 +36,7 @@ import {
 import { isSyntheticOnlyMessage } from './SyntheticUserRow'
 import { drawsOwnTimelineRow, isHiddenSystemRow } from './timeline-rows'
 import { SubagentRow } from './SubagentRow'
+import { WorkGroup } from './WorkLog'
 import { groupChatSubagents, subagentCallsOf } from './subagent-messages'
 import { PREFETCH_OLDER_POINTER_SHARE, shouldLoadOlder, turnIndexHolding } from '../../services/history-window'
 import {
@@ -121,7 +124,8 @@ function MeasuredTurn({
       className="absolute top-0 left-0 w-full mb-[4px]"
       style={{ transform: `translateY(${start}px)` }}
     >
-      {children}
+      {/* A readable measure: prose does not stretch across a wide window. */}
+      <div className="mx-auto w-full max-w-[820px]">{children}</div>
     </div>
   )
 }
@@ -160,6 +164,7 @@ export function groupIntoTurns(messages: ChatMessage[]): ChatMessage[][] {
     // (QuestionCard, PlanCard, FileDiffCard, DenialPill, etc).
     if (
       (!msg.content || isDigestOnly(msg.content)) &&
+      !msg.reasoning &&
       !msg.toolCalls?.length &&
       !msg.approval &&
       !msg.question &&
@@ -272,7 +277,8 @@ export function MessageList({
   const prevSessionIdRef = useRef<string | null | undefined>(sessionId)
 
   // A subagent's rows render inside its agent's row, so they never open a turn.
-  const subagents = useMemo(() => groupChatSubagents(messages), [messages])
+  const queuedTurns = useAgentStore((s) => s.sessions.find((session) => session.id === sessionId)?.queuedTurns)
+  const subagents = useMemo(() => groupChatSubagents(timelineMessages(messages, queuedTurns)), [messages, queuedTurns])
   // Account names come from the machine the chat runs on.
   const machineId = useAgentStore((s) => s.sessions.find((x) => x.id === sessionId)?.machineId)
   const instances = useMachineAccounts(machineId, (a) => a.instances)
@@ -783,7 +789,7 @@ export function MessageList({
       // the MessageBubble image lightbox (clips to the scroll container
       // instead of covering the viewport). The virtualizer alone provides
       // enough perf without CSS containment.
-      className="flex-1 overflow-y-auto"
+      className="min-w-0 flex-1 overflow-y-auto"
     >
       <div ref={contentRef} className="relative w-full" style={{ height: `${totalSize}px` }}>
         {virtualItems.map((vi) => {
@@ -793,12 +799,15 @@ export function MessageList({
           const isSystem = role === 'system'
           const timestamp = group[group.length - 1].timestamp
           const presentation = projectTurnPresentation(group)
-          const activity = presentation.find((item) => item.kind === 'activity')
+          const workGroups = presentation.filter((item) => item.kind === 'activity')
           const turnDurationMs = group.reduce<number | undefined>(
             (duration, message) => (typeof message.turnDurationMs === 'number' ? message.turnDurationMs : duration),
             undefined,
           )
-          const hasActivity = activity?.kind === 'activity'
+          // "Worked for" sits on the work line when the turn used tools, else under the reply.
+          const hasActivity = workGroups.some((item) => item.kind === 'activity' && item.toolCount > 0)
+          // The newest turn's work is live while the agent runs.
+          const liveTurn = Boolean(busy) && vi.index === turns.length - 1
 
           const renderMessage = (msg: ChatMessage, hideTurnDuration = hasActivity) => (
             <MessageBubble
@@ -811,6 +820,7 @@ export function MessageList({
               onPlanAction={onPlanAction}
               onFileDiffResolve={onFileDiffResolve}
               hideTurnDuration={hideTurnDuration}
+              liveTurn={liveTurn}
             />
           )
 
@@ -832,9 +842,10 @@ export function MessageList({
               group={group}
               measureElement={virtualizer.measureElement}
             >
-              {/* Turn role label. A group of provider-generated user rows is not "You", and
-                  Switchboard's own rows (dividers, alerts) carry no "System" header. */}
-              {!(isUser && group.every(isSyntheticOnlyMessage)) && !(isSystem && group.every(drawsOwnTimelineRow)) && (
+              {/* Turn role label: the agent's name over its replies. A user bubble
+                  speaks for itself, and Switchboard's own rows (dividers, alerts)
+                  carry no "System" header. */}
+              {!isUser && !(isSystem && group.every(drawsOwnTimelineRow)) && (
                 <div
                   className={cn(
                     'pt-[4px] px-[16px] pb-0 text-[11px] [font-weight:500]',
@@ -871,12 +882,12 @@ export function MessageList({
                 if (item.kind === 'activity') {
                   return (
                     <Fragment key={item.messages[0].id}>
-                      <details className="turn-activity">
-                        <summary>{activitySummaryLabel(item.toolCount, turnDurationMs)}</summary>
-                        <div className="turn-activity-body">
-                          {item.messages.map((message) => renderMessage(message, true))}
-                        </div>
-                      </details>
+                      <WorkGroup
+                        messages={item.messages}
+                        live={liveTurn && item === presentation.at(-1)}
+                        turnDurationMs={workGroups.length === 1 ? turnDurationMs : undefined}
+                        sessionId={sessionId ?? undefined}
+                      />
                       {renderHtmlFileCards(item.messages)}
                     </Fragment>
                   )
@@ -893,16 +904,19 @@ export function MessageList({
                         {item.messages.map((message) => renderMessage(message))}
                       </>
                     ) : (
-                      <button
-                        type="button"
-                        className="turn-files-toggle"
-                        onClick={() => {
-                          focusFilesHeaderKeyRef.current = groupKey
-                          setExpandedFileGroups((prev) => new Set(prev).add(groupKey))
-                        }}
-                      >
-                        {changedFilesLabel(item.messages.length)}
-                      </button>
+                      <div className="turn-files-summary">
+                        <button
+                          type="button"
+                          className="turn-files-toggle"
+                          onClick={() => {
+                            focusFilesHeaderKeyRef.current = groupKey
+                            setExpandedFileGroups((prev) => new Set(prev).add(groupKey))
+                          }}
+                        >
+                          {changedFilesLabel(item.messages.length)}
+                        </button>
+                        {sessionId && <ViewDiffLink messages={item.messages} sessionId={sessionId} />}
+                      </div>
                     )}
                     {renderHtmlFileCards(item.messages)}
                   </section>
@@ -926,6 +940,22 @@ export function MessageList({
         })}
       </div>
     </div>
+  )
+}
+
+/** The changed-files row's "+N -M View diff": opens the chat's Diff tab in the Context Panel. */
+function ViewDiffLink({ messages, sessionId }: { messages: ChatMessage[]; sessionId: string }) {
+  const totals = useMemo(() => diffTotals(chatFileDiffRows(messages)), [messages])
+  return (
+    <button
+      type="button"
+      className="turn-files-diff-link"
+      onClick={() => useLayoutStore.getState().openContextTab('diff', sessionId)}
+    >
+      <span className="text-[var(--text-success)]">+{totals.added}</span>
+      <span className="text-[var(--text-error)]">-{totals.removed}</span>
+      <span>View diff</span>
+    </button>
   )
 }
 

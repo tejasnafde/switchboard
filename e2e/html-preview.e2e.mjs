@@ -167,8 +167,8 @@ try {
     `the page renders at the pane width (${JSON.stringify(guest?.size)})`,
   )
   if (shots && guest) writeFileSync(join(shots, 'guest-default-width.png'), Buffer.from(guest.png, 'base64'))
-  // Widen the right pane to about 660 px, as in the approved mock.
-  const handle = await win.locator('[data-handle-id="terminal"]').boundingBox()
+  // Widen the Context Panel to about 720 px.
+  const handle = await win.locator('[data-handle-id="context-panel"]').boundingBox()
   if (handle) {
     const x = handle.x + handle.width / 2
     const y = handle.y + handle.height / 2

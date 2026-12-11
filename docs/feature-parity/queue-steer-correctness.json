@@ -7,7 +7,7 @@
     "desktop": {
       "status": "implemented",
       "evidence": [
-        "src/renderer/components/chat/QueuedTurnBar.tsx",
+        "src/renderer/components/chat/QueuedFollowUps.tsx",
         "src/renderer/components/chat/MessageBubble.tsx"
       ]
     },

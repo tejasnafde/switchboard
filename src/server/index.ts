@@ -1,14 +1,15 @@
 /**
  * Standalone headless backend: the same handlers + ProviderRegistry over a
  * WsHost, for running on a VM. Desktop-only handlers are omitted.
- * Env: PORT, HOST, SWITCHBOARD_DATA_DIR, SWITCHBOARD_SECRET (env-blob
+ * Env: PORT, HOST, SWITCHBOARD_DATA_DIR, SWITCHBOARD_SERVER_DIR (pid and
+ * token files, default ~/.switchboard-server), SWITCHBOARD_SECRET (env-blob
  * passphrase), SWITCHBOARD_TOKEN (WS connection auth - required when binding
  * beyond loopback, e.g. HOST=0.0.0.0 for LAN/tailnet mobile clients).
  */
 import { homedir, hostname, networkInterfaces } from 'node:os'
 import { randomBytes } from 'node:crypto'
 import { join, dirname } from 'node:path'
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs'
+import { readFileSync, writeFileSync, mkdirSync, existsSync, rmSync } from 'node:fs'
 import { createServer } from 'node:net'
 import { WebSocketServer } from 'ws'
 import { wsServerOptions } from '../main/backend/ws-host'
@@ -72,7 +73,7 @@ const log = createLogger('server')
 // and otherwise kills it before launching a fresh server.
 /** Matches provisionCommands.REMOTE_SERVER_DIR, which is the shell form of this
  *  path and so cannot be imported here. */
-const SERVER_HOME = join(homedir(), '.switchboard-server')
+const SERVER_HOME = process.env.SWITCHBOARD_SERVER_DIR || join(homedir(), '.switchboard-server')
 const PID_FILE = join(SERVER_HOME, 'server.pid')
 
 const port = Number(process.env.PORT ?? 8765)
@@ -112,7 +113,7 @@ const bindLifecycle = createBindLifecycle({
  * by hand on loopback keeps the open trust model.
  */
 function stableToken(name: string): string {
-  const file = join(homedir(), '.switchboard-server', name)
+  const file = join(SERVER_HOME, name)
   try {
     const existing = readFileSync(file, 'utf8').trim()
     if (existing) return existing
@@ -335,6 +336,19 @@ wss.on('error', (err) => bindLifecycle.onError(err))
 const SHUTDOWN_FORCE_EXIT_MS = 5_000
 
 let shuttingDown = false
+
+/**
+ * Windows has no SIGTERM for a detached process, so the Windows launcher
+ * (machines/windows-remote.ts) asks for the same graceful stop by creating
+ * this file. One left by a killed server must not stop the next one.
+ */
+const STOP_FILE = process.env.SWITCHBOARD_STOP_FILE
+if (STOP_FILE) {
+  rmSync(STOP_FILE, { force: true })
+  setInterval(() => {
+    if (existsSync(STOP_FILE)) process.emit('SIGTERM')
+  }, 1000).unref()
+}
 
 for (const sig of ['SIGINT', 'SIGTERM'] as const) {
   process.on(sig, () => {

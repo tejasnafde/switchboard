@@ -1,14 +1,13 @@
-/**
- * The composer's queued row: one flat chip per message the backend holds
- * until the running turn ends, oldest first. Each chip has Send now (steer it
- * into the running turn, where the agent can take it) and Take back (cancel,
- * and return its text to the composer). The bubble footer (QueuedTurnBar)
- * keeps the full controls. A held queue gets Resume next to its label.
- */
+/** The single desktop queue: compact chips with a full list for longer queues. */
 import { useMemo, useState, type ReactNode } from 'react'
 import { promoteUnavailableReason } from '@shared/turn-delivery'
 import { useAgentStore, type DesktopQueuedTurn } from '../../stores/agent-store'
 import { runQueuedTurnAction, type QueuedTurnAction } from '../../services/queued-turn-actions'
+import { useHeldSends } from '../../services/held-sends'
+import { queuedTurnComposerText } from '@shared/queued-turns'
+import { cn } from '../../lib/utils'
+import { Button } from '../ui/button'
+import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
 import { ArrowUpIcon, ClockIcon, CloseIcon } from './chat-icons'
 
 const MAX_CHIPS = 3
@@ -16,13 +15,22 @@ const MAX_CHIPS = 3
 export function QueuedFollowUps({ sessionId, provider }: { sessionId: string; provider: string | undefined }) {
   const queuedTurns = useAgentStore((st) => st.sessions.find((s) => s.id === sessionId)?.queuedTurns)
   const sessionCanSteer = useAgentStore((st) => st.sessions.find((s) => s.id === sessionId)?.canSteer)
-  const entries = useMemo(
-    () =>
-      Object.entries(queuedTurns ?? {})
-        .map(([messageId, turn]) => ({ messageId, turn }))
-        .sort((a, b) => a.turn.queuedAt - b.turn.queuedAt),
-    [queuedTurns],
-  )
+  const heldSends = useHeldSends(sessionId)
+  const entries = useMemo(() => {
+    const turns: Record<string, DesktopQueuedTurn> = { ...queuedTurns }
+    heldSends.forEach((send, index) => {
+      turns[send.messageId] ??= {
+        threadId: sessionId,
+        messageId: send.messageId,
+        text: queuedTurnComposerText(send.message, send.extras?.displayBody, send.extras?.pillsMeta),
+        queuedAt: index,
+        local: true,
+      }
+    })
+    return Object.entries(turns)
+      .map(([messageId, turn]) => ({ messageId, turn }))
+      .sort((a, b) => a.turn.queuedAt - b.turn.queuedAt)
+  }, [queuedTurns, heldSends, sessionId])
   if (entries.length === 0) return null
 
   // The oldest entry decides the queue's state: a held or failed head holds the rest.
@@ -41,7 +49,36 @@ export function QueuedFollowUps({ sessionId, provider }: { sessionId: string; pr
       {entries.slice(0, MAX_CHIPS).map(({ messageId, turn }) => (
         <QueuedChip key={messageId} sessionId={sessionId} messageId={messageId} turn={turn} canPromote={canPromote} />
       ))}
-      {hidden > 0 && <span className="shrink-0">+{hidden}</span>}
+      {hidden > 0 && (
+        <Popover>
+          <PopoverTrigger asChild>
+            <Button variant="ghost" size="sm" aria-label="All queued messages">
+              +{hidden}
+            </Button>
+          </PopoverTrigger>
+          <PopoverContent
+            side="top"
+            align="end"
+            className="sb-floating-surface flex max-h-[320px] w-[min(440px,calc(100vw-32px))] flex-col gap-[8px] overflow-y-auto rounded-md border border-[var(--border)] p-[10px]"
+          >
+            {entries.map(({ messageId, turn }) => (
+              <QueuedChip
+                key={messageId}
+                sessionId={sessionId}
+                messageId={messageId}
+                turn={turn}
+                canPromote={canPromote}
+                expanded
+              />
+            ))}
+          </PopoverContent>
+        </Popover>
+      )}
+      {head.failed && (
+        <span data-queue-error role="status" className="min-w-0 truncate text-[var(--text-error)]" title={head.failed}>
+          {head.failed}
+        </span>
+      )}
     </div>
   )
 }
@@ -51,11 +88,13 @@ function QueuedChip({
   messageId,
   turn,
   canPromote,
+  expanded = false,
 }: {
   sessionId: string
   messageId: string
   turn: DesktopQueuedTurn
   canPromote: boolean
+  expanded?: boolean
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -77,13 +116,18 @@ function QueuedChip({
     <span
       data-queued-chip={messageId}
       title={error ?? turn.failed ?? turn.text}
-      className="inline-flex h-[20px] min-w-0 max-w-[70%] items-center gap-[5px] rounded-[4px] bg-[var(--bg-tertiary)] pr-[2px] pl-[6px] text-[12px] text-[var(--text-secondary)]"
+      className={cn(
+        'inline-flex min-w-0 items-center gap-[5px] rounded-[4px] bg-[var(--bg-tertiary)] pr-[2px] pl-[6px] text-[12px] text-[var(--text-secondary)]',
+        expanded ? 'max-w-full py-[6px]' : 'h-[20px] max-w-[70%]',
+      )}
     >
       <span className="inline-flex shrink-0 text-[var(--text-muted)]">
         <ClockIcon size={11} />
       </span>
-      <span className="min-w-0 overflow-hidden text-ellipsis whitespace-nowrap text-[var(--text-primary)]">
-        {firstLine}
+      <span
+        className={cn('min-w-0 text-[var(--text-primary)]', expanded ? 'whitespace-pre-wrap break-words' : 'truncate')}
+      >
+        {expanded ? turn.text : firstLine}
       </span>
       <span aria-hidden className="mx-[1px] h-[10px] w-px shrink-0 bg-[var(--border)]" />
       {showPromote && (
@@ -105,7 +149,7 @@ function QueuedChip({
         <CloseIcon size={10} />
       </ChipAction>
       {error && (
-        <span role="status" className="sr-only">
+        <span data-queue-error role="status" className="min-w-0 text-[var(--text-error)]">
           {error}
         </span>
       )}
@@ -113,7 +157,7 @@ function QueuedChip({
   )
 }
 
-/** After a Stop the queue waits; this sends it in order (the same Resume as the bubble footer). */
+/** After Stop, the queue waits for Resume. */
 function ResumeQueue({ sessionId, messageId }: { sessionId: string; messageId: string }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -133,7 +177,7 @@ function ResumeQueue({ sessionId, messageId }: { sessionId: string; messageId: s
         <ArrowUpIcon size={10} />
       </ChipAction>
       {error && (
-        <span role="status" className="sr-only">
+        <span data-queue-error role="status" className="min-w-0 text-[var(--text-error)]">
           {error}
         </span>
       )}

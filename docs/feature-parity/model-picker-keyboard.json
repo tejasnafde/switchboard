@@ -9,7 +9,7 @@
       "evidence": [
         "src/renderer/components/chat/UnifiedProviderPicker.tsx",
         "src/renderer/components/chat/provider-picker-models.ts",
-        "src/renderer/components/hub/HubChip.tsx",
+        "src/renderer/components/context/ContextPanel.tsx",
         "src/renderer/styles/global.css",
         "e2e/radix-overlays.e2e.mjs"
       ]

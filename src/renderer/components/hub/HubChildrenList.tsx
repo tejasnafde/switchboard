@@ -1,13 +1,13 @@
 /**
- * A parent's children, as the chat header's Hub chip shows them: a line with
+ * A parent's children, as the Context Panel's Hub tab shows them: a line with
  * the counts, this chat's own state and the updates waiting, then one row per
  * unsettled child with its state, its newest update, its account and tokens,
  * and Open, Resume, Nudge, Stop and Settle. Rows come from the backend's hub
  * view, so
  * every client shows the same states.
  *
- * It lives in the header popover and in the narrow header's "..." menu; it was
- * a strip above the composer until 2026-11-07.
+ * It lives in the Context Panel's Hub tab, the one place for hub status; it was
+ * a strip above the composer until 2026-11-07, then a header popover.
  */
 import {
   canResumeHubChild,
@@ -174,7 +174,16 @@ function ChildRow({ parent, child, onOpened }: { parent: HubChatRef; child: HubC
  * somewhere else (Open, Nudge). Stop, Resume and Show now leave it open, so
  * the rows under it show what happened.
  */
-export function HubChildrenList({ view, onDone }: { view: HubChatView; onDone: () => void }) {
+export function HubChildrenList({
+  view,
+  onDone,
+  fill = false,
+}: {
+  view: HubChatView
+  onDone: () => void
+  /** The list takes the height it needs (a scrolling tab holds it) instead of capping at 320 px. */
+  fill?: boolean
+}) {
   const parent = view.self
   const items = view.children
   const heldUpdates = view.heldUpdates ?? 0
@@ -216,7 +225,7 @@ export function HubChildrenList({ view, onDone }: { view: HubChatView; onDone: (
           </button>
         </div>
       )}
-      <ul className="m-0 max-h-[320px] list-none overflow-y-auto p-0">
+      <ul className={fill ? 'm-0 list-none p-0' : 'm-0 max-h-[320px] list-none overflow-y-auto p-0'}>
         {items.map((c) => (
           <ChildRow key={c.chat.id} parent={parent} child={c} onOpened={onDone} />
         ))}

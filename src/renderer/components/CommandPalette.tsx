@@ -16,6 +16,7 @@ import { machineSupportsSnooze, refusalText, showInboxNotice, snoozeChat, wakeCh
 import { openCustomSnooze } from './sidebar/SnoozeCustomDialog'
 import { useSnoozeStore } from '../stores/snooze-store'
 import { snoozePresets } from '../stores/snooze-presets-store'
+import { useHubStore } from '../stores/hub-store'
 import { isDraftSessionId } from '@shared/new-chat-draft'
 import { useTriageEnabled } from '../services/start-triage'
 
@@ -128,6 +129,20 @@ function buildCommands(opts: {
   }
 
   return [
+    {
+      id: 'chat.open-hub',
+      group: 'Chat',
+      label: 'Open child chats',
+      available: () => {
+        const sid = layout().primarySessionId
+        const view = sid ? useHubStore.getState().views[sid] : undefined
+        return !!view && !view.parent && (view.children.length > 0 || (view.heldUpdates ?? 0) > 0)
+      },
+      run: () => {
+        onClose()
+        layout().openContextTab('hub')
+      },
+    },
     // ── Navigation ───────────────────────────────────────────────
     {
       id: 'nav.toggle-sidebar',
@@ -155,7 +170,26 @@ function buildCommands(opts: {
       label: 'Toggle Terminal',
       shortcut: shortcutLabel('app.toggle-terminal'),
       run: () => {
-        layout().toggleTerminal()
+        layout().toggleTerminalDrawer()
+        onClose()
+      },
+    },
+    {
+      id: 'nav.toggle-context-panel',
+      group: 'Navigation',
+      label: 'Toggle Context Panel',
+      shortcut: shortcutLabel('app.toggle-right-pane'),
+      run: () => {
+        layout().toggleContextPanel()
+        onClose()
+      },
+    },
+    {
+      id: 'nav.context-diff',
+      group: 'Navigation',
+      label: 'Show the diff',
+      run: () => {
+        layout().openContextTab('diff')
         onClose()
       },
     },

@@ -1,0 +1,99 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "laptop-pairing-routes",
+  "summary": "Multi-device phase 1 behind the off-by-default Labs flag multi_device_routes (capability machine_routes_v1, desktop only): a second laptop running Switchboard pairs with this one through the same phone endpoint (wss, self-signed certificate, pinned). Settings > Devices > Laptops shows a card with a QR of a switchboard-pair: link, a six-character code (five wrong tries burn it, five-minute expiry) and a certificate check, and boxes for the scopes (chat always; move, terminal and pr-write optional; admin and hub never). The other laptop pastes the link, or types the address, compares the certificate check it reached with the card, and only then sends the code. Pair both ways (on by default) mints a session for the first laptop and hands it over once, inside two minutes (peer-link:pair-back), so each side holds the other as a peer machine. Each machine keeps ordered routes in machine_routes (LAN, Tailscale, typed address) pinned to its certificate; one MachineSupervisor per paired laptop dials the fastest route that answers through a loopback relay the renderer dials like an ssh tunnel, cools a dead route for five minutes, moves back to a faster route within 60 s, probes the live route (3 s) after powerMonitor resume or a dropped upstream before replacing it, stops for good on a changed certificate or a revoked pairing, and shows an unreachable laptop as Asleep. SSH and IAP machines keep ConnectionManager and get the same probe-before-replace after wake. Remove on either side revokes both sessions at once.",
+  "surfaces": {
+    "desktop": {
+      "status": "staged",
+      "flag": "multi_device_routes",
+      "followUpRelease": "The release that turns multi_device_routes on, after the two-machine check (Mac and Windows laptop) in the pull request passes on packaged builds started from existing user data.",
+      "evidence": [
+        "src/main/machines/machine-supervisor.ts",
+        "src/main/machines/peer-client.ts",
+        "src/main/machines/peer-relay.ts",
+        "src/main/machines/peer-runtime.ts",
+        "src/main/machines/laptop-pairing.ts",
+        "src/main/machines/peer-credentials.ts",
+        "src/main/machines/connection-manager.ts",
+        "src/main/ipc/machines.ts",
+        "src/main/index.ts",
+        "src/preload/index.ts",
+        "src/renderer/components/settings/LaptopPairing.tsx",
+        "src/renderer/components/settings/laptop-pairing-model.ts",
+        "src/renderer/components/SettingsPage.tsx",
+        "tests/unit/machine-supervisor.test.ts",
+        "tests/unit/peer-link-tls.test.ts",
+        "tests/unit/laptop-pairing-flow.test.ts",
+        "tests/unit/laptop-pairing-model.test.ts",
+        "tests/unit/connection-manager.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "staged",
+      "flag": "multi_device_routes",
+      "followUpRelease": "Multi-device phase 1b: the iOS app stores learned routes per install id in connections.ts and fails over across them on wake, from machines:describe-routes. Until then it keeps its one saved address per machine, unchanged, and its pairing still grants chat only."
+    },
+    "nativeAndroid": {
+      "status": "staged",
+      "flag": "multi_device_routes",
+      "followUpRelease": "Multi-device phase 1b: ConnectionFleet.kt stores learned routes per install id and fails over across them on wake or network change, from machines:describe-routes. Until then Android keeps its one saved address per machine, unchanged, and its pairing still grants chat only."
+    },
+    "sharedBackendApi": {
+      "status": "staged",
+      "flag": "multi_device_routes",
+      "followUpRelease": "The same release as the desktop. The headless server does not serve machines:describe-routes or laptop pairing yet (it stays reachable over its SSH route); that is phase 1b.",
+      "evidence": [
+        "src/shared/machine-routes.ts",
+        "src/shared/device-auth.ts",
+        "src/shared/ipc-channels.ts",
+        "src/shared/labs.ts",
+        "src/main/backend/device-sessions.ts",
+        "tests/unit/machine-routes.test.ts",
+        "tests/unit/laptop-pairing-sessions.test.ts",
+        "tests/unit/settings-device-auth-gate.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/db/database.ts",
+        "src/main/db/machine-routes.ts",
+        "src/main/db/machines.ts",
+        "tests/unit/machine-routes-db.test.ts",
+        "tests/unit/machines-db.test.ts"
+      ]
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "CHANGELOG.md"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/machine-routes.test.ts: address classes (LAN, Tailscale, none for loopback, link-local and public), announced routes, wss-only route URLs, route order and the five-minute cooldown, the six-character code alphabet and normalizing, the certificate check, the pairing link round trip and its refusals, the describe-routes parser.",
+      "tests/unit/laptop-pairing-sessions.test.ts: card scopes never hold admin or hub, the typed code redeems the card's scopes, the long code too, a phone code keeps chat only, five wrong tries burn the code, pair back once inside two minutes and only after a mutual card, a minted laptop session and revoke by install id, chat-move gated by move, peer-pairing gated by admin, machine.peerSessions unreadable by a device.",
+      "tests/unit/machine-routes-db.test.ts: existing ssh and iap machines get one tunnel route on upgrade (idempotent, machine row unchanged), announced routes replace a stale LAN address and keep a typed one, cooldown and success, routes removed with the machine, the tunnel route follows an edited ssh row.",
+      "tests/unit/machine-supervisor.test.ts: fastest answering route, cooldown on a dead route, quiet Asleep for a laptop and Offline with retry for an always-on machine, backoff that still dials when every route cools, terminal stop on a changed certificate (no other route tried) and on a revoked pairing, no dial without a credential, 60 s upgrade back to LAN, keep a live route that answers after wake, fail over when it does not, dial an asleep machine at once on wake, disconnect stops timers.",
+      "tests/unit/peer-link-tls.test.ts: over a real DualWebSocketServer and WsHost, the certificate is read before the typed code, pairing with the typed code, a different certificate refused before the code is sent (the code stays unused), probes answer ok, pin_mismatch, unauthorized and unreachable, the loopback relay carries the renderer's auth frame and a request, a revoke closes the relayed socket with 4001.",
+      "tests/unit/laptop-pairing-flow.test.ts: the card needs the endpoint on, joining by link keeps one peer machine with routes and token and pairs back with the ticked scopes, a second join reuses the row, the typed path needs the confirmed certificate, nothing is stored on a certificate mismatch, no pair back while this computer is not reachable, pair back once for the install that paired only, removal revokes here, tells the other laptop and forgets it.",
+      "tests/unit/connection-manager.test.ts: after wake a tunnel that answers is kept and one that does not is replaced.",
+      "tests/unit/laptop-pairing-model.test.ts: scope boxes, countdown, Join enabled only with a valid link or a checked and confirmed certificate, the Asleep and Offline row text."
+    ],
+    "hardware": [
+      "2026-12-11, packaged builds of 264f5cdb8 (unsigned Mac arm64 --dir, mock keychain; Windows x64 --dir on the Windows laptop dock), scratch user data on both, Labs multi_device_routes on. Dock made the card (chat and move ticked, terminal not); the Mac read the certificate check at the typed Tailscale address (it matched the card) and paired with the typed code.",
+      "Dock listed the Mac with scopes chat and move only; from the Mac, chat calls worked and mobile-pairing:devices, peer-pairing:create-card, terminal:create and a read of machine.peerSessions were refused.",
+      "The two machines sit on different LANs: the LAN route and the Tailscale IPv6 route timed out and went into cooldown, and the Mac connected over Tailscale IPv4 through the relay (RTT 18 ms). A session started on dock from the Mac (scripted demo agent) received the Mac's message and streamed its reply back to the Mac.",
+      "Stopping the dock app: the Mac probed, failed over, then showed the quiet Asleep state. Restarting it: the Mac reconnected over Tailscale on the same relay URL. Revoking the Mac on dock: the Mac's connection dropped and stopped with 'This pairing was removed on the other laptop. Pair again.' about 3 s later; Remove on the Mac deleted the row and its stored token.",
+      "Upgrade: the packaged Mac app started on a profile holding an old-schema ssh machine, a gcloud-iap machine and a paired phone session: both machines loaded unchanged with one tunnel route each, and the phone kept scopes chat."
+    ],
+    "notExercised": [
+      "Pair both ways on hardware: the Mac's application firewall would ask the owner about an unsigned app listening, so the Mac never listened; the joiner side reported the expected 'turn on connections' note. The pair-back path is covered by unit tests only.",
+      "The pairing link (paste) path, powerMonitor resume after a real sleep, and moving back from Tailscale to LAN (the two machines were on different LANs).",
+      "Windows safeStorage (DPAPI) on the dock side was not exercised (dock held no laptop token), and the Mac used the mock keychain.",
+      "A real phone and a real SSH machine after upgrade (only seeded rows were loaded)."
+    ]
+  }
+}

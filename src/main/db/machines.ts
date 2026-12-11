@@ -10,6 +10,7 @@ import { isAlwaysOnOverride, type AlwaysOnOverride } from '@shared/project-ancho
 import { createMainLogger } from '../logger'
 import { parseErrorKind } from './parse-error'
 import { deleteProjectLinksForMachine } from './project-links'
+import { deleteRoutesForMachine, syncTunnelRoute } from './machine-routes'
 
 const log = createMainLogger('db:machines')
 
@@ -23,7 +24,8 @@ interface DbRow {
   ssh_user: string | null
   ssh_port: number
   remote_user: string | null
-  transport_kind: 'ssh' | 'gcloud-iap'
+  transport_kind: 'ssh' | 'gcloud-iap' | 'peer'
+  install_id?: string | null
   iap_instance: string | null
   iap_project: string | null
   iap_zone: string | null
@@ -48,6 +50,7 @@ function toRow(r: DbRow): Machine {
     sshPort: r.ssh_port,
     remoteUser: r.remote_user,
     transportKind: r.transport_kind ?? 'ssh',
+    installId: r.install_id ?? null,
     iapInstance: r.iap_instance ?? null,
     iapProject: r.iap_project ?? null,
     iapZone: r.iap_zone ?? null,
@@ -71,10 +74,10 @@ export function createMachine(input: MachineInput, now: number): Machine {
   getDb()
     .prepare(
       `INSERT INTO machines (id, name, ssh_alias, ssh_host, ssh_user, ssh_port, remote_user,
-       transport_kind, iap_instance, iap_project, iap_zone, always_on_override, reported_always_on,
+       transport_kind, install_id, iap_instance, iap_project, iap_zone, always_on_override, reported_always_on,
        sort_order, created_at, updated_at)
        VALUES (@id, @name, @sshAlias, @sshHost, @sshUser, @sshPort, @remoteUser,
-       @transportKind, @iapInstance, @iapProject, @iapZone, @alwaysOnOverride, @reportedAlwaysOn,
+       @transportKind, @installId, @iapInstance, @iapProject, @iapZone, @alwaysOnOverride, @reportedAlwaysOn,
        @sortOrder, @createdAt, @updatedAt)`,
     )
     .run({
@@ -86,6 +89,7 @@ export function createMachine(input: MachineInput, now: number): Machine {
       sshPort: input.sshPort ?? 22,
       remoteUser: input.remoteUser ?? null,
       transportKind: input.transportKind ?? 'ssh',
+      installId: input.installId ?? null,
       iapInstance: input.iapInstance ?? null,
       iapProject: input.iapProject ?? null,
       iapZone: input.iapZone ?? null,
@@ -95,7 +99,15 @@ export function createMachine(input: MachineInput, now: number): Machine {
       createdAt: now,
       updatedAt: now,
     })
-  return toRow(getDb().prepare('SELECT * FROM machines WHERE id = ?').get(id) as DbRow)
+  const created = toRow(getDb().prepare('SELECT * FROM machines WHERE id = ?').get(id) as DbRow)
+  syncTunnelRoute(created)
+  return created
+}
+
+/** The machine row a paired laptop already has, found by its install id. */
+export function findMachineByInstallId(installId: string): Machine | null {
+  const row = getDb().prepare('SELECT * FROM machines WHERE install_id = ? LIMIT 1').get(installId) as DbRow | undefined
+  return row ? toRow(row) : null
 }
 
 export function updateMachine(id: string, patch: Partial<MachineInput>, now: number): Machine | null {
@@ -109,6 +121,7 @@ export function updateMachine(id: string, patch: Partial<MachineInput>, now: num
   if (patch.sshPort !== undefined) merged.sshPort = patch.sshPort
   if (patch.remoteUser !== undefined) merged.remoteUser = patch.remoteUser
   if (patch.transportKind !== undefined) merged.transportKind = patch.transportKind
+  if (patch.installId !== undefined) merged.installId = patch.installId
   if (patch.iapInstance !== undefined) merged.iapInstance = patch.iapInstance
   if (patch.iapProject !== undefined) merged.iapProject = patch.iapProject
   if (patch.iapZone !== undefined) merged.iapZone = patch.iapZone
@@ -118,7 +131,7 @@ export function updateMachine(id: string, patch: Partial<MachineInput>, now: num
     .prepare(
       `UPDATE machines SET name=@name, ssh_alias=@sshAlias, ssh_host=@sshHost,
        ssh_user=@sshUser, ssh_port=@sshPort, remote_user=@remoteUser,
-       transport_kind=@transportKind, iap_instance=@iapInstance, iap_project=@iapProject,
+       transport_kind=@transportKind, install_id=@installId, iap_instance=@iapInstance, iap_project=@iapProject,
        iap_zone=@iapZone, always_on_override=@alwaysOnOverride, reported_always_on=@reportedAlwaysOn,
        updated_at=@updatedAt WHERE id=@id`,
     )
@@ -131,6 +144,7 @@ export function updateMachine(id: string, patch: Partial<MachineInput>, now: num
       sshPort: merged.sshPort,
       remoteUser: merged.remoteUser,
       transportKind: merged.transportKind,
+      installId: merged.installId ?? null,
       iapInstance: merged.iapInstance,
       iapProject: merged.iapProject,
       iapZone: merged.iapZone,
@@ -138,11 +152,14 @@ export function updateMachine(id: string, patch: Partial<MachineInput>, now: num
       reportedAlwaysOn: merged.reportedAlwaysOn === true ? 1 : merged.reportedAlwaysOn === false ? 0 : null,
       updatedAt: now,
     })
-  return toRow(getDb().prepare('SELECT * FROM machines WHERE id = ?').get(id) as DbRow)
+  const updated = toRow(getDb().prepare('SELECT * FROM machines WHERE id = ?').get(id) as DbRow)
+  syncTunnelRoute(updated)
+  return updated
 }
 
 export function deleteMachine(id: string): void {
   const db = getDb()
+  deleteRoutesForMachine(id)
   db.prepare('DELETE FROM machines WHERE id = ?').run(id)
   // No FK on machine_snapshots - clean it up explicitly so a deleted machine
   // doesn't leave an orphaned snapshot row behind.

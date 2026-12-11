@@ -33,9 +33,9 @@ import type { DeviceIdentity, DevicePlatform } from './device-identity'
  *  `hub` is what one desktop's hub client holds on another machine's backend:
  *  the `hub-remote:*` channels and nothing else. Only the server token can
  *  carry it, never a pairing or a device grant. */
-export type DeviceScope = 'chat' | 'terminal' | 'admin' | 'pr-write' | 'hub'
+export type DeviceScope = 'chat' | 'terminal' | 'admin' | 'pr-write' | 'hub' | 'move'
 
-export const DEVICE_SCOPES: readonly DeviceScope[] = ['chat', 'terminal', 'admin', 'pr-write', 'hub']
+export const DEVICE_SCOPES: readonly DeviceScope[] = ['chat', 'terminal', 'admin', 'pr-write', 'hub', 'move']
 
 export function isDeviceScope(value: unknown): value is DeviceScope {
   return DEVICE_SCOPES.includes(value as DeviceScope)
@@ -44,6 +44,28 @@ export function isDeviceScope(value: unknown): value is DeviceScope {
 export const PHONE_SCOPES: readonly DeviceScope[] = ['chat']
 export const WEB_SCOPES: readonly DeviceScope[] = ['chat']
 export const FULL_SCOPES: readonly DeviceScope[] = ['chat', 'terminal', 'admin']
+
+/** What a newly paired laptop holds unless the pairing card unticks it:
+ *  chat, chat moves and terminals. `move` opens `chat-move:*`. */
+export const LAPTOP_DEFAULT_SCOPES: readonly DeviceScope[] = ['chat', 'move', 'terminal']
+
+/** The boxes a laptop pairing card offers. `chat` is always held; `admin`
+ *  and `hub` are never offered, so a paired laptop can neither pair nor
+ *  revoke devices on the other one. */
+export const LAPTOP_OPTIONAL_SCOPES: readonly DeviceScope[] = ['move', 'terminal', 'pr-write']
+
+/** The scopes a laptop pairing may grant: `chat` plus the ticked optional ones. */
+export function laptopPairingScopes(requested: readonly unknown[]): DeviceScope[] {
+  const picked = requested.filter((s): s is DeviceScope => isDeviceScope(s) && LAPTOP_OPTIONAL_SCOPES.includes(s))
+  return ['chat', ...new Set(picked)]
+}
+
+/** Wrong codes a pairing code takes before it is burned. The typed laptop
+ *  code is six characters, so its strength is this limit and the expiry. */
+export const PAIRING_MAX_FAILED_ATTEMPTS = 5
+
+/** How long after a mutual pairing the new laptop may pair back. */
+export const PAIR_BACK_WINDOW_MS = 2 * 60_000
 
 /** Every channel of the hub client starts with this. */
 export const HUB_REMOTE_CHANNEL_PREFIX = 'hub-remote:'
@@ -81,13 +103,17 @@ export function narrowTokenScopes(
 const SCOPE_REQUIRED_PREFIXES: Record<DeviceScope, readonly string[]> = {
   // A clone runs git with a caller's URL; ignored-file reads and writes carry secrets.
   terminal: ['terminal:', 'project-clone:'],
+  // Moving a chat carries its history and git changes to another machine.
+  move: ['chat-move:'],
   // Without this, a paired device could mint itself another session and revoke
   // every other device. Revocation must be out of reach of a revocable credential.
   // Source control accounts hold a host token. Status is gated too: it names
   // the account, and nothing on the phone configures one.
   // The secret answer carries the value; phones answer on the computer (design 7.3).
   // The bridge allowlist decides which projects Instinct may open.
-  admin: ['mobile-pairing:', 'source-control:', 'agent-secret:', 'bridge:', 'storage:', 'web-access:'],
+  // `peer-pairing:` mints laptop pairing cards and joins other laptops.
+  // `web-access:` enrolls the broker and approves web browser keys.
+  admin: ['mobile-pairing:', 'peer-pairing:', 'source-control:', 'agent-secret:', 'bridge:', 'storage:', 'web-access:'],
   // `chat` is the baseline every session but a hub client has; `isChannelAllowed`
   // requires it for every channel outside `hub-remote:*`.
   chat: [],
@@ -176,6 +202,7 @@ export const ADMIN_ONLY_SETTING_FAMILIES: readonly string[] = [
   'google.clientSecret',
   'bridge.', // bridge/device-key.ts: the Instinct bridge device key (keychain encrypted)
   'webBroker.', // web-endpoint.ts / web-broker-client.ts: broker enrollment, JWKS, approval toggle
+  'machine.peerSessions', // machines/peer-credentials.ts: session tokens on paired laptops (keychain encrypted)
 ]
 
 function inProtectedFamily(key: string): boolean {
@@ -312,6 +339,12 @@ export interface DeviceSession {
   prWriteGrantedAt?: number
   /** RFC 7638 JWK SHA-256 thumbprint for approved web browser keys (`platform: 'web'`). */
   browserKeyId?: string
+  /** Set by a mutual laptop pairing: until then the new laptop may call
+   *  `peer-link:pair-back` once. Cleared when used. */
+  pairBackUntil?: number
+  /** A laptop session's install id as it was at pairing. Unlike `identity`,
+   *  which every auth may rewrite, this never changes. */
+  pairedInstallId?: string
 }
 
 /**
@@ -386,8 +419,21 @@ export interface PairingCode {
   /** Consumed on first use, so a shoulder-surfed QR is worthless once the
    *  intended device has redeemed it. */
   usedAt?: number
+  /** Absent for a phone code. A laptop code carries the scopes its card
+   *  ticked and a six-character code a person can type. */
+  kind?: 'phone' | 'laptop'
+  scopes?: DeviceScope[]
+  shortCode?: string
+  /** The card's "Pair both ways": the new laptop may pair back once. */
+  mutual?: boolean
+  failedAttempts?: number
 }
 
 export function isPairingCodeUsable(code: PairingCode | null, nowMs: number): boolean {
-  return code !== null && code.usedAt === undefined && code.expiresAt > nowMs
+  return (
+    code !== null &&
+    code.usedAt === undefined &&
+    code.expiresAt > nowMs &&
+    (code.failedAttempts ?? 0) < PAIRING_MAX_FAILED_ATTEMPTS
+  )
 }

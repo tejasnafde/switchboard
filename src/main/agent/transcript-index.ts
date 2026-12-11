@@ -33,7 +33,8 @@ import { JsonlParser, type JsonlSource } from './jsonl-parser'
 
 const log = createMainLogger('agent:transcript-index')
 
-const VERSION = 1
+// 2: thinking-only lines are messages (`reasoning`), so an index built before holds too few.
+const VERSION = 2
 const MAX_IN_MEMORY = 64
 const READ_CHUNK_BYTES = 1024 * 1024
 /** Positions this close are read as one slice: one read beats many small ones. */

@@ -248,6 +248,36 @@ export const MachineChannels = {
   /** Desktop-only (ipcMain, never a phone): the token a connected machine's
    *  backend wants in the auth frame. */
   BACKEND_TOKEN: 'machines:backend-token',
+  /** (machineId) -> MachineRoute[]: the routes stored for a machine, for Settings. */
+  LIST_ROUTES: 'machines:list-routes',
+  /** () -> PeerRoutesDescription: this machine's install id, certificate
+   *  fingerprint and LAN/Tailscale routes, so a paired laptop learns them.
+   *  Open to any session: it names addresses, never a credential. */
+  DESCRIBE_ROUTES: 'machines:describe-routes',
+} as const
+
+/**
+ * Laptop pairing on this computer's own Settings (`labs.multi_device_routes`).
+ * Admin only, like `mobile-pairing:*`: a paired device must not mint itself a
+ * card or join this computer to another one.
+ */
+export const PeerPairingChannels = {
+  /** ({ scopes, mutual }) -> LaptopPairingCard */
+  CREATE_CARD: 'peer-pairing:create-card',
+  /** (address) -> { url, fingerprint, fingerprintCheck }, before a typed code is sent */
+  INSPECT: 'peer-pairing:inspect',
+  /** (JoinLaptopInput) -> JoinLaptopResult */
+  JOIN: 'peer-pairing:join',
+  /** (machineId) -> { ok }: revoke here, tell the other laptop, forget it. */
+  REMOVE: 'peer-pairing:remove',
+} as const
+
+/** What one paired laptop calls on the other with its own session. */
+export const PeerLinkChannels = {
+  /** ({ token, description }) -> { ok }. Once, right after a mutual pairing. */
+  PAIR_BACK: 'peer-link:pair-back',
+  /** () -> { ok }: the caller removed this pairing; drop its session and machine here. */
+  UNPAIR: 'peer-link:unpair',
 } as const
 
 /**

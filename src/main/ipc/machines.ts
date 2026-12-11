@@ -7,7 +7,23 @@ import type { BackendHost } from '../backend/host'
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { MachineChannels } from '@shared/ipc-channels'
+import { MachineChannels, PeerLinkChannels, PeerPairingChannels } from '@shared/ipc-channels'
+import type { MobilePairingStatus } from '@shared/types'
+import { PeerRuntime, multiDeviceRoutesOn } from '../machines/peer-runtime'
+import {
+  createLaptopPairingCard,
+  describeLocalRoutes,
+  handlePairBack,
+  handleUnpair,
+  inspectAddress,
+  joinLaptop,
+  removePeerMachine,
+  requireLocalOrAdmin,
+  withoutPeerFields,
+  type JoinLaptopInput,
+} from '../machines/laptop-pairing'
+import { listRoutes } from '../db/machine-routes'
+import type { DeviceScope } from '@shared/device-auth'
 import { createMainLogger } from '../logger'
 import {
   listMachines,
@@ -28,6 +44,7 @@ import {
   waitForHealth,
   REMOTE_PORT,
   REMOTE_COMMAND,
+  WINDOWS_REMOTE_COMMAND,
   REMOTE_IDE_PORT,
 } from '../machines/connect-deps'
 import { makeProvision } from '../machines/provision-deps'
@@ -68,8 +85,19 @@ function portFree(port: number): Promise<boolean> {
 // instance. `currentHost` is kept mutable so the singleton's onStatus always
 // emits on whichever host is current.
 let connections: ConnectionManager | null = null
+let peers: PeerRuntime | null = null
 let hubClients: RemoteHubClients | null = null
 let currentHost: BackendHost | null = null
+let endpointStatus: () => MobilePairingStatus = () => ({ listening: false, port: null, reason: 'not started' })
+
+/** The desktop's phone endpoint, which also serves paired laptops. Set once from main/index.ts. */
+export function setLaptopEndpointStatus(read: () => MobilePairingStatus): void {
+  endpointStatus = read
+}
+
+function requireRoutesFlag(): void {
+  if (!multiDeviceRoutesOn()) throw new Error('Turn on Pair another laptop in Settings > Labs first.')
+}
 
 async function readSshConfig(): Promise<string> {
   return readFile(join(homedir(), '.ssh', 'config'), 'utf-8')
@@ -115,9 +143,11 @@ export function registerMachineHandlers(host: BackendHost): RemoteHubClients {
       waitForHealth: (url, token) => waitForHealth(url, undefined, undefined, token),
       remotePort: REMOTE_PORT,
       remoteCommand: REMOTE_COMMAND,
+      windowsRemoteCommand: WINDOWS_REMOTE_COMMAND,
       provision: makeProvision(REMOTE_PORT, (msg) => log.info(msg)),
       maxReconnects: 5,
       onLog: (msg) => log.error(msg),
+      probeLive: async (url, token) => (await waitForHealth(url, 1, 3_000, () => token)).ok,
       onStatus: (machineId, status, url, reason, willRetry, idePort) => {
         log.info(
           `status ${machineId}: ${status}${url ? ` (${url})` : ''}${reason ? ` - ${reason}` : ''}${willRetry ? ' (will retry)' : ''}${idePort ? ` idePort=${idePort}` : ''}`,
@@ -127,10 +157,31 @@ export function registerMachineHandlers(host: BackendHost): RemoteHubClients {
       },
     })
   }
+  peers ??= new PeerRuntime({
+    endpoint: () => endpointStatus(),
+    onStatus: (info) => {
+      log.info(
+        `peer status ${info.machineId}: ${info.status}${info.routeKind ? ` over ${info.routeKind}` : ''}${info.reason ? ` - ${info.reason}` : ''}`,
+      )
+      // Same event as an ssh machine. An asleep laptop is 'offline' with no
+      // retry flag, so the renderer shows it quietly instead of as an error.
+      currentHost?.emit(
+        MachineChannels.STATUS,
+        info.machineId,
+        info.status,
+        info.url,
+        info.asleep ? undefined : info.reason,
+        info.willRetry,
+        null,
+      )
+    },
+  })
   const mgr = connections
+  const peer = peers
   hubClients ??= new RemoteHubClients({
     enabled: hubRemoteOn,
-    machines: () => listMachines(),
+    machines: () =>
+      listMachines().flatMap((m) => (m.transportKind === 'peer' ? [] : [{ ...m, transportKind: m.transportKind }])),
     statusOf: (id) => mgr.statusOf(id),
     urlOf: (id) => mgr.urlOf(id),
     tokenOf: (id) => mgr.tokenOf(id),
@@ -141,6 +192,11 @@ export function registerMachineHandlers(host: BackendHost): RemoteHubClients {
     log.info(`connect requested: ${id}`)
     const saved = listMachines().find((m) => m.id === id)
     if (!saved) return { ok: false as const, error: 'unknown machine' }
+    if (saved.transportKind === 'peer') {
+      requireLocalOrAdmin()
+      void peer.connect(id)
+      return { ok: true as const }
+    }
     const machine = await enrichIapTransport(saved)
     void mgr.connect(machine)
     return { ok: true as const }
@@ -149,14 +205,30 @@ export function registerMachineHandlers(host: BackendHost): RemoteHubClients {
   host.handle(MachineChannels.LIST, () => listMachines())
 
   host.handle(MachineChannels.CREATE, async (input: MachineInput) =>
-    enrichIapTransport(createMachine(input, Date.now())),
+    enrichIapTransport(createMachine(withoutPeerFields(input), Date.now())),
   )
 
-  host.handle(MachineChannels.UPDATE, (id: string, patch: Partial<MachineInput>) =>
-    updateMachine(id, patch, Date.now()),
-  )
+  host.handle(MachineChannels.UPDATE, (id: string, patch: Partial<MachineInput>) => {
+    if (peer.isPeer(id)) {
+      requireLocalOrAdmin()
+      // Only the name and the sleep override are the user's to edit.
+      const { name, alwaysOnOverride } = patch
+      return updateMachine(
+        id,
+        { ...(name !== undefined ? { name } : {}), ...(alwaysOnOverride !== undefined ? { alwaysOnOverride } : {}) },
+        Date.now(),
+      )
+    }
+    return updateMachine(id, withoutPeerFields(patch), Date.now())
+  })
 
   host.handle(MachineChannels.DELETE, async (id: string) => {
+    // A paired laptop is unpaired on both sides, not only forgotten here.
+    if (peer.isPeer(id)) {
+      requireLocalOrAdmin()
+      await removePeerMachine(peer.pairingDeps, id)
+      return { ok: true }
+    }
     // Kill any live tunnel first, or it keeps auto-reconnecting a deleted machine.
     await mgr.disconnect(id)
     hub.remove(id)
@@ -169,7 +241,47 @@ export function registerMachineHandlers(host: BackendHost): RemoteHubClients {
     return { ok: true }
   })
 
-  host.handle(MachineChannels.GET_STATUSES, () => mgr.statuses())
+  host.handle(MachineChannels.GET_STATUSES, () => ({ ...mgr.statuses(), ...peer.statuses() }))
+
+  host.handle(MachineChannels.LIST_ROUTES, (id: unknown) => (typeof id === 'string' ? listRoutes(id) : []))
+
+  // Open to any session: addresses and a public fingerprint, no credential.
+  host.handle(MachineChannels.DESCRIBE_ROUTES, () => {
+    requireRoutesFlag()
+    return describeLocalRoutes(peer.pairingDeps)
+  })
+
+  // Admin only for every device (the `peer-pairing:` prefix).
+  host.handle(PeerPairingChannels.CREATE_CARD, (input: unknown) => {
+    requireRoutesFlag()
+    const value = (input ?? {}) as { scopes?: unknown; mutual?: unknown }
+    return createLaptopPairingCard(peer.pairingDeps, {
+      scopes: Array.isArray(value.scopes) ? (value.scopes as DeviceScope[]) : undefined,
+      mutual: value.mutual !== false,
+    })
+  })
+  host.handle(PeerPairingChannels.INSPECT, (address: unknown) => {
+    requireRoutesFlag()
+    if (typeof address !== 'string') throw new Error('invalid address')
+    return inspectAddress(peer.pairingDeps, address)
+  })
+  host.handle(PeerPairingChannels.JOIN, (input: unknown) => {
+    requireRoutesFlag()
+    if (!input || typeof input !== 'object') throw new Error('invalid join request')
+    return joinLaptop(peer.pairingDeps, input as JoinLaptopInput)
+  })
+  host.handle(PeerPairingChannels.REMOVE, async (id: unknown) => {
+    if (typeof id !== 'string' || !peer.isPeer(id)) throw new Error('not a paired laptop')
+    await removePeerMachine(peer.pairingDeps, id)
+    return { ok: true as const }
+  })
+
+  // What the other laptop calls with its own session.
+  host.handle(PeerLinkChannels.PAIR_BACK, (input: unknown) => {
+    requireRoutesFlag()
+    return handlePairBack(peer.pairingDeps, input)
+  })
+  host.handle(PeerLinkChannels.UNPAIR, () => handleUnpair(peer.pairingDeps))
 
   host.handle(MachineChannels.HUB_REMOTE_ENABLED, () => hubRemoteOn())
 
@@ -177,7 +289,7 @@ export function registerMachineHandlers(host: BackendHost): RemoteHubClients {
   // token opens a full-scope session on the machine.
   ipcMain.removeAllListeners(MachineChannels.BACKEND_TOKEN)
   ipcMain.on(MachineChannels.BACKEND_TOKEN, (event, id: string) => {
-    event.returnValue = mgr.tokenOf(id)
+    event.returnValue = peer.isPeer(id) ? peer.tokenOf(id) : mgr.tokenOf(id)
   })
 
   host.handle(MachineChannels.GET_SNAPSHOTS, () => getMachineSnapshots())
@@ -188,6 +300,11 @@ export function registerMachineHandlers(host: BackendHost): RemoteHubClients {
   })
 
   host.handle(MachineChannels.DISCONNECT, async (id: string) => {
+    if (peer.isPeer(id)) {
+      requireLocalOrAdmin()
+      await peer.disconnect(id)
+      return { ok: true as const }
+    }
     await mgr.disconnect(id)
     return { ok: true as const }
   })
@@ -230,7 +347,8 @@ export function reconnectHubMachinesOnLaunch(): Promise<void> {
     flagOn: hubRemoteOn,
     setting: () => getSetting(HUB_RECONNECT_ON_LAUNCH_SETTING),
     openChildMachineIds: () => listOpenRemoteHubChildren().flatMap((c) => (c.machineId ? [c.machineId] : [])),
-    savedMachineIds: () => listMachines().map((m) => m.id),
+    // Paired laptops have their own launch dial (connectPairedLaptopsOnLaunch).
+    savedMachineIds: () => listMachines().flatMap((m) => (m.transportKind === 'peer' ? [] : [m.id])),
     statusOf: (id) => mgr.statusOf(id),
     connect: async (id) => {
       const saved = listMachines().find((m) => m.id === id)
@@ -249,7 +367,21 @@ export function hubRemoteSettingChanged(): void {
  * reparents to launchd on app exit. The remote backends run detached and
  * keep their sessions; the next connect reuses them.
  */
-export function stopAllMachineConnections(): Promise<void> {
+export async function stopAllMachineConnections(): Promise<void> {
   hubClients?.closeAll()
-  return connections?.disconnectAll() ?? Promise.resolve()
+  await Promise.all([connections?.disconnectAll(), peers?.closeAll()])
+}
+
+/** Dial every paired laptop at launch (they show Asleep quietly when closed). */
+export function connectPairedLaptopsOnLaunch(): void {
+  peers?.connectAllOnLaunch()
+}
+
+/**
+ * The computer woke (`powerMonitor` resume): probe each live tunnel and
+ * laptop route before replacing it, and dial unreachable laptops now.
+ */
+export function machinesOnResume(): void {
+  void connections?.checkAfterResume(listMachines().filter((m) => m.transportKind !== 'peer'))
+  void peers?.onResume()
 }

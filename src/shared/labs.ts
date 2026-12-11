@@ -24,6 +24,7 @@ export type LabsFlagId =
   | 'instinct_bridge'
   | 'triage_issue'
   | 'multi_device_projects'
+  | 'multi_device_routes'
   | 'web_client'
 
 /** When a change takes effect. None is read once at start. */
@@ -121,6 +122,17 @@ export const LABS_FLAGS: readonly LabsFlag[] = [
     defaultOn: false,
     applies: 'at_once',
     capability: 'project_anchor_v1',
+  },
+  {
+    id: 'multi_device_routes',
+    setting: 'labs.multi_device_routes',
+    envVar: 'SB_MULTI_DEVICE_ROUTES',
+    defaultOn: false,
+    applies: 'at_once',
+    capability: 'machine_routes_v1',
+    // Laptop pairing serves from the desktop's phone endpoint; the headless
+    // server keeps its SSH route.
+    desktopOnly: true,
   },
   {
     id: 'web_client',

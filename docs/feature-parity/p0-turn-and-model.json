@@ -10,7 +10,7 @@
         "src/renderer/App.tsx",
         "src/renderer/components/chat/ChatPanel.tsx",
         "src/renderer/components/chat/chat-session-settings.ts",
-        "src/renderer/components/chat/QueuedTurnBar.tsx",
+        "src/renderer/components/chat/QueuedFollowUps.tsx",
         "src/renderer/components/chat/expired-request.ts",
         "src/renderer/components/chat/provider-event-reducer.ts",
         "src/renderer/services/desktop-turn-submission.ts",

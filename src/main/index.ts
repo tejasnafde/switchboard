@@ -66,6 +66,9 @@ import {
   reconnectHubMachinesOnLaunch,
   registerMachineHandlers,
   stopAllMachineConnections,
+  setLaptopEndpointStatus,
+  connectPairedLaptopsOnLaunch,
+  machinesOnResume,
 } from './ipc/machines'
 import { registerFilesHandlers } from './ipc/files'
 import { registerProjectCloneHandlers } from './ipc/project-clone'
@@ -1138,6 +1141,8 @@ app.whenReady().then(() => {
   startPullRequestHistoryScan()
   startChatSnoozer(snoozeHost(backendHost))
   powerMonitor.on('resume', () => {
+    // Probe live tunnels and laptop routes before replacing any of them.
+    machinesOnResume()
     chatSnoozer()?.resync()
     void bridgeStopService()?.onWake().catch(failedStop('wake'))
     void webEndpoint?.sendHeartbeatNow()
@@ -1147,6 +1152,9 @@ app.whenReady().then(() => {
   // All handlers are recorded on the endpoint now; start listening if a token
   // is already saved. Later Settings saves re-apply() live over IPC.
   mobileEndpoint.apply()
+  // Paired laptops reach this one through the same endpoint.
+  setLaptopEndpointStatus(() => mobileEndpoint?.status() ?? { listening: false, port: null, reason: 'not started' })
+  connectPairedLaptopsOnLaunch()
   webEndpoint.apply()
 
   if (isQuitSmoke()) {

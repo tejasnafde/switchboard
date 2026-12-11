@@ -147,9 +147,7 @@ export async function openPillTarget(target: PillChipTarget, sessionId: string |
     log.debug('chip terminal pane not found')
     return false
   }
-  const layout = useLayoutStore.getState()
-  if (layout.rightPaneMode !== 'terminal') layout.setRightPaneMode('terminal')
-  if (!layout.terminalVisible) layout.toggleTerminal()
+  useLayoutStore.getState().revealTerminals()
   useTerminalStore.getState().setActivePane(found.sessionId, found.paneId)
   requestAnimationFrame(() => focusTerminal(found.paneId))
   return true

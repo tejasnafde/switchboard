@@ -15,6 +15,7 @@ import { createMainLogger } from '../logger'
 import { appVersion } from '../runtime'
 import { REMOTE_SERVER_DIR } from './provision-commands'
 import { buildRemoteBootstrapCommand, TOKEN_LINE_PREFIX } from './remote-bootstrap'
+import { windowsBootstrapScript } from './windows-remote'
 import { summarizeSshError } from './ssh-error'
 import { childProcessEnv } from '../shell-env'
 import type { TunnelProcess } from './connection-manager'
@@ -54,6 +55,9 @@ export const REMOTE_COMMAND = buildRemoteBootstrapCommand({
   bridgePort: REMOTE_BRIDGE_PORT,
 })
 
+/** The same bootstrap for a Windows remote, in PowerShell (no IDE: code-server has no Windows build). */
+export const WINDOWS_REMOTE_COMMAND = windowsBootstrapScript({ port: REMOTE_PORT })
+
 export function allocatePort(): Promise<number> {
   return new Promise((resolve, reject) => {
     const srv = createServer()
@@ -66,9 +70,13 @@ export function allocatePort(): Promise<number> {
   })
 }
 
-export function spawnTunnel(command: string, args: string[]): TunnelProcess {
+export function spawnTunnel(command: string, args: string[], stdin?: string): TunnelProcess {
   log.info('spawn tunnel', { command, args })
   const child = spawn(command, args, { env: childProcessEnv() })
+  if (stdin !== undefined) {
+    child.stdin.on('error', (err) => log.warn('tunnel stdin write failed', err))
+    child.stdin.end(stdin)
+  }
   // Keep the tail of stderr so a dying tunnel can report WHY it died
   // ("Permission denied", "Connection refused") instead of a bare error pip.
   let stderrTail = ''

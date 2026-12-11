@@ -157,6 +157,7 @@ describe('protected settings families', () => {
         'google.clientSecret',
         'bridge.',
         'webBroker.',
+        'machine.peerSessions',
       ].sort(),
     )
   })

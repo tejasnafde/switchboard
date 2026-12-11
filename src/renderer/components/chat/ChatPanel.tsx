@@ -1,13 +1,11 @@
 import { cn } from '../../lib/utils'
 import { useChatWaitStore } from '../../stores/chat-wait-store'
 import { isProjectCloning, waitForProjectClone } from '../../services/project-clone'
-import { cancelHeldSends, holdSend, sendMustWait, settleHeldSends, useHeldSends } from '../../services/held-sends'
+import { cancelHeldSends, holdSend, sendMustWait, settleHeldSends } from '../../services/held-sends'
 import { attachmentDisplayBody } from '@shared/attachments'
-import { queuedTurnComposerText } from '@shared/queued-turns'
-import { QueuedTurnBar } from './QueuedTurnBar'
-import { ComposerWorkingIndicator } from './ComposerWorkingIndicator'
-import { useChatStatusBand } from './ChatStatusBand'
-import { LoadingStatus } from '../ui/loading-status'
+import { useChatStatusNotices } from './ChatStatusBand'
+import { ComposerActionTray } from './ComposerActionTray'
+import { blockingDecision, type ComposerNotice } from '../../services/composer-notices'
 import { ChatSkeleton } from '../ui/chat-skeleton'
 import { perfSpan } from '../../perf'
 import { useState, useCallback, useRef, useEffect, useMemo, type ReactNode } from 'react'
@@ -21,7 +19,7 @@ import { accountsFor, useProviderInstanceStore } from '../../stores/provider-ins
 import { setSettingOn } from '../../services/machine-accounts'
 import { useMachineStore } from '../../stores/machine-store'
 import { ROTATION_MARKER_PREFIX, AGENT_SWITCH_MARKER_PREFIX } from '@shared/rotation-marker'
-import { QueuedSwitchHint, SwitchHint } from './SwitchHint'
+import { useSwitchNotice } from './SwitchHint'
 import { useQueuedSwitchStore } from '../../stores/queued-switch-store'
 import { isHandoffSource, nextPendingHandoffFrom, planTurnHandoff } from '@shared/handoff'
 import { parseSendTo, resolveSendToTarget } from './send-to-command'
@@ -33,15 +31,13 @@ import { useChatSearch } from './useChatSearch'
 import { SlashHelpOverlay } from './SlashHelpOverlay'
 import { ChatInput, type ChatSendResult } from './ChatInput'
 import { chatIdentity } from './chat-identity'
-import { RemoteAuthBanner, invalidateRemoteAuthCache } from './RemoteAuthBanner'
+import { useRemoteAuthNotice, invalidateRemoteAuthCache } from './RemoteAuthBanner'
 import { ForkLineageBanner } from './ForkLineageBanner'
 import { MergeBackDialog } from './MergeBackDialog'
 import { PeerLinkBanner } from './PeerLinkBanner'
-import { CompactionOfferBanner } from './CompactionOfferBanner'
 import { shouldOfferCompaction } from '@shared/compaction-offer'
 import { isDraftSessionId } from '@shared/new-chat-draft'
 import { canSteer, runningPlaceholder } from '@shared/turn-delivery'
-import { AGENT_APPROVAL_ID_PREFIX } from '@shared/agent-approval-cards'
 import { firstSendAgentReady, firstSendDraft, materializeDraft, takeFirstSend } from '../../services/draft-chat'
 import { ContextWindowMeter } from './ContextWindowMeter'
 import { onSessionRename, emitSessionRename, onReducedProviderEvent } from '../../services/session-events'
@@ -56,7 +52,11 @@ import {
   prepareRuntimeEventLifecycle,
 } from '../../services/message-lifecycle'
 import { LinkedPrControl } from '../reviews/LinkedPrControl'
-import { ChatDetailsPopover } from './ChatDetailsPopover'
+import { ChatDetailsPopover, ContextSummaryInline } from './ContextSummaryCard'
+import { shortcutLabel } from '@shared/shortcuts'
+import { useElementWidth } from '../../hooks/useElementWidth'
+import { summaryPlacement } from '../../services/context-panel'
+import { PanelBottomIcon, PanelRightIcon } from '../context/panel-icons'
 import { expireIfRefused } from './expired-request'
 import {
   interruptFoundNoTurn,
@@ -80,17 +80,15 @@ import { imageRefusalMessage, MESSAGE_IMAGE_WIRE_BUDGET } from '@shared/image-re
 import { InPaneSearchBar } from '../InPaneSearchBar'
 import { defaultInstanceId, agentLabel, type AgentProvider, type AgentType, type ChatMessage } from '@shared/types'
 import { defaultInstanceSettingKey } from '@shared/session-defaults'
-import { useLayoutStore } from '../../stores/layout-store'
+import { focusedPanelOf, useLayoutStore } from '../../stores/layout-store'
 import { useFollowUpDefault } from '../../services/effective-settings'
 import { focusComposer } from '../../services/composer-registry'
 import { providerKindFor } from '@shared/types'
 import { confirm } from '../ui/confirm'
-import { Toolbar, ToolbarItem, ToolbarOverflow, useContainerTier } from '../ui/toolbar'
-import { overflowedItems, toolbarTier } from '../ui/toolbar-steps'
+import { Toolbar } from '../ui/toolbar'
 import { isSyntheticOnlyMessage } from './SyntheticUserRow'
-import { fileDiffNoRevertMessage } from '@shared/file-diff-revert'
 import { useHubView } from '../../stores/hub-store'
-import { HubChip, hubOverflowEntry } from '../hub/HubChip'
+import { resolveFileDiff } from '../../services/file-diff-decision'
 import { ChildBanner } from '../hub/ChildBanner'
 import { showArchiveRefusal } from '../hub/hub-actions'
 
@@ -190,15 +188,7 @@ export function ChatPanel({
   // agent's own cards (host writes, child batches, peer sends) do not hold the
   // turn and are left open.
   const approvalHoldsTurn = useMemo(
-    () =>
-      messages.some(
-        (m) =>
-          m.approval?.status === 'pending' &&
-          !m.approval.hostWrite &&
-          !m.approval.hubBatch &&
-          !m.approval.secretRequest &&
-          !m.id.startsWith(`approval_${AGENT_APPROVAL_ID_PREFIX}`),
-      ),
+    () => messages.some((message) => blockingDecision(message) === 'approval'),
     [messages],
   )
   const hasSession = activeSession !== undefined || opening !== undefined
@@ -212,7 +202,7 @@ export function ChatPanel({
   const resumeSessionId = activeSession?.resumeSessionId
   const chatTitle = opening?.title ?? activeSession?.title ?? 'New conversation'
   const hub = useHubView(activeSession?.draft ? null : sessionId)
-  const statusBand = useChatStatusBand({
+  const statusNotices = useChatStatusNotices({
     sessionId,
     primary: workspace,
     title: activeSession?.title ?? 'Untitled chat',
@@ -625,54 +615,9 @@ export function ChatPanel({
   // stays actionable so the user can retry.
   const handleFileDiffResolve = useCallback(
     async (messageId: string, status: 'accepted' | 'rejected' | 'partial', contentToWrite: string | null) => {
-      if (!sessionId) return
-      const sess = useAgentStore.getState().sessions.find((s) => s.id === sessionId)
-      const fd = sess?.messages.find((m) => m.id === messageId)?.fileDiff
-      if (!fd) return
-      const persist = () => {
-        updateMessage(sessionId, messageId, { fileDiff: { ...fd, status } })
-        window.api.app.setFileDiffStatus(sessionId, messageId, status).catch((err) => {
-          log.warn('failed to store the file-diff decision', { relPath: fd.relPath, err })
-        })
-      }
-      // 'accepted' = keep the agent's changes; disk already holds them.
-      if (contentToWrite === null) {
-        persist()
-        return
-      }
-      if (fd.noRevert) throw new Error(fileDiffNoRevertMessage(fd.noRevert))
-      // Rejecting an agent-*added* file means it shouldn't exist - delete it
-      // rather than leaving a stray empty file.
-      // Only over what the agent wrote: a card reopened from history may be
-      // older than later edits to the same file.
-      const writeBack =
-        fd.changeKind === 'add' && status === 'rejected'
-          ? window.api.files.deleteFile(fd.repoRoot, fd.relPath, { content: fd.newContent })
-          : window.api.files.writeFile(fd.repoRoot, fd.relPath, contentToWrite, undefined, {
-              content: fd.changeKind === 'delete' ? null : fd.newContent,
-            })
-      let res: Awaited<typeof writeBack>
-      try {
-        res = await writeBack
-      } catch (err) {
-        log.warn('file-diff write-back threw', { relPath: fd.relPath, err })
-        throw err
-      }
-      if (!res.ok) {
-        // Don't persist the status - leave the card actionable so the user
-        // can retry rather than silently believing the revert landed.
-        log.warn('file-diff write-back failed', {
-          relPath: fd.relPath,
-          conflict: 'conflict' in res ? res.conflict : undefined,
-          error: res.error,
-        })
-        throw new Error(
-          'conflict' in res && res.conflict ? 'file changed on disk after the diff was captured' : res.error,
-        )
-      }
-      persist()
+      if (sessionId) await resolveFileDiff(sessionId, messageId, status, contentToWrite)
     },
-    [sessionId, updateMessage],
+    [sessionId],
   )
 
   const handlePlanAction = useCallback(
@@ -1222,7 +1167,6 @@ export function ChatPanel({
   const waitPending = wait?.pending === true
   const waitFailed = wait?.error === true
   const openingRef = useRef(false)
-  const heldSends = useHeldSends(sessionId)
   openingRef.current = opening !== undefined
   useEffect(() => {
     if (!sessionId) return
@@ -1242,6 +1186,13 @@ export function ChatPanel({
     )
   }, [sessionId, opening, waitPending, waitFailed, appendMessage])
 
+  const contextPanelOpen = useLayoutStore((s) => focusedPanelOf(s, sessionId).open)
+  const terminalShown = useLayoutStore((s) =>
+    s.terminalDock === 'drawer'
+      ? s.terminalDrawerOpen
+      : contextPanelOpen && focusedPanelOf(s, sessionId).tab === 'terminal',
+  )
+
   const {
     panelRef,
     searchOpen,
@@ -1252,11 +1203,7 @@ export function ChatPanel({
     handleChatSearchPrev,
     handleChatSearchClose,
   } = useChatSearch({ messages, sessionId, sessionIdOverride, workspace })
-
-  // A narrow header moves the Hub chip into its "..." menu (toolbar-steps.ts).
-  const [headerRef, headerTier] = useContainerTier(toolbarTier)
-  const hubEntry = hasSession ? hubOverflowEntry(hub) : null
-  const headerOverflow = overflowedItems(hubEntry ? [{ ...hubEntry, hideBelow: 480 as const }] : [], headerTier)
+  const chatWidth = useElementWidth(panelRef)
 
   const interruptTurn = async () => {
     if (!sessionId) return
@@ -1315,39 +1262,73 @@ export function ChatPanel({
     [handleAgentTypeChange, sessionId],
   )
 
+  const remoteAuthNotice = useRemoteAuthNotice({
+    sessionId,
+    machineId: activeSession?.machineId,
+    agentType,
+    instanceId,
+  })
+  const switchNotice = useSwitchNotice({
+    messages,
+    agentType,
+    machineId: activeSession?.machineId,
+    instanceId,
+    disabled:
+      !sessionId ||
+      Boolean(hub.self && hub.parent) ||
+      Boolean(wait?.pending) ||
+      status === 'running' ||
+      status === 'thinking',
+    onUndo: (undo) => void undoSwitch(undo),
+  })
+  const notices: ComposerNotice[] = [...statusNotices]
+  if (remoteAuthNotice) notices.push(remoteAuthNotice)
+  if (switchNotice) notices.push(switchNotice)
+  if (sessionId && queuedSwitch)
+    notices.push({
+      id: 'queued-switch',
+      priority: 45,
+      text: `Switches to ${queuedSwitch.account} after this turn`,
+      actions: [{ label: 'Undo', onClick: () => useQueuedSwitchStore.getState().cancel(sessionId) }],
+    })
+  if (offerCompaction && activeSession)
+    notices.push({
+      id: 'compaction',
+      priority: 70,
+      text: 'Resume with less context',
+      actions: [
+        {
+          label: 'Compact',
+          onClick: () => {
+            void handleSend('/compact')
+          },
+        },
+      ],
+      onDismiss: () => setCompactionDismissedFor(activeSession.id),
+    })
+  if (wait?.error)
+    notices.push({
+      id: 'open-error',
+      priority: 25,
+      text: wait.label,
+      actions: [
+        {
+          label: 'Review draft',
+          onClick: () => {
+            if (sessionId) focusComposer(sessionId)
+          },
+        },
+      ],
+    })
   const composer = (
     <>
-      {/* Remote-auth preflight - warns at chat-open when this session's VM
-          has no Claude credentials, instead of erroring at first send.
-          Non-blocking; the START_SESSION backstop still guards the race. */}
-      <RemoteAuthBanner
-        sessionId={sessionId}
-        machineId={activeSession?.machineId}
-        agentType={agentType}
-        instanceId={instanceId}
-      />
-
-      {sessionId && !(hub.self && hub.parent) && (
-        <SwitchHint
-          messages={messages}
-          agentType={agentType}
-          machineId={activeSession?.machineId}
-          instanceId={instanceId}
-          disabled={Boolean(wait?.pending) || status === 'running' || status === 'thinking'}
-          onUndo={(undo) => void undoSwitch(undo)}
-        />
-      )}
-      {sessionId && queuedSwitch && (
-        <QueuedSwitchHint
-          account={queuedSwitch.account}
-          onUndo={() => useQueuedSwitchStore.getState().cancel(sessionId)}
-        />
-      )}
-
-      {hub.self && hub.parent && <ChildBanner parent={hub.parent} child={hub.self} />}
       <ChatInput
         sessionId={sessionId}
-        statusBand={statusBand}
+        notices={notices}
+        turnBlocked={messages.some((message) => blockingDecision(message) !== null)}
+        actionTray={
+          <ComposerActionTray messages={messages} onApproval={handleApproval} onAnswerQuestion={handleAnswerQuestion} />
+        }
         onSend={handleSend}
         disabled={!hasSession || status === 'exited'}
         placeholder={
@@ -1420,6 +1401,20 @@ export function ChatPanel({
     </>
   )
 
+  const detailsProps = activeSession
+    ? {
+        sessionId: activeSession.id,
+        machineId: activeSession.machineId,
+        machineName: remoteMachineName,
+        machineTransport: remoteMachine?.transportKind,
+        cwd: activeSession.worktreePath ?? projectPath ?? null,
+        instanceId: instanceId ?? defaultInstanceId(activeSession.type),
+        contextUsage,
+        forkParentTitle: activeSession.forkMetadata?.parentTitle,
+      }
+    : null
+  const summaryInline = detailsProps !== null && !landing && summaryPlacement(chatWidth, contextPanelOpen) === 'inline'
+
   return (
     <div
       ref={panelRef}
@@ -1453,7 +1448,6 @@ export function ChatPanel({
         <>
           {/* ── Top bar: folder / chat name ──────────────────────── */}
           <Toolbar
-            ref={headerRef}
             // The linked-PR control hides itself when the header is too narrow for it (container query).
             className="chat-panel-header min-h-[32px] shrink-0 gap-[6px] border-b border-[var(--border)] bg-[var(--bg-secondary)] px-[16px] py-[7px] text-[12px]"
           >
@@ -1519,50 +1513,39 @@ export function ChatPanel({
             )}
 
             <span className="flex-1" />
-            {hasSession && (
-              <ToolbarItem hideBelow={480}>
-                <HubChip view={hub} />
-              </ToolbarItem>
-            )}
-
-            {activeSession && (
+            {activeSession && detailsProps && (
               <>
                 <LinkedPrControl sessionId={activeSession.id} />
-                <ChatDetailsPopover
-                  sessionId={activeSession.id}
-                  machineId={activeSession.machineId}
-                  machineName={remoteMachineName}
-                  machineTransport={remoteMachine?.transportKind}
-                  cwd={activeSession.worktreePath ?? projectPath ?? null}
-                  instanceId={instanceId ?? defaultInstanceId(activeSession.type)}
-                  contextUsage={contextUsage}
-                />
+                {!summaryInline && <ChatDetailsPopover {...detailsProps} />}
+                <button
+                  type="button"
+                  className="chat-header-icon"
+                  aria-label="Terminal"
+                  aria-pressed={terminalShown}
+                  title={`Terminal (${shortcutLabel('app.toggle-terminal')})`}
+                  onClick={() => useLayoutStore.getState().toggleTerminalDrawer()}
+                >
+                  <PanelBottomIcon />
+                </button>
+                <button
+                  type="button"
+                  className="chat-header-icon"
+                  aria-label="Context panel"
+                  aria-pressed={contextPanelOpen}
+                  title={`Context panel (${shortcutLabel('app.toggle-right-pane')})`}
+                  onClick={() => useLayoutStore.getState().toggleContextPanel(activeSession.id)}
+                >
+                  <PanelRightIcon />
+                </button>
               </>
             )}
-            <ToolbarOverflow entries={headerOverflow} showBelow={480} side="bottom" align="end" />
 
-            {/* Status text. A running turn has none: the chat's own
-                Working… row already says so. */}
-            {hasSession && (activeSession?.draft || (status !== 'running' && status !== 'thinking')) && (
-              <span
-                className={cn(
-                  'text-[11px] font-[400]',
-                  status === 'error' ? 'text-[var(--error,#f85149)]' : 'text-[var(--text-muted)]',
-                )}
-              >
-                {activeSession?.draft
-                  ? status === 'running'
-                    ? 'creating…'
-                    : 'draft'
-                  : status === 'idle' && pendingDeliveryState === 'pending'
-                    ? 'sending…'
-                    : status === 'idle'
-                      ? 'ready'
-                      : status}
-              </span>
+            {hasSession && (status === 'error' || status === 'exited') && (
+              <span className="text-[11px] text-[var(--text-error)]">{status}</span>
             )}
           </Toolbar>
 
+          {hub.self && hub.parent && <ChildBanner parent={hub.parent} child={hub.self} />}
           {activeSession?.forkMetadata && (
             <ForkLineageBanner
               metadata={activeSession.forkMetadata}
@@ -1572,57 +1555,29 @@ export function ChatPanel({
 
           {sessionId && !activeSession?.draft && <PeerLinkBanner sessionId={sessionId} />}
 
-          {offerCompaction && activeSession && (
-            <CompactionOfferBanner
-              usedTokens={activeSession.tokenUsage?.usedTokens ?? 0}
-              onCompact={() => {
-                void handleSend('/compact')
-              }}
-              onDismiss={() => setCompactionDismissedFor(activeSession.id)}
-            />
-          )}
-
-          {/* Messages */}
-          {/* A pending switch shows in the picker button and the composer; only a failure needs a row here. */}
-          {wait?.error && <LoadingStatus label={wait.label} error />}
           {/* Always mounted, only its text changes: a live region inserted already filled is often not announced. */}
           <span role="status" aria-live="polite" className="sr-only">
             {wait?.pending ? wait.label : ''}
           </span>
-          {opening ? (
-            <>
+          <div className="flex min-h-0 flex-[1_1_0%]">
+            {opening ? (
               <ChatSkeleton label="Loading conversation..." />
-              {/* The list is hidden while the chat opens, so its queued rows show here. */}
-              {heldSends.length > 0 && sessionId && (
-                <div className="flex max-h-[40%] shrink-0 flex-col items-end gap-[8px] overflow-y-auto px-6 pb-3">
-                  {heldSends.map((send) => (
-                    <div
-                      key={send.messageId}
-                      className="max-w-[80%] rounded-[10px] bg-[var(--bg-tertiary)] px-[12px] py-[8px] text-[13px] text-[var(--text-primary)]"
-                    >
-                      <div className="line-clamp-3 whitespace-pre-wrap break-words">
-                        {queuedTurnComposerText(send.message, send.extras?.displayBody, send.extras?.pillsMeta)}
-                      </div>
-                      <QueuedTurnBar sessionId={sessionId} messageId={send.messageId} provider={agentType} local />
-                    </div>
-                  ))}
-                </div>
-              )}
-            </>
-          ) : (
-            <MessageList
-              messages={messages}
-              sessionId={sessionId}
-              visible={visible}
-              busy={status === 'running' || status === 'thinking'}
-              hasOlderHistory={Boolean(activeSession?.olderHistoryCursor)}
-              agentType={activeSession?.type ?? agentType}
-              onApproval={handleApproval}
-              onAnswerQuestion={handleAnswerQuestion}
-              onPlanAction={handlePlanAction}
-              onFileDiffResolve={handleFileDiffResolve}
-            />
-          )}
+            ) : (
+              <MessageList
+                messages={messages}
+                sessionId={sessionId}
+                visible={visible}
+                busy={status === 'running' || status === 'thinking'}
+                hasOlderHistory={Boolean(activeSession?.olderHistoryCursor)}
+                agentType={activeSession?.type ?? agentType}
+                onApproval={handleApproval}
+                onAnswerQuestion={handleAnswerQuestion}
+                onPlanAction={handlePlanAction}
+                onFileDiffResolve={handleFileDiffResolve}
+              />
+            )}
+            {summaryInline && detailsProps && <ContextSummaryInline {...detailsProps} />}
+          </div>
 
           {composer}
         </>

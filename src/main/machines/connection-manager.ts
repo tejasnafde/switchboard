@@ -8,6 +8,7 @@
  */
 import type { Machine } from '@shared/machines'
 import { buildTunnelCommand } from './ssh-tunnel'
+import type { WindowsShell } from './windows-remote'
 import { nextConnectionStatus, type ConnectionStatus } from './connection-status'
 import { reconnectDelay } from '@shared/backoff'
 
@@ -30,11 +31,14 @@ export interface ConnectionManagerDeps {
   allocateIdePort?: (machineId: string) => Promise<number>
   /** Remote port the machine's code-server binds (connectDeps.REMOTE_IDE_PORT). */
   remoteIdePort?: number
-  spawnTunnel: (command: string, args: string[]) => TunnelProcess
+  /** stdin, when set, is written to the tunnel and closed (the Windows bootstrap script). */
+  spawnTunnel: (command: string, args: string[], stdin?: string) => TunnelProcess
   /** Resolves ok once the remote backend answers over the tunnel; reason carries the last failure (version mismatch, timeout). */
   waitForHealth: (url: string, token: () => string | undefined) => Promise<{ ok: boolean; reason?: string }>
   remotePort: number
   remoteCommand: string
+  /** The bootstrap for a Windows remote (windows-remote.ts), chosen when provisioning reports `os: 'win32'`. */
+  windowsRemoteCommand?: string
   /**
    * url is the local ws:// to dial when connected, null otherwise. reason is
    * set on error/fail transitions, and carries progress detail ("npm install…")
@@ -55,13 +59,18 @@ export interface ConnectionManagerDeps {
    * ('unsupported', 'rolled-back', or the older 'no-node') fails the connect
    * with its reason instead of retrying. onStep reports progress labels.
    */
-  provision?: (machine: Machine, onStep?: (label: string) => void) => Promise<{ action: string; reason?: string }>
+  provision?: (
+    machine: Machine,
+    onStep?: (label: string) => void,
+  ) => Promise<{ action: string; reason?: string; os?: string; windowsShell?: WindowsShell }>
   /** Auto-reconnect a dropped tunnel this many times before giving up (default 0). */
   maxReconnects?: number
   reconnectDelayMs?: (attempt: number) => number
   setTimer?: (fn: () => void | Promise<void>, ms: number) => void
   /** Optional log sink - this module is DI-pure and takes no logger dependency directly. */
   onLog?: (msg: string) => void
+  /** One short health check of a live tunnel (after wake). Omitted = no wake probe. */
+  probeLive?: (url: string, token: string | undefined) => Promise<boolean>
 }
 
 interface Conn {
@@ -138,6 +147,28 @@ export class ConnectionManager {
     this.transition(machineId, 'disconnect')
   }
 
+  /**
+   * After the computer wakes: probe each connected tunnel before replacing
+   * it. A tunnel that still answers is kept (its sessions and subscriptions
+   * with it); a dead one is torn down and redialled with a fresh budget.
+   */
+  async checkAfterResume(machines: readonly Machine[]): Promise<void> {
+    const probe = this.deps.probeLive
+    if (!probe) return
+    await Promise.all(
+      machines.map(async (machine) => {
+        const conn = this.conns.get(machine.id)
+        if (!conn || conn.intentional || conn.status !== 'connected') return
+        const epoch = conn.epoch
+        const alive = await probe(conn.url, conn.token ?? undefined)
+        if (alive || conn.epoch !== epoch || conn.status !== 'connected') return
+        this.deps.onLog?.(`${machine.name} did not answer after wake, reconnecting`)
+        conn.attempts = 0
+        this.onFailure(machine, epoch, 'no answer after wake')
+      }),
+    )
+  }
+
   /** Kill every tracked tunnel (app quit) so ssh doesn't reparent to launchd. */
   async disconnectAll(): Promise<void> {
     await Promise.all([...this.conns.keys()].map((id) => this.disconnect(id)))
@@ -176,8 +207,9 @@ export class ConnectionManager {
       claimed.idePort = idePort
       claimed.url = url
 
+      let windows: WindowsShell | undefined
       if (this.deps.provision) {
-        let res: { action: string; reason?: string }
+        let res: { action: string; reason?: string; os?: string; windowsShell?: WindowsShell }
         try {
           res = await this.deps.provision(machine, (label) => this.progress(machine.id, epoch, label))
         } catch (err) {
@@ -197,18 +229,21 @@ export class ConnectionManager {
           return void this.transition(machine.id, 'fail', reason)
         }
         if (this.conns.get(machine.id)?.epoch !== epoch) return
+        if (res.os === 'win32' && this.deps.windowsRemoteCommand) windows = res.windowsShell ?? 'cmd'
       }
 
       this.progress(machine.id, epoch, 'opening ssh tunnel')
-      const { command, args } = buildTunnelCommand(machine, {
+      const { command, args, stdin } = buildTunnelCommand(machine, {
         localPort: port,
         remotePort: this.deps.remotePort,
         ...(idePort && this.deps.remoteIdePort
           ? { extraForwards: [{ localPort: idePort, remotePort: this.deps.remoteIdePort }] }
           : {}),
-        remoteCommand: this.deps.remoteCommand,
+        remoteCommand: windows ? (this.deps.windowsRemoteCommand ?? '') : this.deps.remoteCommand,
+        windows,
       })
-      const proc = this.deps.spawnTunnel(command, args)
+      const proc =
+        stdin === undefined ? this.deps.spawnTunnel(command, args) : this.deps.spawnTunnel(command, args, stdin)
       proc.onExit(() => this.onFailure(machine, epoch, proc.exitReason?.()))
       const conn = this.conns.get(machine.id)
       if (!conn || conn.epoch !== epoch) return
