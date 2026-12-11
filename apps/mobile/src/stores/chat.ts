@@ -6,6 +6,7 @@
  * Thread key = `${connectionId}:${threadId}` - two backends can reuse a
  * threadId without bleed (same reason preload stamps machineId on desktop).
  */
+import { isQuietFileDiff } from '@shared/file-diff-storage'
 import type { ChatMessage } from '@shared/types'
 import type { LoadedSession } from '../lib/api'
 import { create } from 'zustand'
@@ -659,6 +660,7 @@ function reduceEvent(t: ThreadState, event: RuntimeEvent, isActive: boolean): Pa
         ],
       }
     case 'file.edited':
+      if (isQuietFileDiff(event)) return {}
       return {
         items: [
           ...t.items.filter((i) => i.id !== `f-${event.fileEditId}`), // re-edit within a turn coalesces

@@ -64,6 +64,20 @@ function agentWrote(t: CheckpointTracker, threadId: string, ...paths: string[]) 
 }
 
 describe('CheckpointTracker', () => {
+  it("never counts what Switchboard writes under the repo's .switchboard folder", async () => {
+    const files: CheckpointFileDiff[] = [
+      { relPath: '.switchboard/worktrees/other-chat', changeKind: 'add', oldContent: '', newContent: 'x\n' },
+      { relPath: '.switchboard/previews/page.html', changeKind: 'add', oldContent: '', newContent: '<p>\n' },
+      { relPath: 'src/.switchboard-notes.md', changeKind: 'add', oldContent: '', newContent: 'kept\n' },
+      { relPath: 'a.ts', changeKind: 'modify', oldContent: 'old\n', newContent: 'new\n' },
+    ]
+    const t = new CheckpointTracker(fakeDeps({ files }))
+    await t.beginTurn('thread-1', '/repo')
+    agentWrote(t, 'thread-1', '.switchboard/previews/page.html')
+    const events = await t.finishTurn('thread-1')
+    expect(events.map((e) => e.relPath)).toEqual(['src/.switchboard-notes.md', 'a.ts'])
+  })
+
   it('emits one file.edited event per changed file with stable turn id', async () => {
     const files: CheckpointFileDiff[] = [
       { relPath: 'a.ts', changeKind: 'modify', oldContent: 'old\n', newContent: 'new\n' },

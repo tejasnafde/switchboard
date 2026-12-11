@@ -51,6 +51,17 @@ object FileDiffStorage {
         ),
     )
 
+    /**
+     * `isQuietFileDiff` in `src/shared/file-diff-storage.ts`: a counted card
+     * for a change this chat's edit tools did not make has nothing to read and
+     * nothing to do, so no row is built for one an older backend stored.
+     */
+    fun isQuiet(raw: JsonObject): Boolean {
+        if (raw.values["diffOmitted"] !is JsonObject) return false
+        return (raw.values["wroteIt"] as? JsonBoolean)?.value == false ||
+            (raw.values["noRevert"] as? JsonString)?.value == "outside"
+    }
+
     private const val SETTING_REASON = "setting"
 
     private fun JsonObject.count(key: String): Int =

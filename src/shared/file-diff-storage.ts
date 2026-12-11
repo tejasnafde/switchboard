@@ -16,7 +16,7 @@
  * does not know it still shows a harmless card it cannot revert.
  */
 import { compactFileDiff, type CompactFileDiff } from './compact-file-diff'
-import type { FileDiffOmission, RuntimeFileEditedEvent } from './provider-events'
+import type { FileDiffNoRevertReason, FileDiffOmission, RuntimeFileEditedEvent } from './provider-events'
 import type { FileDiffAttachment } from './types'
 
 /** The settings key. Global, not per project: it is about this machine's disk. */
@@ -87,4 +87,18 @@ export function omittedCompactDiff(omission: FileDiffOmission): CompactFileDiff 
     truncated: false,
     countsExact: omission.countsExact,
   }
+}
+
+/**
+ * A counted card for a change this chat's edit tools did not make: no diff to
+ * read, no Reject, nothing to do. The backend never stores or sends one, and
+ * every client hides one an older build stored. A stored row has no `wroteIt`,
+ * so `noRevert: 'outside'` stands for it there.
+ */
+export function isQuietFileDiff(diff: {
+  diffOmitted?: FileDiffOmission
+  noRevert?: FileDiffNoRevertReason
+  wroteIt?: boolean
+}): boolean {
+  return !!diff.diffOmitted && (diff.wroteIt === false || diff.noRevert === 'outside')
 }

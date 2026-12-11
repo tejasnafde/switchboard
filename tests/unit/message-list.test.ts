@@ -161,6 +161,28 @@ describe('groupIntoTurns', () => {
     expect(groups[1][0].fileDiff?.relPath).toBe('src/a.ts')
   })
 
+  it('drops a counted card for a change made outside the chat (nothing to read or do)', () => {
+    const messages: ChatMessage[] = [
+      msg({ role: 'user', content: 'edit it' }),
+      msg({
+        role: 'assistant',
+        content: '',
+        fileDiff: {
+          fileEditId: '1:.switchboard/worktrees/x',
+          repoRoot: '/repo',
+          relPath: '.switchboard/worktrees/x',
+          changeKind: 'add',
+          oldContent: '',
+          newContent: '',
+          status: 'pending',
+          noRevert: 'outside',
+          diffOmitted: { reason: 'setting', addedLines: 517, removedLines: 0, countsExact: true },
+        },
+      }),
+    ]
+    expect(groupIntoTurns(messages)).toHaveLength(1)
+  })
+
   it('keeps system messages that only have a denial (plan-mode block pill)', () => {
     const messages: ChatMessage[] = [
       msg({ role: 'user', content: 'write a file' }),

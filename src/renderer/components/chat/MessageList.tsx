@@ -43,6 +43,7 @@ import {
 } from '../../services/history-loader'
 import { keepViewOnRowResize } from '../../services/row-resize-scroll'
 import { messageSearchTerms } from '@shared/message-search'
+import { isQuietFileDiff } from '@shared/file-diff-storage'
 import { cn } from '../../lib/utils'
 import { useRenderCount } from '../../services/render-counter'
 
@@ -163,7 +164,7 @@ export function groupIntoTurns(messages: ChatMessage[]): ChatMessage[][] {
       !msg.question &&
       !msg.plan &&
       !msg.todos?.items.length &&
-      !msg.fileDiff &&
+      (!msg.fileDiff || isQuietFileDiff(msg.fileDiff)) &&
       !msg.images?.length &&
       !msg.denial
     )

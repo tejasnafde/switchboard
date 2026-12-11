@@ -1,0 +1,60 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "quiet-file-diff-cards",
+  "summary": "Drop changed-file cards that carry nothing to read or do. The checkpoint tracker never counts a path under the repo's .switchboard/ folder (other chats' worktrees, previews) as a chat's change, with file diffs on or off. With \"Keep file diffs\" off, a change this chat's edit tools did not make produces no card at all: the backend neither sends the file.edited event nor stores the row. Every client hides such a row an older build already stored (isQuietFileDiff: diffOmitted plus wroteIt false or noRevert 'outside'). No muted summary line replaces it.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/chat/MessageList.tsx",
+        "tests/unit/message-list.test.ts",
+        "tests/unit/quiet-file-diff.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/lib/thread-history.ts",
+        "apps/mobile/src/stores/chat.ts"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/thread/FileDiffStorage.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/remote/RemoteDecoders.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/domain/remote/RemoteHistoryDecoderTest.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/checkpoint-tracker.ts",
+        "src/main/provider/provider-registry.ts",
+        "src/shared/file-diff-storage.ts",
+        "tests/unit/quiet-file-diff.test.ts",
+        "tests/unit/checkpoint-tracker.test.ts",
+        "tests/unit/file-diff-storage-registry.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No schema change and no migration. New rows of the dropped kind are simply never written; rows an older build stored stay in the messages table untouched and are hidden at read time by each client, so a downgrade shows them again unchanged."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No package identity, signing, deep link, update channel or wire field change. The file.edited event and stored fileDiff keep their shape; the backend only sends fewer of them, and an older phone against a new backend just gets no row for them. The Expo change is JS only (OTA lane)."
+    }
+  },
+  "verification": {
+    "automated": [
+      "npx vitest run (checkpoint-tracker, file-diff-storage-registry, message-list, quiet-file-diff), then the full vitest suite and npm run typecheck.",
+      "Android unit test RemoteHistoryDecoderTest on the dock gate."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Not checked in a running desktop app or on a phone. A live file.edited event of the dropped kind from an older backend is hidden by Expo but still shown by native Android, which filters only history rows."
+    ]
+  }
+}
