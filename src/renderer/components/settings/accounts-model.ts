@@ -7,6 +7,7 @@ import { speaksAcp } from '@shared/acp-agents'
 import { defaultInstanceId, type AgentType, type ProviderInstance } from '@shared/types'
 import { resolveMachineInstanceId } from '@shared/session-defaults'
 import type { ProviderUsage, UsageWindow } from '@shared/provider-usage'
+import { leftPercent } from '@shared/usage-left'
 import { credentialHomeDisplay } from '../../shared/provider-instance-display'
 
 /** Signed out, or its usage could not be read at all. */
@@ -19,11 +20,11 @@ function numbered(usage: ProviderUsage | undefined): (UsageWindow & { usedPercen
   return usage.windows.filter((w): w is UsageWindow & { usedPercent: number } => w.usedPercent !== null)
 }
 
-/** 100 minus the fullest window, or null when nothing was reported. */
+/** The % left of the fullest window, or null when nothing was reported. */
 export function roomLeft(usage: ProviderUsage | undefined): number | null {
   const windows = numbered(usage)
   if (windows.length === 0) return null
-  return 100 - Math.max(...windows.map((w) => w.usedPercent))
+  return leftPercent(Math.max(...windows.map((w) => w.usedPercent)))
 }
 
 /** Most room first, then accounts with no numbers, then the ones needing attention. */

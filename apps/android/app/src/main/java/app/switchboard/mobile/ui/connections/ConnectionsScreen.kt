@@ -350,13 +350,11 @@ private fun EmptyState(
         item {
             Text("Nothing paired yet", style = MaterialTheme.typography.headlineLarge)
             Text(
-                text = "Start Switchboard on a machine, then scan the QR it prints. Everything it can reach shows up here.",
+                text = "Pair this phone from Settings > Devices on your computer.",
                 color = TextDim,
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(top = 12.dp, bottom = 24.dp),
             )
-            EmptyCode("npm run dev", "desktop app, shares its sessions")
-            EmptyCode("npm run server", "headless, its own session pool")
             Button(
                 onClick = onScan,
                 modifier = Modifier
@@ -378,28 +376,6 @@ private fun EmptyState(
             onTryDemo?.let { TryDemoButton(onClick = it, modifier = Modifier.padding(top = 8.dp)) }
             BuildStamp(buildStamp, Modifier.padding(top = 32.dp))
         }
-    }
-}
-
-@Composable
-private fun EmptyCode(command: String, note: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = 8.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(Surface)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = command,
-            color = Accent,
-            fontFamily = GeistMono,
-            fontSize = 13.sp,
-            modifier = Modifier.weight(1f),
-        )
-        Text(text = note, color = TextDim, fontSize = 11.sp)
     }
 }
 

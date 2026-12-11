@@ -70,7 +70,9 @@ class UsageScreenLoader(
                             refreshing = accounts.isNotEmpty(),
                         )
                     }
-                    accounts.forEach { account -> readUsage(token, account, force) }
+                    val expected = accounts.map { it.id }.toSet()
+                    val answered = mutableSetOf<String>()
+                    accounts.forEach { account -> readUsage(token, account, force, expected, answered) }
                 }
             }
         }
@@ -81,7 +83,14 @@ class UsageScreenLoader(
         request += 1
     }
 
-    private fun readUsage(token: Long, account: ProviderInstance, force: Boolean) {
+    /** [answered] is only touched inside [update], which holds the lock. */
+    private fun readUsage(
+        token: Long,
+        account: ProviderInstance,
+        force: Boolean,
+        expected: Set<String>,
+        answered: MutableSet<String>,
+    ) {
         remote.providerUsage(account.id, force) { response ->
             val usage = when (val outcome = response.outcome) {
                 is RemoteOutcome.Success -> outcome.value
@@ -91,12 +100,9 @@ class UsageScreenLoader(
                 }
             }
             update(token) { state ->
-                val next = state.usage + (account.id to usage)
-                val pending = (state.instances as? UsageInstancesRead.Read)?.instances.orEmpty()
-                    .let(UsageScreenModel::accountsToRead)
-                    .any { it.id !in next }
-                // A refresh is done once every account answered.
-                state.copy(usage = next, refreshing = pending)
+                answered += account.id
+                // A refresh keeps the old numbers on screen, so it is done once every account answered this read.
+                state.copy(usage = state.usage + (account.id to usage), refreshing = !answered.containsAll(expected))
             }
         }
     }

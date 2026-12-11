@@ -12,6 +12,10 @@ import { parentStateLabel } from '@shared/hub'
 import { contextPercent } from '@shared/format'
 import { shortcutLabel } from '@shared/shortcuts'
 import type { LeftTone } from '@shared/usage-left'
+import type { AgentType } from '@shared/types'
+import { reportsUsageLimits } from '@shared/usage-view'
+import { UsageBar as UsageBarFill } from '../usage/UsageBar'
+import { openUsage } from '../usage/open-usage'
 import { cn } from '../../lib/utils'
 import { createRendererLogger } from '../../logger'
 import { useLayoutStore } from '../../stores/layout-store'
@@ -53,9 +57,11 @@ export interface ChatDetailsProps {
   machineTransport: import('@shared/machines').MachineTransportKind | undefined
   /** The agent's working folder: the worktree, else the project. */
   cwd: string | null
+  /** The chat's agent, which decides whether it has usage limits at all. */
+  agentType: AgentType
   /** The provider account whose usage limits the bars show. */
   instanceId: string
-  contextUsage: { usedTokens: number; maxTokens: number } | undefined
+  contextUsage: { usedTokens: number; maxTokens: number | null } | undefined
   /** Fork lineage: the chat this one was forked from. */
   forkParentTitle?: string
 }
@@ -133,12 +139,6 @@ function Tasks({ sessionId }: { sessionId: string }) {
   )
 }
 
-const FILL: Record<LeftTone, string> = {
-  neutral: 'bg-[var(--text-muted)]',
-  warning: 'bg-[var(--warning)]',
-  error: 'bg-[var(--error)]',
-}
-
 const LEFT_TEXT: Record<LeftTone, string> = {
   neutral: 'text-[var(--text-secondary)]',
   warning: 'text-[var(--text-warning)]',
@@ -159,28 +159,19 @@ function Value({ value }: { value: DetailsValue }) {
 }
 
 function Bar({ bar }: { bar: UsageBar }) {
+  const value = bar.text ?? (bar.pending ? '…' : bar.left === null ? 'No number reported' : `${bar.left}% left`)
   return (
     <div className="px-[8px] py-[5px]">
-      <div className="flex justify-between text-[12px] tabular-nums">
-        <span className="text-[var(--text-primary)]">{bar.label}</span>
-        {bar.left === null ? (
-          <span className="text-[var(--text-muted)]">{bar.pending ? '…' : 'Unavailable'}</span>
-        ) : (
-          <span className={LEFT_TEXT[bar.tone]}>{bar.left}% left</span>
-        )}
+      <div className="flex items-baseline justify-between gap-[8px] text-[12px] tabular-nums">
+        <span className="min-w-0 truncate text-[var(--text-primary)]">{bar.label}</span>
+        <span className={cn('shrink-0', bar.left === null ? 'text-[var(--text-muted)]' : LEFT_TEXT[bar.tone])}>
+          {value}
+        </span>
       </div>
-      <div
-        role="progressbar"
-        aria-label={`${bar.label} used`}
-        aria-valuenow={bar.used ?? undefined}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        className="mt-[5px] h-[4px] overflow-hidden rounded-[2px] bg-[var(--bg-tertiary)]"
-      >
-        {bar.used !== null && (
-          <div className={cn('h-full rounded-[2px]', FILL[bar.tone])} style={{ width: `${bar.used}%` }} />
-        )}
-      </div>
+      {bar.left !== null && (
+        <UsageBarFill left={bar.left} paceLeft={bar.paceLeft} tone={bar.tone} showUsed={false} className="mt-[5px]" />
+      )}
+      {bar.reset && <div className="mt-[3px] text-[11px] text-[var(--text-muted)]">{bar.reset}</div>}
     </div>
   )
 }
@@ -221,6 +212,7 @@ function DetailsBody({
   machineName,
   machineTransport,
   cwd,
+  agentType,
   instanceId,
   contextUsage,
   forkParentTitle,
@@ -250,10 +242,13 @@ function DetailsBody({
   }, [instanceId, machineId])
 
   const bars = usageBars(
+    agentType,
     usage,
     reading,
     contextUsage ? contextPercent(contextUsage.usedTokens, contextUsage.maxTokens) : null,
+    Date.now(),
   )
+  const limited = reportsUsageLimits(agentType, usage)
 
   return (
     <>
@@ -325,13 +320,27 @@ function DetailsBody({
         )}
       </Section>
       <Tasks sessionId={sessionId} />
-      <Section>
-        <div className="flex flex-col gap-[2px]">
-          {bars.map((bar) => (
-            <Bar key={bar.label} bar={bar} />
-          ))}
-        </div>
-      </Section>
+      {(bars.length > 0 || limited) && (
+        <Section>
+          <div className="flex flex-col gap-[2px]">
+            {bars.map((bar) => (
+              <Bar key={bar.label} bar={bar} />
+            ))}
+          </div>
+          {limited && (
+            <button
+              type="button"
+              className={cn(linkClass, 'mx-[8px] mb-[4px] mt-[2px]')}
+              onClick={() => {
+                onNavigate()
+                openUsage()
+              }}
+            >
+              Open Usage
+            </button>
+          )}
+        </Section>
+      )}
       <Section>
         {/* A card, not a menu: the menu item look without the menuitem role. */}
         <MenuItem role={undefined} onClick={onOpenEditor}>

@@ -172,6 +172,7 @@ import app.switchboard.mobile.data.thread.ThreadArchiveState
 import app.switchboard.mobile.data.thread.ThreadModelState
 import app.switchboard.mobile.data.thread.ThreadProfileState
 import app.switchboard.mobile.data.thread.ThreadSessionCoordinator
+import app.switchboard.mobile.domain.usage.UsageMath
 import app.switchboard.mobile.ui.theme.Accent
 import app.switchboard.mobile.ui.theme.StatusError
 import app.switchboard.mobile.ui.theme.StatusSuccess
@@ -557,6 +558,7 @@ fun ThreadScreen(
             links = prLinks,
             prList = details.prList,
             contextUsed = metadata?.usedTokens?.let { metadata.contextFraction?.times(100.0) },
+            provider = metadata?.provider,
             onDismiss = {
                 detailsOpen = false
                 details.onClose()
@@ -1573,7 +1575,7 @@ private fun ThreadAgentSettingsScreen(
                 profiles.options.forEachIndexed { index, profile ->
                     SwitchboardListRow(
                         title = profile.displayName.ifBlank { profile.id },
-                        supportingText = profile.authMode.replace('_', ' '),
+                        supportingText = profileAuthLabel(profile.authMode),
                         onClick = if (profileEnabled && !profiles.changing) {
                             ({ onProfileSelected(profile.id) })
                         } else {
@@ -3292,9 +3294,16 @@ private fun SpendRow(item: FeedItem.SpendBlocked) {
         target.takeIf(String::isNotBlank),
         item.reason,
         "scope: ${item.scope}",
-        item.resetsAtMs?.let { "resets: $it" },
+        item.resetsAtMs?.let { UsageMath.resetLabel(it, System.currentTimeMillis()) },
     ).joinToString("\n")
     NoticeCard("Spend blocked", detail, StatusError)
+}
+
+/** How a profile signs in, in words: never the raw `oauth_dir` / `env` mode. */
+internal fun profileAuthLabel(authMode: String): String = when (authMode) {
+    "oauth_dir" -> "Signed-in account"
+    "env" -> "API key or custom setup"
+    else -> "Account"
 }
 
 @Composable

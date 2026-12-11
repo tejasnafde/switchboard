@@ -36,7 +36,12 @@ export function ComposerNoticeLine({ notices }: ComposerNoticeLineProps) {
           data-drift-banner={first.id === 'drift' ? '' : undefined}
           className="flex min-h-[28px] min-w-0 items-center gap-[8px] px-[4px] text-[12px] text-[var(--text-secondary)]"
         >
-          <span role="status" title={first.text} className="min-w-0 truncate">
+          {/* Two lines before it cuts: a limit notice names the reset time at its end. */}
+          <span
+            role="status"
+            title={first.text}
+            className="line-clamp-2 min-w-0 leading-[1.35] [overflow-wrap:anywhere]"
+          >
             {first.text}
           </span>
           <Button

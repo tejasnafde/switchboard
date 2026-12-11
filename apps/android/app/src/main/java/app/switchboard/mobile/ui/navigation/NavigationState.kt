@@ -15,6 +15,9 @@ sealed interface AppRoute : Serializable {
 
     data object GoogleAccount : AppRoute
 
+    /** Settings > Usage: every account's limits on a connected machine. */
+    data object Usage : AppRoute
+
     data class MessageSearch(
         val connectionId: String,
         val connectionLabel: String,

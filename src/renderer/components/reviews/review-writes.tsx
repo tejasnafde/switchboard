@@ -83,7 +83,11 @@ export async function toggleResolved(ref: PrRef, conversation: PrConversation): 
 export function WriteError({ error, className }: { error: PrError | null; className?: string }) {
   if (!error) return null
   return (
-    <div role="alert" data-review-write-error={error.kind} className={cn('text-[12px] text-[var(--error)]', className)}>
+    <div
+      role="alert"
+      data-review-write-error={error.kind}
+      className={cn('text-[12px] text-[var(--text-error)]', className)}
+    >
       {writeErrorText(error)}
     </div>
   )

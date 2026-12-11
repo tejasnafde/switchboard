@@ -279,5 +279,5 @@ export function resetBody(count: number): string {
 
 /** `Mon 2 Nov at 14:12`, the instant the preview shows. */
 export function previewAtText(now: Date): string {
-  return `What Snooze shows on ${SHORT_DAYS[now.getDay()]} ${now.getDate()} ${MONTHS[now.getMonth()]} at ${hhmm(now)}.`
+  return `Menu preview for ${SHORT_DAYS[now.getDay()]} ${now.getDate()} ${MONTHS[now.getMonth()]} at ${hhmm(now)}`
 }

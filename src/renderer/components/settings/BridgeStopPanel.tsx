@@ -1,8 +1,8 @@
 /**
- * Settings > Labs: stop all bridge work on this Mac and see the stop state.
- * The status is read again every 2 s while the page is open. On an enrolled
- * Mac the kill follows the relay, so the page shows the operator command that
- * clears it; on a Mac that is not enrolled a local button clears it.
+ * Settings > Integrations: stop all bridge work on this computer and see the
+ * stop state. The status is read again every 2 s while the page is open. On an
+ * enrolled computer the kill follows the relay, so the page shows the operator
+ * command that clears it; otherwise a local button clears it.
  *
  * The panel is shown while the Instinct bridge flag is on, and also while the
  * flag is off if a stop is still in force or a bridge chat is still active.
@@ -15,6 +15,7 @@ import { Button } from '../ui/button'
 import { confirm } from '../ui/confirm'
 import { createRendererLogger } from '../../logger'
 import { Row } from './BridgeDevicePanel'
+import { PanelCard, PanelRow } from './PanelRow'
 
 const log = createRendererLogger('settings:bridge-stop')
 const POLL_MS = 2_000
@@ -32,7 +33,7 @@ export function lastStopText(status: BridgeStopStatus): string {
   return `Not confirmed for: ${result.unconfirmed_titles.join(', ')}`
 }
 
-/** Nothing to show for a Mac that never ran bridge work and has no stop in force. */
+/** Nothing to show for a computer that never ran bridge work and has no stop in force. */
 export function stopPanelIsIdle(status: BridgeStopStatus | null): boolean {
   return (
     status !== null &&
@@ -93,7 +94,7 @@ export function BridgeStopPanel({ flagOn }: { flagOn: boolean }) {
   const stopAll = async () => {
     const ok = await confirm({
       title: 'Stop all bridge work?',
-      body: 'This stops every chat the bridge started or messaged on this Mac, and refuses new bridge work until it is allowed again. It also interrupts a turn you started when the bridge steered a message into it.',
+      body: 'This stops every chat the bridge started or messaged on this computer, and refuses new bridge work until it is allowed again. It also interrupts a turn you started when the bridge steered a message into it. Finished edits, commits and pushes stay.',
       confirmLabel: 'Stop all',
       destructive: true,
     })
@@ -116,13 +117,26 @@ export function BridgeStopPanel({ flagOn }: { flagOn: boolean }) {
   if (!flagOn && stopPanelIsIdle(status)) return null
   return (
     <section className="mb-[18px]" data-testid="bridge-stop">
-      <h3 className="mb-2 text-[11px] font-[500] leading-4 text-[var(--text-muted)]">Instinct bridge stop</h3>
-      <div className="overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--bg-surface)]">
-        <p className="m-0 px-[14px] pb-1 pt-3 text-[12px] leading-[1.45] text-[var(--text-secondary)]">
-          Stop all bridge work stops every chat the bridge started or messaged here, and refuses new bridge work. It can
-          interrupt a turn you started when the bridge steered a message into it, and it does not undo a commit, push or
-          other action that already happened.
-        </p>
+      <PanelCard>
+        <PanelRow
+          label="Stop all bridge work"
+          help="Stops bridge chats and refuses new ones. Finished edits and commits stay."
+          info={['It also interrupts a turn you started when the bridge steered a message into it.']}
+        >
+          {status?.killed && !status.enrolled && (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => void run(() => window.api.bridge.clearKill(), 'Could not allow bridge work again.')}
+            >
+              Allow again
+            </Button>
+          )}
+          <Button size="sm" variant="destructive" disabled={busy || !status} onClick={() => void stopAll()}>
+            Stop all
+          </Button>
+        </PanelRow>
         <Row name="Bridge work">
           <span data-testid="bridge-stop-killed">
             {status ? (status.killed ? 'Stopped. New bridge work is refused.' : 'Allowed') : 'Reading'}
@@ -157,7 +171,7 @@ export function BridgeStopPanel({ flagOn }: { flagOn: boolean }) {
           <div className="border-t border-[var(--border)] px-[14px] py-2.5">
             <div className="mb-1 flex items-center justify-between gap-2">
               <span className="text-[12px] text-[var(--text-secondary)]">
-                This Mac is enrolled, so the stop follows the relay. To allow bridge work again, run:
+                This computer is enrolled, so the stop follows the relay. To allow bridge work again, run:
               </span>
               <Button size="sm" variant="ghost" onClick={() => void copy(clearCommand)}>
                 {copied ? 'Copied' : 'Copy'}
@@ -168,30 +182,15 @@ export function BridgeStopPanel({ flagOn }: { flagOn: boolean }) {
             </pre>
           </div>
         )}
-        <div className="flex justify-end gap-2 border-t border-[var(--border)] px-[14px] py-2.5">
-          {status?.killed && !status.enrolled && (
-            <Button
-              size="sm"
-              variant="outline"
-              disabled={busy}
-              onClick={() => void run(() => window.api.bridge.clearKill(), 'Could not allow bridge work again.')}
-            >
-              Allow bridge work again
-            </Button>
-          )}
-          <Button size="sm" variant="destructive" disabled={busy || !status} onClick={() => void stopAll()}>
-            Stop all bridge work
-          </Button>
-        </div>
         {shownError && (
           <p
             role="alert"
-            className="m-0 border-t border-[var(--border)] px-[14px] py-2 text-[12px] text-[var(--error)]"
+            className="m-0 border-t border-[var(--border)] px-[14px] py-2 text-[12px] text-[var(--text-error)]"
           >
             {shownError}
           </p>
         )}
-      </div>
+      </PanelCard>
     </section>
   )
 }

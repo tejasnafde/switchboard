@@ -32,6 +32,8 @@ sealed interface UsageCell {
         /** `resets in 2h 14m`, `resets Tue 15 Dec`, `not started`; null for a cap with no window. */
         val reset: String?,
         val detail: String? = null,
+        /** A banked Codex reset frees this limit, so its note sits here. */
+        val resetsHere: Boolean = false,
     ) : UsageCell
 
     data class Text(override val column: String, val text: String) : UsageCell
@@ -77,6 +79,14 @@ data class RunningLowItem(
 data class UsageFreshness(val newestMs: Long?, val oldestMs: Long?)
 
 data class FlatUsageCell(val label: String, val cell: UsageCell)
+
+data class TightestLimit(
+    val cell: UsageCell.Limit,
+    /** The bucket row it sits on (Antigravity), or null for the account's own row. */
+    val bucket: String?,
+    /** `5-hour`, or `Claude and GPT · 5-hour` for a bucket. */
+    val label: String,
+)
 
 object UsageView {
     /** The agents that report plan limits, in the order the Usage view lists them. */
@@ -152,7 +162,7 @@ object UsageView {
         )
     }
 
-    private data class Placed(val bucket: String?, val rank: Int, val cell: UsageCell)
+    private data class Placed(val bucket: String?, val rank: Int, var cell: UsageCell)
 
     /** Every window and enabled overage of one reading, with its bucket and column rank. */
     private fun placedCells(usage: ProviderUsage, nowMs: Long, locale: Locale, zone: TimeZone): List<Placed> {
@@ -163,10 +173,28 @@ object UsageView {
         for (o in usage.overage) {
             if (!o.enabled) continue
             val text = o.detail ?: o.usedPercent?.let { "${UsageMath.jsRound(it)}% used" }
-            if (text != null) cells += Placed(null, columnRank(null, o.label), UsageCell.Text(o.label, text))
+            // Codex calls its prepaid balance Credits, which reads like the banked reset credits.
+            val column = if (usage.agentType == "codex" && o.label == "Credits") "Spend balance" else o.label
+            if (text != null) cells += Placed(null, columnRank(null, column), UsageCell.Text(column, text))
         }
         return cells
     }
+
+    /** A reset frees the account's rate limits; its note goes on the one with the least left. */
+    private fun markResetTarget(placed: List<Placed>) {
+        var target: Placed? = null
+        for (p in placed) {
+            val cell = p.cell as? UsageCell.Limit ?: continue
+            val left = cell.left ?: continue
+            if (p.bucket != null) continue
+            val best = (target?.cell as? UsageCell.Limit)?.left
+            if (best == null || left < best) target = p
+        }
+        target?.let { it.cell = (it.cell as UsageCell.Limit).copy(resetsHere = true) }
+    }
+
+    /** `Claude and GPT models` reads `Claude and GPT` beside a column name. */
+    fun shortBucket(name: String): String = name.removeSuffix(" models")
 
     private fun orderedColumns(placed: List<Placed>): List<String> {
         val first = LinkedHashMap<String, Pair<Int, Int>>()
@@ -204,6 +232,8 @@ object UsageView {
         val rows = members.mapIndexed { i, a ->
             val placed = placedByAccount[i]
             val state = stateOf(a.usage)
+            val resetCredits = a.usage?.takeIf { it.status == UsageStatus.Ok }?.resetCreditsAvailable ?: 0
+            if (resetCredits > 0) markResetTarget(placed)
             val bucketNames = placed.mapNotNull { it.bucket }.distinct()
             UsageAccountRow(
                 instanceId = a.instanceId,
@@ -216,7 +246,7 @@ object UsageView {
                 message = if (state == UsageAccountState.Ok || state == UsageAccountState.Loading) null else a.usage?.message,
                 cells = if (state != UsageAccountState.Ok) emptyList() else align(placed.filter { it.bucket == null }, columns),
                 buckets = bucketNames.map { name -> UsageBucketRow(name, align(placed.filter { it.bucket == name }, columns)) },
-                resetCredits = a.usage?.takeIf { it.status == UsageStatus.Ok }?.resetCreditsAvailable ?: 0,
+                resetCredits = resetCredits,
                 fetchedAtMs = a.usage?.fetchedAtMs,
             )
         }
@@ -247,8 +277,45 @@ object UsageView {
     }.sortedBy { it.left }
 
     /** The limit with the least left, across buckets; null when none has a number. */
-    fun tightestWindow(row: UsageAccountRow): UsageCell.Limit? =
-        limitCells(row).map { it.cell }.filter { it.left != null }.minByOrNull { it.left ?: Int.MAX_VALUE }
+    fun tightestWindow(row: UsageAccountRow): TightestLimit? {
+        var best: TightestLimit? = null
+        for ((cell, bucket) in limitCells(row)) {
+            val left = cell.left ?: continue
+            if (best == null || left < (best.cell.left ?: Int.MAX_VALUE)) {
+                best = TightestLimit(cell, bucket, if (bucket != null) "${shortBucket(bucket)}$BUCKET_SEP${cell.column}" else cell.column)
+            }
+        }
+        return best
+    }
+
+    private fun isLow(cell: UsageCell?): Boolean =
+        cell is UsageCell.Limit && cell.left != null && cell.left <= RUNNING_LOW_LEFT
+
+    /**
+     * The grid narrowed to what is running low: only accounts and bucket rows
+     * with a low limit, only the columns that hold one, and every other cell
+     * blank. Groups with nothing low drop out. The `N running low` filter.
+     */
+    fun runningLowGroups(groups: List<UsageGroup>): List<UsageGroup> = groups.mapNotNull { g ->
+        val rows = g.accounts.mapNotNull { a ->
+            val buckets = a.buckets.filter { b -> b.cells.any { isLow(it) } }
+            if (a.cells.any { isLow(it) } || buckets.isNotEmpty()) a.copy(buckets = buckets) else null
+        }
+        val keep = g.columns.indices.filter { i ->
+            rows.any { a -> isLow(a.cells.getOrNull(i)) || a.buckets.any { b -> isLow(b.cells.getOrNull(i)) } }
+        }
+        if (keep.isEmpty()) return@mapNotNull null
+        fun narrow(cells: List<UsageCell?>): List<UsageCell?> = keep.map { i -> cells.getOrNull(i)?.takeIf { isLow(it) } }
+        g.copy(
+            columns = keep.map { g.columns[it] },
+            accounts = rows.map { a ->
+                a.copy(
+                    cells = if (a.cells.isEmpty()) emptyList() else narrow(a.cells),
+                    buckets = a.buckets.map { b -> b.copy(cells = narrow(b.cells)) },
+                )
+            },
+        )
+    }
 
     /** Every window of one reading, flat, with the bucket in the label (chat Details). */
     fun usageCellsFor(

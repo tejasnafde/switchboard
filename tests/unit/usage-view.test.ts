@@ -7,10 +7,12 @@ import {
   filterUsageGroups,
   reportsUsageLimits,
   runningLow,
+  runningLowGroups,
   tightestWindow,
   usageCellsFor,
   usageFreshness,
   type UsageAccountInput,
+  type UsageCell,
 } from '@shared/usage-view'
 
 const NOW = Date.UTC(2026, 11, 11, 16, 26)
@@ -173,11 +175,23 @@ describe('buildUsageGroups', () => {
     })
   })
 
-  it('shows Codex credits as a text cell after the limits, and counts reset credits', () => {
+  it('shows Codex credits as a Spend balance text cell after the limits, and counts reset credits', () => {
     const cx = groups[1]
-    expect(cx.columns).toEqual(['5-hour', 'Weekly', 'Credits'])
-    expect(cx.accounts[0].cells[2]).toEqual({ kind: 'text', column: 'Credits', text: '12 available' })
+    expect(cx.columns).toEqual(['5-hour', 'Weekly', 'Spend balance'])
+    expect(cx.accounts[0].cells[2]).toEqual({ kind: 'text', column: 'Spend balance', text: '12 available' })
     expect(cx.accounts[0].resetCredits).toBe(1)
+  })
+
+  it('puts a banked Codex reset on the limit it frees: the tightest window', () => {
+    const cells = groups[1].accounts[0].cells
+    expect(cells[1]).toMatchObject({ column: 'Weekly', resetsHere: true })
+    expect(cells[0]).not.toHaveProperty('resetsHere')
+    const [none] = buildUsageGroups(
+      [{ ...codex, usage: { ...codex.usage!, resetCredits: { availableCount: 0, credits: null } } }],
+      NOW,
+      OPTS,
+    )
+    expect(none.accounts[0].cells.some((c) => c?.kind === 'limit' && c.resetsHere)).toBe(false)
   })
 
   it('splits Antigravity buckets into child rows under one account', () => {
@@ -233,6 +247,20 @@ describe('running low', () => {
     const groups = buildUsageGroups(ALL, NOW, OPTS)
     expect(runningLow(filterUsageGroups(groups, 'antigravity')).map((l) => l.left)).toEqual([15])
   })
+
+  it('narrows the grid to the rows and columns with a limit running low', () => {
+    const narrowed = runningLowGroups(buildUsageGroups(ALL, NOW, OPTS))
+    expect(narrowed.map((g) => g.agentType)).toEqual(['claude-code', 'antigravity'])
+    const [claude, ag] = narrowed
+    expect(claude.columns).toEqual(['5-hour', 'Weekly, Opus'])
+    const left = (cells: readonly (UsageCell | null)[]) => cells.map((c) => (c?.kind === 'limit' ? c.left : null))
+    expect(claude.accounts.map((a) => left(a.cells))).toEqual([
+      [null, 18],
+      [8, null],
+    ])
+    expect(ag.columns).toEqual(['5-hour'])
+    expect(ag.accounts[0].buckets.map((b) => [b.name, left(b.cells)])).toEqual([['Claude and GPT models', [15]]])
+  })
 })
 
 describe('agent filter', () => {
@@ -254,6 +282,15 @@ describe('tightest window', () => {
     expect(tightestWindow(ag.accounts[0])).toMatchObject({ left: 15, column: '5-hour' })
   })
 
+  it('names the bucket of a grouped account, and the row Usage should show', () => {
+    const [claude, , ag] = buildUsageGroups(ALL, NOW, OPTS)
+    expect(tightestWindow(ag.accounts[0])).toMatchObject({
+      bucket: 'Claude and GPT models',
+      label: 'Claude and GPT · 5-hour',
+    })
+    expect(tightestWindow(claude.accounts[0])).toMatchObject({ bucket: null, label: 'Weekly, Opus' })
+  })
+
   it('is null for an account with no numbers', () => {
     const [g] = buildUsageGroups([{ ...claudeAcme, usage: undefined }], NOW, OPTS)
     expect(tightestWindow(g.accounts[0])).toBeNull()
@@ -268,7 +305,7 @@ describe('one account, flat', () => {
       ['Claude and GPT models · 5-hour', 'limit'],
       ['Claude and GPT models · Weekly', 'limit'],
     ])
-    expect(usageCellsFor(codex.usage, NOW, OPTS).map((c) => c.label)).toEqual(['5-hour', 'Weekly', 'Credits'])
+    expect(usageCellsFor(codex.usage, NOW, OPTS).map((c) => c.label)).toEqual(['5-hour', 'Weekly', 'Spend balance'])
     expect(usageCellsFor(opencode.usage, NOW, OPTS)).toEqual([])
     expect(usageCellsFor(undefined, NOW, OPTS)).toEqual([])
   })

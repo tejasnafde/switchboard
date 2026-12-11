@@ -51,9 +51,9 @@ import app.switchboard.mobile.protocol.JsonObject
 import app.switchboard.mobile.platform.share.ShareImage
 import app.switchboard.mobile.protocol.JsonString
 import app.switchboard.mobile.ui.theme.Accent
-import app.switchboard.mobile.ui.theme.StatusError
-import app.switchboard.mobile.ui.theme.StatusSuccess
-import app.switchboard.mobile.ui.theme.StatusWarning
+import app.switchboard.mobile.ui.theme.ChartAmber
+import app.switchboard.mobile.ui.theme.ChartGreen
+import app.switchboard.mobile.ui.theme.ChartRed
 import app.switchboard.mobile.ui.theme.TextError
 import app.switchboard.mobile.ui.theme.GeistMono
 import app.switchboard.mobile.ui.theme.SurfaceRaised
@@ -111,7 +111,7 @@ private fun requestJson(kind: VisualKind, source: String): String = JsonCodec.en
                     "border" to JsonString("rgba(255,255,255,0.14)"),
                     "font" to JsonString("sans-serif"),
                     "series" to JsonArray(
-                        listOf(Accent, StatusSuccess, StatusWarning, Color(0xFFBC8CFF), Color(0xFF39C5CF), Color(0xFFDB61A2), StatusError, TextDim)
+                        listOf(Accent, ChartGreen, ChartAmber, Color(0xFFBC8CFF), Color(0xFF39C5CF), Color(0xFFDB61A2), ChartRed, TextDim)
                             .map { JsonString(hex(it)) },
                     ),
                 ),

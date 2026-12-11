@@ -168,12 +168,12 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   added: {
-    color: colors.success,
+    color: colors.textSuccess,
     fontFamily: fonts.mono,
     fontSize: 12,
   },
   removed: {
-    color: colors.error,
+    color: colors.textError,
     fontFamily: fonts.mono,
     fontSize: 12,
   },
@@ -221,8 +221,8 @@ const styles = StyleSheet.create({
     fontFamily: fonts.mono,
     fontSize: 11,
   },
-  addedLine: { color: colors.success },
-  removedLine: { color: colors.error },
+  addedLine: { color: colors.textSuccess },
+  removedLine: { color: colors.textError },
   omittedLine: { color: colors.textDim },
   contextLine: { color: colors.text },
   footer: {

@@ -12,6 +12,7 @@ import {
   cellFigure,
   rowCells,
   USAGE_COPY,
+  visibleGroups,
 } from '../usage-screen'
 
 const NOW = Date.UTC(2026, 11, 11, 16, 26)
@@ -141,5 +142,55 @@ describe('Settings > Usage model', () => {
 
   it('shows nothing before the account list arrives', () => {
     expect(buildUsageScreen(null, {}, NOW)).toEqual({ groups: [], low: [], updated: null, empty: null })
+  })
+
+  it('narrows the list to the running-low rows when that filter is on', () => {
+    const model = buildUsageScreen(
+      [instance('a', { displayName: 'acme' }), instance('b', { displayName: 'Spare' })],
+      {
+        a: usage('a', [win('5-hour session', 92, 47, 300), win('Weekly', 30, 3000, 10080)]),
+        b: usage('b', [win('5-hour session', 10, 60, 300)]),
+      },
+      NOW,
+      UK,
+    )
+    expect(visibleGroups(model.groups, false)).toBe(model.groups)
+    const low = visibleGroups(model.groups, true)
+    expect(low.map((g) => g.accounts.map((a) => a.name))).toEqual([['acme']])
+    expect(rowCells(low[0].accounts[0]).map((c) => c.label)).toEqual(['5-hour'])
+    expect(rowCells(model.groups[0].accounts[0]).map((c) => c.label)).toEqual(['5-hour', 'Weekly'])
+  })
+
+  it('labels Codex credits Spend balance and puts a reset credit by the tightest limit', () => {
+    const model = buildUsageScreen(
+      [instance('codex-default', { agentType: 'codex', displayName: 'Codex' })],
+      {
+        'codex-default': usage('codex-default', [win('5-hour session', 40, 60, 300), win('Weekly', 85, 3000, 10080)], {
+          agentType: 'codex',
+          overage: [{ id: 'credits', label: 'Credits', enabled: true, usedPercent: null, detail: '12 available' }],
+          resetCredits: { availableCount: 2, credits: null },
+        }),
+      },
+      NOW,
+      UK,
+    )
+    const cells = rowCells(model.groups[0].accounts[0])
+    expect(cells.map((c) => [c.label, c.note])).toEqual([
+      ['5-hour', null],
+      ['Weekly', '2 resets available'],
+      ['Spend balance', null],
+    ])
+  })
+
+  it('labels a grouped account with its group', () => {
+    const model = buildUsageScreen(
+      [instance('ag', { agentType: 'antigravity', displayName: 'Antigravity' })],
+      {
+        ag: usage('ag', [win('Claude and GPT models · 5-hour session', 20, 60, 300)], { agentType: 'antigravity' }),
+      },
+      NOW,
+      UK,
+    )
+    expect(rowCells(model.groups[0].accounts[0]).map((c) => c.label)).toEqual(['Claude and GPT · 5-hour'])
   })
 })

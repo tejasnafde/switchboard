@@ -11,6 +11,8 @@ import { saveLaunchConfigFor } from './launch-config-save'
 import { projectPickerOptions, type PickerProject } from './project-picker-options'
 import type { Workspace } from '@shared/types'
 import { confirm } from '../ui/confirm'
+import { Button } from '../ui/button'
+import { cn } from '../../lib/utils'
 import { Combobox, type ComboboxOption } from '../ui/combobox'
 import { onEscapeFirst } from '../ui/escape-first'
 import { createRendererLogger } from '../../logger'
@@ -44,7 +46,10 @@ const SETUP_STARTUP_POLICY_OPTIONS: ComboboxOption[] = [
   { value: 'start-immediately', label: 'Start immediately' },
 ]
 
-const SETUP_SELECT_CLASS = 'mt-1 flex w-full rounded-[3px] bg-[var(--bg-primary)] px-[7px] py-[5px] text-[11px]'
+const SETUP_SELECT_CLASS = 'mt-1 flex w-full rounded-[4px] bg-[var(--bg-primary)] px-[7px] py-[5px] text-[11px]'
+
+const NAME_INPUT_CLASS =
+  'min-w-0 flex-1 rounded-[4px] border border-[var(--accent)] bg-[var(--bg-primary)] px-1.5 py-1 [font-family:var(--font-mono)] text-[11.5px] text-[var(--text-primary)] outline-none'
 
 /**
  * Settings > Projects: a project's `.switchboard/launch-config.yaml`. Given
@@ -332,39 +337,17 @@ export function LaunchConfigsPanel({ projectPath }: { projectPath?: string } = {
             />
           )}
 
-          <div
-            style={{
-              display: 'grid',
-              gridTemplateColumns: 'minmax(180px, 1fr) 150px 170px auto',
-              gap: '8px',
-              alignItems: 'end',
-              marginBottom: '10px',
-              padding: '10px',
-              border: '1px solid var(--border)',
-              borderRadius: '4px',
-              background: 'var(--bg-tertiary)',
-            }}
-          >
-            <label style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
+          <div className="mb-2.5 grid grid-cols-[minmax(180px,1fr)_150px_170px_auto] items-end gap-2 rounded-[8px] border border-[var(--border)] bg-[var(--bg-tertiary)] p-2.5">
+            <label className="text-[11px] text-[var(--text-muted)]">
               Worktree setup command
               <input
                 value={setupCommand}
                 onChange={(event) => setSetupCommand(event.target.value)}
                 placeholder="Not configured"
-                style={{
-                  width: '100%',
-                  marginTop: '4px',
-                  padding: '5px 7px',
-                  border: '1px solid var(--border)',
-                  borderRadius: '3px',
-                  background: 'var(--bg-primary)',
-                  color: 'var(--text-primary)',
-                  fontFamily: 'var(--font-mono)',
-                  fontSize: '11px',
-                }}
+                className="mt-1 w-full rounded-[4px] border border-[var(--border)] bg-[var(--bg-primary)] px-[7px] py-[5px] [font-family:var(--font-mono)] text-[11px] text-[var(--text-primary)] outline-none focus-visible:border-[var(--border-focus)]"
               />
             </label>
-            <label style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
+            <label className="text-[11px] text-[var(--text-muted)]">
               Default policy
               <Combobox
                 searchable={false}
@@ -374,7 +357,7 @@ export function LaunchConfigsPanel({ projectPath }: { projectPath?: string } = {
                 className={SETUP_SELECT_CLASS}
               />
             </label>
-            <label style={{ fontSize: '10px', color: 'var(--text-muted)' }}>
+            <label className="text-[11px] text-[var(--text-muted)]">
               Workspace startup
               <Combobox
                 searchable={false}
@@ -384,42 +367,19 @@ export function LaunchConfigsPanel({ projectPath }: { projectPath?: string } = {
                 className={SETUP_SELECT_CLASS}
               />
             </label>
-            <button
-              onClick={handleSaveWorktreeSetup}
-              style={{
-                padding: '6px 12px',
-                border: 'none',
-                borderRadius: '4px',
-                background: 'var(--accent)',
-                color: '#fff',
-                fontSize: '11px',
-                cursor: 'pointer',
-              }}
-            >
+            <Button size="sm" onClick={handleSaveWorktreeSetup}>
               Save setup
-            </button>
+            </Button>
           </div>
 
-          <div style={{ display: 'flex', gap: '10px', minHeight: '260px' }}>
+          <div className="flex min-h-[260px] gap-2.5">
             {/* Left rail: launch config list */}
-            <div
-              style={{
-                width: '140px',
-                flexShrink: 0,
-                border: '1px solid var(--border)',
-                borderRadius: '4px',
-                background: 'var(--bg-tertiary)',
-                padding: '4px',
-                display: 'flex',
-                flexDirection: 'column',
-                gap: '2px',
-              }}
-            >
+            <div className="flex w-[140px] shrink-0 flex-col gap-0.5 rounded-[8px] border border-[var(--border)] bg-[var(--bg-tertiary)] p-1">
               {launchConfigNames.map((name) => {
                 const isSelected = name === selectedLaunchConfig
                 const isRenaming = renamingLaunchConfig === name
                 return (
-                  <div key={name} style={{ display: 'flex', alignItems: 'center', gap: '2px' }}>
+                  <div key={name} className="flex items-center gap-0.5">
                     {isRenaming ? (
                       <input
                         autoFocus
@@ -433,20 +393,11 @@ export function LaunchConfigsPanel({ projectPath }: { projectPath?: string } = {
                           }
                         }}
                         onBlur={() => handleRenameLaunchConfig(name)}
-                        style={{
-                          flex: 1,
-                          padding: '4px 6px',
-                          fontSize: '11.5px',
-                          fontFamily: 'var(--font-mono)',
-                          border: '1px solid var(--accent)',
-                          borderRadius: '3px',
-                          background: 'var(--bg-primary)',
-                          color: 'var(--text-primary)',
-                          outline: 'none',
-                        }}
+                        className={NAME_INPUT_CLASS}
                       />
                     ) : (
                       <button
+                        type="button"
                         onClick={() => setSelectedLaunchConfig(name)}
                         onDoubleClick={() => {
                           if (name === 'default') return
@@ -458,27 +409,19 @@ export function LaunchConfigsPanel({ projectPath }: { projectPath?: string } = {
                             ? 'default - implicit fallback (cannot rename / delete)'
                             : 'Double-click to rename'
                         }
-                        style={{
-                          flex: 1,
-                          textAlign: 'left',
-                          padding: '5px 8px',
-                          fontSize: '11.5px',
-                          fontFamily: 'var(--font-mono)',
-                          border: 'none',
-                          borderRadius: '3px',
-                          background: isSelected ? 'var(--accent-subtle)' : 'transparent',
-                          color: isSelected ? 'var(--accent)' : 'var(--text-primary)',
-                          cursor: 'pointer',
-                          overflow: 'hidden',
-                          textOverflow: 'ellipsis',
-                          whiteSpace: 'nowrap',
-                        }}
+                        className={cn(
+                          'flex-1 cursor-pointer truncate rounded-[4px] border-0 px-2 py-[5px] text-left [font-family:var(--font-mono)] text-[11.5px] outline-none focus-visible:ring-2 focus-visible:ring-ring',
+                          isSelected
+                            ? 'bg-[var(--accent-subtle)] text-[var(--accent)]'
+                            : 'bg-transparent text-[var(--text-primary)] hover:bg-[var(--bg-hover)]',
+                        )}
                       >
                         {name}
                       </button>
                     )}
                     {!isRenaming && name !== 'default' && (
                       <button
+                        type="button"
                         onClick={async () => {
                           if (
                             await confirm({
@@ -490,15 +433,8 @@ export function LaunchConfigsPanel({ projectPath }: { projectPath?: string } = {
                             handleDeleteLaunchConfig(name)
                         }}
                         title="Delete launch config"
-                        style={{
-                          background: 'none',
-                          border: 'none',
-                          color: 'var(--text-muted)',
-                          cursor: 'pointer',
-                          fontSize: '14px',
-                          lineHeight: 1,
-                          padding: '2px 4px',
-                        }}
+                        aria-label={`Delete launch config ${name}`}
+                        className="cursor-pointer border-0 bg-transparent px-1 py-0.5 text-[14px] leading-none text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                       >
                         &times;
                       </button>
@@ -521,36 +457,16 @@ export function LaunchConfigsPanel({ projectPath }: { projectPath?: string } = {
                   }}
                   onBlur={handleAddLaunchConfig}
                   placeholder="launch config name"
-                  style={{
-                    padding: '5px 8px',
-                    fontSize: '11.5px',
-                    fontFamily: 'var(--font-mono)',
-                    border: '1px solid var(--accent)',
-                    borderRadius: '3px',
-                    background: 'var(--bg-primary)',
-                    color: 'var(--text-primary)',
-                    outline: 'none',
-                    marginTop: '2px',
-                  }}
+                  className={cn(NAME_INPUT_CLASS, 'mt-0.5 flex-none')}
                 />
               ) : (
                 <button
+                  type="button"
                   onClick={() => {
                     setAddingLaunchConfig(true)
                     setAddValue('')
                   }}
-                  style={{
-                    marginTop: '2px',
-                    padding: '5px 8px',
-                    fontSize: '11px',
-                    fontFamily: 'var(--font-mono)',
-                    border: '1px dashed var(--border)',
-                    borderRadius: '3px',
-                    background: 'transparent',
-                    color: 'var(--text-muted)',
-                    cursor: 'pointer',
-                    textAlign: 'left',
-                  }}
+                  className="mt-0.5 cursor-pointer rounded-[4px] border border-dashed border-[var(--border)] bg-transparent px-2 py-[5px] text-left [font-family:var(--font-mono)] text-[11px] text-[var(--text-muted)] hover:text-[var(--text-primary)]"
                 >
                   + new launch config
                 </button>
@@ -558,7 +474,7 @@ export function LaunchConfigsPanel({ projectPath }: { projectPath?: string } = {
             </div>
 
             {/* Right pane: body editor */}
-            <div style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+            <div className="flex min-w-0 flex-1 flex-col">
               {/* Read-only while a save is in flight: the save applies the config
                 it started with, which re-seeds this body and would drop anything
                 typed meanwhile. The write is local and brief. */}
@@ -573,70 +489,29 @@ export function LaunchConfigsPanel({ projectPath }: { projectPath?: string } = {
                   setConfigError(null)
                 }}
                 spellCheck={false}
-                style={{
-                  width: '100%',
-                  flex: 1,
-                  minHeight: '220px',
-                  padding: '8px 10px',
-                  borderRadius: '4px',
-                  border: '1px solid var(--border)',
-                  background: 'var(--bg-primary)',
-                  color: 'var(--text-primary)',
-                  fontSize: '12px',
-                  fontFamily: 'var(--font-mono)',
-                  lineHeight: 1.5,
-                  resize: 'vertical',
-                  outline: 'none',
-                }}
+                className="min-h-[220px] w-full flex-1 resize-y rounded-[6px] border border-[var(--border)] bg-[var(--bg-primary)] px-2.5 py-2 [font-family:var(--font-mono)] text-[12px] leading-normal text-[var(--text-primary)] outline-none focus-visible:border-[var(--border-focus)]"
               />
-              <div
-                style={{
-                  display: 'flex',
-                  justifyContent: 'space-between',
-                  alignItems: 'center',
-                  marginTop: '8px',
-                  fontSize: '11px',
-                  gap: '8px',
-                }}
-              >
+              <div className="mt-2 flex items-center justify-between gap-2 text-[11px]">
                 <span
-                  style={{
-                    color: configError ? 'var(--error)' : 'var(--text-muted)',
-                    flex: 1,
-                    minWidth: 0,
-                    overflow: 'hidden',
-                    textOverflow: 'ellipsis',
-                    whiteSpace: 'nowrap',
-                  }}
+                  className={cn(
+                    'min-w-0 flex-1 truncate',
+                    configError ? 'text-[var(--text-error)]' : 'text-[var(--text-muted)]',
+                  )}
                   title={configError ?? undefined}
                 >
                   {configError
                     ? configError
                     : configSaveState === 'saving'
-                      ? 'Saving…'
+                      ? 'Saving...'
                       : configSaveState === 'saved'
                         ? 'Saved'
                         : bodyDirty
                           ? `Editing "${selectedLaunchConfig}" - unsaved`
                           : `Editing "${selectedLaunchConfig}"`}
                 </span>
-                <button
-                  onClick={handleSaveBody}
-                  disabled={!bodyDirty || configSaveState === 'saving'}
-                  style={{
-                    padding: '5px 14px',
-                    borderRadius: '4px',
-                    border: 'none',
-                    background: bodyDirty ? 'var(--accent)' : 'var(--bg-tertiary)',
-                    color: bodyDirty ? '#fff' : 'var(--text-muted)',
-                    cursor: bodyDirty ? 'pointer' : 'default',
-                    fontSize: '11.5px',
-                    fontWeight: 500,
-                    flexShrink: 0,
-                  }}
-                >
+                <Button size="sm" onClick={handleSaveBody} disabled={!bodyDirty || configSaveState === 'saving'}>
                   Save
-                </button>
+                </Button>
               </div>
             </div>
           </div>

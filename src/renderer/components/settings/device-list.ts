@@ -121,6 +121,18 @@ export function hasPrWrite(device: Pick<DeviceSessionView, 'scopes'>): boolean {
   return device.scopes.includes('pr-write')
 }
 
+/** The help of the "Let phones post reviews" row. */
+export const POST_REVIEWS_HELP = 'A phone posts PR comments and reviews as you, after its unlock.'
+
+/** A device row's one line: "Connected · posts reviews as you", "Last seen 3 days ago". */
+export function deviceSummary(
+  device: Pick<DeviceSessionView, 'online' | 'lastSeenAt' | 'scopes'>,
+  nowMs: number,
+): string {
+  const seen = device.online ? 'Connected' : `Last seen ${relativeTime(device.lastSeenAt, nowMs)}`
+  return hasPrWrite(device) ? `${seen} · posts reviews as you` : seen
+}
+
 /** The Access block's "Pull request writes" description. */
 export function prWriteDescription(
   device: Pick<DeviceSessionView, 'scopes' | 'lastPrWriteAt' | 'platform'>,

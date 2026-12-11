@@ -18,6 +18,8 @@
  * Body copy stays on the platform face, which is what a phone should read like.
  */
 
+const BAR_NEUTRAL = '#7d8793'
+
 export const colors = {
   /** App background. Neutral black, matching --bg-primary. */
   bg: '#0a0a0a',
@@ -52,17 +54,40 @@ export const colors = {
    * Every status colour in the app goes through these, so a palette change is
    * one edit here.
    */
-  error: '#f85149',
-  warning: '#d29922',
-  success: '#3fb950',
-  textError: '#f85149',
-  textWarning: '#d29922',
-  textSuccess: '#3fb950',
-  destructiveFill: '#f85149',
-  /** Usage bars: the neutral fill, the track and the pace tick. */
-  barFill: '#9aa4b0',
+  error: '#f4691f',
+  warning: '#f5e08a',
+  success: '#34b86c',
+  textError: '#f4691f',
+  textWarning: '#f5e08a',
+  textSuccess: '#34b86c',
+  /** Filled destructive buttons, with a white label (onDestructiveFill). */
+  destructiveFill: '#c2410c',
+  onDestructiveFill: '#ffffff',
+  /** Usage bars: the neutral colour, the track and the pace tick. */
+  barNeutral: BAR_NEUTRAL,
+  /** A bar with room left: an alias of barNeutral, so the neutral colour is set once. */
+  barFill: BAR_NEUTRAL,
   barTrack: 'rgba(255,255,255,0.09)',
   tick: '#e2e8f0',
+} as const
+
+/**
+ * The desktop's light-theme status values and backgrounds. The phone draws
+ * only the dark theme today; these keep the palette in one place for when it
+ * gets a light one. In light the warning fill is a bright straw, so warning
+ * text must use textWarning.
+ */
+export const lightStatus = {
+  bg: '#fafbfc',
+  surface: '#ffffff',
+  error: '#d14a00',
+  warning: '#e3c41f',
+  success: '#16a34a',
+  textError: '#b34200',
+  textWarning: '#7d6200',
+  textSuccess: '#147739',
+  barNeutral: '#76808c',
+  destructiveFill: '#c2410c',
 } as const
 
 export const statusColor: Record<string, string> = {

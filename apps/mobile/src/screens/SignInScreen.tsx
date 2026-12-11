@@ -6,6 +6,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   ActivityIndicator,
+  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -187,11 +188,12 @@ export default function SignInScreen() {
               style={styles.blobInput}
               value={blob}
               onChangeText={setBlob}
-              placeholder='{"clientId":"...","refreshToken":"1//..."}'
+              placeholder="Credentials from your computer"
               placeholderTextColor={colors.textFaint}
               autoCapitalize="none"
               autoCorrect={false}
-              multiline
+              secureTextEntry
+              testID="sign-in-credentials"
             />
             <Pressable
               onPress={handleImport}
@@ -204,7 +206,7 @@ export default function SignInScreen() {
             >
               <Text style={styles.primaryButtonText}>Import credentials</Text>
             </Pressable>
-            <Text style={styles.redirectHint}>Stored in the device keychain. Treat it like a password.</Text>
+            <Text style={styles.redirectHint}>Stored in this phone's secure storage. Treat it like a password.</Text>
           </View>
         )}
       </ScrollView>
@@ -251,8 +253,6 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     borderRadius: radius.md,
     padding: space.md,
-    minHeight: 92,
-    textAlignVertical: 'top',
     marginBottom: space.md,
   },
   buttonDisabled: {
@@ -269,15 +269,6 @@ const styles = StyleSheet.create({
   body: {
     ...type.body,
     color: colors.textDim,
-  },
-  bodyDim: {
-    ...type.bodySm,
-    color: colors.textFaint,
-  },
-  whyToggle: {
-    ...type.bodySm,
-    color: colors.accent,
-    marginTop: space.xs,
   },
   accountCard: {
     backgroundColor: colors.surfaceRaised,
@@ -299,7 +290,7 @@ const styles = StyleSheet.create({
   },
   error: {
     ...type.bodySm,
-    color: colors.error,
+    color: colors.textError,
   },
   busyRow: {
     alignItems: 'center',

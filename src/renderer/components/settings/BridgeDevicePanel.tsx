@@ -1,5 +1,5 @@
 /**
- * Settings > Labs, shown only while the Instinct bridge flag is on: this
+ * Settings > Integrations, shown only while the Instinct bridge is on: this
  * desktop's enrollment with the bridge relay. Enroll makes a device key that
  * stays on this computer (keychain encrypted) and shows the machine id and the
  * operator command that registers its public key. The status is read again
@@ -11,6 +11,8 @@ import { BRIDGE_DEVICE_STATUS } from './bridge-setup-model'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
 import { confirm } from '../ui/confirm'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '../ui/collapsible'
+import { PanelCard, PanelRow } from './PanelRow'
 import { createRendererLogger } from '../../logger'
 
 const log = createRendererLogger('settings:bridge-device')
@@ -100,11 +102,25 @@ export function BridgeDevicePanel() {
   const remove = async () => {
     const ok = await confirm({
       title: 'Remove enrollment?',
-      body: 'This deletes the device key on this Mac and disconnects it from the bridge relay. Revoke the device at the relay too, with the operator revoke command.',
+      body: 'This deletes the device key on this computer and disconnects it from the bridge. Revoke the device at the relay too, with the operator revoke command.',
       confirmLabel: 'Remove',
       destructive: true,
     })
     if (ok) await run(() => window.api.bridge.removeDevice(), 'Could not remove the enrollment.')
+  }
+
+  const enrollAgain = async () => {
+    const ok = await confirm({
+      title: 'Enroll again?',
+      body: 'This replaces the device key on this computer. Register the new key with the command shown after.',
+      confirmLabel: 'Enroll again',
+      destructive: true,
+    })
+    if (!ok) return
+    await run(async () => {
+      await window.api.bridge.removeDevice()
+      return window.api.bridge.enrollDevice(label)
+    }, 'Could not enroll this computer.')
   }
 
   const copy = async (text: string) => {
@@ -121,54 +137,46 @@ export function BridgeDevicePanel() {
   const shownError = error ?? readError
   if (!status?.enabled && !shownError) return null
   const enrolled = status?.enrolled === true
+  const help = enrolled
+    ? `Enrolled as ${status?.label || status?.machine_id}. Only project names are shared, never folder paths.`
+    : 'Not enrolled yet. Only project names are shared, never folder paths.'
   return (
     <section className="mb-[18px]" data-testid="bridge-device">
-      <h3 className="mb-2 text-[11px] font-[500] leading-4 text-[var(--text-muted)]">Instinct bridge device</h3>
-      <div className="overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--bg-surface)]">
-        <p className="m-0 px-[14px] pb-1 pt-3 text-[12px] leading-[1.45] text-[var(--text-secondary)]">
-          Enroll this Mac so the bridge relay can reach it. The device key stays here, encrypted by the keychain; only
-          its public half goes to the relay.
-        </p>
-        <Row name="Status">
-          <span data-testid="bridge-device-status">{status ? bridgeStatusText(status) : 'Reading'}</span>
-        </Row>
-        {status && (
-          <Row name="Machine id">
-            <Code>{status.machine_id}</Code>
-          </Row>
-        )}
-        <Row name="Label">
-          <div className="flex items-center gap-2">
-            <Input
-              aria-label="Device label"
-              value={label}
-              maxLength={100}
-              placeholder="This Mac"
-              disabled={busy}
-              onChange={(e) => setLabel(e.target.value)}
-              className="h-7 w-[220px] text-[12px]"
-            />
-            {enrolled && label.trim() !== (status?.label ?? '') && label.trim() !== '' && (
-              <Button
-                size="sm"
-                variant="outline"
-                disabled={busy}
-                onClick={() => void run(() => window.api.bridge.setDeviceLabel(label), 'Could not save the label.')}
-              >
-                Save
-              </Button>
-            )}
-          </div>
-        </Row>
-        {enrolled && status?.key_fingerprint && (
-          <Row name="Key fingerprint">
-            <Code>{status.key_fingerprint}</Code>
-          </Row>
-        )}
+      <PanelCard>
+        <PanelRow
+          label="This computer"
+          help={help}
+          info={['The device key stays here, encrypted by the keychain. Only its public half goes to the relay.']}
+          below={
+            shownError && (
+              <p role="alert" className="m-0 mt-1 text-[12px] text-[var(--text-error)]">
+                {shownError}
+              </p>
+            )
+          }
+        >
+          <span data-testid="bridge-device-status" className="text-[12px] text-[var(--text-secondary)]">
+            {status ? bridgeStatusText(status) : 'Reading'}
+          </span>
+          {enrolled ? (
+            <Button size="sm" variant="outline" disabled={busy} onClick={() => void enrollAgain()}>
+              Enroll again
+            </Button>
+          ) : (
+            <Button
+              size="sm"
+              variant="outline"
+              disabled={busy || !status}
+              onClick={() => void run(() => window.api.bridge.enrollDevice(label), 'Could not enroll this computer.')}
+            >
+              Enroll
+            </Button>
+          )}
+        </PanelRow>
         {enrolled && status?.operator_command && (
           <div className="border-t border-[var(--border)] px-[14px] py-2.5">
             <div className="mb-1 flex items-center justify-between gap-2">
-              <span className="text-[12px] text-[var(--text-secondary)]">Register this Mac at the relay</span>
+              <span className="text-[12px] text-[var(--text-secondary)]">Register this computer at the relay</span>
               <Button size="sm" variant="ghost" onClick={() => void copy(status.operator_command!)}>
                 {copied ? 'Copied' : 'Copy'}
               </Button>
@@ -180,34 +188,62 @@ export function BridgeDevicePanel() {
               {status.operator_command}
             </pre>
             <p className="m-0 mt-1 text-[11px] leading-[1.45] text-[var(--text-muted)]">
-              Paste it in any folder. It needs the operator key from Secret Manager, which is not your login.
+              Paste it in any folder. It needs the relay operator key, which is not your login.
             </p>
           </div>
         )}
-        <div className="flex justify-end gap-2 border-t border-[var(--border)] px-[14px] py-2.5">
-          {enrolled ? (
-            <Button size="sm" variant="destructive-outline" disabled={busy} onClick={() => void remove()}>
-              Remove enrollment
-            </Button>
-          ) : (
-            <Button
-              size="sm"
-              disabled={busy || !status}
-              onClick={() => void run(() => window.api.bridge.enrollDevice(label), 'Could not enroll this Mac.')}
-            >
-              Enroll this Mac
-            </Button>
-          )}
-        </div>
-        {shownError && (
-          <p
-            role="alert"
-            className="m-0 border-t border-[var(--border)] px-[14px] py-2 text-[12px] text-[var(--error)]"
-          >
-            {shownError}
-          </p>
-        )}
-      </div>
+        <Collapsible
+          key={enrolled ? 'enrolled' : 'new'}
+          defaultOpen={!enrolled}
+          className="border-t border-[var(--border)]"
+        >
+          <CollapsibleTrigger className="flex w-full cursor-pointer items-center border-0 bg-transparent px-[14px] py-2 text-left text-[12px] text-[var(--text-secondary)] outline-none hover:text-[var(--text-primary)] focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring">
+            Device details
+          </CollapsibleTrigger>
+          <CollapsibleContent>
+            {status && (
+              <Row name="Machine id">
+                <Code>{status.machine_id}</Code>
+              </Row>
+            )}
+            <Row name="Label">
+              <div className="flex items-center gap-2">
+                <Input
+                  aria-label="Device label"
+                  value={label}
+                  maxLength={100}
+                  placeholder="This computer"
+                  disabled={busy}
+                  onChange={(e) => setLabel(e.target.value)}
+                  className="h-7 w-[220px] text-[12px]"
+                />
+                {enrolled && label.trim() !== (status?.label ?? '') && label.trim() !== '' && (
+                  <Button
+                    size="sm"
+                    variant="outline"
+                    disabled={busy}
+                    onClick={() => void run(() => window.api.bridge.setDeviceLabel(label), 'Could not save the label.')}
+                  >
+                    Save
+                  </Button>
+                )}
+              </div>
+            </Row>
+            {enrolled && status?.key_fingerprint && (
+              <Row name="Key fingerprint">
+                <Code>{status.key_fingerprint}</Code>
+              </Row>
+            )}
+            {enrolled && (
+              <div className="flex justify-end border-t border-[var(--border)] px-[14px] py-2.5">
+                <Button size="sm" variant="destructive-outline" disabled={busy} onClick={() => void remove()}>
+                  Remove enrollment
+                </Button>
+              </div>
+            )}
+          </CollapsibleContent>
+        </Collapsible>
+      </PanelCard>
     </section>
   )
 }

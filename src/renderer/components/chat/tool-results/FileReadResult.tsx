@@ -6,9 +6,9 @@ const MAX_LINES = 500
 
 export const TOKEN_STYLE: Record<NonNullable<HighlightToken['kind']>, CSSProperties> = {
   keyword: { color: 'var(--accent)' },
-  string: { color: 'var(--success)' },
+  string: { color: 'var(--text-success)' },
   comment: { color: 'var(--text-muted)', fontStyle: 'italic' },
-  number: { color: 'var(--warning)' },
+  number: { color: 'var(--text-warning)' },
 }
 
 export function HighlightedTokens({ tokens }: { tokens: HighlightToken[] }) {

@@ -256,7 +256,7 @@ export function ChatVisual({
         )}
       </div>
       {drawn.status === 'error' && (
-        <div role="alert" className="whitespace-pre-wrap px-[10px] pt-[8px] text-[12px] text-[var(--error)]">
+        <div role="alert" className="whitespace-pre-wrap px-[10px] pt-[8px] text-[12px] text-[var(--text-error)]">
           {kind === 'mermaid' ? 'This diagram could not be drawn: ' : 'This chart could not be drawn: '}
           {drawn.error}
         </div>

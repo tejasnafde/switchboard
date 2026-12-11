@@ -75,7 +75,7 @@ export function HubBatchRows({ view }: { view: HubBatchView }) {
         </div>
       ))}
       {view.mainCheckout && (
-        <div style={{ marginTop: '6px', color: 'var(--warning)' }}>{HUB_MAIN_CHECKOUT_WARNING}</div>
+        <div style={{ marginTop: '6px', color: 'var(--text-warning)' }}>{HUB_MAIN_CHECKOUT_WARNING}</div>
       )}
     </div>
   )

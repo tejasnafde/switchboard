@@ -4,7 +4,9 @@
  */
 import type { MachineTransportKind } from '@shared/machines'
 import type { BranchRead, DiffRead } from '@shared/chat-details'
-import type { ProviderUsage, UsageWindowKind } from '@shared/provider-usage'
+import type { ProviderUsage } from '@shared/provider-usage'
+import type { AgentType } from '@shared/types'
+import { reportsUsageLimits, usageCellsFor } from '@shared/usage-view'
 import { leftPercent, leftTone, type LeftTone } from '@shared/usage-left'
 import { rowTitle, sortLinkedPrRows, type LinkedPrRow, type RowPart } from '../reviews/linked-pr-picker'
 import { localMachineLabel } from '@shared/local-os'
@@ -84,36 +86,51 @@ export function prValue(rows: readonly LinkedPrRow[]): PrValue | null {
 
 export interface UsageBar {
   label: string
-  /** 0..100, the fill width; null when the limit cannot be read. */
-  used: number | null
+  /** 0..100 left, the fill width; null when there is no number. */
   left: number | null
   tone: LeftTone
-  /** No number yet because the first read is in flight (not Unavailable). */
+  /** Where the pace tick sits: the share of the window's time left. */
+  paceLeft: number | null
+  /** `resets in 47m`; null when the row has no window. */
+  reset: string | null
+  /** A line of text instead of a bar (a spend cap, a signed-out account). */
+  text?: string
+  /** No number yet because the first read is in flight. */
   pending: boolean
 }
 
-function bar(label: string, used: number | null, reading = false): UsageBar {
-  const left = leftPercent(used)
-  return {
-    label,
-    used: left === null ? null : 100 - left,
-    left,
-    tone: leftTone(left),
-    pending: left === null && reading,
-  }
+function limitRows(
+  agentType: AgentType,
+  usage: ProviderUsage | undefined,
+  reading: boolean,
+  nowMs: number,
+): UsageBar[] {
+  if (!reportsUsageLimits(agentType, usage)) return []
+  const empty = { left: null, tone: 'neutral' as const, paceLeft: null, reset: null, pending: false }
+  if (!usage) return reading ? [{ label: 'Usage limits', ...empty, pending: true }] : []
+  if (usage.status === 'unauthenticated') return [{ label: 'Usage limits', ...empty, text: 'Signed out' }]
+  if (usage.status !== 'ok') return [{ label: 'Usage limits', ...empty, text: 'Could not be read' }]
+  return usageCellsFor(usage, nowMs).map(({ label, cell }) =>
+    cell.kind === 'text'
+      ? { label, ...empty, text: cell.text }
+      : { label, left: cell.left, tone: cell.tone, paceLeft: cell.paceLeft, reset: cell.reset, pending: false },
+  )
 }
 
-function windowUsed(usage: ProviderUsage | undefined, kind: UsageWindowKind): number | null {
-  if (usage?.status !== 'ok') return null
-  return usage.windows.find((w) => w.kind === kind)?.usedPercent ?? null
-}
-
-/** `reading` is true while the account's first usage read is in flight. */
-export function usageBars(usage: ProviderUsage | undefined, reading: boolean, contextUsed: number | null): UsageBar[] {
-  const pending = reading && usage === undefined
-  return [
-    bar('Weekly', windowUsed(usage, 'weekly'), pending),
-    bar('5-hour session', windowUsed(usage, 'session'), pending),
-    bar('Context', contextUsed),
-  ]
+/**
+ * Every window of the chat's account (none for an agent without usage
+ * limits), then the context window once its size is known. `reading` is true
+ * while the account's usage read is in flight.
+ */
+export function usageBars(
+  agentType: AgentType,
+  usage: ProviderUsage | undefined,
+  reading: boolean,
+  contextUsed: number | null,
+  nowMs: number,
+): UsageBar[] {
+  const rows = limitRows(agentType, usage, reading, nowMs)
+  if (contextUsed === null) return rows
+  const left = leftPercent(contextUsed)
+  return [...rows, { label: 'Context', left, tone: leftTone(left), paceLeft: null, reset: null, pending: false }]
 }

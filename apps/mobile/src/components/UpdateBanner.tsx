@@ -115,7 +115,7 @@ const styles = StyleSheet.create({
     color: colors.textDim,
   },
   subtitleError: {
-    color: colors.error,
+    color: colors.textError,
   },
   action: {
     minWidth: 78,

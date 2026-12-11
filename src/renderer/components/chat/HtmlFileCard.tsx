@@ -79,7 +79,7 @@ export function HtmlFileCard({ path, sessionId }: { path: string; sessionId: str
       <span className="ml-auto">
         {inPane ? (
           <span className="inline-flex items-center gap-[5px] text-[12px] text-[var(--text-muted)]">
-            <PreviewIcon name="check" className="size-[12px] text-[var(--success)]" />
+            <PreviewIcon name="check" className="size-[12px] text-[var(--text-success)]" />
             In pane
           </span>
         ) : tooLarge ? (

@@ -1,11 +1,9 @@
 /**
- * Settings > Labs, shown only while the Instinct bridge flag is on: the
+ * Settings > Integrations, shown only while the Instinct bridge is on: the
  * sidebar's projects, each with a checkbox for whether the bridge may open it.
  * The list searches, counts and scrolls inside a fixed height, and one box
  * allows or clears everything the search shows. A checked project gets the
- * default policy (auto capped at auto, edits and checks on, commit, push, pull
- * requests, merge and deploy off; the action flags are recorded only, nothing
- * reads them yet). None is checked until the owner chooses.
+ * default policy. None is checked until the owner chooses.
  *
  * Each allowed project also picks its Highest mode: the widest mode the
  * bridge may drive a chat there in. Full access asks for a confirmation
@@ -28,6 +26,7 @@ import { Checkbox } from '../ui/checkbox'
 import { Combobox } from '../ui/combobox'
 import { confirm } from '../ui/confirm'
 import { Input } from '../ui/input'
+import { PanelRow } from './PanelRow'
 import { createRendererLogger } from '../../logger'
 
 const log = createRendererLogger('settings:bridge')
@@ -122,13 +121,15 @@ export function BridgeProjectsPanel() {
   const allShownLabel = allShown ? 'Allow none of the projects shown' : 'Allow every project shown'
   return (
     <section className="mb-[18px]" data-testid="bridge-projects">
-      <h3 className="mb-2 text-[11px] font-[500] leading-4 text-[var(--text-muted)]">Instinct bridge projects</h3>
       <div className="overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--bg-surface)]">
-        <p className="m-0 px-[14px] pb-2.5 pt-3 text-[12px] leading-[1.45] text-[var(--text-secondary)]">
-          The bridge can find, open and message chats only in the projects you tick. Those chats run with your own
-          access to this Mac. Highest mode is the widest mode the bridge may drive a chat in there, and a chat that runs
-          wider is refused.
-        </p>
+        <PanelRow
+          label="Allowed projects"
+          help="The projects Instinct may use, and the widest mode in each."
+          info={[
+            'Those chats run with your own access to this computer.',
+            'A chat that runs wider than its project allows is refused.',
+          ]}
+        />
         <div className="flex items-center gap-2 border-t border-[var(--border)] px-[14px] py-2">
           <Input
             ref={searchRef}
@@ -199,7 +200,7 @@ export function BridgeProjectsPanel() {
                         ? 'Folder not found'
                         : project.path}
                   </div>
-                  {risk && <div className="mt-1 text-[11px] leading-4 text-[var(--warning)]">{risk}</div>}
+                  {risk && <div className="mt-1 text-[11px] leading-4 text-[var(--text-warning)]">{risk}</div>}
                 </label>
                 {project.maximumMode && !project.orphan && (
                   <Combobox
@@ -216,14 +217,10 @@ export function BridgeProjectsPanel() {
             )
           })}
         </div>
-        <p className="m-0 border-t border-[var(--border)] px-[14px] py-2 text-[11px] leading-[1.45] text-[var(--text-muted)]">
-          Each allowed project also records the actions you permit (edits and checks on; commit, push, pull requests,
-          merge and deploy off). Nothing enforces those flags yet.
-        </p>
         {error && (
           <p
             role="alert"
-            className="m-0 border-t border-[var(--border)] px-[14px] py-2 text-[12px] text-[var(--error)]"
+            className="m-0 border-t border-[var(--border)] px-[14px] py-2 text-[12px] text-[var(--text-error)]"
           >
             {error}
           </p>

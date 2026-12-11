@@ -1180,7 +1180,7 @@ function ForkContextMenu({
           style={{
             padding: '6px 10px',
             fontSize: '11px',
-            color: 'var(--error)',
+            color: 'var(--text-error)',
             borderTop: '1px solid var(--border)',
             marginTop: '4px',
           }}

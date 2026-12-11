@@ -113,7 +113,7 @@ export function QuickPromptModal({ open, onClose, ideContext, targetSessionId }:
               </span>
             </span>
           ) : (
-            <span className="text-[var(--error)]">No active chat - open or create one first.</span>
+            <span className="text-[var(--text-error)]">No active chat - open or create one first.</span>
           )}
         </div>
 
@@ -180,7 +180,7 @@ export function QuickPromptModal({ open, onClose, ideContext, targetSessionId }:
           </button>
         </div>
 
-        {status === 'error' && errorMsg && <div className="text-[11px] text-[var(--error)]">{errorMsg}</div>}
+        {status === 'error' && errorMsg && <div className="text-[11px] text-[var(--text-error)]">{errorMsg}</div>}
       </DialogContent>
     </Dialog>
   )

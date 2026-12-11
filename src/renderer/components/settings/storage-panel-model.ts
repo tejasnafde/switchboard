@@ -52,7 +52,7 @@ export function storageRowViews(usage: StorageUsage): StorageRowView[] {
 }
 
 export function storageTotalLabel(usage: StorageUsage): string {
-  return `${formatBytes(storageTotalBytes(usage))} in all`
+  return `${formatBytes(storageTotalBytes(usage))} in total`
 }
 
 /**

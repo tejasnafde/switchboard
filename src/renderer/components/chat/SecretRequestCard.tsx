@@ -188,7 +188,7 @@ function ReadOnlySecretCard({
         </Button>
       </div>
       {error && (
-        <div role="alert" className="px-3 pb-2 text-[12px] text-[var(--error)]">
+        <div role="alert" className="px-3 pb-2 text-[12px] text-[var(--text-error)]">
           {error}
         </div>
       )}
@@ -339,12 +339,12 @@ function PendingSecretCard({
         </div>
       )}
       {error && (
-        <div role="alert" className="px-3 pb-1 text-[12px] text-[var(--error)]">
+        <div role="alert" className="px-3 pb-1 text-[12px] text-[var(--text-error)]">
           {error}
         </div>
       )}
       {storageNotes.length > 0 && (
-        <div data-testid="secret-storage-note" className="px-3 pb-1 text-[11px] text-[var(--warning)]">
+        <div data-testid="secret-storage-note" className="px-3 pb-1 text-[11px] text-[var(--text-warning)]">
           {storageNotes.join(' ')}
         </div>
       )}
@@ -531,7 +531,7 @@ export function SecretResultLine({
           }
         />
         {error && (
-          <div role="alert" className="px-3 pb-1.5 text-[12px] text-[var(--error)]">
+          <div role="alert" className="px-3 pb-1.5 text-[12px] text-[var(--text-error)]">
             {error}
           </div>
         )}

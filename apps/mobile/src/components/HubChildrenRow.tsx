@@ -277,5 +277,5 @@ const hubStyles = StyleSheet.create({
     borderRadius: 4,
   },
   actions: { flexDirection: 'row', gap: 16, marginTop: 2 },
-  stop: { color: colors.error, fontSize: 11, lineHeight: 15 },
+  stop: { color: colors.textError, fontSize: 11, lineHeight: 15 },
 })

@@ -23,8 +23,14 @@ data class UsageLoadState(
     val refreshing: Boolean = false,
 )
 
-/** One line of an account: a limit with its bar, or a text cell (credits, overage). */
-data class UsageLine(val label: String, val cell: UsageCell)
+/** One line of an account: a limit with its bar, or a text cell (spend balance, overage). */
+data class UsageLine(
+    /** `5-hour`, or `Claude and GPT · 5-hour` for a grouped account. */
+    val label: String,
+    val cell: UsageCell,
+    /** `2 resets available` on the limit a banked Codex reset would clear. */
+    val note: String? = null,
+)
 
 data class UsageAccountPresentation(
     val instanceId: String,
@@ -45,17 +51,17 @@ data class UsageScreenPresentation(
     val showMachineChips: Boolean,
     /** `Updated 2 min ago`; null before any reading arrives. */
     val updated: String?,
-    /** `2 running low`; null when nothing is. */
+    /** `2 running low`, the filter chip; null when nothing is. */
     val runningLowTitle: String?,
-    /** `8% left · Claude Code · acme · 5-hour`, least left first. */
-    val runningLow: List<RunningLowLine>,
+    /** The worst tone among the running-low limits, for the chip's dot. */
+    val runningLowTone: LeftTone,
+    /** True while the list is narrowed to the running-low rows. */
+    val lowOnly: Boolean,
     val groups: List<UsageGroupPresentation>,
     /** The whole body when there is nothing else to show. */
     val empty: String?,
     val reading: Boolean,
 )
-
-data class RunningLowLine(val text: String, val tone: LeftTone, val reset: String?)
 
 object UsageScreenModel {
     const val NO_MACHINE = "Connect a machine to see its usage limits."
@@ -90,6 +96,8 @@ object UsageScreenModel {
         chosenMachineId: String?,
         load: UsageLoadState?,
         nowMs: Long,
+        /** The `N running low` filter; it turns itself off once nothing runs low. */
+        lowOnly: Boolean = false,
         locale: Locale = Locale.getDefault(),
         zone: TimeZone = TimeZone.getDefault(),
     ): UsageScreenPresentation {
@@ -106,7 +114,8 @@ object UsageScreenModel {
             showMachineChips = machines.size > 1,
             updated = updated,
             runningLowTitle = if (low.isEmpty()) null else "${low.size} running low",
-            runningLow = low.map { RunningLowLine("${it.left}% left · ${it.text}", it.tone, it.reset) },
+            runningLowTone = low.firstOrNull()?.tone ?: LeftTone.Neutral,
+            lowOnly = lowOnly && low.isNotEmpty(),
             groups = groups,
             empty = empty,
             reading = reading,
@@ -121,20 +130,28 @@ object UsageScreenModel {
         val groups = UsageView.buildUsageGroups(accounts, nowMs, locale, zone)
         if (groups.isEmpty()) return body(NO_ACCOUNTS)
         val oldest = UsageView.usageFreshness(accounts).oldestMs
+        val low = UsageView.runningLow(groups)
+        val shown = if (lowOnly && low.isNotEmpty()) UsageView.runningLowGroups(groups) else groups
         return body(
             empty = null,
-            groups = groups.map { group ->
+            groups = shown.map { group ->
                 UsageGroupPresentation(group.name, group.accounts.map(::account))
             },
-            low = UsageView.runningLow(groups),
+            low = low,
             updated = oldest?.let { "Updated ${UsageMath.formatUpdatedAgo(it, nowMs)}" },
             reading = load.refreshing || accounts.any { it.usage == null },
         )
     }
 
     private fun account(row: UsageAccountRow): UsageAccountPresentation {
-        val lines = row.cells.filterNotNull().map { UsageLine(it.column, it) } +
-            row.buckets.flatMap { bucket -> bucket.cells.filterNotNull().map { UsageLine("${bucket.name} · ${it.column}", it) } }
+        val credit = "${row.resetCredits} ${if (row.resetCredits == 1) "reset" else "resets"} available"
+        fun line(bucket: String?, cell: UsageCell) = UsageLine(
+            label = bucket?.let { "${UsageView.shortBucket(it)} · ${cell.column}" } ?: cell.column,
+            cell = cell,
+            note = credit.takeIf { cell is UsageCell.Limit && cell.resetsHere && row.resetCredits > 0 },
+        )
+        val lines = row.cells.filterNotNull().map { line(null, it) } +
+            row.buckets.flatMap { bucket -> bucket.cells.filterNotNull().map { line(bucket.name, it) } }
         return UsageAccountPresentation(
             instanceId = row.instanceId,
             name = row.name,

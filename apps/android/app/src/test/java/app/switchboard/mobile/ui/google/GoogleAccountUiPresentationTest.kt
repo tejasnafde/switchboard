@@ -76,7 +76,7 @@ class GoogleAccountUiPresentationTest {
 
         assertEquals("TE", GoogleAccountUiPresenter.monogram(account))
         assertEquals("tejas@example.com", GoogleAccountUiPresenter.identity(account))
-        assertEquals("Ready for Google IAP", GoogleAccountUiPresenter.statusTitle(account))
+        assertEquals("Ready for work machines", GoogleAccountUiPresenter.statusTitle(account))
         assertEquals(
             "Credentials are encrypted on this device and used only when connecting.",
             GoogleAccountUiPresenter.statusSupportingText(account),

@@ -7,6 +7,7 @@ import app.switchboard.mobile.ui.connections.ConnectionsLoadState
 data class SettingsPresentation(
     val accountDetail: String,
     val machinesDetail: String,
+    /** The build stamp, the same line as iOS's BuildStamp: `v0.5.5 (55) · production`. */
     val versionDetail: String,
 )
 
@@ -14,7 +15,7 @@ object SettingsPresenter {
     fun present(
         account: GoogleAccountPresentation,
         connections: ConnectionsLoadState,
-        versionName: String,
+        buildStamp: String,
     ) = SettingsPresentation(
         accountDetail = when (account) {
             GoogleAccountPresentation.SignedOut -> "Not connected"
@@ -23,7 +24,7 @@ object SettingsPresenter {
                 ?: "Connected"
         },
         machinesDetail = machineDetail(connections),
-        versionDetail = "Version $versionName",
+        versionDetail = buildStamp,
     )
 
     private fun machineDetail(state: ConnectionsLoadState): String = when (state) {

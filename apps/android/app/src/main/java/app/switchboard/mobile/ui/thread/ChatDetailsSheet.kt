@@ -83,6 +83,8 @@ internal fun ChatDetailsSheet(
     links: List<PrLink>,
     prList: PrListData?,
     contextUsed: Double?,
+    /** The chat's agent: one with no plan limits shows no limit rows. */
+    provider: String?,
     onDismiss: () -> Unit,
 ) {
     val pr = ChatDetails.pr(links, prList)
@@ -131,7 +133,13 @@ internal fun ChatDetailsSheet(
                 }
             }
             HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
-            ChatDetails.usageBars(state.usage, state.usageReading, contextUsed, System.currentTimeMillis()).forEach { Bar(it) }
+            ChatDetails.usageBars(
+                usage = state.usage,
+                reading = state.usageReading,
+                contextUsed = contextUsed,
+                nowMs = System.currentTimeMillis(),
+                provider = provider,
+            ).forEach { Bar(it) }
         }
     }
 }

@@ -74,3 +74,21 @@ export function selectArchivedPage(
     to: total === 0 ? 0 : start + items.length,
   }
 }
+
+const DAY_MS = 24 * 60 * 60_000
+
+function agoText(ms: number, nowMs: number): string {
+  const days = Math.floor(Math.max(0, nowMs - ms) / DAY_MS)
+  if (days === 0) return 'today'
+  if (days === 1) return 'yesterday'
+  const unit = (n: number, word: string) => `${n} ${word}${n === 1 ? '' : 's'} ago`
+  if (days < 7) return unit(days, 'day')
+  if (days < 60) return unit(Math.floor(days / 7), 'week')
+  return unit(Math.floor(days / 30), 'month')
+}
+
+/** A row's second line: "acme-web · archived 2 days ago". */
+export function archivedSubtitle(row: ArchivedRow, nowMs: number): string {
+  const project = row.project_path.split('/').filter(Boolean).pop() ?? row.project_path
+  return `${project} · archived ${agoText(row.updated_at, nowMs)}`
+}

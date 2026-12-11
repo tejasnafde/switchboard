@@ -4,7 +4,7 @@
  * For each connected remote machine: let phones dial it directly over
  * Tailscale (its own TLS listener, saved on that machine), pair a phone with
  * it through a one-time code that machine mints, and revoke its phones. Every
- * call goes to that machine's backend over the tunnel, never this Mac's.
+ * call goes to that machine's backend over the tunnel, never this computer's.
  */
 import { useCallback, useEffect, useState } from 'react'
 import QRCode from 'qrcode'
@@ -116,7 +116,7 @@ function RemoteMachinePhones({ machine }: { machine: Machine }) {
       {status && summary && (
         <>
           <div className="mb-2 text-[11px] text-[var(--text-secondary)]">
-            Let phones connect over Tailscale, so they keep working while this Mac sleeps.
+            Let phones connect over Tailscale, so they keep working while this computer sleeps.
           </div>
           {status.config.enabled && (
             <Combobox
@@ -129,7 +129,7 @@ function RemoteMachinePhones({ machine }: { machine: Machine }) {
               className="mb-2 flex w-full rounded-[4px] px-2 py-1.5"
             />
           )}
-          <div className={`mb-2 text-[11px] ${summary.ok ? 'text-[var(--text-muted)]' : 'text-[var(--error)]'}`}>
+          <div className={`mb-2 text-[11px] ${summary.ok ? 'text-[var(--text-muted)]' : 'text-[var(--text-error)]'}`}>
             {summary.text}
           </div>
           <div className="mb-2 flex items-center gap-2">

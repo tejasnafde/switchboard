@@ -63,7 +63,7 @@ export function PeerUndeliveredRow({
       {row.held && !row.sent && <div className="mt-1 text-[var(--text-muted)]">{peerUndeliveredReasonText(row)}</div>}
       <div className="mt-1 max-h-[160px] overflow-auto whitespace-pre-wrap break-words">{row.text}</div>
       {error && (
-        <div role="alert" className="mt-1 text-[var(--error)]">
+        <div role="alert" className="mt-1 text-[var(--text-error)]">
           {error}
         </div>
       )}

@@ -149,7 +149,7 @@ const styles = StyleSheet.create({
   status: { color: colors.textDim, ...type.meta },
   chevron: { width: chat.target, height: chat.target, alignItems: 'center', justifyContent: 'center' },
   flipped: { transform: [{ rotate: '180deg' }] },
-  failed: { color: colors.error },
+  failed: { color: colors.textError },
   body: {
     paddingLeft: space.xs,
     paddingVertical: space.xs,

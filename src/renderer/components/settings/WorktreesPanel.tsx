@@ -226,17 +226,17 @@ export function WorktreesPanel({
       </div>
 
       {(error || actionError) && (
-        <div role="alert" className="mb-2 whitespace-pre-line text-[12px] text-[var(--error)]">
+        <div role="alert" className="mb-2 whitespace-pre-line text-[12px] text-[var(--text-error)]">
           {error ?? actionError}
         </div>
       )}
       {actionWarning && (
-        <div role="status" className="mb-2 whitespace-pre-line text-[12px] text-[var(--warning)]">
+        <div role="status" className="mb-2 whitespace-pre-line text-[12px] text-[var(--text-warning)]">
           {actionWarning}
         </div>
       )}
       {inventory?.errors.map((e) => (
-        <div key={e.projectPath} className="mb-2 text-[12px] text-[var(--warning)]">
+        <div key={e.projectPath} className="mb-2 text-[12px] text-[var(--text-warning)]">
           Could not list {e.projectPath}: {e.message}
         </div>
       ))}
@@ -349,7 +349,7 @@ function WorktreeListRow({
         title={state.title ?? state.text}
         className={cn(
           'inline-flex min-w-0 items-center gap-[5px] text-[12px]',
-          state.tone === 'warn' ? 'text-[var(--warning)]' : 'text-[var(--text-secondary)]',
+          state.tone === 'warn' ? 'text-[var(--text-warning)]' : 'text-[var(--text-secondary)]',
         )}
       >
         {state.tone === 'warn' && <WarnIcon />}

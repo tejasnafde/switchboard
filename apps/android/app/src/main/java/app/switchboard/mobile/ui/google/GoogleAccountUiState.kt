@@ -240,7 +240,7 @@ object GoogleAccountUiPresenter {
     fun identity(account: GoogleAccountPresentation): String = accountValue(account)
 
     fun statusTitle(account: GoogleAccountPresentation): String = when (account) {
-        is GoogleAccountPresentation.SignedIn -> "Ready for Google IAP"
+        is GoogleAccountPresentation.SignedIn -> "Ready for work machines"
         GoogleAccountPresentation.SignedOut -> "Google account required"
         GoogleAccountPresentation.Blocked -> "Credentials need attention"
     }
@@ -249,24 +249,24 @@ object GoogleAccountUiPresenter {
         is GoogleAccountPresentation.SignedIn ->
             "Credentials are encrypted on this device and used only when connecting."
         GoogleAccountPresentation.SignedOut ->
-            "Connect an account to reach work VMs through Google Cloud IAP."
+            "Sign in with Google to reach work machines."
         GoogleAccountPresentation.Blocked ->
-            "Import the credentials from Switchboard on your Mac again."
+            "Import the credentials from Switchboard on your computer again."
     }
 
     fun recoveryTitle(account: GoogleAccountPresentation): String = when (account) {
         GoogleAccountPresentation.SignedOut -> "Google account not connected"
         GoogleAccountPresentation.Blocked -> "Credentials need attention"
-        is GoogleAccountPresentation.SignedIn -> "Ready for Google IAP"
+        is GoogleAccountPresentation.SignedIn -> "Ready for work machines"
     }
 
     fun recoverySupportingText(account: GoogleAccountPresentation): String = when (account) {
         GoogleAccountPresentation.SignedOut ->
             "No Google credentials were found. If you used Google in the previous app, " +
-                "reconnect from your Mac and scan its QR code."
+                "reconnect from your computer and scan its QR code."
         GoogleAccountPresentation.Blocked ->
             "Saved credentials are present but Android cannot read them. " +
-                "Re-import from Switchboard on your Mac; existing storage will not be deleted."
+                "Re-import from Switchboard on your computer; existing storage will not be deleted."
         is GoogleAccountPresentation.SignedIn -> statusSupportingText(account)
     }
 }

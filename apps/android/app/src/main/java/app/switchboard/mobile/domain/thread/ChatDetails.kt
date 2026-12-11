@@ -137,6 +137,8 @@ object ChatDetails {
      * null while the read is in flight or after it failed ([reading] tells
      * them apart). An agent with no limits (not-applicable, or ok with no
      * windows) shows only the context meter; any other status reads Unavailable.
+     * [provider] is the chat's agent (`claude` or `claude-code`, `codex`, ...):
+     * one with no plan limits shows no Limits row even before the read lands.
      */
     fun usageBars(
         usage: ProviderUsage?,
@@ -145,8 +147,11 @@ object ChatDetails {
         nowMs: Long,
         locale: Locale = Locale.getDefault(),
         zone: TimeZone = TimeZone.getDefault(),
+        provider: String? = null,
     ): List<UsageBar> {
+        val agentType = if (provider == null || provider == "claude") "claude-code" else provider
         val limits: List<UsageBar> = when {
+            !UsageView.reportsUsageLimits(agentType) -> emptyList()
             usage == null -> listOf(UsageBar(LIMITS_LABEL, null, LeftTone.Neutral, pending = reading))
             usage.status == UsageStatus.NotApplicable -> emptyList()
             !UsageView.reportsUsageLimits(usage.agentType, usage) -> emptyList()

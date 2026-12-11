@@ -39,7 +39,7 @@ export function OldQrSheet({
               <Text style={styles.addressText} numberOfLines={1}>
                 {address}
               </Text>
-              <Text style={[styles.addressText, { color: colors.warning }]}>{COPY.noCertificate}</Text>
+              <Text style={[styles.addressText, { color: colors.textWarning }]}>{COPY.noCertificate}</Text>
             </View>
             <Option title={COPY.oldQrScanAgain} body={COPY.oldQrScanAgainBody} primary onPress={onScanAgain} />
             <Option title={COPY.oldQrCloudIap} body={COPY.oldQrCloudIapBody} onPress={onUseIap} />

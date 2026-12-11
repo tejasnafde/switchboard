@@ -10,6 +10,7 @@ import { formatUpdatedAgo, type ResetFormatOptions } from '@shared/usage-left'
 import {
   buildUsageGroups,
   runningLow,
+  runningLowGroups,
   usageFreshness,
   type RunningLowItem,
   type UsageAccountInput,
@@ -119,22 +120,45 @@ export function cellFigure(cell: UsageCell): string {
 }
 
 /** VoiceOver: `Weekly, 41 percent left, resets Tue 15 Dec`. */
-export function cellAccessibilityLabel(cell: UsageCell): string {
-  if (cell.kind === 'text') return `${cell.column}, ${cell.text}`
+export function cellAccessibilityLabel(cell: UsageCell, label = cell.column): string {
+  if (cell.kind === 'text') return `${label}, ${cell.text}`
   const figure = cell.left === null ? 'not reported' : `${cell.left} percent left`
-  return [cell.column, figure, cell.reset].filter(Boolean).join(', ')
+  return [label, figure, cell.reset].filter(Boolean).join(', ')
+}
+
+/** `Claude and GPT models` reads `Claude and GPT` beside a column name, as on the desktop. */
+function shortBucket(name: string): string {
+  return name.replace(/ models$/, '')
+}
+
+export interface ShownCell {
+  key: string
+  /** `5-hour`, or `Claude and GPT · 5-hour` for a grouped account. */
+  label: string
+  cell: UsageCell
+  /** `2 resets available` on the limit a banked Codex reset would clear, else null. */
+  note: string | null
 }
 
 /** Each account's cells, in column order, without the empty slots of the shared grid. */
-export function rowCells(row: UsageAccountRow): { key: string; bucket: string | null; cell: UsageCell }[] {
-  const out: { key: string; bucket: string | null; cell: UsageCell }[] = []
-  row.cells.forEach((cell) => {
-    if (cell) out.push({ key: cell.column, bucket: null, cell })
-  })
-  row.buckets.forEach((b) =>
-    b.cells.forEach((cell) => {
-      if (cell) out.push({ key: `${b.name}/${cell.column}`, bucket: b.name, cell })
-    }),
-  )
+export function rowCells(row: UsageAccountRow): ShownCell[] {
+  const credit = `${row.resetCredits} ${row.resetCredits === 1 ? 'reset' : 'resets'} available`
+  const out: ShownCell[] = []
+  const push = (bucket: string | null, cell: UsageCell | null) => {
+    if (!cell) return
+    out.push({
+      key: bucket ? `${bucket}/${cell.column}` : cell.column,
+      label: bucket ? `${shortBucket(bucket)} · ${cell.column}` : cell.column,
+      cell,
+      note: cell.kind === 'limit' && cell.resetsHere && row.resetCredits > 0 ? credit : null,
+    })
+  }
+  row.cells.forEach((cell) => push(null, cell))
+  row.buckets.forEach((b) => b.cells.forEach((cell) => push(b.name, cell)))
   return out
+}
+
+/** The groups as listed: all of them, or with the `N running low` filter on only the low rows. */
+export function visibleGroups(groups: UsageGroup[], lowOnly: boolean): UsageGroup[] {
+  return lowOnly ? runningLowGroups(groups) : groups
 }

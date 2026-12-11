@@ -190,7 +190,7 @@ export function PillChipViewer({
               size="sm"
               data-pill-copy
               onClick={copy}
-              className={copied ? 'text-[var(--success)] hover:text-[var(--success)]' : undefined}
+              className={copied ? 'text-[var(--text-success)] hover:text-[var(--text-success)]' : undefined}
             >
               {copied ? (
                 <svg {...ICON}>
@@ -236,7 +236,7 @@ export function PillChipViewer({
                       data-error-line={
                         ((model.kind === 'terminal' || model.kind === 'paste') && isErrorLine(line)) || undefined
                       }
-                      className="whitespace-pre-wrap break-all pr-[14px] data-[error-line=true]:text-[var(--error)]"
+                      className="whitespace-pre-wrap break-all pr-[14px] data-[error-line=true]:text-[var(--text-error)]"
                     >
                       {line || ' '}
                     </span>

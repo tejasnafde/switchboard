@@ -51,6 +51,9 @@ import { providerInstanceInitials } from '@shared/provider-instance-initials'
 import { useMachineAccounts, useProviderInstanceStore } from '../../stores/provider-instance-store'
 import { shouldShowInstanceRail } from '../../shared/instance-rail-visibility'
 import { cn } from '../../lib/utils'
+import type { ProviderUsage } from '@shared/provider-usage'
+import type { LeftTone } from '@shared/usage-left'
+import { tightestForUsage } from '@shared/usage-view'
 import { AgentMark } from '../ui/agent-mark'
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
 import { ChipCaret } from '../ui/chip'
@@ -118,6 +121,8 @@ export function UnifiedProviderPicker(props: UnifiedProviderPickerProps) {
   // The chat's own machine: a remote chat never lists this Mac's accounts.
   const allInstances = useMachineAccounts(machineId, (a) => a.instances)
   const loaded = useMachineAccounts(machineId, (a) => a.loaded)
+  // Only readings the store already holds: opening the picker never starts a usage read.
+  const usages = useMachineAccounts(machineId, (a) => a.usages)
   const accountsError = useMachineAccounts(machineId, (a) => a.error)
   const refresh = useProviderInstanceStore((s) => s.refresh)
 
@@ -401,6 +406,7 @@ function UnifiedPickerPopover(props: PopoverProps) {
                 <InstanceRailItem
                   key={inst.id}
                   instance={inst}
+                  usage={usages[inst.id]}
                   active={inst.id === effectiveInstanceId}
                   onSelect={() => onInstanceChange(inst.id)}
                 />
@@ -548,15 +554,25 @@ function UnifiedPickerPopover(props: PopoverProps) {
   )
 }
 
+const LEFT_PILL_TEXT: Record<LeftTone, string> = {
+  neutral: 'text-[var(--text-secondary)]',
+  warning: 'text-[var(--text-warning)]',
+  error: 'text-[var(--text-error)]',
+}
+
 function InstanceRailItem({
   instance,
+  usage,
   active,
   onSelect,
 }: {
   instance: ProviderInstance
+  usage: ProviderUsage | undefined
   active: boolean
   onSelect: () => void
 }) {
+  const tightest = tightestForUsage(usage, Date.now())
+  const left = tightest?.left ?? null
   return (
     <button
       type="button"
@@ -578,7 +594,18 @@ function InstanceRailItem({
       >
         {providerInstanceInitials(instance.displayName)}
       </span>
-      <span className="truncate">{instance.displayName}</span>
+      <span className="min-w-0 flex-1 truncate">{instance.displayName}</span>
+      {tightest && left !== null && (
+        <span
+          title={`${left}% left, ${tightest.label}`}
+          className={cn(
+            'shrink-0 rounded-[3px] bg-[var(--bar-track)] px-[3px] py-[1px] text-[9.5px] font-[500] tabular-nums',
+            LEFT_PILL_TEXT[tightest.tone],
+          )}
+        >
+          {left}%<span className="sr-only"> left</span>
+        </span>
+      )}
     </button>
   )
 }

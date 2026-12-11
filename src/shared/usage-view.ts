@@ -47,6 +47,8 @@ export interface LimitCell {
   resetExact: string | null
   /** A dollar figure or similar, e.g. `$4 of $20`. */
   detail?: string
+  /** A banked Codex reset frees this limit, so its action sits here. */
+  resetsHere?: true
 }
 
 export interface TextCell {
@@ -150,10 +152,21 @@ function placedCells(usage: ProviderUsage, nowMs: number, opts: ResetFormatOptio
   for (const o of usage.overage) {
     if (!o.enabled) continue
     const text = o.detail ?? (o.usedPercent !== null ? `${Math.round(o.usedPercent)}% used` : null)
-    if (text)
-      cells.push({ bucket: null, rank: columnRank(null, o.label), cell: { kind: 'text', column: o.label, text } })
+    // Codex calls its prepaid balance Credits, which reads like the banked reset credits.
+    const column = usage.agentType === 'codex' && o.label === 'Credits' ? 'Spend balance' : o.label
+    if (text) cells.push({ bucket: null, rank: columnRank(null, column), cell: { kind: 'text', column, text } })
   }
   return cells
+}
+
+/** A reset frees the account's rate limits; the action goes on the one with the least left. */
+function markResetTarget(placed: PlacedCell[]): void {
+  let target: PlacedCell | null = null
+  for (const p of placed) {
+    if (p.bucket || p.cell.kind !== 'limit' || p.cell.left === null) continue
+    if (!target || p.cell.left < ((target.cell as LimitCell).left ?? Infinity)) target = p
+  }
+  if (target) target.cell = { ...(target.cell as LimitCell), resetsHere: true }
 }
 
 function orderedColumns(placed: readonly PlacedCell[]): string[] {
@@ -193,6 +206,8 @@ export function buildUsageGroups(
       const state = stateOf(a.usage)
       const bucketNames = [...new Set(placed.flatMap((p) => (p.bucket ? [p.bucket] : [])))]
       const exact = a.usage?.status === 'ok' ? a.usage.windows.map((w) => formatResetExact(w.resetsAtMs, opts)) : []
+      const resetCredits = a.usage?.status === 'ok' ? (a.usage.resetCredits?.availableCount ?? 0) : 0
+      if (resetCredits > 0) markResetTarget(placed)
       return {
         instanceId: a.instanceId,
         name: a.name,
@@ -215,7 +230,7 @@ export function buildUsageGroups(
             columns,
           ),
         })),
-        resetCredits: a.usage?.status === 'ok' ? (a.usage.resetCredits?.availableCount ?? 0) : 0,
+        resetCredits,
         exactResets: [...new Set(exact.filter((e): e is string => e !== null))],
         fetchedAtMs: a.usage?.fetchedAtMs ?? null,
       }
@@ -273,18 +288,66 @@ export function runningLow(groups: readonly UsageGroup[]): RunningLowItem[] {
   return items.sort((x, y) => x.left - y.left)
 }
 
+export interface TightestLimit extends LimitCell {
+  /** The bucket row it sits on (Antigravity), or null for the account's own row. */
+  bucket: string | null
+  /** `5-hour`, or `Claude and GPT · 5-hour` for a bucket. */
+  label: string
+}
+
+/** `Claude and GPT models` reads `Claude and GPT` beside a column name. */
+function shortBucket(name: string): string {
+  return name.replace(/ models$/, '')
+}
+
 /** The limit with the least left, across buckets; null when none has a number. */
-export function tightestWindow(row: UsageAccountRow): LimitCell | null {
-  let best: LimitCell | null = null
-  for (const { cell } of limitCells(row)) {
+export function tightestWindow(row: UsageAccountRow): TightestLimit | null {
+  let best: TightestLimit | null = null
+  for (const { cell, bucket } of limitCells(row)) {
     if (cell.left === null) continue
-    if (!best || cell.left < (best.left ?? Infinity)) best = cell
+    if (!best || cell.left < (best.left ?? Infinity))
+      best = { ...cell, bucket, label: bucket ? `${shortBucket(bucket)}${BUCKET_SEP}${cell.column}` : cell.column }
   }
   return best
 }
 
+function isLow(cell: UsageCell | null): boolean {
+  return cell?.kind === 'limit' && cell.left !== null && cell.left <= RUNNING_LOW_LEFT
+}
+
+/**
+ * The grid narrowed to what is running low: only accounts and bucket rows
+ * with a low limit, only the columns that hold one, and every other cell
+ * blank. Groups with nothing low drop out.
+ */
+export function runningLowGroups(groups: readonly UsageGroup[]): UsageGroup[] {
+  return groups.flatMap((g) => {
+    const rows = g.accounts.flatMap((a) => {
+      const buckets = a.buckets.filter((b) => b.cells.some(isLow))
+      return a.cells.some(isLow) || buckets.length > 0 ? [{ ...a, buckets }] : []
+    })
+    const keep = g.columns.flatMap((_, i) =>
+      rows.some((a) => isLow(a.cells[i] ?? null) || a.buckets.some((b) => isLow(b.cells[i] ?? null))) ? [i] : [],
+    )
+    if (keep.length === 0) return []
+    const narrow = (cells: readonly (UsageCell | null)[]) =>
+      keep.map((i) => (isLow(cells[i] ?? null) ? cells[i] : null))
+    return [
+      {
+        ...g,
+        columns: keep.map((i) => g.columns[i]),
+        accounts: rows.map((a) => ({
+          ...a,
+          cells: a.cells.length === 0 ? [] : narrow(a.cells),
+          buckets: a.buckets.map((b) => ({ ...b, cells: narrow(b.cells) })),
+        })),
+      },
+    ]
+  })
+}
+
 /** The tightest window of one reading, for a pill beside an account. */
-export function tightestForUsage(usage: ProviderUsage | undefined, nowMs: number): LimitCell | null {
+export function tightestForUsage(usage: ProviderUsage | undefined, nowMs: number): TightestLimit | null {
   if (usage?.status !== 'ok') return null
   const [group] = buildUsageGroups(
     [{ instanceId: usage.instanceId, agentType: usage.agentType, name: '', isDefault: false, usage }],

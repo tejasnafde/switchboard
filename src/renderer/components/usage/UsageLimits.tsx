@@ -1,10 +1,11 @@
 /**
- * The Limits tab: what is running low, the legend with the `% used` switch,
+ * The Limits tab: the running-low filter, the legend with the `% used` switch,
  * and one card per agent with an account column and one cell per window.
  */
-import { Fragment, useEffect, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { shownPercent } from '@shared/usage-left'
-import { runningLow, type UsageAccountRow, type UsageCell, type UsageGroup } from '@shared/usage-view'
+import { runningLow, runningLowGroups, type UsageAccountRow, type UsageCell, type UsageGroup } from '@shared/usage-view'
+import { usageRowKey, type UsageTarget } from './open-usage'
 import { useMachineAccounts, useProviderInstanceStore } from '../../stores/provider-instance-store'
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
 import { CodexResetControls } from '../settings/CodexResetControls'
@@ -25,13 +26,41 @@ const GRID_COLS = [
 
 const gridClass = (columns: number) => GRID_COLS[Math.min(columns, GRID_COLS.length - 1)]
 
+/** How long a row opened from Accounts stays highlighted. */
+const HIGHLIGHT_MS = 2400
+
+/** Scrolls to the target row once it is drawn and highlights it for a moment; returns the highlighted key. */
+function useTargetRow(target: UsageTarget | null, groups: UsageGroup[]): string | null {
+  const [highlight, setHighlight] = useState<string | null>(null)
+  const done = useRef<UsageTarget | null>(null)
+  useEffect(() => {
+    if (!target || done.current === target) return
+    const key = usageRowKey(target.instanceId, target.row)
+    const row = document.querySelector(`[data-usage-row="${CSS.escape(key)}"]`)
+    if (!row) return
+    done.current = target
+    row.scrollIntoView({ block: 'center' })
+    setHighlight(key)
+    const timer = window.setTimeout(() => setHighlight(null), HIGHLIGHT_MS)
+    return () => window.clearTimeout(timer)
+  }, [target, groups])
+  return highlight
+}
+
 export function UsageLimits({
-  groups,
+  groups: allGroups,
+  lowOnly,
+  onLowOnlyChange,
+  target,
   machineId,
   loaded,
   onOpenAccounts,
 }: {
   groups: UsageGroup[]
+  /** Narrow the grid to the limits running low. */
+  lowOnly: boolean
+  onLowOnlyChange: (lowOnly: boolean) => void
+  target: UsageTarget | null
   machineId: string
   loaded: boolean
   onOpenAccounts: () => void
@@ -41,8 +70,12 @@ export function UsageLimits({
   useEffect(() => {
     useShowUsedStore.getState().load()
   }, [])
+  const low = runningLow(allGroups)
+  const narrowed = lowOnly && low.length > 0
+  const groups = narrowed ? runningLowGroups(allGroups) : allGroups
+  const highlight = useTargetRow(target, groups)
 
-  if (groups.length === 0) {
+  if (allGroups.length === 0) {
     return (
       <p className="m-0 text-[13px] text-[var(--text-secondary)]">
         {loaded ? 'No account here reports usage limits.' : 'Reading accounts…'}
@@ -50,30 +83,26 @@ export function UsageLimits({
     )
   }
 
-  const low = runningLow(groups)
   return (
     <>
-      {low.length > 0 && (
-        <section
-          aria-label="Running low"
-          className="mb-[14px] flex gap-[14px] border-b border-[var(--border)] pb-[14px] text-[13px]"
-        >
-          <strong className="shrink-0 font-[600]">{low.length} running low</strong>
-          <div className="grid min-w-0 flex-1 grid-cols-[auto_1fr_auto] items-baseline gap-x-[14px] gap-y-[6px]">
-            {low.map((item, i) => (
-              <Fragment key={i}>
-                <b className={cn('font-[600] tabular-nums', TONE_TEXT_CLASS[item.tone])}>
-                  {shownPercent(item.left, showUsed).text}
-                </b>
-                <span className="min-w-0">{item.text}</span>
-                <span className="text-right text-[var(--text-secondary)] tabular-nums">{item.reset}</span>
-              </Fragment>
-            ))}
-          </div>
-        </section>
-      )}
-
       <div className="mb-[18px] flex flex-wrap items-center gap-x-[18px] gap-y-[6px] text-[12px] text-[var(--text-secondary)]">
+        {low.length > 0 && (
+          <button
+            type="button"
+            aria-pressed={narrowed}
+            title={narrowed ? 'Show every limit' : 'Show only the limits with 20% left or less'}
+            onClick={() => onLowOnlyChange(!narrowed)}
+            className={cn(
+              'flex cursor-pointer items-center gap-[6px] rounded-full border px-[10px] py-[3px] text-[12px] font-[500] tabular-nums',
+              narrowed
+                ? 'border-[var(--border-strong)] bg-[var(--bg-hover)] text-[var(--text-primary)]'
+                : 'border-[var(--border)] bg-transparent text-[var(--text-primary)] hover:bg-[var(--bg-hover)]',
+            )}
+          >
+            <i aria-hidden className={cn('block size-[8px] rounded-full', FILL_CLASS[low[0].tone])} />
+            {low.length} running low
+          </button>
+        )}
         <span className="flex items-center gap-[8px]">
           <UsageBar left={60} paceLeft={40} tone="neutral" showUsed={false} className="w-[48px]" />
           {showUsed
@@ -120,6 +149,7 @@ export function UsageLimits({
               account={account}
               machineId={machineId}
               showUsed={showUsed}
+              highlight={highlight}
               onOpenAccounts={onOpenAccounts}
             />
           ))}
@@ -134,16 +164,39 @@ function AccountRows({
   account,
   machineId,
   showUsed,
+  highlight,
   onOpenAccounts,
 }: {
   group: UsageGroup
   account: UsageAccountRow
   machineId: string
   showUsed: boolean
+  highlight: string | null
   onOpenAccounts: () => void
 }) {
   const [infoOpen, setInfoOpen] = useState(false)
-  const grid = cn('grid items-start gap-x-[20px] py-[12px]', gridClass(group.columns.length))
+  const usage = useMachineAccounts(machineId, (a) => a.usages[account.instanceId])
+  const consumeReset = useProviderInstanceStore((s) => s.consumeReset)
+  const grid = cn(
+    'grid items-start gap-x-[20px] rounded-[6px] py-[12px] transition-[background] duration-300',
+    gridClass(group.columns.length),
+  )
+  const lit = (row: string | null) => highlight === usageRowKey(account.instanceId, row) && 'bg-[var(--bg-hover)]'
+  const resetControls = (
+    <CodexResetControls
+      compact
+      usage={usage}
+      onConsume={(creditId) => consumeReset(account.instanceId, creditId, machineId)}
+    />
+  )
+  const cellOf = (cell: UsageCell | null, i: number) => (
+    <Cell
+      key={group.columns[i]}
+      cell={cell}
+      showUsed={showUsed}
+      extra={cell?.kind === 'limit' && cell.resetsHere ? resetControls : null}
+    />
+  )
   const who = (
     <div className="min-w-0">
       <div className="flex items-center gap-[6px] text-[13px]">
@@ -151,7 +204,6 @@ function AccountRows({
         <AccountPopover
           group={group}
           account={account}
-          machineId={machineId}
           open={infoOpen}
           onOpenChange={setInfoOpen}
           onOpenAccounts={onOpenAccounts}
@@ -159,25 +211,16 @@ function AccountRows({
       </div>
       <div className="truncate text-[12px] text-[var(--text-secondary)]">
         {[account.plan, account.email].filter(Boolean).join(' · ')}
-        {account.resetCredits > 0 && (
-          <>
-            {account.plan || account.email ? ' · ' : ''}
-            <button
-              type="button"
-              className="cursor-pointer border-0 bg-transparent p-0 text-[12px] text-[var(--accent)] hover:underline"
-              onClick={() => setInfoOpen(true)}
-            >
-              {account.resetCredits} reset {account.resetCredits === 1 ? 'credit' : 'credits'}
-            </button>
-          </>
-        )}
       </div>
     </div>
   )
 
   if (account.state !== 'ok') {
     return (
-      <div className={cn(grid, 'border-b border-[var(--border)]')}>
+      <div
+        data-usage-row={usageRowKey(account.instanceId, null)}
+        className={cn(grid, 'border-b border-[var(--border)]', lit(null))}
+      >
         {who}
         <div
           className={cn(
@@ -197,25 +240,25 @@ function AccountRows({
 
   return (
     <div className="border-b border-[var(--border)]">
-      <div className={grid}>
+      <div data-usage-row={usageRowKey(account.instanceId, null)} className={cn(grid, lit(null))}>
         {who}
-        {account.cells.map((cell, i) => (
-          <Cell key={group.columns[i]} cell={cell} showUsed={showUsed} />
-        ))}
+        {account.cells.map(cellOf)}
       </div>
       {account.buckets.map((bucket) => (
-        <div key={bucket.name} className={cn(grid, 'pt-0')}>
+        <div
+          key={bucket.name}
+          data-usage-row={usageRowKey(account.instanceId, bucket.name)}
+          className={cn(grid, 'pt-0', lit(bucket.name))}
+        >
           <div className="truncate pl-[16px] text-[13px] text-[var(--text-secondary)]">{bucket.name}</div>
-          {bucket.cells.map((cell, i) => (
-            <Cell key={group.columns[i]} cell={cell} showUsed={showUsed} />
-          ))}
+          {bucket.cells.map(cellOf)}
         </div>
       ))}
     </div>
   )
 }
 
-function Cell({ cell, showUsed }: { cell: UsageCell | null; showUsed: boolean }) {
+function Cell({ cell, showUsed, extra }: { cell: UsageCell | null; showUsed: boolean; extra?: ReactNode }) {
   if (!cell) return <div />
   if (cell.kind === 'text') return <div className="text-[13px] font-[600] tabular-nums">{cell.text}</div>
   if (cell.left === null) return <div className="text-[13px] text-[var(--text-muted)]">-</div>
@@ -229,6 +272,7 @@ function Cell({ cell, showUsed }: { cell: UsageCell | null; showUsed: boolean })
       </div>
       <UsageBar left={cell.left} paceLeft={cell.paceLeft} tone={cell.tone} showUsed={showUsed} />
       {cell.detail && <div className="mt-[4px] text-[11.5px] text-[var(--text-secondary)]">{cell.detail}</div>}
+      {extra}
     </div>
   )
 }
@@ -236,20 +280,16 @@ function Cell({ cell, showUsed }: { cell: UsageCell | null; showUsed: boolean })
 function AccountPopover({
   group,
   account,
-  machineId,
   open,
   onOpenChange,
   onOpenAccounts,
 }: {
   group: UsageGroup
   account: UsageAccountRow
-  machineId: string
   open: boolean
   onOpenChange: (open: boolean) => void
   onOpenAccounts: () => void
 }) {
-  const usage = useMachineAccounts(machineId, (a) => a.usages[account.instanceId])
-  const consumeReset = useProviderInstanceStore((s) => s.consumeReset)
   return (
     <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
@@ -286,10 +326,6 @@ function AccountPopover({
             <span className="text-[var(--text-secondary)]">Exact resets:</span> {account.exactResets.join(' · ')}
           </p>
         )}
-        <CodexResetControls
-          usage={usage}
-          onConsume={(creditId) => consumeReset(account.instanceId, creditId, machineId)}
-        />
         <button
           type="button"
           className="mt-[8px] cursor-pointer border-0 bg-transparent p-0 text-[12px] text-[var(--accent)] hover:underline"

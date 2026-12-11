@@ -163,7 +163,7 @@ export function WorkGroup({
           {view.summary}
         </span>
         {view.failed > 0 && (
-          <span className="inline-flex shrink-0 items-center gap-[5px] text-[var(--error)]">
+          <span className="inline-flex shrink-0 items-center gap-[5px] text-[var(--text-error)]">
             <span aria-hidden className="h-[6px] w-[6px] rounded-full bg-[var(--error)]" />
             {view.failed} failed
           </span>

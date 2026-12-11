@@ -55,7 +55,9 @@ describe('Settings rows', () => {
     const found = SETTING_ROWS.flatMap((row) =>
       [row.label, row.description ?? '', ...(row.info ?? [])].flatMap((t) => jargonIn(t).map((j) => `${row.id}: ${j}`)),
     )
-    const pages = SETTINGS_PAGES.flatMap((p) => jargonIn(`${p.title} ${p.description}`).map((j) => `${p.id}: ${j}`))
+    const pages = SETTINGS_PAGES.flatMap((p) =>
+      jargonIn(`${p.title} ${p.description ?? ''}`).map((j) => `${p.id}: ${j}`),
+    )
     expect([...found, ...pages]).toEqual([])
   })
 

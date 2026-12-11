@@ -245,7 +245,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.wash,
   },
   buttonText: { ...type.bodySm, color: colors.textDim },
-  error: { ...type.bodySm, color: colors.error, paddingHorizontal: space.md, paddingTop: space.sm },
+  error: { ...type.bodySm, color: colors.textError, paddingHorizontal: space.md, paddingTop: space.sm },
   source: { ...type.mono, color: colors.text, padding: space.md },
   pending: { ...type.bodySm, color: colors.textDim, padding: space.md },
 })

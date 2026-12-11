@@ -18,8 +18,8 @@ import { Avatar, CardRow, Icon, SideCard } from './review-ui'
 import { useWriteAction, WriteError } from './review-writes'
 
 const REVIEW_LABEL: Record<PrReviewer['state'], { text: string; color?: string }> = {
-  approved: { text: 'Approved', color: 'var(--success)' },
-  changes_requested: { text: 'Changes requested', color: 'var(--warning)' },
+  approved: { text: 'Approved', color: 'var(--text-success)' },
+  changes_requested: { text: 'Changes requested', color: 'var(--text-warning)' },
   commented: { text: 'Commented' },
   dismissed: { text: 'Dismissed' },
   pending: { text: 'Review requested' },

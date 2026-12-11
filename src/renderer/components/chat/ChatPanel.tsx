@@ -237,7 +237,7 @@ export function ChatPanel({
   // Hidden until the first context_window event: the char estimate read "0" for every fresh chat.
   const contextUsage =
     hasSession && activeSession?.tokenUsage
-      ? { usedTokens: activeSession.tokenUsage.usedTokens, maxTokens: activeSession.tokenUsage.maxTokens ?? 200000 }
+      ? { usedTokens: activeSession.tokenUsage.usedTokens, maxTokens: activeSession.tokenUsage.maxTokens ?? null }
       : undefined
 
   const handleRuntimeModeChange = useCallback(
@@ -1408,6 +1408,7 @@ export function ChatPanel({
         machineName: remoteMachineName,
         machineTransport: remoteMachine?.transportKind,
         cwd: activeSession.worktreePath ?? projectPath ?? null,
+        agentType: activeSession.type,
         instanceId: instanceId ?? defaultInstanceId(activeSession.type),
         contextUsage,
         forkParentTitle: activeSession.forkMetadata?.parentTitle,

@@ -390,11 +390,11 @@ const styles = StyleSheet.create({
     gap: space.xs,
   },
   errorTitleRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  errorTitle: { fontFamily: fonts.display, fontSize: 15, color: colors.error },
+  errorTitle: { fontFamily: fonts.display, fontSize: 15, color: colors.textError },
   errorBody: { ...type.bodySm, color: colors.textDim },
   link: { fontFamily: fonts.display, fontSize: 14, color: colors.accent },
   staleRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  staleText: { ...type.bodySm, color: colors.warning },
+  staleText: { ...type.bodySm, color: colors.textWarning },
   sectionHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',

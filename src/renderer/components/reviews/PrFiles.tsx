@@ -92,13 +92,13 @@ function FilesBody({
                         </>
                       )}
                       {f.status === 'conflicted' ? (
-                        <span data-file-conflict className="text-[var(--warning)]">
+                        <span data-file-conflict className="text-[var(--text-warning)]">
                           conflict
                         </span>
                       ) : (
                         <>
-                          {f.additions > 0 && <span className="text-[var(--success)]">+{f.additions}</span>}
-                          {f.deletions > 0 && <span className="text-[var(--error)]">−{f.deletions}</span>}
+                          {f.additions > 0 && <span className="text-[var(--text-success)]">+{f.additions}</span>}
+                          {f.deletions > 0 && <span className="text-[var(--text-error)]">−{f.deletions}</span>}
                         </>
                       )}
                     </span>
@@ -116,8 +116,8 @@ function FilesBody({
                   {selected.oldPath ? `${selected.oldPath} → ${selected.path}` : selected.path}
                 </span>
                 <span className="text-[12px] tabular-nums">
-                  <span className="text-[var(--success)]">+{selected.additions}</span>{' '}
-                  <span className="text-[var(--error)]">−{selected.deletions}</span>
+                  <span className="text-[var(--text-success)]">+{selected.additions}</span>{' '}
+                  <span className="text-[var(--text-error)]">−{selected.deletions}</span>
                 </span>
               </div>
               <PrDiff

@@ -558,7 +558,7 @@ const styles = StyleSheet.create({
   },
   statePillOpen: { backgroundColor: withAlpha(colors.success, 0.15) },
   stateText: { fontFamily: fonts.display, fontSize: 13, color: colors.textDim },
-  stateTextOpen: { color: colors.success },
+  stateTextOpen: { color: colors.textSuccess },
   mono: { fontFamily: fonts.mono, fontSize: 13, color: colors.textDim },
   branch: { fontFamily: fonts.mono, fontSize: 13, color: colors.text, flexShrink: 1 },
   meta: { ...type.bodySm, color: colors.textDim },

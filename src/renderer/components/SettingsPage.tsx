@@ -81,10 +81,9 @@ import {
   shortcutClashesFor,
 } from '@shared/shortcuts'
 
-const log = createRendererLogger('component:settings')
+import { openUsage } from './usage/open-usage'
 
-/** Opens the Usage view; App listens. Accounts and the Settings sidebar send it. */
-export const OPEN_USAGE_EVENT = 'sb:open-usage'
+const log = createRendererLogger('component:settings')
 
 interface SettingsPageProps {
   /** The page to show; null closes Settings. */
@@ -352,7 +351,7 @@ function SettingsBody({
         <div className="mt-auto border-t border-[var(--border)] pt-2">
           <button
             type="button"
-            onClick={() => window.dispatchEvent(new CustomEvent(OPEN_USAGE_EVENT))}
+            onClick={() => openUsage()}
             className="flex w-full cursor-pointer items-center justify-between gap-2 rounded-[6px] border-0 bg-transparent px-2.5 py-1.5 text-left text-[13px] text-[var(--text-secondary)] outline-none hover:bg-[var(--bg-hover)] focus-visible:ring-2 focus-visible:ring-ring"
           >
             <span>Usage</span>
@@ -519,7 +518,11 @@ export function SettingsPageBody({ page }: { page: SettingsPageId }) {
   return (
     <>
       <h2 className="mb-1 text-[18px] font-[600]">{meta.title}</h2>
-      <p className="mb-[18px] text-[13px] text-[var(--text-secondary)]">{meta.description}</p>
+      {meta.description ? (
+        <p className="mb-[18px] text-[13px] text-[var(--text-secondary)]">{meta.description}</p>
+      ) : (
+        <div className="mb-[14px]" />
+      )}
       <Page />
     </>
   )
@@ -925,7 +928,7 @@ function ShortcutRecorder({ def }: { def: SettingRowDef }) {
         {recording ? 'Press the new shortcut' : label || <span className="text-[var(--text-muted)]">Not set</span>}
       </button>
       {problem && (
-        <div role="alert" className="max-w-[300px] text-right text-[11.5px] text-[var(--warning)]">
+        <div role="alert" className="max-w-[300px] text-right text-[11.5px] text-[var(--text-warning)]">
           {problem}
         </div>
       )}
@@ -1271,7 +1274,7 @@ function SettingsFileBanner() {
       role="status"
       title={line}
       data-testid="settings-file-banner"
-      className="mb-3 truncate rounded-[7px] border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-1.5 text-[12px] text-[var(--warning)]"
+      className="mb-3 truncate rounded-[7px] border border-[var(--border)] bg-[var(--bg-surface)] px-3 py-1.5 text-[12px] text-[var(--text-warning)]"
     >
       {line}
     </div>

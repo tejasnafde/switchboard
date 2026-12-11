@@ -15,7 +15,7 @@ export const TONE_TEXT: Record<LeftTone, string> = {
   error: colors.textError,
 }
 
-const TONE_FILL: Record<LeftTone, string> = {
+export const TONE_FILL: Record<LeftTone, string> = {
   neutral: colors.barFill,
   warning: colors.warning,
   error: colors.error,
@@ -30,19 +30,24 @@ export function LimitBar({ left, tone, paceLeft }: { left: number; tone: LeftTon
   )
 }
 
-export function UsageLimitRow({ cell, label }: { cell: UsageCell; label?: string }) {
+export function UsageLimitRow({ cell, label, note }: { cell: UsageCell; label?: string; note?: string | null }) {
   const limit = cell.kind === 'limit' ? cell : null
   const tone = limit?.tone ?? 'neutral'
+  const shown = label ?? cell.column
   return (
-    <View style={styles.cell} accessible accessibilityLabel={cellAccessibilityLabel(cell)}>
+    <View
+      style={styles.cell}
+      accessible
+      accessibilityLabel={[cellAccessibilityLabel(cell, shown), note].filter(Boolean).join(', ')}
+    >
       <View style={styles.head}>
         <Text style={styles.label} numberOfLines={1}>
-          {label ?? cell.column}
+          {shown}
         </Text>
         <Text style={[styles.figure, { color: TONE_TEXT[tone] }]}>{cellFigure(cell)}</Text>
       </View>
       {limit && limit.left !== null && <LimitBar left={limit.left} tone={tone} paceLeft={limit.paceLeft} />}
-      {limit?.reset && <Text style={styles.reset}>{limit.reset}</Text>}
+      {(limit?.reset || note) && <Text style={styles.reset}>{[limit?.reset, note].filter(Boolean).join(' · ')}</Text>}
     </View>
   )
 }

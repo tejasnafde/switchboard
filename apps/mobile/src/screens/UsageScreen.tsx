@@ -11,8 +11,16 @@ import { createLogger } from '@shared/logger'
 import { DEMO_CONNECTION_ID, DEMO_LABEL } from '@shared/phone-demo/phone-demo'
 import type { ProviderInstance } from '@shared/types'
 import type { UsageAccountRow } from '@shared/usage-view'
-import { accountDetail, accountNote, buildUsageScreen, rowCells, USAGE_COPY, type UsageRead } from '../lib/usage-screen'
-import { TONE_TEXT, UsageLimitRow } from '../components/UsageLimit'
+import {
+  accountDetail,
+  accountNote,
+  buildUsageScreen,
+  rowCells,
+  USAGE_COPY,
+  visibleGroups,
+  type UsageRead,
+} from '../lib/usage-screen'
+import { TONE_FILL, UsageLimitRow } from '../components/UsageLimit'
 import { getClient, useConnectionsStore } from '../stores/connections'
 import { colors, fonts, radius, space, type, HIT } from '../theme'
 
@@ -116,6 +124,9 @@ export default function UsageScreen() {
   const { instances, reads, busy, refresh } = useUsageReads(machineId)
   const now = useNow()
   const model = buildUsageScreen(instances, reads, now)
+  // The filter turns itself off once nothing runs low.
+  const [lowOnly, setLowOnly] = useState(false)
+  const showLowOnly = lowOnly && model.low.length > 0
 
   if (machineId === null) {
     return (
@@ -169,23 +180,22 @@ export default function UsageScreen() {
       </View>
 
       {model.low.length > 0 && (
-        <View style={styles.low} testID="usage-running-low">
-          <Text style={styles.lowTitle}>{`${model.low.length} running low`}</Text>
-          {model.low.map((item, i) => (
-            <View key={`${item.instanceId}-${i}`} style={styles.lowRow}>
-              <Text style={[styles.figure, { color: TONE_TEXT[item.tone] }]}>{`${item.left}% left`}</Text>
-              <View style={styles.lowBody}>
-                <Text style={styles.lowText}>{item.text}</Text>
-                {item.reset && <Text style={styles.meta}>{item.reset}</Text>}
-              </View>
-            </View>
-          ))}
-        </View>
+        <Pressable
+          onPress={() => setLowOnly((v) => !v)}
+          accessibilityRole="togglebutton"
+          accessibilityState={{ checked: lowOnly }}
+          accessibilityHint="Shows only the limits that are running low."
+          testID="usage-running-low"
+          style={[styles.chip, styles.lowChip, lowOnly && styles.chipOn]}
+        >
+          <View style={[styles.lowDot, { backgroundColor: TONE_FILL[model.low[0].tone] }]} />
+          <Text style={[styles.chipText, lowOnly && styles.chipTextOn]}>{`${model.low.length} running low`}</Text>
+        </Pressable>
       )}
 
       {model.empty && <Text style={styles.emptyText}>{model.empty}</Text>}
 
-      {model.groups.map((group) => (
+      {visibleGroups(model.groups, showLowOnly).map((group) => (
         <View key={group.agentType}>
           <Text style={styles.overline} accessibilityRole="header">
             {group.name}
@@ -209,8 +219,8 @@ function Account({ row }: { row: UsageAccountRow }) {
       {note ? (
         <Text style={[styles.meta, styles.note]}>{note}</Text>
       ) : (
-        rowCells(row).map(({ key, bucket, cell }) => (
-          <UsageLimitRow key={key} cell={cell} label={bucket ? `${bucket} · ${cell.column}` : undefined} />
+        rowCells(row).map(({ key, label, cell, note }) => (
+          <UsageLimitRow key={key} cell={cell} label={label} note={note} />
         ))
       )}
     </View>
@@ -238,19 +248,8 @@ const styles = StyleSheet.create({
   refresh: { minHeight: HIT, justifyContent: 'center' },
   refreshText: { fontFamily: fonts.display, fontSize: 14, color: colors.accent },
   pressed: { opacity: 0.55 },
-  low: {
-    marginTop: space.sm,
-    padding: space.md,
-    gap: space.sm,
-    borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    backgroundColor: colors.surface,
-  },
-  lowTitle: { ...type.heading, color: colors.text },
-  lowRow: { flexDirection: 'row', gap: space.md },
-  lowBody: { flex: 1 },
-  lowText: { ...type.bodySm, color: colors.text },
+  lowChip: { flexDirection: 'row', alignItems: 'center', gap: space.sm, alignSelf: 'flex-start', marginTop: space.sm },
+  lowDot: { width: 8, height: 8, borderRadius: 4 },
   overline: {
     ...type.label,
     color: colors.textDim,
@@ -263,5 +262,4 @@ const styles = StyleSheet.create({
   accountName: { ...type.heading, color: colors.text },
   meta: { ...type.meta, color: colors.textDim },
   note: { paddingTop: space.xs },
-  figure: { ...type.bodySm, fontVariant: ['tabular-nums'] },
 })

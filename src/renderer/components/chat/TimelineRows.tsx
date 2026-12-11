@@ -121,7 +121,7 @@ export function TimelineAlertRow({
       className="mx-4 my-2 border-l-2 border-[var(--error)] py-1 pl-3 text-[12px] text-[var(--text-secondary)]"
     >
       <div className="flex items-center gap-2">
-        <span className="font-[600] text-[var(--error)]">{title}</span>
+        <span className="font-[600] text-[var(--text-error)]">{title}</span>
         {actions}
       </div>
       {children && (

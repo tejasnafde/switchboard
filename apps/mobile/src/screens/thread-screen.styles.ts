@@ -34,7 +34,7 @@ export const styles = StyleSheet.create({
   compactBannerText: { flex: 1 },
   compactAction: { color: colors.accent, fontSize: 11, lineHeight: 15 },
   limitResumeTitle: { color: colors.text, fontSize: 13, lineHeight: 18, fontWeight: '600' },
-  limitResumeNote: { color: colors.error, fontSize: 11, lineHeight: 15, marginTop: 2 },
+  limitResumeNote: { color: colors.textError, fontSize: 11, lineHeight: 15, marginTop: 2 },
   snoozeLineRow: { flexDirection: 'row', alignItems: 'center', gap: 8 },
   snoozeLineText: { flex: 1 },
   // Inverted: paddingBottom sits under the header, paddingTop above the composer.
@@ -136,7 +136,7 @@ export const styles = StyleSheet.create({
     color: colors.textFaint,
   },
   deliveryFailed: {
-    color: colors.error,
+    color: colors.textError,
   },
   // Prose is the hero: it gets the widest measure and the most contrast, while
   // tool cards below deliberately recede.
@@ -240,7 +240,7 @@ export const styles = StyleSheet.create({
   toolMeta: { color: colors.textFaint, ...type.meta },
   toolOutputFooter: { flexDirection: 'row', justifyContent: 'space-between', marginTop: space.xs },
   toolCopyText: { color: colors.accent, ...type.meta },
-  toolResultFailed: { color: colors.error },
+  toolResultFailed: { color: colors.textError },
   toolLinks: { marginLeft: 24, gap: space.xs, paddingBottom: space.xs },
   toolLink: { alignSelf: 'flex-start' },
   toolLinkText: { color: colors.accent, ...type.meta },
@@ -258,7 +258,7 @@ export const styles = StyleSheet.create({
     borderColor: 'rgba(229, 84, 74, 0.5)',
   },
   denialText: {
-    color: colors.error,
+    color: colors.textError,
     fontSize: 12,
   },
   approvalCard: {
@@ -274,7 +274,7 @@ export const styles = StyleSheet.create({
     backgroundColor: colors.surface,
   },
   approvalTitle: {
-    color: colors.warning,
+    color: colors.textWarning,
     fontSize: 11,
     fontWeight: '700',
     textTransform: 'uppercase',
@@ -420,7 +420,7 @@ export const styles = StyleSheet.create({
     gap: 8,
   },
   questionHeader: {
-    color: colors.warning,
+    color: colors.textWarning,
     fontSize: 11,
     fontWeight: '700',
     textTransform: 'uppercase',
@@ -549,7 +549,7 @@ export const styles = StyleSheet.create({
   errorText: {
     marginHorizontal: 14,
     marginVertical: 4,
-    color: colors.error,
+    color: colors.textError,
     fontSize: 13,
   },
   pressed: {

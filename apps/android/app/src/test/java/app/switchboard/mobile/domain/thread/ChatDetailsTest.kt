@@ -7,8 +7,8 @@ import app.switchboard.mobile.domain.reviews.PrPerson
 import app.switchboard.mobile.domain.reviews.PrRef
 import app.switchboard.mobile.domain.reviews.PrSummary
 import app.switchboard.mobile.domain.reviews.PrViewer
-import app.switchboard.mobile.ui.theme.StatusError
-import app.switchboard.mobile.ui.theme.StatusSuccess
+import app.switchboard.mobile.ui.theme.TextError
+import app.switchboard.mobile.ui.theme.TextSuccess
 import app.switchboard.mobile.ui.theme.TextPrimary
 import app.switchboard.mobile.ui.thread.DETAILS_SURFACE
 import app.switchboard.mobile.ui.thread.LEFT_COLOUR
@@ -120,6 +120,17 @@ class ChatDetailsTest {
     }
 
     @Test
+    fun `an agent with no plan limits shows no Limits row while reading or after a failed read`() {
+        fun labels(provider: String?, reading: Boolean) =
+            ChatDetails.usageBars(null, reading, contextUsed = null, nowMs = NOW, provider = provider)
+                .map(ChatDetails::barDescription)
+        assertEquals(listOf("Context, unavailable"), labels("opencode", reading = true))
+        assertEquals(listOf("Context, unavailable"), labels("opencode", reading = false))
+        assertEquals(listOf("Limits, reading", "Context, unavailable"), labels("claude", reading = true))
+        assertEquals(listOf("Limits, unavailable", "Context, unavailable"), labels("codex", reading = false))
+    }
+
+    @Test
     fun `a chat with no profile reads its agent's seed account`() {
         assertEquals("claude-code-default", ChatDetails.defaultInstanceId("claude"))
         assertEquals("claude-code-default", ChatDetails.defaultInstanceId(null))
@@ -129,7 +140,7 @@ class ChatDetailsTest {
     @Test
     fun `the sheet's text colours read at 4_5 to 1 or better on its surface`() {
         // The app has one dark theme.
-        (listOf(TextPrimary, StatusSuccess, StatusError) + LEFT_COLOUR.values).forEach { colour ->
+        (listOf(TextPrimary, TextSuccess, TextError) + LEFT_COLOUR.values).forEach { colour ->
             assertTrue("$colour", contrast(colour, DETAILS_SURFACE) >= 4.5)
         }
     }

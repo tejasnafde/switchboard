@@ -8,7 +8,7 @@ import { shownPercent } from '@shared/usage-left'
 import { cn } from '../../lib/utils'
 
 export const FILL_CLASS: Record<LeftTone, string> = {
-  neutral: 'bg-[var(--bar-fill)]',
+  neutral: 'bg-[var(--bar-neutral)]',
   warning: 'bg-[var(--warning)]',
   error: 'bg-[var(--error)]',
 }

@@ -265,7 +265,7 @@ export function AddAgentDialog({
                 s.id === step && 'border-primary text-foreground',
               )}
             >
-              {i < stepIndex && <Glyph d="M3 8.5 6.5 12 13 4.5" className="size-3 text-[var(--success)]" />}
+              {i < stepIndex && <Glyph d="M3 8.5 6.5 12 13 4.5" className="size-3 text-[var(--text-success)]" />}
               {s.label}
             </li>
           ))}
@@ -747,7 +747,7 @@ function TestRow({ test, onTest, label }: { test: TestState; onTest: () => void;
             role={test.ok ? 'status' : 'alert'}
             className={cn(
               'flex items-start gap-2 text-[12.5px] leading-[1.5]',
-              test.ok ? 'text-[var(--success)]' : 'text-muted-foreground',
+              test.ok ? 'text-[var(--text-success)]' : 'text-muted-foreground',
             )}
           >
             <Glyph
@@ -876,7 +876,7 @@ function Note({ children, tone, className }: { children: ReactNode; tone?: 'warn
         className,
       )}
     >
-      <Glyph d="M8 4.8v4M8 11.2v.1" circle className={cn('mt-0.5', tone === 'warn' && 'text-[var(--warning)]')} />
+      <Glyph d="M8 4.8v4M8 11.2v.1" circle className={cn('mt-0.5', tone === 'warn' && 'text-[var(--text-warning)]')} />
       <span>{children}</span>
     </div>
   )

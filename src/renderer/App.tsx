@@ -33,7 +33,7 @@ import { moveHeldSends } from './services/held-sends'
 import { openPillSourceChat } from './services/pill-chat-opener'
 import { SettingsPage } from './components/SettingsPage'
 import { UsageView } from './components/usage/UsageView'
-import { OPEN_USAGE_EVENT } from './components/usage/open-usage'
+import { OPEN_USAGE_EVENT, usageTargetOf, type UsageTarget } from './components/usage/open-usage'
 import type { SettingsPageId } from './components/settings/settings-rows'
 import { CommandPalette } from './components/CommandPalette'
 import { SearchModal } from './components/SearchModal'
@@ -196,6 +196,7 @@ export function App() {
   const settingsOpen = settingsPage !== null
   // Usage covers the window like Settings; opening one closes the other.
   const [usageOpen, setUsageOpen] = useState(false)
+  const [usageTarget, setUsageTarget] = useState<UsageTarget | null>(null)
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [goToChatOpen, setGoToChatOpen] = useState(false)
@@ -335,8 +336,9 @@ export function App() {
 
   // Settings, Accounts, chat Details and the sidebar open Usage with this event.
   useEffect(() => {
-    const handler = () => {
+    const handler = (event: Event) => {
       setSettingsPage(null)
+      setUsageTarget(usageTargetOf(event))
       setUsageOpen(true)
     }
     window.addEventListener(OPEN_USAGE_EVENT, handler)
@@ -1544,6 +1546,7 @@ export function App() {
         case 'toggle-usage':
           e.preventDefault()
           setSettingsPage(null)
+          setUsageTarget(null)
           setUsageOpen((prev) => !prev)
           break
         // On the landing screen the companion is its draft, so the terminal
@@ -1883,6 +1886,7 @@ export function App() {
       <SettingsPage page={settingsPage} onNavigate={setSettingsPage} onClose={() => setSettingsPage(null)} />
       <UsageView
         open={usageOpen}
+        target={usageTarget}
         onClose={() => setUsageOpen(false)}
         onOpenAccounts={() => {
           setUsageOpen(false)

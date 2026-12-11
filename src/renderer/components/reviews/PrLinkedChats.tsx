@@ -125,7 +125,7 @@ export function LinkedChatsCard({ pr }: { pr: PrSummary }) {
           className="w-full"
         />
         {error && (
-          <div role="alert" className="mt-[6px] text-[12px] text-[var(--error)]">
+          <div role="alert" className="mt-[6px] text-[12px] text-[var(--text-error)]">
             {error}
           </div>
         )}
@@ -196,7 +196,7 @@ function AskChatBody() {
         contentClassName="z-[1400]"
       />
       {error && (
-        <div role="alert" className="text-[12px] text-[var(--error)]">
+        <div role="alert" className="text-[12px] text-[var(--text-error)]">
           {error}
         </div>
       )}

@@ -468,7 +468,7 @@ const styles = StyleSheet.create({
   factText: { ...type.bodySm, color: colors.text },
   factMono: { fontFamily: fonts.mono, fontSize: 12, lineHeight: 18, color: colors.text },
   factDim: { ...type.bodySm, color: colors.textDim },
-  factError: { ...type.bodySm, color: colors.error },
+  factError: { ...type.bodySm, color: colors.textError },
   quote: {
     ...type.bodySm,
     color: colors.textDim,
@@ -516,7 +516,7 @@ const styles = StyleSheet.create({
     ...type.bodySm,
   },
   inputError: { borderColor: colors.error },
-  error: { color: colors.error, ...type.bodySm },
+  error: { color: colors.textError, ...type.bodySm },
   buttons: { flexDirection: 'row', justifyContent: 'flex-end', gap: space.sm, marginTop: space.xs },
   button: {
     minHeight: HIT,

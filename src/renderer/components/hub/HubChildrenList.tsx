@@ -35,7 +35,7 @@ const ATTENTION = new Set<HubChildView['state']>(['needs_you', 'asked_hub', 'blo
 
 const textAction = 'cursor-pointer border-0 bg-transparent p-0 [font:inherit] hover:underline'
 const linkClass = `${textAction} text-[var(--accent)]`
-const stopClass = `${textAction} text-[var(--error)]`
+const stopClass = `${textAction} text-[var(--text-error)]`
 
 function stopChild(parent: HubChatRef, child: HubChildView): void {
   const target = hubChildStopTarget(child)
@@ -216,7 +216,7 @@ export function HubChildrenList({
           title={HUB_HELD_UPDATES_HINT}
           className="flex items-baseline gap-x-[10px] border-b border-[var(--border)] px-3 py-[6px]"
         >
-          <span className="text-[var(--warning)]">{hubHeldUpdatesText(heldUpdates)}</span>
+          <span className="text-[var(--text-warning)]">{hubHeldUpdatesText(heldUpdates)}</span>
           <span className="min-w-0 flex-1 truncate text-[var(--text-muted)]">
             for this chat&apos;s next idle moment
           </span>

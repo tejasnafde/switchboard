@@ -79,7 +79,7 @@ describe.each(Object.keys(themes) as (keyof typeof themes)[])('%s theme Snooze t
     }
     expect(contrastRatio(get('--text-secondary'), get('--bg-tertiary'))).toBeGreaterThanOrEqual(4.5)
     expect(contrastRatio(get('--text-primary'), get('--bg-tertiary'))).toBeGreaterThanOrEqual(4.5)
-    expect(contrastRatio(get('--error'), menu)).toBeGreaterThanOrEqual(4.5)
+    expect(contrastRatio(get('--text-error'), menu)).toBeGreaterThanOrEqual(4.5)
   })
 
   it('the paint behind each new text is the one tested here', () => {

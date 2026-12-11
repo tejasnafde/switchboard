@@ -104,9 +104,9 @@
   --color-accent-foreground: var(--text-primary);
   --color-destructive: var(--error);
   --color-destructive-foreground: #fff;
-  /* Filled destructive buttons: white on --error (#f85149) is 3.4:1, on this 4.6:1.
+  /* Filled destructive buttons: white on this is 5.2:1 (the C2 palette's fill).
      One value for every theme, so tests/unit/destructive-fill-contrast.test.ts can read it. */
-  --color-destructive-fill: #da3633;
+  --color-destructive-fill: #c2410c;
   /* Filled primary buttons: white on the dark --accent (#58a6ff) is 2.5:1. The same
      blue, darker: 4.6:1, and 6.2:1 on hover. One value for every theme, so
      tests/unit/primary-fill-contrast.test.ts can read it. --accent stays as is. */
@@ -114,6 +114,7 @@
   --color-primary-fill-hover: #1a5bc9;
   --color-border: var(--border);
   --color-ring: var(--border-focus);
+  --color-bar-neutral: var(--bar-neutral);
   --color-bar-fill: var(--bar-fill);
   --color-bar-track: var(--bar-track);
   --color-tick: var(--tick);

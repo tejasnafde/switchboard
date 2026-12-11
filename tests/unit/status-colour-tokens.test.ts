@@ -12,8 +12,23 @@ import { describe, expect, it } from 'vitest'
 const root = resolve(__dirname, '../..')
 const renderer = join(root, 'src/renderer')
 
-/** Dark and light values of --error, --warning, --success, --text-* and the destructive fill. */
+/**
+ * Dark and light values of --error, --warning, --success, --text-*, the bar
+ * neutral and the destructive fill: the chosen palette ("C2 fixed", 2026-12-12)
+ * and the one before it, so neither may be copied outside the tokens.
+ */
 const STATUS_HEX = [
+  '#34b86c',
+  '#f5e08a',
+  '#f4691f',
+  '#e3c41f',
+  '#d14a00',
+  '#147739',
+  '#7d6200',
+  '#b34200',
+  '#c2410c',
+  '#7d8793',
+  '#76808c',
   '#f85149',
   '#d29922',
   '#3fb950',
@@ -45,8 +60,6 @@ const DECLARATION_RE = /^\s*--[\w-]+:\s*[^;]+;\s*$/
  */
 const ALLOWLIST: Record<string, string> = {
   'src/renderer/services/terminal-registry.ts': 'terminal ANSI palette, not a status colour',
-  'src/renderer/components/SettingsPage.tsx': 'to convert: var(--error, #f85149) fallback',
-  'src/renderer/components/chat/ContextWindowMeter.tsx': 'to convert: var(--warning, #d29922) fallback',
 }
 
 function walk(dir: string): string[] {

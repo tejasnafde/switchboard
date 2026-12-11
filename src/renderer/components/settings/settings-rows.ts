@@ -52,11 +52,12 @@ export type SettingsPageId =
 export interface SettingsPage {
   id: SettingsPageId
   title: string
-  description: string
+  /** Omitted when the title says it all. */
+  description?: string
 }
 
 export const SETTINGS_PAGES: readonly SettingsPage[] = [
-  { id: 'general', title: 'General', description: 'The window, notifications and privacy.' },
+  { id: 'general', title: 'General' },
   { id: 'chat', title: 'Chat', description: 'Defaults for new and running chats.' },
   { id: 'keyboard', title: 'Keyboard', description: 'Every shortcut, with the keys for this computer.' },
   { id: 'accounts', title: 'Accounts', description: 'The accounts each agent signs in with on this computer.' },
@@ -144,8 +145,7 @@ const ROWS = {
     page: 'general',
     section: 'Window',
     label: 'Theme',
-    description: 'System follows your computer.',
-    info: ['Translucent blurs the desktop behind the window. macOS only.'],
+    info: ['System follows your computer. Translucent blurs the desktop behind the window, on macOS only.'],
     defaultValue: 'dark',
     defaultLabel: 'Dark',
     options: [
@@ -186,10 +186,8 @@ const ROWS = {
     page: 'general',
     section: 'Notifications and privacy',
     label: 'Share anonymous usage counts',
-    description: 'Launch and crash counts only. No paths, names or chat content.',
-    info: [
-      'Counts of launches, sessions, tour views and crashes, with the app version, platform and a random install id.',
-    ],
+    description: 'Counts of launches, sessions, tour views and crashes, with the app version and a random install ID.',
+    info: ['No paths, names or chat content are sent.'],
     defaultValue: 'true',
   },
   followUp: {
@@ -226,7 +224,6 @@ const ROWS = {
     page: 'chat',
     section: 'New chats',
     label: 'Default runtime mode',
-    description: 'The mode a new chat starts in.',
     info: ['Changing the mode inside a chat does not change this default.'],
     defaultValue: 'sandbox',
     defaultLabel: 'Supervised',
@@ -288,8 +285,8 @@ const ROWS = {
     'chat',
     'What agents can do',
     'Secret requests',
-    'Let an agent ask for a secret with a card. It gets a file path, never the value.',
-    ['The agent can read that file, so save a secret only in a chat you trust. Each file expires.'],
+    'Let an agent ask for a secret with a card. The agent can read the temporary file that holds your secret.',
+    ['Save a secret only in a chat you trust. Each file expires.'],
   ),
   visualPreview: flagRow(
     'agent_visual_preview',

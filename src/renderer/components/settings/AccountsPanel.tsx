@@ -25,7 +25,6 @@ import { reportsUsageLimits, tightestForUsage } from '@shared/usage-view'
 import {
   loginShellFor,
   oauthCreateDirCommand,
-  oauthEnvName,
   oauthLoginCommand,
   suggestedOauthDir,
 } from '@shared/provider-auth-format'
@@ -63,6 +62,7 @@ import { createRendererLogger } from '../../logger'
 import { SETTING_ROW, type SettingRowDef } from './settings-rows'
 import { SettingRow, SettingsCard, ToggleControl } from '../SettingsPage'
 import { AddAgentDialog } from './AddAgentDialog'
+import { CodexResetControls } from './CodexResetControls'
 import { UsageBar, TONE_TEXT_CLASS } from '../usage/UsageBar'
 import { openUsage } from '../usage/open-usage'
 import { useShowUsedStore } from '../usage/show-used'
@@ -225,7 +225,7 @@ export function AccountsPanel({ Anchor }: { Anchor: ComponentType<{ def: Setting
               testId="accounts-machine"
             />
           )}
-          <button type="button" className={linkClass} onClick={openUsage}>
+          <button type="button" className={linkClass} onClick={() => openUsage()}>
             Compare all limits in Usage
           </button>
           <span className="flex-1" />
@@ -409,8 +409,10 @@ function AccountRow({
   const machineId = useAccountsMachine()
   const removeOn = useProviderInstanceStore((s) => s.remove)
   const testOn = useProviderInstanceStore((s) => s.test)
+  const consumeResetOn = useProviderInstanceStore((s) => s.consumeReset)
   const remove = (id: string) => removeOn(id, machineId)
   const test = (id: string) => testOn(id, machineId)
+  const consumeReset = (creditId: string | null) => consumeResetOn(instance.id, creditId, machineId)
   const [note, setNote] = useState<{ ok: boolean; message: string } | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
   const mounted = useRef(true)
@@ -509,7 +511,7 @@ function AccountRow({
               Sign in
             </Button>
           ) : limited && !failed ? (
-            <QuotaLink usage={usage} refreshing={refreshing} />
+            <QuotaLink instance={instance} usage={usage} refreshing={refreshing} />
           ) : null}
         </div>
         <AccountMenu
@@ -537,12 +539,21 @@ function AccountRow({
           {busy ?? note?.message}
         </div>
       )}
+      <CodexResetControls usage={usage} onConsume={consumeReset} />
     </div>
   )
 }
 
-/** The account's tightest limit, as one link that opens Usage. */
-function QuotaLink({ usage, refreshing }: { usage: ProviderUsage | undefined; refreshing: boolean }) {
+/** The account's tightest limit, as one link that opens Usage on that row. */
+function QuotaLink({
+  instance,
+  usage,
+  refreshing,
+}: {
+  instance: ProviderInstance
+  usage: ProviderUsage | undefined
+  refreshing: boolean
+}) {
   const showUsed = useShowUsedStore((s) => s.showUsed)
   const tightest = tightestForUsage(usage, Date.now())
   if (!tightest || tightest.left === null) {
@@ -556,8 +567,8 @@ function QuotaLink({ usage, refreshing }: { usage: ProviderUsage | undefined; re
   return (
     <button
       type="button"
-      onClick={openUsage}
-      aria-label={`${text}, ${tightest.column}. Open Usage`}
+      onClick={() => openUsage({ agent: instance.agentType, instanceId: instance.id, row: tightest.bucket })}
+      aria-label={`${text}, ${tightest.label}. Open Usage`}
       title="Open Usage"
       className={cn(
         'block w-full cursor-pointer rounded-[6px] border-0 bg-transparent p-[4px] text-left hover:bg-[var(--bg-hover)]',
@@ -566,7 +577,7 @@ function QuotaLink({ usage, refreshing }: { usage: ProviderUsage | undefined; re
     >
       <span className="mb-[5px] flex items-baseline justify-between gap-[8px] text-[12px] tabular-nums">
         <span className={cn('font-[600]', TONE_TEXT_CLASS[tightest.tone])}>{text}</span>
-        <span className="truncate text-[var(--text-secondary)]">{tightest.column}</span>
+        <span className="truncate text-[var(--text-secondary)]">{tightest.label}</span>
       </span>
       <UsageBar left={tightest.left} paceLeft={tightest.paceLeft} tone={tightest.tone} showUsed={showUsed} />
     </button>
@@ -675,7 +686,6 @@ function ProviderInstanceDialog({ instance, onClose }: { instance: ProviderInsta
   const effectiveOauthDir = oauthDir.trim() || suggestedDir
   const loginCommand = oauthLoginCommand(kind, effectiveOauthDir, loginShellFor())
   const createCommand = oauthCreateDirCommand(effectiveOauthDir, loginShellFor())
-  const oauthEnv = oauthEnvName(kind)
 
   // Escape closes this editor, not the Settings dialog it sits in.
   useEffect(() => onEscapeFirst(onClose), [onClose])
@@ -811,7 +821,7 @@ function ProviderInstanceDialog({ instance, onClose }: { instance: ProviderInsta
 
         {authMode === 'oauth_dir' ? (
           <Field
-            label={oauthEnv ?? 'OAuth directory'}
+            label="Sign-in folder"
             hint={
               kind === 'claude-code'
                 ? 'Give each Claude account its own folder, sign in from a terminal, then save and test.'

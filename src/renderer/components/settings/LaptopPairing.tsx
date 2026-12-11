@@ -141,7 +141,7 @@ function PairCardDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (
                 </span>
               </span>
             </label>
-            {error && <div className="text-[11px] text-[var(--error)]">{error}</div>}
+            {error && <div className="text-[11px] text-[var(--text-error)]">{error}</div>}
             <div className="flex justify-end gap-2">
               <Button size="sm" variant="ghost" onClick={() => onOpenChange(false)}>
                 Cancel
@@ -365,7 +365,7 @@ function JoinDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open
               </span>
             </label>
             {mutual && <ScopeBoxes scopes={scopes} onChange={setScopes} idPrefix="join-scope" />}
-            {error && <div className="text-[11px] text-[var(--error)]">{error}</div>}
+            {error && <div className="text-[11px] text-[var(--text-error)]">{error}</div>}
             <div className="flex justify-end gap-2">
               <Button size="sm" variant="ghost" onClick={() => onOpenChange(false)}>
                 Cancel

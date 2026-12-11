@@ -46,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import app.switchboard.mobile.data.local.OfflineSnapshot
 import app.switchboard.mobile.data.remote.BrowseCoordinator
+import app.switchboard.mobile.data.remote.ClientUsageRemote
 import app.switchboard.mobile.data.remote.ChatSettleStore
 import app.switchboard.mobile.data.remote.ChatTitleStore
 import app.switchboard.mobile.data.remote.ChatSnoozeStore
@@ -104,6 +105,7 @@ import app.switchboard.mobile.ui.browse.BrowseScreen
 import app.switchboard.mobile.ui.browse.BrowseState
 import app.switchboard.mobile.ui.connections.ConnectionIntent
 import app.switchboard.mobile.ui.connections.ConnectionsLoadState
+import app.switchboard.mobile.domain.usage.UsageMachine
 import app.switchboard.mobile.ui.connections.ConnectionsPresenter
 import app.switchboard.mobile.ui.connections.ConnectionsScreen
 import app.switchboard.mobile.ui.connections.RuntimeConnectionsMapper
@@ -145,6 +147,7 @@ import app.switchboard.mobile.ui.thread.ThreadSessionScreen
 import app.switchboard.mobile.ui.thread.GitContextPresenter
 import app.switchboard.mobile.ui.settings.SettingsPresenter
 import app.switchboard.mobile.ui.settings.SettingsScreen
+import app.switchboard.mobile.ui.settings.UsageRouteHost
 import kotlin.coroutines.resume
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.suspendCancellableCoroutine
@@ -481,7 +484,7 @@ private fun SwitchboardNavigationHost(
                 presentation = SettingsPresenter.present(
                     account = googleAccountPresentation,
                     connections = visibleConnections,
-                    versionName = buildStamp.removePrefix("v").substringBefore(" ·"),
+                    buildStamp = buildStamp,
                 ),
                 onBack = ::navigateBack,
                 onGoogleAccount = {
@@ -490,6 +493,7 @@ private fun SwitchboardNavigationHost(
                 onManageMachines = {
                     navigationState = navigationState.push(AppRoute.ManageConnections)
                 },
+                onUsage = { navigationState = navigationState.push(AppRoute.Usage) },
                 followUpDefault = (runtime?.followUpDefault ?: SteerFollowUp).collectAsState().value,
                 onFollowUpDefault = { runtime?.setFollowUpDefault(it) },
                 phoneLiveRun = (runtime?.phoneLiveRun ?: PhoneLiveRunOff).collectAsState().value,
@@ -560,6 +564,14 @@ private fun SwitchboardNavigationHost(
                     runtime?.discoverIapTargets(ids, saved)
                         ?: IapTargetSelection(emptyList(), 0, 0)
                 },
+            )
+
+            AppRoute.Usage -> UsageRouteHost(
+                machines = (visibleConnections as? ConnectionsLoadState.Ready)?.connections.orEmpty()
+                    .filter { runtime?.lease(it.id) != null }
+                    .map { UsageMachine(it.id, it.label) },
+                remoteFor = { id -> runtime?.lease(id)?.let { ClientUsageRemote(it.client) } },
+                onBack = ::navigateBack,
             )
 
             AppRoute.GoogleAccount -> GoogleAccountRouteHost(
@@ -779,6 +791,7 @@ private fun AppRoute.connectionIdOrNull(): String? = when (this) {
     AppRoute.ManageConnections,
     AppRoute.Settings,
     AppRoute.GoogleAccount,
+    AppRoute.Usage,
     is AppRoute.Pair,
     -> null
 }

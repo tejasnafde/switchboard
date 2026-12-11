@@ -397,12 +397,12 @@ export function HtmlPreviewPane(): React.ReactElement {
           <span className="ml-[2px] whitespace-nowrap text-[var(--text-muted)]">{display.dir}</span>
         )}
         {!failed && errors.length > 0 && (
-          <span className="ml-[8px] whitespace-nowrap text-[var(--error)]">
+          <span className="ml-[8px] whitespace-nowrap text-[var(--text-error)]">
             {errors.length === 1 ? '1 error' : `${errors.length} errors`}
           </span>
         )}
         {!failed && blocked.length > 0 && (
-          <span className="ml-[8px] whitespace-nowrap text-[var(--warning)]">{blocked.length} blocked</span>
+          <span className="ml-[8px] whitespace-nowrap text-[var(--text-warning)]">{blocked.length} blocked</span>
         )}
         {!failed && updated && errors.length === 0 && blocked.length === 0 && (
           <span className="ml-[8px] whitespace-nowrap text-[var(--text-muted)]">Updated</span>
@@ -606,12 +606,12 @@ export function HtmlPreviewPane(): React.ReactElement {
       {!failed && !consoleHidden && (errors.length > 0 || blocked.length > 0) && (
         <div className="max-h-[40%] shrink-0 overflow-auto border-t border-[var(--border)] bg-[var(--bg-secondary)] px-[10px] py-[7px] font-[family-name:var(--font-mono)] text-[11px] leading-[1.7] text-[var(--text-secondary)]">
           {errors.map((line, i) => (
-            <div key={`e${i}`} className="text-[var(--error)]">
+            <div key={`e${i}`} className="text-[var(--text-error)]">
               {line}
             </div>
           ))}
           {blocked.map((label) => (
-            <div key={label} className="text-[var(--warning)]">
+            <div key={label} className="text-[var(--text-warning)]">
               {label}
             </div>
           ))}

@@ -1142,7 +1142,7 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
                             {s.worktreeRecovery?.cleanupDisposition === 'retained' && (
                               <span
                                 title="This worktree was retained and needs recovery before the conversation can start."
-                                style={{ color: 'var(--warning)', fontSize: 10, flex: '0 0 auto' }}
+                                style={{ color: 'var(--text-warning)', fontSize: 10, flex: '0 0 auto' }}
                               >
                                 Recovery
                               </span>

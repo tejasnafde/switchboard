@@ -1,8 +1,8 @@
 /**
- * Settings > Devices & machines > Paired devices: search, sort, the "Online
- * now" and "Earlier" groups, the inactive fold, per-device Details with rename
- * and the Access block (pull request writes), and Revoke (one device, or every
- * inactive one). The rules live in device-list.ts.
+ * Settings > Devices > Phones: one compact row per paired phone, the inactive
+ * fold, per-device Details with rename and the Access block (pull request
+ * writes), Revoke, and the "Let phones post reviews" row. Search and sort show
+ * once the list is long. The rules live in device-list.ts.
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { deviceDisplayName, type DeviceSessionView } from '@shared/device-auth'
@@ -12,19 +12,22 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger, useCollapsibleOpen
 import { confirm } from '../ui/confirm'
 import { onEscapeFirst } from '../ui/escape-first'
 import { Input } from '../ui/input'
+import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
+import { Switch } from '../ui/switch'
+import { PanelRow } from './PanelRow'
 import { cn } from '../../lib/utils'
 import { createRendererLogger } from '../../logger'
 import {
   DEVICE_SORT_OPTIONS,
+  POST_REVIEWS_HELP,
   absoluteDate,
+  deviceSummary,
   groupDevices,
   hasPrWrite,
   isInactive,
-  makeAndModel,
   platformLabel,
   prWriteConfirm,
   prWriteDescription,
-  relativeTime,
   type DeviceSort,
   renameValue,
 } from './device-list'
@@ -64,7 +67,7 @@ function CopyValue({ label, value }: { label: string; value: string }) {
     <>
       <span className="font-[family-name:var(--font-mono)] text-[11px]">{value}</span>
       {copied ? (
-        <span className="ml-1 inline-flex items-center gap-1 text-[11px] text-[var(--success)]">
+        <span className="ml-1 inline-flex items-center gap-1 text-[11px] text-[var(--text-success)]">
           <svg
             aria-hidden
             width="12"
@@ -289,7 +292,7 @@ function AccessBlock({
           </AccessLine>
         </div>
         {failed && (
-          <div role="alert" className="mt-1.5 text-[12px] text-destructive">
+          <div role="alert" className="mt-1.5 text-[12px] text-[var(--text-error)]">
             Could not save this change. Try again.
           </div>
         )}
@@ -366,15 +369,10 @@ function DeviceRow({
   onRename: (device: DeviceSessionView, name: string | null) => Promise<void>
   onSetPrWrite: (device: DeviceSessionView, allowed: boolean) => Promise<boolean>
 }) {
-  const meta = [
-    makeAndModel(device),
-    platformLabel(device),
-    device.online ? 'Connected now' : `Last seen ${relativeTime(device.lastSeenAt, nowMs)}`,
-  ].filter((part): part is string => !!part)
   return (
     <Collapsible
       data-device-row={device.id}
-      className="grid grid-cols-[8px_minmax(0,1fr)_auto] items-center gap-x-2.5 border-b border-border py-2 pr-2 pl-3 last:border-b-0 data-[state=open]:border-b-0"
+      className="grid grid-cols-[8px_minmax(0,1fr)_auto] items-center gap-x-2.5 border-t border-[var(--border)] py-2 pr-2.5 pl-[14px]"
     >
       <span
         role="img"
@@ -385,26 +383,16 @@ function DeviceRow({
         )}
       />
       <div className="min-w-0">
-        <div className="flex items-center gap-2 text-[12.5px] font-[500] leading-4">
+        <div className="flex items-center gap-2 text-[13px] font-[500] leading-4">
           <span className="truncate">{deviceDisplayName(device)}</span>
           {isInactive(device, nowMs) && (
-            <span className="rounded-[4px] border border-[color-mix(in_srgb,var(--warning)_45%,transparent)] px-[5px] text-[10.5px] leading-[14px] text-[var(--warning)]">
+            <span className="rounded-[4px] border border-[var(--border)] px-[5px] text-[10.5px] leading-[14px] text-[var(--text-warning)]">
               Inactive
             </span>
           )}
-          {hasPrWrite(device) && (
-            <span className="rounded-[4px] bg-[var(--accent-subtle)] px-1.5 text-[10.5px] leading-4 text-[var(--accent)]">
-              PR writes
-            </span>
-          )}
         </div>
-        <div className="truncate text-[11px] leading-4 text-[var(--text-secondary)]">
-          {meta.map((part, i) => (
-            <span key={i}>
-              {i > 0 && <span className="mx-[5px] text-[var(--text-muted)]">·</span>}
-              {part}
-            </span>
-          ))}
+        <div className="mt-0.5 truncate text-[12px] leading-4 text-[var(--text-secondary)]">
+          {deviceSummary(device, nowMs)}
         </div>
       </div>
       <div className="flex items-center gap-0.5">
@@ -423,24 +411,13 @@ function DeviceRow({
   )
 }
 
-function GroupHeader({ title, count }: { title: string; count: number }) {
-  return (
-    <div className="flex items-baseline gap-1.5 border-b border-border bg-[var(--bg-secondary)] px-3 py-1 text-[10.5px] font-[600] uppercase leading-4 tracking-[0.04em] text-[var(--text-secondary)]">
-      {title}
-      <span className="font-[500] tracking-normal text-[var(--text-muted)]">{count}</span>
-    </div>
-  )
-}
-
 function FoldTrigger({ count }: { count: number }) {
   const open = useCollapsibleOpen()
   return (
-    <CollapsibleTrigger className="flex w-full cursor-pointer items-center justify-between border-x-0 border-t border-b-0 border-solid border-border bg-[var(--bg-secondary)] px-3 py-2 text-left text-[12px] leading-4 text-[var(--text-secondary)] outline-none hover:text-foreground focus-visible:text-foreground">
+    <CollapsibleTrigger className="flex w-full cursor-pointer items-center justify-between border-x-0 border-t border-b-0 border-solid border-[var(--border)] bg-transparent px-[14px] py-2 text-left text-[12px] leading-4 text-[var(--text-secondary)] outline-none hover:text-foreground focus-visible:text-foreground">
       <span className="inline-flex items-center gap-1.5">
         <Chevron open={open} />
-        {open
-          ? `Hide ${count} inactive device${count === 1 ? '' : 's'}`
-          : `Show ${count} more inactive device${count === 1 ? '' : 's'}`}
+        {open ? `Hide ${plural(count, 'inactive phone')}` : `Show ${plural(count, 'inactive phone')}`}
       </span>
       <span className="text-[11px] text-[var(--text-muted)]">Not seen in 30 days</span>
     </CollapsibleTrigger>
@@ -449,17 +426,69 @@ function FoldTrigger({ count }: { count: number }) {
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`
 
+/** Above this many phones the list gets search, sort and Revoke inactive. */
+const TOOLBAR_AFTER = 5
+
+/** "Choose phones": one switch per paired phone for pull request writes. */
+function PostReviewsRow({
+  devices,
+  onSetPrWrite,
+}: {
+  devices: readonly DeviceSessionView[]
+  onSetPrWrite: (device: DeviceSessionView, allowed: boolean) => Promise<boolean>
+}) {
+  const [busy, setBusy] = useState<string | null>(null)
+  const change = async (device: DeviceSessionView, allowed: boolean): Promise<void> => {
+    if (allowed && !(await confirm(prWriteConfirm(device)))) return
+    setBusy(device.id)
+    await onSetPrWrite(device, allowed)
+    setBusy(null)
+  }
+  return (
+    <PanelRow
+      label="Let phones post reviews"
+      help={POST_REVIEWS_HELP}
+      info={['The app asks for Face ID or the passcode and shows each write in full before it posts.']}
+    >
+      <Popover>
+        <PopoverTrigger asChild>
+          <Button variant="outline" size="sm" disabled={devices.length === 0}>
+            Choose phones
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent
+          align="end"
+          className="sb-floating-surface z-[1100] flex w-[260px] flex-col rounded-[8px] border border-[var(--border)] py-1 shadow-[var(--shadow-md)]"
+        >
+          {devices.map((device) => (
+            <label
+              key={device.id}
+              className="flex cursor-pointer items-center gap-2.5 px-3 py-1.5 text-[12.5px] hover:bg-[var(--bg-hover)]"
+            >
+              <span className="min-w-0 flex-1 truncate">{deviceDisplayName(device)}</span>
+              <Switch
+                aria-label={`${deviceDisplayName(device)} posts reviews`}
+                checked={hasPrWrite(device)}
+                disabled={busy === device.id}
+                onCheckedChange={(on) => void change(device, on)}
+              />
+            </label>
+          ))}
+        </PopoverContent>
+      </Popover>
+    </PanelRow>
+  )
+}
+
+/**
+ * The paired phones as rows of the Phones card, then the post reviews row.
+ * Rendered inside a card: every row draws its own top border.
+ */
 export function PairedDevices({
   devices,
-  playListingUrl,
-  canPair,
-  onShowPairing,
   onChanged,
 }: {
   devices: readonly DeviceSessionView[]
-  playListingUrl: string
-  canPair: boolean
-  onShowPairing: () => void
   onChanged: () => void
 }) {
   const [query, setQuery] = useState('')
@@ -467,12 +496,13 @@ export function PairedDevices({
   const searchRef = useRef<HTMLInputElement>(null)
   const nowMs = Date.now()
   const groups = groupDevices(devices, query, sort, nowMs)
-  const total = devices.filter((d) => !d.revoked).length
+  const live = devices.filter((d) => !d.revoked)
+  const total = live.length
 
   const revokeOne = async (device: DeviceSessionView): Promise<void> => {
     const ok = await confirm({
       title: `Revoke ${deviceDisplayName(device)}?`,
-      body: 'It disconnects now and stops getting notifications. To use it again, scan a new pairing code from this computer with the phone. Other devices keep working.',
+      body: 'It disconnects now and must scan a new pairing code to come back. Other phones keep working.',
       confirmLabel: 'Revoke',
       destructive: true,
     })
@@ -543,144 +573,71 @@ export function PairedDevices({
       />
     ))
 
-  if (total === 0) {
-    return (
-      <div className="rounded-md border border-border bg-[var(--bg-surface)] px-6 py-10 text-center">
-        <div className="mb-1 text-[13px] font-[600]">No devices paired yet</div>
-        <p className="mx-auto mb-4 max-w-[380px] text-[12px] leading-normal text-[var(--text-secondary)]">
-          A paired phone sees the same chats and sessions as this window. Show the pairing QR here and scan it with the
-          Switchboard app.
-        </p>
-        <Button variant="outline" size="sm" disabled={!canPair} onClick={onShowPairing}>
-          Show pairing QR
-        </Button>
-        <div className="mt-3 text-[11px] text-[var(--text-secondary)]">
-          Need the app?{' '}
-          <a href={playListingUrl} className="text-[var(--accent)] no-underline hover:underline">
-            Google Play
-          </a>
-        </div>
-      </div>
-    )
-  }
-
   const sortLabel = DEVICE_SORT_OPTIONS.find((o) => o.value === sort)?.label ?? 'Last seen'
   const nothingShown = groups.online.length + groups.earlier.length + groups.folded.length === 0
 
   return (
     <div data-testid="paired-devices">
-      <div className="mb-2 flex items-center gap-2">
-        <div className="relative flex min-w-0 flex-1 items-center">
-          <svg
-            aria-hidden
-            width="12"
-            height="12"
-            viewBox="0 0 24 24"
-            fill="none"
-            stroke="currentColor"
-            strokeWidth="2"
-            strokeLinecap="round"
-            className="pointer-events-none absolute left-[9px] text-[var(--text-muted)]"
-          >
-            <circle cx="11" cy="11" r="7" />
-            <path d="m20 20-3.5-3.5" />
-          </svg>
+      {total > TOOLBAR_AFTER && (
+        <div className="flex items-center gap-2 border-t border-[var(--border)] px-[14px] py-2">
           <Input
             ref={searchRef}
             aria-label="Search devices"
             placeholder="Search name, model or platform"
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            className="h-7 bg-[var(--bg-primary)] pl-7 pr-7 text-[12.5px]"
+            className="h-7 min-w-0 flex-1 bg-[var(--bg-primary)] text-[12.5px]"
           />
-          {query && (
-            <Button
-              variant="ghost"
-              size="icon-xs"
-              aria-label="Clear search"
-              className="absolute right-1 text-[var(--text-secondary)]"
-              onClick={() => {
-                setQuery('')
-                searchRef.current?.focus()
-              }}
-            >
-              <svg
-                aria-hidden
-                width="11"
-                height="11"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2.5"
-                strokeLinecap="round"
-              >
-                <path d="M6 6l12 12M18 6 6 18" />
-              </svg>
+          <ChipSelect
+            label="Sort devices"
+            triggerLabel={`Sort by ${sortLabel}`}
+            icon={<span>Sort</span>}
+            full={sortLabel}
+            options={DEVICE_SORT_OPTIONS}
+            value={sort}
+            onPick={(value) => setSort(value as DeviceSort)}
+            className="h-7 rounded-md"
+            menuClassName="w-[160px]"
+          />
+          {groups.inactive.length > 0 && (
+            <Button variant="destructive-outline" size="sm" onClick={() => void revokeInactive()}>
+              Revoke inactive ({groups.inactive.length})
             </Button>
           )}
         </div>
-        <ChipSelect
-          label="Sort devices"
-          triggerLabel={`Sort by ${sortLabel}`}
-          icon={<span>Sort</span>}
-          full={sortLabel}
-          options={DEVICE_SORT_OPTIONS}
-          value={sort}
-          onPick={(value) => setSort(value as DeviceSort)}
-          className="h-7 rounded-md"
-          menuClassName="w-[160px]"
-        />
-        {groups.inactive.length > 0 && (
+      )}
+      {total === 0 ? (
+        <div className="border-t border-[var(--border)] px-[14px] py-2.5 text-[12px] text-[var(--text-muted)]">
+          No phones paired yet.
+        </div>
+      ) : nothingShown ? (
+        <div className="flex items-center gap-3 border-t border-[var(--border)] px-[14px] py-2.5 text-[12px] text-[var(--text-secondary)]">
+          <span className="min-w-0 flex-1">No phones match &quot;{query.trim()}&quot;</span>
           <Button
             variant="outline"
             size="sm"
-            className="text-destructive hover:bg-destructive/10 hover:text-destructive"
-            onClick={() => void revokeInactive()}
+            onClick={() => {
+              setQuery('')
+              searchRef.current?.focus()
+            }}
           >
-            Revoke inactive ({groups.inactive.length})
+            Clear search
           </Button>
-        )}
-      </div>
-      <div className="overflow-hidden rounded-md border border-border bg-[var(--bg-surface)]">
-        {nothingShown ? (
-          <div className="px-6 py-8 text-center">
-            <p className="mb-1 text-[12.5px]">No devices match &quot;{query.trim()}&quot;</p>
-            <div className="mb-3 text-[12px] text-[var(--text-secondary)]">
-              Search matches the name, model or platform, like Pixel or iOS.
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                setQuery('')
-                searchRef.current?.focus()
-              }}
-            >
-              Clear search
-            </Button>
-          </div>
-        ) : (
-          <>
-            {groups.online.length > 0 && (
-              <>
-                <GroupHeader title="Online now" count={groups.online.length} />
-                {rows(groups.online)}
-              </>
-            )}
-            {groups.earlier.length + groups.folded.length > 0 && (
-              <>
-                <GroupHeader title="Earlier" count={groups.earlier.length + groups.folded.length} />
-                {rows(groups.earlier)}
-                {groups.folded.length > 0 && (
-                  <Collapsible>
-                    <CollapsibleContent>{rows(groups.folded)}</CollapsibleContent>
-                    <FoldTrigger count={groups.folded.length} />
-                  </Collapsible>
-                )}
-              </>
-            )}
-          </>
-        )}
+        </div>
+      ) : (
+        <>
+          {rows(groups.online)}
+          {rows(groups.earlier)}
+          {groups.folded.length > 0 && (
+            <Collapsible>
+              <CollapsibleContent>{rows(groups.folded)}</CollapsibleContent>
+              <FoldTrigger count={groups.folded.length} />
+            </Collapsible>
+          )}
+        </>
+      )}
+      <div className="border-t border-[var(--border)]">
+        <PostReviewsRow devices={live} onSetPrWrite={setPrWrite} />
       </div>
     </div>
   )

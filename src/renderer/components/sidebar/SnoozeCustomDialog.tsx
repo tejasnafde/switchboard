@@ -248,7 +248,7 @@ export function SnoozeCustomDialog({
           id="snooze-custom-line"
           className={cn(
             'mt-[10px] min-h-[15px] text-[11px] [font-variant-numeric:tabular-nums]',
-            check.result === 'ok' ? 'text-[var(--text-secondary)]' : 'text-[var(--error)]',
+            check.result === 'ok' ? 'text-[var(--text-secondary)]' : 'text-[var(--text-error)]',
           )}
         >
           {wakeLine(check.result, check.at)}

@@ -126,7 +126,7 @@ export function HostWriteApprovalCard({ message, sessionId, onDecide }: HostWrit
           <span
             className={cn(
               'ml-auto text-[11px] font-[600] uppercase',
-              status === 'accepted' ? 'text-[var(--success)]' : 'text-[var(--error)]',
+              status === 'accepted' ? 'text-[var(--text-success)]' : 'text-[var(--text-error)]',
             )}
           >
             {status === 'accepted'
@@ -176,7 +176,7 @@ export function HostWriteApprovalCard({ message, sessionId, onDecide }: HostWrit
               {card.review.commentOnly === 'closed' && ' This pull request is not open, so only Comment is offered.'}
             </span>
             {pending && shownProblem && (
-              <span role="alert" className="ml-auto text-[var(--error)]">
+              <span role="alert" className="ml-auto text-[var(--text-error)]">
                 {shownProblem}
               </span>
             )}
@@ -196,7 +196,7 @@ export function HostWriteApprovalCard({ message, sessionId, onDecide }: HostWrit
           <div className="flex flex-wrap gap-x-2 px-3 pb-2 text-[11px] text-[var(--text-muted)]">
             <span>Opened as you, the description ending with "via Switchboard", and linked to this chat.</span>
             {pending && problem && (
-              <span role="alert" className="ml-auto text-[var(--error)]">
+              <span role="alert" className="ml-auto text-[var(--text-error)]">
                 {problem}
               </span>
             )}
@@ -232,7 +232,7 @@ export function HostWriteApprovalCard({ message, sessionId, onDecide }: HostWrit
           <div className="mt-1 flex flex-wrap gap-x-2 text-[11px] text-[var(--text-muted)]">
             <span>Posted as you, ending with "via Switchboard".</span>
             {pending && problem && (
-              <span role="alert" className="ml-auto text-[var(--error)]">
+              <span role="alert" className="ml-auto text-[var(--text-error)]">
                 {problem}
               </span>
             )}

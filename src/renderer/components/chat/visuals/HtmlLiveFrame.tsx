@@ -593,7 +593,7 @@ function LiveFrame({ source, title, sessionId }: { source: string; title: string
         )}
         <span className="flex-1 truncate text-[11px] text-[var(--text-muted)]">{libraries}</span>
         {errors.length > 0 && (
-          <span className="whitespace-nowrap text-[11px] text-[var(--error)]">
+          <span className="whitespace-nowrap text-[11px] text-[var(--text-error)]">
             {errors.length === 1 ? '1 error' : `${errors.length} errors`}
           </span>
         )}
@@ -637,7 +637,7 @@ function LiveFrame({ source, title, sessionId }: { source: string; title: string
       </div>
 
       {!verdict.ok && (
-        <div role="alert" className="px-[10px] pt-[8px] pb-[10px] text-[12px] text-[var(--error)]">
+        <div role="alert" className="px-[10px] pt-[8px] pb-[10px] text-[12px] text-[var(--text-error)]">
           {htmlLiveRejection(verdict)}
         </div>
       )}
@@ -673,7 +673,7 @@ function LiveFrame({ source, title, sessionId }: { source: string; title: string
           {openError && (
             <div
               role="alert"
-              className="absolute inset-0 bg-[var(--bg-secondary)] p-[10px] text-[12px] text-[var(--error)]"
+              className="absolute inset-0 bg-[var(--bg-secondary)] p-[10px] text-[12px] text-[var(--text-error)]"
             >
               {openError}
             </div>
@@ -691,7 +691,7 @@ function LiveFrame({ source, title, sessionId }: { source: string; title: string
           )}
           <span className="flex-1">Running in the pane. It stops here so only one copy runs.</span>
           <span className="inline-flex items-center gap-[5px] text-[var(--text-muted)]">
-            <PreviewIcon name="check" className="size-[12px] text-[var(--success)]" />
+            <PreviewIcon name="check" className="size-[12px] text-[var(--text-success)]" />
             In pane
           </span>
         </div>
@@ -760,7 +760,7 @@ function LiveFrame({ source, title, sessionId }: { source: string; title: string
       {!showSource && !inPane && verdict.ok && (errors.length > 0 || blocked.length > 0) && (
         <div className="border-t border-[var(--border)] px-[10px] py-[7px] font-[family-name:var(--font-mono)] text-[11px] leading-[1.7]">
           {errors.map((line, i) => (
-            <div key={`e${i}`} className="text-[var(--error)]">
+            <div key={`e${i}`} className="text-[var(--text-error)]">
               {line}
             </div>
           ))}

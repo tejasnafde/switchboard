@@ -305,7 +305,9 @@ function DiffChunk({ type, content }: { type: 'add' | 'remove'; content: string 
     >
       {content.split('\n').map((line, i) => (
         <div key={i}>
-          <span className={cn('mr-[6px] select-none', isAdd ? 'text-[var(--success)]' : 'text-[var(--error)]')}>
+          <span
+            className={cn('mr-[6px] select-none', isAdd ? 'text-[var(--text-success)]' : 'text-[var(--text-error)]')}
+          >
             {isAdd ? '+' : '-'}
           </span>
           {line}
@@ -350,7 +352,7 @@ function HubToolResultRow({ line, sessionId, duration }: { line: ResultLine; ses
         <span
           className={cn(
             'inline-flex h-[16px] w-[24px] shrink-0 items-center justify-center',
-            line.failed ? 'text-[var(--error)]' : 'text-[var(--text-muted)]',
+            line.failed ? 'text-[var(--text-error)]' : 'text-[var(--text-muted)]',
           )}
         >
           <Icon kind="hub" />
@@ -358,7 +360,7 @@ function HubToolResultRow({ line, sessionId, duration }: { line: ResultLine; ses
         <span
           className={cn(
             'min-w-0 flex-1 truncate text-[12px] font-[500]',
-            line.failed ? 'text-[var(--error)]' : 'text-[var(--text-primary)]',
+            line.failed ? 'text-[var(--text-error)]' : 'text-[var(--text-primary)]',
           )}
           title={line.text}
         >
@@ -427,7 +429,7 @@ function ToolCallRow({
             emphasis === 'current' || status === 'running'
               ? 'text-[var(--accent)]'
               : failed
-                ? 'text-[var(--error)]'
+                ? 'text-[var(--text-error)]'
                 : 'text-[var(--text-muted)]',
           )}
         >
@@ -468,7 +470,7 @@ function ToolCallRow({
             className={cn(
               'shrink-0 [font-variant-numeric:tabular-nums]',
               step ? 'text-[11px]' : 'text-[10.5px]',
-              failed ? 'text-[var(--error)]' : 'text-[var(--text-muted)]',
+              failed ? 'text-[var(--text-error)]' : 'text-[var(--text-muted)]',
             )}
           >
             {trailing}

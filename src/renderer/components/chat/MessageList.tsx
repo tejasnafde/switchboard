@@ -849,7 +849,7 @@ export function MessageList({
                 <div
                   className={cn(
                     'pt-[4px] px-[16px] pb-0 text-[11px] [font-weight:500]',
-                    isSystem ? 'text-[var(--warning)]' : 'text-[var(--text-muted)]',
+                    isSystem ? 'text-[var(--text-warning)]' : 'text-[var(--text-muted)]',
                     isUser ? 'text-right' : 'text-left',
                   )}
                 >
