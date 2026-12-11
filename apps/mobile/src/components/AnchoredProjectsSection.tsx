@@ -28,6 +28,8 @@ import { useConnectionsStore } from '../stores/connections'
 import { useSavedProjectsStore } from '../stores/saved-projects'
 import { useProjectLinksStore } from '../stores/project-links'
 import { useProjectVisibilityStore } from '../stores/project-visibility'
+import { usePrefsStore } from '../stores/prefs'
+import { foldedSectionLabel } from '../lib/home-projects-fold'
 import { groupPhoneAnchoredProjects } from '../lib/project-anchor'
 
 export interface OpenAnchoredChatParams {
@@ -63,6 +65,8 @@ export function AnchoredProjectsSection({ onOpenChat }: { onOpenChat: (params: O
   const showProject = useProjectVisibilityStore((s) => s.showProject)
   const showMachine = useProjectVisibilityStore((s) => s.showMachine)
   const showAllHidden = useProjectVisibilityStore((s) => s.showAll)
+  const collapsed = usePrefsStore((s) => s.projectsCollapsed)
+  const toggleCollapsed = usePrefsStore((s) => s.toggleProjectsCollapsed)
   const [expanded, setExpanded] = useState<Record<string, boolean>>({})
   const [hiddenExpanded, setHiddenExpanded] = useState(false)
 
@@ -164,93 +168,103 @@ export function AnchoredProjectsSection({ onOpenChat }: { onOpenChat: (params: O
 
   return (
     <View style={styles.section} testID="anchored-projects-section">
-      <View style={styles.headerRow}>
-        <Text style={styles.overline}>PROJECTS</Text>
-        <Text style={styles.count}>{filtered.visibleGroups.length}</Text>
-      </View>
+      <Pressable
+        testID="anchored-projects-header"
+        onPress={toggleCollapsed}
+        accessibilityRole="button"
+        accessibilityState={{ expanded: !collapsed }}
+        style={({ pressed }) => [styles.headerRow, pressed && styles.pressed]}
+      >
+        <Ionicons name={collapsed ? 'chevron-forward' : 'chevron-down'} size={12} color={colors.textDim} />
+        <Text style={[styles.overline, styles.headerLabel]}>
+          {foldedSectionLabel('PROJECTS', collapsed, filtered.visibleGroups.length)}
+        </Text>
+        {!collapsed && <Text style={styles.count}>{filtered.visibleGroups.length}</Text>}
+      </Pressable>
 
-      {filtered.visibleGroups.map((group) => {
-        const isOpen = Boolean(expanded[group.anchorKey])
-        const rows: AnchoredChatItem[] = []
-        for (const m of group.members) {
-          const list = chatsByMember.get(`${m.machineId}\0${m.projectPath}`) ?? []
-          for (const session of list) {
-            rows.push({
-              connectionId: m.machineId,
-              machineLabel: m.machineLabel,
-              projectPath: m.projectPath,
-              session,
-              connected: m.status === 'connected',
-            })
+      {!collapsed &&
+        filtered.visibleGroups.map((group) => {
+          const isOpen = Boolean(expanded[group.anchorKey])
+          const rows: AnchoredChatItem[] = []
+          for (const m of group.members) {
+            const list = chatsByMember.get(`${m.machineId}\0${m.projectPath}`) ?? []
+            for (const session of list) {
+              rows.push({
+                connectionId: m.machineId,
+                machineLabel: m.machineLabel,
+                projectPath: m.projectPath,
+                session,
+                connected: m.status === 'connected',
+              })
+            }
           }
-        }
-        rows.sort((a, b) => (b.session.startedAt || 0) - (a.session.startedAt || 0))
-        const badge = projectMachineBadge(group)
+          rows.sort((a, b) => (b.session.startedAt || 0) - (a.session.startedAt || 0))
+          const badge = projectMachineBadge(group)
 
-        return (
-          <View key={group.anchorKey} style={styles.card}>
-            <Pressable
-              onPress={() => setExpanded((prev) => ({ ...prev, [group.anchorKey]: !prev[group.anchorKey] }))}
-              onLongPress={() => openGroupActions(group)}
-              accessibilityRole="button"
-              accessibilityHint="Long press for project options"
-              style={({ pressed }) => [styles.projectRow, pressed && styles.pressed]}
-            >
-              <Ionicons name={isOpen ? 'chevron-down' : 'chevron-forward'} size={14} color={colors.textDim} />
-              <View style={styles.projectInfo}>
-                <Text style={styles.projectName} numberOfLines={1}>
-                  {group.displayName}
-                </Text>
-                {badge ? (
-                  <Text style={styles.projectSub} numberOfLines={1} testID={`project-machines-${group.anchorKey}`}>
-                    {badge.compactLabel}
+          return (
+            <View key={group.anchorKey} style={styles.card}>
+              <Pressable
+                onPress={() => setExpanded((prev) => ({ ...prev, [group.anchorKey]: !prev[group.anchorKey] }))}
+                onLongPress={() => openGroupActions(group)}
+                accessibilityRole="button"
+                accessibilityHint="Long press for project options"
+                style={({ pressed }) => [styles.projectRow, pressed && styles.pressed]}
+              >
+                <Ionicons name={isOpen ? 'chevron-down' : 'chevron-forward'} size={14} color={colors.textDim} />
+                <View style={styles.projectInfo}>
+                  <Text style={styles.projectName} numberOfLines={1}>
+                    {group.displayName}
                   </Text>
-                ) : null}
-              </View>
-              <Text style={styles.chatCount}>{rows.length}</Text>
-            </Pressable>
+                  {badge ? (
+                    <Text style={styles.projectSub} numberOfLines={1} testID={`project-machines-${group.anchorKey}`}>
+                      {badge.compactLabel}
+                    </Text>
+                  ) : null}
+                </View>
+                <Text style={styles.chatCount}>{rows.length}</Text>
+              </Pressable>
 
-            {isOpen && rows.length > 0 && (
-              <View style={styles.chatList}>
-                {rows.map((row) => {
-                  const machineBadge = chatRowMachineBadge(group, row.machineLabel)
-                  return (
-                    <Pressable
-                      key={`${row.connectionId}\0${row.session.id}`}
-                      onPress={() =>
-                        onOpenChat({
-                          connectionId: row.connectionId,
-                          threadId: row.session.id,
-                          title: row.session.title,
-                          projectPath: row.projectPath,
-                          worktreePath: row.session.worktreePath ?? null,
-                          worktreeBranch: row.session.worktreeBranch ?? undefined,
-                        })
-                      }
-                      style={({ pressed }) => [
-                        styles.chatRow,
-                        !row.connected && styles.chatRowMuted,
-                        pressed && styles.pressed,
-                      ]}
-                    >
-                      <Text style={styles.chatTitle} numberOfLines={1}>
-                        {row.session.title}
-                      </Text>
-                      {machineBadge ? (
-                        <Text style={styles.chatMachine} numberOfLines={1} testID={`chat-machine-${row.session.id}`}>
-                          {machineBadge}
+              {isOpen && rows.length > 0 && (
+                <View style={styles.chatList}>
+                  {rows.map((row) => {
+                    const machineBadge = chatRowMachineBadge(group, row.machineLabel)
+                    return (
+                      <Pressable
+                        key={`${row.connectionId}\0${row.session.id}`}
+                        onPress={() =>
+                          onOpenChat({
+                            connectionId: row.connectionId,
+                            threadId: row.session.id,
+                            title: row.session.title,
+                            projectPath: row.projectPath,
+                            worktreePath: row.session.worktreePath ?? null,
+                            worktreeBranch: row.session.worktreeBranch ?? undefined,
+                          })
+                        }
+                        style={({ pressed }) => [
+                          styles.chatRow,
+                          !row.connected && styles.chatRowMuted,
+                          pressed && styles.pressed,
+                        ]}
+                      >
+                        <Text style={styles.chatTitle} numberOfLines={1}>
+                          {row.session.title}
                         </Text>
-                      ) : null}
-                    </Pressable>
-                  )
-                })}
-              </View>
-            )}
-          </View>
-        )
-      })}
+                        {machineBadge ? (
+                          <Text style={styles.chatMachine} numberOfLines={1} testID={`chat-machine-${row.session.id}`}>
+                            {machineBadge}
+                          </Text>
+                        ) : null}
+                      </Pressable>
+                    )
+                  })}
+                </View>
+              )}
+            </View>
+          )
+        })}
 
-      {suggestionBanner && (
+      {!collapsed && suggestionBanner && (
         <View style={styles.suggestionLine} testID={`link-suggestion-${suggestionBanner.primary.id}`}>
           <Text style={styles.suggestionText} numberOfLines={1}>
             {suggestionBanner.label}
@@ -288,7 +302,7 @@ export function AnchoredProjectsSection({ onOpenChat }: { onOpenChat: (params: O
         </View>
       )}
 
-      {hiddenLabel && (
+      {!collapsed && hiddenLabel && (
         <View style={styles.hiddenFooter} testID="anchored-hidden-summary">
           <View style={styles.hiddenHeader}>
             <Pressable
@@ -350,13 +364,15 @@ const styles = StyleSheet.create({
   section: { marginBottom: space.sm },
   headerRow: {
     flexDirection: 'row',
-    alignItems: 'baseline',
-    justifyContent: 'space-between',
+    alignItems: 'center',
+    gap: 6,
+    minHeight: HIT,
     paddingTop: space.sm,
     paddingBottom: 6,
     paddingHorizontal: 2,
   },
   overline: { ...type.label, color: colors.textDim, textTransform: 'uppercase' },
+  headerLabel: { flex: 1 },
   count: { ...type.monoSm, color: colors.textDim },
   card: {
     backgroundColor: colors.surface,

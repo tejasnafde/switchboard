@@ -1486,6 +1486,10 @@ export function App() {
           e.preventDefault()
           toggleSidebar()
           break
+        case 'toggle-sidebar-projects':
+          e.preventDefault()
+          useLayoutStore.getState().toggleSidebarProjects()
+          break
         case 'toggle-data-science':
           e.preventDefault()
           useLayoutStore.getState().toggleDataScienceMode()

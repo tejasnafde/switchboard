@@ -109,6 +109,7 @@ import app.switchboard.mobile.ui.connections.RuntimeConnectionsMapper
 import app.switchboard.mobile.ui.google.GoogleAccountScreen
 import app.switchboard.mobile.ui.home.HomeMachineSnapshot
 import app.switchboard.mobile.ui.home.HomeProjectRefreshCoordinator
+import app.switchboard.mobile.ui.home.HomeProjectsFold
 import app.switchboard.mobile.ui.home.HomePresenter
 import app.switchboard.mobile.ui.home.HomeRecentRow
 import app.switchboard.mobile.ui.home.HomeScreen
@@ -944,6 +945,10 @@ private fun HomeRouteHost(
     }
     val homeContext = LocalContext.current
     val anchorStore = remember(homeContext) { projectAnchorStore(homeContext) }
+    val homePrefs = remember(homeContext) { homeContext.getSharedPreferences(PROJECT_ANCHOR_PREFS, Context.MODE_PRIVATE) }
+    var projectsExpanded by remember(homePrefs) {
+        mutableStateOf(HomeProjectsFold.expanded(homePrefs.getBoolean(HomeProjectsFold.COLLAPSED_KEY, false)))
+    }
     val linksByConnection by projectLinksSync.linksByConnection.collectAsState()
     val projectLinks = remember(linksByConnection) { linksByConnection.values.flatten() }
     var projectVisibility by remember(anchorStore) { mutableStateOf(anchorStore.loadVisibility()) }
@@ -1109,6 +1114,11 @@ private fun HomeRouteHost(
         },
         onShowAllHidden = {
             updateVisibility(ProjectVisibilityFilter())
+        },
+        projectsExpanded = projectsExpanded,
+        onToggleProjects = {
+            projectsExpanded = !projectsExpanded
+            homePrefs.edit().putBoolean(HomeProjectsFold.COLLAPSED_KEY, !projectsExpanded).apply()
         },
     )
 }

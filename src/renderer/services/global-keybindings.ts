@@ -11,6 +11,7 @@ import {
 
 export type GlobalKeyAction =
   | { type: 'toggle-sidebar' }
+  | { type: 'toggle-sidebar-projects' }
   | { type: 'toggle-data-science' }
   | { type: 'toggle-terminal' }
   | { type: 'toggle-right-pane' }
@@ -32,6 +33,7 @@ export type GlobalKeyInput = ShortcutKeyInput
 
 const ACTIONS: Record<string, GlobalKeyAction | ((index: number) => GlobalKeyAction)> = {
   'app.toggle-sidebar': { type: 'toggle-sidebar' },
+  'app.toggle-sidebar-projects': { type: 'toggle-sidebar-projects' },
   'app.toggle-data-science': { type: 'toggle-data-science' },
   'app.toggle-terminal': { type: 'toggle-terminal' },
   'app.toggle-right-pane': { type: 'toggle-right-pane' },

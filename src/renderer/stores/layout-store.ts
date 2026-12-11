@@ -185,6 +185,9 @@ interface LayoutStore {
   /** Recents' Snoozed group is shut; the default. */
   sidebarSnoozedCollapsed: boolean
   setSidebarSnoozedCollapsed: (collapsed: boolean) => void
+  /** The whole Projects section is folded to its header line. Default open. */
+  sidebarProjectsCollapsed: boolean
+  toggleSidebarProjects: () => void
   sidebarOfflineMachinesExpanded: boolean
   toggleSidebarOfflineMachines: () => void
 }
@@ -199,6 +202,7 @@ const DATA_SCIENCE_MODE_KEY = 'layout.dataScienceMode'
 const SHOW_FILE_DIFF_CARDS_KEY = SETTING_SHOW_FILE_DIFFS
 const LOCAL_TREE_EXPANDED_KEY = 'sidebar.localTreeExpanded'
 const SNOOZED_COLLAPSED_KEY = 'sidebar.snoozedCollapsed'
+const PROJECTS_COLLAPSED_KEY = 'sidebar.projectsCollapsed'
 const OFFLINE_MACHINES_EXPANDED_KEY = 'sidebar.offlineMachinesExpanded'
 
 function currentChatWorkspace(): ChatWorkspaceState {
@@ -462,6 +466,12 @@ export const useLayoutStore = create<LayoutStore>((set, get) => ({
     persistSetting(SNOOZED_COLLAPSED_KEY, String(collapsed))
     set({ sidebarSnoozedCollapsed: collapsed })
   },
+  sidebarProjectsCollapsed: false,
+  toggleSidebarProjects: () => {
+    const next = !get().sidebarProjectsCollapsed
+    persistSetting(PROJECTS_COLLAPSED_KEY, String(next))
+    set({ sidebarProjectsCollapsed: next })
+  },
   sidebarOfflineMachinesExpanded: false,
   toggleSidebarOfflineMachines: () => {
     const next = !get().sidebarOfflineMachinesExpanded
@@ -493,6 +503,7 @@ export async function hydrateSidebarCollapse(): Promise<void> {
       offlineMachinesStr,
       followUpStr,
       snoozedCollapsedStr,
+      projectsCollapsedStr,
     ] = await Promise.all([
       window.api.settings.get(COLLAPSE_PROJECTS_KEY),
       window.api.settings.get(COLLAPSE_WORKSPACES_KEY),
@@ -504,6 +515,7 @@ export async function hydrateSidebarCollapse(): Promise<void> {
       window.api.settings.get(OFFLINE_MACHINES_EXPANDED_KEY),
       window.api.settings.get(FOLLOW_UP_DEFAULT_KEY),
       window.api.settings.get(SNOOZED_COLLAPSED_KEY),
+      window.api.settings.get(PROJECTS_COLLAPSED_KEY),
     ])
     const parse = (s: string | null): string[] => {
       if (!s) return []
@@ -528,6 +540,7 @@ export async function hydrateSidebarCollapse(): Promise<void> {
       showFileDiffCards: showFileDiffsStr === 'true',
       sidebarLocalTreeExpanded: localTreeStr === 'true',
       sidebarSnoozedCollapsed: snoozedCollapsedStr !== 'false',
+      sidebarProjectsCollapsed: projectsCollapsedStr === 'true',
       sidebarOfflineMachinesExpanded: offlineMachinesStr === 'true',
       followUpDefault: parseFollowUpDefault(followUpStr),
     })

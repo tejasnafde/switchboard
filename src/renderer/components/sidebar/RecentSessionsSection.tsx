@@ -2,7 +2,7 @@ import { Fragment, useEffect, useLayoutEffect, useRef, useState, type MouseEvent
 import type { RecentSessionItem } from './recent-sessions'
 import { SessionAgentMark } from './SessionAgentMark'
 import { RelativeTimeLabel, WakeTimeLabel } from './RelativeTimeLabel'
-import { DEFAULT_RECENT_SESSION_LIMIT, type RecentSessionLimit } from './recent-session-limit'
+import { DEFAULT_RECENT_SESSION_LIMIT } from './recent-session-limit'
 import { RECENT_DOT_LABELS, groupRecentSessions, isWokeItem, recentDot, type RecentGroupKey } from './recent-groups'
 import { useRenderCount } from '../../services/render-counter'
 import { choiceStands, type SnoozeChoice } from '../../services/chat-inbox'
@@ -35,7 +35,7 @@ export function RecentSessionsSection({
   onContextMenu,
 }: {
   items: RecentSessionItem[]
-  initialLimit?: RecentSessionLimit
+  initialLimit?: number
   activeSessionId: string | null
   displayedSessionIds?: readonly (string | null)[]
   onSelect: (item: RecentSessionItem) => void

@@ -140,6 +140,16 @@ function buildCommands(opts: {
       },
     },
     {
+      id: 'nav.toggle-sidebar-projects',
+      group: 'Navigation',
+      label: 'Toggle projects in sidebar',
+      shortcut: shortcutLabel('app.toggle-sidebar-projects'),
+      run: () => {
+        layout().toggleSidebarProjects()
+        onClose()
+      },
+    },
+    {
       id: 'nav.toggle-terminal',
       group: 'Navigation',
       label: 'Toggle Terminal',

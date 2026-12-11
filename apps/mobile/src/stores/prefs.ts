@@ -79,6 +79,9 @@ interface PrefsState {
   defaultMode: RuntimeMode
   /** Workspace ids the user collapsed on the Projects screen. */
   collapsedWorkspaces: string[]
+  /** Home's whole Projects (or Machines) section is folded, so only Recents show. */
+  projectsCollapsed: boolean
+  toggleProjectsCollapsed: () => void
   /** What a send does while the agent works (desktop's "Follow-up" setting, per device). */
   followUpDefault: TurnDelivery
   setFollowUpDefault: (value: TurnDelivery) => void
@@ -106,6 +109,7 @@ export const usePrefsStore = create<PrefsState>()(
       threads: {},
       defaultMode: 'sandbox',
       collapsedWorkspaces: [],
+      projectsCollapsed: false,
       followUpDefault: 'steer',
       liveHtmlPages: false,
       prFilters: {},
@@ -120,6 +124,8 @@ export const usePrefsStore = create<PrefsState>()(
       setFollowUpDefault: (value) => set({ followUpDefault: value }),
 
       setLiveHtmlPages: (on) => set({ liveHtmlPages: on }),
+
+      toggleProjectsCollapsed: () => set((s) => ({ projectsCollapsed: !s.projectsCollapsed })),
 
       rememberMode: (key, mode) =>
         set((s) => ({

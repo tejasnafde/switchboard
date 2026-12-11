@@ -54,6 +54,7 @@ import {
   type WorkspaceGroup,
 } from './sidebar-helpers'
 import type { Workspace } from '@shared/types'
+import { shortcutLabel } from '@shared/shortcuts'
 import { nestHubChildren } from '@shared/hub'
 import { ChildStateDot, ChildStateWord, HubViewMount } from '../hub/SidebarChildState'
 import { moveProjectToWorkspace, projectOrganizationItems, reorderWorkspacesById } from '@shared/workspace-organization'
@@ -69,6 +70,8 @@ import {
   DEFAULT_RECENT_SESSION_LIMIT,
   RECENT_SESSION_LIMIT_CHANGED,
   RECENT_SESSION_LIMIT_SETTING,
+  fillRecentLimit,
+  projectsSectionOpen,
   parseRecentSessionLimit,
   type RecentSessionLimit,
 } from './recent-session-limit'
@@ -935,6 +938,20 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
     ]
   }
   const isFiltering = filterQuery.trim().length > 0
+  const projectsCollapsed = useLayoutStore((s) => s.sidebarProjectsCollapsed)
+  const toggleSidebarProjects = useLayoutStore((s) => s.toggleSidebarProjects)
+  const projectsOpen = projectsSectionOpen(projectsCollapsed, isFiltering)
+  const [anchorGroupCount, setAnchorGroupCount] = useState(0)
+  const projectCount = projectAnchorOn ? anchorGroupCount : projects.length
+  const [listHeight, setListHeight] = useState(0)
+  const listObserver = useRef<ResizeObserver | null>(null)
+  const listRef = useCallback((el: HTMLDivElement | null) => {
+    listObserver.current?.disconnect()
+    listObserver.current = null
+    if (!el) return
+    listObserver.current = new ResizeObserver(() => setListHeight(el.clientHeight))
+    listObserver.current.observe(el)
+  }, [])
   const isProjectCollapsed = (path: string) => {
     if (isFiltering && filtered.expandProjects.has(path)) return false
     return collapsedProjects.includes(path)
@@ -1320,11 +1337,11 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
 
       {/* Project + thread list */}
       {sidebarView === 'threads' && (
-        <div className="sidebar-list">
+        <div className="sidebar-list" ref={listRef}>
           {!isFiltering && (
             <RecentSessionsSection
               items={recentSessions}
-              initialLimit={recentLimit}
+              initialLimit={fillRecentLimit(recentLimit, listHeight, !projectsOpen)}
               activeSessionId={activeSessionId}
               displayedSessionIds={displayedSessionIds}
               onSelect={(item) =>
@@ -1357,125 +1374,149 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
               }
             />
           )}
-          {projectAnchorOn ? (
-            <ProjectAnchorView
-              localProjects={projects}
-              filterQuery={filterQuery}
-              onOpenSession={(session, projectPath, machineId) => onSessionSelect?.(session, projectPath, machineId)}
-              onNewChat={(projectPath, machineId) => onNewChat?.(projectPath, machineId)}
-              onEditMachine={(machine) => setEditMachine(machine)}
-              onReloadLocalProjects={() => void loadProjects(false)}
-              onSessionContextMenu={(e, machineId, projectPath, session) =>
-                machineId === 'local'
-                  ? openLocalMenu({ x: e.clientX, y: e.clientY, sessionId: session.id, projectPath, session })
-                  : openRemoteMenu({ x: e.clientX, y: e.clientY, machineId, projectPath, session })
-              }
-            />
-          ) : (
-            <MachineLayer
-              localSummary={localMachineSummary(workspaces.length, projects.length)}
-              forceLocalExpanded={isFiltering}
-              onEditMachine={(machine) => setEditMachine(machine)}
-              onOpenRemoteSession={(machineId, projectPath, session) =>
-                onSessionSelect?.(session, projectPath, machineId)
-              }
-              onNewRemoteChat={(machineId, projectPath) => onNewChat?.(projectPath, machineId)}
-              onSessionContextMenu={(e, machineId, projectPath, session) =>
-                openRemoteMenu({ x: e.clientX, y: e.clientY, machineId, projectPath, session })
-              }
+          {(projectCount > 0 || hasRemoteProjects) && (
+            <button
+              type="button"
+              className="sidebar-section-label sidebar-recent-group-toggle sidebar-projects-toggle"
+              aria-expanded={projectsOpen}
+              disabled={isFiltering}
+              title={[projectsOpen ? 'Hide projects' : 'Show projects', shortcutLabel('app.toggle-sidebar-projects')]
+                .filter(Boolean)
+                .join(' ')}
+              onClick={toggleSidebarProjects}
             >
-              <DndContext sensors={sensors} modifiers={[restrictToVerticalAxis]} onDragEnd={handleDragEnd}>
-                {/* Items must match rendered DOM order (grouped by workspace), not raw load order. */}
-                <SortableContext
-                  items={filtered.groups.flatMap((g) => g.projects.map((p) => p.path))}
-                  strategy={verticalListSortingStrategy}
-                >
-                  {filtered.groups.map((group) => {
-                    const workspace = group.workspace
-                    const wsId = workspace?.id ?? ungroupedKey
-                    const wsCollapsed = isWorkspaceCollapsed(wsId)
-                    const sessionTotal = group.projects.reduce((acc, p) => acc + p.sessions.length, 0)
-                    const spineColor = workspace ? colorTokenForWorkspace(workspace) : 'var(--text-muted)'
-                    return (
-                      <section
-                        key={wsId}
-                        className={`sidebar-workspace ${wsCollapsed ? 'collapsed' : ''} ${workspace ? '' : 'ungrouped'}`}
-                        style={{ ['--spine' as string]: spineColor } as React.CSSProperties}
-                      >
-                        <div className="sidebar-workspace-header-row">
-                          <button
-                            type="button"
-                            className="sidebar-workspace-header"
-                            onClick={() => toggleSidebarWorkspace(wsId)}
-                            aria-expanded={!wsCollapsed}
-                            onContextMenu={(event) => {
-                              event.preventDefault()
-                              event.stopPropagation()
-                              if (workspace) {
-                                setWorkspaceMenu({
-                                  x: event.clientX,
-                                  y: event.clientY,
-                                  workspace,
-                                })
-                              }
-                            }}
-                          >
-                            <span className="sidebar-chevron">{wsCollapsed ? '▶' : '▼'}</span>
-                            <span className="sidebar-workspace-name">{workspace?.name ?? 'Ungrouped'}</span>
-                            <GroupUnreadBadge
-                              sessionIds={group.projects.flatMap((p) => p.sessions.map((s) => s.id))}
-                              expanded={!wsCollapsed}
-                            />
-                            <span className="sidebar-workspace-count" title={countLabel(sessionTotal, 'thread')}>
-                              {countLabel(group.projects.length, 'project')}
-                            </span>
-                          </button>
-                          {workspace && (
+              <span>
+                <svg className="sidebar-recent-chevron" viewBox="0 0 8 8" aria-hidden="true">
+                  <path d="M1.5 3l2.5 2.5L6.5 3" />
+                </svg>
+                Projects
+              </span>
+              <span className="sidebar-recent-count">{projectCount}</span>
+            </button>
+          )}
+          {/* Hidden, not unmounted: the lists keep their own expand state and report counts while folded. */}
+          <div hidden={!projectsOpen}>
+            {projectAnchorOn ? (
+              <ProjectAnchorView
+                onGroupCount={setAnchorGroupCount}
+                localProjects={projects}
+                filterQuery={filterQuery}
+                onOpenSession={(session, projectPath, machineId) => onSessionSelect?.(session, projectPath, machineId)}
+                onNewChat={(projectPath, machineId) => onNewChat?.(projectPath, machineId)}
+                onEditMachine={(machine) => setEditMachine(machine)}
+                onReloadLocalProjects={() => void loadProjects(false)}
+                onSessionContextMenu={(e, machineId, projectPath, session) =>
+                  machineId === 'local'
+                    ? openLocalMenu({ x: e.clientX, y: e.clientY, sessionId: session.id, projectPath, session })
+                    : openRemoteMenu({ x: e.clientX, y: e.clientY, machineId, projectPath, session })
+                }
+              />
+            ) : (
+              <MachineLayer
+                localSummary={localMachineSummary(workspaces.length, projects.length)}
+                forceLocalExpanded={isFiltering}
+                onEditMachine={(machine) => setEditMachine(machine)}
+                onOpenRemoteSession={(machineId, projectPath, session) =>
+                  onSessionSelect?.(session, projectPath, machineId)
+                }
+                onNewRemoteChat={(machineId, projectPath) => onNewChat?.(projectPath, machineId)}
+                onSessionContextMenu={(e, machineId, projectPath, session) =>
+                  openRemoteMenu({ x: e.clientX, y: e.clientY, machineId, projectPath, session })
+                }
+              >
+                <DndContext sensors={sensors} modifiers={[restrictToVerticalAxis]} onDragEnd={handleDragEnd}>
+                  {/* Items must match rendered DOM order (grouped by workspace), not raw load order. */}
+                  <SortableContext
+                    items={filtered.groups.flatMap((g) => g.projects.map((p) => p.path))}
+                    strategy={verticalListSortingStrategy}
+                  >
+                    {filtered.groups.map((group) => {
+                      const workspace = group.workspace
+                      const wsId = workspace?.id ?? ungroupedKey
+                      const wsCollapsed = isWorkspaceCollapsed(wsId)
+                      const sessionTotal = group.projects.reduce((acc, p) => acc + p.sessions.length, 0)
+                      const spineColor = workspace ? colorTokenForWorkspace(workspace) : 'var(--text-muted)'
+                      return (
+                        <section
+                          key={wsId}
+                          className={`sidebar-workspace ${wsCollapsed ? 'collapsed' : ''} ${workspace ? '' : 'ungrouped'}`}
+                          style={{ ['--spine' as string]: spineColor } as React.CSSProperties}
+                        >
+                          <div className="sidebar-workspace-header-row">
                             <button
                               type="button"
-                              className="sidebar-workspace-actions"
-                              aria-label={`Actions for ${workspace.name}`}
-                              onClick={(event) => {
+                              className="sidebar-workspace-header"
+                              onClick={() => toggleSidebarWorkspace(wsId)}
+                              aria-expanded={!wsCollapsed}
+                              onContextMenu={(event) => {
+                                event.preventDefault()
                                 event.stopPropagation()
-                                const rect = event.currentTarget.getBoundingClientRect()
-                                setWorkspaceMenu({
-                                  x: rect.right,
-                                  y: rect.bottom,
-                                  workspace,
-                                })
+                                if (workspace) {
+                                  setWorkspaceMenu({
+                                    x: event.clientX,
+                                    y: event.clientY,
+                                    workspace,
+                                  })
+                                }
                               }}
                             >
-                              <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
-                                <circle cx="5" cy="12" r="1.6" />
-                                <circle cx="12" cy="12" r="1.6" />
-                                <circle cx="19" cy="12" r="1.6" />
-                              </svg>
+                              <span className="sidebar-chevron">{wsCollapsed ? '▶' : '▼'}</span>
+                              <span className="sidebar-workspace-name">{workspace?.name ?? 'Ungrouped'}</span>
+                              <GroupUnreadBadge
+                                sessionIds={group.projects.flatMap((p) => p.sessions.map((s) => s.id))}
+                                expanded={!wsCollapsed}
+                              />
+                              <span className="sidebar-workspace-count" title={countLabel(sessionTotal, 'thread')}>
+                                {countLabel(group.projects.length, 'project')}
+                              </span>
                             </button>
-                          )}
-                        </div>
-                        {!wsCollapsed && (
-                          <div className="sidebar-workspace-body">
-                            {group.projects.map((project) => (
-                              <SortableProject key={project.path} id={project.path}>
-                                {({ isDragging, dragHandleProps }) =>
-                                  renderProject(project, isDragging, dragHandleProps)
-                                }
-                              </SortableProject>
-                            ))}
+                            {workspace && (
+                              <button
+                                type="button"
+                                className="sidebar-workspace-actions"
+                                aria-label={`Actions for ${workspace.name}`}
+                                onClick={(event) => {
+                                  event.stopPropagation()
+                                  const rect = event.currentTarget.getBoundingClientRect()
+                                  setWorkspaceMenu({
+                                    x: rect.right,
+                                    y: rect.bottom,
+                                    workspace,
+                                  })
+                                }}
+                              >
+                                <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
+                                  <circle cx="5" cy="12" r="1.6" />
+                                  <circle cx="12" cy="12" r="1.6" />
+                                  <circle cx="19" cy="12" r="1.6" />
+                                </svg>
+                              </button>
+                            )}
                           </div>
-                        )}
-                      </section>
-                    )
-                  })}
-                  {isFiltering && filtered.matchCount === 0 && (
-                    <div className="sidebar-empty" style={{ padding: '14px', textAlign: 'center' }}>
-                      No matches for "{filterQuery}"
-                    </div>
-                  )}
-                </SortableContext>
-              </DndContext>
-            </MachineLayer>
-          )}
+                          {!wsCollapsed && (
+                            <div className="sidebar-workspace-body">
+                              {group.projects.map((project) => (
+                                <SortableProject key={project.path} id={project.path}>
+                                  {({ isDragging, dragHandleProps }) =>
+                                    renderProject(project, isDragging, dragHandleProps)
+                                  }
+                                </SortableProject>
+                              ))}
+                            </div>
+                          )}
+                        </section>
+                      )
+                    })}
+                    {isFiltering && filtered.matchCount === 0 && (
+                      <div className="sidebar-empty" style={{ padding: '14px', textAlign: 'center' }}>
+                        No matches for "{filterQuery}"
+                      </div>
+                    )}
+                  </SortableContext>
+                </DndContext>
+              </MachineLayer>
+            )}
+          </div>
 
           {projects.length === 0 && !(projectAnchorOn && hasRemoteProjects) && (
             <div className="sidebar-empty-state">
