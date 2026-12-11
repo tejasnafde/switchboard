@@ -85,6 +85,8 @@ interface MachineState {
   terminal: TerminalReason | null
   /** A probe of the live route is in flight (wake, drop or upgrade). */
   checking: boolean
+  /** Shown as Asleep: background retries stay silent until one connects. */
+  quiet: boolean
   cancelRetry: (() => void) | null
   cancelUpgrade: (() => void) | null
 }
@@ -123,6 +125,7 @@ export class MachineSupervisor {
     state.intentional = false
     state.terminal = null
     state.attempts = 0
+    state.quiet = false
     state.cancelRetry?.()
     state.cancelRetry = null
     if (state.status === 'connected') return
@@ -188,6 +191,7 @@ export class MachineSupervisor {
         intentional: false,
         terminal: null,
         checking: false,
+        quiet: false,
         cancelRetry: null,
         cancelUpgrade: null,
       }
@@ -234,7 +238,9 @@ export class MachineSupervisor {
     const epoch = ++state.epoch
     const token = this.deps.token(machineId)
     if (!token) return this.stop(machineId, state, 'unauthorized')
-    if (state.status !== 'connected') this.emit(machineId, state, 'connecting', {})
+    // A laptop shown as Asleep retries without flipping to Reconnecting each
+    // time; a user's Check now (connect) clears `quiet` and shows the attempt.
+    if (state.status !== 'connected' && !state.quiet) this.emit(machineId, state, 'connecting', {})
     const found = await this.firstAnswering(machineId, state, epoch, token, this.candidates(machineId, ignoreCooldown))
     if (state.epoch !== epoch) return
     if (found === 'terminal') return
@@ -282,6 +288,7 @@ export class MachineSupervisor {
     state.active = route
     state.url = url
     state.attempts = 0
+    state.quiet = false
     state.cancelRetry?.()
     state.cancelRetry = null
     this.emit(machineId, state, 'connected', { routeKind: route.kind })
@@ -296,6 +303,7 @@ export class MachineSupervisor {
     // disconnect and drops the machine's chat bindings. A laptop that may
     // sleep shows Asleep from its alwaysOn, without an error text.
     const asleep = !this.deps.alwaysOn(machineId)
+    state.quiet = asleep
     if (asleep) this.emit(machineId, state, 'error', { asleep: true })
     else this.emit(machineId, state, 'error', { willRetry: true, reason: 'No route to this machine answered.' })
     const delay = reconnectDelay(state.attempts, { baseMs: RETRY_BASE_MS, capMs: RETRY_CAP_MS, jitter: 0 })

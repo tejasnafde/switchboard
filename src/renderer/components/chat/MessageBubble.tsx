@@ -51,7 +51,8 @@ import { useMessageMutable } from '../../services/message-lifecycle'
 import { ForwardMenu } from './ForwardMenu'
 import { createRendererLogger } from '../../logger'
 import { confirm } from '../ui/confirm'
-import { QueuedTurnBar } from './QueuedTurnBar'
+import { blockingDecision } from '../../services/composer-notices'
+import { Button } from '../ui/button'
 import { LinkContextMenu, type LinkMenuState } from './LinkContextMenu'
 import { externalLinkAt } from '../../services/external-link'
 
@@ -91,6 +92,8 @@ interface MessageBubbleProps {
   ) => void | Promise<void>
   /** The containing turn already presents duration in its compact activity summary. */
   hideTurnDuration?: boolean
+  /** The turn is running: a tool call with no result yet is still running. */
+  liveTurn?: boolean
   /**
    * What the user typed after provider-generated blocks were split off into
    * rows. Display, copy and bookmarks use it; forks keep the whole message,
@@ -146,6 +149,7 @@ export const MessageBubble = memo(function MessageBubble({
   onPlanAction,
   onFileDiffResolve,
   hideTurnDuration = false,
+  liveTurn = false,
   typedText,
 }: MessageBubbleProps) {
   const body = typedText ?? message.content
@@ -281,7 +285,7 @@ export const MessageBubble = memo(function MessageBubble({
     }
   }, [markdownContent, sessionId])
 
-  // Held by the backend until the running turn ends (see QueuedTurnBar).
+  // Queued messages stay in the composer until the backend delivers them.
   // The provider of the session holding it, or null when it is not held.
   const queuedProvider = useAgentStore((st) => {
     if (message.role !== 'user' || sessionId === undefined) return null
@@ -553,7 +557,9 @@ export const MessageBubble = memo(function MessageBubble({
           // Diff cards read better spanning the full chat column rather than
           // shrinking to content in the flex-start column.
           width: message.fileDiff ? '100%' : undefined,
-          padding: body ? '10px 14px' : '0',
+          // An agent's reply is prose on the page, not a box: only user,
+          // error and system rows keep the bubble's padding.
+          padding: body && (isUser || isSystem || queued) ? '10px 14px' : body ? '2px 4px' : '0',
           borderRadius: 'var(--radius)',
           background:
             queued || message.denial
@@ -564,9 +570,7 @@ export const MessageBubble = memo(function MessageBubble({
                   ? 'rgba(248, 81, 73, 0.08)'
                   : isSystem
                     ? 'rgba(210, 153, 34, 0.08)'
-                    : body
-                      ? 'var(--bg-secondary)'
-                      : 'transparent',
+                    : 'transparent',
           border: queued
             ? '1px dashed var(--border)'
             : message.denial
@@ -615,6 +619,7 @@ export const MessageBubble = memo(function MessageBubble({
               markdown={markdownContent}
               mutable={isMutable}
               sessionId={sessionId}
+              cwd={sessionExecutionRoot(sessionId)?.path}
               className="markdown-content"
               // Clip sideways only: a table's copy controls float just above
               // it, over the bubble's padding when the table comes first.
@@ -634,12 +639,28 @@ export const MessageBubble = memo(function MessageBubble({
 
         {/* Tool calls */}
         {message.toolCalls?.map((tc) => (
-          <HistoryToolCall key={tc.id} toolCall={tc} sessionId={sessionId} messageId={message.id} />
+          <HistoryToolCall key={tc.id} toolCall={tc} sessionId={sessionId} messageId={message.id} liveTurn={liveTurn} />
         ))}
 
+        {blockingDecision(message) && (
+          <Button
+            variant="ghost"
+            size="sm"
+            onClick={() => {
+              const tray = [...document.querySelectorAll<HTMLElement>('[data-composer-decision]')].find(
+                (el) => el.dataset.composerDecision === message.id,
+              )
+              tray?.scrollIntoView({ block: 'nearest' })
+              tray?.querySelector<HTMLButtonElement>('button')?.focus()
+            }}
+          >
+            {blockingDecision(message) === 'approval' ? 'Approval needed' : 'Answer needed'} · Review above the input
+          </Button>
+        )}
         {/* Approval request */}
         {message.approval?.secretRequest && <SecretRequestCard message={message} sessionId={sessionId} />}
         {message.approval &&
+          !blockingDecision(message) &&
           !message.approval.secretRequest &&
           onApproval &&
           (message.approval.hostWrite ? (
@@ -661,7 +682,7 @@ export const MessageBubble = memo(function MessageBubble({
         {message.todos && message.todos.items.length > 0 && <TodoList items={message.todos.items} />}
 
         {/* AskUserQuestion request */}
-        {message.question && (
+        {message.question && !blockingDecision(message) && (
           <QuestionCard
             question={message.question}
             onAnswer={(answers) => onAnswerQuestion?.(message.question!.requestId, answers)}
@@ -769,9 +790,6 @@ export const MessageBubble = memo(function MessageBubble({
               Relaunch to Apply Permissions
             </button>
           </div>
-        )}
-        {queued && sessionId && (
-          <QueuedTurnBar sessionId={sessionId} messageId={message.id} provider={queuedProvider} />
         )}
       </div>
 

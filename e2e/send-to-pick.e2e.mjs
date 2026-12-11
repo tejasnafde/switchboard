@@ -175,7 +175,7 @@ try {
     JSON.stringify(mention.text),
   )
 
-  // The error banner: a failed command shows it, the x dismisses it, and
+  // The error notice: a failed command shows it, More offers Dismiss, and
   // editing the text clears it.
   const banner = win.locator('[data-composer-send-error]')
   const fail = async () => {
@@ -204,8 +204,9 @@ try {
   await win.waitForTimeout(200)
   check('editing the text clears the banner', (await banner.count()) === 0)
   await fail()
-  await banner.getByRole('button', { name: 'Dismiss' }).click()
-  check('the x dismisses the banner', (await banner.count()) === 0)
+  await banner.getByRole('button', { name: 'All notices' }).click()
+  await win.getByRole('button', { name: 'Dismiss', exact: true }).click()
+  check('the list dismisses the notice', (await banner.count()) === 0)
   await fail()
   await clearComposer()
   await win.waitForTimeout(200)

@@ -72,6 +72,7 @@ import {
   markHubWakesDelivered,
   isConversationArchived,
   saveActivityMessageIfAbsent,
+  saveReasoningMessageIfAbsent,
   setConversationStatusLine,
   threadFamilyIds,
   getConversationById,
@@ -361,6 +362,7 @@ import {
 } from './remote-gate'
 import type { AgentType, FileDiffAttachment, ToolCall } from '@shared/types'
 import { fileDiffRowId, storedToolText, toolInputText, toolRowId } from '@shared/turn-activity'
+import { isReasoningNoticeId } from '@shared/reasoning'
 import {
   isQuietFileDiff,
   keepFileDiffsFromSetting,
@@ -2576,11 +2578,43 @@ export class ProviderRegistry implements PeerToolHost {
    */
   private pendingAssistantText = new Map<string, Map<string, { text: string; at: number }>>()
 
+  /**
+   * In-flight thinking per thread, stored beside the reply at turn end as its
+   * own row (`reasoning`), so a reload shows "Thought for Xs" as the live chat
+   * did. `endedAt` is set when the agent next does anything else.
+   */
+  private pendingReasoning = new Map<string, Map<string, { text: string; startedAt: number; endedAt?: number }>>()
+
+  /** Thinking ends when the agent does anything else in the thread. */
+  private endPendingReasoning(threadId: string, now: number): void {
+    for (const entry of this.pendingReasoning.get(threadId)?.values() ?? []) entry.endedAt ??= now
+  }
+
   /** Fold one content delta into the in-flight turn buffer. */
   private bufferAssistantText(event: RuntimeEvent): void {
     // A subagent's text renders inside its agent's row, live only; stored, it
     // would come back from a reload as the parent's own reply.
-    if (event.type !== 'content' || event.streamKind !== 'assistant' || event.parentToolCallId) return
+    if (event.type !== 'content' || event.parentToolCallId) return
+    if (event.streamKind === 'reasoning') {
+      // Switchboard's own notices ride this stream too; they are not thinking.
+      if (isReasoningNoticeId(event.messageId)) return
+      let byThought = this.pendingReasoning.get(event.threadId)
+      if (!byThought) {
+        byThought = new Map()
+        this.pendingReasoning.set(event.threadId, byThought)
+      }
+      const pending = byThought.get(event.messageId)
+      const now = Date.now()
+      if (!pending) this.endPendingReasoning(event.threadId, now)
+      byThought.set(event.messageId, {
+        text: applyContentText(pending?.text, { text: event.text, append: event.append }),
+        startedAt: pending?.startedAt ?? now,
+        ...(pending?.endedAt !== undefined ? { endedAt: pending.endedAt } : {}),
+      })
+      return
+    }
+    if (event.streamKind !== 'assistant') return
+    this.endPendingReasoning(event.threadId, Date.now())
     let byMessage = this.pendingAssistantText.get(event.threadId)
     if (!byMessage) {
       byMessage = new Map()
@@ -2605,6 +2639,7 @@ export class ProviderRegistry implements PeerToolHost {
 
   private bufferToolCall(event: RuntimeEvent): void {
     if (event.type === 'tool.started') {
+      this.endPendingReasoning(event.threadId, Date.now())
       let byTool = this.pendingToolCalls.get(event.threadId)
       if (!byTool) {
         byTool = new Map()
@@ -2617,16 +2652,22 @@ export class ProviderRegistry implements PeerToolHost {
           id: event.toolId,
           name: event.toolName,
           input: storedToolText(toolInputText(event.input)),
+          status: pending?.call.status ?? 'running',
+          startedAt: pending?.call.startedAt ?? Date.now(),
           ...(event.parentToolCallId ? { parentToolCallId: event.parentToolCallId } : {}),
         },
         at: pending?.at ?? Date.now(),
       })
     } else if (event.type === 'tool.completed') {
       const pending = this.pendingToolCalls.get(event.threadId)?.get(event.toolId)
-      if (pending && event.output !== undefined)
+      if (pending)
         pending.call = {
           ...pending.call,
-          output: storedToolText(event.output),
+          ...(event.output !== undefined ? { output: storedToolText(event.output) } : {}),
+          status: event.isError ? 'error' : 'completed',
+          ...(pending.call.startedAt !== undefined
+            ? { durationMs: Math.max(0, Date.now() - pending.call.startedAt) }
+            : {}),
           ...(event.isError ? { isError: true as const } : {}),
         }
     }
@@ -2638,6 +2679,23 @@ export class ProviderRegistry implements PeerToolHost {
    * mid-turn would leave half a sentence as the chat's summary.
    */
   private flushTurnMirror(threadId: string, turnCompleted: boolean): void {
+    const byThought = this.pendingReasoning.get(threadId)
+    this.pendingReasoning.delete(threadId)
+    const now = Date.now()
+    for (const [messageId, { text, startedAt, endedAt }] of byThought ?? []) {
+      if (!text.trim()) continue
+      try {
+        saveReasoningMessageIfAbsent({
+          id: messageId,
+          conversationId: threadId,
+          content: text,
+          timestamp: startedAt,
+          durationMs: Math.max(0, (endedAt ?? now) - startedAt),
+        })
+      } catch (err) {
+        log.warn(`failed to mirror reasoning ${messageId} for ${threadId}: ${err}`)
+      }
+    }
     const byMessage = this.pendingAssistantText.get(threadId)
     this.pendingAssistantText.delete(threadId)
     // The buffer holds exactly this turn's assistant messages, in order.

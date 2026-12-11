@@ -1,0 +1,98 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "chat-work-log",
+  "summary": "The desktop chat timeline shows the agent's work as a work log. Thinking (content events with streamKind 'reasoning' from Claude, Codex and the ACP agents) is its own row, never the reply: live it reads 'Thinking' with a timer and a two-line preview, then collapses to 'Thought for Xs', which opens the full text. It is stored at turn end as an assistant row marked { reasoning: { durationMs } } in attachments_json, read back from Claude transcripts (thinking-only lines), merged with its transcript copy by text, and kept out of the handoff preamble, transcript rebuild, read_child, export and any history load that does not ask for it (load option reasoning: true, capability history_reasoning_v1). Tool calls carry status, start time and duration (live and stored), so a finished call with empty output never reads Running. A run of thinking and tool calls is one group: finished, one line with semantic verbs ('Read 2 files, edited 2, ran 2 commands'), a failed count and its span; live, its newest steps show under that line. Each step shows a typed result: search hits grouped by file with highlights, file reads as numbered highlighted excerpts, command output with ANSI colour and follow-scroll. Assistant replies are prose without a bubble at a readable width; code blocks get a file title, line numbers and a Wrap toggle; file paths in prose become chips with Open and Copy path.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/chat/provider-event-reducer.ts",
+        "src/renderer/components/chat/WorkLog.tsx",
+        "src/renderer/components/chat/turn-presentation.ts",
+        "src/renderer/components/chat/ToolCallBlock.tsx",
+        "src/renderer/components/chat/tool-results/ToolResultBody.tsx",
+        "src/renderer/components/chat/MessageList.tsx",
+        "src/renderer/components/chat/MessageBubble.tsx",
+        "src/renderer/components/chat/MarkdownWithCopyControls.tsx",
+        "src/renderer/components/chat/FileMentionMenu.tsx",
+        "src/renderer/services/history-loader.ts",
+        "tests/unit/provider-event-reducer-reasoning.test.ts",
+        "tests/unit/message-list.test.ts",
+        "tests/unit/tool-result-body.test.ts",
+        "tests/unit/markdown-code-header.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "staged",
+      "flag": "history_reasoning_v1",
+      "followUpRelease": "Expo thinking rows and work summaries: ask history loads for reasoning: true and show stored thinking as the live reasoning row with Thought for Xs",
+      "evidence": [
+        "src/shared/reasoning.ts",
+        "src/shared/work-log.ts",
+        "src/shared/phone-history-window.ts"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "staged",
+      "flag": "history_reasoning_v1",
+      "followUpRelease": "Native Android thinking rows and work summaries: send reasoning: true on history loads and decode ChatMessage.reasoning into the REASONING row",
+      "evidence": [
+        "src/shared/reasoning.ts",
+        "src/shared/phone-history-window.ts"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/types.ts",
+        "src/shared/reasoning.ts",
+        "src/shared/work-log.ts",
+        "src/shared/tool-results.ts",
+        "src/shared/ws-protocol.ts",
+        "src/shared/handoff.ts",
+        "src/main/provider/provider-registry.ts",
+        "src/main/ipc/app.ts",
+        "src/main/agent/jsonl-parser.ts",
+        "src/main/agent/dedupe-messages.ts",
+        "src/main/provider/adapters/acp/acp-adapter.ts",
+        "src/main/provider/adapters/codex-adapter.ts",
+        "src/main/hub/hub-read.ts",
+        "src/main/provider/claude-transcript-rebuild.ts",
+        "tests/unit/assistant-mirror.test.ts",
+        "tests/unit/reasoning-history.test.ts",
+        "tests/unit/work-log.test.ts",
+        "tests/unit/tool-results.test.ts",
+        "src/main/agent/transcript-index.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/db/messages.ts",
+        "tests/unit/reasoning-history.test.ts"
+      ]
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No package identity, signing, deep link or update channel change. Thinking rows reuse the messages table (attachments_json, no migration); older clients never ask for reasoning: true, so the backend leaves thinking out of their history and they see what they saw before. The transcript index version goes from 1 to 2, which re-indexes each transcript once on first open."
+    }
+  },
+  "verification": {
+    "automated": [
+      "npm run typecheck passed.",
+      "npx vitest run --maxWorkers=2: 417 files passed, 4 skipped; 5,704 tests passed, 29 skipped.",
+      "npx --yes knip@6.40.0 --include files,dependencies,unlisted,binaries,unresolved reported nothing but configuration hints.",
+      "Reducer tests pin: thinking becomes its own row, gets its duration when the next step starts or the turn ends, shows live with streaming off, keeps its order after pending reply text, and sys_ notices on the reasoning stream stay notices; tool calls record running, then completed or error with a duration even for empty output.",
+      "Registry mirror tests pin that thinking is stored as its own row with its duration and never as the reply or the status line, and that stored tool calls carry status, start time and duration.",
+      "History tests pin that a Claude thinking-only transcript line is a thinking row (redacted or empty thinking is skipped), that the stored and transcript copies merge by text and keep the stored duration, that thinking never pairs with a reply of the same text, and that the handoff preamble leaves thinking out."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Not checked in the running app or in a screenshot run: the e2e selectors and the translucent tool-summary fixture were updated to the new markup but not run, and the visual baselines that show tool groups or assistant replies need a refresh (SB_VISUAL_SCOPE=screens SB_UPDATE_SNAPSHOTS=1) after a look.",
+      "Live thinking from Codex and the ACP agents is covered by adapter unit tests only, not by a live run against each CLI.",
+      "Reveal in Finder on a file chip is not offered: it needs a desktop IPC and a check that the chat runs on this machine.",
+      "Phones show live thinking as before and receive no stored thinking until they opt in (staged)."
+    ]
+  }
+}

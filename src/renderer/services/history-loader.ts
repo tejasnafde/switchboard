@@ -17,6 +17,7 @@ export const NEWEST_HISTORY_WINDOW: HistoryLoadOptions = {
   limit: DESKTOP_HISTORY_WINDOW,
   imageRefs: true,
   toolPreviews: true,
+  reasoning: true,
 }
 
 interface HistoryResponse {
@@ -104,6 +105,7 @@ export function ensureFullHistory(sessionId: string): Promise<boolean> {
       const resp = (await window.api.app.loadSessionById(sessionId, {
         imageRefs: true,
         toolPreviews: true,
+        reasoning: true,
       })) as HistoryResponse
       // An older window may have landed meanwhile; cut at the row shown now.
       const current = cursorOf(sessionId)

@@ -133,6 +133,18 @@ describe('connect', () => {
     expect(last().willRetry).toBeUndefined()
   })
 
+  it('keeps an asleep laptop quiet while it retries in the background', async () => {
+    await h.sup.connect('m1')
+    const before = h.statuses.length
+    await h.advance(60_000)
+    const later = h.statuses.slice(before)
+    expect(later.length).toBeGreaterThan(0)
+    expect(later.every((s) => s.status === 'error' && s.asleep)).toBe(true)
+    // A user's Check now shows that it is trying.
+    await h.sup.connect('m1')
+    expect(h.statuses.slice(before + later.length)[0]).toMatchObject({ status: 'connecting' })
+  })
+
   it('shows an always-on machine as Offline with a retry', async () => {
     h.alwaysOn.v = true
     await h.sup.connect('m1')

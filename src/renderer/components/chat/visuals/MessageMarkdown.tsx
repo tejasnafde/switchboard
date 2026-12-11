@@ -16,16 +16,25 @@ interface MessageMarkdownProps {
   style?: CSSProperties
   /** The chat it is in: Save as file, Send to agent and the still image's backend. */
   sessionId?: string
+  /** The chat's folder: a relative file mention in the text resolves against it. */
+  cwd?: string
 }
 
 export const MessageMarkdown = forwardRef<HTMLDivElement, MessageMarkdownProps>(function MessageMarkdown(
-  { markdown, mutable, className, style, sessionId },
+  { markdown, mutable, className, style, sessionId, cwd },
   ref,
 ) {
   const segments = useMemo(() => splitVisualBlocks(markdown), [markdown])
   if (segments.length === 1 && segments[0].kind === 'markdown') {
     return (
-      <MarkdownWithCopyControls ref={ref} markdown={markdown} mutable={mutable} className={className} style={style} />
+      <MarkdownWithCopyControls
+        ref={ref}
+        markdown={markdown}
+        mutable={mutable}
+        className={className}
+        style={style}
+        cwd={cwd}
+      />
     )
   }
   return (
@@ -38,6 +47,7 @@ export const MessageMarkdown = forwardRef<HTMLDivElement, MessageMarkdownProps>(
             markdown={segment.text}
             mutable={mutable && i === segments.length - 1}
             className=""
+            cwd={cwd}
           />
         ) : segment.kind === 'html-live' ? (
           segment.closed || mutable ? (

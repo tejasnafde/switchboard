@@ -1,17 +1,9 @@
-/**
- * Proactive remote-auth banner for SSH-machine sessions.
- *
- * A remote provider session with no VM credentials used to error only at first
- * send (the START_SESSION backstop throws the login prompt). This banner runs
- * the same check at chat-open via `provider.checkRemoteAuth` and, when the VM
- * isn't logged in, renders a slim non-blocking strip above the chat input with
- * the copyable login command and a Re-check button. It never prevents typing
- * or sending - the START_SESSION backstop still catches any race.
- *
- * Results are cached per (machineId, provider, config-dir segment) so
- * tab-switching doesn't re-probe; Re-check and instance rotation invalidate.
+/** Remote login preflight for the composer's notice line.
+ * Verdicts are cached per machine, provider and account directory. The
+ * backend still checks credentials at session start to cover a later expiry.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
+import type { ComposerNotice } from '../../services/composer-notices'
 import { ProviderInstanceChannels } from '@shared/ipc-channels'
 import type { AgentType, ProviderInstance } from '@shared/types'
 import { useMachineStore } from '../../stores/machine-store'
@@ -107,7 +99,12 @@ interface RemoteAuthBannerProps {
   instanceId?: string
 }
 
-export function RemoteAuthBanner({ sessionId, machineId, agentType, instanceId }: RemoteAuthBannerProps) {
+export function useRemoteAuthNotice({
+  sessionId,
+  machineId,
+  agentType,
+  instanceId,
+}: RemoteAuthBannerProps): ComposerNotice | null {
   const [result, setResult] = useState<RemoteAuthCheckResult | null>(null)
   const [recheckState, setRecheckState] = useState<'idle' | 'checking' | 'success'>('idle')
   const [copied, setCopied] = useState(false)
@@ -208,65 +205,20 @@ export function RemoteAuthBanner({ sessionId, machineId, agentType, instanceId }
 
   if (!shouldShowRemoteAuthBanner({ machineId, agentType }, result)) return null
 
-  return (
-    <div
-      data-remote-auth-banner="true"
-      style={{
-        display: 'flex',
-        alignItems: 'center',
-        flexWrap: 'wrap',
-        gap: '8px',
-        padding: '6px 16px',
-        fontSize: '12px',
-        color: 'var(--text-primary)',
-        background: 'rgba(245, 158, 11, 0.08)',
-        borderTop: '1px solid rgba(245, 158, 11, 0.35)',
-        flexShrink: 0,
-      }}
-    >
-      <span aria-hidden="true" style={{ color: '#f59e0b', fontSize: '13px', lineHeight: 1 }}>
-        ⚠
-      </span>
-      <span>This machine isn't logged in to {agentType === 'codex' ? 'Codex' : 'Claude'}</span>
-      {result?.loginCommand && (
-        <button
-          onClick={handleCopy}
-          title="Click to copy"
-          style={{
-            fontFamily: 'ui-monospace, SFMono-Regular, Menlo, monospace',
-            fontSize: '11px',
-            color: 'var(--text-primary)',
-            background: 'var(--bg-secondary, rgba(0, 0, 0, 0.2))',
-            border: '1px solid var(--border, rgba(127, 127, 127, 0.3))',
-            borderRadius: '4px',
-            padding: '2px 8px',
-            cursor: 'pointer',
-            maxWidth: '420px',
-            overflow: 'hidden',
-            textOverflow: 'ellipsis',
-            whiteSpace: 'nowrap',
-          }}
-        >
-          {copied ? 'Copied' : result.loginCommand}
-        </button>
-      )}
-      <button
-        onClick={handleRecheck}
-        disabled={recheckState === 'checking'}
-        style={{
-          marginLeft: 'auto',
-          fontSize: '11px',
-          color: recheckState === 'success' ? '#4ade80' : 'var(--text-muted)',
-          background: 'none',
-          border: '1px solid var(--border, rgba(127, 127, 127, 0.3))',
-          borderRadius: '4px',
-          padding: '2px 8px',
-          cursor: recheckState === 'checking' ? 'default' : 'pointer',
-          flexShrink: 0,
-        }}
-      >
-        {recheckState === 'checking' ? 'Checking…' : recheckState === 'success' ? 'Logged in ✓' : 'Re-check'}
-      </button>
-    </div>
-  )
+  return {
+    id: 'remote-auth',
+    busy: recheckState === 'checking',
+    priority: 10,
+    text: `This machine isn't logged in to ${agentType === 'codex' ? 'Codex' : 'Claude'}`,
+    actions: [
+      ...(result?.loginCommand
+        ? [{ label: copied ? 'Copied' : 'Copy login command', onClick: () => void handleCopy() }]
+        : []),
+      {
+        label: recheckState === 'checking' ? 'Checking…' : 'Re-check',
+        disabled: recheckState === 'checking',
+        onClick: () => void handleRecheck(),
+      },
+    ],
+  }
 }

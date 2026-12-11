@@ -103,7 +103,7 @@ async function scenario(mode) {
     win.evaluate(() => {
       const panel = document.querySelector('[data-chat-panel]')
       if (!panel) return ''
-      return [...panel.querySelectorAll('.turn-activity > summary, .turn-files-toggle, .turn-files > header')]
+      return [...panel.querySelectorAll('[data-work-summary], .turn-files-toggle, .turn-files > header')]
         .map((el) => el.textContent.replace(/ · .*$/, '').trim())
         .join(',')
     })
@@ -128,7 +128,7 @@ async function scenario(mode) {
     await win.getByTestId('app-sidebar').getByText(title, { exact: true }).first().click()
     await win.waitForTimeout(1500)
   }
-  const expected = 'Used 1 tool,Changed 1 file'
+  const expected = 'Edited 1 file,Changed 1 file'
   const settle = async () => {
     await win.getByText('Review the diff below').first().waitFor({ timeout: 10_000 })
     const until = Date.now() + 5000

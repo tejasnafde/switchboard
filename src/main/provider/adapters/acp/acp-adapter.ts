@@ -276,7 +276,12 @@ export function mapSessionUpdate(
       const delta = textFromContent(update.content)
       if (!delta) break
       const fallbackIdKey = `__fallback_id:${update.sessionUpdate}`
-      let messageId = update.messageId
+      // An agent may give a reply and the thinking before it one message id;
+      // thinking is its own row, so it gets its own id.
+      let messageId =
+        update.messageId && update.sessionUpdate === 'agent_thought_chunk'
+          ? `${update.messageId}:thought`
+          : update.messageId
       if (!messageId) {
         messageId = assistantMessageText.get(fallbackIdKey)
         if (!messageId) {

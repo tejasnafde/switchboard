@@ -55,6 +55,10 @@ export const BACKEND_CAPABILITIES = [
   /** `load-session-by-id` with `toolPreviews: true` shortens long tool calls
    *  (`ToolCall.preview`); `app:load-tool-call` serves one in full. */
   'history_tool_previews_v1',
+  /** `load-session-by-id` with `reasoning: true` keeps the agent's thinking
+   *  rows (`ChatMessage.reasoning`); without it they are left out, so an older
+   *  client never shows thinking as a reply (`HISTORY_REASONING_CAPABILITY`). */
+  'history_reasoning_v1',
   /** `HtmlLiveChannels` LOAD / UPDATE / OPEN_ON_DESKTOP: the still image of
    *  an ```html-live block, keyed by its source hash (`HTML_LIVE_CAPABILITY`). */
   'html_live_images_v1',

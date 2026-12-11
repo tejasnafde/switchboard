@@ -15,6 +15,7 @@ import { existsSync } from 'node:fs'
 import { HUB_REMOTE_READ_LATER_TEXT } from '@shared/hub-remote'
 import { isSubagentToolName } from '@shared/subagent-steps'
 import type { ChatMessage, ToolCall } from '@shared/types'
+import { withoutReasoning } from '@shared/reasoning'
 import { getHubChild, lastHubWakeOf, resolveRootThreadId, type HubChildRow } from '../db/database'
 import { toolText, type McpToolResult } from '../mcp/mcp-session'
 import { perfSpan } from '../perf'
@@ -159,7 +160,8 @@ export async function readChild(ctx: ReadChildContext, raw: Record<string, unkno
   }
   let all: ChatMessage[]
   try {
-    all = await ctx.load(child.childId)
+    // The child's thinking is not part of what it reports.
+    all = withoutReasoning(await ctx.load(child.childId))
   } catch (err) {
     log.warn(`could not load the history of child ${child.childId}`, err)
     span.end({ outcome: 'error' })

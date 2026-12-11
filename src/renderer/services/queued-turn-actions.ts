@@ -3,8 +3,7 @@
  * turn ends: send it now (steer it into the running turn), take it back
  * (cancel, and put its text in the composer), or resume a held queue.
  * A `local` entry is held by this renderer (services/held-sends): taking it
- * back drops it here. Used by the bubble footer (QueuedTurnBar) and the
- * composer's queued row (QueuedFollowUps).
+ * back drops it here. The composer queue (QueuedFollowUps) owns these controls.
  */
 import { useDraftStore } from '../stores/draft-store'
 import { focusComposer } from './composer-registry'

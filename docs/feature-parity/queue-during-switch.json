@@ -9,7 +9,7 @@
       "evidence": [
         "src/renderer/services/held-sends.ts",
         "src/renderer/components/chat/ChatPanel.tsx",
-        "src/renderer/components/chat/QueuedTurnBar.tsx",
+        "src/renderer/components/chat/QueuedFollowUps.tsx",
         "src/renderer/stores/agent-store.ts",
         "tests/unit/held-sends.test.ts"
       ]
