@@ -290,6 +290,39 @@ class NewSessionCoordinatorTest {
     }
 
     @Test
+    fun aTriageLaunchStartsOnTheRememberedAgentAccountAndModel() {
+        val remote = FakeNewSessionRemote()
+        val coordinator = coordinator(
+            remote = remote,
+            triage = TriageIssue.Launch(
+                "/repo",
+                "Triage an issue",
+                "Read the playbook.",
+                RuntimeMode.Sandbox,
+                provider = ProviderKind.Codex,
+                instanceId = "work-codex",
+                modelId = "gpt-5",
+            ),
+        )
+        assertEquals(ProviderKind.Codex, coordinator.state.value.provider)
+
+        coordinator.load()
+        remote.answerSetting("chat.defaultRuntimeMode", null)
+        remote.answerSetting("chat.defaultModel.codex", "other-model")
+        remote.answerSetting("chat.defaultProviderInstanceId", null)
+        remote.instances.single()(
+            success("instances", listOf(instance("work-codex").copy(agentType = "codex"))),
+        )
+        remote.creates.single().second(success("create", CommandBody(JsonNull)))
+
+        val start = remote.starts.single().first
+        assertEquals(ProviderKind.Codex, start.provider)
+        assertEquals("work-codex", start.instanceId)
+        assertEquals("gpt-5", start.model)
+        assertEquals(RuntimeMode.Sandbox, start.runtimeMode)
+    }
+
+    @Test
     fun aTriageLaunchThatFailsStaysOnTheScreenWithTheError() {
         val remote = FakeNewSessionRemote()
         val coordinator = coordinator(

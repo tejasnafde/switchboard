@@ -80,6 +80,42 @@ class TriageIssueTest {
         assertEquals(RuntimeMode.Sandbox, TriageIssue.launch(prepared).runtimeMode)
     }
 
+    @Test
+    fun theLaunchStartsOnTheAgentTheDesktopRemembers() {
+        val raw = JsonCodec.parse(PREPARED) as JsonObject
+        val withAgent = JsonObject(
+            LinkedHashMap(raw.values).apply {
+                put(
+                    "agent",
+                    JsonObject(
+                        linkedMapOf(
+                            "agentType" to JsonString("codex"),
+                            "instanceId" to JsonString("work-codex"),
+                            "model" to JsonString("gpt-5"),
+                        ),
+                    ),
+                )
+            },
+        )
+
+        val launch = TriageIssue.launch(TriageIssue.parse(withAgent))
+
+        assertEquals(ProviderKind.Codex, launch.provider)
+        assertEquals("work-codex", launch.instanceId)
+        assertEquals("gpt-5", launch.modelId)
+    }
+
+    @Test
+    fun noAgentOrOneThePhoneCannotStartFallsBackToClaudeOnItsDefaults() {
+        val prepared = TriageIssue.parse(JsonCodec.parse(PREPARED))
+        assertEquals(ProviderKind.Claude, TriageIssue.launch(prepared).provider)
+
+        val unknown = TriageIssue.launch(prepared.copy(agentType = "gemini", instanceId = "g", model = "m"))
+        assertEquals(ProviderKind.Claude, unknown.provider)
+        assertEquals(null, unknown.instanceId)
+        assertEquals(null, unknown.modelId)
+    }
+
     private companion object {
         const val PREPARED = """{
             "projectPath": "/data/triage",

@@ -1,0 +1,44 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "settle-hidden-project-chats",
+  "summary": "Settling a chat from the desktop sidebar's Done recently group now removes it for every chat, including the Triage an issue chats that live in the hidden triage projects. The sidebar keeps the saved projects and the hidden ones in one state (LocalTrees in session-activity.ts) and applies every chat-level change (settle and its undo, snooze and wake, rename, a model-written title, activity bumps, a new chat, merge and archive) to both through updateSessionsInTrees. Before, those changes patched only the saved projects, so a settled triage chat stayed in Done recently until the next reload, while Recents (which lists hidden projects' chats too) still showed it.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/sidebar/Sidebar.tsx",
+        "src/renderer/components/sidebar/session-activity.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The Expo recents store keeps one flat session list per machine and applySettled patches a row by id wherever its project is (apps/mobile/src/stores/recents.ts, withSettled in lib/home-recents.ts), so a hidden project's chat already leaves Recents."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "Android holds a settle by connection and thread id in ChatSettleStore and HomePresentation drops a settled idle row by that id, whatever project it is in, so a hidden project's chat already leaves Recents."
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "The backend already stores the settle on the root conversation (setConversationSettled uses resolveRootThreadId) and broadcasts it; only the desktop renderer's list patching was wrong."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No stored data changes: settled_at and the hidden triage projects keep their shape."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "A renderer-only fix with no protocol, capability or package change; it ships with the next desktop build."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/sidebar-hidden-project-sessions.test.ts: settling a chat in the hidden triage project drops it from Done recently (deriveRecentSessions plus groupRecentSessions over both trees), a saved project's settle still works and leaves the hidden tree untouched, and an update that changes nothing returns the same trees."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Not driven in a packaged build: the sidebar wiring in Sidebar.tsx was checked by typecheck and reading, not by a rendered test."
+    ]
+  }
+}

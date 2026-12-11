@@ -68,6 +68,7 @@ import { WorktreeCreationProgress } from './components/worktree/WorktreeCreation
 import type { WorktreeCreationRecoveryAction, WorktreeCreationSnapshot } from '@shared/worktree-creation'
 import { draftSessionId, isDraftSessionId } from '@shared/new-chat-draft'
 import { runTriage } from './services/start-triage'
+import { TriageAgentHost } from './components/TriageAgentDialog'
 import {
   firstSendDraft,
   parkFirstSend,
@@ -1944,7 +1945,7 @@ export function App() {
         }}
         onTriage={() => {
           setPaletteOpen(false)
-          void runTriage()
+          runTriage()
         }}
       />
       <GoToChatDialog
@@ -1994,6 +1995,7 @@ export function App() {
       <AnalyticsNotice />
       <ConfirmHost />
       <SnoozeCustomHost />
+      <TriageAgentHost />
       <VisualPreviewHost />
     </div>
   )

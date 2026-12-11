@@ -10,6 +10,8 @@ import { existsSync, mkdirSync, readdirSync, rmSync, statSync, writeFileSync } f
 import { release } from 'node:os'
 import { join } from 'node:path'
 import {
+  DEFAULT_TRIAGE_AGENT,
+  TRIAGE_AGENT_SETTING,
   TRIAGE_CHAT_TITLE,
   TRIAGE_CONTEXT_FILE,
   TRIAGE_DIR_NAME,
@@ -18,8 +20,10 @@ import {
   TRIAGE_RETENTION_DAYS,
   TRIAGE_RUNTIME_MODE,
   buildTriagePrompt,
+  parseTriageAgentChoice,
   parseTriageSessionStamp,
   triageSessionStamp,
+  type TriageAgentChoice,
   type TriageClient,
   type TriagePrepared,
 } from '@shared/triage'
@@ -27,7 +31,7 @@ import { labsFlagStates } from '@shared/labs'
 import { SETTING_DEFAULT_RUNTIME_MODE } from '@shared/session-defaults'
 import { appVersion, secretsRootDir, userDataDir } from '../runtime'
 import { createMainLogger, getLogDir } from '../logger'
-import { getSetting } from '../db/database'
+import { getSetting, setSetting } from '../db/database'
 import { addProject } from '../db/projects'
 import { listProviderInstances } from '../db/provider-instances'
 import { setProjectOverride } from '../project-settings'
@@ -131,6 +135,22 @@ function freshSessionDir(root: string, now: Date): string {
 }
 
 /**
+ * The agent this triage starts on: the requested one, which is remembered for
+ * the next triage, else the remembered one, else Claude. An account that no
+ * longer exists, is off or belongs to another agent is dropped, so the chat
+ * starts on the agent's default account instead of failing.
+ */
+function triageAgent(requested: TriageAgentChoice | undefined): TriageAgentChoice {
+  if (requested) setSetting(TRIAGE_AGENT_SETTING, JSON.stringify(requested))
+  const choice = requested ?? parseTriageAgentChoice(getSetting(TRIAGE_AGENT_SETTING)) ?? DEFAULT_TRIAGE_AGENT
+  if (!choice.instanceId) return choice
+  const account = listProviderInstances().find((i) => i.id === choice.instanceId)
+  if (account?.enabled && account.agentType === choice.agentType) return choice
+  const { instanceId: _dropped, ...rest } = choice
+  return rest
+}
+
+/**
  * Writes `<userData>/triage/<stamp>/context.md` and `triage-playbook.md`,
  * registers that folder as a hidden project (Supervised by default) and
  * returns the prompt the client opens the chat with.
@@ -139,6 +159,8 @@ export function prepareTriage(input: {
   client: TriageClient
   machineKind: TriageMachineKind
   now?: Date
+  /** The agent the user picked; absent (a phone), the one picked last on this machine. */
+  agent?: TriageAgentChoice
 }): TriagePrepared {
   const now = input.now ?? new Date()
   const dataDir = userDataDir()
@@ -167,6 +189,7 @@ export function prepareTriage(input: {
     prompt: buildTriagePrompt({ playbookPath, contextPath }),
     title: TRIAGE_CHAT_TITLE,
     runtimeMode: TRIAGE_RUNTIME_MODE,
+    agent: triageAgent(input.agent),
   }
 }
 

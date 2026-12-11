@@ -881,16 +881,10 @@ function AboutPage() {
 function TriageRow() {
   const { close } = useContext(SettingsContext)
   const enabled = useTriageEnabled(true)
-  const [busy, setBusy] = useState(false)
   if (!enabled) return null
-  const start = async () => {
-    setBusy(true)
-    try {
-      close()
-      await runTriage()
-    } finally {
-      setBusy(false)
-    }
+  const start = () => {
+    close()
+    runTriage()
   }
   return (
     <div className="mb-5 flex items-center gap-3">
@@ -900,7 +894,7 @@ function TriageRow() {
           An agent chat reads the logs and the database read-only to find what went wrong. It asks before any change.
         </div>
       </div>
-      <Button variant="outline" size="sm" disabled={busy} onClick={() => void start()}>
+      <Button variant="outline" size="sm" onClick={start}>
         Start triage
       </Button>
     </div>

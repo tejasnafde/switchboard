@@ -204,6 +204,8 @@ class NewSessionCoordinator(
             workOnPr = workOnPr,
             firstMessage = triage?.firstMessage.orEmpty(),
             runtimeMode = triage?.runtimeMode ?: RuntimeMode.Sandbox,
+            provider = triage?.provider ?: ProviderKind.Claude,
+            modelOptions = NewSessionDecisions.models(triage?.provider ?: ProviderKind.Claude),
         ),
     )
     val state = mutableState.asStateFlow()
@@ -227,7 +229,8 @@ class NewSessionCoordinator(
     // this would drop that saved model the moment a different instance's catalog
     // races ahead of instance resolution. Refreshed whenever defaults are
     // (re)applied; reset in selectProvider().
-    private var fallbackModelOptions: List<NewSessionModelOption> = NewSessionDecisions.models(ProviderKind.Claude)
+    private var fallbackModelOptions: List<NewSessionModelOption> =
+        NewSessionDecisions.models(triage?.provider ?: ProviderKind.Claude)
     private var instanceTouched = false
     private var modelTouched = false
     private var requestedDefaultInstanceId: String? = null
@@ -657,10 +660,12 @@ class NewSessionCoordinator(
                 values[index] = (response.outcome as? RemoteOutcome.Success)?.value
                 remaining -= 1
                 if (remaining == 0) {
-                    requestedDefaultInstanceId = values[2]
+                    // A triage chat starts on the account and model the desktop remembers for triage.
+                    val pinned = triage?.takeIf { it.provider == provider }
+                    requestedDefaultInstanceId = pinned?.instanceId ?: values[2]
                     applyDefaults(
                         provider,
-                        SessionDefaults(values[0], values[1], values[2]),
+                        SessionDefaults(values[0], pinned?.modelId ?: values[1], requestedDefaultInstanceId),
                     )
                 }
             }
