@@ -240,6 +240,10 @@ export const styles = StyleSheet.create({
   toolMeta: { color: colors.textFaint, ...type.meta },
   toolOutputFooter: { flexDirection: 'row', justifyContent: 'space-between', marginTop: space.xs },
   toolCopyText: { color: colors.accent, ...type.meta },
+  toolResultFailed: { color: colors.red },
+  toolLinks: { marginLeft: 24, gap: space.xs, paddingBottom: space.xs },
+  toolLink: { alignSelf: 'flex-start' },
+  toolLinkText: { color: colors.accent, ...type.meta },
   toolInputProse: { color: colors.textDim, ...type.bodySm },
   queuedNote: { color: colors.textDim, ...type.meta },
   denialPill: {

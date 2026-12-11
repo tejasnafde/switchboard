@@ -22,6 +22,14 @@
  */
 import type { HostWriteCard } from './agent-host-writes'
 import type { ApprovalDecision } from './provider-events'
+import {
+  hubStartLinks,
+  hubStartSummary,
+  parseHubStartText,
+  userCopy,
+  type ResultLine,
+  type ResultLink,
+} from './result-copy'
 
 /**
  * The backend capability: cards no longer expire and an answer is reported to
@@ -256,10 +264,16 @@ export interface ApprovalResultRow {
   /** "Reply to a review conversation", "Message another session". */
   title: string
   outcome: ApprovalResultOutcome
-  /** What happened, as the agent is told it. */
+  /**
+   * What happened, for the user. A row from before 2026-12-11 holds what the
+   * agent was told (ids and instructions included): read it through
+   * `approvalResultLine`, never raw.
+   */
   text: string
   /** Whether, and how, the agent hears about it. */
   delivery: ApprovalResultDelivery
+  /** Chats the result names (the children a batch started), opened from the row. */
+  links?: ResultLink[]
 }
 
 export function formatApprovalResultMarker(row: ApprovalResultRow): string {
@@ -277,6 +291,17 @@ const OUTCOMES: readonly ApprovalResultOutcome[] = [
 ]
 const DELIVERIES: readonly ApprovalResultDelivery[] = ['none', 'turn', 'queue', 'hold']
 
+function parseLinks(raw: unknown): ResultLink[] | undefined {
+  if (!Array.isArray(raw)) return undefined
+  const links = raw.flatMap((l): ResultLink[] => {
+    const o = l as Record<string, unknown> | null
+    return o && typeof o.label === 'string' && o.kind === 'chat' && typeof o.targetId === 'string'
+      ? [{ label: o.label, kind: 'chat', targetId: o.targetId }]
+      : []
+  })
+  return links.length > 0 ? links : undefined
+}
+
 export function parseApprovalResultMarker(content: string): ApprovalResultRow | null {
   if (!content.startsWith(APPROVAL_RESULT_MARKER_PREFIX)) return null
   try {
@@ -287,12 +312,14 @@ export function parseApprovalResultMarker(content: string): ApprovalResultRow | 
       !DELIVERIES.includes(raw.delivery as ApprovalResultDelivery)
     )
       return null
+    const links = parseLinks(raw.links)
     return {
       requestId: raw.requestId,
       title: raw.title,
       text: raw.text,
       outcome: raw.outcome as ApprovalResultOutcome,
       delivery: raw.delivery as ApprovalResultDelivery,
+      ...(links ? { links } : {}),
     }
   } catch {
     return null
@@ -309,14 +336,53 @@ const OUTCOME_LABEL: Record<ApprovalResultOutcome, string> = {
   expired: 'Closed after 7 days without an answer',
 }
 
+/** Only a held result is worth a word: the agent is told at once otherwise. */
 const DELIVERY_LABEL: Record<ApprovalResultDelivery, string> = {
   none: '',
-  turn: 'Sent to the agent',
-  queue: 'Sent to the agent after its current turn',
+  turn: '',
+  queue: '',
   hold: 'The agent hears about it when the chat runs again',
 }
 
-/** "Reply to a review conversation · Done · Sent to the agent". */
+/** "Reply to a review conversation · Done". */
 export function approvalResultLabel(row: ApprovalResultRow): string {
   return [row.title, OUTCOME_LABEL[row.outcome], DELIVERY_LABEL[row.delivery]].filter(Boolean).join(' · ')
+}
+
+/** The title a batch's result row has, from a card or (before 2026-12-11) a start without one. */
+export const HUB_START_RESULT_TITLE = 'Start child chats'
+
+/**
+ * A row an older build wrote after children started without a card. The
+ * `start_children` tool row above it already says the same, so the desktop
+ * leaves it out.
+ */
+export function isAutoHubStartRow(row: ApprovalResultRow): boolean {
+  return row.title === HUB_START_RESULT_TITLE && !isAgentApprovalCardId(row.requestId)
+}
+
+/** What the user reads for a result row: its summary, the chats it names, whether it failed. */
+export function approvalResultLine(row: ApprovalResultRow): ResultLine {
+  const failed = row.outcome === 'failed'
+  if (row.links) return { text: userCopy(row.text), links: row.links, failed }
+  // An older batch row holds the start text the agent read.
+  const children = row.title === HUB_START_RESULT_TITLE && !failed ? parseHubStartText(row.text) : null
+  if (children) return { text: hubStartSummary(children), links: hubStartLinks(children), failed }
+  return { text: userCopy(row.text), links: [], failed }
+}
+
+/**
+ * The row's text and links for a card's result, from what the agent was told:
+ * a started batch names its children, a run says what it did without ids or
+ * instructions, and a card that closed without running says nothing was sent.
+ */
+export function agentResultUserCopy(
+  outcome: ApprovalResultOutcome,
+  agentText: string,
+  hubBatch: boolean,
+): { text: string; links?: ResultLink[] } {
+  if (outcome !== 'done' && outcome !== 'failed') return { text: 'Nothing was sent.' }
+  const children = hubBatch && outcome === 'done' ? parseHubStartText(agentText) : null
+  if (children) return { text: hubStartSummary(children), links: hubStartLinks(children) }
+  return { text: userCopy(agentText) || (outcome === 'done' ? 'Done.' : 'It did not run.') }
 }

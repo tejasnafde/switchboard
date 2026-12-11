@@ -301,7 +301,7 @@ export const MessageBubble = memo(function MessageBubble({
     return isSecretCardId(approvalResult.requestId) ? (
       <SecretResultLine row={approvalResult} messageId={message.id} sessionId={sessionId} />
     ) : (
-      <ApprovalResultRow row={approvalResult} messageId={message.id} />
+      <ApprovalResultRow row={approvalResult} messageId={message.id} sessionId={sessionId} />
     )
   const mergeBack = isSystem ? parseMergeBackMarker(message.content) : null
   if (mergeBack) return <MergeBackRow row={mergeBack} messageId={message.id} sessionId={sessionId} />

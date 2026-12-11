@@ -1,0 +1,91 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "chat-result-rows-user-copy",
+  "summary": "Tool results and Switchboard notices split what the agent is told from what the user reads: approval result rows store a user summary plus chat links, no internal ids or agent instructions reach UI copy, the duplicate hub start and settle rows are gone, start_children and settle_children tool rows read as one line with Open, an answered agent card collapses into its result line, and child updates, approval outcomes and sent merge-backs are quiet divider lines (alerts only for failures).",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/chat/TimelineRows.tsx",
+        "src/renderer/components/chat/timeline-rows.ts",
+        "src/renderer/components/chat/ApprovalResultRow.tsx",
+        "src/renderer/components/chat/MergeBackRow.tsx",
+        "src/renderer/components/hub/HubUpdateRow.tsx",
+        "src/renderer/components/chat/ToolCallBlock.tsx",
+        "src/renderer/components/chat/MessageList.tsx",
+        "src/renderer/components/chat/turn-presentation.ts",
+        "src/renderer/components/chat/provider-event-reducer.ts",
+        "tests/unit/timeline-rows.test.ts",
+        "tests/unit/message-list.test.ts",
+        "tests/unit/provider-event-reducer.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/screens/ThreadFeedItems.tsx",
+        "apps/mobile/src/screens/ThreadScreen.tsx",
+        "apps/mobile/src/stores/chat.ts",
+        "apps/mobile/src/lib/thread-history.ts",
+        "apps/mobile/src/screens/__tests__/feed-items.test.tsx",
+        "tests/unit/mobile-chat-store.test.ts"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/thread/ResultCopy.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/thread/SystemMarkers.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadPresentation.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/data/thread/ThreadStoreReducer.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/domain/thread/ResultCopyFixturesTest.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/data/thread/ThreadStoreReducerTest.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/result-copy.ts",
+        "src/shared/agent-approval-cards.ts",
+        "src/shared/system-markers.ts",
+        "src/main/provider/provider-registry.ts",
+        "src/main/hub/hub-start.ts",
+        "tests/fixtures/result-copy-cases.json",
+        "tests/fixtures/system-marker-cases.json",
+        "tests/unit/result-copy.test.ts",
+        "tests/unit/agent-approval-results-registry.test.ts",
+        "tests/unit/hub-start.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "implemented",
+      "evidence": [
+        "tests/unit/agent-approval-cards.test.ts",
+        "tests/unit/system-marker-cases.test.ts",
+        "tests/fixtures/system-marker-cases.json"
+      ],
+      "notes": "No migration. The approval-result marker gains an optional links field; older clients ignore it and now read clean text. Rows stored by older builds (agent text with ids) are read through approvalResultLine and userCopy, and an older auto-start row is hidden on every client."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "docs/plans/2026-12-11-chat-ui-rethink.md",
+        "src/main/mcp/AGENTS.md"
+      ],
+      "notes": "JS-only on Expo (OTA lane). Android ships with the next Play build. A desktop backend on this build with an older phone: the phone shows the clean stored text; the start and settle tool rows on an older phone still show the raw tool output."
+    }
+  },
+  "verification": {
+    "automated": [
+      "npm run typecheck, npx vitest run --maxWorkers=2, validate:feature-parity --all, knip, Expo tsc and jest, and the Android dock gate, as recorded in the hub report for this branch.",
+      "tests/unit/result-copy.test.ts and Android ResultCopyFixturesTest run the same vectors (tests/fixtures/result-copy-cases.json); tests/unit/system-marker-cases.test.ts and Android SystemMarkersFixturesTest run tests/fixtures/system-marker-cases.json.",
+      "tests/unit/timeline-rows.test.ts renders the desktop rows in jsdom and asserts no agent_, sbmcp_, hb_ id or agent instruction appears."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Not checked in a packaged desktop app or on a phone or device; no screenshots were refreshed.",
+      "Live hub run with real child chats was not driven end to end."
+    ]
+  }
+}

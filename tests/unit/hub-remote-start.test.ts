@@ -127,7 +127,6 @@ async function bootVm(opts: { handler?: boolean; io?: Partial<HubStartIo> } = {}
       return { status: 'accepted' } as never
     },
     openCard: () => ({ ok: false, message: 'no cards on a child machine' }),
-    announceRow() {},
     async stopChild() {},
     remoteChildren: () => ({ flagOn: vm.flag.on, onVm: true }),
   }
@@ -241,7 +240,6 @@ function desktop(
       cards.push(plan.batchId)
       return { ok: true, requestId: `sbmcp_${cards.length}` }
     },
-    announceRow() {},
     async stopChild() {},
     remoteChildren: () => ({ flagOn: opts.flag?.on ?? true, onVm: false }),
     machineEntries: async () => Object.entries(machines).map(([id, m]) => machineEntry(id, m.name)),
@@ -1071,7 +1069,6 @@ describe('real git: fetch from a configured remote at the base commit', () => {
         startSession: async () => ({}),
         submitTurn: async () => ({ status: 'accepted' }) as never,
         openCard: () => ({ ok: false, message: 'none' }),
-        announceRow() {},
         async stopChild() {},
         remoteChildren: () => ({ flagOn: true, onVm: true }),
       },

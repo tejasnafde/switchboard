@@ -1,24 +1,38 @@
 /**
- * What happened to an agent's approval card once it closed: posted (and where),
- * failed, declined, dismissed, withdrawn, or closed with the chat, and whether
- * the agent was told. The backend stores it as a system row; this is it.
+ * What happened to an agent's approval card once it closed, as the user reads
+ * it: one quiet line ("Start child chats · Done · Started 1 child chat: Docs",
+ * with Open), or a bordered alert when the write failed. The agent's own text
+ * (ids, instructions) went to the agent and never shows here.
  */
-import { approvalResultLabel, type ApprovalResultRow as Row } from '@shared/agent-approval-cards'
-import { cn } from '../../lib/utils'
+import { approvalResultLabel, approvalResultLine, type ApprovalResultRow as Row } from '@shared/agent-approval-cards'
+import { ChatLinkButtons, TimelineAlertRow, TimelineDividerRow } from './TimelineRows'
 
-export function ApprovalResultRow({ row, messageId }: { row: Row; messageId: string }) {
-  const failed = row.outcome === 'failed'
+export function ApprovalResultRow({ row, messageId, sessionId }: { row: Row; messageId: string; sessionId?: string }) {
+  const line = approvalResultLine(row)
+  const actions = <ChatLinkButtons links={line.links} sessionId={sessionId} />
+  if (line.failed)
+    return (
+      <TimelineAlertRow
+        title={approvalResultLabel(row)}
+        actions={actions}
+        messageId={messageId}
+        testId="approval-result-row"
+        tone={row.outcome}
+      >
+        {line.text}
+      </TimelineAlertRow>
+    )
+  // A summary of more than one line opens to show the rest.
+  const [first, ...rest] = line.text.split('\n')
   return (
-    <div
-      data-message-id={messageId}
-      data-testid="approval-result-row"
-      data-outcome={row.outcome}
-      className="mx-4 my-2 rounded-[8px] border border-[var(--border)] px-3 py-2 text-[12px] text-[var(--text-secondary)]"
-    >
-      <div className={cn('font-[600]', failed ? 'text-[var(--error)]' : 'text-[var(--text-primary)]')}>
-        {approvalResultLabel(row)}
-      </div>
-      <div className="mt-1 max-h-[160px] overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere]">{row.text}</div>
-    </div>
+    <TimelineDividerRow
+      title={approvalResultLabel(row)}
+      summary={first || undefined}
+      detail={rest.length > 0 ? line.text : undefined}
+      actions={actions}
+      messageId={messageId}
+      testId="approval-result-row"
+      tone={row.outcome}
+    />
   )
 }

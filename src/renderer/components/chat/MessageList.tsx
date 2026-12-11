@@ -32,6 +32,7 @@ import {
   projectTurnPresentation,
 } from './turn-presentation'
 import { isSyntheticOnlyMessage } from './SyntheticUserRow'
+import { drawsOwnTimelineRow, isHiddenSystemRow } from './timeline-rows'
 import { SubagentRow } from './SubagentRow'
 import { groupChatSubagents, subagentCallsOf } from './subagent-messages'
 import { PREFETCH_OLDER_POINTER_SHARE, shouldLoadOlder, turnIndexHolding } from '../../services/history-window'
@@ -169,6 +170,14 @@ export function groupIntoTurns(messages: ChatMessage[]): ChatMessage[][] {
       !msg.denial
     )
       continue
+    if (isHiddenSystemRow(msg)) continue
+
+    // A background notice (a task finished, command output) that arrives while
+    // the agent works stays in its turn instead of splitting it as a user row.
+    if (currentRole === 'assistant' && isSyntheticOnlyMessage(msg)) {
+      currentGroup.push(msg)
+      continue
+    }
 
     if (msg.role !== currentRole) {
       if (currentGroup.length > 0) groups.push(currentGroup)
@@ -823,8 +832,9 @@ export function MessageList({
               group={group}
               measureElement={virtualizer.measureElement}
             >
-              {/* Turn role label. A group of provider-generated user rows is not "You". */}
-              {!(isUser && group.every(isSyntheticOnlyMessage)) && (
+              {/* Turn role label. A group of provider-generated user rows is not "You", and
+                  Switchboard's own rows (dividers, alerts) carry no "System" header. */}
+              {!(isUser && group.every(isSyntheticOnlyMessage)) && !(isSystem && group.every(drawsOwnTimelineRow)) && (
                 <div
                   className={cn(
                     'pt-[4px] px-[16px] pb-0 text-[11px] [font-weight:500]',

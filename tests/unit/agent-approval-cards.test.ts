@@ -14,6 +14,9 @@ import {
   queuedToolText,
   type ApprovalResultRow,
   type StoredApprovalCard,
+  agentResultUserCopy,
+  approvalResultLine,
+  isAutoHubStartRow,
 } from '../../src/shared/agent-approval-cards'
 import { parseHostWriteResponse } from '../../src/shared/agent-host-writes'
 import { approvalChoiceOnly } from '../../src/shared/host-write-phone'
@@ -145,11 +148,67 @@ describe('the chat row', () => {
   })
 
   it('says what happened and whether the agent heard', () => {
-    expect(approvalResultLabel(row)).toBe('Reply to a review conversation · Done · Sent to the agent')
+    expect(approvalResultLabel(row)).toBe('Reply to a review conversation · Done')
+    expect(approvalResultLabel({ ...row, delivery: 'queue' })).toBe('Reply to a review conversation · Done')
     expect(approvalResultLabel({ ...row, outcome: 'dismissed', delivery: 'none' })).toBe(
       'Reply to a review conversation · Dismissed',
     )
     expect(approvalResultLabel({ ...row, delivery: 'hold' })).toContain('when the chat runs again')
+  })
+})
+
+describe("the row's user line", () => {
+  const row: ApprovalResultRow = {
+    requestId: 'sbmcp_1',
+    title: 'Reply to a review conversation',
+    outcome: 'done',
+    text: 'Posted the reply.',
+    delivery: 'turn',
+  }
+
+  it('keeps links and reads a new row as written', () => {
+    const links = [{ label: 'Docs', kind: 'chat' as const, targetId: 'agent_1_a' }]
+    const content = formatApprovalResultMarker({
+      ...row,
+      title: 'Start child chats',
+      text: 'Started 1 child chat: Docs',
+      links,
+    })
+    const parsed = parseApprovalResultMarker(content)!
+    expect(parsed.links).toEqual(links)
+    expect(approvalResultLine(parsed)).toEqual({ text: 'Started 1 child chat: Docs', links, failed: false })
+  })
+
+  it('drops links it cannot use', () => {
+    const content = formatApprovalResultMarker({ ...row, links: [{ label: 'x', kind: 'url', targetId: 'y' } as never] })
+    expect(parseApprovalResultMarker(content)!.links).toBeUndefined()
+  })
+
+  it('never shows the ids or instructions an older row told the agent', () => {
+    const old = {
+      ...row,
+      requestId: 'hb_1_ab',
+      title: 'Start child chats',
+      text: 'Starting 1 child chat. Each starts in its own worktree (or the project folder) and gets its brief as its first turn:\n- Audit: agent_1_a\nAsk the user before you merge into a branch checked out there.',
+    }
+    expect(approvalResultLine(old)).toEqual({
+      text: 'Started 1 child chat: Audit',
+      links: [{ label: 'Audit', kind: 'chat', targetId: 'agent_1_a' }],
+      failed: false,
+    })
+    expect(isAutoHubStartRow(old)).toBe(true)
+    expect(isAutoHubStartRow({ ...old, requestId: 'sbmcp_1_ab' })).toBe(false)
+    expect(
+      approvalResultLine({
+        ...row,
+        outcome: 'failed',
+        text: 'Posting failed: 502. Tell the user rather than asking again.',
+      }),
+    ).toEqual({
+      text: 'Posting failed: 502.',
+      links: [],
+      failed: true,
+    })
   })
 })
 
@@ -164,5 +223,33 @@ describe('a quiet answer on the wire', () => {
     expect(isAgentApprovalCardId('sbmcp_1_ab')).toBe(true)
     expect(isAgentApprovalCardId('toolu_1')).toBe(false)
     expect(isAgentApprovalCardId(undefined)).toBe(false)
+  })
+})
+
+describe("a card result's row text", () => {
+  const started =
+    'Starting 1 child chat. Each starts in its own worktree (or the project folder) and gets its brief as its first turn:\n- Docs: agent_1_a'
+
+  it('names the children a batch started, with links', () => {
+    expect(agentResultUserCopy('done', started, true)).toEqual({
+      text: 'Started 1 child chat: Docs',
+      links: [{ label: 'Docs', kind: 'chat', targetId: 'agent_1_a' }],
+    })
+  })
+
+  it('keeps what a write did and drops what the agent is told to do', () => {
+    expect(agentResultUserCopy('done', 'Re-running build on #4. Check back with get_pr_status later.', false)).toEqual({
+      text: 'Re-running build on #4.',
+    })
+    expect(agentResultUserCopy('failed', 'Tell the user rather than asking again.', false)).toEqual({
+      text: 'It did not run.',
+    })
+  })
+
+  it('says nothing was sent for a card that never ran', () => {
+    for (const outcome of ['declined', 'dismissed', 'withdrawn', 'stopped', 'expired'] as const)
+      expect(agentResultUserCopy(outcome, 'The user declined: x. Ask them what they want.', false)).toEqual({
+        text: 'Nothing was sent.',
+      })
   })
 })

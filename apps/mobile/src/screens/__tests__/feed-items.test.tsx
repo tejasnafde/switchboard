@@ -91,6 +91,44 @@ describe('ToolItem', () => {
     expect(v.texts()).toContain('Copied')
   })
 
+  it('shows one line for start_children, opens each child, and never the text the agent read', () => {
+    const output =
+      'Starting 2 child chats. Each starts in its own worktree (or the project folder) and gets its brief as its first turn:\n' +
+      '- Audit webhook retries: agent_1_a\n- Docs: agent_2_b\nAsk the user before you merge into a branch checked out there.'
+    const onOpenChat = jest.fn()
+    const v = renderComponent(
+      <ToolItem
+        item={tool({ toolName: 'mcp__switchboard__start_children', input: {}, output })}
+        onOpenChat={onOpenChat}
+      />,
+    )
+    const text = v.texts().join(' ')
+    expect(text).toContain('Started 2 child chats: Audit webhook retries, Docs')
+    expect(text).not.toContain('agent_1_a')
+    expect(text).not.toContain('Ask the user')
+    // The line is the whole result: nothing to expand.
+    expect(v.iconNames()).not.toContain('chevron-down')
+    press(v.root, 'Open Docs')
+    expect(onOpenChat).toHaveBeenCalledWith({ label: 'Docs', kind: 'chat', targetId: 'agent_2_b' })
+  })
+
+  it('says a queued start waits for approval, with nothing to open', () => {
+    const v = renderComponent(
+      <ToolItem
+        item={tool({
+          toolName: 'switchboard_start_children',
+          input: {},
+          output: "Queued for the user's approval (card sbmcp_1_ab). Do not send it again.",
+        })}
+        onOpenChat={jest.fn()}
+      />,
+    )
+    const text = v.texts().join(' ')
+    expect(text).toContain('Waiting for your approval')
+    expect(text).not.toContain('sbmcp_1_ab')
+    expect(text).not.toContain('Open')
+  })
+
   it('renders a tool whose input is unusable without throwing', () => {
     const v = renderComponent(<ToolItem item={tool({ toolName: 'Weird', input: null })} />)
     expect(v.texts().join(' ')).toContain('Weird')

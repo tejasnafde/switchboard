@@ -1,8 +1,10 @@
 import { useState, useMemo, useRef } from 'react'
 import type { ToolCall } from '@shared/types'
 import { summarizeTool as summarizeToolShared } from '@shared/tool-summary'
+import { hubToolResultLine, type ResultLine } from '@shared/result-copy'
 import { createRendererLogger } from '../../logger'
 import { cn } from '../../lib/utils'
+import { ChatLinkButtons } from './TimelineRows'
 
 const log = createRendererLogger('chat:tool-call')
 
@@ -14,6 +16,8 @@ interface ToolCallBlockProps {
   emphasis?: 'current' | 'failed'
   /** Replaces "Running" at the end of the row, e.g. "Exit 1". */
   statusLabel?: string
+  /** The chat the row is in, for the Open links of a hub tool's result line. */
+  sessionId?: string
 }
 
 // ─── Per-tool metadata ────────────────────────────────────────────
@@ -331,7 +335,48 @@ function DiffChunk({ type, content }: { type: 'add' | 'remove'; content: string 
 
 // ─── Main component ───────────────────────────────────────────────
 
-export function ToolCallBlock({ toolCall, step, emphasis, statusLabel }: ToolCallBlockProps) {
+/**
+ * A start_children or settle_children call, finished: one quiet line in the
+ * user's words with Open per child. Its raw result is the agent's (child ids,
+ * instructions), so the row does not expand to it.
+ */
+function HubToolResultRow({ line, sessionId }: { line: ResultLine; sessionId?: string }) {
+  return (
+    <div className="tool-call-row" data-testid="hub-tool-result">
+      <div className="tool-call-trigger cursor-default">
+        <span
+          className={cn(
+            'inline-flex h-[16px] w-[16px] shrink-0 items-center justify-center',
+            line.failed ? 'text-[var(--error)]' : 'text-[var(--text-muted)]',
+          )}
+        >
+          <Icon kind="other" />
+        </span>
+        <span
+          className={cn(
+            'min-w-0 flex-1 truncate text-[12px] font-[500]',
+            line.failed ? 'text-[var(--error)]' : 'text-[var(--text-primary)]',
+          )}
+          title={line.text}
+        >
+          {line.text}
+        </span>
+        <ChatLinkButtons links={line.links} sessionId={sessionId} />
+      </div>
+    </div>
+  )
+}
+
+export function ToolCallBlock({ toolCall, step, emphasis, statusLabel, sessionId }: ToolCallBlockProps) {
+  const hubLine = useMemo(
+    () => hubToolResultLine(toolCall.name, toolCall.output, toolCall.isError === true),
+    [toolCall.name, toolCall.output, toolCall.isError],
+  )
+  if (hubLine) return <HubToolResultRow line={hubLine} sessionId={sessionId} />
+  return <ToolCallRow toolCall={toolCall} step={step} emphasis={emphasis} statusLabel={statusLabel} />
+}
+
+function ToolCallRow({ toolCall, step, emphasis, statusLabel }: Omit<ToolCallBlockProps, 'sessionId'>) {
   const [expanded, setExpanded] = useState(false)
   const kind = classifyTool(toolCall.name)
   const summary = useMemo(() => summarizeTool(toolCall.name, toolCall.input), [toolCall.name, toolCall.input])

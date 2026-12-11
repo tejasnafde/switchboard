@@ -2,7 +2,7 @@ import { visibleUserMessageText, type UserMessagePillsMeta } from '@shared/provi
 import { pillBodyText } from '@shared/pill-body-text'
 import { splitSyntheticUserText } from '@shared/synthetic-message'
 import { systemRowView } from '@shared/system-markers'
-import { parseApprovalResultMarker } from '@shared/agent-approval-cards'
+import { isAutoHubStartRow, parseApprovalResultMarker } from '@shared/agent-approval-cards'
 import { secretResultLine } from '@shared/agent-secret-request'
 import { parseMergeBackMarker } from '@shared/merge-back'
 import {
@@ -91,7 +91,7 @@ export function historyToItems(messages: ChatMessage[]): FeedItem[] {
       continue
     }
     if (message.role === 'system') {
-      items.push(systemRowItem(message.id, message.content))
+      if (!hidesSystemRow(message.content)) items.push(systemRowItem(message.id, message.content))
       continue
     }
     if (message.content.trim()) {
@@ -131,6 +131,15 @@ export function historyToItems(messages: ChatMessage[]): FeedItem[] {
     }
   }
   return items
+}
+
+/**
+ * A stored row the feed leaves out: the row an older build wrote after child
+ * chats started without a card, which the `start_children` tool row already says.
+ */
+export function hidesSystemRow(content: string): boolean {
+  const approval = parseApprovalResultMarker(content)
+  return approval !== null && isAutoHubStartRow(approval)
 }
 
 /** A stored system row as a feed item; a live event for the same row uses the same id. */

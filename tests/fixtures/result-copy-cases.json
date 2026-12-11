@@ -1,0 +1,73 @@
+{
+  "userCopy": [
+    { "id": "clean-passes", "input": "Posted the reply on #12 and resolved the conversation.", "expected": "Posted the reply on #12 and resolved the conversation." },
+    { "id": "settle-clean", "input": "Settled 2 child chats. Branches with commits stay.\nWorktrees removed: A, B.", "expected": "Settled 2 child chats. Branches with commits stay.\nWorktrees removed: A, B." },
+    { "id": "card-aside", "input": "Queued for the user's approval (card sbmcp_1796_ab12). You will get a message in this chat with the result. Do not send it again.", "expected": "Queued for the user's approval." },
+    { "id": "directive-dropped", "input": "This chat works in the main checkout. Merging children here changes its branch.\nAsk the user before you merge into a branch checked out there.", "expected": "This chat works in the main checkout. Merging children here changes its branch." },
+    { "id": "tool-name-sentence", "input": "Re-running build on #12. Check back with get_pr_status later.", "expected": "Re-running build on #12." },
+    { "id": "read-child-hint", "input": "Started 1 child chat. Use read_child to read its report.", "expected": "Started 1 child chat." },
+    { "id": "ids-and-paths", "input": "Started 1 child chat. agent_1796975262884_00f96f5f \"Audit webhook retries\" in /Users/demo/acme/.switchboard/worktrees/audit-00f96f5f on branch hub/audit.", "expected": "Started 1 child chat. \"Audit webhook retries\" on branch hub/audit." },
+    { "id": "withdrew", "input": "You withdrew the message to session agent_9_ff. Nothing was sent.", "expected": "Nothing was sent." },
+    { "id": "empty", "input": "", "expected": "" }
+  ],
+  "hubToolResultLine": [
+    {
+      "id": "start-one",
+      "toolName": "mcp__switchboard__start_children",
+      "output": "Starting 1 child chat. Each starts in its own worktree (or the project folder) and gets its brief as its first turn:\n- Audit webhook retries: agent_1796975262884_00f96f5f",
+      "isError": false,
+      "expected": { "text": "Started 1 child chat: Audit webhook retries", "links": [{ "label": "Audit webhook retries", "kind": "chat", "targetId": "agent_1796975262884_00f96f5f" }], "failed": false }
+    },
+    {
+      "id": "start-many-remote-main-checkout",
+      "toolName": "switchboard_start_children",
+      "output": "Starting 4 child chats. Each starts in its own worktree (or the project folder) and gets its brief as its first turn:\n- A: agent_1_a\n- B: C: agent_2_b on demo-vm-1\n- D: agent_3_c on demo-vm-1: The machine is offline.\n- E: agent_4_d\nThis chat works in the main checkout. Merging children here changes its branch.\nAsk the user before you merge into a branch checked out there.",
+      "isError": false,
+      "expected": {
+        "text": "Started 4 child chats: A, B: C, D and 1 more",
+        "links": [
+          { "label": "A", "kind": "chat", "targetId": "agent_1_a" },
+          { "label": "B: C", "kind": "chat", "targetId": "agent_2_b" },
+          { "label": "D", "kind": "chat", "targetId": "agent_3_c" },
+          { "label": "E", "kind": "chat", "targetId": "agent_4_d" }
+        ],
+        "failed": false
+      }
+    },
+    {
+      "id": "start-queued",
+      "toolName": "switchboard:start_children",
+      "output": "Queued for the user's approval (card sbmcp_1_ab). The children start when the user approves; you get a message in this chat with the result. Do not send it again. Carry on with other work, or end your turn.",
+      "isError": false,
+      "expected": { "text": "Waiting for your approval", "links": [], "failed": false }
+    },
+    {
+      "id": "start-refused",
+      "toolName": "mcp__switchboard__start_children",
+      "output": "Child chats are turned off, so no children were started.",
+      "isError": true,
+      "expected": { "text": "Child chats are turned off, so no children were started.", "links": [], "failed": true }
+    },
+    {
+      "id": "settle-done",
+      "toolName": "mcp__switchboard__settle_children",
+      "output": "Settled 2 child chats. Branches with commits stay.\nWorktrees removed: A, B.",
+      "isError": false,
+      "expected": { "text": "Settled 2 child chats. Branches with commits stay.", "links": [], "failed": false }
+    },
+    {
+      "id": "other-tool",
+      "toolName": "mcp__switchboard__get_pr_status",
+      "output": "All green.",
+      "isError": false,
+      "expected": null
+    },
+    {
+      "id": "running",
+      "toolName": "mcp__switchboard__start_children",
+      "output": "",
+      "isError": false,
+      "expected": null
+    }
+  ]
+}

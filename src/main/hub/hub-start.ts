@@ -102,7 +102,7 @@ import {
   type WorktreeCreationRequest,
   type WorktreeCreationSnapshot,
 } from '@shared/worktree-creation'
-import { formatApprovalResultMarker } from '@shared/agent-approval-cards'
+import { formatHubStartText } from '@shared/result-copy'
 import type { WorktreeCreationRuntime } from '../worktree-creation/runtime'
 import {
   claimHubParentStub,
@@ -127,7 +127,6 @@ import {
   openChildParentId,
   otherWorktreeUsers,
   resolveRootThreadId,
-  saveMessageIfAbsent,
   setConversationProviderInstanceId,
   setConversationRuntimeMode,
   setHubBatchStatus,
@@ -297,8 +296,6 @@ export interface HubStartHost {
     detail: string
     plan: HubBatchPlan
   }): { ok: true; requestId: string } | { ok: false; message: string }
-  /** A new system row in the parent's chat, for clients to show. */
-  announceRow(parentId: string, row: { messageId: string; requestId: string; content: string }): void
   /** Stops a child's session, as the user's Stop does. */
   stopChild(childId: string): Promise<void>
   /** A child of `parentId` was added, changed phase or got a wake: clients read the parent's view again. */
@@ -642,9 +639,8 @@ export class HubStarter {
       planJson: JSON.stringify(plan),
       planDigest: digest,
     })
-    const text = this.startApproved(batchId, ctx.mode, view.mainCheckout)
-    this.writeStartedRow(ctx.parentId, batchId, text)
-    return toolText(withWarnings(text, warnings))
+    // No chat row: the start_children tool row already says what started (`hubToolResultLine`).
+    return toolText(withWarnings(this.startApproved(batchId, ctx.mode, view.mainCheckout), warnings))
   }
 
   /** `hubModelWarning` against the account's last read catalog and the shipped list. */
@@ -898,19 +894,19 @@ export class HubStarter {
     void this.runBatch(batchId, batch.parentId, plan, remoteProblems).catch((err) =>
       log.error(`batch ${batchId} failed`, err),
     )
-    const lines = plan.children.map((c) => {
-      if (!c.machine) return `- ${c.title}: ${c.childId}`
-      const problem = remoteProblems.get(c.childId)
-      return `- ${c.title}: ${c.childId} on ${c.machine.name}${problem ? `: ${problem}` : ''}`
-    })
-    return [
-      `Starting ${plan.children.length} child chat${plan.children.length === 1 ? '' : 's'}. Each starts in its own ` +
-        'worktree (or the project folder) and gets its brief as its first turn:',
-      ...lines,
-      ...(mainCheckout
-        ? [HUB_MAIN_CHECKOUT_WARNING, 'Ask the user before you merge into a branch checked out there.']
-        : []),
-    ].join('\n')
+    // The agent's text: ids for the child tools. Clients read it through `hubToolResultLine`.
+    return formatHubStartText(
+      plan.children.map((c) => {
+        const problem = c.machine ? remoteProblems.get(c.childId) : undefined
+        return {
+          childId: c.childId,
+          title: c.title,
+          ...(c.machine ? { machine: c.machine.name } : {}),
+          ...(problem ? { problem } : {}),
+        }
+      }),
+      mainCheckout ? [HUB_MAIN_CHECKOUT_WARNING, 'Ask the user before you merge into a branch checked out there.'] : [],
+    )
   }
 
   private async runBatch(
@@ -1779,23 +1775,6 @@ export class HubStarter {
       problem: hubDiskProblem({ freeBytes: free, needBytes: need, minFreeGiB }),
       needBytes: known ? need : null,
       freeBytes: free,
-    }
-  }
-
-  private writeStartedRow(parentId: string, batchId: string, text: string): void {
-    const messageId = `hub_${batchId}`
-    const content = formatApprovalResultMarker({
-      requestId: batchId,
-      title: 'Start child chats',
-      outcome: 'done',
-      text,
-      delivery: 'none',
-    })
-    try {
-      saveMessageIfAbsent(messageId, parentId, 'system', content)
-      this.host.announceRow(parentId, { messageId, requestId: batchId, content })
-    } catch (err) {
-      log.warn(`could not store the started row of batch ${batchId}`, err)
     }
   }
 }

@@ -13,6 +13,8 @@ import app.switchboard.mobile.domain.thread.HostWritePreview
 import app.switchboard.mobile.domain.thread.HostWriteResponse
 import app.switchboard.mobile.domain.thread.MergeBackRow
 import app.switchboard.mobile.domain.thread.PeerUndelivered
+import app.switchboard.mobile.domain.thread.ResultCopy
+import app.switchboard.mobile.domain.thread.ResultLine
 import app.switchboard.mobile.domain.thread.SubagentCall
 import app.switchboard.mobile.domain.thread.SubagentCompletion
 import app.switchboard.mobile.domain.thread.SubagentDisplayItem
@@ -200,10 +202,12 @@ sealed interface ThreadRowPresentation {
         val monospaceDetail: Boolean,
         val activityState: ToolActivityState,
         val output: String?,
+        /** start_children and settle_children: the user's one line in place of the raw output. */
+        val resultLine: ResultLine? = null,
     ) : ThreadRowPresentation {
         override val kind = ThreadRowKind.TOOL
         val hasOutput: Boolean
-            get() = activityState == ToolActivityState.COMPLETED && !output.isNullOrBlank()
+            get() = activityState == ToolActivityState.COMPLETED && !output.isNullOrBlank() && resultLine == null
     }
 
     data class Denial(val source: FeedItem.Denial) : ThreadRowPresentation {
@@ -456,7 +460,11 @@ object ThreadPresenter {
         currentAgent: String? = null,
         resolveAccount: ((String) -> String?)? = null,
     ): List<ThreadRowPresentation> {
-        val grouping = SubagentSteps.group(foldSwitchRows(feed, currentAgent, resolveAccount), ::subagentFacts)
+        // An older build's row after children started without a card: the start_children tool row says it.
+        val shown = feed.filterNot {
+            it is FeedItem.RawNotice && it.eventType == SystemMarkers.ROW_EVENT_TYPE && SystemMarkers.hidesRow(it.text)
+        }
+        val grouping = SubagentSteps.group(foldSwitchRows(shown, currentAgent, resolveAccount), ::subagentFacts)
         return grouping.topLevel.flatMap { item ->
             if (item is FeedItem.Tool && SubagentSteps.isSubagentToolName(item.toolName)) {
                 listOf(
@@ -634,6 +642,11 @@ object ThreadPresenter {
                     ToolActivityState.COMPLETED
                 },
                 output = item.output,
+                resultLine = if (item.state == "running") {
+                    null
+                } else {
+                    ResultCopy.hubToolResultLine(item.toolName, item.output, item.isError)
+                },
             )
         }
 

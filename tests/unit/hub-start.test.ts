@@ -28,6 +28,8 @@ import {
 import { linkedDependencyAt, untrackDependencyLinks, type ChildDepsState } from '../../src/main/hub/hub-deps'
 import { HubStarter, type HubParentContext, type HubStartHost, type HubStartIo } from '../../src/main/hub/hub-start'
 import type { HubTask } from '../../src/shared/hub'
+import { hubToolResultLine } from '../../src/shared/result-copy'
+import { getSystemMarkerMessages } from '../../src/main/db/messages'
 import type { WorktreeCreationRequest } from '../../src/shared/worktree-creation'
 import type { UserTurnSubmissionV1 } from '../../src/shared/provider-events'
 
@@ -45,7 +47,6 @@ function harness(
   const started: string[] = []
   const turns: UserTurnSubmissionV1[] = []
   const cards: string[] = []
-  const rows: string[] = []
   const prepared: string[] = []
   const stopped: string[] = []
   const owned: string[] = []
@@ -67,9 +68,6 @@ function harness(
     openCard({ plan }) {
       cards.push(plan.batchId)
       return { ok: true, requestId: `sbmcp_${cards.length}` }
-    },
-    announceRow(_parentId, row) {
-      rows.push(row.content)
     },
     async stopChild(childId) {
       stopped.push(childId)
@@ -113,7 +111,7 @@ function harness(
     commitOf: async (_cwd, ref) => (ref === 'missing' ? null : 'a'.repeat(40)),
   }
   const starter = new HubStarter(host, getSetting, io)
-  return { starter, started, turns, cards, rows, prepared, stopped, owned, changed }
+  return { starter, started, turns, cards, prepared, stopped, owned, changed }
 }
 
 const parent = (mode: HubParentContext['mode']): HubParentContext => ({
@@ -163,7 +161,11 @@ describe('HubStarter', () => {
     expect(h.cards).toEqual([])
     expect(text(res)).toContain('Starting 3 child chats')
     expect(text(res)).toContain('main checkout')
-    expect(h.rows).toHaveLength(1)
+    // No chat row: the tool row says what started, without the ids the agent reads.
+    expect(getSystemMarkerMessages('agent_parent')).toEqual([])
+    expect(hubToolResultLine('mcp__switchboard__start_children', text(res))?.text).toBe(
+      'Started 3 child chats: A, B, C',
+    )
     await settle()
     await settle()
     expect(h.started.map((s) => s.split(':').slice(1).join(':'))).toEqual(['claude:auto', 'codex:auto', 'claude:auto'])

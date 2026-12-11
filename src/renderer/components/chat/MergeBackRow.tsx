@@ -1,13 +1,14 @@
 /**
  * A fork's summary in its parent chat (`shared/merge-back.ts`). Pending, it is
  * a card the user can edit or discard before their next message carries it to
- * the agent; delivered, a row that says it went with that message.
+ * the agent; delivered, a quiet line that says it went with that message.
  */
 import { useState } from 'react'
 import { mergeBackRowDetails, mergeBackRowTitle, type MergeBackRow as Row } from '@shared/merge-back'
 import { Button } from '../ui/button'
 import { createRendererLogger } from '../../logger'
 import { MergeBackDialog } from './MergeBackDialog'
+import { TimelineDividerRow } from './TimelineRows'
 
 const log = createRendererLogger('chat:merge-back-row')
 
@@ -42,19 +43,10 @@ export function MergeBackRow({
   }
 
   if (row.state === 'delivered') {
+    // Sent: one quiet line that opens to what went to the agent.
     return (
-      <div
-        data-message-id={messageId}
-        data-testid="merge-back-row"
-        data-state="delivered"
-        className="mx-4 my-2 rounded-[8px] border border-dashed border-[var(--border)] px-3 py-2 text-[12px] text-[var(--text-secondary)]"
-      >
-        <details>
-          <summary className="cursor-pointer font-[600] text-[var(--text-primary)]">{mergeBackRowTitle(row)}</summary>
-          <div className="mt-1 max-h-[240px] overflow-auto whitespace-pre-wrap [overflow-wrap:anywhere]">
-            {row.text}
-          </div>
-        </details>
+      <div data-testid="merge-back-row" data-state="delivered">
+        <TimelineDividerRow messageId={messageId} title={mergeBackRowTitle(row)} detail={row.text} />
       </div>
     )
   }
