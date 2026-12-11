@@ -2,9 +2,12 @@ import { useState, useMemo, useRef } from 'react'
 import type { ToolCall } from '@shared/types'
 import { summarizeTool as summarizeToolShared } from '@shared/tool-summary'
 import { hubToolResultLine, type ResultLine } from '@shared/result-copy'
+import { toolResultMeta } from '@shared/tool-results'
+import { stepDurationLabel, toolCallStatus } from '@shared/work-log'
 import { createRendererLogger } from '../../logger'
 import { cn } from '../../lib/utils'
 import { ChatLinkButtons } from './TimelineRows'
+import { ToolResultBody } from './tool-results/ToolResultBody'
 
 const log = createRendererLogger('chat:tool-call')
 
@@ -16,13 +19,15 @@ interface ToolCallBlockProps {
   emphasis?: 'current' | 'failed'
   /** Replaces "Running" at the end of the row, e.g. "Exit 1". */
   statusLabel?: string
+  /** The turn this call belongs to is running, so a call with no result is still running. */
+  liveTurn?: boolean
   /** The chat the row is in, for the Open links of a hub tool's result line. */
   sessionId?: string
 }
 
 // ─── Per-tool metadata ────────────────────────────────────────────
 
-type ToolKind = 'bash' | 'read' | 'edit' | 'write' | 'glob' | 'grep' | 'agent' | 'web' | 'todo' | 'other'
+type ToolKind = 'bash' | 'read' | 'edit' | 'write' | 'glob' | 'grep' | 'agent' | 'web' | 'todo' | 'hub' | 'other'
 
 function classifyTool(name: string): ToolKind {
   const n = name.toLowerCase()
@@ -105,6 +110,15 @@ function Icon({ kind }: { kind: ToolKind }) {
         <svg {...props}>
           <polyline points="9 11 12 14 22 4" />
           <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+        </svg>
+      )
+    case 'hub':
+      return (
+        <svg {...props}>
+          <circle cx="12" cy="5" r="2" />
+          <circle cx="5" cy="18" r="2" />
+          <circle cx="19" cy="18" r="2" />
+          <path d="M12 7v5M12 12l-5.5 4.5M12 12l5.5 4.5" />
         </svg>
       )
     default:
@@ -202,39 +216,7 @@ function ExpandedBody({ kind, toolCall }: { kind: ToolKind; toolCall: ToolCall }
     )
   }
 
-  if (kind === 'todo' && parsed?.todos) {
-    return (
-      <div className="px-[12px] py-[8px]">
-        {(parsed.todos as Array<{ status?: string; content?: string; text?: string }>).map((t, i) => (
-          <div key={i} className="flex items-start gap-[6px] py-[3px] text-[12px]">
-            <span
-              className={cn(
-                'mt-[2px] text-[10px]',
-                t.status === 'completed'
-                  ? 'text-[var(--success)]'
-                  : t.status === 'in_progress'
-                    ? 'text-[var(--warning)]'
-                    : 'text-[var(--text-muted)]',
-              )}
-            >
-              {t.status === 'completed' ? '●' : t.status === 'in_progress' ? '◐' : '○'}
-            </span>
-            <span
-              className={cn(
-                'flex-1',
-                t.status === 'completed'
-                  ? 'text-[var(--text-muted)] line-through'
-                  : 'text-[var(--text-secondary)] no-underline',
-              )}
-            >
-              {t.content || t.text}
-            </span>
-          </div>
-        ))}
-      </div>
-    )
-  }
-
+  // A TodoWrite call reads as any other call: the live checklist is TodoList's.
   // Fallback: raw JSON input + output
   return (
     <div className={bodyClass}>
@@ -265,7 +247,7 @@ const preClass = cn(
 )
 
 const codeVariantClass = {
-  command: 'border-l-2 border-l-[#10b981] bg-[rgba(16,185,129,0.06)] text-[var(--text-primary)]',
+  command: 'border-l-2 border-l-[var(--success)] bg-[var(--bg-secondary)] text-[var(--text-primary)]',
   output: 'border-l-2 border-l-[var(--border)] bg-[var(--bg-primary)] text-[var(--text-secondary)]',
   code: 'border-l-2 border-l-[var(--border)] bg-[var(--bg-primary)] text-[var(--text-primary)]',
 } as const
@@ -317,8 +299,8 @@ function DiffChunk({ type, content }: { type: 'add' | 'remove'; content: string 
         preClass,
         'max-h-[200px] border-l-2 text-[var(--text-primary)]',
         isAdd
-          ? 'border-l-[var(--success)] bg-[rgba(63,185,80,0.08)]'
-          : 'border-l-[var(--error)] bg-[rgba(248,81,73,0.08)]',
+          ? 'border-l-[var(--success)] bg-[color-mix(in_srgb,var(--success)_8%,transparent)]'
+          : 'border-l-[var(--error)] bg-[color-mix(in_srgb,var(--error)_8%,transparent)]',
       )}
     >
       {content.split('\n').map((line, i) => (
@@ -335,22 +317,43 @@ function DiffChunk({ type, content }: { type: 'add' | 'remove'; content: string 
 
 // ─── Main component ───────────────────────────────────────────────
 
+/** The typed result (search hits, a file excerpt, command output), else the raw call. */
+function ResultBody({ kind, toolCall, running }: { kind: ToolKind; toolCall: ToolCall; running: boolean }) {
+  // Called as a function, every render, so its hooks keep their order.
+  const typed = ToolResultBody({
+    name: toolCall.name,
+    input: toolCall.input,
+    output: toolCall.output,
+    isError: toolCall.isError,
+    running,
+  })
+  return typed ?? <ExpandedBody kind={kind} toolCall={toolCall} />
+}
+
+function parsedInput(input: string): unknown {
+  try {
+    return JSON.parse(input)
+  } catch {
+    return undefined
+  }
+}
+
 /**
  * A start_children or settle_children call, finished: one quiet line in the
  * user's words with Open per child. Its raw result is the agent's (child ids,
  * instructions), so the row does not expand to it.
  */
-function HubToolResultRow({ line, sessionId }: { line: ResultLine; sessionId?: string }) {
+function HubToolResultRow({ line, sessionId, duration }: { line: ResultLine; sessionId?: string; duration: string }) {
   return (
     <div className="tool-call-row" data-testid="hub-tool-result">
       <div className="tool-call-trigger cursor-default">
         <span
           className={cn(
-            'inline-flex h-[16px] w-[16px] shrink-0 items-center justify-center',
+            'inline-flex h-[16px] w-[24px] shrink-0 items-center justify-center',
             line.failed ? 'text-[var(--error)]' : 'text-[var(--text-muted)]',
           )}
         >
-          <Icon kind="other" />
+          <Icon kind="hub" />
         </span>
         <span
           className={cn(
@@ -362,28 +365,55 @@ function HubToolResultRow({ line, sessionId }: { line: ResultLine; sessionId?: s
           {line.text}
         </span>
         <ChatLinkButtons links={line.links} sessionId={sessionId} />
+        {duration && (
+          <span className="w-[40px] shrink-0 text-right text-[10.5px] text-[var(--text-muted)] [font-variant-numeric:tabular-nums]">
+            {duration}
+          </span>
+        )}
       </div>
     </div>
   )
 }
 
-export function ToolCallBlock({ toolCall, step, emphasis, statusLabel, sessionId }: ToolCallBlockProps) {
+export function ToolCallBlock({ toolCall, step, emphasis, statusLabel, liveTurn, sessionId }: ToolCallBlockProps) {
   const hubLine = useMemo(
     () => hubToolResultLine(toolCall.name, toolCall.output, toolCall.isError === true),
     [toolCall.name, toolCall.output, toolCall.isError],
   )
-  if (hubLine) return <HubToolResultRow line={hubLine} sessionId={sessionId} />
-  return <ToolCallRow toolCall={toolCall} step={step} emphasis={emphasis} statusLabel={statusLabel} />
+  if (hubLine)
+    return <HubToolResultRow line={hubLine} sessionId={sessionId} duration={stepDurationLabel(toolCall.durationMs)} />
+  return (
+    <ToolCallRow toolCall={toolCall} step={step} emphasis={emphasis} statusLabel={statusLabel} liveTurn={liveTurn} />
+  )
 }
 
-function ToolCallRow({ toolCall, step, emphasis, statusLabel }: Omit<ToolCallBlockProps, 'sessionId'>) {
+/**
+ * One step of the work log: a 24 px glyph slot, what the call did, its
+ * result in a few words ("5 matches in 3 files", "Exit 1"), and how long it
+ * ran. A click opens the typed result.
+ */
+function ToolCallRow({
+  toolCall,
+  step,
+  emphasis,
+  statusLabel,
+  liveTurn = false,
+}: Omit<ToolCallBlockProps, 'sessionId'>) {
   const [expanded, setExpanded] = useState(false)
   const kind = classifyTool(toolCall.name)
   const summary = useMemo(() => summarizeTool(toolCall.name, toolCall.input), [toolCall.name, toolCall.input])
-  const status = statusLabel ?? (toolCall.output ? undefined : 'Running')
+  // A subagent's current step is live while its agent runs.
+  const status = toolCallStatus(toolCall, liveTurn || emphasis === 'current')
+  const meta = useMemo(
+    () => toolResultMeta(toolCall.name, parsedInput(toolCall.input), toolCall.output, toolCall.isError),
+    [toolCall.name, toolCall.input, toolCall.output, toolCall.isError],
+  )
+  const failed = emphasis === 'failed' || status === 'error'
+  const trailing = statusLabel ?? (status === 'running' ? 'Running' : failed ? (meta ?? 'Failed') : meta)
+  const duration = status === 'running' ? '' : stepDurationLabel(toolCall.durationMs)
 
   return (
-    <div className={cn('tool-call-row', step && '!mt-0')}>
+    <div className={cn('tool-call-row', step && '!mt-0')} data-tool-status={status}>
       <button
         className={cn('tool-call-trigger', step && '!py-[3px] !text-[11.5px]')}
         type="button"
@@ -393,10 +423,10 @@ function ToolCallRow({ toolCall, step, emphasis, statusLabel }: Omit<ToolCallBlo
         {/* Neutral glyph: tool type is useful; decorative category color is not. */}
         <span
           className={cn(
-            'inline-flex h-[16px] w-[16px] shrink-0 items-center justify-center',
-            emphasis === 'current'
+            'inline-flex h-[16px] w-[24px] shrink-0 items-center justify-center',
+            emphasis === 'current' || status === 'running'
               ? 'text-[var(--accent)]'
-              : emphasis === 'failed'
+              : failed
                 ? 'text-[var(--error)]'
                 : 'text-[var(--text-muted)]',
           )}
@@ -404,7 +434,6 @@ function ToolCallRow({ toolCall, step, emphasis, statusLabel }: Omit<ToolCallBlo
           <Icon kind={kind} />
         </span>
 
-        {/* Label */}
         <span
           className={cn(
             'shrink-0',
@@ -414,13 +443,13 @@ function ToolCallRow({ toolCall, step, emphasis, statusLabel }: Omit<ToolCallBlo
                   emphasis === 'current' ? 'text-[var(--text-primary)]' : 'text-[var(--text-secondary)]',
                 )
               : 'text-[12px] font-[500] text-[var(--text-primary)]',
+            status === 'running' && 'sb-work-shine',
           )}
         >
           {summary.label}
         </span>
 
-        {/* Detail - monospace, truncated */}
-        {summary.detail && (
+        {summary.detail ? (
           <span
             className={cn(
               'flex-1 overflow-hidden text-ellipsis whitespace-nowrap text-[11px] text-[var(--text-muted)]',
@@ -430,29 +459,32 @@ function ToolCallRow({ toolCall, step, emphasis, statusLabel }: Omit<ToolCallBlo
           >
             {summary.detail}
           </span>
+        ) : (
+          <span className="flex-1" />
         )}
 
-        {!summary.detail && <span className="flex-1" />}
-
-        {status && (
+        {trailing && (
           <span
             className={cn(
-              'shrink-0',
-              step ? 'text-[11px]' : 'text-[10px]',
-              emphasis === 'failed' ? 'text-[var(--error)]' : 'text-[var(--text-muted)]',
+              'shrink-0 [font-variant-numeric:tabular-nums]',
+              step ? 'text-[11px]' : 'text-[10.5px]',
+              failed ? 'text-[var(--error)]' : 'text-[var(--text-muted)]',
             )}
           >
-            {status}
+            {trailing}
           </span>
         )}
 
-        {/* Chevron */}
-        <span className="shrink-0 text-[9px] text-[var(--text-muted)]">{expanded ? '▾' : '▸'}</span>
+        {duration && (
+          <span className="w-[40px] shrink-0 text-right text-[10.5px] text-[var(--text-muted)] [font-variant-numeric:tabular-nums]">
+            {duration}
+          </span>
+        )}
       </button>
 
       {expanded && (
-        <div className="border-t border-[var(--border)] bg-[var(--bg-surface)]">
-          <ExpandedBody kind={kind} toolCall={toolCall} />
+        <div className="ml-[24px] mt-[2px] mb-[4px] overflow-hidden rounded-[6px] border border-[var(--border)] bg-[var(--bg-secondary)]">
+          <ResultBody kind={kind} toolCall={toolCall} running={status === 'running'} />
         </div>
       )}
     </div>

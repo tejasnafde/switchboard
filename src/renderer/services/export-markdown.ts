@@ -1,4 +1,5 @@
 import { agentShortLabel, type AgentType, type ChatMessage } from '@shared/types'
+import { withoutReasoning } from '@shared/reasoning'
 import { createRendererLogger } from '../logger'
 
 const log = createRendererLogger('service:export-markdown')
@@ -47,7 +48,8 @@ export function serializeConversationToMarkdown(opts: {
   lines.push('')
 
   let lastRole: string | null = null
-  for (const msg of messages) {
+  // The export is the conversation: the agent's thinking was not said to anyone.
+  for (const msg of withoutReasoning(messages)) {
     // Skip truly empty messages (same filter as groupIntoTurns).
     if (
       !msg.content &&

@@ -18,6 +18,9 @@ import { tableClipboardPayload, tableToCsv, tableToMarkdown, type CopyTableSourc
 import { TableCopyMenu, type TableCopyFormat } from './TableCopyMenu'
 import { selectInlineCodeOnDoubleClick } from './inline-code-selection'
 import { codexDirectiveExtensions } from './codex-directive-markdown'
+import { fileMentionOf, type FileMention } from '@shared/tool-results'
+import { escapeHtml, findFileMention, renderFileMentionChip, splitPath } from './file-mention'
+import { FileMentionMenu } from './FileMentionMenu'
 
 const log = createRendererLogger('chat:markdown-copy')
 
@@ -32,6 +35,8 @@ interface MarkdownWithCopyControlsProps extends RenderMarkdownOptions {
   markdown: string
   className?: string
   style?: CSSProperties
+  /** The chat's working directory: a relative file mention opens against it. */
+  cwd?: string
 }
 
 interface ClosestTarget {
@@ -176,15 +181,91 @@ export function tableCopyWrite(source: CopyTableSource, format: TableCopyFormat)
   return tableClipboardPayload(source)
 }
 
+export interface CodeFenceInfo {
+  lang?: string
+  title?: string
+}
+
+const FENCE_TITLE = /(?:^|\s)title=(?:"([^"]*)"|'([^']*)'|(\S+))/
+
+/**
+ * The language and file title of a fence's info string:
+ * ```ts title="src/x.ts"```, ```ts:src/x.ts``` or a bare ```src/x.ts```.
+ */
+export function parseFenceInfo(info: string): CodeFenceInfo {
+  const trimmed = info.trim()
+  const first = /^\S*/.exec(trimmed)?.[0] ?? ''
+  const titleMatch = FENCE_TITLE.exec(trimmed)
+  const title = titleMatch ? (titleMatch[1] ?? titleMatch[2] ?? titleMatch[3]) : undefined
+  const result: CodeFenceInfo = {}
+  const langPath = /^([\w+#-]+):(.+)$/.exec(first)
+  if (!title && langPath && fileMentionOf(langPath[2])) {
+    result.lang = langPath[1]
+    result.title = langPath[2]
+    return result
+  }
+  if (!title && fileMentionOf(first) && /[\\/]/.test(first)) {
+    result.lang = /\.([A-Za-z0-9]+)$/.exec(first)?.[1]
+    result.title = first
+    return result
+  }
+  if (first && !first.startsWith('title=')) result.lang = first
+  if (title) result.title = title
+  return result
+}
+
+const FILE_ICON =
+  '<svg class="code-block-icon" width="12" height="12" viewBox="0 0 16 16" aria-hidden="true"><path d="M4 1.5h5.5L13 5v9.5H4z M9.5 1.5V5H13" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/></svg>'
+
+function codeBlockLabel(info: CodeFenceInfo): string {
+  if (info.title) {
+    const { dir, base } = splitPath(info.title)
+    return (
+      `<span class="code-block-title" title="${escapeHtml(info.title)}">${FILE_ICON}` +
+      `<span class="code-block-dir">${escapeHtml(dir)}</span><span class="code-block-base">${escapeHtml(base)}</span></span>`
+    )
+  }
+  return info.lang
+    ? `<span class="code-block-lang">${escapeHtml(info.lang)}</span>`
+    : '<span class="code-block-lang"></span>'
+}
+
+/** Wraps each line of already-escaped code in a span the stylesheet numbers. */
+function numberCodeLines(codeHtml: string): string {
+  const open = /^<code[^>]*>/.exec(codeHtml)?.[0]
+  if (!open || !codeHtml.endsWith('</code>')) return codeHtml
+  const body = codeHtml.slice(open.length, -'</code>'.length).replace(/\n$/, '')
+  const lines = body.split('\n').map((line) => `<span class="code-line">${line}</span>`)
+  return `${open}${lines.join('\n')}\n</code>`
+}
+
 export function wrapRenderedCodeBlock(
   defaultCodeBlock: string,
   state: 'provisional' | 'settled',
   index: number,
+  info: CodeFenceInfo = {},
 ): string {
   const code = /^<pre>([\s\S]*)<\/pre>\n?$/.exec(defaultCodeBlock)?.[1]
   if (code === undefined) return defaultCodeBlock
-  const button = `<button class="code-copy-btn" type="button" aria-label="Copy code block ${index + 1}" aria-live="polite" data-code-copy-index="${index}">Copy</button>`
-  return `<pre class="markdown-code-block" data-code-state="${state}">${code}${button}</pre>\n`
+  const n = index + 1
+  const wrap = `<button class="code-wrap-btn" type="button" aria-label="Wrap lines in code block ${n}" aria-pressed="false" data-code-wrap-index="${index}">Wrap</button>`
+  const copy = `<button class="code-copy-btn" type="button" aria-label="Copy code block ${n}" aria-live="polite" data-code-copy-index="${index}">Copy</button>`
+  const header = `<span class="code-block-header">${codeBlockLabel(info)}<span class="code-block-actions">${wrap}${copy}</span></span>`
+  const numbered = info.title !== undefined
+  const body = numbered ? numberCodeLines(code) : code
+  return `<pre class="markdown-code-block" data-code-state="${state}" data-wrap="false"${numbered ? ' data-line-numbers="true"' : ''}>${header}${body}</pre>\n`
+}
+
+interface WrapButtonTarget extends ClosestTarget {
+  dataset?: { codeWrapIndex?: string }
+}
+
+/** The index of the code block whose Wrap toggle a click landed on, or null. */
+export function findWrapToggle(target: unknown): number | null {
+  if (!target || typeof (target as Partial<ClosestTarget>).closest !== 'function') return null
+  const button = (target as ClosestTarget).closest('.code-wrap-btn') as WrapButtonTarget | null
+  const index = Number(button?.dataset?.codeWrapIndex)
+  return button && Number.isInteger(index) ? index : null
 }
 
 function hasClosingFence(raw: string): boolean {
@@ -195,15 +276,6 @@ function hasClosingFence(raw: string): boolean {
     const closing = /^ {0,3}([`~]+)[ \t]*$/.exec(line)?.[1]
     return !!closing && closing.length >= opening.length && [...closing].every((char) => char === opening[0])
   })
-}
-
-function escapeHtml(value: string): string {
-  return value
-    .replaceAll('&', '&amp;')
-    .replaceAll('<', '&lt;')
-    .replaceAll('>', '&gt;')
-    .replaceAll('"', '&quot;')
-    .replaceAll("'", '&#39;')
 }
 
 function isSafeMarkdownDestination(href: string): boolean {
@@ -275,12 +347,33 @@ function trailingTables(tokens: Token[]): Set<Token> {
   return tables
 }
 
+/**
+ * A link whose text names a file (`[billing.ts](/repo/src/billing.ts#L12)`)
+ * becomes a file chip, taking the fuller path and line from the href when
+ * that is a file path too. A web link stays a link.
+ */
+function fileLinkChip(token: Tokens.Link): string | null {
+  const text = token.text.replace(/^`|`$/g, '')
+  const fromText = fileMentionOf(text)
+  if (!fromText) return null
+  if (/^[a-z][\w+.-]*:/i.test(token.href) && !/^[A-Za-z]:[\\/]/.test(token.href)) return null
+  let href = token.href
+  try {
+    href = decodeURI(token.href)
+  } catch (error) {
+    log.debug('file link href is not URI-encoded', { error })
+  }
+  const mention: FileMention = fileMentionOf(href) ?? fromText
+  return renderFileMentionChip(mention, text)
+}
+
 export function renderMarkdownDocument(
   markdown: string,
   { mutable = false }: RenderMarkdownOptions = {},
 ): RenderedMarkdown {
   const renderer = new Renderer()
   const renderCode = renderer.code.bind(renderer)
+  const renderCodespan = renderer.codespan.bind(renderer)
   const renderLink = renderer.link.bind(renderer)
   const renderImage = renderer.image.bind(renderer)
   const renderTable = renderer.table.bind(renderer)
@@ -305,14 +398,30 @@ export function renderMarkdownDocument(
   renderer.code = (token: Tokens.Code) => {
     const index = blockIndex++
     const state = !mutable || hasClosingFence(token.raw) ? 'settled' : 'provisional'
-    return wrapRenderedCodeBlock(renderCode(token), state, index)
+    const info = parseFenceInfo(token.lang ?? '')
+    // The code element's class names the language alone, not the title.
+    return wrapRenderedCodeBlock(renderCode({ ...token, lang: info.lang ?? '' }), state, index, info)
+  }
+
+  // A chip is a button, so none is drawn inside a link.
+  let linkDepth = 0
+  renderer.codespan = (token: Tokens.Codespan) => {
+    const mention = linkDepth === 0 ? fileMentionOf(token.text) : null
+    return mention ? renderFileMentionChip(mention, token.text) : renderCodespan(token)
   }
 
   renderer.html = (token: Tokens.HTML | Tokens.Tag) => escapeHtml(token.text)
   renderer.link = (token: Tokens.Link) => {
     if (!isSafeMarkdownDestination(token.href)) return renderer.parser.parseInline(token.tokens)
-    const rendered = renderLink(token)
-    return rendered.replace(/^<a href="[^"]*"/, `<a href="${escapeHtml(token.href)}"`)
+    const chip = linkDepth === 0 ? fileLinkChip(token) : null
+    if (chip) return chip
+    linkDepth++
+    try {
+      const rendered = renderLink(token)
+      return rendered.replace(/^<a href="[^"]*"/, `<a href="${escapeHtml(token.href)}"`)
+    } finally {
+      linkDepth--
+    }
   }
   renderer.image = (token: Tokens.Image) => {
     if (!isSafeMarkdownDestination(token.href)) return escapeHtml(token.text)
@@ -388,8 +497,12 @@ class AtomicMarkdownRoot extends Component<AtomicMarkdownRootProps> {
 }
 
 export const MarkdownWithCopyControls = forwardRef<HTMLDivElement, MarkdownWithCopyControlsProps>(
-  function MarkdownWithCopyControls({ markdown, mutable = false, className = 'markdown-content', style }, ref) {
+  function MarkdownWithCopyControls({ markdown, mutable = false, className = 'markdown-content', style, cwd }, ref) {
     const [copiedBlockIndex, setCopiedBlockIndex] = useState<number | null>(null)
+    // Code blocks the user switched to wrapped lines. Kept here because a
+    // streaming commit replaces the rendered nodes.
+    const [wrappedBlocks, setWrappedBlocks] = useState<ReadonlySet<number>>(() => new Set())
+    const [mention, setMention] = useState<{ mention: FileMention; index: number } | null>(null)
     const [copiedTableIndex, setCopiedTableIndex] = useState<number | null>(null)
     // The table whose menu is (or was last) open: kept after closing so the
     // menu can still find its button to return focus to.
@@ -442,6 +555,27 @@ export const MarkdownWithCopyControls = forwardRef<HTMLDivElement, MarkdownWithC
         root.querySelector(`[data-table-menu-index="${menuTableIndex}"]`)?.setAttribute('aria-expanded', 'true')
       }
     }, [copiedTableIndex, menuOpen, menuTableIndex, rendered])
+
+    useLayoutEffect(() => {
+      const root = rootRef.current
+      if (!root) return
+      for (const button of root.querySelectorAll<HTMLButtonElement>('[data-code-wrap-index]')) {
+        const wrapped = wrappedBlocks.has(Number(button.dataset.codeWrapIndex))
+        button.setAttribute('aria-pressed', String(wrapped))
+        button.closest('pre')?.setAttribute('data-wrap', String(wrapped))
+      }
+    }, [wrappedBlocks, rendered])
+
+    // The chip a menu opened from, found by its position among the chips.
+    const findMentionAnchor = useCallback(
+      () =>
+        mention === null
+          ? null
+          : (rootRef.current?.querySelectorAll<HTMLElement>('[data-file-mention]')[mention.index] ?? null),
+      [mention],
+    )
+
+    const closeMentionMenu = useCallback(() => setMention(null), [])
 
     const copyTable = useCallback((index: number, format: TableCopyFormat) => {
       const source = tablesRef.current[index]
@@ -500,6 +634,27 @@ export const MarkdownWithCopyControls = forwardRef<HTMLDivElement, MarkdownWithC
 
     const handleClick = useCallback(
       (event: MouseEvent<HTMLDivElement>) => {
+        const wrapIndex = findWrapToggle(event.target)
+        if (wrapIndex !== null) {
+          event.preventDefault()
+          event.stopPropagation()
+          setWrappedBlocks((previous) => {
+            const next = new Set(previous)
+            if (!next.delete(wrapIndex)) next.add(wrapIndex)
+            return next
+          })
+          return
+        }
+        const found = findFileMention(event.target)
+        if (found) {
+          event.preventDefault()
+          event.stopPropagation()
+          const chips = rootRef.current ? [...rootRef.current.querySelectorAll('[data-file-mention]')] : []
+          const index = chips.indexOf(found.element as Element)
+          const { element: _element, ...picked } = found
+          setMention((open) => (open?.index === index ? null : { mention: picked, index }))
+          return
+        }
         const tableControl = findTableControl(event.target)
         if (tableControl) {
           event.preventDefault()
@@ -548,6 +703,14 @@ export const MarkdownWithCopyControls = forwardRef<HTMLDivElement, MarkdownWithC
           rootRef={rootRef}
           onClick={handleClick}
         />
+        {mention !== null && (
+          <FileMentionMenu
+            mention={mention.mention}
+            findAnchor={findMentionAnchor}
+            cwd={cwd}
+            onClose={closeMentionMenu}
+          />
+        )}
         {tables.length > 0 && (
           <TableCopyMenu
             open={menuOpen}

@@ -55,6 +55,8 @@ export interface HandoffSourceMessage {
   content: string
   images?: ReadonlyArray<unknown>
   toolCalls?: ReadonlyArray<{ name: string; input?: string; output?: string }>
+  /** The agent's thinking: never replayed, it was not said to anyone. */
+  reasoning?: unknown
 }
 
 export interface HandoffPreambleOpts {
@@ -116,6 +118,7 @@ function renderSwitch(m: HandoffSourceMessage): string | null {
 }
 
 function renderItem(m: HandoffSourceMessage): string | null {
+  if (m.reasoning !== undefined) return null
   if (m.role === 'system') {
     // Agent switches name who wrote the assistant turns that follow; without
     // them the receiving agent guesses (it once named Antigravity "Codex").

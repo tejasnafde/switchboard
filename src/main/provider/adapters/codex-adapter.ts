@@ -1588,7 +1588,8 @@ export class CodexAdapter implements ProviderAdapter {
       active.onEvent({
         type: 'content',
         threadId,
-        messageId: itemId,
+        // A Switchboard notice, not the agent's thinking (`isReasoningNoticeId`).
+        messageId: `sys_compacted_${itemId}`,
         text: 'Context compacted.',
         streamKind: 'reasoning',
       })

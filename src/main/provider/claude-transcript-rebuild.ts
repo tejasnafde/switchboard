@@ -21,6 +21,7 @@ import { randomUUID } from 'crypto'
 import { mkdirSync, writeFileSync } from 'fs'
 import { dirname } from 'path'
 import type { ChatMessage, ToolCall } from '@shared/types'
+import { withoutReasoning } from '@shared/reasoning'
 import { claudeSessionResumePath } from './claude-session-migrate'
 import { createMainLogger } from '../logger'
 
@@ -163,7 +164,11 @@ export function writeClaudeTranscript(opts: {
   cwd: string
   dir: string
 }): boolean {
-  const content = buildClaudeTranscript(opts.messages, { sessionId: opts.sessionId, cwd: opts.cwd })
+  // A thinking block needs the signature only Claude wrote; text alone would be a reply.
+  const content = buildClaudeTranscript(withoutReasoning([...opts.messages]), {
+    sessionId: opts.sessionId,
+    cwd: opts.cwd,
+  })
   if (!content) {
     log.info(`nothing to rebuild for session ${opts.sessionId}`)
     return false

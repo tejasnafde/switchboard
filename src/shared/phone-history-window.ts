@@ -7,11 +7,13 @@ export interface HistoryWindowRequest {
 }
 
 /** Options of `app:load-session-by-id`. `imageRefs` needs `history_image_refs_v1`,
- *  `toolPreviews` needs `history_tool_previews_v1`. */
+ *  `toolPreviews` needs `history_tool_previews_v1`, `reasoning` needs `history_reasoning_v1`. */
 export interface HistoryLoadOptions extends HistoryWindowRequest {
   window?: boolean
   imageRefs?: boolean
   toolPreviews?: boolean
+  /** Keep the agent's thinking rows (`history_reasoning_v1`); without it they are left out. */
+  reasoning?: boolean
 }
 
 /** Rows per window: the requested count, 1 to 200, 200 when absent or invalid. */

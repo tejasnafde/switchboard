@@ -1590,69 +1590,91 @@ html, body, #root {
 
 /* ─── Turn presentation ─────────────────────────────────────────── */
 
-.turn-activity {
-  margin: 3px 16px 5px;
+/* Work log (components/chat/WorkLog.tsx): thinking rows and tool groups as quiet,
+   borderless lines on a 24 px glyph column. */
+.sb-work-group {
+  margin: 2px 16px 4px;
   color: var(--text-muted);
-  font-size: 11px;
+  font-size: 12px;
 }
 
-.turn-activity > summary {
+.sb-work-row {
   display: flex;
   align-items: center;
   gap: 6px;
-  width: fit-content;
+  width: 100%;
+  min-height: 24px;
+  padding: 2px 2px 2px 0;
+  border: 0;
+  background: transparent;
+  color: var(--text-muted);
+  font: inherit;
+  text-align: left;
   cursor: pointer;
   user-select: none;
-  list-style: none;
-  min-height: 24px;
-  padding: 3px 0;
-  line-height: 18px;
 }
 
-.turn-activity > summary::-webkit-details-marker {
-  display: none;
-}
-
-.turn-activity > summary::before {
-  content: '▸';
-  width: 10px;
-  color: var(--text-muted);
-  font-size: 9px;
-  line-height: 1;
-  text-align: center;
-  transform-origin: 50% 50%;
-  transition: transform 120ms ease;
-}
-
-.turn-activity[open] > summary::before {
-  transform: rotate(90deg);
-}
-
-.turn-activity > summary:hover {
+.sb-work-row:hover {
   color: var(--text-secondary);
 }
 
-.turn-activity > summary:focus-visible {
+.sb-work-row:focus-visible {
   outline: 2px solid var(--border-focus);
-  outline-offset: 2px;
-  border-radius: 2px;
+  outline-offset: 1px;
+  border-radius: 3px;
 }
 
-.turn-activity-body {
-  margin: 2px 0 6px;
-  margin-left: 5px;
-  padding-left: 7px;
+.sb-work-step {
+  font-size: 11.5px;
+}
+
+.sb-work-steps {
+  /* Each step's glyph lines up under the summary's label. */
+  margin: 0 0 4px 11px;
+  padding-left: 10px;
   border-left: 1px solid var(--border);
 }
 
-.turn-activity-body .message-bubble-row {
-  width: 100%;
-  padding-left: 0 !important;
-  padding-right: 0 !important;
+.sb-work-steps .tool-call-row {
+  margin-top: 0;
 }
 
-.turn-activity-body .message-bubble {
-  width: 100%;
+.sb-thought-preview {
+  display: -webkit-box;
+  margin: 0 0 4px 30px;
+  overflow: hidden;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  color: var(--text-muted);
+  font-size: 12px;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* The live step's label: a slow sheen over muted text. */
+.sb-work-shine {
+  background: linear-gradient(
+      90deg,
+      var(--text-muted) 0%,
+      var(--text-muted) 35%,
+      var(--text-primary) 50%,
+      var(--text-muted) 65%,
+      var(--text-muted) 100%
+    )
+    0 0 / 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: sb-shimmer 2.2s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sb-work-shine {
+    animation: none;
+    background: none;
+    color: var(--text-secondary);
+  }
 }
 
 .tool-call-row {
@@ -3198,6 +3220,182 @@ html, body, #root {
   opacity: 1 !important;
   color: var(--success);
   border-color: var(--success);
+}
+
+/* Code block header: file title or language label, then Wrap and Copy.
+   The header sits inside the <pre> so the delegated Copy click still finds
+   the block's <code>; the code scrolls on its own below it. */
+.markdown-content pre.markdown-code-block {
+  padding: 0;
+  overflow: hidden;
+}
+
+.markdown-code-block > .code-block-header {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 28px;
+  padding: 3px 6px 3px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--bg-secondary);
+  font-family: var(--font-sans);
+  font-size: 11.5px;
+  line-height: 1.4;
+  white-space: nowrap;
+}
+
+.code-block-header .code-block-title,
+.code-block-header .code-block-lang {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.code-block-header .code-block-lang {
+  color: var(--text-muted);
+  font-family: var(--font-mono);
+}
+
+.code-block-header .code-block-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-mono);
+}
+
+.code-block-header .code-block-icon {
+  flex: none;
+  color: var(--text-muted);
+}
+
+.code-block-header .code-block-dir {
+  color: var(--text-muted);
+}
+
+.code-block-header .code-block-base {
+  color: var(--text-primary);
+}
+
+.code-block-header .code-block-actions {
+  display: inline-flex;
+  flex: none;
+  gap: 2px;
+}
+
+.markdown-content pre .code-block-actions .code-copy-btn,
+.markdown-content pre .code-block-actions .code-wrap-btn {
+  position: static;
+  padding: 2px 6px;
+  border: 1px solid transparent;
+  border-radius: 3px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+  font-size: 11px;
+}
+
+.markdown-content pre .code-block-actions .code-copy-btn:hover,
+.markdown-content pre .code-block-actions .code-wrap-btn:hover {
+  color: var(--text-primary);
+  background: var(--bg-hover);
+}
+
+.markdown-content pre .code-block-actions .code-copy-btn.copied {
+  color: var(--success);
+  border-color: transparent;
+}
+
+.markdown-content pre .code-wrap-btn[aria-pressed='true'] {
+  color: var(--text-primary);
+  background: var(--bg-tertiary);
+}
+
+.code-wrap-btn:focus-visible {
+  color: var(--text-primary);
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.markdown-code-block[data-code-state='provisional'] .code-wrap-btn {
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.markdown-content pre.markdown-code-block > code {
+  display: block;
+  padding: 10px 12px;
+  overflow-x: auto;
+  white-space: pre;
+}
+
+.markdown-content pre.markdown-code-block[data-wrap='true'] > code {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+/* Line numbers on titled blocks: a counter, so copied text has none. */
+.markdown-code-block[data-line-numbers='true'] > code {
+  counter-reset: code-line;
+}
+
+.markdown-code-block[data-line-numbers='true'] .code-line {
+  counter-increment: code-line;
+}
+
+.markdown-code-block[data-line-numbers='true'] .code-line::before {
+  content: counter(code-line);
+  display: inline-block;
+  width: 3ch;
+  margin-right: 12px;
+  color: var(--text-muted);
+  text-align: right;
+  user-select: none;
+}
+
+/* A file path in prose: glyph, basename, and the line dimmed. */
+.markdown-content .file-mention {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  max-width: 100%;
+  margin: 0 1px;
+  padding: 0 5px;
+  border: 1px solid var(--border);
+  border-radius: 4px;
+  background: var(--bg-tertiary);
+  color: var(--text-primary);
+  font-family: var(--font-mono);
+  font-size: 0.9em;
+  line-height: 1.5;
+  vertical-align: baseline;
+  cursor: pointer;
+}
+
+.markdown-content .file-mention:hover {
+  border-color: var(--border-focus);
+  background: var(--bg-hover);
+}
+
+.markdown-content .file-mention:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.markdown-content .file-mention-icon {
+  flex: none;
+  align-self: center;
+  color: var(--text-muted);
+}
+
+.markdown-content .file-mention-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.markdown-content .file-mention-line {
+  color: var(--text-muted);
 }
 
 .markdown-content p {
