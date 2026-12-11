@@ -168,6 +168,11 @@ export function WorkGroup({
             {view.failed} failed
           </span>
         )}
+        {view.failed === 0 && view.retried && (
+          <span data-work-retried className="shrink-0 text-[var(--text-muted)]">
+            {view.retried}
+          </span>
+        )}
         {view.durationLabel && (
           <span className="w-[40px] shrink-0 text-right [font-variant-numeric:tabular-nums]">{view.durationLabel}</span>
         )}

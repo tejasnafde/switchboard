@@ -22,7 +22,9 @@ describe('workSummary', () => {
       call('mcp__switchboard__start_children', { children: [{ title: 'Audit' }] }, { output: 'ok' }),
     ])
     expect(summary.text).toBe('Read 2 files, edited 2, ran 2 commands, started 1 child chat')
-    expect(summary.failed).toBe(1)
+    // npm test failed, then passed on the retry: not a failure of the group.
+    expect(summary.failed).toBe(0)
+    expect(summary.retried).toBe('Passed on retry')
   })
 
   it('counts distinct files and patterns', () => {
@@ -92,5 +94,55 @@ describe('reasoning helpers', () => {
     expect(stepDurationLabel(6_240)).toBe('6.2s')
     expect(stepDurationLabel(41_000)).toBe('41s')
     expect(stepDurationLabel(undefined)).toBe('')
+  })
+})
+
+describe('workSummary retries', () => {
+  it('folds a failure the same step then passed into "N passed on retry"', () => {
+    const summary = workSummary([
+      call('Bash', { command: 'npx vitest run' }, { output: 'Tests  1 failed | 13 passed (14)', isError: true }),
+      call('Edit', { file_path: 'a.ts' }, { output: 'ok' }),
+      call('Bash', { command: 'npx vitest run' }, { output: ' Test Files  3 passed (3)\n      Tests  14 passed (14)' }),
+    ])
+    expect(summary.failed).toBe(0)
+    expect(summary.retried).toBe('14 passed on retry')
+  })
+
+  it('still counts a failure no later run of the same step fixed', () => {
+    const summary = workSummary([
+      call('Bash', { command: 'npm test' }, { output: 'boom', isError: true }),
+      call('Bash', { command: 'npm run lint' }, { output: 'ok' }),
+    ])
+    expect(summary.failed).toBe(1)
+    expect(summary.retried).toBeUndefined()
+  })
+
+  it('counts the last failure when a retry passed and a later run failed again', () => {
+    const summary = workSummary([
+      call('Bash', { command: 'npm test' }, { output: 'boom', isError: true }),
+      call('Bash', { command: 'npm test' }, { output: '3 passed' }),
+      call('Bash', { command: 'npm test' }, { output: 'boom', isError: true }),
+    ])
+    expect(summary.failed).toBe(1)
+  })
+
+  it('does not take a retry still running as a pass', () => {
+    const summary = workSummary([
+      call('Bash', { command: 'npm test' }, { output: 'boom', isError: true }),
+      call('Bash', { command: 'npm test' }),
+    ])
+    expect(summary.failed).toBe(1)
+    expect(summary.retried).toBeUndefined()
+  })
+
+  it('names how many steps passed on retry when there are several', () => {
+    const summary = workSummary([
+      call('Bash', { command: 'npm test' }, { output: 'boom', isError: true }),
+      call('Bash', { command: 'npm run lint' }, { output: 'boom', isError: true }),
+      call('Bash', { command: 'npm test' }, { output: 'ok' }),
+      call('Bash', { command: 'npm run lint' }, { output: 'ok' }),
+    ])
+    expect(summary.failed).toBe(0)
+    expect(summary.retried).toBe('2 steps passed on retry')
   })
 })
