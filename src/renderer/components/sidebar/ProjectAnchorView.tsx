@@ -363,14 +363,16 @@ export function ProjectAnchorView({
                 <span className="sidebar-project-name">{group.displayName}</span>
                 {badge && (
                   <span
-                    className="inline-flex shrink-0 items-center gap-0.5 text-[10px] tabular-nums text-[var(--text-muted)]"
+                    role="img"
+                    aria-label={badge.tooltip}
+                    className="inline-flex shrink-0 items-center text-[var(--text-muted)] opacity-75"
                     title={badge.tooltip}
                     data-project-machines={badge.labels.join(',')}
                   >
                     <svg
                       aria-hidden="true"
-                      width="10"
-                      height="10"
+                      width="11"
+                      height="11"
                       viewBox="0 0 24 24"
                       fill="none"
                       stroke="currentColor"
@@ -381,7 +383,6 @@ export function ProjectAnchorView({
                       <rect x="3" y="4" width="18" height="6" rx="1" />
                       <rect x="3" y="14" width="18" height="6" rx="1" />
                     </svg>
-                    {badge.count}
                   </span>
                 )}
                 <GroupUnreadBadge sessionIds={rows.map((r) => r.session.id)} expanded={!isCollapsed} />
