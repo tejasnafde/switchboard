@@ -172,14 +172,18 @@ const tcpHost = tcpServer ? new TcpHost(tcpServer, token) : null
 // sessions only). Off until the desktop turns it on for this machine.
 const phoneEndpoint = new RemotePhoneEndpoint({ identity: () => identity })
 // Dedicated loopback WS endpoint for the web client (behind Labs flag `labs.web_client`
-// and fronted by `tailscale serve`).
+// and fronted by `tailscale serve`). Pending browser approval events are emitted over
+// `host` (`web-access:pending-changed` is admin-scoped, so only admin desktop tunnels see them).
+let emitWebAccessToDesktop: (channel: string, ...args: unknown[]) => void = () => {}
 const webEndpoint = new WebEndpoint({
   kind: 'server',
   machineId: () => hubInstallId(),
   machineLabel: () => hostname(),
   alwaysOn: () => resolveLocalAlwaysOn('server', getSetting),
+  emitToDesktop: (channel, ...args) => emitWebAccessToDesktop(channel, ...args),
 })
 const host = new MultiHost(wsHost, phoneEndpoint, webEndpoint, ...(tcpHost ? [tcpHost] : []))
+emitWebAccessToDesktop = (channel, ...args) => host.emit(channel, ...args)
 if (tcpServer) {
   const tcpPort = Number(tcpPortRaw) || 8766
   const tcpBind = process.env.TCP_HOST ?? '0.0.0.0'
@@ -212,7 +216,12 @@ setMachineDescriptor(() => ({
   alwaysOn: resolveLocalAlwaysOn('server', getSetting),
   kind: 'server',
 }))
-registerAppHandlers(host, { isTurnInFlight: (id) => registry.isTurnInFlight(id) })
+registerAppHandlers(host, {
+  isTurnInFlight: (id) => registry.isTurnInFlight(id),
+  onSettingChanged: (key) => {
+    if (key === 'labs.web_client' || key.startsWith('webBroker.')) webEndpoint.apply()
+  },
+})
 void pruneAttachments()
 registerWorktreeManagerHandlers(host)
 registerHeadlessStorageHandlers(host)

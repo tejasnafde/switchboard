@@ -259,6 +259,7 @@ export function createBrokerServer(options: CreateBrokerServerOptions): Server {
   }
 
   const rateLimitMax = config.rateLimitMaxPerMinute ?? 120
+  const maxRateLimitBuckets = Math.max(1, config.maxRateLimitBuckets ?? 5000)
   const rateBuckets = new Map<string, { count: number; windowStart: number }>()
 
   function clientIpKey(req: IncomingMessage): string {
@@ -271,12 +272,26 @@ export function createBrokerServer(options: CreateBrokerServerOptions): Server {
     return `sock:${req.socket.remoteAddress ?? 'unknown'}`
   }
 
+  function evictRateLimitBuckets(nowMs: number): void {
+    // First remove expired windows; never wipe active buckets wholesale.
+    for (const [k, b] of rateBuckets) {
+      if (nowMs - b.windowStart >= 60_000) rateBuckets.delete(k)
+    }
+    // If still at capacity, evict oldest entries (Map preserves insertion order).
+    while (rateBuckets.size >= maxRateLimitBuckets) {
+      const oldestKey = rateBuckets.keys().next().value
+      if (oldestKey === undefined) break
+      rateBuckets.delete(oldestKey)
+    }
+  }
+
   function checkRateLimit(req: IncomingMessage): boolean {
     const key = clientIpKey(req)
     const nowMs = now()
     const bucket = rateBuckets.get(key)
     if (!bucket || nowMs - bucket.windowStart >= 60_000) {
-      if (rateBuckets.size > 5000) rateBuckets.clear()
+      if (bucket) rateBuckets.delete(key)
+      if (rateBuckets.size >= maxRateLimitBuckets) evictRateLimitBuckets(nowMs)
       rateBuckets.set(key, { count: 1, windowStart: nowMs })
       return true
     }
@@ -481,6 +496,20 @@ export function createBrokerServer(options: CreateBrokerServerOptions): Server {
           return
         }
         const existing = await store.getMachine(pending.installId)
+        const replace = body?.replace === true
+        if (existing) {
+          if (existing.ownerSub !== session.sub) {
+            sendJson(res, 409, { error: 'machine installId is already enrolled by another account' })
+            return
+          }
+          if (existing.publicKeySpki !== pending.publicKeySpki && !replace) {
+            sendJson(res, 409, {
+              error:
+                'machine installId is already enrolled with a different device key; unlink it first or pass replace: true',
+            })
+            return
+          }
+        }
         const record: BrokerMachineRecord = {
           installId: pending.installId,
           ownerSub: session.sub,
@@ -489,7 +518,7 @@ export function createBrokerServer(options: CreateBrokerServerOptions): Server {
           label: pending.label,
           kind: pending.kind,
           alwaysOn: pending.alwaysOn,
-          routes: existing?.routes ?? [],
+          routes: existing && existing.publicKeySpki === pending.publicKeySpki ? existing.routes : [],
           enrolledAt: nowMs,
           lastSeenAt: nowMs,
         }

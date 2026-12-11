@@ -176,14 +176,16 @@ export async function loadOrCreateBrowserKey(remember: boolean): Promise<Browser
   return created
 }
 
-/** Sign the machine's WebSocket challenge with the non-extractable WebCrypto private key. */
+/** Sign the machine's WebSocket challenge (bound to the dialled endpoint origin)
+ *  with the non-extractable WebCrypto private key. */
 export async function signWebAuthChallenge(
   identity: BrowserKeyIdentity,
   challenge: string,
   machineId: string,
   jti: string,
+  endpointOrigin: string,
 ): Promise<string> {
-  const payload = new TextEncoder().encode(challengeSigningPayload(challenge, machineId, jti))
+  const payload = new TextEncoder().encode(challengeSigningPayload(challenge, machineId, jti, endpointOrigin))
   const sig = await crypto.subtle.sign({ name: 'ECDSA', hash: 'SHA-256' }, identity.privateKey, payload)
   return bytesToBase64Url(new Uint8Array(sig))
 }

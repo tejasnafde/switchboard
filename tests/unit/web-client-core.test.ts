@@ -22,9 +22,15 @@ import {
   verifyWebTicket,
 } from '../../src/main/backend/web-ticket'
 import { createWebBrowserKeyStore } from '../../src/main/backend/web-browser-keys'
-import { challengeSigningPayload, isOriginAllowed, type EcPublicKeyJwk } from '../../src/shared/web-auth'
+import {
+  BROWSER_REVOKED_CLOSE,
+  challengeSigningPayload,
+  isOriginAllowed,
+  type EcPublicKeyJwk,
+} from '../../src/shared/web-auth'
 import { selectTranscriptKeysToEvict } from '../../apps/web/src/lib/cache'
 import { buildSandboxedVisualSrcDoc, extractVisualBlocks } from '../../apps/web/src/lib/sandbox-visual'
+import edgeWorker from '../../apps/web/edge/worker.js'
 
 const cleanups: Array<() => void> = []
 afterEach(() => {
@@ -77,6 +83,7 @@ describe('WsTransport webAuthProvider end-to-end with WsHost', () => {
           challenge: input.challenge,
           challengeSig: input.challengeSig,
           expectedMachineId: machineId,
+          expectedEndpointOrigin: 'https://machine-e2e-1.tail1234.ts.net',
           brokerKeys: [{ ...broker.jwk, kid: 'k1' }],
           replayCache,
         })
@@ -123,7 +130,10 @@ describe('WsTransport webAuthProvider end-to-end with WsHost', () => {
             )
             const challengeSig = cryptoSign(
               'sha256',
-              Buffer.from(challengeSigningPayload(nonce, targetId, jti), 'utf8'),
+              Buffer.from(
+                challengeSigningPayload(nonce, targetId, jti, 'https://machine-e2e-1.tail1234.ts.net'),
+                'utf8',
+              ),
               { key: browser.privateKey, dsaEncoding: 'ieee-p1363' },
             ).toString('base64url')
             return { ticket, browserPublicKeyJwk: browser.jwk, challengeSig }
@@ -163,6 +173,87 @@ describe('WsTransport webAuthProvider end-to-end with WsHost', () => {
     const client = new SwitchboardClient(t2)
     const projects = await client.getProjects()
     expect(projects).toEqual([{ path: '/repo', name: 'switchboard' }])
+  })
+
+  it('keeps 4001 retryable on webAuthProvider transports and closes terminally only on 4005 BROWSER_REVOKED_CLOSE (Finding 2)', () => {
+    const fakeSockets: Array<{ listeners: Map<string, Array<(ev?: unknown) => void>> }> = []
+    const transport = new WsTransport(
+      'wss://host.tail1234.ts.net/?auth=frame',
+      5_000,
+      { baseMs: 10_000, capMs: 10_000 },
+      {
+        webAuthProvider: async () => {
+          throw new Error('not called in close-code test')
+        },
+      },
+      () => {
+        const listeners = new Map<string, Array<(ev?: unknown) => void>>()
+        const sock = {
+          listeners,
+          send: () => {},
+          close: () => {},
+          addEventListener: (type: string, fn: (ev?: unknown) => void) => {
+            const arr = listeners.get(type) ?? []
+            arr.push(fn)
+            listeners.set(type, arr)
+          },
+        }
+        fakeSockets.push(sock)
+        return sock as unknown as TransportSocket
+      },
+    )
+    cleanups.push(() => transport.close())
+
+    // 4001 (transient error like JWKS not cached yet or expired 1h session) stays alive/reconnecting
+    for (const fn of fakeSockets[0].listeners.get('close') ?? []) fn({ code: 4001 })
+    expect(transport.isAlive()).toBe(true)
+    expect(transport.browserRevoked).toBe(false)
+
+    // 4005 (explicit revocation) closes terminally and sets browserRevoked = true
+    transport.forceReconnect()
+    const latest = fakeSockets[fakeSockets.length - 1]
+    for (const fn of latest.listeners.get('close') ?? []) fn({ code: BROWSER_REVOKED_CLOSE })
+    expect(transport.isAlive()).toBe(false)
+    expect(transport.browserRevoked).toBe(true)
+  })
+})
+
+describe('Edge Worker cookie stripping (Finding 3)', () => {
+  it('strips Cookie and Authorization headers on the Cloudflare Pages leg while keeping them for /api/*', async () => {
+    const seen: Array<{ url: string; cookie: string | null; auth: string | null }> = []
+    const origFetch = globalThis.fetch
+    globalThis.fetch = (async (req: Request | URL | string) => {
+      const r = req instanceof Request ? req : new Request(String(req))
+      seen.push({ url: r.url, cookie: r.headers.get('cookie'), auth: r.headers.get('authorization') })
+      return new Response('ok', { status: 200 })
+    }) as typeof fetch
+    cleanups.push(() => {
+      globalThis.fetch = origFetch
+    })
+
+    const env = {
+      BROKER_ORIGIN: 'https://switchboard-broker.run.app',
+      PAGES_ORIGIN: 'https://switchboard-web.pages.dev',
+      SWITCHBOARD_EDGE_SECRET: 'edge-sec',
+    }
+    await edgeWorker.fetch(
+      new Request('https://switchboard.tn07.dev/assets/app.js', {
+        headers: { Cookie: 'sb_web_session=secret', Authorization: 'Bearer tok' },
+      }),
+      env,
+    )
+    await edgeWorker.fetch(
+      new Request('https://switchboard.tn07.dev/api/me', {
+        headers: { Cookie: 'sb_web_session=secret' },
+      }),
+      env,
+    )
+
+    expect(seen[0].url).toBe('https://switchboard-web.pages.dev/assets/app.js')
+    expect(seen[0].cookie).toBeNull()
+    expect(seen[0].auth).toBeNull()
+    expect(seen[1].url).toBe('https://switchboard-broker.run.app/api/me')
+    expect(seen[1].cookie).toBe('sb_web_session=secret')
   })
 })
 

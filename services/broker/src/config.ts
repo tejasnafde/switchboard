@@ -25,6 +25,8 @@ export interface BrokerConfig {
   edgeSecret?: string
   /** Maximum requests per minute per client IP bucket. */
   rateLimitMaxPerMinute?: number
+  /** Maximum distinct IP buckets tracked before evicting expired/oldest entries. */
+  maxRateLimitBuckets?: number
 }
 
 interface BrokerConfigJson {

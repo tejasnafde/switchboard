@@ -5,7 +5,7 @@
  * - Active ONLY when "Remember this browser" is checked.
  * - Keeps project lists, conversation lists, and up to 20 recently opened
  *   transcripts per machine, capped at 50 MB total (LRU evicted).
- * - Wiped immediately on sign-out, close code 4001 (revoked), or "Clear local data".
+ * - Wiped immediately on sign-out, close code 4005 (revoked), or "Clear local data".
  */
 import type { ChatMessage, ConversationRow, Project } from '@shared/types'
 import { clearStoredBrowserKey } from './browser-key'

@@ -22,9 +22,11 @@ import {
 import { labsFlagOn } from '../../src/shared/labs'
 import {
   BROWSER_APPROVAL_REQUIRED_CLOSE,
+  BROWSER_REVOKED_CLOSE,
   DEFAULT_WEB_ALLOWED_ORIGINS,
   challengeSigningPayload,
   isOriginAllowed,
+  normalizeEndpointOrigin,
   type EcPublicKeyJwk,
   type WebTicketPayload,
 } from '../../src/shared/web-auth'
@@ -49,13 +51,16 @@ function makeEcPair() {
   return { publicKey, privateKey, jwk, thumbprint: computeJwkThumbprint(jwk) }
 }
 
+const TEST_ENDPOINT_ORIGIN = 'https://workstation.tail1234.ts.net'
+
 function signChallenge(
   privateKey: ReturnType<typeof generateKeyPairSync>['privateKey'],
   challenge: string,
   machineId: string,
   jti: string,
+  endpointOrigin = TEST_ENDPOINT_ORIGIN,
 ): string {
-  const payload = challengeSigningPayload(challenge, machineId, jti)
+  const payload = challengeSigningPayload(challenge, machineId, jti, endpointOrigin)
   return cryptoSign('sha256', Buffer.from(payload, 'utf8'), {
     key: privateKey,
     dsaEncoding: 'ieee-p1363',
@@ -143,6 +148,7 @@ describe('verifyWebTicket', () => {
       challenge,
       challengeSig: sig,
       expectedMachineId: machineId,
+      expectedEndpointOrigin: TEST_ENDPOINT_ORIGIN,
       brokerKeys: jwks,
       replayCache,
       nowMs: nowSec * 1000 + 1_000,
@@ -160,12 +166,52 @@ describe('verifyWebTicket', () => {
       challenge,
       challengeSig: sig,
       expectedMachineId: machineId,
+      expectedEndpointOrigin: TEST_ENDPOINT_ORIGIN,
       brokerKeys: jwks,
       replayCache,
       nowMs: nowSec * 1000 + 2_000,
     })
     expect(replay.ok).toBe(false)
     if (!replay.ok) expect(replay.error).toMatch(/replay|used/i)
+  })
+
+  it('rejects a relayed challenge signature signed for a different endpoint origin (Finding 1)', () => {
+    const broker = makeEcPair()
+    const browser = makeEcPair()
+    const nowSec = Math.floor(Date.now() / 1000)
+    const jti = 'jti-relay-1'
+    const challenge = 'nonce-relay-1'
+    const machineId = 'machine-1'
+    const ticket = signWebTicketForTest(
+      {
+        sub: 'google-sub-owner',
+        machineId,
+        browserKeyId: browser.thumbprint,
+        jti,
+        iat: nowSec,
+        exp: nowSec + 60,
+        scopes: ['chat'],
+      },
+      broker.privateKey,
+      'broker-key-1',
+    )
+    // Browser dialled a compromised broker's attacker URL instead of the real machine's Tailscale URL.
+    const attackerSig = signChallenge(browser.privateKey, challenge, machineId, jti, 'https://attacker.tail1234.ts.net')
+    const relayed = verifyWebTicket({
+      ticket,
+      browserPublicKeyJwk: browser.jwk,
+      challenge,
+      challengeSig: attackerSig,
+      expectedMachineId: machineId,
+      expectedEndpointOrigin: 'https://real-machine.tail1234.ts.net',
+      brokerKeys: [{ ...broker.jwk, kid: 'broker-key-1' }],
+      replayCache: new JtiReplayCache(),
+      nowMs: nowSec * 1000 + 1_000,
+    })
+    expect(relayed.ok).toBe(false)
+    expect(normalizeEndpointOrigin('wss://Real-Machine.Tail1234.ts.net/?auth=frame')).toBe(
+      'https://real-machine.tail1234.ts.net',
+    )
   })
 
   it('rejects expired tickets, wrong machineId, wrong browser key, bad challenge sig, and elevated scopes', () => {
@@ -201,6 +247,7 @@ describe('verifyWebTicket', () => {
         challenge: 'chal',
         challengeSig: expired.sig,
         expectedMachineId: 'machine-1',
+        expectedEndpointOrigin: TEST_ENDPOINT_ORIGIN,
         brokerKeys: jwks,
         replayCache: new JtiReplayCache(),
         nowMs: nowSec * 1000,
@@ -216,6 +263,7 @@ describe('verifyWebTicket', () => {
         challenge: 'chal',
         challengeSig: forged.sig,
         expectedMachineId: 'machine-1',
+        expectedEndpointOrigin: TEST_ENDPOINT_ORIGIN,
         brokerKeys: jwks,
         replayCache: new JtiReplayCache(),
         nowMs: nowSec * 1000,
@@ -231,6 +279,7 @@ describe('verifyWebTicket', () => {
         challenge: 'chal',
         challengeSig: wrongMachine.sig,
         expectedMachineId: 'machine-1',
+        expectedEndpointOrigin: TEST_ENDPOINT_ORIGIN,
         brokerKeys: jwks,
         replayCache: new JtiReplayCache(),
         nowMs: nowSec * 1000,
@@ -246,6 +295,7 @@ describe('verifyWebTicket', () => {
         challenge: 'chal',
         challengeSig: elevated.sig,
         expectedMachineId: 'machine-1',
+        expectedEndpointOrigin: TEST_ENDPOINT_ORIGIN,
         brokerKeys: jwks,
         replayCache: new JtiReplayCache(),
         nowMs: nowSec * 1000,
@@ -263,6 +313,7 @@ describe('verifyWebTicket', () => {
         challenge: 'chal',
         challengeSig: attackerSig,
         expectedMachineId: 'machine-1',
+        expectedEndpointOrigin: TEST_ENDPOINT_ORIGIN,
         brokerKeys: jwks,
         replayCache: new JtiReplayCache(),
         nowMs: nowSec * 1000,
@@ -278,6 +329,7 @@ describe('verifyWebTicket', () => {
         challenge: 'chal',
         challengeSig: longLived.sig,
         expectedMachineId: 'machine-1',
+        expectedEndpointOrigin: TEST_ENDPOINT_ORIGIN,
         brokerKeys: jwks,
         replayCache: new JtiReplayCache(),
         nowMs: nowSec * 1000,
@@ -316,6 +368,7 @@ describe('WsHost web auth integration', () => {
           challenge: input.challenge,
           challengeSig: input.challengeSig,
           expectedMachineId: machineId,
+          expectedEndpointOrigin: TEST_ENDPOINT_ORIGIN,
           brokerKeys: [{ ...broker.jwk, kid: 'k1' }],
           replayCache,
         })
@@ -495,10 +548,79 @@ describe('WsHost web auth integration', () => {
       expect(renewed.ok).toBe(true)
     }
 
-    // Revoking the browser session disconnects the live socket immediately
+    // Revoking the browser session disconnects the live socket with distinct BROWSER_REVOKED_CLOSE (4005)
     if (approved) {
       expect(host.disconnectSession(approved.id)).toBe(1)
-      expect(await second.closeP).toBe(4001)
+      expect(await second.closeP).toBe(BROWSER_REVOKED_CLOSE)
     }
+  })
+
+  it('closes with BROWSER_REVOKED_CLOSE (4005) on revoked browser reconnect, and 4001 on transient auth failure (Finding 2)', async () => {
+    const { wss, broker, browserKeys, machineId } = setupWebWsHost({ requireApproval: false })
+    await new Promise<void>((resolve) => wss.on('listening', () => resolve()))
+    const port = (wss.address() as AddressInfo).port
+    const browser = makeEcPair()
+
+    const dial = async (jti: string, badTicket = false) => {
+      const ws = new WebSocket(`ws://127.0.0.1:${port}/?auth=frame`, {
+        headers: { Origin: 'https://switchboard.tn07.dev' },
+      })
+      cleanups.push(() => ws.close())
+      let resolveChal: (n: string) => void = () => {}
+      const chalP = new Promise<string>((r) => (resolveChal = r))
+      const closeP = new Promise<number>((r) => ws.on('close', (c) => r(c)))
+      let resolveAuthed: (ok: boolean) => void = () => {}
+      const authedP = new Promise<boolean>((r) => (resolveAuthed = r))
+      ws.on('message', (raw) => {
+        const f = decodeFrame(raw.toString())
+        if (f?.k === 'challenge') resolveChal(f.nonce)
+        if (f?.k === 'authed') resolveAuthed(f.ok)
+      })
+      const nonce = await chalP
+      const nowSec = Math.floor(Date.now() / 1000)
+      const ticket = badTicket
+        ? 'bad.ticket.value'
+        : signWebTicketForTest(
+            {
+              sub: 'owner',
+              machineId,
+              browserKeyId: browser.thumbprint,
+              jti,
+              iat: nowSec,
+              exp: nowSec + 60,
+              scopes: ['chat'],
+            },
+            broker.privateKey,
+            'k1',
+          )
+      ws.send(
+        JSON.stringify({
+          k: 'auth',
+          webTicket: ticket,
+          browserPublicKeyJwk: browser.jwk,
+          challengeSig: signChallenge(browser.privateKey, nonce, machineId, jti),
+          device: { installId: 'web-browser-rev1', name: 'Safari', platform: 'web' },
+        }),
+      )
+      return { ws, authedP, closeP }
+    }
+
+    // Transient/malformed ticket closes 4001 (retryable on web client, does NOT wipe key)
+    const transient = await dial('jti-bad', true)
+    expect(await transient.authedP).toBe(false)
+    expect(await transient.closeP).toBe(4001)
+
+    // Valid connect auto-approves (requireApproval: false), then revoke it in store
+    const okConn = await dial('jti-ok')
+    expect(await okConn.authedP).toBe(true)
+    const authRes = browserKeys.authorizeBrowserKey({ browserKeyId: browser.thumbprint })
+    expect(authRes.status).toBe('approved')
+    okConn.ws.close()
+
+    // Mark the stored session revoked directly and reconnect -> MUST get 4005 (BROWSER_REVOKED_CLOSE)
+    expect(browserKeys.revokeBrowserKey(browser.thumbprint)).toBe(true)
+    const afterRevoke = await dial('jti-after-revoke')
+    expect(await afterRevoke.authedP).toBe(false)
+    expect(await afterRevoke.closeP).toBe(BROWSER_REVOKED_CLOSE)
   })
 })

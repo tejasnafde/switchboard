@@ -188,8 +188,10 @@ export function WebAccessPanel() {
                   className="flex items-center justify-between gap-3 rounded-[8px] border border-[var(--border)] bg-[var(--bg-secondary)] px-3 py-2"
                 >
                   <div className="min-w-0">
-                    <div className="truncate text-[12px] font-[500] text-[var(--text-primary)]">{item.label}</div>
-                    <div className="font-mono text-[11px] text-[var(--text-muted)]">{item.fingerprint}</div>
+                    <div className="font-mono text-[12.5px] font-[600] tracking-wide text-[var(--text-primary)]">
+                      {item.fingerprint}
+                    </div>
+                    <div className="truncate text-[11px] text-[var(--text-muted)]">Reported name: {item.label}</div>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
                     <button

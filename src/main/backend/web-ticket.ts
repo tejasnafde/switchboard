@@ -17,6 +17,7 @@ import {
   WEB_TICKET_MAX_TTL_SEC,
   challengeSigningPayload,
   jwkThumbprintInput,
+  normalizeEndpointOrigin,
   parseEcPublicKeyJwk,
   type EcPublicKeyJwk,
   type WebTicketPayload,
@@ -60,6 +61,8 @@ export interface VerifyWebTicketInput {
   challenge: string
   challengeSig: string
   expectedMachineId: string
+  /** Normalized Tailscale HTTPS origin of this machine; prevents broker MitM relay attacks. */
+  expectedEndpointOrigin: string
   brokerKeys: readonly EcPublicKeyJwk[]
   replayCache: JtiReplayCache
   nowMs?: number
@@ -195,7 +198,9 @@ export function verifyWebTicket(input: VerifyWebTicketInput): VerifyWebTicketRes
 
   const browserKey = ecJwkToKeyObject(browserJwk)
   if (!browserKey) return { ok: false, error: 'unusable browser public key' }
-  const challengeText = challengeSigningPayload(input.challenge, payload.machineId, payload.jti)
+  const expectedOrigin = normalizeEndpointOrigin(input.expectedEndpointOrigin)
+  if (!expectedOrigin) return { ok: false, error: 'machine endpoint origin is not configured' }
+  const challengeText = challengeSigningPayload(input.challenge, payload.machineId, payload.jti, expectedOrigin)
   if (!verifyEs256Signature(browserKey, challengeText, input.challengeSig)) {
     return { ok: false, error: 'invalid browser challenge signature' }
   }

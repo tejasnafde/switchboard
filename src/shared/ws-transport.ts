@@ -23,7 +23,12 @@ import { encodeFrame, decodeFrame, type WsFrame } from './ws-protocol'
 import type { MachineDescriptor } from './project-anchor'
 import type { DeviceIdentity } from './device-identity'
 import type { DeviceScope } from './device-auth'
-import { BROWSER_APPROVAL_REQUIRED_CLOSE, type EcPublicKeyJwk, type PendingBrowserApprovalNotice } from './web-auth'
+import {
+  BROWSER_APPROVAL_REQUIRED_CLOSE,
+  BROWSER_REVOKED_CLOSE,
+  type EcPublicKeyJwk,
+  type PendingBrowserApprovalNotice,
+} from './web-auth'
 import { reconnectDelay } from './backoff'
 import type { Transport } from './transport'
 import { createLogger } from './logger'
@@ -106,10 +111,20 @@ export type WsTransportState = 'connected' | 'reconnecting' | 'closed'
  */
 export type WsCloseReason = 'transient' | 'blocked'
 
-export function classifyCloseCode(code: number | null): WsCloseReason {
-  return code === CLOSE_UNAUTHORIZED || code === CERTIFICATE_CHANGED_CLOSE || code === BROWSER_APPROVAL_REQUIRED_CLOSE
-    ? 'blocked'
-    : 'transient'
+export function classifyCloseCode(code: number | null, isWebAuth = false): WsCloseReason {
+  if (
+    code === CERTIFICATE_CHANGED_CLOSE ||
+    code === BROWSER_APPROVAL_REQUIRED_CLOSE ||
+    code === BROWSER_REVOKED_CLOSE
+  ) {
+    return 'blocked'
+  }
+  if (code === CLOSE_UNAUTHORIZED) {
+    // On web-ticket transports, 4001 covers transient cases (uncached JWKS on first
+    // connect, clock skew, expired 1h session); explicit revocation uses 4005.
+    return isWebAuth ? 'transient' : 'blocked'
+  }
+  return 'transient'
 }
 
 interface PendingInvoke {
@@ -154,6 +169,7 @@ export class WsTransport implements Transport {
   authRejected = false
   certificateChanged = false
   approvalRequired = false
+  browserRevoked = false
   pendingApproval: PendingBrowserApprovalNotice | null = null
   /**
    * Why the last socket died, and how many re-dials since the last success.
@@ -500,13 +516,14 @@ export class WsTransport implements Transport {
       this.pending.delete(id)
     }
     this.lastCloseCode = code
-    this.lastCloseReason = classifyCloseCode(code)
-    // Auth rejection and a pin mismatch require re-pairing, never retries.
+    this.lastCloseReason = classifyCloseCode(code, Boolean(this.auth?.webAuthProvider))
+    // Auth rejection, revocation, approval-pending and pin mismatch stop retries.
     if (this.lastCloseReason === 'blocked') {
       log.error('connection blocked, closing transport', { code })
       this.authRejected = code === CLOSE_UNAUTHORIZED
       this.certificateChanged = code === CERTIFICATE_CHANGED_CLOSE
       this.approvalRequired = code === BROWSER_APPROVAL_REQUIRED_CLOSE
+      this.browserRevoked = code === BROWSER_REVOKED_CLOSE
       this.shutdown()
       this.onStateChange?.('closed')
       return

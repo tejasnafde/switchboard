@@ -330,7 +330,7 @@ export const useWebStore = create<WebStoreState>((set, get) => {
         webAuthProvider: async ({ nonce, machineId }) => {
           const ticketRes = await mintMachineTicket(machineId, identity.publicKeyJwk)
           const jti = parseTicketJti(ticketRes.ticket)
-          const challengeSig = await signWebAuthChallenge(identity, nonce, machineId, jti)
+          const challengeSig = await signWebAuthChallenge(identity, nonce, machineId, jti, route.url)
           return {
             ticket: ticketRes.ticket,
             browserPublicKeyJwk: identity.publicKeyJwk,
@@ -400,8 +400,9 @@ export const useWebStore = create<WebStoreState>((set, get) => {
               },
             }
           }
-          if (transport.authRejected) {
-            // Close code 4001: revoked browser -> wipe local cache immediately.
+          if (transport.browserRevoked) {
+            // Close code 4005 (explicit revocation): wipe local key and cache immediately.
+            // Transient 4001 errors stay retryable without wiping the browser key.
             void clearAllLocalWebData()
             return {
               machines: {

@@ -39,6 +39,7 @@ async function startTestBroker(opts?: {
   oidcEmail?: string
   edgeSecret?: string
   rateLimitMax?: number
+  maxRateLimitBuckets?: number
 }) {
   const signingKey = makeEcPair()
   const store = new MemoryBrokerStore()
@@ -54,6 +55,7 @@ async function startTestBroker(opts?: {
       signingKeyId: 'broker-k1',
       edgeSecret: opts?.edgeSecret ?? 'edge-secret-test',
       rateLimitMaxPerMinute: opts?.rateLimitMax ?? 100,
+      maxRateLimitBuckets: opts?.maxRateLimitBuckets,
     },
     exchangeGoogleCode: async () => ({
       sub: opts?.oidcSub ?? 'owner-sub-1',
@@ -243,9 +245,10 @@ describe('Cloud Run broker service', () => {
     const jwks = ((await (await fetch(`${baseUrl}/api/jwks.json`)).json()) as { keys: EcPublicKeyJwk[] }).keys
     const payload = JSON.parse(Buffer.from(ticket.split('.')[1], 'base64url').toString('utf8')) as { jti: string }
     const challenge = 'random-machine-nonce'
+    const endpointOrigin = 'https://workstation.tail1234.ts.net'
     const challengeSig = cryptoSign(
       'sha256',
-      Buffer.from(challengeSigningPayload(challenge, installId, payload.jti), 'utf8'),
+      Buffer.from(challengeSigningPayload(challenge, installId, payload.jti, endpointOrigin), 'utf8'),
       { key: browser.privateKey, dsaEncoding: 'ieee-p1363' },
     ).toString('base64url')
 
@@ -255,10 +258,90 @@ describe('Cloud Run broker service', () => {
       challenge,
       challengeSig,
       expectedMachineId: installId,
+      expectedEndpointOrigin: endpointOrigin,
       brokerKeys: jwks,
       replayCache: new JtiReplayCache(),
     })
     expect(verified).toMatchObject({ ok: true, sub: 'owner-sub-1', machineId: installId, scopes: ['chat'] })
+  })
+
+  it('evicts oldest rate-limit buckets instead of clearing all active buckets (Finding 4)', async () => {
+    const { baseUrl } = await startTestBroker({
+      edgeSecret: 'real-edge-secret',
+      rateLimitMax: 1,
+      maxRateLimitBuckets: 3,
+    })
+    const hit = (ip: string) =>
+      fetch(`${baseUrl}/api/me`, {
+        headers: { 'CF-Connecting-IP': ip, 'X-SB-Edge': 'real-edge-secret' },
+      })
+
+    // Fill 3 buckets: ip1 (oldest), ip2, ip3 (newest)
+    expect((await hit('10.0.0.1')).status).toBe(200)
+    expect((await hit('10.0.0.2')).status).toBe(200)
+    expect((await hit('10.0.0.3')).status).toBe(200)
+    // Add 4th IP -> should evict only the oldest (ip1), NOT clear ip3!
+    expect((await hit('10.0.0.4')).status).toBe(200)
+    expect((await hit('10.0.0.3')).status).toBe(429)
+    expect((await hit('10.0.0.1')).status).toBe(200)
+  })
+
+  it('refuses overwriting an existing machine publicKeySpki on enroll/confirm unless deleted or replace=true (Finding 5)', async () => {
+    const { baseUrl } = await startTestBroker()
+    const cookie = await signInAsOwner(baseUrl)
+    const machineA = makeEcPair()
+    const machineB = makeEcPair()
+    const installId = 'machine-conflict-1'
+
+    const startEnroll = async (pair: ReturnType<typeof makeEcPair>) => {
+      const ts = Date.now()
+      const sig = cryptoSign(
+        'sha256',
+        Buffer.from(machineEnrollSigningPayload(installId, ts, pair.spkiBase64), 'utf8'),
+        { key: pair.privateKey, dsaEncoding: 'ieee-p1363' },
+      ).toString('base64')
+      const res = await fetch(`${baseUrl}/api/machines/enroll/start`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          installId,
+          publicKeySpki: pair.spkiBase64,
+          label: 'Mac',
+          kind: 'desktop',
+          alwaysOn: false,
+          ts,
+          signature: sig,
+        }),
+      })
+      return ((await res.json()) as { code: string }).code
+    }
+
+    // Enroll machineA
+    const codeA = await startEnroll(machineA)
+    const confirmA = await fetch(`${baseUrl}/api/machines/enroll/confirm`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, 'X-SB-Requested-With': '1' },
+      body: JSON.stringify({ code: codeA }),
+    })
+    expect(confirmA.status).toBe(200)
+
+    // Attempt to enroll machineB under the same installId without replace: true -> 409 Conflict
+    const codeB1 = await startEnroll(machineB)
+    const conflict = await fetch(`${baseUrl}/api/machines/enroll/confirm`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, 'X-SB-Requested-With': '1' },
+      body: JSON.stringify({ code: codeB1 }),
+    })
+    expect(conflict.status).toBe(409)
+
+    // Explicit replace: true by the same owner succeeds
+    const codeB2 = await startEnroll(machineB)
+    const replaced = await fetch(`${baseUrl}/api/machines/enroll/confirm`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Cookie: cookie, 'X-SB-Requested-With': '1' },
+      body: JSON.stringify({ code: codeB2, replace: true }),
+    })
+    expect(replaced.status).toBe(200)
   })
 
   it('ignores spoofed CF-Connecting-IP without matching X-SB-Edge secret', async () => {

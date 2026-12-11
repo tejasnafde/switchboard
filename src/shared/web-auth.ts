@@ -35,6 +35,11 @@ export const BROWSER_APPROVAL_TTL_MS = 10 * 60_000
 /** WebSocket close code when a valid ticket belongs to a browser key not yet approved on this machine. */
 export const BROWSER_APPROVAL_REQUIRED_CLOSE = 4004
 
+/** WebSocket close code when a browser key was explicitly revoked on this machine.
+ *  Distinct from 4001 (transient auth errors like uncached JWKS or expired 1h session)
+ *  and 4003 (TLS certificate pin mismatch) so the web app wipes local keys/cache ONLY on 4005. */
+export const BROWSER_REVOKED_CLOSE = 4005
+
 export interface EcPublicKeyJwk {
   kty: 'EC'
   crv: 'P-256'
@@ -157,9 +162,35 @@ export function formatBrowserKeyFingerprint(browserKeyId: string): string {
   return clean.match(/.{1,4}/g)?.join('-') ?? clean
 }
 
-/** Domain-separated payload signed by the browser's WebCrypto ECDSA P-256 private key. */
-export function challengeSigningPayload(challenge: string, machineId: string, jti: string): string {
-  return `sb-web-auth-v1\n${challenge}\n${machineId}\n${jti}`
+/**
+ * Normalize a machine endpoint URL (`wss://host.ts.net/?auth=frame` or `https://host.ts.net`)
+ * to its canonical origin (`https://host.ts.net`, or `http://127.0.0.1:port` in local tests)
+ * for endpoint-bound challenge signing.
+ */
+export function normalizeEndpointOrigin(rawUrl: string): string | null {
+  try {
+    const parsed = new URL(rawUrl.trim())
+    if (parsed.protocol === 'wss:') parsed.protocol = 'https:'
+    else if (parsed.protocol === 'ws:') parsed.protocol = 'http:'
+    if (parsed.protocol !== 'https:' && parsed.protocol !== 'http:') return null
+    return parsed.origin.toLowerCase()
+  } catch {
+    return null
+  }
+}
+
+/** Domain-separated payload signed by the browser's WebCrypto ECDSA P-256 private key.
+ *  Includes the normalized endpoint origin the browser actually dialled so a compromised
+ *  broker cannot point the browser at a relay URL and forward its signature to the machine. */
+export function challengeSigningPayload(
+  challenge: string,
+  machineId: string,
+  jti: string,
+  endpointOrigin: string,
+): string {
+  const normalized = normalizeEndpointOrigin(endpointOrigin)
+  if (!normalized) throw new Error('Invalid endpoint origin for challenge signing')
+  return `sb-web-auth-v1\n${challenge}\n${machineId}\n${jti}\n${normalized}`
 }
 
 /** Domain-separated payload signed by a machine's ECDSA P-256 key when heartbeating to the broker. */

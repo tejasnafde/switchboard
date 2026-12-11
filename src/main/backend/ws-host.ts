@@ -32,6 +32,7 @@ import {
 import type { DeviceIdentity } from '@shared/device-identity'
 import {
   BROWSER_APPROVAL_REQUIRED_CLOSE,
+  BROWSER_REVOKED_CLOSE,
   WEB_SESSION_TTL_MS,
   isOriginAllowed,
   type EcPublicKeyJwk,
@@ -163,6 +164,7 @@ export interface WebTicketAuthInput {
 export type WebTicketAuthDecision =
   | { status: 'approved'; sessionId: string; scopes: DeviceScope[] }
   | { status: 'pending'; pending: PendingBrowserApproval }
+  | { status: 'revoked'; error: string }
   | { status: 'rejected'; error: string }
 
 export interface WebAuthOptions {
@@ -548,6 +550,11 @@ export class WsHost implements BackendHost {
       socket.close(BROWSER_APPROVAL_REQUIRED_CLOSE, 'approval required')
       return
     }
+    if (decision.status === 'revoked') {
+      this.reply(socket, { k: 'authed', ok: false, error: decision.error })
+      socket.close(BROWSER_REVOKED_CLOSE, 'browser revoked')
+      return
+    }
     if (decision.status === 'rejected') {
       this.reply(socket, { k: 'authed', ok: false, error: decision.error })
       socket.close(4001, 'unauthorized')
@@ -700,11 +707,13 @@ export class WsHost implements BackendHost {
    *  leaves the device working until it happens to reconnect. */
   disconnectSession(sessionId: string): number {
     let closed = 0
+    const closeCode = this.webAuth ? BROWSER_REVOKED_CLOSE : 4001
+    const closeReason = this.webAuth ? 'browser revoked' : 'unauthorized'
     for (const [socket, state] of this.clients) {
       if (state.sessionId !== sessionId) continue
       state.scopes = null
       this.clients.delete(socket)
-      socket.close(4001, 'unauthorized')
+      socket.close(closeCode, closeReason)
       closed++
     }
     if (closed > 0) log.info(`closed ${closed} connection(s) for a revoked device`)

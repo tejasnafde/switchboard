@@ -40,6 +40,7 @@ export interface WebBrowserKeyStoreDeps {
 export type BrowserAuthorizationResult =
   | { status: 'approved'; sessionId: string; scopes: DeviceScope[] }
   | { status: 'pending'; pending: PendingBrowserApproval }
+  | { status: 'revoked'; error: string }
   | { status: 'rejected'; error: string }
 
 export interface WebBrowserKeyStore {
@@ -53,6 +54,7 @@ export interface WebBrowserKeyStore {
   }): BrowserAuthorizationResult
   approveBrowserKey(browserKeyId: string): DeviceSession | null
   denyBrowserKey(browserKeyId: string): boolean
+  revokeBrowserKey(browserKeyId: string): boolean
 }
 
 function effectiveBrowserScopes(session: DeviceSession, nowMs: number): DeviceScope[] {
@@ -68,7 +70,7 @@ function effectiveBrowserScopes(session: DeviceSession, nowMs: number): DeviceSc
 }
 
 function browserLabel(device?: DeviceIdentity): string {
-  return device?.name?.trim() || 'Web browser'
+  return device?.name?.trim() || 'Unnamed browser'
 }
 
 export function createWebBrowserKeyStore(deps: WebBrowserKeyStoreDeps): WebBrowserKeyStore {
@@ -163,10 +165,11 @@ export function createWebBrowserKeyStore(deps: WebBrowserKeyStoreDeps): WebBrows
         return { status: 'approved', sessionId: updated.id, scopes }
       }
 
-      // If this exact browser key was explicitly revoked before, refuse even when
-      // requireBrowserApproval is turned off so revocation always sticks.
+      // If this exact browser key was explicitly revoked before, refuse with
+      // explicit `revoked` status (close code 4005) even when requireBrowserApproval
+      // is turned off so revocation always sticks and wipes only revoked browsers.
       if (matches.some((s) => isRevoked(s))) {
-        return { status: 'rejected', error: 'this browser was revoked on this machine' }
+        return { status: 'revoked', error: 'this browser was revoked on this machine' }
       }
 
       if (!requireApproval()) {
@@ -207,6 +210,17 @@ export function createWebBrowserKeyStore(deps: WebBrowserKeyStoreDeps): WebBrows
         log.info(`denied pending browser key ${formatBrowserKeyFingerprint(browserKeyId)}`)
       }
       return removed
+    },
+
+    revokeBrowserKey(browserKeyId: string): boolean {
+      const nowMs = now()
+      const sessions = readSessions()
+      const target = sessions.find((s) => s.browserKeyId === browserKeyId && !isRevoked(s))
+      if (!target) return false
+      writeSessions(sessions.map((s) => (s.id === target.id ? { ...s, revokedAt: nowMs } : s)))
+      deps.onSessionRevoked?.(target.id)
+      log.info(`revoked web browser key ${formatBrowserKeyFingerprint(browserKeyId)}`)
+      return true
     },
   }
 }

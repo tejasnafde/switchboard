@@ -56,9 +56,12 @@ export default {
     }
 
     // Proxy static web app from Cloudflare Pages (SPA fallback handled by Pages).
+    // Strip session credentials so the HttpOnly broker cookie never reaches Pages.
     const pagesOrigin = (env.PAGES_ORIGIN || 'https://switchboard-web.pages.dev').replace(/\/$/, '')
     const pagesUrl = new URL(url.pathname + url.search, pagesOrigin)
     const pagesHeaders = new Headers(request.headers)
+    pagesHeaders.delete('cookie')
+    pagesHeaders.delete('authorization')
     pagesHeaders.set('Host', pagesUrl.host)
     return fetch(new Request(pagesUrl.toString(), { method: request.method, headers: pagesHeaders }))
   },

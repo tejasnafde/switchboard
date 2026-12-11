@@ -317,12 +317,17 @@ export class WebEndpoint implements BackendHost {
               .catch((err) => log.warn('background broker JWKS refresh failed', err))
             return { status: 'rejected', error: 'broker signing keys are not cached on this machine yet' }
           }
+          const expectedEndpointOrigin = readStoredTailscaleRoute()
+          if (!expectedEndpointOrigin) {
+            return { status: 'rejected', error: 'machine Tailscale HTTPS route is not configured' }
+          }
           const verified = verifyWebTicket({
             ticket: input.ticket,
             browserPublicKeyJwk: input.browserPublicKeyJwk,
             challenge: input.challenge,
             challengeSig: input.challengeSig,
             expectedMachineId: machineId,
+            expectedEndpointOrigin,
             brokerKeys,
             replayCache: this.replayCache,
           })
