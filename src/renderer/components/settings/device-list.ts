@@ -28,6 +28,7 @@ export function platformLabel(device: Pick<DeviceSessionView, 'platform'>): stri
   if (device.platform === 'macos') return 'macOS'
   if (device.platform === 'windows') return 'Windows'
   if (device.platform === 'linux') return 'Linux'
+  if (device.platform === 'web') return 'Web'
   return undefined
 }
 
@@ -126,7 +127,7 @@ export function prWriteDescription(
   device: Pick<DeviceSessionView, 'scopes' | 'lastPrWriteAt' | 'platform'>,
   nowMs: number,
 ): string {
-  const noun = isDesktopPlatform(device.platform) ? 'computer' : 'phone'
+  const noun = isDesktopPlatform(device.platform) ? 'computer' : device.platform === 'web' ? 'browser' : 'phone'
   if (!hasPrWrite(device)) return `Comment, reply, resolve and review as you, from this ${noun}. Never merge.`
   if (device.lastPrWriteAt === undefined) return 'Allowed.'
   return `Allowed. Last write: ${relativeTime(device.lastPrWriteAt, nowMs)}.`
@@ -135,20 +136,27 @@ export function prWriteDescription(
 /** The confirm before a grant: it names the risk, and when an offline device gets it. */
 export function prWriteConfirm(device: DeviceSessionView): ConfirmOptions {
   const desktop = isDesktopPlatform(device.platform)
+  const web = device.platform === 'web'
+  const noun = desktop ? 'computer' : web ? 'browser' : 'phone'
   const body = desktop
     ? [
         'It posts as you on GitHub and Bitbucket, with the accounts signed in on this computer.',
         'Anyone who can unlock this computer can do the same.',
         'You can remove this here at any time.',
       ]
-    : [
-        'It posts as you on GitHub and Bitbucket, with the accounts signed in on this computer.',
-        'Anyone who can unlock the phone can do the same.',
-        'The Switchboard app asks for Face ID or the passcode and shows each write in full before it posts.',
-        'You can remove this here at any time.',
-      ]
-  if (!device.online)
-    body.push(`The ${desktop ? 'computer' : 'phone'} is offline. This takes effect when it next connects.`)
+    : web
+      ? [
+          'It posts as you on GitHub and Bitbucket, with the accounts signed in on this computer.',
+          'Anyone with access to that browser profile can do the same.',
+          'You can remove this here at any time.',
+        ]
+      : [
+          'It posts as you on GitHub and Bitbucket, with the accounts signed in on this computer.',
+          'Anyone who can unlock the phone can do the same.',
+          'The Switchboard app asks for Face ID or the passcode and shows each write in full before it posts.',
+          'You can remove this here at any time.',
+        ]
+  if (!device.online) body.push(`The ${noun} is offline. This takes effect when it next connects.`)
   return {
     title: `Let ${deviceDisplayName(device)} write to pull requests?`,
     body: body.join(' '),
