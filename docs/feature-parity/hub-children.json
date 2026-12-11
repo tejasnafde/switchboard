@@ -15,7 +15,7 @@
         "src/renderer/stores/hub-store.ts",
         "src/renderer/components/hub/HubChildrenList.tsx",
         "src/renderer/components/hub/ChildBanner.tsx",
-        "src/renderer/components/hub/HubDialog.tsx",
+        "src/renderer/components/context/ContextPanel.tsx",
         "src/renderer/components/hub/hub-actions.ts",
         "src/renderer/components/sidebar/Sidebar.tsx",
         "src/renderer/components/chat/ChatPanel.tsx",

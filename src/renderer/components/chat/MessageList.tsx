@@ -1,3 +1,5 @@
+import { useLayoutStore } from '../../stores/layout-store'
+import { chatFileDiffRows, diffTotals } from '../../services/context-diff'
 import { timelineMessages } from '../../services/composer-notices'
 import { chatMessagesCommitted, chatMessagesUnmounted } from '../../services/perf-chat-open'
 import {
@@ -787,7 +789,7 @@ export function MessageList({
       // the MessageBubble image lightbox (clips to the scroll container
       // instead of covering the viewport). The virtualizer alone provides
       // enough perf without CSS containment.
-      className="flex-1 overflow-y-auto"
+      className="min-w-0 flex-1 overflow-y-auto"
     >
       <div ref={contentRef} className="relative w-full" style={{ height: `${totalSize}px` }}>
         {virtualItems.map((vi) => {
@@ -902,16 +904,19 @@ export function MessageList({
                         {item.messages.map((message) => renderMessage(message))}
                       </>
                     ) : (
-                      <button
-                        type="button"
-                        className="turn-files-toggle"
-                        onClick={() => {
-                          focusFilesHeaderKeyRef.current = groupKey
-                          setExpandedFileGroups((prev) => new Set(prev).add(groupKey))
-                        }}
-                      >
-                        {changedFilesLabel(item.messages.length)}
-                      </button>
+                      <div className="turn-files-summary">
+                        <button
+                          type="button"
+                          className="turn-files-toggle"
+                          onClick={() => {
+                            focusFilesHeaderKeyRef.current = groupKey
+                            setExpandedFileGroups((prev) => new Set(prev).add(groupKey))
+                          }}
+                        >
+                          {changedFilesLabel(item.messages.length)}
+                        </button>
+                        {sessionId && <ViewDiffLink messages={item.messages} sessionId={sessionId} />}
+                      </div>
                     )}
                     {renderHtmlFileCards(item.messages)}
                   </section>
@@ -935,6 +940,22 @@ export function MessageList({
         })}
       </div>
     </div>
+  )
+}
+
+/** The changed-files row's "+N -M View diff": opens the chat's Diff tab in the Context Panel. */
+function ViewDiffLink({ messages, sessionId }: { messages: ChatMessage[]; sessionId: string }) {
+  const totals = useMemo(() => diffTotals(chatFileDiffRows(messages)), [messages])
+  return (
+    <button
+      type="button"
+      className="turn-files-diff-link"
+      onClick={() => useLayoutStore.getState().openContextTab('diff', sessionId)}
+    >
+      <span className="text-[var(--text-success)]">+{totals.added}</span>
+      <span className="text-[var(--text-error)]">-{totals.removed}</span>
+      <span>View diff</span>
+    </button>
   )
 }
 

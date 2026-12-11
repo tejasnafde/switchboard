@@ -19,8 +19,8 @@ The Switchboard bridge adds these defaults (`resources/sb-bridge/package.json`):
 |---|---|
 | `⌘L` | Send editor selection to the chat draft |
 | `⌘K` | Quick edit with the editor selection |
-| `⌘J` / `Ctrl+backtick` / `⌘⇧E` | Open Switchboard's terminal pane |
-| `⌘⇧J` | Toggle data science layout |
+| `⌘J` / `Ctrl+backtick` / `⌘⇧E` | Show Switchboard's terminals (the drawer, or the panel's Terminal tab) |
+| `⌘⇧J` | Maximize or restore the context panel |
 
 ## Terminal (when a terminal pane is focused)
 
@@ -43,11 +43,11 @@ The Switchboard bridge adds these defaults (`resources/sb-bridge/package.json`):
 | `⌘⇧O` | New chat |
 | `⌘⇧B` | Chat Details |
 | `⌘⌫` | Stop the running agent |
-| `⌘J` | Toggle terminal |
-| `⌘⇧J` | Toggle data science layout |
+| `⌘J` | Toggle the terminal drawer (or the panel's Terminal tab once the terminal is moved there) |
+| `⌘⇧J` | Maximize or restore the context panel |
 | `⌘L` | Context bridge (selection → chat draft) |
 | `⌘B` | Toggle sidebar |
-| `⌘⇧E` | Switch right pane (terminal ↔ IDE; preview returns to terminal) |
+| `⌘⇧E` | Toggle the context panel (Diff, Files, Preview, Visual, Hub) |
 | `⌘⇧F` | Search across conversations |
 | `⌘,` | Settings |
 

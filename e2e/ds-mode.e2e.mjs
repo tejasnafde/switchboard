@@ -1,9 +1,9 @@
 #!/usr/bin/env node
 /**
- * Data scientist mode e2e: cmd+shift+J swaps the layout (workbench takes the
- * wide center slot, chat docks right) with every pane staying mounted, the
- * toggle persists via settings, and the IDE boot auto-seeds the Jupyter
- * extension stack from Open VSX.
+ * Maximized Context Panel e2e (what data scientist mode became on 2026-12-11):
+ * cmd+shift+J maximizes the panel over the chat column with every pane staying
+ * mounted, the toggle persists via settings, and the IDE boot auto-seeds the
+ * Jupyter extension stack from Open VSX.
  *
  * Reuses the machine's already-downloaded code-server binary (symlinked into
  * the temp user-data dir) so only the two extensions download (~60MB once):
@@ -60,20 +60,16 @@ const app = await electron.launch({
 
 const layoutProbe = (win) =>
   win.evaluate(() => {
-    const handle = document.querySelector('[data-handle-id="terminal"]')
+    const handle = document.querySelector('[data-handle-id="context-panel"]')
     if (!handle) return null
-    const parent = handle.parentElement
-    const kids = [...parent.children]
+    const kids = [...handle.parentElement.children]
     const idx = kids.indexOf(handle)
-    const chatEl = kids[idx - 1] // DOM order: chat wrapper, handle, right pane
-    const rightEl = kids[idx + 1]
     const cs = (el) => getComputedStyle(el)
+    // DOM order: chat column (chat over the terminal drawer), handle, Context Panel.
     return {
-      chatOrder: cs(chatEl).order,
-      chatGrow: cs(chatEl).flexGrow,
-      rightOrder: cs(rightEl).order,
-      rightGrow: cs(rightEl).flexGrow,
-      handleOrder: cs(handle).order,
+      chatDisplay: cs(kids[idx - 1]).display,
+      panelGrow: cs(kids[idx + 1]).flexGrow,
+      panelWidth: kids[idx + 1].getBoundingClientRect().width,
     }
   })
 
@@ -83,23 +79,19 @@ try {
   await win.waitForTimeout(1500) // let hydration settle
 
   const before = await layoutProbe(win)
-  check(before !== null, 'layout probe found the terminal handle')
-  check(before?.chatGrow === '1' && before?.rightGrow === '0', 'default layout: chat wide, right pane fixed')
+  check(before !== null, 'layout probe found the context panel handle')
+  check(before?.chatDisplay === 'flex' && before?.panelWidth === 0, 'default layout: chat wide, panel closed')
 
   await win.evaluate(() => document.body.focus())
   await win.keyboard.press('Meta+Shift+J')
   await win.waitForTimeout(300)
 
   const ds = await layoutProbe(win)
-  check(ds?.rightGrow === '1', 'DS mode: workbench pane is the wide slot (flex-grow 1)')
-  check(ds?.chatGrow === '0', 'DS mode: chat column is fixed width')
-  check(
-    ds?.rightOrder === '1' && ds?.handleOrder === '2' && ds?.chatOrder === '3',
-    'DS mode: visual order is workbench | handle | chat',
-  )
+  check(ds?.panelGrow === '1', 'maximized: the panel fills the chat column (flex-grow 1)')
+  check(ds?.chatDisplay === 'none', 'maximized: the chat column is hidden, still mounted')
 
-  const persisted = await win.evaluate(() => window.api.settings.get('layout.dataScienceMode'))
-  check(persisted === 'true', 'DS mode persisted to settings')
+  const persisted = await win.evaluate(() => window.api.settings.get('layout.contextMaximized'))
+  check(persisted === 'true', 'maximized panel persisted to settings')
 
   // Jupyter seeding: boot the IDE against the notebook project and verify
   // the extension stack lands in the fresh extensions dir.
@@ -123,7 +115,7 @@ try {
   await win.keyboard.press('Meta+Shift+J')
   await win.waitForTimeout(300)
   const restored = await layoutProbe(win)
-  check(restored?.chatGrow === '1' && restored?.rightGrow === '0', 'toggling off restores the default layout')
+  check(restored?.chatDisplay === 'flex' && restored?.panelGrow === '0', 'toggling off puts the panel beside the chat')
 } finally {
   await app.close()
 }

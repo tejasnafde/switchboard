@@ -52,7 +52,11 @@ import {
   prepareRuntimeEventLifecycle,
 } from '../../services/message-lifecycle'
 import { LinkedPrControl } from '../reviews/LinkedPrControl'
-import { ChatDetailsPopover } from './ChatDetailsPopover'
+import { ChatDetailsPopover, ContextSummaryInline } from './ContextSummaryCard'
+import { shortcutLabel } from '@shared/shortcuts'
+import { useElementWidth } from '../../hooks/useElementWidth'
+import { summaryPlacement } from '../../services/context-panel'
+import { PanelBottomIcon, PanelRightIcon } from '../context/panel-icons'
 import { expireIfRefused } from './expired-request'
 import {
   interruptFoundNoTurn,
@@ -76,16 +80,15 @@ import { imageRefusalMessage, MESSAGE_IMAGE_WIRE_BUDGET } from '@shared/image-re
 import { InPaneSearchBar } from '../InPaneSearchBar'
 import { defaultInstanceId, agentLabel, type AgentProvider, type AgentType, type ChatMessage } from '@shared/types'
 import { defaultInstanceSettingKey } from '@shared/session-defaults'
-import { useLayoutStore } from '../../stores/layout-store'
+import { focusedPanelOf, useLayoutStore } from '../../stores/layout-store'
 import { useFollowUpDefault } from '../../services/effective-settings'
 import { focusComposer } from '../../services/composer-registry'
 import { providerKindFor } from '@shared/types'
 import { confirm } from '../ui/confirm'
 import { Toolbar } from '../ui/toolbar'
 import { isSyntheticOnlyMessage } from './SyntheticUserRow'
-import { fileDiffNoRevertMessage } from '@shared/file-diff-revert'
 import { useHubView } from '../../stores/hub-store'
-import { HubDialog } from '../hub/HubDialog'
+import { resolveFileDiff } from '../../services/file-diff-decision'
 import { ChildBanner } from '../hub/ChildBanner'
 import { showArchiveRefusal } from '../hub/hub-actions'
 
@@ -612,54 +615,9 @@ export function ChatPanel({
   // stays actionable so the user can retry.
   const handleFileDiffResolve = useCallback(
     async (messageId: string, status: 'accepted' | 'rejected' | 'partial', contentToWrite: string | null) => {
-      if (!sessionId) return
-      const sess = useAgentStore.getState().sessions.find((s) => s.id === sessionId)
-      const fd = sess?.messages.find((m) => m.id === messageId)?.fileDiff
-      if (!fd) return
-      const persist = () => {
-        updateMessage(sessionId, messageId, { fileDiff: { ...fd, status } })
-        window.api.app.setFileDiffStatus(sessionId, messageId, status).catch((err) => {
-          log.warn('failed to store the file-diff decision', { relPath: fd.relPath, err })
-        })
-      }
-      // 'accepted' = keep the agent's changes; disk already holds them.
-      if (contentToWrite === null) {
-        persist()
-        return
-      }
-      if (fd.noRevert) throw new Error(fileDiffNoRevertMessage(fd.noRevert))
-      // Rejecting an agent-*added* file means it shouldn't exist - delete it
-      // rather than leaving a stray empty file.
-      // Only over what the agent wrote: a card reopened from history may be
-      // older than later edits to the same file.
-      const writeBack =
-        fd.changeKind === 'add' && status === 'rejected'
-          ? window.api.files.deleteFile(fd.repoRoot, fd.relPath, { content: fd.newContent })
-          : window.api.files.writeFile(fd.repoRoot, fd.relPath, contentToWrite, undefined, {
-              content: fd.changeKind === 'delete' ? null : fd.newContent,
-            })
-      let res: Awaited<typeof writeBack>
-      try {
-        res = await writeBack
-      } catch (err) {
-        log.warn('file-diff write-back threw', { relPath: fd.relPath, err })
-        throw err
-      }
-      if (!res.ok) {
-        // Don't persist the status - leave the card actionable so the user
-        // can retry rather than silently believing the revert landed.
-        log.warn('file-diff write-back failed', {
-          relPath: fd.relPath,
-          conflict: 'conflict' in res ? res.conflict : undefined,
-          error: res.error,
-        })
-        throw new Error(
-          'conflict' in res && res.conflict ? 'file changed on disk after the diff was captured' : res.error,
-        )
-      }
-      persist()
+      if (sessionId) await resolveFileDiff(sessionId, messageId, status, contentToWrite)
     },
-    [sessionId, updateMessage],
+    [sessionId],
   )
 
   const handlePlanAction = useCallback(
@@ -1228,6 +1186,13 @@ export function ChatPanel({
     )
   }, [sessionId, opening, waitPending, waitFailed, appendMessage])
 
+  const contextPanelOpen = useLayoutStore((s) => focusedPanelOf(s, sessionId).open)
+  const terminalShown = useLayoutStore((s) =>
+    s.terminalDock === 'drawer'
+      ? s.terminalDrawerOpen
+      : contextPanelOpen && focusedPanelOf(s, sessionId).tab === 'terminal',
+  )
+
   const {
     panelRef,
     searchOpen,
@@ -1238,6 +1203,7 @@ export function ChatPanel({
     handleChatSearchPrev,
     handleChatSearchClose,
   } = useChatSearch({ messages, sessionId, sessionIdOverride, workspace })
+  const chatWidth = useElementWidth(panelRef)
 
   const interruptTurn = async () => {
     if (!sessionId) return
@@ -1435,6 +1401,20 @@ export function ChatPanel({
     </>
   )
 
+  const detailsProps = activeSession
+    ? {
+        sessionId: activeSession.id,
+        machineId: activeSession.machineId,
+        machineName: remoteMachineName,
+        machineTransport: remoteMachine?.transportKind,
+        cwd: activeSession.worktreePath ?? projectPath ?? null,
+        instanceId: instanceId ?? defaultInstanceId(activeSession.type),
+        contextUsage,
+        forkParentTitle: activeSession.forkMetadata?.parentTitle,
+      }
+    : null
+  const summaryInline = detailsProps !== null && !landing && summaryPlacement(chatWidth, contextPanelOpen) === 'inline'
+
   return (
     <div
       ref={panelRef}
@@ -1533,18 +1513,30 @@ export function ChatPanel({
             )}
 
             <span className="flex-1" />
-            {activeSession && (
+            {activeSession && detailsProps && (
               <>
                 <LinkedPrControl sessionId={activeSession.id} />
-                <ChatDetailsPopover
-                  sessionId={activeSession.id}
-                  machineId={activeSession.machineId}
-                  machineName={remoteMachineName}
-                  machineTransport={remoteMachine?.transportKind}
-                  cwd={activeSession.worktreePath ?? projectPath ?? null}
-                  instanceId={instanceId ?? defaultInstanceId(activeSession.type)}
-                  contextUsage={contextUsage}
-                />
+                {!summaryInline && <ChatDetailsPopover {...detailsProps} />}
+                <button
+                  type="button"
+                  className="chat-header-icon"
+                  aria-label="Terminal"
+                  aria-pressed={terminalShown}
+                  title={`Terminal (${shortcutLabel('app.toggle-terminal')})`}
+                  onClick={() => useLayoutStore.getState().toggleTerminalDrawer()}
+                >
+                  <PanelBottomIcon />
+                </button>
+                <button
+                  type="button"
+                  className="chat-header-icon"
+                  aria-label="Context panel"
+                  aria-pressed={contextPanelOpen}
+                  title={`Context panel (${shortcutLabel('app.toggle-right-pane')})`}
+                  onClick={() => useLayoutStore.getState().toggleContextPanel(activeSession.id)}
+                >
+                  <PanelRightIcon />
+                </button>
               </>
             )}
 
@@ -1567,22 +1559,25 @@ export function ChatPanel({
           <span role="status" aria-live="polite" className="sr-only">
             {wait?.pending ? wait.label : ''}
           </span>
-          {opening ? (
-            <ChatSkeleton label="Loading conversation..." />
-          ) : (
-            <MessageList
-              messages={messages}
-              sessionId={sessionId}
-              visible={visible}
-              busy={status === 'running' || status === 'thinking'}
-              hasOlderHistory={Boolean(activeSession?.olderHistoryCursor)}
-              agentType={activeSession?.type ?? agentType}
-              onApproval={handleApproval}
-              onAnswerQuestion={handleAnswerQuestion}
-              onPlanAction={handlePlanAction}
-              onFileDiffResolve={handleFileDiffResolve}
-            />
-          )}
+          <div className="flex min-h-0 flex-[1_1_0%]">
+            {opening ? (
+              <ChatSkeleton label="Loading conversation..." />
+            ) : (
+              <MessageList
+                messages={messages}
+                sessionId={sessionId}
+                visible={visible}
+                busy={status === 'running' || status === 'thinking'}
+                hasOlderHistory={Boolean(activeSession?.olderHistoryCursor)}
+                agentType={activeSession?.type ?? agentType}
+                onApproval={handleApproval}
+                onAnswerQuestion={handleAnswerQuestion}
+                onPlanAction={handlePlanAction}
+                onFileDiffResolve={handleFileDiffResolve}
+              />
+            )}
+            {summaryInline && detailsProps && <ContextSummaryInline {...detailsProps} />}
+          </div>
 
           {composer}
         </>
@@ -1597,7 +1592,6 @@ export function ChatPanel({
           onClose={() => setMergeBackFor(null)}
         />
       )}
-      <HubDialog view={hub} />
       {slashHelpOpen && <SlashHelpOverlay onClose={() => setSlashHelpOpen(false)} />}
     </div>
   )

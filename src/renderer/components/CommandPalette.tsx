@@ -140,7 +140,7 @@ function buildCommands(opts: {
       },
       run: () => {
         onClose()
-        window.dispatchEvent(new Event('sb:open-hub'))
+        layout().openContextTab('hub')
       },
     },
     // ── Navigation ───────────────────────────────────────────────
@@ -170,7 +170,26 @@ function buildCommands(opts: {
       label: 'Toggle Terminal',
       shortcut: shortcutLabel('app.toggle-terminal'),
       run: () => {
-        layout().toggleTerminal()
+        layout().toggleTerminalDrawer()
+        onClose()
+      },
+    },
+    {
+      id: 'nav.toggle-context-panel',
+      group: 'Navigation',
+      label: 'Toggle Context Panel',
+      shortcut: shortcutLabel('app.toggle-right-pane'),
+      run: () => {
+        layout().toggleContextPanel()
+        onClose()
+      },
+    },
+    {
+      id: 'nav.context-diff',
+      group: 'Navigation',
+      label: 'Show the diff',
+      run: () => {
+        layout().openContextTab('diff')
         onClose()
       },
     },

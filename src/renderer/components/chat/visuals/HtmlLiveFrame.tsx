@@ -32,7 +32,7 @@ import { PREVIEW_PARTITION, blockedRequestLabel, formatPreviewBytes } from '@sha
 import { FilesChannels } from '@shared/ipc-channels'
 import { useAgentStore } from '../../../stores/agent-store'
 import { useDraftStore } from '../../../stores/draft-store'
-import { useLayoutStore } from '../../../stores/layout-store'
+import { selectContextTabShown, useLayoutStore } from '../../../stores/layout-store'
 import {
   claimFrame,
   finishHiddenStill,
@@ -201,7 +201,7 @@ function LiveFrame({ source, title, sessionId }: { source: string; title: string
   const memory = useLivePageMemory(key)
   const saved = useSavedFileExists(root, machineId, memory.savedPath) ? memory.savedPath : null
   const inPane = useLayoutStore(
-    (s) => key !== null && s.rightPaneMode === 'preview' && s.htmlPreview?.live?.key === key,
+    (s) => key !== null && selectContextTabShown('preview')(s) && s.htmlPreview?.live?.key === key,
   )
   const [ref, inView] = useInView()
   const themeClass = useThemeClass()
