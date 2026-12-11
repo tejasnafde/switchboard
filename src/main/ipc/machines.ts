@@ -396,7 +396,13 @@ export function moveTargetMachines(): MoveTargetMachine[] {
       m.transportKind === 'peer' ? (peers?.statusOf(m.id) ?? 'offline') : (connections?.statusOf(m.id) ?? 'offline')
     const connected = status === 'connected'
     const alwaysOn = resolveAlwaysOn(m.alwaysOnOverride, m.reportedAlwaysOn, m.transportKind !== 'peer')
-    return { machineId: m.id, label: m.name, connected, asleep: !connected && !alwaysOn }
+    return {
+      machineId: m.id,
+      installId: m.installId ?? null,
+      label: m.name,
+      connected,
+      asleep: !connected && !alwaysOn,
+    }
   })
 }
 

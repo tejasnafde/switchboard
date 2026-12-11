@@ -2,30 +2,30 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "chat-move",
-  "summary": "Multi-device phase 3 behind the off-by-default Labs flag multi_device_move (capability chat_move_v1, desktop and headless server): Move to another machine on a chat's menu. The chat's own machine prepares the move and asks the target (accounts with provider-reported identity, projects, models, its mode cap), so a client never talks to the target and a bundle never crosses a phone. The target account is the unique enabled account of the same agent whose email or org matches, else the remembered pick for this machine pair, else the target default; never a display name. No enabled account for the agent blocks the move. The chat arrives in min(its mode, the target's chatMove.maxMode, auto by default), with the account's default model when the target lacks the chat's model, and starts a fresh agent session whose first turn carries the visible conversation (pending_handoff_from). A git project carries one bundle (snapshot of tracked edits and untracked files through a temporary index plus unpushed commits, 50 MB cap on both ends, symlinks and submodules refused) unpacked into a new worktree on branch moved/<name>; a folder that is not git moves the conversation only, after a confirm. Masked history, linked pull requests and bookmarks travel, re-keyed to the new id; saved secrets and ignored files never do. The source goes pending (a running turn; a send cancels), departing, departed, and is read-only with a Moved to banner; the target row carries movedFrom. Move ids make start and import idempotent. Lists hide a departed source while its target is connected and a stale source the moved chat names.",
+  "summary": "Multi-device phase 3 behind the off-by-default Labs flag multi_device_move (capability chat_move_v1, desktop and headless server): Move to another machine on a chat's menu. The chat's own machine prepares the move and asks the target (accounts with provider-reported identity, projects, models, its mode cap), so a client never talks to the target and a bundle never crosses a phone. The target account is the unique enabled account of the same agent whose email or org matches, else the remembered pick for this machine pair, else the target default; never a display name. No enabled account for the agent blocks the move. The chat arrives in min(its mode, the target's chatMove.maxMode, auto by default), with the account's default model when the target lacks the chat's model, and starts a fresh agent session whose first turn carries the visible conversation (pending_handoff_from). A git project carries one bundle (snapshot of tracked edits and untracked files through a temporary index plus unpushed commits, 50 MB cap on both ends, symlinks and submodules refused) unpacked into a new worktree on branch moved/<name>; a folder that is not git moves the conversation only, after a confirm. Masked history, linked pull requests and bookmarks travel, re-keyed to the new id; saved secrets and ignored files never do. The source goes pending (a running turn; a send cancels), departing, departed, with a Moved to banner; the target row carries movedFrom. A departed copy is not a dead end: a send there on a desktop takes the chat back to that machine (chat-move:take-over pulls it over that machine's own connection: the holder releases it read-only, this machine imports it as the live copy, the holder commits departed; a restart never frees a release, so one copy is live), then the message goes to the live copy. An unreachable or busy holder puts the message back in the composer with the reason. Phones keep the composer and send to the machine that holds the chat. Move ids make start and import idempotent. Lists hide a departed source while its target is connected and a stale source the moved chat names.",
   "surfaces": {
     "desktop": {
       "status": "staged",
       "flag": "multi_device_move",
       "followUpRelease": "The release that turns multi_device_move on, after the two-machine check (Mac and the Windows laptop) recorded in the pull request passes on packaged builds started from existing user data. The Diverged from moved chat row badge and the inline Clone repo first step (today the dialog points to Open on another machine) land in that release.",
       "evidence": [
-        "src/main/chat-move/service.ts",
         "src/main/chat-move/git-bundle.ts",
+        "src/main/chat-move/service.ts",
+        "src/main/index.ts",
         "src/main/ipc/chat-move.ts",
         "src/main/ipc/machines.ts",
-        "src/main/provider/provider-registry.ts",
         "src/main/ipc/terminal-sessions.ts",
-        "src/main/index.ts",
+        "src/main/provider/provider-registry.ts",
+        "src/renderer/App.tsx",
+        "src/renderer/components/chat/ChatPanel.tsx",
         "src/renderer/components/chat/MoveChatDialog.tsx",
         "src/renderer/components/chat/MovedChatBanner.tsx",
-        "src/renderer/components/chat/ChatPanel.tsx",
-        "src/renderer/components/sidebar/Sidebar.tsx",
         "src/renderer/components/sidebar/MachineLayer.tsx",
         "src/renderer/components/sidebar/ProjectAnchorView.tsx",
+        "src/renderer/components/sidebar/Sidebar.tsx",
         "src/renderer/services/chat-move.ts",
-        "src/renderer/App.tsx",
-        "tests/unit/chat-move-service.test.ts",
         "tests/unit/chat-move-git-bundle.test.ts",
+        "tests/unit/chat-move-service.test.ts",
         "tests/unit/chat-move-sidebar.test.ts"
       ]
     },
@@ -89,9 +89,12 @@
       "tests/unit/chat-move-git-bundle.test.ts: against real git, unpushed commits, staged and unstaged edits, deletions and untracked files arrive unstaged in a new worktree on its own branch, ignored files stay, the source index, HEAD and refs are untouched, the cap on both ends, a damaged bundle, a symlink, a repository with no commits.",
       "tests/unit/chat-move-service.test.ts: on a migrated database, prepare with an identity match, a conversation move that clamps full access to auto, masks a saved secret, re-keys pull request links and bookmarks, schedules the handoff and marks the source departed; a pending move cancelled by a send and run at the turn end; a rotated session id; an idempotent import; refusals for another agent's account and an unknown project; retry after a failure with the same id; chunked bundle transfer; hub and empty chat blockers; flag off.",
       "tests/unit/chat-move-sidebar.test.ts: the desktop's hidden and diverged rows across machines, the dialog's scope and moves and stays lists.",
-      "apps/mobile/src/lib/__tests__/chat-move.test.ts and apps/android ChatMoveFixturesTest.kt: the shared visibility fixture, malformed move parsing and the banner rules."
+      "apps/mobile/src/lib/__tests__/chat-move.test.ts and apps/android ChatMoveFixturesTest.kt: the shared visibility fixture, malformed move parsing and the banner rules.",
+      "tests/unit/chat-move-service.test.ts (taking a moved chat back): two services on one database take a moved chat back as one live copy with every list showing it once, keep it where it is when the holder is unreachable or running a turn, and keep a release without a commit read-only across a restart until it is cancelled."
     ],
-    "hardware": [],
+    "hardware": [
+      "2026-12-11, packaged Mac (arm64) and Windows (dock) builds on scratch profiles, paired one way with the move scope: git move with an unpushed commit, staged and untracked files; conversation-only move; 60 MB refused; full access arrived as auto; an account missing on the target refused and the picker choice moved; no move scope refused; dock killed mid-transfer and retried with the same id gave one copy; each moved chat listed once on the Mac. Take-over on send was not in that run."
+    ],
     "notExercised": [
       "No chat has moved between two real machines yet: the Mac to the Windows laptop dock and back, on packaged builds started from existing user data (git and non-git, a pending move, a 50 MB refusal, the clamped mode on arrival), is the check the pull request must record.",
       "The phones' banner and list rules were checked by unit tests only, not on a device.",

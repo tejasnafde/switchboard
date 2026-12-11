@@ -3,12 +3,15 @@
  * `@shared/chat-move`, the same vectors as desktop and Android in
  * `tests/fixtures/chat-move-cases.json`). The phone only displays a move: a
  * departed chat's row hides once its target is listed, and the chat opens
- * read-only with a banner naming where it went.
+ * with a banner naming where it went. Its composer stays: a send goes to the
+ * copy on the machine that holds the chat now (`phoneSendRoute`). Only a chat
+ * that is still departing is read-only.
  */
 import {
   departedBannerText,
   isConversationMoveState,
   moveRowKey,
+  moveSendTarget,
   movedRowVisibility,
   type MoveListRow,
   type SessionMoveField,
@@ -95,7 +98,7 @@ export interface MoveBanner {
   open: { connectionId: string; conversationId: string } | null
 }
 
-/** The read-only banner of a chat that left or is leaving; null for any other chat. */
+/** The banner of a chat that left or is leaving; null for any other chat. */
 export function moveBanner(
   move: SessionMoveField | null | undefined,
   holders: readonly { connectionId: string; installId: string | null | undefined }[],
@@ -105,8 +108,60 @@ export function moveBanner(
   const to = move.movedTo
   const holder = to ? holders.find((h) => h.installId && h.installId === to.installId) : undefined
   return {
-    text: departedBannerText(to?.label),
+    text: moveSendTarget(move)
+      ? `${departedBannerText(to?.label)}. Messages you send go there.`
+      : departedBannerText(to?.label),
     open:
       holder && to?.conversationId ? { connectionId: holder.connectionId, conversationId: to.conversationId } : null,
   }
+}
+
+/** A phone connection as a send route reads it. */
+export interface PhoneSendConnection {
+  connectionId: string
+  installId: string | null | undefined
+  connected: boolean
+}
+
+export type PhoneSendRoute =
+  | { kind: 'here' }
+  | { kind: 'holder'; connectionId: string; conversationId: string }
+  | { kind: 'unreachable'; label: string; notice: string }
+
+/**
+ * Where a send typed in this chat goes. A departed chat sends to its copy on
+ * the machine that holds it now, through a connected route to that machine;
+ * with none the message stays in the composer. Any other chat (a departing one
+ * has no composer) sends here.
+ */
+export function phoneSendRoute(
+  move: SessionMoveField | null | undefined,
+  connections: readonly PhoneSendConnection[],
+): PhoneSendRoute {
+  const target = moveSendTarget(move)
+  if (!target) return { kind: 'here' }
+  const holder = connections.find((c) => c.connected && c.installId && c.installId === target.installId)
+  if (holder) return { kind: 'holder', connectionId: holder.connectionId, conversationId: target.conversationId }
+  const label = move?.movedTo?.label?.trim() || 'The other machine'
+  return { kind: 'unreachable', label, notice: `${label} is not reachable from this phone. Your message is kept.` }
+}
+
+/** Text and images a departed chat hands to the chat that holds it now, until that screen sends them. */
+export interface MovedSend {
+  text: string
+  images: { url: string; mimeType: string }[]
+}
+
+const movedSends = new Map<string, MovedSend>()
+
+/** Leave a send for the screen of `key` (the chat store's `threadKey`) to pick up once it opens. */
+export function handOffMovedSend(key: string, send: MovedSend): void {
+  movedSends.set(key, send)
+}
+
+/** The send left for `key`, removed as it is read. */
+export function takeMovedSend(key: string): MovedSend | undefined {
+  const send = movedSends.get(key)
+  movedSends.delete(key)
+  return send
 }

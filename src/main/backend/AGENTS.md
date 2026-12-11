@@ -261,6 +261,17 @@ by the phones), flow in `main/chat-move/service.ts`, git in
   messages, approval results and resume turns. A quit mid-move cannot finish
   it, so the service marks open moves failed at start and frees their chats.
   Every read and write goes through `resolveRootThreadId`.
+- **Taking a chat back** (`chat-move:take-over`, from a client on the machine
+  where the user sends): a departed chat keeps its composer. The machine
+  dials the holder named in `moved_to_*` (following up to four hops) and
+  pulls: `chat-move:release` (the holder records a `releasing` move, makes its
+  copy read-only and exports), `chat-move:release-chunk`, a local import as a
+  new live chat, then `chat-move:release-commit` (the holder departs). The old
+  departed row is repointed at the new chat. `releasing` is never freed by a
+  restart (the taking machine may hold the chat already); only
+  `chat-move:release-cancel` from the taking machine frees it, sent when
+  nothing was imported. One-way pairing is enough: the holder never dials back.
+  Phones do not take over; they send to the holder (`moveSendTarget`).
 - **Lists**: `SessionSummary.move` (and the phone row's `move`) carries the
   fields; `movedRowVisibility` hides a departed source while its target is
   connected, and a source the moved chat names unless it was written after the

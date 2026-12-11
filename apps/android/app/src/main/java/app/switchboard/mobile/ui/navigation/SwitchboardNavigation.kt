@@ -1448,7 +1448,28 @@ private fun ThreadRouteHost(
         open
     }
     val moveBanner: @Composable () -> Unit = {
-        ChatMove.bannerText(move)?.let { ThreadMoveBanner(it, openMoved) }
+        ChatMove.bannerText(move)?.let { ThreadMoveBanner(it, readOnly = moveReadOnly, onOpen = openMoved) }
+    }
+    // A departed chat sends to the machine that holds it now, or keeps the draft with a notice.
+    var moveNotice by remember(route.connectionId, route.threadId) { mutableStateOf<String?>(null) }
+    val moveSend: (() -> Unit)? = if (ChatMove.sendTarget(move) == null) {
+        null
+    } else {
+        {
+            val machines = connections.map {
+                ChatMove.Machine(it.id, it.installId, it.label, it.status == app.switchboard.mobile.ui.connections.ConnectionStatus.LIVE)
+            }
+            val sendRoute = ChatMove.phoneSendRoute(move, machines)
+            if (sendRoute is ChatMove.SendRoute.Holder) {
+                val machine = connections.first { it.id == sendRoute.connectionId }
+                val next = movedChatRoute(runtime, offlineSnapshot, route, machine, sendRoute.conversationId)
+                moveNotice = null
+                runtime?.submitSavedComposerDraftTo(composerKey, ComposerDraftKey(next.connectionId, next.threadId))
+                onOpenThread(next)
+            } else if (sendRoute is ChatMove.SendRoute.Unreachable) {
+                moveNotice = ChatMove.unreachableNotice(sendRoute.label)
+            }
+        }
     }
     val composerDrafts by (runtime?.composerDrafts ?: EmptyComposerDrafts).collectAsState()
     val composerErrors by (runtime?.composerErrors ?: EmptyComposerErrors).collectAsState()
@@ -1498,7 +1519,7 @@ private fun ThreadRouteHost(
                         submitting = false,
                         interrupting = false,
                         modeChanging = false,
-                        error = composerErrors[composerKey],
+                        error = moveNotice ?: composerErrors[composerKey],
                         controlMessage = null,
                         focusRequest = 0,
                         showInterrupt = false,
@@ -1519,7 +1540,7 @@ private fun ThreadRouteHost(
                 onRemoveImage = { attachmentId ->
                     runtime?.removeComposerImage(composerKey, attachmentId)
                 },
-                onSend = { runtime?.submitSavedComposerDraft(composerKey) },
+                onSend = moveSend ?: { runtime?.submitSavedComposerDraft(composerKey) },
                 onSendOverride = { text ->
                     runtime?.submitComposerText(composerKey, text, localDraft.runtimeMode)
                 },
@@ -1542,8 +1563,9 @@ private fun ThreadRouteHost(
         reviewsRegistry = reviewsRegistry,
         moveReadOnly = moveReadOnly,
         moveBanner = moveBanner,
+        moveSend = moveSend,
         savedDraft = savedDraft,
-        composerError = composerErrors[composerKey],
+        composerError = moveNotice ?: composerErrors[composerKey],
         uploading = uploading,
         queuedTurns = queuedTurns,
         onBack = onBack,
@@ -1563,6 +1585,7 @@ private fun ConnectedThreadRoute(
     reviewsRegistry: ReviewsCoordinatorRegistry,
     moveReadOnly: Boolean,
     moveBanner: @Composable () -> Unit,
+    moveSend: (() -> Unit)?,
     savedDraft: ComposerDraft?,
     composerError: String?,
     uploading: Int,
@@ -1819,6 +1842,7 @@ private fun ConnectedThreadRoute(
             onOpenResultChat = { link -> onOpenHubChat(ResultCopy.chatRef(link, route.projectPath)) },
             readOnly = moveReadOnly,
             moveBanner = moveBanner,
+            sendElsewhere = moveSend,
             snoozeLine = {
                 snooze?.takeIf { it.snoozed }?.let { state ->
                     ThreadSnoozeLine(state) { onDone -> snoozeStore.wake(lease.client, route.threadId, onDone) }

@@ -191,13 +191,13 @@ export function failInterruptedMoves(now: number, error: string): number {
   })()
 }
 
-/** The open (pending or departing) outgoing move of a conversation, if any. */
+/** The open (pending, departing or releasing) outgoing move of a conversation, if any. */
 export function openMoveFor(conversationId: string): ChatMoveStatus | null {
   const root = resolveRootThreadId(conversationId)
   const row = getDb()
     .prepare(
       `SELECT * FROM conversation_moves
-        WHERE conversation_id = ? AND direction = 'out' AND state IN ('pending', 'departing')
+        WHERE conversation_id = ? AND direction = 'out' AND state IN ('pending', 'departing', 'releasing')
         ORDER BY created_at DESC LIMIT 1`,
     )
     .get(root) as MoveRow | undefined

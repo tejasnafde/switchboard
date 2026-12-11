@@ -18,7 +18,14 @@ import {
   type ImportRequest,
   type MoveTargetClient,
 } from '../../src/main/chat-move/service'
-import { ChatMoveChannels, type ChatMovePrepareResult, type MoveAccount } from '../../src/shared/chat-move'
+import {
+  ChatMoveChannels,
+  movedRowVisibility,
+  moveRowKey,
+  type ChatMovePrepareResult,
+  type MoveAccount,
+  type MoveListRow,
+} from '../../src/shared/chat-move'
 import type { MovedMessage } from '../../src/main/db/chat-moves'
 
 const ACCOUNTS: MoveAccount[] = [
@@ -78,7 +85,7 @@ function makeDeps(overrides: Partial<ChatMoveDeps> = {}): ChatMoveDeps {
     modelsFor: () => ['opus', 'sonnet'],
     projects: () => [{ path: '/work/repo', name: 'repo' }],
     identity: async () => ({ canonicalKey: 'github.com/acme/repo', originKey: null, anchorId: null, isGit: false }),
-    targets: () => [{ machineId: 'm-b', label: 'Laptop B', connected: true, asleep: false }],
+    targets: () => [{ machineId: 'm-b', installId: 'install-b', label: 'Laptop B', connected: true, asleep: false }],
     openTarget: async () => client,
     publish: (s) => published.push(`${s.moveId}:${s.state}`),
     ...overrides,
@@ -419,6 +426,147 @@ describe('ChatMoveService', () => {
   it('is off while the flag is off', async () => {
     service = new ChatMoveService(makeDeps({ enabled: () => false }))
     await expect(service.prepare({ conversationId: 'x' })).rejects.toThrow(/Labs/)
+  })
+})
+
+describe('taking a moved chat back', () => {
+  let a: ChatMoveService
+  let b: ChatMoveService
+  let bBusy = false
+  let bReachable = true
+
+  /** What one machine reaches of the other: the other service's own handlers. */
+  function linkTo(other: () => ChatMoveService): MoveTargetClient {
+    return {
+      invoke: async <T>(channel: string, args: unknown[]): Promise<T> => {
+        const svc = other()
+        const [x, y] = args as [never, never]
+        switch (channel) {
+          case ChatMoveChannels.PREPARE:
+            return (await svc.prepare(x)) as T
+          case ChatMoveChannels.IMPORT:
+            return (await svc.importMove(x)) as T
+          case ChatMoveChannels.STATUS:
+            return svc.status(x) as T
+          case ChatMoveChannels.RELEASE:
+            return (await svc.release(x)) as T
+          case ChatMoveChannels.RELEASE_CHUNK:
+            return svc.releaseChunk(x, y) as T
+          case ChatMoveChannels.RELEASE_COMMIT:
+            return svc.releaseCommit(x, y) as T
+          case ChatMoveChannels.RELEASE_CANCEL:
+            return svc.releaseCancel(x, y) as T
+        }
+        throw new Error(`unexpected ${channel}`)
+      },
+      close: () => {},
+    }
+  }
+
+  beforeEach(() => {
+    bBusy = false
+    bReachable = true
+    a = new ChatMoveService(
+      makeDeps({
+        local: () => ({ installId: 'install-a', label: 'Laptop A' }),
+        targets: () => [
+          { machineId: 'm-b', installId: 'install-b', label: 'Laptop B', connected: bReachable, asleep: false },
+        ],
+        openTarget: async () => linkTo(() => b),
+      }),
+    )
+    b = new ChatMoveService(
+      makeDeps({
+        local: () => ({ installId: 'install-b', label: 'Laptop B' }),
+        targets: () => [
+          { machineId: 'm-a', installId: 'install-a', label: 'Laptop A', connected: true, asleep: false },
+        ],
+        openTarget: async () => linkTo(() => a),
+        turnRunning: () => bBusy,
+      }),
+    )
+  })
+
+  async function moveToB(): Promise<string> {
+    seedChat()
+    await a.start({
+      moveId: 'mv_fwd00001',
+      conversationId: 'agent_src',
+      targetMachineId: 'm-b',
+      targetInstanceId: 'claude-two',
+      targetProjectPath: '/work/repo',
+      scope: 'conversation',
+    })
+    await settled('mv_fwd00001')
+    return getMove('mv_fwd00001', 'out')!.targetConversationId!
+  }
+
+  function rows(ids: Array<[string, string]>): MoveListRow[] {
+    return ids.map(([installId, id]) => {
+      const row = getConversationById(id)!
+      return { installId, id, updatedAt: row.updated_at, move: getConversationMove(id) ?? null }
+    })
+  }
+
+  it('brings the chat back as one live copy, and every list shows it once', async () => {
+    const onB = await moveToB()
+    // The departed copy here takes a send: Laptop A takes it back.
+    expect(a.turnGate('agent_src')).toContain('Moved to Laptop B')
+    const { conversationId: back } = await a.takeOver('agent_src', 'mv_back0001')
+    expect(back).not.toBe('agent_src')
+    expect(getConversationMove(back)?.movedFrom).toMatchObject({ installId: 'install-b', conversationId: onB })
+    expect(getConversationMove(onB)).toMatchObject({
+      state: 'departed',
+      movedTo: { installId: 'install-a', conversationId: back },
+    })
+    expect(getConversationMove('agent_src')).toMatchObject({
+      state: 'departed',
+      movedTo: { installId: 'install-a', conversationId: back },
+    })
+    expect(getConversationById(back)?.pending_handoff_from).toBe('claude-code')
+    // Exactly one copy takes a send: the new one.
+    expect(a.turnGate(back)).toBeNull()
+    expect(b.leavingRefusal(onB)).toContain('Moved to Laptop A')
+    const { hidden } = movedRowVisibility(
+      rows([
+        ['install-a', 'agent_src'],
+        ['install-b', onB],
+        ['install-a', back],
+      ]),
+      new Set(['install-a', 'install-b']),
+    )
+    expect([...hidden].sort()).toEqual([moveRowKey('install-a', 'agent_src'), moveRowKey('install-b', onB)].sort())
+    // Again from the old copy: it already points here.
+    expect(await a.takeOver('agent_src', 'mv_back0002')).toEqual({ conversationId: back })
+  })
+
+  it('keeps the chat where it is when its machine is unreachable or busy', async () => {
+    const onB = await moveToB()
+    bReachable = false
+    await expect(a.takeOver('agent_src', 'mv_back0003')).rejects.toThrow(/not reachable.*kept/)
+    bReachable = true
+    bBusy = true
+    await expect(a.takeOver('agent_src', 'mv_back0004')).rejects.toThrow(/running a turn/)
+    expect(getConversationMove(onB)?.state ?? null).toBeNull()
+    expect(b.leavingRefusal(onB)).toBeNull()
+  })
+
+  it('a release whose commit never arrives stays read-only, even across a restart', async () => {
+    const onB = await moveToB()
+    await b.release({
+      moveId: 'mv_rel00001',
+      conversationId: onB,
+      toInstallId: 'install-a',
+      toLabel: 'Laptop A',
+      scope: 'conversation',
+    })
+    expect(b.leavingRefusal(onB)).toContain('moving')
+    b = new ChatMoveService(makeDeps({ local: () => ({ installId: 'install-b', label: 'Laptop B' }) }))
+    expect(getMove('mv_rel00001', 'out')?.state).toBe('releasing')
+    expect(b.leavingRefusal(onB)).toContain('moving')
+    // Cancelled by the machine that asked: live again.
+    b.releaseCancel('mv_rel00001', 'gave up')
+    expect(b.leavingRefusal(onB)).toBeNull()
   })
 })
 

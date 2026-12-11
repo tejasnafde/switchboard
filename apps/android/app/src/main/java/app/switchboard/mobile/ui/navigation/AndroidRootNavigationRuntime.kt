@@ -169,6 +169,9 @@ class AndroidRootNavigationRuntime(
 
     override fun submitSavedComposerDraft(key: ComposerDraftKey) = composer.submitSavedDraft(key)
 
+    override fun submitSavedComposerDraftTo(from: ComposerDraftKey, to: ComposerDraftKey) =
+        composer.submitSavedDraftTo(from, to)
+
     override fun submitComposerText(key: ComposerDraftKey, text: String, runtimeMode: String?) =
         composer.submitText(key, text, runtimeMode)
 

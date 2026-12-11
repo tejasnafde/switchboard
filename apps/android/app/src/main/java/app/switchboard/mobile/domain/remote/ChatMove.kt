@@ -93,19 +93,58 @@ object ChatMove {
         return Visibility(hidden, diverged)
     }
 
-    /** A departed or departing chat is read-only: no composer, a banner instead. */
-    fun isReadOnly(move: Field?): Boolean =
-        move?.state == State.DEPARTED || move?.state == State.DEPARTING
+    /**
+     * Only a chat in flight is read-only. A departed chat keeps its composer:
+     * a send from the phone goes to the machine that holds it now ([phoneSendRoute]).
+     */
+    fun isReadOnly(move: Field?): Boolean = move?.state == State.DEPARTING
 
     fun departedBannerText(targetLabel: String?): String =
         "Moved to ${targetLabel?.trim()?.takeIf(String::isNotEmpty) ?: "another machine"}"
 
-    /** The read-only banner line, or null for a chat that is not leaving. */
+    /** The banner line, or null for a chat that is not leaving. */
     fun bannerText(move: Field?): String? = when (move?.state) {
-        State.DEPARTED -> departedBannerText(move?.movedTo?.label)
+        State.DEPARTED -> departedBannerText(move?.movedTo?.label) + ". Messages you send go there."
         State.DEPARTING -> DEPARTING_BANNER
         else -> null
     }
+
+    /** The copy on the machine that holds a departed chat now. */
+    data class SendTarget(val installId: String, val conversationId: String)
+
+    /** `moveSendTarget`: where a send in a departed chat goes; null sends here. */
+    fun sendTarget(move: Field?): SendTarget? {
+        val to = move?.movedTo ?: return null
+        val conversationId = to.conversationId ?: return null
+        return if (move?.state == State.DEPARTED) SendTarget(to.installId, conversationId) else null
+    }
+
+    /** A saved connection as the send route sees it. */
+    data class Machine(val connectionId: String, val installId: String?, val label: String, val connected: Boolean)
+
+    sealed interface SendRoute {
+        /** The chat's own machine, the normal send. */
+        data object Here : SendRoute
+
+        /** Open [conversationId] on [connectionId] and send the draft there. */
+        data class Holder(val connectionId: String, val conversationId: String) : SendRoute
+
+        /** The holder is not connected: nothing is sent and the draft stays. */
+        data class Unreachable(val label: String) : SendRoute
+    }
+
+    /** Where a send from the phone goes, given the saved connections. */
+    fun phoneSendRoute(move: Field?, machines: List<Machine>): SendRoute {
+        val target = sendTarget(move) ?: return SendRoute.Here
+        val holder = machines.firstOrNull { it.installId == target.installId && it.connected }
+        if (holder != null) return SendRoute.Holder(holder.connectionId, target.conversationId)
+        val label = move?.movedTo?.label?.trim()?.takeIf(String::isNotEmpty)
+            ?: machines.firstOrNull { it.installId == target.installId }?.label?.trim()?.takeIf(String::isNotEmpty)
+            ?: "another machine"
+        return SendRoute.Unreachable(label)
+    }
+
+    fun unreachableNotice(label: String): String = "$label is not reachable from this phone. Your message is kept."
 
     /** Where "Open chat" goes: a departed chat whose target named its new id. */
     fun openTarget(move: Field?): MovedTo? =

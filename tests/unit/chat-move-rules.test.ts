@@ -3,6 +3,8 @@ import cases from '../fixtures/chat-move-cases.json'
 import {
   clampMoveMode,
   isMoveId,
+  isMoveReadOnly,
+  moveSendTarget,
   isSafeRelativePath,
   moveAccountNeedsPicker,
   moveIdentityKey,
@@ -84,5 +86,22 @@ describe('payload checks', () => {
     expect(isSafeRelativePath('C:/x')).toBe(false)
     expect(isSafeRelativePath('a/.git/config')).toBe(false)
     expect(isSafeRelativePath('a//b')).toBe(false)
+  })
+})
+
+describe('a departed chat keeps its composer', () => {
+  it('is read-only only while it is moving', () => {
+    expect(isMoveReadOnly({ state: 'departing' })).toBe(true)
+    expect(isMoveReadOnly({ state: 'departed', movedTo: { installId: 'b', conversationId: 'c' } })).toBe(false)
+    expect(isMoveReadOnly(null)).toBe(false)
+  })
+
+  it('sends go to the copy on the machine that holds the chat now', () => {
+    expect(moveSendTarget({ state: 'departed', movedTo: { installId: 'b', conversationId: 'c9' } })).toEqual({
+      installId: 'b',
+      conversationId: 'c9',
+    })
+    expect(moveSendTarget({ state: 'departed', movedTo: { installId: 'b', conversationId: null } })).toBeNull()
+    expect(moveSendTarget({ state: 'departing' })).toBeNull()
   })
 })

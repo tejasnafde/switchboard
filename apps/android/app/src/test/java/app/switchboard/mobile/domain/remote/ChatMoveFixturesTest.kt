@@ -69,8 +69,8 @@ class ChatMoveFixturesTest {
             ),
             move,
         )
-        assertTrue(ChatMove.isReadOnly(move))
-        assertEquals("Moved to Studio", ChatMove.bannerText(move))
+        assertFalse(ChatMove.isReadOnly(move))
+        assertEquals("Moved to Studio. Messages you send go there.", ChatMove.bannerText(move))
         assertEquals("agent_9", ChatMove.openTarget(move)?.conversationId)
     }
 
@@ -89,6 +89,46 @@ class ChatMoveFixturesTest {
         assertFalse(ChatMove.isReadOnly(null))
         val unknownTarget = ChatMove.Field(ChatMove.State.DEPARTED, ChatMove.MovedTo("laptop-b", null, null), null)
         assertNull(ChatMove.openTarget(unknownTarget))
+        assertFalse(ChatMove.isReadOnly(unknownTarget))
+        assertNull(ChatMove.sendTarget(unknownTarget))
+        assertNull(ChatMove.sendTarget(departing))
+        assertNull(ChatMove.sendTarget(null))
+    }
+
+    @Test
+    fun aDepartedChatSendsToTheMachineThatHoldsItNow() {
+        val departed = ChatMove.Field(ChatMove.State.DEPARTED, ChatMove.MovedTo("laptop-b", "agent_9", "Studio"), null)
+        assertEquals(ChatMove.SendTarget("laptop-b", "agent_9"), ChatMove.sendTarget(departed))
+        val live = ChatMove.Machine(connectionId = "conn-b", installId = "laptop-b", label = "Studio Mac", connected = true)
+        val asleep = live.copy(connectionId = "conn-b2", connected = false)
+        val other = ChatMove.Machine(connectionId = "conn-a", installId = "laptop-a", label = "Desk", connected = true)
+        val unnamed = ChatMove.Machine(connectionId = "conn-x", installId = null, label = "Old", connected = true)
+
+        assertEquals(ChatMove.SendRoute.Holder("conn-b", "agent_9"), ChatMove.phoneSendRoute(departed, listOf(other, asleep, live)))
+        assertEquals(ChatMove.SendRoute.Unreachable("Studio"), ChatMove.phoneSendRoute(departed, listOf(other, asleep, unnamed)))
+        assertEquals(ChatMove.SendRoute.Unreachable("Studio"), ChatMove.phoneSendRoute(departed, emptyList()))
+        // No label on the move: the connection's name, else a plain fallback.
+        val noLabel = departed.copy(movedTo = ChatMove.MovedTo("laptop-b", "agent_9", null))
+        assertEquals(ChatMove.SendRoute.Unreachable("Studio Mac"), ChatMove.phoneSendRoute(noLabel, listOf(asleep)))
+        assertEquals(ChatMove.SendRoute.Unreachable("another machine"), ChatMove.phoneSendRoute(noLabel, listOf(other)))
+        assertEquals(
+            "Studio is not reachable from this phone. Your message is kept.",
+            ChatMove.unreachableNotice("Studio"),
+        )
+    }
+
+    @Test
+    fun everyOtherChatSendsHere() {
+        val live = ChatMove.Machine(connectionId = "conn-b", installId = "laptop-b", label = "Studio", connected = true)
+        assertEquals(ChatMove.SendRoute.Here, ChatMove.phoneSendRoute(null, listOf(live)))
+        val pending = ChatMove.Field(ChatMove.State.PENDING, ChatMove.MovedTo("laptop-b", "agent_9", null), null)
+        assertEquals(ChatMove.SendRoute.Here, ChatMove.phoneSendRoute(pending, listOf(live)))
+        // The target has not named its copy yet.
+        val unnamed = ChatMove.Field(ChatMove.State.DEPARTED, ChatMove.MovedTo("laptop-b", null, null), null)
+        assertEquals(ChatMove.SendRoute.Here, ChatMove.phoneSendRoute(unnamed, listOf(live)))
+        // An arrived copy (only movedFrom) is this machine's own chat.
+        val arrived = ChatMove.Field(null, null, ChatMove.MovedFrom("laptop-a", "agent_1", 1500L))
+        assertEquals(ChatMove.SendRoute.Here, ChatMove.phoneSendRoute(arrived, listOf(live)))
     }
 
     private fun keys(case: JsonObject, field: String): Set<String> =

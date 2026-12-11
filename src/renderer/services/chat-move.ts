@@ -7,6 +7,8 @@ import { useEffect, useMemo, useState } from 'react'
 import { create } from 'zustand'
 import {
   CHAT_MOVE_CAPABILITY,
+  ChatMoveChannels,
+  type ChatTakeOverResult,
   moveRowKey,
   movedRowVisibility,
   type ChatMovePrepareResult,
@@ -77,6 +79,8 @@ export function moveProgressText(status: ChatMoveStatus): string {
       return 'Waiting for the running turn to end. Sending a message cancels the move.'
     case 'departing':
       return 'Moving: exporting here and importing on the other machine.'
+    case 'releasing':
+      return 'Another machine is taking this chat back.'
     case 'departed':
       return 'Moved.'
     case 'failed':
@@ -258,4 +262,40 @@ export function useMovedChatVisibility(localProjects: readonly Project[]): {
     useMovedChatsStore.getState().set(verdict.hidden, verdict.diverged)
   }, [verdict])
   return verdict
+}
+
+/**
+ * A send in a departed chat on this desktop: hold it (the chat's wait shows
+ * "Taking this chat back from X"), take the chat back to its own machine, and
+ * hand the held message to the live copy, which sends it once it opens. A
+ * failed take-over fails the wait, which puts the message back in the composer.
+ */
+export async function takeOverMovedChat(
+  machineId: string,
+  sessionId: string,
+  holderLabel: string,
+  deps: {
+    beginWait: (id: string, label: string) => void
+    finishWait: (id: string) => void
+    failWait: (id: string, label: string) => void
+    moveHeld: (from: string, to: string) => void
+  },
+): Promise<string | null> {
+  deps.beginWait(sessionId, `Taking this chat back from ${holderLabel}`)
+  try {
+    const result = await window.api.routing.invokeOn<ChatTakeOverResult>(machineId, ChatMoveChannels.TAKE_OVER, {
+      conversationId: sessionId,
+      takeoverId: newMoveId(),
+    })
+    deps.moveHeld(sessionId, result.conversationId)
+    deps.finishWait(sessionId)
+    await openMovedChat(machineId, result.conversationId)
+    return result.conversationId
+  } catch (err) {
+    log.warn('taking the chat back failed', err)
+    const reason =
+      err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(err)
+    deps.failWait(sessionId, `${reason} Your message is back in the composer.`)
+    return null
+  }
 }

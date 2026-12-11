@@ -13,6 +13,7 @@ import {
   moveIdentityKey,
   readMoveMaxMode,
   type ChatMoveStartRequest,
+  type ChatReleaseRequest,
   type MoveAccount,
   type MoveTargetMachine,
 } from '@shared/chat-move'
@@ -223,6 +224,24 @@ export function registerChatMoveHandlers(host: BackendHost, opts: ChatMoveHostOp
     return service.importMove(req)
   })
   host.handle(ChatMoveChannels.CANCEL, (moveId: string) => service.cancel(moveId))
+  host.handle(ChatMoveChannels.TAKE_OVER, (req: { conversationId: string; takeoverId: string }) => {
+    if (!req || typeof req.conversationId !== 'string') throw new Error('invalid request')
+    return service.takeOver(req.conversationId, req.takeoverId)
+  })
+  host.handle(ChatMoveChannels.RELEASE, (req: ChatReleaseRequest) => service.release(req))
+  host.handle(ChatMoveChannels.RELEASE_CHUNK, (moveId: string, index: number) => service.releaseChunk(moveId, index))
+  host.handle(
+    ChatMoveChannels.RELEASE_COMMIT,
+    (moveId: string, result: { conversationId: string; installId: string; label: string }) => {
+      if (!result || typeof result.conversationId !== 'string' || typeof result.installId !== 'string') {
+        throw new Error('invalid request')
+      }
+      return service.releaseCommit(moveId, result)
+    },
+  )
+  host.handle(ChatMoveChannels.RELEASE_CANCEL, (moveId: string, reason: unknown) =>
+    service.releaseCancel(moveId, typeof reason === 'string' ? reason.slice(0, 500) : 'Cancelled.'),
+  )
   host.handle(ChatMoveChannels.STATUS, (conversationId: string) =>
     typeof conversationId === 'string' ? service.status(resolveRootThreadId(conversationId)) : null,
   )

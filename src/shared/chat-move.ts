@@ -29,13 +29,25 @@ export const ChatMoveChannels = {
   IMPORT: 'chat-move:import',
   CANCEL: 'chat-move:cancel',
   STATUS: 'chat-move:status',
+  /** A client on the machine that sends: take a departed chat back here. */
+  TAKE_OVER: 'chat-move:take-over',
+  /** Asked of the machine holding the chat by the one taking it back. */
+  RELEASE: 'chat-move:release',
+  RELEASE_CHUNK: 'chat-move:release-chunk',
+  RELEASE_COMMIT: 'chat-move:release-commit',
+  RELEASE_CANCEL: 'chat-move:release-cancel',
   CHANGED: 'chat-move:changed',
 } as const
 
 /** What the source conversation row holds while and after it moves. */
 export type ConversationMoveState = 'pending' | 'departing' | 'departed'
 /** A move record's state. `pending` waits for the running turn to end. */
-export type MoveRecordState = ConversationMoveState | 'failed' | 'cancelled'
+/**
+ * A move record's state. `releasing` is a copy another machine is taking
+ * back over (`chat-move:release`): read-only like `departing`, and never
+ * freed by a restart, since the machine taking it may already hold it.
+ */
+export type MoveRecordState = ConversationMoveState | 'releasing' | 'failed' | 'cancelled'
 
 export function isConversationMoveState(value: unknown): value is ConversationMoveState {
   return value === 'pending' || value === 'departing' || value === 'departed'
@@ -241,9 +253,22 @@ export function movedRowVisibility(
   return { hidden, diverged }
 }
 
-/** A departed chat is read-only everywhere: no composer, a banner naming where it went. */
+/**
+ * Only a chat in flight is read-only. A departed chat keeps its composer: on
+ * a desktop a send takes the chat back to that machine (`chat-move:take-over`),
+ * and a phone sends to the machine that holds it now.
+ */
 export function isMoveReadOnly(move: SessionMoveField | null | undefined): boolean {
-  return move?.state === 'departed' || move?.state === 'departing'
+  return move?.state === 'departing'
+}
+
+/** Where a send in a departed chat goes: the copy on the machine that holds it now. */
+export function moveSendTarget(
+  move: SessionMoveField | null | undefined,
+): { installId: string; conversationId: string } | null {
+  return move?.state === 'departed' && move.movedTo?.conversationId
+    ? { installId: move.movedTo.installId, conversationId: move.movedTo.conversationId }
+    : null
 }
 
 /** The banner text of a departed chat. */
@@ -275,6 +300,8 @@ export function isSafeRelativePath(path: string): boolean {
 export interface MoveTargetMachine {
   /** The source backend's own machine row id. */
   machineId: string
+  /** The machine's install id when known (a paired laptop, or one that described itself). */
+  installId: string | null
   label: string
   /** Only a connected machine can take a move; an asleep laptop is listed dimmed. */
   connected: boolean
@@ -333,9 +360,27 @@ export interface ChatMovePrepareResult {
 export interface ChatMoveStartRequest {
   moveId: string
   conversationId: string
+  /** The target as the source names it; `targetInstallId` instead when only that is known. */
   targetMachineId: string
+  targetInstallId?: string
   targetInstanceId: string
   targetProjectPath: string
   /** `conversation` moves the history only (a folder that is not git, or by choice). */
+  scope: 'git' | 'conversation'
+}
+
+/** `chat-move:take-over`: the live chat on this machine the message goes to. */
+export interface ChatTakeOverResult {
+  conversationId: string
+}
+
+/** `chat-move:release` asked of the holder by the machine taking the chat back. */
+export interface ChatReleaseRequest {
+  /** Made by the machine taking the chat; the holder answers an open release of the same chat instead. */
+  moveId: string
+  /** The holder's own id of the chat. */
+  conversationId: string
+  toInstallId: string
+  toLabel: string
   scope: 'git' | 'conversation'
 }

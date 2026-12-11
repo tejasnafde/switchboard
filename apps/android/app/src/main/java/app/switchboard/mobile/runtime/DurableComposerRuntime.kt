@@ -299,6 +299,23 @@ class DurableComposerRuntime(
         }
     }
 
+    /**
+     * Sends the saved draft of [from] as a turn in [to] (a moved chat's copy on
+     * the machine that holds it now), then clears [from]. Runs on the worker
+     * after every queued edit of [from], so the last keystroke goes too.
+     */
+    fun submitSavedDraftTo(from: ComposerDraftKey, to: ComposerDraftKey) {
+        worker.execute {
+            val draft = drafts.value[from] ?: return@execute
+            if (!uploads.value[from].isNullOrEmpty()) return@execute
+            if (draft.text.isBlank() && draft.attachments.isEmpty()) return@execute
+            val result = enqueue(draft.copy(key = to, editingOrigin = null))
+            if (result is EnqueueResult.Durable) recordResult(from, coordinator.clear(from))
+            if (result is EnqueueResult.AttachmentFailure) recordError(from, result.reason)
+            if (result is EnqueueResult.StorageFailure) recordError(from, result.reason)
+        }
+    }
+
     fun clearBlocking(key: ComposerDraftKey): Boolean = try {
         val result = worker.submit<ComposerDraftMutation> { coordinator.clear(key) }.get()
         recordResult(key, result)

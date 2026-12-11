@@ -97,7 +97,14 @@ import { HubChildrenRow } from '../components/HubChildrenRow'
 import { hubChatRoute } from '../lib/hub-children'
 import { SnoozeLine } from '../components/SnoozeLine'
 import { markWokeSeen, useRecentsStore, wakeChat } from '../stores/recents'
-import { isMoveReadOnly, moveBanner } from '../lib/chat-move'
+import {
+  handOffMovedSend,
+  isMoveReadOnly,
+  moveBanner,
+  phoneSendRoute,
+  takeMovedSend,
+  type MovedSend,
+} from '../lib/chat-move'
 import { ReviewPillChip } from '../components/ReviewPillChip'
 import { unlinkPrLink } from '../lib/pr-link-unlink'
 import type { PrLink } from '@shared/pull-request-links'
@@ -236,9 +243,32 @@ export default function ThreadScreen({ route, navigation }: Props) {
   )
 
   const recentSession = useRecentsStore((s) => s.sessions[connectionId]?.find((x) => x.id === threadId))
-  // A chat that moved to another machine is read-only here: a banner, no composer.
+  // A chat that is moving to another machine is read-only here: a banner, no
+  // composer. Once it has moved, a send goes to the machine that holds it now.
   const moveReadOnly = isMoveReadOnly(recentSession?.move)
   const installIds = useConnectionsStore((s) => s.installIds)
+  const connectionStatuses = useConnectionsStore((s) => s.status)
+  const sendRoute = useMemo(
+    () =>
+      phoneSendRoute(
+        recentSession?.move,
+        Object.entries(installIds).map(([id, installId]) => ({
+          connectionId: id,
+          installId,
+          connected: connectionStatuses[id] === 'connected',
+        })),
+      ),
+    [recentSession?.move, installIds, connectionStatuses],
+  )
+  const sendTarget = useRecentsStore((s) =>
+    sendRoute.kind === 'holder'
+      ? s.sessions[sendRoute.connectionId]?.find((x) => x.id === sendRoute.conversationId)
+      : undefined,
+  )
+  const [moveNotice, setMoveNotice] = useState<string | null>(null)
+  useEffect(() => {
+    if (sendRoute.kind !== 'unreachable') setMoveNotice(null)
+  }, [sendRoute.kind])
   const moved = useMemo(
     () =>
       moveBanner(
@@ -906,24 +936,56 @@ export default function ThreadScreen({ route, navigation }: Props) {
     if (thread.status === 'idle') void drain()
   }, [thread.status])
 
-  // `textOverride` is for one-tap actions like the Compact banner: it sends
-  // that text alone and leaves the user's draft and attachments untouched.
-  const send = (textOverride?: string) => {
+  // A departed chat's send goes to its copy on the machine that holds it now:
+  // the text and images are handed to that chat's screen, which sends them.
+  // With no connected route there, the draft stays and a notice says why.
+  const forwardSend = (oneTapText?: string) => {
+    if (sendRoute.kind === 'unreachable') {
+      setMoveNotice(sendRoute.notice)
+      return
+    }
+    if (sendRoute.kind !== 'holder') return
+    const text = (oneTapText ?? draft).trim()
+    const images = oneTapText !== undefined ? [] : attachments.map((a) => ({ url: a.url, mimeType: a.mimeType }))
+    if (!text && images.length === 0) return
+    handOffMovedSend(threadKey(sendRoute.connectionId, sendRoute.conversationId), { text, images })
+    if (oneTapText === undefined) {
+      setDraft('')
+      setAttachments([])
+      usePrefsStore.getState().rememberDraft(key, '')
+    }
+    navigation.push('Thread', {
+      connectionId: sendRoute.connectionId,
+      threadId: sendRoute.conversationId,
+      title: sendTarget?.title ?? route.params.title,
+      projectPath: sendTarget?.projectPath ?? projectPath,
+      worktreePath: sendTarget?.worktreePath ?? null,
+    })
+  }
+
+  // `override` sends its text alone and leaves the user's draft and attachments
+  // untouched: a string for one-tap actions like the Compact banner, a
+  // `MovedSend` for a message typed in the chat this one moved from.
+  const send = (override?: string | MovedSend) => {
+    if (typeof override !== 'object' && sendRoute.kind !== 'here') return forwardSend(override)
+    const handed = typeof override === 'object' ? override : undefined
+    const oneTapText = typeof override === 'string' ? override : undefined
+    const own = override === undefined
     // Still opening or switching: queue it now, the outbox sends it when that ends.
     const held = Boolean(blockedSendReason(loadLabel, rotatingRef.current))
-    const text = (textOverride ?? draft).trim()
-    // Only the user's own send carries the review pill, never a one-tap override.
-    const pill = textOverride ? undefined : reviewPill
+    const text = (handed?.text ?? oneTapText ?? draft).trim()
+    // Only the user's own send carries the review pill, never an override.
+    const pill = own ? reviewPill : undefined
     // Send waits for every upload: a chip without a path has nothing to send yet.
-    if (!textOverride && uploadsRunning(composerFiles.files) > 0) return
-    const files = textOverride ? [] : sentAttachments(composerFiles.files)
+    if (own && uploadsRunning(composerFiles.files) > 0) return
+    const files = own ? sentAttachments(composerFiles.files) : []
+    const images = handed ? handed.images : own ? attachments.map((a) => ({ url: a.url, mimeType: a.mimeType })) : []
     // An image with no caption is a legitimate turn, and so is a pill or a file alone.
-    if (!text && attachments.length === 0 && !pill && files.length === 0) return
-    const images = textOverride ? [] : attachments.map((a) => ({ url: a.url, mimeType: a.mimeType }))
-    // An override (Compact) is its own turn; it must not complete a pending edit.
-    const editingId = textOverride ? undefined : useOutboxStore.getState().editingId
+    if (!text && images.length === 0 && !pill && files.length === 0) return
+    // An override is its own turn; it must not complete a pending edit.
+    const editingId = own ? useOutboxStore.getState().editingId : undefined
     const editingMessage = editingId ? queuedMessages.find((message) => message.messageId === editingId) : undefined
-    if (!textOverride) {
+    if (own) {
       setDraft('')
       setVoiceNote(null)
       setAttachments([])
@@ -948,7 +1010,8 @@ export default function ThreadScreen({ route, navigation }: Props) {
       images,
       runtimeMode: thread.pickedMode,
       titleCandidate,
-      whenIdle: toggle.queues && !textOverride,
+      // A one-tap action runs now; a typed message, here or handed over, follows the queue default.
+      whenIdle: toggle.queues && oneTapText === undefined,
       ...(pill ? { reviewPill: pill } : {}),
       attachments: files,
     })
@@ -987,6 +1050,12 @@ export default function ThreadScreen({ route, navigation }: Props) {
         reportError(err)
       })
   }
+
+  // A message typed in the chat this one moved from: send it here once, on open.
+  useEffect(() => {
+    const handed = takeMovedSend(key)
+    if (handed) send(handed)
+  }, [key])
 
   const addAttachments = useCallback((added: Attachment[]) => {
     setAttachments((prev) => [...prev, ...added])
@@ -1904,6 +1973,11 @@ export default function ThreadScreen({ route, navigation }: Props) {
         <View style={[styles.composer, { paddingBottom: Math.max(insets.bottom, 8) }]}>
           {voiceNote && <VoiceNoteBar note={voiceNote} />}
           {dictation.refining && <Text style={styles.queuedNote}>Refining transcript…</Text>}
+          {moveNotice && (
+            <Text style={styles.queuedNote} testID="move-unreachable">
+              {moveNotice}
+            </Text>
+          )}
           {switchHint && (
             <Text style={styles.queuedNote} testID="switch-hint">
               {switchHint}

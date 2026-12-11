@@ -31,6 +31,8 @@ import {
   type ChatMovePrepareResult,
   type ChatMoveStartRequest,
   type ChatMoveChatStatus,
+  type ChatReleaseRequest,
+  type ChatTakeOverResult,
   type ChatMoveStatus,
   type ChatMoveTargetInfo,
   type ChatMoveTargetPrep,
@@ -172,6 +174,9 @@ export class ChatMoveService {
   private readonly running = new Set<string>()
   private readonly importing = new Map<string, Promise<ImportResult>>()
   private readonly staged = new Map<string, { chunks: Buffer[]; total: number; at: number }>()
+  /** Exports the holder keeps for a machine taking a chat back, until it commits or cancels. */
+  private readonly releases = new Map<string, { payload: MovePayload; bundle: Buffer | null }>()
+  private readonly takingOver = new Map<string, Promise<ChatTakeOverResult>>()
 
   constructor(private readonly deps: ChatMoveDeps) {
     try {
@@ -308,9 +313,13 @@ export class ChatMoveService {
     if (getConversationMove(root)?.state === 'departed') throw new ChatMoveError('This chat has already moved.')
     const other = openMoveFor(root)
     if (other && other.moveId !== req.moveId) return other
-    const target = this.deps.targets().find((t) => t.machineId === req.targetMachineId)
+    const target = this.deps
+      .targets()
+      .find(
+        (t) => t.machineId === req.targetMachineId || (!!req.targetInstallId && t.installId === req.targetInstallId),
+      )
     if (!target?.connected) throw new ChatMoveError('The target machine is not connected.')
-    const request = { ...req, conversationId: root }
+    const request = { ...req, conversationId: root, targetMachineId: target.machineId }
     const waiting = this.deps.turnRunning(root)
     const now = this.deps.now()
     if (existing) transitionMove(req.moveId, 'out', ['failed'], waiting ? 'pending' : 'departing', { now })
@@ -470,7 +479,7 @@ export class ChatMoveService {
     if (!move) throw new ChatMoveError('unknown move')
     if (move.state === 'departed') return move
     const now = this.deps.now()
-    const moved = transitionMove(moveId, 'out', ['departing', 'failed'], 'departed', {
+    const moved = transitionMove(moveId, 'out', ['departing', 'releasing', 'failed'], 'departed', {
       targetConversationId: result.conversationId,
       targetInstallId: result.installId,
       now,
@@ -497,6 +506,220 @@ export class ChatMoveService {
     } catch (err) {
       log.warn('publishing a move status failed', err)
     }
+  }
+
+  // ─── Taking a chat back ──────────────────────────────────────
+
+  /**
+   * A send in a departed chat here: take it back from the machine that holds
+   * it now. Over this machine's own connection to the holder: the holder
+   * releases it (its copy turns read-only), this machine imports it as a new
+   * live chat, then the holder commits (departed). The departed row here then
+   * points at the new chat, so lists show one copy. Answers the live chat the
+   * message goes to. One take-over per chat at a time.
+   */
+  takeOver(conversationId: string, takeoverId: string): Promise<ChatTakeOverResult> {
+    this.requireEnabled()
+    if (!isMoveId(takeoverId)) throw new ChatMoveError('invalid move id')
+    const root = resolveRootThreadId(conversationId)
+    const running = this.takingOver.get(root)
+    if (running) return running
+    const work = this.runTakeOver(root, takeoverId).finally(() => this.takingOver.delete(root))
+    this.takingOver.set(root, work)
+    return work
+  }
+
+  private async runTakeOver(root: string, takeoverId: string): Promise<ChatTakeOverResult> {
+    const local = this.deps.local()
+    const row = getConversationById(root)
+    const move = getConversationMove(root)
+    if (!row || move?.state !== 'departed' || !move.movedTo?.conversationId) {
+      throw new ChatMoveError('This chat is not on another machine.')
+    }
+    let holder = { installId: move.movedTo.installId, conversationId: move.movedTo.conversationId }
+    let holderLabel = move.movedTo.label ?? 'the other machine'
+    // Moved here again already (a take-over from another view): nothing to fetch.
+    if (holder.installId === local.installId) return { conversationId: holder.conversationId }
+    const accounts = await this.deps.accounts()
+    const account =
+      accounts.find((a) => a.instanceId === row.provider_instance_id && a.enabled && a.agentType === row.agent_type) ??
+      accounts.find((a) => a.isDefault && a.enabled && a.agentType === row.agent_type) ??
+      accounts.find((a) => a.enabled && a.agentType === row.agent_type)
+    if (!account) throw new ChatMoveError(`No ${row.agent_type} account is enabled on this machine.`)
+    const scope = (await this.deps.identity(row.project_path)).isGit ? 'git' : 'conversation'
+    // The holder may have moved it on: follow it a few hops.
+    for (let hop = 0; hop < 4; hop++) {
+      const machine = this.deps.targets().find((t) => t.installId === holder.installId)
+      if (!machine)
+        throw new ChatMoveError(`This computer is not paired with ${holderLabel}, which holds this chat now.`)
+      if (!machine.connected) {
+        throw new ChatMoveError(
+          `${machine.label} is not reachable, so the chat cannot come back yet. Your message is kept.`,
+        )
+      }
+      holderLabel = machine.label
+      const client = await this.deps.openTarget(machine.machineId)
+      try {
+        const there = await client.invoke<ChatMoveChatStatus>(
+          ChatMoveChannels.STATUS,
+          [holder.conversationId],
+          CALL_TIMEOUT_MS,
+        )
+        if (there.move?.state === 'departed' && there.move.movedTo?.conversationId) {
+          holder = { installId: there.move.movedTo.installId, conversationId: there.move.movedTo.conversationId }
+          holderLabel = there.move.movedTo.label ?? holderLabel
+          if (holder.installId === local.installId) return this.pointAt(root, holder.conversationId)
+          continue
+        }
+        const req: ChatReleaseRequest = {
+          moveId: takeoverId,
+          conversationId: holder.conversationId,
+          toInstallId: local.installId,
+          toLabel: local.label,
+          scope,
+        }
+        const released = await client.invoke<{ payload: MovePayload; chunks: number }>(
+          ChatMoveChannels.RELEASE,
+          [req],
+          IMPORT_TIMEOUT_MS,
+        )
+        const p = released.payload
+        let result: ImportResult
+        try {
+          for (let i = 0; i < released.chunks; i++) {
+            const data = await client.invoke<string>(ChatMoveChannels.RELEASE_CHUNK, [p.moveId, i], IMPORT_TIMEOUT_MS)
+            this.stageChunk({ kind: 'chunk', moveId: p.moveId, index: i, total: released.chunks, data })
+          }
+          result = (await this.importMove({
+            kind: 'commit',
+            payload: { ...p, instanceId: account.instanceId, projectPath: row.project_path },
+          })) as ImportResult
+        } catch (err) {
+          // Nothing arrived here: the holder's copy is live again.
+          if (!getMove(p.moveId, 'in')) {
+            await client
+              .invoke(ChatMoveChannels.RELEASE_CANCEL, [p.moveId, errorText(err)], CALL_TIMEOUT_MS)
+              .catch((e: unknown) => log.warn('cancelling a release failed', e))
+          }
+          throw err
+        }
+        await this.commitRelease(client, p.moveId, result)
+        log.info('chat taken back', { moveId: p.moveId })
+        return this.pointAt(root, result.conversationId)
+      } finally {
+        client.close()
+      }
+    }
+    throw new ChatMoveError('This chat moved too many times to follow.')
+  }
+
+  /** The holder commits; retried, since the chat is already live here. */
+  private async commitRelease(client: MoveTargetClient, moveId: string, result: ImportResult): Promise<void> {
+    for (let attempt = 1; attempt <= 3; attempt++) {
+      try {
+        await client.invoke(
+          ChatMoveChannels.RELEASE_COMMIT,
+          [moveId, { conversationId: result.conversationId, installId: result.installId, label: result.label }],
+          CALL_TIMEOUT_MS,
+        )
+        return
+      } catch (err) {
+        // The holder's copy stays read-only (releasing) and the moved chat names it, so lists still show one.
+        log.warn('the holder did not confirm the release', { moveId, attempt, err: errorText(err) })
+      }
+    }
+  }
+
+  /** The departed row here now names the live chat here. */
+  private pointAt(root: string, conversationId: string): ChatTakeOverResult {
+    const local = this.deps.local()
+    setConversationMoveState(root, 'departed', {
+      installId: local.installId,
+      conversationId,
+      label: local.label,
+      at: this.deps.now(),
+    })
+    return { conversationId }
+  }
+
+  /**
+   * The holder's half: export the chat for the machine taking it back and
+   * keep it read-only (`releasing`) until that machine commits or cancels.
+   * An open release of the same chat to the same machine is answered again.
+   */
+  async release(req: ChatReleaseRequest): Promise<{ payload: MovePayload; chunks: number }> {
+    this.requireEnabled()
+    if (!req || typeof req.toInstallId !== 'string' || typeof req.conversationId !== 'string') {
+      throw new ChatMoveError('invalid release')
+    }
+    const root = resolveRootThreadId(req.conversationId)
+    const open = openMoveFor(root)
+    const kept = open ? this.releases.get(open.moveId) : undefined
+    if (open && kept && open.targetInstallId === req.toInstallId) return this.releaseAnswer(kept)
+    if (open) throw new ChatMoveError('This chat is already moving.')
+    if (!isMoveId(req.moveId)) throw new ChatMoveError('invalid move id')
+    if (getConversationMove(root)?.state === 'departed') throw new ChatMoveError('This chat has moved on.')
+    if (this.deps.turnRunning(root)) {
+      throw new ChatMoveError(`${this.deps.local().label} is running a turn in this chat. Send again when it ends.`)
+    }
+    createMove({
+      moveId: req.moveId,
+      conversationId: root,
+      direction: 'out',
+      targetInstallId: req.toInstallId,
+      state: 'releasing',
+      now: this.deps.now(),
+    })
+    setConversationMoveState(root, 'departing')
+    try {
+      const { payload, bundle } = await this.exportMove({
+        moveId: req.moveId,
+        conversationId: root,
+        targetMachineId: '',
+        targetInstanceId: '',
+        targetProjectPath: '',
+        scope: req.scope === 'git' ? 'git' : 'conversation',
+      })
+      const entry = { payload, bundle }
+      this.releases.set(req.moveId, entry)
+      this.publish(req.moveId)
+      return this.releaseAnswer(entry)
+    } catch (err) {
+      this.releaseCancel(req.moveId, errorText(err))
+      throw err
+    }
+  }
+
+  private releaseAnswer(entry: { payload: MovePayload; bundle: Buffer | null }): {
+    payload: MovePayload
+    chunks: number
+  } {
+    return { payload: entry.payload, chunks: entry.payload.git?.chunks ?? 0 }
+  }
+
+  releaseChunk(moveId: string, index: number): string {
+    const entry = this.releases.get(moveId)
+    if (!entry?.bundle || !Number.isInteger(index) || index < 0) throw new ChatMoveError('no such release chunk')
+    return entry.bundle.subarray(index * MOVE_CHUNK_BYTES, (index + 1) * MOVE_CHUNK_BYTES).toString('base64')
+  }
+
+  releaseCommit(moveId: string, result: Pick<ImportResult, 'conversationId' | 'installId' | 'label'>): ChatMoveStatus {
+    const move = getMove(moveId, 'out')
+    if (!move || move.targetInstallId !== result.installId) throw new ChatMoveError('unknown release')
+    this.releases.delete(moveId)
+    return this.commitSource(moveId, result)
+  }
+
+  /** The taking machine gave up before it held the chat: this copy is live again. */
+  releaseCancel(moveId: string, reason: string): ChatMoveStatus | null {
+    const move = getMove(moveId, 'out')
+    if (!move) return null
+    this.releases.delete(moveId)
+    if (transitionMove(moveId, 'out', ['releasing'], 'failed', { error: reason, now: this.deps.now() })) {
+      setConversationMoveState(move.conversationId, null)
+      this.publish(moveId)
+    }
+    return getMove(moveId, 'out')
   }
 
   // ─── Target ──────────────────────────────────────────────────

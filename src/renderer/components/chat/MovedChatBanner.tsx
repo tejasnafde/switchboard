@@ -1,7 +1,7 @@
 /**
  * The top banner of a chat that moved to another machine ("Moved to Laptop B
- * · Open chat"), or is moving. Such a chat is read-only: ChatPanel shows no
- * composer while `isMoveReadOnly`. The move field is read from the chat's own
+ * · Open chat"), or is moving. Only a moving chat is read-only; a send in a
+ * departed one takes it back to this machine (ChatPanel, `takeOverMovedChat`). The move field is read from the chat's own
  * machine (`chat-move:status`) on open and after a move ends.
  */
 import { useEffect, useState } from 'react'
@@ -56,7 +56,7 @@ export function MovedChatBanner({ move }: { move: SessionMoveField }) {
       data-testid="moved-chat-banner"
       className="flex items-center justify-between gap-[8px] border-b border-[var(--border)] bg-[var(--bg-secondary)] px-[14px] py-[6px] text-[12px] text-[var(--text-secondary)]"
     >
-      <span>{move.state === 'departed' ? `${text}. This copy is read-only.` : `${text}.`}</span>
+      <span>{move.state === 'departed' ? `${text}. Send a message to continue it here.` : `${text}.`}</span>
       {move.state === 'departed' && to?.conversationId && targetMachine && (
         <Button
           variant="outline"
