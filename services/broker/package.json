@@ -1,0 +1,13 @@
+{
+  "name": "switchboard-broker",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Stateless Cloud Run control-plane broker for the Switchboard web client.",
+  "scripts": {
+    "start": "node --experimental-strip-types src/index.ts"
+  },
+  "engines": {
+    "node": ">=22.23.4"
+  }
+}
