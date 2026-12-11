@@ -84,6 +84,12 @@ let claudePreparationResult: { ok: true; copied: boolean } | { ok: false; reason
 let allowInstancePersistence = true
 /** The forwarded config-dir name each remote chat keeps (conversations.remote_config_dir). */
 const remoteConfigDirs = new Map<string, string>()
+const DEFAULT_ON_LABS = new Set([
+  'labs.hub_children',
+  'labs.limit_auto_resume',
+  'labs.agent_secret_request',
+  'labs.agent_visual_preview',
+])
 vi.mock('../../src/main/db/database', () => ({
   getConversationRemoteConfigDir: (id: string) => remoteConfigDirs.get(id) ?? null,
   setConversationRemoteConfigDir: (id: string, dir: string | null) => {
@@ -127,7 +133,9 @@ vi.mock('../../src/main/db/database', () => ({
   getConversationTitle: () => null,
   getConversationById: (id: string) => (conversationExists ? { id } : undefined),
   resolveRootThreadId: (id: string) => resolvedRootThreadId ?? id,
-  getSetting: () => null,
+  // Written before these features were on by default: keep them off, as an
+  // owner who turned them off would, so the profile switch runs on its own.
+  getSetting: (key: string) => (DEFAULT_ON_LABS.has(key) ? 'false' : null),
   setConversationProviderInstanceId: (threadId: string, instanceId: string) => {
     if (!allowInstancePersistence) throw new Error('database is read-only')
     persistedInstanceSelections.push({ threadId, instanceId })

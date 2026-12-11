@@ -228,7 +228,7 @@ function SpendTab() {
             <tbody>
               {rows.map(([type, cost]) => (
                 <tr key={type} className="border-t border-[var(--border)]">
-                  <td className="px-[14px] py-[8px]">{agentLabel(type)}</td>
+                  <td className="px-[14px] py-[8px]">{agentLabel(type as AgentType)}</td>
                   <td className="px-[14px] py-[8px] text-right">{formatCostUsd(cost)}</td>
                 </tr>
               ))}

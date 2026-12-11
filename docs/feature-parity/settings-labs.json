@@ -7,7 +7,7 @@
     "desktop": {
       "status": "implemented",
       "evidence": [
-        "src/renderer/components/settings/LabsPage.tsx",
+        "src/renderer/components/SettingsPage.tsx",
         "src/renderer/components/settings/settings-rows.ts",
         "src/renderer/components/settings/setting-values.ts",
         "src/renderer/components/settings/AddAgentDialog.tsx",

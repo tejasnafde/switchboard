@@ -6,7 +6,7 @@
  * status values, as hex or as an rgb()/rgba() triplet.
  */
 import { readdirSync, readFileSync, statSync } from 'node:fs'
-import { join, relative, resolve } from 'node:path'
+import { join, relative, resolve, sep } from 'node:path'
 import { describe, expect, it } from 'vitest'
 
 const root = resolve(__dirname, '../..')
@@ -75,7 +75,7 @@ function stripCssComments(text: string): string {
 }
 
 function hits(file: string): string[] {
-  const rel = relative(root, file)
+  const rel = relative(root, file).split(sep).join('/')
   let text = readFileSync(file, 'utf8')
   if (TOKEN_FILES.has(rel)) text = stripCssComments(text)
   return text.split('\n').flatMap((line, i) => {
@@ -99,7 +99,7 @@ describe('status colours come from tokens', () => {
   })
 
   it('no renderer file hard-codes a status colour outside the token definitions', () => {
-    const offenders = files.filter((file) => !(relative(root, file) in ALLOWLIST)).flatMap(hits)
+    const offenders = files.filter((file) => !(relative(root, file).split(sep).join('/') in ALLOWLIST)).flatMap(hits)
     expect(offenders).toEqual([])
   })
 

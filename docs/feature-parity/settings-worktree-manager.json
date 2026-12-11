@@ -9,7 +9,7 @@
       "evidence": [
         "src/renderer/components/settings/WorktreesPanel.tsx",
         "src/renderer/components/settings/worktree-list.ts",
-        "src/renderer/components/settings/ArchiveDataPage.tsx",
+        "src/renderer/components/settings/StorageDataPage.tsx",
         "src/renderer/components/settings/WorktreeProtectionPanel.tsx",
         "src/renderer/components/settings/settings-rows.ts",
         "src/renderer/components/SettingsPage.tsx",

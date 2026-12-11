@@ -237,6 +237,7 @@ export function UnifiedProviderPicker(props: UnifiedProviderPickerProps) {
         {accountsError && !loaded && <LoadingStatus label={accountsError} error />}
         <UnifiedPickerPopover
           searchRef={searchRef}
+          usages={usages}
           showCustom={showCustom}
           setShowCustom={setShowCustom}
           agentType={agentType}
@@ -278,6 +279,8 @@ function accentVar(accent: string): CSSProperties {
 
 interface PopoverProps {
   searchRef: RefObject<HTMLInputElement | null>
+  /** Usage readings the store already holds, by account id. */
+  usages: Readonly<Record<string, ProviderUsage | undefined>>
   showCustom: boolean
   setShowCustom: (show: boolean) => void
   agentType: AgentType
@@ -301,6 +304,7 @@ const inputClass =
 function UnifiedPickerPopover(props: PopoverProps) {
   const {
     searchRef,
+    usages,
     showCustom,
     setShowCustom,
     agentType,
