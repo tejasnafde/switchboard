@@ -57,13 +57,14 @@ describe('Desktop release compatibility gate', () => {
   // Each desktop package carries the SHA256SUMS of the server archives built
   // in the same run, so the archives build first, on one Linux runner, and a
   // release is never visible without both archives and a sums file listing them.
-  it('builds the Linux server archives before the desktop packages and verifies them before publishing', () => {
+  it('builds the Linux and Windows server archives before the desktop packages and verifies them before publishing', () => {
     const workflow = readFileSync(resolve('.github/workflows/release.yml'), 'utf8')
     const build = readFileSync(resolve('.github/workflows/release-build.yml'), 'utf8')
     const serverJob = workflow.slice(workflow.indexOf('\n  build_server:'), workflow.indexOf('\n  build_mac:'))
     expect(serverJob).toContain('runs-on: ubuntu-latest')
     expect(serverJob).toContain('--arch x64')
     expect(serverJob).toContain('--arch arm64')
+    expect(serverJob).toContain('--os win32 --arch x64')
     expect(serverJob).toContain('smoke-server-archive.sh')
     expect(serverJob).toContain('name: server-archive-sums')
     expect(build).toContain('name: server-archive-sums')

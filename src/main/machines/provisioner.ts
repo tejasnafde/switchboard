@@ -26,10 +26,20 @@ import {
   STAGE_DOWNLOAD_FAILED_EXIT,
 } from './server-install'
 import type { ServerArchiveSource } from './server-archive-source'
+import type { ServerArchiveOs } from '@shared/server-archive'
 import { planManagedTools, type ManagedToolPlan } from './managed-tool-plan'
 import { CODE_SERVER_VERSION } from '../ide/code-server-manager'
 import { asUserScript, asUserUpload } from './remote-exec'
 import { summarizeSshError } from './ssh-error'
+import {
+  powershellStdinCommand,
+  windowsActivateScript,
+  windowsProbeScript,
+  windowsStageScript,
+  windowsUploadCommand,
+} from './windows-remote'
+import type { RemoteProbe } from './remote-probe'
+import type { ProvisionPlan } from './provision-plan'
 
 export interface ProcRunner {
   // stdin is either an inline string (small payloads) or a file to stream in
@@ -56,6 +66,8 @@ export interface ProvisionInputs {
    *  Empty = seed nothing and log why; the remote still gets a working backend,
    *  just a workbench that cannot reach Switchboard. */
   bridgeFiles: BridgeFile[]
+  /** Windows only: a literal server folder instead of `%USERPROFILE%\.switchboard-server` (scratch installs). */
+  windowsServerDir?: string
 }
 
 export interface ProvisionResult {
@@ -63,6 +75,8 @@ export interface ProvisionResult {
   reason: string
   /** What the managed CLIs needed, decided independently of `action`. */
   tools?: ManagedToolPlan
+  /** `win32`: the tunnel must boot the server with the PowerShell bootstrap. */
+  os?: ServerArchiveOs
 }
 
 /** The probe is a few shell reads and ConnectTimeout=10 already bounds the
@@ -72,6 +86,10 @@ const PROBE_TIMEOUT_MS = 30_000
 
 /** A ~300 MB upload through an IAP tunnel can take far longer than the default. */
 const UPLOAD_TIMEOUT_MS = 60 * 60 * 1000
+
+/** stderr of an ssh connection that never reached a remote shell. */
+const SSH_FAILURE =
+  /^ssh: |Permission denied|Host key verification failed|Connection (refused|timed out|closed)|Could not resolve hostname/m
 
 /** The line the activate script prints when the new server fails, without the noise around it. */
 function rollbackCause(stderr: string): string {
@@ -93,11 +111,19 @@ export async function provisionRemote(
   onStep?.('checking remote')
   const probeCmd = buildProbeCommand(machine)
   const probeOut = await runner.exec(probeCmd.command, probeCmd.args, undefined, PROBE_TIMEOUT_MS)
-  if (probeOut.code !== 0) {
+  const shellProbe = probeOut.code === 0 ? parseProbeOutput(probeOut.stdout) : null
+  // The POSIX probe fails on a Windows host (cmd.exe has no printf, and exits
+  // 255 like ssh itself), or prints nothing when a `bash` there is WSL's. An
+  // ssh-level failure (no route, refused key) skips the second try.
+  if (!shellProbe?.platform && !SSH_FAILURE.test(probeOut.stderr)) {
+    const win = await probeWindows(machine, inputs, runner)
+    if (win) return provisionWindows(machine, inputs, runner, win, log, onStep)
+  }
+  if (!shellProbe) {
     const cause = summarizeSshError(probeOut.stderr)
     throw new Error(`ssh probe failed (${probeOut.code})${cause ? `: ${cause}` : ''}`)
   }
-  const probe = parseProbeOutput(probeOut.stdout)
+  const probe = shellProbe
   const plan = planProvision(probe, inputs.appVersion)
   log?.(`provision ${machine.id}: ${plan.action} (${plan.reason})`)
 
@@ -313,4 +339,124 @@ export async function provisionRemote(
   log?.(`provision ${machine.id}: server ${version} installed`)
 
   return { ...plan, tools: toolPlan }
+}
+
+interface WindowsProbe extends RemoteProbe {
+  /** The absolute server folder on the remote. */
+  dir: string | null
+}
+
+/** The PowerShell probe; null when the remote is not a Windows host. */
+async function probeWindows(
+  machine: Machine,
+  inputs: ProvisionInputs,
+  runner: ProcRunner,
+): Promise<WindowsProbe | null> {
+  const c = buildRemoteShellCommand(machine, powershellStdinCommand())
+  const res = await runner.exec(c.command, c.args, windowsProbeScript(inputs.windowsServerDir), PROBE_TIMEOUT_MS)
+  if (res.code !== 0) return null
+  const probe = parseProbeOutput(res.stdout)
+  if (probe.platform !== 'windows') return null
+  // parseProbeOutput just read this same JSON, so it parses.
+  const raw = JSON.parse(res.stdout.slice(res.stdout.indexOf('{'), res.stdout.lastIndexOf('}') + 1))
+  return { ...probe, dir: typeof raw.dir === 'string' ? raw.dir : null }
+}
+
+/**
+ * Windows: the same stage-then-activate install as Linux, in PowerShell
+ * (windows-remote.ts). No remote IDE (code-server has no Windows build) and
+ * no managed-CLI links: the server finds Claude and Codex inside its release.
+ */
+async function provisionWindows(
+  machine: Machine,
+  inputs: ProvisionInputs,
+  runner: ProcRunner,
+  probe: WindowsProbe,
+  log?: (msg: string) => void,
+  onStep?: (label: string) => void,
+): Promise<ProvisionResult> {
+  const plan: ProvisionPlan = planProvision(probe, inputs.appVersion)
+  log?.(`provision ${machine.id}: windows ${plan.action} (${plan.reason})`)
+  if (plan.action === 'unsupported') return plan
+  if (machine.remoteUser) {
+    return {
+      action: 'unsupported',
+      reason: 'Windows machines run the server as the SSH login user: clear "Run as user" for this machine',
+    }
+  }
+  if (plan.action === 'ready') return { ...plan, os: 'win32' }
+  const dir = inputs.windowsServerDir
+  const ps = powershellStdinCommand()
+  const exec = async (label: string, remoteCommand: string, stdin: string | { file: string }, timeoutMs?: number) => {
+    log?.(`provision ${machine.id}: ${label}`)
+    onStep?.(label)
+    const c = buildRemoteShellCommand(machine, remoteCommand)
+    return runner.exec(c.command, c.args, stdin, timeoutMs)
+  }
+  const run = async (label: string, remoteCommand: string, stdin: string | { file: string }, timeoutMs?: number) => {
+    const res = await exec(label, remoteCommand, stdin, timeoutMs)
+    if (res.code !== 0)
+      throw new Error(`${label} failed (${res.code}): ${summarizeSshError(res.stderr) || 'remote command failed'}`)
+  }
+
+  const version = inputs.appVersion
+  onStep?.(`preparing server ${version} for win32-x64`)
+  const archive = await inputs.archive.resolve(version, 'x64', 'win32')
+  log?.(`provision ${machine.id}: ${archive.name} sha256 ${archive.sha256}`)
+  const stage = (url: string | null) =>
+    windowsStageScript({ version, archiveName: archive.name, sha256: archive.sha256, url, serverDir: dir })
+
+  let staged = false
+  if (archive.url) {
+    const res = await exec(`download server ${version} on the remote`, ps, stage(archive.url))
+    if (res.code === 0) staged = true
+    else if (res.code === STAGE_DOWNLOAD_FAILED_EXIT || res.code === STAGE_CHECKSUM_EXIT) {
+      log?.(`provision ${machine.id}: remote download failed (${res.code}), uploading from this machine`)
+    } else {
+      throw new Error(
+        `staging server ${version} failed (${res.code}): ${summarizeSshError(res.stderr) || 'remote command failed'}`,
+      )
+    }
+  }
+  if (!staged) {
+    const file = await inputs.archive.localFile(
+      version,
+      'x64',
+      (pct) => onStep?.(`downloading server ${version} (${pct}%)`),
+      'win32',
+    )
+    if (!probe.dir) throw new Error('the Windows probe did not report the server folder')
+    await run(`upload server ${version}`, windowsUploadCommand(archive.name, probe.dir), { file }, UPLOAD_TIMEOUT_MS)
+    await run(`verify and unpack server ${version}`, ps, stage(null))
+  }
+
+  const activate = await exec(
+    `back up database and start server ${version}`,
+    ps,
+    windowsActivateScript({ version, port: inputs.remotePort, serverDir: dir }),
+  )
+  if (activate.code === ROLLED_BACK_EXIT) {
+    const cause = rollbackCause(activate.stderr)
+    const back = probe.server ? `server ${probe.server}` : 'no server'
+    log?.(`provision ${machine.id}: server ${version} failed to start (${cause}); rolled back to ${back}`)
+    return {
+      action: 'rolled-back',
+      reason: `server ${version} failed to start (${cause}). Rolled back to ${back} with its database restored; details in %USERPROFILE%\\.switchboard-server\\update-health.log on the remote`,
+      os: 'win32',
+    }
+  }
+  if (activate.code === NEWER_INSTALLED_EXIT) {
+    return {
+      action: 'ready',
+      reason: `a newer server was installed meanwhile, not downgrading to ${version}`,
+      os: 'win32',
+    }
+  }
+  if (activate.code !== 0) {
+    throw new Error(
+      `starting server ${version} failed (${activate.code}): ${summarizeSshError(activate.stderr) || 'remote command failed'}`,
+    )
+  }
+  log?.(`provision ${machine.id}: server ${version} installed`)
+  return { ...plan, os: 'win32' }
 }

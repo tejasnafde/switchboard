@@ -28,6 +28,7 @@ import {
   waitForHealth,
   REMOTE_PORT,
   REMOTE_COMMAND,
+  WINDOWS_REMOTE_COMMAND,
   REMOTE_IDE_PORT,
 } from '../machines/connect-deps'
 import { makeProvision } from '../machines/provision-deps'
@@ -115,6 +116,7 @@ export function registerMachineHandlers(host: BackendHost): RemoteHubClients {
       waitForHealth: (url, token) => waitForHealth(url, undefined, undefined, token),
       remotePort: REMOTE_PORT,
       remoteCommand: REMOTE_COMMAND,
+      windowsRemoteCommand: WINDOWS_REMOTE_COMMAND,
       provision: makeProvision(REMOTE_PORT, (msg) => log.info(msg)),
       maxReconnects: 5,
       onLog: (msg) => log.error(msg),

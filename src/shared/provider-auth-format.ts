@@ -106,7 +106,7 @@ function cmdPath(raw: string): string {
   return value
 }
 
-function envCommand(envName: string, dir: string, cli: string, shell: LoginShell): string {
+export function envCommand(envName: string, dir: string, cli: string, shell: LoginShell): string {
   // Unset afterwards: unlike POSIX `VAR=x cmd`, both forms set it for the whole session.
   if (shell === 'powershell') return `$env:${envName}=${powershellQuotePath(dir)}; ${cli}; Remove-Item Env:${envName}`
   if (shell === 'cmd') return `set "${envName}=${cmdPath(dir)}" && ${cli} & set "${envName}="`
@@ -143,12 +143,16 @@ export function oauthLoginCommand(agentType: AgentType, oauthDir: string, shell:
  * Interactive TUI login (bare CLI + `/login`). Suggested on remote VMs, where
  * the headless `claude auth login` URL+paste flow breaks without a browser.
  */
-export function oauthInteractiveLoginCommand(agentType: AgentType, oauthDir: string): string {
+export function oauthInteractiveLoginCommand(
+  agentType: AgentType,
+  oauthDir: string,
+  shell: LoginShell = 'posix',
+): string {
   const envName = oauthEnvName(agentType)
   const dir = oauthDir.trim()
   if (!envName || !dir) return ''
   const cli = agentType === 'claude-code' ? 'claude' : 'codex'
-  return envCommand(envName, dir, cli, 'posix')
+  return envCommand(envName, dir, cli, shell)
 }
 
 export function oauthCreateDirCommand(oauthDir: string, shell: LoginShell = 'posix'): string {

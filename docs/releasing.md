@@ -479,7 +479,8 @@ Auto-update uses the zip directly and works without the DMG.
 
 Every desktop release also publishes the headless server for SSH and IAP
 machines: `switchboard-server-<version>-linux-x64.tar.gz`, the same for
-`arm64`, and a `SHA256SUMS` listing both. The `build_server` job in
+`arm64`, `switchboard-server-<version>-win32-x64.tar.gz` for Windows hosts, and
+a `SHA256SUMS` listing all three. The `build_server` job in
 `release.yml` builds them on one `ubuntu-latest` runner, after the draft exists
 and before the desktop builds (`scripts/build-server-archive.mjs`: the bundled
 server, Node 22, better-sqlite3, node-pty, the Claude Agent SDK CLI and the
@@ -487,19 +488,21 @@ pinned Codex, all from npm prebuilds, nothing compiled). It runs the x64
 archive with no host Node (`scripts/smoke-server-archive.sh`), hands
 `SHA256SUMS` to the macOS and Windows builds, which package it at
 `<resources>/server-archive/SHA256SUMS`, and uploads everything to the draft.
-`publish` refuses to make the release visible unless both archives are there
+`publish` refuses to make the release visible unless all three archives are there
 and `SHA256SUMS` lists them.
 
 The desktop installs and updates a remote from these archives
 (`src/main/machines/server-install.ts`): stage (download or upload, sha256,
 native module check), then activate (stop, database snapshot, switch, start
-check, rollback on failure). It trusts the packaged `SHA256SUMS`; a build
+check, rollback on failure). A Windows host runs the same steps in PowerShell
+(`windows-remote.ts`). It trusts the packaged `SHA256SUMS`; a build
 without one fetches the release's copy. To test a server change before a
 release, build an archive locally and point the desktop at it:
 
 ```sh
 npm run build:server
 node scripts/build-server-archive.mjs --arch x64 --out /tmp/sb-server
+node scripts/build-server-archive.mjs --os win32 --arch x64 --out /tmp/sb-server   # a Windows host
 SB_SERVER_ARCHIVE_DIR=/tmp/sb-server npm run dev
 ```
 

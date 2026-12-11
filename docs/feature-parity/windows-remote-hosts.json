@@ -1,0 +1,73 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "windows-remote-hosts",
+  "summary": "Windows machines become remote machines over SSH without WSL. The release builds a self-contained switchboard-server-<v>-win32-x64.tar.gz (bundled Node, better-sqlite3 and upstream node-pty prebuilds for win32, claude.exe, codex.exe). The desktop tries the POSIX probe first and, when it fails or reports no OS, a PowerShell probe; a Windows host then gets PowerShell equivalents of stage, activate (stop, database snapshot, current junction swap, server:version health gate, rollback) and the tunnel bootstrap, each sent on stdin to a fixed powershell -EncodedCommand launcher. The server starts per user through WMI Win32_Process.Create so it survives the ssh session, and stops gracefully through a stop file (SWITCHBOARD_STOP_FILE) before any taskkill. Linux behaviour is unchanged.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/machines/windows-remote.ts",
+        "src/main/machines/provisioner.ts",
+        "src/main/machines/provision-plan.ts",
+        "src/main/machines/server-archive-source.ts",
+        "src/main/machines/ssh-tunnel.ts",
+        "src/main/machines/connection-manager.ts",
+        "src/main/machines/connect-deps.ts",
+        "src/main/ipc/machines.ts",
+        "tests/unit/windows-remote.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "Phones reach a remote backend through a desktop or a paired headless server over the same WebSocket protocol; the server API is unchanged, so a Windows host looks the same to them."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "Same as the Expo app: no client change, the backend protocol and capabilities are unchanged on a Windows host."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/server/index.ts",
+        "src/shared/server-archive.ts",
+        "src/shared/provider-auth-format.ts",
+        "src/main/provider/remote-gate.ts",
+        "tests/unit/remote-gate.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/machines/windows-remote.ts",
+        "tests/unit/windows-remote.test.ts"
+      ]
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "scripts/build-server-archive.mjs",
+        ".github/workflows/release.yml",
+        "scripts/verify-release-assets.sh",
+        "docs/releasing.md",
+        "tests/unit/release-upgrade-gate.test.ts"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/windows-remote.test.ts: archive target and plan, build script pins, PowerShell script guards (ASCII, quoting, stop file before taskkill, junction removal), the provisioner's Windows path (probe fallback, stage, upload fallback, rollback, ready, run-as user refused, ssh failure skips PowerShell) and the tunnel choosing the Windows bootstrap.",
+      "tests/unit/remote-gate.test.ts covers the PowerShell login command on a Windows server.",
+      "Full dock gate (typecheck, vitest, feature-parity, knip, Android) on the Windows laptop."
+    ],
+    "hardware": [
+      "Windows 11 25H2 laptop over OpenSSH (cmd.exe default shell), driven from this Mac by a script that calls provisionRemote, buildTunnelCommand, spawnTunnel and the Windows scripts, into a scratch server folder: fresh install by upload, tunnel with token, server:version, attachment upload to a Windows path, files:list-dir, git:current-branch, a ConPTY terminal, Claude and Codex session starts reaching the adapters (stopped at sign-in, the test account has no login), the server surviving the ssh session, an update to a newer version and a forced rollback of a broken one."
+    ],
+    "notExercised": [
+      "A signed-in agent turn on the Windows host (the SSH account used has no Claude or Codex login).",
+      "The remote downloading the archive itself from a published release (no release carries a Windows archive yet); the upload path was used.",
+      "A packaged desktop build connecting from existing user data, required for this high-risk install and update path before merge.",
+      "Windows on ARM (no archive is built), gcloud IAP to a Windows VM, and a remote IDE (code-server has no Windows build)."
+    ]
+  }
+}

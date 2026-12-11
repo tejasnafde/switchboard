@@ -30,11 +30,14 @@ export interface ConnectionManagerDeps {
   allocateIdePort?: (machineId: string) => Promise<number>
   /** Remote port the machine's code-server binds (connectDeps.REMOTE_IDE_PORT). */
   remoteIdePort?: number
-  spawnTunnel: (command: string, args: string[]) => TunnelProcess
+  /** stdin, when set, is written to the tunnel and closed (the Windows bootstrap script). */
+  spawnTunnel: (command: string, args: string[], stdin?: string) => TunnelProcess
   /** Resolves ok once the remote backend answers over the tunnel; reason carries the last failure (version mismatch, timeout). */
   waitForHealth: (url: string, token: () => string | undefined) => Promise<{ ok: boolean; reason?: string }>
   remotePort: number
   remoteCommand: string
+  /** The bootstrap for a Windows remote (windows-remote.ts), chosen when provisioning reports `os: 'win32'`. */
+  windowsRemoteCommand?: string
   /**
    * url is the local ws:// to dial when connected, null otherwise. reason is
    * set on error/fail transitions, and carries progress detail ("npm install…")
@@ -55,7 +58,10 @@ export interface ConnectionManagerDeps {
    * ('unsupported', 'rolled-back', or the older 'no-node') fails the connect
    * with its reason instead of retrying. onStep reports progress labels.
    */
-  provision?: (machine: Machine, onStep?: (label: string) => void) => Promise<{ action: string; reason?: string }>
+  provision?: (
+    machine: Machine,
+    onStep?: (label: string) => void,
+  ) => Promise<{ action: string; reason?: string; os?: string }>
   /** Auto-reconnect a dropped tunnel this many times before giving up (default 0). */
   maxReconnects?: number
   reconnectDelayMs?: (attempt: number) => number
@@ -176,8 +182,9 @@ export class ConnectionManager {
       claimed.idePort = idePort
       claimed.url = url
 
+      let windows = false
       if (this.deps.provision) {
-        let res: { action: string; reason?: string }
+        let res: { action: string; reason?: string; os?: string }
         try {
           res = await this.deps.provision(machine, (label) => this.progress(machine.id, epoch, label))
         } catch (err) {
@@ -197,18 +204,21 @@ export class ConnectionManager {
           return void this.transition(machine.id, 'fail', reason)
         }
         if (this.conns.get(machine.id)?.epoch !== epoch) return
+        windows = res.os === 'win32' && !!this.deps.windowsRemoteCommand
       }
 
       this.progress(machine.id, epoch, 'opening ssh tunnel')
-      const { command, args } = buildTunnelCommand(machine, {
+      const { command, args, stdin } = buildTunnelCommand(machine, {
         localPort: port,
         remotePort: this.deps.remotePort,
         ...(idePort && this.deps.remoteIdePort
           ? { extraForwards: [{ localPort: idePort, remotePort: this.deps.remoteIdePort }] }
           : {}),
-        remoteCommand: this.deps.remoteCommand,
+        remoteCommand: windows ? (this.deps.windowsRemoteCommand ?? '') : this.deps.remoteCommand,
+        windows,
       })
-      const proc = this.deps.spawnTunnel(command, args)
+      const proc =
+        stdin === undefined ? this.deps.spawnTunnel(command, args) : this.deps.spawnTunnel(command, args, stdin)
       proc.onExit(() => this.onFailure(machine, epoch, proc.exitReason?.()))
       const conn = this.conns.get(machine.id)
       if (!conn || conn.epoch !== epoch) return

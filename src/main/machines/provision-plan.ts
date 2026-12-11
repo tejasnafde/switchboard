@@ -3,7 +3,12 @@
  * from the ssh probe + the local server version. Pure - the orchestrator acts
  * on the action (archive install / launch) and surfaces the reason.
  */
-import { compareServerVersions, serverArchiveArch, type ServerArchiveArch } from '@shared/server-archive'
+import {
+  compareServerVersions,
+  serverArchiveTarget,
+  type ServerArchiveArch,
+  type ServerArchiveOs,
+} from '@shared/server-archive'
 import type { RemoteProbe } from './remote-probe'
 
 export type ProvisionAction =
@@ -20,10 +25,13 @@ export interface ProvisionPlan {
   reason: string
   /** The archive CPU to install; set for install and upgrade. */
   arch?: ServerArchiveArch
+  /** The archive OS; set with arch. */
+  os?: ServerArchiveOs
 }
 
 export function planProvision(probe: RemoteProbe, localVersion: string): ProvisionPlan {
-  const arch = serverArchiveArch(probe.platform, probe.arch)
+  const target = serverArchiveTarget(probe.platform, probe.arch)
+  const arch = target?.arch
   if (probe.server === localVersion) return { action: 'ready', reason: `server ${probe.server} up to date` }
   // A newer server was installed by a newer desktop. Replacing it with ours
   // would make two desktops undo each other's update on every connect, each
@@ -33,8 +41,12 @@ export function planProvision(probe: RemoteProbe, localVersion: string): Provisi
   }
   if (!arch) {
     const what = probe.platform ? `${probe.platform}-${probe.arch ?? 'unknown'}` : 'an unknown OS'
-    return { action: 'unsupported', reason: `no Switchboard server build for ${what} (Linux x64 and arm64 only)` }
+    return {
+      action: 'unsupported',
+      reason: `no Switchboard server build for ${what} (Linux x64 and arm64, Windows x64)`,
+    }
   }
-  if (!probe.server) return { action: 'install', reason: 'no switchboard-server installed', arch }
-  return { action: 'upgrade', reason: `server ${probe.server} != app ${localVersion}`, arch }
+  const os = target?.os
+  if (!probe.server) return { action: 'install', reason: 'no switchboard-server installed', arch, os }
+  return { action: 'upgrade', reason: `server ${probe.server} != app ${localVersion}`, arch, os }
 }
