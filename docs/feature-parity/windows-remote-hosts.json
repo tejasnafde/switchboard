@@ -37,11 +37,8 @@
       ]
     },
     "storageDataMigration": {
-      "status": "implemented",
-      "evidence": [
-        "src/main/machines/windows-remote.ts",
-        "tests/unit/windows-remote.test.ts"
-      ]
+      "status": "not_applicable",
+      "reason": "No schema change or migration. A Windows host gets a new server folder of its own; its database snapshot before an update and restore on rollback follow the Linux rules, and Linux installs keep their layout."
     },
     "updateRelease": {
       "status": "implemented",
