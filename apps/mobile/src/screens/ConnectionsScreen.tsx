@@ -34,6 +34,8 @@ import {
 } from '../stores/connections'
 import { useProjectVisibilityStore } from '../stores/project-visibility'
 import { useSavedProjectsStore } from '../stores/saved-projects'
+import { usePrefsStore } from '../stores/prefs'
+import { foldedSectionLabel, homeMachineList } from '../lib/home-projects-fold'
 import { phoneConnectionHealth } from '../lib/connection-health'
 import { toAnchoredMachineInputs } from '../lib/project-anchor'
 import { summarizeQuietMachines } from '@shared/project-anchor'
@@ -87,7 +89,7 @@ function confirmRemove(config: ConnectionConfig): void {
 }
 
 type ListItem =
-  | { key: string; header: string; count?: string }
+  | { key: string; header: string; count?: string; fold?: boolean }
   | { key: string; config: ConnectionConfig; security: ConnectionSecurity }
 
 export default function ConnectionsScreen() {
@@ -101,6 +103,8 @@ export default function ConnectionsScreen() {
   const hiddenMachineIds = useProjectVisibilityStore((s) => s.hiddenMachineIds)
   const hiddenAnchorKeys = useProjectVisibilityStore((s) => s.hiddenAnchorKeys)
   const [machinesExpanded, setMachinesExpanded] = useState(false)
+  const projectsCollapsed = usePrefsStore((s) => s.projectsCollapsed)
+  const toggleProjectsCollapsed = usePrefsStore((s) => s.toggleProjectsCollapsed)
   // Re-reads each row's round trip and the reconnect grace period.
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -302,20 +306,30 @@ export default function ConnectionsScreen() {
     if (asleep && !securityIssue) return false
     return needsAttention(row.security, s)
   })
+  const machineList = homeMachineList(anchorReplacesMachines, machinesExpanded, projectsCollapsed)
+  const liveHeader: ListItem = {
+    key: 'h-live',
+    header: machineList.foldHeader
+      ? foldedSectionLabel(CONNECTION_SECURITY_COPY.sectionLive, projectsCollapsed, configs.length)
+      : CONNECTION_SECURITY_COPY.sectionLive,
+    count: projectsCollapsed
+      ? undefined
+      : ready
+        ? fillCopy('liveCount', { live: liveCount, total: configs.length })
+        : 'connecting',
+    fold: machineList.foldHeader,
+  }
   const items: ListItem[] =
-    anchorReplacesMachines && !machinesExpanded
+    machineList.rows === 'security'
       ? [
+          ...(machineList.foldHeader ? [liveHeader] : []),
           ...(securityAttention.length > 0
             ? [{ key: 'h-attention', header: CONNECTION_SECURITY_COPY.sectionAttention }]
             : []),
           ...securityAttention,
         ]
       : [
-          {
-            key: 'h-live',
-            header: CONNECTION_SECURITY_COPY.sectionLive,
-            count: ready ? fillCopy('liveCount', { live: liveCount, total: configs.length }) : 'connecting',
-          },
+          liveHeader,
           ...rows.filter((row) => !attention.includes(row)),
           ...(attention.length > 0 ? [{ key: 'h-attention', header: CONNECTION_SECURITY_COPY.sectionAttention }] : []),
           ...attention,
@@ -341,7 +355,7 @@ export default function ConnectionsScreen() {
             }
           />
           <AnchoredProjectsSection onOpenChat={(params) => navigation.navigate('Thread', params)} />
-          {anchorReplacesMachines && (
+          {anchorReplacesMachines && !projectsCollapsed && (
             <Pressable
               onPress={() => setMachinesExpanded((v) => !v)}
               accessibilityRole="button"
@@ -368,7 +382,19 @@ export default function ConnectionsScreen() {
         </View>
       }
       renderItem={({ item }) =>
-        'header' in item ? (
+        'header' in item && item.fold ? (
+          <Pressable
+            testID="home-machines-header"
+            onPress={toggleProjectsCollapsed}
+            accessibilityRole="button"
+            accessibilityState={{ expanded: !projectsCollapsed }}
+            style={({ pressed }) => [styles.listHeader, styles.foldHeader, pressed && styles.pressed]}
+          >
+            <Ionicons name={projectsCollapsed ? 'chevron-forward' : 'chevron-down'} size={12} color={colors.textDim} />
+            <Text style={[styles.overline, styles.foldLabel]}>{item.header}</Text>
+            {item.count ? <Text style={styles.count}>{item.count}</Text> : null}
+          </Pressable>
+        ) : 'header' in item ? (
           <View style={styles.listHeader}>
             <Text style={styles.overline}>{item.header}</Text>
             {item.count ? <Text style={styles.count}>{item.count}</Text> : null}
@@ -435,6 +461,8 @@ const styles = StyleSheet.create({
     ...type.monoSm,
     color: colors.textDim,
   },
+  foldHeader: { alignItems: 'center', gap: 6, minHeight: HIT },
+  foldLabel: { flex: 1 },
   quietMachinesRow: {
     flexDirection: 'row',
     alignItems: 'center',

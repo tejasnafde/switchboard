@@ -60,6 +60,13 @@ export const SHORTCUTS: readonly ShortcutCommand[] = [
     scope: 'global',
     bindings: ['Mod+B'],
   },
+  {
+    id: 'app.toggle-sidebar-projects',
+    label: 'Toggle projects in sidebar',
+    group: 'Panels',
+    scope: 'global',
+    bindings: ['Mod+Alt+B'],
+  },
   { id: 'app.toggle-terminal', label: 'Toggle terminal', group: 'Panels', scope: 'global', bindings: ['Mod+J'] },
   {
     id: 'app.toggle-data-science',

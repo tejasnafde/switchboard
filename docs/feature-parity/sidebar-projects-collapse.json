@@ -1,0 +1,70 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "sidebar-projects-collapse",
+  "summary": "Fold the whole Projects section (project list plus its footer lines) to one header line showing the project count, so only Recents fill the desktop sidebar and the phone Home screen. Kept per client, open by default.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/sidebar/Sidebar.tsx",
+        "src/renderer/components/sidebar/ProjectAnchorView.tsx",
+        "src/renderer/components/sidebar/RecentSessionsSection.tsx",
+        "src/renderer/components/sidebar/recent-session-limit.ts",
+        "src/renderer/stores/layout-store.ts",
+        "src/renderer/services/global-keybindings.ts",
+        "src/renderer/components/CommandPalette.tsx",
+        "src/renderer/App.tsx",
+        "tests/unit/sidebar-projects-collapse.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/lib/home-projects-fold.ts",
+        "apps/mobile/src/stores/prefs.ts",
+        "apps/mobile/src/components/AnchoredProjectsSection.tsx",
+        "apps/mobile/src/screens/ConnectionsScreen.tsx",
+        "apps/mobile/src/lib/__tests__/home-projects-fold.test.ts"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/home/HomeProjectsFold.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/home/HomeScreen.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/navigation/SwitchboardNavigation.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/ui/home/HomeProjectsFoldTest.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "A client-only view state. Nothing is sent to the backend and no IPC, wire message or capability changes."
+    },
+    "storageDataMigration": {
+      "status": "implemented",
+      "evidence": [
+        "tests/unit/sidebar-projects-collapse.test.ts",
+        "apps/mobile/src/stores/prefs.ts",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/home/HomeProjectsFold.kt"
+      ]
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No flag and no migration: each client adds one new per-device key (desktop settings row sidebar.projectsCollapsed, Expo prefs field projectsCollapsed, Android SharedPreferences home.projectsCollapsed) whose absence reads as open, so an upgrade shows the list as before and a downgrade ignores the key."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/sidebar-projects-collapse.test.ts: default open, saved collapse loads, toggle persists, a filter always shows the list, the freed height raises the Done recently limit, and Cmd+Alt+B resolves without shadowing Cmd+B.",
+      "npm run typecheck and the full vitest suite passed. Expo tsc and jest passed, including home-projects-fold.test.ts.",
+      "Playwright against the built app with the demo workspace, multi_device_projects off and on: the header folds the list, Cmd+Alt+B opens it again, and the setting is written."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Android was checked by reading the code and its JVM test runs on the dock gate; no device run.",
+      "The Expo fold was not run on a phone or simulator.",
+      "The desktop visual regression baseline for the sidebar now shows the Projects header and needs a refresh on a run with the visual label."
+    ]
+  }
+}

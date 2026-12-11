@@ -3958,3 +3958,12 @@ mark.sb-search-mark.active {
   outline: 1px solid var(--accent);
   outline-offset: 1px;
 }
+
+/* The sidebar's Projects header: folds the project list and its footer lines. */
+.sidebar-projects-toggle {
+  margin-top: 6px;
+}
+
+.sidebar-projects-toggle:disabled {
+  cursor: default;
+}

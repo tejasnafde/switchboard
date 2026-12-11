@@ -103,8 +103,11 @@ export function ProjectAnchorView({
   onSessionContextMenu,
   onEditMachine,
   onReloadLocalProjects,
+  onGroupCount,
 }: {
   localProjects: Project[]
+  /** How many projects the list holds, for the sidebar's Projects header. */
+  onGroupCount?: (count: number) => void
   filterQuery: string
   onOpenSession?: (session: SessionSummary, projectPath: string, machineId: string) => void
   onNewChat?: (projectPath: string, machineId: string) => void
@@ -266,6 +269,8 @@ export function ProjectAnchorView({
       }),
     [grouped, activeHiddenMachineIds, hiddenAnchorKeys],
   )
+  const groupCount = filtered.visibleGroups.length
+  useEffect(() => onGroupCount?.(groupCount), [groupCount, onGroupCount])
   const hiddenLabel = useMemo(
     () => hiddenSummaryLabel(filtered.hiddenProjectCount, filtered.hiddenMachineCount),
     [filtered.hiddenProjectCount, filtered.hiddenMachineCount],

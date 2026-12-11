@@ -145,6 +145,9 @@ fun HomeScreen(
     onHideMachine: (String) -> Unit = {},
     onShowMachine: (String) -> Unit = {},
     onShowAllHidden: () -> Unit = {},
+    /** The whole Projects (or Machines) section is open; folded, Home shows only Recents. */
+    projectsExpanded: Boolean = true,
+    onToggleProjects: () -> Unit = {},
 ) {
     var certificateRow by remember { mutableStateOf<ConnectionRowPresentation?>(null) }
     // A parent is folded, unless one of its children waits for the user; a tap wins after that.
@@ -247,10 +250,16 @@ fun HomeScreen(
             }
 
             val anchorReplacesMachines = !anchoredProjects.isEmpty
+            val projectsCount = HomeProjectsFold.count(anchorReplacesMachines, anchoredProjects, machines)
             if (anchorReplacesMachines) {
                 item(key = "anchored-projects-header") {
-                    HomeSectionHeader(label = "PROJECTS")
+                    HomeSectionHeader(
+                        label = "PROJECTS",
+                        fold = HomeSectionFold(projectsExpanded, projectsCount, onToggleProjects),
+                    )
                 }
+            }
+            if (anchorReplacesMachines && projectsExpanded) {
                 items(anchoredProjects.projects, key = { "anchor:${it.group.anchorKey}" }) { projectRow ->
                     val expanded = anchoredOpen[projectRow.group.anchorKey] == true
                     val group = projectRow.group
@@ -481,14 +490,25 @@ fun HomeScreen(
                 }
             }
 
-            if (!anchorReplacesMachines || machinesExpanded) {
-                item {
+            if (!anchorReplacesMachines) {
+                item(key = "machines-header") {
+                    HomeSectionHeader(
+                        label = "MACHINES",
+                        action = "Manage",
+                        onAction = onManageMachines,
+                        fold = HomeSectionFold(projectsExpanded, projectsCount, onToggleProjects),
+                    )
+                }
+            } else if (projectsExpanded && machinesExpanded) {
+                item(key = "machines-header") {
                     HomeSectionHeader(
                         label = "MACHINES",
                         action = "Manage",
                         onAction = onManageMachines,
                     )
                 }
+            }
+            if (projectsExpanded && (!anchorReplacesMachines || machinesExpanded)) {
                 when (machines) {
                     ConnectionsPresentation.Loading -> item {
                         InlineStatus(
@@ -720,11 +740,15 @@ private fun HomeTopBar(
     }
 }
 
+/** A header that folds its section: a chevron, and the count while folded. */
+private class HomeSectionFold(val expanded: Boolean, val count: Int?, val onToggle: () -> Unit)
+
 @Composable
 private fun HomeSectionHeader(
     label: String,
     action: String? = null,
     onAction: () -> Unit = {},
+    fold: HomeSectionFold? = null,
 ) {
     Row(
         modifier = Modifier
@@ -733,7 +757,32 @@ private fun HomeSectionHeader(
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        SectionLabel(label)
+        if (fold == null) {
+            SectionLabel(label)
+        } else {
+            Row(
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 44.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .clickable(
+                        role = Role.Button,
+                        onClickLabel = HomeProjectsFold.clickLabel(label, fold.expanded),
+                        onClick = fold.onToggle,
+                    )
+                    .semantics { stateDescription = HomeProjectsFold.stateDescription(fold.expanded) },
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    imageVector = if (fold.expanded) Icons.Default.KeyboardArrowDown else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = TextDim,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.width(4.dp))
+                SectionLabel(HomeProjectsFold.label(label, fold.expanded, fold.count))
+            }
+        }
         action?.let {
             TextButton(onClick = onAction, modifier = Modifier.heightIn(min = 44.dp)) {
                 Text(it)
