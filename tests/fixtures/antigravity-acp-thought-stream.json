@@ -1,0 +1,189 @@
+{
+  "_comment": "session/update notifications from agy 1.5.23 acp (gemini-4-neon, thought_level high, mode auto), captured 2026-12-12. Text and paths replaced; order, kinds and missing messageId kept.",
+  "thought-tool-thought-reply-tool": [
+    {
+      "sessionUpdate": "usage_update",
+      "used": 0,
+      "size": 1048576
+    },
+    {
+      "sessionUpdate": "agent_thought_chunk",
+      "content": {
+        "type": "text",
+        "text": "Thought summary 1.\n\n"
+      }
+    },
+    {
+      "sessionUpdate": "usage_update",
+      "used": 13574,
+      "size": 1048576
+    },
+    {
+      "sessionUpdate": "tool_call",
+      "toolCallId": "call_1",
+      "title": "ls -la",
+      "kind": "execute",
+      "status": "in_progress"
+    },
+    {
+      "sessionUpdate": "tool_call_update",
+      "toolCallId": "call_1",
+      "title": "ls -la",
+      "kind": "execute",
+      "status": "completed"
+    },
+    {
+      "sessionUpdate": "agent_thought_chunk",
+      "content": {
+        "type": "text",
+        "text": "Thought summary 2.\n\n"
+      }
+    },
+    {
+      "sessionUpdate": "agent_message_chunk",
+      "content": {
+        "type": "text",
+        "text": "Reply part 1. "
+      }
+    },
+    {
+      "sessionUpdate": "agent_message_chunk",
+      "content": {
+        "type": "text",
+        "text": "Reply part 2. "
+      }
+    },
+    {
+      "sessionUpdate": "agent_message_chunk",
+      "content": {
+        "type": "text",
+        "text": "Reply part 3. "
+      }
+    },
+    {
+      "sessionUpdate": "usage_update",
+      "used": 14112,
+      "size": 1048576
+    },
+    {
+      "sessionUpdate": "tool_call",
+      "toolCallId": "call_2",
+      "title": "File note.txt",
+      "kind": "edit",
+      "status": "in_progress"
+    },
+    {
+      "sessionUpdate": "tool_call_update",
+      "toolCallId": "call_2",
+      "title": "File note.txt",
+      "kind": "edit",
+      "status": "pending"
+    },
+    {
+      "sessionUpdate": "tool_call_update",
+      "toolCallId": "call_2",
+      "title": "File note.txt",
+      "kind": "edit",
+      "status": "in_progress"
+    },
+    {
+      "sessionUpdate": "tool_call_update",
+      "toolCallId": "call_2",
+      "title": "File note.txt",
+      "kind": "edit",
+      "status": "failed"
+    }
+  ],
+  "reply-tool-reply": [
+    {
+      "sessionUpdate": "usage_update",
+      "used": 0,
+      "size": 1048576
+    },
+    {
+      "sessionUpdate": "agent_thought_chunk",
+      "content": {
+        "type": "text",
+        "text": "Thought summary 1.\n\n"
+      }
+    },
+    {
+      "sessionUpdate": "usage_update",
+      "used": 13410,
+      "size": 1048576
+    },
+    {
+      "sessionUpdate": "tool_call",
+      "toolCallId": "call_1",
+      "title": "Read file",
+      "kind": "read",
+      "status": "in_progress"
+    },
+    {
+      "sessionUpdate": "tool_call_update",
+      "toolCallId": "call_1",
+      "title": "Read file",
+      "kind": "read",
+      "status": "completed"
+    },
+    {
+      "sessionUpdate": "agent_message_chunk",
+      "content": {
+        "type": "text",
+        "text": "Reply part 1. "
+      }
+    },
+    {
+      "sessionUpdate": "agent_message_chunk",
+      "content": {
+        "type": "text",
+        "text": "Reply part 2. "
+      }
+    },
+    {
+      "sessionUpdate": "usage_update",
+      "used": 13676,
+      "size": 1048576
+    },
+    {
+      "sessionUpdate": "tool_call",
+      "toolCallId": "call_2",
+      "title": "Read file",
+      "kind": "read",
+      "status": "in_progress"
+    },
+    {
+      "sessionUpdate": "tool_call_update",
+      "toolCallId": "call_2",
+      "title": "Read file",
+      "kind": "read",
+      "status": "completed"
+    },
+    {
+      "sessionUpdate": "agent_message_chunk",
+      "content": {
+        "type": "text",
+        "text": "Reply part 3. "
+      }
+    },
+    {
+      "sessionUpdate": "agent_message_chunk",
+      "content": {
+        "type": "text",
+        "text": "Reply part 4. "
+      }
+    },
+    {
+      "sessionUpdate": "agent_message_chunk",
+      "content": {
+        "type": "text",
+        "text": "Reply part 5. "
+      }
+    },
+    {
+      "sessionUpdate": "usage_update",
+      "used": 13857,
+      "size": 1048576
+    }
+  ]
+}

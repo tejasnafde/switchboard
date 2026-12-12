@@ -256,6 +256,9 @@ interface ActiveSession extends VisibleHistoryState {
   firstUserMessage?: string
 }
 
+const FALLBACK_REPLY_KEY = '__fallback_id:agent_message_chunk'
+const FALLBACK_THOUGHT_KEY = '__fallback_id:agent_thought_chunk'
+
 /**
  * Map an ACP `SessionUpdate` into zero or more Switchboard `RuntimeEvent`s.
  *
@@ -269,6 +272,15 @@ export function mapSessionUpdate(
 ): RuntimeEvent[] {
   const update = notification.update
   const events: RuntimeEvent[] = []
+
+  // Antigravity sends no message ids, so only the order separates its thought
+  // summaries, its replies and its tool calls. A run ends at the other kind of
+  // chunk or at a tool call; without this every thought of a turn landed in
+  // one row and text after a tool joined the bubble above it.
+  if (update.sessionUpdate === 'agent_thought_chunk' || update.sessionUpdate === 'tool_call')
+    assistantMessageText.delete(FALLBACK_REPLY_KEY)
+  if (update.sessionUpdate === 'agent_message_chunk' || update.sessionUpdate === 'tool_call')
+    assistantMessageText.delete(FALLBACK_THOUGHT_KEY)
 
   switch (update.sessionUpdate) {
     case 'agent_message_chunk':
@@ -1088,8 +1100,8 @@ export class AcpAdapter implements ProviderAdapter {
     for (const key of active.assistantMessageText.keys()) {
       if (!key.startsWith('__fallback_id:')) active.closedMessageIds.add(key)
     }
-    active.assistantMessageText.delete('__fallback_id:agent_message_chunk')
-    active.assistantMessageText.delete('__fallback_id:agent_thought_chunk')
+    active.assistantMessageText.delete(FALLBACK_REPLY_KEY)
+    active.assistantMessageText.delete(FALLBACK_THOUGHT_KEY)
     active.steerEpoch += 1
   }
 
