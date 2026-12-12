@@ -27,6 +27,7 @@ import { confirm } from '../ui/confirm'
 import { Spinner } from '../ui/spinner'
 import { MachineHealthIndicator } from './MachineHealthIndicator'
 import { useRenderCount } from '../../services/render-counter'
+import { hostCan } from '../../services/host-capabilities'
 import { localMachineLabel } from '@shared/local-os'
 import { resolveAlwaysOn } from '@shared/project-anchor'
 
@@ -514,7 +515,7 @@ export function MachineLayer({
 
   return (
     <>
-      {renderNode(local)}
+      {hostCan('localMachine') && renderNode(local)}
       <DndContext sensors={sensors} modifiers={[restrictToVerticalAxis]} onDragEnd={handleDragEnd}>
         {renderSortable(onlineNodes)}
         {offlineNodes.length > 0 && (

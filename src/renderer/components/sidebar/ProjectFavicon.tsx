@@ -15,6 +15,7 @@
  * URL roundtrip without ambiguity.
  */
 import { useState } from 'react'
+import { hostCan } from '../../services/host-capabilities'
 import { useProjectCloneStore } from '../../services/project-clone'
 
 interface Props {
@@ -45,7 +46,8 @@ export function ProjectFavicon({ projectPath, size = 14 }: Props) {
   const version = useProjectCloneStore((s) => s.readyVersion[projectPath] ?? 0)
   const [erroredAt, setErroredAt] = useState<number | null>(null)
   const src = `sb-favicon://favicon?path=${encodeURIComponent(projectPath)}${version ? `&v=${version}` : ''}`
-  if (erroredAt === version) {
+  // sb-favicon:// reads this computer's disk; a browser has neither.
+  if (erroredAt === version || !hostCan('localMachine')) {
     return (
       <span className="sidebar-project-favicon" aria-hidden="true">
         <FolderFallback size={size} />

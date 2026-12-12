@@ -189,6 +189,18 @@ const remoteTransports = new Map<string, WsTransport>()
 const transport: Transport = router
 const invokeOnMachine: InvokeOn = (machineId, channel, ...args) => router.invokeOn(machineId, channel, ...args)
 
+/** Builds the socket to a connected machine. The browser build dials with a
+ *  broker ticket and its own key instead of the desktop's session token. */
+type RemoteTransportFactory = (machineId: string, url: string) => WsTransport
+let remoteTransportFactory: RemoteTransportFactory = (machineId, url) => {
+  // ponytail: one synchronous IPC per connect; main answers from memory.
+  const token = ipcRenderer.sendSync(MachineChannels.BACKEND_TOKEN, machineId) as string | null
+  return new WsTransport(url, undefined, undefined, token ? { session: token } : null)
+}
+export function setRemoteTransportFactory(factory: RemoteTransportFactory): void {
+  remoteTransportFactory = factory
+}
+
 /**
  * A WsTransport's resume gap (server restart, an evicted replay cursor) is
  * detected client-side, here in preload - but only the renderer knows which
@@ -692,9 +704,7 @@ const api = {
         existing.close()
         remoteTransports.delete(machineId)
       }
-      // ponytail: one synchronous IPC per connect; main answers from memory.
-      const token = ipcRenderer.sendSync(MachineChannels.BACKEND_TOKEN, machineId) as string | null
-      const ws = new WsTransport(url, undefined, undefined, token ? { session: token } : null)
+      const ws = remoteTransportFactory(machineId, url)
       ws.onResumeGap = () => notifyResumeGap(machineId)
       remoteTransports.set(machineId, ws)
       router.register(machineId, ws)

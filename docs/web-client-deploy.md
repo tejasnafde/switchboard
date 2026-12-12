@@ -9,6 +9,7 @@ Runbook for deploying the Switchboard static web client (`apps/web/`) and Cloud 
 ## Architecture summary (v1 decisions)
 
 - **Hostname**: `https://web.switchboard.tn07.dev` with the broker served under `/api/*` on the same origin (deletes CORS, keeps `SameSite=Lax` cookies first-party).
+- **The app is the desktop app**: `apps/web/` builds the desktop renderer (`src/renderer`) and preload (`src/preload/index.ts`) for the browser with `vite build --mode web`. `electron` is aliased to `apps/web/src/electron-shim.ts`, so the preload's local IPC lands in `apps/web/src/web-backend.ts` (machine list from the broker, connection status, preferences in browser storage; everything else is refused). Each linked machine is a remote machine the renderer dials with a broker ticket and the browser key (`setRemoteTransportFactory`). `hostCan()` (`src/renderer/services/host-capabilities.ts`) hides terminals, the IDE, the local machine, the app window and updates, and the settings pages about a computer. In front of it, `apps/web/src/WebGate.tsx` shows sign-in, then the machine list (`#/machines`); Open shows the app (`#/chats`). The machines still refuse what the `chat` scope does not allow.
 - **Static SPA**: `apps/web/` deployed as the static-assets Worker `switchboard-web` (`switchboard-web.nafdetejas.workers.dev`) behind a path-routing Cloudflare Worker (`apps/web/edge/`).
 - **Broker**: `services/broker/` deployed to Google Cloud Run in project `teejayproject`, region `asia-south1`, stateless with Firestore storage, `--min-instances=0`, labeled `app=switchboard`.
 - **Machine reachability (v1)**: Tailscale HTTPS only (`tailscale serve --bg https / http://127.0.0.1:8769`). No Tailscale Funnel, no Cloudflare Tunnel, and no Web Push in v1.
@@ -122,6 +123,8 @@ curl -sf "${BROKER_URL}/api/jwks.json"
 ## Step 5: Deploy static web app (`apps/web/`)
 
 Wrangler 4 makes a Worker with static assets, not a Pages project, so the app is the assets-only Worker `switchboard-web` at `https://switchboard-web.nafdetejas.workers.dev` (deployed 2026-12-12). `PAGES_ORIGIN` in `apps/web/edge/wrangler.jsonc` points at it.
+
+Try it locally first: `npm run dev:web` serves the app on port 5174 and proxies `/api` to a broker on 127.0.0.1:8080. The CSP in `apps/web/public/_headers` allows only `script-src 'self'`, so keep scripts in files (`public/theme.js` paints the theme before the bundle loads).
 
 ```sh
 npm run build:web
