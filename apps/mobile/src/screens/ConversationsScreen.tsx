@@ -29,7 +29,7 @@ import { colors, fonts, radius, space, statusColor, type, HIT } from '../theme'
 import { keyboardAvoidance } from '../lib/keyboard-avoidance'
 import { getClient, useConnectionsStore } from '../stores/connections'
 import { useRecentsStore } from '../stores/recents'
-import { phoneMoveKey, phoneMoveVisibility } from '../lib/chat-move'
+import { projectPageRows } from '../lib/chat-move'
 import { useChatStore, threadKey, threadActivity } from '../stores/chat'
 import { UnreadPill } from '../components/UnreadPill'
 import { MessageSearchButton } from '../components/MessageSearchButton'
@@ -198,6 +198,9 @@ export default function ConversationsScreen({ route, navigation }: Props) {
     }, [load]),
   )
 
+  // A move changes a row's `move` field; Home's lists refresh on the same event.
+  useEffect(() => getClient(connectionId)?.onChatMoveChanged(() => void load()), [connectionId, load])
+
   // A resume gap means the rows' status lines may have missed events too.
   const staleGeneration = useChatStore((s) => s.staleGeneration)
   const seenGeneration = useRef(staleGeneration)
@@ -227,29 +230,26 @@ export default function ConversationsScreen({ route, navigation }: Props) {
   // The desktop's Go to chat rules: title tiers, then the project name, newest first.
   // An open child shows under its parent's Hub row, so the list leaves it out; a search still finds it.
   const hubOn = getClient(connectionId)?.supportsCapability(HUB_CHILDREN_CAPABILITY) === true
-  // A chat that moved shows once: other machines' chats come from Home's per-machine lists.
+  // A chat that moved shows once, by Home's verdict over every machine's cached chats.
   const configs = useConnectionsStore((s) => s.configs)
   const connStatus = useConnectionsStore((s) => s.status)
   const installIds = useConnectionsStore((s) => s.installIds)
-  const otherSessions = useRecentsStore((s) => s.sessions)
-  const moved = useMemo(
-    () =>
-      phoneMoveVisibility(
-        configs.map((c) => ({
-          connectionId: c.id,
-          installId: installIds[c.id],
-          connected: connStatus[c.id] === 'connected',
-          rows:
-            c.id === connectionId
-              ? (rows ?? []).map((row) => ({ id: row.id, updatedAt: row.updated_at, move: row.move }))
-              : (otherSessions[c.id] ?? []).map((x) => ({ id: x.id, updatedAt: x.startedAt, move: x.move })),
-        })),
-      ),
-    [configs, connStatus, installIds, otherSessions, rows, connectionId],
-  )
+  const cachedSessions = useRecentsStore((s) => s.sessions)
   const listedRows = useMemo(
-    () => (rows === null ? null : rows.filter((row) => !moved.hidden.has(phoneMoveKey(connectionId, row.id)))),
-    [rows, moved, connectionId],
+    () =>
+      rows === null
+        ? null
+        : projectPageRows(
+            connectionId,
+            rows,
+            configs.map((c) => ({
+              connectionId: c.id,
+              installId: installIds[c.id],
+              connected: connStatus[c.id] === 'connected',
+              rows: (cachedSessions[c.id] ?? []).map((x) => ({ id: x.id, updatedAt: x.startedAt, move: x.move })),
+            })),
+          ),
+    [configs, connStatus, installIds, cachedSessions, rows, connectionId],
   )
   const topLevelRows = useMemo(
     () => (listedRows === null ? [] : hubOn ? topLevelChatRows(listedRows) : listedRows),

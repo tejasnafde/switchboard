@@ -311,6 +311,22 @@ object HomePresenter {
         return ChatMove.visibility(rows, connected)
     }
 
+    /**
+     * The ids of [connectionId]'s chats that Home hides for a chat move, so the
+     * machine's own project page shows each moved chat once, as Home does.
+     */
+    fun movedAwayIds(machines: List<HomeMachineSnapshot>, connectionId: String): Set<String> {
+        val machine = machines.firstOrNull { it.connectionId == connectionId } ?: return emptySet()
+        val installId = machine.installId ?: return emptySet()
+        val hidden = moveVisibility(machines).hidden
+        if (hidden.isEmpty()) return emptySet()
+        return machine.projects
+            .flatMap(Project::sessions)
+            .mapNotNullTo(HashSet()) { session ->
+                session.id.takeIf { ChatMove.rowKey(installId, it) in hidden }
+            }
+    }
+
     private fun HomeMachineSnapshot.moveKey(sessionId: String): String? =
         installId?.let { ChatMove.rowKey(it, sessionId) }
 

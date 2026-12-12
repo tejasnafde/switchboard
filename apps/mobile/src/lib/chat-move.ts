@@ -92,6 +92,33 @@ export function phoneMoveVisibility(machines: readonly PhoneMoveMachine[]): {
   return { hidden: toPhone(hidden), diverged: toPhone(diverged) }
 }
 
+/**
+ * One machine's project page with Home's verdict: the rule reads every
+ * connection's cached chats, with this page's own rows in place of the cached
+ * copies of the same chats, and the page keeps the rows it does not hide.
+ */
+export function projectPageRows<R extends { id: string; updated_at: number; move?: unknown }>(
+  connectionId: string,
+  pageRows: readonly R[],
+  machines: readonly PhoneMoveMachine[],
+): R[] {
+  const pageIds = new Set(pageRows.map((row) => row.id))
+  const { hidden } = phoneMoveVisibility(
+    machines.map((m) =>
+      m.connectionId === connectionId
+        ? {
+            ...m,
+            rows: [
+              ...pageRows.map((row) => ({ id: row.id, updatedAt: row.updated_at, move: row.move })),
+              ...m.rows.filter((row) => !pageIds.has(row.id)),
+            ],
+          }
+        : m,
+    ),
+  )
+  return pageRows.filter((row) => !hidden.has(phoneMoveKey(connectionId, row.id)))
+}
+
 export interface MoveBanner {
   text: string
   /** The moved chat on a connection this phone holds, or null when it cannot be opened from here. */

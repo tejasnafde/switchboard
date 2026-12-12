@@ -233,8 +233,10 @@ object BrowsePresenter {
         state: BrowseLoadState<BrowseConversationRecord>,
         offlineIndex: OfflineBrowseIndex,
         activity: Map<String, BrowseThreadActivity> = emptyMap(),
+        /** Chats a chat move hides here ([app.switchboard.mobile.ui.home.HomePresenter.movedAwayIds]). */
+        hiddenIds: Set<String> = emptySet(),
     ): BrowseConversationsPresentation {
-        val visible = state.items().filterNot(BrowseConversationRecord::archived)
+        val visible = state.items().filterNot { it.archived || it.conversation.id in hiddenIds }
         if (visible.isEmpty()) {
             return when (state) {
                 is BrowseLoadState.Loading -> BrowseConversationsPresentation.Loading

@@ -46,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import app.switchboard.mobile.data.local.OfflineSnapshot
 import app.switchboard.mobile.data.remote.BrowseCoordinator
+import app.switchboard.mobile.data.remote.BrowseSnapshotStore
 import app.switchboard.mobile.data.remote.ChatSettleStore
 import app.switchboard.mobile.data.remote.ChatTitleStore
 import app.switchboard.mobile.data.remote.ChatSnoozeStore
@@ -312,6 +313,7 @@ private fun SwitchboardNavigationHost(
             snapshot = offlineSnapshot ?: emptyOfflineSnapshot(),
             runtime = runtime,
             status = runtimeStatuses[route.connectionId],
+            connections = (visibleConnections as? ConnectionsLoadState.Ready)?.connections.orEmpty(),
             onProjectTap = { project ->
                 navigationState = navigationState.push(
                     AppRoute.Browse(
@@ -941,12 +943,7 @@ private fun HomeRouteHost(
                 settled = heldHere.mapValues { it.value.settledAt },
                 projectAnchor = projectAnchorCapable,
                 alwaysOn = connection.alwaysOn,
-                anchorStatus = when (connection.status) {
-                    app.switchboard.mobile.ui.connections.ConnectionStatus.LIVE -> AnchorMachineStatus.CONNECTED
-                    app.switchboard.mobile.ui.connections.ConnectionStatus.CONNECTING -> AnchorMachineStatus.CONNECTING
-                    app.switchboard.mobile.ui.connections.ConnectionStatus.OFFLINE -> AnchorMachineStatus.OFFLINE
-                    app.switchboard.mobile.ui.connections.ConnectionStatus.ERROR -> AnchorMachineStatus.ERROR
-                },
+                anchorStatus = connection.status.anchorStatus(),
                 installId = connection.installId,
             )
         }
@@ -1154,6 +1151,38 @@ private const val SNOOZE_NOT_CONNECTED = "The machine is not connected"
 private fun HomeSnoozeSheet.isOpeningOf(other: HomeSnoozeSheet) =
     row.connectionId == other.row.connectionId && row.threadId == other.row.threadId && shownAt == other.shownAt
 
+/**
+ * The chats of [connectionId] that Home hides for a chat move, for its project
+ * page. [here] is that machine's live project list; every other machine reads
+ * the project list Home last saved for it.
+ */
+private fun browseMovedAwayIds(
+    connections: List<ConnectionItem>,
+    store: BrowseSnapshotStore?,
+    connectionId: String,
+    here: List<Project>?,
+): Set<String> {
+    if (connections.none { it.installId != null }) return emptySet()
+    val machines = connections.map { connection ->
+        HomeMachineSnapshot(
+            connectionId = connection.id,
+            connectionLabel = connection.label,
+            projects = here?.takeIf { connection.id == connectionId }
+                ?: store?.load(connection.id)?.projects.orEmpty(),
+            anchorStatus = connection.status.anchorStatus(),
+            installId = connection.installId,
+        )
+    }
+    return HomePresenter.movedAwayIds(machines, connectionId)
+}
+
+private fun app.switchboard.mobile.ui.connections.ConnectionStatus.anchorStatus(): AnchorMachineStatus = when (this) {
+    app.switchboard.mobile.ui.connections.ConnectionStatus.LIVE -> AnchorMachineStatus.CONNECTED
+    app.switchboard.mobile.ui.connections.ConnectionStatus.CONNECTING -> AnchorMachineStatus.CONNECTING
+    app.switchboard.mobile.ui.connections.ConnectionStatus.OFFLINE -> AnchorMachineStatus.OFFLINE
+    app.switchboard.mobile.ui.connections.ConnectionStatus.ERROR -> AnchorMachineStatus.ERROR
+}
+
 private fun BrowseLoadState<BrowseProjectRecord>.homeProjects(): List<Project> = when (this) {
     is BrowseLoadState.Loading -> cached.map(BrowseProjectRecord::project)
     is BrowseLoadState.Ready -> items.map(BrowseProjectRecord::project)
@@ -1188,6 +1217,7 @@ private fun BrowseRouteHost(
     snapshot: OfflineSnapshot,
     runtime: RootNavigationRuntime?,
     status: ConnectionRuntimeState?,
+    connections: List<ConnectionItem>,
     onProjectTap: (Project) -> Unit,
     onSessionTap: (Conversation) -> Unit,
     onNewSession: (String, String) -> Unit,
@@ -1196,6 +1226,9 @@ private fun BrowseRouteHost(
 ) {
     val lease = remember(runtime, route.connectionId, status) {
         runtime?.lease(route.connectionId)
+    }
+    val snapshotStore = remember(runtime, snapshot) {
+        runtime?.browseSnapshotStore(snapshot)
     }
     val browseRoute = route.projectPath?.let { path ->
         BrowseRoute.Conversations(path, requireNotNull(route.projectName))
@@ -1214,6 +1247,9 @@ private fun BrowseRouteHost(
                 }.orEmpty(),
             ),
             route = browseRoute,
+            movedAwayIds = remember(connections, snapshotStore, route.connectionId) {
+                browseMovedAwayIds(connections, snapshotStore, route.connectionId, here = null)
+            },
             onProjectTap = onProjectTap,
             onSessionTap = onSessionTap,
             onRetry = { runtime?.retry(route.connectionId) },
@@ -1230,6 +1266,7 @@ private fun BrowseRouteHost(
         snapshot = snapshot,
         runtime = runtime,
         lease = lease,
+        connections = connections,
         onProjectTap = onProjectTap,
         onSessionTap = onSessionTap,
         onNewSession = onNewSession,
@@ -1245,6 +1282,7 @@ private fun ConnectedBrowseRoute(
     snapshot: OfflineSnapshot,
     runtime: RootNavigationRuntime,
     lease: ReadyClientLease,
+    connections: List<ConnectionItem>,
     onProjectTap: (Project) -> Unit,
     onSessionTap: (Conversation) -> Unit,
     onNewSession: (String, String) -> Unit,
@@ -1291,9 +1329,14 @@ private fun ConnectedBrowseRoute(
         route.projectPath?.let(coordinator::refreshConversations)
     }
 
+    val movedAwayIds = remember(connections, snapshotStore, route.connectionId, state.projects) {
+        browseMovedAwayIds(connections, snapshotStore, route.connectionId, here = state.projects.homeProjects())
+    }
+
     BrowseScreen(
         state = state,
         route = browseRoute,
+        movedAwayIds = movedAwayIds,
         onProjectTap = onProjectTap,
         onSessionTap = onSessionTap,
         onRetry = { request ->

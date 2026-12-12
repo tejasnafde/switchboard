@@ -100,6 +100,8 @@ fun BrowseScreen(
     /** Ask a model to write a chat's title again; the title lands as a broadcast. */
     onRegenerateTitle: (String) -> Unit = {},
     onToggleWorkspace: (String) -> Unit = {},
+    /** This machine's chats a chat move hides ([app.switchboard.mobile.ui.home.HomePresenter.movedAwayIds]). */
+    movedAwayIds: Set<String> = emptySet(),
     modifier: Modifier = Modifier,
 ) {
     Column(
@@ -144,6 +146,7 @@ fun BrowseScreen(
                             state.connectionId,
                         ),
                         activity = state.threadActivity,
+                        hiddenIds = movedAwayIds,
                     ),
                     projectName = route.projectName,
                     onSessionTap = { onSessionTap(it.conversation) },
