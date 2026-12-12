@@ -45,7 +45,15 @@ export const ACP_PROTOCOL_VERSION = PROTOCOL_VERSION
  * sends us, never its replies, so these arrive even though the stable types
  * leave them out.
  */
-export type AcpPromptResponse = PromptResponse & { usage?: { totalTokens?: number } | null }
+export type AcpPromptResponse = PromptResponse & {
+  usage?: {
+    totalTokens?: number
+    inputTokens?: number
+    outputTokens?: number
+    cachedReadTokens?: number | null
+    cachedWriteTokens?: number | null
+  } | null
+}
 
 /** Whether `initialize` advertised `session/fork` (an unstable v1 capability). */
 export function advertisesFork(caps: AgentCapabilities | null | undefined): boolean {

@@ -8,6 +8,7 @@
  * never falls back to the local list, it shows loading, empty or the error.
  */
 
+import type { SpendPeriod, SpendRow } from '@shared/spend'
 import { create } from 'zustand'
 import type { ProviderInstance } from '@shared/types'
 import type { ProviderUsage } from '@shared/provider-usage'
@@ -85,11 +86,18 @@ function call<T>(machineId: string, channel: string, ...args: unknown[]): Promis
         return api.test(args[0] as string) as Promise<T>
       case ProviderInstanceChannels.USAGE:
         return api.usage(args[0] as string, args[1] as UsageOpts | undefined) as Promise<T>
+      case ProviderInstanceChannels.SPEND:
+        return api.spend(args[0] as SpendPeriod) as Promise<T>
       case ProviderInstanceChannels.CONSUME_RESET:
         return api.consumeReset(args[0] as string, args[1] as string | null) as Promise<T>
     }
   }
   return window.api.routing.invokeOn<T>(machineId, channel, ...args)
+}
+
+/** Stored spend on one machine for a period. */
+export function loadSpend(machineId: string, period: SpendPeriod): Promise<SpendRow[]> {
+  return call<SpendRow[]>(machineId, ProviderInstanceChannels.SPEND, period)
 }
 
 const key = (machineId: string, id: string) => `${machineId}\u0000${id}`

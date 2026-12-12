@@ -110,6 +110,7 @@ import {
   bridgeAutoResumeBlocked,
   type BridgeOriginSource,
 } from '../db/database'
+import { recordTurnSpend } from '../db/turn-spend'
 import { getMachineSnapshotSyncedAt } from '../db/machines'
 import { SqliteTurnAcceptanceStore } from '../db/turn-acceptance'
 import {
@@ -5071,6 +5072,20 @@ export class ProviderRegistry implements PeerToolHost {
       const descriptor = this.sessionDescriptors.get(event.threadId)
       if (descriptor) {
         this.sessionDescriptors.set(event.threadId, { ...descriptor, sessionId: event.sessionId })
+      }
+    }
+    if (event.type === 'turn.completed' && event.turnUsage) {
+      const model = event.turnUsage.model ?? this.sessionDescriptors.get(event.threadId)?.model
+      try {
+        recordTurnSpend({
+          conversationId: resolveRootThreadId(event.threadId),
+          agentType,
+          instanceId: providerInstanceId,
+          at: Date.now(),
+          usage: model ? { ...event.turnUsage, model } : event.turnUsage,
+        })
+      } catch (err) {
+        log.warn(`could not store the spend of a turn on ${event.threadId}: ${errorMessage(err)}`)
       }
     }
     this.publish(event)

@@ -1,0 +1,155 @@
+import { beforeEach, describe, expect, it } from 'vitest'
+import { createMigratedDb } from './helpers/test-db'
+import { pruneTurnSpend, recordTurnSpend, spendSummary } from '../../src/main/db/turn-spend'
+import { codexTurnTokens, costDelta, SPEND_PERIOD_MS, spendForAgent } from '../../src/shared/spend'
+
+const NOW = 1_800_000_000_000
+const HOUR = 3_600_000
+const usage = (n: number, costUsd?: number) => ({
+  inputTokens: n,
+  outputTokens: n * 2,
+  cacheReadTokens: n * 3,
+  cacheWriteTokens: n * 4,
+  ...(costUsd !== undefined ? { costUsd } : {}),
+})
+
+describe('turn_spend table', () => {
+  beforeEach(() => {
+    createMigratedDb()
+  })
+
+  it('sums turns per agent and account inside the period only', () => {
+    recordTurnSpend({
+      conversationId: 'c1',
+      agentType: 'claude-code',
+      instanceId: 'claude-a',
+      at: NOW - HOUR,
+      usage: usage(10, 0.5),
+    })
+    recordTurnSpend({
+      conversationId: 'c1',
+      agentType: 'claude-code',
+      instanceId: 'claude-a',
+      at: NOW - 2 * HOUR,
+      usage: usage(5),
+    })
+    recordTurnSpend({
+      conversationId: 'c2',
+      agentType: 'codex',
+      instanceId: 'codex-w',
+      at: NOW - 3 * HOUR,
+      usage: usage(1),
+    })
+    recordTurnSpend({
+      conversationId: 'c3',
+      agentType: 'claude-code',
+      instanceId: 'claude-a',
+      at: NOW - 3 * 24 * HOUR,
+      usage: usage(100, 2),
+    })
+
+    const day = spendSummary(NOW - SPEND_PERIOD_MS['24h'])
+    expect(day).toEqual([
+      {
+        agentType: 'claude-code',
+        instanceId: 'claude-a',
+        turns: 2,
+        inputTokens: 15,
+        outputTokens: 30,
+        cacheReadTokens: 45,
+        cacheWriteTokens: 60,
+        costUsd: 0.5,
+      },
+      {
+        agentType: 'codex',
+        instanceId: 'codex-w',
+        turns: 1,
+        inputTokens: 1,
+        outputTokens: 2,
+        cacheReadTokens: 3,
+        cacheWriteTokens: 4,
+        costUsd: null,
+      },
+    ])
+    const week = spendSummary(NOW - SPEND_PERIOD_MS['7d'])
+    expect(week.find((r) => r.agentType === 'claude-code')).toMatchObject({ turns: 3, costUsd: 2.5 })
+  })
+
+  it('prunes rows older than the keep window', () => {
+    recordTurnSpend({
+      conversationId: 'c1',
+      agentType: 'codex',
+      instanceId: null,
+      at: NOW - 100 * 24 * HOUR,
+      usage: usage(1),
+    })
+    recordTurnSpend({ conversationId: 'c1', agentType: 'codex', instanceId: null, at: NOW, usage: usage(1) })
+    pruneTurnSpend(NOW)
+    expect(spendSummary(0)).toHaveLength(1)
+    expect(spendSummary(0)[0]).toMatchObject({ turns: 1, instanceId: null })
+  })
+})
+
+describe('costDelta', () => {
+  it('is the growth of the running total', () => {
+    expect(costDelta(0, 0.25)).toBe(0.25)
+    expect(costDelta(0.25, 0.75)).toBe(0.5)
+  })
+  it('is unknown with no baseline (a resumed session reports its earlier turns too)', () => {
+    expect(costDelta(null, 3)).toBeUndefined()
+  })
+  it('ignores a zeroed total and counts a reset total whole', () => {
+    expect(costDelta(1, 0)).toBeUndefined()
+    expect(costDelta(1, undefined)).toBeUndefined()
+    expect(costDelta(1, 0.2)).toBe(0.2)
+  })
+})
+
+describe('codexTurnTokens', () => {
+  const b = (input: number, cached: number, output: number) => ({
+    inputTokens: input,
+    cachedInputTokens: cached,
+    outputTokens: output,
+    reasoningOutputTokens: 0,
+    totalTokens: input + output,
+  })
+  it('is the total at the turn end minus the total before its first request', () => {
+    const first = { total: b(1100, 500, 60), last: b(100, 50, 10) }
+    const end = { total: b(1300, 600, 90), last: b(200, 100, 30) }
+    expect(codexTurnTokens(first, end)).toEqual({
+      inputTokens: 150,
+      outputTokens: 40,
+      cacheReadTokens: 150,
+      cacheWriteTokens: 0,
+    })
+  })
+})
+
+describe('spendForAgent', () => {
+  const row = (agentType: 'claude-code' | 'codex', costUsd: number | null) => ({
+    agentType,
+    instanceId: `${agentType}-default`,
+    turns: 1,
+    inputTokens: 10,
+    outputTokens: 1,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+    costUsd,
+  })
+  it('filters by agent and totals, keeping an unknown cost unknown', () => {
+    const rows = [row('claude-code', 1.5), row('codex', null)]
+    expect(spendForAgent(rows, 'all').total).toMatchObject({ turns: 2, inputTokens: 20, costUsd: 1.5 })
+    expect(spendForAgent(rows, 'codex')).toMatchObject({ rows: [rows[1]], total: { turns: 1, costUsd: null } })
+  })
+})
+
+describe('acpTurnUsage', () => {
+  it('reads the prompt response usage, and nothing without token counts', async () => {
+    const { acpTurnUsage } = await import('../../src/main/provider/adapters/acp/acp-adapter')
+    expect(acpTurnUsage({ inputTokens: 7, outputTokens: 3, cachedReadTokens: 2, totalTokens: 12 })).toEqual({
+      turnUsage: { inputTokens: 7, outputTokens: 3, cacheReadTokens: 2, cacheWriteTokens: 0 },
+    })
+    expect(acpTurnUsage({ totalTokens: 12 })).toEqual({})
+    expect(acpTurnUsage(null)).toEqual({})
+  })
+})

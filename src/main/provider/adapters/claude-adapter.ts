@@ -8,6 +8,7 @@
  * Promise until the user decides.
  */
 
+import { costDelta, type TurnUsage } from '@shared/spend'
 import type { TurnDelivery } from '@shared/turn-delivery'
 import { takeTurnDuration } from '../turn-duration'
 import {
@@ -789,6 +790,8 @@ interface ActiveSession {
   portableHistory?: () => Promise<string | null>
   /** Started on this chat's earlier native session; false once a resume falls back to a fresh one. */
   resumedNative: boolean
+  /** The session's running cost total from the last result that carried one. */
+  costTotalUsd?: number
   /** The expired transcript could not be rebuilt: the next message carries the visible conversation. */
   needsVisibleHistory?: boolean
   /** One-time chat note about an expired transcript, said when the query runs. */
@@ -2512,7 +2515,12 @@ export class ClaudeAdapter implements ProviderAdapter {
         type ResultMsg = SDKMessage & {
           total_cost_usd?: number
           num_turns?: number
-          usage?: { input_tokens?: number }
+          usage?: {
+            input_tokens?: number
+            output_tokens?: number
+            cache_read_input_tokens?: number
+            cache_creation_input_tokens?: number
+          }
           session_id?: string
         }
         const result = msg as ResultMsg
@@ -2548,6 +2556,7 @@ export class ClaudeAdapter implements ProviderAdapter {
           else this.startQueuedTurn(active)
         }
         active.steeredThisTurn = false
+        const turnUsage = claudeTurnUsage(active, result.total_cost_usd, result.usage)
         if (!alreadyEnded)
           active.onEvent({
             type: 'turn.completed',
@@ -2555,6 +2564,7 @@ export class ClaudeAdapter implements ProviderAdapter {
             costUsd: result.total_cost_usd,
             numTurns: result.num_turns,
             usedTokens: result.usage?.input_tokens,
+            ...(turnUsage ? { turnUsage } : {}),
             ...(durationMs !== undefined ? { durationMs } : {}),
             ...(limit ? { limit } : {}),
           })
@@ -2727,4 +2737,35 @@ function classifyTool(toolName: string): 'command' | 'file' | 'tool' {
     return 'file'
   }
   return 'tool'
+}
+
+/**
+ * This turn's usage for Usage > Spend & tokens. `usage` is the main loop's
+ * for this turn; the cost is the growth of the session's running total, so it
+ * is unknown on the first turn of a resumed session.
+ * ponytail: subagent tokens are left out (they are only in the cumulative modelUsage).
+ */
+function claudeTurnUsage(
+  active: Pick<ActiveSession, 'costTotalUsd' | 'resumedNative' | 'lastKnownModel'>,
+  totalCostUsd: number | undefined,
+  usage:
+    | {
+        input_tokens?: number
+        output_tokens?: number
+        cache_read_input_tokens?: number
+        cache_creation_input_tokens?: number
+      }
+    | undefined,
+): TurnUsage | undefined {
+  const costUsd = costDelta(active.costTotalUsd ?? (active.resumedNative ? null : 0), totalCostUsd)
+  if (typeof totalCostUsd === 'number' && totalCostUsd > 0) active.costTotalUsd = totalCostUsd
+  if (!usage) return undefined
+  return {
+    inputTokens: usage.input_tokens ?? 0,
+    outputTokens: usage.output_tokens ?? 0,
+    cacheReadTokens: usage.cache_read_input_tokens ?? 0,
+    cacheWriteTokens: usage.cache_creation_input_tokens ?? 0,
+    ...(costUsd !== undefined ? { costUsd } : {}),
+    ...(active.lastKnownModel ? { model: active.lastKnownModel } : {}),
+  }
 }

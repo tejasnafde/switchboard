@@ -17,6 +17,7 @@
  */
 
 import type { TurnDelivery } from '@shared/turn-delivery'
+import type { TurnUsage } from '@shared/spend'
 import { takeTurnDuration } from '../../turn-duration'
 import { parseImageDataUrl } from '@shared/provider-events'
 import { withVisibleHistory, type VisibleHistoryState } from '../../visible-history'
@@ -68,7 +69,13 @@ import {
   type AcpProviderKind,
   type AcpSessionPrep,
 } from './launch-config'
-import { ACP_PROTOCOL_VERSION, AcpConnection, advertisesFork, type AcpClientHandlers } from './connection'
+import {
+  ACP_PROTOCOL_VERSION,
+  AcpConnection,
+  advertisesFork,
+  type AcpClientHandlers,
+  type AcpPromptResponse,
+} from './connection'
 import { acpFsProblem, sliceTextLines } from './fs-access'
 import {
   acpModeFor,
@@ -1228,6 +1235,7 @@ export class AcpAdapter implements ProviderAdapter {
           threadId,
           ...(res?.usage?.totalTokens !== undefined ? { usedTokens: res.usage.totalTokens } : {}),
           ...(durationMs !== undefined ? { durationMs } : {}),
+          ...acpTurnUsage(res?.usage),
         })
         active.onEvent({ type: 'status', threadId, status: 'idle' })
         this.drainQueued(threadId, active)
@@ -1920,4 +1928,18 @@ export function parseImageInput(img: { url: string; mimeType?: string }): {
 } {
   const parsed = img.url ? parseImageDataUrl(img.url) : null
   return parsed ?? { mimeType: img.mimeType, data: null }
+}
+
+/** A prompt response's per-turn `usage` (unstable ACP) as `turnUsage`. Cost is cumulative on ACP, so it is left out. */
+export function acpTurnUsage(usage: AcpPromptResponse['usage']): { turnUsage?: TurnUsage } {
+  if (typeof usage?.inputTokens !== 'number' || typeof usage.outputTokens !== 'number') return {}
+  // ponytail: input is taken as sent; ACP does not say whether it includes cached reads.
+  return {
+    turnUsage: {
+      inputTokens: usage.inputTokens,
+      outputTokens: usage.outputTokens,
+      cacheReadTokens: usage.cachedReadTokens ?? 0,
+      cacheWriteTokens: usage.cachedWriteTokens ?? 0,
+    },
+  }
 }

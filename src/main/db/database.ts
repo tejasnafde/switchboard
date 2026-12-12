@@ -18,6 +18,7 @@ import { ensureAgentApprovalCardSchema } from './agent-approval-cards'
 import { ensureAgentSecretsSchema } from './agent-secrets'
 import { ensurePeerHeldMessageSchema } from './peer-held-messages'
 import { ensureQueuedTurnRowsSchema } from './queued-turn-rows'
+import { ensureTurnSpendSchema, pruneTurnSpend } from './turn-spend'
 import { ensureTurnCheckpointSchema } from './turn-checkpoints'
 import { ensureMergeBackSchema } from './merge-backs'
 import { ensureHtmlLivePagesSchema } from './html-live-pages'
@@ -792,6 +793,8 @@ export function migrate(db: Database.Database): void {
   ensureAgentSecretsSchema(db)
   ensurePeerHeldMessageSchema(db)
   ensureQueuedTurnRowsSchema(db)
+  ensureTurnSpendSchema(db)
+  pruneTurnSpend(Date.now(), db)
   ensureTurnCheckpointSchema(db)
   ensureMergeBackSchema(db)
   ensureHtmlLivePagesSchema(db)
