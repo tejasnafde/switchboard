@@ -378,6 +378,8 @@ export function createBrokerServer(options: CreateBrokerServerOptions): Server {
           clientSecret: config.oauthClientSecret,
         })
         if (!config.ownerSubs.includes(user.sub)) {
+          // The owner adds a new account by putting this sub in OWNER_SUBS.
+          console.warn(`[switchboard-broker] sign-in refused for sub ${user.sub}`)
           sendJson(res, 403, { error: 'this Google account is not authorized' })
           return
         }
