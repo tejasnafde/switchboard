@@ -57,10 +57,13 @@ export function cloneProgressText(progress: CloneProgress): string {
 
 export function OpenOnMachineDialog({
   project,
+  initialMachineId,
   onClose,
   onOpened,
 }: {
   project: OpenOnMachineTarget
+  /** The machine to clone to, when the user already picked one. */
+  initialMachineId?: string
   onClose: () => void
   /** The clone was accepted: the new project is listed under the machine. */
   onOpened?: (machineId: string, projectPath: string) => void
@@ -82,8 +85,9 @@ export function OpenOnMachineDialog({
   const progress = useProjectCloneStore((s) => (started ? s.clones[started] : undefined))
 
   useEffect(() => {
-    if (!machineId && targets.length > 0) setMachineId(targets[0].id)
-  }, [machineId, targets])
+    if (machineId || targets.length === 0) return
+    setMachineId(targets.find((m) => m.id === initialMachineId)?.id ?? targets[0].id)
+  }, [machineId, targets, initialMachineId])
 
   useEffect(() => {
     let current = true

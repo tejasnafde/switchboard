@@ -1,0 +1,59 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "new-chat-run-on",
+  "summary": "A new chat chooses the machine it runs on. On the desktop landing screen (every new chat: + New chat, cmd+shift+O, a project row's +), a 'Run on' chip sits next to the project chip and lists every machine that holds the picked project: the same git repository, the same .switchboard-project anchor or a manual folder link, grouped by the shared groupAnchoredProjects rules. This desktop comes first; a holder that is not connected is listed disabled with Asleep (a machine that may sleep), Offline or Connecting. The default is the machine of the project row the user clicked, else the landing screen's own pick. Picking a holder moves the draft (and what was typed) to that machine's folder, so the first send goes to that machine's backend through the existing remote routing and the chat appears under it. A connected remote without the project is listed as 'Clone first' when the project is a git repository with a network remote and the machine advertises project_clone_v1; picking it opens the existing Open on another machine dialog with that machine preselected. The chip is hidden when there is only one choice. Project identity and folder links come only from backends with the Labs flag multi_device_projects on, so with the flag off the chip never shows. Rules in src/shared/run-on-machine.ts.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/chat/ChatLanding.tsx",
+        "src/renderer/services/run-on-machine.ts",
+        "src/renderer/components/ui/chip.tsx",
+        "src/renderer/components/sidebar/OpenOnMachineDialog.tsx",
+        "tests/unit/run-on-machine.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "staged",
+      "flag": "multi_device_projects",
+      "followUpRelease": "mobile-v0.6.0. The phone's New session screen is opened for one connection and project (route params connectionId and projectPath); it gets the same Run on row built from src/shared/run-on-machine.ts over its paired connections. Until then a phone starts a chat on the machine of the project row it opened, as before.",
+      "evidence": [
+        "apps/mobile/src/screens/NewSessionScreen.tsx"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "staged",
+      "flag": "multi_device_projects",
+      "followUpRelease": "Native Android 0.6.1. NewSessionScreen gets the Run on row, ported from src/shared/run-on-machine.ts next to domain/remote/ProjectAnchor.kt with a shared fixture. Until then Android starts a chat on the machine of the project row it opened, as before.",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/newsession/NewSessionScreen.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "No new channel or field: the chip reads the existing project identity (project_anchor_v1), project links and project_clone_v1, and START_SESSION goes to the chosen machine through the existing per-session routing (window.api.routing.bind on the draft)."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Nothing is stored: the choice is the draft's machineId, which drafts already carried."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "CHANGELOG.md"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/run-on-machine.test.ts: holders of the same repo with this desktop first, Asleep/Offline/Connecting reasons, clone targets only for a git project with a remote on a connected remote that can clone (never this desktop), manual folder links, the selected folder kept when one machine holds two clones, the hidden case, and the inputs built from live projects for a connected remote and from the snapshot for an offline one."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "The chip was not driven against a real connected remote machine or paired laptop.",
+      "The Clone first path reuses the Open on another machine dialog, which was not driven end to end here.",
+      "Phones: staged, no phone code changed."
+    ]
+  }
+}
