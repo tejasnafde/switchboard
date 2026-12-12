@@ -71,7 +71,6 @@ export function ChatLanding({
   const remoteProjects = useMachineStore((s) => s.projects)
   const snapshots = useMachineStore((s) => s.snapshots)
   const links = useProjectLinksStore((s) => s.links)
-  const linksLoaded = useProjectLinksStore((s) => s.loaded)
   const [picked, setPicked] = useState<LandingPick | null>(null)
   const [draftId, setDraftId] = useState<string | null>(null)
   const [pickerOpen, setPickerOpen] = useState(false)
@@ -248,29 +247,32 @@ export function ChatLanding({
     [draftId, ensureDraftSession, selected, primaryDraft],
   )
 
-  // Folder links group projects that share no remote; the sidebar loads
-  // them too, so this only runs when the landing screen comes first.
+  // Folder links group projects that share no remote: read them again
+  // whenever the set of connected machines changes.
+  const connectedKey = remotes
+    .filter((m) => connections[m.id] === 'connected')
+    .map((m) => m.id)
+    .join(',')
   useEffect(() => {
-    if (linksLoaded) return
-    const connected = remotes.filter((m) => connections[m.id] === 'connected').map((m) => m.id)
-    void useProjectLinksStore.getState().hydrate(connected)
-  }, [linksLoaded, remotes, connections])
+    void useProjectLinksStore.getState().hydrate(connectedKey ? connectedKey.split(',') : [])
+  }, [connectedKey])
 
-  const runOn = useMemo(() => {
-    if (!selected) return []
-    const { machines, members } = runOnInputs(
-      local ?? [],
-      { remotes, connections, projects: remoteProjects, snapshots },
-      localMachineLabel(),
-    )
-    return runOnOptions(
-      selected,
-      machines,
-      members,
-      links,
-      (id) => window.api.routing.supportsCapability(id, PROJECT_CLONE_CAPABILITY) === true,
-    )
-  }, [selected, local, remotes, connections, remoteProjects, snapshots, links])
+  // Not memoized: whether a machine can clone is not store state, so the
+  // list is worked out again on every render.
+  const runOnInput = runOnInputs(
+    local ?? [],
+    { remotes, connections, projects: remoteProjects, snapshots },
+    localMachineLabel(),
+  )
+  const runOn = selected
+    ? runOnOptions(
+        selected,
+        runOnInput.machines,
+        runOnInput.members,
+        links,
+        (id) => window.api.routing.supportsCapability(id, PROJECT_CLONE_CAPABILITY) === true,
+      )
+    : []
 
   const pickRunOn = (machineId: string) => {
     const option = runOn.find((o) => o.machineId === machineId)

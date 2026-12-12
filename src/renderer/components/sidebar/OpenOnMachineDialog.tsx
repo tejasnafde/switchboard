@@ -86,7 +86,12 @@ export function OpenOnMachineDialog({
 
   useEffect(() => {
     if (machineId || targets.length === 0) return
-    setMachineId(targets.find((m) => m.id === initialMachineId)?.id ?? targets[0].id)
+    // A machine the user picked that went away is not swapped for another.
+    if (initialMachineId) {
+      if (targets.some((m) => m.id === initialMachineId)) setMachineId(initialMachineId)
+      return
+    }
+    setMachineId(targets[0].id)
   }, [machineId, targets, initialMachineId])
 
   useEffect(() => {

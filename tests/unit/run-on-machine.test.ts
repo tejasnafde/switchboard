@@ -195,3 +195,19 @@ describe('runOnInputs', () => {
     ])
   })
 })
+
+describe('runOnInputs, a connected machine still loading', () => {
+  it('lists none of its snapshot projects, which the project chip could not open', () => {
+    const { members } = runOnInputs(
+      [],
+      {
+        remotes: [{ id: 'vm', name: 'demo-vm-1', alwaysOnOverride: null, reportedAlwaysOn: null }],
+        connections: { vm: 'connected' },
+        projects: {},
+        snapshots: { vm: { syncedAt: 1, projects: [{ path: '/old', name: 'old', sessions: [] }] } },
+      },
+      'This Mac',
+    )
+    expect(members).toEqual([])
+  })
+})

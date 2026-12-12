@@ -1,8 +1,9 @@
 /**
  * Inputs of the landing screen's "Run on" chip (`@shared/run-on-machine`):
  * this desktop first, then every remote in the sidebar's order with its live
- * status. A connected remote lists its live projects; any other lists the
- * projects of its cached snapshot, so a sleeping holder still shows disabled.
+ * status. A connected remote lists only its live projects (the ones the
+ * project chip can open); any other lists its cached snapshot, so a sleeping
+ * holder still shows disabled.
  */
 import type { Project } from '@shared/types'
 import type { CachedProject, Machine, MachineSnapshot } from '@shared/machines'
@@ -44,7 +45,7 @@ export function runOnInputs(
       status,
     })
     const listed: ReadonlyArray<Pick<Project | CachedProject, 'path' | 'name' | 'identity'>> =
-      (status === 'connected' ? state.projects[m.id] : undefined) ?? state.snapshots[m.id]?.projects ?? []
+      (status === 'connected' ? state.projects[m.id] : state.snapshots[m.id]?.projects) ?? []
     for (const p of listed) {
       members.push({ machineId: m.id, projectPath: p.path, name: p.name, identity: p.identity ?? null })
     }
