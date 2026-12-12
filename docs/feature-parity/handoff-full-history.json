@@ -9,7 +9,6 @@
       "evidence": [
         "src/main/provider/provider-registry.ts",
         "src/main/provider/handoff-transcripts.ts",
-        "src/shared/synthetic-message.ts",
         "tests/unit/provider-registry-handoff.test.ts",
         "tests/unit/handoff-transcripts.test.ts",
         "tests/unit/jsonl-parser.test.ts"
@@ -18,23 +17,24 @@
     "reactNativeIos": {
       "status": "implemented",
       "evidence": [
-        "src/shared/synthetic-message.ts",
-        "tests/unit/synthetic-user-message-fixtures.test.ts"
+        "apps/mobile/src/components/SyntheticRow.tsx",
+        "apps/mobile/src/lib/handoff-turn.ts"
       ]
     },
     "nativeAndroid": {
       "status": "implemented",
       "evidence": [
         "apps/android/app/src/main/java/app/switchboard/mobile/domain/thread/SyntheticUserMessage.kt",
-        "apps/android/app/src/test/java/app/switchboard/mobile/domain/thread/SyntheticUserMessageFixturesTest.kt",
-        "tests/fixtures/synthetic-user-message-cases.json"
+        "apps/android/app/src/test/java/app/switchboard/mobile/domain/thread/SyntheticUserMessageFixturesTest.kt"
       ]
     },
     "sharedBackendApi": {
       "status": "implemented",
       "evidence": [
         "src/shared/handoff.ts",
-        "tests/unit/handoff-preamble.test.ts"
+        "src/shared/synthetic-message.ts",
+        "tests/unit/handoff-preamble.test.ts",
+        "tests/unit/synthetic-user-message-fixtures.test.ts"
       ]
     },
     "storageDataMigration": {
