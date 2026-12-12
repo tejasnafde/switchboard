@@ -22,6 +22,9 @@
  *   message is pinned and dropped only when nothing else is left to drop; a
  *   one-line notice says how many older turns were left out. A newest turn
  *   larger than the whole budget keeps its tail, the newest text.
+ * - When turns are left out and the caller can save files, every turn is
+ *   saved (same rendering, no cap) and the notice names the file, so the
+ *   agent can read earlier context with its own file tools.
  * - Deterministic: no clock, no randomness.
  *
  * No node / electron / react imports - consumed by the backend, the
@@ -38,11 +41,20 @@ export const HANDOFF_DELTA_HEADER = 'Conversation since you last took part (you 
 export const HANDOFF_PREAMBLE_FOOTER = 'Respond to the latest user message, using the conversation above as context.'
 const TRUNCATION_NOTICE_START = '(Earlier conversation truncated:'
 const CUT_MARK = '[start cut] '
+const FULL_TRANSCRIPT_HINT = 'read it when you need earlier context.'
 
 /** Default cap on the rendered preamble, in characters (~7.5k tokens). */
 export const DEFAULT_HANDOFF_MAX_CHARS = 30_000
 /** Never more than this many tokens of replay, however large the window. */
 const HANDOFF_MAX_TOKENS = 32_000
+/**
+ * The smallest window the current models of an agent have, used before the
+ * agent has reported one. Both are far above the size that reaches the cap.
+ */
+const ASSUMED_CONTEXT_WINDOW_TOKENS: Partial<Record<AgentProvider, number>> = {
+  'claude-code': 200_000,
+  codex: 200_000,
+}
 /** Conservative: real text averages closer to 4 characters per token. */
 const CHARS_PER_TOKEN = 3
 const TOOL_INPUT_CHARS = 200
@@ -69,6 +81,12 @@ export interface HandoffPreambleOpts {
   since?: number
   /** The agent that receives the preamble: Antigravity gets slash commands made inert. */
   target?: AgentProvider
+  /**
+   * Called only when turns are left out, with every turn rendered (no cap).
+   * Returns where it was saved, which the truncation notice then names, or
+   * null when it could not be saved.
+   */
+  saveFullTranscript?: (text: string) => string | null
 }
 
 /**
@@ -82,12 +100,18 @@ function inertSlashCommands(text: string): string {
 
 /**
  * Character budget for a handoff to a model with `contextWindowTokens`
- * (a quarter of the window, at most 32k tokens), or the default cap when the
- * window is unknown.
+ * (a quarter of the window, at most 32k tokens). With no reported window it
+ * assumes `target`'s smallest current one, else the default cap.
  */
-export function handoffBudgetChars(contextWindowTokens?: number | null): number {
-  if (!contextWindowTokens || contextWindowTokens <= 0) return DEFAULT_HANDOFF_MAX_CHARS
-  return Math.min(Math.floor(contextWindowTokens / 4), HANDOFF_MAX_TOKENS) * CHARS_PER_TOKEN
+export function handoffBudgetChars(contextWindowTokens?: number | null, target?: AgentProvider): number {
+  const window =
+    contextWindowTokens && contextWindowTokens > 0
+      ? contextWindowTokens
+      : target
+        ? ASSUMED_CONTEXT_WINDOW_TOKENS[target]
+        : undefined
+  if (!window) return DEFAULT_HANDOFF_MAX_CHARS
+  return Math.min(Math.floor(window / 4), HANDOFF_MAX_TOKENS) * CHARS_PER_TOKEN
 }
 
 /**
@@ -170,15 +194,25 @@ export function buildHandoffPreamble(
   // Switch lines alone are no conversation to replay.
   if (items.every((item) => item.switch)) return null
 
+  const texts = items.map((item) => item.text)
+  let fullTranscriptPath: string | null = null
   const render = (omitted: number, kept: string[]): string => {
+    const where = fullTranscriptPath
+      ? ` The full conversation is in ${fullTranscriptPath}; ${FULL_TRANSCRIPT_HINT}`
+      : ''
     const notice =
-      omitted > 0 ? `${TRUNCATION_NOTICE_START} ${omitted} older turn${omitted === 1 ? '' : 's'} omitted.)\n` : ''
+      omitted > 0
+        ? `${TRUNCATION_NOTICE_START} ${omitted} older turn${omitted === 1 ? '' : 's'} omitted.${where})\n`
+        : ''
     return `${notice}${header}\n${kept.join('\n')}\n\n${HANDOFF_PREAMBLE_FOOTER}`
   }
+  const whole = render(0, texts)
+  if (whole.length <= maxChars) return whole
+  // Saved before the fitting below, so the longer notice counts against the budget.
+  fullTranscriptPath = opts.saveFullTranscript?.(`${header}\n${texts.join('\n')}\n`) ?? null
 
   // A delta's first message is not the conversation's, so nothing is pinned.
   const pinned = delta ? -1 : items.findIndex((item) => item.user)
-  const texts = items.map((item) => item.text)
   // Newest first: take whole turns while they fit, the pinned one reserved.
   const keep = new Set<number>()
   if (pinned >= 0) keep.add(pinned)
@@ -237,6 +271,7 @@ export function planTurnHandoff(input: {
   target: AgentProvider
   resumedNatively: boolean
   maxChars?: number
+  saveFullTranscript?: HandoffPreambleOpts['saveFullTranscript']
 }): { preamble: string | null; markerText: string } {
   const { pendingFrom, target } = input
   const since = input.resumedNatively ? handoffDeltaStart(input.messages, agentLabel(target)) : null
@@ -249,6 +284,7 @@ export function planTurnHandoff(input: {
       : buildHandoffPreamble(input.messages, {
           maxChars: input.maxChars,
           target,
+          saveFullTranscript: input.saveFullTranscript,
           ...(since !== null ? { since } : {}),
         }),
     markerText:

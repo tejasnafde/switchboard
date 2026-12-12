@@ -1,4 +1,7 @@
 import { describe, it, expect, vi } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { visibleUserMessageText } from '../../src/shared/provider-events'
 import { JsonlParser, normalizeCodexEvent } from '../../src/main/agent/jsonl-parser'
 import { mergeConversationMessages } from '../../src/main/agent/dedupe-messages'
 import { splitSyntheticUserText } from '../../src/shared/synthetic-message'
@@ -973,5 +976,20 @@ describe('JsonlParser: stable message ids', () => {
       { type: 'user', uuid: 'uuid-wins', id: 'legacy', message: { content: [{ type: 'text', text: 'x' }] } },
     ])
     expect(out[0].id).toBe('uuid-wins')
+  })
+})
+
+describe('Codex rollout with injected context', () => {
+  it('shows only what the user typed, never the AGENTS.md or environment blocks', () => {
+    const rollout = readFileSync(join(__dirname, '../fixtures/codex/rollout-injected-context.jsonl'), 'utf8')
+    const messages: ChatMessage[] = []
+    const parser = new JsonlParser((m) => messages.push(m), 'codex')
+    parser.feed(rollout)
+    parser.flush()
+    expect(messages.map((m) => [m.role, visibleUserMessageText(m.content) ?? m.content])).toEqual([
+      ['user', 'log lunch: dal and rice'],
+      ['assistant', 'Logged lunch: dal and rice.'],
+      ['user', 'do u not see the history'],
+    ])
   })
 })
