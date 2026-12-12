@@ -5,12 +5,15 @@
  * The card (this laptop) shows a QR of the pairing link, a six-character code
  * and the certificate check. The other laptop either pastes the link, or types
  * this laptop's address, compares the certificate check it reached with the
- * card, and only then sends the code. Rules live in `laptop-pairing-model.ts`.
+ * card, and only then sends the code. Pairing is always both ways, so both
+ * dialogs first check that this computer can be reached and, when the fix is
+ * turning connections on, fold it into their one button. Rules live in
+ * `laptop-pairing-model.ts`.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import QRCode from 'qrcode'
 import type { DeviceScope } from '@shared/device-auth'
-import type { LaptopPairingCard, MachineRoute } from '@shared/machine-routes'
+import type { DiscoveredLaptop, LaptopPairingCard, MachineRoute, PairingReadiness } from '@shared/machine-routes'
 import type { Machine } from '@shared/machines'
 import { resolveAlwaysOn } from '@shared/project-anchor'
 import { Button } from '../ui/button'
@@ -27,6 +30,7 @@ import {
   formatShortCode,
   laptopStatusText,
   LAPTOP_SCOPE_OPTIONS,
+  pairButtonLabel,
   routeLabel,
   secondsLeft,
   toggleScope,
@@ -42,6 +46,41 @@ function message(err: unknown): string {
   const text = err instanceof Error ? err.message : String(err)
   // Electron prefixes a rejected invoke with where it came from.
   return text.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+}
+
+/**
+ * Whether the other laptop could reach this one, read when a dialog opens.
+ * `ensure` turns connections on when that is the fix and resolves to the
+ * readiness after it, whose message says why when it is still not reachable.
+ */
+export function usePairingReadiness(open: boolean): {
+  readiness: PairingReadiness | null
+  ensure: () => Promise<PairingReadiness>
+} {
+  const [readiness, setReadiness] = useState<PairingReadiness | null>(null)
+  useEffect(() => {
+    if (!open) return
+    let live = true
+    window.api.machines.laptops
+      .readiness()
+      .then((next) => live && setReadiness(next))
+      .catch((err: unknown) => log.warn('reading pairing readiness failed', err))
+    return () => {
+      live = false
+    }
+  }, [open])
+  const ensure = useCallback(async (): Promise<PairingReadiness> => {
+    if (readiness && (readiness.reachable || !readiness.canEnable)) return readiness
+    const next = await window.api.machines.laptops.enableConnections()
+    setReadiness(next)
+    return next
+  }, [readiness])
+  return { readiness, ensure }
+}
+
+export function ReadinessLine({ readiness }: { readiness: PairingReadiness | null }) {
+  if (!readiness || readiness.reachable) return null
+  return <div className="text-[11px] text-[var(--text-secondary)]">{readiness.message}</div>
 }
 
 function ScopeBoxes({
@@ -79,7 +118,7 @@ function ScopeBoxes({
 
 function PairCardDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const [scopes, setScopes] = useState<DeviceScope[]>(defaultLaptopScopes)
-  const [mutual, setMutual] = useState(true)
+  const { readiness, ensure } = usePairingReadiness(open)
   const [card, setCard] = useState<LaptopPairingCard | null>(null)
   const [qr, setQr] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -102,8 +141,11 @@ function PairCardDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (
 
   const mint = useCallback(() => {
     setError(null)
-    window.api.machines.laptops
-      .createCard({ scopes, mutual })
+    ensure()
+      .then((ready) => {
+        if (!ready.reachable) throw new Error(ready.message)
+        return window.api.machines.laptops.createCard({ scopes, mutual: true })
+      })
       .then(async (next) => {
         setCard(next)
         setNow(Date.now())
@@ -113,7 +155,7 @@ function PairCardDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (
         log.warn('making a laptop pairing card failed', err)
         setError(message(err))
       })
-  }, [scopes, mutual])
+  }, [scopes, ensure])
 
   const left = card ? secondsLeft(card.expiresAt, now) : 0
 
@@ -127,27 +169,21 @@ function PairCardDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (
         {!card ? (
           <>
             <ScopeBoxes scopes={scopes} onChange={setScopes} idPrefix="card-scope" />
-            <label htmlFor="card-mutual" className="flex items-start gap-2">
-              <Checkbox
-                id="card-mutual"
-                className="mt-[2px]"
-                checked={mutual}
-                onCheckedChange={(on) => setMutual(on === true)}
-              />
-              <span>
-                <span className="font-[600]">Pair both ways</span>
-                <span className="block text-[11px] text-[var(--text-muted)]">
-                  This laptop can reach the other one too, with the boxes chosen there.
-                </span>
-              </span>
-            </label>
+            <div className="text-[11px] text-[var(--text-muted)]">
+              Pairing goes both ways: this laptop can reach the other one too, with the boxes chosen there.
+            </div>
+            <ReadinessLine readiness={readiness} />
             {error && <div className="text-[11px] text-[var(--text-error)]">{error}</div>}
             <div className="flex justify-end gap-2">
               <Button size="sm" variant="ghost" onClick={() => onOpenChange(false)}>
                 Cancel
               </Button>
-              <Button size="sm" onClick={mint}>
-                Show code
+              <Button
+                size="sm"
+                disabled={readiness !== null && !readiness.reachable && !readiness.canEnable}
+                onClick={mint}
+              >
+                {pairButtonLabel('Show code', readiness)}
               </Button>
             </div>
           </>
@@ -204,12 +240,26 @@ const EMPTY_FORM: JoinForm = {
 function JoinDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
   const [form, setForm] = useState<JoinForm>(EMPTY_FORM)
   const [check, setCheck] = useState<string | null>(null)
-  const [mutual, setMutual] = useState(true)
+  const { readiness, ensure } = usePairingReadiness(open)
   const [scopes, setScopes] = useState<DeviceScope[]>(defaultLaptopScopes)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [done, setDone] = useState<string | null>(null)
+  const [found, setFound] = useState<DiscoveredLaptop[]>([])
   const hydrate = useMachineStore((s) => s.hydrate)
+
+  // Labs laptop_discovery: the Switchboard desktops on the tailnet (empty while it is off).
+  useEffect(() => {
+    if (!open || form.mode !== 'code') return
+    let live = true
+    window.api.machines.laptops
+      .discover()
+      .then((next) => live && setFound(next.filter((l) => !l.paired)))
+      .catch((err: unknown) => log.warn('finding laptops on the tailnet failed', err))
+    return () => {
+      live = false
+    }
+  }, [open, form.mode])
 
   useEffect(() => {
     if (open) return
@@ -240,23 +290,21 @@ function JoinDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open
     setBusy(true)
     const input =
       form.mode === 'link'
-        ? { link: form.link, mutual, scopes }
+        ? { link: form.link, scopes }
         : {
             address: form.address,
             code: form.code,
             confirmedFingerprint: form.checkedFingerprint ?? undefined,
-            mutual,
             scopes,
           }
-    window.api.machines.laptops
-      .join(input)
+    ensure()
+      .then((ready) => {
+        if (!ready.reachable) throw new Error(ready.message)
+        return window.api.machines.laptops.join(input)
+      })
       .then(async (res) => {
         await hydrate()
-        setDone(
-          res.note
-            ? `Paired with ${res.machine.name}. ${res.note}`
-            : `Paired with ${res.machine.name}${res.pairedBack ? ', both ways' : ''}.`,
-        )
+        setDone(`Paired with ${res.machine.name}, both ways.`)
       })
       .catch((err: unknown) => {
         log.warn('joining a laptop failed', err)
@@ -310,6 +358,28 @@ function JoinDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open
               />
             ) : (
               <>
+                {found.length > 0 && (
+                  <div className="flex flex-wrap items-center gap-1.5 text-[11px] text-[var(--text-muted)]">
+                    On your tailnet:
+                    {found.map((l) => (
+                      <Button
+                        key={l.url}
+                        size="sm"
+                        variant="outline"
+                        onClick={() => {
+                          patch({
+                            address: l.url.replace(/^wss:\/\//, ''),
+                            checkedFingerprint: null,
+                            checkConfirmed: false,
+                          })
+                          setCheck(null)
+                        }}
+                      >
+                        {l.name}
+                      </Button>
+                    ))}
+                  </div>
+                )}
                 <div className="flex gap-2">
                   <Input
                     aria-label="Address of the other laptop"
@@ -350,28 +420,24 @@ function JoinDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open
                 />
               </>
             )}
-            <label htmlFor="join-mutual" className="flex items-start gap-2">
-              <Checkbox
-                id="join-mutual"
-                className="mt-[2px]"
-                checked={mutual}
-                onCheckedChange={(on) => setMutual(on === true)}
-              />
-              <span>
-                <span className="font-[600]">Pair both ways</span>
-                <span className="block text-[11px] text-[var(--text-muted)]">
-                  The other laptop can reach this one with the boxes below.
-                </span>
-              </span>
-            </label>
-            {mutual && <ScopeBoxes scopes={scopes} onChange={setScopes} idPrefix="join-scope" />}
+            <div className="text-[11px] text-[var(--text-muted)]">
+              Pairing goes both ways. What the other laptop may do here:
+            </div>
+            <ScopeBoxes scopes={scopes} onChange={setScopes} idPrefix="join-scope" />
+            <ReadinessLine readiness={readiness} />
             {error && <div className="text-[11px] text-[var(--text-error)]">{error}</div>}
             <div className="flex justify-end gap-2">
               <Button size="sm" variant="ghost" onClick={() => onOpenChange(false)}>
                 Cancel
               </Button>
-              <Button size="sm" disabled={busy || !canJoin(form)} onClick={join}>
-                {busy ? 'Pairing' : 'Pair'}
+              <Button
+                size="sm"
+                disabled={
+                  busy || !canJoin(form) || (readiness !== null && !readiness.reachable && !readiness.canEnable)
+                }
+                onClick={join}
+              >
+                {busy ? 'Pairing' : pairButtonLabel('Pair', readiness)}
               </Button>
             </div>
           </>

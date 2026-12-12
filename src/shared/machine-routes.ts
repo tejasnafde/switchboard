@@ -297,7 +297,7 @@ export interface JoinLaptopInput {
   address?: string
   code?: string
   confirmedFingerprint?: string
-  /** Pair both ways: let the other laptop reach this one too. */
+  /** Ignored: pairing is always both ways. Kept so an older renderer's call still parses. */
   mutual?: boolean
   /** What the other laptop may do here when pairing both ways. */
   scopes?: readonly DeviceScope[]
@@ -305,7 +305,45 @@ export interface JoinLaptopInput {
 
 export interface JoinLaptopResult {
   machine: Machine
+  /** Always true: a pairing that cannot go both ways is rolled back and throws. */
   pairedBack: boolean
-  /** Why pairing back did not happen, when asked for. */
-  note?: string
+}
+
+/**
+ * Whether the other laptop could reach this one. Laptop pairing is both ways
+ * or nothing, so both screens check this before any code is shown or sent.
+ * `canEnable`: the one fix is turning on connections from other devices,
+ * which the pairing screen offers as a single button.
+ */
+export type PairingReadiness =
+  | { reachable: true }
+  | {
+      reachable: false
+      reason: 'off' | 'unavailable' | 'no-address' | 'no-keychain'
+      canEnable: boolean
+      message: string
+    }
+
+/** A laptop that can reach this one while this one cannot reach it. */
+export interface OneWayPair {
+  installId: string
+  name: string
+}
+
+/** What a paired laptop answers when asked whether it wants to finish pairing. */
+export type PairRequestState = { requested: false } | { requested: true; name: string }
+
+/** A tailnet machine that might run Switchboard (Labs `laptop_discovery`). */
+export interface DiscoveryCandidate {
+  name: string
+  url: string
+}
+
+/** A Switchboard desktop that answered on the tailnet. */
+export interface DiscoveredLaptop extends DiscoveryCandidate {
+  fingerprint: string
+  /** The number both screens show, `482 913`. */
+  number: string
+  /** Already paired with this computer (same certificate). */
+  paired: boolean
 }

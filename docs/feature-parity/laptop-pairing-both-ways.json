@@ -1,0 +1,75 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "laptop-pairing-both-ways",
+  "summary": "Laptop pairing (Labs multi_device_routes, desktop only) is both ways or nothing. Both pairing dialogs read peer-pairing:readiness first; when this computer cannot be reached they say why in one line, and when the fix is turning on connections from other devices their one button does it (peer-pairing:enable-connections) and continues. The joiner refuses to send the code while unreachable, hands the first laptop a session over peer-link:pair-back, and keeps nothing until that succeeds; the first laptop dials the joiner back with that session before keeping it. When either half fails the joiner revokes its minted session, asks the first laptop to drop its half (peer-link:unpair) and drops any row for it, and an earlier session for that install is replaced only after success. A pairing left one way by an older build is found on the side that cannot reach the other (a live laptop session, no machine with a token), at start and when that laptop connects; Finish pairing grants the session the other already holds one pair-back for 10 minutes (no code, no new scope), and the other laptop confirms on an in-app card (Pair or Cancel) that hands over a session. The pairing card and the Pair both ways checkbox are gone; mutual is always on. Labs laptop_discovery (staged, needs multi_device_routes) lists the Switchboard desktops on the tailnet (local tailscale status, certificate on the pairing port) in the Join dialog's typed path; no LAN discovery since nothing speaks mDNS. The pure six-digit number from both certificates (pairingNumber) is in place for the follow-up confirm flow.",
+  "surfaces": {
+    "desktop": {
+      "status": "staged",
+      "flag": "multi_device_routes",
+      "followUpRelease": "The release that turns multi_device_routes on, after the Mac and Windows laptop check of this branch on packaged builds started from existing user data. Discovery plus confirm without a code (both screens show pairingNumber, the other laptop confirms with Pair) follows behind laptop_discovery in the multi-device phase 1c release.",
+      "evidence": [
+        "src/main/machines/laptop-pairing.ts",
+        "src/main/machines/laptop-discovery.ts",
+        "src/main/machines/peer-runtime.ts",
+        "src/main/ipc/machines.ts",
+        "src/main/index.ts",
+        "src/preload/index.ts",
+        "src/renderer/App.tsx",
+        "src/renderer/components/settings/LaptopPairing.tsx",
+        "src/renderer/components/settings/LaptopPairPrompts.tsx",
+        "src/renderer/components/settings/laptop-pairing-model.ts",
+        "src/renderer/components/settings/settings-rows.ts",
+        "src/renderer/styles/tailwind.css",
+        "tests/unit/laptop-pairing-both-ways.test.ts",
+        "tests/unit/laptop-pairing-flow.test.ts",
+        "tests/unit/laptop-pairing-model.test.ts",
+        "tests/unit/laptop-discovery.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "Phones never pair as laptops: they keep their QR pairing with chat scopes and never hold or hand over a laptop session, so pairing both ways, one-way detection and tailnet discovery have nothing to do on a phone."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "Phones never pair as laptops: they keep their QR pairing with chat scopes and never hold or hand over a laptop session, so pairing both ways, one-way detection and tailnet discovery have nothing to do on a phone."
+    },
+    "sharedBackendApi": {
+      "status": "staged",
+      "flag": "multi_device_routes",
+      "followUpRelease": "The same release as the desktop. The headless server does not serve laptop pairing (phase 1b). New channels: peer-pairing:readiness, enable-connections, one-way, one-way-changed, request-finish, finish, discover (admin, like every peer-pairing: channel) and peer-link:pair-request, peer-link:pair-requested (any paired laptop; the answer is about the caller's own session). peer-link:pair-back now dials the caller back before keeping it, so an older joiner on an unreachable computer is refused instead of left one way.",
+      "evidence": [
+        "src/shared/machine-routes.ts",
+        "src/shared/ipc-channels.ts",
+        "src/shared/labs.ts",
+        "src/main/backend/device-sessions.ts",
+        "tests/unit/laptop-pairing-sessions.test.ts",
+        "tests/unit/labs-graduation.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No schema change. A finish request reuses the existing pairBackUntil field on a stored laptop device session, which an older build ignores after its window; machine rows, routes and keychain tokens keep their shape."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "CHANGELOG.md"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/laptop-pairing-both-ways.test.ts: readiness says why and offers the button only when connections are off; an unreachable joiner is refused before the code is sent with nothing kept on either side; pairing succeeds after turning connections on; a refused pair-back leaves no machine, token or session here and calls peer-link:unpair, also dropping an earlier row; an earlier session survives a failed re-pair; the first laptop dials the joiner with the handed session and keeps nothing when it cannot; a one-way pair is listed, cleared by a machine with a token, finished without a code (request, pending check, pair-back), refused for an unknown install; the other side hands over a session over its stored one and revokes it when refused.",
+      "tests/unit/laptop-discovery.test.ts: the six-digit number is the same from both sides and changes with either certificate; tailnet candidates are online desktops only, sorted, IPv4 on the pairing port; the discovery list keeps answering machines, marks paired ones and drops this computer.",
+      "tests/unit/laptop-pairing-model.test.ts: prompt copy, the combined button label, and which peers just connected."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Packaged Mac and Windows (dock) builds from existing user data: the owner's Mac and dock pair is one way today, so this is the real check of detection and Finish pairing.",
+      "The Windows firewall prompt on first listen, and a reach-back that fails because of it.",
+      "Tailnet discovery against a real tailscale status."
+    ]
+  }
+}

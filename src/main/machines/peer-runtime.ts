@@ -48,6 +48,7 @@ export function localPeerLabel(): string {
 
 export interface PeerRuntimeOptions {
   endpoint(): MobilePairingStatus
+  enableEndpoint(): MobilePairingStatus
   onStatus(info: SupervisorStatusInfo): void
 }
 
@@ -83,6 +84,7 @@ export class PeerRuntime {
     })
     this.pairingDeps = {
       endpoint: () => opts.endpoint(),
+      enableConnections: () => opts.enableEndpoint(),
       self: () => ({
         identity: this.identity(),
         label: localPeerLabel(),

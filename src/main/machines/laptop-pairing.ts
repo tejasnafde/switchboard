@@ -9,9 +9,16 @@
  *    type with an address. Before a typed code is sent the joining laptop
  *    shows the certificate check of the machine it actually reached, and the
  *    person compares it with the card;
- *  - "Pair both ways": the joining laptop mints a session for the first one
- *    and hands it over with its own routes and certificate, once, inside two
- *    minutes of the pairing (`peer-link:pair-back`).
+ *  - it is always both ways: the joining laptop mints a session for the
+ *    first one and hands it over with its own routes and certificate, once,
+ *    inside two minutes of the pairing (`peer-link:pair-back`). The first
+ *    laptop dials it back with that session before keeping it. When either
+ *    half fails both are rolled back, so no pairing is left one way.
+ *
+ * A pairing an older build left one way is finished without a code: the side
+ * that cannot reach the other grants the session the other already holds one
+ * more pair-back (`requestFinishPairing`), and the other side confirms it on
+ * its screen (`finishPairing`).
  *
  * Each side then holds the other as a `peer` machine with pinned routes, and
  * its token in the keychain (`peer-credentials.ts`).
@@ -32,16 +39,22 @@ import {
   type JoinLaptopInput,
   type JoinLaptopResult,
   type LaptopPairingCard,
+  type OneWayPair,
+  type PairingReadiness,
+  type PairRequestState,
   type PeerRoutesDescription,
 } from '@shared/machine-routes'
+import { isRevoked } from '@shared/device-auth'
 export type { JoinLaptopInput, JoinLaptopResult, LaptopPairingCard }
 import type { Machine } from '@shared/machines'
 import type { MobilePairingStatus } from '@shared/types'
 import {
   consumePairBackGrant,
   createPairingCode,
+  grantPairBack,
   listSessions,
   mintPeerSession,
+  revokeOtherSessionsForInstall,
   revokeSession,
   revokeSessionsForInstall,
 } from '../backend/device-sessions'
@@ -54,6 +67,11 @@ const log = createMainLogger('machines:laptop-pairing')
 
 export const PEER_PAIRING_PORT_DEFAULT = 8765
 const JOIN_TIMEOUT_MS = 8_000
+/** The first laptop dials the joiner back before it answers a pair-back. */
+const REACH_BACK_TIMEOUT_MS = 5_000
+const PAIR_BACK_TIMEOUT_MS = 20_000
+/** How long the other laptop has to confirm finishing a one-way pairing. */
+export const FINISH_PAIRING_WINDOW_MS = 10 * 60_000
 const MAX_TOKEN_CHARS = 256
 
 export interface PeerClientLike {
@@ -63,6 +81,8 @@ export interface PeerClientLike {
 
 export interface LaptopPairingDeps {
   endpoint(): MobilePairingStatus
+  /** Turn on connections from other devices (the phone endpoint) and return its status. */
+  enableConnections(): MobilePairingStatus
   self(): { identity: DeviceIdentity; label: string; alwaysOn: boolean }
   interfaces(): Record<string, readonly InterfaceAddress[] | undefined>
   openPeer(
@@ -103,14 +123,62 @@ export function withoutPeerFields<T extends { transportKind?: unknown; installId
   return rest as T
 }
 
+const CONNECTIONS_OFF = 'Connections from other devices are off on this computer, so the other laptop cannot reach it.'
+
 function listeningEndpoint(deps: LaptopPairingDeps): { port: number; fingerprint: string } {
   const status = deps.endpoint()
-  if (!status.listening || !status.port || !status.fingerprint) {
-    throw new PairingError(
-      'Turn on connections from other devices first (Settings > Devices), so the other laptop can reach this one.',
-    )
-  }
+  if (!status.listening || !status.port || !status.fingerprint) throw new PairingError(CONNECTIONS_OFF)
   return { port: status.port, fingerprint: status.fingerprint }
+}
+
+/** Whether another laptop could reach this one, and the one-line reason when not. */
+export function pairingReadiness(deps: LaptopPairingDeps): PairingReadiness {
+  if (!deps.keychainReady()) {
+    return {
+      reachable: false,
+      reason: 'no-keychain',
+      canEnable: false,
+      message: 'This computer has no keychain to keep a laptop pairing in.',
+    }
+  }
+  const status = deps.endpoint()
+  if (!status.listening && status.reason === 'not enabled') {
+    return { reachable: false, reason: 'off', canEnable: true, message: CONNECTIONS_OFF }
+  }
+  if (!status.listening || !status.port || !status.fingerprint) {
+    return {
+      reachable: false,
+      reason: 'unavailable',
+      canEnable: false,
+      message: `Connections from other devices could not start here${status.reason ? `: ${status.reason}` : ''}.`,
+    }
+  }
+  if (localRouteCandidates(deps.interfaces(), status.port).length === 0) {
+    return {
+      reachable: false,
+      reason: 'no-address',
+      canEnable: false,
+      message: 'This computer has no LAN or Tailscale address another laptop could reach.',
+    }
+  }
+  return { reachable: true }
+}
+
+/**
+ * The pairing screen's one button: the person started the pairing, so the
+ * click is the consent to turn on connections from other devices.
+ */
+export function enableConnectionsForPairing(deps: LaptopPairingDeps): PairingReadiness {
+  const before = pairingReadiness(deps)
+  if (before.reachable || !before.canEnable) return before
+  deps.enableConnections()
+  log.info('turned on connections from other devices for a laptop pairing')
+  return pairingReadiness(deps)
+}
+
+function requireReachable(deps: LaptopPairingDeps): void {
+  const ready = pairingReadiness(deps)
+  if (!ready.reachable) throw new PairingError(ready.message)
 }
 
 /** What this machine tells a paired laptop about itself: `machines:describe-routes`. */
@@ -132,15 +200,10 @@ export function createLaptopPairingCard(
   input: { scopes?: readonly DeviceScope[]; mutual?: boolean },
   nowMs: number = Date.now(),
 ): LaptopPairingCard {
+  requireReachable(deps)
   const described = describeLocalRoutes(deps)
-  if (described.routes.length === 0) {
-    throw new PairingError('This computer has no LAN or Tailscale address another laptop could reach.')
-  }
-  const code = createPairingCode(nowMs, {
-    kind: 'laptop',
-    scopes: input.scopes ?? LAPTOP_DEFAULT_SCOPES,
-    mutual: input.mutual !== false,
-  })
+  // Always both ways; `input.mutual` is ignored.
+  const code = createPairingCode(nowMs, { kind: 'laptop', scopes: input.scopes ?? LAPTOP_DEFAULT_SCOPES, mutual: true })
   return {
     code: code.code,
     shortCode: code.shortCode!,
@@ -245,11 +308,67 @@ function upsertPeerMachine(described: PeerRoutesDescription, extraUrls: readonly
   return machine
 }
 
-/** Laptop B: redeem the code on laptop A and keep it as a machine. */
-export async function joinLaptop(deps: LaptopPairingDeps, input: JoinLaptopInput): Promise<JoinLaptopResult> {
-  if (!deps.keychainReady()) {
-    throw new PairingError('This computer has no keychain to keep a laptop pairing in.')
+/** Why the other laptop refused the session this one handed over, as the person reads it. */
+function pairBackFailure(otherLabel: string, err: unknown): string {
+  const text = err instanceof Error ? err.message : String(err)
+  if (/not permitted/i.test(text)) {
+    return `${otherLabel} did not accept pairing both ways. Make a new card there and try again.`
   }
+  if (/no answer in time/i.test(text)) return `${otherLabel} did not answer in time.`
+  return text.replace(/^Error: /, '')
+}
+
+/**
+ * Hand the other laptop a session on this one (`peer-link:pair-back`). The
+ * session replaces an earlier one for that install only once the other side
+ * kept it; on any failure it is revoked here and the failure thrown.
+ */
+async function handOverSession(
+  deps: LaptopPairingDeps,
+  client: PeerClientLike,
+  other: { installId: string; label: string },
+  scopes: readonly DeviceScope[],
+): Promise<void> {
+  const ours = describeLocalRoutes(deps)
+  const minted = mintPeerSession(other.label, scopes, { installId: other.installId, name: other.label }, Date.now(), {
+    replaceExisting: false,
+  })
+  try {
+    await client.invoke('peer-link:pair-back', [{ token: minted.token, description: ours }], PAIR_BACK_TIMEOUT_MS)
+  } catch (err) {
+    revokeSession(minted.id)
+    log.warn(`${other.label} did not keep the session handed over`, err)
+    throw new PairingError(`Could not pair both ways: ${pairBackFailure(other.label, err)}`)
+  }
+  revokeOtherSessionsForInstall(other.installId, minted.id)
+}
+
+/**
+ * Undo a join whose second half failed: the session this side minted is
+ * already revoked, so drop any row for that laptop here (the code just
+ * replaced its old session there) and ask it to drop the session it gave us.
+ */
+async function rollbackJoin(
+  deps: LaptopPairingDeps,
+  client: PeerClientLike,
+  described: PeerRoutesDescription | null,
+): Promise<void> {
+  try {
+    await client.invoke('peer-link:unpair', [], 3_000)
+  } catch (err) {
+    log.warn('could not ask the other laptop to drop the half-made pairing', err)
+  }
+  const row = described ? findMachineByInstallId(described.installId) : null
+  if (row) await forgetPeerMachine(deps, row)
+}
+
+/**
+ * Laptop B: redeem the code on laptop A, hand A a session here, and keep A as
+ * a machine. Both ways or nothing: B must be reachable before the code is
+ * sent, and when A cannot keep B's session the pairing is rolled back on both.
+ */
+export async function joinLaptop(deps: LaptopPairingDeps, input: JoinLaptopInput): Promise<JoinLaptopResult> {
+  requireReachable(deps)
   const target = resolveJoinTarget(input)
   const self = deps.self()
   let opened: Awaited<ReturnType<LaptopPairingDeps['openPeer']>> | null = null
@@ -281,54 +400,25 @@ export async function joinLaptop(deps: LaptopPairingDeps, input: JoinLaptopInput
     throw new PairingError('Could not reach the other laptop on any of its addresses.')
   }
   const { client, session } = opened
+  let trusted: PeerRoutesDescription | null = null
   try {
     const described = parsePeerRoutesDescription(await client.invoke('machines:describe-routes'))
     if (!described || described.tlsFingerprint !== target.fingerprint) {
       throw new PairingError('The other laptop described itself with a different certificate.')
     }
     if (described.installId === self.identity.installId) throw new PairingError('That is this computer.')
+    trusted = described
+    await handOverSession(deps, client, described, input.scopes ?? LAPTOP_DEFAULT_SCOPES)
     const machine = upsertPeerMachine(described, [usedUrl])
     deps.saveToken(machine.id, session)
-    log.info(`paired with laptop ${described.label} (${listRoutes(machine.id).length} routes)`)
-
-    let pairedBack = false
-    let note: string | undefined
-    if (input.mutual !== false) {
-      const back = await pairBack(deps, client, described, input.scopes ?? LAPTOP_DEFAULT_SCOPES)
-      pairedBack = back.ok
-      note = back.note
-    }
+    log.info(`paired both ways with laptop ${described.label} (${listRoutes(machine.id).length} routes)`)
     deps.connect(machine.id)
-    return { machine, pairedBack, ...(note ? { note } : {}) }
+    return { machine, pairedBack: true }
+  } catch (err) {
+    await rollbackJoin(deps, client, trusted)
+    throw err
   } finally {
     client.close()
-  }
-}
-
-async function pairBack(
-  deps: LaptopPairingDeps,
-  client: PeerClientLike,
-  other: PeerRoutesDescription,
-  scopes: readonly DeviceScope[],
-): Promise<{ ok: boolean; note?: string }> {
-  let ours: PeerRoutesDescription
-  try {
-    ours = describeLocalRoutes(deps)
-  } catch (err) {
-    log.info('not pairing back: this computer is not reachable', err instanceof Error ? err.message : String(err))
-    return { ok: false, note: `Turn on connections from other devices here so ${other.label} can reach this computer.` }
-  }
-  const minted = mintPeerSession(other.label, scopes, {
-    installId: other.installId,
-    name: other.label,
-  })
-  try {
-    await client.invoke('peer-link:pair-back', [{ token: minted.token, description: ours }])
-    return { ok: true }
-  } catch (err) {
-    revokeSession(minted.id)
-    log.warn('pairing back failed', err)
-    return { ok: false, note: `${other.label} could not pair back. Pair from there to reach this computer.` }
   }
 }
 
@@ -340,12 +430,38 @@ function callerSession(): { id: string; installId: string | null } {
   return { id, installId: session?.pairedInstallId ?? null }
 }
 
+/** Dial the other laptop with the session it handed over; the URL that answered, or null. */
+async function reachBack(
+  deps: LaptopPairingDeps,
+  described: PeerRoutesDescription,
+  token: string,
+): Promise<string | null> {
+  const attempts = described.routes.map(async (route) => {
+    const { client } = await deps.openPeer(
+      route.url,
+      described.tlsFingerprint,
+      { session: token },
+      REACH_BACK_TIMEOUT_MS,
+    )
+    client.close()
+    return route.url
+  })
+  try {
+    return await Promise.any(attempts)
+  } catch (err) {
+    log.info(`could not reach ${described.label} back`, err instanceof AggregateError ? err.errors : err)
+    return null
+  }
+}
+
 /**
- * Laptop A: the laptop that just redeemed a mutual card hands over a session
- * on itself. Allowed once per pairing, inside two minutes, and only for the
- * install that paired.
+ * Laptop A: the laptop that just redeemed a mutual card (or one this side
+ * asked to finish a one-way pairing) hands over a session on itself. Allowed
+ * once per grant and only for the install that paired. This side dials it
+ * back with that session first and keeps nothing when that fails, so the
+ * joiner rolls back instead of leaving a one-way pair.
  */
-export function handlePairBack(deps: LaptopPairingDeps, input: unknown): { ok: true } {
+export async function handlePairBack(deps: LaptopPairingDeps, input: unknown): Promise<{ ok: true }> {
   const caller = callerSession()
   if (!consumePairBackGrant(caller.id)) throw new PairingError('not permitted')
   const value = (input ?? {}) as { token?: unknown; description?: unknown }
@@ -355,11 +471,121 @@ export function handlePairBack(deps: LaptopPairingDeps, input: unknown): { ok: t
   }
   if (!caller.installId || caller.installId !== described.installId) throw new PairingError('not permitted')
   if (!deps.keychainReady()) throw new PairingError('This computer has no keychain to keep a laptop pairing in.')
+  const reached = await reachBack(deps, described, value.token)
+  if (!reached) {
+    const where = described.routes.map((r) => r.url.slice('wss://'.length)).join(', ') || 'no address'
+    throw new PairingError(
+      `${deps.self().label} could not reach ${described.label} at ${where}. Check that a firewall there allows Switchboard.`,
+    )
+  }
   const machine = upsertPeerMachine(described, [])
-  deps.saveToken(machine.id, value.token)
-  log.info(`${described.label} paired back`)
+  try {
+    deps.saveToken(machine.id, value.token)
+  } catch (err) {
+    deleteMachine(machine.id)
+    throw err
+  }
+  log.info(`${described.label} paired back (reached over ${reached.slice('wss://'.length)})`)
   deps.connect(machine.id)
   return { ok: true }
+}
+
+/**
+ * A session younger than this is a pairing still in flight: the joiner's own
+ * session for the first laptop is used for the reach-back before the joiner
+ * saves the machine.
+ */
+const ONE_WAY_GRACE_MS = 2 * 60_000
+
+/**
+ * Laptops that hold a session here while this side holds no machine with a
+ * token for them: they can reach this one, this one cannot reach them.
+ */
+export function listOneWayPairs(deps: LaptopPairingDeps, nowMs: number = Date.now()): OneWayPair[] {
+  const reachable = new Set(
+    listMachines()
+      .filter((m) => m.transportKind === 'peer' && m.installId && deps.loadToken(m.id))
+      .map((m) => m.installId!),
+  )
+  const out = new Map<string, OneWayPair>()
+  for (const session of listSessions()) {
+    const installId = session.pairedInstallId
+    if (!installId || isRevoked(session) || reachable.has(installId)) continue
+    if (nowMs - session.createdAt < ONE_WAY_GRACE_MS) continue
+    out.set(installId, { installId, name: session.customName || session.identity?.name || session.label })
+  }
+  return [...out.values()]
+}
+
+function liveLaptopSession(installId: string): string | null {
+  const found = listSessions()
+    .filter((s) => s.pairedInstallId === installId && !isRevoked(s))
+    .sort((a, b) => b.createdAt - a.createdAt)[0]
+  return found?.id ?? null
+}
+
+/**
+ * This side (which cannot reach the other laptop): ask it to finish the
+ * pairing. Grants the session it already holds one pair-back; nothing is
+ * kept until the other laptop confirms on its screen and this side reaches
+ * it back. Returns the name the other laptop shows.
+ */
+export function requestFinishPairing(
+  deps: LaptopPairingDeps,
+  installId: string,
+  nowMs: number = Date.now(),
+): { name: string } {
+  const id = liveLaptopSession(installId)
+  if (!id || !grantPairBack(id, nowMs + FINISH_PAIRING_WINDOW_MS)) {
+    throw new PairingError('That laptop is not paired with this computer.')
+  }
+  log.info('asked a paired laptop to finish pairing both ways')
+  return { name: deps.self().label }
+}
+
+/** The other laptop asks (`peer-link:pair-request`): does this side want it to finish pairing? */
+export function pendingPairRequest(deps: LaptopPairingDeps, nowMs: number = Date.now()): PairRequestState {
+  const id = currentBackendRequestContext()?.deviceSessionId
+  const session = id ? listSessions().find((s) => s.id === id) : undefined
+  if (!session?.pairedInstallId || isRevoked(session)) return { requested: false }
+  if (session.pairBackUntil === undefined || session.pairBackUntil < nowMs) return { requested: false }
+  return { requested: true, name: deps.self().label }
+}
+
+/**
+ * The side that can already reach the other laptop, after the person confirms
+ * on its screen: hand it a session here over the stored one. Its own half is
+ * left as it was whether or not this succeeds.
+ */
+export async function finishPairing(
+  deps: LaptopPairingDeps,
+  machineId: string,
+  scopes: readonly DeviceScope[] = LAPTOP_DEFAULT_SCOPES,
+): Promise<{ ok: true }> {
+  requireReachable(deps)
+  const machine = listMachines().find((m) => m.id === machineId && m.transportKind === 'peer')
+  const token = machine ? deps.loadToken(machine.id) : null
+  if (!machine?.installId || !token) throw new PairingError('That laptop is not paired with this computer.')
+  let lastError: unknown = null
+  for (const route of listRoutes(machine.id)) {
+    if (!route.tlsFingerprint) continue
+    let client: PeerClientLike
+    try {
+      ;({ client } = await deps.openPeer(route.endpoint, route.tlsFingerprint, { session: token }, JOIN_TIMEOUT_MS))
+    } catch (err) {
+      lastError = err
+      continue
+    }
+    try {
+      await handOverSession(deps, client, { installId: machine.installId, label: machine.name }, scopes)
+      log.info(`finished pairing both ways with ${machine.name}`)
+      return { ok: true }
+    } finally {
+      client.close()
+    }
+  }
+  log.warn(`could not reach ${machine.name} to finish pairing`, lastError)
+  throw new PairingError(`Could not reach ${machine.name}.`)
 }
 
 /** Laptop A: the other laptop removed this pairing; drop it here too. */

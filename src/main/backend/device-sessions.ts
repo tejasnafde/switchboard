@@ -242,6 +242,13 @@ export function authenticateSession(
   // revoke UI usable.
   const updated = withContext({ ...found, lastSeenAt: nowMs, scopes: activeScopes(found, nowMs) }, context)
   saveSessions(sessions.map((s) => (s.id === found.id ? updated : s)))
+  if (found.pairedInstallId && laptopSeenListener) {
+    try {
+      laptopSeenListener(found.pairedInstallId)
+    } catch (err) {
+      log.warn('the paired laptop listener failed', err)
+    }
+  }
   return updated
 }
 
@@ -387,6 +394,7 @@ export function mintPeerSession(
   scopes: readonly DeviceScope[],
   identity: DeviceIdentity | undefined,
   nowMs: number = Date.now(),
+  options: { replaceExisting?: boolean } = {},
 ): { token: string; id: string; scopes: DeviceScope[] } {
   const token = randomBytes(24).toString('base64url')
   const granted = laptopPairingScopes(scopes)
@@ -402,12 +410,44 @@ export function mintPeerSession(
   const existing = listSessions()
   saveSessions([...existing, session])
   log.info(`minted a paired laptop session (${session.label}) with scopes ${granted.join(',')}`)
-  if (identity) {
-    for (const old of existing) {
-      if (old.identity?.installId === identity.installId && !isRevoked(old)) revokeSession(old.id, nowMs)
-    }
-  }
+  if (identity && options.replaceExisting !== false)
+    revokeOtherSessionsForInstall(identity.installId, session.id, nowMs)
   return { token, id: session.id, scopes: granted }
+}
+
+/**
+ * Revoke every other live session of one install. A pairing that hands over a
+ * new session keeps the earlier one until the pairing has finished, so a
+ * failed re-pair leaves the working one in place.
+ */
+export function revokeOtherSessionsForInstall(installId: string, keepId: string, nowMs: number = Date.now()): number {
+  let count = 0
+  for (const session of listSessions()) {
+    if (session.id === keepId || isRevoked(session)) continue
+    if ((session.pairedInstallId ?? session.identity?.installId) !== installId) continue
+    if (revokeSession(session.id, nowMs)) count++
+  }
+  return count
+}
+
+/**
+ * Let a paired laptop hand over a session once more, until `untilMs`: this
+ * side asks to finish a pairing that was left one way, and the other laptop
+ * confirms it there. The grant is the same one a mutual card stamps.
+ */
+export function grantPairBack(id: string, untilMs: number): boolean {
+  const sessions = listSessions()
+  const target = sessions.find((s) => s.id === id)
+  if (!target || isRevoked(target) || !target.pairedInstallId) return false
+  saveSessions(sessions.map((s) => (s.id === id ? { ...s, pairBackUntil: untilMs } : s)))
+  return true
+}
+
+let laptopSeenListener: ((installId: string) => void) | null = null
+
+/** Called when a paired laptop's session authenticates, so this side can notice a pairing left one way. */
+export function setLaptopSessionSeenListener(fn: ((installId: string) => void) | null): void {
+  laptopSeenListener = fn
 }
 
 /** Revoke every live session of one install: unpairing a laptop drops its sockets at once. */

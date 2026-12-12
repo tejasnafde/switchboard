@@ -93,3 +93,31 @@ export function laptopStatusText(input: {
   if (input.status === 'error' && input.lastError) return input.lastError
   return input.alwaysOn ? 'Offline' : 'Asleep'
 }
+
+/** What the side that cannot reach a paired laptop shows. */
+export function oneWayPromptText(name: string): string {
+  return `${name} can see this computer, but this computer cannot see ${name}. Finish pairing?`
+}
+
+/** What the other laptop shows when asked to finish pairing. */
+export function pairRequestPromptText(name: string): string {
+  return `Pair with ${name}? It can then reach this computer too.`
+}
+
+/**
+ * The label of the pairing screen's main button: when this computer cannot be
+ * reached and the fix is turning connections on, the one button does both.
+ */
+export function pairButtonLabel(action: string, readiness: { reachable: boolean; canEnable?: boolean } | null): string {
+  if (readiness && !readiness.reachable && readiness.canEnable) return `Turn on connections and ${action.toLowerCase()}`
+  return action
+}
+
+/** Peer machines that just became connected: the ones to ask whether they want pairing finished. */
+export function newlyConnected(
+  before: Readonly<Record<string, string | undefined>>,
+  after: Readonly<Record<string, string | undefined>>,
+  peerIds: ReadonlySet<string>,
+): string[] {
+  return Object.keys(after).filter((id) => peerIds.has(id) && after[id] === 'connected' && before[id] !== 'connected')
+}

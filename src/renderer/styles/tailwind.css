@@ -19,6 +19,7 @@
 @import 'tailwindcss/utilities.css' layer(utilities) source(none);
 @source '../components/ui';
 @source '../components/settings/LaptopPairing.tsx';
+@source '../components/settings/LaptopPairPrompts.tsx';
 @source '../components/chat/UnifiedProviderPicker.tsx';
 @source '../components/chat/EffortPicker.tsx';
 @source '../components/chat/FooterIcons.tsx';

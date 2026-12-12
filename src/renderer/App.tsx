@@ -43,6 +43,7 @@ import { GoToChatDialog } from './components/GoToChatDialog'
 import { QuickPromptModal } from './components/QuickPromptModal'
 import { FeatureTourModal } from './components/onboarding/FeatureTourModal'
 import { UpdateToast } from './components/UpdateToast'
+import { LaptopPairPrompts } from './components/settings/LaptopPairPrompts'
 import { AnalyticsNotice } from './components/AnalyticsNotice'
 import { VisualPreviewHost } from './components/chat/visuals/VisualPreviewHost'
 import { ConfirmHost, unlessConfirmOpen } from './components/ui/confirm'
@@ -1988,6 +1989,7 @@ export function App() {
         </div>
       )}
       <UpdateToast />
+      <LaptopPairPrompts />
       <AnalyticsNotice />
       <ConfirmHost />
       <BrowserApprovalHost />
