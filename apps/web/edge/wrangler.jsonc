@@ -10,7 +10,7 @@
     }
   ],
   "vars": {
-    "PAGES_ORIGIN": "https://switchboard-web.pages.dev",
+    "PAGES_ORIGIN": "https://switchboard-web.nafdetejas.workers.dev",
     "APK_REDIRECT_URL": "https://github.com/tejasnafde/switchboard/releases/latest"
   }
   // Set BROKER_ORIGIN (https://switchboard-broker-<hash>-el.a.run.app) and

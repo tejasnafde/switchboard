@@ -9,7 +9,7 @@ Runbook for deploying the Switchboard static web client (`apps/web/`) and Cloud 
 ## Architecture summary (v1 decisions)
 
 - **Hostname**: `https://switchboard.tn07.dev` with the broker served under `/api/*` on the same origin (deletes CORS, keeps `SameSite=Lax` cookies first-party).
-- **Static SPA**: `apps/web/` deployed to Cloudflare Pages (`switchboard-web.pages.dev`) behind a path-routing Cloudflare Worker (`apps/web/edge/`).
+- **Static SPA**: `apps/web/` deployed as the static-assets Worker `switchboard-web` (`switchboard-web.nafdetejas.workers.dev`) behind a path-routing Cloudflare Worker (`apps/web/edge/`).
 - **Broker**: `services/broker/` deployed to Google Cloud Run in project `teejayproject`, region `asia-south1`, stateless with Firestore storage, `--min-instances=0`, labeled `app=switchboard`.
 - **Machine reachability (v1)**: Tailscale HTTPS only (`tailscale serve --bg https / http://127.0.0.1:8769`). No Tailscale Funnel, no Cloudflare Tunnel, and no Web Push in v1.
 - **First-time browser approval**: On by default (`requireBrowserApproval: true`). Every unseen WebCrypto browser key must be approved via the desktop approval card.
@@ -119,17 +119,18 @@ curl -sf "${BROKER_URL}/api/jwks.json"
 
 ---
 
-## Step 5: Deploy static web app (`apps/web/`) to Cloudflare Pages
+## Step 5: Deploy static web app (`apps/web/`)
 
-Build the static bundle from the repository root and deploy with `--branch main` (omitting `--branch main` on a feature branch silently publishes only a preview alias):
+Wrangler 4 makes a Worker with static assets, not a Pages project, so the app is the assets-only Worker `switchboard-web` at `https://switchboard-web.nafdetejas.workers.dev` (deployed 2026-12-12). `PAGES_ORIGIN` in `apps/web/edge/wrangler.jsonc` points at it.
 
 ```sh
 npm run build:web
-npx wrangler pages project create switchboard-web --production-branch=main   # first time only
-npx wrangler pages deploy apps/web/dist --project-name switchboard-web --branch main
+D=$(mktemp -d); cat > $D/wrangler.jsonc <<EOF
+{ "name": "switchboard-web", "compatibility_date": "2026-10-01",
+  "assets": { "directory": "$PWD/apps/web/dist", "not_found_handling": "single-page-application" } }
+EOF
+npx wrangler deploy -c $D/wrangler.jsonc; rm -rf $D
 ```
-
-Note: If `wrangler` 4 creates a Workers-with-assets project instead of a Pages project (see `INFRA.md`, "Giving your project a subdomain"), deploy the static assets directly with `wrangler deploy` and point `PAGES_ORIGIN` in Step 6 at that deployment URL.
 
 ---
 
@@ -147,7 +148,7 @@ npx wrangler secret put SWITCHBOARD_EDGE_SECRET # paste EDGE_SECRET from Step 3
 
 Before deploying `switchboard-web-edge` with `custom_domain = true` on `switchboard.tn07.dev`:
 
-1. Detach the `switchboard.tn07.dev` custom domain from the legacy `switchboard-apk` Worker so there is no route conflict.
+1. Detach the `switchboard.tn07.dev` custom domain from the legacy `switchboard-apk` Worker so there is no route conflict (done 2026-12-12 through the Workers domains API; see INFRA.md, "Moving a hostname from one Worker to another").
 2. Deploy the unified path-routing Worker:
    ```sh
    cd apps/web/edge
