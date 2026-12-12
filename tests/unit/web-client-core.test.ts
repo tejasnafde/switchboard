@@ -66,7 +66,7 @@ describe('WsTransport webAuthProvider end-to-end with WsHost', () => {
     })
     const replayCache = new JtiReplayCache()
     const machineId = 'machine-e2e-1'
-    const allowedOrigins = ['https://switchboard.tn07.dev']
+    const allowedOrigins = ['https://web.switchboard.tn07.dev']
 
     const wss = new WebSocketServer({
       port: 0,
@@ -141,7 +141,7 @@ describe('WsTransport webAuthProvider end-to-end with WsHost', () => {
         },
         (url) =>
           new NodeWebSocket(url, {
-            headers: { Origin: 'https://switchboard.tn07.dev' },
+            headers: { Origin: 'https://web.switchboard.tn07.dev' },
           }) as unknown as TransportSocket,
       )
       cleanups.push(() => transport.close())
@@ -237,13 +237,13 @@ describe('Edge Worker cookie stripping (Finding 3)', () => {
       SWITCHBOARD_EDGE_SECRET: 'edge-sec',
     }
     await edgeWorker.fetch(
-      new Request('https://switchboard.tn07.dev/assets/app.js', {
+      new Request('https://web.switchboard.tn07.dev/assets/app.js', {
         headers: { Cookie: 'sb_web_session=secret', Authorization: 'Bearer tok' },
       }),
       env,
     )
     await edgeWorker.fetch(
-      new Request('https://switchboard.tn07.dev/api/me', {
+      new Request('https://web.switchboard.tn07.dev/api/me', {
         headers: { Cookie: 'sb_web_session=secret' },
       }),
       env,

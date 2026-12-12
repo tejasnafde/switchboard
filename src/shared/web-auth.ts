@@ -12,7 +12,7 @@ import type { DeviceIdentity } from './device-identity'
 export const WEB_CLIENT_CAPABILITY = 'web_client_v1'
 
 /** Default production broker & static web app origin (same origin, broker under /api). */
-export const DEFAULT_WEB_BROKER_ORIGIN = 'https://switchboard.tn07.dev'
+export const DEFAULT_WEB_BROKER_ORIGIN = 'https://web.switchboard.tn07.dev'
 
 /** Default HTTP Origin allowlist on the browser-facing WsHost listener. */
 export const DEFAULT_WEB_ALLOWED_ORIGINS: readonly string[] = [DEFAULT_WEB_BROKER_ORIGIN]

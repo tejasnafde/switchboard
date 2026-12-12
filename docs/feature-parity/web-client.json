@@ -36,7 +36,7 @@
     },
     "nativeAndroid": {
       "status": "not_applicable",
-      "reason": "Native Android continues using its existing direct WebSocket and IAP pairing transport; browser web-ticket auth and the static web app (apps/web/) are additive web-surface capabilities that do not alter Android pairing, storage, or wire compatibility. Existing /apk redirect on switchboard.tn07.dev is preserved by apps/web/edge/worker.js."
+      "reason": "Native Android continues using its existing direct WebSocket and IAP pairing transport; browser web-ticket auth and the static web app (apps/web/) are additive web-surface capabilities that do not alter Android pairing, storage, or wire compatibility. Existing /apk redirect on web.switchboard.tn07.dev is preserved by apps/web/edge/worker.js."
     },
     "sharedBackendApi": {
       "status": "implemented",
@@ -88,7 +88,7 @@
     ],
     "hardware": [],
     "notExercised": [
-      "Cloud Run deployment, Secret Manager creation, Google OAuth web client redirect update, and Cloudflare Pages/Worker deployment on switchboard.tn07.dev are intentionally deferred for the hub and owner to execute.",
+      "Cloud Run deployment, Secret Manager creation, Google OAuth web client redirect update, and Cloudflare Pages/Worker deployment on web.switchboard.tn07.dev are intentionally deferred for the hub and owner to execute.",
       "Packaged desktop build verification over existing userData (high-risk gate requirement for bridge.device, device keys, and new network endpoint) must be run before merging to main."
     ]
   }

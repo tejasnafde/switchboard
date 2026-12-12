@@ -46,7 +46,7 @@ async function startTestBroker(opts?: {
   const server = createBrokerServer({
     store,
     config: {
-      publicOrigin: 'https://switchboard.tn07.dev',
+      publicOrigin: 'https://web.switchboard.tn07.dev',
       oauthClientId: 'test-client-id.apps.googleusercontent.com',
       oauthClientSecret: 'test-client-secret',
       ownerSubs: opts?.ownerSubs ?? ['owner-sub-1'],
@@ -76,7 +76,7 @@ async function signInAsOwner(baseUrl: string): Promise<string> {
   const loc = new URL(loginRes.headers.get('location')!)
   const state = loc.searchParams.get('state')!
   expect(loc.searchParams.get('code_challenge_method')).toBe('S256')
-  expect(loc.searchParams.get('redirect_uri')).toBe('https://switchboard.tn07.dev/api/auth/callback')
+  expect(loc.searchParams.get('redirect_uri')).toBe('https://web.switchboard.tn07.dev/api/auth/callback')
 
   const cbRes = await fetch(`${baseUrl}/api/auth/callback?code=fake-code&state=${encodeURIComponent(state)}`, {
     redirect: 'manual',

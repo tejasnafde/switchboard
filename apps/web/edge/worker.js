@@ -1,5 +1,5 @@
 /**
- * Path-routing Cloudflare Worker for `switchboard.tn07.dev`.
+ * Path-routing Cloudflare Worker for `web.switchboard.tn07.dev`.
  *
  * - `/api/*`, `/health`, `/.well-known/jwks.json` -> Cloud Run broker (adds `X-SB-Edge` secret
  *   so the broker trusts `CF-Connecting-IP` for rate limits, and rewrites `Location` headers).

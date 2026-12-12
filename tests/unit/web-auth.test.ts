@@ -114,10 +114,10 @@ describe('WEB_SCOPES and Labs flag', () => {
 })
 
 describe('Origin allowlist', () => {
-  it('allows switchboard.tn07.dev and rejects unknown, null, or spoofed origins', () => {
-    expect(isOriginAllowed('https://switchboard.tn07.dev', DEFAULT_WEB_ALLOWED_ORIGINS)).toBe(true)
-    expect(isOriginAllowed('https://switchboard.tn07.dev.evil.com', DEFAULT_WEB_ALLOWED_ORIGINS)).toBe(false)
-    expect(isOriginAllowed('http://switchboard.tn07.dev', DEFAULT_WEB_ALLOWED_ORIGINS)).toBe(false)
+  it('allows web.switchboard.tn07.dev and rejects unknown, null, or spoofed origins', () => {
+    expect(isOriginAllowed('https://web.switchboard.tn07.dev', DEFAULT_WEB_ALLOWED_ORIGINS)).toBe(true)
+    expect(isOriginAllowed('https://web.switchboard.tn07.dev.evil.com', DEFAULT_WEB_ALLOWED_ORIGINS)).toBe(false)
+    expect(isOriginAllowed('http://web.switchboard.tn07.dev', DEFAULT_WEB_ALLOWED_ORIGINS)).toBe(false)
     expect(isOriginAllowed('https://evil.example', DEFAULT_WEB_ALLOWED_ORIGINS)).toBe(false)
     expect(isOriginAllowed(undefined, DEFAULT_WEB_ALLOWED_ORIGINS)).toBe(false)
     expect(isOriginAllowed('null', DEFAULT_WEB_ALLOWED_ORIGINS)).toBe(false)
@@ -361,7 +361,7 @@ describe('WsHost web auth integration', () => {
     })
     const replayCache = new JtiReplayCache()
     const machineId = 'install-machine-1'
-    const allowedOrigins = ['https://switchboard.tn07.dev']
+    const allowedOrigins = ['https://web.switchboard.tn07.dev']
 
     const wss = new WebSocketServer({
       port: 0,
@@ -426,7 +426,7 @@ describe('WsHost web auth integration', () => {
 
     const dialAndAuth = async (jti: string) => {
       const ws = new WebSocket(`ws://127.0.0.1:${port}/?auth=frame`, {
-        headers: { Origin: 'https://switchboard.tn07.dev' },
+        headers: { Origin: 'https://web.switchboard.tn07.dev' },
       })
       cleanups.push(() => ws.close())
       const frames: ReturnType<typeof decodeFrame>[] = []
@@ -573,7 +573,7 @@ describe('WsHost web auth integration', () => {
 
     const dial = async (jti: string, badTicket = false) => {
       const ws = new WebSocket(`ws://127.0.0.1:${port}/?auth=frame`, {
-        headers: { Origin: 'https://switchboard.tn07.dev' },
+        headers: { Origin: 'https://web.switchboard.tn07.dev' },
       })
       cleanups.push(() => ws.close())
       let resolveChal: (n: string) => void = () => {}

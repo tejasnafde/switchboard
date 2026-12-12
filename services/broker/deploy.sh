@@ -31,5 +31,5 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
   --memory=256Mi \
   --timeout=60 \
   --labels="app=switchboard" \
-  --set-env-vars="PUBLIC_ORIGIN=https://switchboard.tn07.dev,FIRESTORE_PROJECT_ID=${PROJECT},FIRESTORE_DATABASE_ID=(default)" \
+  --set-env-vars="PUBLIC_ORIGIN=https://web.switchboard.tn07.dev,FIRESTORE_PROJECT_ID=${PROJECT},FIRESTORE_DATABASE_ID=(default)" \
   --set-secrets="SWITCHBOARD_BROKER_CONFIG=switchboard-broker-config:latest"

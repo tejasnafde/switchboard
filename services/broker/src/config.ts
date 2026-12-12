@@ -7,7 +7,7 @@
  */
 
 export interface BrokerConfig {
-  /** Public origin of the web app and broker (default: https://switchboard.tn07.dev). */
+  /** Public origin of the web app and broker (default: https://web.switchboard.tn07.dev). */
   publicOrigin: string
   /** Google OAuth 2.0 web client ID (tn07 consent screen in teejayproject). */
   oauthClientId: string
@@ -63,7 +63,10 @@ export function loadBrokerConfigFromEnv(env: NodeJS.ProcessEnv = process.env): B
     blob = JSON.parse(env.SWITCHBOARD_BROKER_CONFIG) as BrokerConfigJson
   }
 
-  const publicOrigin = (env.PUBLIC_ORIGIN ?? blob.PUBLIC_ORIGIN ?? 'https://switchboard.tn07.dev').replace(/\/$/, '')
+  const publicOrigin = (env.PUBLIC_ORIGIN ?? blob.PUBLIC_ORIGIN ?? 'https://web.switchboard.tn07.dev').replace(
+    /\/$/,
+    '',
+  )
   const oauthClientId = required('OAUTH_CLIENT_ID', env.SWITCHBOARD_WEB_OAUTH_CLIENT_ID ?? blob.OAUTH_CLIENT_ID)
   const oauthClientSecret = required(
     'OAUTH_CLIENT_SECRET',

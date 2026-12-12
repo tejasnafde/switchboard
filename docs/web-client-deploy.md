@@ -1,6 +1,6 @@
 # Switchboard Web Client Deployment Runbook
 
-Runbook for deploying the Switchboard static web client (`apps/web/`) and Cloud Run broker (`services/broker/`) onto `switchboard.tn07.dev` (broker at `/api` on the same origin).
+Runbook for deploying the Switchboard static web client (`apps/web/`) and Cloud Run broker (`services/broker/`) onto `web.switchboard.tn07.dev` (broker at `/api` on the same origin).
 
 > **High-risk change notice (`AGENTS.md`)**: This feature touches device keys (`bridge.device` on desktop, `~/.switchboard-server/device-key.json` on headless servers), auth scopes (`WEB_SCOPES = ['chat']`), and a new network endpoint (`WebEndpoint` on `127.0.0.1:8769`). Before merging to `main` or shipping a release:
 > 1. Test on a real packaged desktop build starting from existing `userData` (verify existing `bridge.device`, provider instance env secrets, and paired phones keep working).
@@ -8,7 +8,7 @@ Runbook for deploying the Switchboard static web client (`apps/web/`) and Cloud 
 
 ## Architecture summary (v1 decisions)
 
-- **Hostname**: `https://switchboard.tn07.dev` with the broker served under `/api/*` on the same origin (deletes CORS, keeps `SameSite=Lax` cookies first-party).
+- **Hostname**: `https://web.switchboard.tn07.dev` with the broker served under `/api/*` on the same origin (deletes CORS, keeps `SameSite=Lax` cookies first-party).
 - **Static SPA**: `apps/web/` deployed as the static-assets Worker `switchboard-web` (`switchboard-web.nafdetejas.workers.dev`) behind a path-routing Cloudflare Worker (`apps/web/edge/`).
 - **Broker**: `services/broker/` deployed to Google Cloud Run in project `teejayproject`, region `asia-south1`, stateless with Firestore storage, `--min-instances=0`, labeled `app=switchboard`.
 - **Machine reachability (v1)**: Tailscale HTTPS only (`tailscale serve --bg https / http://127.0.0.1:8769`). No Tailscale Funnel, no Cloudflare Tunnel, and no Web Push in v1.
@@ -40,9 +40,9 @@ In GCP Console (signed in as `tejas@glycocare.in`, project `teejayproject` > API
 
 1. Create (or reuse) a **Web application** OAuth 2.0 Client ID for Switchboard Web (do not reuse the Desktop-type `switchboard-oauth-client` secret, which is for mobile IAP tunnels).
 2. Add **Authorized JavaScript origin**:
-   - `https://switchboard.tn07.dev`
+   - `https://web.switchboard.tn07.dev`
 3. Add **Authorized redirect URI**:
-   - `https://switchboard.tn07.dev/api/auth/callback`
+   - `https://web.switchboard.tn07.dev/api/auth/callback`
 4. Record the client ID and client secret for Step 3 (never commit or print them in shell logs).
 
 ---
@@ -134,11 +134,11 @@ npx wrangler deploy -c $D/wrangler.jsonc; rm -rf $D
 
 ---
 
-## Step 6: Wire `switchboard.tn07.dev` path-routing Worker and DNS
+## Step 6: Wire `web.switchboard.tn07.dev` path-routing Worker and DNS
 
-Cloud Run cannot sit behind a plain proxied CNAME (Host header mismatch), and `switchboard.tn07.dev` currently hosts the `switchboard-apk` Worker whose `/apk` route 302s to the newest Android APK release.
+Cloud Run cannot sit behind a plain proxied CNAME (Host header mismatch), and `switchboard.tn07.dev` stays the promo site, served by the `switchboard-apk` Worker (with its `/apk` redirect). The web client has its own host, `web.switchboard.tn07.dev` (owner decision, 2026-12-12).
 
-`apps/web/edge/worker.js` preserves `/apk` while routing `/api/*`, `/health`, and `/.well-known/jwks.json` to Cloud Run (injecting `X-SB-Edge` and rewriting `Location` headers) and serving all other paths from Cloudflare Pages:
+`apps/web/edge/worker.js` routes `/api/*`, `/health`, and `/.well-known/jwks.json` to Cloud Run (injecting `X-SB-Edge` and rewriting `Location` headers) and serving all other paths from Cloudflare Pages:
 
 ```sh
 cd apps/web/edge
@@ -146,24 +146,24 @@ npx wrangler secret put BROKER_ORIGIN           # paste $BROKER_URL from Step 4
 npx wrangler secret put SWITCHBOARD_EDGE_SECRET # paste EDGE_SECRET from Step 3
 ```
 
-Before deploying `switchboard-web-edge` with `custom_domain = true` on `switchboard.tn07.dev`:
+Before deploying `switchboard-web-edge` with `custom_domain = true` on `web.switchboard.tn07.dev`:
 
-1. Detach the `switchboard.tn07.dev` custom domain from the legacy `switchboard-apk` Worker so there is no route conflict (done 2026-12-12 through the Workers domains API; see INFRA.md, "Moving a hostname from one Worker to another").
+1. `web.switchboard.tn07.dev` is a new hostname, so there is no route conflict. Do not attach the edge Worker to `switchboard.tn07.dev`: that is the promo site.
 2. Deploy the unified path-routing Worker:
    ```sh
    cd apps/web/edge
    npx wrangler deploy
    ```
    Cloudflare automatically creates/maintains the proxied `AAAA 100::` record and per-hostname TLS cert (allow up to ~15 minutes for initial cert issuance).
-3. Update the `SERVES` entry for `switchboard.tn07.dev` in `~/Desktop/projects/tn07-site/dns.sh` and regenerate the live DNS table in `INFRA.md`:
+3. Update the `SERVES` entry for `web.switchboard.tn07.dev` in `~/Desktop/projects/tn07-site/dns.sh` and regenerate the live DNS table in `INFRA.md`:
    ```sh
    cd ~/Desktop/projects/tn07-site
    ./dns.sh docs
    ```
 4. Verify all three paths end-to-end:
-   - `curl -sf https://switchboard.tn07.dev/health` -> `{"ok":true,"service":"switchboard-broker"}`
-   - `curl -sI https://switchboard.tn07.dev/apk` -> `302` to latest Android APK release
-   - Open `https://switchboard.tn07.dev` in a browser -> Google sign-in page (`tn07` consent screen).
+   - `curl -sf https://web.switchboard.tn07.dev/health` -> `{"ok":true,"service":"switchboard-broker"}`
+   - `curl -sI https://switchboard.tn07.dev/` -> the promo site, unchanged
+   - Open `https://web.switchboard.tn07.dev` in a browser -> Google sign-in page (`tn07` consent screen).
 
 ---
 
@@ -177,7 +177,7 @@ Before deploying `switchboard-web-edge` with `custom_domain = true` on `switchbo
    - Keep **Require first-time approval for each browser** ON.
    - Click **Configure tailscale serve** (runs `tailscale serve --bg https / http://127.0.0.1:8769`).
    - Click **Link machine** to get a 5-minute approval code.
-3. Open `https://switchboard.tn07.dev`, sign in with Google, click **+ Link**, and enter the 5-minute code.
+3. Open `https://web.switchboard.tn07.dev`, sign in with Google, click **+ Link**, and enter the 5-minute code.
 4. On first connection, verify the browser key fingerprint shown on the desktop approval card and click **Approve browser**.
 5. Manage or revoke approved browsers (or grant optional `pr-write`) under **Settings > Devices**.
 
