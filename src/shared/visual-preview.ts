@@ -6,21 +6,16 @@
 import { MAX_VISUAL_SOURCE_CHARS, parseChartSpec, visualKindOfInfo } from './chat-visuals'
 import { HTML_LIVE_FENCE, htmlLiveRejection, htmlLiveVerdict } from './html-live'
 import type { SettingReader } from './limit-resume'
+import { labsFlagOn } from './labs'
 
 /**
- * Staged flag `agent_visual_preview`. Off until it has run in real chats.
- * `SB_AGENT_VISUAL_PREVIEW=1` in Switchboard's own env, or the labs setting,
- * turns it on.
+ * Visual preview (`agent_visual_preview`): on by default since 2026-12-12.
+ * Settings > Chat > Visual preview writes 'false' to the row to turn it off.
  */
-export const AGENT_VISUAL_PREVIEW_ENABLED = false
 export const AGENT_VISUAL_PREVIEW_LABS_SETTING = 'labs.agent_visual_preview'
 
 export function agentVisualPreviewEnabled(env: NodeJS.ProcessEnv, getSetting: SettingReader): boolean {
-  return (
-    AGENT_VISUAL_PREVIEW_ENABLED ||
-    env.SB_AGENT_VISUAL_PREVIEW === '1' ||
-    getSetting(AGENT_VISUAL_PREVIEW_LABS_SETTING) === 'true'
-  )
+  return labsFlagOn('agent_visual_preview', env, getSetting)
 }
 
 export const VISUAL_PREVIEW_TOOL = 'preview_visual'

@@ -40,7 +40,7 @@ import app.switchboard.mobile.domain.remote.WorktreeCreationSnapshot
 import app.switchboard.mobile.domain.push.PushBackendResult
 import app.switchboard.mobile.domain.reviews.PrActionResult
 import app.switchboard.mobile.domain.thread.DiffStat
-import app.switchboard.mobile.domain.thread.UsageLimits
+import app.switchboard.mobile.domain.usage.ProviderUsage
 import app.switchboard.mobile.domain.reviews.PrDetail
 import app.switchboard.mobile.domain.reviews.PrLinkChat
 import app.switchboard.mobile.domain.thread.HubChatView
@@ -423,11 +423,22 @@ class SwitchboardRemoteClient(
 
     override fun instanceUsage(
         instanceId: String,
-        callback: (RemoteResponse<UsageLimits?>) -> Unit,
+        callback: (RemoteResponse<ProviderUsage>) -> Unit,
+    ): RequestSubmission = providerUsage(instanceId, force = false, callback = callback)
+
+    /** With [force] the backend reads the provider again instead of answering from its cache. */
+    fun providerUsage(
+        instanceId: String,
+        force: Boolean,
+        callback: (RemoteResponse<ProviderUsage>) -> Unit,
     ): RequestSubmission = call(
         BackendChannels.ProviderInstanceUsage,
-        array(JsonString(instanceId)),
-        RemoteDecoders::usageLimits,
+        if (force) {
+            array(JsonString(instanceId), obj("force" to JsonBoolean(true)))
+        } else {
+            array(JsonString(instanceId))
+        },
+        RemoteDecoders::providerUsage,
         callback,
     )
 

@@ -7,21 +7,16 @@
  */
 import type { SettingReader } from './limit-resume'
 import type { ApprovalResultOutcome, ApprovalResultRow } from './agent-approval-cards'
+import { labsFlagOn } from './labs'
 
 /**
- * Staged flag `agent_secret_request`. Off until the card ships on every
- * surface. `SB_AGENT_SECRET_REQUEST=1` in Switchboard's own env, or the labs
- * setting, turns it on for testing.
+ * Secret requests (`agent_secret_request`): on by default since 2026-12-12.
+ * Settings > Chat > Secret requests writes 'false' to the row to turn them off.
  */
-export const AGENT_SECRET_REQUEST_ENABLED = false
 export const AGENT_SECRET_REQUEST_LABS_SETTING = 'labs.agent_secret_request'
 
 export function agentSecretRequestEnabled(env: NodeJS.ProcessEnv, getSetting: SettingReader): boolean {
-  return (
-    AGENT_SECRET_REQUEST_ENABLED ||
-    env.SB_AGENT_SECRET_REQUEST === '1' ||
-    getSetting(AGENT_SECRET_REQUEST_LABS_SETTING) === 'true'
-  )
+  return labsFlagOn('agent_secret_request', env, getSetting)
 }
 
 export const REQUEST_SECRET_TOOL = 'request_secret'

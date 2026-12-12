@@ -1,22 +1,14 @@
 /**
- * What the Accounts & models page shows, as pure functions: the order of the
- * cards, the summary strip, the bar colours and the reset countdowns.
+ * What the Accounts page shows, as pure functions: the order of the accounts,
+ * the default account and the credential line. Usage math is `usage-left.ts`
+ * and the quota link is `usage-view.ts`.
  */
 import { speaksAcp } from '@shared/acp-agents'
 import { defaultInstanceId, type AgentType, type ProviderInstance } from '@shared/types'
 import { resolveMachineInstanceId } from '@shared/session-defaults'
-import { severityForPercent, type ProviderUsage, type UsageWindow } from '@shared/provider-usage'
+import type { ProviderUsage, UsageWindow } from '@shared/provider-usage'
+import { leftPercent } from '@shared/usage-left'
 import { credentialHomeDisplay } from '../../shared/provider-instance-display'
-
-export type BarTone = 'ok' | 'warn' | 'bad'
-
-/** Amber from 75%, red from 90%, and red whenever the provider says the window is reached. */
-export function barTone({ usedPercent: percent, severity }: Pick<UsageWindow, 'usedPercent' | 'severity'>): BarTone {
-  if (severity === 'critical' && severityForPercent(percent) !== 'critical') return 'bad'
-  if (percent !== null && percent >= 90) return 'bad'
-  if (percent !== null && percent >= 75) return 'warn'
-  return 'ok'
-}
 
 /** Signed out, or its usage could not be read at all. */
 export function needsAttention(usage: ProviderUsage | undefined): boolean {
@@ -28,11 +20,11 @@ function numbered(usage: ProviderUsage | undefined): (UsageWindow & { usedPercen
   return usage.windows.filter((w): w is UsageWindow & { usedPercent: number } => w.usedPercent !== null)
 }
 
-/** 100 minus the fullest window, or null when nothing was reported. */
+/** The % left of the fullest window, or null when nothing was reported. */
 export function roomLeft(usage: ProviderUsage | undefined): number | null {
   const windows = numbered(usage)
   if (windows.length === 0) return null
-  return 100 - Math.max(...windows.map((w) => w.usedPercent))
+  return leftPercent(Math.max(...windows.map((w) => w.usedPercent)))
 }
 
 /** Most room first, then accounts with no numbers, then the ones needing attention. */
@@ -69,86 +61,6 @@ export function stableOrder(
       usages,
     ),
   ]
-}
-
-/** "in 2 h 14 min" under a day, the date after that. */
-export function untilReset(resetsAtMs: number | null, nowMs: number): string {
-  if (resetsAtMs === null) return ''
-  const minutes = Math.ceil((resetsAtMs - nowMs) / 60_000)
-  if (minutes <= 0) return 'now'
-  if (minutes < 60) return `in ${minutes} min`
-  if (minutes < 24 * 60) return `in ${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')} min`
-  return new Date(resetsAtMs).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' })
-}
-
-export function windowSummary(usage: ProviderUsage | undefined): string {
-  return numbered(usage)
-    .map((w) => `${w.label} ${Math.round(w.usedPercent)}%`)
-    .join(', ')
-}
-
-export interface SummaryCell {
-  value: string
-  detail: string
-}
-
-export interface AccountsSummary {
-  mostRoom: SummaryCell
-  nextReset: SummaryCell
-  attention: SummaryCell & { count: number }
-}
-
-export function accountsSummary(
-  instances: readonly ProviderInstance[],
-  usages: Readonly<Record<string, ProviderUsage>>,
-  nowMs: number,
-  listed = true,
-): AccountsSummary {
-  // Before the account list or an account's first reading lands, an empty
-  // tile means "not yet", not "nothing to report".
-  const reading = !listed || instances.some((inst) => !usages[inst.id])
-  const pending = { value: '-', detail: 'Reading usage…' }
-  const best = sortByRoomLeft(instances, usages)[0]
-  const mostRoom =
-    best && roomLeft(usages[best.id]) !== null
-      ? { value: best.displayName, detail: windowSummary(usages[best.id]) }
-      : reading
-        ? pending
-        : { value: '-', detail: 'No usage reported yet' }
-
-  let soonest: { at: number; name: string; label: string } | null = null
-  for (const inst of instances) {
-    for (const w of numbered(usages[inst.id])) {
-      if (w.resetsAtMs !== null && w.resetsAtMs > nowMs && (!soonest || w.resetsAtMs < soonest.at)) {
-        soonest = { at: w.resetsAtMs, name: inst.displayName, label: w.label }
-      }
-    }
-  }
-  const nextReset = soonest
-    ? { value: untilReset(soonest.at, nowMs), detail: `${soonest.name}, ${soonest.label}` }
-    : reading
-      ? pending
-      : { value: '-', detail: 'No reset times reported' }
-
-  const flagged = instances.filter((inst) => needsAttention(usages[inst.id]))
-  const count = flagged.length
-  const attention =
-    count === 0 && reading
-      ? { count, ...pending }
-      : {
-          count,
-          value: count === 0 ? 'None' : `${count} account${count === 1 ? '' : 's'}`,
-          detail:
-            count === 0
-              ? 'Every account is readable'
-              : flagged
-                  .map(
-                    (inst) =>
-                      `${inst.displayName} ${usages[inst.id]?.status === 'error' ? 'could not be read' : 'is signed out'}`,
-                  )
-                  .join(', '),
-        }
-  return { mostRoom, nextReset, attention }
 }
 
 /** Where the account's credentials come from, for the card's muted line. */

@@ -22,9 +22,40 @@ jest.mock('@react-navigation/elements', () => ({ useHeaderHeight: () => 0 }))
 jest.mock('expo-network', () => ({}))
 
 let advertised = true
+let usageReply: Record<string, unknown> = {}
+const NOW = Date.now()
 
 beforeEach(() => {
   advertised = true
+  usageReply = {
+    instanceId: 'claude-code-default',
+    agentType: 'claude-code',
+    status: 'ok',
+    plan: 'max',
+    account: 'dev@example.com',
+    windows: [
+      {
+        id: 'w',
+        label: 'Weekly',
+        kind: 'weekly',
+        usedPercent: 85,
+        resetsAtMs: null,
+        windowMinutes: 10080,
+        severity: 'warn',
+      },
+      {
+        id: 's',
+        label: '5-hour session',
+        kind: 'session',
+        usedPercent: 95,
+        resetsAtMs: NOW + 47 * 60_000 + 30_000,
+        windowMinutes: 300,
+        severity: 'critical',
+      },
+    ],
+    overage: [],
+    fetchedAtMs: NOW,
+  }
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const proto = DemoTransport.prototype as any
   const supports = proto.supportsCapability
@@ -35,15 +66,7 @@ beforeEach(() => {
   jest.spyOn(proto, 'answer').mockImplementation(function (this: unknown, channel: unknown, args: unknown) {
     if (channel === GitChannels.CURRENT_BRANCH) return { ok: true, branch: 'feat/details' }
     if (channel === GitChannels.DIFF_STAT) return { ok: true, added: 14, removed: 3 }
-    if (channel === ProviderInstanceChannels.USAGE) {
-      return {
-        status: 'ok',
-        windows: [
-          { kind: 'weekly', usedPercent: 85 },
-          { kind: 'session', usedPercent: 95 },
-        ],
-      }
-    }
+    if (channel === ProviderInstanceChannels.USAGE) return usageReply
     return answer.call(this, channel, args)
   })
   useConnectionsStore.getState().startDemo()
@@ -76,18 +99,39 @@ describe('chat Details sheet', () => {
     expect(() => header.byLabel('Chat details')).toThrow()
   })
 
-  it('opens from the header and shows the branch, changes and usage left', async () => {
+  async function openDetails() {
     const { view, header } = await openChat()
     await act(async () => {
       header.byLabel('Chat details').props.onPress()
       await new Promise((resolve) => setTimeout(resolve, 0))
     })
+    return view
+  }
+
+  it('opens from the header and shows the branch, changes, every limit left and its reset', async () => {
+    const view = await openDetails()
     expect(view.root.findByType(ChatDetailsSheet).props.visible).toBe(true)
     const text = view.texts().join('|')
     expect(text).toContain('feat/details')
     expect(text).toContain('Changes|+14|-3')
-    expect(text).toContain('Weekly|15% left')
-    expect(text).toContain('5-hour session|5% left')
+    expect(text).toContain('5-hour|5% left|resets in 47m')
+    expect(text).toContain('Weekly|15% left|not started')
+    expect(view.byLabel('Context, unavailable')).toBeTruthy()
+  })
+
+  it('fills each bar to the share left', async () => {
+    const view = await openDetails()
+    const fills = view.root.findAll((n) => n.props.testID === 'usage-bar-fill' && typeof n.type === 'string')
+    const widths = fills.map((n) => [n.props.style].flat(Infinity).find((s) => s && 'width' in s)?.width)
+    expect(widths).toEqual(['5%', '15%'])
+  })
+
+  it('shows no limit rows for an account with no plan limits', async () => {
+    usageReply = { ...usageReply, status: 'not-applicable', windows: [] }
+    const view = await openDetails()
+    const text = view.texts().join('|')
+    expect(text).not.toContain('Unavailable|Context')
+    expect(text).not.toContain('Usage limits')
     expect(view.byLabel('Context, unavailable')).toBeTruthy()
   })
 })

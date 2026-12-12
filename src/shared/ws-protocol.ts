@@ -21,6 +21,7 @@ import { decodeClientCapabilities } from './client-capabilities'
 import { parseDeviceIdentity, type DeviceIdentity } from './device-identity'
 import { isDeviceScope, type DeviceScope } from './device-auth'
 import { parseMachineDescriptor, type MachineDescriptor } from './project-anchor'
+import { parseEcPublicKeyJwk, type EcPublicKeyJwk, type PendingBrowserApprovalNotice } from './web-auth'
 
 /**
  * Channels excluded from the replay buffer. Terminal output is high-volume and
@@ -171,6 +172,11 @@ export type WsFrame =
   | { k: 'ping'; t: number }
   | { k: 'pong'; t: number }
   /**
+   * Server -> client challenge for browser key-bound ticket auth.
+   * Sent immediately on open by the dedicated browser-facing WsHost listener.
+   */
+  | { k: 'challenge'; nonce: string; machineId: string }
+  /**
    * Credential, in a frame rather than the URL: a query string lands in proxy
    * logs and process listings. `pairing` is the one-time QR code, exchanged
    * once for a `session`, which every later connect presents. `device` is the
@@ -178,12 +184,38 @@ export type WsFrame =
    * auth. `scopes` narrows the server token (the hub client asks for
    * `['hub']`); a device session or a pairing ignores it. An older backend
    * drops it and grants the token's full set, so the client checks `authed`.
+   *
+   * Web browsers send `webTicket` + `browserPublicKeyJwk` + `challengeSig`
+   * answering the server's `challenge` frame.
    */
-  | { k: 'auth'; session?: string; pairing?: string; label?: string; device?: DeviceIdentity; scopes?: DeviceScope[] }
+  | {
+      k: 'auth'
+      session?: string
+      pairing?: string
+      label?: string
+      device?: DeviceIdentity
+      scopes?: DeviceScope[]
+      webTicket?: string
+      browserPublicKeyJwk?: EcPublicKeyJwk
+      challengeSig?: string
+    }
   /** Verdict. `session` carries the minted token on a pairing exchange, which
-   *  is the only time it is transmitted. */
-  | { k: 'authed'; ok: true; session?: string; scopes: string[] }
-  | { k: 'authed'; ok: false; error: string }
+   *  is the only time it is transmitted. Web ticket auth returns `sessionExpiresAt`
+   *  and a fresh `nextChallenge` for in-place re-authentication before expiry. */
+  | {
+      k: 'authed'
+      ok: true
+      session?: string
+      scopes: string[]
+      sessionExpiresAt?: number
+      nextChallenge?: string
+    }
+  | {
+      k: 'authed'
+      ok: false
+      error: string
+      pendingApproval?: PendingBrowserApprovalNotice
+    }
 
 export function encodeFrame(frame: WsFrame): string {
   return JSON.stringify(frame)
@@ -263,13 +295,21 @@ export function decodeFrame(data: string): WsFrame | null {
     case 'pong':
       if (typeof frame.t !== 'number') return null
       return { k: 'pong', t: frame.t }
+    case 'challenge':
+      if (typeof frame.nonce !== 'string' || !frame.nonce || typeof frame.machineId !== 'string' || !frame.machineId)
+        return null
+      return { k: 'challenge', nonce: frame.nonce, machineId: frame.machineId }
     case 'auth': {
       const session = typeof frame.session === 'string' ? frame.session : undefined
       const pairing = typeof frame.pairing === 'string' ? frame.pairing : undefined
       const label = typeof frame.label === 'string' ? frame.label : undefined
+      const webTicket = typeof frame.webTicket === 'string' ? frame.webTicket : undefined
+      const browserPublicKeyJwk = parseEcPublicKeyJwk(frame.browserPublicKeyJwk) ?? undefined
+      const challengeSig = typeof frame.challengeSig === 'string' ? frame.challengeSig : undefined
+      const hasWebAuth = Boolean(webTicket && browserPublicKeyJwk && challengeSig)
       // Neither credential is malformed, not anonymous: letting it through
       // would make the auth step optional.
-      if (!session && !pairing) return null
+      if (!session && !pairing && !hasWebAuth) return null
       // A malformed identity is dropped, not fatal: it is display data, and
       // refusing the credential over it would lock a phone out.
       const device = parseDeviceIdentity(frame.device) ?? undefined
@@ -278,20 +318,54 @@ export function decodeFrame(data: string): WsFrame | null {
       // A malformed value narrows to nothing, so it can never widen the grant.
       const scopes =
         frame.scopes === undefined ? undefined : Array.isArray(frame.scopes) ? frame.scopes.filter(isDeviceScope) : []
-      return { k: 'auth', session, pairing, label, ...(device ? { device } : {}), ...(scopes ? { scopes } : {}) }
+      return {
+        k: 'auth',
+        session,
+        pairing,
+        label,
+        ...(device ? { device } : {}),
+        ...(scopes ? { scopes } : {}),
+        ...(hasWebAuth ? { webTicket, browserPublicKeyJwk, challengeSig } : {}),
+      }
     }
     case 'authed': {
       if (frame.ok === true) {
         if (!Array.isArray(frame.scopes) || frame.scopes.some((x) => typeof x !== 'string')) return null
+        const sessionExpiresAt = typeof frame.sessionExpiresAt === 'number' ? frame.sessionExpiresAt : undefined
+        const nextChallenge =
+          typeof frame.nextChallenge === 'string' && frame.nextChallenge ? frame.nextChallenge : undefined
         return {
           k: 'authed',
           ok: true,
           session: typeof frame.session === 'string' ? frame.session : undefined,
           scopes: frame.scopes as string[],
+          ...(sessionExpiresAt !== undefined ? { sessionExpiresAt } : {}),
+          ...(nextChallenge !== undefined ? { nextChallenge } : {}),
         }
       }
       if (frame.ok === false && typeof frame.error === 'string') {
-        return { k: 'authed', ok: false, error: frame.error }
+        const rawPending = frame.pendingApproval
+        let pendingApproval: PendingBrowserApprovalNotice | undefined
+        if (rawPending && typeof rawPending === 'object' && !Array.isArray(rawPending)) {
+          const p = rawPending as Record<string, unknown>
+          if (
+            typeof p.browserKeyId === 'string' &&
+            typeof p.fingerprint === 'string' &&
+            typeof p.expiresAt === 'number'
+          ) {
+            pendingApproval = {
+              browserKeyId: p.browserKeyId,
+              fingerprint: p.fingerprint,
+              expiresAt: p.expiresAt,
+            }
+          }
+        }
+        return {
+          k: 'authed',
+          ok: false,
+          error: frame.error,
+          ...(pendingApproval ? { pendingApproval } : {}),
+        }
       }
       return null
     }

@@ -60,9 +60,11 @@ import app.switchboard.mobile.domain.reviews.PrSummary
 import app.switchboard.mobile.domain.reviews.ReviewEvent
 import app.switchboard.mobile.ui.components.SectionLabel
 import app.switchboard.mobile.ui.theme.Accent
-import app.switchboard.mobile.ui.theme.Amber
-import app.switchboard.mobile.ui.theme.Green
-import app.switchboard.mobile.ui.theme.Red
+import app.switchboard.mobile.ui.theme.StatusError
+import app.switchboard.mobile.ui.theme.StatusWarning
+import app.switchboard.mobile.ui.theme.TextError
+import app.switchboard.mobile.ui.theme.TextSuccess
+import app.switchboard.mobile.ui.theme.TextWarning
 import app.switchboard.mobile.ui.theme.Surface
 import app.switchboard.mobile.ui.theme.SurfaceRaised
 import app.switchboard.mobile.ui.theme.TextDim
@@ -109,7 +111,7 @@ internal fun PrConversationsSection(state: PrWriteState, pr: PrSummary, actions:
         val conversations = state.conversations
         when {
             conversations == null && state.conversationsError != null ->
-                Text(state.conversationsError, color = Red, style = MaterialTheme.typography.bodySmall)
+                Text(state.conversationsError, color = TextError, style = MaterialTheme.typography.bodySmall)
             conversations == null -> CircularProgressIndicator(modifier = Modifier.size(20.dp))
             conversations.isEmpty() -> Text("No conversations yet.", color = TextDim, style = MaterialTheme.typography.bodySmall)
             else -> conversations.forEach { conversation ->
@@ -179,7 +181,7 @@ private fun ConversationCard(conversation: PrConversation, canWrite: Boolean, ac
                     if (conversation.resolved) "Resolved" else "Open",
                     "Outdated".takeIf { conversation.outdated },
                 ).joinToString(" · ")
-                Text(state, color = if (conversation.resolved) Green else Amber, style = MaterialTheme.typography.labelSmall)
+                Text(state, color = if (conversation.resolved) TextSuccess else TextWarning, style = MaterialTheme.typography.labelSmall)
             }
             conversation.comments.forEach { comment ->
                 HorizontalDivider()
@@ -309,7 +311,7 @@ private fun Composer(target: PrWriteTarget, draft: String, pr: PrSummary, action
         Row(modifier = Modifier.fillMaxWidth().padding(top = 4.dp)) {
             Text(
                 limitNote ?: "",
-                color = Red,
+                color = TextError,
                 style = MaterialTheme.typography.labelSmall,
                 modifier = Modifier.weight(1f),
             )
@@ -350,7 +352,7 @@ private fun ConfirmSheet(sheet: PrWriteSheetState, pr: PrSummary, actions: PrWri
         Fact("Account") {
             when {
                 sheet.account != null -> Text(sheet.account, style = MaterialTheme.typography.bodyMedium)
-                sheet.accountError != null -> Text(sheet.accountError, color = Red, style = MaterialTheme.typography.bodySmall)
+                sheet.accountError != null -> Text(sheet.accountError, color = TextError, style = MaterialTheme.typography.bodySmall)
                 else -> CircularProgressIndicator(modifier = Modifier.size(16.dp).semantics { contentDescription = "Reading the account" })
             }
         }
@@ -396,9 +398,9 @@ private fun ConfirmSheet(sheet: PrWriteSheetState, pr: PrSummary, actions: PrWri
             Text(PhonePrWrites.Copy.APPROVE_NOTE, color = TextDim, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 8.dp))
         }
         when (sheet.phase) {
-            PrWritePhase.Refused -> Banner(sheet.message ?: "Did not post.", Red)
-            PrWritePhase.Removed -> Banner(PhonePrWrites.Copy.REMOVED, Red)
-            PrWritePhase.NoPasscode -> Banner(PhonePrWrites.Copy.NO_PASSCODE, Amber)
+            PrWritePhase.Refused -> Banner(sheet.message ?: "Did not post.", StatusError)
+            PrWritePhase.Removed -> Banner(PhonePrWrites.Copy.REMOVED, StatusError)
+            PrWritePhase.NoPasscode -> Banner(PhonePrWrites.Copy.NO_PASSCODE, StatusWarning)
             else -> Unit
         }
         Row(modifier = Modifier.fillMaxWidth().padding(top = 16.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {

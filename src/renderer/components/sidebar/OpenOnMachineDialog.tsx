@@ -224,7 +224,7 @@ export function OpenOnMachineDialog({
                       <legend className="mb-[4px] p-0 text-[var(--text-secondary)]">
                         Copy files that git ignores (optional)
                       </legend>
-                      <div className="text-[var(--warning)]">
+                      <div className="text-[var(--text-warning)]">
                         These files are not in git. They may hold secrets such as API keys or passwords. Copy only what
                         the other machine needs.
                       </div>
@@ -251,7 +251,7 @@ export function OpenOnMachineDialog({
             </>
           )}
           {error && (
-            <div role="alert" className="text-[var(--error)]">
+            <div role="alert" className="text-[var(--text-error)]">
               {error}
             </div>
           )}

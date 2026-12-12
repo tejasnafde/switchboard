@@ -46,6 +46,7 @@ import app.switchboard.mobile.domain.thread.TurnDelivery
 import app.switchboard.mobile.ui.components.SectionLabel
 import app.switchboard.mobile.ui.demo.PhoneDemoCopy
 import app.switchboard.mobile.ui.theme.TextDim
+import app.switchboard.mobile.ui.theme.TextError
 import app.switchboard.mobile.ui.theme.Violet
 
 @Composable
@@ -55,6 +56,7 @@ fun SettingsScreen(
     onGoogleAccount: () -> Unit,
     onManageMachines: () -> Unit,
     modifier: Modifier = Modifier,
+    onUsage: () -> Unit = {},
     followUpDefault: TurnDelivery = TurnDelivery.Steer,
     onFollowUpDefault: (TurnDelivery) -> Unit = {},
     phoneLiveRun: Boolean = false,
@@ -98,22 +100,6 @@ fun SettingsScreen(
                 bottom = 120.dp,
             ),
         ) {
-            onLeaveDemo?.let { leave ->
-                item { SectionLabel("DEMO", Modifier.padding(top = 24.dp, bottom = 8.dp)) }
-                item {
-                    ListItem(
-                        headlineContent = { Text(PhoneDemoCopy.LEAVE) },
-                        supportingContent = {
-                            Text("Sample data on this phone. Leaving keeps nothing.", color = TextDim, maxLines = 2)
-                        },
-                        trailingContent = { Text(PhoneDemoCopy.LEAVE, color = Violet) },
-                        modifier = Modifier
-                            .clickable(role = Role.Button, onClick = leave)
-                            .testTag(SettingsTestTags.LEAVE_DEMO),
-                    )
-                }
-                item { HorizontalDivider() }
-            }
             item { SectionLabel("ACCOUNT", Modifier.padding(top = 24.dp, bottom = 8.dp)) }
             item {
                 SettingsNavigationRow(
@@ -134,6 +120,17 @@ fun SettingsScreen(
             }
             item { HorizontalDivider() }
 
+            item { SectionLabel("USAGE", Modifier.padding(top = 24.dp, bottom = 8.dp)) }
+            item {
+                SettingsNavigationRow(
+                    title = "Usage limits",
+                    detail = SettingsCopy.USAGE,
+                    onClick = onUsage,
+                    modifier = Modifier.testTag(SettingsTestTags.USAGE),
+                )
+            }
+            item { HorizontalDivider() }
+
             item { SectionLabel("CHAT", Modifier.padding(top = 24.dp, bottom = 8.dp)) }
             item { FollowUpDefaultRow(followUpDefault, onFollowUpDefault) }
             item { HorizontalDivider() }
@@ -142,14 +139,7 @@ fun SettingsScreen(
             item {
                 ListItem(
                     headlineContent = { Text("Run live pages") },
-                    supportingContent = {
-                        Text(
-                            "Runs an agent's live page in the chat. The page cannot load anything from the network, " +
-                                "but it can still learn your IP address. Off shows the image your Mac took.",
-                            color = TextDim,
-                            maxLines = 3,
-                        )
-                    },
+                    supportingContent = { Text(SettingsCopy.LIVE_PAGES, color = TextDim, maxLines = 2) },
                     trailingContent = { Switch(checked = phoneLiveRun, onCheckedChange = null) },
                     modifier = Modifier
                         .toggleable(value = phoneLiveRun, role = Role.Switch, onValueChange = onPhoneLiveRun)
@@ -161,16 +151,17 @@ fun SettingsScreen(
                     val busy = triageBusy == target.connectionId
                     val error = triageError?.takeIf { it.first == target.connectionId }?.second
                     ListItem(
-                        headlineContent = { Text("Triage an issue") },
+                        headlineContent = {
+                            Text(if (triageTargets.size > 1) "Triage an issue on ${target.connectionLabel}" else "Triage an issue")
+                        },
                         supportingContent = {
                             Text(
                                 when {
                                     error != null -> error
                                     busy -> "Preparing on ${target.connectionLabel}…"
-                                    else -> "Starts a chat on ${target.connectionLabel} that works out what went wrong. " +
-                                        "Every tool call asks first."
+                                    else -> SettingsCopy.TRIAGE
                                 },
-                                color = if (error != null) MaterialTheme.colorScheme.error else TextDim,
+                                color = if (error != null) TextError else TextDim,
                                 maxLines = 3,
                             )
                         },
@@ -203,10 +194,30 @@ fun SettingsScreen(
             item {
                 ListItem(
                     headlineContent = { Text("Switchboard") },
-                    supportingContent = {
-                        Text(presentation.versionDetail, color = TextDim)
-                    },
+                    supportingContent = { Text(presentation.versionDetail, color = TextDim) },
+                    modifier = Modifier.testTag(SettingsTestTags.BUILD_STAMP),
                 )
+            }
+            onShareLog?.let { share ->
+                item {
+                    ListItem(
+                        headlineContent = { Text("App log") },
+                        supportingContent = {
+                            Text(
+                                shareError ?: SettingsCopy.APP_LOG,
+                                color = if (shareError != null) TextError else TextDim,
+                                maxLines = 3,
+                            )
+                        },
+                        trailingContent = { Text("Share", color = MaterialTheme.colorScheme.primary) },
+                        modifier = Modifier
+                            .clickable(role = Role.Button) {
+                                shareError = null
+                                shareScope.launch { shareError = share() }
+                            }
+                            .testTag(SettingsTestTags.SHARE_LOG),
+                    )
+                }
             }
             item {
                 ListItem(
@@ -222,25 +233,15 @@ fun SettingsScreen(
                         .testTag(SettingsTestTags.PRIVACY_POLICY),
                 )
             }
-            onShareLog?.let { share ->
+            onLeaveDemo?.let { leave ->
                 item {
                     ListItem(
-                        headlineContent = { Text("App log") },
-                        supportingContent = {
-                            Text(
-                                shareError
-                                    ?: "Connection events from this phone, to send with a bug report. It holds no keys or messages.",
-                                color = if (shareError != null) MaterialTheme.colorScheme.error else TextDim,
-                                maxLines = 3,
-                            )
-                        },
-                        trailingContent = { Text("Share", color = MaterialTheme.colorScheme.primary) },
+                        headlineContent = { Text(PhoneDemoCopy.LEAVE) },
+                        supportingContent = { Text(SettingsCopy.LEAVE_DEMO, color = TextDim, maxLines = 2) },
+                        trailingContent = { Text(PhoneDemoCopy.LEAVE, color = Violet) },
                         modifier = Modifier
-                            .clickable(role = Role.Button) {
-                                shareError = null
-                                shareScope.launch { shareError = share() }
-                            }
-                            .testTag(SettingsTestTags.SHARE_LOG),
+                            .clickable(role = Role.Button, onClick = leave)
+                            .testTag(SettingsTestTags.LEAVE_DEMO),
                     )
                 }
             }
@@ -248,25 +249,41 @@ fun SettingsScreen(
     }
 }
 
+/**
+ * One sentence of help per row, the same words as the iOS Settings screen
+ * (`SETTINGS_COPY` in apps/mobile/src/screens/SettingsScreen.tsx).
+ */
+object SettingsCopy {
+    const val USAGE = "How much of each agent's limits is left."
+    const val FOLLOW_UP = "Enter steers the running turn or queues the message."
+    const val LIVE_PAGES = "Run supported live pages on this phone, one at a time."
+    const val TRIAGE = "A chat that reads your logs and database, read-only, to find what went wrong."
+    const val APP_LOG = "Connection events from this phone for a bug report, with no keys or messages."
+    const val LEAVE_DEMO = "Sample data on this phone. Leaving keeps nothing."
+}
+
 /** Enter's default while a turn runs; the composer chip flips it for one send. */
 @Composable
 private fun FollowUpDefaultRow(value: TurnDelivery, onChange: (TurnDelivery) -> Unit) {
     ListItem(
-        headlineContent = { Text("Follow-up while the agent works") },
+        headlineContent = { Text("Follow-up while working") },
         supportingContent = {
-            Row(
-                modifier = Modifier.selectableGroup(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                TurnDelivery.entries.forEach { option ->
-                    FilterChip(
-                        selected = option == value,
-                        onClick = { onChange(option) },
-                        label = { Text(if (option == TurnDelivery.Steer) "Steer" else "Queue") },
-                        modifier = Modifier
-                            .testTag(SettingsTestTags.followUp(option))
-                            .semantics { role = Role.RadioButton },
-                    )
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Text(SettingsCopy.FOLLOW_UP, color = TextDim)
+                Row(
+                    modifier = Modifier.selectableGroup(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    TurnDelivery.entries.forEach { option ->
+                        FilterChip(
+                            selected = option == value,
+                            onClick = { onChange(option) },
+                            label = { Text(if (option == TurnDelivery.Steer) "Steer" else "Queue") },
+                            modifier = Modifier
+                                .testTag(SettingsTestTags.followUp(option))
+                                .semantics { role = Role.RadioButton },
+                        )
+                    }
                 }
             }
         },
@@ -281,6 +298,8 @@ object SettingsTestTags {
     const val LEAVE_DEMO = "settings-leave-demo"
     const val PHONE_LIVE_RUN = "settings-phone-live-run"
     const val SHARE_LOG = "settings-share-log"
+    const val USAGE = "settings-usage"
+    const val BUILD_STAMP = "settings-build-stamp"
     fun triage(connectionId: String) = "settings-triage-$connectionId"
     fun followUp(option: TurnDelivery) = "settings-follow-up-${option.wire}"
 }
@@ -290,11 +309,12 @@ private fun SettingsNavigationRow(
     title: String,
     detail: String,
     onClick: () -> Unit,
+    modifier: Modifier = Modifier,
 ) {
     ListItem(
         headlineContent = { Text(title) },
         supportingContent = { Text(detail, color = TextDim, maxLines = 2) },
         trailingContent = { Text("Open", color = MaterialTheme.colorScheme.primary) },
-        modifier = Modifier.clickable(role = Role.Button, onClick = onClick),
+        modifier = modifier.clickable(role = Role.Button, onClick = onClick),
     )
 }

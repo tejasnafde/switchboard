@@ -10,41 +10,12 @@ import { useCallback, useEffect, useState } from 'react'
 import QRCode from 'qrcode'
 import { createRendererLogger } from '../../logger'
 import type { GoogleClientStatus } from '../../../main/google/client-config'
-import { googleClientUpdate, googleMintActionClass } from './google-mint-presentation'
+import { googleClientUpdate } from './google-mint-presentation'
+import { PanelRow } from './PanelRow'
+import { Button } from '../ui/button'
+import { Input } from '../ui/input'
 
 const log = createRendererLogger('settings:google-mint')
-
-const CARD: React.CSSProperties = {
-  padding: '12px 14px',
-  border: '1px solid var(--border)',
-  borderRadius: 'var(--radius)',
-  background: 'var(--bg-tertiary)',
-  marginTop: '14px',
-}
-
-const LABEL: React.CSSProperties = {
-  fontSize: '11px',
-  fontWeight: 500,
-  color: 'var(--text-secondary)',
-  marginBottom: '4px',
-}
-
-const HINT: React.CSSProperties = {
-  fontSize: '10.5px',
-  color: 'var(--text-muted)',
-  lineHeight: 1.5,
-}
-
-const INPUT: React.CSSProperties = {
-  width: '100%',
-  padding: '6px 8px',
-  fontSize: '11px',
-  fontFamily: 'var(--font-mono)',
-  background: 'var(--bg-secondary)',
-  border: '1px solid var(--border)',
-  borderRadius: '4px',
-  color: 'var(--text-primary)',
-}
 
 export function GoogleMintPanel(): React.JSX.Element {
   const [status, setStatus] = useState<GoogleClientStatus | null>(null)
@@ -105,99 +76,97 @@ export function GoogleMintPanel(): React.JSX.Element {
 
   const configured = status?.configured === true
 
-  return (
-    <div style={CARD}>
-      <div style={LABEL}>Google account for work VMs</div>
-      <div style={HINT}>
-        Needed only to reach work VMs over IAP with your laptop closed. Consent happens here because Google does not
-        allow the phone to complete this sign-in itself.
-      </div>
-
-      {!configured && !editing && (
-        <div style={{ ...HINT, marginTop: '8px', color: 'var(--text-secondary)' }}>
-          No OAuth client configured yet.{' '}
-          <button type="button" onClick={openEditor} className={googleMintActionClass('secondary')}>
-            Add one
-          </button>
-        </div>
-      )}
-
+  const below = (
+    <>
       {configured && !editing && (
-        <div style={{ ...HINT, marginTop: '8px' }}>
-          Using <span style={{ fontFamily: 'var(--font-mono)', color: 'var(--text-primary)' }}>{status?.clientId}</span>{' '}
-          {status?.source === 'env' ? '(from the environment)' : ''}
+        <div className="mt-1 text-[11.5px] text-[var(--text-muted)]">
+          Client <span className="[font-family:var(--font-mono)] text-[var(--text-secondary)]">{status?.clientId}</span>
+          {status?.source === 'env' && ' (from the environment)'}
           {status?.source === 'settings' && (
-            <button type="button" onClick={openEditor} className={googleMintActionClass('secondary')}>
-              change
-            </button>
+            <Button variant="ghost" size="sm" className="ml-1 h-5.5 px-1.5 text-[11.5px]" onClick={openEditor}>
+              Change
+            </Button>
           )}
         </div>
       )}
 
       {editing && (
-        <div style={{ marginTop: '8px', display: 'flex', flexDirection: 'column', gap: '6px' }}>
-          <div style={HINT}>
-            A Desktop-type OAuth client from Google Cloud. The secret is not a real secret for this client type - PKCE
-            is what protects the exchange - but the token it mints is, so treat the QR below like a password.
-          </div>
-          <input style={INPUT} placeholder="Client ID" value={clientId} onChange={(e) => setClientId(e.target.value)} />
-          <input
-            style={INPUT}
+        <div className="mt-2 flex max-w-[360px] flex-col gap-1.5">
+          <Input
+            aria-label="Client ID"
+            placeholder="Client ID"
+            value={clientId}
+            onChange={(e) => setClientId(e.target.value)}
+            className="h-7 [font-family:var(--font-mono)] text-[12px]"
+          />
+          <Input
+            aria-label="Client secret"
             placeholder={status?.configured ? 'Client secret (unchanged if blank)' : 'Client secret (optional)'}
             value={clientSecret}
             onChange={(e) => setClientSecret(e.target.value)}
+            className="h-7 [font-family:var(--font-mono)] text-[12px]"
           />
-          <div style={{ display: 'flex', gap: '6px' }}>
-            <button type="button" className={googleMintActionClass('primary')} onClick={() => void save()}>
+          <div className="flex gap-1.5">
+            <Button size="sm" onClick={() => void save()}>
               Save
-            </button>
-            <button type="button" className={googleMintActionClass('secondary')} onClick={() => setEditing(false)}>
+            </Button>
+            <Button variant="ghost" size="sm" onClick={() => setEditing(false)}>
               Cancel
-            </button>
+            </Button>
           </div>
         </div>
       )}
 
-      {configured && !editing && (
-        <button
-          type="button"
-          className={googleMintActionClass('primary')}
-          onClick={() => void mint()}
-          disabled={minting}
-          style={{ marginTop: '10px' }}
-        >
-          {minting ? 'Waiting for Google sign-in...' : 'Connect Google account'}
-        </button>
-      )}
-
-      {error && <div style={{ ...HINT, marginTop: '8px', color: 'var(--error, #f87171)' }}>{error}</div>}
+      {error && <div className="mt-1.5 text-[12px] text-[var(--text-error)]">{error}</div>}
 
       {qrDataUrl && (
-        <div style={{ display: 'flex', gap: '14px', alignItems: 'center', marginTop: '12px' }}>
+        <div className="mt-2.5 flex items-center gap-3.5">
           <img
             src={qrDataUrl}
             alt="Google credentials QR code"
             width={160}
             height={160}
-            style={{ borderRadius: '4px', background: '#fff', flexShrink: 0 }}
+            className="shrink-0 rounded-[4px] bg-white"
           />
-          <div style={{ minWidth: 0 }}>
-            <div style={LABEL}>Scan on the phone</div>
-            <div style={HINT}>
-              Account &gt; Scan QR from desktop. This grants cloud-platform access as you, so do not share it or leave
-              it on screen.
-            </div>
-            <button
-              type="button"
-              className={googleMintActionClass('secondary')}
-              onClick={() => void navigator.clipboard.writeText(blob ?? '')}
-              style={{ marginTop: '6px' }}
+          <div className="flex min-w-0 flex-col items-start gap-1.5 text-[11.5px] text-[var(--text-muted)]">
+            <span>On the phone: Account, then Scan QR from desktop. Do not leave it on screen.</span>
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() =>
+                void navigator.clipboard
+                  .writeText(blob ?? '')
+                  .catch((err: unknown) => log.warn('clipboard write failed', err))
+              }
             >
               Copy instead
-            </button>
+            </Button>
           </div>
         </div>
       )}
-    </div>
+    </>
+  )
+
+  return (
+    <PanelRow
+      label="Google credentials"
+      help="Google sign-in for work VMs. Treat the QR code it makes like a password."
+      info={[
+        'Needed only to reach work VMs while this computer is closed.',
+        'Use a Desktop-type client from Google Cloud. Sign-in happens here, since Google does not let the phone finish it.',
+      ]}
+      below={below}
+    >
+      {!configured && !editing && (
+        <Button variant="outline" size="sm" onClick={openEditor}>
+          Set up
+        </Button>
+      )}
+      {configured && !editing && (
+        <Button variant="outline" size="sm" onClick={() => void mint()} disabled={minting}>
+          {minting ? 'Waiting for sign-in...' : 'Connect Google account'}
+        </Button>
+      )}
+    </PanelRow>
   )
 }

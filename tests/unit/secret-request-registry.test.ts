@@ -58,7 +58,8 @@ vi.mock('../../src/main/db/database', () => ({
   getConversationAgentType: () => null,
   getConversationExecutionRoot: () => null,
   getConversationProviderInstanceId: () => null,
-  getSetting: () => null,
+  // Both rows say off, so the env var alone turns each flag on, as the tests toggle it.
+  getSetting: (key: string) => (key === 'labs.agent_secret_request' || key === 'labs.hub_children' ? 'false' : null),
   getConversationById: (id: string) => ({ id }),
   recordConversationSegment: () => {},
   commitConversationProviderSwitch: () => {},

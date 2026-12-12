@@ -114,6 +114,8 @@ function FullFileDiffCard({ fileDiff, onResolve }: Props): React.ReactElement {
   // Resolved cards start collapsed - decision is made, they're just history.
   // Pending cards start expanded so the user sees what needs reviewing.
   const [collapsed, setCollapsed] = useState(resolved)
+  // The code block's Wrap control: off scrolls long lines sideways, on wraps them.
+  const [wrap, setWrap] = useState(false)
   const [writing, setWriting] = useState<'keep' | 'reject' | 'apply' | null>(null)
   const [writeError, setWriteError] = useState<string | null>(null)
 
@@ -162,6 +164,9 @@ function FullFileDiffCard({ fileDiff, onResolve }: Props): React.ReactElement {
       data-context-source="chat-message"
       style={{
         width: '100%',
+        // A long line must scroll inside the card, never widen it past the chat and get clipped.
+        minWidth: 0,
+        maxWidth: '100%',
         border: '1px solid var(--border)',
         borderRadius: 8,
         margin: '6px 0',
@@ -208,6 +213,19 @@ function FullFileDiffCard({ fileDiff, onResolve }: Props): React.ReactElement {
         <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 600 }}>{relPath}</span>
         <span style={{ opacity: 0.6 }}>{KIND_LABEL[changeKind]}</span>
         <span style={{ flex: 1 }} />
+        {!collapsed && metadata != null && (
+          <span className="file-diff-actions" onClick={(e) => e.stopPropagation()}>
+            <button
+              type="button"
+              className="code-wrap-btn"
+              aria-pressed={wrap}
+              aria-label={`Wrap lines in ${relPath}`}
+              onClick={() => setWrap((was) => !was)}
+            >
+              Wrap
+            </button>
+          </span>
+        )}
         {resolved ? (
           <StatusBadge status={status} />
         ) : (
@@ -252,7 +270,7 @@ function FullFileDiffCard({ fileDiff, onResolve }: Props): React.ReactElement {
           style={{
             padding: '5px 10px',
             borderBottom: '1px solid var(--border)',
-            color: 'var(--error, #f85149)',
+            color: 'var(--text-error)',
             fontSize: 11,
           }}
         >
@@ -265,6 +283,7 @@ function FullFileDiffCard({ fileDiff, onResolve }: Props): React.ReactElement {
         className="sb-tr-reveal"
         style={{
           display: 'grid',
+          gridTemplateColumns: 'minmax(0, 1fr)',
           gridTemplateRows: collapsed ? '0fr' : '1fr',
         }}
       >
@@ -279,6 +298,7 @@ function FullFileDiffCard({ fileDiff, onResolve }: Props): React.ReactElement {
                   key={hunkIndex}
                   rows={hunkRows(metadata, hunkIndex)}
                   reverted={!!reverted[hunkIndex]}
+                  wrap={wrap}
                   disabled={resolved || noRevert !== undefined}
                   onToggle={() => toggleHunk(hunkIndex)}
                 />
@@ -293,8 +313,8 @@ function FullFileDiffCard({ fileDiff, onResolve }: Props): React.ReactElement {
 
 function StatusBadge({ status }: { status: FileDiffAttachment['status'] }): React.ReactElement {
   const map: Record<string, { label: string; color: string }> = {
-    accepted: { label: '✓ kept', color: 'var(--success, #2ea043)' },
-    rejected: { label: '↩ reverted', color: 'var(--error, #f85149)' },
+    accepted: { label: '✓ kept', color: 'var(--text-success)' },
+    rejected: { label: '↩ reverted', color: 'var(--text-error)' },
     partial: { label: '◐ partial', color: 'var(--accent)' },
     pending: { label: 'pending', color: 'var(--text-muted)' },
   }
@@ -305,11 +325,13 @@ function StatusBadge({ status }: { status: FileDiffAttachment['status'] }): Reac
 function HunkBlock({
   rows,
   reverted,
+  wrap,
   disabled,
   onToggle,
 }: {
   rows: ReturnType<typeof hunkRows>
   reverted: boolean
+  wrap: boolean
   disabled: boolean
   onToggle: () => void
 }): React.ReactElement {
@@ -336,8 +358,8 @@ function HunkBlock({
           fontFamily: 'var(--font-mono)',
           fontSize: 12,
           lineHeight: 1.5,
-          overflowX: 'auto',
-          whiteSpace: 'pre',
+          overflowX: wrap ? 'hidden' : 'auto',
+          whiteSpace: wrap ? 'pre-wrap' : 'pre',
         }}
       >
         {rows.map((row, i) => (
@@ -345,15 +367,15 @@ function HunkBlock({
             key={i}
             style={{
               display: 'flex',
-              // Grow to the longest line so the +/- background extends across
-              // the full horizontal scroll, not just the visible width.
-              width: 'max-content',
+              // Unwrapped, grow to the longest line so the +/- background
+              // extends across the full horizontal scroll, not just the visible width.
+              width: wrap ? '100%' : 'max-content',
               minWidth: '100%',
               background:
                 row.kind === 'add'
                   ? 'var(--diff-add-bg, rgba(46,160,67,0.15))'
                   : row.kind === 'del'
-                    ? 'var(--diff-del-bg, rgba(248,81,73,0.15))'
+                    ? 'color-mix(in srgb, var(--error) 15%, transparent)'
                     : 'transparent',
             }}
           >

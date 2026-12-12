@@ -81,13 +81,13 @@ function SubagentStatus({ view }: { view: SubagentView }) {
     view.status === 'running' ? (
       <Spinner size={10} className="border-[1.5px] border-[var(--border)] border-t-[var(--accent)]" />
     ) : view.status === 'done' ? (
-      <span className="text-[var(--success)]">
+      <span className="text-[var(--text-success)]">
         <Glyph size={11}>
           <polyline points="20 6 9 17 4 12" />
         </Glyph>
       </span>
     ) : (
-      <span className="text-[var(--error)]">
+      <span className="text-[var(--text-error)]">
         <Glyph size={11}>
           <path d="M18 6 6 18M6 6l12 12" />
         </Glyph>
@@ -100,7 +100,7 @@ function SubagentStatus({ view }: { view: SubagentView }) {
     >
       {icon}
       <span className="min-w-0 overflow-hidden text-ellipsis">
-        {view.status === 'failed' ? <b className="font-[500] text-[var(--error)]">{parts.lead}</b> : parts.lead}
+        {view.status === 'failed' ? <b className="font-[500] text-[var(--text-error)]">{parts.lead}</b> : parts.lead}
         {parts.detail && (
           <>
             {sep}

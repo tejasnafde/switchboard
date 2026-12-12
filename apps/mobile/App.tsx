@@ -23,6 +23,7 @@ import { colors, fonts, space } from './src/theme'
 import { getCachedAccessToken, warmUpGoogleAuth } from './src/lib/google-auth'
 import { installLifecycleReconnect, installNetworkWatch, setGoogleTokenProvider } from './src/stores/connections'
 import { hydrateOutbox } from './src/stores/outbox'
+import { installAppLog } from './src/lib/app-log'
 import { UpdateBanner } from './src/components/UpdateBanner'
 import ConnectionsScreen from './src/screens/ConnectionsScreen'
 import PairScreen from './src/screens/PairScreen'
@@ -37,14 +38,19 @@ import { MessageSearchButton } from './src/components/MessageSearchButton'
 import type { PrDetail, PrRef } from '@shared/pull-requests'
 import SignInScreen from './src/screens/SignInScreen'
 import SettingsScreen from './src/screens/SettingsScreen'
+import UsageScreen from './src/screens/UsageScreen'
 import { DemoBadge, withDemoStrip } from './src/components/DemoStrip'
 import { isDemoConnection } from '@shared/phone-demo/phone-demo'
+
+// As soon as the app loads, so Settings > App log holds the first connection events.
+installAppLog()
 
 const log = createLogger('app')
 
 export type RootStackParamList = {
   Connections: undefined
   Settings: undefined
+  Usage: undefined
   SignIn: undefined
   /** `rescan` scans a new QR for `editId`; `kind: 'iap'` opens on the Cloud IAP list. */
   Pair: { editId?: string; rescan?: boolean; kind?: 'iap' } | undefined
@@ -241,6 +247,7 @@ export default function App() {
         >
           <Stack.Screen name="Connections" component={ConnectionsScreen} options={{ title: 'Switchboard' }} />
           <Stack.Screen name="Settings" component={SettingsScreen} options={{ title: 'Settings' }} />
+          <Stack.Screen name="Usage" component={UsageScreen} options={{ title: 'Usage' }} />
           <Stack.Screen
             name="SignIn"
             component={SignInScreen}

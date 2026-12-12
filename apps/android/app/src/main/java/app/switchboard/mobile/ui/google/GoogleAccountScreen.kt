@@ -133,7 +133,6 @@ fun GoogleAccountScreen(
         informationalNotice = informationalNotice,
         onCredentialDraftChange = { credentialDraft = it },
         onBack = onBack,
-        onToggleDetails = { dispatch(GoogleAccountUiEvent.DetailsToggled) },
         onScanQr = onScanQr,
         onImport = ::importCredential,
         onRequestSignOut = { dispatch(GoogleAccountUiEvent.SignOutRequested) },
@@ -146,8 +145,7 @@ fun GoogleAccountScreen(
             title = { Text("Sign out of Google?") },
             text = {
                 Text(
-                    "This revokes the Google credential and removes it from this device. " +
-                        "Work VM connections over IAP will stop until you reconnect.",
+                    "Work machines stop connecting until you sign in again.",
                 )
             },
             dismissButton = {
@@ -177,7 +175,6 @@ private fun GoogleAccountContent(
     informationalNotice: String?,
     onCredentialDraftChange: (String) -> Unit,
     onBack: () -> Unit,
-    onToggleDetails: () -> Unit,
     onScanQr: () -> Unit,
     onImport: () -> Unit,
     onRequestSignOut: () -> Unit,
@@ -237,31 +234,10 @@ private fun GoogleAccountContent(
                     },
                 )
                 Text(
-                    text = "Connect Google only when you need to reach work VMs over IAP.",
+                    text = "Sign in with Google to reach work machines.",
                     color = TextDim,
                     style = MaterialTheme.typography.bodyMedium,
                 )
-                TextButton(
-                    onClick = onToggleDetails,
-                    modifier = Modifier
-                        .heightIn(min = 48.dp)
-                        .semantics {
-                            contentDescription = "Why this is needed"
-                            stateDescription = GoogleAccountAccessibilityPolicy.detailsState(
-                                state.detailsExpanded,
-                            )
-                        },
-                ) {
-                    Text(if (state.detailsExpanded) "Hide details" else "Why this is needed")
-                }
-                if (state.detailsExpanded) {
-                    Text(
-                        text = "Google Cloud IAP provides the secure relay to a work VM. " +
-                            "Credentials stay encrypted on this device and are used only while connecting.",
-                        color = TextDim,
-                        style = MaterialTheme.typography.bodySmall,
-                    )
-                }
                 InformationalNoticeSlot(informationalNotice)
                 CredentialImportPanel(
                     credentialDraft = credentialDraft,
@@ -413,13 +389,8 @@ private fun CredentialImportPanel(
         modifier = Modifier.semantics { heading() },
     )
     Text(
-        text = "Needed only to reach work VMs over IAP.",
-        color = TextDim,
-        style = MaterialTheme.typography.bodySmall,
-    )
-    Text(
-        text = "On the desktop app, open Settings, then Devices & machines, then select " +
-            "Connect Google account. Sign in when the browser opens. Scan the QR it shows you.",
+        text = "On your computer, open Settings, then Devices, then Google credentials. " +
+            "Sign in when the browser opens, then scan the QR it shows you.",
         color = TextDim,
         style = MaterialTheme.typography.bodySmall,
     )
@@ -495,7 +466,7 @@ private fun CredentialImportPanel(
         }
     }
     Text(
-        text = "Stored in the device keychain. Treat it like a password.",
+        text = "Stored in device secure storage. Treat it like a password.",
         color = TextDim,
         style = MaterialTheme.typography.bodySmall,
     )

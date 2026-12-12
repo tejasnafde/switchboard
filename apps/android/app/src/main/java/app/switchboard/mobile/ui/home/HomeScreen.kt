@@ -95,9 +95,10 @@ import app.switchboard.mobile.ui.connections.RefusedHint
 import app.switchboard.mobile.ui.connections.RemoveMachineDialog
 import app.switchboard.mobile.ui.demo.TryDemoButton
 import app.switchboard.mobile.ui.theme.Accent
-import app.switchboard.mobile.ui.theme.Amber
+import app.switchboard.mobile.ui.theme.StatusError
+import app.switchboard.mobile.ui.theme.StatusWarning
+import app.switchboard.mobile.ui.theme.TextWarning
 import app.switchboard.mobile.ui.theme.GeistMono
-import app.switchboard.mobile.ui.theme.Red
 import app.switchboard.mobile.ui.theme.TextDim
 import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
@@ -175,7 +176,7 @@ fun HomeScreen(
                 item {
                     Text(
                         text = notice,
-                        color = Amber,
+                        color = TextWarning,
                         style = MaterialTheme.typography.bodySmall,
                         modifier = Modifier
                             .padding(vertical = 8.dp)
@@ -957,9 +958,9 @@ private fun HomeRecentTrailing(row: HomeRecentRow) {
 @Composable
 private fun HomeStatusMark(status: HomeRecentStatus) {
     val color = when (status) {
-        HomeRecentStatus.Approval, HomeRecentStatus.Input, HomeRecentStatus.Plan -> Amber
+        HomeRecentStatus.Approval, HomeRecentStatus.Input, HomeRecentStatus.Plan -> StatusWarning
         HomeRecentStatus.Working -> Accent
-        HomeRecentStatus.Failed -> Red
+        HomeRecentStatus.Failed -> StatusError
     }
     Row(verticalAlignment = Alignment.CenterVertically) {
         if (status == HomeRecentStatus.Working) {
@@ -1145,7 +1146,7 @@ private fun SnoozeSheet(
         sheet.notice?.let { notice ->
             Text(
                 text = notice,
-                color = Amber,
+                color = TextWarning,
                 style = MaterialTheme.typography.bodySmall,
                 modifier = Modifier
                     .padding(horizontal = 24.dp, vertical = 8.dp)

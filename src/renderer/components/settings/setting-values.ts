@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { parseFollowUpDefault } from '@shared/turn-delivery'
 import { PEER_LINK_DURATION_SETTING, peerLinkDurationChoice } from '@shared/peer-links'
 import { SETTING_DEFAULT_RUNTIME_MODE, isRuntimeMode } from '@shared/session-defaults'
-import { AUTO_RESUME_AFTER_LIMIT_SETTING } from '@shared/limit-resume'
+import { AUTO_RESUME_AFTER_LIMIT_SETTING, LIMIT_AUTO_RESUME_LABS_SETTING } from '@shared/limit-resume'
 import { HUB_RECONNECT_ON_LAUNCH_SETTING } from '@shared/hub'
 import { LABS_FLAGS } from '@shared/labs'
 import { MACHINE_ALWAYS_ON_OVERRIDE_SETTING, parseAlwaysOnOverride } from '@shared/project-anchor'
@@ -73,7 +73,7 @@ const BINDINGS: Record<string, Binding> = {
       window.dispatchEvent(new Event('sb-ide-settings-changed'))
     },
   },
-  [SETTING_ROW.labsBridgeChatsAtOnce.id]: {
+  [SETTING_ROW.bridgeChatsAtOnce.id]: {
     read: async () => (await window.api.settings.get(BRIDGE_CHATS_AT_ONCE_SETTING)) ?? BRIDGE_CHATS_AT_ONCE_DEFAULT,
     write: (v) => window.api.settings.set(BRIDGE_CHATS_AT_ONCE_SETTING, v),
   },
@@ -125,9 +125,20 @@ const BINDINGS: Record<string, Binding> = {
     read: async () => flag(useLayoutStore.getState().showFileDiffCards),
     write: (v) => useLayoutStore.getState().setShowFileDiffCards(v === 'true'),
   },
+  // One switch over two rows: the Accounts setting and the old Labs row, which a
+  // user who turned it off in Labs still holds as 'false'. On writes both.
   [SETTING_ROW.autoResumeAfterLimit.id]: {
-    read: async () => flag((await window.api.settings.get(AUTO_RESUME_AFTER_LIMIT_SETTING)) !== 'false'),
-    write: (v) => window.api.settings.set(AUTO_RESUME_AFTER_LIMIT_SETTING, v),
+    read: async () => {
+      const [setting, labs] = await Promise.all([
+        window.api.settings.get(AUTO_RESUME_AFTER_LIMIT_SETTING),
+        window.api.settings.get(LIMIT_AUTO_RESUME_LABS_SETTING),
+      ])
+      return flag(setting !== 'false' && labs !== 'false')
+    },
+    write: async (v) => {
+      await window.api.settings.set(AUTO_RESUME_AFTER_LIMIT_SETTING, v)
+      await window.api.settings.set(LIMIT_AUTO_RESUME_LABS_SETTING, v)
+    },
   },
   [SETTING_ROW.hubReconnectOnLaunch.id]: {
     read: async () => flag((await window.api.settings.get(HUB_RECONNECT_ON_LAUNCH_SETTING)) !== 'false'),
@@ -141,16 +152,20 @@ const BINDINGS: Record<string, Binding> = {
     read: async () => flag((await window.api.settings.get('tour.autoplay')) !== 'false'),
     write: (v) => window.api.settings.set('tour.autoplay', v),
   },
-  [SETTING_ROW.labsMachineAlwaysOn.id]: {
+  [SETTING_ROW.machineAlwaysOn.id]: {
     read: async () => parseAlwaysOnOverride(await window.api.settings.get(MACHINE_ALWAYS_ON_OVERRIDE_SETTING)),
     write: (v) => window.api.settings.set(MACHINE_ALWAYS_ON_OVERRIDE_SETTING, parseAlwaysOnOverride(v)),
   },
-  // The stored Labs rows; a missing row is off. The page shows env-forced flags from `settings.labsState()`.
+  // The stored flag rows; a missing row is the flag's default (on for a graduated
+  // feature). The page shows env-forced flags from `settings.labsState()`.
   ...Object.fromEntries(
     LABS_FLAGS.map((f): [string, Binding] => [
       f.setting,
       {
-        read: async () => flag((await window.api.settings.get(f.setting)) === 'true'),
+        read: async () => {
+          const stored = await window.api.settings.get(f.setting)
+          return flag(stored === 'true' || (stored !== 'false' && f.defaultOn))
+        },
         write: async (v) => {
           await window.api.settings.set(f.setting, v)
           window.dispatchEvent(new CustomEvent('sb:labs-changed', { detail: { id: f.id, on: v === 'true' } }))

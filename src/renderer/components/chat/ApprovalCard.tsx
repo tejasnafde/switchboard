@@ -1,4 +1,4 @@
-import { useRef, useState } from 'react'
+import { useLayoutEffect, useRef, useState } from 'react'
 import { Button } from '../ui/button'
 import type { ChatMessage } from '@shared/types'
 import { createRendererLogger } from '../../logger'
@@ -8,6 +8,7 @@ import type { HostWriteResponse } from '@shared/agent-host-writes'
 import type { CodexPermissionView } from '@shared/codex-permission-request'
 import { HubBatchRows } from '../hub/HubBatchRows'
 import { HubSettleRows } from '../hub/HubSettleRows'
+import { approvalCommand } from './approval-command'
 
 const log = createRendererLogger('chat:approval-card')
 
@@ -25,7 +26,7 @@ interface ApprovalCardProps {
  * Approval UI for tool permission requests.
  *
  * Supports four actions:
- *   - Approve
+ *   - Approve once (this call only; nothing lasting is stored)
  *   - Deny
  *   - Approve & add note ("Yes, and also do X")
  *   - Deny & add note ("No, do Y instead")
@@ -138,7 +139,7 @@ export function ApprovalCard({ message, onDecide }: ApprovalCardProps) {
       ) : message.approval.permissions ? (
         <PermissionList view={message.approval.permissions} />
       ) : (
-        <ApprovalDetail detail={message.approval.detail} />
+        <ApprovalBody detail={message.approval.detail} />
       )}
 
       {/* Action bar */}
@@ -293,7 +294,7 @@ export function ApprovalCard({ message, onDecide }: ApprovalCardProps) {
                   'Approving…'
                 ) : (
                   <>
-                    <CheckIcon /> Approve
+                    <CheckIcon /> Approve once
                   </>
                 )}
               </Button>
@@ -318,7 +319,7 @@ function ShieldIcon() {
       strokeWidth="2"
       strokeLinecap="round"
       strokeLinejoin="round"
-      style={{ color: 'var(--warning)', flexShrink: 0 }}
+      style={{ color: 'var(--text-warning)', flexShrink: 0 }}
     >
       <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z" />
     </svg>
@@ -395,6 +396,53 @@ function PermissionList({ view }: { view: CodexPermissionView }) {
           </ul>
         </div>
       ))}
+    </div>
+  )
+}
+
+/** Lines a command shows before "Show all". */
+const COMMAND_LINES = 6
+
+/**
+ * The command an approval runs, whole and wrapped, above the buttons: up to
+ * six lines, then "Show all". A detail with no command keeps the summary view.
+ */
+function ApprovalBody({ detail }: { detail: string }) {
+  const command = approvalCommand(detail)
+  return command === null ? <ApprovalDetail detail={detail} /> : <ApprovalCommand command={command} />
+}
+
+function ApprovalCommand({ command }: { command: string }) {
+  const ref = useRef<HTMLPreElement>(null)
+  const [expanded, setExpanded] = useState(false)
+  const [clipped, setClipped] = useState(false)
+  useLayoutEffect(() => {
+    const el = ref.current
+    if (el && !expanded) setClipped(el.scrollHeight > el.clientHeight + 1)
+  }, [command, expanded])
+  return (
+    <div data-testid="approval-command" className="px-[12px] pt-[8px] pb-[4px]">
+      <pre
+        ref={ref}
+        className={
+          'm-0 whitespace-pre-wrap break-words rounded-[4px] border border-[var(--border)] bg-[var(--bg-primary)] px-[8px] py-[6px] [font-family:var(--font-mono)] text-[11.5px] leading-[1.5] text-[var(--text-primary)] [overflow-wrap:anywhere]' +
+          (expanded ? ' max-h-[260px] overflow-auto' : ' overflow-hidden')
+        }
+        style={expanded ? undefined : { maxHeight: `calc(${COMMAND_LINES} * 1.5em + 12px)` }}
+      >
+        {command}
+      </pre>
+      {(clipped || expanded) && (
+        <Button
+          size="sm"
+          variant="ghost"
+          className="sb-tr-quick mt-[2px]"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((was) => !was)}
+        >
+          {expanded ? 'Show less' : 'Show all'}
+        </Button>
+      )}
     </div>
   )
 }

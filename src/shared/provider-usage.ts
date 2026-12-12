@@ -5,6 +5,7 @@
  */
 
 import type { AgentType } from './types'
+import { toneForUsed } from './usage-left'
 
 export type UsageWindowKind = 'session' | 'weekly' | 'monthly' | 'model' | 'other'
 
@@ -117,15 +118,10 @@ export function clampPercent(value: unknown): number | null {
   return raw
 }
 
-/**
- * Severity thresholds are copied from `ContextWindowMeter` (>85 error,
- * >60 warning) so usage colour means the same thing everywhere in the app.
- */
+/** The one severity scale (`usage-left.ts`): 20% left or less warns, 10% or less is critical. */
 export function severityForPercent(percent: number | null): UsageSeverity {
-  if (percent === null) return 'ok'
-  if (percent > 85) return 'critical'
-  if (percent > 60) return 'warn'
-  return 'ok'
+  const tone = toneForUsed(percent)
+  return tone === 'error' ? 'critical' : tone === 'warning' ? 'warn' : 'ok'
 }
 
 /** Human label for a rolling-window length. */

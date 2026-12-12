@@ -2,16 +2,13 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "add-agent-dialog",
-  "summary": "Settings > Accounts replaces the \"+ Add account\" menu with an Add agent dialog in three steps, built only from shadcn/Radix primitives (new in components/ui: Input, Checkbox, RadioGroup, ToggleGroup). Agent: a grid of the seven built-in agents (Claude Code, Codex, OpenCode, Gemini CLI, Mistral Vibe, Cline, GitHub Copilot) with their install state, Recheck, and the install command of a missing one; or \"Use a local command\" (command, arguments, working folder) for any program that speaks the Agent Client Protocol on stdio, checked on Continue. Sign-in: each agent's own methods (a per-account sign-in folder with its login command, an API key stored encrypted, a CLI sign-in made in a terminal, or env vars) and a Test that runs the existing provider Test probe on the unsaved account (binary found plus the CLI's auth status; an ACP handshake is not attempted). Config: name (refused when taken), color, default model, use for new chats, and for agents not tested with Switchboard a note that new chats start in plan mode. A local command is saved as an account of the new acp-command agent with its launch config in config_json; the generic ACP adapter starts that account's command, arguments and folder. An account's config_json.startMode is a new tier of the session defaults, between the conversation and the machine default. ACP registry search is built but staged off.",
+  "summary": "Settings > Accounts replaces the \"+ Add account\" menu with an Add agent dialog in three steps, built only from shadcn/Radix primitives (new in components/ui: Input, Checkbox, RadioGroup, ToggleGroup). Agent: a grid of the seven built-in agents (Claude Code, Codex, OpenCode, Gemini CLI, Mistral Vibe, Cline, GitHub Copilot) with their install state, Recheck, and the install command of a missing one; or \"Use a local command\" (command, arguments, working folder) for any program that speaks the Agent Client Protocol on stdio, checked on Continue. Sign-in: each agent's own methods (a per-account sign-in folder with its login command, an API key stored encrypted, a CLI sign-in made in a terminal, or env vars) and a Test that runs the existing provider Test probe on the unsaved account (binary found plus the CLI's auth status; an ACP handshake is not attempted). Config: name (refused when taken), color, default model, use for new chats, and for agents not tested with Switchboard a note that new chats start in plan mode. A local command is saved as an account of the new acp-command agent with its launch config in config_json; the generic ACP adapter starts that account's command, arguments and folder. An account's config_json.startMode is a new tier of the session defaults, between the conversation and the machine default. The staged registry search and its stub source were deleted on 2026-12-12.",
   "surfaces": {
     "desktop": {
-      "status": "staged",
-      "flag": "acp_registry_search",
-      "followUpRelease": "The release that ships an ACP registry backend: it supplies a real AcpRegistrySource in place of STUB_ACP_REGISTRY_SOURCE and turns ACP_REGISTRY_SEARCH_ENABLED on. What ships now: the whole dialog (Agent, Sign-in, Config, local command) is live; the registry section, its loading, unreachable, no-match and result states, and Add (which fills the local command form) are built but not rendered while the flag is off.",
+      "status": "implemented",
       "evidence": [
         "src/renderer/components/settings/AddAgentDialog.tsx",
         "src/renderer/components/settings/add-agent-model.ts",
-        "src/renderer/components/settings/acp-registry-source.ts",
         "src/renderer/components/settings/AccountsPanel.tsx",
         "src/renderer/components/settings/settings-rows.ts",
         "src/renderer/components/ui/input.tsx",
@@ -30,7 +27,10 @@
       "status": "staged",
       "flag": "mobile_generic_acp_agents",
       "followUpRelease": "mobile-v0.6.0, with the other generic ACP agents. The app has no Accounts screen, so there is nothing to add an agent from. A chat on a local command account shows and continues like the other generic ACP agents (shared agentLabel names it \"Local command\"), and its skills are labelled (SlashMenu). It is left out of the new-chat list like them. A phone cannot create a local command account: that UPSERT needs the terminal scope.",
-      "evidence": ["apps/mobile/src/components/SlashMenu.tsx", "apps/mobile/src/lib/profiles.ts"]
+      "evidence": [
+        "apps/mobile/src/components/SlashMenu.tsx",
+        "apps/mobile/src/lib/profiles.ts"
+      ]
     },
     "nativeAndroid": {
       "status": "staged",
@@ -61,11 +61,17 @@
     },
     "storageDataMigration": {
       "status": "implemented",
-      "evidence": ["src/main/db/database.ts", "src/main/db/provider-instances.ts"]
+      "evidence": [
+        "src/main/db/database.ts",
+        "src/main/db/provider-instances.ts"
+      ]
     },
     "updateRelease": {
       "status": "implemented",
-      "evidence": ["CHANGELOG.md", "package.json"]
+      "evidence": [
+        "CHANGELOG.md",
+        "package.json"
+      ]
     }
   },
   "verification": {

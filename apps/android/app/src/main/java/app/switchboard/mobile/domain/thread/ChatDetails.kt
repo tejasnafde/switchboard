@@ -3,37 +3,22 @@ package app.switchboard.mobile.domain.thread
 import app.switchboard.mobile.domain.reviews.PrListData
 import app.switchboard.mobile.domain.reviews.PrSummary
 import app.switchboard.mobile.domain.reviews.RepoRef
-import kotlin.math.floor
+import app.switchboard.mobile.domain.usage.LeftTone
+import app.switchboard.mobile.domain.usage.ProviderUsage
+import app.switchboard.mobile.domain.usage.UsageCell
+import app.switchboard.mobile.domain.usage.UsageMath
+import app.switchboard.mobile.domain.usage.UsageStatus
+import app.switchboard.mobile.domain.usage.UsageView
+import java.util.Locale
+import java.util.TimeZone
 
 /**
  * The chat Details sheet: machine, branch, linked pull request, working-tree
  * changes and the usage bars. Port of the desktop's `chat-details-model.ts`,
- * `src/shared/usage-left.ts` and the iOS app's `lib/chat-details.ts`; keep
+ * `src/shared/usage-view.ts` and the iOS app's `lib/chat-details.ts`; keep
  * the rules and text in sync.
  */
 const val DETAILS_SHEET_CAPABILITY = "details_sheet_v1"
-
-enum class LeftTone { Neutral, Warning, Error }
-
-/** How much of a usage limit is left, and how loudly to say so. */
-object UsageLeft {
-    /** 100 minus the used percent, clamped to 0..100 and rounded; null when the used percent is unknown. */
-    fun percent(used: Double?): Int? {
-        if (used == null || !used.isFinite()) return null
-        return (100 - used).coerceIn(0.0, 100.0).roundHalfUp()
-    }
-
-    /** Error at 10 % left or less, warning at 20 % or less. */
-    fun tone(left: Int?): LeftTone = when {
-        left == null -> LeftTone.Neutral
-        left <= 10 -> LeftTone.Error
-        left <= 20 -> LeftTone.Warning
-        else -> LeftTone.Neutral
-    }
-
-    /** `Math.round`: halves go up, where Kotlin's `roundToInt` goes to even. */
-    private fun Double.roundHalfUp(): Int = floor(this + 0.5).toInt()
-}
 
 /** `git:current-branch` and `git:diff-stat` answers. */
 sealed interface DetailsRead<out T> {
@@ -61,18 +46,21 @@ data class PrPart(val text: String, val bad: Boolean = false)
 
 data class PrValue(val title: String, val detail: List<PrPart>)
 
+/** One row under the divider: a limit, a text cell (credits), or the context meter. */
 data class UsageBar(
     val label: String,
-    /** 0..100, the fill width; null when the limit cannot be read. */
-    val used: Int?,
+    /** 0..100, the % left and the fill width; null when there is no number. */
     val left: Int?,
     val tone: LeftTone,
     /** No number yet because the read is in flight (not Unavailable). */
-    val pending: Boolean,
+    val pending: Boolean = false,
+    /** Where the pace tick sits, 0..100; null when unknown. */
+    val paceLeft: Int? = null,
+    /** `resets in 47m`; null for the context meter and a cap with no window. */
+    val reset: String? = null,
+    /** A text cell (overage, credits) shows this instead of a bar. */
+    val text: String? = null,
 )
-
-/** The usage limits the bars read: `provider-instances:usage`, weekly and 5-hour windows only. */
-data class UsageLimits(val weeklyUsed: Double?, val sessionUsed: Double?)
 
 object ChatDetails {
     private val PENDING = DetailsValue("…", muted = true)
@@ -142,24 +130,53 @@ object ChatDetails {
         )
     }
 
-    private fun bar(label: String, used: Double?, reading: Boolean = false): UsageBar {
-        val left = UsageLeft.percent(used)
-        return UsageBar(label, left?.let { 100 - it }, left, UsageLeft.tone(left), pending = left == null && reading)
-    }
+    private const val LIMITS_LABEL = "Limits"
 
-    /** [usage] is null while the read is in flight or after it failed ([reading] tells them apart). */
-    fun usageBars(usage: UsageLimits?, reading: Boolean, contextUsed: Double?): List<UsageBar> {
-        val pending = reading && usage == null
-        return listOf(
-            bar("Weekly", usage?.weeklyUsed, pending),
-            bar("5-hour session", usage?.sessionUsed, pending),
-            bar("Context", contextUsed),
-        )
+    /**
+     * Every window of the chat's account, then the context meter. [usage] is
+     * null while the read is in flight or after it failed ([reading] tells
+     * them apart). An agent with no limits (not-applicable, or ok with no
+     * windows) shows only the context meter; any other status reads Unavailable.
+     * [provider] is the chat's agent (`claude` or `claude-code`, `codex`, ...):
+     * one with no plan limits shows no Limits row even before the read lands.
+     */
+    fun usageBars(
+        usage: ProviderUsage?,
+        reading: Boolean,
+        contextUsed: Double?,
+        nowMs: Long,
+        locale: Locale = Locale.getDefault(),
+        zone: TimeZone = TimeZone.getDefault(),
+        provider: String? = null,
+    ): List<UsageBar> {
+        val agentType = if (provider == null || provider == "claude") "claude-code" else provider
+        val limits: List<UsageBar> = when {
+            !UsageView.reportsUsageLimits(agentType) -> emptyList()
+            usage == null -> listOf(UsageBar(LIMITS_LABEL, null, LeftTone.Neutral, pending = reading))
+            usage.status == UsageStatus.NotApplicable -> emptyList()
+            !UsageView.reportsUsageLimits(usage.agentType, usage) -> emptyList()
+            usage.status == UsageStatus.Ok -> UsageView.usageCellsFor(usage, nowMs, locale, zone).map { (label, cell) ->
+                when (cell) {
+                    is UsageCell.Limit -> UsageBar(
+                        label = label,
+                        left = cell.left,
+                        tone = cell.tone,
+                        paceLeft = cell.paceLeft,
+                        reset = cell.reset,
+                    )
+                    is UsageCell.Text -> UsageBar(label = label, left = null, tone = LeftTone.Neutral, text = cell.text)
+                }
+            }
+            else -> listOf(UsageBar(LIMITS_LABEL, null, LeftTone.Neutral))
+        }
+        val contextLeft = UsageMath.leftPercent(contextUsed)
+        return limits + UsageBar("Context", contextLeft, UsageMath.leftTone(contextLeft))
     }
 
     /** "Weekly, 42 percent left", or "Weekly, unavailable". */
     fun barDescription(bar: UsageBar): String = when {
-        bar.left != null -> "${bar.label}, ${bar.left} percent left"
+        bar.text != null -> "${bar.label}, ${bar.text}"
+        bar.left != null -> "${bar.label}, ${bar.left} percent left" + (bar.reset?.let { ", $it" } ?: "")
         bar.pending -> "${bar.label}, reading"
         else -> "${bar.label}, unavailable"
     }

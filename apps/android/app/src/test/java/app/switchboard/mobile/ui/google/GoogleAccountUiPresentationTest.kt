@@ -76,7 +76,7 @@ class GoogleAccountUiPresentationTest {
 
         assertEquals("TE", GoogleAccountUiPresenter.monogram(account))
         assertEquals("tejas@example.com", GoogleAccountUiPresenter.identity(account))
-        assertEquals("Ready for Google IAP", GoogleAccountUiPresenter.statusTitle(account))
+        assertEquals("Ready for work machines", GoogleAccountUiPresenter.statusTitle(account))
         assertEquals(
             "Credentials are encrypted on this device and used only when connecting.",
             GoogleAccountUiPresenter.statusSupportingText(account),
@@ -94,7 +94,7 @@ class GoogleAccountUiPresentationTest {
         )
 
         assertEquals(
-            "No Google credentials were found. If you used Google in the previous app, reconnect from your Mac and scan its QR code.",
+            "No Google credentials were found. If you used Google in the previous app, reconnect from your computer and scan its QR code.",
             detail,
         )
         assertFalse(detail.contains("saved credential", ignoreCase = true))
@@ -107,7 +107,7 @@ class GoogleAccountUiPresentationTest {
             GoogleAccountUiPresenter.recoveryTitle(GoogleAccountPresentation.Blocked),
         )
         assertEquals(
-            "Saved credentials are present but Android cannot read them. Re-import from Switchboard on your Mac; existing storage will not be deleted.",
+            "Saved credentials are present but Android cannot read them. Re-import from Switchboard on your computer; existing storage will not be deleted.",
             GoogleAccountUiPresenter.recoverySupportingText(GoogleAccountPresentation.Blocked),
         )
     }

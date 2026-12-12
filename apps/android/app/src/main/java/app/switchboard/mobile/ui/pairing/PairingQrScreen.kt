@@ -249,7 +249,7 @@ private fun ScannerChrome(
                 }
             }
             Text(
-                text = message ?: "Point your camera at the QR code shown by Switchboard on your Mac.",
+                text = message ?: "Point your camera at the QR code shown by Switchboard on your computer.",
                 color = Color.White,
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier

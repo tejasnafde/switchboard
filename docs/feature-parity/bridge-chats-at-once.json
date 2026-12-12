@@ -9,7 +9,7 @@
       "evidence": [
         "src/main/bridge/delivery-service.ts",
         "src/renderer/components/settings/settings-rows.ts",
-        "src/renderer/components/settings/LabsPage.tsx",
+        "src/renderer/components/SettingsPage.tsx",
         "src/renderer/components/settings/setting-values.ts",
         "tests/unit/bridge-delivery-service.test.ts",
         "tests/unit/bridge-contract.test.ts"

@@ -73,10 +73,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.switchboard.mobile.ui.theme.Accent
-import app.switchboard.mobile.ui.theme.Amber
+import app.switchboard.mobile.ui.theme.StatusError
+import app.switchboard.mobile.ui.theme.StatusSuccess
+import app.switchboard.mobile.ui.theme.StatusWarning
+import app.switchboard.mobile.ui.theme.TextError
 import app.switchboard.mobile.ui.theme.GeistMono
-import app.switchboard.mobile.ui.theme.Green
-import app.switchboard.mobile.ui.theme.Red
 import app.switchboard.mobile.ui.theme.Surface
 import app.switchboard.mobile.ui.theme.SurfaceRaised
 import app.switchboard.mobile.ui.theme.TextDim
@@ -186,7 +187,7 @@ fun ConnectionsScreen(
                     },
                     colors = ButtonDefaults.textButtonColors(
                         contentColor = if (action.style == ConnectionActionStyle.DESTRUCTIVE) {
-                            Red
+                            StatusError
                         } else {
                             TextPrimary
                         },
@@ -240,7 +241,7 @@ internal fun RemoveMachineDialog(row: ConnectionRowPresentation, onRemove: () ->
         confirmButton = {
             TextButton(
                 onClick = onRemove,
-                colors = ButtonDefaults.textButtonColors(contentColor = Red),
+                colors = ButtonDefaults.textButtonColors(contentColor = TextError),
             ) {
                 Text("Remove")
             }
@@ -349,13 +350,11 @@ private fun EmptyState(
         item {
             Text("Nothing paired yet", style = MaterialTheme.typography.headlineLarge)
             Text(
-                text = "Start Switchboard on a machine, then scan the QR it prints. Everything it can reach shows up here.",
+                text = "Pair this phone from Settings > Devices on your computer.",
                 color = TextDim,
                 style = MaterialTheme.typography.bodyMedium,
                 modifier = Modifier.padding(top = 12.dp, bottom = 24.dp),
             )
-            EmptyCode("npm run dev", "desktop app, shares its sessions")
-            EmptyCode("npm run server", "headless, its own session pool")
             Button(
                 onClick = onScan,
                 modifier = Modifier
@@ -377,28 +376,6 @@ private fun EmptyState(
             onTryDemo?.let { TryDemoButton(onClick = it, modifier = Modifier.padding(top = 8.dp)) }
             BuildStamp(buildStamp, Modifier.padding(top = 32.dp))
         }
-    }
-}
-
-@Composable
-private fun EmptyCode(command: String, note: String) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(bottom = 8.dp)
-            .clip(RoundedCornerShape(10.dp))
-            .background(Surface)
-            .padding(horizontal = 14.dp, vertical = 12.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = command,
-            color = Accent,
-            fontFamily = GeistMono,
-            fontSize = 13.sp,
-            modifier = Modifier.weight(1f),
-        )
-        Text(text = note, color = TextDim, fontSize = 11.sp)
     }
 }
 
@@ -508,12 +485,12 @@ internal fun ConnectionRow(
     val pressed by interactionSource.collectIsPressedAsState()
     val indication = LocalIndication.current
     val tint = when {
-        row.security == ConnectionSecurity.REFUSED -> Amber
-        row.security == ConnectionSecurity.CERTIFICATE_CHANGED -> Red
-        row.status == ConnectionStatus.LIVE -> Green
-        row.status == ConnectionStatus.CONNECTING -> Amber
+        row.security == ConnectionSecurity.REFUSED -> StatusWarning
+        row.security == ConnectionSecurity.CERTIFICATE_CHANGED -> StatusError
+        row.status == ConnectionStatus.LIVE -> StatusSuccess
+        row.status == ConnectionStatus.CONNECTING -> StatusWarning
         row.status == ConnectionStatus.OFFLINE -> TextDim
-        else -> Red
+        else -> StatusError
     }
     val warns = row.security == ConnectionSecurity.REFUSED || row.security == ConnectionSecurity.CERTIFICATE_CHANGED
     Row(
@@ -624,7 +601,7 @@ internal fun ConnectionRow(
             ConnectionsListPolicy.statusDetail(row)?.let {
                 Text(
                     text = it,
-                    color = if (row.status == ConnectionStatus.ERROR) Red else TextDim,
+                    color = if (row.status == ConnectionStatus.ERROR) TextError else TextDim,
                     fontFamily = GeistMono,
                     fontSize = 11.sp,
                     maxLines = 1,
@@ -650,8 +627,8 @@ internal fun RefusedHint(onScan: () -> Unit, onUseIap: () -> Unit) {
             .fillMaxWidth()
             .padding(start = 22.dp, bottom = 12.dp)
             .clip(RoundedCornerShape(10.dp))
-            .background(Amber.copy(alpha = 0.08f))
-            .border(1.dp, Amber.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+            .background(StatusWarning.copy(alpha = 0.08f))
+            .border(1.dp, StatusWarning.copy(alpha = 0.35f), RoundedCornerShape(10.dp))
             .padding(12.dp),
     ) {
         Text(
@@ -688,7 +665,7 @@ internal fun CertificateChangedSheet(
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(modifier = Modifier.padding(start = 24.dp, end = 24.dp, bottom = 24.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Icon(Icons.Default.Warning, contentDescription = null, tint = Red, modifier = Modifier.size(22.dp))
+                Icon(Icons.Default.Warning, contentDescription = null, tint = StatusError, modifier = Modifier.size(22.dp))
                 Spacer(Modifier.width(10.dp))
                 Text(
                     text = ConnectionSecurityCopy.CERTIFICATE_CHANGED,

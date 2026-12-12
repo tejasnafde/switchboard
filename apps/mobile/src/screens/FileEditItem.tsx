@@ -2,7 +2,7 @@ import { memo } from 'react'
 import { Pressable, StyleSheet, Text, View } from 'react-native'
 import type { CompactDiffLine } from '@shared/compact-file-diff'
 import { FILE_DIFF_OMITTED_NOTICE } from '@shared/file-diff-storage'
-import { colors, fonts } from '../theme'
+import { colors, fonts, withAlpha } from '../theme'
 import { fileEditDiff, type FileGroupRow } from '../lib/file-groups'
 import type { FeedItem } from '../stores/chat'
 import { styles as feed } from './thread-screen.styles'
@@ -128,7 +128,7 @@ const styles = StyleSheet.create({
     gap: 9,
     borderRadius: 12,
     borderWidth: 1,
-    borderColor: 'rgba(63,185,80,0.22)',
+    borderColor: withAlpha(colors.success, 0.22),
     backgroundColor: colors.surface,
   },
   header: {
@@ -168,12 +168,12 @@ const styles = StyleSheet.create({
     gap: 10,
   },
   added: {
-    color: colors.green,
+    color: colors.textSuccess,
     fontFamily: fonts.mono,
     fontSize: 12,
   },
   removed: {
-    color: colors.red,
+    color: colors.textError,
     fontFamily: fonts.mono,
     fontSize: 12,
   },
@@ -200,10 +200,10 @@ const styles = StyleSheet.create({
     paddingVertical: 3,
   },
   addedRow: {
-    backgroundColor: 'rgba(63,185,80,0.09)',
+    backgroundColor: withAlpha(colors.success, 0.09),
   },
   removedRow: {
-    backgroundColor: 'rgba(248,81,73,0.09)',
+    backgroundColor: withAlpha(colors.error, 0.09),
   },
   lineNo: {
     width: 28,
@@ -221,8 +221,8 @@ const styles = StyleSheet.create({
     fontFamily: fonts.mono,
     fontSize: 11,
   },
-  addedLine: { color: colors.green },
-  removedLine: { color: colors.red },
+  addedLine: { color: colors.textSuccess },
+  removedLine: { color: colors.textError },
   omittedLine: { color: colors.textDim },
   contextLine: { color: colors.text },
   footer: {

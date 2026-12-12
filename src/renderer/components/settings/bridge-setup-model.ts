@@ -67,7 +67,7 @@ export function bridgeModeConfirm(
   if (note === null) return null
   return {
     title: `Let the bridge use ${RUNTIME_MODE_LABELS[next]} in ${project}?`,
-    body: `${note} Anything the bridge sends runs with your own access to this Mac.`,
+    body: `${note} Anything the bridge sends runs with your own access to this computer.`,
     confirmLabel: `Use ${RUNTIME_MODE_LABELS[next]}`,
     destructive: true,
   }
@@ -86,21 +86,21 @@ function enrollStep(device: BridgeDeviceStatus | null): { state: BridgeStepState
   if (device === null) return { state: 'unknown', detail: 'Could not read the enrollment.' }
   switch (device.state) {
     case 'connected':
-      return { state: 'done', detail: 'Connected to the relay' }
+      return { state: 'done', detail: 'Connected' }
     case 'key_unreadable':
       return { state: 'todo', detail: 'The device key cannot be used here. Remove the enrollment and enroll again.' }
     case 'not_enrolled':
     case 'off':
       return { state: 'todo', detail: 'No device key yet' }
     default:
-      return { state: 'todo', detail: 'Key made. Register it at the relay with the command below.' }
+      return { state: 'todo', detail: 'Key made. Register it with the command below.' }
   }
 }
 
 /**
- * The four setup steps with what this Mac can honestly say about each. Step 1
- * is done because the panel shows only while the flag is on; step 4 happens in
- * Instinct and in Secret Manager, so nothing here can check it.
+ * The four setup steps with what this computer can honestly say about each.
+ * Step 1 is done because the panel shows only while the flag is on; step 4
+ * happens in Instinct, so nothing here can check it.
  */
 export function bridgeSetupSteps(input: {
   total: number
@@ -115,11 +115,11 @@ export function bridgeSetupSteps(input: {
       state: input.allowed > 0 ? 'done' : 'todo',
       detail: bridgeProjectCountText(input.total, input.allowed, input.total),
     },
-    { title: 'Enroll this Mac', ...enrollStep(device) },
+    { title: 'Enroll this computer', ...enrollStep(device) },
     {
       title: 'Add the assistant key to Instinct',
       state: 'unknown',
-      detail: 'Not checked here. The key lives in Secret Manager and in Instinct.',
+      detail: 'Not checked here. The key lives in Instinct.',
     },
   ]
 }

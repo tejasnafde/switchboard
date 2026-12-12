@@ -7,22 +7,20 @@
  * evidence section holds the check definitions and the fact shapes
  * `read_chat` returns beside the agent's own reply.
  *
- * Staged flag `instinct_bridge`: off by default. SB_INSTINCT_BRIDGE=1 or the
- * backend setting `labs.instinct_bridge` turns it on.
+ * Flag `instinct_bridge`: off by default. SB_INSTINCT_BRIDGE=1 or the switch on
+ * Settings > Integrations (row `labs.instinct_bridge`) turns it on.
  */
 import type { SettingReader } from './limit-resume'
 import { isRuntimeMode, RUNTIME_MODE_LABELS, RUNTIME_MODES, type RuntimeMode } from './provider-events'
 import type { AgentType } from './types'
+import { labsFlagOn } from './labs'
 
-export const INSTINCT_BRIDGE_ENABLED = false
 export const INSTINCT_BRIDGE_LABS_SETTING = 'labs.instinct_bridge'
 /** The relay and the desktop refuse a frame of another version with `unsupported_version`. */
 export const BRIDGE_WIRE_VERSION = 1
 
 export function instinctBridgeEnabled(env: NodeJS.ProcessEnv, getSetting: SettingReader): boolean {
-  return (
-    INSTINCT_BRIDGE_ENABLED || env.SB_INSTINCT_BRIDGE === '1' || getSetting(INSTINCT_BRIDGE_LABS_SETTING) === 'true'
-  )
+  return labsFlagOn('instinct_bridge', env, getSetting)
 }
 
 // ─── Tools ──────────────────────────────────────────────────────

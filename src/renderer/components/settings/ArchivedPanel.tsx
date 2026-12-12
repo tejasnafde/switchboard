@@ -1,11 +1,13 @@
 import { useState, useEffect, useCallback, useMemo } from 'react'
 import { emitSessionRename } from '../../services/session-events'
-import { selectArchivedPage, type ArchivedRow } from './archived-list'
+import { archivedSubtitle, selectArchivedPage, type ArchivedRow } from './archived-list'
+import { Button } from '../ui/button'
+import { Input } from '../ui/input'
 import { createRendererLogger } from '../../logger'
 
 const log = createRendererLogger('settings:archived')
 
-/** Settings > Archive & data: archived conversations, searchable and paged. */
+/** Settings > Storage & data: archived chats, searchable and paged. */
 export function ArchivedPanel() {
   const [archived, setArchived] = useState<ArchivedRow[]>([])
   const [loadingArchived, setLoadingArchived] = useState(false)
@@ -51,163 +53,84 @@ export function ArchivedPanel() {
     }
   }, [])
 
+  const now = Date.now()
   return (
-    <>
+    <div className="overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--bg-surface)]">
       {loadingArchived ? (
-        <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>Loading…</div>
+        <div className="px-[14px] py-2.5 text-[12px] text-[var(--text-muted)]">Loading...</div>
       ) : archived.length === 0 ? (
-        <div style={{ fontSize: '12px', color: 'var(--text-muted)' }}>
-          No archived conversations. Archive a chat from the sidebar to see it here.
+        <div className="px-[14px] py-2.5 text-[12px] text-[var(--text-muted)]">
+          No archived chats. Archive one from the sidebar.
         </div>
       ) : (
         <>
-          <input
-            value={archivedQuery}
-            onChange={(e) => {
-              setArchivedQuery(e.target.value)
-              setArchivedPageNum(1)
-            }}
-            placeholder={`Search ${archived.length} archived chat${archived.length === 1 ? '' : 's'} by title or project...`}
-            style={{
-              width: '100%',
-              marginBottom: '8px',
-              padding: '6px 8px',
-              border: '1px solid var(--border)',
-              borderRadius: '4px',
-              background: 'var(--bg-primary)',
-              color: 'var(--text-primary)',
-              fontSize: '12px',
-              outline: 'none',
-            }}
-          />
-          {/* Above the list on purpose. A full page of rows can be taller
-              than the window, so a pager underneath them sits below the
-              fold and has to be scrolled to. */}
-          {archivedView.total > 0 && (
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-                gap: '8px',
-                marginBottom: '8px',
+          <div className="px-[14px] py-2">
+            <Input
+              aria-label="Search archived chats"
+              value={archivedQuery}
+              onChange={(e) => {
+                setArchivedQuery(e.target.value)
+                setArchivedPageNum(1)
               }}
-            >
-              <span style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
+              placeholder="Search archived chats"
+              className="h-7 bg-[var(--bg-primary)] text-[12.5px]"
+            />
+          </div>
+          {archivedView.total === 0 ? (
+            <div className="border-t border-[var(--border)] px-[14px] py-2.5 text-[12px] text-[var(--text-muted)]">
+              No matches for &quot;{archivedQuery.trim()}&quot;.
+            </div>
+          ) : (
+            archivedView.items.map((c) => (
+              <div key={c.id} className="flex items-center gap-3 border-t border-[var(--border)] px-[14px] py-2">
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-[13px] font-[500]">{c.title}</div>
+                  <div className="mt-0.5 truncate text-[12px] text-[var(--text-secondary)]" title={c.project_path}>
+                    {archivedSubtitle(c, now)}
+                  </div>
+                </div>
+                {c.agent_type === 'terminal' ? (
+                  <span className="shrink-0 text-[11.5px] text-[var(--text-muted)]">Terminal chat, history only</span>
+                ) : (
+                  <Button variant="outline" size="sm" onClick={() => void handleUnarchive(c)}>
+                    Unarchive
+                  </Button>
+                )}
+              </div>
+            ))
+          )}
+          {archivedView.total > 0 && (
+            <div className="flex items-center gap-2 border-t border-[var(--border)] px-[14px] py-2 text-[12px] text-[var(--text-muted)]">
+              <span className="flex-1 tabular-nums">
                 Showing {archivedView.from} to {archivedView.to} of {archivedView.total}
               </span>
               {archivedView.pageCount > 1 && (
-                <span style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                  <button
-                    type="button"
+                <>
+                  <Button
+                    variant="ghost"
+                    size="sm"
                     onClick={() => setArchivedPageNum(archivedView.page - 1)}
                     disabled={archivedView.page <= 1}
-                    style={pagerButtonStyle(archivedView.page <= 1)}
                   >
                     Previous
-                  </button>
-                  <span style={{ fontSize: '10.5px', color: 'var(--text-muted)' }}>
-                    Page {archivedView.page} of {archivedView.pageCount}
+                  </Button>
+                  <span className="tabular-nums">
+                    {archivedView.page} of {archivedView.pageCount}
                   </span>
-                  <button
-                    type="button"
+                  <Button
+                    variant="ghost"
+                    size="sm"
                     onClick={() => setArchivedPageNum(archivedView.page + 1)}
                     disabled={archivedView.page >= archivedView.pageCount}
-                    style={pagerButtonStyle(archivedView.page >= archivedView.pageCount)}
                   >
                     Next
-                  </button>
-                </span>
+                  </Button>
+                </>
               )}
-            </div>
-          )}
-          {archivedView.total === 0 ? (
-            <div style={{ fontSize: '12px', color: 'var(--text-muted)', padding: '4px 0' }}>
-              No matches for "{archivedQuery.trim()}".
-            </div>
-          ) : (
-            <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-              {archivedView.items.map((c) => (
-                <div
-                  key={c.id}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '8px',
-                    padding: '8px 10px',
-                    borderRadius: 'var(--radius)',
-                    background: 'var(--bg-tertiary)',
-                    border: '1px solid var(--border)',
-                  }}
-                >
-                  <div style={{ flex: 1, minWidth: 0 }}>
-                    <div
-                      style={{
-                        fontSize: '12px',
-                        color: 'var(--text-primary)',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                        fontWeight: 500,
-                      }}
-                    >
-                      {c.title}
-                    </div>
-                    <div
-                      style={{
-                        fontSize: '10px',
-                        color: 'var(--text-muted)',
-                        fontFamily: 'var(--font-mono)',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                        whiteSpace: 'nowrap',
-                      }}
-                      title={c.project_path}
-                    >
-                      {c.project_path.split('/').slice(-2).join('/')}
-                    </div>
-                  </div>
-                  {c.agent_type === 'terminal' ? (
-                    <span style={{ fontSize: '11px', color: 'var(--text-muted)' }}>
-                      Terminal agent removed. History retained in archive.
-                    </span>
-                  ) : (
-                    <button
-                      onClick={() => handleUnarchive(c)}
-                      style={{
-                        padding: '4px 10px',
-                        borderRadius: '4px',
-                        border: '1px solid var(--accent)',
-                        background: 'var(--accent-subtle)',
-                        color: 'var(--accent)',
-                        cursor: 'pointer',
-                        fontSize: '11px',
-                        fontWeight: 500,
-                        flexShrink: 0,
-                      }}
-                    >
-                      Unarchive
-                    </button>
-                  )}
-                </div>
-              ))}
             </div>
           )}
         </>
       )}
-    </>
+    </div>
   )
-}
-
-function pagerButtonStyle(disabled: boolean): React.CSSProperties {
-  return {
-    padding: '3px 9px',
-    borderRadius: '4px',
-    border: '1px solid var(--border)',
-    background: 'var(--bg-tertiary)',
-    color: disabled ? 'var(--text-muted)' : 'var(--text-primary)',
-    fontSize: '11px',
-    cursor: disabled ? 'default' : 'pointer',
-    opacity: disabled ? 0.5 : 1,
-  }
 }

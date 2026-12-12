@@ -21,12 +21,12 @@ class SettingsPresentationTest {
                     connection("vm", ConnectionStatus.OFFLINE),
                 ),
             ),
-            versionName = "0.5.5",
+            buildStamp = "v0.5.5 · production",
         )
 
         assertEquals("tejas@example.com", presentation.accountDetail)
         assertEquals("1 of 2 live", presentation.machinesDetail)
-        assertEquals("Version 0.5.5", presentation.versionDetail)
+        assertEquals("v0.5.5 · production", presentation.versionDetail)
         assertFalse(presentation.accountDetail.contains("token", ignoreCase = true))
     }
 

@@ -2,9 +2,9 @@ package app.switchboard.mobile.ui.components
 
 import androidx.compose.ui.unit.dp
 import app.switchboard.mobile.ui.theme.Accent
-import app.switchboard.mobile.ui.theme.Amber
-import app.switchboard.mobile.ui.theme.Green
-import app.switchboard.mobile.ui.theme.Red
+import app.switchboard.mobile.ui.theme.StatusError
+import app.switchboard.mobile.ui.theme.StatusSuccess
+import app.switchboard.mobile.ui.theme.StatusWarning
 import app.switchboard.mobile.ui.theme.TextDim
 import app.switchboard.mobile.ui.theme.SwitchboardDimensions
 import org.junit.Assert.assertEquals
@@ -20,9 +20,9 @@ class UiFoundationContractTest {
     fun `status tones use the canonical restrained palette`() {
         assertEquals(TextDim, StatusTone.NEUTRAL.indicatorColor)
         assertEquals(Accent, StatusTone.INFO.indicatorColor)
-        assertEquals(Green, StatusTone.SUCCESS.indicatorColor)
-        assertEquals(Amber, StatusTone.WARNING.indicatorColor)
-        assertEquals(Red, StatusTone.ERROR.indicatorColor)
+        assertEquals(StatusSuccess, StatusTone.SUCCESS.indicatorColor)
+        assertEquals(StatusWarning, StatusTone.WARNING.indicatorColor)
+        assertEquals(StatusError, StatusTone.ERROR.indicatorColor)
     }
 
     @Test

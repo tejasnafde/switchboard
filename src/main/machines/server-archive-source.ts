@@ -36,6 +36,7 @@ import {
   serverArchiveUrl,
   SERVER_ARCHIVE_SUMS_FILE,
   type ServerArchiveArch,
+  type ServerArchiveOs,
 } from '@shared/server-archive'
 
 export interface ResolvedServerArchive {
@@ -46,9 +47,14 @@ export interface ResolvedServerArchive {
 }
 
 export interface ServerArchiveSource {
-  resolve(version: string, arch: ServerArchiveArch): Promise<ResolvedServerArchive>
+  resolve(version: string, arch: ServerArchiveArch, os?: ServerArchiveOs): Promise<ResolvedServerArchive>
   /** A checked local copy of the archive, downloading it when needed. */
-  localFile(version: string, arch: ServerArchiveArch, onProgress?: (percent: number) => void): Promise<string>
+  localFile(
+    version: string,
+    arch: ServerArchiveArch,
+    onProgress?: (percent: number) => void,
+    os?: ServerArchiveOs,
+  ): Promise<string>
 }
 
 export interface ServerArchiveSourceOpts {
@@ -98,8 +104,12 @@ export function createServerArchiveSource(opts: ServerArchiveSourceOpts): Server
     return sums
   }
 
-  const resolve = async (version: string, arch: ServerArchiveArch): Promise<ResolvedServerArchive> => {
-    const name = serverArchiveName(version, arch)
+  const resolve = async (
+    version: string,
+    arch: ServerArchiveArch,
+    os: ServerArchiveOs = 'linux',
+  ): Promise<ResolvedServerArchive> => {
+    const name = serverArchiveName(version, arch, os)
     const sha256 = (await sumsFor(version)).get(name)
     if (!sha256) throw new Error(`${SERVER_ARCHIVE_SUMS_FILE} for ${version} does not list ${name}`)
     return { name, sha256, url: opts.localDir ? null : serverArchiveUrl(baseUrl, version, name) }
@@ -109,8 +119,9 @@ export function createServerArchiveSource(opts: ServerArchiveSourceOpts): Server
     version: string,
     arch: ServerArchiveArch,
     onProgress?: (percent: number) => void,
+    os: ServerArchiveOs = 'linux',
   ): Promise<string> => {
-    const { name, sha256, url } = await resolve(version, arch)
+    const { name, sha256, url } = await resolve(version, arch, os)
     if (opts.localDir || !url) {
       const p = join(opts.localDir ?? '', name)
       if (!existsSync(p)) throw new Error(`${p} is missing: run npm run build:server-archive`)

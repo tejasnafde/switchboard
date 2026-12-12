@@ -1,7 +1,7 @@
 import type { AgentType } from '@shared/types'
 import type { ReasoningEffort } from '@shared/models'
-import { defaultModelSettingKey, SETTING_DEFAULT_RUNTIME_MODE } from '@shared/session-defaults'
-import { useAgentStore, setStoreDefaultRuntimeMode, type RuntimeMode } from '../../stores/agent-store'
+import { defaultModelSettingKey } from '@shared/session-defaults'
+import { useAgentStore, type RuntimeMode } from '../../stores/agent-store'
 import { createRendererLogger } from '../../logger'
 
 const log = createRendererLogger('chat:panel')
@@ -18,12 +18,8 @@ export function changeRuntimeMode(sessionId: string, mode: RuntimeMode): void {
   window.api.app?.setConversationRuntimeMode?.(sessionId, mode).catch((err: unknown) => {
     log.warn(`setConversationRuntimeMode failed for ${sessionId}`, err)
   })
-  // Also remember as the user-level default so brand-new sessions seed
-  // with this mode instead of always reverting to 'sandbox'.
-  setStoreDefaultRuntimeMode(mode)
-  window.api.settings
-    ?.set?.(SETTING_DEFAULT_RUNTIME_MODE, mode)
-    .catch((err: unknown) => log.warn('could not save the default runtime mode', err))
+  // The default for new chats stays what Settings > Chat says: a mode picked
+  // in one chat (Full access, say) must not carry into the next one.
 }
 
 export function changeModel(sessionId: string, agentType: AgentType, m: string): void {

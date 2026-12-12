@@ -74,7 +74,7 @@ export function MergeBackRow({
         <span className="text-[var(--text-muted)]">Goes to the agent with your next message.</span>
       </div>
       {error && (
-        <div role="alert" className="mt-1.5 text-[var(--error)]">
+        <div role="alert" className="mt-1.5 text-[var(--text-error)]">
           {error}
         </div>
       )}

@@ -1,0 +1,51 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "acp-thought-runs",
+  "summary": "An ACP agent that sends no messageId on its chunks (Antigravity, agy acp) now gets one thinking row per run of thought summaries and one reply row per run of text: a run ends at the other kind of chunk or at a tool call (mapSessionUpdate). Before, every thought of a turn landed in the first thinking row and text after a tool call joined the reply above it, so the work log showed the turn out of order and 'Thought for Xs' timed the wrong span. Thought chunks were already on the reasoning stream; the prose seen in v0.12.0 came from that build rendering reasoning as the reply, which the chat work log replaced.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/adapters/acp/acp-adapter.ts",
+        "tests/unit/acp-thought-rows.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "No Expo change. The phone gets the same content events with more message ids; a live reasoning chunk is already its collapsed reasoning row (ThreadFeedItems, three lines), and history loads leave thinking out because the app does not ask for reasoning: true."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "No Android change. The phone gets the same content events with more message ids; a live reasoning chunk is already a REASONING row (ThreadPresentation), and history loads leave thinking out because the app does not ask for reasoning: true."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/adapters/acp/acp-adapter.ts",
+        "tests/fixtures/antigravity-acp-thought-stream.json",
+        "tests/unit/acp-thought-rows.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No schema or format change. The registry already stores each reasoning and reply message id as its own row; the adapter now hands it more ids per turn."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No package identity, signing, deep link or update channel change; the change is in the desktop and headless backend only."
+    }
+  },
+  "verification": {
+    "automated": [
+      "npx vitest run tests/unit/acp-thought-rows.test.ts tests/unit/opencode-acp-adapter.test.ts --maxWorkers=1: 46 tests passed. The fixture is two real agy 1.5.23 streams (gemini-4-neon, thought_level high, mode auto) with text and paths replaced."
+    ],
+    "hardware": [
+      "Raw agy 1.5.23 acp streams captured on macOS: thoughts arrive as agent_thought_chunk with no messageId and no _meta; replies as agent_message_chunk, also with no messageId."
+    ],
+    "notExercised": [
+      "Not checked in the running app against a live agy chat.",
+      "Phones get the same events as before: live reasoning chunks are their collapsed reasoning row (Expo three lines, Android REASONING), and history loads leave thinking out because they do not ask for reasoning: true. Not run on a device."
+    ]
+  }
+}

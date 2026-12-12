@@ -249,17 +249,7 @@ export default function ConnectionsScreen() {
     return (
       <View style={styles.emptyWrap}>
         <Text style={styles.emptyTitle}>Nothing paired yet</Text>
-        <Text style={styles.emptyBody}>
-          Start Switchboard on a machine, then scan the QR it prints. Everything it can reach shows up here.
-        </Text>
-        <View style={styles.emptyCode}>
-          <Text style={styles.emptyCodeText}>npm run dev</Text>
-          <Text style={styles.emptyCodeNote}>desktop app, shares its sessions</Text>
-        </View>
-        <View style={styles.emptyCode}>
-          <Text style={styles.emptyCodeText}>npm run server</Text>
-          <Text style={styles.emptyCodeNote}>headless, its own session pool</Text>
-        </View>
+        <Text style={styles.emptyBody}>Pair this phone from Settings &gt; Devices on your computer.</Text>
         <Pressable
           onPress={() => navigation.navigate('Pair')}
           style={({ pressed }) => [styles.cta, pressed && styles.pressed]}
@@ -533,24 +523,6 @@ const styles = StyleSheet.create({
     ...type.body,
     color: colors.textDim,
     marginBottom: space.xl,
-  },
-  emptyCode: {
-    backgroundColor: colors.surface,
-    borderRadius: radius.md,
-    borderWidth: StyleSheet.hairlineWidth,
-    borderColor: colors.border,
-    paddingHorizontal: space.md,
-    paddingVertical: space.md,
-    marginBottom: space.sm,
-  },
-  emptyCodeText: {
-    ...type.mono,
-    color: colors.accent,
-  },
-  emptyCodeNote: {
-    ...type.monoSm,
-    color: colors.textFaint,
-    marginTop: 2,
   },
   cta: {
     marginTop: space.lg,

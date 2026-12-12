@@ -1,6 +1,6 @@
 /**
- * Settings > Labs, shown only while the Instinct bridge flag is on: the four
- * setup steps and where this Mac stands on each. Both counts come from panels
+ * Settings > Integrations, shown only while the Instinct bridge is on: the four
+ * setup steps and where this computer stands on each. Both counts come from panels
  * below: the project count is read again when the projects panel saves
  * (`BRIDGE_PROJECTS_CHANGED`), and the enrollment comes from the device
  * panel's own poll (`BRIDGE_DEVICE_STATUS`), so this panel polls nothing.

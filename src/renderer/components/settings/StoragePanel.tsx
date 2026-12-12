@@ -1,5 +1,5 @@
 /**
- * Settings > Storage: how much of this Mac Switchboard uses, and the two
+ * Settings > Storage & data: how much of this computer Switchboard uses, and the two
  * ways to make it smaller.
  *
  * The sizes are measured in the main process, one folder at a time, so this
@@ -82,24 +82,32 @@ export function StoragePanel(): React.ReactElement {
     <div>
       <div className="mb-2 flex items-center gap-3">
         <MachineScopeChip value={machineId} onPick={setMachineId} />
-        <span className="text-[12.5px] text-[var(--text-secondary)]">
-          {usage ? storageTotalLabel(usage) : loading ? 'Measuring…' : 'Not measured yet'}
+        <span className="flex-1" />
+        <span className="text-[12px] tabular-nums text-[var(--text-secondary)]">
+          {usage ? storageTotalLabel(usage) : loading ? 'Measuring...' : 'Not measured yet'}
         </span>
-        <Button variant="secondary" size="sm" disabled={loading} onClick={() => void reload()}>
-          {loading ? 'Measuring…' : 'Refresh'}
+        <Button variant="ghost" size="sm" disabled={loading} onClick={() => void reload()}>
+          {loading ? 'Measuring...' : 'Refresh'}
         </Button>
       </div>
-      {error ? <p className="mb-2 text-[12.5px] text-[var(--error)]">{error}</p> : null}
+      {error ? <p className="mb-2 text-[12.5px] text-[var(--text-error)]">{error}</p> : null}
       {note ? <p className="mb-2 text-[12.5px] text-[var(--text-secondary)]">{note}</p> : null}
       <div className="overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--bg-surface)]">
+        {rows.length === 0 && (
+          <div className="px-[14px] py-2.5 text-[12px] text-[var(--text-muted)]">
+            {loading ? 'Measuring...' : 'Nothing measured yet.'}
+          </div>
+        )}
         {rows.map((row) => (
           <div
             key={row.id}
-            className="flex items-center gap-4 border-t border-[var(--border)] px-[14px] py-3 first:border-t-0"
+            className="flex items-center gap-4 border-t border-[var(--border)] px-[14px] py-2.5 first:border-t-0"
           >
             <div className="min-w-0 flex-1">
               <div className="text-[13px] font-[500]">{row.label}</div>
-              <div className="mt-0.5 text-[12px] leading-4 text-[var(--text-muted)]">{row.description}</div>
+              <div className="mt-0.5 truncate text-[12px] leading-4 text-[var(--text-secondary)]">
+                {row.description}
+              </div>
             </div>
             <div
               title={row.paths.join('\n')}
@@ -107,16 +115,18 @@ export function StoragePanel(): React.ReactElement {
             >
               {row.size}
             </div>
-            {row.action === 'none' ? null : (
-              <Button
-                variant="secondary"
-                size="sm"
-                disabled={!row.actionEnabled || busy !== null}
-                onClick={() => void act(row)}
-              >
-                {busy === row.id ? 'Working…' : row.action === 'clear' ? 'Clear' : 'Remove'}
-              </Button>
-            )}
+            <div className="flex w-[76px] shrink-0 justify-end">
+              {row.action === 'none' ? null : (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={!row.actionEnabled || busy !== null}
+                  onClick={() => void act(row)}
+                >
+                  {busy === row.id ? 'Working...' : row.action === 'clear' ? 'Clear' : 'Remove'}
+                </Button>
+              )}
+            </div>
           </div>
         ))}
       </div>

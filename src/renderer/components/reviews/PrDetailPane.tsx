@@ -139,7 +139,7 @@ export function PrDetailPane({ summary, now }: { summary: PrSummary; now: number
           {pr.mergeConflicts && (
             <>
               <Dot />
-              <span data-pr-conflicts className="text-[var(--warning)]">
+              <span data-pr-conflicts className="text-[var(--text-warning)]">
                 {conflictPhrase(pr)}
               </span>
             </>

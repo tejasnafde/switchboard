@@ -55,9 +55,11 @@ vi.mock('../../src/main/db/database', () => ({
   getConversationRemoteConfigDir: () => null,
   setConversationRemoteConfigDir: () => {},
   getSetting: (key: string) =>
-    (key === 'labs.hub_children' && hubFlag.on) || (key === 'labs.hub_remote_children' && hubFlag.remote)
-      ? 'true'
-      : null,
+    key === 'labs.hub_children'
+      ? String(hubFlag.on)
+      : key === 'labs.hub_remote_children' && hubFlag.remote
+        ? 'true'
+        : null,
   getConversationExecutionRoot: () => null,
   commitConversationExecutionRoot: () => {},
   commitConversationProviderSwitch: () => {},

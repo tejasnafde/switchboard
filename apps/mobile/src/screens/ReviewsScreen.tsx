@@ -24,7 +24,7 @@ import {
   type PhonePrShow,
 } from '@shared/pull-request-phone'
 import type { RootStackParamList } from '../../App'
-import { colors, fonts, radius, space, type, HIT } from '../theme'
+import { colors, fonts, radius, space, type, HIT, withAlpha } from '../theme'
 import { ConnectionTabBar } from '../components/ConnectionTabBar'
 import { PrFilterSheet } from '../components/PrFilterSheet'
 import { prFiltersFor, usePrefsStore } from '../stores/prefs'
@@ -37,21 +37,21 @@ type Props = NativeStackScreenProps<RootStackParamList, 'Reviews'>
 
 /** One glyph and one tone per row status, as on the desktop. */
 const ROW_ICON: Record<PrRowIcon, { name: keyof typeof Ionicons.glyphMap; color: string }> = {
-  failed: { name: 'close-circle-outline', color: colors.red },
-  conflict: { name: 'warning-outline', color: colors.red },
+  failed: { name: 'close-circle-outline', color: colors.error },
+  conflict: { name: 'warning-outline', color: colors.error },
   review: { name: 'eye-outline', color: colors.accent },
-  conversation: { name: 'chatbox-outline', color: colors.amber },
-  running: { name: 'sync-outline', color: colors.amber },
+  conversation: { name: 'chatbox-outline', color: colors.warning },
+  running: { name: 'sync-outline', color: colors.warning },
   waiting: { name: 'time-outline', color: colors.textDim },
-  ready: { name: 'checkmark-circle-outline', color: colors.green },
+  ready: { name: 'checkmark-circle-outline', color: colors.success },
   merged: { name: 'git-merge-outline', color: colors.purple },
   draft: { name: 'ellipse-outline', color: colors.textDim },
 }
 
 function phraseColor(icon: PrRowIcon): string {
-  if (icon === 'failed' || icon === 'conflict') return colors.red
-  if (icon === 'running' || icon === 'conversation') return colors.amber
-  if (icon === 'ready') return colors.green
+  if (icon === 'failed' || icon === 'conflict') return colors.error
+  if (icon === 'running' || icon === 'conversation') return colors.warning
+  if (icon === 'ready') return colors.success
   return colors.text
 }
 
@@ -228,7 +228,7 @@ export default function ReviewsScreen({ route, navigation }: Props) {
       {hostErrors.map((e) => (
         <View key={e.host} style={styles.errorCard} testID={`pr-host-error-${e.host}`}>
           <View style={styles.errorTitleRow}>
-            <Ionicons name="close-circle-outline" size={16} color={colors.red} />
+            <Ionicons name="close-circle-outline" size={16} color={colors.error} />
             <Text style={styles.errorTitle}>{e.title}</Text>
           </View>
           <Text style={styles.errorBody}>{e.message}</Text>
@@ -239,7 +239,7 @@ export default function ReviewsScreen({ route, navigation }: Props) {
       ))}
       {entry.error && data && (
         <View style={styles.staleRow} testID="pr-stale">
-          <Ionicons name="cloud-offline-outline" size={14} color={colors.amber} />
+          <Ionicons name="cloud-offline-outline" size={14} color={colors.warning} />
           <Text style={styles.staleText}>{`Last read from the desktop ${minutesAgo(data.fetchedAt, now)} ago`}</Text>
         </View>
       )}
@@ -259,7 +259,7 @@ export default function ReviewsScreen({ route, navigation }: Props) {
     data && sections.length === 0 ? (
       <View style={styles.empty} testID="pr-empty">
         <View style={styles.emptyIcon}>
-          <Ionicons name="checkmark-circle-outline" size={20} color={colors.green} />
+          <Ionicons name="checkmark-circle-outline" size={20} color={colors.success} />
         </View>
         <Text style={styles.emptyTitle}>
           {query.trim() || phonePrFiltersActive(filters) || filters.show !== 'all'
@@ -339,7 +339,7 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.bg },
   header: { paddingHorizontal: space.lg, paddingTop: space.sm, gap: space.sm },
   subtitleRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.green },
+  dot: { width: 7, height: 7, borderRadius: 4, backgroundColor: colors.success },
   subtitle: { ...type.bodySm, color: colors.textDim },
   searchRow: { flexDirection: 'row', gap: space.sm },
   search: {
@@ -384,17 +384,17 @@ const styles = StyleSheet.create({
   errorCard: {
     borderRadius: radius.md,
     borderWidth: 1,
-    borderColor: 'rgba(248,81,73,0.4)',
-    backgroundColor: 'rgba(248,81,73,0.08)',
+    borderColor: withAlpha(colors.error, 0.4),
+    backgroundColor: withAlpha(colors.error, 0.08),
     padding: space.md,
     gap: space.xs,
   },
   errorTitleRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm },
-  errorTitle: { fontFamily: fonts.display, fontSize: 15, color: colors.red },
+  errorTitle: { fontFamily: fonts.display, fontSize: 15, color: colors.textError },
   errorBody: { ...type.bodySm, color: colors.textDim },
   link: { fontFamily: fonts.display, fontSize: 14, color: colors.accent },
   staleRow: { flexDirection: 'row', alignItems: 'center', gap: space.xs },
-  staleText: { ...type.bodySm, color: colors.amber },
+  staleText: { ...type.bodySm, color: colors.textWarning },
   sectionHeader: {
     flexDirection: 'row',
     justifyContent: 'space-between',

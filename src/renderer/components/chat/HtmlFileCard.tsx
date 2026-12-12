@@ -7,7 +7,7 @@ import { useEffect, useMemo, useState } from 'react'
 import { FilesChannels } from '@shared/ipc-channels'
 import { PREVIEW_MAX_BYTES, formatPreviewBytes } from '@shared/html-preview'
 import { useAgentStore } from '../../stores/agent-store'
-import { useLayoutStore } from '../../stores/layout-store'
+import { selectContextTabShown, useLayoutStore } from '../../stores/layout-store'
 import { htmlPreviewAbsolutePath, htmlPreviewDisplay, htmlPreviewTargetFor } from '../../services/html-preview-open'
 import { Button } from '../ui/button'
 import { PreviewIcon } from '../preview/preview-icons'
@@ -30,7 +30,7 @@ export function HtmlFileCard({ path, sessionId }: { path: string; sessionId: str
   )
   const inPane = useLayoutStore(
     (s) =>
-      s.rightPaneMode === 'preview' &&
+      selectContextTabShown('preview')(s) &&
       s.htmlPreview !== null &&
       target !== null &&
       s.htmlPreview.root === target.root &&
@@ -79,7 +79,7 @@ export function HtmlFileCard({ path, sessionId }: { path: string; sessionId: str
       <span className="ml-auto">
         {inPane ? (
           <span className="inline-flex items-center gap-[5px] text-[12px] text-[var(--text-muted)]">
-            <PreviewIcon name="check" className="size-[12px] text-[var(--success)]" />
+            <PreviewIcon name="check" className="size-[12px] text-[var(--text-success)]" />
             In pane
           </span>
         ) : tooLarge ? (

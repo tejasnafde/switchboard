@@ -58,24 +58,20 @@ interface Committed {
 const committedOf = (drafts: readonly PresetDraft[], at: Date): Committed => ({ rows: savedRows(drafts), at })
 
 /**
- * Settings > General > Snooze presets: the list every Snooze menu resolves,
+ * Settings > Chat > Snooze presets: the list every Snooze menu resolves,
  * stored on this desktop's backend, which the phones read too. A text field
  * saves when it loses focus and a choice when it is picked; a row that is not
- * valid keeps its last saved preset in the menu until it is fixed.
+ * valid keeps its last saved preset in the menu until it is fixed. It renders
+ * under the Snooze presets row, which already shows the label and the help.
  */
 export function SnoozePresetsPanel({ now = () => new Date() }: { now?: () => Date }) {
   const loaded = useSnoozePresetsStore((s) => s.loaded)
   // An edit made from the defaults before the read answers would replace the saved list.
   if (!loaded)
     return (
-      <section aria-labelledby="snooze-presets-title">
-        <h3 id="snooze-presets-title" className="mb-1 text-[11px] font-[500] leading-4 text-[var(--text-muted)]">
-          Snooze presets
-        </h3>
-        <p role="status" className="m-0 text-[12px] text-[var(--text-secondary)]">
-          Reading the saved presets...
-        </p>
-      </section>
+      <p role="status" className="mt-2 mb-0 text-[12px] text-[var(--text-secondary)]">
+        Reading the saved presets...
+      </p>
     )
   return <PresetsEditor now={now} />
 }
@@ -259,17 +255,8 @@ function PresetsEditor({ now }: { now: () => Date }) {
   const notInMenu = committed.rows.filter((_, i) => !standingList[i].shown)
 
   return (
-    <div className="flex flex-col gap-[18px]">
-      <section aria-labelledby="snooze-presets-title">
-        <h3 id="snooze-presets-title" className="mb-1 text-[11px] font-[500] leading-4 text-[var(--text-muted)]">
-          Snooze presets
-        </h3>
-        <p className="mb-1 text-[12px] text-[var(--text-secondary)]">
-          The times in the Snooze menu. You can have from 1 to {MAX_SNOOZE_PRESETS}.
-        </p>
-        <p className="mb-2.5 text-[12px] text-[var(--text-secondary)]">
-          Your phones use these presets in their Snooze sheet. You can change them only here.
-        </p>
+    <div className="mt-2.5 flex flex-col gap-3">
+      <section aria-label="Snooze presets">
         <div className="@container overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--bg-surface)]">
           <div ref={listRef}>
             {drafts.map((draft, index) => (
@@ -338,23 +325,10 @@ function PresetsEditor({ now }: { now: () => Date }) {
         >
           {status.text}
         </p>
-        <ul className="mt-2 mb-0 pl-4 text-[12px] text-[var(--text-secondary)]">
-          <li>Each device uses its own local time when it opens the menu.</li>
-          <li className="mt-0.5">
-            If a clock change skips the time on that day, the time moves forward by the skipped amount (02:30 becomes
-            03:30). If the time occurs two times, the first one is used.
-          </li>
-          <li className="mt-0.5">A day in a duration is 24 hours.</li>
-        </ul>
       </section>
       <section aria-labelledby="snooze-preview-title">
-        <h3 id="snooze-preview-title" className="mb-1 text-[11px] font-[500] leading-4 text-[var(--text-muted)]">
-          Menu preview
-        </h3>
-        <p className="mb-1 text-[12px] text-[var(--text-secondary)]">{previewAtText(committed.at)}</p>
-        <p className="mb-2.5 text-[12px] text-[var(--text-secondary)]">
-          The menu shows the soonest first, so the list order does not change it. Two presets that wake in the same
-          minute show once: the one higher in the list wins. The preview changes when a change saves.
+        <p id="snooze-preview-title" className="mt-0 mb-1.5 text-[12px] text-[var(--text-secondary)]">
+          {previewAtText(committed.at)}
         </p>
         <div
           role="group"

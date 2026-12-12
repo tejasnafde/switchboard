@@ -311,7 +311,7 @@ export default function PairScreen() {
     return (
       <KeyboardAvoidingView style={styles.screen} {...keyboardAvoidance(Platform.OS, headerHeight)}>
         <ScrollView contentContainerStyle={styles.form} keyboardShouldPersistTaps="handled">
-          <Text style={styles.overline}>WORK VM OVER IAP</Text>
+          <Text style={styles.overline}>WORK MACHINE</Text>
 
           {discovery === null ? (
             <View style={styles.loadingRow}>
@@ -320,7 +320,7 @@ export default function PairScreen() {
             </View>
           ) : discovery.available.length > 0 ? (
             <>
-              <Text style={styles.mutedBody}>From your Mac&apos;s ssh config. Tap to add.</Text>
+              <Text style={styles.mutedBody}>From your computer&apos;s ssh config. Tap to add.</Text>
               {discovery.available.map((target) => (
                 <Pressable
                   key={`${target.project}/${target.zone}/${target.instance}`}
@@ -347,11 +347,9 @@ export default function PairScreen() {
             <View style={styles.notice}>
               <Text style={styles.noticeTitle}>Nothing to discover yet</Text>
               <Text style={styles.mutedBody}>
-                VMs come from your Mac&apos;s ssh config, and only the desktop app can read it. Pair with a machine
-                started by
+                Work machines come from your computer&apos;s ssh config. Pair this phone with the desktop app and they
+                appear here.
               </Text>
-              <Text style={styles.codeInline}>npm run dev</Text>
-              <Text style={styles.mutedBody}>and they appear here automatically.</Text>
             </View>
           )}
 
@@ -482,7 +480,6 @@ const styles = StyleSheet.create({
     marginBottom: space.md,
   },
   noticeTitle: { ...type.heading, color: colors.text, marginBottom: space.xs },
-  codeInline: { ...type.mono, color: colors.accent, marginBottom: space.sm },
 
   manualBlock: { marginTop: space.md },
   field: { marginBottom: space.md },

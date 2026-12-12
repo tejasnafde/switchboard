@@ -43,8 +43,9 @@ import app.switchboard.mobile.domain.voice.VoiceGesturePolicy
 import app.switchboard.mobile.domain.voice.VoiceNoticeAction
 import app.switchboard.mobile.domain.voice.VoiceCapturePhase
 import app.switchboard.mobile.ui.thread.ThreadTestTags
-import app.switchboard.mobile.ui.theme.Amber
-import app.switchboard.mobile.ui.theme.Red
+import app.switchboard.mobile.ui.theme.StatusError
+import app.switchboard.mobile.ui.theme.StatusWarning
+import app.switchboard.mobile.ui.theme.TextError
 import app.switchboard.mobile.ui.theme.TextDim
 import kotlin.math.roundToInt
 
@@ -135,8 +136,8 @@ fun ThreadVoicePrimaryControl(
                 Text(
                     text = it,
                     color = when (gesture) {
-                        VoiceGestureOutcome.Cancelled -> Red
-                        VoiceGestureOutcome.Locked -> Amber
+                        VoiceGestureOutcome.Cancelled -> StatusError
+                        VoiceGestureOutcome.Locked -> StatusWarning
                         VoiceGestureOutcome.None -> TextDim
                     },
                     style = MaterialTheme.typography.bodySmall,
@@ -308,7 +309,7 @@ fun VoiceNoticeRow(
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(notice.message, color = Red, style = MaterialTheme.typography.labelSmall)
+        Text(notice.message, color = TextError, style = MaterialTheme.typography.labelSmall)
         notice.action?.let { action ->
             TextButton(onClick = { voice.openNoticeAction() }) {
                 Text(

@@ -12,6 +12,24 @@ import {
   type ChatWorkspaceState,
 } from '../services/chat-workspace'
 import { publishChatWorkspace, registerChatWorkspaceController } from '../services/chat-workspace-runtime'
+import {
+  DEFAULT_CONTEXT_LAYOUT,
+  closePanel,
+  dockTerminal,
+  openTab,
+  panelFor,
+  persistableTab,
+  renamePanelSession,
+  restoreContextLayout,
+  revealTerminal,
+  toggleMaximized,
+  togglePanel,
+  toggleTerminal,
+  type ChatPanelState,
+  type ContextLayout,
+  type ContextTab,
+  type TerminalDock,
+} from '../services/context-panel'
 
 const log = createRendererLogger('store:layout')
 
@@ -25,13 +43,15 @@ function persistSetting(key: string, value: string): void {
 
 const SIDEBAR_MIN = 140
 const SIDEBAR_DEFAULT = 220
-const TERMINAL_MIN = 200
-const TERMINAL_DEFAULT = 400
+export const CONTEXT_PANEL_MIN = 280
+const CONTEXT_PANEL_DEFAULT = 460
+export const TERMINAL_DRAWER_MIN = 180
+const TERMINAL_DRAWER_DEFAULT = 240
 
 /**
  * Minimum breathing room (px) the center chat area keeps. There is no fixed
  * upper bound on a pane's width anymore - you can stretch either pane as far
- * as you like (⌘B / ⌘J hide them entirely) - but a pane can't grow so wide
+ * as you like (⌘B and the panel's close button hide them) - but a pane can't grow so wide
  * that it would push the chat (and the opposite pane's own resize handle) off
  * screen. The cap is therefore relative to the viewport and the other pane's
  * current width rather than a hard-coded number.
@@ -46,8 +66,7 @@ export function paneMaxWidth(min: number, otherPaneWidth: number, viewportWidth?
   return Math.max(min, vw - otherPaneWidth - MIN_CHAT_WIDTH)
 }
 
-/** `'preview'` shows the HTML preview; it is never persisted (it needs a file). */
-export type RightPaneMode = 'terminal' | 'files' | 'preview'
+export type { ChatPanelState, ContextTab, TerminalDock } from '../services/context-panel'
 
 /** An HTML file opened in the preview pane from a chat. */
 export interface HtmlPreviewTarget {
@@ -69,7 +88,7 @@ export interface PaneVisual {
 
 /**
  * Top-level app view. `'chats'` is the default - sidebar + chat pane +
- * right column (terminal/files). `'reviews'` swaps the chat+right area for
+ * Context Panel + terminal drawer. `'reviews'` swaps the chat+right area for
  * pull requests. Persisted via settings DB; a stored `'kanban'` from a build
  * that had the board reads as `'chats'`.
  */
@@ -77,47 +96,55 @@ export type AppView = 'chats' | 'reviews'
 
 interface LayoutStore {
   sidebarWidth: number
-  terminalWidth: number
   sidebarVisible: boolean
-  terminalVisible: boolean
+
+  // ─── Context Panel (right) and terminal drawer (bottom) ────────
+  // The state and its rules live in services/context-panel.ts; these fields
+  // mirror a ContextLayout so components select them directly.
+  contextPanels: Readonly<Record<string, ChatPanelState>>
+  contextLastTab: ContextTab
+  contextMaximized: boolean
+  terminalDrawerOpen: boolean
+  terminalDock: TerminalDock
+  contextPanelWidth: number
+  terminalDrawerHeight: number
+  /** This chat's panel (the focused chat when `sessionId` is omitted). */
+  contextPanel: (sessionId?: string | null) => ChatPanelState
+  openContextTab: (tab: ContextTab, sessionId?: string | null) => void
+  closeContextPanel: (sessionId?: string | null) => void
+  toggleContextPanel: (sessionId?: string | null) => void
+  /** Cmd+Shift+J: the panel fills the chat column, or goes back beside it. */
+  toggleContextMaximized: (sessionId?: string | null) => void
+  /** Cmd+J: the drawer, or the panel's Terminal tab while the terminal is docked there. */
+  toggleTerminalDrawer: () => void
+  /** Makes the terminals visible wherever they are docked. */
+  revealTerminals: () => void
+  setTerminalDock: (dock: TerminalDock) => void
+  setContextPanelWidth: (width: number) => void
+  setTerminalDrawerHeight: (height: number) => void
 
   /**
-   * What the right-pane container shows. `'terminal'` = the existing
-   * tmux-style window/pane strip. `'files'` = the file tree + viewer
-   * (Cursor-glass-inspired). ⌘⇧E toggles. Persisted via settings DB.
-   */
-  rightPaneMode: RightPaneMode
-  setRightPaneMode: (mode: RightPaneMode) => void
-  toggleRightPaneMode: () => void
-
-  /**
-   * A chat diagram or chart opened at full size ("Open in pane"). Shown over
-   * the right pane, whose terminal and IDE stay mounted underneath. Not
-   * persisted; a right-pane mode change closes it.
+   * A chat diagram or chart opened at full size ("Open in pane"): the
+   * panel's Visual tab shows it. Not persisted.
    */
   paneVisual: PaneVisual | null
-  openPaneVisual: (visual: PaneVisual) => void
+  openPaneVisual: (visual: PaneVisual, sessionId?: string | null) => void
   closePaneVisual: () => void
 
   /**
-   * The HTML file the preview pane shows. Stays set while the pane is hidden
-   * (the preview idles out on its own); Close clears it and returns the right
-   * pane to the mode it had before the preview opened.
+   * The HTML file the Preview tab shows. Stays set while the tab is hidden
+   * (the preview idles out on its own); Close clears it and returns the
+   * panel to the tab it had before the preview opened.
    */
   htmlPreview: HtmlPreviewTarget | null
-  htmlPreviewReturnMode: Exclude<RightPaneMode, 'preview'>
+  htmlPreviewReturnTab: ContextTab
   openHtmlPreview: (target: HtmlPreviewTarget) => void
   closeHtmlPreview: () => void
-
-  /** Data scientist mode (⌘⇧J): workbench takes the wide center slot, chat
-   *  docks right. CSS order/size swap only - every pane stays mounted. */
-  dataScienceMode: boolean
-  toggleDataScienceMode: () => void
 
   appView: AppView
   setAppView: (v: AppView) => void
 
-  /** Open a file in the embedded IDE workbench, flipping the right pane to it. */
+  /** Open a file in the embedded IDE workbench, on the chat's Files tab. */
   openInViewer: (path: string, lineRange?: { start: number; end: number } | null, sessionId?: string | null) => void
 
   /** The chat the workspace shows. */
@@ -147,15 +174,13 @@ interface LayoutStore {
 
   // DOM refs for direct manipulation (not serialized)
   sidebarEl: HTMLDivElement | null
-  terminalEl: HTMLDivElement | null
+  contextPanelEl: HTMLDivElement | null
 
   registerSidebarEl: (el: HTMLDivElement | null) => void
-  registerTerminalEl: (el: HTMLDivElement | null) => void
+  registerContextPanelEl: (el: HTMLDivElement | null) => void
 
   toggleSidebar: () => void
-  toggleTerminal: () => void
   setSidebarWidth: (width: number) => void
-  setTerminalWidth: (width: number) => void
 
   /**
    * Opt-in: render per-file diff cards (with per-hunk accept/reject) inline
@@ -196,9 +221,13 @@ interface LayoutStore {
 // accidentally collide with existing theme and provider preference keys.
 const COLLAPSE_PROJECTS_KEY = 'sidebar.collapsed.projects'
 const COLLAPSE_WORKSPACES_KEY = 'sidebar.collapsed.workspaces'
-const RIGHT_PANE_MODE_KEY = 'layout.rightPaneMode'
+/** Written by builds before the Context Panel; read once to seed the new keys, never written. */
+const LEGACY_RIGHT_PANE_MODE_KEY = 'layout.rightPaneMode'
+const LEGACY_DATA_SCIENCE_MODE_KEY = 'layout.dataScienceMode'
+const CONTEXT_TAB_KEY = 'layout.contextTab'
+const CONTEXT_MAXIMIZED_KEY = 'layout.contextMaximized'
+const TERMINAL_DOCK_KEY = 'layout.terminalDock'
 const APP_VIEW_KEY = 'layout.appView'
-const DATA_SCIENCE_MODE_KEY = 'layout.dataScienceMode'
 const SHOW_FILE_DIFF_CARDS_KEY = SETTING_SHOW_FILE_DIFFS
 const LOCAL_TREE_EXPANDED_KEY = 'sidebar.localTreeExpanded'
 const SNOOZED_COLLAPSED_KEY = 'sidebar.snoozedCollapsed'
@@ -213,6 +242,44 @@ function currentChatWorkspace(): ChatWorkspaceState {
 function canonicalSessionId(sessionId: string): string {
   const session = useAgentStore.getState().sessions.find((candidate) => candidate.id === sessionId)
   return session?.conversationId ?? sessionId
+}
+
+function currentContextLayout(): ContextLayout {
+  const s = useLayoutStore.getState()
+  return {
+    panels: s.contextPanels,
+    lastTab: s.contextLastTab,
+    maximized: s.contextMaximized,
+    drawerOpen: s.terminalDrawerOpen,
+    terminalDock: s.terminalDock,
+  }
+}
+
+function contextFields(layout: ContextLayout) {
+  return {
+    contextPanels: layout.panels,
+    contextLastTab: layout.lastTab,
+    contextMaximized: layout.maximized,
+    terminalDrawerOpen: layout.drawerOpen,
+    terminalDock: layout.terminalDock,
+  }
+}
+
+/** Applies a pure context-layout change and saves what the next launch restores. */
+function applyContextLayout(change: (layout: ContextLayout) => ContextLayout): void {
+  const before = currentContextLayout()
+  const after = change(before)
+  if (after === before) return
+  if (persistableTab(after.lastTab) !== persistableTab(before.lastTab)) {
+    persistSetting(CONTEXT_TAB_KEY, persistableTab(after.lastTab))
+  }
+  if (after.maximized !== before.maximized) persistSetting(CONTEXT_MAXIMIZED_KEY, String(after.maximized))
+  if (after.terminalDock !== before.terminalDock) persistSetting(TERMINAL_DOCK_KEY, after.terminalDock)
+  useLayoutStore.setState(contextFields(after))
+}
+
+function focusedChatId(sessionId: string | null | undefined): string | null {
+  return sessionId ?? useLayoutStore.getState().companionSessionId()
 }
 
 function applyChatWorkspaceEvent(event: ChatWorkspaceEvent): void {
@@ -249,90 +316,89 @@ export function selectCompanionSessionId(
   return companionWithLanding({ primarySessionId: s.primarySessionId }, s.landingDraftSessionId)
 }
 
+type ContextFieldsState = Pick<
+  LayoutStore,
+  'contextPanels' | 'contextLastTab' | 'contextMaximized' | 'primarySessionId' | 'landingDraftSessionId'
+>
+
+/** The focused chat's panel, read from store fields (for selectors: compare its fields, not the object). */
+export function focusedPanelOf(s: ContextFieldsState, sessionId?: string | null): ChatPanelState {
+  const sid = sessionId ?? selectCompanionSessionId(s)
+  return (sid ? s.contextPanels[sid] : undefined) ?? { open: s.contextMaximized, tab: s.contextLastTab }
+}
+
+/** Selector: the focused chat's panel is open on `tab`. */
+export function selectContextTabShown(tab: ContextTab) {
+  return (s: ContextFieldsState): boolean => {
+    const panel = focusedPanelOf(s)
+    return panel.open && panel.tab === tab
+  }
+}
+
 export const useLayoutStore = create<LayoutStore>((set, get) => ({
   sidebarWidth: SIDEBAR_DEFAULT,
-  terminalWidth: TERMINAL_DEFAULT,
   sidebarVisible: true,
-  terminalVisible: true,
 
   primarySessionId: null,
   selectChatSession: (sessionId) => applyChatWorkspaceEvent({ type: 'select', sessionId }),
   reconcileChatSessions: (availableSessionIds) => applyChatWorkspaceEvent({ type: 'restore', availableSessionIds }),
-  rotateChatSessionId: (fromSessionId, toSessionId) =>
-    applyChatWorkspaceEvent({ type: 'rotate', fromSessionId, toSessionId }),
+  rotateChatSessionId: (fromSessionId, toSessionId) => {
+    applyContextLayout((layout) => renamePanelSession(layout, fromSessionId, toSessionId))
+    applyChatWorkspaceEvent({ type: 'rotate', fromSessionId, toSessionId })
+  },
   displayedChatSessionIds: () => displayedChatSessionIds(currentChatWorkspace()),
   companionSessionId: () => companionWithLanding(currentChatWorkspace(), get().landingDraftSessionId),
   landingDraftSessionId: null,
   setLandingDraftSession: (sessionId) => set({ landingDraftSessionId: sessionId }),
   showLanding: (draftSessionId) => applyChatWorkspaceEvent({ type: 'show-landing', sessionId: draftSessionId }),
 
-  rightPaneMode: 'terminal',
-  setRightPaneMode: (mode) => {
-    if (mode !== 'preview') {
-      try {
-        persistSetting(RIGHT_PANE_MODE_KEY, mode)
-      } catch (err) {
-        log.debug(`failed to persist ${RIGHT_PANE_MODE_KEY}`, err)
-      }
-    }
-    set({ rightPaneMode: mode, paneVisual: null })
+  ...contextFields(DEFAULT_CONTEXT_LAYOUT),
+  contextPanelWidth: CONTEXT_PANEL_DEFAULT,
+  terminalDrawerHeight: TERMINAL_DRAWER_DEFAULT,
+  contextPanel: (sessionId) => panelFor(currentContextLayout(), focusedChatId(sessionId)),
+  openContextTab: (tab, sessionId) => applyContextLayout((l) => openTab(l, focusedChatId(sessionId), tab)),
+  closeContextPanel: (sessionId) => applyContextLayout((l) => closePanel(l, focusedChatId(sessionId))),
+  toggleContextPanel: (sessionId) => applyContextLayout((l) => togglePanel(l, focusedChatId(sessionId))),
+  toggleContextMaximized: (sessionId) => applyContextLayout((l) => toggleMaximized(l, focusedChatId(sessionId))),
+  toggleTerminalDrawer: () => applyContextLayout((l) => toggleTerminal(l, focusedChatId(null))),
+  revealTerminals: () => applyContextLayout((l) => revealTerminal(l, focusedChatId(null))),
+  setTerminalDock: (dock) => applyContextLayout((l) => dockTerminal(l, focusedChatId(null), dock)),
+  setContextPanelWidth: (width) => {
+    const { contextPanelEl, sidebarVisible, sidebarWidth } = get()
+    const max = paneMaxWidth(CONTEXT_PANEL_MIN, sidebarVisible ? sidebarWidth : 0)
+    const clamped = Math.max(CONTEXT_PANEL_MIN, Math.min(max, width))
+    if (contextPanelEl) contextPanelEl.style.width = `${clamped}px`
+    set({ contextPanelWidth: clamped })
   },
-  toggleRightPaneMode: () => {
-    // 2-mode cycle: terminal ↔ files; the preview toggles to the terminal.
-    const cur = get().rightPaneMode
-    const next: RightPaneMode = cur === 'terminal' ? 'files' : 'terminal'
-    try {
-      persistSetting(RIGHT_PANE_MODE_KEY, next)
-    } catch (err) {
-      log.debug(`failed to persist ${RIGHT_PANE_MODE_KEY}`, err)
-    }
-    set({ rightPaneMode: next, paneVisual: null })
-  },
+  setTerminalDrawerHeight: (height) => set({ terminalDrawerHeight: Math.max(TERMINAL_DRAWER_MIN, height) }),
 
   paneVisual: null,
-  openPaneVisual: (visual) => set({ paneVisual: visual, terminalVisible: true }),
-  closePaneVisual: () => set({ paneVisual: null }),
+  openPaneVisual: (visual, sessionId) => {
+    set({ paneVisual: visual })
+    get().openContextTab('visual', sessionId)
+  },
+  closePaneVisual: () => {
+    set({ paneVisual: null })
+    const panel = get().contextPanel()
+    if (panel.open && panel.tab === 'visual') get().closeContextPanel()
+  },
 
   htmlPreview: null,
-  htmlPreviewReturnMode: 'terminal',
+  htmlPreviewReturnTab: 'diff',
   openHtmlPreview: (target) => {
-    const cur = get().rightPaneMode
+    const sessionId = target.sessionId ?? get().companionSessionId()
+    const panel = get().contextPanel(sessionId)
     set({
       htmlPreview: target,
-      htmlPreviewReturnMode: cur === 'preview' ? get().htmlPreviewReturnMode : cur,
-      rightPaneMode: 'preview',
-      paneVisual: null,
-      terminalVisible: true,
+      htmlPreviewReturnTab: panel.open && panel.tab !== 'preview' ? panel.tab : get().htmlPreviewReturnTab,
     })
+    get().openContextTab('preview', sessionId)
   },
   closeHtmlPreview: () => {
-    const { rightPaneMode, htmlPreviewReturnMode } = get()
-    set({
-      htmlPreview: null,
-      rightPaneMode: rightPaneMode === 'preview' ? htmlPreviewReturnMode : rightPaneMode,
-    })
-  },
-
-  dataScienceMode: false,
-  toggleDataScienceMode: () => {
-    const next = !get().dataScienceMode
-    try {
-      persistSetting(DATA_SCIENCE_MODE_KEY, String(next))
-    } catch (err) {
-      log.debug(`failed to persist ${DATA_SCIENCE_MODE_KEY}`, err)
-    }
-    // Entering DS mode surfaces the workbench in the wide slot; leaving it
-    // keeps whatever right-pane mode the user last had.
-    if (next) {
-      try {
-        persistSetting(RIGHT_PANE_MODE_KEY, 'files')
-      } catch (err) {
-        log.debug(`failed to persist ${RIGHT_PANE_MODE_KEY}`, err)
-      }
-      set({ dataScienceMode: true, rightPaneMode: 'files' })
-    } else {
-      set({ dataScienceMode: false })
-    }
+    const sessionId = get().htmlPreview?.sessionId ?? get().companionSessionId()
+    set({ htmlPreview: null })
+    const panel = get().contextPanel(sessionId)
+    if (panel.open && panel.tab === 'preview') get().openContextTab(get().htmlPreviewReturnTab, sessionId)
   },
 
   appView: 'chats',
@@ -346,16 +412,11 @@ export const useLayoutStore = create<LayoutStore>((set, get) => ({
   },
 
   openInViewer: (path, lineRange = null, sessionId = null) => {
-    // Flip the right pane to the IDE, then route the open to the workbench
+    // Show the chat's Files tab, then route the open to the workbench
     // serving the active session's repo. Fire-and-forget: if the ext host
     // isn't connected yet (workbench still booting), the click simply
     // focuses the pane.
-    set({ rightPaneMode: 'files', paneVisual: null })
-    try {
-      persistSetting(RIGHT_PANE_MODE_KEY, 'files')
-    } catch (err) {
-      log.debug(`failed to persist ${RIGHT_PANE_MODE_KEY}`, err)
-    }
+    get().openContextTab('files', sessionId)
     try {
       const agent = useAgentStore.getState()
       const targetSessionId = sessionId ?? useLayoutStore.getState().companionSessionId()
@@ -410,33 +471,22 @@ export const useLayoutStore = create<LayoutStore>((set, get) => ({
   },
 
   sidebarEl: null,
-  terminalEl: null,
+  contextPanelEl: null,
 
   registerSidebarEl: (el) => set({ sidebarEl: el }),
-  registerTerminalEl: (el) => set({ terminalEl: el }),
+  registerContextPanelEl: (el) => set({ contextPanelEl: el }),
 
   toggleSidebar: () => {
     set({ sidebarVisible: !get().sidebarVisible })
   },
 
-  toggleTerminal: () => {
-    set({ terminalVisible: !get().terminalVisible })
-  },
-
   setSidebarWidth: (width) => {
-    const { sidebarEl, terminalVisible, terminalWidth } = get()
-    const max = paneMaxWidth(SIDEBAR_MIN, terminalVisible ? terminalWidth : 0)
+    const { sidebarEl } = get()
+    const panel = get().contextPanel()
+    const max = paneMaxWidth(SIDEBAR_MIN, panel.open ? get().contextPanelWidth : 0)
     const clamped = Math.max(SIDEBAR_MIN, Math.min(max, width))
     if (sidebarEl) sidebarEl.style.width = `${clamped}px`
     set({ sidebarWidth: clamped })
-  },
-
-  setTerminalWidth: (width) => {
-    const { terminalEl, sidebarVisible, sidebarWidth } = get()
-    const max = paneMaxWidth(TERMINAL_MIN, sidebarVisible ? sidebarWidth : 0)
-    const clamped = Math.max(TERMINAL_MIN, Math.min(max, width))
-    if (terminalEl) terminalEl.style.width = `${clamped}px`
-    set({ terminalWidth: clamped })
   },
 
   showFileDiffCards: false,
@@ -498,6 +548,9 @@ export async function hydrateSidebarCollapse(): Promise<void> {
       modeStr,
       appViewStr,
       dsModeStr,
+      contextTabStr,
+      contextMaximizedStr,
+      terminalDockStr,
       showFileDiffsStr,
       localTreeStr,
       offlineMachinesStr,
@@ -507,9 +560,12 @@ export async function hydrateSidebarCollapse(): Promise<void> {
     ] = await Promise.all([
       window.api.settings.get(COLLAPSE_PROJECTS_KEY),
       window.api.settings.get(COLLAPSE_WORKSPACES_KEY),
-      window.api.settings.get(RIGHT_PANE_MODE_KEY),
+      window.api.settings.get(LEGACY_RIGHT_PANE_MODE_KEY),
       window.api.settings.get(APP_VIEW_KEY),
-      window.api.settings.get(DATA_SCIENCE_MODE_KEY),
+      window.api.settings.get(LEGACY_DATA_SCIENCE_MODE_KEY),
+      window.api.settings.get(CONTEXT_TAB_KEY),
+      window.api.settings.get(CONTEXT_MAXIMIZED_KEY),
+      window.api.settings.get(TERMINAL_DOCK_KEY),
       window.api.settings.get(SHOW_FILE_DIFF_CARDS_KEY),
       window.api.settings.get(LOCAL_TREE_EXPANDED_KEY),
       window.api.settings.get(OFFLINE_MACHINES_EXPANDED_KEY),
@@ -526,17 +582,19 @@ export async function hydrateSidebarCollapse(): Promise<void> {
         return []
       }
     }
-    const mode: RightPaneMode = modeStr === 'files' ? 'files' : 'terminal'
     const appView: AppView = appViewStr === 'reviews' ? 'reviews' : 'chats'
-    const dataScienceMode = dsModeStr === 'true'
+    const context = restoreContextLayout({
+      rightPaneMode: modeStr,
+      dataScienceMode: dsModeStr,
+      contextTab: contextTabStr,
+      contextMaximized: contextMaximizedStr,
+      terminalDock: terminalDockStr,
+    })
     useLayoutStore.setState({
       sidebarCollapsedProjects: parse(projJson),
       sidebarCollapsedWorkspaces: parse(wsJson),
-      // DS mode needs the workbench in the wide slot regardless of the
-      // persisted right-pane mode.
-      rightPaneMode: dataScienceMode ? 'files' : mode,
+      ...contextFields(context),
       appView,
-      dataScienceMode,
       showFileDiffCards: showFileDiffsStr === 'true',
       sidebarLocalTreeExpanded: localTreeStr === 'true',
       sidebarSnoozedCollapsed: snoozedCollapsedStr !== 'false',

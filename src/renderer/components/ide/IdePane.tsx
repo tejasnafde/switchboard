@@ -1,7 +1,7 @@
 /**
  * Embedded IDE pane: the real VS Code workbench (code-server) in a single
  * reused <webview>. Replaces the CodeMirror Files pane under
- * rightPaneMode === 'files'. Design: docs/plans/archive/2026-07-10-embedded-ide-design.md.
+ * the Context Panel's Files tab. Design: docs/plans/archive/2026-07-10-embedded-ide-design.md.
  *
  * RAM policy (P0): one webview ever - switching projects navigates it to the
  * new ?folder=. Hidden for 15 minutes -> kill the server and blank the webview
@@ -11,7 +11,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAgentStore } from '../../stores/agent-store'
 import { remoteIdeState } from './remote-ide-state'
 import { useMachineStore } from '../../stores/machine-store'
-import { selectCompanionSessionId, useLayoutStore } from '../../stores/layout-store'
+import { selectCompanionSessionId, selectContextTabShown, useLayoutStore } from '../../stores/layout-store'
 import { useThemeStore } from '../../stores/theme-store'
 import { createRendererLogger } from '../../logger'
 import {
@@ -60,7 +60,7 @@ export function IdePane(): React.ReactElement {
         : null,
     [companionSessionId, folder, sessionMachineId],
   )
-  const visible = useLayoutStore((s) => s.rightPaneMode === 'files')
+  const visible = useLayoutStore(selectContextTabShown('files'))
   const [navBinding, setNavBinding] = useState<IdeWorkspaceBinding | null>(desiredBinding)
   const navFolder = navBinding?.folder ?? null
   const navMachineId = navBinding?.machineId && navBinding.machineId !== 'local' ? navBinding.machineId : null
@@ -352,9 +352,7 @@ export function IdePane(): React.ReactElement {
               <span>Open a session to browse its project</span>
             ) : state.kind === 'error' ? (
               <>
-                <span style={{ color: 'var(--color-error, #e5534b)', maxWidth: 360, textAlign: 'center' }}>
-                  {state.message}
-                </span>
+                <span style={{ color: 'var(--text-error)', maxWidth: 360, textAlign: 'center' }}>{state.message}</span>
                 <button onClick={() => setRetryNonce((n) => n + 1)}>Retry</button>
               </>
             ) : state.kind === 'unavailable' ? (

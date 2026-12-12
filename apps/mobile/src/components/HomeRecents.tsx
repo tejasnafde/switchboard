@@ -47,10 +47,10 @@ import { UnreadPill } from './UnreadPill'
 const log = createLogger('home:snooze')
 
 const STATUS_COLOR: Record<HomeRecentStatus, string> = {
-  Approval: colors.amber,
-  Input: colors.amber,
+  Approval: colors.warning,
+  Input: colors.warning,
   Working: colors.accent,
-  Failed: colors.red,
+  Failed: colors.error,
 }
 
 function refreshConnected() {
@@ -517,7 +517,7 @@ const styles = StyleSheet.create({
   childRow: { paddingLeft: space.lg, minHeight: HIT },
   childTitle: { ...type.bodySm, color: colors.text, flex: 1 },
   woke: { color: colors.accent },
-  notice: { ...type.bodySm, color: colors.amber, paddingBottom: space.xs, paddingHorizontal: 2 },
+  notice: { ...type.bodySm, color: colors.textWarning, paddingBottom: space.xs, paddingHorizontal: 2 },
   undoRow: { flexDirection: 'row', alignItems: 'center', gap: space.sm, paddingBottom: space.xs, paddingHorizontal: 2 },
   undoText: { ...type.bodySm, color: colors.text, flex: 1 },
   shelf: { minHeight: HIT, flexDirection: 'row', alignItems: 'center', gap: 6, paddingHorizontal: 2 },

@@ -16,7 +16,11 @@ import type { DeviceSessionView } from '@shared/device-auth'
 import QRCode from 'qrcode'
 import { GoogleMintPanel } from './GoogleMintPanel'
 import { PairedDevices } from './PairedDevices'
+import { PanelCard, PanelFold, PanelRow } from './PanelRow'
+import { Button } from '../ui/button'
 import { Combobox } from '../ui/combobox'
+import { Input } from '../ui/input'
+import { Switch } from '../ui/switch'
 import { createRendererLogger } from '../../logger'
 
 const log = createRendererLogger('settings:mobile-pairing')
@@ -30,31 +34,9 @@ const SETTINGS_KEYS = {
 const DEFAULT_PORT = '8765'
 const CUSTOM_HOST = '__custom__'
 
-// HOST serves the `ws` kind, TCP_PORT the `iap` one. Both, so neither silently fails.
-const SERVER_COMMAND = 'HOST=0.0.0.0 TCP_PORT=8766 npm run server'
-
-const PLAY_LISTING_URL = 'https://play.google.com/store/apps/details?id=app.tn07.switchboard'
-
 interface LanAddress {
   iface: string
   address: string
-}
-
-/**
- * Compact "?" that carries a long explanation in a native tooltip. The panel
- * had grown four paragraphs of prose nobody reads twice; the detail is still
- * one hover away.
- */
-function InfoHint({ text }: { text: string }) {
-  return (
-    <span
-      title={text}
-      aria-label={text}
-      className="ml-[5px] inline-flex h-[13px] w-[13px] shrink-0 cursor-help items-center justify-center rounded-full border border-[var(--border)] align-middle text-[9px] leading-none text-[var(--text-muted)]"
-    >
-      ?
-    </span>
-  )
 }
 
 function isValidPort(raw: string): boolean {
@@ -76,8 +58,6 @@ export function MobilePairingTab() {
   const [loaded, setLoaded] = useState(false)
   const [customHost, setCustomHost] = useState(false)
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null)
-  const [playQrDataUrl, setPlayQrDataUrl] = useState<string | null>(null)
-  const [copied, setCopied] = useState(false)
   // Whether the desktop is actually serving this QR. Without it a stale QR
   // looks identical to a dead port, which is exactly how it fails in practice.
   const [endpoint, setEndpoint] = useState<MobilePairingStatus | null>(null)
@@ -207,29 +187,6 @@ export function MobilePairingTab() {
     }
   }, [pairingUrl])
 
-  // The download QR encodes a static URL, so render it once per mount.
-  useEffect(() => {
-    let cancelled = false
-    QRCode.toDataURL(PLAY_LISTING_URL, { margin: 1, width: 160 })
-      .then((dataUrl) => {
-        if (!cancelled) setPlayQrDataUrl(dataUrl)
-      })
-      .catch((err) => log.warn('Play listing QR generation failed', err))
-    return () => {
-      cancelled = true
-    }
-  }, [])
-
-  const copyCommand = useCallback(async () => {
-    try {
-      await navigator.clipboard.writeText(SERVER_COMMAND)
-      setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
-    } catch (err) {
-      log.warn('clipboard write failed', err)
-    }
-  }, [])
-
   // Picking "Custom hostname" moves focus to its field, not back to the picker.
   const customHostInputRef = useRef<HTMLInputElement>(null)
   const focusCustomHostOnClose = useRef(false)
@@ -256,28 +213,102 @@ export function MobilePairingTab() {
     [lanAddrs],
   )
 
-  const inputClass =
-    'w-full rounded-[4px] border border-[var(--border)] bg-[var(--bg-tertiary)] px-2 py-1.5 font-[family-name:var(--font-mono)] text-[12px] text-[var(--text-primary)] outline-none'
-  const fieldLabelClass = 'mb-1 text-[11px] font-[500] text-[var(--text-secondary)]'
   const canPair = enabled && !!host && isValidPort(port)
+  const pairHelp = !enabled
+    ? 'Allow phones to connect first.'
+    : !isValidPort(port)
+      ? 'The port must be 1 to 65535.'
+      : !host
+        ? 'Pick an address under Advanced first.'
+        : 'Scan a QR code from the Switchboard app.'
 
   return (
-    <div>
-      <label className="mb-2.5 flex cursor-pointer items-center gap-2 text-[12px] text-[var(--text-primary)]">
-        <input type="checkbox" checked={enabled} onChange={(e) => setEnabled(e.target.checked)} />
-        Serve the mobile endpoint
-        <InfoHint text="Opens a listener on the port below, reachable from your local network, so a paired phone sees the same chats and sessions as this window. Off by default: nothing listens until you turn it on, and turning it off stops it immediately. Paired devices keep their credentials and reconnect when it is on again." />
-      </label>
-      <div className="mb-3.5 text-[11px] leading-[1.6] text-[var(--text-muted)]">
-        {enabled
-          ? 'Scan the QR below from the mobile app to pair it with this computer.'
-          : 'The endpoint is off. Nothing is listening.'}
-      </div>
+    <div className="flex flex-col gap-[18px]">
+      <PanelCard>
+        <PanelRow
+          label="Allow phones to connect"
+          help="Paired phones on your local network can reach this computer."
+          info={[
+            'Nothing listens while this is off. Paired phones keep their pairing and reconnect when it is on again.',
+          ]}
+        >
+          <Switch aria-label="Allow phones to connect" checked={enabled} onCheckedChange={setEnabled} />
+        </PanelRow>
+        <PanelRow
+          label="Pair a phone"
+          help={pairHelp}
+          below={
+            pairing && (
+              <div className="mt-2.5 flex items-start gap-3.5">
+                {qrDataUrl && (
+                  <img
+                    src={qrDataUrl}
+                    alt="Pairing QR code"
+                    width={140}
+                    height={140}
+                    className="shrink-0 rounded-[4px] bg-white"
+                  />
+                )}
+                <div className="flex min-w-0 flex-col gap-1.5 text-[11.5px] leading-normal text-[var(--text-muted)]">
+                  <span>Expires in {secondsLeft}s.</span>
+                  {endpoint && (
+                    <span
+                      className={`flex items-center gap-1.5 ${endpoint.listening ? 'text-[var(--text-secondary)]' : 'text-[var(--text-error)]'}`}
+                    >
+                      <span
+                        className={`size-1.5 shrink-0 rounded-full ${endpoint.listening ? 'bg-[var(--success)]' : 'bg-[var(--error)]'}`}
+                      />
+                      {endpoint.listening
+                        ? `Reachable on port ${endpoint.port}`
+                        : `Not reachable: ${endpoint.reason ?? 'unknown'}`}
+                    </span>
+                  )}
+                  {shortFp && (
+                    <span>
+                      Certificate{' '}
+                      <span
+                        data-testid="pairing-short-fingerprint"
+                        className="[font-family:var(--font-mono)] text-[11px] text-[var(--text-primary)]"
+                      >
+                        {shortFp}
+                      </span>
+                      . The phone shows the same code.
+                    </span>
+                  )}
+                  {pairingUrl && (
+                    <span className="break-all [font-family:var(--font-mono)] text-[11px] text-[var(--text-secondary)]">
+                      {pairingUrl}
+                    </span>
+                  )}
+                </div>
+              </div>
+            )
+          }
+        >
+          <Button variant="outline" size="sm" disabled={!canPair} onClick={startPairing}>
+            {pairing ? 'New code' : 'Show QR code'}
+          </Button>
+        </PanelRow>
+        <PairedDevices devices={devices} onChanged={refreshDevices} />
+      </PanelCard>
 
-      {/* Connection fields */}
-      <div className="mb-3.5 flex gap-2.5">
-        <div className="min-w-0 flex-[2]">
-          <div className={fieldLabelClass}>Host</div>
+      <PanelFold title="Advanced network and work VMs" summary="Custom host and port, Google sign-in for work VMs">
+        <PanelRow
+          label="Host and port"
+          help="Where phones reach this computer."
+          below={
+            customHost && (
+              <Input
+                ref={customHostInputRef}
+                aria-label="Custom hostname"
+                value={host}
+                onChange={(e) => setHost(e.target.value.trim())}
+                placeholder="demo-vm-1.example.com"
+                className="mt-2 h-7 max-w-[320px] [font-family:var(--font-mono)] text-[12px]"
+              />
+            )
+          }
+        >
           <Combobox
             searchable={false}
             aria-label="Host"
@@ -290,156 +321,18 @@ export function MobilePairingTab() {
               event.preventDefault()
               customHostInputRef.current?.focus()
             }}
-            className="flex w-full rounded-[4px] px-2 py-1.5"
+            className="flex w-[200px] rounded-md px-2 py-1"
           />
-          {customHost && (
-            <input
-              ref={customHostInputRef}
-              autoFocus
-              value={host}
-              onChange={(e) => setHost(e.target.value.trim())}
-              placeholder="vm.tailnet-name.ts.net"
-              className={`${inputClass} mt-1.5`}
-            />
-          )}
-        </div>
-        <div className="w-[90px] shrink-0">
-          <div className={fieldLabelClass}>Port</div>
-          <input
+          <Input
+            aria-label="Port"
             value={port}
             onChange={(e) => setPort(e.target.value.trim())}
             placeholder={DEFAULT_PORT}
-            className={inputClass}
+            className="h-7 w-[70px] [font-family:var(--font-mono)] text-[12px]"
           />
-        </div>
-      </div>
-
-      {/* QR + pairing URL preview */}
-      <div className="mb-3.5 flex items-center gap-3.5 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-tertiary)] px-3.5 py-3">
-        {qrDataUrl ? (
-          <img
-            src={qrDataUrl}
-            alt="Pairing QR code"
-            width={140}
-            height={140}
-            className="shrink-0 rounded-[4px] bg-white"
-          />
-        ) : (
-          <div className="flex h-[140px] w-[140px] shrink-0 items-center justify-center rounded-[4px] border border-dashed border-[var(--border)] p-2 text-center text-[10.5px] text-[var(--text-muted)]">
-            {!enabled
-              ? 'Turn the endpoint on to pair'
-              : !isValidPort(port)
-                ? 'Port must be 1-65535'
-                : !host
-                  ? 'Pick an address to render the QR'
-                  : 'Tap Show pairing QR'}
-          </div>
-        )}
-        <div className="min-w-0">
-          <div className="mb-1 flex items-center gap-2">
-            <div className="text-[11px] font-[500] text-[var(--text-secondary)]">Pairing URL</div>
-            <button
-              onClick={startPairing}
-              disabled={!canPair}
-              className={`rounded-[4px] border border-[var(--border)] bg-transparent px-2 py-0.5 text-[10.5px] text-[var(--text-secondary)] ${host && isValidPort(port) ? 'cursor-pointer' : 'cursor-default'}`}
-            >
-              {pairing ? 'New code' : 'Show pairing QR'}
-            </button>
-            {pairing && <span className="text-[10.5px] text-[var(--text-muted)]">expires in {secondsLeft}s</span>}
-          </div>
-          <div className="break-all font-[family-name:var(--font-mono)] text-[11px] leading-normal text-[var(--text-primary)]">
-            {pairingUrl ?? '·'}
-          </div>
-          <div className="mt-1.5 text-[10.5px] leading-normal text-[var(--text-muted)]">
-            Scan from the mobile app. The QR re-renders on every field change.
-          </div>
-          {endpoint && (
-            <div
-              className={`mt-2 flex items-center gap-1.5 text-[10.5px] ${endpoint.listening ? 'text-[var(--text-secondary)]' : 'text-[var(--error,#e5544a)]'}`}
-            >
-              <span
-                className={`h-1.5 w-1.5 shrink-0 rounded-[3px] ${endpoint.listening ? 'bg-[var(--success,#3dd17a)]' : 'bg-[var(--error,#e5544a)]'}`}
-              />
-              {endpoint.listening
-                ? `Serving this QR on port ${endpoint.port}`
-                : `Not serving: ${endpoint.reason ?? 'unknown'}`}
-            </div>
-          )}
-          {shortFp && (
-            <div className="mt-2 text-[10.5px] leading-normal text-[var(--text-muted)]">
-              Certificate{' '}
-              <span
-                data-testid="pairing-short-fingerprint"
-                className="[font-family:var(--font-mono)] text-[11px] text-[var(--text-primary)]"
-              >
-                {shortFp}
-              </span>
-              . The phone shows the same code next to this computer&apos;s name.
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Paired devices */}
-      <div className={`${fieldLabelClass} mb-2 flex items-center`}>
-        Paired devices
-        <InfoHint text="Each phone holds its own credential. Revoking one cuts it off at once and leaves the others working. A phone that has not connected for 30 days counts as inactive." />
-      </div>
-      <div className="mb-3.5">
-        <PairedDevices
-          devices={devices}
-          playListingUrl={PLAY_LISTING_URL}
-          canPair={canPair}
-          onShowPairing={startPairing}
-          onChanged={refreshDevices}
-        />
-      </div>
-
-      {/* Server command */}
-      <div className={fieldLabelClass}>Run on the target machine</div>
-      <div className="flex items-start gap-2 rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-primary)] px-3 py-2.5">
-        <code className="flex-1 break-all font-[family-name:var(--font-mono)] text-[11px] leading-[1.6] text-[var(--text-primary)]">
-          {SERVER_COMMAND}
-        </code>
-        <button
-          onClick={copyCommand}
-          className={`shrink-0 cursor-pointer rounded-[4px] border border-[var(--border)] bg-[var(--bg-tertiary)] px-2.5 py-1 text-[11px] ${copied ? 'text-[var(--success,#3dd17a)]' : 'text-[var(--text-primary)]'}`}
-        >
-          {copied ? 'Copied' : 'Copy'}
-        </button>
-      </div>
-      <div className="mt-2 text-[10.5px] leading-[1.6] text-[var(--text-muted)]">
-        Only for a machine with no Switchboard app running, such as a VM. Runs in the foreground, so start it under
-        tmux, and pair from the QR it prints.
-        <InfoHint text="This computer needs no command: it serves the endpoint itself. On a VM, the server bundle (out/server/index.cjs) must be present first, and binding beyond loopback mints a token and saves it to ~/.switchboard-server/token. TCP_PORT starts a second listener on 8766 speaking ndjson, which is what an IAP-tunnelled phone dials. Running it here as well would take the port and stop the app from serving." />
-      </div>
-
-      {/* Android download: Google Play is the only channel */}
-      <div className="mt-3.5 flex items-center gap-3.5 rounded-md border border-[var(--border)] bg-[var(--bg-tertiary)] px-3.5 py-3">
-        {playQrDataUrl && (
-          <img
-            src={playQrDataUrl}
-            alt="Google Play listing QR code"
-            width={100}
-            height={100}
-            className="shrink-0 rounded-[4px] bg-white"
-          />
-        )}
-        <div className="min-w-0">
-          <div className="mb-1 text-[11px] font-medium text-[var(--text-secondary)]">Get the app</div>
-          <div className="text-[10.5px] leading-normal text-[var(--text-muted)]">
-            The Android app is coming to Google Play. This link works once Google approves the listing.
-          </div>
-          <a
-            href={PLAY_LISTING_URL}
-            className="mt-1.5 block break-all font-[family-name:var(--font-mono)] text-[11px] text-[var(--text-primary)]"
-          >
-            {PLAY_LISTING_URL}
-          </a>
-        </div>
-      </div>
-
-      <GoogleMintPanel />
+        </PanelRow>
+        <GoogleMintPanel />
+      </PanelFold>
     </div>
   )
 }

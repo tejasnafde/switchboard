@@ -163,9 +163,14 @@ export function WorkGroup({
           {view.summary}
         </span>
         {view.failed > 0 && (
-          <span className="inline-flex shrink-0 items-center gap-[5px] text-[var(--error)]">
+          <span className="inline-flex shrink-0 items-center gap-[5px] text-[var(--text-error)]">
             <span aria-hidden className="h-[6px] w-[6px] rounded-full bg-[var(--error)]" />
             {view.failed} failed
+          </span>
+        )}
+        {view.failed === 0 && view.retried && (
+          <span data-work-retried className="shrink-0 text-[var(--text-muted)]">
+            {view.retried}
           </span>
         )}
         {view.durationLabel && (

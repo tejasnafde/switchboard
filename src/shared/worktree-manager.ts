@@ -272,7 +272,7 @@ export function removalVerdict(row: WorktreeRow, rawAck: unknown): WorktreeRemov
   if (!parsed.ok) return { ok: false, reason: parsed.error }
   const { ack } = parsed
   if (row.owned) {
-    return { ok: false, reason: 'This worktree is in use. Remove it from the chat or card that owns it.' }
+    return { ok: false, reason: 'This worktree is in use. Remove it from the chat that owns it.' }
   }
   if (row.protectedBy === 'project')
     return { ok: false, reason: 'This project is protected; its worktrees are never removed here.' }
@@ -356,7 +356,7 @@ export function gitStateLabel(row: WorktreeRow): { text: string; tone: WorktreeS
         title:
           row.chat && !row.chat.archived
             ? 'Used by a live chat; it cannot be removed here'
-            : 'Owned by a chat or card; remove it from there',
+            : 'Owned by a chat; remove it from there',
       }
     case 'protected':
       return { text: row.locked && !row.protectedBy ? 'Locked' : 'Protected', tone: 'lock' }

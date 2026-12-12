@@ -78,7 +78,7 @@ const styles = StyleSheet.create({
   },
   error: {
     ...type.bodySm,
-    color: colors.red,
+    color: colors.textError,
     marginTop: space.xs,
   },
   row: {

@@ -1,0 +1,68 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "context-panel",
+  "summary": "The desktop chat workspace gets a per-chat tabbed Context Panel on the right (Diff, Files, Preview, Visual, Hub and, once moved there, Terminal) and a terminal drawer under the chat. The panel is closed by default; Cmd+Shift+E toggles it, Cmd+Shift+J maximizes it over the chat (it replaces data scientist mode), and each chat keeps its own open state and tab, which follow a draft id's rotation to the agent's session id. Terminals leave the right pane for a drawer toggled with Cmd+J (min 180 px, at most 60% of the window height) holding the same Row > Window > Pane strip; Open in panel and Move to drawer move it, and Cmd+J then toggles the Terminal tab. Every pane stays mounted while hidden, so the xterm instances, the IDE webview and the HTML preview keep their state. The Diff tab lists every file an agent changed in the chat with its counts and the same keep or revert card the chat shows, plus the working tree's +N -M; the changed-files row of a turn gets a +N -M View diff link to it. The Hub tab holds the child chats list and is the one place for hub status (the palette's Open child chats opens it). The Details popover becomes the Context Summary card (machine, branch, PR, changes linked to the Diff tab, child chats linked to the Hub tab, the parent or fork lineage, the agent's to-do list, usage and context bars, Open in editor), shown inline beside the messages when the chat column is at least 960 px wide with the panel closed and behind the header's Details button otherwise. A layout an older build saved loads without errors: a 'files' right pane opens the panel on Files next time, data scientist mode becomes the maximized Files tab, and a 'terminal' right pane leaves both surfaces closed.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/services/context-panel.ts",
+        "src/renderer/services/context-diff.ts",
+        "src/renderer/services/file-diff-decision.ts",
+        "src/renderer/stores/layout-store.ts",
+        "src/renderer/components/context/ContextPanel.tsx",
+        "src/renderer/components/context/ContextDiffTab.tsx",
+        "src/renderer/components/terminal/TerminalDrawer.tsx",
+        "src/renderer/components/terminal/TerminalStrip.tsx",
+        "src/renderer/components/chat/ContextSummaryCard.tsx",
+        "src/renderer/components/chat/ChatPanel.tsx",
+        "src/renderer/components/chat/MessageList.tsx",
+        "src/renderer/components/hub/HubChildrenList.tsx",
+        "src/renderer/components/CommandPalette.tsx",
+        "src/renderer/App.tsx",
+        "tests/unit/context-panel-layout.test.ts",
+        "tests/unit/context-diff.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "Phones have no right pane, terminal strip or Details popover to move: the Expo app keeps its Details sheet and its own diff rows. No wire, history or stored field changes, so the phone sees the same backend as before."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "Same as iOS: native Android keeps its Details sheet and thread layout. The only shared file touched is src/shared/shortcuts.ts (three desktop shortcut labels), which the Android app does not read."
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "No IPC channel, WebSocket frame or capability changes. The Diff tab reads messages the renderer already holds and the existing git:diff-stat read; the shortcut registry keeps every id and binding and only renames three labels."
+    },
+    "storageDataMigration": {
+      "status": "implemented",
+      "evidence": [
+        "tests/unit/context-panel-layout.test.ts"
+      ]
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "CHANGELOG.md",
+        "docs/features.md",
+        "docs/keybindings.md"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/context-panel-layout.test.ts: panels per chat, maximize and restore, Cmd+J on the drawer and on the docked Terminal tab, moving the terminal both ways, id rotation, the 960 px summary placement, and hydration of layouts older builds saved ('terminal', 'files', data scientist mode, unknown values, new keys winning).",
+      "tests/unit/context-diff.test.ts: the Diff tab rows newest first with counts for kept and counted diffs, totals, and the View diff label.",
+      "Full typecheck and vitest gate on the dock machine (see the pull request)."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "The ds-mode, ds-flow and html-preview e2e scripts were updated to the new handles but not run (no e2e on the build Mac for this change).",
+      "Screenshot baselines that show the chat header (new Terminal and Context panel buttons) or a changed-files row (View diff link) were not refreshed.",
+      "An installed build starting from a profile that saved data scientist mode was not opened; the migration is covered by the hydration tests only."
+    ]
+  }
+}

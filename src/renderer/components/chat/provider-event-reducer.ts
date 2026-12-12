@@ -412,6 +412,8 @@ export function reduceProviderEvent(event: RuntimeEvent, ctx: ProviderEventConte
         }
       }
       closeOpenReasoning(tid, Date.now())
+      // Claude and Codex report the session's cumulative cost here, as OpenCode does on context_window.
+      if (typeof event.costUsd === 'number') useAgentStore.getState().setCostUsd(tid, event.costUsd)
       // Token usage comes from context_window events only - this event's
       // usedTokens is input_tokens sans cache reads, misleadingly tiny.
       // Stamp wall-clock duration on the last assistant message so the

@@ -77,10 +77,10 @@ try {
 
   async function openChatPage() {
     await win.getByTitle('Settings').click()
-    await settings.getByRole('button', { name: /^Chat & agents/ }).click()
+    await settings.getByRole('button', { name: /^Chat\b/ }).click()
   }
   async function pickScope(name) {
-    await settings.getByRole('combobox', { name: 'Scope' }).click()
+    await settings.getByRole('combobox', { name: 'Settings for' }).click()
     await win.getByRole('option', { name: new RegExp(`^${name}`) }).click()
   }
   async function closeSettings() {

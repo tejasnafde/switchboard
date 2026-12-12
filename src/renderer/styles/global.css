@@ -22,18 +22,24 @@
   --accent: #58a6ff;
   --accent-hover: #79c0ff;
   --accent-subtle: rgba(88, 166, 255, 0.12);
-  --success: #3fb950;
-  --warning: #d29922;
+  --success: #34b86c;
+  --warning: #f5e08a;
   /* ui/switch: the Off track's line and thumb, and the focus ring, readable on --bg-surface. */
   --switch-off: #2b3036;
   --switch-off-line: #8b949e;
   --switch-off-thumb: #c9d1d9;
   --switch-focus: #58a6ff;
-  --error: #f85149;
+  --error: #f4691f;
   /* Text on a surface; the bright tokens above stay for fills. */
-  --text-success: #3fb950;
-  --text-warning: #d29922;
-  --text-error: #f85149;
+  --text-success: #34b86c;
+  --text-warning: #f5e08a;
+  --text-error: #f4691f;
+  /* Usage bars: neutral fill, track and the pace tick. */
+  /* The neutral limit bar: one value to set when the palette is chosen. */
+  --bar-neutral: #7d8793;
+  --bar-fill: var(--bar-neutral);
+  --bar-track: rgba(255, 255, 255, 0.09);
+  --tick: #e2e8f0;
   --font-mono: 'JetBrains Mono', 'Fira Code', 'SF Mono', Menlo, monospace;
   --font-sans: -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
   --radius: 6px;
@@ -53,7 +59,7 @@
   --workspace-color-6: #ff7b72; /* rose */
   /* Context chip tints per source kind (PillChipVisual), and its remove cross. */
   --chip-tint-file: var(--accent);
-  --chip-tint-terminal: #d29922;
+  --chip-tint-terminal: var(--warning);
   --chip-tint-chat: #a371f7;
   --chip-tint-you: #8b949e;
   --chip-tint-review: #3fb9a0;
@@ -81,16 +87,21 @@
   --accent-hover: #1d4ed8;
   --accent-subtle: rgba(37, 99, 235, 0.08);
   --success: #16a34a;
-  --warning: #ca8a04;
+  --warning: #e3c41f;
   --switch-off: #eceff2;
   --switch-off-line: #6b7280;
   --switch-off-thumb: #6b7280;
   --switch-focus: #2563eb;
-  --error: #dc2626;
+  --error: #d14a00;
   /* Text on a surface: the fills above read under 4.5:1 on white. */
-  --text-success: #15803d;
-  --text-warning: #9a6700;
-  --text-error: #b91c1c;
+  --text-success: #147739;
+  --text-warning: #7d6200;
+  --text-error: #b34200;
+  /* Usage bars: neutral fill, track and the pace tick. */
+  --bar-neutral: #76808c;
+  --bar-fill: var(--bar-neutral);
+  --bar-track: rgba(0, 0, 0, 0.09);
+  --tick: #1a1d21;
   --terminal-bg: #ffffff;
   --terminal-fg: #1a1d21;
   --terminal-cursor: #2563eb;
@@ -105,7 +116,7 @@
   --workspace-color-6: #be123c;
   /* Darker chip tints, so tinted text keeps its contrast on paper. */
   --chip-tint-file: var(--accent);
-  --chip-tint-terminal: #9a6700;
+  --chip-tint-terminal: var(--text-warning);
   --chip-tint-chat: #8250df;
   --chip-tint-you: #57606a;
   --chip-tint-review: #1a7f6b;
@@ -133,17 +144,23 @@
   --accent: #58a6ff;
   --accent-hover: #79c0ff;
   --accent-subtle: rgba(88, 166, 255, 0.10);
-  --success: #3fb950;
-  --warning: #d29922;
+  --success: #34b86c;
+  --warning: #f5e08a;
   --switch-off: #2b3036;
   --switch-off-line: #8b949e;
   --switch-off-thumb: #c9d1d9;
   --switch-focus: #58a6ff;
-  --error: #f85149;
+  --error: #f4691f;
   /* Text on a surface; the bright tokens above stay for fills. */
-  --text-success: #3fb950;
-  --text-warning: #d29922;
-  --text-error: #f85149;
+  --text-success: #34b86c;
+  --text-warning: #f5e08a;
+  --text-error: #f4691f;
+  /* Usage bars: neutral fill, track and the pace tick. */
+  /* The neutral limit bar: one value to set when the palette is chosen. */
+  --bar-neutral: #7d8793;
+  --bar-fill: var(--bar-neutral);
+  --bar-track: rgba(255, 255, 255, 0.09);
+  --tick: #e2e8f0;
   --terminal-bg: rgba(0, 0, 0, 0.03);
   --terminal-fg: rgba(255, 255, 255, 0.95);
   --terminal-cursor: #58a6ff;
@@ -157,7 +174,7 @@
   --workspace-color-5: #aedcff;
   --workspace-color-6: #ffaaa3;
   --chip-tint-file: var(--accent);
-  --chip-tint-terminal: #d29922;
+  --chip-tint-terminal: var(--warning);
   --chip-tint-chat: #a371f7;
   --chip-tint-you: #8b949e;
   --chip-tint-review: #3fb9a0;
@@ -824,7 +841,7 @@ html, body, #root {
 }
 
 .recovery-modal-error {
-  color: var(--error);
+  color: var(--text-error);
   font-size: 11.5px;
 }
 
@@ -1781,6 +1798,63 @@ html, body, #root {
   outline-offset: -2px;
 }
 
+.turn-files-summary {
+  display: flex;
+  align-items: center;
+}
+
+.turn-files-summary .turn-files-toggle {
+  flex: 1 1 0%;
+  min-width: 0;
+}
+
+.turn-files-diff-link {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 6px;
+  flex-shrink: 0;
+  padding: 8px 10px;
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+
+.turn-files-diff-link:hover > span:last-child {
+  text-decoration: underline;
+}
+
+.turn-files-diff-link:focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
+}
+
+.chat-header-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--text-muted);
+  cursor: pointer;
+}
+
+.chat-header-icon:hover,
+.chat-header-icon:focus-visible {
+  color: var(--text-primary);
+  background: var(--bg-tertiary);
+}
+
+.chat-header-icon[aria-pressed='true'] {
+  color: var(--text-primary);
+}
+
 /* ─── Chat identity and composer ────────────────────────────────── */
 
 .chat-panel-header {
@@ -2440,7 +2514,7 @@ html, body, #root {
 }
 
 .sidebar-context-item[data-danger='true'] {
-  color: var(--error);
+  color: var(--text-error);
 }
 
 .sidebar-context-item:hover,
@@ -2910,7 +2984,7 @@ html, body, #root {
   border-radius: 4px;
   padding: 3px 5px;
   background: transparent;
-  color: var(--error);
+  color: var(--text-error);
   cursor: pointer;
   font: inherit;
 }
@@ -3218,7 +3292,7 @@ html, body, #root {
 .markdown-content pre .code-copy-btn.copied,
 .tool-code-block .code-copy-btn.copied {
   opacity: 1 !important;
-  color: var(--success);
+  color: var(--text-success);
   border-color: var(--success);
 }
 
@@ -3284,7 +3358,8 @@ html, body, #root {
 }
 
 .markdown-content pre .code-block-actions .code-copy-btn,
-.markdown-content pre .code-block-actions .code-wrap-btn {
+.markdown-content pre .code-block-actions .code-wrap-btn,
+.file-diff-actions .code-wrap-btn {
   position: static;
   padding: 2px 6px;
   border: 1px solid transparent;
@@ -3296,17 +3371,19 @@ html, body, #root {
 }
 
 .markdown-content pre .code-block-actions .code-copy-btn:hover,
-.markdown-content pre .code-block-actions .code-wrap-btn:hover {
+.markdown-content pre .code-block-actions .code-wrap-btn:hover,
+.file-diff-actions .code-wrap-btn:hover {
   color: var(--text-primary);
   background: var(--bg-hover);
 }
 
 .markdown-content pre .code-block-actions .code-copy-btn.copied {
-  color: var(--success);
+  color: var(--text-success);
   border-color: transparent;
 }
 
-.markdown-content pre .code-wrap-btn[aria-pressed='true'] {
+.markdown-content pre .code-wrap-btn[aria-pressed='true'],
+.file-diff-actions .code-wrap-btn[aria-pressed='true'] {
   color: var(--text-primary);
   background: var(--bg-tertiary);
 }
@@ -3493,7 +3570,7 @@ html, body, #root {
 }
 
 .markdown-content .table-copy-btn.copied {
-  color: var(--success);
+  color: var(--text-success);
   border-color: var(--success);
 }
 
@@ -3730,7 +3807,7 @@ mark.sb-search-mark.active {
   font-weight: 400;
 }
 .machine-state[data-state='error'] {
-  color: var(--error);
+  color: var(--text-error);
 }
 .sidebar-machine-name {
   overflow: hidden;
@@ -3950,54 +4027,6 @@ mark.sb-search-mark.active {
   cursor: not-allowed;
 }
 
-.google-mint-action {
-  min-height: 30px;
-  padding: 5px 11px;
-  border: 1px solid var(--border);
-  border-radius: 6px;
-  color: var(--text-secondary);
-  background: transparent;
-  font: inherit;
-  font-size: 11.5px;
-  font-weight: 500;
-  line-height: 1.2;
-  cursor: pointer;
-  transition-property: background-color, border-color, color, transform;
-  transition-duration: 120ms;
-  transition-timing-function: ease-out;
-}
-
-.google-mint-action:hover:not(:disabled) {
-  border-color: var(--text-muted);
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-
-.google-mint-action:active:not(:disabled) {
-  transform: scale(0.96);
-}
-
-.google-mint-action:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-
-.google-mint-action--primary {
-  border-color: var(--accent);
-  background: var(--accent);
-  color: var(--accent-contrast, #fff);
-}
-
-.google-mint-action--primary:hover:not(:disabled) {
-  border-color: var(--accent-hover, var(--accent));
-  background: var(--accent-hover, var(--accent));
-  color: var(--accent-contrast, #fff);
-}
-
-.google-mint-action:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-}
 .machine-modal-host.is-selected {
   background: var(--accent-subtle);
   border-color: var(--accent);
@@ -4012,7 +4041,7 @@ mark.sb-search-mark.active {
 .machine-modal-error {
   padding: 6px 0;
   font-size: 12px;
-  color: var(--error);
+  color: var(--text-error);
 }
 
 .machine-grip {
@@ -4070,7 +4099,7 @@ mark.sb-search-mark.active {
   padding: 0 12px 5px 14px;
   font-size: 10px;
   line-height: 1.4;
-  color: var(--error);
+  color: var(--text-error);
   opacity: 0.8;
   overflow-wrap: anywhere;
   user-select: text;

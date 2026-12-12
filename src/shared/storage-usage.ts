@@ -43,15 +43,14 @@ export const STORAGE_ITEMS: readonly StorageItemSpec[] = [
   {
     id: 'database',
     label: 'Chats and history',
-    description: 'The database: every chat, message, card and board. Remove chats from Archive & data instead.',
+    description: 'Chats, messages and the search index.',
     kind: 'data',
     folders: [['data']],
   },
   {
     id: 'ideCache',
     label: 'Editor data',
-    description:
-      'What the embedded editor keeps for this Mac. Clear empties only its caches; its settings, extensions and open files stay.',
+    description: 'Clears caches only. Settings and extensions stay.',
     kind: 'cache',
     folders: [['Partitions', 'ide']],
     clearedFolders: [
@@ -66,28 +65,28 @@ export const STORAGE_ITEMS: readonly StorageItemSpec[] = [
   {
     id: 'appCache',
     label: 'App cache',
-    description: 'What the app window caches. Switchboard fills it again on its own.',
+    description: 'Fills again on its own.',
     kind: 'cache',
     folders: [['Cache'], ['Code Cache'], ['GPUCache'], ['DawnCache'], ['DawnGraphiteCache']],
   },
   {
     id: 'codeServer',
     label: 'Editor',
-    description: 'The editor program and its extensions. Switchboard downloads them again when you open the editor.',
+    description: 'Downloads again when you open the editor.',
     kind: 'feature',
     folders: [['code-server']],
   },
   {
     id: 'whisper',
     label: 'Dictation',
-    description: 'The dictation program and its models. Switchboard downloads them again when you dictate.',
+    description: 'Downloads again when you dictate.',
     kind: 'feature',
     folders: [['whisper']],
   },
   {
     id: 'logs',
     label: 'Logs',
-    description: 'Diagnostic logs. Switchboard keeps seven days and removes the rest on its own.',
+    description: 'Seven days are kept.',
     kind: 'data',
     folders: [['logs']],
   },

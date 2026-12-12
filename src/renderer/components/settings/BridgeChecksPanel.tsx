@@ -1,5 +1,5 @@
 /**
- * Settings > Labs, shown only while the Instinct bridge flag is on: the named
+ * Settings > Integrations, shown only while the Instinct bridge is on: the named
  * checks each allowed project measures, and the newest recorded run of each.
  *
  * A check is a program and an argument ARRAY, never a shell command line, so
@@ -13,6 +13,7 @@ import { BRIDGE_CHECKS_MAX } from '@shared/bridge'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
 import { createRendererLogger } from '../../logger'
+import { PanelRow } from './PanelRow'
 
 const log = createRendererLogger('settings:bridge-checks')
 
@@ -84,12 +85,11 @@ export function BridgeChecksPanel() {
   const projects = setup?.projects ?? []
   return (
     <section className="mb-[18px]" data-testid="bridge-checks">
-      <h3 className="mb-2 text-[11px] font-[500] leading-4 text-[var(--text-muted)]">Instinct bridge checks</h3>
       <div className="overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--bg-surface)]">
-        <p className="m-0 px-[14px] pb-2 pt-3 text-[12px] leading-[1.45] text-[var(--text-secondary)]">
-          A check runs after a bridge turn ends. Its exit code is the only result Switchboard reports as measured, and
-          what an agent says about tests never counts.
-        </p>
+        <PanelRow
+          label="Checks"
+          help="Run after each bridge turn. Only the exit code counts, never what the agent says."
+        />
         <details className="group px-[14px] pb-2.5 text-[11.5px] leading-[1.45] text-[var(--text-secondary)]">
           <summary className="-ml-1 inline-flex h-5 cursor-pointer select-none list-none items-center gap-1 rounded-[4px] pl-1 pr-1.5 text-[11px] text-[var(--text-muted)] outline-none hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)] focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-[var(--switch-focus)] [&::-webkit-details-marker]:hidden">
             <span
@@ -198,7 +198,7 @@ export function BridgeChecksPanel() {
         {error && (
           <p
             role="alert"
-            className="m-0 border-t border-[var(--border)] px-[14px] py-2 text-[12px] text-[var(--error)]"
+            className="m-0 border-t border-[var(--border)] px-[14px] py-2 text-[12px] text-[var(--text-error)]"
           >
             {error}
           </p>

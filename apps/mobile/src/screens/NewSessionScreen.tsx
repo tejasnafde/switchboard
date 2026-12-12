@@ -690,7 +690,7 @@ const styles = StyleSheet.create({
   },
   errorText: {
     ...type.bodySm,
-    color: colors.red,
+    color: colors.textError,
     marginTop: space.xs,
   },
   startButton: {

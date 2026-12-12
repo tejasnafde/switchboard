@@ -424,7 +424,7 @@ async function settingsDialog() {
   await win.keyboard.press('Enter')
   check(
     'settings: a search result opens its page',
-    (await settings.getByRole('button', { name: /^Chat & agents/ }).getAttribute('aria-current')) === 'page',
+    (await settings.getByRole('button', { name: /^Chat\b/ }).getAttribute('aria-current')) === 'page',
   )
   check(
     'settings: the result row is highlighted and focused',
@@ -432,19 +432,19 @@ async function settingsDialog() {
   )
   // A changed row puts Reset before its control; focus must skip Reset,
   // or the next Enter would undo the setting.
-  await settings.getByRole('button', { name: 'Queue', exact: true }).click()
+  await settings.getByRole('radio', { name: 'Queue', exact: true }).click()
   await settings.getByLabel('Search settings').fill('steer')
   await win.keyboard.press('Enter')
   check(
     'settings: a changed result row focuses its control, not Reset',
     await focusSettlesOn(
-      `document.activeElement?.getAttribute('aria-pressed') !== null && !!document.activeElement.closest('[data-setting-row="chat.followUp"][data-changed]')`,
+      `document.activeElement?.getAttribute('aria-checked') !== null && !!document.activeElement.closest('[data-setting-row="chat.followUp"][data-changed]')`,
     ),
   )
-  await settings.getByRole('button', { name: 'Reset Follow-up while the agent works' }).click()
+  await settings.getByRole('button', { name: 'Reset Follow-up while working' }).click()
   check(
     'settings: Reset puts the default back',
-    (await settings.getByRole('button', { name: 'Steer', exact: true }).getAttribute('aria-pressed')) === 'true',
+    (await settings.getByRole('radio', { name: 'Steer', exact: true }).getAttribute('aria-checked')) === 'true',
   )
   await settings.getByRole('button', { name: 'Projects', exact: true }).click()
   await settings.getByRole('button', { name: '+ new launch config' }).click()
@@ -482,7 +482,7 @@ async function settingsDialog() {
   )
   check('project picker: focus returns to the trigger after a pick', await pickerHasFocus())
   // The Add agent dialog sits over Settings; Escape closes only the dialog.
-  await settings.getByRole('button', { name: /^Accounts & models/ }).click()
+  await settings.getByRole('button', { name: /^Accounts/ }).click()
   await settings.getByRole('button', { name: 'Add agent', exact: true }).click()
   const editor = win.getByTestId('add-agent-dialog')
   await editor.waitFor({ state: 'visible' })

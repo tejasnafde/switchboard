@@ -43,6 +43,7 @@ export function isDeviceScope(value: unknown): value is DeviceScope {
 }
 
 export const PHONE_SCOPES: readonly DeviceScope[] = ['chat']
+export const WEB_SCOPES: readonly DeviceScope[] = ['chat']
 export const FULL_SCOPES: readonly DeviceScope[] = ['chat', 'terminal', 'admin']
 
 /** What a newly paired laptop holds unless the pairing card unticks it:
@@ -112,7 +113,8 @@ const SCOPE_REQUIRED_PREFIXES: Record<DeviceScope, readonly string[]> = {
   // The secret answer carries the value; phones answer on the computer (design 7.3).
   // The bridge allowlist decides which projects Instinct may open.
   // `peer-pairing:` mints laptop pairing cards and joins other laptops.
-  admin: ['mobile-pairing:', 'peer-pairing:', 'source-control:', 'agent-secret:', 'bridge:', 'storage:'],
+  // `web-access:` enrolls the broker and approves web browser keys.
+  admin: ['mobile-pairing:', 'peer-pairing:', 'source-control:', 'agent-secret:', 'bridge:', 'storage:', 'web-access:'],
   // `chat` is the baseline every session but a hub client has; `isChannelAllowed`
   // requires it for every channel outside `hub-remote:*`.
   chat: [],
@@ -202,6 +204,7 @@ export const ADMIN_ONLY_SETTING_FAMILIES: readonly string[] = [
   'opencode.env.', // opencode/env.ts: provider API keys injected into OpenCode
   'google.clientSecret',
   'bridge.', // bridge/device-key.ts: the Instinct bridge device key (keychain encrypted)
+  'webBroker.', // web-endpoint.ts / web-broker-client.ts: broker enrollment, JWKS, approval toggle
   'machine.peerSessions', // machines/peer-credentials.ts: session tokens on paired laptops (keychain encrypted)
 ]
 
@@ -340,6 +343,8 @@ export interface DeviceSession {
   lastPrWriteAt?: number
   /** When the desktop last granted `pr-write`; inactivity counts from here too. */
   prWriteGrantedAt?: number
+  /** RFC 7638 JWK SHA-256 thumbprint for approved web browser keys (`platform: 'web'`). */
+  browserKeyId?: string
   /** Set by a mutual laptop pairing: until then the new laptop may call
    *  `peer-link:pair-back` once. Cleared when used. */
   pairBackUntil?: number
@@ -387,6 +392,8 @@ export interface DeviceSessionView {
   lastAddress?: string
   customName?: string
   lastPrWriteAt?: number
+  /** Approved web browser key thumbprint, if this session belongs to a browser. */
+  browserKeyId?: string
   /** In memory only: an authenticated socket for this session is open now. */
   online?: boolean
 }
@@ -403,6 +410,7 @@ export function toView(session: DeviceSession, online = false): DeviceSessionVie
     ...(session.lastAddress ? { lastAddress: session.lastAddress } : {}),
     ...(typeof session.customName === 'string' && session.customName ? { customName: session.customName } : {}),
     ...(typeof session.lastPrWriteAt === 'number' ? { lastPrWriteAt: session.lastPrWriteAt } : {}),
+    ...(typeof session.browserKeyId === 'string' && session.browserKeyId ? { browserKeyId: session.browserKeyId } : {}),
     online,
   }
 }

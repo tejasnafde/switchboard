@@ -1,5 +1,8 @@
 import { memo } from 'react'
-import { contextPercent, formatTokens } from '@shared/format'
+import { formatTokens } from '@shared/format'
+import { contextMeterView } from '@shared/context-meter'
+import type { LeftTone } from '@shared/usage-left'
+import { cn } from '../../lib/utils'
 
 export interface ContextWindowUsage {
   usedTokens: number
@@ -7,83 +10,53 @@ export interface ContextWindowUsage {
   totalProcessedTokens?: number
 }
 
+const STROKE: Record<LeftTone, string> = {
+  neutral: 'stroke-[var(--bar-neutral)]',
+  warning: 'stroke-[var(--warning)]',
+  error: 'stroke-[var(--error)]',
+}
+
+const RADIUS = 6
+const CIRCUMFERENCE = 2 * Math.PI * RADIUS
+
 /**
- * Circular SVG meter showing context window usage.
- * Renders as a small ring with percentage in the center. Hover shows
- * detailed tooltip. See THIRD_PARTY_NOTICES.md.
+ * A 16px ring filled to the share of the context window LEFT, with that percent
+ * beside it. Same rule as the usage bars (`contextMeterView`: `leftPercent`,
+ * then `leftTone`). Without a window size it shows the tokens used only.
  */
 export const ContextWindowMeter = memo(function ContextWindowMeter({ usage }: { usage: ContextWindowUsage }) {
-  const percentage = contextPercent(usage.usedTokens, usage.maxTokens)
-
-  const radius = 9.75
-  const circumference = 2 * Math.PI * radius
-  const dashOffset = percentage !== null ? circumference - (percentage / 100) * circumference : circumference
-
-  // Color based on usage level
-  const strokeColor =
-    percentage !== null && percentage > 85
-      ? 'var(--error)'
-      : percentage !== null && percentage > 60
-        ? 'var(--warning, #d29922)'
-        : 'var(--text-muted)'
-
+  const view = contextMeterView(usage.usedTokens, usage.maxTokens)
+  const title =
+    view.left === null
+      ? view.label
+      : `${view.label}, ${formatTokens(usage.usedTokens)} of ${formatTokens(usage.maxTokens)} tokens used`
   return (
-    <div
-      style={{ position: 'relative', display: 'inline-flex' }}
-      title={
-        percentage !== null
-          ? `Context: ${Math.round(percentage)}% - ${formatTokens(usage.usedTokens)}/${formatTokens(usage.maxTokens)} tokens`
-          : `${formatTokens(usage.usedTokens)} tokens used`
-      }
+    <span
+      role="img"
+      aria-label={view.label}
+      title={title}
+      data-context-meter
+      className="inline-flex items-center gap-[5px]"
     >
-      <span
-        style={{
-          position: 'relative',
-          display: 'flex',
-          width: '24px',
-          height: '24px',
-          alignItems: 'center',
-          justifyContent: 'center',
-        }}
-      >
-        <svg
-          viewBox="0 0 24 24"
-          style={{
-            position: 'absolute',
-            inset: 0,
-            width: '100%',
-            height: '100%',
-            transform: 'rotate(-90deg)',
-          }}
-        >
-          {/* Background ring */}
-          <circle cx="12" cy="12" r={radius} fill="none" stroke="var(--border)" strokeWidth="3" />
-          {/* Progress ring */}
+      {view.left !== null && (
+        <svg aria-hidden="true" viewBox="0 0 16 16" className="size-[16px] shrink-0 -rotate-90">
+          <circle cx="8" cy="8" r={RADIUS} fill="none" strokeWidth="2" className="stroke-[var(--bar-track)]" />
           <circle
-            cx="12"
-            cy="12"
-            r={radius}
+            cx="8"
+            cy="8"
+            r={RADIUS}
             fill="none"
-            stroke={strokeColor}
-            strokeWidth="3"
+            strokeWidth="2"
             strokeLinecap="round"
-            strokeDasharray={circumference}
-            strokeDashoffset={dashOffset}
-            className="sb-tr-meter"
+            strokeDasharray={CIRCUMFERENCE}
+            strokeDashoffset={CIRCUMFERENCE * (1 - view.left / 100)}
+            className={cn('sb-tr-meter', STROKE[view.tone])}
           />
         </svg>
-        <span
-          style={{
-            position: 'relative',
-            fontSize: '7px',
-            fontWeight: 600,
-            color: 'var(--text-muted)',
-            lineHeight: 1,
-          }}
-        >
-          {percentage !== null ? Math.round(percentage) : formatTokens(usage.usedTokens)}
-        </span>
+      )}
+      <span className="text-[11px] font-[500] leading-none text-[var(--text-secondary)] tabular-nums">
+        {view.left === null ? formatTokens(usage.usedTokens) : `${view.left}% left`}
       </span>
-    </div>
+    </span>
   )
 })

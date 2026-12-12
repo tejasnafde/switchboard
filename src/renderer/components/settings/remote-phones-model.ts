@@ -18,7 +18,7 @@ export function extraInterfaceOptions(available: readonly PhoneInterface[]): Arr
 
 /** One line under the switch: where phones can dial, or why they cannot. */
 export function listenerSummary(status: RemotePhoneStatus): { ok: boolean; text: string } {
-  if (!status.config.enabled) return { ok: true, text: 'Off. Phones reach this machine only through this Mac.' }
+  if (!status.config.enabled) return { ok: true, text: 'Off. Phones reach this machine only through this computer.' }
   if (status.listening.length === 0) return { ok: false, text: `Not listening: ${status.reason ?? 'starting'}` }
   const where = status.listening.map((l) => `${l.address}:${status.config.port}`).join(', ')
   return { ok: true, text: `Phones can connect at ${where} over TLS.` }

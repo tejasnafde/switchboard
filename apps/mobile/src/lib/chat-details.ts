@@ -1,13 +1,16 @@
 /**
  * The rows of the chat Details sheet, as data: machine, branch, linked pull
- * request, working-tree changes and the usage bars. Same rules and text as
- * the desktop's `chat-details-model.ts` and Android's `ChatDetails.kt`.
+ * request, working-tree changes, the account's limits and the context bar.
+ * Same rules and text as the desktop's `chat-details-model.ts` and Android's
+ * `ChatDetails.kt`.
  */
 import type { BranchRead, DiffRead } from '@shared/chat-details'
 import { linkHeaderState, type PrLink } from '@shared/pull-request-links'
 import { prKey, type PrListData, type PrState, type PrSummary } from '@shared/pull-requests'
-import type { ProviderUsage, UsageWindowKind } from '@shared/provider-usage'
+import type { ProviderUsage } from '@shared/provider-usage'
+import type { AgentType } from '@shared/types'
 import { leftPercent, leftTone, type LeftTone } from '@shared/usage-left'
+import { reportsUsageLimits, usageCellsFor, type UsageCell } from '@shared/usage-view'
 
 export interface DetailsValue {
   text: string
@@ -95,41 +98,45 @@ export function prValue(links: readonly PrLink[], list: PrListData | null): PrVa
 
 export interface UsageBar {
   label: string
-  /** 0..100, the fill width; null when the limit cannot be read. */
-  used: number | null
+  /** 0..100 left, the fill width; null when it cannot be read. */
   left: number | null
   tone: LeftTone
   /** No number yet because the read is in flight (not Unavailable). */
   pending: boolean
 }
 
-function bar(label: string, used: number | null, reading = false): UsageBar {
-  const left = leftPercent(used)
-  return {
-    label,
-    used: left === null ? null : 100 - left,
-    left,
-    tone: leftTone(left),
-    pending: left === null && reading,
-  }
+/** The chat's context use, drawn as the share still free. */
+export function contextBar(contextUsed: number | null): UsageBar {
+  const left = leftPercent(contextUsed)
+  return { label: 'Context', left, tone: leftTone(left), pending: false }
 }
 
-function windowUsed(usage: ProviderUsage | undefined, kind: UsageWindowKind): number | null {
-  if (usage?.status !== 'ok') return null
-  return usage.windows.find((w) => w.kind === kind)?.usedPercent ?? null
+export interface DetailsLimits {
+  /** Every window of the account, with its reset (`@shared/usage-view`). */
+  rows: { label: string; cell: UsageCell }[]
+  /** One muted line instead of the rows: `…` while reading, `Unavailable` after a failed read. */
+  note: string | null
 }
 
-/** `usage` is undefined while the read is in flight or after it failed (`reading` tells them apart). */
-export function usageBars(usage: ProviderUsage | undefined, reading: boolean, contextUsed: number | null): UsageBar[] {
-  const pending = reading && usage === undefined
-  return [
-    bar('Weekly', windowUsed(usage, 'weekly'), pending),
-    bar('5-hour session', windowUsed(usage, 'session'), pending),
-    bar('Context', contextUsed),
-  ]
+/**
+ * The account's limits for the Details sheet. An agent with no plan limits
+ * (OpenCode, an API key) shows no limit rows at all, not Unavailable.
+ * `usage` is undefined while the read is in flight or after it failed
+ * (`reading` tells them apart).
+ */
+export function detailsLimits(
+  agentType: AgentType,
+  usage: ProviderUsage | undefined,
+  reading: boolean,
+  nowMs: number,
+): DetailsLimits {
+  if (!reportsUsageLimits(agentType, usage)) return { rows: [], note: null }
+  if (usage === undefined) return { rows: [], note: reading ? '…' : 'Unavailable' }
+  const rows = usageCellsFor(usage, nowMs)
+  return { rows, note: rows.length > 0 ? null : 'Unavailable' }
 }
 
-/** "Weekly, 42 percent left", or "Weekly, unavailable". */
+/** "Context, 42 percent left", or "Context, unavailable". */
 export function barAccessibilityLabel(bar: UsageBar): string {
   if (bar.left !== null) return `${bar.label}, ${bar.left} percent left`
   return `${bar.label}, ${bar.pending ? 'reading' : 'unavailable'}`

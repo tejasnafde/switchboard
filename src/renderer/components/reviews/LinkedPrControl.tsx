@@ -139,7 +139,7 @@ export function LinkedPrControl({ sessionId }: { sessionId: string }) {
           {rowDetail(row, multiRepo).map((part, i) => (
             <Fragment key={i}>
               {i > 0 && ' · '}
-              <span className={cn(part.bad && 'text-[var(--error)]')}>{part.text}</span>
+              <span className={cn(part.bad && 'text-[var(--text-error)]')}>{part.text}</span>
             </Fragment>
           ))}
         </div>

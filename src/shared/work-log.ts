@@ -108,8 +108,54 @@ const WORDS: Record<Clause, { verb: string; one: string; many: string }> = {
 export interface WorkSummary {
   /** "Read 2 files, edited 2, ran 2 commands". Empty for no calls. */
   text: string
-  /** Calls that failed. */
+  /** Failed calls no later run of the same step passed. */
   failed: number
+  /** "14 passed on retry", "Passed on retry", "2 steps passed on retry": failures a retry fixed. */
+  retried?: string
+}
+
+const RETRY_INPUT_KEYS = ['command', 'cmd', 'file_path', 'path', 'filePath', 'pattern', 'query', 'url']
+
+/** What makes two calls the same step, so the second is a retry of the first: the tool and its main input. */
+function retryKey(call: ToolCall): string {
+  const o = record(parsedInput(call))
+  for (const key of RETRY_INPUT_KEYS) {
+    const value = o[key]
+    if (typeof value === 'string' && value) return `${call.name}\0${value}`
+    if (Array.isArray(value) && value.length > 0) return `${call.name}\0${value.join(' ')}`
+  }
+  return `${call.name}\0${call.input}`
+}
+
+/** The test count a runner printed ("Tests  14 passed (14)", "14 passed in 2.1s"); the last one wins. */
+function passedCount(output: string | undefined): number | null {
+  if (!output) return null
+  const counts = [...output.matchAll(/\b(\d+)\s+passed\b/gi)]
+  return counts.length > 0 ? Number(counts[counts.length - 1][1]) : null
+}
+
+/**
+ * Failures a later run of the same step passed are retried, not failed. A
+ * retry still running proves nothing, and a step that failed again after
+ * passing counts that last failure.
+ */
+function failureOutcome(calls: ToolCall[]): { failed: number; retried?: string } {
+  const pending = new Map<string, number>()
+  const fixedBy: ToolCall[] = []
+  for (const call of calls) {
+    const key = retryKey(call)
+    if (call.isError || call.status === 'error') {
+      pending.set(key, (pending.get(key) ?? 0) + 1)
+    } else if ((call.status === 'completed' || call.output !== undefined) && pending.has(key)) {
+      pending.delete(key)
+      fixedBy.push(call)
+    }
+  }
+  const failed = [...pending.values()].reduce((sum, n) => sum + n, 0)
+  if (fixedBy.length === 0) return { failed }
+  if (fixedBy.length > 1) return { failed, retried: `${fixedBy.length} steps passed on retry` }
+  const passed = passedCount(fixedBy[0].output)
+  return { failed, retried: passed === null ? 'Passed on retry' : `${passed} passed on retry` }
 }
 
 /**
@@ -120,9 +166,7 @@ export interface WorkSummary {
 export function workSummary(calls: ToolCall[]): WorkSummary {
   const order: Clause[] = []
   const items = new Map<Clause, Map<string, number>>()
-  let failed = 0
   for (const call of calls) {
-    if (call.isError || call.status === 'error') failed++
     const { clause, key, weight } = countOf(call)
     let byKey = items.get(clause)
     if (!byKey) {
@@ -142,5 +186,6 @@ export function workSummary(calls: ToolCall[]): WorkSummary {
     return text
   })
   const text = clauses.join(', ')
-  return { text: text ? text[0].toUpperCase() + text.slice(1) : '', failed }
+  const { failed, retried } = failureOutcome(calls)
+  return { text: text ? text[0].toUpperCase() + text.slice(1) : '', failed, ...(retried ? { retried } : {}) }
 }

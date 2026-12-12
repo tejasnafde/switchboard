@@ -219,7 +219,7 @@ function ActionItem({
       onClick={onSelect}
       className="block w-full cursor-pointer rounded-[6px] border-none bg-transparent px-2 py-[6px] text-left hover:bg-[var(--bg-hover)] focus-visible:bg-[var(--bg-hover)] focus-visible:outline-none"
     >
-      <span className={cn('block text-[12.5px]', danger ? 'text-[var(--error)]' : 'text-[var(--text-primary)]')}>
+      <span className={cn('block text-[12.5px]', danger ? 'text-[var(--text-error)]' : 'text-[var(--text-primary)]')}>
         {title}
       </span>
       <span className="block text-[11.5px] text-[var(--text-muted)]">{detail}</span>
@@ -293,7 +293,7 @@ function PrMoreMenu({ pr, detail }: { pr: PrSummary; detail: PrDetail | null }) 
         </PopoverContent>
       </Popover>
       {hideError && (
-        <div role="alert" className="mt-1 max-w-[260px] text-right text-[12px] text-[var(--error)]">
+        <div role="alert" className="mt-1 max-w-[260px] text-right text-[12px] text-[var(--text-error)]">
           {hideError}
         </div>
       )}

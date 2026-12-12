@@ -10,9 +10,9 @@ import {
 import { colors, space, type } from '../theme'
 
 const TONE_COLOR: Record<SyntheticTone, string> = {
-  ok: colors.green,
-  error: colors.red,
-  warn: colors.amber,
+  ok: colors.success,
+  error: colors.error,
+  warn: colors.warning,
   muted: colors.textFaint,
 }
 

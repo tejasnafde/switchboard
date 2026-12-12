@@ -1,0 +1,89 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "settings-usage-redesign",
+  "summary": "Settings rebuilt as ten pages in a grouped sidebar with one row anatomy (short label, at most one short sentence of help capped at 180 characters, details behind an info button, reset icon), the owner-approved copy, and the moves and removals of docs/plans/2026-12-11-settings-usage-rethink.md. A Usage view (Cmd+Shift+U, sidebar, Accounts, chat Details) shows every agent and account side by side with one % left bar per window, a pace tick, a running-low filter, one Refresh and the reading time, on one shared usage math (% left polarity, 20%/10% scale, one reset format) used by the context meter, Details, Accounts, Codex reset eligibility and both phones. Labs graduation: hub_children, limit_auto_resume, agent_secret_request and agent_visual_preview are on by default and switched from Settings > Chat and Settings > Accounts; their labs rows stay readable so a stored 'false' still turns each off. instinct_bridge moved to Integrations, off by default. acp_registry_search and its stub were deleted. Status colours go through tokens everywhere and use the chosen C2 palette. Changing a chat's runtime mode no longer changes the default for new chats.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/SettingsPage.tsx",
+        "src/renderer/components/settings/settings-rows.ts",
+        "src/renderer/components/settings/setting-values.ts",
+        "src/renderer/components/settings/StorageDataPage.tsx",
+        "src/renderer/components/settings/AccountsPanel.tsx",
+        "src/renderer/components/usage/UsageView.tsx",
+        "src/renderer/components/chat/ContextWindowMeter.tsx",
+        "src/renderer/components/chat/chat-session-settings.ts",
+        "src/renderer/styles/global.css",
+        "tests/unit/settings-copy.test.ts",
+        "tests/unit/status-colour-tokens.test.ts",
+        "tests/unit/status-text-contrast.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/screens/SettingsScreen.tsx",
+        "apps/mobile/src/screens/UsageScreen.tsx",
+        "apps/mobile/src/lib/usage-screen.ts",
+        "apps/mobile/src/components/ChatDetailsSheet.tsx",
+        "apps/mobile/src/theme.ts",
+        "apps/mobile/src/screens/__tests__/settings-screen.test.tsx",
+        "apps/mobile/src/lib/__tests__/usage-screen.test.ts"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/settings/SettingsScreen.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/settings/UsageScreen.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/usage/UsageMath.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/usage/UsageView.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/remote/RemoteDecoders.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ChatDetailsSheet.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/theme/Color.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/labs.ts",
+        "src/shared/hub.ts",
+        "src/shared/limit-resume.ts",
+        "src/shared/agent-secret-request.ts",
+        "src/shared/visual-preview.ts",
+        "src/shared/usage-left.ts",
+        "src/shared/usage-view.ts",
+        "src/shared/provider-usage.ts",
+        "tests/unit/labs-graduation.test.ts",
+        "tests/unit/usage-math.test.ts",
+        "tests/unit/usage-view.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "implemented",
+      "evidence": [
+        "tests/unit/labs-graduation.test.ts",
+        "tests/unit/settings-file.test.ts"
+      ]
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No package identity, signing, update feed or userData change. The graduated features ride the normal desktop and phone releases; a phone on an older build reads the same capabilities as before."
+    }
+  },
+  "verification": {
+    "automated": [
+      "Targeted vitest: labs-graduation, usage-math, usage-view, settings-copy, settings-file, status-colour-tokens, status-text-contrast and the contrast tests, chat-details-usage, provider-event-reducer, codex reset and rate limit copy",
+      "Targeted mobile jest: settings-screen, usage-screen, chat-details, status contrast",
+      "Full gate on the remote dock runner (typecheck, vitest, Android JVM tests)"
+    ],
+    "hardware": [],
+    "notExercised": [
+      "A packaged build upgraded from existing user data (high-risk: graduated flags change default MCP tool exposure). Owner approval of the graduation is on record in the hub brief.",
+      "Android UI not run on a device or emulator; compiled only by the remote gate.",
+      "Screenshot baselines not refreshed: desktop e2e/snapshots that show Settings, Accounts, status colours or the context meter, and docs/store/play/01,03,04,05,06."
+    ]
+  }
+}

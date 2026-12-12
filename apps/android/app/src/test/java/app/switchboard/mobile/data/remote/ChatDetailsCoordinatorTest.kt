@@ -8,7 +8,10 @@ import app.switchboard.mobile.domain.remote.RemoteResponse
 import app.switchboard.mobile.domain.thread.BranchName
 import app.switchboard.mobile.domain.thread.DetailsRead
 import app.switchboard.mobile.domain.thread.DiffStat
-import app.switchboard.mobile.domain.thread.UsageLimits
+import app.switchboard.mobile.domain.usage.ProviderUsage
+import app.switchboard.mobile.domain.usage.UsageOverage
+import app.switchboard.mobile.domain.usage.UsageStatus
+import app.switchboard.mobile.domain.usage.UsageWindow
 import app.switchboard.mobile.platform.protocol.RequestSubmission
 import app.switchboard.mobile.platform.protocol.RpcFailure
 import app.switchboard.mobile.platform.protocol.TransportScope
@@ -31,12 +34,12 @@ class ChatDetailsCoordinatorTest {
 
         remote.branch.single()(response(4, CurrentBranchResult.Available("feat/x")))
         remote.diff.single()(response(4, DiffStat(14, 3)))
-        remote.usage.single()(response(4, UsageLimits(85.0, null)))
+        remote.usage.single()(response(4, USAGE))
 
         val state = coordinator.state.value
         assertEquals(DetailsRead.Read(BranchName("feat/x")), state.branch)
         assertEquals(DetailsRead.Read(DiffStat(14, 3)), state.diff)
-        assertEquals(UsageLimits(85.0, null), state.usage)
+        assertEquals(USAGE, state.usage)
         assertFalse(state.usageReading)
     }
 
@@ -100,23 +103,74 @@ class ChatDetailsCoordinatorTest {
     }
 
     @Test
-    fun `decoders read the diff stat and the weekly and 5-hour windows`() {
+    fun `decoders read the diff stat and the whole usage reading`() {
         assertEquals(DiffStat(14, 3), RemoteDecoders.diffStat(JsonCodec.parse("""{"ok":true,"added":14,"removed":3}""")))
         assertNull(RemoteDecoders.diffStat(JsonCodec.parse("""{"ok":false,"error":"not a git repository"}""")))
         assertEquals(
-            UsageLimits(weeklyUsed = 85.5, sessionUsed = 12.0),
-            RemoteDecoders.usageLimits(
+            ProviderUsage(
+                instanceId = "claude-acme",
+                agentType = "claude-code",
+                status = UsageStatus.Ok,
+                plan = "team",
+                account = "dev@example.com",
+                windows = listOf(
+                    UsageWindow("five_hour", "5-hour session", "session", 12.0, 1_765_470_000_000, 300, "ok"),
+                    UsageWindow(
+                        id = "seven_day",
+                        label = "Weekly",
+                        kind = "weekly",
+                        usedPercent = 85.5,
+                        resetsAtMs = null,
+                        windowMinutes = 10080,
+                        severity = "warn",
+                        detail = "\$4 of \$20",
+                        reached = true,
+                    ),
+                ),
+                overage = listOf(UsageOverage("extra", "Extra usage", enabled = true, usedPercent = 120.0, detail = null)),
+                resetCreditsAvailable = 2,
+                message = null,
+                fetchedAtMs = 1_765_460_000_000,
+            ),
+            RemoteDecoders.providerUsage(
                 JsonCodec.parse(
-                    """{"status":"ok","windows":[{"kind":"session","usedPercent":12},""" +
-                        """{"kind":"weekly","usedPercent":85.5},{"kind":"model","usedPercent":99}]}""",
+                    """{"instanceId":"claude-acme","agentType":"claude-code","status":"ok","plan":"team",""" +
+                        """"account":"dev@example.com","windows":[""" +
+                        """{"id":"five_hour","label":"5-hour session","kind":"session","usedPercent":12,""" +
+                        """"resetsAtMs":1765470000000,"windowMinutes":300,"severity":"ok"},""" +
+                        """{"id":"seven_day","label":"Weekly","kind":"weekly","usedPercent":85.5,"resetsAtMs":null,""" +
+                        """"windowMinutes":10080,"severity":"warn","detail":"${'$'}4 of ${'$'}20","reached":true}],""" +
+                        """"overage":[{"id":"extra","label":"Extra usage","enabled":true,"usedPercent":120}],""" +
+                        """"resetCredits":{"availableCount":2,"credits":null},"fetchedAtMs":1765460000000}""",
                 ),
             ),
         )
-        assertEquals(
-            UsageLimits(weeklyUsed = null, sessionUsed = null),
-            RemoteDecoders.usageLimits(JsonCodec.parse("""{"status":"ok","windows":[{"kind":"weekly","usedPercent":null}]}""")),
+    }
+
+    @Test
+    fun `an older backend's sparse reading still decodes`() {
+        val usage = RemoteDecoders.providerUsage(
+            JsonCodec.parse(
+                """{"status":"unsupported","windows":[{"kind":"weekly","usedPercent":null},""" +
+                    """{"id":"w","label":"Weekly"}],"message":"Not on this machine."}""",
+            ),
         )
-        assertNull(RemoteDecoders.usageLimits(JsonCodec.parse("""{"status":"unsupported","windows":[]}""")))
+        assertEquals(UsageStatus.Unsupported, usage.status)
+        assertEquals(listOf(UsageWindow("w", "Weekly", "other", null, null, null)), usage.windows)
+        assertEquals(emptyList<UsageOverage>(), usage.overage)
+        assertEquals(0, usage.resetCreditsAvailable)
+        assertEquals("Not on this machine.", usage.message)
+        assertNull(usage.fetchedAtMs)
+        assertEquals(UsageStatus.Error, RemoteDecoders.providerUsage(JsonCodec.parse("""{"status":"new-thing"}""")).status)
+    }
+
+    private companion object {
+        val USAGE = ProviderUsage(
+            instanceId = "claude-work",
+            agentType = "claude-code",
+            status = UsageStatus.Ok,
+            windows = listOf(UsageWindow("seven_day", "Weekly", "weekly", 85.0, null, null)),
+        )
     }
 
     private fun key(generation: Long) = RemoteRequestKey("mac", generation, "op")
@@ -129,7 +183,7 @@ class ChatDetailsCoordinatorTest {
         val args = mutableListOf<String>()
         val branch = mutableListOf<(RemoteResponse<CurrentBranchResult>) -> Unit>()
         val diff = mutableListOf<(RemoteResponse<DiffStat?>) -> Unit>()
-        val usage = mutableListOf<(RemoteResponse<UsageLimits?>) -> Unit>()
+        val usage = mutableListOf<(RemoteResponse<ProviderUsage>) -> Unit>()
 
         override fun currentBranch(cwd: String, callback: (RemoteResponse<CurrentBranchResult>) -> Unit): RequestSubmission {
             args += cwd
@@ -143,7 +197,7 @@ class ChatDetailsCoordinatorTest {
             return submission
         }
 
-        override fun instanceUsage(instanceId: String, callback: (RemoteResponse<UsageLimits?>) -> Unit): RequestSubmission {
+        override fun instanceUsage(instanceId: String, callback: (RemoteResponse<ProviderUsage>) -> Unit): RequestSubmission {
             args += instanceId
             usage += callback
             return submission

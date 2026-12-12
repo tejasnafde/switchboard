@@ -120,7 +120,7 @@ const styles = StyleSheet.create({
   },
   noteText: {
     ...type.bodySm,
-    color: colors.red,
+    color: colors.textError,
     flexShrink: 1,
   },
   noteLink: {

@@ -45,7 +45,7 @@ vi.mock('../../src/main/db/database', () => ({
   getConversationReasoningEffort: () => null,
   getConversationAgentType: () => null,
   getConversationProviderInstanceId: () => null,
-  getSetting: (key: string) => (key === 'labs.hub_children' && hubFlag.on ? 'true' : null),
+  getSetting: (key: string) => (key === 'labs.hub_children' ? String(hubFlag.on) : null),
   getConversationExecutionRoot: () => null,
   commitConversationExecutionRoot: () => {},
   commitConversationProviderSwitch: () => {},

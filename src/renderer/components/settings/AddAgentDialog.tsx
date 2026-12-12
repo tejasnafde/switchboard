@@ -28,7 +28,6 @@ import {
   ADD_AGENT_STEPS,
   AGENT_AVATAR_CLASS,
   addAgentInput,
-  agentInitials,
   agentTileLabel,
   agentTileStatus,
   avatarInitials,
@@ -50,13 +49,6 @@ import {
   type LocalCommandForm,
   type SignInMethod,
 } from './add-agent-model'
-import {
-  ACP_REGISTRY_SEARCH_ENABLED,
-  STUB_ACP_REGISTRY_SOURCE,
-  type AcpRegistryEntry,
-  type AcpRegistryResult,
-} from './acp-registry-source'
-import { labsFlag } from '@shared/labs'
 
 const log = createRendererLogger('settings:add-agent')
 
@@ -110,15 +102,6 @@ export function AddAgentDialog({
   const [useForNewChats, setUseForNewChats] = useState(false)
   const [saving, setSaving] = useState(false)
   const [saveError, setSaveError] = useState<string | null>(null)
-  const [registrySearch, setRegistrySearch] = useState(ACP_REGISTRY_SEARCH_ENABLED)
-  // The dialog mounts on open, so the Labs switch applies the next time it opens.
-  useEffect(() => {
-    if (ACP_REGISTRY_SEARCH_ENABLED) return
-    window.api.settings
-      .get(labsFlag('acp_registry_search').setting)
-      .then((value: string | null) => setRegistrySearch(value === 'true'))
-      .catch((err: unknown) => log.warn('reading the acp_registry_search labs setting failed', err))
-  }, [])
 
   const agent: AgentProvider = localMode ? ACP_COMMAND_AGENT : kind
   const methods = signInMethods(agent)
@@ -220,14 +203,6 @@ export function AddAgentDialog({
     }
   }
 
-  function addFromRegistry(entry: AcpRegistryEntry) {
-    setLocalMode(true)
-    setLocal({ command: entry.command, args: entry.args.join(' '), cwd: '' })
-    setName(entry.name)
-    setNameTouched(true)
-    setLocalError(null)
-  }
-
   async function save() {
     const taken = nameTaken(agent, name, instances)
     if (!name.trim() || taken || envInvalid) return
@@ -290,7 +265,7 @@ export function AddAgentDialog({
                 s.id === step && 'border-primary text-foreground',
               )}
             >
-              {i < stepIndex && <Glyph d="M3 8.5 6.5 12 13 4.5" className="size-3 text-[var(--success)]" />}
+              {i < stepIndex && <Glyph d="M3 8.5 6.5 12 13 4.5" className="size-3 text-[var(--text-success)]" />}
               {s.label}
             </li>
           ))}
@@ -346,7 +321,6 @@ export function AddAgentDialog({
                   <Hint>Install it in a terminal, then Recheck. Continue stays off until it is found.</Hint>
                 </div>
               )}
-              {registrySearch && <RegistrySection onAdd={addFromRegistry} onUseLocal={() => setLocalMode(true)} />}
             </>
           )}
 
@@ -773,7 +747,7 @@ function TestRow({ test, onTest, label }: { test: TestState; onTest: () => void;
             role={test.ok ? 'status' : 'alert'}
             className={cn(
               'flex items-start gap-2 text-[12.5px] leading-[1.5]',
-              test.ok ? 'text-[var(--success)]' : 'text-muted-foreground',
+              test.ok ? 'text-[var(--text-success)]' : 'text-muted-foreground',
             )}
           >
             <Glyph
@@ -786,94 +760,6 @@ function TestRow({ test, onTest, label }: { test: TestState; onTest: () => void;
         )}
       </div>
     </div>
-  )
-}
-
-function RegistrySection({ onAdd, onUseLocal }: { onAdd: (entry: AcpRegistryEntry) => void; onUseLocal: () => void }) {
-  const [query, setQuery] = useState('')
-  const [result, setResult] = useState<AcpRegistryResult | null>(null)
-  const [attempt, setAttempt] = useState(0)
-  const seq = useRef(0)
-  useEffect(() => {
-    const ticket = ++seq.current
-    setResult(null)
-    STUB_ACP_REGISTRY_SOURCE.search(query.trim())
-      .catch((err: unknown): AcpRegistryResult => {
-        log.warn('registry search failed', err)
-        return { status: 'unreachable' }
-      })
-      .then((next) => {
-        if (ticket === seq.current) setResult(next)
-      })
-  }, [query, attempt])
-  const unreachable = result?.status === 'unreachable'
-  return (
-    <>
-      <SectionHead title="ACP registry" action={result?.status === 'ok' ? `${result.total} agents` : undefined} />
-      <div className="overflow-hidden rounded-[8px] border border-border">
-        <div
-          className={cn(
-            'flex items-center gap-2 border-b border-border bg-[var(--bg-secondary)] px-2.5',
-            unreachable && 'opacity-50',
-          )}
-        >
-          <Glyph d="M10.5 10.5 14 14" circle={false} search className="text-[var(--text-muted)]" />
-          <Input
-            aria-label="Search the registry"
-            placeholder="Search the registry"
-            disabled={unreachable}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            className="h-[34px] border-0 bg-transparent px-0 focus-visible:shadow-none"
-          />
-          {result === null && <Spinner className="border-[rgba(255,255,255,0.15)] border-t-primary" />}
-          {result?.status === 'ok' && query.trim() && (
-            <span className="shrink-0 text-[11.5px] text-[var(--text-muted)]">{result.entries.length} results</span>
-          )}
-        </div>
-        {unreachable && (
-          <div className="flex items-center gap-3 px-3.5 py-[18px] text-[12.5px] text-muted-foreground">
-            <span className="flex-1">Could not reach the registry. Built-in agents and local commands still work.</span>
-            <Button variant="outline" size="sm" onClick={() => setAttempt(attempt + 1)}>
-              Retry
-            </Button>
-          </div>
-        )}
-        {result?.status === 'ok' && result.entries.length === 0 && (
-          <div className="px-3.5 py-[18px] text-center text-[12.5px] text-muted-foreground">
-            Nothing matches "{query.trim()}".
-            <br />
-            Already installed?{' '}
-            <Button
-              variant="ghost"
-              size="sm"
-              className="h-auto px-0 font-[500] text-primary hover:bg-transparent"
-              onClick={onUseLocal}
-            >
-              Use a local command
-            </Button>
-          </div>
-        )}
-        {result?.status === 'ok' &&
-          result.entries.map((entry) => (
-            <div
-              key={entry.id}
-              className="flex items-center gap-2.5 border-t border-border px-3 py-[9px] first:border-t-0"
-            >
-              <span className="inline-flex size-6 shrink-0 items-center justify-center rounded-[6px] bg-[#2f9e8f] text-[9.5px] font-[700] text-white">
-                {agentInitials(entry.name)}
-              </span>
-              <span className="flex min-w-0 flex-1 items-baseline gap-2">
-                <span className="whitespace-nowrap font-[500]">{entry.name}</span>
-                <span className="truncate text-[12px] text-muted-foreground">{entry.description}</span>
-              </span>
-              <Button variant="outline" size="sm" onClick={() => onAdd(entry)}>
-                Add
-              </Button>
-            </div>
-          ))}
-      </div>
-    </>
   )
 }
 
@@ -990,7 +876,7 @@ function Note({ children, tone, className }: { children: ReactNode; tone?: 'warn
         className,
       )}
     >
-      <Glyph d="M8 4.8v4M8 11.2v.1" circle className={cn('mt-0.5', tone === 'warn' && 'text-[var(--warning)]')} />
+      <Glyph d="M8 4.8v4M8 11.2v.1" circle className={cn('mt-0.5', tone === 'warn' && 'text-[var(--text-warning)]')} />
       <span>{children}</span>
     </div>
   )

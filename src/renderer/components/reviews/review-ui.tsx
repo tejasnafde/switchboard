@@ -93,9 +93,9 @@ export type IconName = keyof typeof PATHS
 export type IconTone = 'ok' | 'bad' | 'warn' | 'dim' | 'plain'
 
 const TONE: Record<IconTone, string> = {
-  ok: 'text-[var(--success)]',
-  bad: 'text-[var(--error)]',
-  warn: 'text-[var(--warning)]',
+  ok: 'text-[var(--text-success)]',
+  bad: 'text-[var(--text-error)]',
+  warn: 'text-[var(--text-warning)]',
   dim: 'text-[var(--text-muted)]',
   plain: '',
 }

@@ -567,18 +567,18 @@ export const MessageBubble = memo(function MessageBubble({
               : isUser
                 ? 'var(--bg-tertiary)'
                 : isError
-                  ? 'rgba(248, 81, 73, 0.08)'
+                  ? 'color-mix(in srgb, var(--error) 8%, transparent)'
                   : isSystem
-                    ? 'rgba(210, 153, 34, 0.08)'
+                    ? 'color-mix(in srgb, var(--warning) 8%, transparent)'
                     : 'transparent',
           border: queued
             ? '1px dashed var(--border)'
             : message.denial
               ? 'none'
               : isError
-                ? '1px solid rgba(248, 81, 73, 0.35)'
+                ? '1px solid color-mix(in srgb, var(--error) 35%, transparent)'
                 : isSystem
-                  ? '1px solid rgba(210, 153, 34, 0.35)'
+                  ? '1px solid color-mix(in srgb, var(--warning) 35%, transparent)'
                   : 'none',
           fontSize: '13px',
           lineHeight: 1.6,
@@ -1180,7 +1180,7 @@ function ForkContextMenu({
           style={{
             padding: '6px 10px',
             fontSize: '11px',
-            color: 'var(--error)',
+            color: 'var(--text-error)',
             borderTop: '1px solid var(--border)',
             marginTop: '4px',
           }}

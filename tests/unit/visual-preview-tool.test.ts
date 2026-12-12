@@ -46,8 +46,11 @@ const text = (r: { content: Array<{ type: string; text?: string }> }) =>
   r.content.find((c) => c.type === 'text')?.text ?? ''
 
 describe('agent_visual_preview flag', () => {
-  it('is off by default and on by env or the labs setting', () => {
-    expect(agentVisualPreviewEnabled({}, () => null)).toBe(false)
+  it('is on by default, off when the labs row says false, and on by env over that row', () => {
+    const rowOff = (k: string) => (k === 'labs.agent_visual_preview' ? 'false' : null)
+    expect(agentVisualPreviewEnabled({}, () => null)).toBe(true)
+    expect(agentVisualPreviewEnabled({}, rowOff)).toBe(false)
+    expect(agentVisualPreviewEnabled({ SB_AGENT_VISUAL_PREVIEW: '1' }, rowOff)).toBe(true)
     expect(agentVisualPreviewEnabled({ SB_AGENT_VISUAL_PREVIEW: '1' }, () => null)).toBe(true)
     expect(agentVisualPreviewEnabled({}, (k) => (k === 'labs.agent_visual_preview' ? 'true' : null))).toBe(true)
   })

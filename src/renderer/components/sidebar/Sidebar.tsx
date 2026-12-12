@@ -55,6 +55,7 @@ import {
 } from './sidebar-helpers'
 import type { Workspace } from '@shared/types'
 import { shortcutLabel } from '@shared/shortcuts'
+import { openUsage } from '../usage/open-usage'
 import { nestHubChildren } from '@shared/hub'
 import { ChildStateDot, ChildStateWord, HubViewMount } from '../hub/SidebarChildState'
 import { moveProjectToWorkspace, projectOrganizationItems, reorderWorkspacesById } from '@shared/workspace-organization'
@@ -1158,7 +1159,7 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
                             {s.worktreeRecovery?.cleanupDisposition === 'retained' && (
                               <span
                                 title="This worktree was retained and needs recovery before the conversation can start."
-                                style={{ color: 'var(--warning)', fontSize: 10, flex: '0 0 auto' }}
+                                style={{ color: 'var(--text-warning)', fontSize: 10, flex: '0 0 auto' }}
                               >
                                 Recovery
                               </span>
@@ -1689,6 +1690,27 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
               </div>
             )}
           </div>
+          <button
+            type="button"
+            onClick={() => openUsage()}
+            className="sidebar-organize-btn"
+            aria-label="Usage"
+            title={`Usage (${shortcutLabel('app.usage')})`}
+            data-testid="sidebar-usage"
+          >
+            <svg
+              aria-hidden="true"
+              width="13"
+              height="13"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="1.8"
+              strokeLinecap="round"
+            >
+              <path d="M4 20V10M10 20V4M16 20v-7M22 20H2" />
+            </svg>
+          </button>
           <button
             type="button"
             onClick={() => {

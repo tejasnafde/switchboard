@@ -1,15 +1,15 @@
 #!/usr/bin/env bash
 # Usage: verify-release-assets.sh <tag> <owner/repo> <mac|win|server>
 # Asserts one platform's install and auto-update assets are on the release and
-# that its update manifest names this version (for `server`: both Linux server
-# archives and a SHA256SUMS that lists them). Run by release.yml.
+# that its update manifest names this version (for `server`: the Linux and
+# Windows server archives and a SHA256SUMS that lists them). Run by release.yml.
 set -euo pipefail
 TAG="$1"; REPO="$2"; PLATFORM="$3"
 V="${TAG#v}"
 case "$PLATFORM" in
   mac) REQUIRED=("Switchboard-${V}-arm64-mac.zip" "Switchboard-${V}-arm64-mac.zip.blockmap" "latest-mac.yml"); MANIFEST=latest-mac.yml ;;
   win) REQUIRED=("Switchboard-Setup-${V}.exe" "Switchboard-${V}-win.zip" "latest.yml"); MANIFEST=latest.yml ;;
-  server) REQUIRED=("switchboard-server-${V}-linux-x64.tar.gz" "switchboard-server-${V}-linux-arm64.tar.gz" "SHA256SUMS"); MANIFEST=SHA256SUMS ;;
+  server) REQUIRED=("switchboard-server-${V}-linux-x64.tar.gz" "switchboard-server-${V}-linux-arm64.tar.gz" "switchboard-server-${V}-win32-x64.tar.gz" "SHA256SUMS"); MANIFEST=SHA256SUMS ;;
   *) echo "unknown platform $PLATFORM" >&2; exit 2 ;;
 esac
 
@@ -36,10 +36,10 @@ y="$tmp/$MANIFEST"
 if [ "$PLATFORM" = server ]; then
   # A desktop refuses an archive SHA256SUMS does not list, so a partial file
   # would break every remote install of this version.
-  for want in "${REQUIRED[@]:0:2}"; do
+  for want in "${REQUIRED[@]:0:3}"; do
     grep -Eq "^[0-9a-f]{64}  ${want}$" "$y" || { echo "::error::SHA256SUMS does not list $want"; cat "$y"; exit 1; }
   done
-  echo "SHA256SUMS lists both server archives for ${V}"
+  echo "SHA256SUMS lists every server archive for ${V}"
   exit 0
 fi
 grep -q "^version: ${V}$" "$y" || { echo "::error::$MANIFEST does not declare version ${V}"; cat "$y"; exit 1; }

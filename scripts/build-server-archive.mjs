@@ -1,20 +1,22 @@
 /**
- * Build the self-contained headless server archive for one Linux CPU:
+ * Build the self-contained headless server archive for one Linux CPU, or for
+ * Windows x64:
  *
- *   switchboard-server-<version>-linux-<arch>.tar.gz
+ *   switchboard-server-<version>-<linux|win32>-<arch>.tar.gz
  *     switchboard-server-<version>/
  *       index.cjs          bundled server (npm run build:server)
  *       version            the version the provisioner and bootstrap compare
  *       MANIFEST.json      versions of everything inside
  *       node/bin/node      Node runtime, checked against nodejs.org SHASUMS256.txt
+ *                          (node/node.exe on Windows)
  *       node_modules/      better-sqlite3, node-pty, Claude Agent SDK, Codex CLI
  *
  * and add its sha256 to SHA256SUMS in the output directory. Every native
- * module ships prebuilt Linux binaries inside its npm package, so this runs on
+ * module ships prebuilt binaries inside its npm package, so this runs on
  * any host (CI uses one Linux runner for both CPUs) and runs no install
  * scripts. The remote needs no Node, npm or compiler.
  *
- * Usage: node scripts/build-server-archive.mjs --arch x64|arm64 [--out release/server]
+ * Usage: node scripts/build-server-archive.mjs --arch x64|arm64 [--os linux|win32] [--out release/server]
  */
 import { createHash } from 'node:crypto'
 import { execFileSync } from 'node:child_process'
@@ -39,14 +41,23 @@ export const NODE_VERSION = '22.23.4'
 export const CODEX_VERSION = '0.153.2'
 /** Fork that ships Linux prebuilds for every Node ABI, which upstream node-pty omits. */
 export const NODE_PTY_SPEC = 'npm:@homebridge/node-pty-prebuilt-multiarch@^0.12.0'
+/** Upstream node-pty ships Windows prebuilds (ConPTY) in its package; the fork has none. */
+export const NODE_PTY_WIN32_SPEC = '1.1.0'
 export const ARCHES = ['x64', 'arm64']
+/** OS -> CPUs built for it. Windows on ARM has no Claude CLI build to ship. */
+export const TARGETS = { linux: ARCHES, win32: ['x64'] }
 
-export function archiveName(version, arch) {
-  return `switchboard-server-${version}-linux-${arch}.tar.gz`
+export function archiveName(version, arch, os = 'linux') {
+  return `switchboard-server-${version}-${os}-${arch}.tar.gz`
+}
+
+/** Where the bundled Node sits inside the archive (nodejs.org's own layout per OS). */
+export function nodeBinPath(os) {
+  return os === 'win32' ? 'node/node.exe' : 'node/bin/node'
 }
 
 /** The package.json installed inside the archive. Exact versions only. */
-export function archivePackageJson({ version, betterSqlite, claudeSdk }) {
+export function archivePackageJson({ version, betterSqlite, claudeSdk, os = 'linux' }) {
   return {
     name: 'switchboard-server',
     version,
@@ -54,23 +65,24 @@ export function archivePackageJson({ version, betterSqlite, claudeSdk }) {
     main: 'index.cjs',
     dependencies: {
       'better-sqlite3': betterSqlite,
-      'node-pty': NODE_PTY_SPEC,
+      'node-pty': os === 'win32' ? NODE_PTY_WIN32_SPEC : NODE_PTY_SPEC,
       '@anthropic-ai/claude-agent-sdk': claudeSdk,
       '@openai/codex': CODEX_VERSION,
     },
   }
 }
 
-/** Files the archive must contain for the server and both CLIs to run on `arch`. */
-export function requiredArchiveFiles(arch) {
+/** Files the archive must contain for the server and both CLIs to run on `os`-`arch`. */
+export function requiredArchiveFiles(arch, os = 'linux') {
+  const t = `${os}-${arch}`
   return [
     'index.cjs',
     'version',
-    'node/bin/node',
-    `node_modules/better-sqlite3/prebuilds/linux-${arch}.node`,
-    `node_modules/node-pty/prebuilds/linux-${arch}`,
-    `node_modules/@anthropic-ai/claude-agent-sdk-linux-${arch}/claude`,
-    `node_modules/@openai/codex-linux-${arch}`,
+    nodeBinPath(os),
+    `node_modules/better-sqlite3/prebuilds/${t}.node`,
+    `node_modules/node-pty/prebuilds/${t}`,
+    `node_modules/@anthropic-ai/claude-agent-sdk-${t}/${os === 'win32' ? 'claude.exe' : 'claude'}`,
+    `node_modules/@openai/codex-${t}`,
     'node_modules/@openai/codex/package.json',
   ]
 }
@@ -108,17 +120,21 @@ function run(cmd, args, cwd) {
 }
 
 /** Drop what only another platform or a source build needs. */
-function prune(root, arch) {
+function prune(root, arch, os) {
+  const t = `${os}-${arch}`
   const sqlite = join(root, 'node_modules/better-sqlite3')
   for (const f of readdirSync(join(sqlite, 'prebuilds'))) {
-    if (f !== `linux-${arch}.node`) rmSync(join(sqlite, 'prebuilds', f))
+    if (f !== `${t}.node`) rmSync(join(sqlite, 'prebuilds', f))
   }
   rmSync(join(sqlite, 'deps'), { recursive: true, force: true })
   rmSync(join(sqlite, 'src'), { recursive: true, force: true })
   const pty = join(root, 'node_modules/node-pty/prebuilds')
   for (const d of readdirSync(pty)) {
-    if (d !== `linux-${arch}`) rmSync(join(pty, d), { recursive: true, force: true })
+    if (d !== t) rmSync(join(pty, d), { recursive: true, force: true })
   }
+  // npm's .bin links are POSIX symlinks; Windows tar cannot create them
+  // without Developer Mode, and the Windows server finds the CLIs itself.
+  if (os === 'win32') run('find', [root, '-type', 'l', '-delete'], root)
 }
 
 async function main() {
@@ -128,7 +144,9 @@ async function main() {
     return i >= 0 ? argv[i + 1] : fallback
   }
   const arch = arg('--arch')
-  if (!ARCHES.includes(arch)) throw new Error(`--arch must be one of ${ARCHES.join(', ')}`)
+  const os = arg('--os', 'linux')
+  if (!TARGETS[os]) throw new Error(`--os must be one of ${Object.keys(TARGETS).join(', ')}`)
+  if (!TARGETS[os].includes(arch)) throw new Error(`--arch for ${os} must be one of ${TARGETS[os].join(', ')}`)
   const outDir = resolve(arg('--out', 'release/server'))
   const version = JSON.parse(readFileSync('package.json', 'utf8')).version
   const bundle = resolve('out/server/index.cjs')
@@ -144,6 +162,7 @@ async function main() {
       // The versions the bundle was built against, not the ranges in package.json.
       betterSqlite: installedVersion('better-sqlite3'),
       claudeSdk: installedVersion('@anthropic-ai/claude-agent-sdk'),
+      os,
     })
     writeFileSync(join(root, 'package.json'), JSON.stringify(pkg, null, 2) + '\n')
     run(
@@ -155,30 +174,36 @@ async function main() {
         '--no-fund',
         '--ignore-scripts',
         '--package-lock=false',
-        '--os=linux',
+        `--os=${os}`,
         `--cpu=${arch}`,
-        '--libc=glibc',
+        ...(os === 'linux' ? ['--libc=glibc'] : []),
       ],
       root,
     )
-    prune(root, arch)
+    prune(root, arch, os)
 
-    const nodeDir = `node-v${NODE_VERSION}-linux-${arch}`
-    const nodeTar = join(stage, `${nodeDir}.tar.gz`)
+    // nodejs.org names Windows builds `win`, ships them as zip, with node.exe at the top.
+    const win = os === 'win32'
+    const nodeDir = `node-v${NODE_VERSION}-${win ? 'win' : 'linux'}-${arch}`
+    const nodeFile = `${nodeDir}.${win ? 'zip' : 'tar.gz'}`
+    const nodeArchive = join(stage, nodeFile)
     const sumsText = await (await fetch(`https://nodejs.org/dist/v${NODE_VERSION}/SHASUMS256.txt`)).text()
     const want = sumsText
       .split('\n')
-      .find((l) => l.endsWith(`  ${nodeDir}.tar.gz`))
+      .find((l) => l.endsWith(`  ${nodeFile}`))
       ?.split(' ')[0]
-    if (!want) throw new Error(`nodejs.org SHASUMS256.txt has no ${nodeDir}.tar.gz`)
-    await download(`https://nodejs.org/dist/v${NODE_VERSION}/${nodeDir}.tar.gz`, nodeTar)
-    const got = await sha256File(nodeTar)
-    if (got !== want) throw new Error(`${nodeDir}.tar.gz checksum ${got} != ${want}`)
-    run('tar', ['-xzf', nodeTar, '-C', stage, `${nodeDir}/bin/node`, `${nodeDir}/LICENSE`], stage)
-    mkdirSync(join(root, 'node/bin'), { recursive: true })
-    copyFileSync(join(stage, nodeDir, 'bin/node'), join(root, 'node/bin/node'))
+    if (!want) throw new Error(`nodejs.org SHASUMS256.txt has no ${nodeFile}`)
+    await download(`https://nodejs.org/dist/v${NODE_VERSION}/${nodeFile}`, nodeArchive)
+    const got = await sha256File(nodeArchive)
+    if (got !== want) throw new Error(`${nodeFile} checksum ${got} != ${want}`)
+    const nodeIn = win ? `${nodeDir}/node.exe` : `${nodeDir}/bin/node`
+    if (win) run('unzip', ['-q', nodeArchive, nodeIn, `${nodeDir}/LICENSE`, '-d', stage], stage)
+    else run('tar', ['-xzf', nodeArchive, '-C', stage, nodeIn, `${nodeDir}/LICENSE`], stage)
+    const nodeOut = join(root, nodeBinPath(os))
+    mkdirSync(join(nodeOut, '..'), { recursive: true })
+    copyFileSync(join(stage, nodeIn), nodeOut)
     copyFileSync(join(stage, nodeDir, 'LICENSE'), join(root, 'node/LICENSE'))
-    run('chmod', ['755', join(root, 'node/bin/node')], stage)
+    run('chmod', ['755', nodeOut], stage)
 
     copyFileSync(bundle, join(root, 'index.cjs'))
     writeFileSync(join(root, 'version'), version)
@@ -187,7 +212,7 @@ async function main() {
       JSON.stringify(
         {
           version,
-          platform: 'linux',
+          platform: os,
           arch,
           node: NODE_VERSION,
           dependencies: pkg.dependencies,
@@ -197,11 +222,11 @@ async function main() {
       ) + '\n',
     )
 
-    const missing = requiredArchiveFiles(arch).filter((f) => !existsSync(join(root, f)))
-    if (missing.length) throw new Error(`archive for linux-${arch} is missing: ${missing.join(', ')}`)
+    const missing = requiredArchiveFiles(arch, os).filter((f) => !existsSync(join(root, f)))
+    if (missing.length) throw new Error(`archive for ${os}-${arch} is missing: ${missing.join(', ')}`)
 
     mkdirSync(outDir, { recursive: true })
-    const name = archiveName(version, arch)
+    const name = archiveName(version, arch, os)
     const out = join(outDir, name)
     run('tar', ['-czf', out, '-C', stage, dirName], stage)
     const sha = await sha256File(out)

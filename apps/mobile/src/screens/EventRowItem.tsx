@@ -9,15 +9,15 @@ import { eventRowCopy } from '../lib/event-rows'
 export type EventFeedItem = Extract<FeedItem, { kind: 'retry' | 'drift' | 'spendBlocked' | 'peer' | 'todo' }>
 
 const TINT: Record<EventFeedItem['kind'], string> = {
-  retry: colors.amber,
-  drift: colors.amber,
-  spendBlocked: colors.red,
+  retry: colors.warning,
+  drift: colors.warning,
+  spendBlocked: colors.error,
   peer: colors.accent,
   todo: colors.accent,
 }
 
 const TODO_ICON: Record<TodoStatus, { name: keyof typeof Ionicons.glyphMap; color: string; label: string }> = {
-  completed: { name: 'checkmark-circle', color: colors.green, label: 'done' },
+  completed: { name: 'checkmark-circle', color: colors.success, label: 'done' },
   in_progress: { name: 'radio-button-on', color: colors.accent, label: 'in progress' },
   pending: { name: 'ellipse-outline', color: colors.textFaint, label: 'to do' },
 }

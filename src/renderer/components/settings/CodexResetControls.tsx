@@ -54,17 +54,20 @@ const CHECK_PATH = 'M5 12.5l4.5 4.5L19 7.5'
 const CROSS_PATH = 'M6 6l12 12M18 6L6 18'
 
 const ICON: Record<ResetBannerTone, { glyph: ReactNode; color: string }> = {
-  good: { glyph: <Stroke d={CHECK_PATH} size={12} />, color: 'text-[var(--success)]' },
+  good: { glyph: <Stroke d={CHECK_PATH} size={12} />, color: 'text-[var(--text-success)]' },
   info: { glyph: 'i', color: 'text-[var(--text-secondary)]' },
-  bad: { glyph: '!', color: 'text-[var(--error)]' },
+  bad: { glyph: '!', color: 'text-[var(--text-error)]' },
 }
 
 export function CodexResetControls({
   usage,
   onConsume,
+  compact = false,
 }: {
   usage: ProviderUsage | undefined
   onConsume: (creditId: string | null) => Promise<CodexResetOutcome>
+  /** Inside a Usage cell: the expiry note moves into the tooltip and the line wraps. */
+  compact?: boolean
 }) {
   const [phase, setPhase] = useState<Phase>({ kind: 'idle' })
   // Codex said no window was eligible: wait for one at its limit.
@@ -106,7 +109,7 @@ export function CodexResetControls({
             </li>
           ))}
         </ul>
-        <div className="mb-[10px] text-[11.5px] text-[var(--warning)]">This cannot be undone.</div>
+        <div className="mb-[10px] text-[11.5px] text-[var(--text-warning)]">This cannot be undone.</div>
         <div className="flex justify-end gap-2">
           <Button variant="ghost" size="sm" onClick={() => setPhase({ kind: 'idle' })}>
             Cancel
@@ -149,12 +152,15 @@ export function CodexResetControls({
     <>
       <div
         data-codex-resets
-        className="mt-[10px] flex min-h-[26px] items-center gap-[10px] text-[12px] text-[var(--text-secondary)]"
+        className={cn(
+          'flex min-h-[26px] items-center text-[12px] text-[var(--text-secondary)]',
+          compact ? 'mt-[6px] flex-wrap gap-[6px]' : 'mt-[10px] gap-[10px]',
+        )}
       >
-        <span title={lines.length > 0 ? lines.join('\n') : undefined}>
+        <span title={[...lines, ...(compact && note ? [note] : [])].join('\n') || undefined}>
           Resets available: <span className="tabular-nums text-[var(--text-primary)]">{count}</span>
         </span>
-        {note && (
+        {note && !compact && (
           <>
             <span className="text-[var(--text-muted)]">·</span>
             <span className="text-[var(--text-muted)]">{note}</span>

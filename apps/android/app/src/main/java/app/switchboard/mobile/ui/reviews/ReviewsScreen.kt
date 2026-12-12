@@ -79,9 +79,11 @@ import app.switchboard.mobile.domain.reviews.PrSummary
 import app.switchboard.mobile.ui.components.SectionLabel
 import app.switchboard.mobile.ui.components.SwitchboardEmptyState
 import app.switchboard.mobile.ui.theme.Accent
-import app.switchboard.mobile.ui.theme.Amber
-import app.switchboard.mobile.ui.theme.Green
-import app.switchboard.mobile.ui.theme.Red
+import app.switchboard.mobile.ui.theme.StatusError
+import app.switchboard.mobile.ui.theme.StatusSuccess
+import app.switchboard.mobile.ui.theme.StatusWarning
+import app.switchboard.mobile.ui.theme.TextError
+import app.switchboard.mobile.ui.theme.TextWarning
 import app.switchboard.mobile.ui.theme.Surface
 import app.switchboard.mobile.ui.theme.SurfaceRaised
 import app.switchboard.mobile.ui.theme.SwitchboardDimensions
@@ -148,7 +150,7 @@ fun ConnectionTabBar(selected: ConnectionTab, needsYou: Int, onSelect: (Connecti
                                         .offset(x = 9.dp, y = (-5).dp)
                                         .size(16.dp)
                                         .clip(CircleShape)
-                                        .background(Red)
+                                        .background(StatusError)
                                         .testTag(ReviewsTestTags.TAB_BADGE),
                                     contentAlignment = Alignment.Center,
                                 ) {
@@ -287,9 +289,9 @@ fun ReviewsScreen(
                                 .testTag(ReviewsTestTags.STALE_NOTE),
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            ReviewsGlyphIcon(ReviewsGlyph.Waiting, Amber, size = 14.dp)
+                            ReviewsGlyphIcon(ReviewsGlyph.Waiting, StatusWarning, size = 14.dp)
                             Spacer(Modifier.width(6.dp))
-                            Text(note, color = Amber, style = MaterialTheme.typography.labelSmall)
+                            Text(note, color = TextWarning, style = MaterialTheme.typography.labelSmall)
                         }
                     }
                 }
@@ -304,7 +306,7 @@ fun ReviewsScreen(
                             SwitchboardEmptyState(
                                 title = ReviewsPresenter.EMPTY_TITLE,
                                 body = ReviewsPresenter.EMPTY_BODY,
-                                icon = { ReviewsGlyphIcon(ReviewsGlyph.Ready, Green, size = 28.dp) },
+                                icon = { ReviewsGlyphIcon(ReviewsGlyph.Ready, StatusSuccess, size = 28.dp) },
                             )
                             if (body.merged > 0) {
                                 TextButton(
@@ -347,7 +349,7 @@ fun ReviewsScreen(
                             Text("$label · ", color = TextDim, style = MaterialTheme.typography.labelSmall)
                             TextButton(onClick = onUnhideRepos, enabled = !state.unhiding) { Text("Show", color = Accent) }
                         }
-                        state.unhideError?.let { CenterNote(it, Red) }
+                        state.unhideError?.let { CenterNote(it, StatusError) }
                     }
                 }
             }
@@ -451,14 +453,14 @@ private fun HostErrorCard(error: PhonePrHostError, onRetry: () -> Unit) {
             .padding(horizontal = 16.dp, vertical = 6.dp)
             .testTag(ReviewsTestTags.hostError(error.host)),
         shape = RoundedCornerShape(SwitchboardDimensions.compactRadius),
-        color = Red.copy(alpha = 0.10f),
-        border = BorderStroke(1.dp, Red.copy(alpha = 0.5f)),
+        color = StatusError.copy(alpha = 0.10f),
+        border = BorderStroke(1.dp, StatusError.copy(alpha = 0.5f)),
     ) {
         Column(modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                ReviewsGlyphIcon(ReviewsGlyph.Failed, Red, size = 16.dp)
+                ReviewsGlyphIcon(ReviewsGlyph.Failed, StatusError, size = 16.dp)
                 Spacer(Modifier.width(8.dp))
-                Text(error.title, color = Red, style = MaterialTheme.typography.titleSmall)
+                Text(error.title, color = TextError, style = MaterialTheme.typography.titleSmall)
             }
             Text(error.message, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(top = 6.dp))
             TextButton(onClick = onRetry) { Text("Try again", color = Accent) }

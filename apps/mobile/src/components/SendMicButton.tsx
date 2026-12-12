@@ -144,7 +144,7 @@ export const SendMicButton = memo(function SendMicButton({
   }, [dictation.listening, pulse])
 
   const cancelling = outcome === 'cancelled'
-  const tint = cancelling ? colors.red : colors.accent
+  const tint = cancelling ? colors.error : colors.accent
 
   return (
     <View style={styles.wrap}>

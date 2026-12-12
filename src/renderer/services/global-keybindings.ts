@@ -19,6 +19,7 @@ export type GlobalKeyAction =
   | { type: 'toggle-palette' }
   | { type: 'toggle-search' }
   | { type: 'go-to-chat' }
+  | { type: 'toggle-usage' }
   | { type: 'new-terminal-window'; direction: 'column' | 'row' }
   | { type: 'interrupt' }
   | { type: 'context-bridge' }
@@ -41,6 +42,7 @@ const ACTIONS: Record<string, GlobalKeyAction | ((index: number) => GlobalKeyAct
   'app.command-palette': { type: 'toggle-palette' },
   'app.search': { type: 'toggle-search' },
   'app.go-to-chat': { type: 'go-to-chat' },
+  'app.usage': { type: 'toggle-usage' },
   'terminal.new-window-right': { type: 'new-terminal-window', direction: 'row' },
   'terminal.new-window-below': { type: 'new-terminal-window', direction: 'column' },
   'chat.interrupt': { type: 'interrupt' },

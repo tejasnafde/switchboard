@@ -303,7 +303,7 @@ export function BranchPickerPopover({
       <div role="listbox" aria-label="Branches" className="max-h-[280px] overflow-y-auto">
         {loading && <div className={emptyRowClass}>Loading…</div>}
         {!loading && error && (
-          <div className={cn(emptyRowClass, !notGitRepo && 'text-[var(--accent-red,#f88)]')}>
+          <div className={cn(emptyRowClass, !notGitRepo && 'text-[var(--text-error)]')}>
             {notGitRepo ? 'Not a git repository.' : error}
           </div>
         )}

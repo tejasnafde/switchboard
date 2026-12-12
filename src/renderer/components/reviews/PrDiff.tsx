@@ -326,8 +326,8 @@ export function PrDiff({
               line.kind === 'context'
                 ? 'text-[var(--text-muted)]'
                 : line.kind === 'add'
-                  ? 'text-[var(--success)]'
-                  : 'text-[var(--error)]',
+                  ? 'text-[var(--text-success)]'
+                  : 'text-[var(--text-error)]',
             )}
           >
             {line.kind === 'add' ? '+' : line.kind === 'del' ? '-' : ' '}

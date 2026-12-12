@@ -151,7 +151,7 @@ export function MergeBackDialog({ mode, onClose }: { mode: Mode; onClose: () => 
               className="min-h-[240px] flex-1 resize-none rounded-[4px] border border-[var(--border)] bg-[var(--bg-tertiary)] px-[9px] py-[7px] text-[12px] leading-[1.45] [font-family:var(--font-mono)] text-[var(--text-primary)] outline-none"
             />
             {error && (
-              <div role="alert" className="text-[12px] text-[var(--error)]">
+              <div role="alert" className="text-[12px] text-[var(--text-error)]">
                 {error}
               </div>
             )}

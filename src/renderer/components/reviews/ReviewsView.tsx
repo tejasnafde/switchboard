@@ -331,7 +331,7 @@ function HiddenReposRow({ repos, onShow }: { repos: RepoRef[]; onShow: (repos: R
             ))}
           </ul>
           {error && (
-            <div role="alert" className="px-1 pt-1 text-[12px] text-[var(--error)]">
+            <div role="alert" className="px-1 pt-1 text-[12px] text-[var(--text-error)]">
               {error}
             </div>
           )}

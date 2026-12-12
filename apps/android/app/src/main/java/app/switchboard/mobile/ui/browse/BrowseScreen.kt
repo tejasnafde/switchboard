@@ -69,9 +69,10 @@ import app.switchboard.mobile.domain.remote.Conversation
 import app.switchboard.mobile.domain.remote.Project
 import app.switchboard.mobile.ui.components.AgentMark
 import app.switchboard.mobile.ui.theme.Accent
-import app.switchboard.mobile.ui.theme.Amber
-import app.switchboard.mobile.ui.theme.Green
-import app.switchboard.mobile.ui.theme.Red
+import app.switchboard.mobile.ui.theme.StatusError
+import app.switchboard.mobile.ui.theme.StatusSuccess
+import app.switchboard.mobile.ui.theme.StatusWarning
+import app.switchboard.mobile.ui.theme.TextError
 import app.switchboard.mobile.ui.theme.Surface
 import app.switchboard.mobile.ui.theme.SurfaceRaised
 import app.switchboard.mobile.ui.theme.TextDim
@@ -608,9 +609,9 @@ private fun ActivityTrailing(status: String?, unread: Int, fallback: String) {
 @Composable
 private fun ActivityDot(tone: BrowseActivityTone) {
     val color = when (tone) {
-        BrowseActivityTone.ACTIVE -> Green
-        BrowseActivityTone.ATTENTION -> Amber
-        BrowseActivityTone.ERROR -> Red
+        BrowseActivityTone.ACTIVE -> StatusSuccess
+        BrowseActivityTone.ATTENTION -> StatusWarning
+        BrowseActivityTone.ERROR -> StatusError
         BrowseActivityTone.UNREAD -> Accent
         BrowseActivityTone.MUTED -> TextDim
     }
@@ -732,7 +733,7 @@ private fun RenameErrorSlot(message: String?) {
     ) {
         Text(
             text = message,
-            color = Red,
+            color = TextError,
             style = MaterialTheme.typography.labelSmall,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,

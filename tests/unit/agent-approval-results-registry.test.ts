@@ -34,6 +34,12 @@ vi.mock('../../src/main/db/provider-instances', () => ({
 }))
 
 const saved: Array<{ id: string; conversationId: string; role: string; content: string }> = []
+const DEFAULT_ON_LABS = new Set([
+  'labs.hub_children',
+  'labs.limit_auto_resume',
+  'labs.agent_secret_request',
+  'labs.agent_visual_preview',
+])
 vi.mock('../../src/main/db/database', () => ({
   recordThreadSession: () => {},
   updateConversationSessionId: () => {},
@@ -51,7 +57,9 @@ vi.mock('../../src/main/db/database', () => ({
   getConversationAgentType: () => null,
   getConversationExecutionRoot: () => null,
   getConversationProviderInstanceId: () => null,
-  getSetting: () => null,
+  // Written before these features were on by default: keep them off, as an
+  // owner who turned them off would, so a profile switch runs on its own.
+  getSetting: (key: string) => (DEFAULT_ON_LABS.has(key) ? 'false' : null),
   getConversationById: (id: string) => ({ id }),
   recordConversationSegment: () => {},
   commitConversationProviderSwitch: () => {},

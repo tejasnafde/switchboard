@@ -15,7 +15,7 @@
         "src/renderer/components/chat/UnifiedProviderPicker.tsx",
         "src/renderer/components/chat/ChatInput.tsx",
         "src/renderer/components/chat/ChatPanel.tsx",
-        "src/renderer/components/chat/ChatDetailsPopover.tsx",
+        "src/renderer/components/chat/ContextSummaryCard.tsx",
         "src/renderer/components/chat/SwitchHint.tsx",
         "src/renderer/components/chat/MessageList.tsx",
         "src/renderer/components/chat/RemoteAuthBanner.tsx",

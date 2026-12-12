@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ciScope, testPlatforms } from '../../scripts/ci-scope.mjs'
+import { serverArchiveAffected, ciScope, testPlatforms } from '../../scripts/ci-scope.mjs'
 
 describe('ciScope', () => {
   it('skips everything for a docs-only change', () => {
@@ -26,6 +26,16 @@ describe('ciScope', () => {
 
   it('treats an unknown kind of file as code', () => {
     expect(ciScope(['some-new-config.toml']).code).toBe(true)
+  })
+})
+
+describe('serverArchiveAffected', () => {
+  it('builds the Windows server archive only for paths that can break it', () => {
+    expect(serverArchiveAffected(['scripts/build-server-archive.mjs'])).toBe(true)
+    expect(serverArchiveAffected(['package-lock.json'])).toBe(true)
+    expect(serverArchiveAffected(['src/server/index.ts'])).toBe(true)
+    expect(serverArchiveAffected(['src/main/machines/windows-remote.ts'])).toBe(true)
+    expect(serverArchiveAffected(['src/renderer/App.tsx', 'docs/x.md'])).toBe(false)
   })
 })
 

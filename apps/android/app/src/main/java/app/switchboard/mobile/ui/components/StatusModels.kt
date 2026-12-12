@@ -2,17 +2,17 @@ package app.switchboard.mobile.ui.components
 
 import androidx.compose.ui.graphics.Color
 import app.switchboard.mobile.ui.theme.Accent
-import app.switchboard.mobile.ui.theme.Amber
-import app.switchboard.mobile.ui.theme.Green
-import app.switchboard.mobile.ui.theme.Red
+import app.switchboard.mobile.ui.theme.StatusError
+import app.switchboard.mobile.ui.theme.StatusSuccess
+import app.switchboard.mobile.ui.theme.StatusWarning
 import app.switchboard.mobile.ui.theme.TextDim
 
 enum class StatusTone(val indicatorColor: Color) {
     NEUTRAL(TextDim),
     INFO(Accent),
-    SUCCESS(Green),
-    WARNING(Amber),
-    ERROR(Red),
+    SUCCESS(StatusSuccess),
+    WARNING(StatusWarning),
+    ERROR(StatusError),
 }
 
 enum class StatusIndicatorKind {

@@ -29,7 +29,7 @@ export function HubSettleRows({ view }: { view: HubSettleView }) {
               {r.branch ? <span style={{ fontWeight: 400, color: 'var(--text-muted)' }}> {r.branch}</span> : null}
             </div>
             <div style={{ color: 'var(--text-muted)' }}>{gitLine(r)}</div>
-            {r.blockers.length > 0 && <div style={{ color: 'var(--warning)' }}>{r.blockers.join(' ')}</div>}
+            {r.blockers.length > 0 && <div style={{ color: 'var(--text-warning)' }}>{r.blockers.join(' ')}</div>}
           </li>
         ))}
       </ol>

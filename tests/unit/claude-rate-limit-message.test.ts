@@ -1,14 +1,14 @@
 import { describe, it, expect } from 'vitest'
 import { buildRateLimitMessage, classifyOverageScope, isOverageRejection } from '../../src/shared/claude-rate-limit'
-import { fmtResetsAt } from '../../src/shared/provider-usage'
+import { formatResetExact } from '../../src/shared/usage-left'
 
 /**
- * Locale-proof: `fmtResetsAt` renders via `toLocaleString([])`, so hardcoding
+ * Locale-proof: `formatResetExact` renders in the user's locale, so hardcoding
  * "Aug 1" passed on a US CI runner and failed elsewhere with "1 Aug". What
  * matters is that a DATE is present, since the shipped bug rendered only a time.
  */
 function expectCarriesAbsoluteDate(msg: string, resetsAtSeconds: number) {
-  const absolute = fmtResetsAt(resetsAtSeconds * 1000)
+  const absolute = formatResetExact(resetsAtSeconds * 1000)!
   expect(msg).toContain(absolute)
   const timeOnly = new Date(resetsAtSeconds * 1000).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
   expect(absolute).not.toBe(timeOnly)

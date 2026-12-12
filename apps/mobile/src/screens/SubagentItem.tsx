@@ -9,17 +9,17 @@ import type { SubagentRow } from '../lib/subagent-rows'
 import { ToolItem } from './ThreadFeedItems'
 
 const TONE_COLOR: Record<SyntheticTone, string> = {
-  ok: colors.green,
-  error: colors.red,
-  warn: colors.amber,
+  ok: colors.success,
+  error: colors.error,
+  warn: colors.warning,
   muted: colors.textFaint,
 }
 
 function StatusIcon({ status }: { status: SubagentRow['view']['status'] }) {
   if (status === 'running') return <ActivityIndicator size="small" color={colors.accent} testID="subagent-running" />
   if (status === 'done')
-    return <Ionicons name="checkmark-circle-outline" size={20} color={colors.green} testID="subagent-done" />
-  return <Ionicons name="alert-circle-outline" size={20} color={colors.red} testID="subagent-failed" />
+    return <Ionicons name="checkmark-circle-outline" size={20} color={colors.success} testID="subagent-done" />
+  return <Ionicons name="alert-circle-outline" size={20} color={colors.error} testID="subagent-failed" />
 }
 
 function Fold({ label, children }: { label: string; children: React.ReactNode }) {
@@ -149,7 +149,7 @@ const styles = StyleSheet.create({
   status: { color: colors.textDim, ...type.meta },
   chevron: { width: chat.target, height: chat.target, alignItems: 'center', justifyContent: 'center' },
   flipped: { transform: [{ rotate: '180deg' }] },
-  failed: { color: colors.red },
+  failed: { color: colors.textError },
   body: {
     paddingLeft: space.xs,
     paddingVertical: space.xs,
@@ -170,7 +170,7 @@ const styles = StyleSheet.create({
     paddingHorizontal: space.md,
     paddingVertical: space.xs,
     borderLeftWidth: 2,
-    borderLeftColor: colors.red,
+    borderLeftColor: colors.error,
     backgroundColor: colors.surfaceRaised,
   },
   result: { marginTop: space.sm, padding: space.md, borderRadius: radius.sm, backgroundColor: colors.bg },

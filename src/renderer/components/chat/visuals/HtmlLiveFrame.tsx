@@ -32,7 +32,7 @@ import { PREVIEW_PARTITION, blockedRequestLabel, formatPreviewBytes } from '@sha
 import { FilesChannels } from '@shared/ipc-channels'
 import { useAgentStore } from '../../../stores/agent-store'
 import { useDraftStore } from '../../../stores/draft-store'
-import { useLayoutStore } from '../../../stores/layout-store'
+import { selectContextTabShown, useLayoutStore } from '../../../stores/layout-store'
 import {
   claimFrame,
   finishHiddenStill,
@@ -68,8 +68,8 @@ const headerButton =
   'rounded-[5px] border border-[var(--border)] bg-[var(--bg-tertiary)] px-[7px] py-[1px] text-[11px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]'
 const actionButton =
   'rounded-[5px] border border-[var(--border)] bg-[var(--bg-tertiary)] px-[9px] py-[3px] text-[11.5px] text-[var(--text-primary)] hover:bg-[var(--bg-hover)]'
-/** The light theme's --warning is too faint for text (2.9:1 on white). */
-const warningText = 'text-[var(--warning)] [.theme-light_&]:text-[#a16207]'
+/** --text-warning: the light theme's --warning is too faint for text (2.9:1 on white). */
+const warningText = 'text-[var(--text-warning)]'
 const WRITING_TAIL_LINES = 8
 /** A hidden capture of a page that never goes quiet is taken this long after it opens. */
 const HIDDEN_STILL_MAX_MS = 8000
@@ -201,7 +201,7 @@ function LiveFrame({ source, title, sessionId }: { source: string; title: string
   const memory = useLivePageMemory(key)
   const saved = useSavedFileExists(root, machineId, memory.savedPath) ? memory.savedPath : null
   const inPane = useLayoutStore(
-    (s) => key !== null && s.rightPaneMode === 'preview' && s.htmlPreview?.live?.key === key,
+    (s) => key !== null && selectContextTabShown('preview')(s) && s.htmlPreview?.live?.key === key,
   )
   const [ref, inView] = useInView()
   const themeClass = useThemeClass()
@@ -593,7 +593,7 @@ function LiveFrame({ source, title, sessionId }: { source: string; title: string
         )}
         <span className="flex-1 truncate text-[11px] text-[var(--text-muted)]">{libraries}</span>
         {errors.length > 0 && (
-          <span className="whitespace-nowrap text-[11px] text-[var(--error)]">
+          <span className="whitespace-nowrap text-[11px] text-[var(--text-error)]">
             {errors.length === 1 ? '1 error' : `${errors.length} errors`}
           </span>
         )}
@@ -637,7 +637,7 @@ function LiveFrame({ source, title, sessionId }: { source: string; title: string
       </div>
 
       {!verdict.ok && (
-        <div role="alert" className="px-[10px] pt-[8px] pb-[10px] text-[12px] text-[var(--error)]">
+        <div role="alert" className="px-[10px] pt-[8px] pb-[10px] text-[12px] text-[var(--text-error)]">
           {htmlLiveRejection(verdict)}
         </div>
       )}
@@ -673,7 +673,7 @@ function LiveFrame({ source, title, sessionId }: { source: string; title: string
           {openError && (
             <div
               role="alert"
-              className="absolute inset-0 bg-[var(--bg-secondary)] p-[10px] text-[12px] text-[var(--error)]"
+              className="absolute inset-0 bg-[var(--bg-secondary)] p-[10px] text-[12px] text-[var(--text-error)]"
             >
               {openError}
             </div>
@@ -691,7 +691,7 @@ function LiveFrame({ source, title, sessionId }: { source: string; title: string
           )}
           <span className="flex-1">Running in the pane. It stops here so only one copy runs.</span>
           <span className="inline-flex items-center gap-[5px] text-[var(--text-muted)]">
-            <PreviewIcon name="check" className="size-[12px] text-[var(--success)]" />
+            <PreviewIcon name="check" className="size-[12px] text-[var(--text-success)]" />
             In pane
           </span>
         </div>
@@ -760,7 +760,7 @@ function LiveFrame({ source, title, sessionId }: { source: string; title: string
       {!showSource && !inPane && verdict.ok && (errors.length > 0 || blocked.length > 0) && (
         <div className="border-t border-[var(--border)] px-[10px] py-[7px] font-[family-name:var(--font-mono)] text-[11px] leading-[1.7]">
           {errors.map((line, i) => (
-            <div key={`e${i}`} className="text-[var(--error)]">
+            <div key={`e${i}`} className="text-[var(--text-error)]">
               {line}
             </div>
           ))}

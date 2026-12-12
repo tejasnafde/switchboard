@@ -138,7 +138,7 @@ export function PeerLinkBanner({ sessionId }: { sessionId: string }) {
         {peerLinksBannerText(links, now)}
       </span>
       {error && (
-        <span role="alert" className="min-w-0 truncate text-[var(--error)]" title={error}>
+        <span role="alert" className="min-w-0 truncate text-[var(--text-error)]" title={error}>
           {error}
         </span>
       )}

@@ -3,7 +3,8 @@
  * branching is unit-testable. See docs/notes/rate-limit-debugging.md.
  */
 
-import { fmtResetsAt, fmtResetsIn, unixSecondsToMs } from './provider-usage'
+import { unixSecondsToMs } from './provider-usage'
+import { formatReset, formatResetExact } from './usage-left'
 
 /** Mirrors the fields we read off `SDKRateLimitInfo` (sdk.d.ts). */
 export interface ClaudeRateLimitInfo {
@@ -77,13 +78,12 @@ export function isOverageRejection(info: ClaudeRateLimitInfo): boolean {
 
 /** Always carries the absolute date, so a next-day reset cannot read as today. */
 function resetSentence(resetsAtMs: number | null, nowMs: number): string {
-  if (resetsAtMs === null) return ''
-  const relative = fmtResetsIn(resetsAtMs, nowMs)
-  const absolute = fmtResetsAt(resetsAtMs)
-  if (relative.startsWith('in ')) return ` Resets ${relative} (${absolute}).`
-  if (relative === 'resetting now') return ' Resets now.'
-  // The >7-day branch of fmtResetsIn is already absolute.
-  return ` Resets ${absolute}.`
+  const when = formatReset(resetsAtMs, nowMs)
+  if (when === null) return ''
+  if (when === 'now') return ' Resets now.'
+  const exact = formatResetExact(resetsAtMs)
+  // Past a day `when` is already the date; the exact form adds the time.
+  return when.startsWith('in ') ? ` Resets ${when} (${exact}).` : ` Resets ${exact}.`
 }
 
 /** "five_hour" to "five-hour". */

@@ -19,7 +19,9 @@ import app.switchboard.mobile.domain.remote.RemoteOutcome
 import app.switchboard.mobile.domain.remote.RemoteRequestKey
 import app.switchboard.mobile.domain.remote.RemoteResponse
 import app.switchboard.mobile.domain.thread.DiffStat
-import app.switchboard.mobile.domain.thread.UsageLimits
+import app.switchboard.mobile.domain.usage.ProviderUsage
+import app.switchboard.mobile.domain.usage.UsageStatus
+import app.switchboard.mobile.domain.usage.UsageWindow
 import app.switchboard.mobile.platform.protocol.RequestSubmission
 import app.switchboard.mobile.platform.protocol.TransportScope
 import app.switchboard.mobile.ui.theme.SwitchboardTheme
@@ -76,7 +78,7 @@ class ChatDetailsSheetUiTest {
         compose.onNodeWithText("+14").assertExists()
         compose.onNodeWithText("-3").assertExists()
         compose.onNodeWithContentDescription("Weekly, 15 percent left").assertExists()
-        compose.onNodeWithContentDescription("5-hour session, unavailable").assertExists()
+        compose.onNodeWithContentDescription("5-hour, unavailable").assertExists()
         compose.onNodeWithContentDescription("Context, unavailable").assertExists()
     }
 
@@ -121,9 +123,20 @@ class ChatDetailsSheetUiTest {
         override fun diffStat(cwd: String, callback: (RemoteResponse<DiffStat?>) -> Unit) =
             answer(callback, DiffStat(14, 3))
 
-        override fun instanceUsage(instanceId: String, callback: (RemoteResponse<UsageLimits?>) -> Unit): RequestSubmission {
+        override fun instanceUsage(instanceId: String, callback: (RemoteResponse<ProviderUsage>) -> Unit): RequestSubmission {
             accounts += instanceId
-            return answer(callback, UsageLimits(weeklyUsed = 85.0, sessionUsed = null))
+            return answer(
+                callback,
+                ProviderUsage(
+                    instanceId = instanceId,
+                    agentType = "claude-code",
+                    status = UsageStatus.Ok,
+                    windows = listOf(
+                        UsageWindow("seven_day", "Weekly", "weekly", 85.0, null, null),
+                        UsageWindow("five_hour", "5-hour session", "session", null, null, null),
+                    ),
+                ),
+            )
         }
     }
 }

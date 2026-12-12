@@ -18,6 +18,8 @@
  * Body copy stays on the platform face, which is what a phone should read like.
  */
 
+const BAR_NEUTRAL = '#7d8793'
+
 export const colors = {
   /** App background. Neutral black, matching --bg-primary. */
   bg: '#0a0a0a',
@@ -39,20 +41,61 @@ export const colors = {
   textFaint: '#484f58',
 
   accent: '#58a6ff',
+  /** Chart series hues. Status colours use the tokens below (error, warning, success). */
   green: '#3fb950',
   amber: '#d29922',
   red: '#f85149',
   purple: '#bc8cff',
   /** The demo strip and badges. */
   purpleWash: 'rgba(188,140,255,0.10)',
+
+  /*
+   * Status tokens, the same names as the desktop's (global.css, tailwind.css).
+   * Every status colour in the app goes through these, so a palette change is
+   * one edit here.
+   */
+  error: '#f4691f',
+  warning: '#f5e08a',
+  success: '#34b86c',
+  textError: '#f4691f',
+  textWarning: '#f5e08a',
+  textSuccess: '#34b86c',
+  /** Filled destructive buttons, with a white label (onDestructiveFill). */
+  destructiveFill: '#c2410c',
+  onDestructiveFill: '#ffffff',
+  /** Usage bars: the neutral colour, the track and the pace tick. */
+  barNeutral: BAR_NEUTRAL,
+  /** A bar with room left: an alias of barNeutral, so the neutral colour is set once. */
+  barFill: BAR_NEUTRAL,
+  barTrack: 'rgba(255,255,255,0.09)',
+  tick: '#e2e8f0',
+} as const
+
+/**
+ * The desktop's light-theme status values and backgrounds. The phone draws
+ * only the dark theme today; these keep the palette in one place for when it
+ * gets a light one. In light the warning fill is a bright straw, so warning
+ * text must use textWarning.
+ */
+export const lightStatus = {
+  bg: '#fafbfc',
+  surface: '#ffffff',
+  error: '#d14a00',
+  warning: '#e3c41f',
+  success: '#16a34a',
+  textError: '#b34200',
+  textWarning: '#7d6200',
+  textSuccess: '#147739',
+  barNeutral: '#76808c',
+  destructiveFill: '#c2410c',
 } as const
 
 export const statusColor: Record<string, string> = {
-  connected: colors.green,
-  connecting: colors.amber,
+  connected: colors.success,
+  connecting: colors.warning,
   running: colors.accent,
-  idle: colors.green,
-  error: colors.red,
+  idle: colors.success,
+  error: colors.error,
   disconnected: colors.textFaint,
   stopped: colors.textFaint,
 }
@@ -120,3 +163,12 @@ export const chat = {
   target: 48,
   sheetRow: 64,
 } as const
+
+/**
+ * A `#rrggbb` token at an alpha, for the tinted wash and edge of a status
+ * banner: `withAlpha(colors.error, 0.08)`. Keeps the hue in the token.
+ */
+export function withAlpha(hex: string, alpha: number): string {
+  const n = parseInt(hex.slice(1, 7), 16)
+  return `rgba(${(n >> 16) & 255},${(n >> 8) & 255},${n & 255},${alpha})`
+}
