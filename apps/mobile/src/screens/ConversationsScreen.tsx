@@ -29,7 +29,7 @@ import { colors, fonts, radius, space, statusColor, type, HIT } from '../theme'
 import { keyboardAvoidance } from '../lib/keyboard-avoidance'
 import { getClient, useConnectionsStore } from '../stores/connections'
 import { useRecentsStore } from '../stores/recents'
-import { projectPageRows } from '../lib/chat-move'
+import { phoneMoveKey, projectPageRows } from '../lib/chat-move'
 import { useChatStore, threadKey, threadActivity } from '../stores/chat'
 import { UnreadPill } from '../components/UnreadPill'
 import { MessageSearchButton } from '../components/MessageSearchButton'
@@ -235,7 +235,7 @@ export default function ConversationsScreen({ route, navigation }: Props) {
   const connStatus = useConnectionsStore((s) => s.status)
   const installIds = useConnectionsStore((s) => s.installIds)
   const cachedSessions = useRecentsStore((s) => s.sessions)
-  const listedRows = useMemo(
+  const moved = useMemo(
     () =>
       rows === null
         ? null
@@ -251,6 +251,7 @@ export default function ConversationsScreen({ route, navigation }: Props) {
           ),
     [configs, connStatus, installIds, cachedSessions, rows, connectionId],
   )
+  const listedRows = moved?.rows ?? null
   const topLevelRows = useMemo(
     () => (listedRows === null ? [] : hubOn ? topLevelChatRows(listedRows) : listedRows),
     [listedRows, hubOn],
@@ -377,7 +378,7 @@ export default function ConversationsScreen({ route, navigation }: Props) {
                 <View style={styles.metaLine}>
                   <AgentChip row={item} />
                   <Text style={styles.time}>{formatRelativeTime(item.updated_at)}</Text>
-                  {moved.diverged.has(phoneMoveKey(connectionId, item.id)) && (
+                  {moved?.diverged.has(phoneMoveKey(connectionId, item.id)) && (
                     <Text style={styles.time} numberOfLines={1}>
                       Diverged from moved chat
                     </Text>

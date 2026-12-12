@@ -17,7 +17,7 @@ function machines(holder: Partial<PhoneMoveMachine>, pageCache: PhoneMoveMachine
   ]
 }
 
-const ids = (rows: { id: string }[]) => rows.map((r) => r.id)
+const ids = (page: { rows: { id: string }[] }) => page.rows.map((r) => r.id)
 
 describe('projectPageRows', () => {
   it('hides a departed row when the holder is connected and lists the live copy', () => {
@@ -37,7 +37,9 @@ describe('projectPageRows', () => {
   it('keeps both copies of a diverged pair', () => {
     const rows = page([{ id: 'x', updated_at: 60_000 }])
     const holder = { rows: [{ id: 'y', updatedAt: 70_000, move: arrived('install-mac', 'x', 1_000) }] }
-    expect(ids(projectPageRows('mac', rows, machines(holder)))).toEqual(['x'])
+    const result = projectPageRows('mac', rows, machines(holder))
+    expect(ids(result)).toEqual(['x'])
+    expect([...result.diverged]).toContain('mac:x')
   })
 
   it('reads this page rows over the cached copy of the same chat', () => {

@@ -47,7 +47,9 @@ jest.mock('../../stores/connections', () => ({
       )
     },
     supportsCapability: (capability: string) => (mockHubOn && capability === 'hub_children_v1' ? true : undefined),
+    onChatMoveChanged: () => () => {},
   }),
+  useConnectionsStore: (select: (s: unknown) => unknown) => select({ configs: [], status: {}, installIds: {} }),
 }))
 
 const navigation = { setOptions: jest.fn(), navigate: jest.fn() }
