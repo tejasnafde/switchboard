@@ -512,6 +512,17 @@ const ROWS = {
       'Desktop only. Remove on either computer ends the pairing at once.',
     ],
   ),
+  labsMultiDeviceMove: flagRow(
+    'multi_device_move',
+    'labs',
+    'Labs',
+    'Move a chat to another machine',
+    'Send a chat, its git changes and its links to a paired laptop or server.',
+    [
+      "It arrives in its own mode or the other machine's move limit, whichever is narrower. Secrets and ignored files stay.",
+      'A message sent in the old copy brings the chat back. Desktop, phones and servers.',
+    ],
+  ),
   labsWebClient: flagRow(
     'web_client',
     'labs',

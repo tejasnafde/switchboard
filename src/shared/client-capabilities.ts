@@ -26,6 +26,10 @@ export const CLIENT_CAPABILITIES = [
    *  the event to nobody on that connection; the client still sees a parent's
    *  children when it opens the hub, it just does not learn of a change live. */
   'hub_children_events_v1',
+  /** The client reads `chat-move:changed` (a move's progress). Without it the
+   *  backend sends it nobody on that connection; the list still shows where a
+   *  chat went on its next read. */
+  'chat_move_events_v1',
 ] as const
 
 export type ClientCapability = (typeof CLIENT_CAPABILITIES)[number]
@@ -35,12 +39,19 @@ const GATED_EVENT_TYPES: ReadonlyMap<string, ClientCapability> = new Map([
   ['hub.children-changed', 'hub_children_events_v1' as ClientCapability],
 ])
 
+/** Whole event channels that need a client capability. */
+const GATED_CHANNELS: ReadonlyMap<string, ClientCapability> = new Map([
+  ['chat-move:changed', 'chat_move_events_v1' as ClientCapability],
+])
+
 /**
  * The capability an event frame needs, or undefined when every client may have
  * it. Taken from the frame's own arguments, so the host gates one event type
  * on a channel that carries many.
  */
 export function eventCapability(channel: string, args: readonly unknown[]): ClientCapability | undefined {
+  const byChannel = GATED_CHANNELS.get(channel)
+  if (byChannel) return byChannel
   if (channel !== ProviderChannels.EVENT) return undefined
   const event = args[0]
   if (typeof event !== 'object' || event === null) return undefined

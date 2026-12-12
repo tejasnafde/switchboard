@@ -25,6 +25,7 @@ import { ensureHubSchema } from './hubs'
 import { ensureLimitResumesSchema } from './limit-resumes'
 import { ensureBridgeSchema } from './bridge'
 import { ensureProjectLinksSchema } from './project-links'
+import { ensureChatMoveSchema } from './chat-moves'
 import { perfSpan } from '../perf'
 
 const log = createLogger('db')
@@ -798,6 +799,7 @@ export function migrate(db: Database.Database): void {
   ensureLimitResumesSchema(db)
   ensureBridgeSchema(db)
   ensureProjectLinksSchema(db)
+  ensureChatMoveSchema(db)
   if (deferSlowMigrations) pendingSlowMigrations = true
   else runSlowMigrationsOn(db)
 

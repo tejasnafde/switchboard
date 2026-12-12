@@ -60,6 +60,11 @@ fun ThreadSessionScreen(
     onOpenResultChat: ((ResultLink) -> Unit)? = null,
     snoozeLine: @Composable () -> Unit = {},
     details: ThreadDetails? = null,
+    /** The chat is moving to another machine: no composer, only [moveBanner]. */
+    readOnly: Boolean = false,
+    moveBanner: @Composable () -> Unit = {},
+    /** Replaces the send: a departed chat's draft goes to the machine that holds it now. */
+    sendElsewhere: (() -> Unit)? = null,
 ) {
     val session by coordinator.state.collectAsState()
     val router = remember(coordinator, commandDispatcher) {
@@ -85,11 +90,15 @@ fun ThreadSessionScreen(
         onAction = router::perform,
         onBack = onBack,
         modifier = modifier,
-        composer = session.toComposerPresentation().let { presentation ->
-            if (composerError == null) presentation else presentation.copy(error = composerError)
+        composer = if (readOnly) {
+            null
+        } else {
+            session.toComposerPresentation().let { presentation ->
+                if (composerError == null) presentation else presentation.copy(error = composerError)
+            }
         },
         onDraftChange = coordinator::updateDraft,
-        onSend = router::send,
+        onSend = sendElsewhere ?: router::send,
         onToggleDelivery = coordinator::toggleNextDelivery,
         held = session.toHeldPresentation(),
         onHeldAction = { messageId, promote ->
@@ -160,6 +169,7 @@ fun ThreadSessionScreen(
         onOpenResultChat = onOpenResultChat,
         snoozeLine = snoozeLine,
         details = details,
+        moveBanner = moveBanner,
     )
 }
 

@@ -1,0 +1,121 @@
+{
+  "accounts": [
+    {
+      "name": "identity match wins over default",
+      "source": { "agentType": "claude-code", "identityKey": "dev@example.com" },
+      "targets": [
+        { "instanceId": "claude-code-default", "agentType": "claude-code", "displayName": "Personal", "identityKey": "other@example.com", "identityLabel": "other@example.com", "isDefault": true, "enabled": true },
+        { "instanceId": "claude-work", "agentType": "claude-code", "displayName": "Work", "identityKey": "dev@example.com", "identityLabel": "dev@example.com", "isDefault": false, "enabled": true }
+      ],
+      "remembered": null,
+      "expected": { "kind": "matched", "instanceId": "claude-work" }
+    },
+    {
+      "name": "display name is never compared",
+      "source": { "agentType": "claude-code", "identityKey": null },
+      "targets": [
+        { "instanceId": "claude-code-default", "agentType": "claude-code", "displayName": "Work", "identityKey": null, "identityLabel": null, "isDefault": true, "enabled": true },
+        { "instanceId": "claude-b", "agentType": "claude-code", "displayName": "Personal", "identityKey": null, "identityLabel": null, "isDefault": false, "enabled": true }
+      ],
+      "remembered": null,
+      "expected": { "kind": "default", "instanceId": "claude-code-default" }
+    },
+    {
+      "name": "two accounts with the same identity fall through to remembered",
+      "source": { "agentType": "codex", "identityKey": "acme" },
+      "targets": [
+        { "instanceId": "codex-default", "agentType": "codex", "displayName": "A", "identityKey": "acme", "identityLabel": "acme", "isDefault": true, "enabled": true },
+        { "instanceId": "codex-b", "agentType": "codex", "displayName": "B", "identityKey": "acme", "identityLabel": "acme", "isDefault": false, "enabled": true }
+      ],
+      "remembered": "codex-b",
+      "expected": { "kind": "remembered", "instanceId": "codex-b" }
+    },
+    {
+      "name": "a disabled remembered account is skipped",
+      "source": { "agentType": "codex", "identityKey": null },
+      "targets": [
+        { "instanceId": "codex-default", "agentType": "codex", "displayName": "A", "identityKey": null, "identityLabel": null, "isDefault": true, "enabled": true },
+        { "instanceId": "codex-b", "agentType": "codex", "displayName": "B", "identityKey": null, "identityLabel": null, "isDefault": false, "enabled": false }
+      ],
+      "remembered": "codex-b",
+      "expected": { "kind": "default", "instanceId": "codex-default" }
+    },
+    {
+      "name": "identity match ignores another agent",
+      "source": { "agentType": "codex", "identityKey": "dev@example.com" },
+      "targets": [
+        { "instanceId": "claude-work", "agentType": "claude-code", "displayName": "Work", "identityKey": "dev@example.com", "identityLabel": "dev@example.com", "isDefault": true, "enabled": true },
+        { "instanceId": "codex-default", "agentType": "codex", "displayName": "Codex", "identityKey": null, "identityLabel": null, "isDefault": true, "enabled": true }
+      ],
+      "remembered": null,
+      "expected": { "kind": "default", "instanceId": "codex-default" }
+    },
+    {
+      "name": "no enabled account for the agent blocks",
+      "source": { "agentType": "opencode", "identityKey": null },
+      "targets": [
+        { "instanceId": "opencode-default", "agentType": "opencode", "displayName": "OpenCode", "identityKey": null, "identityLabel": null, "isDefault": true, "enabled": false }
+      ],
+      "remembered": null,
+      "expected": { "kind": "missing-agent" }
+    }
+  ],
+  "modes": [
+    { "source": "full-access", "targetMax": "auto", "expected": "auto" },
+    { "source": "plan", "targetMax": "auto", "expected": "plan" },
+    { "source": "accept-edits", "targetMax": "sandbox", "expected": "sandbox" },
+    { "source": "auto", "targetMax": "full-access", "expected": "auto" },
+    { "source": "bogus", "targetMax": "full-access", "expected": "sandbox" },
+    { "source": null, "targetMax": "auto", "expected": "sandbox" }
+  ],
+  "visibility": [
+    {
+      "name": "target row hides its source",
+      "connected": ["laptop-b"],
+      "rows": [
+        { "installId": "laptop-a", "id": "agent_1", "updatedAt": 1000, "move": { "state": "departed", "movedTo": { "installId": "laptop-b", "conversationId": "agent_9" } } },
+        { "installId": "laptop-b", "id": "agent_9", "updatedAt": 2000, "move": { "movedFrom": { "installId": "laptop-a", "conversationId": "agent_1", "movedAt": 1500 } } }
+      ],
+      "hidden": [["laptop-a", "agent_1"]],
+      "diverged": []
+    },
+    {
+      "name": "departed source stays while its target is not connected",
+      "connected": [],
+      "rows": [
+        { "installId": "laptop-a", "id": "agent_1", "updatedAt": 1000, "move": { "state": "departed", "movedTo": { "installId": "laptop-b", "conversationId": "agent_9" } } }
+      ],
+      "hidden": [],
+      "diverged": []
+    },
+    {
+      "name": "departed source hides while its target is connected",
+      "connected": ["laptop-b"],
+      "rows": [
+        { "installId": "laptop-a", "id": "agent_1", "updatedAt": 1000, "move": { "state": "departed", "movedTo": { "installId": "laptop-b", "conversationId": "agent_9" } } }
+      ],
+      "hidden": [["laptop-a", "agent_1"]],
+      "diverged": []
+    },
+    {
+      "name": "a stale source that never learned it moved is hidden",
+      "connected": ["laptop-b"],
+      "rows": [
+        { "installId": "laptop-a", "id": "agent_1", "updatedAt": 1000 },
+        { "installId": "laptop-b", "id": "agent_9", "updatedAt": 2000, "move": { "movedFrom": { "installId": "laptop-a", "conversationId": "agent_1", "movedAt": 1500 } } }
+      ],
+      "hidden": [["laptop-a", "agent_1"]],
+      "diverged": []
+    },
+    {
+      "name": "an offline source edited after the move diverges",
+      "connected": ["laptop-a", "laptop-b"],
+      "rows": [
+        { "installId": "laptop-a", "id": "agent_1", "updatedAt": 90000 },
+        { "installId": "laptop-b", "id": "agent_9", "updatedAt": 2000, "move": { "movedFrom": { "installId": "laptop-a", "conversationId": "agent_1", "movedAt": 1500 } } }
+      ],
+      "hidden": [],
+      "diverged": [["laptop-a", "agent_1"], ["laptop-b", "agent_9"]]
+    }
+  ]
+}

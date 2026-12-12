@@ -1,7 +1,7 @@
 import { cn } from '../../lib/utils'
 import { useChatWaitStore } from '../../stores/chat-wait-store'
 import { isProjectCloning, waitForProjectClone } from '../../services/project-clone'
-import { cancelHeldSends, holdSend, sendMustWait, settleHeldSends } from '../../services/held-sends'
+import { cancelHeldSends, holdSend, moveHeldSends, sendMustWait, settleHeldSends } from '../../services/held-sends'
 import { attachmentDisplayBody } from '@shared/attachments'
 import { useChatStatusNotices } from './ChatStatusBand'
 import { ComposerActionTray } from './ComposerActionTray'
@@ -33,6 +33,9 @@ import { ChatInput, type ChatSendResult } from './ChatInput'
 import { chatIdentity } from './chat-identity'
 import { useRemoteAuthNotice, invalidateRemoteAuthCache } from './RemoteAuthBanner'
 import { ForkLineageBanner } from './ForkLineageBanner'
+import { CHAT_MOVE_CHANGED_EVENT, MovedChatBanner, useChatMoveField } from './MovedChatBanner'
+import { takeOverMovedChat } from '../../services/chat-move'
+import { isMoveReadOnly } from '@shared/chat-move'
 import { MergeBackDialog } from './MergeBackDialog'
 import { PeerLinkBanner } from './PeerLinkBanner'
 import { shouldOfferCompaction } from '@shared/compaction-offer'
@@ -210,6 +213,13 @@ export function ChatPanel({
     machineId: activeSession?.machineId ?? 'local',
   })
   const remoteMachine = useMachineStore((state) => state.remotes.find((m) => m.id === activeSession?.machineId))
+  // A chat that moved to another machine (or is moving) is read-only here.
+  const moveField = useChatMoveField(activeSession?.machineId ?? 'local', activeSession?.draft ? null : sessionId)
+  const movedAway = isMoveReadOnly(moveField)
+  const moveFieldRef = useRef(moveField)
+  moveFieldRef.current = moveField
+  const activeMachineIdRef = useRef(activeSession?.machineId ?? 'local')
+  activeMachineIdRef.current = activeSession?.machineId ?? 'local'
   const remoteMachineName = remoteMachine?.name
   const identity = useMemo(
     () =>
@@ -741,6 +751,22 @@ export function ChatPanel({
       // it when the wait ends (services/held-sends).
       if (sendMustWait(opening !== undefined, useChatWaitStore.getState().waits[sessionId])) {
         holdSend(sessionId, { message, delivery, images, extras })
+        return { accepted: true }
+      }
+      // This copy moved to another machine: the send takes the chat back here,
+      // then goes to the live copy (services/chat-move.ts).
+      const moved = moveFieldRef.current
+      if (moved?.state === 'departed' && moved.movedTo) {
+        holdSend(sessionId, { message, delivery, images, extras })
+        const waits = useChatWaitStore.getState()
+        void takeOverMovedChat(activeMachineIdRef.current, sessionId, moved.movedTo.label ?? 'the other machine', {
+          beginWait: waits.begin,
+          finishWait: waits.finish,
+          failWait: waits.fail,
+          moveHeld: moveHeldSends,
+        }).then((back) => {
+          if (back) window.dispatchEvent(new Event(CHAT_MOVE_CHANGED_EVENT))
+        })
         return { accepted: true }
       }
       // A draft has no conversation yet: the first send creates one and the
@@ -1556,6 +1582,10 @@ export function ChatPanel({
             />
           )}
 
+          {(moveField?.state === 'departed' || moveField?.state === 'departing') && (
+            <MovedChatBanner move={moveField} />
+          )}
+
           {sessionId && !activeSession?.draft && <PeerLinkBanner sessionId={sessionId} />}
 
           {/* Always mounted, only its text changes: a live region inserted already filled is often not announced. */}
@@ -1582,7 +1612,7 @@ export function ChatPanel({
             {summaryInline && detailsProps && <ContextSummaryInline {...detailsProps} />}
           </div>
 
-          {composer}
+          {!movedAway && composer}
         </>
       )}
       {mergeBackFor && mergeBackFor === sessionId && (

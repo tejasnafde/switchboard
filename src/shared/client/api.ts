@@ -30,6 +30,7 @@ import type { HtmlLiveOpenRequest, HtmlLiveState } from '../html-live'
 import { ATTACHMENT_UPLOAD_CAPABILITY } from '../attachments'
 import type { LimitState } from '../limit-resume'
 import type { HubChatView } from '../hub'
+import { ChatMoveChannels } from '../chat-move'
 import type { SttTranscribeRequest, SttTranscribeResult } from '../stt'
 import type {
   RuntimeEvent,
@@ -349,6 +350,11 @@ export class SwitchboardClient {
   /** Gate: `CHAT_SNOOZE_PRESETS_CAPABILITY`. The presets the desktop edits; the phone only reads them. */
   getSnoozePresets(): Promise<SnoozePresetSpec[]> {
     return this.transport.invoke(AppChannels.GET_SNOOZE_PRESETS)
+  }
+
+  /** A move of one of this machine's chats changed state (sent only to a client with `chat_move_events_v1`). */
+  onChatMoveChanged(handler: () => void): () => void {
+    return this.transport.on(ChatMoveChannels.CHANGED, handler)
   }
 
   onSnoozePresetsChanged(handler: (event: SnoozePresetsChangedEvent) => void): () => void {

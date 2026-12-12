@@ -45,6 +45,8 @@
 @source '../components/chat/SecretRequestCard.tsx';
 @source '../components/chat/ForkLineageBanner.tsx';
 @source '../components/chat/MergeBackDialog.tsx';
+@source '../components/chat/MoveChatDialog.tsx';
+@source '../components/chat/MovedChatBanner.tsx';
 @source '../components/chat/MergeBackRow.tsx';
 @source '../components/chat/TimelineRows.tsx';
 @source '../components/hub/HubUpdateRow.tsx';

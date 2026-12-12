@@ -26,6 +26,7 @@ export type LabsFlagId =
   | 'triage_issue'
   | 'multi_device_projects'
   | 'multi_device_routes'
+  | 'multi_device_move'
   | 'web_client'
 
 /** When a change takes effect. None is read once at start. */
@@ -142,6 +143,17 @@ export const LABS_FLAGS: readonly LabsFlag[] = [
     // Laptop pairing serves from the desktop's phone endpoint; the headless
     // server keeps its SSH route.
     desktopOnly: true,
+  },
+  {
+    // Move a chat to another machine. The headless server hosts the channels
+    // too, so a chat can move onto (or off) a server.
+    id: 'multi_device_move',
+    setting: 'labs.multi_device_move',
+    envVar: 'SB_MULTI_DEVICE_MOVE',
+    defaultOn: false,
+    page: 'labs',
+    applies: 'at_once',
+    capability: 'chat_move_v1',
   },
   {
     id: 'web_client',

@@ -12,6 +12,7 @@ import { SortableContext, useSortable, verticalListSortingStrategy, arrayMove } 
 import { restrictToVerticalAxis } from '@dnd-kit/modifiers'
 import { CSS } from '@dnd-kit/utilities'
 import { useMachineStore } from '../../stores/machine-store'
+import { useVisibleMachineProjects } from '../../services/chat-move'
 import { useLayoutStore } from '../../stores/layout-store'
 import { buildMachineList, type MachineNode } from './machine-list'
 import { syncedAgoLabel, cachedProjects } from './machine-snapshot'
@@ -218,7 +219,8 @@ export function MachineLayer({
   const remove = useMachineStore((s) => s.remove)
   const reorder = useMachineStore((s) => s.reorder)
   const snapshots = useMachineStore((s) => s.snapshots)
-  const machineProjects = useMachineStore((s) => s.projects)
+  // Without chats hidden because they moved to another machine.
+  const machineProjects = useVisibleMachineProjects()
   const reorderMachineProjects = useMachineStore((s) => s.reorderMachineProjects)
   const connect = useMachineStore((s) => s.connect)
   const disconnect = useMachineStore((s) => s.disconnect)

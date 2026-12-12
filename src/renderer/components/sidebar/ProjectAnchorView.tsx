@@ -35,6 +35,7 @@ import {
 } from '@shared/project-anchor'
 import { localMachineLabel } from '@shared/local-os'
 import { useMachineStore } from '../../stores/machine-store'
+import { useVisibleMachineProjects } from '../../services/chat-move'
 import { useLayoutStore } from '../../stores/layout-store'
 import { useProjectLinksStore } from '../../stores/project-links-store'
 import { useProjectVisibilityStore } from '../../stores/project-visibility-store'
@@ -117,7 +118,8 @@ export function ProjectAnchorView({
 }) {
   const remotes = useMachineStore((s) => s.remotes)
   const connections = useMachineStore((s) => s.connections)
-  const machineProjects = useMachineStore((s) => s.projects)
+  // Without chats hidden because they moved to another machine.
+  const machineProjects = useVisibleMachineProjects()
   const snapshots = useMachineStore((s) => s.snapshots)
   const connect = useMachineStore((s) => s.connect)
   const disconnect = useMachineStore((s) => s.disconnect)

@@ -61,6 +61,7 @@ function refreshConnected() {
 export function HomeRecents({ onOpen }: { onOpen: (row: HomeRecentRow) => void }) {
   const configs = useConnectionsStore((s) => s.configs)
   const status = useConnectionsStore((s) => s.status)
+  const installIds = useConnectionsStore((s) => s.installIds)
   const sessions = useRecentsStore((s) => s.sessions)
   const live = useRecentsStore((s) => s.live)
   const threads = useChatStore((s) => s.threads)
@@ -101,6 +102,7 @@ export function HomeRecents({ onOpen }: { onOpen: (row: HomeRecentRow) => void }
           connectionId: c.id,
           label: c.label,
           connected: status[c.id] === 'connected',
+          installId: installIds[c.id],
           sessions: sessions[c.id] ?? [],
           live: live[c.id],
           // The capability arrives with the `ready` frame, before the reply that fills `sessions`.
@@ -110,7 +112,7 @@ export function HomeRecents({ onOpen }: { onOpen: (row: HomeRecentRow) => void }
         threads,
         limit,
       ),
-    [configs, status, sessions, live, threads, limit],
+    [configs, status, installIds, sessions, live, threads, limit],
   )
 
   useEffect(() => {
@@ -319,6 +321,11 @@ export function RecentsList({
                           (row.bridgeOrigin ? ` · ${bridgeOriginLabel(row.bridgeOrigin)}` : '') +
                           (row.bridgeOrigin?.checks ? ` · ${bridgeChecksLabel(row.bridgeOrigin.checks)}` : '')}
                     </Text>
+                    {row.diverged && (
+                      <Text style={styles.meta} numberOfLines={1}>
+                        Diverged from moved chat
+                      </Text>
+                    )}
                   </View>
                   {summary !== null && (
                     <Pressable

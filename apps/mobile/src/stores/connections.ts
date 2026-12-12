@@ -167,6 +167,8 @@ interface ConnectionsState {
   detail: Record<string, string>
   /** Whether each connection advertised `project_anchor_v1` in its `ready` frame. Runtime only. */
   projectAnchorSupported: Record<string, boolean>
+  /** Each backend's install id from its `ready` descriptor; chat-move matching skips a connection without one. Runtime only. */
+  installIds: Record<string, string>
   /** The demo connection is open. Runtime only: it is never in `configs`. */
   demoActive: boolean
   startDemo: () => void
@@ -196,12 +198,15 @@ function attachClient(id: string, client: SwitchboardClient): void {
   })
   const stopSnoozed = client.onConversationSnoozed((event) => useRecentsStore.getState().applySnooze(id, event))
   const stopPresets = client.onSnoozePresetsChanged((event) => useRecentsStore.getState().setPresets(id, event.presets))
+  // A move changes which rows the lists hide and whether a chat is read-only: read the list again.
+  const stopMoved = client.onChatMoveChanged(() => void useRecentsStore.getState().refresh(id))
   eventUnsubs.set(id, () => {
     stopEvents()
     stopTitled()
     stopSettled()
     stopSnoozed()
     stopPresets()
+    stopMoved()
   })
 }
 
@@ -213,6 +218,7 @@ export const useConnectionsStore = create<ConnectionsState>()(
       downSince: {},
       detail: {},
       projectAnchorSupported: {},
+      installIds: {},
       demoActive: false,
 
       addConnection: (config) => {
@@ -242,7 +248,9 @@ export const useConnectionsStore = create<ConnectionsState>()(
           const projectAnchorSupported = { ...s.projectAnchorSupported }
           delete status[id]
           delete projectAnchorSupported[id]
-          return { configs: s.configs.filter((c) => c.id !== id), status, projectAnchorSupported }
+          const installIds = { ...s.installIds }
+          delete installIds[id]
+          return { configs: s.configs.filter((c) => c.id !== id), status, projectAnchorSupported, installIds }
         })
         useRecentsStore.getState().forget(id)
         await usePushStore.getState().unregisterWith(id)
@@ -315,6 +323,9 @@ export const useConnectionsStore = create<ConnectionsState>()(
           transport.onBackendReady = () => {
             const supported = transport.supportsCapability(PROJECT_ANCHOR_CAPABILITY) === true
             set((s) => ({ projectAnchorSupported: { ...s.projectAnchorSupported, [id]: supported } }))
+            const installId = transport.machineDescriptor()?.installId
+            if (installId && get().installIds[id] !== installId)
+              set((s) => ({ installIds: { ...s.installIds, [id]: installId } }))
             if (supported) {
               const desc = transport.machineDescriptor()
               if (desc && typeof desc.alwaysOn === 'boolean') {
@@ -378,6 +389,9 @@ export const useConnectionsStore = create<ConnectionsState>()(
           transport.onBackendReady = () => {
             const supported = transport.supportsCapability(PROJECT_ANCHOR_CAPABILITY) === true
             set((s) => ({ projectAnchorSupported: { ...s.projectAnchorSupported, [id]: supported } }))
+            const installId = transport.machineDescriptor()?.installId
+            if (installId && get().installIds[id] !== installId)
+              set((s) => ({ installIds: { ...s.installIds, [id]: installId } }))
             if (supported) {
               const desc = transport.machineDescriptor()
               if (desc && typeof desc.alwaysOn === 'boolean') {

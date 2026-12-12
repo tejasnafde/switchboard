@@ -27,7 +27,9 @@ import { rankChats } from '@shared/chat-search'
 import type { RootStackParamList } from '../../App'
 import { colors, fonts, radius, space, statusColor, type, HIT } from '../theme'
 import { keyboardAvoidance } from '../lib/keyboard-avoidance'
-import { getClient } from '../stores/connections'
+import { getClient, useConnectionsStore } from '../stores/connections'
+import { useRecentsStore } from '../stores/recents'
+import { projectPageRows } from '../lib/chat-move'
 import { useChatStore, threadKey, threadActivity } from '../stores/chat'
 import { UnreadPill } from '../components/UnreadPill'
 import { MessageSearchButton } from '../components/MessageSearchButton'
@@ -196,6 +198,9 @@ export default function ConversationsScreen({ route, navigation }: Props) {
     }, [load]),
   )
 
+  // A move changes a row's `move` field; Home's lists refresh on the same event.
+  useEffect(() => getClient(connectionId)?.onChatMoveChanged(() => void load()), [connectionId, load])
+
   // A resume gap means the rows' status lines may have missed events too.
   const staleGeneration = useChatStore((s) => s.staleGeneration)
   const seenGeneration = useRef(staleGeneration)
@@ -225,15 +230,39 @@ export default function ConversationsScreen({ route, navigation }: Props) {
   // The desktop's Go to chat rules: title tiers, then the project name, newest first.
   // An open child shows under its parent's Hub row, so the list leaves it out; a search still finds it.
   const hubOn = getClient(connectionId)?.supportsCapability(HUB_CHILDREN_CAPABILITY) === true
-  const topLevelRows = useMemo(() => (rows === null ? [] : hubOn ? topLevelChatRows(rows) : rows), [rows, hubOn])
+  // A chat that moved shows once, by Home's verdict over every machine's cached chats.
+  const configs = useConnectionsStore((s) => s.configs)
+  const connStatus = useConnectionsStore((s) => s.status)
+  const installIds = useConnectionsStore((s) => s.installIds)
+  const cachedSessions = useRecentsStore((s) => s.sessions)
+  const listedRows = useMemo(
+    () =>
+      rows === null
+        ? null
+        : projectPageRows(
+            connectionId,
+            rows,
+            configs.map((c) => ({
+              connectionId: c.id,
+              installId: installIds[c.id],
+              connected: connStatus[c.id] === 'connected',
+              rows: (cachedSessions[c.id] ?? []).map((x) => ({ id: x.id, updatedAt: x.startedAt, move: x.move })),
+            })),
+          ),
+    [configs, connStatus, installIds, cachedSessions, rows, connectionId],
+  )
+  const topLevelRows = useMemo(
+    () => (listedRows === null ? [] : hubOn ? topLevelChatRows(listedRows) : listedRows),
+    [listedRows, hubOn],
+  )
   const visibleRows = useMemo(() => {
-    if (rows === null) return []
+    if (listedRows === null) return []
     if (query.trim() === '') return topLevelRows
     return rankChats(
-      rows.map((row) => ({ row, title: row.title, projectName, lastActivity: row.updated_at })),
+      listedRows.map((row) => ({ row, title: row.title, projectName, lastActivity: row.updated_at })),
       query,
     ).map((match) => match.row)
-  }, [rows, topLevelRows, query, projectName])
+  }, [listedRows, topLevelRows, query, projectName])
 
   // One group key per row, compared shallowly: a status change re-renders the
   // list only when it moves a chat between groups.
@@ -295,7 +324,7 @@ export default function ConversationsScreen({ route, navigation }: Props) {
         ListHeaderComponent={
           // Long-lived projects accumulate hundreds of threads; short ones do not
           // need a search field taking up the first row, unless it is the way to a hidden child.
-          rows.length > 8 || query !== '' || topLevelRows.length < rows.length ? (
+          rows.length > 8 || query !== '' || topLevelRows.length < (listedRows?.length ?? 0) ? (
             <View style={styles.searchWrap}>
               <TextInput
                 style={styles.searchInput}
@@ -348,6 +377,11 @@ export default function ConversationsScreen({ route, navigation }: Props) {
                 <View style={styles.metaLine}>
                   <AgentChip row={item} />
                   <Text style={styles.time}>{formatRelativeTime(item.updated_at)}</Text>
+                  {moved.diverged.has(phoneMoveKey(connectionId, item.id)) && (
+                    <Text style={styles.time} numberOfLines={1}>
+                      Diverged from moved chat
+                    </Text>
+                  )}
                 </View>
               </View>
             </Pressable>

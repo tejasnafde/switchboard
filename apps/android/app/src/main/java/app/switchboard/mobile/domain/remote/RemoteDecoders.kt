@@ -391,6 +391,7 @@ object RemoteDecoders {
                 statusLine = session.string("statusLine"),
                 forkParentId = fork?.string("parentConversationId"),
                 forkParentTitle = fork?.string("parentTitle"),
+                move = ChatMove.decode(session.values["move"]),
             )
         },
         workspaceId = raw.string("workspaceId"),

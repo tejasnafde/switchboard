@@ -84,6 +84,7 @@ describe('the Labs page', () => {
         'triage_issue',
         'multi_device_projects',
         'multi_device_routes',
+        'multi_device_move',
         'web_client',
       ].sort(),
     )

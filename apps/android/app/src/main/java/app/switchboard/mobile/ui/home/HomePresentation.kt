@@ -6,6 +6,7 @@ import app.switchboard.mobile.domain.remote.AnchoredMachineInput
 import app.switchboard.mobile.domain.remote.AnchoredProjectGroup
 import app.switchboard.mobile.domain.remote.AnchoredProjectMemberInput
 import app.switchboard.mobile.domain.remote.BridgeOrigin
+import app.switchboard.mobile.domain.remote.ChatMove
 import app.switchboard.mobile.domain.remote.ChatSettle
 import app.switchboard.mobile.domain.remote.ChatSnooze
 import app.switchboard.mobile.domain.remote.FolderLinkSuggestion
@@ -54,6 +55,8 @@ data class HomeMachineSnapshot(
     val alwaysOn: Boolean = true,
     /** Connection status used for project-anchor awake targeting. */
     val anchorStatus: AnchorMachineStatus = AnchorMachineStatus.OFFLINE,
+    /** The backend's install id; null until it reports one, and then no chat move matches its rows. */
+    val installId: String? = null,
 )
 
 data class HomeAnchoredChatRow(
@@ -118,6 +121,8 @@ data class HomeRecentRow(
     val children: List<HomeRecentRow> = emptyList(),
     /** One of its open children woke from a snooze: the family row carries the mark. */
     val childWoke: Boolean = false,
+    /** A chat move left this chat and its moved copy both edited: both rows stay, marked. */
+    val movedDiverged: Boolean = false,
 ) {
     /** "3 children · 1 needs you · 2 working", or null without open children. */
     val childSummary: String?
@@ -212,10 +217,13 @@ object HomePresenter {
         limit: Int = 5,
     ): HomeRecentsPage {
         val seen = mutableSetOf<Pair<String, String>>()
+        val moves = moveVisibility(machines)
         val all = machines.flatMap { machine ->
             machine.projects.flatMap { project ->
                 project.sessions.mapNotNull { session ->
                     if (!seen.add(machine.connectionId to session.id)) return@mapNotNull null
+                    val moveKey = machine.moveKey(session.id)
+                    if (moveKey != null && moveKey in moves.hidden) return@mapNotNull null
                     val state = machine.threadStates[session.id]
                     val activity = machine.activity[session.id]
                     val unread = maxOf(state?.unread ?: 0, activity?.unread ?: 0)
@@ -254,6 +262,7 @@ object HomePresenter {
                         settleable = machine.settle,
                         bridgeOrigin = session.bridgeOrigin,
                         hubParentId = session.hubParentId,
+                        movedDiverged = moveKey != null && moveKey in moves.diverged,
                     )
                 }
             }
@@ -283,6 +292,43 @@ object HomePresenter {
             },
         )
     }
+
+    /**
+     * The rows a chat move hides or marks diverged, across every machine whose
+     * install id is known. A connected machine is one whose socket is live.
+     */
+    private fun moveVisibility(machines: List<HomeMachineSnapshot>): ChatMove.Visibility {
+        val rows = machines.flatMap { machine ->
+            val installId = machine.installId ?: return@flatMap emptyList<ChatMove.ListRow>()
+            machine.projects.flatMap { project ->
+                project.sessions.map { ChatMove.ListRow(installId, it.id, it.startedAt, it.move) }
+            }
+        }
+        if (rows.none { it.move != null }) return ChatMove.Visibility.NONE
+        val connected = machines
+            .filter { it.anchorStatus == AnchorMachineStatus.CONNECTED }
+            .mapNotNullTo(HashSet()) { it.installId }
+        return ChatMove.visibility(rows, connected)
+    }
+
+    /**
+     * The ids of [connectionId]'s chats that Home hides for a chat move, so the
+     * machine's own project page shows each moved chat once, as Home does.
+     */
+    fun movedAwayIds(machines: List<HomeMachineSnapshot>, connectionId: String): Set<String> {
+        val machine = machines.firstOrNull { it.connectionId == connectionId } ?: return emptySet()
+        val installId = machine.installId ?: return emptySet()
+        val hidden = moveVisibility(machines).hidden
+        if (hidden.isEmpty()) return emptySet()
+        return machine.projects
+            .flatMap(Project::sessions)
+            .mapNotNullTo(HashSet()) { session ->
+                session.id.takeIf { ChatMove.rowKey(installId, it) in hidden }
+            }
+    }
+
+    private fun HomeMachineSnapshot.moveKey(sessionId: String): String? =
+        installId?.let { ChatMove.rowKey(it, sessionId) }
 
     /** A parent carries its children: their order, the most urgent state of the family and its newest activity. */
     private fun withChildren(parent: HomeRecentRow, children: List<HomeRecentRow>): HomeRecentRow {
@@ -358,10 +404,15 @@ object HomePresenter {
         }
         val memberInputs = mutableListOf<AnchoredProjectMemberInput>()
         val chatsByMember = HashMap<Pair<String, String>, List<HomeAnchoredChatRow>>()
+        val moves = moveVisibility(machines)
 
         for (m in machines) {
             for (project in m.projects) {
-                val latest = project.sessions.maxOfOrNull { it.startedAt } ?: 0L
+                val sessions = project.sessions.filterNot { session ->
+                    val moveKey = m.moveKey(session.id)
+                    moveKey != null && moveKey in moves.hidden
+                }
+                val latest = sessions.maxOfOrNull { it.startedAt } ?: 0L
                 memberInputs.add(
                     AnchoredProjectMemberInput(
                         machineId = m.connectionId,
@@ -369,10 +420,10 @@ object HomePresenter {
                         name = project.name,
                         identity = project.identity,
                         latestActivityAt = latest,
-                        sessionCount = project.sessions.size,
+                        sessionCount = sessions.size,
                     ),
                 )
-                chatsByMember[m.connectionId to project.path] = project.sessions.map { s ->
+                chatsByMember[m.connectionId to project.path] = sessions.map { s ->
                     val threadState = m.threadStates[s.id]
                     val act = m.activity[s.id]
                     val recent = HomeRecentRow(

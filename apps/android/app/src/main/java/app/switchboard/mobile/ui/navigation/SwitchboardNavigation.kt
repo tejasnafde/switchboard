@@ -46,6 +46,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import app.switchboard.mobile.data.local.OfflineSnapshot
 import app.switchboard.mobile.data.remote.BrowseCoordinator
+import app.switchboard.mobile.data.remote.BrowseSnapshotStore
 import app.switchboard.mobile.data.remote.ClientUsageRemote
 import app.switchboard.mobile.data.remote.ChatSettleStore
 import app.switchboard.mobile.data.remote.ChatTitleStore
@@ -76,6 +77,7 @@ import app.switchboard.mobile.domain.composer.ComposerDraftKey
 import app.switchboard.mobile.domain.composer.OutboxUiAction
 import app.switchboard.mobile.domain.outbox.QueuedTurn
 import app.switchboard.mobile.domain.remote.ChatMessage
+import app.switchboard.mobile.domain.remote.ChatMove
 import app.switchboard.mobile.domain.remote.ChatSettle
 import app.switchboard.mobile.domain.remote.ChatSnooze
 import app.switchboard.mobile.domain.remote.Conversation
@@ -104,6 +106,7 @@ import app.switchboard.mobile.ui.browse.BrowseRoute
 import app.switchboard.mobile.ui.browse.BrowseScreen
 import app.switchboard.mobile.ui.browse.BrowseState
 import app.switchboard.mobile.ui.connections.ConnectionIntent
+import app.switchboard.mobile.ui.connections.ConnectionItem
 import app.switchboard.mobile.ui.connections.ConnectionsLoadState
 import app.switchboard.mobile.domain.usage.UsageMachine
 import app.switchboard.mobile.ui.connections.ConnectionsPresenter
@@ -141,6 +144,7 @@ import app.switchboard.mobile.ui.thread.ThreadLoadState
 import app.switchboard.mobile.ui.thread.LocalHtmlLive
 import app.switchboard.mobile.ui.thread.LocalPhoneLiveRun
 import app.switchboard.mobile.ui.thread.ThreadScreen
+import app.switchboard.mobile.ui.thread.ThreadMoveBanner
 import app.switchboard.mobile.ui.thread.ThreadComposerPresentation
 import app.switchboard.mobile.ui.thread.ThreadDetails
 import app.switchboard.mobile.ui.thread.ThreadSessionScreen
@@ -312,6 +316,7 @@ private fun SwitchboardNavigationHost(
             snapshot = offlineSnapshot ?: emptyOfflineSnapshot(),
             runtime = runtime,
             status = runtimeStatuses[route.connectionId],
+            connections = (visibleConnections as? ConnectionsLoadState.Ready)?.connections.orEmpty(),
             onProjectTap = { project ->
                 navigationState = navigationState.push(
                     AppRoute.Browse(
@@ -742,6 +747,8 @@ private fun SwitchboardNavigationHost(
                 status = runtimeStatuses[route.connectionId],
                 offlineSnapshot = offlineSnapshot,
                 reviewsRegistry = reviewsRegistry,
+                connections = (visibleConnections as? ConnectionsLoadState.Ready)?.connections.orEmpty(),
+                onOpenThread = { next -> navigationState = navigationState.push(next) },
                 onBack = ::navigateBack,
                 onForked = { fork ->
                     navigationState = navigationState.push(
@@ -949,12 +956,8 @@ private fun HomeRouteHost(
                 settled = heldHere.mapValues { it.value.settledAt },
                 projectAnchor = projectAnchorCapable,
                 alwaysOn = connection.alwaysOn,
-                anchorStatus = when (connection.status) {
-                    app.switchboard.mobile.ui.connections.ConnectionStatus.LIVE -> AnchorMachineStatus.CONNECTED
-                    app.switchboard.mobile.ui.connections.ConnectionStatus.CONNECTING -> AnchorMachineStatus.CONNECTING
-                    app.switchboard.mobile.ui.connections.ConnectionStatus.OFFLINE -> AnchorMachineStatus.OFFLINE
-                    app.switchboard.mobile.ui.connections.ConnectionStatus.ERROR -> AnchorMachineStatus.ERROR
-                },
+                anchorStatus = connection.status.anchorStatus(),
+                installId = connection.installId,
             )
         }
     }
@@ -1161,6 +1164,38 @@ private const val SNOOZE_NOT_CONNECTED = "The machine is not connected"
 private fun HomeSnoozeSheet.isOpeningOf(other: HomeSnoozeSheet) =
     row.connectionId == other.row.connectionId && row.threadId == other.row.threadId && shownAt == other.shownAt
 
+/**
+ * The chats of [connectionId] that Home hides for a chat move, for its project
+ * page. [here] is that machine's live project list; every other machine reads
+ * the project list Home last saved for it.
+ */
+private fun browseMovedAwayIds(
+    connections: List<ConnectionItem>,
+    store: BrowseSnapshotStore?,
+    connectionId: String,
+    here: List<Project>?,
+): Set<String> {
+    if (connections.none { it.installId != null }) return emptySet()
+    val machines = connections.map { connection ->
+        HomeMachineSnapshot(
+            connectionId = connection.id,
+            connectionLabel = connection.label,
+            projects = here?.takeIf { connection.id == connectionId }
+                ?: store?.load(connection.id)?.projects.orEmpty(),
+            anchorStatus = connection.status.anchorStatus(),
+            installId = connection.installId,
+        )
+    }
+    return HomePresenter.movedAwayIds(machines, connectionId)
+}
+
+private fun app.switchboard.mobile.ui.connections.ConnectionStatus.anchorStatus(): AnchorMachineStatus = when (this) {
+    app.switchboard.mobile.ui.connections.ConnectionStatus.LIVE -> AnchorMachineStatus.CONNECTED
+    app.switchboard.mobile.ui.connections.ConnectionStatus.CONNECTING -> AnchorMachineStatus.CONNECTING
+    app.switchboard.mobile.ui.connections.ConnectionStatus.OFFLINE -> AnchorMachineStatus.OFFLINE
+    app.switchboard.mobile.ui.connections.ConnectionStatus.ERROR -> AnchorMachineStatus.ERROR
+}
+
 private fun BrowseLoadState<BrowseProjectRecord>.homeProjects(): List<Project> = when (this) {
     is BrowseLoadState.Loading -> cached.map(BrowseProjectRecord::project)
     is BrowseLoadState.Ready -> items.map(BrowseProjectRecord::project)
@@ -1195,6 +1230,7 @@ private fun BrowseRouteHost(
     snapshot: OfflineSnapshot,
     runtime: RootNavigationRuntime?,
     status: ConnectionRuntimeState?,
+    connections: List<ConnectionItem>,
     onProjectTap: (Project) -> Unit,
     onSessionTap: (Conversation) -> Unit,
     onNewSession: (String, String) -> Unit,
@@ -1203,6 +1239,9 @@ private fun BrowseRouteHost(
 ) {
     val lease = remember(runtime, route.connectionId, status) {
         runtime?.lease(route.connectionId)
+    }
+    val snapshotStore = remember(runtime, snapshot) {
+        runtime?.browseSnapshotStore(snapshot)
     }
     val browseRoute = route.projectPath?.let { path ->
         BrowseRoute.Conversations(path, requireNotNull(route.projectName))
@@ -1221,6 +1260,9 @@ private fun BrowseRouteHost(
                 }.orEmpty(),
             ),
             route = browseRoute,
+            movedAwayIds = remember(connections, snapshotStore, route.connectionId) {
+                browseMovedAwayIds(connections, snapshotStore, route.connectionId, here = null)
+            },
             onProjectTap = onProjectTap,
             onSessionTap = onSessionTap,
             onRetry = { runtime?.retry(route.connectionId) },
@@ -1237,6 +1279,7 @@ private fun BrowseRouteHost(
         snapshot = snapshot,
         runtime = runtime,
         lease = lease,
+        connections = connections,
         onProjectTap = onProjectTap,
         onSessionTap = onSessionTap,
         onNewSession = onNewSession,
@@ -1252,6 +1295,7 @@ private fun ConnectedBrowseRoute(
     snapshot: OfflineSnapshot,
     runtime: RootNavigationRuntime,
     lease: ReadyClientLease,
+    connections: List<ConnectionItem>,
     onProjectTap: (Project) -> Unit,
     onSessionTap: (Conversation) -> Unit,
     onNewSession: (String, String) -> Unit,
@@ -1298,9 +1342,14 @@ private fun ConnectedBrowseRoute(
         route.projectPath?.let(coordinator::refreshConversations)
     }
 
+    val movedAwayIds = remember(connections, snapshotStore, route.connectionId, state.projects) {
+        browseMovedAwayIds(connections, snapshotStore, route.connectionId, here = state.projects.homeProjects())
+    }
+
     BrowseScreen(
         state = state,
         route = browseRoute,
+        movedAwayIds = movedAwayIds,
         onProjectTap = onProjectTap,
         onSessionTap = onSessionTap,
         onRetry = { request ->
@@ -1431,12 +1480,52 @@ private fun ThreadRouteHost(
     status: ConnectionRuntimeState?,
     offlineSnapshot: OfflineSnapshot?,
     reviewsRegistry: ReviewsCoordinatorRegistry,
+    connections: List<ConnectionItem>,
+    onOpenThread: (AppRoute.Thread) -> Unit,
     onBack: () -> Unit,
     onForked: (app.switchboard.mobile.domain.remote.ForkConversationState) -> Unit,
     onOpenHubChat: (HubChatRef) -> Unit,
 ) {
     val composerKey = remember(route.connectionId, route.threadId) {
         ComposerDraftKey(route.connectionId, route.threadId)
+    }
+    // A chat that moved to another machine, as the last list read says.
+    val move = remember(runtime, offlineSnapshot, route.connectionId, route.threadId) {
+        savedSession(runtime, offlineSnapshot, route.connectionId, route.threadId)?.second?.move
+    }
+    val moveReadOnly = ChatMove.isReadOnly(move)
+    val openMoved: (() -> Unit)? = ChatMove.openTarget(move)?.let { target ->
+        val machine = connections.firstOrNull { it.installId == target.installId }
+        val conversationId = target.conversationId
+        if (machine == null || conversationId == null) return@let null
+        val open: () -> Unit = {
+            onOpenThread(movedChatRoute(runtime, offlineSnapshot, route, machine, conversationId))
+        }
+        open
+    }
+    val moveBanner: @Composable () -> Unit = {
+        ChatMove.bannerText(move)?.let { ThreadMoveBanner(it, readOnly = moveReadOnly, onOpen = openMoved) }
+    }
+    // A departed chat sends to the machine that holds it now, or keeps the draft with a notice.
+    var moveNotice by remember(route.connectionId, route.threadId) { mutableStateOf<String?>(null) }
+    val moveSend: (() -> Unit)? = if (ChatMove.sendTarget(move) == null) {
+        null
+    } else {
+        {
+            val machines = connections.map {
+                ChatMove.Machine(it.id, it.installId, it.label, it.status == app.switchboard.mobile.ui.connections.ConnectionStatus.LIVE)
+            }
+            val sendRoute = ChatMove.phoneSendRoute(move, machines)
+            if (sendRoute is ChatMove.SendRoute.Holder) {
+                val machine = connections.first { it.id == sendRoute.connectionId }
+                val next = movedChatRoute(runtime, offlineSnapshot, route, machine, sendRoute.conversationId)
+                moveNotice = null
+                runtime?.submitSavedComposerDraftTo(composerKey, ComposerDraftKey(next.connectionId, next.threadId))
+                onOpenThread(next)
+            } else if (sendRoute is ChatMove.SendRoute.Unreachable) {
+                moveNotice = ChatMove.unreachableNotice(sendRoute.label)
+            }
+        }
     }
     val composerDrafts by (runtime?.composerDrafts ?: EmptyComposerDrafts).collectAsState()
     val composerErrors by (runtime?.composerErrors ?: EmptyComposerErrors).collectAsState()
@@ -1477,7 +1566,8 @@ private fun ThreadRouteHost(
                 onRetry = { runtime?.retry(route.connectionId) },
                 onAction = {},
                 onBack = onBack,
-                composer = runtime?.let {
+                moveBanner = moveBanner,
+                composer = runtime?.takeUnless { moveReadOnly }?.let {
                     ThreadComposerPresentation(
                         draft = localDraft.text,
                         // An offline pick, else the chat's own mode from the saved copy.
@@ -1485,7 +1575,7 @@ private fun ThreadRouteHost(
                         submitting = false,
                         interrupting = false,
                         modeChanging = false,
-                        error = composerErrors[composerKey],
+                        error = moveNotice ?: composerErrors[composerKey],
                         controlMessage = null,
                         focusRequest = 0,
                         showInterrupt = false,
@@ -1506,7 +1596,7 @@ private fun ThreadRouteHost(
                 onRemoveImage = { attachmentId ->
                     runtime?.removeComposerImage(composerKey, attachmentId)
                 },
-                onSend = { runtime?.submitSavedComposerDraft(composerKey) },
+                onSend = moveSend ?: { runtime?.submitSavedComposerDraft(composerKey); Unit },
                 onSendOverride = { text ->
                     runtime?.submitComposerText(composerKey, text, localDraft.runtimeMode)
                 },
@@ -1527,8 +1617,11 @@ private fun ThreadRouteHost(
         lease = lease,
         offlineSnapshot = offlineSnapshot,
         reviewsRegistry = reviewsRegistry,
+        moveReadOnly = moveReadOnly,
+        moveBanner = moveBanner,
+        moveSend = moveSend,
         savedDraft = savedDraft,
-        composerError = composerErrors[composerKey],
+        composerError = moveNotice ?: composerErrors[composerKey],
         uploading = uploading,
         queuedTurns = queuedTurns,
         onBack = onBack,
@@ -1546,6 +1639,9 @@ private fun ConnectedThreadRoute(
     lease: ReadyClientLease,
     offlineSnapshot: OfflineSnapshot?,
     reviewsRegistry: ReviewsCoordinatorRegistry,
+    moveReadOnly: Boolean,
+    moveBanner: @Composable () -> Unit,
+    moveSend: (() -> Unit)?,
     savedDraft: ComposerDraft?,
     composerError: String?,
     uploading: Int,
@@ -1800,6 +1896,9 @@ private fun ConnectedThreadRoute(
             onOpenHubChat = onOpenHubChat,
             // A child a start_children row names: same open path as the hub row.
             onOpenResultChat = { link -> onOpenHubChat(ResultCopy.chatRef(link, route.projectPath)) },
+            readOnly = moveReadOnly,
+            moveBanner = moveBanner,
+            sendElsewhere = moveSend,
             snoozeLine = {
                 snooze?.takeIf { it.snoozed }?.let { state ->
                     ThreadSnoozeLine(state) { onDone -> snoozeStore.wake(lease.client, route.threadId, onDone) }
@@ -1929,6 +2028,44 @@ private fun RootNavigationRuntime.performOutboxAction(
 
 private fun String?.toRuntimeMode(): RuntimeMode =
     RuntimeMode.entries.firstOrNull { it.wire == this } ?: RuntimeMode.Sandbox
+
+/** A chat's row in the machine's last saved project list, with its project. */
+private fun savedSession(
+    runtime: RootNavigationRuntime?,
+    offlineSnapshot: OfflineSnapshot?,
+    connectionId: String,
+    threadId: String,
+): Pair<Project, app.switchboard.mobile.domain.remote.SessionSummary>? {
+    val projects = runtime?.browseSnapshotStore(offlineSnapshot ?: emptyOfflineSnapshot())
+        ?.load(connectionId)
+        ?.projects
+        .orEmpty()
+    for (project in projects) {
+        val session = project.sessions.firstOrNull { it.id == threadId }
+        if (session != null) return project to session
+    }
+    return null
+}
+
+/** The moved copy on its machine; the source's project and title stand in until that machine's list is read. */
+private fun movedChatRoute(
+    runtime: RootNavigationRuntime?,
+    offlineSnapshot: OfflineSnapshot?,
+    from: AppRoute.Thread,
+    machine: ConnectionItem,
+    conversationId: String,
+): AppRoute.Thread {
+    val found = savedSession(runtime, offlineSnapshot, machine.id, conversationId)
+    return AppRoute.Thread(
+        connectionId = machine.id,
+        connectionLabel = machine.label,
+        threadId = conversationId,
+        projectPath = found?.first?.path ?: from.projectPath,
+        worktreePath = found?.second?.worktreePath,
+        title = found?.second?.title?.takeIf(String::isNotBlank) ?: from.title,
+        provider = found?.second?.agentType,
+    )
+}
 
 private fun ConnectionsLoadState.labelFor(connectionId: String): String =
     (this as? ConnectionsLoadState.Ready)

@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import app.switchboard.mobile.domain.remote.AnchorMatchKind
 import app.switchboard.mobile.domain.remote.BridgeOrigin
+import app.switchboard.mobile.domain.remote.ChatMove
 import app.switchboard.mobile.domain.remote.ChatSnooze
 import app.switchboard.mobile.domain.remote.FolderLinkSuggestion
 import app.switchboard.mobile.domain.remote.AnchoredProjectMember
@@ -856,6 +857,7 @@ private fun RecentRow(
             )
             Text(
                 text = row.childSummary
+                    ?: ChatMove.DIVERGED_LABEL.takeIf { row.movedDiverged }
                     ?: row.statusLine
                     ?: ("${row.projectName} · ${row.connectionLabel}" +
                         (row.bridgeOrigin?.let { " · ${BridgeOrigin.label(it)}" } ?: "") +

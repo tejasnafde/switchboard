@@ -41,6 +41,8 @@ data class ConnectionItem(
     val certificateChanged: Boolean = false,
     /** False for laptops (may sleep); true for servers or unknown backends. */
     val alwaysOn: Boolean = true,
+    /** The backend's install id once it reported one; chat moves name machines by it. */
+    val installId: String? = null,
 ) : Serializable
 
 sealed interface ConnectionsLoadState : Serializable {
