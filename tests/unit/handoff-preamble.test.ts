@@ -4,7 +4,7 @@
  * (ChatPanel injection, fork pending flag) is covered separately in
  * fork-handoff-pending.test.ts and conversation-rotation-fallback.test.ts.
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi } from 'vitest'
 import {
   buildHandoffPreamble,
   stripHandoffPreamble,
@@ -421,5 +421,67 @@ describe('handoff to Antigravity', () => {
       resumedNatively: false,
     })
     expect(plan.preamble).toContain('/\u2060review')
+  })
+})
+
+describe('full transcript for a truncated handoff', () => {
+  const long = Array.from({ length: 40 }, (_, i) => [
+    user(`question ${i} ${'x'.repeat(200)}`),
+    assistant(`answer ${i}`),
+  ]).flat()
+
+  it('does not save a transcript when everything fits', () => {
+    const save = vi.fn(() => '/data/handoffs/t.md')
+    const out = buildHandoffPreamble([user('q'), assistant('a')], { saveFullTranscript: save })
+    expect(save).not.toHaveBeenCalled()
+    expect(out).not.toContain('/data/handoffs')
+  })
+
+  it('saves every turn and names the file in the truncation notice, within the budget', () => {
+    const save = vi.fn((_text: string) => '/data/handoffs/t.md')
+    const out = buildHandoffPreamble(long, { maxChars: 3_000, saveFullTranscript: save })!
+    expect(save).toHaveBeenCalledTimes(1)
+    const full = save.mock.calls[0][0]
+    expect(full).toContain('question 0 ')
+    expect(full).toContain('answer 39')
+    expect(full.startsWith(HANDOFF_PREAMBLE_HEADER)).toBe(true)
+    expect(out.length).toBeLessThanOrEqual(3_000)
+    expect(out.split('\n')[0]).toMatch(
+      /^\(Earlier conversation truncated: \d+ older turns omitted\. The full conversation is in \/data\/handoffs\/t\.md; read it when you need earlier context\.\)$/,
+    )
+    expect(stripHandoffPreamble(`${out}\n\nnext`)).toBe('next')
+  })
+
+  it('keeps the plain notice when the transcript could not be saved', () => {
+    const out = buildHandoffPreamble(long, { maxChars: 3_000, saveFullTranscript: () => null })!
+    expect(out.split('\n')[0]).toMatch(/^\(Earlier conversation truncated: \d+ older turns omitted\.\)$/)
+  })
+
+  it('passes the saver through planTurnHandoff', () => {
+    const save = vi.fn(() => '/data/handoffs/t.md')
+    const plan = planTurnHandoff({
+      messages: long,
+      pendingFrom: 'claude-code',
+      target: 'codex',
+      resumedNatively: false,
+      maxChars: 3_000,
+      saveFullTranscript: save,
+    })
+    expect(plan.preamble).toContain('/data/handoffs/t.md')
+  })
+})
+
+describe('handoffBudgetChars for a known agent with no reported window', () => {
+  it('assumes the smallest current window of Claude Code and Codex', () => {
+    expect(handoffBudgetChars(undefined, 'codex')).toBe(32_000 * 3)
+    expect(handoffBudgetChars(undefined, 'claude-code')).toBe(32_000 * 3)
+  })
+
+  it('keeps the default cap for agents whose window is unknown', () => {
+    expect(handoffBudgetChars(undefined, 'opencode')).toBe(DEFAULT_HANDOFF_MAX_CHARS)
+  })
+
+  it('prefers a reported window', () => {
+    expect(handoffBudgetChars(32_000, 'codex')).toBe(8_000 * 3)
   })
 })

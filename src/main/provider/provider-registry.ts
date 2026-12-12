@@ -397,6 +397,7 @@ import {
   planTurnHandoff,
   stripHandoffPreamble,
 } from '@shared/handoff'
+import { saveHandoffTranscript } from './handoff-transcripts'
 import { loadConversationHistory, storedConversationMessages, transcriptPathOf } from '../conversations/history'
 import { knownModels, peekCatalog, probeCatalog } from './catalog-probe'
 import { pendingRequestKey, type PendingBlockingEvent } from '@shared/pending-requests'
@@ -5524,7 +5525,10 @@ export class ProviderRegistry implements PeerToolHost {
   /** Budget for a handoff to `provider` on this chat's pinned model, when its window is known. */
   private handoffMaxChars(provider: ProviderKind, rootId: string): number {
     const model = getConversationModel(rootId)
-    return handoffBudgetChars(model ? this.contextWindows.get(`${provider}\0${model}`) : undefined)
+    return handoffBudgetChars(
+      model ? this.contextWindows.get(`${provider}\0${model}`) : undefined,
+      toAgentProvider(provider),
+    )
   }
 
   /**
@@ -5556,6 +5560,7 @@ export class ProviderRegistry implements PeerToolHost {
         target: toAgentProvider(adapter.provider),
         resumedNatively: adapter.resumedNativeSession?.(threadId) ?? false,
         maxChars: this.handoffMaxChars(adapter.provider, rootId),
+        saveFullTranscript: (text) => saveHandoffTranscript(rootId, text),
       })
       log.info(`handoff ${rootId} from=${pendingFrom} to=${adapter.provider} chars=${plan.preamble?.length ?? 0}`)
       if (!plan.preamble) {
@@ -5599,6 +5604,7 @@ export class ProviderRegistry implements PeerToolHost {
     return buildHandoffPreamble(answeredHistory(messages), {
       maxChars: this.handoffMaxChars(provider, rootId),
       target: toAgentProvider(provider),
+      saveFullTranscript: (text) => saveHandoffTranscript(rootId, text),
     })
   }
 

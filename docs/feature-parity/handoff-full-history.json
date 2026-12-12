@@ -1,0 +1,63 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "handoff-full-history",
+  "summary": "A long chat switched to another agent no longer loses its earlier turns. When the handoff preamble has to leave turns out, the backend saves every turn (same compact rendering, no images or reasoning) to <userData>/data/handoffs/<chat>-<time>.md (mode 0600, newest 20 kept, none older than 7 days) and the truncation notice names the file so the agent reads it with its own tools. Claude Code and Codex targets with no reported context window now get the 96k character budget of a 200k window instead of the 30k default. Codex's global AGENTS.md block (\"# AGENTS.md instructions\" with no directory) and the environment context after it no longer show as a user bubble.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/provider-registry.ts",
+        "src/main/provider/handoff-transcripts.ts",
+        "src/shared/synthetic-message.ts",
+        "tests/unit/provider-registry-handoff.test.ts",
+        "tests/unit/handoff-transcripts.test.ts",
+        "tests/unit/jsonl-parser.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/synthetic-message.ts",
+        "tests/unit/synthetic-user-message-fixtures.test.ts"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/thread/SyntheticUserMessage.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/domain/thread/SyntheticUserMessageFixturesTest.kt",
+        "tests/fixtures/synthetic-user-message-cases.json"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/handoff.ts",
+        "tests/unit/handoff-preamble.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No stored row or schema changes. The saved transcripts are temporary files under userData, pruned on each save; the headless server writes them under its own data dir."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "Ships with the next desktop and server release, the Expo app's next update and the next Android build; no channel or identity change."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/provider-registry-handoff.test.ts: a pending handoff and a failed resume over an 800 row history name a saved file that holds the first and last turns (failed before the fix).",
+      "tests/unit/handoff-preamble.test.ts: the notice names the file and the preamble stays within its budget; no file is saved when everything fits.",
+      "tests/unit/jsonl-parser.test.ts: a redacted real-shaped Codex rollout shows only what the user typed (failed before the fix).",
+      "tests/fixtures/synthetic-user-message-cases.json, run by the TypeScript and Kotlin fixture tests."
+    ],
+    "hardware": [
+      "The AGENTS.md and environment_context shapes were read from a real Codex 0.16x rollout on this Mac. Its environment_context grants workspace-write sessions read access to the whole disk, so the saved file is readable there."
+    ],
+    "notExercised": [
+      "No live agent switch was run; ACP agents (Gemini CLI, Antigravity) were not checked for reading a file outside their workspace."
+    ]
+  }
+}

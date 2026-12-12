@@ -4,6 +4,7 @@
  * the acceptance transaction. A provider returning to a chat it already took
  * part in, with its native session resumed, gets only what it missed.
  */
+import { readFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import './helpers/registry-session-mocks'
@@ -248,5 +249,32 @@ describe('backend-built context handoff', () => {
     expect(preamble).toContain('claude answer')
     expect(preamble).toContain('codex answer')
     expect(preamble).not.toContain('unanswered')
+  })
+
+  it('saves the whole conversation to a file and names it when turns are left out', async () => {
+    const t = await setup()
+    state.pending = 'codex'
+    state.history = Array.from({ length: 400 }, (_, i) => [
+      { role: 'user', content: `meal ${i} ${'x'.repeat(300)}` },
+      { role: 'assistant', content: `logged ${i}` },
+    ]).flat()
+    await t.submit('next')
+    const sent = t.adapter.sent[0]
+    const path = /The full conversation is in (.+?); read it when you need earlier context\./.exec(sent)?.[1]
+    expect(path).toBeTruthy()
+    const full = readFileSync(path!, 'utf8')
+    expect(full).toContain('user: meal 0 ')
+    expect(full).toContain('assistant: logged 399')
+    expect(sent).not.toContain('assistant: logged 1\n')
+  })
+
+  it('names the saved file in the history a failed resume carries', async () => {
+    const t = await setup()
+    state.history = Array.from({ length: 400 }, (_, i) => [
+      { role: 'user', content: `meal ${i} ${'x'.repeat(300)}` },
+      { role: 'assistant', content: `logged ${i}` },
+    ]).flat()
+    const preamble = (await t.adapter.startOpts?.portableHistory?.())!
+    expect(preamble).toContain('The full conversation is in ')
   })
 })
