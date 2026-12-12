@@ -12,18 +12,12 @@
       ]
     },
     "reactNativeIos": {
-      "status": "implemented",
-      "evidence": [
-        "apps/mobile/src/screens/ThreadFeedItems.tsx",
-        "src/main/ipc/app.ts"
-      ]
+      "status": "not_applicable",
+      "reason": "No Expo change. The phone gets the same content events with more message ids; a live reasoning chunk is already its collapsed reasoning row (ThreadFeedItems, three lines), and history loads leave thinking out because the app does not ask for reasoning: true."
     },
     "nativeAndroid": {
-      "status": "implemented",
-      "evidence": [
-        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadPresentation.kt",
-        "src/main/ipc/app.ts"
-      ]
+      "status": "not_applicable",
+      "reason": "No Android change. The phone gets the same content events with more message ids; a live reasoning chunk is already a REASONING row (ThreadPresentation), and history loads leave thinking out because the app does not ask for reasoning: true."
     },
     "sharedBackendApi": {
       "status": "implemented",
