@@ -531,6 +531,8 @@ export const ProviderInstanceChannels = {
   /** Read this instance's subscription usage limits. Returns ProviderUsage;
    *  never throws, reports failures via its `status` field. */
   USAGE: 'provider-instances:usage',
+  /** `(period: SpendPeriod) -> SpendRow[]`: stored per-turn tokens and cost, summed per agent and account. */
+  SPEND: 'provider-instances:spend',
   /** Spend one banked Codex rate-limit reset: `(id, creditId?)` returns
    *  CodexResetResult. Admin-scoped (src/shared/device-auth.ts). */
   CONSUME_RESET: 'provider-instances:consume-reset',

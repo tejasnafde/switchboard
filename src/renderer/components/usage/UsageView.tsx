@@ -5,7 +5,8 @@
  * reads the accounts store and draws.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { formatCostUsd } from '@shared/format'
+import { formatCostUsd, formatTokens } from '@shared/format'
+import { spendForAgent, type SpendPeriod, type SpendRow } from '@shared/spend'
 import { formatUpdatedAgo } from '@shared/usage-left'
 import {
   agentFilterOptions,
@@ -16,9 +17,8 @@ import {
   type UsageAccountInput,
   type UsageAgentFilter,
 } from '@shared/usage-view'
-import { agentLabel, defaultInstanceId, type AgentType } from '@shared/types'
-import { useMachineAccounts, useProviderInstanceStore } from '../../stores/provider-instance-store'
-import { useAgentStore } from '../../stores/agent-store'
+import { agentLabel, defaultInstanceId } from '@shared/types'
+import { loadSpend, useMachineAccounts, useProviderInstanceStore } from '../../stores/provider-instance-store'
 import { LOCAL_MACHINE } from '../../services/machine-accounts'
 import { MachineScopeChip } from '../settings/MachineScopeChip'
 import { Dialog, DialogContent, DialogTitle } from '../ui/dialog'
@@ -73,6 +73,7 @@ function UsageBody({
   const [agent, setAgent] = useState<UsageAgentFilter>('all')
   const [lowOnly, setLowOnly] = useState(false)
   const [machineId, setMachineId] = useState(LOCAL_MACHINE)
+  const [spendReads, setSpendReads] = useState(0)
   const now = useNow()
 
   const store = useProviderInstanceStore
@@ -108,6 +109,10 @@ function UsageBody({
   const shownAgent = filters.some((f) => f.value === agent) ? agent : 'all'
   const shown = filterUsageGroups(groups, shownAgent)
   const { newestMs } = usageFreshness(inputs)
+  const accountName = useCallback(
+    (id: string | null) => (id && instances.find((i) => i.id === id)?.displayName) || id || 'Unknown account',
+    [instances],
+  )
   const refreshing = inputs.some((a) => usageLoading[a.instanceId])
 
   const refreshAll = useCallback(() => {
@@ -149,12 +154,20 @@ function UsageBody({
         )}
         <MachineScopeChip value={machineId} onPick={setMachineId} />
         <span className="flex-1" />
-        <span aria-live="polite" className="text-[12px] text-[var(--text-secondary)] tabular-nums">
-          {refreshing ? 'Reading usage…' : newestMs !== null ? `Updated ${formatUpdatedAgo(newestMs, now)}` : ''}
-        </span>
-        <Button variant="outline" size="sm" disabled={refreshing || inputs.length === 0} onClick={refreshAll}>
-          Refresh
-        </Button>
+        {tab === 'limits' ? (
+          <>
+            <span aria-live="polite" className="text-[12px] text-[var(--text-secondary)] tabular-nums">
+              {refreshing ? 'Reading usage…' : newestMs !== null ? `Updated ${formatUpdatedAgo(newestMs, now)}` : ''}
+            </span>
+            <Button variant="outline" size="sm" disabled={refreshing || inputs.length === 0} onClick={refreshAll}>
+              Refresh
+            </Button>
+          </>
+        ) : (
+          <Button variant="outline" size="sm" onClick={() => setSpendReads((n) => n + 1)}>
+            Refresh
+          </Button>
+        )}
       </div>
 
       {tab === 'limits' ? (
@@ -168,7 +181,7 @@ function UsageBody({
           onOpenAccounts={onOpenAccounts}
         />
       ) : (
-        <SpendTab />
+        <SpendTab agent={shownAgent} machineId={machineId} accountName={accountName} reads={spendReads} />
       )}
     </div>
   )
@@ -184,57 +197,95 @@ function useNow(): number {
   return now
 }
 
-/** Only what this window already knows: the cost each open chat reported. No history yet. */
-function SpendTab() {
-  const [period, setPeriod] = useState('7d')
-  const byAgent = useAgentStore((s) => {
-    const totals: Partial<Record<AgentType, number>> = {}
-    for (const session of s.sessions) {
-      if (typeof session.costUsd === 'number' && session.costUsd > 0)
-        totals[session.type] = (totals[session.type] ?? 0) + session.costUsd
+/** Tokens and cost stored per turn on the chosen machine, by agent and account. */
+function SpendTab({
+  agent,
+  machineId,
+  accountName,
+  reads,
+}: {
+  agent: UsageAgentFilter
+  machineId: string
+  accountName: (instanceId: string | null) => string
+  /** Bumped by Refresh to read again. */
+  reads: number
+}) {
+  const [period, setPeriod] = useState<SpendPeriod>('7d')
+  const [rows, setRows] = useState<SpendRow[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  useEffect(() => {
+    let live = true
+    setRows(null)
+    setError(null)
+    loadSpend(machineId, period).then(
+      (r) => live && setRows(r),
+      (err: unknown) => live && setError(err instanceof Error ? err.message : String(err)),
+    )
+    return () => {
+      live = false
     }
-    return JSON.stringify(totals)
-  })
-  const rows = Object.entries(JSON.parse(byAgent) as Record<AgentType, number>)
-  const total = rows.reduce((sum, [, cost]) => sum + cost, 0)
+  }, [machineId, period, reads])
+  const shown = rows ? spendForAgent(rows, agent) : null
+  const cost = (usd: number | null) => (usd === null ? '-' : formatCostUsd(usd))
+  const cells = (r: Omit<SpendRow, 'agentType' | 'instanceId'>) => (
+    <>
+      <td className="px-[14px] py-[8px] text-right">{r.turns}</td>
+      <td className="px-[14px] py-[8px] text-right">{formatTokens(r.inputTokens)}</td>
+      <td className="px-[14px] py-[8px] text-right">{formatTokens(r.outputTokens)}</td>
+      <td className="px-[14px] py-[8px] text-right">{formatTokens(r.cacheReadTokens + r.cacheWriteTokens)}</td>
+      <td className="px-[14px] py-[8px] text-right">{cost(r.costUsd)}</td>
+    </>
+  )
   return (
     <div>
       <div className="mb-[14px] flex flex-wrap items-center gap-[10px]">
-        <ToggleGroup type="single" aria-label="Period" value={period} onValueChange={(v) => v && setPeriod(v)} disabled>
+        <ToggleGroup
+          type="single"
+          aria-label="Period"
+          value={period}
+          onValueChange={(v) => v && setPeriod(v as SpendPeriod)}
+        >
           <ToggleGroupItem value="24h">24h</ToggleGroupItem>
           <ToggleGroupItem value="7d">7d</ToggleGroupItem>
           <ToggleGroupItem value="30d">30d</ToggleGroupItem>
         </ToggleGroup>
         <span className="text-[12px] text-[var(--text-secondary)]">
-          Spend history arrives after usage is stored on disk.
+          Counted from turns finished since this version. Cost shows when the agent reports it.
         </span>
       </div>
-      {rows.length === 0 ? (
-        <p className="m-0 text-[13px] text-[var(--text-secondary)]">
-          No chat open in this window has reported a cost yet.
-        </p>
+      {error ? (
+        <p className="m-0 text-[13px] text-[var(--error)]">Could not read spend: {error}</p>
+      ) : !shown ? (
+        <p className="m-0 text-[13px] text-[var(--text-secondary)]">Reading spend…</p>
+      ) : shown.rows.length === 0 ? (
+        <p className="m-0 text-[13px] text-[var(--text-secondary)]">No turns in this period.</p>
       ) : (
         <div className="overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--bg-surface)]">
           <table className="w-full border-collapse text-[13px] tabular-nums">
-            <caption className="px-[14px] pt-[10px] text-left text-[12px] text-[var(--text-secondary)]">
-              Chats open in this window
-            </caption>
             <thead>
               <tr className="text-left text-[12px] text-[var(--text-secondary)]">
                 <th className="px-[14px] py-[8px] font-[500]">Agent</th>
-                <th className="px-[14px] py-[8px] text-right font-[500]">Spend</th>
+                <th className="px-[14px] py-[8px] font-[500]">Account</th>
+                <th className="px-[14px] py-[8px] text-right font-[500]">Turns</th>
+                <th className="px-[14px] py-[8px] text-right font-[500]">Input</th>
+                <th className="px-[14px] py-[8px] text-right font-[500]">Output</th>
+                <th className="px-[14px] py-[8px] text-right font-[500]">Cache</th>
+                <th className="px-[14px] py-[8px] text-right font-[500]">Cost</th>
               </tr>
             </thead>
             <tbody>
-              {rows.map(([type, cost]) => (
-                <tr key={type} className="border-t border-[var(--border)]">
-                  <td className="px-[14px] py-[8px]">{agentLabel(type as AgentType)}</td>
-                  <td className="px-[14px] py-[8px] text-right">{formatCostUsd(cost)}</td>
+              {shown.rows.map((r) => (
+                <tr key={`${r.agentType}\u0000${r.instanceId ?? ''}`} className="border-t border-[var(--border)]">
+                  <td className="px-[14px] py-[8px]">{agentLabel(r.agentType)}</td>
+                  <td className="px-[14px] py-[8px]">{accountName(r.instanceId)}</td>
+                  {cells(r)}
                 </tr>
               ))}
               <tr className="border-t border-[var(--border)] font-[600]">
-                <td className="px-[14px] py-[8px]">Total</td>
-                <td className="px-[14px] py-[8px] text-right">{formatCostUsd(total)}</td>
+                <td className="px-[14px] py-[8px]" colSpan={2}>
+                  Total
+                </td>
+                {cells(shown.total)}
               </tr>
             </tbody>
           </table>

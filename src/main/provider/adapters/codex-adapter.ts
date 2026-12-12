@@ -5,6 +5,7 @@
  * via JSON-RPC 2.0 over newline-delimited JSON on stdio.
  */
 
+import { codexTurnTokens, type CodexTokenBreakdown, type TurnUsage } from '@shared/spend'
 import type { TurnDelivery } from '@shared/turn-delivery'
 import { codexErrorLimit, mergeTurnLimit, type TurnLimit } from '@shared/limit-resume'
 import { AGENT_DIGEST_PROMPT_RULE } from '@shared/agent-digest'
@@ -260,6 +261,12 @@ interface ActiveSession extends VisibleHistoryState {
   models: CatalogCache | null
   /** Wall-clock turn-start timestamp; null when no turn is in flight. */
   turnStartedAt: number | null
+  /** The running turn's first and latest token readings, for its `turnUsage`. */
+  turnTokens?: {
+    turnId: string
+    first: { total: CodexTokenBreakdown; last: CodexTokenBreakdown }
+    end: { total: CodexTokenBreakdown }
+  }
   /** Messages sent with delivery 'queue' while a turn ran, oldest first. */
   queuedTurns: Array<{
     id?: string
@@ -2014,6 +2021,7 @@ export class CodexAdapter implements ProviderAdapter {
         return
       }
       const turnStatus = notification.params?.turn?.status
+      const turnUsage = takeCodexTurnUsage(active, completedTurnId)
       if (turnStatus === 'failed') {
         const message = notification.params?.turn?.error?.message ?? 'Codex turn failed'
         const turnId = notification.params?.turn?.id
@@ -2041,6 +2049,7 @@ export class CodexAdapter implements ProviderAdapter {
           ...(typeof turnId === 'string' ? { turnId } : {}),
           ...(durationMs !== undefined ? { durationMs } : {}),
           ...(limit ? { limit } : {}),
+          ...(turnUsage ? { turnUsage } : {}),
         })
         if (usageLimit) active.onEvent(error)
         active.onEvent({ type: 'status', threadId, status: 'error' })
@@ -2054,6 +2063,7 @@ export class CodexAdapter implements ProviderAdapter {
           costUsd: notification.params?.totalCostUsd,
           numTurns: notification.params?.numTurns,
           ...(durationMs !== undefined ? { durationMs } : {}),
+          ...(turnUsage ? { turnUsage } : {}),
         })
         active.onEvent({ type: 'status', threadId, status: 'idle' })
       }
@@ -2123,6 +2133,7 @@ export class CodexAdapter implements ProviderAdapter {
       }
     } else if (method === 'thread/tokenUsage/updated') {
       const tokenUsage = notification.params?.tokenUsage
+      noteCodexTurnTokens(active, notification.params?.turnId, tokenUsage)
       const totalTokens = tokenUsage?.last?.totalTokens ?? tokenUsage?.total?.totalTokens
       const modelContextWindow = tokenUsage?.modelContextWindow
       if (typeof totalTokens === 'number') {
@@ -2145,4 +2156,32 @@ export class CodexAdapter implements ProviderAdapter {
       log.debug(`unhandled codex notification: ${method}`)
     }
   }
+}
+
+function isBreakdown(value: unknown): value is CodexTokenBreakdown {
+  const v = value as Partial<CodexTokenBreakdown> | null
+  return (
+    typeof v?.inputTokens === 'number' && typeof v.cachedInputTokens === 'number' && typeof v.outputTokens === 'number'
+  )
+}
+
+function noteCodexTurnTokens(
+  active: Pick<ActiveSession, 'turnTokens'>,
+  turnId: unknown,
+  usage: { total?: unknown; last?: unknown } | undefined,
+): void {
+  if (typeof turnId !== 'string' || !isBreakdown(usage?.total) || !isBreakdown(usage?.last)) return
+  if (active.turnTokens?.turnId === turnId) active.turnTokens.end = { total: usage.total }
+  else active.turnTokens = { turnId, first: { total: usage.total, last: usage.last }, end: { total: usage.total } }
+}
+
+function takeCodexTurnUsage(
+  active: Pick<ActiveSession, 'turnTokens' | 'session'>,
+  completedTurnId: unknown,
+): TurnUsage | undefined {
+  const tokens = active.turnTokens
+  active.turnTokens = undefined
+  if (!tokens || (typeof completedTurnId === 'string' && completedTurnId !== tokens.turnId)) return undefined
+  const usage = codexTurnTokens(tokens.first, tokens.end)
+  return active.session.model ? { ...usage, model: active.session.model } : usage
 }

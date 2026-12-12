@@ -7,6 +7,8 @@
  * (the wire shape only includes `envKeys`, not values).
  */
 
+import { isSpendPeriod, SPEND_PERIOD_MS } from '@shared/spend'
+import { spendSummary } from '../db/turn-spend'
 import type { BackendHost } from '../backend/host'
 import { execFile } from 'child_process'
 import { mkdirSync } from 'fs'
@@ -100,6 +102,11 @@ export function registerProviderInstanceHandlers(host: BackendHost): void {
       return demoUsage(id, getProviderInstanceFull(id, { withEnv: false })?.agentType ?? 'claude-code')
     }
     return fetchInstanceUsage(id, opts)
+  })
+
+  host.handle(ProviderInstanceChannels.SPEND, (period: unknown) => {
+    if (!isSpendPeriod(period)) throw new Error('spend needs a period of 24h, 7d or 30d')
+    return spendSummary(Date.now() - SPEND_PERIOD_MS[period])
   })
 
   host.handle(

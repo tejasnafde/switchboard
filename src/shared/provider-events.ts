@@ -20,6 +20,7 @@ import type { PeerLinkRefusal } from './peer-links'
 import { stripHandoffPreamble } from './handoff'
 import { splitSyntheticUserText } from './synthetic-message'
 import type { AgentProvider } from './types'
+import type { TurnUsage } from './spend'
 import { GENERIC_ACP_AGENTS, type GenericAcpAgent } from './acp-agents'
 import type { QueuedTurnExit } from './turn-delivery'
 import type { LimitState, TurnLimit } from './limit-resume'
@@ -777,6 +778,8 @@ export interface RuntimeTurnCompletedEvent {
   durationMs?: number
   /** Set when the turn ended on a usage limit or a full context window (`shared/limit-resume.ts`). */
   limit?: TurnLimit
+  /** What this turn used, when the agent reports it; stored for Usage > Spend & tokens. */
+  turnUsage?: TurnUsage
 }
 
 /**
