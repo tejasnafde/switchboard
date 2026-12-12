@@ -175,12 +175,12 @@ Before deploying `switchboard-web-edge` with `custom_domain = true` on `web.swit
 ### Desktop (macOS / Windows / Linux)
 
 1. Open **Settings > Labs** and turn on **Web client access** (`labs.web_client`).
-2. In the **Web Access (Tailscale HTTPS)** panel:
+2. In **Settings > Devices > Web access**:
    - Turn on **Accept browser connections** (listens on `127.0.0.1:8769` only).
-   - Keep **Require first-time approval for each browser** ON.
-   - Click **Configure tailscale serve** (runs `tailscale serve --bg https / http://127.0.0.1:8769`).
+   - Keep **Ask before a new browser connects** on.
+   - Next to **Tailscale address**, click **Set up** (runs `tailscale serve --bg https / http://127.0.0.1:8769`).
    - Click **Link machine** to get a 5-minute approval code.
-3. Open `https://web.switchboard.tn07.dev`, sign in with Google, click **+ Link**, and enter the 5-minute code.
+3. Open `https://web.switchboard.tn07.dev`, sign in with Google, type the code under **Link a machine** (`XXXX-XXXX`), and click **Link**.
 4. On first connection, verify the browser key fingerprint shown on the desktop approval card and click **Approve browser**.
 5. Manage or revoke approved browsers (or grant optional `pr-write`) under **Settings > Devices**.
 

@@ -190,13 +190,13 @@ function linkLine(link: MachineLink | undefined, name: string): string {
     case 'connected':
       return 'Connected'
     case 'approval':
-      return `Approve this browser on ${name}: Settings, Web access. Code ${link.fingerprint}`
+      return `Approve this browser on ${name}: Settings > Devices > Web access. Code ${link.fingerprint}`
     case 'asleep':
       return 'Asleep or offline. It reconnects when the machine wakes.'
     case 'revoked':
       return 'This browser was removed on the machine'
     case 'no-route':
-      return 'No web address yet. Turn on Web access on the machine.'
+      return 'No web address yet. On that computer, turn on Settings > Devices > Web access.'
     default:
       return 'Connecting'
   }
@@ -254,15 +254,15 @@ function Machines({ machines, onLinked }: { machines: BrokerMachine[]; onLinked:
           <div className="sbw-row-text">
             <span>Link a machine</span>
             <span className="sbw-muted">
-              On the machine, open Settings, then Web access, and click Link. Type the code it shows. Codes last 5
-              minutes.
+              On that computer, open Switchboard Settings &gt; Devices &gt; Web access and click Link machine. Type the
+              code it shows. Codes last 5 minutes.
             </span>
             {error && <span className="sbw-error">{error}</span>}
           </div>
           <input
             value={code}
             onChange={(e) => setCode(e.target.value.toUpperCase())}
-            placeholder="ABCD-1234"
+            placeholder="K7QM-2XPA"
             aria-label="Link code"
           />
           <button className="sbw-button" type="submit" disabled={busy || !code.trim()}>

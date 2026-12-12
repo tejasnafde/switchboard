@@ -1073,6 +1073,11 @@ function DevicesPage() {
           <LaptopPairingPanel />
         </Section>
       )}
+      {flags.on.has('web_client') && (
+        <Section title="Web access">
+          <WebAccessPanel />
+        </Section>
+      )}
       <RemotePhonesSection />
       {machineRows.length > 0 && (
         <Section title="Machines" card>
@@ -1134,22 +1139,14 @@ function StoragePage() {
 const LABS_ROWS = settingRows().filter((row) => row.page === 'labs')
 
 function LabsPage() {
-  const { flags } = useContext(SettingsContext)
   return (
-    <>
-      <SettingsCard>
-        {LABS_ROWS.map((def) => (
-          <SettingRow key={def.id} def={def}>
-            <FlagControl def={def} />
-          </SettingRow>
-        ))}
-      </SettingsCard>
-      {flags.on.has('web_client') && (
-        <div className="mt-[18px]">
-          <WebAccessPanel />
-        </div>
-      )}
-    </>
+    <SettingsCard>
+      {LABS_ROWS.map((def) => (
+        <SettingRow key={def.id} def={def}>
+          <FlagControl def={def} />
+        </SettingRow>
+      ))}
+    </SettingsCard>
   )
 }
 
