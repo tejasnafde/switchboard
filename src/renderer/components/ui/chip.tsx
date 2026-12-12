@@ -47,6 +47,8 @@ export interface ChipOption {
   title?: string
   /** Muted text on the right of the row. */
   hint?: string
+  /** Listed but not pickable; say why in `hint`. */
+  disabled?: boolean
 }
 
 /**
@@ -70,7 +72,8 @@ export function OptionList({
   autoFocus?: boolean
 }) {
   const listRef = useRef<HTMLDivElement>(null)
-  const items = () => Array.from(listRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]') ?? [])
+  const items = () =>
+    Array.from(listRef.current?.querySelectorAll<HTMLButtonElement>('[role="option"]:not(:disabled)') ?? [])
 
   useEffect(() => {
     if (!autoFocus) return
@@ -115,12 +118,15 @@ export function OptionList({
             aria-selected={selected}
             data-value={option.value}
             title={option.title}
+            disabled={option.disabled}
+            aria-disabled={option.disabled || undefined}
             onClick={() => onPick(option.value)}
             className={cn(
               'flex w-full shrink-0 cursor-pointer items-center justify-between gap-[8px] rounded-[5px] border-0 px-[8px] py-[4px] text-left text-[12px] outline-none focus-visible:bg-[var(--bg-tertiary)]',
               selected
                 ? 'bg-[color-mix(in_srgb,var(--accent)_14%,transparent)] text-[var(--text-primary)]'
                 : 'bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)]',
+              option.disabled && 'cursor-default text-[var(--text-muted)] hover:bg-transparent',
             )}
           >
             <span className="min-w-0 truncate">{option.label}</span>

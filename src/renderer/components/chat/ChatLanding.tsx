@@ -2,11 +2,16 @@ import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent }
 import type { Project } from '@shared/types'
 import { draftSessionId } from '@shared/new-chat-draft'
 import { shortcutLabel } from '@shared/shortcuts'
+import { localMachineLabel } from '@shared/local-os'
+import { PROJECT_CLONE_CAPABILITY } from '@shared/project-clone'
+import { runOnOptions, showRunOn } from '@shared/run-on-machine'
 import { useMachineStore } from '../../stores/machine-store'
 import { useAgentStore } from '../../stores/agent-store'
 import { useDraftStore } from '../../stores/draft-store'
 import { useLayoutStore } from '../../stores/layout-store'
 import { useTerminalStore } from '../../stores/terminal-store'
+import { useProjectLinksStore } from '../../stores/project-links-store'
+import { runOnInputs } from '../../services/run-on-machine'
 import { focusComposer, registerComposer } from '../../services/composer-registry'
 import {
   LANDING_COMPOSER_ID,
@@ -28,6 +33,7 @@ import {
   type RecentChat,
 } from '../../services/chat-landing'
 import { Combobox, type ComboboxOption } from '../ui/combobox'
+import { ChipSelect } from '../ui/chip'
 import { ProjectFavicon } from '../sidebar/ProjectFavicon'
 import { RelativeTimeLabel } from '../sidebar/RelativeTimeLabel'
 import { ChatPanel } from './ChatPanel'
@@ -63,10 +69,12 @@ export function ChatLanding({
   const remotes = useMachineStore((s) => s.remotes)
   const connections = useMachineStore((s) => s.connections)
   const remoteProjects = useMachineStore((s) => s.projects)
+  const snapshots = useMachineStore((s) => s.snapshots)
+  const links = useProjectLinksStore((s) => s.links)
   const [picked, setPicked] = useState<LandingPick | null>(null)
   const [draftId, setDraftId] = useState<string | null>(null)
   const [pickerOpen, setPickerOpen] = useState(false)
-  const [openOnMachine, setOpenOnMachine] = useState<ProjectTarget | null>(null)
+  const [openOnMachine, setOpenOnMachine] = useState<{ project: ProjectTarget; machineId?: string } | null>(null)
   const [highlight, setHighlight] = useState<number | null>(null)
   const addButtonRef = useRef<HTMLButtonElement>(null)
 
@@ -239,6 +247,45 @@ export function ChatLanding({
     [draftId, ensureDraftSession, selected, primaryDraft],
   )
 
+  // Folder links group projects that share no remote: read them again
+  // whenever the set of connected machines changes.
+  const connectedKey = remotes
+    .filter((m) => connections[m.id] === 'connected')
+    .map((m) => m.id)
+    .join(',')
+  useEffect(() => {
+    void useProjectLinksStore.getState().hydrate(connectedKey ? connectedKey.split(',') : [])
+  }, [connectedKey])
+
+  // Not memoized: whether a machine can clone is not store state, so the
+  // list is worked out again on every render.
+  const runOnInput = runOnInputs(
+    local ?? [],
+    { remotes, connections, projects: remoteProjects, snapshots },
+    localMachineLabel(),
+  )
+  const runOn = selected
+    ? runOnOptions(
+        selected,
+        runOnInput.machines,
+        runOnInput.members,
+        links,
+        (id) => window.api.routing.supportsCapability(id, PROJECT_CLONE_CAPABILITY) === true,
+      )
+    : []
+
+  const pickRunOn = (machineId: string) => {
+    const option = runOn.find((o) => o.machineId === machineId)
+    if (!option || option.disabledReason || !selected) return
+    if (option.projectPath === null) {
+      setOpenOnMachine({ project: selected, machineId })
+      return
+    }
+    const projectPath = option.projectPath
+    const target = targets.find((t) => t.machineId === machineId && t.projectPath === projectPath)
+    if (target) void choose(target)
+  }
+
   const withMachine = showMachineNames(targets)
   const options = useMemo<ComboboxOption[]>(
     () => [
@@ -311,7 +358,7 @@ export function ChatLanding({
           return
         }
         if (value === OPEN_ON_MACHINE) {
-          if (selected) setOpenOnMachine(selected)
+          if (selected) setOpenOnMachine({ project: selected })
           return
         }
         const target = targets.find((t) => optionValue(t) === value)
@@ -320,6 +367,25 @@ export function ChatLanding({
     />
   )
 
+  const runOnChip =
+    selected && showRunOn(runOn) ? (
+      <ChipSelect
+        label="Run on"
+        triggerLabel={`Run on ${runOn.find((o) => o.machineId === selected.machineId)?.label ?? selected.where}`}
+        testId="run-on-chip"
+        full={`on ${runOn.find((o) => o.machineId === selected.machineId)?.label ?? selected.where}`}
+        options={runOn.map((o) => ({
+          value: o.machineId,
+          label: o.label,
+          hint: o.disabledReason ?? (o.projectPath === null ? 'Clone first' : undefined),
+          disabled: o.disabledReason !== null,
+        }))}
+        value={selected.machineId}
+        onPick={pickRunOn}
+        valueClassName="max-w-[16ch] truncate"
+      />
+    ) : null
+
   const hints = landingShortcutHints((id) => shortcutLabel(id))
 
   return (
@@ -327,10 +393,11 @@ export function ChatLanding({
       {openOnMachine && (
         <OpenOnMachineDialog
           project={{
-            machineId: openOnMachine.machineId,
-            projectPath: openOnMachine.projectPath,
-            projectName: openOnMachine.name,
+            machineId: openOnMachine.project.machineId,
+            projectPath: openOnMachine.project.projectPath,
+            projectName: openOnMachine.project.name,
           }}
+          initialMachineId={openOnMachine.machineId}
           onClose={() => setOpenOnMachine(null)}
           // Stay on the new copy: the composer is ready while the clone runs, and a send waits for it.
           onOpened={(machineId, projectPath) => setPicked({ machineId, projectPath })}
@@ -346,7 +413,14 @@ export function ChatLanding({
               <h1 className="chat-landing-heading">What should we work on?</h1>
             </div>
           ),
-          composerLead: projectChip,
+          composerLead: runOnChip ? (
+            <>
+              {projectChip}
+              {runOnChip}
+            </>
+          ) : (
+            projectChip
+          ),
           after:
             recents.length > 0 ? (
               <section className="chat-landing-recents" aria-label="Pick up where you left off">
