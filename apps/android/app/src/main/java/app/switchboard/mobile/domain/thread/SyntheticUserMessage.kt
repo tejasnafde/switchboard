@@ -90,7 +90,8 @@ object SyntheticUserMessage {
         Block("<system-reminder>", "</system-reminder>"),
         Block("<user-prompt-submit-hook>", "</user-prompt-submit-hook>"),
         Block("<recommended_plugins>", "</recommended_plugins>"),
-        Block("# AGENTS.md instructions for ", "</INSTRUCTIONS>"),
+        // Project files read "# AGENTS.md instructions for <dir>", the global one has no dir.
+        Block("# AGENTS.md instructions", "</INSTRUCTIONS>"),
         Block("<environment_context>", "</environment_context>"),
         Block("<user_instructions>", "</user_instructions>"),
         Block("<external_codex_apps_open_page>", "</external_codex_apps_open_page>"),

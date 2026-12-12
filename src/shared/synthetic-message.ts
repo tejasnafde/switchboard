@@ -124,7 +124,8 @@ const BLOCKS: readonly Block[] = [
   { start: '<system-reminder>', end: '</system-reminder>' },
   { start: '<user-prompt-submit-hook>', end: '</user-prompt-submit-hook>' },
   { start: '<recommended_plugins>', end: '</recommended_plugins>' },
-  { start: '# AGENTS.md instructions for ', end: '</INSTRUCTIONS>' },
+  // Project files read "# AGENTS.md instructions for <dir>", the global one has no dir.
+  { start: '# AGENTS.md instructions', end: '</INSTRUCTIONS>' },
   { start: '<environment_context>', end: '</environment_context>' },
   { start: '<user_instructions>', end: '</user_instructions>' },
   { start: '<external_codex_apps_open_page>', end: '</external_codex_apps_open_page>' },

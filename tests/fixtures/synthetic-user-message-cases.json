@@ -96,6 +96,19 @@
     }
   },
   {
+    "id": "codex-global-agents-md",
+    "text": "# AGENTS.md instructions\n\n<INSTRUCTIONS>\n# Global rules for Codex on this Mac\n\n## Explain all code work\n- Redacted rule text.\n</INSTRUCTIONS>\n<environment_context>\n  <cwd>/Users/demo/notes</cwd>\n  <shell>zsh</shell>\n  <current_date>2026-12-12</current_date>\n  <timezone>Asia/Kolkata</timezone>\n  <permission_profile><writable_roots><root>/Users/demo/notes</root></writable_roots><sandbox_policy type=\"workspace-write\"><file_system type=\"restricted\"><entry access=\"read\"><special>:root</special></entry><entry access=\"write\"><path>/Users/demo/notes</path></entry></file_system></sandbox_policy></permission_profile>\n</environment_context>",
+    "expected": {
+      "rows": [],
+      "userText": ""
+    }
+  },
+  {
+    "id": "agents-md-heading-typed-by-user",
+    "text": "# AGENTS.md instructions are out of date, please fix them",
+    "expected": null
+  },
+  {
     "id": "codex-apps-page",
     "text": "<external_codex_apps_open_page>{\"page_id\":null}</external_codex_apps_open_page>",
     "expected": {
