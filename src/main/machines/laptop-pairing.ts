@@ -344,9 +344,10 @@ async function handOverSession(
 }
 
 /**
- * Undo a join whose second half failed: the session this side minted is
- * already revoked, so drop any row for that laptop here (the code just
- * replaced its old session there) and ask it to drop the session it gave us.
+ * Undo a join whose second half failed: ask the other laptop to drop the
+ * session it gave us and its row for us, then revoke every session for it
+ * here and drop our row for it (the code already replaced our old session
+ * there), so neither side keeps a half.
  */
 async function rollbackJoin(
   deps: LaptopPairingDeps,
@@ -358,7 +359,9 @@ async function rollbackJoin(
   } catch (err) {
     log.warn('could not ask the other laptop to drop the half-made pairing', err)
   }
-  const row = described ? findMachineByInstallId(described.installId) : null
+  if (!described) return
+  revokeSessionsForInstall(described.installId)
+  const row = findMachineByInstallId(described.installId)
   if (row) await forgetPeerMachine(deps, row)
 }
 
@@ -478,11 +481,13 @@ export async function handlePairBack(deps: LaptopPairingDeps, input: unknown): P
       `${deps.self().label} could not reach ${described.label} at ${where}. Check that a firewall there allows Switchboard.`,
     )
   }
+  const existed = findMachineByInstallId(described.installId) !== null
   const machine = upsertPeerMachine(described, [])
   try {
     deps.saveToken(machine.id, value.token)
   } catch (err) {
-    deleteMachine(machine.id)
+    if (existed) await forgetPeerMachine(deps, machine)
+    else deleteMachine(machine.id)
     throw err
   }
   log.info(`${described.label} paired back (reached over ${reached.slice('wss://'.length)})`)

@@ -416,9 +416,8 @@ export function mintPeerSession(
 }
 
 /**
- * Revoke every other live session of one install. A pairing that hands over a
- * new session keeps the earlier one until the pairing has finished, so a
- * failed re-pair leaves the working one in place.
+ * Revoke every other live session of one install, once a pairing that handed
+ * over a new session has finished. A pairing that fails revokes them all.
  */
 export function revokeOtherSessionsForInstall(installId: string, keepId: string, nowMs: number = Date.now()): number {
   let count = 0

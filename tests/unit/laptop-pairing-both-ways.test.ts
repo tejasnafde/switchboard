@@ -166,11 +166,16 @@ describe('rollback when the second half fails', () => {
     expect(f.tokens.size).toBe(0)
   })
 
-  it('keeps the existing session for that laptop until the new pairing succeeds', async () => {
+  it('revokes every session for that laptop here when keeping it fails after the hand-over', async () => {
     const earlier = sessions.mintPeerSession('Laptop A', ['chat'], { installId: A_DESCRIPTION.installId })
-    const f = fake({ pairBackError: 'boom' })
-    await expect(pairing.joinLaptop(f.deps, { link })).rejects.toThrow()
-    expect(sessions.authenticateSession(earlier.token)).not.toBeNull()
+    const f = fake()
+    f.deps.saveToken = () => {
+      throw new Error('keychain write failed')
+    }
+    await expect(pairing.joinLaptop(f.deps, { link })).rejects.toThrow(/keychain/)
+    expect(liveSessions()).toEqual([])
+    expect(sessions.authenticateSession(earlier.token)).toBeNull()
+    expect(listMachines()).toEqual([])
   })
 })
 

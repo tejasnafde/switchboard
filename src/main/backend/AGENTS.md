@@ -194,7 +194,7 @@ flow, `shared/machine-routes.ts` the rules.
   id to be the caller's, and DIALS THE JOINER BACK with the handed session
   (`reachBack`, 5 s per route in parallel) before keeping anything. The joiner
   keeps the machine and token only after that answers, then revokes its older
-  sessions for that install. On any failure it revokes the minted session,
+  sessions for that install. On any failure it revokes every session for that install,
   calls `peer-link:unpair` (the other side drops the redeemed session and any
   row) and drops its own row for that install.
 - **Finishing a one-way pair** (left by an older build): `listOneWayPairs`
