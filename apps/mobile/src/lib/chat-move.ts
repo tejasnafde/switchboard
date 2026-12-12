@@ -95,15 +95,16 @@ export function phoneMoveVisibility(machines: readonly PhoneMoveMachine[]): {
 /**
  * One machine's project page with Home's verdict: the rule reads every
  * connection's cached chats, with this page's own rows in place of the cached
- * copies of the same chats, and the page keeps the rows it does not hide.
+ * copies of the same chats. The page keeps the rows it does not hide and marks
+ * the keys in `diverged` (`phoneMoveKey`).
  */
 export function projectPageRows<R extends { id: string; updated_at: number; move?: unknown }>(
   connectionId: string,
   pageRows: readonly R[],
   machines: readonly PhoneMoveMachine[],
-): R[] {
+): { rows: R[]; diverged: Set<string> } {
   const pageIds = new Set(pageRows.map((row) => row.id))
-  const { hidden } = phoneMoveVisibility(
+  const { hidden, diverged } = phoneMoveVisibility(
     machines.map((m) =>
       m.connectionId === connectionId
         ? {
@@ -116,7 +117,7 @@ export function projectPageRows<R extends { id: string; updated_at: number; move
         : m,
     ),
   )
-  return pageRows.filter((row) => !hidden.has(phoneMoveKey(connectionId, row.id)))
+  return { rows: pageRows.filter((row) => !hidden.has(phoneMoveKey(connectionId, row.id))), diverged }
 }
 
 export interface MoveBanner {

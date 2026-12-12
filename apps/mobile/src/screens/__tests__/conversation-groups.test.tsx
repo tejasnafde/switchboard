@@ -27,7 +27,12 @@ const mockRows = titles.map((title, i) => ({
 }))
 
 jest.mock('../../stores/connections', () => ({
-  getClient: () => ({ getConversations: () => Promise.resolve(mockRows), supportsCapability: () => undefined }),
+  getClient: () => ({
+    getConversations: () => Promise.resolve(mockRows),
+    supportsCapability: () => undefined,
+    onChatMoveChanged: () => () => {},
+  }),
+  useConnectionsStore: (select: (s: unknown) => unknown) => select({ configs: [], status: {}, installIds: {} }),
 }))
 
 const navigation = { setOptions: jest.fn(), navigate: jest.fn() }

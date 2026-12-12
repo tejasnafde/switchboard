@@ -132,7 +132,7 @@ describe('SettingsScreen', () => {
       title: request.projectName,
     }))
     const view = renderComponent(<SettingsScreen />)
-    expect(view.texts()).toEqual(expect.arrayContaining(['Help', 'Triage an issue']))
+    expect(view.texts()).toEqual(expect.arrayContaining(['Labs', 'Triage an issue']))
     await act(async () => {
       view.root.findByProps({ testID: 'settings-triage-mac' }).props.onPress()
       await Promise.resolve()
@@ -180,7 +180,7 @@ describe('SettingsScreen', () => {
     expect(usePrefsStore.getState().liveHtmlPages).toBe(true)
   })
 
-  it('lists the account, the follow-up default, the build and the privacy policy', async () => {
+  it('lists the account, machines, usage, the follow-up default and the privacy policy', async () => {
     usePrefsStore.setState({ followUpDefault: 'steer' })
     const view = renderComponent(<SettingsScreen />)
     await act(async () => {
@@ -191,10 +191,13 @@ describe('SettingsScreen', () => {
         'Account',
         'Google account',
         'tejas@example.com',
+        'Connections',
         'Machines',
         '1 of 2 live',
+        'Usage',
+        'Usage limits',
         'Chat',
-        'Follow-up while the agent works',
+        'Follow-up while working',
       ]),
     )
     expect(view.root.findAllByProps({ testID: 'settings-leave-demo' })).toEqual([])
@@ -204,6 +207,8 @@ describe('SettingsScreen', () => {
     expect(mockNavigation.navigate).toHaveBeenCalledWith('SignIn')
     act(() => view.root.findByProps({ testID: 'settings-machines' }).props.onPress())
     expect(mockNavigation.popToTop).toHaveBeenCalled()
+    act(() => view.root.findByProps({ testID: 'settings-usage' }).props.onPress())
+    expect(mockNavigation.navigate).toHaveBeenCalledWith('Usage')
     // The same privacy policy the desktop links to.
     const open = jest.spyOn(Linking, 'openURL').mockResolvedValue(true)
     expect(view.texts()).toEqual(expect.arrayContaining(['Privacy policy']))
