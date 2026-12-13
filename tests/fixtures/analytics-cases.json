@@ -1,0 +1,130 @@
+{
+  "envelopes": [
+    {
+      "id": "desktop launch",
+      "context": { "enabled": true, "environment": "production", "surface": "desktop", "platform": "macos", "installId": "4f1c2d3e-0000-4000-8000-000000000001" },
+      "event": "app_launched",
+      "properties": { "arch": "arm64", "translated": "false", "app_version": "0.13.0", "hostname": "my-mac" },
+      "expected": {
+        "event": "app_launched", "event_version": 1, "product": "switchboard", "surface": "desktop",
+        "environment": "production", "authority": "client", "platform": "macos",
+        "install_id": "4f1c2d3e-0000-4000-8000-000000000001",
+        "properties": { "arch": "arm64", "translated": "false", "app_version": "0.13.0" }
+      }
+    },
+    {
+      "id": "android native launch keeps only the version",
+      "context": { "enabled": true, "environment": "production", "surface": "android", "platform": "android_native", "installId": "4f1c2d3e-0000-4000-8000-000000000002" },
+      "event": "app_launched",
+      "properties": { "app_version": "0.13.2", "arch": "x64x" },
+      "expected": {
+        "event": "app_launched", "event_version": 1, "product": "switchboard", "surface": "android",
+        "environment": "production", "authority": "client", "platform": "android_native",
+        "install_id": "4f1c2d3e-0000-4000-8000-000000000002",
+        "properties": { "app_version": "0.13.2" }
+      }
+    },
+    {
+      "id": "ios pairing",
+      "context": { "enabled": true, "environment": "production", "surface": "ios", "platform": "ios", "installId": "4f1c2d3e-0000-4000-8000-000000000003" },
+      "event": "pairing",
+      "properties": { "kind": "phone", "outcome": "unreachable", "host": "192.168.1.5" },
+      "expected": {
+        "event": "pairing", "event_version": 1, "product": "switchboard", "surface": "ios",
+        "environment": "production", "authority": "client", "platform": "ios",
+        "install_id": "4f1c2d3e-0000-4000-8000-000000000003",
+        "properties": { "kind": "phone", "outcome": "unreachable" }
+      }
+    },
+    {
+      "id": "web sign in",
+      "context": { "enabled": true, "environment": "production", "surface": "web", "platform": "web", "installId": "4f1c2d3e-0000-4000-8000-000000000004" },
+      "event": "web_signed_in",
+      "properties": { "email": "dev@example.com" },
+      "expected": {
+        "event": "web_signed_in", "event_version": 1, "product": "switchboard", "surface": "web",
+        "environment": "production", "authority": "client", "platform": "web",
+        "install_id": "4f1c2d3e-0000-4000-8000-000000000004",
+        "properties": {}
+      }
+    },
+    {
+      "id": "turn with an unknown value drops only that value",
+      "context": { "enabled": true, "environment": "production", "surface": "desktop", "platform": "windows", "installId": "4f1c2d3e-0000-4000-8000-000000000005" },
+      "event": "turn_completed",
+      "properties": { "provider": "antigravity", "model": "other", "tokens_bucket": "12345", "outcome": "limit", "cost": "0.12" },
+      "expected": {
+        "event": "turn_completed", "event_version": 1, "product": "switchboard", "surface": "desktop",
+        "environment": "production", "authority": "client", "platform": "windows",
+        "install_id": "4f1c2d3e-0000-4000-8000-000000000005",
+        "properties": { "provider": "antigravity", "model": "other", "outcome": "limit" }
+      }
+    },
+    {
+      "id": "off sends nothing",
+      "context": { "enabled": false, "environment": "production", "surface": "android", "platform": "android_expo", "installId": "4f1c2d3e-0000-4000-8000-000000000006" },
+      "event": "app_launched", "properties": {}, "expected": null
+    },
+    {
+      "id": "a development build sends nothing",
+      "context": { "enabled": true, "environment": "development", "surface": "web", "platform": "web", "installId": "4f1c2d3e-0000-4000-8000-000000000007" },
+      "event": "app_launched", "properties": {}, "expected": null
+    },
+    {
+      "id": "a surface cannot claim another surface's platform",
+      "context": { "enabled": true, "environment": "production", "surface": "ios", "platform": "android_native", "installId": "4f1c2d3e-0000-4000-8000-000000000008" },
+      "event": "app_launched", "properties": {}, "expected": null
+    },
+    {
+      "id": "a phone does not count work its desktop does",
+      "context": { "enabled": true, "environment": "production", "surface": "android", "platform": "android_native", "installId": "4f1c2d3e-0000-4000-8000-000000000009" },
+      "event": "session_started", "properties": { "provider": "claude" }, "expected": null
+    },
+    {
+      "id": "the desktop never sends a web sign in",
+      "context": { "enabled": true, "environment": "production", "surface": "desktop", "platform": "macos", "installId": "4f1c2d3e-0000-4000-8000-00000000000a" },
+      "event": "web_signed_in", "properties": {}, "expected": null
+    },
+    {
+      "id": "an install id the Worker would refuse",
+      "context": { "enabled": true, "environment": "production", "surface": "android", "platform": "android_native", "installId": "4F1C2D3E-0000-4000-8000-00000000000B" },
+      "event": "app_launched", "properties": {}, "expected": null
+    },
+    {
+      "id": "an unknown event",
+      "context": { "enabled": true, "environment": "production", "surface": "android", "platform": "android_native", "installId": "4f1c2d3e-0000-4000-8000-00000000000c" },
+      "event": "page_view", "properties": {}, "expected": null
+    }
+  ],
+  "models": [
+    { "input": null, "expected": "default" },
+    { "input": "", "expected": "default" },
+    { "input": "claude-opus-5-5", "expected": "claude-opus-5-5" },
+    { "input": "claude-opus-5-5[1m]", "expected": "claude-opus-5-5" },
+    { "input": "claude-haiku-4-5-20251001", "expected": "claude-haiku-4-5" },
+    { "input": "gpt-6.1-sol", "expected": "gpt-6.1-sol" },
+    { "input": "google/gemini-3.8-flash", "expected": "google/gemini-3.8-flash" },
+    { "input": "opus", "expected": "other" },
+    { "input": "my-private-finetune", "expected": "other" },
+    { "input": "default", "expected": "other" },
+    { "input": "/Users/me/models/x.gguf", "expected": "other" }
+  ],
+  "tokens": [
+    { "input": 0, "expected": "<10k" },
+    { "input": 9999, "expected": "<10k" },
+    { "input": 10000, "expected": "10k-100k" },
+    { "input": 99999, "expected": "10k-100k" },
+    { "input": 100000, "expected": "100k-1m" },
+    { "input": 999999, "expected": "100k-1m" },
+    { "input": 1000000, "expected": ">1m" }
+  ],
+  "providers": [
+    { "input": "claude-code", "expected": "claude" },
+    { "input": "claude", "expected": "claude" },
+    { "input": "codex", "expected": "codex" },
+    { "input": "antigravity", "expected": "antigravity" },
+    { "input": "acp-command", "expected": "acp-command" },
+    { "input": "cursor", "expected": null },
+    { "input": null, "expected": null }
+  ]
+}
