@@ -20,10 +20,7 @@
       "evidence": [
         "apps/mobile/src/screens/ThreadFeedItems.tsx",
         "apps/mobile/src/screens/ThreadScreen.tsx",
-        "apps/mobile/src/stores/chat.ts",
-        "src/shared/client/thread-history.ts",
-        "src/shared/client/profiles.ts",
-        "tests/unit/usage-limit-row.test.ts"
+        "apps/mobile/src/stores/chat.ts"
       ]
     },
     "nativeAndroid": {
@@ -46,14 +43,18 @@
         "src/shared/push-policy.ts",
         "src/shared/handoff.ts",
         "tests/fixtures/usage-limit-row-cases.json",
-        "tests/unit/antigravity-parity.test.ts"
+        "tests/unit/antigravity-parity.test.ts",
+        "src/shared/client/thread-history.ts",
+        "src/shared/client/profiles.ts",
+        "src/shared/system-markers.ts",
+        "tests/unit/usage-limit-row.test.ts"
       ]
     },
     "storageDataMigration": {
       "status": "implemented",
       "evidence": [
-        "src/shared/system-markers.ts",
-        "tests/fixtures/system-marker-cases.json"
+        "tests/fixtures/system-marker-cases.json",
+        "apps/android/app/src/test/java/app/switchboard/mobile/domain/thread/SystemMarkersFixturesTest.kt"
       ]
     },
     "updateRelease": {
