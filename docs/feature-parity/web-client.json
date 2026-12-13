@@ -2,7 +2,7 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "web-client",
-  "summary": "Adds a new Switchboard web client surface (apps/web/) backed by a stateless Cloud Run control-plane broker (services/broker/) and a dedicated browser-facing loopback WebSocket endpoint (WebEndpoint) on desktop and headless servers behind the off-by-default Labs flag labs.web_client (capability web_client_v1). Browsers connect directly over Tailscale HTTPS (wss://<host>.ts.net/?auth=frame) with strict HTTP Origin checks, 60-second ES256 key-bound broker tickets verified locally against pinned JWKS keys, WebCrypto non-extractable P-256 challenge signatures, WEB_SCOPES=['chat'] ceiling (never admin, terminal, or hub), per-machine browser approval cards on by default, and immediate revocation via Settings > Devices. Pure client-core modules are extracted from apps/mobile/src/lib/ into src/shared/client/ so Expo iOS and apps/web share one protocol client without drift.",
+  "summary": "Adds a new Switchboard web client surface (apps/web/) backed by a stateless Cloud Run control-plane broker (services/broker/) and a dedicated browser-facing loopback WebSocket endpoint (WebEndpoint) on desktop and headless servers behind the off-by-default Labs flag labs.web_client (capability web_client_v1). Browsers connect directly over Tailscale HTTPS (wss://<host>.ts.net/?auth=frame) with strict HTTP Origin checks, 60-second ES256 key-bound broker tickets verified locally against pinned JWKS keys, WebCrypto non-extractable P-256 challenge signatures, WEB_SCOPES=['chat'] ceiling (never admin, terminal, or hub), per-machine browser approval cards on by default, and immediate revocation via Settings > Devices. Pure client-core modules are extracted from apps/mobile/src/lib/ into src/shared/client/ so Expo iOS and apps/web share one protocol client without drift. Since 2026-12-13 the web client is the desktop renderer itself, built for the browser (apps/web/vite.config.ts aliases electron to apps/web/src/electron-shim.ts, so src/preload/index.ts builds the same window.api over a TransportRouter). Each linked machine is a remote machine the renderer dials with a broker ticket and the browser key (setRemoteTransportFactory), so the sidebar merges every machine's chats. A browser-side WebBackend answers the local channels (machine list from the broker, status, preferences in browser storage) and refuses the rest. hostCan() in src/renderer/services/host-capabilities.ts hides what a browser cannot do: the local machine node, terminals, the embedded IDE, the app window, updates, the feature tour, usage counts, and the settings pages about a computer. Machines still enforce the chat scope server-side. The desktop's Web access panel lives in Settings > Devices (still behind labs.web_client), and the web machine list names that place.",
   "surfaces": {
     "desktop": {
       "status": "implemented",
@@ -18,7 +18,15 @@
         "src/renderer/components/BrowserApprovalHost.tsx",
         "src/renderer/components/settings/device-list.ts",
         "src/renderer/components/SettingsPage.tsx",
-        "tests/unit/web-auth.test.ts"
+        "tests/unit/web-auth.test.ts",
+        "src/renderer/services/host-capabilities.ts",
+        "src/renderer/App.tsx",
+        "src/renderer/components/sidebar/Sidebar.tsx",
+        "src/renderer/components/sidebar/MachineLayer.tsx",
+        "src/renderer/components/sidebar/ProjectFavicon.tsx",
+        "src/renderer/components/chat/ContextSummaryCard.tsx",
+        "src/renderer/components/settings/settings-rows.ts",
+        "tests/unit/host-capabilities.test.ts"
       ]
     },
     "reactNativeIos": {
@@ -74,7 +82,13 @@
         "apps/web/public/_headers",
         "apps/web/edge/worker.js",
         "apps/web/edge/wrangler.jsonc",
-        "docs/feature-parity/web-client.json"
+        "docs/feature-parity/web-client.json",
+        "apps/web/src/main.tsx",
+        "apps/web/src/WebGate.tsx",
+        "apps/web/src/web-backend.ts",
+        "apps/web/src/electron-shim.ts",
+        "apps/web/public/theme.js",
+        "tests/unit/web-backend.test.ts"
       ]
     }
   },
@@ -82,14 +96,18 @@
     "automated": [
       "tests/unit/web-auth.test.ts verifies WEB_SCOPES ceiling, webBroker.* protection in ADMIN_ONLY_SETTING_FAMILIES, labs.web_client default-off gating, HTTP Origin allowlist enforcement, ES256 ticket verification, jti replay rejection, endpoint-bound challenge signatures, per-machine browser approval (4004), in-place re-authentication, and distinct revocation close code (4005) vs retryable 4001.",
       "tests/unit/web-broker.test.ts verifies /health, ES256 JWKS, Google OIDC PKCE flow, owner sub allowlist 403 rejection, HttpOnly/Secure/SameSite=Lax session cookies, CSRF header enforcement, signed ECDSA P-256 machine enrollment (refusing key overwrite with 409 unless deleted or replace: true) and Tailscale-only heartbeats, 60s ticket minting verified end-to-end by verifyWebTicket, and X-SB-Edge rate limiting with oldest-bucket eviction.",
-      "tests/unit/web-client-core.test.ts verifies shared client-core re-exports, WsTransport webAuthProvider end-to-end challenge-response, 4004 approval flow, retryable 4001 vs terminal 4005 revocation, Cloudflare Pages Cookie/Authorization stripping, IndexedDB LRU cache eviction caps, and strict connect-src none sandboxed visuals.",
-      "apps/web typechecks via tsc --noEmit -p apps/web/tsconfig.json and builds via vite build --config apps/web/vite.config.ts; services/broker typechecks via tsc -p services/broker/tsconfig.json and boots under Node --experimental-strip-types.",
+      "tests/unit/web-client-core.test.ts verifies shared client-core re-exports, WsTransport webAuthProvider end-to-end challenge-response, 4004 approval flow, retryable 4001 vs terminal 4005 revocation, Cloudflare Pages Cookie/Authorization stripping.",
+      "tests/unit/web-backend.test.ts verifies the browser local backend (broker machines as machine rows, dial status, socket state to machine status events, browser-stored settings, refusal of local-only channels) and that the preload router sends chat and path calls to the machine and machine-list calls to the browser backend. tests/unit/host-capabilities.test.ts verifies the desktop keeps every capability and the browser has none of the local ones.",
+      "apps/web typechecks via tsc --noEmit -p apps/web/tsconfig.json and builds via vite build --mode web --config apps/web/vite.config.ts (npm run typecheck now includes typecheck:web); services/broker typechecks via tsc -p services/broker/tsconfig.json and boots under Node --experimental-strip-types.",
       "Full desktop + Android dock gate run via ~/.claude-tech-team/sb-tools/dock-gate.sh <sha> all."
     ],
-    "hardware": [],
+    "hardware": [
+      "2026-12-13: npm run build:web bundle served with the apps/web/public/_headers CSP and driven in Chromium by Playwright against a local fake broker and a real WsHost with web-ticket auth: sign-in, machine list (connected, waiting for approval, no route, asleep), approval then automatic re-dial, merged sidebar and a loaded chat, dark and light themes."
+    ],
     "notExercised": [
       "Cloud Run deployment, Secret Manager creation, Google OAuth web client redirect update, and Cloudflare Pages/Worker deployment on web.switchboard.tn07.dev are intentionally deferred for the hub and owner to execute.",
-      "Packaged desktop build verification over existing userData (high-risk gate requirement for bridge.device, device keys, and new network endpoint) must be run before merging to main."
+      "Packaged desktop build verification over existing userData (high-risk gate requirement for bridge.device, device keys, and new network endpoint) must be run before merging to main.",
+      "The browser build against a real linked machine over Tailscale HTTPS with the deployed broker: owner test before merge."
     ]
   }
 }

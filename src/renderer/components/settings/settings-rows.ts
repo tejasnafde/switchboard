@@ -85,6 +85,16 @@ export const SETTINGS_GROUPS: ReadonlyArray<{ name: string; pages: readonly Sett
   { name: 'System', pages: ['labs', 'about'] },
 ]
 
+/** Pages about the computer the app runs on. A browser has none of its own. */
+export const COMPUTER_PAGES: ReadonlySet<SettingsPageId> = new Set([
+  'projects',
+  'integrations',
+  'devices',
+  'storage',
+  'labs',
+  'about',
+])
+
 /** Pages that were merged away: Appearance into General, Archive & data into Storage & data. */
 const RETIRED_PAGES: Readonly<Record<string, SettingsPageId>> = { appearance: 'general', data: 'storage' }
 

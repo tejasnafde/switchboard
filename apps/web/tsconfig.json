@@ -6,13 +6,15 @@
     "strict": true,
     "esModuleInterop": true,
     "skipLibCheck": true,
+    "resolveJsonModule": true,
     "isolatedModules": true,
     "jsx": "react-jsx",
     "noEmit": true,
     "baseUrl": "../..",
     "paths": {
-      "@shared/*": ["src/shared/*"]
+      "@shared/*": ["src/shared/*"],
+      "@renderer/*": ["src/renderer/*"]
     }
   },
-  "include": ["src/**/*", "../../src/shared/**/*"]
+  "include": ["src/**/*", "../../src/renderer/env.d.ts"]
 }

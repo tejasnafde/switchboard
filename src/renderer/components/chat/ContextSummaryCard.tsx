@@ -7,6 +7,7 @@
  * header's Details popover. Git is read when it mounts; the rows are built in
  * chat-details-model.ts.
  */
+import { hostCan } from '../../services/host-capabilities'
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { parentStateLabel } from '@shared/hub'
 import { contextPercent } from '@shared/format'
@@ -337,12 +338,14 @@ function DetailsBody({
           )}
         </Section>
       )}
-      <Section>
-        {/* A card, not a menu: the menu item look without the menuitem role. */}
-        <MenuItem role={undefined} onClick={onOpenEditor}>
-          {editorLabel(machineId, machineName)}
-        </MenuItem>
-      </Section>
+      {hostCan('ide') && (
+        <Section>
+          {/* A card, not a menu: the menu item look without the menuitem role. */}
+          <MenuItem role={undefined} onClick={onOpenEditor}>
+            {editorLabel(machineId, machineName)}
+          </MenuItem>
+        </Section>
+      )}
     </>
   )
 }
