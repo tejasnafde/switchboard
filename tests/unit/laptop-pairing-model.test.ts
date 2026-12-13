@@ -6,6 +6,10 @@ import {
   formatShortCode,
   laptopStatusText,
   LAPTOP_SCOPE_OPTIONS,
+  newlyConnected,
+  oneWayPromptText,
+  pairButtonLabel,
+  pairRequestPromptText,
   secondsLeft,
   toggleScope,
   type JoinForm,
@@ -64,5 +68,31 @@ describe('laptopStatusText', () => {
     expect(laptopStatusText({ status: undefined, alwaysOn: true, lastError: null })).toBe('Offline')
     expect(laptopStatusText({ status: 'connected', alwaysOn: false, lastError: null })).toBe('Connected')
     expect(laptopStatusText({ status: 'error', alwaysOn: false, lastError: 'Pair again.' })).toBe('Pair again.')
+  })
+})
+
+describe('pairing both ways', () => {
+  it('says which side cannot see which', () => {
+    expect(oneWayPromptText('dock')).toBe(
+      'dock can see this computer, but this computer cannot see dock. Finish pairing?',
+    )
+    expect(pairRequestPromptText('Mac')).toBe('Pair with Mac? It can then reach this computer too.')
+  })
+
+  it('folds turning connections on into the one button', () => {
+    expect(pairButtonLabel('Pair', { reachable: true })).toBe('Pair')
+    expect(pairButtonLabel('Pair', { reachable: false, canEnable: true })).toBe('Turn on connections and pair')
+    expect(pairButtonLabel('Show code', { reachable: false, canEnable: false })).toBe('Show code')
+    expect(pairButtonLabel('Pair', null)).toBe('Pair')
+  })
+
+  it('asks only laptops that just connected', () => {
+    expect(
+      newlyConnected(
+        { a: 'connecting', b: 'connected' },
+        { a: 'connected', b: 'connected', c: 'connected', d: 'error' },
+        new Set(['a', 'b', 'd']),
+      ),
+    ).toEqual(['a'])
   })
 })

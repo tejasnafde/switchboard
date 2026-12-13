@@ -1165,7 +1165,13 @@ app.whenReady().then(() => {
   // is already saved. Later Settings saves re-apply() live over IPC.
   mobileEndpoint.apply()
   // Paired laptops reach this one through the same endpoint.
-  setLaptopEndpointStatus(() => mobileEndpoint?.status() ?? { listening: false, port: null, reason: 'not started' })
+  setLaptopEndpointStatus(
+    () => mobileEndpoint?.status() ?? { listening: false, port: null, reason: 'not started' },
+    () => {
+      setSetting('mobilePairing.enabled', 'true')
+      return mobileEndpoint?.apply() ?? { listening: false, port: null, reason: 'not started' }
+    },
+  )
   connectPairedLaptopsOnLaunch()
   webEndpoint.apply()
 

@@ -182,11 +182,39 @@ flow, `shared/machine-routes.ts` the rules.
   `machine_routes`, the session token in `machine.peerSessions`
   (`peer-credentials.ts`, safeStorage with the `\0SBE` sentinel, admin-only
   family; no keychain means no pairing).
-- **Pair both ways**: a mutual card stamps `pairBackUntil` (2 min) on the new
-  session. The joiner mints a session for the other install
-  (`mintPeerSession`) and calls `peer-link:pair-back` once; the handler takes
-  the caller's `deviceSessionId` from the request context, consumes the grant
-  and requires the description's install id to be the caller's.
+- **Both ways or nothing** (2026-12-13): every card is mutual and stamps
+  `pairBackUntil` (2 min) on the new session. Both dialogs read
+  `peer-pairing:readiness` first; when connections from other devices are
+  off, their one button turns them on (`peer-pairing:enable-connections`, the
+  person started the pairing so the click is the consent) and continues. The
+  joiner refuses to send the code while unreachable, mints a session for the
+  other install (`mintPeerSession` with `replaceExisting: false`) and calls
+  `peer-link:pair-back`; the handler takes the caller's `deviceSessionId` from
+  the request context, consumes the grant, requires the description's install
+  id to be the caller's, and DIALS THE JOINER BACK with the handed session
+  (`reachBack`, 5 s per route in parallel) before keeping anything. The joiner
+  keeps the machine and token only after that answers, then revokes its older
+  sessions for that install. On any failure it revokes every session for that install,
+  calls `peer-link:unpair` (the other side drops the redeemed session and any
+  row) and drops its own row for that install.
+- **Finishing a one-way pair** (left by an older build): `listOneWayPairs`
+  is a live laptop session with no peer machine holding a token for that
+  install. The desktop renderer (`LaptopPairPrompts`) reads it at start and on
+  `peer-pairing:one-way-changed` (emitted when such a laptop authenticates).
+  Finish pairing (`peer-pairing:request-finish`) grants that session one
+  pair-back for 10 minutes and broadcasts `peer-link:pair-requested`; the
+  other laptop asks `peer-link:pair-request` (answers only about the caller's
+  own session) on that event and whenever a peer becomes connected, shows
+  Pair / Cancel, and Pair runs `peer-pairing:finish`: a session handed over
+  the stored one. No code, no new scope: the side that gains access is
+  confirmed on the other laptop.
+- **Discovery** (Labs `laptop_discovery`, staged, needs
+  `multi_device_routes`): `peer-pairing:discover` reads the local
+  `tailscale status --json`, asks each online desktop for its certificate on
+  the pairing port and lists the ones that answer in the Join dialog's typed
+  path (`laptop-discovery.ts`). No LAN discovery: nothing here speaks mDNS.
+  `pairingNumber` (six digits from both fingerprints) waits for the
+  confirm-without-code follow-up.
 - **Connection**: `PeerRuntime` (`peer-runtime.ts`) runs one
   `MachineSupervisor` (DI-pure, `machine-supervisor.ts`) over every peer
   machine and one `PeerRelay` per machine: a loopback TCP port piped to the

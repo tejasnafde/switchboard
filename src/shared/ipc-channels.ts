@@ -270,6 +270,20 @@ export const PeerPairingChannels = {
   JOIN: 'peer-pairing:join',
   /** (machineId) -> { ok }: revoke here, tell the other laptop, forget it. */
   REMOVE: 'peer-pairing:remove',
+  /** () -> PairingReadiness: can another laptop reach this one, and why not. */
+  READINESS: 'peer-pairing:readiness',
+  /** () -> PairingReadiness: the pairing screen's one button, turn on connections from other devices. */
+  ENABLE_CONNECTIONS: 'peer-pairing:enable-connections',
+  /** () -> OneWayPair[]: laptops that reach this one while this one cannot reach them. */
+  ONE_WAY: 'peer-pairing:one-way',
+  /** Event, no args: the one-way list may have changed (a paired laptop connected). */
+  ONE_WAY_CHANGED: 'peer-pairing:one-way-changed',
+  /** (installId) -> { ok }: ask that laptop to finish pairing; it confirms on its screen. */
+  REQUEST_FINISH: 'peer-pairing:request-finish',
+  /** (machineId) -> { ok }: confirm a finish request; hand that laptop a session here. */
+  FINISH: 'peer-pairing:finish',
+  /** () -> DiscoveredLaptop[] (Labs laptop_discovery): Switchboard desktops on the tailnet. */
+  DISCOVER: 'peer-pairing:discover',
 } as const
 
 /** What one paired laptop calls on the other with its own session. */
@@ -278,6 +292,10 @@ export const PeerLinkChannels = {
   PAIR_BACK: 'peer-link:pair-back',
   /** () -> { ok }: the caller removed this pairing; drop its session and machine here. */
   UNPAIR: 'peer-link:unpair',
+  /** () -> PairRequestState: does this laptop ask the caller to finish pairing both ways? */
+  PAIR_REQUEST: 'peer-link:pair-request',
+  /** Event ({ installId }): this laptop asked the paired laptop with that install id to finish pairing. */
+  PAIR_REQUESTED: 'peer-link:pair-requested',
 } as const
 
 /**

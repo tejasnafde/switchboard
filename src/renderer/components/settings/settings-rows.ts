@@ -522,6 +522,17 @@ const ROWS = {
       'Desktop only. Remove on either computer ends the pairing at once.',
     ],
   ),
+  labsLaptopDiscovery: flagRow(
+    'laptop_discovery',
+    'labs',
+    'Labs',
+    'Find laptops on Tailscale',
+    'List the other computers on your tailnet that run Switchboard when you add a laptop.',
+    [
+      'Each one shows the six-digit number its screen would show. Pairing still uses the code.',
+      'Needs Pair another laptop. Desktop only.',
+    ],
+  ),
   labsMultiDeviceMove: flagRow(
     'multi_device_move',
     'labs',
