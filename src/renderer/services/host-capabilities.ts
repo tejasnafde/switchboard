@@ -32,3 +32,8 @@ export const HOST_KIND: HostKind = import.meta.env.MODE === 'web' ? 'web' : 'des
 export function hostCan(capability: HostCapability): boolean {
   return hostCapable(HOST_KIND, capability)
 }
+
+/** Translucent needs macOS window vibrancy: the Mac desktop app only. */
+export function canTranslucent(): boolean {
+  return hostCan('desktopApp') && /Mac/i.test(navigator.platform ?? '')
+}

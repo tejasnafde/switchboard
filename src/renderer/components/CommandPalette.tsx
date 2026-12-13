@@ -1,4 +1,4 @@
-import { hostCan } from '../services/host-capabilities'
+import { canTranslucent } from '../services/host-capabilities'
 import { useMemo, useRef } from 'react'
 import { Command } from 'cmdk'
 import { showArchiveRefusal } from './hub/hub-actions'
@@ -495,7 +495,7 @@ export function CommandPalette({
 
             {/* Theme is dynamic (current theme highlighted) so keep inline */}
             <Command.Group heading="Theme" className={groupHeadingClass}>
-              {(hostCan('desktopApp')
+              {(canTranslucent()
                 ? (['dark', 'light', 'translucent'] as ThemeName[])
                 : (['dark', 'light'] as ThemeName[])
               ).map((t) => (
