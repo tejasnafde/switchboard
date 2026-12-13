@@ -85,9 +85,12 @@ object ThreadEventDecoder {
             "turn.retrying" -> ThreadEventKind.TurnRetrying to ThreadEventPayload.TurnRetrying(
                 raw.requiredString("turnId"), raw.requiredString("message"),
             )
-            "error" -> ThreadEventKind.Error to ThreadEventPayload.Error(
-                raw.requiredString("message"), raw.string("turnId"),
-            )
+            "error" -> {
+                val message = raw.requiredString("message")
+                ThreadEventKind.Error to ThreadEventPayload.Error(
+                    message, raw.string("turnId"), UsageLimitRows.fromErrorEvent(raw, message),
+                )
+            }
             "status" -> ThreadEventKind.Status to ThreadEventPayload.Status(raw.requiredString("status"))
             "session" -> ThreadEventKind.Session to ThreadEventPayload.Session(raw.requiredString("sessionId"))
             "session.provider" -> ThreadEventKind.SessionProvider to ThreadEventPayload.SessionProvider(

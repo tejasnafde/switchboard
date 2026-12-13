@@ -27,6 +27,7 @@ import { isSecretCardId } from '@shared/agent-secret-request'
 import { isAgentApprovalCardId } from '@shared/agent-approval-cards'
 import { COMPACTING_STATUS_ID_PREFIX, COMPACTION_MARKER_PREFIX } from '@shared/system-markers'
 import { isReasoningNoticeId } from '@shared/reasoning'
+import { formatUsageLimitMarker } from '@shared/usage-limit-row'
 
 const log = createRendererLogger('chat:panel')
 
@@ -660,7 +661,10 @@ export function reduceProviderEvent(event: RuntimeEvent, ctx: ProviderEventConte
       const errMsg: ChatMessage = {
         id: `error_${Date.now()}`,
         role: 'system',
-        content: `Error: ${event.message}`,
+        // The same text the registry stores, so a reload shows the same row.
+        content: event.usageLimitRow
+          ? formatUsageLimitMarker({ ...event.usageLimitRow, message: event.message })
+          : `Error: ${event.message}`,
         timestamp: Date.now(),
       }
       appendMessage(tid, errMsg)

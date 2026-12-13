@@ -15,6 +15,7 @@ import app.switchboard.mobile.domain.thread.ThreadEventPayload
 import app.switchboard.mobile.domain.thread.ThreadEventScope
 import app.switchboard.mobile.domain.thread.ThreadRuntimeEvent
 import app.switchboard.mobile.domain.thread.ThreadSnapshot
+import app.switchboard.mobile.domain.thread.UsageLimitRows
 import app.switchboard.mobile.domain.thread.UserMessageVisibility
 import app.switchboard.mobile.platform.log.SbLog
 import app.switchboard.mobile.protocol.JsonBoolean
@@ -404,13 +405,14 @@ object ThreadStoreReducer {
                     FeedItem.Retry("r-${event.turnId}", event.turnId, event.message, true),
                 ),
             )
-            is ThreadEventPayload.Error -> withJournal.copy(
-                feed = upsert(
-                    withJournal.feed,
-                    FeedItem.Error(eventId(scoped, "error", withJournal.eventArrival), event.message, event.turnId),
-                ),
-                status = "error",
-            )
+            is ThreadEventPayload.Error -> {
+                val id = eventId(scoped, "error", withJournal.eventArrival)
+                // A parsed usage limit lands as the row the backend stores, so it reads the same live and reloaded.
+                val item = event.usageLimitRow?.let {
+                    FeedItem.RawNotice(id, SystemMarkers.ROW_EVENT_TYPE, UsageLimitRows.marker(it), scoped.event.raw)
+                } ?: FeedItem.Error(id, event.message, event.turnId)
+                withJournal.copy(feed = upsert(withJournal.feed, item), status = "error")
+            }
             is ThreadEventPayload.Status -> withJournal.copy(
                 status = event.status,
                 // A session that stopped or died holds nothing any more.

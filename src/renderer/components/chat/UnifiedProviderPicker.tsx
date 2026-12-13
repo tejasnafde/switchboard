@@ -1,6 +1,7 @@
 import { offeredAgentTypes, useInstalledAcpAgents } from '../../services/acp-agent-availability'
 import type { ChatWait } from '../../stores/chat-wait-store'
 import { LoadingStatus } from '../ui/loading-status'
+import { onAgentPickerRequest } from '../../services/agent-picker-request'
 /**
  * UnifiedProviderPicker - single drop-up popover that consolidates the
  * three previously-separate footer controls into one trigger:
@@ -83,6 +84,8 @@ interface UnifiedProviderPickerProps {
    * the useless "Default" that hid `claude-fable-5` on 2026-07-31.
    */
   resolvedModel?: string
+  /** Opens on `requestAgentPicker()`; set on the chat composer's picker only. */
+  openOnRequest?: boolean
 }
 
 export function UnifiedProviderPicker(props: UnifiedProviderPickerProps) {
@@ -100,9 +103,11 @@ export function UnifiedProviderPicker(props: UnifiedProviderPickerProps) {
     resolvedModel,
     machineId = 'local',
     wait,
+    openOnRequest = false,
   } = props
 
   const [open, setOpen] = useState(false)
+  useEffect(() => (openOnRequest ? onAgentPickerRequest(() => setOpen(true)) : undefined), [openOnRequest])
   const searchRef = useRef<HTMLInputElement>(null)
   // Lifted so Escape can back out of the custom model field before it closes the picker.
   const [showCustom, setShowCustom] = useState(false)
