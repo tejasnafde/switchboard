@@ -552,6 +552,25 @@ export const styles = StyleSheet.create({
     color: colors.textError,
     fontSize: 13,
   },
+  usageLimitRow: {
+    marginVertical: 4,
+    gap: 4,
+  },
+  usageLimitHint: {
+    marginHorizontal: 14,
+    color: colors.accent,
+    fontSize: 13,
+  },
+  usageLimitDetailsToggle: {
+    marginHorizontal: 14,
+    color: colors.textDim,
+    fontSize: 12,
+  },
+  usageLimitDetails: {
+    marginHorizontal: 14,
+    color: colors.textDim,
+    fontSize: 12,
+  },
   pressed: {
     opacity: 0.6,
   },

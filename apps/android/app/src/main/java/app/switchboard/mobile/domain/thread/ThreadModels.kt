@@ -152,7 +152,12 @@ sealed interface ThreadEventPayload {
         val durationMs: Long?,
     ) : ThreadEventPayload
     data class TurnRetrying(val turnId: String, val message: String) : ThreadEventPayload
-    data class Error(val message: String, val turnId: String?) : ThreadEventPayload
+    /** [usageLimitRow] is set when the backend parsed a usage limit's reset from [message]. */
+    data class Error(
+        val message: String,
+        val turnId: String?,
+        val usageLimitRow: UsageLimitRow? = null,
+    ) : ThreadEventPayload
     data class Status(val status: String) : ThreadEventPayload
     data class Session(val sessionId: String) : ThreadEventPayload
     /** [runtimeMode] is set when the backend announces a mode change (from any client). */

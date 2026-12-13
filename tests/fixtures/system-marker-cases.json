@@ -318,6 +318,27 @@
     }
   },
   {
+    "id": "usage-limit",
+    "content": "[[sb:usage-limit]] {\"agent\":\"Antigravity\",\"resetAt\":1797516860000,\"message\":\"Individual quota reached. Resets in 103h44m20s.\"}",
+    "expected": {
+      "kind": "usage-limit",
+      "row": {
+        "agent": "Antigravity",
+        "resetAt": 1797516860000,
+        "message": "Individual quota reached. Resets in 103h44m20s."
+      }
+    }
+  },
+  {
+    "id": "usage-limit-without-reset-is-unknown",
+    "content": "[[sb:usage-limit]] {\"agent\":\"Antigravity\",\"message\":\"Individual quota reached.\"}",
+    "expected": {
+      "kind": "notice",
+      "title": "Switchboard notice",
+      "body": ""
+    }
+  },
+  {
     "id": "error-row",
     "content": "Error: Claude Code exited with code 1",
     "expected": {

@@ -9,6 +9,7 @@ import { fmtDuration } from './format'
 import { LIMIT_RESUME_MAX_STREAK } from './limit-resume'
 import { peerLinkSpentText } from './peer-links'
 import type { RuntimeEvent } from './provider-events'
+import { usageLimitRowText } from './usage-limit-row'
 
 export interface PushMessage {
   title: string
@@ -45,6 +46,8 @@ export interface PushContext {
    * the screen in the user's hand is noise.
    */
   isViewing?: boolean
+  /** For tests; the clock when absent. */
+  nowMs?: number
 }
 
 /**
@@ -103,7 +106,15 @@ export function pushForEvent(event: RuntimeEvent, ctx: PushContext = {}): PushMe
       }
 
     case 'error':
-      return { title, body: clampBody(`Error: ${event.message}`), data: { threadId, kind: 'error' } }
+      return {
+        title,
+        body: clampBody(
+          event.usageLimitRow
+            ? usageLimitRowText({ ...event.usageLimitRow, message: event.message }, ctx.nowMs ?? Date.now())
+            : `Error: ${event.message}`,
+        ),
+        data: { threadId, kind: 'error' },
+      }
 
     // A session link ran out while the user was away. Once per run-out, not per
     // refused message: a hub can hit a spent edge many times before anyone looks.

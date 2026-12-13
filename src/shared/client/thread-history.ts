@@ -153,6 +153,7 @@ export function systemRowItem(messageId: string, content: string): FeedItem {
     return { kind: 'secretLine', id, messageId, requestId: approval.requestId, name: secret.name, state: secret.kind }
   const view = systemRowView(content)
   if (view.kind === 'peer-undelivered') return { kind: 'undelivered', id, messageId, row: view.row }
+  if (view.kind === 'usage-limit') return { kind: 'usageLimit', id, row: view.row }
   if (view.kind === 'error') return { kind: 'error', id, message: view.message }
   const text = view.body ? `${view.title}: ${view.body}` : view.title
   return isSwitchMarker(content) ? { kind: 'notice', id, text, switchMarker: content } : { kind: 'notice', id, text }

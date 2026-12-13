@@ -12,6 +12,7 @@ import { mergeBackRowDetails, mergeBackRowTitle, parseMergeBackMarker } from './
 import { parseUndeliveredMarker, type PeerUndelivered } from './peer-links'
 import { CONTEXT_HANDOFF_MARKER_PREFIX, parseRotationMarker, type RotationMarker } from './rotation-marker'
 import { SWITCH_ROW_PREFIX } from './switch-rows'
+import { parseUsageLimitMarker, type UsageLimitRow } from './usage-limit-row'
 
 export const SYSTEM_MARKER_PREFIX = '[[sb:'
 
@@ -26,6 +27,7 @@ export const UNKNOWN_SYSTEM_MARKER_TITLE = 'Switchboard notice'
 
 export type SystemRowView =
   | { kind: 'peer-undelivered'; row: PeerUndelivered }
+  | { kind: 'usage-limit'; row: UsageLimitRow }
   | { kind: 'error'; message: string }
   | { kind: 'notice'; title: string; body: string }
 
@@ -62,6 +64,8 @@ export function peerUndeliveredReasonText(row: PeerUndelivered): string {
 export function systemRowView(content: string): SystemRowView {
   const undelivered = parseUndeliveredMarker(content)
   if (undelivered) return { kind: 'peer-undelivered', row: undelivered }
+  const usageLimit = parseUsageLimitMarker(content)
+  if (usageLimit) return { kind: 'usage-limit', row: usageLimit }
   const approval = parseApprovalResultMarker(content)
   if (approval) {
     // A secret card's row is its one line, as on the desktop.

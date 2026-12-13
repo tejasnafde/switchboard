@@ -20,6 +20,7 @@ data class PeerUndelivered(
 
 sealed interface SystemRowView {
     data class Undelivered(val row: PeerUndelivered) : SystemRowView
+    data class UsageLimit(val row: UsageLimitRow) : SystemRowView
     data class Error(val message: String) : SystemRowView
     data class Notice(val title: String, val body: String) : SystemRowView
 }
@@ -102,6 +103,7 @@ object SystemMarkers {
 
     fun view(content: String): SystemRowView {
         undelivered(content)?.let { return SystemRowView.Undelivered(it) }
+        UsageLimitRows.parse(content)?.let { return SystemRowView.UsageLimit(it) }
         approvalResult(content)?.let { return it }
         mergeBack(content)?.let { return it }
         hubUpdate(content)?.let { return it }

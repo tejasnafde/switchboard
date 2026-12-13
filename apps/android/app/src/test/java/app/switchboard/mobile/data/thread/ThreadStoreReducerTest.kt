@@ -9,6 +9,7 @@ import app.switchboard.mobile.domain.thread.ThreadEventDecoder
 import app.switchboard.mobile.domain.thread.ThreadEventScope
 import app.switchboard.mobile.domain.thread.ThreadRuntimeEvent
 import app.switchboard.mobile.domain.thread.ThreadSnapshot
+import app.switchboard.mobile.domain.thread.UsageLimitRow
 import app.switchboard.mobile.domain.remote.ChatMessage
 import app.switchboard.mobile.domain.remote.LoadedSession
 import app.switchboard.mobile.domain.remote.MessageImage
@@ -897,6 +898,33 @@ class ThreadStoreReducerTest {
             SystemRowView.Notice("Re-run a failed check · Done", "Re-running integration."),
             SystemMarkers.view((feed.single() as FeedItem.RawNotice).text),
         )
+    }
+
+    @Test
+    fun aLiveUsageLimitErrorBecomesTheStoredUsageLimitRow() {
+        var state = reduce(ThreadStoreState(), ThreadAction.Activate("mac-a", 1))
+        val raw = "Individual quota reached. Resets in 47m0s."
+        state = ingest(
+            state, "mac-a", 1, 1,
+            event(
+                "error", "message" to s(raw), "turnId" to s("turn"),
+                "usageLimitRow" to obj("agent" to s("Antigravity"), "resetAt" to n(1797146220000)),
+            ),
+        )
+        val thread = state.thread("mac-a", "thread-1")!!
+        assertEquals("error", thread.status)
+        val row = thread.feed.single() as FeedItem.RawNotice
+        assertEquals(SystemMarkers.ROW_EVENT_TYPE, row.eventType)
+        val expected = UsageLimitRow("Antigravity", 1797146220000, raw)
+        assertEquals(SystemRowView.UsageLimit(expected), SystemMarkers.view(row.text))
+        assertEquals(ThreadRowPresentation.UsageLimit(row.id, expected), ThreadPresenter.row(row))
+    }
+
+    @Test
+    fun aPlainErrorStaysAnErrorRow() {
+        var state = reduce(ThreadStoreState(), ThreadAction.Activate("mac-a", 1))
+        state = ingest(state, "mac-a", 1, 1, event("error", "message" to s("failed"), "usageLimitRow" to obj("agent" to s("Antigravity"))))
+        assertEquals("failed", (state.thread("mac-a", "thread-1")!!.feed.single() as FeedItem.Error).message)
     }
 
     @Test

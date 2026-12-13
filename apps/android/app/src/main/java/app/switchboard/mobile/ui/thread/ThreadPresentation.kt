@@ -30,6 +30,7 @@ import app.switchboard.mobile.domain.thread.SwitchRows
 import app.switchboard.mobile.domain.thread.SyntheticUserMessage
 import app.switchboard.mobile.domain.thread.SystemMarkers
 import app.switchboard.mobile.domain.thread.SystemRowView
+import app.switchboard.mobile.domain.thread.UsageLimitRow
 import app.switchboard.mobile.protocol.JsonArray
 import app.switchboard.mobile.protocol.JsonCodec
 import app.switchboard.mobile.protocol.JsonNumber
@@ -227,6 +228,14 @@ sealed interface ThreadRowPresentation {
 
     data class Error(val source: FeedItem.Error) : ThreadRowPresentation {
         override val key = source.id
+        override val kind = ThreadRowKind.ERROR
+    }
+
+    /** A turn that ended on a usage limit: the short line, the agent's own text behind Details. */
+    data class UsageLimit(
+        override val key: String,
+        val row: UsageLimitRow,
+    ) : ThreadRowPresentation {
         override val kind = ThreadRowKind.ERROR
     }
 
@@ -683,6 +692,7 @@ object ThreadPresenter {
             } else when (val view = SystemMarkers.view(item.text)) {
                 is SystemRowView.Undelivered ->
                     ThreadRowPresentation.Undelivered(item.id, item.id.removePrefix("h-"), view.row)
+                is SystemRowView.UsageLimit -> ThreadRowPresentation.UsageLimit(item.id, view.row)
                 is SystemRowView.Error -> ThreadRowPresentation.Error(FeedItem.Error(item.id, view.message, null))
                 is SystemRowView.Notice -> ThreadRowPresentation.Notice(item.id, view.title, view.body)
             }

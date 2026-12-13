@@ -42,7 +42,7 @@ Defined in `src/shared/provider-events.ts`. Discriminated union:
 - `question.asked` / `question.answered` · AskUserQuestion intercept → QuestionCard
 - `file.edited` · **2026-06-02**: one event per changed file per turn, sourced from a git checkpoint diff (provider-agnostic) - drives the in-chat diff card with per-hunk accept/reject
 - `request.expired` · the provider can no longer take an answer for an open approval or question (its session errored, stopped or restarted). Clients replace the card with a notice naming the reason, recovery closes cards the backend no longer lists, and `RESPOND_TO_REQUEST` / `ANSWER_QUESTION` refuse a request the registry no longer holds (`REQUEST_EXPIRED`) instead of returning silently
-- `error` · adapter-level error surfaced to chat
+- `error` · adapter-level error surfaced to chat. With `usageLimitRow: { agent, resetAt }` (set by the ACP adapter when `classifyPromptError` found a usage limit with a reset) the registry stores a `[[sb:usage-limit]]` marker instead of `Error: ...`, and every client shows `usageLimitRowText` (`shared/usage-limit-row.ts`, Android `UsageLimitRows.kt`, fixture `tests/fixtures/usage-limit-row-cases.json`) with the agent's text behind Details
 
 ## Auto-resume after a usage limit (flag `limit_auto_resume`, 2026-10-22)
 

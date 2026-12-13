@@ -2088,6 +2088,7 @@ export function ChatInput({
             onInstanceChange && (
               <span data-provider-picker className="contents">
                 <UnifiedProviderPicker
+                  openOnRequest
                   wait={providerWait}
                   agentType={agentType}
                   onAgentTypeChange={onAgentTypeChange}

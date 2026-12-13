@@ -403,6 +403,7 @@ import { loadConversationHistory, storedConversationMessages, transcriptPathOf }
 import { knownModels, peekCatalog, probeCatalog } from './catalog-probe'
 import { pendingRequestKey, type PendingBlockingEvent } from '@shared/pending-requests'
 import { turnPreviewLine } from '@shared/turn-preview'
+import { formatUsageLimitMarker } from '@shared/usage-limit-row'
 import { reapOrphanedClaudeChildrenOnce } from './claude-orphans'
 
 const log = createLogger('provider:registry')
@@ -4787,7 +4788,9 @@ export class ProviderRegistry implements PeerToolHost {
           `error_${Date.now()}_${++this.savedMessageSeq}`,
           event.threadId,
           'system',
-          `Error: ${event.message}`,
+          event.usageLimitRow
+            ? formatUsageLimitMarker({ ...event.usageLimitRow, message: event.message })
+            : `Error: ${event.message}`,
         )
       } catch (err) {
         log.warn(`failed to persist error card for ${event.threadId}: ${err}`)

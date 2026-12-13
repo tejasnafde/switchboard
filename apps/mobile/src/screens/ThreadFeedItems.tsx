@@ -25,6 +25,7 @@ import { SECRET_CARD_HEADER, secretAnswerOnMachineText, secretInstructionParts }
 import { peerUndeliveredReasonText } from '@shared/system-markers'
 import { mergeBackRowDetails, mergeBackRowTitle } from '@shared/merge-back'
 import { showsTurnDuration } from '../lib/thread-chrome'
+import { USAGE_LIMIT_SWITCH_HINT, usageLimitRowText, type UsageLimitRow } from '@shared/usage-limit-row'
 
 const log = createLogger('screen:thread-feed')
 
@@ -796,6 +797,36 @@ export function HeldTurnBar({
       >
         <Ionicons name="close" size={15} color={colors.textDim} />
       </Pressable>
+    </View>
+  )
+}
+
+/** A usage limit with a known reset: one plain line, the agent's text behind Details, and the switch hint. */
+export function UsageLimitItem({
+  row,
+  onSwitchAgent,
+}: {
+  row: UsageLimitRow
+  /** Opens the agent and profile picker; absent when nothing else can take the next message. */
+  onSwitchAgent?: () => void
+}) {
+  const [details, setDetails] = useState(false)
+  return (
+    <View style={styles.usageLimitRow} testID="usage-limit-row">
+      <Text style={styles.errorText}>{usageLimitRowText(row, Date.now())}</Text>
+      {onSwitchAgent && (
+        <Pressable onPress={onSwitchAgent} accessibilityRole="button" hitSlop={8}>
+          <Text style={styles.usageLimitHint}>{USAGE_LIMIT_SWITCH_HINT}</Text>
+        </Pressable>
+      )}
+      <Pressable onPress={() => setDetails((v) => !v)} accessibilityRole="button" hitSlop={8}>
+        <Text style={styles.usageLimitDetailsToggle}>{details ? 'Hide details' : 'Details'}</Text>
+      </Pressable>
+      {details && (
+        <Text style={styles.usageLimitDetails} selectable>
+          {row.message}
+        </Text>
+      )}
     </View>
   )
 }

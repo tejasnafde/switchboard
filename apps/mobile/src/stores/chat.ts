@@ -704,7 +704,12 @@ function reduceEvent(t: ThreadState, event: RuntimeEvent, isActive: boolean): Pa
       }
     case 'error':
       return {
-        items: [...t.items, { kind: 'error', id: `e-${Date.now()}`, message: event.message }],
+        items: [
+          ...t.items,
+          event.usageLimitRow
+            ? { kind: 'usageLimit', id: `e-${Date.now()}`, row: { ...event.usageLimitRow, message: event.message } }
+            : { kind: 'error', id: `e-${Date.now()}`, message: event.message },
+        ],
         status: 'error' as const,
         statusAt: ++statusClock,
       }
