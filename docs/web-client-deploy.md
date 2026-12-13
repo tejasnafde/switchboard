@@ -12,7 +12,7 @@ Runbook for deploying the Switchboard static web client (`apps/web/`) and Cloud 
 - **The app is the desktop app**: `apps/web/` builds the desktop renderer (`src/renderer`) and preload (`src/preload/index.ts`) for the browser with `vite build --mode web`. `electron` is aliased to `apps/web/src/electron-shim.ts`, so the preload's local IPC lands in `apps/web/src/web-backend.ts` (machine list from the broker, connection status, preferences in browser storage; everything else is refused). Each linked machine is a remote machine the renderer dials with a broker ticket and the browser key (`setRemoteTransportFactory`). `hostCan()` (`src/renderer/services/host-capabilities.ts`) hides terminals, the IDE, the local machine, the app window and updates, and the settings pages about a computer. In front of it, `apps/web/src/WebGate.tsx` shows sign-in, then the machine list (`#/machines`); Open shows the app (`#/chats`). The machines still refuse what the `chat` scope does not allow.
 - **Static SPA**: `apps/web/` deployed as the static-assets Worker `switchboard-web` (`switchboard-web.nafdetejas.workers.dev`) behind a path-routing Cloudflare Worker (`apps/web/edge/`).
 - **Broker**: `services/broker/` deployed to Google Cloud Run in project `teejayproject`, region `asia-south1`, stateless with Firestore storage, `--min-instances=0`, labeled `app=switchboard`.
-- **Machine reachability (v1)**: Tailscale HTTPS only (`tailscale serve --bg https / http://127.0.0.1:8769`). No Tailscale Funnel, no Cloudflare Tunnel, and no Web Push in v1.
+- **Machine reachability (v1)**: Tailscale HTTPS only (`tailscale serve --bg http://127.0.0.1:8769`). No Tailscale Funnel, no Cloudflare Tunnel, and no Web Push in v1.
 - **First-time browser approval**: On by default (`requireBrowserApproval: true`). Every unseen WebCrypto browser key must be approved via the desktop approval card.
 
 ---
@@ -178,7 +178,7 @@ Before deploying `switchboard-web-edge` with `custom_domain = true` on `web.swit
 2. In **Settings > Devices > Web access**:
    - Turn on **Accept browser connections** (listens on `127.0.0.1:8769` only).
    - Keep **Ask before a new browser connects** on.
-   - Next to **Tailscale address**, click **Set up** (runs `tailscale serve --bg https / http://127.0.0.1:8769`).
+   - Next to **Tailscale address**, click **Set up** (runs `tailscale serve --bg http://127.0.0.1:8769`).
    - Click **Link machine** to get a 5-minute approval code.
 3. Open `https://web.switchboard.tn07.dev`, sign in with Google, type the code under **Link a machine** (`XXXX-XXXX`), and click **Link**.
 4. On first connection, verify the browser key fingerprint shown on the desktop approval card and click **Approve browser**.
@@ -186,5 +186,5 @@ Before deploying `switchboard-web-edge` with `custom_domain = true` on `web.swit
 
 ### Headless Linux server
 
-1. Run the server with `SB_WEB_CLIENT=1` and `webBroker.enabled=true` (and `tailscale serve --bg https / http://127.0.0.1:8769`).
+1. Run the server with `SB_WEB_CLIENT=1` and `webBroker.enabled=true` (and `tailscale serve --bg http://127.0.0.1:8769`).
 2. Enroll via `web-access:enroll-start` (stores ECDSA P-256 device key mode `0600` in `~/.switchboard-server/device-key.json`) and confirm the 5-minute code in the signed-in web app.

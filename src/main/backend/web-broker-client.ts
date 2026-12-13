@@ -249,14 +249,15 @@ export async function detectTailscaleHttps(expectedPort?: number): Promise<Tails
 }
 
 /**
- * Configure `tailscale serve --bg https / http://127.0.0.1:<port>`.
+ * Configure `tailscale serve --bg http://127.0.0.1:<port>` (HTTPS on 443, tailnet only).
+ * The old `serve --bg https / <target>` form fails on current Tailscale (seen on 1.106).
  * Strictly private tailnet HTTPS (v1 rule: never enables Tailscale Funnel).
  */
 export async function configureTailscaleServe(port: number): Promise<TailscaleHttpsStatus> {
   if (!Number.isInteger(port) || port < 1024 || port > 65535) {
     throw new Error('Invalid local port for tailscale serve.')
   }
-  await execFileAsync('tailscale', ['serve', '--bg', 'https', '/', `http://127.0.0.1:${port}`], {
+  await execFileAsync('tailscale', ['serve', '--bg', `http://127.0.0.1:${port}`], {
     timeout: TAILSCALE_TIMEOUT_MS,
   })
   const status = await detectTailscaleHttps(port)
