@@ -19,6 +19,7 @@ import { applyContentText } from '@shared/content-stream'
 import { fitImagesToProviderLimit } from './image-limits'
 import { createMainLogger as createLogger } from '../logger'
 import { trackAnalyticsEvent } from '../analytics'
+import { analyticsModel, analyticsProvider, turnOutcome, turnTokensBucket } from '@shared/analytics-envelope'
 import { ClaudeAdapter } from './adapters/claude-adapter'
 import { CodexAdapter } from './adapters/codex-adapter'
 import { demoAdapters, demoCatalog } from './adapters/demo-adapter'
@@ -4147,7 +4148,10 @@ export class ProviderRegistry implements PeerToolHost {
     this.limitResumer?.disarm(threadId, 'stop')
     // A stopped first turn names no chat; its end can arrive before the stopped status.
     this.chatTitler.onFirstTurnLost(threadId)
-    if (live) this.steerBlocked.add(threadId)
+    if (live) {
+      this.steerBlocked.add(threadId)
+      this.turnInterrupted.add(threadId)
+    }
     await adapter.interruptTurn(threadId)
     return { live }
   }
@@ -5036,6 +5040,9 @@ export class ProviderRegistry implements PeerToolHost {
   private readonly switchFirstEventSpans = new Map<string, { span: PerfSpan; startAt: number }>()
   private readonly firstEventSpans = new Map<string, PerfSpan>()
   private readonly firstContentSpans = new Map<string, PerfSpan>()
+  /** Threads whose running turn saw an error, or a Stop from the user: read by the turn_completed count. */
+  private readonly turnErrored = new Set<string>()
+  private readonly turnInterrupted = new Set<string>()
   private readonly firstTurnSent = new Set<string>()
 
   private beginFirstTurnTiming(threadId: string): PerfSpan | undefined {
@@ -5073,6 +5080,20 @@ export class ProviderRegistry implements PeerToolHost {
       if (descriptor) {
         this.sessionDescriptors.set(event.threadId, { ...descriptor, sessionId: event.sessionId })
       }
+    }
+    // A usage-limit error follows its turn.completed, so it belongs to the turn that just ended.
+    if (event.type === 'error' && !event.usageLimit) this.turnErrored.add(event.threadId)
+    if (event.type === 'turn.completed') {
+      trackAnalyticsEvent('turn_completed', {
+        provider: analyticsProvider(agentType),
+        model: analyticsModel(event.turnUsage?.model ?? this.sessionDescriptors.get(event.threadId)?.model),
+        tokens_bucket: turnTokensBucket(event.turnUsage),
+        outcome: turnOutcome({
+          limit: !!event.limit,
+          interrupted: this.turnInterrupted.delete(event.threadId),
+          errored: this.turnErrored.delete(event.threadId),
+        }),
+      })
     }
     if (event.type === 'turn.completed' && event.turnUsage) {
       const model = event.turnUsage.model ?? this.sessionDescriptors.get(event.threadId)?.model
@@ -5788,6 +5809,8 @@ export class ProviderRegistry implements PeerToolHost {
       this.sessionCwd.delete(threadId)
       this.sessionStatus.delete(threadId)
       this.steerBlocked.delete(threadId)
+      this.turnErrored.delete(threadId)
+      this.turnInterrupted.delete(threadId)
       this.sessionIdentity.delete(threadId)
       for (const [id, held] of this.heldTurnModes) if (held.threadId === threadId) this.heldTurnModes.delete(id)
       this.sessionDescriptors.delete(threadId)
@@ -6228,7 +6251,10 @@ export class ProviderRegistry implements PeerToolHost {
           await this.attachNotebooks(opts.threadId, session.cwd)
           // A turn an earlier process was running when it stopped: its cards now.
           if (this.checkpoints.restoreEarlier(opts.threadId)) void this.emitFileEdits(opts.threadId, Date.now())
-          trackAnalyticsEvent('session_started', { provider: opts.provider })
+          trackAnalyticsEvent('session_started', {
+            provider: analyticsProvider(opts.provider),
+            model: analyticsModel(opts.model),
+          })
           // Stop arrived while the adapter was starting: stop what just came up
           // instead of letting the waiting turn run in it. Checked before the flush
           // below, so held approval results stay held for the next start.

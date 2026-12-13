@@ -12,6 +12,8 @@ import {
   analyticsProvider,
   analyticsSchema,
   tokensBucket,
+  turnOutcome,
+  turnTokensBucket,
   ANALYTICS_EVENT_NAMES,
   type AnalyticsContext,
   type AnalyticsEventName,
@@ -325,5 +327,24 @@ describe('analytics schema fixture (the Worker loads the same file)', () => {
 
   it('lists every event', () => {
     expect(Object.keys(analyticsSchema().events).sort()).toEqual([...ANALYTICS_EVENT_NAMES].sort())
+  })
+})
+
+describe('turn_completed inputs', () => {
+  it('ranks a limit over a stop over an error', () => {
+    expect(turnOutcome({ limit: true, interrupted: true, errored: true })).toBe('limit')
+    expect(turnOutcome({ limit: false, interrupted: true, errored: true })).toBe('interrupted')
+    expect(turnOutcome({ limit: false, interrupted: false, errored: true })).toBe('error')
+    expect(turnOutcome({ limit: false, interrupted: false, errored: false })).toBe('ok')
+  })
+
+  it('counts cached input with input and output, and nothing when the agent reported no usage', () => {
+    expect(
+      turnTokensBucket({ inputTokens: 1_000, outputTokens: 2_000, cacheReadTokens: 90_000, cacheWriteTokens: 7_000 }),
+    ).toBe('100k-1m')
+    expect(turnTokensBucket({ inputTokens: 10, outputTokens: 20, cacheReadTokens: 0, cacheWriteTokens: 0 })).toBe(
+      '<10k',
+    )
+    expect(turnTokensBucket(undefined)).toBeUndefined()
   })
 })

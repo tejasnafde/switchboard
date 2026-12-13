@@ -186,7 +186,8 @@ const ROWS = {
     page: 'general',
     section: 'Notifications and privacy',
     label: 'Share anonymous usage counts',
-    description: 'Counts of launches, sessions, tour views and crashes, with the app version and a random install ID.',
+    description:
+      'Counts of launches, chats, turns (agent, model and a token range), moves, pairings, linked machines, tour views and crashes, with the app version and a random install ID. Never prompts, paths, names or exact token counts.',
     info: ['No paths, names or chat content are sent.'],
     defaultValue: 'true',
   },

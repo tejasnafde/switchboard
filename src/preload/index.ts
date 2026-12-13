@@ -817,11 +817,11 @@ const api = {
   analytics: {
     /**
      * Report a renderer-side event. Main whitelists the names
-     * (`RENDERER_ANALYTICS_EVENTS`: tour_completed / tour_skipped) and
+     * (`RENDERER_ANALYTICS_EVENTS`: tour outcomes, snooze undo, Run on pick) and
      * drops everything else; resolves false when it did.
      */
     track: (
-      event: 'tour_completed' | 'tour_skipped' | 'snooze_undone',
+      event: 'tour_completed' | 'tour_skipped' | 'snooze_undone' | 'run_on_chosen',
       properties: Record<string, string> = {},
     ): Promise<boolean> => transport.invoke(AnalyticsChannels.TRACK, event, properties),
   },

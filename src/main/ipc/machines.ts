@@ -3,6 +3,7 @@
  * ~/.ssh/config to populate the "Add machine" picker. Machine management is a
  * local-app concern, so these always run against the local DB.
  */
+import { trackAnalyticsEvent } from '../analytics'
 import type { BackendHost } from '../backend/host'
 import { readFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
@@ -206,9 +207,11 @@ export function registerMachineHandlers(host: BackendHost): RemoteHubClients {
 
   host.handle(MachineChannels.LIST, () => listMachines())
 
-  host.handle(MachineChannels.CREATE, async (input: MachineInput) =>
-    enrichIapTransport(createMachine(withoutPeerFields(input), Date.now())),
-  )
+  host.handle(MachineChannels.CREATE, async (input: MachineInput) => {
+    const machine = await enrichIapTransport(createMachine(withoutPeerFields(input), Date.now()))
+    trackAnalyticsEvent('machine_linked', { kind: machine.transportKind === 'gcloud-iap' ? 'iap' : 'ssh' })
+    return machine
+  })
 
   host.handle(MachineChannels.UPDATE, (id: string, patch: Partial<MachineInput>) => {
     if (peer.isPeer(id)) {

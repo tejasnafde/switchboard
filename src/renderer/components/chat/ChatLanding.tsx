@@ -4,7 +4,7 @@ import { draftSessionId } from '@shared/new-chat-draft'
 import { shortcutLabel } from '@shared/shortcuts'
 import { localMachineLabel } from '@shared/local-os'
 import { PROJECT_CLONE_CAPABILITY } from '@shared/project-clone'
-import { runOnOptions, showRunOn } from '@shared/run-on-machine'
+import { runOnOptions, runOnTarget, showRunOn } from '@shared/run-on-machine'
 import { useMachineStore } from '../../stores/machine-store'
 import { useAgentStore } from '../../stores/agent-store'
 import { useDraftStore } from '../../stores/draft-store'
@@ -277,13 +277,15 @@ export function ChatLanding({
   const pickRunOn = (machineId: string) => {
     const option = runOn.find((o) => o.machineId === machineId)
     if (!option || option.disabledReason || !selected) return
+    const target = runOnTarget(machineId, remotes.find((m) => m.id === machineId)?.transportKind)
+    if (target) void window.api.analytics.track('run_on_chosen', { target })
     if (option.projectPath === null) {
       setOpenOnMachine({ project: selected, machineId })
       return
     }
     const projectPath = option.projectPath
-    const target = targets.find((t) => t.machineId === machineId && t.projectPath === projectPath)
-    if (target) void choose(target)
+    const landing = targets.find((t) => t.machineId === machineId && t.projectPath === projectPath)
+    if (landing) void choose(landing)
   }
 
   const withMachine = showMachineNames(targets)

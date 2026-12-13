@@ -15,6 +15,7 @@ import { GENERIC_ACP_AGENTS } from './acp-agents'
 import { SECRET_ANSWER_SECONDS_BUCKETS, SECRET_TTLS } from './agent-secret-request'
 import { SNOOZE_PRESET_KINDS, SNOOZE_SURFACES, TRACKED_WAKE_REASONS } from './chat-snooze'
 import { CLAUDE_MODELS, CODEX_MODELS, OPENCODE_MODELS } from './models'
+import type { TurnUsage } from './spend'
 
 export const ANALYTICS_EVENT_NAMES = [
   'app_launched',
@@ -252,6 +253,20 @@ export function tokensBucket(tokens: number): TokensBucket {
   if (tokens < 100_000) return '10k-100k'
   if (tokens < 1_000_000) return '100k-1m'
   return '>1m'
+}
+
+/** A limit (usage or a full context) wins over the user's Stop, which wins over an error. */
+export function turnOutcome(turn: { limit: boolean; interrupted: boolean; errored: boolean }): TurnOutcome {
+  if (turn.limit) return 'limit'
+  if (turn.interrupted) return 'interrupted'
+  if (turn.errored) return 'error'
+  return 'ok'
+}
+
+/** Every input token (cached reads and writes included) plus output; undefined when the agent reported none. */
+export function turnTokensBucket(usage: TurnUsage | undefined): TokensBucket | undefined {
+  if (!usage) return undefined
+  return tokensBucket(usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens + usage.outputTokens)
 }
 
 export interface AnalyticsSchema {

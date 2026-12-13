@@ -17,6 +17,8 @@
  * its token in the keychain (`peer-credentials.ts`).
  */
 import type { DeviceScope } from '@shared/device-auth'
+import type { PairingOutcome } from '@shared/analytics-envelope'
+import { trackAnalyticsEvent } from '../analytics'
 import { LAPTOP_DEFAULT_SCOPES } from '@shared/device-auth'
 import type { DeviceIdentity } from '@shared/device-identity'
 import {
@@ -82,7 +84,15 @@ export interface LaptopPairingDeps {
   forget(machineId: string): Promise<void>
 }
 
-export class PairingError extends Error {}
+export class PairingError extends Error {
+  /** How a failed join is counted (`pairing` analytics); unset counts as `failed`. */
+  constructor(
+    message: string,
+    readonly outcome?: Extract<PairingOutcome, 'rejected' | 'unreachable'>,
+  ) {
+    super(message)
+  }
+}
 
 /**
  * A paired laptop is changed or removed only from this desktop or an admin
@@ -251,6 +261,25 @@ export async function joinLaptop(deps: LaptopPairingDeps, input: JoinLaptopInput
     throw new PairingError('This computer has no keychain to keep a laptop pairing in.')
   }
   const target = resolveJoinTarget(input)
+  try {
+    const result = await redeemOnLaptop(deps, input, target)
+    trackAnalyticsEvent('pairing', { kind: 'laptop', outcome: 'paired' })
+    trackAnalyticsEvent('machine_linked', { kind: 'laptop' })
+    return result
+  } catch (err) {
+    trackAnalyticsEvent('pairing', {
+      kind: 'laptop',
+      outcome: err instanceof PairingError && err.outcome ? err.outcome : 'failed',
+    })
+    throw err
+  }
+}
+
+async function redeemOnLaptop(
+  deps: LaptopPairingDeps,
+  input: JoinLaptopInput,
+  target: ReturnType<typeof resolveJoinTarget>,
+): Promise<JoinLaptopResult> {
   const self = deps.self()
   let opened: Awaited<ReturnType<LaptopPairingDeps['openPeer']>> | null = null
   let usedUrl: string | null = null
@@ -273,12 +302,14 @@ export async function joinLaptop(deps: LaptopPairingDeps, input: JoinLaptopInput
           'The laptop at that address shows a different certificate than the card. Nothing was sent.',
         )
       }
-      if (code === 'unauthorized') throw new PairingError('The code was not accepted. Make a new card and try again.')
+      if (code === 'unauthorized') {
+        throw new PairingError('The code was not accepted. Make a new card and try again.', 'rejected')
+      }
     }
   }
   if (!opened || !usedUrl || !opened.session) {
     log.warn('could not reach the laptop on any route', lastError)
-    throw new PairingError('Could not reach the other laptop on any of its addresses.')
+    throw new PairingError('Could not reach the other laptop on any of its addresses.', 'unreachable')
   }
   const { client, session } = opened
   try {

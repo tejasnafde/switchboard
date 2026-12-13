@@ -44,8 +44,8 @@ export function AnalyticsNotice() {
       }}
     >
       <span style={{ fontSize: '12px', color: 'var(--text-primary)', lineHeight: 1.4 }}>
-        Switchboard sends anonymous usage counts (launches, sessions, crashes) with a random install id and nothing
-        else.
+        Switchboard sends anonymous usage counts (launches, chats, turns, pairings, crashes) with a random install id.
+        Never prompts, paths or names.
       </span>
       <button
         type="button"
