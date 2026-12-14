@@ -1,10 +1,12 @@
 /**
  * One limit bar: filled to the shown percent (left, or used when the user
- * flipped it) with a 2px pace tick at the window's time left (or elapsed).
+ * flipped it) with a 2px pace tick at the window's time left (or elapsed):
+ * where an even pace would be. Hovering the bar says so (`paceTickText`).
  * Number and bar always share one polarity (`shownPercent`).
  */
 import type { LeftTone } from '@shared/usage-left'
 import { shownPercent } from '@shared/usage-left'
+import { paceTickText } from '@shared/usage-view'
 import { cn } from '../../lib/utils'
 
 export const FILL_CLASS: Record<LeftTone, string> = {
@@ -34,11 +36,12 @@ export function UsageBar({
 }) {
   const shown = shownPercent(left, showUsed)
   const tick = paceLeft === null ? null : showUsed ? 100 - paceLeft : paceLeft
-  const label = paceLeft === null ? shown.text : `${shown.text}, ${paceLeft}% of the window's time left`
+  const label = paceLeft === null ? shown.text : `${shown.text}. ${paceTickText(paceLeft, showUsed)}`
   return (
     <div
       role="img"
       aria-label={label}
+      title={paceLeft === null ? undefined : paceTickText(paceLeft, showUsed)}
       className={cn('relative h-[6px] rounded-[3px] bg-[var(--bar-track)]', className)}
     >
       {/* Width and position are data, so they are the only inline styles. */}

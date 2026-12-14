@@ -52,6 +52,7 @@ import app.switchboard.mobile.domain.usage.UsageAccountPresentation
 import app.switchboard.mobile.domain.usage.UsageCell
 import app.switchboard.mobile.domain.usage.UsageLine
 import app.switchboard.mobile.domain.usage.UsageMachine
+import app.switchboard.mobile.domain.usage.UsageMath
 import app.switchboard.mobile.domain.usage.UsageScreenModel
 import app.switchboard.mobile.domain.usage.UsageScreenPresentation
 import app.switchboard.mobile.ui.components.SectionLabel
@@ -240,7 +241,7 @@ private fun Line(line: UsageLine) {
     val tone = limit?.tone ?: LeftTone.Neutral
     val figure = when (val cell = line.cell) {
         is UsageCell.Text -> cell.text
-        is UsageCell.Limit -> cell.left?.let { "$it% left" } ?: "Not reported"
+        is UsageCell.Limit -> cell.left?.let(UsageMath::leftText) ?: "Not reported"
     }
     val meta = listOfNotNull(limit?.reset, line.note).joinToString(" · ")
     val spoken = when {

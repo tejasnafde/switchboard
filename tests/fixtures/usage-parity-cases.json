@@ -1,0 +1,207 @@
+{
+  "nowMs": 1797328800000,
+  "locale": "en-GB",
+  "timeZone": "UTC",
+  "cases": [
+    {
+      "id": "claude-sdk-usage",
+      "usage": {
+        "instanceId": "claude-acme",
+        "agentType": "claude-code",
+        "status": "ok",
+        "plan": "max",
+        "account": null,
+        "windows": [
+          {
+            "id": "five_hour",
+            "label": "5-hour session",
+            "kind": "session",
+            "usedPercent": 29,
+            "resetsAtMs": 1797345480000,
+            "windowMinutes": 300,
+            "severity": "ok"
+          },
+          {
+            "id": "seven_day",
+            "label": "Weekly",
+            "kind": "weekly",
+            "usedPercent": 19,
+            "resetsAtMs": 1797667200000,
+            "windowMinutes": 10080,
+            "severity": "ok"
+          }
+        ],
+        "overage": [],
+        "fetchedAtMs": 1797328800000
+      },
+      "rows": [
+        {
+          "label": "5-hour",
+          "left": 71,
+          "leftText": "71% left",
+          "usedText": "29% used",
+          "reset": "resets in 4h 38m",
+          "paceLeft": 93
+        },
+        {
+          "label": "Weekly",
+          "left": 81,
+          "leftText": "81% left",
+          "usedText": "19% used",
+          "reset": "resets Sat 19 Dec",
+          "paceLeft": 56
+        }
+      ]
+    },
+    {
+      "id": "claude-rate-limit-event",
+      "usage": {
+        "instanceId": "claude-acme",
+        "agentType": "claude-code",
+        "status": "ok",
+        "plan": "max",
+        "account": null,
+        "windows": [
+          {
+            "id": "five_hour",
+            "label": "5-hour session",
+            "kind": "session",
+            "usedPercent": 28.999999999999996,
+            "resetsAtMs": 1797345480000,
+            "windowMinutes": 300,
+            "severity": "ok"
+          },
+          {
+            "id": "seven_day",
+            "label": "Weekly",
+            "kind": "weekly",
+            "usedPercent": 19,
+            "resetsAtMs": 1797667200000,
+            "windowMinutes": 10080,
+            "severity": "ok"
+          }
+        ],
+        "overage": [],
+        "fetchedAtMs": 1797328800000
+      },
+      "rows": [
+        {
+          "label": "5-hour",
+          "left": 71,
+          "leftText": "71% left",
+          "usedText": "29% used",
+          "reset": "resets in 4h 38m",
+          "paceLeft": 93
+        },
+        {
+          "label": "Weekly",
+          "left": 81,
+          "leftText": "81% left",
+          "usedText": "19% used",
+          "reset": "resets Sat 19 Dec",
+          "paceLeft": 56
+        }
+      ]
+    },
+    {
+      "id": "codex-app-server",
+      "usage": {
+        "instanceId": "codex-acme",
+        "agentType": "codex",
+        "status": "ok",
+        "plan": "pro",
+        "account": null,
+        "windows": [
+          {
+            "id": "default_primary",
+            "label": "5-hour",
+            "kind": "session",
+            "usedPercent": 29,
+            "resetsAtMs": 1797345480000,
+            "windowMinutes": 300,
+            "severity": "ok"
+          },
+          {
+            "id": "default_secondary",
+            "label": "Weekly",
+            "kind": "weekly",
+            "usedPercent": 19,
+            "resetsAtMs": 1797667200000,
+            "windowMinutes": 10080,
+            "severity": "ok"
+          }
+        ],
+        "overage": [],
+        "fetchedAtMs": 1797328800000
+      },
+      "rows": [
+        {
+          "label": "5-hour",
+          "left": 71,
+          "leftText": "71% left",
+          "usedText": "29% used",
+          "reset": "resets in 4h 38m",
+          "paceLeft": 93
+        },
+        {
+          "label": "Weekly",
+          "left": 81,
+          "leftText": "81% left",
+          "usedText": "19% used",
+          "reset": "resets Sat 19 Dec",
+          "paceLeft": 56
+        }
+      ]
+    },
+    {
+      "id": "antigravity-acp",
+      "usage": {
+        "instanceId": "antigravity-acme",
+        "agentType": "antigravity",
+        "status": "ok",
+        "plan": null,
+        "account": null,
+        "windows": [
+          {
+            "id": "gemini-5h",
+            "label": "Gemini models · 5-hour",
+            "kind": "session",
+            "usedPercent": 29.000000000000004,
+            "resetsAtMs": 1797345480000,
+            "windowMinutes": 300,
+            "severity": "ok"
+          },
+          {
+            "id": "gemini-weekly",
+            "label": "Gemini models · Weekly",
+            "kind": "weekly",
+            "usedPercent": 18.999999999999993,
+            "resetsAtMs": 1797667200000,
+            "windowMinutes": 10080,
+            "severity": "ok"
+          }
+        ],
+        "overage": [],
+        "fetchedAtMs": 1797328800000
+      },
+      "rows": [
+        {
+          "label": "Gemini models · 5-hour",
+          "left": 71,
+          "leftText": "71% left",
+          "usedText": "29% used",
+          "reset": "resets in 4h 38m",
+          "paceLeft": 93
+        },
+        {
+          "label": "Gemini models · Weekly",
+          "left": 81,
+          "leftText": "81% left",
+          "usedText": "19% used",
+          "reset": "resets Sat 19 Dec",
+          "paceLeft": 56
+        }
+      ]
+    }
+  ]
+}
