@@ -347,11 +347,14 @@ describe('saved secret canary', () => {
       expect(captured.analytics.join('\n')).not.toContain(form)
     }
     expect(captured.analytics.map((a) => JSON.parse(a))).toEqual([
-      { event: 'session_started', properties: { provider: 'claude' } },
+      { event: 'session_started', properties: { provider: 'claude', model: 'default' } },
       { event: 'secret_request.opened', properties: { agentKind: 'claude', ttlBucket: '24h', remote: 'false' } },
       { event: 'secret_request.answered', properties: { outcome: 'saved', secondsBucket: 'under_30s' } },
+      { event: 'turn_completed', properties: { provider: 'claude', model: 'default', outcome: 'ok' } },
       { event: 'secret_request.masked', properties: { where: 'tool' } },
+      { event: 'turn_completed', properties: { provider: 'claude', model: 'default', outcome: 'error' } },
       { event: 'secret_request.masked', properties: { where: 'text' } },
+      { event: 'turn_completed', properties: { provider: 'claude', model: 'default', outcome: 'ok' } },
     ])
     for (const text of ['CANARY_TOKEN', 'Canary', 'Paste the canary'])
       expect(captured.analytics.join('\n')).not.toContain(text)
