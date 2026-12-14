@@ -912,7 +912,7 @@ const api = {
       transport.invoke(ProviderInstanceChannels.TEST_DRAFT, draft),
     usage: (id: string, opts?: { force?: boolean }): Promise<import('@shared/provider-usage').ProviderUsage> =>
       transport.invoke(ProviderInstanceChannels.USAGE, id, opts),
-    spend: (period: import('@shared/spend').SpendPeriod): Promise<import('@shared/spend').SpendRow[]> =>
+    spend: (period: import('@shared/spend').SpendPeriod): Promise<import('@shared/spend').SpendReport> =>
       transport.invoke(ProviderInstanceChannels.SPEND, period),
     /** Spend one banked Codex reset; main owns the idempotency key. */
     consumeReset: (id: string, creditId: string | null): Promise<import('@shared/codex-reset').CodexResetResult> =>

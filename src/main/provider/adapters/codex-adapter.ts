@@ -5,7 +5,7 @@
  * via JSON-RPC 2.0 over newline-delimited JSON on stdio.
  */
 
-import { codexTurnTokens, type CodexTokenBreakdown, type TurnUsage } from '@shared/spend'
+import { codexTurnTokens, NO_TOKENS, type CodexTokenBreakdown, type TurnUsage } from '@shared/spend'
 import type { TurnDelivery } from '@shared/turn-delivery'
 import { codexErrorLimit, mergeTurnLimit, type TurnLimit } from '@shared/limit-resume'
 import { AGENT_DIGEST_PROMPT_RULE } from '@shared/agent-digest'
@@ -2063,7 +2063,7 @@ export class CodexAdapter implements ProviderAdapter {
           costUsd: notification.params?.totalCostUsd,
           numTurns: notification.params?.numTurns,
           ...(durationMs !== undefined ? { durationMs } : {}),
-          ...(turnUsage ? { turnUsage } : {}),
+          turnUsage: turnUsage ?? NO_TOKENS,
         })
         active.onEvent({ type: 'status', threadId, status: 'idle' })
       }

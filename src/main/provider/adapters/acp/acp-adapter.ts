@@ -17,7 +17,7 @@
  */
 
 import type { TurnDelivery } from '@shared/turn-delivery'
-import type { TurnUsage } from '@shared/spend'
+import { NO_TOKENS, type TurnUsage } from '@shared/spend'
 import { takeTurnDuration } from '../../turn-duration'
 import { parseImageDataUrl } from '@shared/provider-events'
 import { withVisibleHistory, type VisibleHistoryState } from '../../visible-history'
@@ -1936,9 +1936,13 @@ export function parseImageInput(img: { url: string; mimeType?: string }): {
   return parsed ?? { mimeType: img.mimeType, data: null }
 }
 
-/** A prompt response's per-turn `usage` (unstable ACP) as `turnUsage`. Cost is cumulative on ACP, so it is left out. */
-export function acpTurnUsage(usage: AcpPromptResponse['usage']): { turnUsage?: TurnUsage } {
-  if (typeof usage?.inputTokens !== 'number' || typeof usage.outputTokens !== 'number') return {}
+/**
+ * A prompt response's per-turn `usage` (unstable ACP) as `turnUsage`, or
+ * `NO_TOKENS` when the agent sent none (Antigravity), so the turn still counts.
+ * Cost is cumulative on ACP, so it is left out.
+ */
+export function acpTurnUsage(usage: AcpPromptResponse['usage']): { turnUsage: TurnUsage } {
+  if (typeof usage?.inputTokens !== 'number' || typeof usage.outputTokens !== 'number') return { turnUsage: NO_TOKENS }
   // ponytail: input is taken as sent; ACP does not say whether it includes cached reads.
   return {
     turnUsage: {

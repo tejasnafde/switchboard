@@ -1,7 +1,21 @@
 import { beforeEach, describe, expect, it } from 'vitest'
 import { createMigratedDb } from './helpers/test-db'
-import { pruneTurnSpend, recordTurnSpend, spendSummary } from '../../src/main/db/turn-spend'
-import { codexTurnTokens, costDelta, SPEND_PERIOD_MS, spendForAgent } from '../../src/shared/spend'
+import Database from 'better-sqlite3'
+import {
+  ensureTurnSpendSchema,
+  pruneTurnSpend,
+  recordTurnSpend,
+  spendCountingSince,
+  spendSummary,
+} from '../../src/main/db/turn-spend'
+import {
+  codexTurnTokens,
+  costDelta,
+  NO_TOKENS,
+  SPEND_PERIOD_MS,
+  spendForAgent,
+  spendSamePeriods,
+} from '../../src/shared/spend'
 
 const NOW = 1_800_000_000_000
 const HOUR = 3_600_000
@@ -54,6 +68,7 @@ describe('turn_spend table', () => {
         agentType: 'claude-code',
         instanceId: 'claude-a',
         turns: 2,
+        tokenTurns: 2,
         inputTokens: 15,
         outputTokens: 30,
         cacheReadTokens: 45,
@@ -64,6 +79,7 @@ describe('turn_spend table', () => {
         agentType: 'codex',
         instanceId: 'codex-w',
         turns: 1,
+        tokenTurns: 1,
         inputTokens: 1,
         outputTokens: 2,
         cacheReadTokens: 3,
@@ -73,6 +89,47 @@ describe('turn_spend table', () => {
     ])
     const week = spendSummary(NOW - SPEND_PERIOD_MS['7d'])
     expect(week.find((r) => r.agentType === 'claude-code')).toMatchObject({ turns: 3, costUsd: 2.5 })
+  })
+
+  it('counts only the turns inside each period, and reads when counting started', () => {
+    expect(spendCountingSince()).toBeNull()
+    for (const [id, ageH] of [
+      ['a', 1],
+      ['b', 3 * 24],
+      ['c', 20 * 24],
+      ['d', 60 * 24],
+    ] as const) {
+      recordTurnSpend({
+        conversationId: id,
+        agentType: 'codex',
+        instanceId: null,
+        at: NOW - ageH * HOUR,
+        usage: usage(1),
+      })
+    }
+    const turns = (p: keyof typeof SPEND_PERIOD_MS) => spendSummary(NOW - SPEND_PERIOD_MS[p])[0]?.turns
+    expect([turns('24h'), turns('7d'), turns('30d')]).toEqual([1, 2, 3])
+    expect(spendCountingSince()).toBe(NOW - 60 * 24 * HOUR)
+  })
+
+  it('counts a turn whose agent reported no tokens, apart from the token turns', () => {
+    recordTurnSpend({ conversationId: 'g', agentType: 'antigravity', instanceId: null, at: NOW, usage: NO_TOKENS })
+    recordTurnSpend({ conversationId: 'g', agentType: 'antigravity', instanceId: null, at: NOW, usage: NO_TOKENS })
+    expect(spendSummary(0)).toEqual([
+      expect.objectContaining({ agentType: 'antigravity', turns: 2, tokenTurns: 0, inputTokens: 0, costUsd: null }),
+    ])
+  })
+
+  it('adds the tokens_reported column to a table from the previous version, keeping its rows as reported', () => {
+    const db = new Database(':memory:')
+    db.exec(`CREATE TABLE turn_spend (id INTEGER PRIMARY KEY, conversation_id TEXT NOT NULL, agent_type TEXT NOT NULL,
+      instance_id TEXT, model TEXT, at INTEGER NOT NULL, input_tokens INTEGER NOT NULL DEFAULT 0,
+      output_tokens INTEGER NOT NULL DEFAULT 0, cache_read_tokens INTEGER NOT NULL DEFAULT 0,
+      cache_write_tokens INTEGER NOT NULL DEFAULT 0, cost_usd REAL)`)
+    db.exec(`INSERT INTO turn_spend (conversation_id, agent_type, at) VALUES ('c', 'codex', 1)`)
+    ensureTurnSpendSchema(db)
+    ensureTurnSpendSchema(db)
+    expect(db.prepare('SELECT tokens_reported FROM turn_spend').get()).toEqual({ tokens_reported: 1 })
   })
 
   it('prunes rows older than the keep window', () => {
@@ -130,6 +187,7 @@ describe('spendForAgent', () => {
     agentType,
     instanceId: `${agentType}-default`,
     turns: 1,
+    tokenTurns: 1,
     inputTokens: 10,
     outputTokens: 1,
     cacheReadTokens: 0,
@@ -143,13 +201,23 @@ describe('spendForAgent', () => {
   })
 })
 
+describe('spendSamePeriods', () => {
+  const DAY = 24 * HOUR
+  it('names the longer periods that hold no turns the shorter one lacks', () => {
+    expect(spendSamePeriods(NOW - 2 * HOUR, NOW)).toEqual({ base: '24h', same: ['7d', '30d'] })
+    expect(spendSamePeriods(NOW - 3 * DAY, NOW)).toEqual({ base: '7d', same: ['30d'] })
+    expect(spendSamePeriods(NOW - 40 * DAY, NOW)).toBeNull()
+    expect(spendSamePeriods(null, NOW)).toBeNull()
+  })
+})
+
 describe('acpTurnUsage', () => {
-  it('reads the prompt response usage, and nothing without token counts', async () => {
+  it('reads the prompt response usage, and a turn without tokens without token counts', async () => {
     const { acpTurnUsage } = await import('../../src/main/provider/adapters/acp/acp-adapter')
     expect(acpTurnUsage({ inputTokens: 7, outputTokens: 3, cachedReadTokens: 2, totalTokens: 12 })).toEqual({
       turnUsage: { inputTokens: 7, outputTokens: 3, cacheReadTokens: 2, cacheWriteTokens: 0 },
     })
-    expect(acpTurnUsage({ totalTokens: 12 })).toEqual({})
-    expect(acpTurnUsage(null)).toEqual({})
+    expect(acpTurnUsage({ totalTokens: 12 })).toEqual({ turnUsage: NO_TOKENS })
+    expect(acpTurnUsage(null)).toEqual({ turnUsage: NO_TOKENS })
   })
 })

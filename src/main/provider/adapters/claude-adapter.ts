@@ -8,7 +8,7 @@
  * Promise until the user decides.
  */
 
-import { costDelta, type TurnUsage } from '@shared/spend'
+import { costDelta, NO_TOKENS, type TurnUsage } from '@shared/spend'
 import type { TurnDelivery } from '@shared/turn-delivery'
 import { takeTurnDuration } from '../turn-duration'
 import {
@@ -2564,7 +2564,7 @@ export class ClaudeAdapter implements ProviderAdapter {
             costUsd: result.total_cost_usd,
             numTurns: result.num_turns,
             usedTokens: result.usage?.input_tokens,
-            ...(turnUsage ? { turnUsage } : {}),
+            turnUsage,
             ...(durationMs !== undefined ? { durationMs } : {}),
             ...(limit ? { limit } : {}),
           })
@@ -2756,15 +2756,19 @@ function claudeTurnUsage(
         cache_creation_input_tokens?: number
       }
     | undefined,
-): TurnUsage | undefined {
+): TurnUsage {
   const costUsd = costDelta(active.costTotalUsd ?? (active.resumedNative ? null : 0), totalCostUsd)
   if (typeof totalCostUsd === 'number' && totalCostUsd > 0) active.costTotalUsd = totalCostUsd
-  if (!usage) return undefined
+  const tokens = usage
+    ? {
+        inputTokens: usage.input_tokens ?? 0,
+        outputTokens: usage.output_tokens ?? 0,
+        cacheReadTokens: usage.cache_read_input_tokens ?? 0,
+        cacheWriteTokens: usage.cache_creation_input_tokens ?? 0,
+      }
+    : NO_TOKENS
   return {
-    inputTokens: usage.input_tokens ?? 0,
-    outputTokens: usage.output_tokens ?? 0,
-    cacheReadTokens: usage.cache_read_input_tokens ?? 0,
-    cacheWriteTokens: usage.cache_creation_input_tokens ?? 0,
+    ...tokens,
     ...(costUsd !== undefined ? { costUsd } : {}),
     ...(active.lastKnownModel ? { model: active.lastKnownModel } : {}),
   }

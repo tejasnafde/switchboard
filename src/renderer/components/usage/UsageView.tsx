@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { formatCostUsd, formatTokens } from '@shared/format'
-import { spendForAgent, type SpendPeriod, type SpendRow } from '@shared/spend'
+import { spendForAgent, spendSamePeriods, type SpendPeriod, type SpendReport, type SpendRow } from '@shared/spend'
 import { formatUpdatedAgo } from '@shared/usage-left'
 import {
   agentFilterOptions,
@@ -215,31 +215,70 @@ function SpendTab({
   reads: number
 }) {
   const [period, setPeriod] = useState<SpendPeriod>('7d')
-  const [rows, setRows] = useState<SpendRow[] | null>(null)
+  const [report, setReport] = useState<SpendReport | null>(null)
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
     let live = true
-    setRows(null)
+    setReport(null)
     setError(null)
     loadSpend(machineId, period).then(
-      (r) => live && setRows(r),
+      (r) => live && setReport(r),
       (err: unknown) => live && setError(err instanceof Error ? err.message : String(err)),
     )
     return () => {
       live = false
     }
   }, [machineId, period, reads])
-  const shown = rows ? spendForAgent(rows, agent) : null
-  const cost = (usd: number | null) => (usd === null ? '-' : formatCostUsd(usd))
-  const cells = (r: Omit<SpendRow, 'agentType' | 'instanceId'>) => (
-    <>
-      <td className="px-[14px] py-[8px] text-right">{r.turns}</td>
-      <td className="px-[14px] py-[8px] text-right">{formatTokens(r.inputTokens)}</td>
-      <td className="px-[14px] py-[8px] text-right">{formatTokens(r.outputTokens)}</td>
-      <td className="px-[14px] py-[8px] text-right">{formatTokens(r.cacheReadTokens + r.cacheWriteTokens)}</td>
-      <td className="px-[14px] py-[8px] text-right">{cost(r.costUsd)}</td>
-    </>
+  const shown = report ? spendForAgent(report.rows, agent) : null
+  /** `who` is null on the Total row. */
+  const notReported = (span: number, what: string, who: string | null) => (
+    <td
+      colSpan={span}
+      className="px-[14px] py-[8px] text-right text-[var(--text-secondary)]"
+      title={who ? `${who} does not report ${what}.` : `No agent reported ${what} in this period.`}
+    >
+      {span === 4 ? 'Tokens and cost not reported' : span === 3 ? 'Tokens not reported' : 'Not reported'}
+    </td>
   )
+  const cells = (r: Omit<SpendRow, 'agentType' | 'instanceId'>, who: string | null) => {
+    const noTokens = (r.tokenTurns ?? r.turns) === 0
+    return (
+      <>
+        <td className="px-[14px] py-[8px] text-right">{r.turns}</td>
+        {noTokens && r.costUsd === null ? (
+          notReported(4, 'tokens or cost', who)
+        ) : (
+          <>
+            {noTokens ? (
+              notReported(3, 'tokens', who)
+            ) : (
+              <>
+                <td className="px-[14px] py-[8px] text-right">{formatTokens(r.inputTokens)}</td>
+                <td className="px-[14px] py-[8px] text-right">{formatTokens(r.outputTokens)}</td>
+                <td className="px-[14px] py-[8px] text-right">
+                  {formatTokens(r.cacheReadTokens + r.cacheWriteTokens)}
+                </td>
+              </>
+            )}
+            {r.costUsd === null ? (
+              notReported(1, 'cost', who)
+            ) : (
+              <td
+                className="px-[14px] py-[8px] text-right"
+                title={
+                  who === null && shown?.rows.some((x) => x.costUsd === null)
+                    ? 'Sums only the agents that report a cost.'
+                    : undefined
+                }
+              >
+                {formatCostUsd(r.costUsd)}
+              </td>
+            )}
+          </>
+        )}
+      </>
+    )
+  }
   return (
     <div>
       <div className="mb-[14px] flex flex-wrap items-center gap-[10px]">
@@ -253,9 +292,7 @@ function SpendTab({
           <ToggleGroupItem value="7d">7d</ToggleGroupItem>
           <ToggleGroupItem value="30d">30d</ToggleGroupItem>
         </ToggleGroup>
-        <span className="text-[12px] text-[var(--text-secondary)]">
-          Counted from turns finished since this version. Cost shows when the agent reports it.
-        </span>
+        <span className="text-[12px] text-[var(--text-secondary)]">{countingNote(report?.since ?? null)}</span>
       </div>
       {error ? (
         <p className="m-0 text-[13px] text-[var(--error)]">Could not read spend: {error}</p>
@@ -282,14 +319,14 @@ function SpendTab({
                 <tr key={`${r.agentType}\u0000${r.instanceId ?? ''}`} className="border-t border-[var(--border)]">
                   <td className="px-[14px] py-[8px]">{agentLabel(r.agentType)}</td>
                   <td className="px-[14px] py-[8px]">{accountName(r.instanceId)}</td>
-                  {cells(r)}
+                  {cells(r, agentLabel(r.agentType))}
                 </tr>
               ))}
               <tr className="border-t border-[var(--border)] font-[600]">
                 <td className="px-[14px] py-[8px]" colSpan={2}>
                   Total
                 </td>
-                {cells(shown.total)}
+                {cells(shown.total, null)}
               </tr>
             </tbody>
           </table>
@@ -297,4 +334,13 @@ function SpendTab({
       )}
     </div>
   )
+}
+
+/** When counting started, and which longer periods add nothing yet. */
+function countingNote(since: number | null): string {
+  if (since === null) return 'Counted from turns finished since this version.'
+  const day = new Date(since).toLocaleDateString(undefined, { weekday: 'short', day: 'numeric', month: 'short' })
+  const same = spendSamePeriods(since, Date.now())
+  if (!same) return `Counting since ${day}.`
+  return `Counting since ${day}, so ${same.same.join(' and ')} ${same.same.length > 1 ? 'show' : 'shows'} the same turns as ${same.base}.`
 }
