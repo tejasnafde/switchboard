@@ -19,10 +19,7 @@ export function AnalyticsNotice() {
 
   return (
     <div role="status" className="sbw-notice">
-      <span>
-        Switchboard Web sends anonymous usage counts (visits, sign-ins, pairings, linked machines) with a random browser
-        ID. Never chats, names or addresses.
-      </span>
+      <span>Switchboard sends anonymous usage counts with a random browser ID. Never chats or names.</span>
       <button type="button" onClick={() => dismiss(true)} className="sbw-button">
         Turn off
       </button>
