@@ -24,6 +24,7 @@ import { getCachedAccessToken, warmUpGoogleAuth } from './src/lib/google-auth'
 import { installLifecycleReconnect, installNetworkWatch, setGoogleTokenProvider } from './src/stores/connections'
 import { hydrateOutbox } from './src/stores/outbox'
 import { installAppLog } from './src/lib/app-log'
+import { trackAppLaunched } from './src/lib/analytics'
 import { UpdateBanner } from './src/components/UpdateBanner'
 import ConnectionsScreen from './src/screens/ConnectionsScreen'
 import PairScreen from './src/screens/PairScreen'
@@ -44,6 +45,8 @@ import { isDemoConnection } from '@shared/phone-demo/phone-demo'
 
 // As soon as the app loads, so Settings > App log holds the first connection events.
 installAppLog()
+// Once per JS start; the user's Settings switch is read inside.
+trackAppLaunched()
 
 const log = createLogger('app')
 

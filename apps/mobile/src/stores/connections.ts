@@ -28,6 +28,8 @@ import { markForeground, markLive } from '../lib/perf-marks'
 import { CERTIFICATE_CHANGED_MESSAGE, pinnedTarget, PinnedWebSocket } from '../lib/pinned-websocket'
 import { storeBuildKnown, transportRefusal } from '../lib/transport-gate'
 import { loadDeviceIdentity, loadedDeviceIdentity } from '../lib/device-identity'
+import { trackPairing } from '../lib/analytics'
+import { pairingOutcome, type PairingSignal } from '../lib/pairing-outcome'
 import {
   deleteConnectionToken,
   loadConnectionSession,
@@ -132,6 +134,19 @@ function queueCredentialWrite(id: string, write: () => Promise<void>): Promise<v
 
 /** An IAP tunnel is rebuilt on every reconnect, so its cursor outlives it here. */
 const iapResume = new Map<string, IapResumeState>()
+
+/** Pairing attempts already counted this run, keyed by connection and code (never sent). */
+const pairingsCounted = new Set<string>()
+
+/** Counts the first outcome of a pairing code; a connection with no code is not a pairing. */
+function reportPairing(id: string, code: string | undefined, signal: PairingSignal): void {
+  if (!code) return
+  const outcome = pairingOutcome(signal)
+  const key = `${id}\n${code}`
+  if (!outcome || pairingsCounted.has(key)) return
+  pairingsCounted.add(key)
+  trackPairing(outcome)
+}
 
 /** The backend could not replay everything we missed, so the cached feed for
  *  this backend has a hole in it. Drop it and re-seed rather than showing a
@@ -286,6 +301,7 @@ export const useConnectionsStore = create<ConnectionsState>()(
           }
           if (refusal) {
             log.warn('refusing plain ws:// to a remote host in a store build', config.label)
+            reportPairing(id, config.pairing, { kind: 'refused' })
             set((s) => ({ detail: { ...s.detail, [id]: refusal } }))
             get().setStatus(id, 'error')
             return
@@ -364,8 +380,10 @@ export const useConnectionsStore = create<ConnectionsState>()(
           // rather than a credential the phone keeps re-presenting.
           const isCurrentConnection = (): boolean =>
             clients.get(id)?.transport === transport && get().configs.some((c) => c.id === id)
+          const pairingCode = config.pairing
           transport.onSessionIssued = (session) => {
             if (!isCurrentConnection()) return
+            reportPairing(id, pairingCode, { kind: 'session-issued' })
             log.info('received a device session, retiring the pairing code', config.label)
             void queueCredentialWrite(id, async () => {
               if (!isCurrentConnection()) return
@@ -412,6 +430,7 @@ export const useConnectionsStore = create<ConnectionsState>()(
               // A backend coming up is the event the queue is waiting for.
               void drainOutbox()
             } else if (state === 'reconnecting') {
+              reportPairing(id, pairingCode, { kind: 'reconnecting', redialCount: transport.redialCount })
               // A socket that opens and is dropped looks identical to one that
               // never opens, unless the close code is shown.
               const why = transport.lastCloseCode
@@ -420,6 +439,11 @@ export const useConnectionsStore = create<ConnectionsState>()(
               set((s) => ({ detail: { ...s.detail, [id]: why } }))
               get().setStatus(id, 'connecting')
             } else {
+              reportPairing(id, pairingCode, {
+                kind: 'closed',
+                blocked: transport.lastCloseReason === 'blocked',
+                authRejected: transport.authRejected,
+              })
               set((s) => ({
                 detail: {
                   ...s.detail,
