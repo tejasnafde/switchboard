@@ -120,6 +120,7 @@ import {
   limitResumeTurn,
   limitStateText,
   type FireChildContext,
+  type LimitOutlook,
   type LimitState,
 } from '@shared/limit-resume'
 import { LimitResumer, usageProbe, type LimitResumeHost } from './limit-resume'
@@ -6887,6 +6888,10 @@ export class ProviderRegistry implements PeerToolHost {
     this.host.handle(
       ProviderChannels.LIMIT_RESUME_GET,
       (threadId: string): LimitState => this.limitResumer?.view(threadId) ?? { kind: 'none' },
+    )
+    this.host.handle(
+      ProviderChannels.LIMIT_RESUME_OUTLOOK,
+      (threadId: string): LimitOutlook | null => this.limitResumer?.outlook(threadId) ?? null,
     )
     this.host.handle(ProviderChannels.LIMIT_RESUME_CANCEL, (threadId: string) => {
       this.limitResumer?.disarm(threadId, 'cancel')

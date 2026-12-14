@@ -28,7 +28,7 @@ import {
 } from '../ipc-channels'
 import type { HtmlLiveOpenRequest, HtmlLiveState } from '../html-live'
 import { ATTACHMENT_UPLOAD_CAPABILITY } from '../attachments'
-import type { LimitState } from '../limit-resume'
+import type { LimitOutlook, LimitState } from '../limit-resume'
 import type { HubChatView } from '../hub'
 import { ChatMoveChannels } from '../chat-move'
 import type { SttTranscribeRequest, SttTranscribeResult } from '../stt'
@@ -502,6 +502,11 @@ export class SwitchboardClient {
   /** The chat's Limited row (needs `LIMIT_AUTO_RESUME_CAPABILITY`). */
   limitResumeGet(threadId: string): Promise<LimitState> {
     return this.transport.invoke(ProviderChannels.LIMIT_RESUME_GET, threadId)
+  }
+
+  /** The line under the chat's limit row (needs `LIMIT_OUTLOOK_CAPABILITY`). */
+  limitResumeOutlook(threadId: string): Promise<LimitOutlook | null> {
+    return this.transport.invoke(ProviderChannels.LIMIT_RESUME_OUTLOOK, threadId)
   }
 
   limitResumeCancel(threadId: string): Promise<void> {

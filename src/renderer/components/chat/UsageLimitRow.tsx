@@ -2,11 +2,13 @@
  * A turn that ended on a usage limit with a known reset: one plain line
  * ("Antigravity usage limit reached. Resets in 47m.") with the agent's own text
  * behind Details, and a hint that opens the composer's agent picker when
- * another account could take the next message.
+ * another account could take the next message. The chat's last such row
+ * also says whether the chat resumes by itself (`LimitOutlookLine`).
  */
 import { defaultInstanceId } from '@shared/types'
 import {
   canSwitchAgent,
+  lastUsageLimitRowId,
   USAGE_LIMIT_SWITCH_HINT,
   usageLimitRowText,
   type UsageLimitRow as UsageLimitRowData,
@@ -14,6 +16,7 @@ import {
 import { requestAgentPicker } from '../../services/agent-picker-request'
 import { useAgentStore } from '../../stores/agent-store'
 import { useMachineAccounts } from '../../stores/provider-instance-store'
+import { LimitOutlookLine } from './LimitOutlookLine'
 
 export function UsageLimitRow({
   row,
@@ -25,6 +28,7 @@ export function UsageLimitRow({
   sessionId: string | undefined
 }) {
   const session = useAgentStore((st) => (sessionId ? st.sessions.find((s) => s.id === sessionId) : undefined))
+  const last = lastUsageLimitRowId(session?.messages ?? []) === messageId
   const canSwitch = useMachineAccounts(
     session?.machineId,
     (accounts) =>
@@ -34,6 +38,7 @@ export function UsageLimitRow({
     <div data-message-id={messageId} data-testid="usage-limit-row" className="flex flex-col items-start px-4 py-[3px]">
       <div className="max-w-full rounded-[var(--radius)] border border-[color-mix(in_srgb,var(--error)_35%,transparent)] bg-[color-mix(in_srgb,var(--error)_8%,transparent)] px-[14px] py-[10px] text-[13px] leading-[1.6] text-[var(--text-primary)]">
         <div title={row.message}>{usageLimitRowText(row, Date.now())}</div>
+        {last && sessionId && <LimitOutlookLine sessionId={sessionId} />}
         {canSwitch && (
           <button
             type="button"

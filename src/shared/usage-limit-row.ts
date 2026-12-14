@@ -69,3 +69,18 @@ export function canSwitchAgent(
 ): boolean {
   return instances.some((i) => i.enabled && i.id !== currentInstanceId)
 }
+
+/**
+ * The id of the chat's last usage limit row: only it carries the line that
+ * says whether the chat resumes by itself (`limitOutlookText`), since the
+ * scheduler keeps one state per chat, for its latest limit.
+ */
+export function lastUsageLimitRowId(
+  messages: ReadonlyArray<{ id: string; role: string; content: string }>,
+): string | null {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i]
+    if (m.role === 'system' && parseUsageLimitMarker(m.content)) return m.id
+  }
+  return null
+}

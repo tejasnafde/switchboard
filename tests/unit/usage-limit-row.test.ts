@@ -4,6 +4,7 @@ import { antigravityErrorLimit } from '../../src/shared/limit-resume'
 import {
   canSwitchAgent,
   formatUsageLimitMarker,
+  lastUsageLimitRowId,
   parseUsageLimitMarker,
   usageLimitRowText,
 } from '../../src/shared/usage-limit-row'
@@ -71,5 +72,20 @@ describe('phone feed item', () => {
         undefined,
       ),
     ).toBe(true)
+  })
+})
+
+describe('lastUsageLimitRowId', () => {
+  const marker = formatUsageLimitMarker({ agent: 'Codex', resetAt: 1, message: 'limit' })
+  it('picks the last system limit row, so only it says whether the chat resumes', () => {
+    expect(
+      lastUsageLimitRowId([
+        { id: 'a', role: 'system', content: marker },
+        { id: 'b', role: 'user', content: marker },
+        { id: 'c', role: 'system', content: marker },
+        { id: 'd', role: 'assistant', content: 'hi' },
+      ]),
+    ).toBe('c')
+    expect(lastUsageLimitRowId([{ id: 'x', role: 'system', content: 'Error: boom' }])).toBeNull()
   })
 })

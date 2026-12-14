@@ -25,6 +25,7 @@ import {
 } from '../db/database'
 import {
   fireChecks,
+  limitOutlook,
   limitState,
   nextStreak,
   shouldArm,
@@ -34,6 +35,7 @@ import {
   type FireChildContext,
   type FireDecision,
   type LimitDisarmReason,
+  type LimitOutlook,
   type LimitState,
   type TurnLimit,
   type UsageProbe,
@@ -343,6 +345,17 @@ export class LimitResumer {
     if (current.skipped === 'setting_off') return { kind: 'none' }
     const forThisLimit = row && (row.limitedTurnId === current.turnId || row.state === 'gave_up')
     return limitState(true, forThisLimit ? row : null)
+  }
+
+  /** The line under the chat's limit row: will it resume by itself, why not, or when it did. */
+  outlook(threadId: string): LimitOutlook | null {
+    if (!this.host.enabled()) return null
+    const id = resolveRootThreadId(threadId)
+    return limitOutlook({
+      settingOn: this.host.settingOn(),
+      skipped: this.limited.get(id)?.skipped ?? null,
+      row: getLimitResume(id),
+    })
   }
 
   /** The turn whose usage limit the chat waits on, or null when it is not limited. Also with the setting off. */

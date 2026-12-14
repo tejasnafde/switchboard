@@ -608,6 +608,7 @@ export const ProviderChannels = {
   /** Auto-resume after a usage limit (`limit_auto_resume`): whether it is on, a chat's Limited row, Cancel, Resume now. */
   LIMIT_RESUME_ENABLED: 'provider:limit-resume-enabled',
   LIMIT_RESUME_GET: 'provider:limit-resume-get',
+  LIMIT_RESUME_OUTLOOK: 'provider:limit-resume-outlook',
   LIMIT_RESUME_CANCEL: 'provider:limit-resume-cancel',
   LIMIT_RESUME_NOW: 'provider:limit-resume-resume-now',
   /** Child chats (`hub_children`): a chat's `HubChatView` (its parent, or its children). */

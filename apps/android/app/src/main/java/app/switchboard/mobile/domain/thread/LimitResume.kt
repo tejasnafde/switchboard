@@ -22,6 +22,20 @@ sealed interface LimitState {
     data object NoReset : LimitState
 }
 
+/**
+ * The line under a chat's last usage limit row (`LimitOutlook` in
+ * src/shared/limit-resume.ts): will the chat resume by itself, why not, or
+ * when it did. Read on `limit_outlook_v1`.
+ */
+const val LIMIT_OUTLOOK_CAPABILITY = "limit_outlook_v1"
+
+sealed interface LimitOutlook {
+    data class Resumes(val at: Long) : LimitOutlook
+    data object Off : LimitOutlook
+    data class Refused(val reason: String) : LimitOutlook
+    data class Resumed(val at: Long) : LimitOutlook
+}
+
 /** `provider:limit-resume-resume-now` answer. */
 sealed interface LimitResumeNowResult {
     data object Ok : LimitResumeNowResult
@@ -56,5 +70,42 @@ object LimitResume {
         is LimitState.Armed -> "This chat carries on by itself then. A message you send now runs at once."
         LimitState.Disarmed, LimitState.GaveUp -> "Send a message after the reset to continue."
         LimitState.NoReset -> "Send a message to try again. It fails while the limit lasts."
+    }
+
+    /** `provider:limit-resume-outlook` answer. Null, or a kind this build does not know, shows no line. */
+    fun decodeOutlook(value: JsonValue?): LimitOutlook? {
+        val raw = value as? JsonObject ?: return null
+        return when (raw.stringOrNull("kind")) {
+            "resumes" -> raw.longOrNull("at")?.let(LimitOutlook::Resumes)
+            "off" -> LimitOutlook.Off
+            "refused" -> LimitOutlook.Refused(raw.stringOrNull("reason") ?: "")
+            "resumed" -> raw.longOrNull("at")?.let(LimitOutlook::Resumed)
+            else -> null
+        }
+    }
+
+    private val refusalText = mapOf(
+        "stop" to "the chat was stopped",
+        "parent_stop" to "its parent chat was stopped",
+        "interrupt_child" to "its parent chat stopped it",
+        "settle" to "the child chat was settled",
+        "archive" to "the chat was archived",
+        "cancel" to "it was cancelled",
+        "new_brief" to "the chat got a new brief",
+        "moved" to "the chat moved to another account",
+        "ran" to "a newer message ran before the reset",
+        "no_reset" to "the account was still limited at the reset",
+        "no_reset_time" to "no reset time was found in the limit message",
+        "reset_passed" to "the reset time had already passed",
+        "gave_up" to "it hit the limit again $LIMIT_RESUME_MAX_STREAK times after resuming",
+    )
+
+    /** The line's text. [formatTime] turns epoch ms into "6:52 AM". */
+    fun outlookText(outlook: LimitOutlook, formatTime: (Long) -> String): String = when (outlook) {
+        is LimitOutlook.Resumes -> "Resumes by itself at ${formatTime(outlook.at)}."
+        LimitOutlook.Off -> "Will not resume by itself: Resume after a limit resets is off."
+        is LimitOutlook.Refused ->
+            refusalText[outlook.reason]?.let { "Will not resume by itself: $it." } ?: "Will not resume by itself."
+        is LimitOutlook.Resumed -> "Resumed at ${formatTime(outlook.at)}."
     }
 }

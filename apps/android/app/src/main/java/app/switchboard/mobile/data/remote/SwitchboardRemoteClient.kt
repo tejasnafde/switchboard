@@ -56,6 +56,7 @@ import app.switchboard.mobile.domain.thread.HostWriteResponse
 import app.switchboard.mobile.domain.thread.HtmlLivePages
 import app.switchboard.mobile.domain.thread.HtmlLiveState
 import app.switchboard.mobile.domain.thread.LimitResumeNowResult
+import app.switchboard.mobile.domain.thread.LimitOutlook
 import app.switchboard.mobile.domain.thread.LimitState
 import app.switchboard.mobile.domain.thread.MergeBackActionResult
 import app.switchboard.mobile.domain.thread.MergeBackPreview
@@ -164,6 +165,8 @@ object BackendChannels {
     /** The Limited row (src/shared/limit-resume.ts); gated behind `limit_auto_resume_v1`. */
     const val LimitResumeGet = "provider:limit-resume-get"
     const val LimitResumeCancel = "provider:limit-resume-cancel"
+    /** The line under the last usage limit row; gated behind `limit_outlook_v1`. */
+    const val LimitResumeOutlook = "provider:limit-resume-outlook"
     const val LimitResumeNow = "provider:limit-resume-resume-now"
     /** Child chats (src/shared/hub.ts); gated behind `hub_children_v1`. */
     const val HubListChildren = "provider:hub-list-children"
@@ -963,6 +966,9 @@ class SwitchboardRemoteClient(
 
     fun limitResumeGet(threadId: String, callback: (RemoteResponse<LimitState>) -> Unit) =
         call(BackendChannels.LimitResumeGet, array(JsonString(threadId)), RemoteDecoders::limitState, callback)
+
+    fun limitResumeOutlook(threadId: String, callback: (RemoteResponse<LimitOutlook?>) -> Unit) =
+        call(BackendChannels.LimitResumeOutlook, array(JsonString(threadId)), RemoteDecoders::limitOutlook, callback)
 
     fun limitResumeCancel(threadId: String, callback: (RemoteResponse<CommandBody>) -> Unit) =
         command(BackendChannels.LimitResumeCancel, array(JsonString(threadId)), callback)

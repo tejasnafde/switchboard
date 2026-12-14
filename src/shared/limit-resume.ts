@@ -127,7 +127,10 @@ const CODEX_LIMIT_INFOS = new Set(['usageLimitExceeded', 'rateLimitExceeded'])
  * so, when the retries ended on a 429, or when a gateway names a usage limit.
  * A full context window is `context_full`. Anything else is `other` (null).
  */
-export function codexErrorLimit(error: CodexTurnErrorView | null | undefined): TurnLimit | null {
+export function codexErrorLimit(
+  error: CodexTurnErrorView | null | undefined,
+  now: number = Date.now(),
+): TurnLimit | null {
   if (!error) return null
   const info = error.codexErrorInfo
   const message = error.message ?? ''
@@ -142,7 +145,39 @@ export function codexErrorLimit(error: CodexTurnErrorView | null | undefined): T
     status429 ||
     /\b429 Too Many Requests\b/i.test(message) ||
     /\busage limit\b/i.test(message)
-  return limited ? { limitClass: 'usage_limit', resetAt: resetInMessage(message) } : null
+  return limited
+    ? { limitClass: 'usage_limit', resetAt: resetInMessage(message) ?? codexClockReset(message, now) }
+    : null
+}
+
+const MONTHS = 'janfebmaraprmayjunjulaugsepoctnovdec'
+const CODEX_CLOCK_RE =
+  /try again at (?:([a-z]{3})[a-z]*\.? (\d{1,2})(?:st|nd|rd|th)?,? (\d{4}),? )?(\d{1,2}):(\d{2})(?:\s*([ap])\.?m\b\.?)?/i
+
+/**
+ * Codex's own wording: "try again at 6:52 AM" (a local wall-clock time, no
+ * date: earlier than now means tomorrow) or "try again at Dec 16th, 2026
+ * 6:52 AM". Read in this machine's local time zone, the one Codex wrote it in.
+ */
+export function codexClockReset(message: string, now: number): number | null {
+  const m = CODEX_CLOCK_RE.exec(message)
+  if (!m) return null
+  let hour = Number(m[4])
+  const minute = Number(m[5])
+  if (m[6]) {
+    if (hour < 1 || hour > 12) return null
+    hour = (hour % 12) + (m[6].toLowerCase() === 'p' ? 12 : 0)
+  }
+  if (hour > 23 || minute > 59) return null
+  if (m[1]) {
+    const month = MONTHS.indexOf(m[1].toLowerCase())
+    if (month < 0 || month % 3 !== 0) return null
+    return new Date(Number(m[3]), month / 3, Number(m[2]), hour, minute).getTime()
+  }
+  const at = new Date(now)
+  at.setHours(hour, minute, 0, 0)
+  if (at.getTime() <= now) at.setDate(at.getDate() + 1)
+  return at.getTime()
 }
 
 /** "try again at 2026-10-21T15:40:00Z": only a full ISO time with a zone counts. */
@@ -400,5 +435,97 @@ export function limitStateDetail(state: LimitState): string | null {
       return 'Send a message after the reset to continue.'
     case 'no_reset':
       return 'Send a message to try again. It fails while the limit lasts.'
+  }
+}
+
+/** Why a chat's limit will not resume by itself: a disarm, a skipped arm, or the give-up. */
+export type LimitRefusal = LimitDisarmReason | 'no_reset_time' | 'reset_passed' | 'gave_up'
+
+/**
+ * What the scheduler will do, or did, about the chat's last usage limit: the
+ * line under its limit row. Unlike `LimitState` it also says what happened
+ * after the fire, and why a limit was never armed.
+ */
+export type LimitOutlook =
+  | { kind: 'resumes'; at: number }
+  | { kind: 'off' }
+  | { kind: 'refused'; reason: LimitRefusal }
+  | { kind: 'resumed'; at: number }
+
+/** The backend serves `provider:limit-resume-outlook` (`LimitOutlook | null`). */
+export const LIMIT_OUTLOOK_CAPABILITY = 'limit_outlook_v1'
+
+/**
+ * `skipped` is why the chat's current limit did not arm (none when it armed,
+ * or when this process never saw the limit); `row` is its `limit_resumes` row.
+ */
+export function limitOutlook(input: {
+  settingOn: boolean
+  skipped: Exclude<ArmDecision, { arm: true }>['reason'] | null
+  row: {
+    state: LimitResumeRowState
+    resetAt: number
+    lastFiredAt: number | null
+    disarmReason: LimitDisarmReason | null
+  } | null
+}): LimitOutlook | null {
+  const { row } = input
+  switch (input.skipped) {
+    case 'setting_off':
+      return { kind: 'off' }
+    case 'no_reset':
+      return { kind: 'refused', reason: 'no_reset_time' }
+    case 'reset_not_after_end':
+      return { kind: 'refused', reason: 'reset_passed' }
+    case 'disarmed':
+      return { kind: 'refused', reason: row?.disarmReason ?? 'cancel' }
+    case 'not_limit':
+      return null
+  }
+  if (!row) return input.settingOn ? null : { kind: 'off' }
+  switch (row.state) {
+    case 'armed':
+      return input.settingOn ? { kind: 'resumes', at: row.resetAt } : { kind: 'off' }
+    case 'fired':
+      return { kind: 'resumed', at: row.lastFiredAt ?? row.resetAt }
+    case 'gave_up':
+      return { kind: 'refused', reason: 'gave_up' }
+    case 'disarmed':
+      return { kind: 'refused', reason: row.disarmReason ?? 'cancel' }
+  }
+}
+
+const REFUSAL_TEXT: Record<LimitRefusal, string> = {
+  stop: 'the chat was stopped',
+  parent_stop: 'its parent chat was stopped',
+  interrupt_child: 'its parent chat stopped it',
+  settle: 'the child chat was settled',
+  archive: 'the chat was archived',
+  cancel: 'it was cancelled',
+  new_brief: 'the chat got a new brief',
+  moved: 'the chat moved to another account',
+  ran: 'a newer message ran before the reset',
+  no_reset: 'the account was still limited at the reset',
+  no_reset_time: 'no reset time was found in the limit message',
+  reset_passed: 'the reset time had already passed',
+  gave_up: `it hit the limit again ${LIMIT_RESUME_MAX_STREAK} times after resuming`,
+}
+
+/** The setting's name as Settings > Accounts shows it. */
+export const AUTO_RESUME_SETTING_LABEL = 'Resume after a limit resets'
+
+/** The line under a chat's limit row. `formatTime` turns epoch ms into "6:52 AM". */
+export function limitOutlookText(outlook: LimitOutlook, formatTime: (ms: number) => string): string {
+  switch (outlook.kind) {
+    case 'resumes':
+      return `Resumes by itself at ${formatTime(outlook.at)}.`
+    case 'off':
+      return `Will not resume by itself: ${AUTO_RESUME_SETTING_LABEL} is off.`
+    case 'refused': {
+      const reason = REFUSAL_TEXT[outlook.reason]
+      return reason ? `Will not resume by itself: ${reason}.` : 'Will not resume by itself.'
+    }
+    case 'resumed':
+      return `Resumed at ${formatTime(outlook.at)}.`
   }
 }

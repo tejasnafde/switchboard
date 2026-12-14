@@ -42,6 +42,8 @@ import app.switchboard.mobile.domain.thread.HUB_REMOTE_CHILDREN_CAPABILITY
 import app.switchboard.mobile.domain.thread.HubChatView
 import app.switchboard.mobile.domain.thread.HubChildren
 import app.switchboard.mobile.domain.thread.LIMIT_AUTO_RESUME_CAPABILITY
+import app.switchboard.mobile.domain.thread.LIMIT_OUTLOOK_CAPABILITY
+import app.switchboard.mobile.domain.thread.LimitOutlook
 import app.switchboard.mobile.domain.thread.LimitResumeNowResult
 import app.switchboard.mobile.domain.thread.LimitState
 import app.switchboard.mobile.domain.thread.MergeBackActionResult
@@ -150,6 +152,10 @@ data class ThreadLimitResumeState(
     /** The backend advertises `limit_auto_resume_v1`. */
     val available: Boolean = false,
     val state: LimitState = LimitState.None,
+    /** The backend advertises `limit_outlook_v1`. */
+    val outlookAvailable: Boolean = false,
+    /** The line under the chat's last usage limit row; null shows none. */
+    val outlook: LimitOutlook? = null,
     val busy: Boolean = false,
     /** Why Resume now or Cancel did not go through. */
     val note: String? = null,
@@ -470,6 +476,10 @@ interface ThreadSessionRemote {
     fun limitResumeGet(threadId: String, callback: (RemoteResponse<LimitState>) -> Unit): Unit =
         throw UnsupportedOperationException("Auto-resume is not supported")
 
+    /** The line under the last usage limit row. Only called on `limit_outlook_v1`. */
+    fun limitResumeOutlook(threadId: String, callback: (RemoteResponse<LimitOutlook?>) -> Unit): Unit =
+        throw UnsupportedOperationException("Limit outlook is not supported")
+
     fun limitResumeCancel(threadId: String, callback: (RemoteResponse<CommandBody>) -> Unit): Unit =
         throw UnsupportedOperationException("Auto-resume is not supported")
 
@@ -665,6 +675,10 @@ class SwitchboardThreadSessionRemote(
         client.limitResumeGet(threadId, callback).let { Unit }
     }
 
+    override fun limitResumeOutlook(threadId: String, callback: (RemoteResponse<LimitOutlook?>) -> Unit) {
+        client.limitResumeOutlook(threadId, callback).let { Unit }
+    }
+
     override fun limitResumeCancel(threadId: String, callback: (RemoteResponse<CommandBody>) -> Unit) {
         client.limitResumeCancel(threadId, callback).let { Unit }
     }
@@ -842,7 +856,10 @@ class ThreadSessionCoordinator(
     private var mergeBack = ThreadMergeBackState(available = FORK_MERGE_BACK_CAPABILITY in capabilities)
     /** Bumped whenever the sheet opens or closes, so a stale preview/load answer is ignored. */
     private var mergeBackSheetRequest = 0L
-    private var limitResume = ThreadLimitResumeState(available = LIMIT_AUTO_RESUME_CAPABILITY in capabilities)
+    private var limitResume = ThreadLimitResumeState(
+        available = LIMIT_AUTO_RESUME_CAPABILITY in capabilities,
+        outlookAvailable = LIMIT_OUTLOOK_CAPABILITY in capabilities,
+    )
     private var limitResumeRequest = 0L
     private var hub = ThreadHubState(
         available = HUB_CHILDREN_CAPABILITY in capabilities,
@@ -2235,6 +2252,15 @@ class ThreadSessionCoordinator(
                     if (!accepts(response, request, limitResumeRequest) || remote.scope != scope) return@synchronized
                     (response.outcome as? RemoteOutcome.Success)?.let { limitResume = limitResume.copy(state = it.value) }
                     publish()
+                }
+            }
+            if (limitResume.outlookAvailable) {
+                remote.limitResumeOutlook(threadId) { response ->
+                    synchronized(this) {
+                        if (!accepts(response, request, limitResumeRequest) || remote.scope != scope) return@synchronized
+                        (response.outcome as? RemoteOutcome.Success)?.let { limitResume = limitResume.copy(outlook = it.value) }
+                        publish()
+                    }
                 }
             }
         } catch (_: RuntimeException) {

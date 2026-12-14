@@ -645,6 +645,25 @@ describe('the usage limit error and the composer band', () => {
     expect(events.filter((e) => e.type === 'error').at(-1)).toMatchObject({ usageLimit: true })
   })
 
+  it("gives Codex's 'try again at 6:52 AM' to the turn end and to the friendly limit row", () => {
+    const message =
+      "You've hit your usage limit. Upgrade to Pro (https://chatgpt.com/explore/pro), visit https://chatgpt.com/settings/usage to purchase more credits or try again at 6:52 AM."
+    const events = adapterEvents('codex', [
+      { method: 'error', params: { error: { message, codexErrorInfo: 'usageLimitExceeded' }, willRetry: false } },
+    ])
+    const expected = new Date()
+    expected.setHours(6, 52, 0, 0)
+    if (expected.getTime() <= Date.now()) expected.setDate(expected.getDate() + 1)
+    const resetAt = expected.getTime()
+    expect(events.find((e) => e.type === 'error')).toMatchObject({
+      message,
+      usageLimitRow: { agent: 'Codex', resetAt },
+    })
+    expect(events.filter((e) => e.type === 'turn.completed').at(-1)).toMatchObject({
+      limit: { limitClass: 'usage_limit', resetAt },
+    })
+  })
+
   it('shows only the band while auto-resume is armed', async () => {
     boot()
     await startChat()
