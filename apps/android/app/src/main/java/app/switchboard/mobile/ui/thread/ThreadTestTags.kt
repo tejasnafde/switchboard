@@ -25,6 +25,7 @@ object ThreadTestTags {
     const val REVIEW_PILL = "thread-composer-review-pill"
     const val MERGE_BACK_SEND_BACK_ACTION = "thread-merge-back-send-back"
     const val LIMIT_RESUME_ROW = "thread-limit-resume-row"
+    const val LIMIT_OUTLOOK = "thread-limit-outlook"
     const val LIMIT_RESUME_NOW = "thread-limit-resume-now"
     const val LIMIT_RESUME_CANCEL = "thread-limit-resume-cancel"
     const val HUB_ROW = "thread-hub-row"

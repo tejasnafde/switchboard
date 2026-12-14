@@ -1,7 +1,10 @@
 package app.switchboard.mobile.ui.browse
 
 import app.switchboard.mobile.platform.protocol.TransportScope
+import app.switchboard.mobile.domain.thread.LimitListing
+import app.switchboard.mobile.domain.thread.LimitListings
 import app.switchboard.mobile.protocol.JsonBoolean
+import app.switchboard.mobile.protocol.JsonNumber
 import app.switchboard.mobile.protocol.JsonObject
 import app.switchboard.mobile.protocol.JsonString
 import app.switchboard.mobile.protocol.RuntimeEventKind
@@ -202,6 +205,22 @@ class BrowseThreadActivityIndexTest {
         index.onEvent(scope, event("turn.completed"))
 
         assertEquals("idle", index.state(scope).value.getValue("thread").status)
+    }
+
+    @Test
+    fun aLimitWaitsWhileArmedAndIsSeenOnceRead() {
+        val index = BrowseThreadActivityIndex()
+        val armed = JsonObject(linkedMapOf("kind" to JsonString("armed"), "resetAt" to JsonNumber("1000")))
+        index.onEvent(scope, event("limit-resume.changed", "state" to armed))
+        assertEquals(LimitListing.Waiting, LimitListings.listing(index.state(scope).value.getValue("thread").limit))
+
+        index.onEvent(scope, event("limit-resume.changed", "state" to JsonObject(linkedMapOf("kind" to JsonString("no_reset")))))
+        assertEquals(LimitListing.NeedsYou, LimitListings.listing(index.state(scope).value.getValue("thread").limit))
+        index.onEvent(scope, event("thread.read"))
+        assertEquals(LimitListing.Quiet, LimitListings.listing(index.state(scope).value.getValue("thread").limit))
+
+        index.onEvent(scope, event("limit-resume.changed", "state" to JsonObject(linkedMapOf("kind" to JsonString("none")))))
+        assertEquals(null, index.state(scope).value.getValue("thread").limit)
     }
 
     private fun event(

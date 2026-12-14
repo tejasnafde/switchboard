@@ -3,6 +3,7 @@ import type { PendingBlockingEvent } from '@shared/pending-requests'
 import { sessionPreviewLine } from '@shared/turn-preview'
 import { isWoke, wokeLine } from '@shared/chat-snooze'
 import { isHubChild } from '@shared/hub'
+import { limitClock, limitListing, limitWaitingHint, type LimitMark } from '@shared/limit-resume'
 
 export interface RecentLiveSession {
   id: string
@@ -12,9 +13,11 @@ export interface RecentLiveSession {
   unreadCount?: number
   /** The backend's open cards for the thread - see `AgentSession.pendingRequests`. */
   pendingRequests?: readonly PendingBlockingEvent[]
+  /** The chat's usage limit as the list shows it (`limitListing`). */
+  limit?: LimitMark
 }
 
-export type RecentSessionStatus = 'approval' | 'input' | 'plan' | 'failed' | 'working' | 'done'
+export type RecentSessionStatus = 'approval' | 'input' | 'plan' | 'failed' | 'waiting' | 'working' | 'done'
 
 const STATUS_PRIORITY: Record<RecentSessionStatus, number> = {
   approval: 6,
@@ -22,6 +25,7 @@ const STATUS_PRIORITY: Record<RecentSessionStatus, number> = {
   plan: 4,
   failed: 3,
   working: 2,
+  waiting: 2,
   done: 1,
 }
 
@@ -34,7 +38,10 @@ export function recentSessionStatus(
   if (pending.some((event) => event.type === 'request.opened')) return 'approval'
   if (pending.some((event) => event.type === 'question.asked')) return 'input'
   if (pending.some((event) => event.type === 'plan.proposed')) return 'plan'
-  if (live?.status === 'error') return 'failed'
+  // A usage limit: armed means it waits for the reset; one already seen leaves Needs you.
+  const listing = limitListing(live?.limit)
+  if (listing === 'waiting' && live?.status !== 'running' && live?.status !== 'thinking') return 'waiting'
+  if (live?.status === 'error' && listing !== 'quiet') return 'failed'
   if (live?.status === 'running' || live?.status === 'thinking') return 'working'
   if ((live?.unreadCount ?? 0) > 0) return 'done'
   return undefined
@@ -64,6 +71,8 @@ function recentStatusLine(
     }
     case 'plan':
       return 'Plan ready for your review'
+    case 'waiting':
+      return `Usage limit, ${limitWaitingHint(live?.limit, limitClock) ?? 'waiting for the reset'}`
     case 'failed':
       return session.worktreeRecovery?.cleanupDisposition === 'retained'
         ? 'Worktree recovery needs you'
@@ -103,7 +112,10 @@ export function recentLiveSignal(sessions: readonly RecentLiveSession[]): string
       // Message count and newest id change when history hydrates or a message
       // lands (line 2's preview), not on every streamed token.
       const newest = session.messages[session.messages.length - 1]?.id ?? ''
-      return `${session.machineId ?? 'local'}:${session.id}:${session.status}:${pending}:${session.unreadCount ?? 0}:${session.messages.length}:${newest}`
+      const limit = session.limit
+        ? `${limitListing(session.limit)}:${limitWaitingHint(session.limit, String) ?? ''}`
+        : ''
+      return `${session.machineId ?? 'local'}:${session.id}:${session.status}:${pending}:${session.unreadCount ?? 0}:${session.messages.length}:${newest}:${limit}`
     })
     .join('|')
 }

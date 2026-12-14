@@ -7,6 +7,7 @@
  * kept in the row for the details view. Android ports the text rule as
  * `UsageLimitRows.kt`; both run `tests/fixtures/usage-limit-row-cases.json`.
  */
+import { limitClock, limitOutlookText, type LimitOutlook } from './limit-resume'
 import { formatReset, formatResetExact, type ResetFormatOptions } from './usage-left'
 
 export const USAGE_LIMIT_MARKER_PREFIX = '[[sb:usage-limit]]'
@@ -60,6 +61,31 @@ export function usageLimitRowText(row: UsageLimitRow, nowMs: number, opts: Reset
 }
 
 /**
+ * The row's headline. With a resume scheduled or done the reset is said once,
+ * as the resume: `Codex usage limit reached. Resumes by itself at 6:52.`
+ * (`... at 6:52 on Thu 17 Dec.` a day or more away). Otherwise
+ * `usageLimitRowText`, and the row says below it why no resume will come.
+ */
+export function usageLimitHeadline(
+  row: UsageLimitRow,
+  outlook: LimitOutlook | null,
+  nowMs: number,
+  opts: ResetFormatOptions = {},
+  clock: (ms: number) => string = limitClock,
+): string {
+  if (outlook?.kind !== 'resumes' && outlook?.kind !== 'resumed') return usageLimitRowText(row, nowMs, opts)
+  const day = new Intl.DateTimeFormat(opts.locale, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    ...(opts.timeZone ? { timeZone: opts.timeZone } : {}),
+  })
+  const when = (ms: number) =>
+    Math.abs(ms - nowMs) < DAY_MS ? clock(ms) : `${clock(ms)} on ${day.format(new Date(ms)).replace(/,/g, '')}`
+  return `${row.agent} usage limit reached. ${limitOutlookText(outlook, when)}`
+}
+
+/**
  * Whether the hint to switch agent helps: some other enabled account (another
  * agent, or another account of this one) can take the next message.
  */
@@ -68,4 +94,19 @@ export function canSwitchAgent(
   currentInstanceId: string,
 ): boolean {
   return instances.some((i) => i.enabled && i.id !== currentInstanceId)
+}
+
+/**
+ * The id of the chat's last usage limit row: only it carries the line that
+ * says whether the chat resumes by itself (`limitOutlookText`), since the
+ * scheduler keeps one state per chat, for its latest limit.
+ */
+export function lastUsageLimitRowId(
+  messages: ReadonlyArray<{ id: string; role: string; content: string }>,
+): string | null {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i]
+    if (m.role === 'system' && parseUsageLimitMarker(m.content)) return m.id
+  }
+  return null
 }

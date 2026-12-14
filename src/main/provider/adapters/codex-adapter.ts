@@ -1994,13 +1994,17 @@ export class CodexAdapter implements ProviderAdapter {
         log.error(`codex error notification: ${message}`, notification.params ?? {})
         // A late error of a turn Stop interrupted must not mark the turn after it.
         const stoppedTurn = typeof turnId === 'string' && active.stoppedTurnIds.has(turnId)
+        const limit = codexErrorLimit(notification.params?.error)
         if (!stoppedTurn && (!active.activeTurnId || turnId === active.activeTurnId))
-          active.turnLimit = mergeTurnLimit(active.turnLimit, codexErrorLimit(notification.params?.error))
+          active.turnLimit = mergeTurnLimit(active.turnLimit, limit)
+        // A usage limit with a reset becomes the friendly limit row ("Codex usage limit reached. Resets in 3h.").
+        const resetAt = limit?.limitClass === 'usage_limit' ? limit.resetAt : null
         active.onEvent({
           type: 'error',
           threadId,
           message,
           ...(turnId ? { turnId } : {}),
+          ...(resetAt !== null ? { usageLimitRow: { agent: 'Codex', resetAt } } : {}),
         })
         active.session.status = 'error'
         active.onEvent({ type: 'status', threadId, status: 'error' })

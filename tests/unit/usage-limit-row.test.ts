@@ -4,7 +4,9 @@ import { antigravityErrorLimit } from '../../src/shared/limit-resume'
 import {
   canSwitchAgent,
   formatUsageLimitMarker,
+  lastUsageLimitRowId,
   parseUsageLimitMarker,
+  usageLimitHeadline,
   usageLimitRowText,
 } from '../../src/shared/usage-limit-row'
 
@@ -71,5 +73,47 @@ describe('phone feed item', () => {
         undefined,
       ),
     ).toBe(true)
+  })
+})
+
+describe('lastUsageLimitRowId', () => {
+  const marker = formatUsageLimitMarker({ agent: 'Codex', resetAt: 1, message: 'limit' })
+  it('picks the last system limit row, so only it says whether the chat resumes', () => {
+    expect(
+      lastUsageLimitRowId([
+        { id: 'a', role: 'system', content: marker },
+        { id: 'b', role: 'user', content: marker },
+        { id: 'c', role: 'system', content: marker },
+        { id: 'd', role: 'assistant', content: 'hi' },
+      ]),
+    ).toBe('c')
+    expect(lastUsageLimitRowId([{ id: 'x', role: 'system', content: 'Error: boom' }])).toBeNull()
+  })
+})
+
+describe('usageLimitHeadline', () => {
+  const now = Date.UTC(2026, 11, 15, 4, 0)
+  const row = { agent: 'Codex', resetAt: now + 3 * 3_600_000, message: 'raw' }
+  const utc = { locale: 'en-GB', timeZone: 'UTC' }
+  const clock = (ms: number) => new Date(ms).toISOString().slice(11, 16)
+  const text = (outlook: Parameters<typeof usageLimitHeadline>[1]) => usageLimitHeadline(row, outlook, now, utc, clock)
+
+  it('says a scheduled or done resume once, in place of the reset', () => {
+    expect(text({ kind: 'resumes', at: row.resetAt })).toBe('Codex usage limit reached. Resumes by itself at 07:00.')
+    expect(text({ kind: 'resumed', at: row.resetAt })).toBe('Codex usage limit reached. Resumed at 07:00.')
+  })
+
+  it('adds the date a day or more away', () => {
+    expect(text({ kind: 'resumes', at: now + 4 * 86_400_000 })).toBe(
+      'Codex usage limit reached. Resumes by itself at 04:00 on Sat 19 Dec.',
+    )
+  })
+
+  it('keeps the reset headline when no resume will come, or none is known', () => {
+    const reset = usageLimitRowText(row, now, utc)
+    expect(reset).toBe('Codex usage limit reached. Resets in 3h.')
+    expect(text({ kind: 'off' })).toBe(reset)
+    expect(text({ kind: 'refused', reason: 'cancel' })).toBe(reset)
+    expect(text(null)).toBe(reset)
   })
 })

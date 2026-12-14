@@ -69,6 +69,7 @@ vi.mock('../../src/main/db/database', () => ({
     const row = rows.get(id)
     if (row?.state !== 'armed' || row.requestId !== requestId) return false
     row.state = 'fired'
+    row.lastFiredAt = 4242
     return true
   },
   setLimitResumeStreak: () => {},
@@ -167,8 +168,10 @@ describe('auto-resume in the registry', () => {
 
     expect(rows.get('t1')).toMatchObject({ state: 'armed', resetAt, providerInstanceId: 'claude-code-default' })
     expect(await host.invoke(ProviderChannels.LIMIT_RESUME_GET, 't1')).toEqual({ kind: 'armed', resetAt })
+    expect(await host.invoke(ProviderChannels.LIMIT_RESUME_OUTLOOK, 't1')).toEqual({ kind: 'resumes', at: resetAt })
 
     expect(await host.invoke(ProviderChannels.LIMIT_RESUME_NOW, 't1')).toEqual({ ok: true })
+    expect(await host.invoke(ProviderChannels.LIMIT_RESUME_OUTLOOK, 't1')).toEqual({ kind: 'resumed', at: 4242 })
     // Its own turn, not queued behind the held message, which follows it.
     expect(adapter.calls).toEqual([`send:turn:${limitResumeTurn()}`, 'resume-queue'])
     expect(saved).toContain(`system:${limitResumeMarker()}`)
@@ -241,6 +244,33 @@ describe('auto-resume in the registry', () => {
     expect(await host.invoke(ProviderChannels.LIMIT_RESUME_GET, 'agy-1')).toEqual({ kind: 'armed', resetAt })
     expect(await host.invoke(ProviderChannels.LIMIT_RESUME_NOW, 'agy-1')).toEqual({ ok: true })
     expect(adapter.calls).toEqual([`send:turn:${limitResumeTurn()}`, 'resume-queue'])
+    registry.limitResumer?.dispose()
+  })
+
+  it('says why a limit with no reset time will not resume by itself', async () => {
+    const host = new FakeHost()
+    const adapter = new Adapter()
+    const registry = new ProviderRegistry(
+      host,
+      new Map([['claude', adapter]]),
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      undefined,
+      true,
+    )
+    registry.registerIpcHandlers()
+    await host.invoke(ProviderChannels.START_SESSION, { threadId: 't3', provider: 'claude', cwd: tmpdir() })
+    expect(await host.invoke(ProviderChannels.LIMIT_RESUME_OUTLOOK, 't3')).toBeNull()
+    adapter.onEvent({ type: 'status', threadId: 't3', status: 'running', newTurn: true })
+    adapter.onEvent({ type: 'turn.completed', threadId: 't3', limit: { limitClass: 'usage_limit', resetAt: null } })
+    expect(await host.invoke(ProviderChannels.LIMIT_RESUME_OUTLOOK, 't3')).toEqual({
+      kind: 'refused',
+      reason: 'no_reset_time',
+    })
     registry.limitResumer?.dispose()
   })
 })

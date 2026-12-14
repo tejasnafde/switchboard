@@ -45,6 +45,22 @@ class LimitResumeFixturesTest {
     }
 
     @Test
+    fun theOutlookLineMatchesTheSharedRule() {
+        val cases = section("limitOutlookText")
+        assertTrue(cases.isNotEmpty())
+        cases.forEach { case ->
+            val name = (case.values.getValue("name") as JsonString).value
+            val input = case.values.getValue("input") as JsonObject
+            val expected = case.values.getValue("expected") as JsonObject
+            val outlook = LimitResume.decodeOutlook(input.values.getValue("outlook"))!!
+            val time = (input.values.getValue("time") as JsonString).value
+            assertEquals(name, expected.stringOrNull("text"), LimitResume.outlookText(outlook) { time })
+        }
+        assertEquals(null, LimitResume.decodeOutlook(JsonNull))
+        assertEquals(null, LimitResume.decodeOutlook(JsonObject(linkedMapOf("kind" to JsonString("later")))))
+    }
+
+    @Test
     fun anUnknownKindShowsNoRow() {
         assertEquals(LimitState.None, LimitResume.decode(JsonObject(linkedMapOf("kind" to JsonString("paused")))))
         assertEquals(LimitState.None, LimitResume.decode(JsonNull))

@@ -93,6 +93,7 @@ import { QueueSegment } from '../components/QueueSegment'
 import { AgentSettingsSheet } from '../components/AgentSettingsSheet'
 import { settingsChipLabel, usageAccessibilityLabel, usageLine } from '../lib/thread-chrome'
 import { LimitResumeRow } from '../components/LimitResumeRow'
+import { LimitOutlookLine } from '../components/LimitOutlookLine'
 import { HubChildrenRow } from '../components/HubChildrenRow'
 import { hubChatRoute } from '../lib/hub-children'
 import { SnoozeLine } from '../components/SnoozeLine'
@@ -141,7 +142,7 @@ import {
 import { MergeBackSheet, type MergeBackSheetApi, type MergeBackSheetMode } from '../components/MergeBackSheet'
 import { FORK_MERGE_BACK_CAPABILITY } from '@shared/merge-back'
 import { DETAILS_SHEET_CAPABILITY } from '@shared/chat-details'
-import { LIMIT_AUTO_RESUME_CAPABILITY } from '@shared/limit-resume'
+import { LIMIT_AUTO_RESUME_CAPABILITY, LIMIT_OUTLOOK_CAPABILITY } from '@shared/limit-resume'
 import { HUB_CHILDREN_CAPABILITY, HUB_REMOTE_CHILDREN_CAPABILITY, type HubChatRef } from '@shared/hub'
 import type { ResultLink } from '@shared/result-copy'
 import { CHAT_SNOOZE_CAPABILITY, isWoke } from '@shared/chat-snooze'
@@ -878,6 +879,8 @@ export default function ThreadScreen({ route, navigation }: Props) {
     () => collapseSubagents(collapseFileEdits(foldSwitchItems(thread.items, switchNames), openFileGroups)).reverse(),
     [thread.items, openFileGroups, switchNames],
   )
+  // Only the chat's last limit row says whether it resumes by itself: the scheduler keeps one state per chat.
+  const lastUsageLimitId = useMemo(() => thread.items.findLast((i) => i.kind === 'usageLimit')?.id, [thread.items])
   const pendingSwitchFold = useMemo(() => pendingSwitch(thread.items, switchNames), [thread.items, switchNames])
   const itemCount = reversedItems.length
 
@@ -1399,6 +1402,7 @@ export default function ThreadScreen({ route, navigation }: Props) {
   // An older backend has no Limited row channels; it keeps the held message's Resume only.
   const currentClient = getClient(connectionId)
   const limitRowClient = currentClient?.supportsCapability(LIMIT_AUTO_RESUME_CAPABILITY) === true ? currentClient : null
+  const outlookClient = currentClient?.supportsCapability(LIMIT_OUTLOOK_CAPABILITY) === true ? currentClient : null
   // Child chats (`hub_children_v1`, advertised only while the flag is on).
   const hubClient = currentClient?.supportsCapability(HUB_CHILDREN_CAPABILITY) === true ? currentClient : null
   const hubRemoteOn = currentClient?.supportsCapability(HUB_REMOTE_CHILDREN_CAPABILITY) === true
@@ -1611,6 +1615,11 @@ export default function ThreadScreen({ route, navigation }: Props) {
             <UsageLimitItem
               row={item.row}
               onSwitchAgent={canSwitchAway ? () => setProfilePickerOpen(true) : undefined}
+              outlook={
+                outlookClient && item.id === lastUsageLimitId ? (
+                  <LimitOutlookLine client={outlookClient} threadId={threadId} />
+                ) : undefined
+              }
             />
           )
         case 'retry':
@@ -1653,6 +1662,8 @@ export default function ThreadScreen({ route, navigation }: Props) {
       discardMergeBack,
       threadId,
       canSwitchAway,
+      outlookClient,
+      lastUsageLimitId,
     ],
   )
 

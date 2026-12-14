@@ -1,6 +1,8 @@
 package app.switchboard.mobile.ui.browse
 
 import app.switchboard.mobile.platform.protocol.TransportScope
+import app.switchboard.mobile.domain.thread.LimitListings
+import app.switchboard.mobile.domain.thread.LimitResume
 import app.switchboard.mobile.domain.thread.PreviewMessage
 import app.switchboard.mobile.domain.thread.TurnPreview
 import app.switchboard.mobile.protocol.JsonBoolean
@@ -46,8 +48,11 @@ class BrowseThreadActivityIndex {
             }
             "thread.read" -> {
                 unreadMarked -= key
-                before.copy(unread = 0)
+                // Read on any device: a limit with no resume leaves Needs you.
+                before.copy(unread = 0, limit = before.limit?.copy(seen = true))
             }
+            "limit-resume.changed" ->
+                before.copy(limit = LimitListings.next(before.limit, LimitResume.decode(event.raw.values["state"])))
             "user.message" -> {
                 unreadMarked -= key
                 // A new turn: the previous turn's text no longer describes it,
@@ -139,7 +144,7 @@ class BrowseThreadActivityIndex {
         val flow = mutableByScope.getOrPut(scope) { MutableStateFlow(emptyMap()) }
         val before = flow.value[threadId] ?: return
         unreadMarked -= scope to threadId
-        flow.value = flow.value + (threadId to before.copy(unread = 0))
+        flow.value = flow.value + (threadId to before.copy(unread = 0, limit = before.limit?.copy(seen = true)))
     }
 
     @Synchronized

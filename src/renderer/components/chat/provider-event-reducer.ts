@@ -243,6 +243,8 @@ export function reduceProviderEvent(event: RuntimeEvent, ctx: ProviderEventConte
       break
     }
     case 'limit-resume.changed': {
+      // The sidebar lists a chat that waits for its reset apart from Needs you.
+      useAgentStore.getState().noteLimitState(tid, event.state)
       // The stored resume row, same id and content, so a reload lands on it.
       const row = event.row
       if (!row) break

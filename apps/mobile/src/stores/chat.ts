@@ -51,6 +51,7 @@ import type { PeerUndelivered } from '@shared/peer-links'
 import { parseMergeBackMarker, type MergeBackRow } from '@shared/merge-back'
 import { withoutDemo } from '@shared/phone-demo/phone-demo'
 import { chatActivity, type ChatActivity } from '../lib/chat-activity'
+import { nextLimitMark, type LimitMark } from '@shared/limit-resume'
 import {
   applyPendingRequestEvent,
   PENDING_REQUEST_EVENT_TYPES,
@@ -178,6 +179,9 @@ interface ChatState {
   /** Open cards by thread key. Kept apart from `threads` so a chat nobody
    *  opened gets no feed entry, and never cached. */
   pending: Record<string, ThreadPending>
+  /** Each chat's usage limit as the list shows it (`limitListing`), from
+   *  `limit-resume.changed`; seen once the chat is opened. Never cached. */
+  limits: Record<string, LimitMark>
   /** Thread currently on screen - its events don't bump unread. */
   activeKey: string | null
   setActive: (key: string | null) => void
@@ -803,9 +807,26 @@ function applyPending(
   return { ...pending, [key]: { requests, revision: before.revision + 1 } }
 }
 
+function applyLimit(
+  limits: Record<string, LimitMark>,
+  connectionId: string,
+  event: RuntimeEvent,
+  activeKey: string | null,
+): Record<string, LimitMark> {
+  if (event.type !== 'limit-resume.changed') return limits
+  const key = threadKey(connectionId, event.threadId)
+  const next = nextLimitMark(limits[key], event.state, activeKey === key)
+  const { [key]: _old, ...rest } = limits
+  return next ? { ...rest, [key]: next } : rest
+}
+
 /** What the chat needs from the user, for a list row's dot and group. */
-export function threadActivity(s: Pick<ChatState, 'threads' | 'pending'>, key: string): ChatActivity {
-  return chatActivity({ status: s.threads[key]?.status, pendingRequests: s.pending[key]?.requests })
+export function threadActivity(s: Pick<ChatState, 'threads' | 'pending' | 'limits'>, key: string): ChatActivity {
+  return chatActivity({
+    status: s.threads[key]?.status,
+    pendingRequests: s.pending[key]?.requests,
+    limit: s.limits[key],
+  })
 }
 
 /**
@@ -826,12 +847,18 @@ export const useChatStore = create<ChatState>()(
     (set, get) => ({
       threads: {},
       pending: {},
+      limits: {},
       activeKey: null,
 
       setActive: (key) =>
         set((s) => ({
           activeKey: key,
           threads: key && s.threads[key] ? patchThread(s.threads, key, () => ({ unread: 0 })) : s.threads,
+          // Opening the chat sees its limit: one with no resume leaves Needs you.
+          limits:
+            key && s.limits[key] && !s.limits[key].seen
+              ? { ...s.limits, [key]: { ...s.limits[key], seen: true } }
+              : s.limits,
         })),
 
       // Only a chat this phone has a feed for: a title must not add an empty thread to the cache.
@@ -968,6 +995,7 @@ export const useChatStore = create<ChatState>()(
         set((s) => ({
           threads: applyEvent(s.threads, connectionId, event, s.activeKey),
           pending: applyPending(s.pending, connectionId, event),
+          limits: applyLimit(s.limits, connectionId, event, s.activeKey),
         })),
 
       staleGeneration: 0,

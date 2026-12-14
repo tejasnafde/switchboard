@@ -351,6 +351,9 @@ object RemoteDecoders {
     fun limitState(value: JsonValue?): app.switchboard.mobile.domain.thread.LimitState =
         app.switchboard.mobile.domain.thread.LimitResume.decode(value)
 
+    fun limitOutlook(value: JsonValue?): app.switchboard.mobile.domain.thread.LimitOutlook? =
+        app.switchboard.mobile.domain.thread.LimitResume.decodeOutlook(value)
+
     fun limitResumeNowResult(value: JsonValue?): app.switchboard.mobile.domain.thread.LimitResumeNowResult {
         val raw = value.obj()
         return if (raw.booleanRequired("ok")) {

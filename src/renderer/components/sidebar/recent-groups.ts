@@ -8,12 +8,13 @@ import { RECENT_SESSION_PAGE_SIZE } from './recent-session-limit'
 import { isSettled } from '@shared/chat-settle'
 import { compareSnoozeWake, isSnoozed, isWoke } from '@shared/chat-snooze'
 
-export type RecentDot = 'needs-you' | 'working' | 'finished' | 'idle' | 'snoozed'
-export type RecentGroupKey = 'needs-you' | 'working' | 'done' | 'snoozed'
+export type RecentDot = 'needs-you' | 'working' | 'limited' | 'finished' | 'idle' | 'snoozed'
+export type RecentGroupKey = 'needs-you' | 'working' | 'waiting' | 'done' | 'snoozed'
 
 export const RECENT_GROUP_LABELS: Record<RecentGroupKey, string> = {
   'needs-you': 'Needs you',
   working: 'Working',
+  waiting: 'Waiting for reset',
   done: 'Done recently',
   snoozed: 'Snoozed',
 }
@@ -21,6 +22,7 @@ export const RECENT_GROUP_LABELS: Record<RecentGroupKey, string> = {
 export const RECENT_DOT_LABELS: Record<RecentDot, string> = {
   'needs-you': 'Needs you',
   working: 'Working',
+  limited: 'Waiting for its usage limit to reset',
   finished: 'Just finished',
   idle: 'Idle',
   snoozed: 'Snoozed',
@@ -35,6 +37,8 @@ export function recentDot(status: RecentSessionStatus | undefined): RecentDot {
       return 'needs-you'
     case 'working':
       return 'working'
+    case 'waiting':
+      return 'limited'
     case 'done':
       return 'finished'
     default:
@@ -43,6 +47,7 @@ export function recentDot(status: RecentSessionStatus | undefined): RecentDot {
 }
 
 export function recentGroupKey(status: RecentSessionStatus | undefined): RecentGroupKey {
+  if (status === 'waiting') return 'waiting'
   const dot = recentDot(status)
   return dot === 'needs-you' || dot === 'working' ? dot : 'done'
 }
@@ -84,7 +89,7 @@ export function groupRecentSessions<T extends { status?: RecentSessionStatus; se
   limit: number,
   revealedCount: number,
 ): { groups: RecentGroup<T>[]; hiddenCount: number; nextRevealCount: number } {
-  const byKey: Record<RecentGroupKey, T[]> = { 'needs-you': [], working: [], done: [], snoozed: [] }
+  const byKey: Record<RecentGroupKey, T[]> = { 'needs-you': [], working: [], waiting: [], done: [], snoozed: [] }
   for (const item of items) {
     const key = recentItemGroupKey(item)
     if (key === 'done' && item.session && isSettled(item.session.settledAt)) continue
@@ -98,10 +103,10 @@ export function groupRecentSessions<T extends { status?: RecentSessionStatus; se
       { snoozedUntil: b.session?.snoozedUntil ?? null },
     ),
   )
-  const urgent = byKey['needs-you'].length + byKey.working.length
+  const urgent = byKey['needs-you'].length + byKey.working.length + byKey.waiting.length
   const doneShown = Math.max(woke.length, Math.min(byKey.done.length, Math.max(0, limit - urgent) + revealedCount))
   const hiddenCount = byKey.done.length - doneShown
-  const groups = (['needs-you', 'working', 'done', 'snoozed'] as const)
+  const groups = (['needs-you', 'working', 'waiting', 'done', 'snoozed'] as const)
     .map((key) => ({
       key,
       label: RECENT_GROUP_LABELS[key],

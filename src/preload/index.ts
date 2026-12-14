@@ -1089,6 +1089,8 @@ const api = {
     limitResumeEnabled: (): Promise<boolean> => transport.invoke(ProviderChannels.LIMIT_RESUME_ENABLED),
     limitResumeGet: (threadId: string): Promise<import('@shared/limit-resume').LimitState> =>
       transport.invoke(ProviderChannels.LIMIT_RESUME_GET, threadId),
+    limitResumeOutlook: (threadId: string): Promise<import('@shared/limit-resume').LimitOutlook | null> =>
+      transport.invoke(ProviderChannels.LIMIT_RESUME_OUTLOOK, threadId),
     limitResumeCancel: (threadId: string): Promise<void> =>
       transport.invoke(ProviderChannels.LIMIT_RESUME_CANCEL, threadId),
     limitResumeNow: (threadId: string): Promise<{ ok: true } | { ok: false; message: string }> =>
