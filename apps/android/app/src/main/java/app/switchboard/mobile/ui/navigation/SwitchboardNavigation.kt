@@ -20,6 +20,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.platform.LocalContext
 import app.switchboard.mobile.platform.log.PerfMarks
 import app.switchboard.mobile.platform.log.SbLog
+import app.switchboard.mobile.platform.analytics.AndroidAnalytics
 import app.switchboard.mobile.platform.log.ShareLog
 import androidx.compose.ui.platform.LocalUriHandler
 import app.switchboard.mobile.BuildConfig
@@ -485,59 +486,67 @@ private fun SwitchboardNavigationHost(
                 },
             )
 
-            AppRoute.Settings -> SettingsScreen(
-                presentation = SettingsPresenter.present(
-                    account = googleAccountPresentation,
-                    connections = visibleConnections,
-                    buildStamp = buildStamp,
-                ),
-                onBack = ::navigateBack,
-                onGoogleAccount = {
-                    navigationState = navigationState.push(AppRoute.GoogleAccount)
-                },
-                onManageMachines = {
-                    navigationState = navigationState.push(AppRoute.ManageConnections)
-                },
-                onUsage = { navigationState = navigationState.push(AppRoute.Usage) },
-                followUpDefault = (runtime?.followUpDefault ?: SteerFollowUp).collectAsState().value,
-                onFollowUpDefault = { runtime?.setFollowUpDefault(it) },
-                phoneLiveRun = (runtime?.phoneLiveRun ?: PhoneLiveRunOff).collectAsState().value,
-                onPhoneLiveRun = { runtime?.setPhoneLiveRun(it) },
-                onLeaveDemo = onLeaveDemo,
-                onShareLog = { ShareLog.share(shareContext) },
-                triageTargets = remember(visibleConnections, runtimeStatuses, runtime) {
-                    val ready = visibleConnections as? ConnectionsLoadState.Ready
-                    TriageIssue.targets(
-                        ready?.connections.orEmpty().map { it.id to it.label },
-                    ) { id -> runtime?.lease(id)?.capabilities }
-                },
-                onTriage = { target ->
-                    val lease = runtime?.lease(target.connectionId)
-                    if (lease == null) {
-                        "${target.connectionLabel} is not connected"
-                    } else {
-                        val response = suspendCancellableCoroutine { continuation ->
-                            lease.client.prepareTriage { continuation.resume(it) }
-                        }
-                        when (val outcome = response.outcome) {
-                            is RemoteOutcome.Failure -> outcome.message
-                            is RemoteOutcome.Success -> {
-                                val launch = TriageIssue.launch(outcome.value)
-                                navigationState = navigationState.push(
-                                    AppRoute.NewSession(
-                                        connectionId = target.connectionId,
-                                        connectionLabel = target.connectionLabel,
-                                        projectPath = launch.projectPath,
-                                        projectName = launch.title,
-                                        triage = launch,
-                                    ),
-                                )
-                                null
+            AppRoute.Settings -> {
+                var shareUsageCounts by remember { mutableStateOf(AndroidAnalytics.preferences?.enabled ?: true) }
+                SettingsScreen(
+                    presentation = SettingsPresenter.present(
+                        account = googleAccountPresentation,
+                        connections = visibleConnections,
+                        buildStamp = buildStamp,
+                    ),
+                    onBack = ::navigateBack,
+                    onGoogleAccount = {
+                        navigationState = navigationState.push(AppRoute.GoogleAccount)
+                    },
+                    onManageMachines = {
+                        navigationState = navigationState.push(AppRoute.ManageConnections)
+                    },
+                    onUsage = { navigationState = navigationState.push(AppRoute.Usage) },
+                    followUpDefault = (runtime?.followUpDefault ?: SteerFollowUp).collectAsState().value,
+                    onFollowUpDefault = { runtime?.setFollowUpDefault(it) },
+                    phoneLiveRun = (runtime?.phoneLiveRun ?: PhoneLiveRunOff).collectAsState().value,
+                    onPhoneLiveRun = { runtime?.setPhoneLiveRun(it) },
+                    shareUsageCounts = shareUsageCounts,
+                    onShareUsageCounts = { on ->
+                        AndroidAnalytics.preferences?.enabled = on
+                        shareUsageCounts = on
+                    },
+                    onLeaveDemo = onLeaveDemo,
+                    onShareLog = { ShareLog.share(shareContext) },
+                    triageTargets = remember(visibleConnections, runtimeStatuses, runtime) {
+                        val ready = visibleConnections as? ConnectionsLoadState.Ready
+                        TriageIssue.targets(
+                            ready?.connections.orEmpty().map { it.id to it.label },
+                        ) { id -> runtime?.lease(id)?.capabilities }
+                    },
+                    onTriage = { target ->
+                        val lease = runtime?.lease(target.connectionId)
+                        if (lease == null) {
+                            "${target.connectionLabel} is not connected"
+                        } else {
+                            val response = suspendCancellableCoroutine { continuation ->
+                                lease.client.prepareTriage { continuation.resume(it) }
+                            }
+                            when (val outcome = response.outcome) {
+                                is RemoteOutcome.Failure -> outcome.message
+                                is RemoteOutcome.Success -> {
+                                    val launch = TriageIssue.launch(outcome.value)
+                                    navigationState = navigationState.push(
+                                        AppRoute.NewSession(
+                                            connectionId = target.connectionId,
+                                            connectionLabel = target.connectionLabel,
+                                            projectPath = launch.projectPath,
+                                            projectName = launch.title,
+                                            triage = launch,
+                                        ),
+                                    )
+                                    null
+                                }
                             }
                         }
-                    }
-                },
-            )
+                    },
+                )
+            }
 
             is AppRoute.Pair -> PairingScreen(
                 editConnectionId = route.editConnectionId,

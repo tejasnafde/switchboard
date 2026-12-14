@@ -9,6 +9,7 @@ import app.switchboard.mobile.data.remote.ReadyClientRegistry
 import app.switchboard.mobile.data.remote.RoomBrowseSnapshotStore
 import app.switchboard.mobile.data.remote.RoomWorktreeCreationStore
 import app.switchboard.mobile.data.thread.RoomThreadSnapshotStore
+import app.switchboard.mobile.platform.analytics.AndroidAnalytics
 import app.switchboard.mobile.platform.notification.AndroidNotificationPermissionController
 import app.switchboard.mobile.platform.notification.NotificationRouteInbox
 import app.switchboard.mobile.platform.push.AndroidRemotePushIntent
@@ -76,6 +77,8 @@ class SwitchboardApplication : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        AndroidAnalytics.install(this)
+        AndroidAnalytics.trackAppLaunched()
         RetiredUpdaterCleanup.run(this)
         nativeRuntime = NativeAndroidRuntime.create(this)
         startupRuntime = nativeRuntime.startup

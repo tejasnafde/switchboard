@@ -61,6 +61,8 @@ fun SettingsScreen(
     onFollowUpDefault: (TurnDelivery) -> Unit = {},
     phoneLiveRun: Boolean = false,
     onPhoneLiveRun: (Boolean) -> Unit = {},
+    shareUsageCounts: Boolean = true,
+    onShareUsageCounts: (Boolean) -> Unit = {},
     /** Set while the demo runs: Settings is the second way out of it. */
     onLeaveDemo: (() -> Unit)? = null,
     /** Answers null when the share sheet opened, else the line to show. */
@@ -221,6 +223,16 @@ fun SettingsScreen(
             }
             item {
                 ListItem(
+                    headlineContent = { Text("Share anonymous usage counts") },
+                    supportingContent = { Text(SettingsCopy.SHARE_USAGE, color = TextDim, maxLines = 3) },
+                    trailingContent = { Switch(checked = shareUsageCounts, onCheckedChange = null) },
+                    modifier = Modifier
+                        .toggleable(value = shareUsageCounts, role = Role.Switch, onValueChange = onShareUsageCounts)
+                        .testTag(SettingsTestTags.SHARE_USAGE),
+                )
+            }
+            item {
+                ListItem(
                     headlineContent = { Text("Privacy policy") },
                     supportingContent = { Text("tn07.dev/privacy", color = TextDim) },
                     trailingContent = { Text("Open", color = MaterialTheme.colorScheme.primary) },
@@ -260,6 +272,8 @@ object SettingsCopy {
     const val TRIAGE = "A chat that reads your logs and database, read-only, to find what went wrong."
     const val APP_LOG = "Connection events from this phone for a bug report, with no keys or messages."
     const val LEAVE_DEMO = "Sample data on this phone. Leaving keeps nothing."
+    const val SHARE_USAGE =
+        "Counts of app launches and pairings, with the app version and a random install ID. Never chats, names or addresses."
 }
 
 /** Enter's default while a turn runs; the composer chip flips it for one send. */
@@ -297,6 +311,7 @@ object SettingsTestTags {
     const val PRIVACY_POLICY = "settings-privacy-policy"
     const val LEAVE_DEMO = "settings-leave-demo"
     const val PHONE_LIVE_RUN = "settings-phone-live-run"
+    const val SHARE_USAGE = "settings-share-usage"
     const val SHARE_LOG = "settings-share-log"
     const val USAGE = "settings-usage"
     const val BUILD_STAMP = "settings-build-stamp"
