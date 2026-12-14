@@ -1,8 +1,9 @@
 /**
- * The line under a chat's last usage limit row: will the chat resume by
- * itself at the reset, why not, or when it did. Read from the backend
- * (`provider:limit-resume-outlook`, the scheduler's `limit_resumes` row) on
- * mount and on every `limit-resume.changed`.
+ * What the scheduler will do about a chat's last usage limit, read from the
+ * backend (`provider:limit-resume-outlook`, its `limit_resumes` row) on mount
+ * and on every `limit-resume.changed`. A resume that is scheduled or done is
+ * part of the row's headline (`usageLimitHeadline`); `LimitOutlookLine` is the
+ * line under it that says why no resume will come.
  */
 import { useEffect, useState } from 'react'
 import { limitClock, limitOutlookText, type LimitOutlook } from '@shared/limit-resume'
@@ -11,12 +12,15 @@ import { createRendererLogger } from '../../logger'
 
 const log = createRendererLogger('chat:limit-outlook')
 
-const linkClass = 'ml-1 cursor-pointer border-0 bg-transparent p-0 text-[12px] text-[var(--accent)] hover:underline'
+export const limitLinkClass =
+  'cursor-pointer border-0 bg-transparent p-0 text-[length:inherit] text-[var(--accent)] hover:underline focus-visible:underline'
 
-export function LimitOutlookLine({ sessionId }: { sessionId: string }) {
+/** The outlook of a chat's last limit row; null while unread, or for no chat. */
+export function useLimitOutlook(sessionId: string | null): LimitOutlook | null {
   const [outlook, setOutlook] = useState<LimitOutlook | null>(null)
 
   useEffect(() => {
+    if (!sessionId) return
     const api = window.api.provider
     let live = true
     const read = () =>
@@ -38,34 +42,33 @@ export function LimitOutlookLine({ sessionId }: { sessionId: string }) {
     }
   }, [sessionId])
 
-  if (!outlook) return null
+  return sessionId ? outlook : null
+}
+
+export function LimitOutlookLine({ outlook }: { outlook: LimitOutlook }) {
   return (
-    <div data-testid="limit-outlook" className="mt-1 text-[12px] text-[var(--text-muted)]">
+    <div data-testid="limit-outlook" className="text-[12px] text-[var(--text-secondary)] [text-wrap:pretty]">
       {limitOutlookText(outlook, limitClock)}
-      {outlook.kind === 'resumes' && (
-        <button
-          type="button"
-          className={linkClass}
-          onClick={() =>
-            void window.api.provider
-              .limitResumeCancel(sessionId)
-              .catch((err: unknown) => log.warn('cancelling the auto-resume failed', err))
-          }
-        >
-          Cancel
-        </button>
-      )}
       {outlook.kind === 'off' && (
-        <button
-          type="button"
-          className={linkClass}
-          onClick={() =>
-            window.dispatchEvent(new CustomEvent<SettingsPageId>('sb-open-settings', { detail: 'accounts' }))
-          }
-        >
-          Open Settings
-        </button>
+        <>
+          {' '}
+          <button
+            type="button"
+            className={limitLinkClass}
+            onClick={() =>
+              window.dispatchEvent(new CustomEvent<SettingsPageId>('sb-open-settings', { detail: 'accounts' }))
+            }
+          >
+            Open Settings
+          </button>
+        </>
       )}
     </div>
   )
+}
+
+export function cancelLimitResume(sessionId: string): void {
+  void window.api.provider
+    .limitResumeCancel(sessionId)
+    .catch((err: unknown) => log.warn('cancelling the auto-resume failed', err))
 }

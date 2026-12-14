@@ -7,6 +7,7 @@
  * kept in the row for the details view. Android ports the text rule as
  * `UsageLimitRows.kt`; both run `tests/fixtures/usage-limit-row-cases.json`.
  */
+import { limitClock, limitOutlookText, type LimitOutlook } from './limit-resume'
 import { formatReset, formatResetExact, type ResetFormatOptions } from './usage-left'
 
 export const USAGE_LIMIT_MARKER_PREFIX = '[[sb:usage-limit]]'
@@ -57,6 +58,31 @@ export function usageLimitRowText(row: UsageLimitRow, nowMs: number, opts: Reset
   if (deltaMs < DAY_MS) return `${head} Resets ${formatReset(row.resetAt, nowMs, opts)}.`
   const days = Math.round(deltaMs / DAY_MS)
   return `${head} Resets ${exact} (in ${days} ${days === 1 ? 'day' : 'days'}).`
+}
+
+/**
+ * The row's headline. With a resume scheduled or done the reset is said once,
+ * as the resume: `Codex usage limit reached. Resumes by itself at 6:52.`
+ * (`... at 6:52 on Thu 17 Dec.` a day or more away). Otherwise
+ * `usageLimitRowText`, and the row says below it why no resume will come.
+ */
+export function usageLimitHeadline(
+  row: UsageLimitRow,
+  outlook: LimitOutlook | null,
+  nowMs: number,
+  opts: ResetFormatOptions = {},
+  clock: (ms: number) => string = limitClock,
+): string {
+  if (outlook?.kind !== 'resumes' && outlook?.kind !== 'resumed') return usageLimitRowText(row, nowMs, opts)
+  const day = new Intl.DateTimeFormat(opts.locale, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    ...(opts.timeZone ? { timeZone: opts.timeZone } : {}),
+  })
+  const when = (ms: number) =>
+    Math.abs(ms - nowMs) < DAY_MS ? clock(ms) : `${clock(ms)} on ${day.format(new Date(ms)).replace(/,/g, '')}`
+  return `${row.agent} usage limit reached. ${limitOutlookText(outlook, when)}`
 }
 
 /**
