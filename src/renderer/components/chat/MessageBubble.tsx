@@ -625,7 +625,7 @@ export const MessageBubble = memo(function MessageBubble({
               sessionId={sessionId}
               cwd={sessionExecutionRoot(sessionId)?.path}
               onOpenImage={setPreviewImage}
-              className="markdown-content"
+              className="markdown-content markdown-opens-images"
               // Clip sideways only: a table's copy controls float just above
               // it, over the bubble's padding when the table comes first.
               style={{ overflowX: 'clip', display: 'flow-root' }}

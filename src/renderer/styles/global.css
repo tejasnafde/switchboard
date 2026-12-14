@@ -3193,7 +3193,7 @@ html, body, #root {
 }
 
 /* An image shows whole: scaled down to the column and a max height, aspect
- * kept, never cropped. A click opens it full size (MessageBubble). */
+ * kept, never cropped. In a message bubble a click opens it full size. */
 .markdown-content img {
   display: block;
   max-width: 100%;
@@ -3203,6 +3203,9 @@ html, body, #root {
   object-fit: contain;
   margin: 6px 0;
   border-radius: 6px;
+}
+
+.markdown-opens-images img {
   cursor: zoom-in;
 }
 
