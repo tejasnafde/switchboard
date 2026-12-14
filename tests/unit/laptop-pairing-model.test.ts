@@ -8,6 +8,7 @@ import {
   LAPTOP_SCOPE_OPTIONS,
   newlyConnected,
   oneWayPromptText,
+  oneWayWaitingText,
   pairButtonLabel,
   pairRequestPromptText,
   secondsLeft,
@@ -77,6 +78,13 @@ describe('pairing both ways', () => {
       'dock can see this computer, but this computer cannot see dock. Finish pairing?',
     )
     expect(pairRequestPromptText('Mac')).toBe('Pair with Mac? It can then reach this computer too.')
+  })
+
+  it('tells the asking side where the request went: now, or on the next connect', () => {
+    expect(oneWayWaitingText('dock', true)).toBe('Confirm on dock to finish pairing.')
+    expect(oneWayWaitingText('dock', false)).toBe(
+      'dock is not connected now. It will be asked when it next connects, within 24 hours.',
+    )
   })
 
   it('folds turning connections on into the one button', () => {

@@ -202,12 +202,23 @@ flow, `shared/machine-routes.ts` the rules.
   install. The desktop renderer (`LaptopPairPrompts`) reads it at start and on
   `peer-pairing:one-way-changed` (emitted when such a laptop authenticates).
   Finish pairing (`peer-pairing:request-finish`) grants that session one
-  pair-back for 10 minutes and broadcasts `peer-link:pair-requested`; the
-  other laptop asks `peer-link:pair-request` (answers only about the caller's
-  own session) on that event and whenever a peer becomes connected, shows
-  Pair / Cancel, and Pair runs `peer-pairing:finish`: a session handed over
-  the stored one. No code, no new scope: the side that gains access is
-  confirmed on the other laptop.
+  pair-back for 24 hours (`FINISH_PAIRING_WINDOW_MS`, stored as the session's
+  `pairBackUntil`) and broadcasts `peer-link:pair-requested`. The other laptop
+  is often asleep when asked (2026-12-14: the Mac asked at 07:38 with no
+  client connected, dock woke at 11:25, and the old 10-minute grant had
+  expired), so the ask stays pending: when that laptop's session
+  authenticates while none of its sockets is open (`finishRequestOnConnect`),
+  the event goes out again a tick later (the auth runs before the socket
+  holds scopes). The other laptop asks `peer-link:pair-request` (answers
+  only about the caller's own session) on that event and whenever a peer
+  becomes connected, shows Pair / Cancel; Pair runs `peer-pairing:finish` (a
+  session handed over the stored one, which consumes the grant) and Cancel
+  sends `peer-link:pair-decline` (drops it). An expired ask is cleared when
+  next read. Both sides log sent (connected now or not), picked up,
+  confirmed, declined and expired; the card's own events reach the log file
+  through `peer-pairing:note-request`, because renderer console lines do not.
+  No code, no new scope: the side that gains access is confirmed on the
+  other laptop.
 - **Discovery** (Labs `laptop_discovery`, staged, needs
   `multi_device_routes`): `peer-pairing:discover` reads the local
   `tailscale status --json`, asks each online desktop for its certificate on

@@ -23,7 +23,7 @@
  * Each side then holds the other as a `peer` machine with pinned routes, and
  * its token in the keychain (`peer-credentials.ts`).
  */
-import type { DeviceScope } from '@shared/device-auth'
+import type { DeviceScope, DeviceSession } from '@shared/device-auth'
 import { LAPTOP_DEFAULT_SCOPES } from '@shared/device-auth'
 import type { DeviceIdentity } from '@shared/device-identity'
 import {
@@ -70,8 +70,12 @@ const JOIN_TIMEOUT_MS = 8_000
 /** The first laptop dials the joiner back before it answers a pair-back. */
 const REACH_BACK_TIMEOUT_MS = 5_000
 const PAIR_BACK_TIMEOUT_MS = 20_000
-/** How long the other laptop has to confirm finishing a one-way pairing. */
-export const FINISH_PAIRING_WINDOW_MS = 10 * 60_000
+/**
+ * How long a request to finish a one-way pairing stays pending. It is kept on
+ * the other laptop's session and pushed again when that laptop connects, so it
+ * has to outlast a laptop that sleeps overnight.
+ */
+export const FINISH_PAIRING_WINDOW_MS = 24 * 60 * 60_000
 const MAX_TOKEN_CHARS = 256
 
 export interface PeerClientLike {
@@ -517,44 +521,115 @@ export function listOneWayPairs(deps: LaptopPairingDeps, nowMs: number = Date.no
     const installId = session.pairedInstallId
     if (!installId || isRevoked(session) || reachable.has(installId)) continue
     if (nowMs - session.createdAt < ONE_WAY_GRACE_MS) continue
-    out.set(installId, { installId, name: session.customName || session.identity?.name || session.label })
+    out.set(installId, { installId, name: sessionName(session) })
   }
   return [...out.values()]
 }
 
-function liveLaptopSession(installId: string): string | null {
-  const found = listSessions()
-    .filter((s) => s.pairedInstallId === installId && !isRevoked(s))
-    .sort((a, b) => b.createdAt - a.createdAt)[0]
-  return found?.id ?? null
+function liveLaptopSession(installId: string): DeviceSession | null {
+  return (
+    listSessions()
+      .filter((s) => s.pairedInstallId === installId && !isRevoked(s))
+      .sort((a, b) => b.createdAt - a.createdAt)[0] ?? null
+  )
+}
+
+function sessionName(session: DeviceSession): string {
+  return session.customName || session.identity?.name || session.label
+}
+
+/**
+ * The finish request this session holds at `nowMs`. An expired one is
+ * cleared and logged, so it is neither answered nor pushed again.
+ */
+function liveFinishRequest(session: DeviceSession, nowMs: number): boolean {
+  if (session.pairBackUntil === undefined || isRevoked(session)) return false
+  if (session.pairBackUntil >= nowMs) return true
+  consumePairBackGrant(session.id, nowMs)
+  log.info(`the request to finish pairing with ${sessionName(session)} expired unanswered`)
+  return false
 }
 
 /**
  * This side (which cannot reach the other laptop): ask it to finish the
  * pairing. Grants the session it already holds one pair-back; nothing is
  * kept until the other laptop confirms on its screen and this side reaches
- * it back. Returns the name the other laptop shows.
+ * it back. The ask stays on that session for `FINISH_PAIRING_WINDOW_MS`, so
+ * a laptop that is away now gets it on its next connect
+ * (`finishRequestOnConnect`). Returns the name the other laptop shows and
+ * whether it is connected now.
  */
 export function requestFinishPairing(
   deps: LaptopPairingDeps,
   installId: string,
   nowMs: number = Date.now(),
-): { name: string } {
-  const id = liveLaptopSession(installId)
-  if (!id || !grantPairBack(id, nowMs + FINISH_PAIRING_WINDOW_MS)) {
+  isOnline: (sessionId: string) => boolean = () => false,
+): { name: string; connected: boolean } {
+  const session = liveLaptopSession(installId)
+  const untilMs = nowMs + FINISH_PAIRING_WINDOW_MS
+  if (!session || !grantPairBack(session.id, untilMs)) {
     throw new PairingError('That laptop is not paired with this computer.')
   }
-  log.info('asked a paired laptop to finish pairing both ways')
-  return { name: deps.self().label }
+  const connected = isOnline(session.id)
+  const name = sessionName(session)
+  log.info(
+    connected
+      ? `asked ${name} to finish pairing both ways; it is connected now`
+      : `asked ${name} to finish pairing both ways; it is not connected, so it gets the request on its next connect (until ${new Date(untilMs).toISOString()})`,
+  )
+  return { name: deps.self().label, connected }
+}
+
+/**
+ * A paired laptop's session just authenticated: whether it holds a pending
+ * finish request, so the caller pushes `peer-link:pair-requested` again. A
+ * grant on a session still inside the pairing grace is a mutual card's
+ * pair-back in flight, not a finish request.
+ */
+export function finishRequestOnConnect(
+  installId: string,
+  nowMs: number = Date.now(),
+  isOnline: (sessionId: string) => boolean = () => false,
+): { name: string } | null {
+  const session = liveLaptopSession(installId)
+  if (!session || nowMs - session.createdAt < ONE_WAY_GRACE_MS) return null
+  // Already connected: it has the request, and this auth is another socket
+  // (its own finishPairing dial), which must not raise the card again.
+  if (isOnline(session.id)) return null
+  if (!liveFinishRequest(session, nowMs)) return null
+  log.info(`${sessionName(session)} connected with a request to finish pairing pending; asking it again`)
+  return { name: sessionName(session) }
 }
 
 /** The other laptop asks (`peer-link:pair-request`): does this side want it to finish pairing? */
 export function pendingPairRequest(deps: LaptopPairingDeps, nowMs: number = Date.now()): PairRequestState {
   const id = currentBackendRequestContext()?.deviceSessionId
   const session = id ? listSessions().find((s) => s.id === id) : undefined
-  if (!session?.pairedInstallId || isRevoked(session)) return { requested: false }
-  if (session.pairBackUntil === undefined || session.pairBackUntil < nowMs) return { requested: false }
+  if (!session?.pairedInstallId || !liveFinishRequest(session, nowMs)) return { requested: false }
+  log.info(`${sessionName(session)} picked up the request to finish pairing both ways`)
   return { requested: true, name: deps.self().label }
+}
+
+/**
+ * The other laptop's log line for a finish request it received or declined:
+ * its renderer sees both (`peer-pairing:note-request`), and only main writes
+ * the log file.
+ */
+export function finishRequestNote(machineName: string, event: 'received' | 'declined'): string {
+  return event === 'received'
+    ? `${machineName} asks this computer to finish pairing both ways`
+    : `declined finishing the pairing both ways with ${machineName}`
+}
+
+/** The other laptop's Cancel (`peer-link:pair-decline`): drop the caller's pending finish request. */
+export function declinePairRequest(_deps: LaptopPairingDeps): { ok: true } {
+  const caller = callerSession()
+  const session = listSessions().find((s) => s.id === caller.id)
+  if (session?.pairedInstallId && session.pairBackUntil !== undefined) {
+    consumePairBackGrant(session.id)
+    log.info(`${sessionName(session)} declined finishing the pairing both ways`)
+  }
+  return { ok: true }
 }
 
 /**
@@ -571,6 +646,7 @@ export async function finishPairing(
   const machine = listMachines().find((m) => m.id === machineId && m.transportKind === 'peer')
   const token = machine ? deps.loadToken(machine.id) : null
   if (!machine?.installId || !token) throw new PairingError('That laptop is not paired with this computer.')
+  log.info(`confirmed finishing the pairing both ways with ${machine.name}; handing it a session`)
   let lastError: unknown = null
   for (const route of listRoutes(machine.id)) {
     if (!route.tlsFingerprint) continue

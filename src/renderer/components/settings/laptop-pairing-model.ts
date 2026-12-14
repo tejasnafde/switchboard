@@ -99,6 +99,17 @@ export function oneWayPromptText(name: string): string {
   return `${name} can see this computer, but this computer cannot see ${name}. Finish pairing?`
 }
 
+/**
+ * What the asking side shows once the request is sent. A laptop that is not
+ * connected gets it on its next connect while the ask lasts (24 hours,
+ * `FINISH_PAIRING_WINDOW_MS`).
+ */
+export function oneWayWaitingText(name: string, connected: boolean): string {
+  return connected
+    ? `Confirm on ${name} to finish pairing.`
+    : `${name} is not connected now. It will be asked when it next connects, within 24 hours.`
+}
+
 /** What the other laptop shows when asked to finish pairing. */
 export function pairRequestPromptText(name: string): string {
   return `Pair with ${name}? It can then reach this computer too.`
