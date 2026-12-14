@@ -1,0 +1,49 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "chat-image-fit",
+  "summary": "Images in a chat message always show whole. On the desktop a markdown image is scaled down to the message column and at most min(480px, 60vh) tall, aspect kept (object-fit: contain), and a click opens it full size in the bubble's image viewer; before, it drew at its natural size, ran under the composer and the column clipped its right side. An attached image alone uses the same fit; several stay 120x90 thumbnails that letterbox instead of cropping. The phones letterbox a message's image tiles instead of cropping them.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/styles/global.css",
+        "src/renderer/components/chat/MessageImages.tsx",
+        "src/renderer/components/chat/MarkdownWithCopyControls.tsx",
+        "src/renderer/components/chat/visuals/MessageMarkdown.tsx",
+        "src/renderer/components/chat/MessageBubble.tsx"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": ["apps/mobile/src/screens/ThreadScreen.tsx"]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": ["apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadScreen.kt"]
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "Rendering only; messages, image refs and the wire format are unchanged."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No stored data changes; stored messages re-render with the new sizing."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "Ships in the normal desktop build and the next phone builds."
+    }
+  },
+  "verification": {
+    "automated": [
+      "chat-image-fit.test.ts renders an assistant MessageBubble with global.css in headless Chromium (where installed) and asserts a 2400x1200 and an 800x3000 image, as markdown and as an attachment, stay inside a 640 px column, at most 480 px tall, with their aspect kept; it also checks the CSS rules, that no attachment uses object-cover, the click-to-open target rule and the phone image scale modes."
+    ],
+    "hardware": [
+      "Before and after screenshots of a wide screenshot-like image in a 640 px dark-theme column, rendered with the app's global.css and Tailwind output in Chromium, were checked by eye."
+    ],
+    "notExercised": [
+      "The packaged desktop app, the Expo app and the Android app on a device. Markdown images are not drawn as images on either phone, so only attachment tiles changed there."
+    ]
+  }
+}

@@ -1486,7 +1486,7 @@ export default function ThreadScreen({ route, navigation }: Props) {
               >
                 {item.images?.map((url, i) => (
                   <Pressable key={`${item.id}-img-${i}`} onPress={() => setLightbox(url)}>
-                    <Image source={{ uri: url }} style={styles.sentImage} resizeMode="cover" />
+                    <Image source={{ uri: url }} style={styles.sentImage} resizeMode="contain" />
                   </Pressable>
                 ))}
                 {/* An image with no caption is a valid message, so the label is

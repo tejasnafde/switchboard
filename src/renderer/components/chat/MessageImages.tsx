@@ -66,10 +66,13 @@ function useImageUrl(
 function Thumbnail({
   image,
   sessionId,
+  thumb,
   onOpen,
 }: {
   image: MessageImage
   sessionId?: string
+  /** One of several: a small letterboxed tile instead of the fitted image. */
+  thumb: boolean
   onOpen: (url: string) => void
 }) {
   const [url, boxRef] = useImageUrl(image, sessionId)
@@ -79,9 +82,9 @@ function Thumbnail({
       onClick={() => {
         if (url) onOpen(url)
       }}
-      className="h-[90px] w-[120px] cursor-pointer overflow-hidden rounded-[6px] border border-[var(--border)] transition-opacity duration-[120ms] hover:opacity-[0.85]"
+      className={thumb ? 'chat-image chat-image-thumb' : 'chat-image'}
     >
-      {url && <img src={url} alt={image.name || 'attachment'} className="h-full w-full object-cover" />}
+      {url && <img src={url} alt={image.name || 'attachment'} />}
     </div>
   )
 }
@@ -101,7 +104,7 @@ export function MessageImages({
   return (
     <div className={`flex flex-wrap gap-[6px] ${spaced ? 'mt-[8px]' : 'mt-0'}`}>
       {images.map((image, i) => (
-        <Thumbnail key={i} image={image} sessionId={sessionId} onOpen={onOpen} />
+        <Thumbnail key={i} image={image} sessionId={sessionId} thumb={images.length > 1} onOpen={onOpen} />
       ))}
     </div>
   )
