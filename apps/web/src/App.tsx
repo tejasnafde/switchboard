@@ -5,6 +5,8 @@ import { Sidebar } from './components/Sidebar'
 import { ChatView } from './components/ChatView'
 import { ReviewsView } from './components/ReviewsView'
 import { LinkMachineDialog } from './components/LinkMachineDialog'
+import { AnalyticsNotice } from './components/AnalyticsNotice'
+import { webAnalytics } from './lib/analytics'
 
 export function App() {
   const authChecked = useWebStore((s) => s.authChecked)
@@ -17,6 +19,11 @@ export function App() {
     void bootstrap()
   }, [bootstrap])
 
+  // Once per page load; waits for the notice when it was never dismissed.
+  useEffect(() => {
+    webAnalytics.trackLaunchOnce()
+  }, [])
+
   if (!authChecked) {
     return (
       <div className="flex h-full items-center justify-center bg-[var(--bg-primary)] text-[13px] text-[var(--text-muted)]">
@@ -26,7 +33,12 @@ export function App() {
   }
 
   if (!user) {
-    return <SignInScreen />
+    return (
+      <>
+        <SignInScreen />
+        <AnalyticsNotice />
+      </>
+    )
   }
 
   return (
@@ -34,6 +46,7 @@ export function App() {
       <Sidebar onOpenLinkDialog={() => setLinkOpen(true)} />
       {activeView === 'reviews' ? <ReviewsView /> : <ChatView />}
       <LinkMachineDialog open={linkOpen} onClose={() => setLinkOpen(false)} />
+      <AnalyticsNotice />
     </div>
   )
 }

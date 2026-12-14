@@ -1,5 +1,6 @@
 import { brokerLoginUrl } from '../lib/broker-client'
 import { useWebStore } from '../lib/fleet'
+import { webAnalytics } from '../lib/analytics'
 
 export function SignInScreen() {
   const remember = useWebStore((s) => s.rememberBrowser)
@@ -40,6 +41,7 @@ export function SignInScreen() {
 
         <a
           href={brokerLoginUrl()}
+          onClick={() => webAnalytics.markSignInStarted()}
           className="mt-5 flex w-full items-center justify-center rounded-[8px] bg-[var(--color-primary-fill)] px-4 py-2.5 text-[13px] font-[500] text-white no-underline hover:bg-[var(--color-primary-fill-hover)]"
         >
           Sign in with Google

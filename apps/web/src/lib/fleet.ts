@@ -47,6 +47,7 @@ import {
   saveCachedTranscript,
   saveMachineSnapshot,
 } from './cache'
+import { webAnalytics } from './analytics'
 
 export type MachineConnectionStatus =
   | 'connected'
@@ -98,6 +99,8 @@ interface FleetHandle {
 }
 
 const handles = new Map<string, FleetHandle>()
+/** Transports closed on purpose (retry, unlink, sign out): their close ends no pairing. */
+const disposedTransports = new WeakSet<WsTransport>()
 let visibilityHooked = false
 
 function parseTicketJti(ticket: string): string {
@@ -162,6 +165,7 @@ export const useWebStore = create<WebStoreState>((set, get) => {
     if (!existing) return
     clearInterval(existing.rttTimer)
     existing.unsubEvent()
+    disposedTransports.add(existing.transport)
     existing.client.close()
     handles.delete(machineId)
   }
@@ -345,6 +349,7 @@ export const useWebStore = create<WebStoreState>((set, get) => {
     const unsubEvent = client.onEvent((evt) => handleRuntimeEvent(meta.installId, evt))
 
     transport.onPendingApproval = (notice) => {
+      webAnalytics.pairingPending(meta.installId)
       set((state) => {
         const cur = state.machines[meta.installId]
         if (!cur) return state
@@ -358,6 +363,7 @@ export const useWebStore = create<WebStoreState>((set, get) => {
     }
 
     transport.onAuthed = (scopes) => {
+      webAnalytics.pairingEnded(meta.installId, 'paired')
       set((state) => {
         const cur = state.machines[meta.installId]
         if (!cur) return state
@@ -381,6 +387,11 @@ export const useWebStore = create<WebStoreState>((set, get) => {
     }
 
     transport.onStateChange = (nextState) => {
+      // An approval this page waited on ends here unless the machine still asks for it.
+      if (nextState !== 'connected' && !transport.approvalRequired && !disposedTransports.has(transport)) {
+        const outcome = nextState === 'reconnecting' ? 'unreachable' : transport.browserRevoked ? 'rejected' : 'failed'
+        webAnalytics.pairingEnded(meta.installId, outcome)
+      }
       set((state) => {
         const cur = state.machines[meta.installId]
         if (!cur) return state
@@ -495,6 +506,7 @@ export const useWebStore = create<WebStoreState>((set, get) => {
         }
         const identity = await loadOrCreateBrowserKey(get().rememberBrowser)
         set({ authChecked: true, user: me.user, browserIdentity: identity })
+        webAnalytics.noteAuthenticated()
 
         // Hydrate cached projects/chats first for instant calm Asleep views.
         const cached = await loadAllMachineSnapshots(get().rememberBrowser).catch(() => [])
@@ -525,6 +537,7 @@ export const useWebStore = create<WebStoreState>((set, get) => {
     },
 
     async signOut() {
+      for (const id of Object.keys(get().machines)) webAnalytics.pairingForget(id)
       disposeAllMachines()
       await brokerLogout().catch(() => undefined)
       await clearAllLocalWebData()
@@ -577,6 +590,7 @@ export const useWebStore = create<WebStoreState>((set, get) => {
 
     async linkMachineByCode(code) {
       const machine = await confirmMachineEnrollCode(code)
+      webAnalytics.track('machine_linked', { kind: 'web' })
       set((state) => ({
         machines: {
           ...state.machines,
@@ -598,6 +612,7 @@ export const useWebStore = create<WebStoreState>((set, get) => {
     },
 
     async unlinkMachine(machineId) {
+      webAnalytics.pairingForget(machineId)
       disposeMachine(machineId)
       await deleteBrokerMachine(machineId)
       set((state) => {

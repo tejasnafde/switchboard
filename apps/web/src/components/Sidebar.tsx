@@ -5,6 +5,7 @@ import {
   type AnchoredProjectMemberInput,
 } from '@shared/project-anchor'
 import { useWebStore, type MachineState } from '../lib/fleet'
+import { webAnalytics } from '../lib/analytics'
 
 function rttDotColor(rttMs: number | null): string {
   if (rttMs === null) return 'bg-[var(--success)]'
@@ -116,6 +117,7 @@ export function Sidebar({ onOpenLinkDialog }: { onOpenLinkDialog: () => void }) 
   const clearLocalData = useWebStore((s) => s.clearLocalData)
   const theme = useWebStore((s) => s.theme)
   const [filter, setFilter] = useState('')
+  const [shareUsage, setShareUsage] = useState(() => webAnalytics.isEnabled())
 
   const machineList = Object.values(machines)
 
@@ -318,6 +320,24 @@ export function Sidebar({ onOpenLinkDialog }: { onOpenLinkDialog: () => void }) 
           </div>
         </div>
       </div>
+
+      <label className="flex cursor-pointer items-start gap-2 border-t border-[var(--border)] px-3 py-2 text-[11.5px]">
+        <input
+          type="checkbox"
+          checked={shareUsage}
+          onChange={(e) => {
+            webAnalytics.setEnabled(e.target.checked)
+            setShareUsage(e.target.checked)
+          }}
+          className="mt-0.5 size-3.5 accent-[var(--color-primary-fill)]"
+        />
+        <span>
+          <span className="block font-[500] text-[var(--text-primary)]">Share anonymous usage counts</span>
+          <span className="mt-0.5 block text-[10.5px] text-[var(--text-muted)]">
+            Counts of visits, sign-ins, pairings and linked machines, with a random browser ID.
+          </span>
+        </span>
+      </label>
 
       <div className="flex items-center justify-between border-t border-[var(--border)] px-3 py-2 text-[11px]">
         <button
