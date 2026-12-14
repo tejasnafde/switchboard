@@ -243,11 +243,13 @@ function DetailsBody({
   // only past it, so the card and Usage show the same reading. It used to read
   // once and keep that reading for as long as the app ran.
   useEffect(() => {
+    // An agent with no plan limits (OpenCode, most ACP agents) has nothing to read.
+    if (!reportsUsageLimits(agentType)) return
     useShowUsedStore.getState().load()
     const store = useProviderInstanceStore.getState()
     if (accountsFor(store, machineId).instances.length === 0) void store.refresh(machineId)
     void store.loadUsage(instanceId, undefined, machineId)
-  }, [instanceId, machineId])
+  }, [agentType, instanceId, machineId])
 
   const bars = usageBars(
     agentType,
