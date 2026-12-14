@@ -6,7 +6,10 @@ import app.switchboard.mobile.data.connection.ConnectionFleetEndpoint
 import app.switchboard.mobile.data.remote.RemoteRpc
 import app.switchboard.mobile.domain.connection.ConnectionRuntimeEvent
 import app.switchboard.mobile.domain.remote.ProjectAnchor
+import app.switchboard.mobile.platform.analytics.PairingAttemptTracker
+import app.switchboard.mobile.platform.analytics.PairingOutcome
 import app.switchboard.mobile.protocol.ConnectionPhase
+import app.switchboard.mobile.protocol.Credential
 import app.switchboard.mobile.protocol.DisconnectCause
 import app.switchboard.mobile.protocol.JsonArray
 import app.switchboard.mobile.protocol.RuntimeEventPayload
@@ -22,7 +25,16 @@ class AuthenticatedConnectionFleetCoordinatorFactory(
     private val observer: ScopedProtocolObserver,
     private val maxPendingRequests: Int = 128,
     private val requestTimeoutMs: Long = 30_000,
+    /** One outcome per pairing code this run (`pairing` usage count); later attempts with the same code are not counted. */
+    private val onPairingOutcome: (PairingOutcome) -> Unit = {},
 ) : ConnectionFleetCoordinatorFactory {
+    private val countedPairings = mutableSetOf<String>()
+
+    private fun reportPairing(key: String, outcome: PairingOutcome) {
+        val first = synchronized(countedPairings) { countedPairings.add(key) }
+        if (first) onPairingOutcome(outcome)
+    }
+
     override fun create(
         connectionId: String,
         generation: Long,
@@ -37,7 +49,8 @@ class AuthenticatedConnectionFleetCoordinatorFactory(
         observer = observer,
         maxPendingRequests = maxPendingRequests,
         requestTimeoutMs = requestTimeoutMs,
-        onEvent = onEvent,
+        reportEvent = onEvent,
+        onPairingOutcome = ::reportPairing,
     )
 }
 
@@ -51,8 +64,18 @@ private class AuthenticatedFleetCoordinator(
     observer: ScopedProtocolObserver,
     maxPendingRequests: Int,
     requestTimeoutMs: Long,
-    private val onEvent: (ConnectionRuntimeEvent) -> Unit,
+    private val reportEvent: (ConnectionRuntimeEvent) -> Unit,
+    onPairingOutcome: (key: String, PairingOutcome) -> Unit,
 ) : ConnectionFleetCoordinator {
+    @Volatile
+    private var pairingKey: String? = null
+    private val pairing = PairingAttemptTracker { outcome -> pairingKey?.let { onPairingOutcome(it, outcome) } }
+
+    private fun onEvent(event: ConnectionRuntimeEvent) {
+        pairing.onEvent(event)
+        reportEvent(event)
+    }
+
     @Volatile
     private var readyCapabilities: Set<String>? = null
     private val dialAttempts = AtomicInteger(0)
@@ -130,6 +153,10 @@ private class AuthenticatedFleetCoordinator(
     override fun connect(target: LineTarget) {
         require(target.connectionId == fleetConnectionId) { "Target connection does not match fleet entry" }
         observerDeviceId = target.deviceId
+        val credential = target.credential
+        // Keyed by connection and code in memory only; the code never leaves the phone.
+        pairingKey = (credential as? Credential.Pairing)?.let { "$fleetConnectionId\n${it.code}" }
+        pairing.begin(isPairing = pairingKey != null)
         readyCapabilities = null
         dialAttempts.set(0)
         authenticationRejectedAttempt.set(NO_ATTEMPT)
@@ -147,11 +174,13 @@ private class AuthenticatedFleetCoordinator(
 
     override fun disconnect() {
         readyCapabilities = null
+        pairing.end()
         coordinator.disconnect()
     }
 
     override fun destroy() {
         readyCapabilities = null
+        pairing.end()
         coordinator.destroy()
     }
 

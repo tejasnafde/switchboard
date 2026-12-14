@@ -12,7 +12,9 @@
  * 'local' here.
  */
 import type { Machine, MachineSnapshot } from '@shared/machines'
-import { MachineChannels } from '@shared/ipc-channels'
+import { AnalyticsChannels, MachineChannels } from '@shared/ipc-channels'
+import { SURFACE_EVENTS, isAnalyticsEventName } from '@shared/analytics-envelope'
+import { webAnalytics } from './lib/analytics'
 import { DEFAULT_SNOOZE_PRESETS } from '@shared/chat-snooze'
 import type { BrokerMachine } from './lib/broker-client'
 
@@ -201,6 +203,13 @@ export class WebBackend {
       // An older chat's desktop profile: the browser has none to forward.
       case 'provider-instances:resolve-oauth-dir':
         return null
+      // The renderer's counts go out as the web surface; one the web surface does not send is dropped.
+      case AnalyticsChannels.TRACK: {
+        const [event, properties] = args
+        if (!isAnalyticsEventName(event) || !SURFACE_EVENTS.web.includes(event)) return false
+        webAnalytics.track(event, (properties ?? {}) as Record<string, unknown>)
+        return true
+      }
       case 'app:get-snooze-presets':
         return DEFAULT_SNOOZE_PRESETS
       default:

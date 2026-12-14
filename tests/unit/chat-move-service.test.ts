@@ -28,6 +28,11 @@ import {
 } from '../../src/shared/chat-move'
 import type { MovedMessage } from '../../src/main/db/chat-moves'
 
+const tracked = vi.hoisted(() => [] as Array<[string, Record<string, unknown>]>)
+vi.mock('../../src/main/analytics', () => ({
+  trackAnalyticsEvent: (event: string, properties: Record<string, unknown> = {}) => tracked.push([event, properties]),
+}))
+
 const ACCOUNTS: MoveAccount[] = [
   {
     instanceId: 'claude-code-default',
@@ -321,14 +326,20 @@ describe('ChatMoveService', () => {
       targetProjectPath: '/work/repo',
       scope: 'conversation' as const,
     }
+    tracked.length = 0
     await service.start(req)
     await settled('mv_fail0001')
     expect(getMove('mv_fail0001', 'out')).toMatchObject({ state: 'failed', error: 'target asleep' })
+    expect(tracked).toEqual([['chat_moved', { outcome: 'failed' }]])
     expect(getConversationMove('agent_src')).toBeUndefined()
     fail = false
     await service.start(req)
     await settled('mv_fail0001')
     expect(getMove('mv_fail0001', 'out')?.state).toBe('departed')
+    expect(tracked).toEqual([
+      ['chat_moved', { outcome: 'failed' }],
+      ['chat_moved', { outcome: 'moved' }],
+    ])
   })
 
   it('sends a git bundle in chunks and refuses a commit missing one', async () => {

@@ -1,5 +1,6 @@
 package app.switchboard.mobile.runtime
 
+import app.switchboard.mobile.platform.analytics.AndroidAnalytics
 import android.app.Application
 import android.util.Log
 import app.switchboard.mobile.domain.thread.HtmlLivePhone
@@ -410,6 +411,7 @@ class NativeAndroidRuntime private constructor(
                     cursorStore = RoomResumeCursorStore(database),
                     credentialStore = NativeSessionCredentialStore(repository, credentials),
                     observer = protocolEvents,
+                    onPairingOutcome = { outcome -> AndroidAnalytics.trackPairing(outcome) },
                 ),
                 remover = { connectionId -> repository.remove(connectionId) },
             )

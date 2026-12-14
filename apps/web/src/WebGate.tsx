@@ -24,6 +24,8 @@ import {
   type BrowserKeyIdentity,
 } from './lib/browser-key'
 import { clearAllLocalWebData } from './lib/local-data'
+import { webAnalytics, webPairingOutcome } from './lib/analytics'
+import { AnalyticsNotice } from './components/AnalyticsNotice'
 import { machineRoute, type MachineLink } from './web-backend'
 import { webBackend } from './web-backend-instance'
 
@@ -59,9 +61,18 @@ function installTransportFactory(identity: BrowserKeyIdentity): void {
         },
       },
     )
-    ws.onPendingApproval = () => webBackend.setLink(machineId, { state: 'approval', fingerprint: identity.fingerprint })
-    ws.onBackendReady = () => webBackend.setLink(machineId, { state: 'connected' })
+    ws.onPendingApproval = () => {
+      webAnalytics.pairingPending(machineId)
+      webBackend.setLink(machineId, { state: 'approval', fingerprint: identity.fingerprint })
+    }
+    ws.onBackendReady = () => {
+      webAnalytics.pairingEnded(machineId, 'paired')
+      webBackend.setLink(machineId, { state: 'connected' })
+    }
     ws.onStateChange = (state) => {
+      // Counts only an approval this page waited on (pairingPending above).
+      const outcome = webPairingOutcome(state, ws)
+      if (outcome) webAnalytics.pairingEnded(machineId, outcome)
       if (state === 'connected') return // ready comes after auth
       if (ws.browserRevoked) {
         void clearAllLocalWebData()
@@ -103,10 +114,13 @@ export function WebGate() {
   const hash = useHash()
 
   useEffect(() => {
+    // Once per page load; waits for the notice when it was never dismissed.
+    webAnalytics.trackLaunchOnce()
     void (async () => {
       try {
         const me = await fetchBrokerMe()
         if (!me.authenticated) return setPhase({ kind: 'signed-out' })
+        webAnalytics.noteAuthenticated()
         installTransportFactory(await loadOrCreateBrowserKey(getRememberBrowserPref()))
         const list = await fetchBrokerMachines()
         webBackend.setMachines(list)
@@ -119,7 +133,14 @@ export function WebGate() {
   }, [])
 
   if (phase.kind === 'loading') return <div className="sbw-page" />
-  if (phase.kind === 'signed-out') return <SignIn error={phase.error} />
+  if (phase.kind === 'signed-out') {
+    return (
+      <>
+        <SignIn error={phase.error} />
+        <AnalyticsNotice />
+      </>
+    )
+  }
   // The app stays mounted under the machine list: it is what dials the
   // machines, so the list shows their live state.
   const showList = hash !== '#/chats' || machines.length === 0
@@ -142,6 +163,7 @@ export function WebGate() {
           />
         </div>
       )}
+      <AnalyticsNotice />
     </>
   )
 }
@@ -157,7 +179,7 @@ function SignIn({ error }: { error?: string }) {
         </div>
         <h1>Your chats, from any browser</h1>
         <p className="sbw-muted">This page connects straight to your own machines. Your chats stay on them.</p>
-        <a className="sbw-primary" href={brokerLoginUrl()}>
+        <a className="sbw-primary" href={brokerLoginUrl()} onClick={() => webAnalytics.markSignInStarted()}>
           Sign in with Google
         </a>
         <label className="sbw-check">
@@ -215,6 +237,7 @@ function Machines({ machines, onLinked }: { machines: BrokerMachine[]; onLinked:
     setError(null)
     try {
       onLinked(await confirmMachineEnrollCode(code))
+      webAnalytics.track('machine_linked', { kind: 'web' })
       setCode('')
     } catch (err) {
       setError(err instanceof Error ? err.message : String(err))
@@ -269,6 +292,7 @@ function Machines({ machines, onLinked }: { machines: BrokerMachine[]; onLinked:
             Link
           </button>
         </form>
+        <UsageCountsToggle />
         <button
           className="sbw-quiet"
           onClick={async () => {
@@ -282,5 +306,27 @@ function Machines({ machines, onLinked }: { machines: BrokerMachine[]; onLinked:
         </button>
       </main>
     </div>
+  )
+}
+
+function UsageCountsToggle() {
+  const [on, setOn] = useState(() => webAnalytics.isEnabled())
+  return (
+    <label className="sbw-check">
+      <input
+        type="checkbox"
+        checked={on}
+        onChange={(e) => {
+          setOn(e.target.checked)
+          webAnalytics.setEnabled(e.target.checked)
+        }}
+      />
+      <span className="sbw-row-text">
+        <span>Share anonymous usage counts</span>
+        <span className="sbw-muted">
+          Counts of visits, sign-ins, pairings and linked machines, with a random browser ID.
+        </span>
+      </span>
+    </label>
   )
 }

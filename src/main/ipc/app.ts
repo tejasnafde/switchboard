@@ -31,6 +31,8 @@ import { broadcastConversationTitle } from '../conversations/chat-title-broadcas
 import { historyTail } from '@shared/turn-activity'
 import { parseFollowSuggestionMode } from '@shared/follow-suggestions'
 import { createMainLogger as createLogger } from '../logger'
+import { trackAnalyticsEvent } from '../analytics'
+import { analyticsProvider } from '@shared/analytics-envelope'
 import { bridgeCatalogChanged } from '../bridge/device-link'
 import { withBridgeOrigins } from '@shared/bridge'
 import { scanAllSessions } from '../projects/session-scanner'
@@ -984,13 +986,16 @@ export function registerAppHandlers(host: BackendHost, deps: AppHandlerDependenc
     AppChannels.SET_CONVERSATION_PROVIDER_SELECTION,
     (id: string, agentType: string, instanceId: string, agentSwitch?: { hasHistory: boolean; markerId: string }) => {
       if (agentSwitch && typeof agentSwitch.markerId === 'string' && agentSwitch.markerId) {
-        return {
-          ok: true,
-          ...switchConversationAgent(id, agentType, instanceId, {
-            hasHistory: agentSwitch.hasHistory === true,
-            markerId: agentSwitch.markerId,
-          }),
+        const before = getConversationById(resolveRootThreadId(id))?.agent_type ?? null
+        const switched = switchConversationAgent(id, agentType, instanceId, {
+          hasHistory: agentSwitch.hasHistory === true,
+          markerId: agentSwitch.markerId,
+        })
+        // Counted only when a chat with history changed agent: that is when the marker is written.
+        if (switched.marker) {
+          trackAnalyticsEvent('agent_switched', { from: analyticsProvider(before), to: analyticsProvider(agentType) })
         }
+        return { ok: true, ...switched }
       }
       return { ok: true, ...setConversationProviderSelection(id, agentType, instanceId) }
     },

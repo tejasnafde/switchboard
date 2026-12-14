@@ -106,3 +106,10 @@ describe('browser window.api routing', () => {
     expect(calls).toEqual(['mac:provider:send-turn', 'mac:files:list', 'browser:machines:list'])
   })
 })
+
+describe('usage counts in the browser', () => {
+  it('answers the renderer track call locally instead of throwing', async () => {
+    const b = new WebBackend(memoryStorage())
+    await expect(b.invoke('analytics:track', 'run_on_chosen', { target: 'ssh' })).resolves.toBe(false)
+  })
+})

@@ -5,10 +5,12 @@
 import React from 'react'
 import { act } from 'react-test-renderer'
 import { Share } from 'react-native'
+import AsyncStorage from '@react-native-async-storage/async-storage'
 import SettingsScreen, { SETTINGS_COPY } from '../SettingsScreen'
 import { renderComponent } from '../../test/render'
 import { useConnectionsStore } from '../../stores/connections'
 import { clearAppLog, recordLogLine, redactLogText } from '../../lib/app-log'
+import { ANALYTICS_ENABLED_KEY } from '../../lib/analytics'
 
 const mockNavigation = { navigate: jest.fn(), popToTop: jest.fn() }
 
@@ -63,6 +65,20 @@ describe('Settings', () => {
     const view = await render()
     const text = view.texts()
     expect(text.indexOf('Leave demo')).toBeGreaterThan(text.indexOf('Privacy policy'))
+  })
+
+  it('shows Share anonymous usage counts in App, on by default, and saves a change', async () => {
+    const view = await render()
+    const text = view.texts()
+    expect(text).toContain(SETTINGS_COPY.shareUsage)
+    expect(text.indexOf('Share anonymous usage counts')).toBeGreaterThan(text.indexOf('App'))
+    const toggle = view.root.findByProps({ testID: 'settings-share-usage' })
+    expect(toggle.props.value).toBe(true)
+    await act(async () => {
+      toggle.props.onValueChange(false)
+    })
+    expect(AsyncStorage.setItem).toHaveBeenCalledWith(ANALYTICS_ENABLED_KEY, 'false')
+    expect(view.root.findByProps({ testID: 'settings-share-usage' }).props.value).toBe(false)
   })
 
   it('shares the app log as text', async () => {

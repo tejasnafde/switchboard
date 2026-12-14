@@ -1,3 +1,5 @@
+import { readFileSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { describe, it, expect } from 'vitest'
 import {
   ANALYTICS_ENDPOINT,
@@ -6,13 +8,23 @@ import {
   buildAnalyticsEnvelope,
   isAnalyticsEventName,
   whitelistAnalyticsProperties,
+  analyticsModel,
+  analyticsProvider,
+  analyticsSchema,
+  tokensBucket,
+  turnOutcome,
+  turnTokensBucket,
+  ANALYTICS_EVENT_NAMES,
   type AnalyticsContext,
+  type AnalyticsEventName,
 } from '@shared/analytics-envelope'
+import { AGENT_PROVIDERS } from '@shared/types'
 import { secretAnswerSecondsBucket, secretExtendCountBucket } from '@shared/agent-secret-request'
 
 const ctx: AnalyticsContext = {
   enabled: true,
   environment: 'production',
+  surface: 'desktop',
   platform: 'macos',
   installId: '4f1c2d3e-0000-4000-8000-000000000001',
 }
@@ -80,7 +92,7 @@ describe('whitelistAnalyticsProperties', () => {
   })
 
   it('drops enum values the worker would reject', () => {
-    expect(whitelistAnalyticsProperties('session_started', { provider: 'gemini' })).toEqual({})
+    expect(whitelistAnalyticsProperties('session_started', { provider: 'claude-code' })).toEqual({})
     expect(whitelistAnalyticsProperties('crash_reported', { kind: 'oom' })).toEqual({})
     expect(whitelistAnalyticsProperties('app_launched', { arch: 'ia32', translated: 'yes' })).toEqual({})
   })
@@ -153,8 +165,13 @@ describe('secret request events', () => {
 })
 
 describe('event name guards', () => {
-  it('only the tour outcomes and a snooze undo may come from the renderer', () => {
-    expect([...RENDERER_ANALYTICS_EVENTS].sort()).toEqual(['snooze_undone', 'tour_completed', 'tour_skipped'])
+  it('only the tour outcomes, a snooze undo and a Run on pick may come from the renderer', () => {
+    expect([...RENDERER_ANALYTICS_EVENTS].sort()).toEqual([
+      'run_on_chosen',
+      'snooze_undone',
+      'tour_completed',
+      'tour_skipped',
+    ])
   })
 
   it('isAnalyticsEventName rejects unknown names and prototype keys', () => {
@@ -210,5 +227,124 @@ describe('snooze events', () => {
       whitelistAnalyticsProperties('chat_snoozed', { kind: 'pr', target: 'row', until: 1, title: 'Secret' }),
     ).toEqual({ kind: 'pr', target: 'row' })
     expect(whitelistAnalyticsProperties('snooze_undone', { kind: 'wake' })).toEqual({ kind: 'wake' })
+  })
+})
+
+interface Cases {
+  envelopes: {
+    id: string
+    context: AnalyticsContext
+    event: string
+    properties: Record<string, unknown>
+    expected: unknown
+  }[]
+  models: { input: string | null; expected: string }[]
+  tokens: { input: number; expected: string }[]
+  providers: { input: string | null; expected: string | null }[]
+}
+
+const cases = JSON.parse(readFileSync(join(__dirname, '../fixtures/analytics-cases.json'), 'utf8')) as Cases
+
+describe('tests/fixtures/analytics-cases.json (shared with the Android port)', () => {
+  it.each(cases.envelopes.map((c) => [c.id, c] as const))('%s', (_id, c) => {
+    const built = isAnalyticsEventName(c.event)
+      ? buildAnalyticsEnvelope(c.context, c.event as AnalyticsEventName, c.properties)
+      : null
+    expect(built).toEqual(c.expected)
+  })
+
+  it('normalises models to the catalog', () => {
+    for (const c of cases.models) expect(analyticsModel(c.input), String(c.input)).toBe(c.expected)
+  })
+
+  it('buckets tokens', () => {
+    for (const c of cases.tokens) expect(tokensBucket(c.input), String(c.input)).toBe(c.expected)
+  })
+
+  it('maps agents to wire providers', () => {
+    for (const c of cases.providers) expect(analyticsProvider(c.input), String(c.input)).toBe(c.expected)
+  })
+})
+
+describe('provider list', () => {
+  it('accepts every agent Switchboard runs, generic ACP agents included', () => {
+    for (const agent of AGENT_PROVIDERS) {
+      const provider = analyticsProvider(agent)
+      expect(provider, agent).not.toBeNull()
+      expect(whitelistAnalyticsProperties('session_started', { provider })).toEqual({ provider })
+    }
+  })
+})
+
+describe('model and token buckets', () => {
+  it('session_started and turn_completed carry only closed-list values', () => {
+    expect(
+      whitelistAnalyticsProperties('turn_completed', {
+        provider: 'codex',
+        model: analyticsModel('gpt-6-luna'),
+        tokens_bucket: tokensBucket(123_456),
+        outcome: 'interrupted',
+        input_tokens: '123456',
+        prompt: 'fix the bug',
+        cwd: '/Users/me/project',
+      }),
+    ).toEqual({ provider: 'codex', model: 'gpt-6-luna', tokens_bucket: '100k-1m', outcome: 'interrupted' })
+    expect(whitelistAnalyticsProperties('session_started', { provider: 'gemini', model: 'my-model' })).toEqual({
+      provider: 'gemini',
+    })
+  })
+})
+
+describe('multi-device events', () => {
+  it.each([
+    ['chat_moved', { outcome: 'moved' }],
+    ['pairing', { kind: 'laptop', outcome: 'rejected' }],
+    ['web_signed_in', {}],
+    ['machine_linked', { kind: 'iap' }],
+    ['agent_switched', { from: 'claude', to: 'antigravity' }],
+    ['run_on_chosen', { target: 'server' }],
+  ] as const)('%s keeps its closed-list properties', (event, properties) => {
+    expect(whitelistAnalyticsProperties(event, properties)).toEqual(properties)
+  })
+
+  it('drops anything off the lists', () => {
+    expect(whitelistAnalyticsProperties('pairing', { kind: 'tablet', outcome: 'ok' })).toEqual({})
+    expect(whitelistAnalyticsProperties('run_on_chosen', { target: 'my-vm-1' })).toEqual({})
+    expect(whitelistAnalyticsProperties('agent_switched', { from: 'claude-code', to: 'cursor' })).toEqual({})
+  })
+})
+
+describe('analytics schema fixture (the Worker loads the same file)', () => {
+  it('matches the closed lists', () => {
+    const file = join(__dirname, '../fixtures/analytics-schema.json')
+    const expected = `${JSON.stringify(analyticsSchema(), null, 2)}\n`
+    if (process.env.SB_UPDATE_FIXTURES === '1') writeFileSync(file, expected)
+    expect(
+      readFileSync(file, 'utf8').replace(/\r\n/g, '\n'),
+      'stale: run SB_UPDATE_FIXTURES=1 npx vitest run tests/unit/analytics-envelope.test.ts, then copy the file to tn07-site/config/switchboard-analytics.json',
+    ).toBe(expected)
+  })
+
+  it('lists every event', () => {
+    expect(Object.keys(analyticsSchema().events).sort()).toEqual([...ANALYTICS_EVENT_NAMES].sort())
+  })
+})
+
+describe('turn_completed inputs', () => {
+  it('ranks a limit over a stop over an error', () => {
+    expect(turnOutcome({ limit: true, interrupted: true, errored: true })).toBe('limit')
+    expect(turnOutcome({ limit: false, interrupted: true, errored: true })).toBe('interrupted')
+    expect(turnOutcome({ limit: false, interrupted: false, errored: true })).toBe('error')
+    expect(turnOutcome({ limit: false, interrupted: false, errored: false })).toBe('ok')
+  })
+
+  it('counts cached input with input and output, and nothing when the agent reported no usage', () => {
+    expect(
+      turnTokensBucket({ inputTokens: 1_000, outputTokens: 2_000, cacheReadTokens: 90_000, cacheWriteTokens: 7_000 }),
+    ).toBe('100k-1m')
+    expect(turnTokensBucket({ inputTokens: 10, outputTokens: 20, cacheReadTokens: 0, cacheWriteTokens: 0 })).toBe(
+      '<10k',
+    )
+    expect(turnTokensBucket(undefined)).toBeUndefined()
   })
 })
