@@ -45,7 +45,10 @@ describe('chat images show whole', () => {
   })
 
   it('letterboxes a sent image on both phones instead of cropping it', () => {
-    const expo = readFileSync(new URL('../../apps/mobile/src/screens/ThreadScreen.tsx', import.meta.url), 'utf8')
+    const expo = readFileSync(
+      new URL(['../../apps/mobile/src/screens', 'ThreadScreen.tsx'].join('/'), import.meta.url),
+      'utf8',
+    )
     expect(expo).toMatch(/style=\{styles\.sentImage\} resizeMode="contain"/)
     const android = readFileSync(
       new URL('../../apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadScreen.kt', import.meta.url),

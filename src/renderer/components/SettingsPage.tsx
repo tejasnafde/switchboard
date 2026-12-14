@@ -1,4 +1,4 @@
-import { hostCan } from '../services/host-capabilities'
+import { canTranslucent, hostCan } from '../services/host-capabilities'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { UpdateStatus } from '@shared/update-status'
 import { updateRowView, updateStatusLabel } from './settings/update-row-model'
@@ -559,7 +559,10 @@ function GeneralPage() {
     <>
       <Section title="Window" card>
         <SettingRow def={SETTING_ROW.theme}>
-          <SegmentedControl def={SETTING_ROW.theme} options={SETTING_ROW.theme.options!} />
+          <SegmentedControl
+            def={SETTING_ROW.theme}
+            options={SETTING_ROW.theme.options!.filter((o) => o.value !== 'translucent' || canTranslucent())}
+          />
         </SettingRow>
         <SettingRow def={SETTING_ROW.recentLimit}>
           <SelectControl

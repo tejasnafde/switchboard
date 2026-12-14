@@ -15,7 +15,6 @@ import {
   type ShortcutPlatform,
 } from '@shared/shortcuts'
 import { DEFAULT_RECENT_SESSION_LIMIT } from '../sidebar/recent-session-limit'
-import { canTranslucent } from '../../services/host-capabilities'
 import { FOLLOW_UP_DEFAULT_KEY } from '@shared/turn-delivery'
 import { SETTING_DEFAULT_RUNTIME_MODE } from '@shared/session-defaults'
 import { SETTING_SESSION_ENV_MODE, SETTING_SHOW_FILE_DIFFS, type ScopableSettingKey } from '@shared/project-settings'
@@ -162,7 +161,7 @@ const ROWS = {
     options: [
       { value: 'dark', label: 'Dark' },
       { value: 'light', label: 'Light' },
-      ...(canTranslucent() ? [{ value: 'translucent', label: 'Translucent' }] : []),
+      { value: 'translucent', label: 'Translucent' },
       { value: 'system', label: 'System' },
     ],
   },
