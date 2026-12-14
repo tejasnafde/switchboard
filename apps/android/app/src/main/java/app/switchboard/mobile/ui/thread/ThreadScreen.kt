@@ -2412,7 +2412,7 @@ private fun ThreadHistoryImage(
             Image(
                 bitmap = it,
                 contentDescription = name ?: "Attached image",
-                contentScale = ContentScale.Crop,
+                contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
             )
         } ?: Text(

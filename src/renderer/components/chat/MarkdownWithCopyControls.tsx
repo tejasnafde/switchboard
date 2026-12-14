@@ -37,6 +37,19 @@ interface MarkdownWithCopyControlsProps extends RenderMarkdownOptions {
   style?: CSSProperties
   /** The chat's working directory: a relative file mention opens against it. */
   cwd?: string
+  /** Opens a clicked image full size. */
+  onOpenImage?: (src: string) => void
+}
+
+/** The src of a clicked image to open full size; an image inside a link follows the link. */
+export function findOpenableImage(target: unknown): string | null {
+  const el = target as {
+    tagName?: string
+    getAttribute?: (name: string) => string | null
+    closest?: (s: string) => unknown
+  }
+  if (el?.tagName !== 'IMG' || typeof el.getAttribute !== 'function' || el.closest?.('a')) return null
+  return el.getAttribute('src') || null
 }
 
 interface ClosestTarget {
@@ -497,7 +510,10 @@ class AtomicMarkdownRoot extends Component<AtomicMarkdownRootProps> {
 }
 
 export const MarkdownWithCopyControls = forwardRef<HTMLDivElement, MarkdownWithCopyControlsProps>(
-  function MarkdownWithCopyControls({ markdown, mutable = false, className = 'markdown-content', style, cwd }, ref) {
+  function MarkdownWithCopyControls(
+    { markdown, mutable = false, className = 'markdown-content', style, cwd, onOpenImage },
+    ref,
+  ) {
     const [copiedBlockIndex, setCopiedBlockIndex] = useState<number | null>(null)
     // Code blocks the user switched to wrapped lines. Kept here because a
     // streaming commit replaces the rendered nodes.
@@ -634,6 +650,12 @@ export const MarkdownWithCopyControls = forwardRef<HTMLDivElement, MarkdownWithC
 
     const handleClick = useCallback(
       (event: MouseEvent<HTMLDivElement>) => {
+        const imageSrc = onOpenImage ? findOpenableImage(event.target) : null
+        if (imageSrc) {
+          event.preventDefault()
+          onOpenImage?.(imageSrc)
+          return
+        }
         const wrapIndex = findWrapToggle(event.target)
         if (wrapIndex !== null) {
           event.preventDefault()
@@ -691,7 +713,7 @@ export const MarkdownWithCopyControls = forwardRef<HTMLDivElement, MarkdownWithC
           )
         })
       },
-      [closeMenu, copyTable, menuOpen, menuTableIndex],
+      [closeMenu, copyTable, menuOpen, menuTableIndex, onOpenImage],
     )
 
     return (

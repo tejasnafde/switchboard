@@ -3192,6 +3192,60 @@ html, body, #root {
   word-break: break-word;
 }
 
+/* An image shows whole: scaled down to the column and a max height, aspect
+ * kept, never cropped. In a message bubble a click opens it full size. */
+.markdown-content img {
+  display: block;
+  max-width: 100%;
+  max-height: min(480px, 60vh);
+  width: auto;
+  height: auto;
+  object-fit: contain;
+  margin: 6px 0;
+  border-radius: 6px;
+}
+
+.markdown-opens-images img {
+  cursor: zoom-in;
+}
+
+/* An attached image (MessageImages): one alone at the same size as a markdown
+ * image, several as 120x90 thumbnails. Both letterbox instead of cropping. */
+.chat-image {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--bg-secondary);
+  cursor: zoom-in;
+  transition: opacity 120ms;
+}
+
+.chat-image:hover {
+  opacity: 0.85;
+}
+
+.chat-image img {
+  display: block;
+  max-width: 100%;
+  max-height: min(480px, 60vh);
+  width: auto;
+  height: auto;
+  object-fit: contain;
+}
+
+.chat-image-thumb,
+.chat-image:not(:has(img)) {
+  width: 120px;
+  height: 90px;
+}
+
+.chat-image-thumb img {
+  width: 100%;
+  height: 100%;
+}
+
 .markdown-content pre {
   background: var(--bg-tertiary);
   border: 1px solid var(--border);
