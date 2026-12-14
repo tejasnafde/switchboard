@@ -72,7 +72,11 @@ function UsageBody({
   const [tab, setTab] = useState<Tab>('limits')
   const [agent, setAgent] = useState<UsageAgentFilter>('all')
   const [lowOnly, setLowOnly] = useState(false)
-  const [machineId, setMachineId] = useState(LOCAL_MACHINE)
+  // A chat's Open Usage names the chat's machine, so the row it highlights is the chat's account.
+  const [machineId, setMachineId] = useState(target?.machineId ?? LOCAL_MACHINE)
+  useEffect(() => {
+    if (target?.machineId) setMachineId(target.machineId)
+  }, [target])
   const [spendReads, setSpendReads] = useState(0)
   const now = useNow()
 

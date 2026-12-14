@@ -9,7 +9,7 @@ import { linkHeaderState, type PrLink } from '@shared/pull-request-links'
 import { prKey, type PrListData, type PrState, type PrSummary } from '@shared/pull-requests'
 import type { ProviderUsage } from '@shared/provider-usage'
 import type { AgentType } from '@shared/types'
-import { leftPercent, leftTone, type LeftTone } from '@shared/usage-left'
+import { leftPercent, leftTone, type LeftTone, type ResetFormatOptions } from '@shared/usage-left'
 import { reportsUsageLimits, usageCellsFor, type UsageCell } from '@shared/usage-view'
 
 export interface DetailsValue {
@@ -129,10 +129,11 @@ export function detailsLimits(
   usage: ProviderUsage | undefined,
   reading: boolean,
   nowMs: number,
+  opts: ResetFormatOptions = {},
 ): DetailsLimits {
   if (!reportsUsageLimits(agentType, usage)) return { rows: [], note: null }
   if (usage === undefined) return { rows: [], note: reading ? '…' : 'Unavailable' }
-  const rows = usageCellsFor(usage, nowMs)
+  const rows = usageCellsFor(usage, nowMs, opts)
   return { rows, note: rows.length > 0 ? null : 'Unavailable' }
 }
 

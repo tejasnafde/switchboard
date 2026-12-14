@@ -8,7 +8,7 @@ import type { BranchRead, DiffRead } from '@shared/chat-details'
 import type { ProviderUsage } from '@shared/provider-usage'
 import type { AgentType } from '@shared/types'
 import { reportsUsageLimits, usageCellsFor } from '@shared/usage-view'
-import { leftPercent, leftTone, type LeftTone } from '@shared/usage-left'
+import { leftPercent, leftTone, type LeftTone, type ResetFormatOptions } from '@shared/usage-left'
 import { rowTitle, sortLinkedPrRows, type LinkedPrRow, type RowPart } from '../reviews/linked-pr-picker'
 import { localMachineLabel } from '@shared/local-os'
 
@@ -98,6 +98,8 @@ export interface UsageBar {
   text?: string
   /** No number yet because the first read is in flight. */
   pending: boolean
+  /** The chat's context window, not an account limit: always read as % left. */
+  context?: true
 }
 
 function limitRows(
@@ -105,13 +107,14 @@ function limitRows(
   usage: ProviderUsage | undefined,
   reading: boolean,
   nowMs: number,
+  opts: ResetFormatOptions,
 ): UsageBar[] {
   if (!reportsUsageLimits(agentType, usage)) return []
   const empty = { left: null, tone: 'neutral' as const, paceLeft: null, reset: null, pending: false }
   if (!usage) return reading ? [{ label: 'Usage limits', ...empty, pending: true }] : []
   if (usage.status === 'unauthenticated') return [{ label: 'Usage limits', ...empty, text: 'Signed out' }]
   if (usage.status !== 'ok') return [{ label: 'Usage limits', ...empty, text: 'Could not be read' }]
-  return usageCellsFor(usage, nowMs).map(({ label, cell }) =>
+  return usageCellsFor(usage, nowMs, opts).map(({ label, cell }) =>
     cell.kind === 'text'
       ? { label, ...empty, text: cell.text }
       : { label, left: cell.left, tone: cell.tone, paceLeft: cell.paceLeft, reset: cell.reset, pending: false },
@@ -129,11 +132,15 @@ export function usageBars(
   reading: boolean,
   contextUsed: number | null,
   nowMs: number,
+  opts: ResetFormatOptions = {},
 ): UsageBar[] {
-  const rows = limitRows(agentType, usage, reading, nowMs)
+  const rows = limitRows(agentType, usage, reading, nowMs, opts)
   if (contextUsed === null) return rows
   const left = leftPercent(contextUsed)
-  return [...rows, { label: 'Context', left, tone: leftTone(left), paceLeft: null, reset: null, pending: false }]
+  return [
+    ...rows,
+    { label: 'Context', left, tone: leftTone(left), paceLeft: null, reset: null, pending: false, context: true },
+  ]
 }
 
 type TodoItem = NonNullable<ChatMessage['todos']>['items'][number]

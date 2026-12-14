@@ -1,9 +1,11 @@
 package app.switchboard.mobile.data.remote
 
 import app.switchboard.mobile.domain.remote.CurrentBranchResult
+import app.switchboard.mobile.domain.remote.ProviderInstance
 import app.switchboard.mobile.domain.remote.RemoteOutcome
 import app.switchboard.mobile.domain.remote.RemoteResponse
 import app.switchboard.mobile.domain.thread.BranchName
+import app.switchboard.mobile.domain.thread.ChatDetails
 import app.switchboard.mobile.domain.thread.DetailsRead
 import app.switchboard.mobile.domain.thread.DiffStat
 import app.switchboard.mobile.domain.usage.ProviderUsage
@@ -17,6 +19,9 @@ interface ChatDetailsRemote {
     fun currentBranch(cwd: String, callback: (RemoteResponse<CurrentBranchResult>) -> Unit): RequestSubmission
     fun diffStat(cwd: String, callback: (RemoteResponse<DiffStat?>) -> Unit): RequestSubmission
     fun instanceUsage(instanceId: String, callback: (RemoteResponse<ProviderUsage>) -> Unit): RequestSubmission
+
+    /** The machine's accounts, to name the chat's account when its agent has several. Null sends nothing. */
+    fun listProviderInstances(callback: (RemoteResponse<List<ProviderInstance>>) -> Unit): RequestSubmission? = null
 }
 
 data class ChatDetailsState(
@@ -25,6 +30,8 @@ data class ChatDetailsState(
     /** The account's whole reading; null while reading, or when the call failed. */
     val usage: ProviderUsage? = null,
     val usageReading: Boolean = false,
+    /** The chat's account name when its agent has more than one enabled account; null otherwise. */
+    val accountName: String? = null,
 )
 
 /**
@@ -76,6 +83,17 @@ class ChatDetailsCoordinator(
                 it.copy(diff = diff)
             }
         }) { it.copy(diff = DetailsRead.Failed) }
+        remote.listProviderInstances { response ->
+            update(token, response) {
+                when (val outcome = response.outcome) {
+                    is RemoteOutcome.Success -> it.copy(accountName = ChatDetails.accountLabel(outcome.value, instanceId))
+                    is RemoteOutcome.Failure -> {
+                        log("listing the accounts failed: ${outcome.message}")
+                        it
+                    }
+                }
+            }
+        }
         submitted(token, remote.instanceUsage(instanceId) { response ->
             update(token, response) {
                 val usage = when (val outcome = response.outcome) {

@@ -14,9 +14,10 @@ import { contextPercent } from '@shared/format'
 import { shortcutLabel } from '@shared/shortcuts'
 import type { LeftTone } from '@shared/usage-left'
 import type { AgentType } from '@shared/types'
-import { reportsUsageLimits } from '@shared/usage-view'
+import { chatAccountLabel, limitValueText, reportsUsageLimits } from '@shared/usage-view'
 import { UsageBar as UsageBarFill } from '../usage/UsageBar'
 import { openUsage } from '../usage/open-usage'
+import { useShowUsedStore } from '../usage/show-used'
 import { cn } from '../../lib/utils'
 import { createRendererLogger } from '../../logger'
 import { useLayoutStore } from '../../stores/layout-store'
@@ -154,8 +155,10 @@ function Value({ value }: { value: DetailsValue }) {
   return <div className={cn('truncate', value.muted && 'text-[var(--text-muted)]')}>{value.text}</div>
 }
 
-function Bar({ bar }: { bar: UsageBar }) {
-  const value = bar.text ?? (bar.pending ? '…' : bar.left === null ? 'No number reported' : `${bar.left}% left`)
+function Bar({ bar, showUsed }: { bar: UsageBar; showUsed: boolean }) {
+  // The same text and polarity as the Usage view; the context row always reads % left.
+  const used = showUsed && !bar.context
+  const value = bar.text ?? (bar.pending ? '…' : limitValueText(bar.left, used))
   return (
     <div className="px-[8px] py-[5px]">
       <div className="flex items-baseline justify-between gap-[8px] text-[12px] tabular-nums">
@@ -165,7 +168,7 @@ function Bar({ bar }: { bar: UsageBar }) {
         </span>
       </div>
       {bar.left !== null && (
-        <UsageBarFill left={bar.left} paceLeft={bar.paceLeft} tone={bar.tone} showUsed={false} className="mt-[5px]" />
+        <UsageBarFill left={bar.left} paceLeft={bar.paceLeft} tone={bar.tone} showUsed={used} className="mt-[5px]" />
       )}
       {bar.reset && <div className="mt-[3px] text-[11px] text-[var(--text-muted)]">{bar.reset}</div>}
     </div>
@@ -231,11 +234,19 @@ function DetailsBody({
   // Usage is read on the machine the chat runs on, for that machine's account.
   const usage = useMachineAccounts(machineId, (a) => a.usages[instanceId])
   const reading = useMachineAccounts(machineId, (a) => Boolean(a.usageLoading[instanceId]))
+  const instances = useMachineAccounts(machineId, (a) => a.instances)
+  const account = useMemo(() => chatAccountLabel(instances, agentType, instanceId), [instances, agentType, instanceId])
+  const showUsed = useShowUsedStore((s) => s.showUsed)
 
-  // Only a first read: each read starts the agent's CLI, so a reading the store holds is not refreshed here.
+  // Read on every open, unforced, like a Usage visit: the backend answers from
+  // its 45 s cache (which a chat's rate limit events keep moving) and probes
+  // only past it, so the card and Usage show the same reading. It used to read
+  // once and keep that reading for as long as the app ran.
   useEffect(() => {
+    useShowUsedStore.getState().load()
     const store = useProviderInstanceStore.getState()
-    if (!accountsFor(store, machineId).usages[instanceId]) void store.loadUsage(instanceId, undefined, machineId)
+    if (accountsFor(store, machineId).instances.length === 0) void store.refresh(machineId)
+    void store.loadUsage(instanceId, undefined, machineId)
   }, [instanceId, machineId])
 
   const bars = usageBars(
@@ -319,9 +330,14 @@ function DetailsBody({
       <Tasks sessionId={sessionId} forkAnchorTimestamp={forkAnchorTimestamp} />
       {(bars.length > 0 || limited) && (
         <Section>
+          {account && limited && (
+            <div className="truncate px-[8px] pt-[5px] text-[11px] text-[var(--text-muted)]" title={account}>
+              Limits for {account}
+            </div>
+          )}
           <div className="flex flex-col gap-[2px]">
             {bars.map((bar) => (
-              <Bar key={bar.label} bar={bar} />
+              <Bar key={bar.label} bar={bar} showUsed={showUsed} />
             ))}
           </div>
           {limited && (
@@ -330,7 +346,7 @@ function DetailsBody({
               className={cn(linkClass, 'mx-[8px] mb-[4px] mt-[2px]')}
               onClick={() => {
                 onNavigate()
-                openUsage()
+                openUsage({ agent: agentType, instanceId, row: null, machineId })
               }}
             >
               Open Usage

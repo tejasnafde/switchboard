@@ -32,6 +32,9 @@ object UsageMath {
         return jsRound((100 - usedPercent).coerceIn(0.0, 100.0))
     }
 
+    /** The number beside a limit, the same in chat Details and Usage (`limitValueText` in `usage-view.ts`). */
+    fun leftText(left: Int): String = "$left% left"
+
     /** Error at 10 % left or less, warning at 20 % or less. */
     fun leftTone(left: Int?): LeftTone = when {
         left == null -> LeftTone.Neutral

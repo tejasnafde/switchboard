@@ -39,6 +39,7 @@ import app.switchboard.mobile.domain.thread.DetailsValue
 import app.switchboard.mobile.domain.thread.PrLink
 import app.switchboard.mobile.domain.thread.UsageBar
 import app.switchboard.mobile.domain.usage.LeftTone
+import app.switchboard.mobile.domain.usage.UsageMath
 import app.switchboard.mobile.ui.theme.BarFill
 import app.switchboard.mobile.ui.theme.BarTrack
 import app.switchboard.mobile.ui.theme.StatusError
@@ -133,15 +134,31 @@ internal fun ChatDetailsSheet(
                 }
             }
             HorizontalDivider(Modifier.padding(horizontal = 24.dp, vertical = 8.dp))
-            ChatDetails.usageBars(
+            val bars = ChatDetails.usageBars(
                 usage = state.usage,
                 reading = state.usageReading,
                 contextUsed = contextUsed,
                 nowMs = System.currentTimeMillis(),
                 provider = provider,
-            ).forEach { Bar(it) }
+            )
+            val limited = bars.any { it.label != "Context" }
+            state.accountName?.takeIf { limited }?.let { name ->
+                Note("Limits for $name")
+            }
+            bars.forEach { Bar(it) }
+            if (bars.any { it.paceLeft != null }) Note(ChatDetails.PACE_TICK_LEGEND)
         }
     }
+}
+
+@Composable
+private fun Note(text: String) {
+    Text(
+        text,
+        color = TextDim,
+        style = MaterialTheme.typography.bodySmall,
+        modifier = Modifier.padding(horizontal = 24.dp, vertical = 4.dp),
+    )
 }
 
 @Composable
@@ -180,7 +197,7 @@ private fun Bar(bar: UsageBar) {
             Text(bar.label, color = TextPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f, fill = false))
             when {
                 bar.text != null -> Text(bar.text, color = TextDim)
-                bar.left != null -> Text("${bar.left}% left", color = LEFT_COLOUR.getValue(bar.tone))
+                bar.left != null -> Text(UsageMath.leftText(bar.left), color = LEFT_COLOUR.getValue(bar.tone))
                 else -> Text(if (bar.pending) "…" else "Unavailable", color = TextDim)
             }
         }
