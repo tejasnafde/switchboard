@@ -148,6 +148,16 @@ export function createWebAnalytics(deps: WebAnalyticsDeps): WebAnalytics {
   }
 }
 
+/** How a socket this page waited on for approval ended; null while the machine still asks for approval. */
+export function webPairingOutcome(
+  state: string,
+  ws: { approvalRequired: boolean; browserRevoked: boolean },
+): PairingOutcome | null {
+  if (state === 'connected' || ws.approvalRequired) return null
+  if (ws.browserRevoked) return 'rejected'
+  return state === 'reconnecting' ? 'unreachable' : 'failed'
+}
+
 /** Wraps a Web Storage area; private browsing may block it, which reads as empty. */
 function safeStorage(pick: () => Storage): AnalyticsStorage {
   return {

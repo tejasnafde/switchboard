@@ -26,6 +26,7 @@ export type LabsFlagId =
   | 'triage_issue'
   | 'multi_device_projects'
   | 'multi_device_routes'
+  | 'laptop_discovery'
   | 'multi_device_move'
   | 'web_client'
 
@@ -142,6 +143,17 @@ export const LABS_FLAGS: readonly LabsFlag[] = [
     capability: 'machine_routes_v1',
     // Laptop pairing serves from the desktop's phone endpoint; the headless
     // server keeps its SSH route.
+    desktopOnly: true,
+  },
+  {
+    // Add laptop lists the Switchboard desktops on the tailnet (staged).
+    id: 'laptop_discovery',
+    setting: 'labs.laptop_discovery',
+    envVar: 'SB_LAPTOP_DISCOVERY',
+    defaultOn: false,
+    page: 'labs',
+    applies: 'at_once',
+    needs: 'multi_device_routes',
     desktopOnly: true,
   },
   {

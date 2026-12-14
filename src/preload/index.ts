@@ -28,6 +28,7 @@ import {
   HtmlLiveChannels,
   VisualPreviewChannels,
   MachineChannels,
+  PeerLinkChannels,
   PeerPairingChannels,
   ProviderInstanceChannels,
   BookmarkChannels,
@@ -60,7 +61,16 @@ import type { HtmlLiveState, HtmlLiveTheme } from '@shared/html-live'
 import type { VisualPreviewRequest, VisualPreviewResult } from '@shared/visual-preview'
 import type { ReasoningEffort } from '@shared/models'
 import type { Machine, MachineInput, SshHost, MachineSnapshot } from '@shared/machines'
-import type { JoinLaptopInput, JoinLaptopResult, LaptopPairingCard, MachineRoute } from '@shared/machine-routes'
+import type {
+  JoinLaptopInput,
+  JoinLaptopResult,
+  LaptopPairingCard,
+  MachineRoute,
+  OneWayPair,
+  PairingReadiness,
+  PairRequestState,
+  DiscoveredLaptop,
+} from '@shared/machine-routes'
 import type {
   BitbucketCredentialInput,
   PrChangedFile,
@@ -188,6 +198,18 @@ const router = new TransportRouter(baseTransport, (channel, args) => routingTabl
 const remoteTransports = new Map<string, WsTransport>()
 const transport: Transport = router
 const invokeOnMachine: InvokeOn = (machineId, channel, ...args) => router.invokeOn(machineId, channel, ...args)
+
+/** Builds the socket to a connected machine. The browser build dials with a
+ *  broker ticket and its own key instead of the desktop's session token. */
+type RemoteTransportFactory = (machineId: string, url: string) => WsTransport
+let remoteTransportFactory: RemoteTransportFactory = (machineId, url) => {
+  // ponytail: one synchronous IPC per connect; main answers from memory.
+  const token = ipcRenderer.sendSync(MachineChannels.BACKEND_TOKEN, machineId) as string | null
+  return new WsTransport(url, undefined, undefined, token ? { session: token } : null)
+}
+export function setRemoteTransportFactory(factory: RemoteTransportFactory): void {
+  remoteTransportFactory = factory
+}
 
 /**
  * A WsTransport's resume gap (server restart, an evicted replay cursor) is
@@ -597,6 +619,27 @@ const api = {
         transport.invoke(PeerPairingChannels.INSPECT, address),
       join: (input: JoinLaptopInput): Promise<JoinLaptopResult> => transport.invoke(PeerPairingChannels.JOIN, input),
       remove: (id: string): Promise<{ ok: true }> => transport.invoke(PeerPairingChannels.REMOVE, id),
+      readiness: (): Promise<PairingReadiness> => transport.invoke(PeerPairingChannels.READINESS),
+      enableConnections: (): Promise<PairingReadiness> => transport.invoke(PeerPairingChannels.ENABLE_CONNECTIONS),
+      /** Laptops that reach this one while this one cannot reach them. */
+      oneWay: (): Promise<OneWayPair[]> => transport.invoke(PeerPairingChannels.ONE_WAY),
+      onOneWayChanged: (callback: () => void): (() => void) =>
+        router.onWithSource(PeerPairingChannels.ONE_WAY_CHANGED, (machineId) => {
+          if (machineId === 'local') callback()
+        }),
+      requestFinish: (installId: string): Promise<{ ok: true }> =>
+        transport.invoke(PeerPairingChannels.REQUEST_FINISH, installId),
+      finish: (machineId: string, scopes?: string[]): Promise<{ ok: true }> =>
+        transport.invoke(PeerPairingChannels.FINISH, machineId, scopes),
+      discover: (): Promise<DiscoveredLaptop[]> => transport.invoke(PeerPairingChannels.DISCOVER),
+      /** Asked of a paired laptop: does it want this one to finish pairing both ways? */
+      pairRequestOf: (machineId: string): Promise<PairRequestState> =>
+        router.invokeOn(machineId, PeerLinkChannels.PAIR_REQUEST),
+      /** A paired laptop asked some laptop to finish pairing; ask it with `pairRequestOf`. */
+      onPairRequested: (callback: (machineId: string) => void): (() => void) =>
+        router.onWithSource(PeerLinkChannels.PAIR_REQUESTED, (machineId) => {
+          if (machineId !== 'local') callback(machineId)
+        }),
     },
     /** Phones on a remote machine: its own listener, codes and devices, asked of that machine's backend. */
     phones: {
@@ -692,9 +735,7 @@ const api = {
         existing.close()
         remoteTransports.delete(machineId)
       }
-      // ponytail: one synchronous IPC per connect; main answers from memory.
-      const token = ipcRenderer.sendSync(MachineChannels.BACKEND_TOKEN, machineId) as string | null
-      const ws = new WsTransport(url, undefined, undefined, token ? { session: token } : null)
+      const ws = remoteTransportFactory(machineId, url)
       ws.onResumeGap = () => notifyResumeGap(machineId)
       remoteTransports.set(machineId, ws)
       router.register(machineId, ws)

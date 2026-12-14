@@ -1,0 +1,69 @@
+{
+  "locale": "en-GB",
+  "timeZone": "UTC",
+  "cases": [
+    {
+      "id": "agy-go-duration-days",
+      "agent": "Antigravity",
+      "message": "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 103h44m20s.",
+      "receivedAtMs": 1797143400000,
+      "renderAtMs": 1797143400000,
+      "resetAt": 1797516860000,
+      "text": "Antigravity usage limit reached. Resets Thu 17 Dec, 14:14 (in 4 days)."
+    },
+    {
+      "id": "minutes",
+      "agent": "Antigravity",
+      "message": "Individual quota reached. Resets in 47m0s.",
+      "receivedAtMs": 1797143400000,
+      "renderAtMs": 1797143400000,
+      "resetAt": 1797146220000,
+      "text": "Antigravity usage limit reached. Resets in 47m."
+    },
+    {
+      "id": "hours-from-quota-reset-delay",
+      "agent": "Gemini CLI",
+      "message": "429 RESOURCE_EXHAUSTED {\"quotaResetDelay\": \"3h12m\"}",
+      "receivedAtMs": 1797143400000,
+      "renderAtMs": 1797143400000,
+      "resetAt": 1797154920000,
+      "text": "Gemini CLI usage limit reached. Resets in 3h 12m."
+    },
+    {
+      "id": "date-from-reset-timestamp",
+      "agent": "Antigravity",
+      "message": "RESOURCE_EXHAUSTED: quota exceeded {\"quotaResetTimeStamp\": \"2026-12-15T09:00:00Z\"}",
+      "receivedAtMs": 1797143400000,
+      "renderAtMs": 1797143400000,
+      "resetAt": 1797325200000,
+      "text": "Antigravity usage limit reached. Resets Tue 15 Dec, 09:00 (in 2 days)."
+    },
+    {
+      "id": "one-day",
+      "agent": "Antigravity",
+      "message": "Individual quota reached. Resets in 30h0m0s.",
+      "receivedAtMs": 1797143400000,
+      "renderAtMs": 1797143400000,
+      "resetAt": 1797251400000,
+      "text": "Antigravity usage limit reached. Resets Mon 14 Dec, 12:30 (in 1 day)."
+    },
+    {
+      "id": "reloaded-after-the-reset",
+      "agent": "Antigravity",
+      "message": "Individual quota reached. Resets in 47m0s.",
+      "receivedAtMs": 1797143400000,
+      "renderAtMs": 1797230000000,
+      "resetAt": 1797146220000,
+      "text": "Antigravity usage limit reached. Reset Sun 13 Dec, 07:17."
+    },
+    {
+      "id": "no-reset-in-text",
+      "agent": "Antigravity",
+      "message": "Individual quota reached. Please upgrade your subscription to increase your limits.",
+      "receivedAtMs": 1797143400000,
+      "renderAtMs": 1797143400000,
+      "resetAt": null,
+      "text": null
+    }
+  ]
+}

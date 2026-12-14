@@ -230,7 +230,7 @@ class SwitchboardRemoteClient(
     fun listWorkspaces(callback: (RemoteResponse<List<Workspace>>) -> Unit) =
         call(BackendChannels.ListWorkspaces, decoder = RemoteDecoders::workspaces, callback = callback)
 
-    fun listProviderInstances(callback: (RemoteResponse<List<ProviderInstance>>) -> Unit) =
+    override fun listProviderInstances(callback: (RemoteResponse<List<ProviderInstance>>) -> Unit): RequestSubmission =
         call(
             BackendChannels.ListProviderInstances,
             decoder = RemoteDecoders::providerInstances,

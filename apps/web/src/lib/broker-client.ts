@@ -84,15 +84,6 @@ export async function confirmMachineEnrollCode(code: string): Promise<BrokerMach
   return data.machine
 }
 
-export async function deleteBrokerMachine(installId: string): Promise<void> {
-  const res = await fetch(`/api/machines/${encodeURIComponent(installId)}`, {
-    method: 'DELETE',
-    credentials: 'same-origin',
-    headers: CSRF_HEADER,
-  })
-  if (!res.ok) throw new Error(await parseError(res))
-}
-
 export async function mintMachineTicket(
   machineId: string,
   browserPublicKeyJwk: EcPublicKeyJwk,

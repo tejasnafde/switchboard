@@ -6,6 +6,7 @@
  */
 import type { ProviderKind } from '../provider-events'
 import { isGenericAcpAgent } from '../acp-agents'
+import { canSwitchAgent } from '../usage-limit-row'
 import {
   AGENT_PROVIDERS,
   agentLabel,
@@ -55,6 +56,19 @@ export function profilesFor(instances: ProviderInstance[], kind: ProviderKind): 
  * with no agent kind of its own, so it must only be honored for the agent
  * that instance actually belongs to - never for whichever agent asks next.
  */
+/**
+ * Whether the agent and profile picker offers anything but the chat's own
+ * account, so a usage limit row can say "Switch agent to keep going."
+ */
+export function canSwitchFrom(
+  instances: ProviderInstance[],
+  current: ProviderKind,
+  instanceId: string | undefined,
+): boolean {
+  const offered = agentsFor(current).flatMap((a) => profilesFor(instances, a.kind))
+  return canSwitchAgent(offered, instanceId ?? defaultInstanceId(agentTypeFor(current)))
+}
+
 export function legacyInstanceBelongsToAgent(
   instances: ProviderInstance[],
   legacyInstanceId: string | undefined,

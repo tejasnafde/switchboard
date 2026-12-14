@@ -43,6 +43,8 @@ import { GoToChatDialog } from './components/GoToChatDialog'
 import { QuickPromptModal } from './components/QuickPromptModal'
 import { FeatureTourModal } from './components/onboarding/FeatureTourModal'
 import { UpdateToast } from './components/UpdateToast'
+import { hostCan } from './services/host-capabilities'
+import { LaptopPairPrompts } from './components/settings/LaptopPairPrompts'
 import { AnalyticsNotice } from './components/AnalyticsNotice'
 import { VisualPreviewHost } from './components/chat/visuals/VisualPreviewHost'
 import { ConfirmHost, unlessConfirmOpen } from './components/ui/confirm'
@@ -1836,7 +1838,7 @@ export function App() {
                 }}
               />
             </div>
-            <TerminalDrawer />
+            {hostCan('terminal') && <TerminalDrawer />}
           </div>
 
           {/* Panel divider - `beforeRef` intentionally omitted; the chat
@@ -1961,7 +1963,7 @@ export function App() {
         targetSessionId={ideEditContext?.sessionId}
       />
       <FeatureTourModal
-        open={tourOpen}
+        open={tourOpen && hostCan('desktopApp')}
         onClose={() => setTourOpen(false)}
         startAt={tourStartAt}
         onTryIt={handleTryIt}
@@ -1987,12 +1989,13 @@ export function App() {
           {appToast}
         </div>
       )}
-      <UpdateToast />
-      <AnalyticsNotice />
+      {hostCan('desktopApp') && <UpdateToast />}
+      {hostCan('machineAdmin') && <LaptopPairPrompts />}
+      {hostCan('desktopApp') && <AnalyticsNotice />}
       <ConfirmHost />
-      <BrowserApprovalHost />
+      {hostCan('machineAdmin') && <BrowserApprovalHost />}
       <SnoozeCustomHost />
-      <TriageAgentHost />
+      {hostCan('desktopApp') && <TriageAgentHost />}
       <VisualPreviewHost />
     </div>
   )

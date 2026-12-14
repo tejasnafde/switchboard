@@ -64,8 +64,10 @@
         "tests/fixtures/analytics-schema.json",
         "apps/web/src/lib/analytics.ts",
         "apps/web/src/components/AnalyticsNotice.tsx",
-        "apps/web/src/components/Sidebar.tsx",
-        "apps/web/public/_headers"
+        "apps/web/public/_headers",
+        "apps/web/src/WebGate.tsx",
+        "apps/web/src/web-backend.ts",
+        "apps/web/src/web.css"
       ]
     }
   },
@@ -74,7 +76,7 @@
       "Targeted vitest: analytics-envelope (56, shared cases and schema fixture), provider-registry-analytics (3), laptop-pairing-flow, chat-move-service, run-on-machine, web-analytics (14), secret-request-registry.",
       "Expo jest: analytics, pairing-outcome and settings-screen (22).",
       "tn07-site: node --test test/*.test.mjs, 141 tests, including test/switchboard-analytics.test.mjs which sends every event of every surface built from the same schema file.",
-      "The web client (apps/web, no surface of its own in this schema; its files are listed under updateRelease) is covered by tests/unit/web-analytics.test.ts and tsc --noEmit -p apps/web."
+      "The web client (apps/web, no surface of its own in this schema; its files are listed under updateRelease) is covered by tests/unit/web-analytics.test.ts and tests/unit/web-backend.test.ts and tsc --noEmit -p apps/web."
     ],
     "hardware": [],
     "notExercised": [

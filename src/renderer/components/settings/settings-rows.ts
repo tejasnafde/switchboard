@@ -85,6 +85,16 @@ export const SETTINGS_GROUPS: ReadonlyArray<{ name: string; pages: readonly Sett
   { name: 'System', pages: ['labs', 'about'] },
 ]
 
+/** Pages about the computer the app runs on. A browser has none of its own. */
+export const COMPUTER_PAGES: ReadonlySet<SettingsPageId> = new Set([
+  'projects',
+  'integrations',
+  'devices',
+  'storage',
+  'labs',
+  'about',
+])
+
 /** Pages that were merged away: Appearance into General, Archive & data into Storage & data. */
 const RETIRED_PAGES: Readonly<Record<string, SettingsPageId>> = { appearance: 'general', data: 'storage' }
 
@@ -145,7 +155,7 @@ const ROWS = {
     page: 'general',
     section: 'Window',
     label: 'Theme',
-    info: ['System follows your computer. Translucent blurs the desktop behind the window, on macOS only.'],
+    info: ['System follows your computer. Translucent blurs the desktop behind the window (macOS only).'],
     defaultValue: 'dark',
     defaultLabel: 'Dark',
     options: [
@@ -514,6 +524,17 @@ const ROWS = {
     [
       'A paired laptop can run chats here. It cannot pair or remove devices.',
       'Desktop only. Remove on either computer ends the pairing at once.',
+    ],
+  ),
+  labsLaptopDiscovery: flagRow(
+    'laptop_discovery',
+    'labs',
+    'Labs',
+    'Find laptops on Tailscale',
+    'List the other computers on your tailnet that run Switchboard when you add a laptop.',
+    [
+      'Each one shows the six-digit number its screen would show. Pairing still uses the code.',
+      'Needs Pair another laptop. Desktop only.',
     ],
   ),
   labsMultiDeviceMove: flagRow(

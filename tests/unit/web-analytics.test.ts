@@ -11,6 +11,7 @@ import {
   createWebAnalytics,
   postAnalyticsEnvelope,
   type AnalyticsStorage,
+  webPairingOutcome,
 } from '../../apps/web/src/lib/analytics'
 import { ANALYTICS_ENDPOINT } from '../../src/shared/analytics-envelope'
 
@@ -209,5 +210,17 @@ describe('postAnalyticsEnvelope', () => {
     )
     await expect(postAnalyticsEnvelope('{}')).resolves.toBeUndefined()
     expect(debug).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('webPairingOutcome', () => {
+  it('maps a socket that stopped waiting for approval to an outcome', () => {
+    const at = (state: string, approvalRequired = false, browserRevoked = false) =>
+      webPairingOutcome(state, { approvalRequired, browserRevoked })
+    expect(at('connected')).toBeNull()
+    expect(at('closed', true)).toBeNull()
+    expect(at('closed', false, true)).toBe('rejected')
+    expect(at('reconnecting')).toBe('unreachable')
+    expect(at('closed')).toBe('failed')
   })
 })

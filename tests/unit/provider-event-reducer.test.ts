@@ -423,6 +423,17 @@ describe('reduceProviderEvent (desktop)', () => {
     expect(messages().map((m) => m.content)).toEqual(['Error: boom'])
   })
 
+  it('a usage limit error with a parsed reset appends the usage limit row the registry stores', () => {
+    reduce({
+      type: 'error',
+      message: 'Quota reached. Resets in 47m0s.',
+      usageLimitRow: { agent: 'Antigravity', resetAt: 1_797_146_220_000 },
+    })
+    expect(messages().map((m) => m.content)).toEqual([
+      '[[sb:usage-limit]] {"agent":"Antigravity","resetAt":1797146220000,"message":"Quota reached. Resets in 47m0s."}',
+    ])
+  })
+
   it('status updates the session and clears the retry card unless running', () => {
     reduce({ type: 'turn.retrying', turnId: 'x', message: 'Reconnecting... 1/5' })
     reduce({ type: 'status', status: 'running' })

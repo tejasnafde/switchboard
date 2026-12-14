@@ -32,6 +32,9 @@ object UsageMath {
         return jsRound((100 - usedPercent).coerceIn(0.0, 100.0))
     }
 
+    /** The number beside a limit, the same in chat Details and Usage (`limitValueText` in `usage-view.ts`). */
+    fun leftText(left: Int): String = "$left% left"
+
     /** Error at 10 % left or less, warning at 20 % or less. */
     fun leftTone(left: Int?): LeftTone = when {
         left == null -> LeftTone.Neutral
@@ -78,6 +81,25 @@ object UsageMath {
         val format = SimpleDateFormat(dayPattern(locale), locale)
         format.timeZone = zone
         return format.format(Date(resetsAtMs)).replace(",", "").replace(Regex("\\s+"), " ").trim()
+    }
+
+    /**
+     * The reset as a day and a time, `Thu 17 Dec, 14:14` in en-GB: the day as
+     * [formatReset] writes it, then the locale's short time. Port of
+     * `formatResetExact` in src/shared/usage-left.ts.
+     */
+    fun formatResetExact(
+        resetsAtMs: Long,
+        locale: Locale = Locale.getDefault(),
+        zone: TimeZone = TimeZone.getDefault(),
+    ): String {
+        val day = SimpleDateFormat(dayPattern(locale), locale)
+        day.timeZone = zone
+        val time = DateFormat.getTimeInstance(DateFormat.SHORT, locale)
+        time.timeZone = zone
+        val date = Date(resetsAtMs)
+        val dayText = day.format(date).replace(",", "").replace(Regex("\\s+"), " ").trim()
+        return "$dayText, ${time.format(date)}"
     }
 
     /** `resets in 47m`, `resets Tue 15 Dec`, or `not started` for a window with no reset yet. */

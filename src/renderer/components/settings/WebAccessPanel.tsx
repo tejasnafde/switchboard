@@ -1,6 +1,6 @@
 /**
- * Settings > Labs panel for configuring browser-facing Web Access over
- * Tailscale HTTPS (shown while `labs.web_client` is on).
+ * Settings > Devices > Web access: lets the web app at the broker reach this
+ * computer over Tailscale HTTPS (shown while `labs.web_client` is on).
  */
 import { useCallback, useEffect, useState } from 'react'
 import type { TailscaleHttpsStatus, WebAccessStatus, WebEnrollStartResult } from '@shared/web-auth'
@@ -51,16 +51,15 @@ export function WebAccessPanel() {
   if (!status) return null
 
   return (
-    <section className="mb-[18px]">
-      <h3 className="mb-2 text-[11px] font-[500] leading-4 text-[var(--text-muted)]">Web Access (Tailscale HTTPS)</h3>
+    <>
       <div className="overflow-hidden rounded-[10px] border border-[var(--border)] bg-[var(--bg-surface)]">
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 px-[14px] py-3">
           <div>
             <div className="text-[13px] font-[500] leading-[18px]">Accept browser connections</div>
             <div className="mt-0.5 text-[12px] leading-[1.45] text-[var(--text-secondary)]">
               {status.listening && status.port
-                ? `Listening on 127.0.0.1:${status.port} (Origin: ${status.allowedOrigins.join(', ')})`
-                : `Stopped (${status.reason ?? 'off'}). Binds 127.0.0.1 only for Tailscale HTTPS.`}
+                ? `On. Browsers reach this computer through Tailscale (port ${status.port}).`
+                : `Off${status.reason ? ` (${status.reason})` : ''}.`}
             </div>
           </div>
           <Switch
@@ -77,15 +76,15 @@ export function WebAccessPanel() {
 
         <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-4 border-t border-[var(--border)] px-[14px] py-3">
           <div>
-            <div className="text-[13px] font-[500] leading-[18px]">Require first-time approval for each browser</div>
+            <div className="text-[13px] font-[500] leading-[18px]">Ask before a new browser connects</div>
             <div className="mt-0.5 text-[12px] leading-[1.45] text-[var(--text-secondary)]">
-              On by default. Each new browser key fingerprint must be approved on this machine before connecting.
+              You approve each new browser here once.
             </div>
           </div>
           <Switch
             checked={status.requireBrowserApproval}
             disabled={busy}
-            aria-label="Require first-time approval for each browser"
+            aria-label="Ask before a new browser connects"
             onCheckedChange={(next) =>
               void runAction(async () => {
                 await window.api.webAccess.setRequireApproval(next)
@@ -97,13 +96,13 @@ export function WebAccessPanel() {
         <div className="border-t border-[var(--border)] px-[14px] py-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div className="text-[13px] font-[500] leading-[18px]">Tailscale HTTPS</div>
+              <div className="text-[13px] font-[500] leading-[18px]">Tailscale address</div>
               <div className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
                 {tsStatus?.httpsUrl
                   ? tsStatus.serveConfigured
-                    ? `Serving on ${tsStatus.httpsUrl}`
-                    : `Detected ${tsStatus.httpsUrl} (tailscale serve not configured yet)`
-                  : (tsStatus?.error ?? 'Checking Tailscale status...')}
+                    ? tsStatus.httpsUrl
+                    : `${tsStatus.httpsUrl}, not set up yet`
+                  : (tsStatus?.error ?? 'Checking Tailscale...')}
               </div>
             </div>
             <button
@@ -116,7 +115,7 @@ export function WebAccessPanel() {
               }
               className="rounded-[6px] border border-[var(--border)] bg-[var(--bg-secondary)] px-3 py-1.5 text-[12px] font-[500] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] disabled:opacity-50"
             >
-              Configure tailscale serve
+              Set up
             </button>
           </div>
         </div>
@@ -124,11 +123,11 @@ export function WebAccessPanel() {
         <div className="border-t border-[var(--border)] px-[14px] py-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
-              <div className="text-[13px] font-[500] leading-[18px]">Broker link ({status.brokerOrigin})</div>
+              <div className="text-[13px] font-[500] leading-[18px]">Link machine</div>
               <div className="mt-0.5 text-[12px] text-[var(--text-secondary)]">
                 {status.enrolled
-                  ? `Enrolled as ${status.machineLabel}. Only machine metadata and Tailscale HTTPS URL are sent.`
-                  : 'Not enrolled with the Switchboard broker yet.'}
+                  ? `Linked as ${status.machineLabel}. ${status.brokerOrigin} gets only its name and address, never chats.`
+                  : `Not linked to ${status.brokerOrigin} yet.`}
               </div>
             </div>
             <div className="flex items-center gap-2">
@@ -166,12 +165,10 @@ export function WebAccessPanel() {
           {enroll && (
             <div className="mt-2.5 rounded-[8px] border border-[var(--border)] bg-[var(--bg-secondary)] px-3 py-2 text-[12px]">
               <div className="font-[500] text-[var(--text-primary)]">
-                Enter this 5-minute code in the web app at {enroll.brokerOrigin}:
+                Type this code on {enroll.brokerOrigin}. It lasts 5 minutes.
               </div>
               <div className="mt-1 font-mono text-[15px] tracking-wider text-[var(--text-primary)]">{enroll.code}</div>
-              <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">
-                Machine key fingerprint: {enroll.fingerprint}
-              </div>
+              <div className="mt-0.5 text-[11px] text-[var(--text-muted)]">Machine key: {enroll.fingerprint}</div>
             </div>
           )}
         </div>
@@ -179,7 +176,7 @@ export function WebAccessPanel() {
         {status.pendingApprovals.length > 0 && (
           <div className="border-t border-[var(--border)] px-[14px] py-3">
             <div className="mb-2 text-[12px] font-[500] text-[var(--text-primary)]">
-              Pending browser approvals ({status.pendingApprovals.length})
+              Browsers waiting for approval ({status.pendingApprovals.length})
             </div>
             <div className="flex flex-col gap-2">
               {status.pendingApprovals.map((item) => (
@@ -191,7 +188,7 @@ export function WebAccessPanel() {
                     <div className="font-mono text-[12.5px] font-[600] tracking-wide text-[var(--text-primary)]">
                       {item.fingerprint}
                     </div>
-                    <div className="truncate text-[11px] text-[var(--text-muted)]">Reported name: {item.label}</div>
+                    <div className="truncate text-[11px] text-[var(--text-muted)]">{item.label}</div>
                   </div>
                   <div className="flex shrink-0 items-center gap-1.5">
                     <button
@@ -229,6 +226,6 @@ export function WebAccessPanel() {
           <div className="border-t border-[var(--border)] px-[14px] py-2 text-[12px] text-[var(--error)]">{error}</div>
         )}
       </div>
-    </section>
+    </>
   )
 }

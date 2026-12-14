@@ -7,6 +7,7 @@ import { act } from 'react-test-renderer'
 import { DETAILS_SHEET_CAPABILITY } from '@shared/chat-details'
 import { GitChannels, ProviderInstanceChannels } from '@shared/ipc-channels'
 import { DemoTransport } from '@shared/phone-demo/phone-demo'
+import { PACE_TICK_LEGEND } from '@shared/usage-view'
 import { ChatDetailsSheet } from '../../components/ChatDetailsSheet'
 import { renderComponent } from '../../test/render'
 import { useConnectionsStore } from '../../stores/connections'
@@ -124,6 +125,11 @@ describe('chat Details sheet', () => {
     const fills = view.root.findAll((n) => n.props.testID === 'usage-bar-fill' && typeof n.type === 'string')
     const widths = fills.map((n) => [n.props.style].flat(Infinity).find((s) => s && 'width' in s)?.width)
     expect(widths).toEqual(['5%', '15%'])
+  })
+
+  it('says what the pace tick means under the limits', async () => {
+    const view = await openDetails()
+    expect(view.texts().join('|')).toContain(PACE_TICK_LEGEND)
   })
 
   it('shows no limit rows for an account with no plan limits', async () => {

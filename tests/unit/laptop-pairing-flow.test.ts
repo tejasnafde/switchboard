@@ -76,6 +76,7 @@ function fake(over: { endpointOn?: boolean; openError?: { code: string } } = {})
         over.endpointOn === false
           ? { listening: false, port: null, reason: 'not enabled' }
           : { listening: true, port: 8765, reason: null, fingerprint: FP_B },
+      enableConnections: () => ({ listening: true, port: 8765, reason: null, fingerprint: FP_B }),
       self: () => ({ identity: SELF, label: 'Laptop B', alwaysOn: false }),
       interfaces: () => ({ en0: [{ address: '192.168.1.9', family: 'IPv4', internal: false }] }),
       openPeer,
@@ -98,7 +99,9 @@ beforeEach(() => {
 
 describe('the pairing card', () => {
   it('needs the endpoint on', () => {
-    expect(() => pairing.createLaptopPairingCard(fake({ endpointOn: false }).deps, {})).toThrow(/Turn on connections/)
+    expect(() => pairing.createLaptopPairingCard(fake({ endpointOn: false }).deps, {})).toThrow(
+      /connections from other devices are off/i,
+    )
   })
 
   it('carries the routes, the pin, both codes and the default scopes', () => {
@@ -199,14 +202,6 @@ describe('joining', () => {
     expect(f.tokens.size).toBe(0)
   })
 
-  it('does not pair back while this computer is not reachable', async () => {
-    const f = fake({ endpointOn: false })
-    const result = await pairing.joinLaptop(f.deps, { link })
-    expect(result.pairedBack).toBe(false)
-    expect(result.note).toMatch(/Turn on connections/)
-    expect(sessions.listSessions()).toEqual([])
-  })
-
   it('reads an address the way a person types it', () => {
     expect(pairing.addressToRouteUrl('192.168.1.5')).toBe('wss://192.168.1.5:8765')
     expect(pairing.addressToRouteUrl('laptop.local:9000')).toBe('wss://laptop.local:9000')
@@ -228,25 +223,27 @@ describe('pair back on laptop A', () => {
     )
   const B_DESCRIPTION = { ...A_DESCRIPTION, installId: 'hub-bbbbbbbb-0001', label: 'Laptop B', tlsFingerprint: FP_B }
 
-  it('keeps the paired laptop once, for the install that paired', () => {
+  it('keeps the paired laptop once, for the install that paired', async () => {
     const f = fake()
     const id = redeemMutual('hub-bbbbbbbb-0001')
-    asSession(id, () => pairing.handlePairBack(f.deps, { token: 'tok-on-b', description: B_DESCRIPTION }))
+    await asSession(id, () => pairing.handlePairBack(f.deps, { token: 'tok-on-b', description: B_DESCRIPTION }))
     const [machine] = listMachines()
     expect(machine).toMatchObject({ installId: 'hub-bbbbbbbb-0001', transportKind: 'peer' })
     expect(f.tokens.get(machine.id)).toBe('tok-on-b')
-    expect(() =>
+    await expect(
       asSession(id, () => pairing.handlePairBack(f.deps, { token: 'again', description: B_DESCRIPTION })),
-    ).toThrow(/not permitted/)
+    ).rejects.toThrow(/not permitted/)
   })
 
-  it('refuses another install and a caller with no session', () => {
+  it('refuses another install and a caller with no session', async () => {
     const f = fake()
     const id = redeemMutual('hub-cccccccc-0001')
-    expect(() =>
+    await expect(
       asSession(id, () => pairing.handlePairBack(f.deps, { token: 't', description: B_DESCRIPTION })),
-    ).toThrow(/not permitted/)
-    expect(() => pairing.handlePairBack(f.deps, { token: 't', description: B_DESCRIPTION })).toThrow(/not permitted/)
+    ).rejects.toThrow(/not permitted/)
+    await expect(pairing.handlePairBack(f.deps, { token: 't', description: B_DESCRIPTION })).rejects.toThrow(
+      /not permitted/,
+    )
     expect(listMachines()).toEqual([])
   })
 })
@@ -280,7 +277,7 @@ describe('unpair from the other laptop', () => {
       device: { installId: 'hub-bbbbbbbb-0001' },
     })
     const id = sessions.listSessions()[0].id
-    asSession(id, () =>
+    await asSession(id, () =>
       pairing.handlePairBack(f.deps, {
         token: 't',
         description: { ...A_DESCRIPTION, installId: 'hub-bbbbbbbb-0001', label: 'Laptop B', tlsFingerprint: FP_B },

@@ -1,3 +1,4 @@
+import { canTranslucent, hostCan } from '../services/host-capabilities'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import type { UpdateStatus } from '@shared/update-status'
 import { updateRowView, updateStatusLabel } from './settings/update-row-model'
@@ -49,6 +50,7 @@ import { settingsJsonOpenTarget } from './settings/settings-json-open'
 import type { Workspace } from '@shared/types'
 import {
   SETTINGS_GROUPS,
+  COMPUTER_PAGES,
   SETTINGS_PAGES,
   SETTING_ROW,
   PRIVACY_POLICY_URL,
@@ -132,6 +134,13 @@ const SettingsContext = createContext<SettingsContextValue>({
  * one page on the right. Still a Radix dialog underneath, for the focus trap,
  * Escape and returning focus to wherever it was on open.
  */
+/** The browser hides the pages about a computer of its own. */
+const settingsGroups = hostCan('machineAdmin')
+  ? SETTINGS_GROUPS
+  : SETTINGS_GROUPS.map((g) => ({ ...g, pages: g.pages.filter((p) => !COMPUTER_PAGES.has(p)) })).filter(
+      (g) => g.pages.length > 0,
+    )
+
 export function SettingsPage({ page, onNavigate, onClose }: SettingsPageProps) {
   const [query, setQuery] = useState('')
   const [highlight, setHighlight] = useState<string | null>(null)
@@ -322,7 +331,7 @@ function SettingsBody({
           }}
           className="mx-[2px] mb-2.5 rounded-[7px] border border-[var(--border)] bg-[var(--bg-primary)] px-2 py-1.5 text-[12.5px] text-[var(--text-primary)] outline-none placeholder:text-[var(--text-muted)] focus-visible:border-[var(--border-focus)]"
         />
-        {SETTINGS_GROUPS.map((group) =>
+        {settingsGroups.map((group) =>
           group.name ? (
             <Collapsible
               key={group.name}
@@ -550,7 +559,10 @@ function GeneralPage() {
     <>
       <Section title="Window" card>
         <SettingRow def={SETTING_ROW.theme}>
-          <SegmentedControl def={SETTING_ROW.theme} options={SETTING_ROW.theme.options!} />
+          <SegmentedControl
+            def={SETTING_ROW.theme}
+            options={SETTING_ROW.theme.options!.filter((o) => o.value !== 'translucent' || canTranslucent())}
+          />
         </SettingRow>
         <SettingRow def={SETTING_ROW.recentLimit}>
           <SelectControl
@@ -564,16 +576,19 @@ function GeneralPage() {
       </Section>
       <Section title="Notifications and privacy" card>
         <NotificationRow />
-        <SettingRow
-          def={SETTING_ROW.analytics}
-          extra={
-            <a href={PRIVACY_POLICY_URL} className="text-[var(--accent)] no-underline hover:underline">
-              Privacy policy
-            </a>
-          }
-        >
-          <ToggleControl def={SETTING_ROW.analytics} />
-        </SettingRow>
+        {/* The browser build has its own toggle on the machine list; this one is the desktop's. */}
+        {hostCan('desktopApp') && (
+          <SettingRow
+            def={SETTING_ROW.analytics}
+            extra={
+              <a href={PRIVACY_POLICY_URL} className="text-[var(--accent)] no-underline hover:underline">
+                Privacy policy
+              </a>
+            }
+          >
+            <ToggleControl def={SETTING_ROW.analytics} />
+          </SettingRow>
+        )}
       </Section>
     </>
   )
@@ -1064,6 +1079,11 @@ function DevicesPage() {
           <LaptopPairingPanel />
         </Section>
       )}
+      {flags.on.has('web_client') && (
+        <Section title="Web access">
+          <WebAccessPanel />
+        </Section>
+      )}
       <RemotePhonesSection />
       {machineRows.length > 0 && (
         <Section title="Machines" card>
@@ -1125,22 +1145,14 @@ function StoragePage() {
 const LABS_ROWS = settingRows().filter((row) => row.page === 'labs')
 
 function LabsPage() {
-  const { flags } = useContext(SettingsContext)
   return (
-    <>
-      <SettingsCard>
-        {LABS_ROWS.map((def) => (
-          <SettingRow key={def.id} def={def}>
-            <FlagControl def={def} />
-          </SettingRow>
-        ))}
-      </SettingsCard>
-      {flags.on.has('web_client') && (
-        <div className="mt-[18px]">
-          <WebAccessPanel />
-        </div>
-      )}
-    </>
+    <SettingsCard>
+      {LABS_ROWS.map((def) => (
+        <SettingRow key={def.id} def={def}>
+          <FlagControl def={def} />
+        </SettingRow>
+      ))}
+    </SettingsCard>
   )
 }
 

@@ -1,6 +1,7 @@
 import { create } from 'zustand'
 import { updateAllTerminalThemes } from '../services/terminal-registry'
 import { createRendererLogger } from '../logger'
+import { canTranslucent } from '../services/host-capabilities'
 
 const log = createRendererLogger('store:theme')
 
@@ -11,6 +12,8 @@ const SAVED = new Set<ThemeName>(['dark', 'light', 'translucent', 'system'])
 // ponytail: prefers-color-scheme is binary, so 'system' resolves to dark/light only.
 // translucent stays a manual choice.
 function resolve(theme: ThemeName): 'dark' | 'light' | 'translucent' {
+  // Translucent needs the desktop window's vibrancy; a browser shows dark.
+  if (theme === 'translucent') return canTranslucent() ? theme : 'dark'
   if (theme !== 'system') return theme
   return window.matchMedia?.('(prefers-color-scheme: dark)')?.matches ? 'dark' : 'light'
 }

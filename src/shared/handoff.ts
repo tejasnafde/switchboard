@@ -34,6 +34,7 @@
 import { AGENT_SWITCH_MARKER_PREFIX, CONTEXT_HANDOFF_MARKER_PREFIX, parseRotationMarker } from './rotation-marker'
 import { agentLabel, isAgentProvider, type AgentProvider } from './types'
 import { stripSenderLine } from './sender-line'
+import { parseUsageLimitMarker } from './usage-limit-row'
 
 export const HANDOFF_PREAMBLE_HEADER = 'Conversation so far:'
 /** Header of a delta handoff: the target already holds what came before. */
@@ -149,6 +150,9 @@ function renderItem(m: HandoffSourceMessage): string | null {
     // Error rows stay; every other system row is a Switchboard marker or notice.
     const switched = renderSwitch(m)
     if (switched) return switched
+    // A usage limit the backend stored with its reset reads as the agent's own error text.
+    const limit = parseUsageLimitMarker(m.content)
+    if (limit) return `error: ${clip(limit.message, ERROR_CHARS)}`
     return /^error:/i.test(m.content) ? `error: ${clip(m.content.replace(/^error:\s*/i, ''), ERROR_CHARS)}` : null
   }
   if (m.role !== 'user' && m.role !== 'assistant') return null

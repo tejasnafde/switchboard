@@ -1,0 +1,79 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "usage-limit-reset-row",
+  "summary": "A turn that ends on a usage limit with a reset in the agent's text shows one plain line built from the parsed reset (relative under a day, local date and time plus a rounded day count beyond), with the agent's raw text behind Details and a hint to switch agent when another account can take the next message.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/chat/UsageLimitRow.tsx",
+        "src/renderer/components/chat/MessageBubble.tsx",
+        "src/renderer/components/chat/provider-event-reducer.ts",
+        "src/renderer/components/chat/UnifiedProviderPicker.tsx",
+        "src/renderer/services/agent-picker-request.ts",
+        "tests/unit/provider-event-reducer.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/screens/ThreadFeedItems.tsx",
+        "apps/mobile/src/screens/ThreadScreen.tsx",
+        "apps/mobile/src/stores/chat.ts"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/thread/UsageLimitRows.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/thread/SystemMarkers.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/data/thread/ThreadStoreReducer.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadScreen.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/domain/thread/UsageLimitRowsFixtureTest.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/usage-limit-row.ts",
+        "src/shared/provider-events.ts",
+        "src/main/provider/adapters/acp/acp-adapter.ts",
+        "src/main/provider/provider-registry.ts",
+        "src/shared/push-policy.ts",
+        "src/shared/handoff.ts",
+        "tests/fixtures/usage-limit-row-cases.json",
+        "tests/unit/antigravity-parity.test.ts",
+        "src/shared/client/thread-history.ts",
+        "src/shared/client/profiles.ts",
+        "src/shared/system-markers.ts",
+        "tests/unit/usage-limit-row.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "implemented",
+      "evidence": [
+        "tests/fixtures/system-marker-cases.json",
+        "apps/android/app/src/test/java/app/switchboard/mobile/domain/thread/SystemMarkersFixturesTest.kt"
+      ]
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "CHANGELOG.md"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/usage-limit-row.test.ts runs tests/fixtures/usage-limit-row-cases.json through the existing antigravityErrorLimit parser and usageLimitRowText (103h44m20s, minutes, hours, a reset timestamp, one day, a reload after the reset, text with no reset), plus marker parsing, the phone feed item and the switch rule. Android's UsageLimitRowsFixtureTest runs the same fixture against its port.",
+      "tests/unit/system-marker-cases.test.ts and Android SystemMarkersFixturesTest cover the new marker kind and a malformed one.",
+      "tests/unit/antigravity-parity.test.ts: a limited agy prompt emits the error with usageLimitRow; a limit with no reset stays a plain error.",
+      "tests/unit/provider-event-reducer.test.ts, push-policy.test.ts and handoff-preamble.test.ts cover the live desktop row, the push body and the handoff line."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "No real agy limit was hit and no client was opened against one. The Android code was not compiled on this Mac; it runs in the remote gate. Limit auto-resume is unchanged: the ACP adapter still sends the error before turn.completed and sets no usageLimit flag."
+    ]
+  }
+}

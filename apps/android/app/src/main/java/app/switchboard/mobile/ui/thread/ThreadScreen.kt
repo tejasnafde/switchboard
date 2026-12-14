@@ -158,6 +158,7 @@ import app.switchboard.mobile.domain.thread.QueueToggle
 import app.switchboard.mobile.domain.thread.SyntheticTone
 import app.switchboard.mobile.domain.thread.SystemMarkers
 import app.switchboard.mobile.domain.thread.TurnDeliveryPolicy
+import app.switchboard.mobile.domain.thread.UsageLimitRows
 import app.switchboard.mobile.domain.remote.RuntimeMode
 import app.switchboard.mobile.domain.remote.ProviderSkill
 import app.switchboard.mobile.domain.remote.ForkLineageMetadata
@@ -504,6 +505,14 @@ fun ThreadScreen(
                 }
 
                 is ThreadPresentation.Content -> key(threadId) {
+                    val switchAgent: (() -> Unit)? = if (
+                        composer != null &&
+                        UsageLimitRows.offersSwitch(profiles.options.map { it.id }, profiles.selectedInstanceId)
+                    ) {
+                        { settingsOpen = true }
+                    } else {
+                        null
+                    }
                     val feedRows = remember(presentation.rows, expandedFileGroups) {
                         ThreadFeedLayoutPolicy.declarationOrder(
                             ThreadFileGroups.collapse(ThreadChromePolicy.feedRows(presentation.rows), expandedFileGroups),
@@ -543,6 +552,8 @@ fun ThreadScreen(
                                 onOpenMergeBackEdit = onOpenMergeBackEdit,
                                 onDiscardMergeBack = onDiscardMergeBack,
                                 onOpenResultChat = onOpenResultChat,
+                                nowMs = now,
+                                onSwitchAgent = switchAgent,
                             )
                         }
                     }
@@ -2048,6 +2059,9 @@ internal fun ThreadRow(
     onOpenMergeBackEdit: (id: String, forkTitle: String, text: String) -> Unit = { _, _, _ -> },
     onDiscardMergeBack: (id: String) -> Unit = {},
     onOpenResultChat: ((ResultLink) -> Unit)? = null,
+    nowMs: Long = System.currentTimeMillis(),
+    /** Opens the agent settings with the profile picker; null when there is nothing to switch to. */
+    onSwitchAgent: (() -> Unit)? = null,
 ) {
     when (row) {
         is ThreadRowPresentation.User -> UserRow(
@@ -2086,6 +2100,7 @@ internal fun ThreadRow(
         )
 
         is ThreadRowPresentation.Error -> NoticeCard("Error", row.source.message, StatusError)
+        is ThreadRowPresentation.UsageLimit -> UsageLimitRowView(row, nowMs, onSwitchAgent)
         is ThreadRowPresentation.Plan -> PlanRow(
             row.source,
             row.source.planId in pendingActions.planIds,
@@ -2397,7 +2412,7 @@ private fun ThreadHistoryImage(
             Image(
                 bitmap = it,
                 contentDescription = name ?: "Attached image",
-                contentScale = ContentScale.Crop,
+                contentScale = ContentScale.Fit,
                 modifier = Modifier.fillMaxSize(),
             )
         } ?: Text(
@@ -3352,6 +3367,28 @@ private fun UndeliveredRow(row: ThreadRowPresentation.Undelivered, sending: Bool
                 enabled = !sending,
                 modifier = Modifier.heightIn(min = 48.dp).testTag(ThreadTestTags.UNDELIVERED_SEND),
             ) { Text(if (sending) "Sending…" else "Send") }
+        }
+    }
+}
+
+@Composable
+private fun UsageLimitRowView(row: ThreadRowPresentation.UsageLimit, nowMs: Long, onSwitchAgent: (() -> Unit)?) {
+    var expanded by rememberSaveable(row.key) { mutableStateOf(false) }
+    CardContainer(tint = StatusError) {
+        Text(UsageLimitRows.text(row.row, nowMs), color = StatusError, fontWeight = FontWeight.SemiBold)
+        if (row.row.message.isNotBlank()) {
+            TextButton(onClick = { expanded = !expanded }) {
+                Text(if (expanded) "Hide details" else "Details", color = TextDim)
+            }
+            if (expanded) {
+                Text(row.row.message, color = TextDim, style = MaterialTheme.typography.bodySmall)
+            }
+        }
+        if (onSwitchAgent != null) {
+            TextButton(
+                onClick = onSwitchAgent,
+                modifier = Modifier.heightIn(min = 48.dp),
+            ) { Text(UsageLimitRows.SWITCH_HINT, color = Accent) }
         }
     }
 }

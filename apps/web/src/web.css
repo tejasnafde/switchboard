@@ -1,0 +1,53 @@
+/* Sign-in and machine list. Plain classes on the desktop theme variables. */
+html, body, #root { height: 100%; margin: 0; }
+body { background: var(--bg-primary); color: var(--text-primary); font-family: var(--font-sans); }
+.sbw-page { min-height: 100%; display: flex; justify-content: center; background: var(--bg-primary); }
+.sbw-column { width: 100%; box-sizing: border-box; padding: 0 20px; display: flex; flex-direction: column; }
+.sbw-signin { max-width: 380px; margin-top: 22vh; gap: 0; }
+.sbw-machines { max-width: 620px; margin-top: 64px; }
+.sbw-column h1 { font-size: 22px; font-weight: 500; line-height: 1.3; margin: 0; }
+.sbw-signin h1 { margin-top: 36px; }
+.sbw-machines h1 { font-size: 18px; }
+.sbw-muted { color: var(--text-muted); font-size: 13px; line-height: 1.55; margin: 6px 0 0; }
+.sbw-error { color: var(--error); font-size: 13px; margin: 8px 0 0; }
+.sbw-brand { display: flex; align-items: center; gap: 10px; font-size: 14px; font-weight: 500; }
+.sbw-mark { width: 16px; height: 16px; border: 1.5px solid var(--text-primary); border-radius: 4px; position: relative; }
+.sbw-mark::after { content: ''; position: absolute; inset: 5px; border-radius: 50%; background: var(--text-primary); }
+.sbw-primary {
+  margin-top: 24px; display: block; text-align: center; padding: 9px 12px; border-radius: 6px;
+  background: var(--color-primary-fill); color: #fff; text-decoration: none; font-size: 13px; font-weight: 500;
+}
+.sbw-primary:hover { filter: brightness(1.08); }
+.sbw-check { margin-top: 16px; display: flex; align-items: center; gap: 8px; font-size: 13px; color: var(--text-secondary); }
+.sbw-signin hr { border: 0; border-top: 1px solid var(--border); margin: 24px 0 14px; width: 100%; }
+.sbw-how summary { cursor: pointer; color: var(--accent); font-size: 13px; list-style: none; }
+.sbw-how summary::-webkit-details-marker { display: none; }
+.sbw-list { list-style: none; margin: 20px 0 0; padding: 0; border: 1px solid var(--border); border-radius: 8px; }
+.sbw-list li { display: flex; align-items: center; gap: 12px; padding: 12px 16px; font-size: 13px; }
+.sbw-list li + li { border-top: 1px solid var(--border); }
+.sbw-row-text { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.sbw-row-text .sbw-muted { margin-top: 2px; font-size: 12px; }
+.sbw-dot { width: 7px; height: 7px; border-radius: 50%; flex: none; border: 1px solid var(--text-muted); box-sizing: border-box; }
+.sbw-dot-connected { background: var(--success, #3fb950); border-color: transparent; }
+.sbw-dot-approval { background: var(--warning, #d29922); border-color: transparent; }
+.sbw-button {
+  padding: 5px 12px; border: 1px solid var(--border-strong, var(--border)); border-radius: 6px; background: transparent;
+  color: var(--text-primary); font-size: 13px; text-decoration: none; cursor: pointer;
+}
+.sbw-button:hover { background: var(--bg-hover); }
+.sbw-button:disabled { opacity: 0.5; cursor: default; }
+.sbw-link {
+  margin-top: 16px; display: flex; align-items: center; gap: 10px; padding: 14px 16px; font-size: 13px;
+  border: 1px dashed var(--border-strong, var(--border)); border-radius: 8px;
+}
+.sbw-link input {
+  width: 130px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg-primary);
+  color: var(--text-primary); font-family: var(--font-mono); font-size: 13px;
+}
+.sbw-quiet { margin-top: 24px; align-self: flex-start; background: none; border: 0; padding: 0; color: var(--text-muted); font-size: 13px; cursor: pointer; }
+.sbw-quiet:hover { color: var(--text-primary); }
+.sbw-overlay { position: fixed; inset: 0; z-index: 3000; overflow: auto; background: var(--bg-primary); }
+.sbw-overlay > .sbw-page { min-height: 100%; }
+.sbw-notice { position: fixed; left: 16px; bottom: 16px; z-index: 3100; max-width: 440px; display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-surface); font-size: 12px; line-height: 1.4; color: var(--text-primary); }
+.sbw-notice .sbw-primary { margin: 0; padding: 4px 12px; border: 0; cursor: pointer; flex-shrink: 0; }
+.sbw-notice .sbw-button { flex-shrink: 0; white-space: nowrap; }

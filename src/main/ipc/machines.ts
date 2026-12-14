@@ -14,15 +14,25 @@ import { PeerRuntime, multiDeviceRoutesOn } from '../machines/peer-runtime'
 import {
   createLaptopPairingCard,
   describeLocalRoutes,
+  enableConnectionsForPairing,
+  finishPairing,
   handlePairBack,
   handleUnpair,
   inspectAddress,
   joinLaptop,
+  listOneWayPairs,
+  pairingReadiness,
+  pendingPairRequest,
   removePeerMachine,
+  requestFinishPairing,
   requireLocalOrAdmin,
   withoutPeerFields,
   type JoinLaptopInput,
 } from '../machines/laptop-pairing'
+import { discoverLaptops } from '../machines/laptop-discovery'
+import { observeFingerprint } from '../machines/peer-client'
+import { setLaptopSessionSeenListener } from '../backend/device-sessions'
+import { labsFlagOn } from '@shared/labs'
 import { listRoutes } from '../db/machine-routes'
 import type { DeviceScope } from '@shared/device-auth'
 import { createMainLogger } from '../logger'
@@ -92,10 +102,15 @@ let peers: PeerRuntime | null = null
 let hubClients: RemoteHubClients | null = null
 let currentHost: BackendHost | null = null
 let endpointStatus: () => MobilePairingStatus = () => ({ listening: false, port: null, reason: 'not started' })
+let endpointEnable: () => MobilePairingStatus = () => endpointStatus()
 
-/** The desktop's phone endpoint, which also serves paired laptops. Set once from main/index.ts. */
-export function setLaptopEndpointStatus(read: () => MobilePairingStatus): void {
+/**
+ * The desktop's phone endpoint, which also serves paired laptops, and how to
+ * turn it on from a pairing screen. Set once from main/index.ts.
+ */
+export function setLaptopEndpointStatus(read: () => MobilePairingStatus, enable?: () => MobilePairingStatus): void {
   endpointStatus = read
+  if (enable) endpointEnable = enable
 }
 
 function requireRoutesFlag(): void {
@@ -162,6 +177,7 @@ export function registerMachineHandlers(host: BackendHost): RemoteHubClients {
   }
   peers ??= new PeerRuntime({
     endpoint: () => endpointStatus(),
+    enableEndpoint: () => endpointEnable(),
     onStatus: (info) => {
       log.info(
         `peer status ${info.machineId}: ${info.status}${info.routeKind ? ` over ${info.routeKind}` : ''}${info.reason ? ` - ${info.reason}` : ''}`,
@@ -280,6 +296,49 @@ export function registerMachineHandlers(host: BackendHost): RemoteHubClients {
     await removePeerMachine(peer.pairingDeps, id)
     return { ok: true as const }
   })
+  host.handle(PeerPairingChannels.READINESS, () => pairingReadiness(peer.pairingDeps))
+  host.handle(PeerPairingChannels.ENABLE_CONNECTIONS, () => {
+    requireRoutesFlag()
+    return enableConnectionsForPairing(peer.pairingDeps)
+  })
+  host.handle(PeerPairingChannels.ONE_WAY, () => (multiDeviceRoutesOn() ? listOneWayPairs(peer.pairingDeps) : []))
+  host.handle(PeerPairingChannels.REQUEST_FINISH, (installId: unknown) => {
+    requireRoutesFlag()
+    if (typeof installId !== 'string') throw new Error('invalid install id')
+    requestFinishPairing(peer.pairingDeps, installId)
+    // Every socket gets it; only the laptop with that install id asks back.
+    currentHost?.emit(PeerLinkChannels.PAIR_REQUESTED, { installId })
+    return { ok: true as const }
+  })
+  host.handle(PeerPairingChannels.FINISH, async (machineId: unknown, scopes: unknown) => {
+    requireRoutesFlag()
+    if (typeof machineId !== 'string') throw new Error('invalid machine id')
+    return finishPairing(peer.pairingDeps, machineId, Array.isArray(scopes) ? (scopes as DeviceScope[]) : undefined)
+  })
+  host.handle(PeerPairingChannels.DISCOVER, async () => {
+    requireRoutesFlag()
+    if (!labsFlagOn('laptop_discovery', process.env, getSetting)) return []
+    const status = endpointStatus()
+    if (!status.port || !status.fingerprint) return []
+    const paired = new Set(
+      listMachines()
+        .filter((m) => m.transportKind === 'peer')
+        .flatMap((m) => listRoutes(m.id).flatMap((r) => (r.tlsFingerprint ? [r.tlsFingerprint] : []))),
+    )
+    return discoverLaptops({
+      port: status.port,
+      ownFingerprint: status.fingerprint,
+      pairedFingerprints: paired,
+      observeFingerprint: (url, timeoutMs) => observeFingerprint(url, timeoutMs),
+    })
+  })
+  // A paired laptop connected: the side that cannot reach it rereads the one-way list.
+  setLaptopSessionSeenListener((installId) => {
+    if (!multiDeviceRoutesOn()) return
+    if (listOneWayPairs(peer.pairingDeps).some((p) => p.installId === installId)) {
+      currentHost?.emit(PeerPairingChannels.ONE_WAY_CHANGED)
+    }
+  })
 
   // What the other laptop calls with its own session.
   host.handle(PeerLinkChannels.PAIR_BACK, (input: unknown) => {
@@ -287,6 +346,9 @@ export function registerMachineHandlers(host: BackendHost): RemoteHubClients {
     return handlePairBack(peer.pairingDeps, input)
   })
   host.handle(PeerLinkChannels.UNPAIR, () => handleUnpair(peer.pairingDeps))
+  host.handle(PeerLinkChannels.PAIR_REQUEST, () =>
+    multiDeviceRoutesOn() ? pendingPairRequest(peer.pairingDeps) : { requested: false as const },
+  )
 
   host.handle(MachineChannels.HUB_REMOTE_ENABLED, () => hubRemoteOn())
 

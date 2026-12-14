@@ -76,6 +76,18 @@ describe('pushForEvent', () => {
     })
   })
 
+  it('says a usage limit and its reset instead of the raw text', () => {
+    const event = {
+      type: 'error',
+      threadId: T,
+      message: 'Individual quota reached. Resets in 47m0s.',
+      usageLimitRow: { agent: 'Antigravity', resetAt: 1_797_146_220_000 },
+    } as RuntimeEvent
+    expect(pushForEvent(event, { nowMs: 1_797_143_400_000 })?.body).toBe(
+      'Antigravity usage limit reached. Resets in 47m.',
+    )
+  })
+
   it('stays silent for streamed content and tool calls', () => {
     // These fire hundreds of times per turn.
     const noisy: RuntimeEvent[] = [

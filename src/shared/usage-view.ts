@@ -13,6 +13,7 @@ import {
   leftTone,
   paceLeftPercent,
   resetLabel,
+  shownPercent,
   type LeftTone,
   type ResetFormatOptions,
 } from './usage-left'
@@ -384,4 +385,45 @@ export function usageFreshness(accounts: readonly UsageAccountInput[]): {
   )
   if (times.length === 0) return { newestMs: null, oldestMs: null }
   return { newestMs: Math.max(...times), oldestMs: Math.min(...times) }
+}
+
+/**
+ * The number beside a limit, the same text in chat Details and Usage:
+ * `71% left`, or `29% used` with the `Show % used` preference.
+ */
+export function limitValueText(left: number | null, showUsed: boolean): string {
+  return left === null ? 'No number reported' : shownPercent(left, showUsed).text
+}
+
+/** One line under a list of limit bars on a phone, where a tick has no hover. */
+export const PACE_TICK_LEGEND =
+  'The tick marks an even pace: where the bar would be if use were spread over the window.'
+
+/** What the tick on a limit bar means, in the polarity the bar is drawn in. */
+export function paceTickText(paceLeft: number, showUsed: boolean): string {
+  return showUsed
+    ? `Tick: an even pace. ${100 - paceLeft}% of the window's time has passed; a bar longer than the tick is running out early.`
+    : `Tick: an even pace. ${paceLeft}% of the window's time is left; a bar shorter than the tick is running out early.`
+}
+
+export interface ChatAccountInput {
+  id: string
+  agentType: AgentType
+  displayName: string
+  enabled: boolean
+}
+
+/**
+ * The chat's account name for the limits it shows, when the agent has more
+ * than one enabled account on that machine (Usage lists them all, so the
+ * numbers alone do not say which row they match). Null otherwise.
+ */
+export function chatAccountLabel(
+  accounts: readonly ChatAccountInput[],
+  agentType: AgentType,
+  instanceId: string,
+): string | null {
+  const own = accounts.filter((a) => a.agentType === agentType && a.enabled)
+  if (own.length < 2) return null
+  return own.find((a) => a.id === instanceId)?.displayName ?? null
 }

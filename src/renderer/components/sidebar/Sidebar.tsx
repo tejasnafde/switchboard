@@ -43,6 +43,7 @@ import { PromptModal } from './PromptModal'
 import { MachineLayer } from './MachineLayer'
 import { ProjectAnchorView } from './ProjectAnchorView'
 import { SETTINGS_CHANGED_ELSEWHERE } from '../../services/settings-file-sync'
+import { hostCan } from '../../services/host-capabilities'
 import { AddMachineModal } from './AddMachineModal'
 import { ProjectFavicon } from './ProjectFavicon'
 import { NativeSessionImportModal } from './NativeSessionImportModal'
@@ -1610,31 +1611,33 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
                   items[(current + delta + items.length) % items.length]?.focus()
                 }}
               >
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setCreateMenuOpen(false)
-                    void handleAddProject()
-                  }}
-                >
-                  <svg
-                    aria-hidden="true"
-                    width="14"
-                    height="14"
-                    viewBox="0 0 24 24"
-                    fill="none"
-                    stroke="currentColor"
-                    strokeWidth="1.8"
+                {hostCan('localMachine') && (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setCreateMenuOpen(false)
+                      void handleAddProject()
+                    }}
                   >
-                    <path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
-                    <path d="M12 10v6M9 13h6" />
-                  </svg>
-                  <span>
-                    <strong>New project</strong>
-                    <small>Add a folder from this Mac</small>
-                  </span>
-                </button>
+                    <svg
+                      aria-hidden="true"
+                      width="14"
+                      height="14"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="1.8"
+                    >
+                      <path d="M3 7a2 2 0 0 1 2-2h5l2 2h7a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+                      <path d="M12 10v6M9 13h6" />
+                    </svg>
+                    <span>
+                      <strong>New project</strong>
+                      <small>Add a folder from this Mac</small>
+                    </span>
+                  </button>
+                )}
                 <button
                   type="button"
                   role="menuitem"
@@ -1666,7 +1669,9 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
                   role="menuitem"
                   onClick={() => {
                     setCreateMenuOpen(false)
-                    setAddMachineOpen(true)
+                    // The browser links machines on its machine list, with a code.
+                    if (hostCan('machineAdmin')) setAddMachineOpen(true)
+                    else window.location.hash = '#/machines'
                   }}
                 >
                   <svg
@@ -1684,7 +1689,7 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
                   </svg>
                   <span>
                     <strong>New machine</strong>
-                    <small>Connect over SSH or IAP</small>
+                    <small>{hostCan('machineAdmin') ? 'Connect over SSH or IAP' : 'Link one with a code'}</small>
                   </span>
                 </button>
               </div>

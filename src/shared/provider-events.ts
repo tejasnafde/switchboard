@@ -840,6 +840,13 @@ export interface RuntimeErrorEvent {
    * The backend drops it while the chat's composer band shows the limit.
    */
   usageLimit?: true
+  /**
+   * The turn ended on a usage limit whose reset the backend parsed from the
+   * agent's text (`message`). The backend stores the row as a
+   * `[[sb:usage-limit]]` marker and clients show `usageLimitRowText` with
+   * `message` in the details (`shared/usage-limit-row.ts`).
+   */
+  usageLimitRow?: { agent: string; resetAt: number }
 }
 
 export interface RuntimeStatusEvent {

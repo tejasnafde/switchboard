@@ -1,0 +1,60 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "usage-numbers-match",
+  "summary": "The chat Details card and the Usage screen show the same numbers for the same account. The math was already shared (one reading gives the same percent, reset and pace tick on every surface, now locked by a fixture per provider), but the desktop card read its account once and never again, always read % left while Usage followed the Show % used preference, did not name the account when the agent has several, and its Open Usage link opened Usage on this Mac's accounts even for a chat on another machine. The card now reads on every open (the backend's 45 s cache, moved by rate limit events), uses the shared limitValueText and the Usage polarity, names the account when the agent has more than one, and opens Usage on the chat's machine with the chat's account highlighted. Hovering a bar explains the tick as an even pace (paceTickText); the phones show the account name and one legend line for the tick.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/chat/ContextSummaryCard.tsx",
+        "src/renderer/components/chat/chat-details-model.ts",
+        "src/renderer/components/usage/UsageBar.tsx",
+        "src/renderer/components/usage/UsageView.tsx",
+        "src/renderer/components/usage/open-usage.ts",
+        "tests/unit/usage-numbers-parity.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/components/ChatDetailsSheet.tsx",
+        "apps/mobile/src/lib/chat-details.ts",
+        "apps/mobile/src/screens/__tests__/chat-details.test.tsx"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/data/remote/ChatDetailsCoordinator.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/thread/ChatDetails.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ChatDetailsSheet.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/usage/UsageMath.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/domain/usage/UsageParityFixtureTest.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": ["src/shared/usage-view.ts", "tests/fixtures/usage-parity-cases.json"]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Nothing new is stored: usage stays an in-memory reading and the Show % used preference is the existing usage.showUsed setting."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No wire change: the phones read provider-instances:list and provider-instances:usage, which every backend already answers. JS-only on iOS (OTA lane)."
+    }
+  },
+  "verification": {
+    "automated": [
+      "npx vitest run tests/unit/usage-numbers-parity.test.ts tests/unit/chat-details-usage.test.ts tests/unit/usage-view.test.ts",
+      "npm test --prefix apps/mobile (chat-details.test.tsx)",
+      "Android UsageParityFixtureTest"
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Not compared against live Claude, Codex and Antigravity accounts side by side; the fixture holds one reading per provider in each wire format (SDK usage, rate_limit_event fraction with a reset in seconds, Codex app-server seconds, agy remaining fraction)."
+    ]
+  }
+}

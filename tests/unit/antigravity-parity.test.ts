@@ -671,6 +671,11 @@ describe('2. Antigravity usage-limit classification and reset time', () => {
       limitClass: 'usage_limit',
       resetAt: 1_900_000_000_000,
     })
+    // The error row carries the parsed reset so clients show a short line, not the raw text.
+    expect(events.find((e) => e.type === 'error')).toMatchObject({
+      message: '-32603: RESOURCE_EXHAUSTED (code 429): Quota exceeded for model gemini-4-neon',
+      usageLimitRow: { agent: 'Antigravity', resetAt: 1_900_000_000_000 },
+    })
     expect(fake.usageCalls).toBe(1)
     await adapter.stopSession('chat-1')
   })
@@ -782,6 +787,22 @@ describe('2. Antigravity usage-limit classification and reset time', () => {
       limitClass: 'usage_limit',
       resetAt: Date.parse('2030-01-01T00:00:00Z'),
     })
+    expect(events.find((e) => e.type === 'error')).toMatchObject({
+      usageLimitRow: { agent: 'Antigravity', resetAt: Date.parse('2030-01-01T00:00:00Z') },
+    })
+    await adapter.stopSession('chat-1')
+  })
+
+  it('leaves a usage limit with no reset as a plain error row', async () => {
+    fake.state!.usageResult = { ...fake.state!.usageResult, status: 'error', windows: [] }
+    const events: RuntimeEvent[] = []
+    const { adapter } = await startSession('antigravity', events)
+    await adapter.sendTurn('chat-1', 'hello')
+    await vi.waitFor(() => expect(fake.state!.prompts).toHaveLength(1))
+    fake.state!.prompts[0].reject(new RequestError(-32603, 'Individual quota reached. Please upgrade.'))
+    await vi.waitFor(() => expect(events.some((e) => e.type === 'turn.completed')).toBe(true))
+    const error = events.find((e) => e.type === 'error') as Extract<RuntimeEvent, { type: 'error' }>
+    expect(error.usageLimitRow).toBeUndefined()
     await adapter.stopSession('chat-1')
   })
 })

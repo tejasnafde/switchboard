@@ -19,6 +19,7 @@
 @import 'tailwindcss/utilities.css' layer(utilities) source(none);
 @source '../components/ui';
 @source '../components/settings/LaptopPairing.tsx';
+@source '../components/settings/LaptopPairPrompts.tsx';
 @source '../components/chat/UnifiedProviderPicker.tsx';
 @source '../components/chat/EffortPicker.tsx';
 @source '../components/chat/FooterIcons.tsx';
@@ -41,6 +42,7 @@
 @source '../components/chat/tool-results';
 @source '../components/chat/PeerLinkBanner.tsx';
 @source '../components/chat/PeerUndeliveredRow.tsx';
+@source '../components/chat/UsageLimitRow.tsx';
 @source '../components/chat/ApprovalResultRow.tsx';
 @source '../components/chat/SecretRequestCard.tsx';
 @source '../components/chat/ForkLineageBanner.tsx';

@@ -1319,7 +1319,13 @@ export class AcpAdapter implements ProviderAdapter {
         active.inFlightPrompt = null
         this.moveHeldSteersToQueue(threadId, active)
         active.session.status = 'error'
-        active.onEvent({ type: 'error', threadId, message: msg })
+        const resetAt = limit?.limitClass === 'usage_limit' ? limit.resetAt : null
+        active.onEvent({
+          type: 'error',
+          threadId,
+          message: msg,
+          ...(resetAt !== null ? { usageLimitRow: { agent: this.config.label, resetAt } } : {}),
+        })
         // The failed prompt still ends its turn, which the registry counts.
         // The queue behind it is held, not started.
         this.holdQueue(threadId, active, msg)

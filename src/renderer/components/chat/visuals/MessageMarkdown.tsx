@@ -18,10 +18,12 @@ interface MessageMarkdownProps {
   sessionId?: string
   /** The chat's folder: a relative file mention in the text resolves against it. */
   cwd?: string
+  /** Opens a clicked markdown image full size. */
+  onOpenImage?: (src: string) => void
 }
 
 export const MessageMarkdown = forwardRef<HTMLDivElement, MessageMarkdownProps>(function MessageMarkdown(
-  { markdown, mutable, className, style, sessionId, cwd },
+  { markdown, mutable, className, style, sessionId, cwd, onOpenImage },
   ref,
 ) {
   const segments = useMemo(() => splitVisualBlocks(markdown), [markdown])
@@ -34,6 +36,7 @@ export const MessageMarkdown = forwardRef<HTMLDivElement, MessageMarkdownProps>(
         className={className}
         style={style}
         cwd={cwd}
+        onOpenImage={onOpenImage}
       />
     )
   }
@@ -48,6 +51,7 @@ export const MessageMarkdown = forwardRef<HTMLDivElement, MessageMarkdownProps>(
             mutable={mutable && i === segments.length - 1}
             className=""
             cwd={cwd}
+            onOpenImage={onOpenImage}
           />
         ) : segment.kind === 'html-live' ? (
           segment.closed || mutable ? (

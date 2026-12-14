@@ -1,5 +1,6 @@
 package app.switchboard.mobile.domain.thread
 
+import app.switchboard.mobile.domain.remote.ProviderInstance
 import app.switchboard.mobile.domain.reviews.PrListData
 import app.switchboard.mobile.domain.reviews.PrSummary
 import app.switchboard.mobile.domain.reviews.RepoRef
@@ -171,6 +172,20 @@ object ChatDetails {
         }
         val contextLeft = UsageMath.leftPercent(contextUsed)
         return limits + UsageBar("Context", contextLeft, UsageMath.leftTone(contextLeft))
+    }
+
+    /** One line under the limit bars: the tick has no hover on a phone. `PACE_TICK_LEGEND` in `src/shared/usage-view.ts`. */
+    const val PACE_TICK_LEGEND = "The tick marks an even pace: where the bar would be if use were spread over the window."
+
+    /**
+     * The chat's account name when its agent has more than one enabled account
+     * on the machine (Usage lists them all); null otherwise or for an unknown
+     * account. `chatAccountLabel` in `src/shared/usage-view.ts`.
+     */
+    fun accountLabel(accounts: List<ProviderInstance>, instanceId: String): String? {
+        val own = accounts.firstOrNull { it.id == instanceId } ?: return null
+        val siblings = accounts.count { it.enabled && it.agentType == own.agentType }
+        return if (own.enabled && siblings > 1) own.displayName else null
     }
 
     /** "Weekly, 42 percent left", or "Weekly, unavailable". */

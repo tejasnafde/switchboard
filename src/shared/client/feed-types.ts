@@ -11,6 +11,7 @@ import type { PeerUndelivered } from '../peer-links'
 import type { PeerMessageInitiator } from '../peer-messaging'
 import type { FileDiffOmission, Question, TodoItem, UserMessagePillsMeta } from '../provider-events'
 import type { SyntheticUserPart } from '../synthetic-message'
+import type { UsageLimitRow } from '../usage-limit-row'
 
 export type FeedItem =
   | {
@@ -68,6 +69,8 @@ export type FeedItem =
       diffOmitted?: FileDiffOmission
     }
   | { kind: 'error'; id: string; message: string }
+  /** A usage limit with a known reset (`shared/usage-limit-row.ts`); the agent's text is `row.message`. */
+  | { kind: 'usageLimit'; id: string; row: UsageLimitRow }
   | {
       kind: 'secretLine'
       id: string

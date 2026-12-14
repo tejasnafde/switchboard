@@ -11,7 +11,8 @@ import { createLogger } from '@shared/logger'
 import type { BranchRead, DiffRead } from '@shared/chat-details'
 import type { PrLink } from '@shared/pull-request-links'
 import type { ProviderUsage } from '@shared/provider-usage'
-import type { AgentType } from '@shared/types'
+import type { AgentType, ProviderInstance } from '@shared/types'
+import { chatAccountLabel, PACE_TICK_LEGEND } from '@shared/usage-view'
 import {
   barAccessibilityLabel,
   branchValue,
@@ -51,6 +52,7 @@ interface Reads {
   diff: DiffRead | undefined
   usage: ProviderUsage | undefined
   usageReading: boolean
+  instances: ProviderInstance[]
 }
 
 function useDetailsReads(connectionId: string, open: boolean, cwd: string | null, instanceId: string): Reads {
@@ -58,6 +60,7 @@ function useDetailsReads(connectionId: string, open: boolean, cwd: string | null
   const [diff, setDiff] = useState<DiffRead>()
   const [usage, setUsage] = useState<ProviderUsage>()
   const [usageReading, setUsageReading] = useState(false)
+  const [instances, setInstances] = useState<ProviderInstance[]>([])
   useEffect(() => {
     if (!open) return
     const client = getClient(connectionId)
@@ -83,6 +86,11 @@ function useDetailsReads(connectionId: string, open: boolean, cwd: string | null
         })
     }
     setUsageReading(true)
+    // The account list names the chat's account when the agent has several, as Usage lists them.
+    client
+      .listInstances()
+      .then((list) => live && setInstances(list))
+      .catch((err) => log.warn('listing accounts failed', err))
     client
       .instanceUsage(instanceId)
       .then((read) => live && setUsage(read))
@@ -93,7 +101,7 @@ function useDetailsReads(connectionId: string, open: boolean, cwd: string | null
       live = false
     }
   }, [open, connectionId, cwd, instanceId])
-  return { branch, diff, usage, usageReading }
+  return { branch, diff, usage, usageReading, instances }
 }
 
 function Row({ label, children }: { label: string; children: ReactNode }) {
@@ -166,6 +174,8 @@ export function ChatDetailsSheet({
   const pr = prValue(links, list)
   const changes = changesValue(reads.diff)
   const limits = detailsLimits(agentType, reads.usage, reads.usageReading, Date.now())
+  const account = chatAccountLabel(reads.instances, agentType, instanceId)
+  const paced = limits.rows.some(({ cell }) => cell.kind === 'limit' && cell.paceLeft !== null)
 
   return (
     <Modal visible={visible} transparent animationType="slide" onRequestClose={onClose}>
@@ -213,9 +223,15 @@ export function ChatDetailsSheet({
           <View style={styles.divider} />
           {limits.rows.length > 0 && (
             <View style={styles.limits} testID="chat-details-limits">
+              {account !== null && (
+                <Text style={styles.secondary} numberOfLines={1} testID="chat-details-account">
+                  {`Limits for ${account}`}
+                </Text>
+              )}
               {limits.rows.map(({ label, cell }) => (
                 <UsageLimitRow key={label} cell={cell} label={label} />
               ))}
+              {paced && <Text style={styles.secondary}>{PACE_TICK_LEGEND}</Text>}
             </View>
           )}
           {limits.note !== null && (

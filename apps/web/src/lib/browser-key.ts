@@ -17,7 +17,7 @@ import {
 const KEY_DB_NAME = 'switchboard-web-keys'
 const KEY_STORE_NAME = 'identity'
 const KEY_RECORD_ID = 'current'
-const REMEMBER_PREF_KEY = 'sb_web_remember_browser'
+export const REMEMBER_PREF_KEY = 'sb_web_remember_browser'
 
 export interface BrowserKeyIdentity {
   installId: string

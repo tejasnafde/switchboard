@@ -32,6 +32,8 @@ import {
 import { parseRotationMarker } from '@shared/rotation-marker'
 import { parseUndeliveredMarker } from '@shared/peer-links'
 import { PeerUndeliveredRow } from './PeerUndeliveredRow'
+import { UsageLimitRow } from './UsageLimitRow'
+import { parseUsageLimitMarker } from '@shared/usage-limit-row'
 import { ApprovalResultRow } from './ApprovalResultRow'
 import { SecretRequestCard, SecretResultLine } from './SecretRequestCard'
 import { isSecretCardId } from '@shared/agent-secret-request'
@@ -300,6 +302,8 @@ export const MessageBubble = memo(function MessageBubble({
   const rotation = isSystem ? parseRotationMarker(message.content) : null
   const undelivered = isSystem ? parseUndeliveredMarker(message.content) : null
   if (undelivered) return <PeerUndeliveredRow row={undelivered} messageId={message.id} sessionId={sessionId} />
+  const usageLimit = isSystem ? parseUsageLimitMarker(message.content) : null
+  if (usageLimit) return <UsageLimitRow row={usageLimit} messageId={message.id} sessionId={sessionId} />
   const approvalResult = isSystem ? parseApprovalResultMarker(message.content) : null
   if (approvalResult)
     return isSecretCardId(approvalResult.requestId) ? (
@@ -620,7 +624,8 @@ export const MessageBubble = memo(function MessageBubble({
               mutable={isMutable}
               sessionId={sessionId}
               cwd={sessionExecutionRoot(sessionId)?.path}
-              className="markdown-content"
+              onOpenImage={setPreviewImage}
+              className="markdown-content markdown-opens-images"
               // Clip sideways only: a table's copy controls float just above
               // it, over the bubble's padding when the table comes first.
               style={{ overflowX: 'clip', display: 'flow-root' }}

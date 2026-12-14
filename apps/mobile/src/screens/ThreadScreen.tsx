@@ -78,7 +78,7 @@ import { HistoryPageStatus } from '../components/HistoryPageStatus'
 import { ProfilePicker } from '../components/ProfilePicker'
 import { SlashMenu } from '../components/SlashMenu'
 import { allCommands, detectSlash, filterCommands, type SlashCommand } from '../lib/slash'
-import { profilesFor } from '../lib/profiles'
+import { canSwitchFrom, profilesFor } from '../lib/profiles'
 import { rotateWithinAgent } from '../lib/profile-rotation'
 import { buildTurn, enqueueTurn, modeToRestore } from '../lib/turn-submit'
 import { resolvedAmbiguousBubbleAction } from '../lib/outbox-model'
@@ -135,6 +135,7 @@ import {
   SecretRequestItem,
   TextItem,
   ToolItem,
+  UsageLimitItem,
   UserMessageText,
 } from './ThreadFeedItems'
 import { MergeBackSheet, type MergeBackSheetApi, type MergeBackSheetMode } from '../components/MergeBackSheet'
@@ -1459,6 +1460,7 @@ export default function ThreadScreen({ route, navigation }: Props) {
   )
 
   const markdownThread = useMemo(() => ({ connectionId, threadId }), [connectionId, threadId])
+  const canSwitchAway = canSwitchFrom(instances, effectiveProvider, effectiveInstanceId)
 
   const renderItem = useCallback(
     ({ item }: { item: ThreadRow }) => {
@@ -1484,7 +1486,7 @@ export default function ThreadScreen({ route, navigation }: Props) {
               >
                 {item.images?.map((url, i) => (
                   <Pressable key={`${item.id}-img-${i}`} onPress={() => setLightbox(url)}>
-                    <Image source={{ uri: url }} style={styles.sentImage} resizeMode="cover" />
+                    <Image source={{ uri: url }} style={styles.sentImage} resizeMode="contain" />
                   </Pressable>
                 ))}
                 {/* An image with no caption is a valid message, so the label is
@@ -1604,6 +1606,13 @@ export default function ThreadScreen({ route, navigation }: Props) {
           )
         case 'error':
           return <Text style={styles.errorText}>{item.message}</Text>
+        case 'usageLimit':
+          return (
+            <UsageLimitItem
+              row={item.row}
+              onSwitchAgent={canSwitchAway ? () => setProfilePickerOpen(true) : undefined}
+            />
+          )
         case 'retry':
         case 'drift':
         case 'spendBlocked':
@@ -1643,6 +1652,7 @@ export default function ThreadScreen({ route, navigation }: Props) {
       mergeBackErrors,
       discardMergeBack,
       threadId,
+      canSwitchAway,
     ],
   )
 

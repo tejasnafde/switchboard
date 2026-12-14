@@ -48,6 +48,19 @@ describe('buildHandoffPreamble', () => {
     expect(out).toContain('user: real question\nerror: something broke\nassistant: real answer')
   })
 
+  it('passes a stored usage limit on as the agent error text', () => {
+    const out = buildHandoffPreamble([
+      user('real question'),
+      {
+        role: 'system',
+        content:
+          '[[sb:usage-limit]] {"agent":"Antigravity","resetAt":1797516860000,"message":"Quota reached. Resets in 1h0m0s."}',
+      },
+    ])
+    expect(out).not.toContain('[[sb:')
+    expect(out).toContain('user: real question\nerror: Quota reached. Resets in 1h0m0s.')
+  })
+
   it('includes tool calls with clipped input and output', () => {
     const out = buildHandoffPreamble([
       user('run the tests'),

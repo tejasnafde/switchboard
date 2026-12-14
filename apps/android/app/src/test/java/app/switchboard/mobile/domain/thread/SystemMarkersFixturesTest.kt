@@ -3,6 +3,7 @@ package app.switchboard.mobile.domain.thread
 import app.switchboard.mobile.protocol.JsonArray
 import app.switchboard.mobile.protocol.JsonBoolean
 import app.switchboard.mobile.protocol.JsonCodec
+import app.switchboard.mobile.protocol.JsonNumber
 import app.switchboard.mobile.protocol.JsonObject
 import app.switchboard.mobile.protocol.JsonString
 import java.nio.file.Files
@@ -40,6 +41,12 @@ class SystemMarkersFixturesTest {
                     (row.values.getValue("sent") as JsonBoolean).value,
                     (row.values["held"] as? JsonBoolean)?.value == true,
                 ),
+            )
+        }
+        "usage-limit" -> {
+            val row = value.values.getValue("row") as JsonObject
+            SystemRowView.UsageLimit(
+                UsageLimitRow(row.str("agent"), (row.values.getValue("resetAt") as JsonNumber).source.toLong(), row.str("message")),
             )
         }
         "error" -> SystemRowView.Error(value.str("message"))

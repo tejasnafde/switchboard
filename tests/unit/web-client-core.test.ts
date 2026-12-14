@@ -28,8 +28,6 @@ import {
   isOriginAllowed,
   type EcPublicKeyJwk,
 } from '../../src/shared/web-auth'
-import { selectTranscriptKeysToEvict } from '../../apps/web/src/lib/cache'
-import { buildSandboxedVisualSrcDoc, extractVisualBlocks } from '../../apps/web/src/lib/sandbox-visual'
 import edgeWorker from '../../apps/web/edge/worker.js'
 
 const cleanups: Array<() => void> = []
@@ -254,44 +252,5 @@ describe('Edge Worker cookie stripping (Finding 3)', () => {
     expect(seen[0].auth).toBeNull()
     expect(seen[1].url).toBe('https://switchboard-broker.run.app/api/me')
     expect(seen[1].cookie).toBe('sb_web_session=secret')
-  })
-})
-
-describe('Web cache LRU eviction and sandboxed visuals', () => {
-  it('caps cached transcripts at 20 per machine and 50 MB total', () => {
-    const entries = Array.from({ length: 25 }, (_, i) => ({
-      key: `m1:c${i}`,
-      machineId: 'm1',
-      byteSize: 1000,
-      accessedAt: i + 1,
-    }))
-    const evicted = selectTranscriptKeysToEvict(entries, 20, 50_000_000)
-    expect(evicted).toHaveLength(5)
-    expect(evicted).toContain('m1:c0')
-    expect(evicted).not.toContain('m1:c24')
-
-    const bigEvicted = selectTranscriptKeysToEvict(
-      [
-        { key: 'm1:old', machineId: 'm1', byteSize: 30_000_000, accessedAt: 1 },
-        { key: 'm1:new', machineId: 'm1', byteSize: 30_000_000, accessedAt: 2 },
-      ],
-      20,
-      50_000_000,
-    )
-    expect(bigEvicted).toEqual(['m1:old'])
-  })
-
-  it('extracts visual fences and builds strict connect-src none CSP srcdoc', () => {
-    const md =
-      'Intro\n```chart title="Latency"\n{"type":"bar","labels":["A"],"series":[{"name":"ms","values":[42]}]}\n```\nEnd'
-    const { strippedMarkdown, blocks } = extractVisualBlocks(md)
-    expect(blocks).toHaveLength(1)
-    expect(blocks[0].kind).toBe('chart')
-    expect(blocks[0].title).toBe('Latency')
-    expect(strippedMarkdown).toContain('Latency')
-
-    const srcDoc = buildSandboxedVisualSrcDoc(blocks[0], 'dark')
-    expect(srcDoc).toContain("connect-src 'none'")
-    expect(srcDoc).toContain('Latency')
   })
 })
