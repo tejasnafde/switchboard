@@ -5,13 +5,11 @@
  * mount and on every `limit-resume.changed`.
  */
 import { useEffect, useState } from 'react'
-import { limitOutlookText, type LimitOutlook } from '@shared/limit-resume'
+import { limitClock, limitOutlookText, type LimitOutlook } from '@shared/limit-resume'
 import type { SettingsPageId } from '../settings/settings-rows'
 import { createRendererLogger } from '../../logger'
 
 const log = createRendererLogger('chat:limit-outlook')
-
-const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 
 const linkClass = 'ml-1 cursor-pointer border-0 bg-transparent p-0 text-[12px] text-[var(--accent)] hover:underline'
 
@@ -42,8 +40,8 @@ export function LimitOutlookLine({ sessionId }: { sessionId: string }) {
 
   if (!outlook) return null
   return (
-    <div data-testid="limit-outlook" className="mt-1 text-[12px] text-[var(--text-muted)]" aria-live="polite">
-      {limitOutlookText(outlook, clock)}
+    <div data-testid="limit-outlook" className="mt-1 text-[12px] text-[var(--text-muted)]">
+      {limitOutlookText(outlook, limitClock)}
       {outlook.kind === 'resumes' && (
         <button
           type="button"
@@ -65,7 +63,7 @@ export function LimitOutlookLine({ sessionId }: { sessionId: string }) {
             window.dispatchEvent(new CustomEvent<SettingsPageId>('sb-open-settings', { detail: 'accounts' }))
           }
         >
-          Open setting
+          Open Settings
         </button>
       )}
     </div>

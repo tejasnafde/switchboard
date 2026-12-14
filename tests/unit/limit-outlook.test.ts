@@ -70,6 +70,10 @@ describe('limitOutlook', () => {
     expect(limitOutlook({ settingOn: false, skipped: 'setting_off', row: null })).toEqual({ kind: 'off' })
     expect(limitOutlook({ settingOn: false, skipped: null, row: row('armed') })).toEqual({ kind: 'off' })
     expect(limitOutlook({ settingOn: false, skipped: null, row: null })).toEqual({ kind: 'off' })
+    // A fire that found the setting off disarms as cancel: the line names the setting, not you.
+    expect(limitOutlook({ settingOn: false, skipped: null, row: row('disarmed', { disarmReason: 'cancel' }) })).toEqual(
+      { kind: 'off' },
+    )
   })
 
   it('names why the scheduler refused', () => {

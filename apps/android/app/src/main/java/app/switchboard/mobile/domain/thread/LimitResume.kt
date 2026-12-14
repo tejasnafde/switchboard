@@ -90,7 +90,7 @@ object LimitResume {
         "interrupt_child" to "its parent chat stopped it",
         "settle" to "the child chat was settled",
         "archive" to "the chat was archived",
-        "cancel" to "it was cancelled",
+        "cancel" to "you cancelled it",
         "new_brief" to "the chat got a new brief",
         "moved" to "the chat moved to another account",
         "ran" to "a newer message ran before the reset",

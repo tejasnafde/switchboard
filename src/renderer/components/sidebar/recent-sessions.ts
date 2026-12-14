@@ -3,7 +3,7 @@ import type { PendingBlockingEvent } from '@shared/pending-requests'
 import { sessionPreviewLine } from '@shared/turn-preview'
 import { isWoke, wokeLine } from '@shared/chat-snooze'
 import { isHubChild } from '@shared/hub'
-import { limitListing, limitWaitingHint, type LimitMark } from '@shared/limit-resume'
+import { limitClock, limitListing, limitWaitingHint, type LimitMark } from '@shared/limit-resume'
 
 export interface RecentLiveSession {
   id: string
@@ -47,8 +47,6 @@ export function recentSessionStatus(
   return undefined
 }
 
-const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
-
 /**
  * Line 2 of a Recents row. A state that waits on the user says what it waits
  * for; otherwise the agent's own status line, or the project it belongs to.
@@ -74,7 +72,7 @@ function recentStatusLine(
     case 'plan':
       return 'Plan ready for your review'
     case 'waiting':
-      return `Usage limit, ${limitWaitingHint(live?.limit, clock) ?? 'waiting for the reset'}`
+      return `Usage limit, ${limitWaitingHint(live?.limit, limitClock) ?? 'waiting for the reset'}`
     case 'failed':
       return session.worktreeRecovery?.cleanupDisposition === 'retained'
         ? 'Worktree recovery needs you'

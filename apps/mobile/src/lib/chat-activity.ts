@@ -16,7 +16,7 @@ export type ChatGroupKey = 'needs-you' | 'working' | 'waiting' | 'done'
 export const CHAT_GROUP_LABELS: Record<ChatGroupKey, string> = {
   'needs-you': 'Needs you',
   working: 'Working',
-  waiting: 'Waiting for limit',
+  waiting: 'Waiting for reset',
   done: 'Done recently',
 }
 

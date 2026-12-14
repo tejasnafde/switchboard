@@ -981,7 +981,7 @@
         "time": "6:52 AM"
       },
       "expected": {
-        "text": "Will not resume by itself: it was cancelled."
+        "text": "Will not resume by itself: you cancelled it."
       }
     },
     {

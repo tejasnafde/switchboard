@@ -78,7 +78,7 @@ class BrowseConversationGroupsTest {
         assertEquals(BrowseConversationGroupKey.Working, BrowseConversationGroups.key(row(status = "running", limit = armed)))
         assertEquals(BrowseConversationGroupKey.NeedsYou, BrowseConversationGroups.key(row(status = "error")))
         assertEquals(
-            listOf("Waiting for limit"),
+            listOf("Waiting for reset"),
             BrowseConversationGroups.group(listOf(row(status = "error", limit = armed))).map { it.key.label },
         )
     }

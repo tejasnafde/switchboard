@@ -491,7 +491,8 @@ export function limitOutlook(input: {
     case 'gave_up':
       return { kind: 'refused', reason: 'gave_up' }
     case 'disarmed':
-      return { kind: 'refused', reason: row.disarmReason ?? 'cancel' }
+      // A fire that found the setting off disarms as `cancel`: that is the setting, not you.
+      return input.settingOn ? { kind: 'refused', reason: row.disarmReason ?? 'cancel' } : { kind: 'off' }
   }
 }
 
@@ -501,7 +502,7 @@ const REFUSAL_TEXT: Record<LimitRefusal, string> = {
   interrupt_child: 'its parent chat stopped it',
   settle: 'the child chat was settled',
   archive: 'the chat was archived',
-  cancel: 'it was cancelled',
+  cancel: 'you cancelled it',
   new_brief: 'the chat got a new brief',
   moved: 'the chat moved to another account',
   ran: 'a newer message ran before the reset',
@@ -513,6 +514,11 @@ const REFUSAL_TEXT: Record<LimitRefusal, string> = {
 
 /** The setting's name as Settings > Accounts shows it. */
 export const AUTO_RESUME_SETTING_LABEL = 'Resume after a limit resets'
+
+/** "6:52" in the device's own clock format: the limit row and the chat list say the time alike. */
+export function limitClock(ms: number): string {
+  return new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
+}
 
 /** The line under a chat's limit row. `formatTime` turns epoch ms into "6:52 AM". */
 export function limitOutlookText(outlook: LimitOutlook, formatTime: (ms: number) => string): string {

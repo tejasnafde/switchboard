@@ -14,7 +14,7 @@ export type RecentGroupKey = 'needs-you' | 'working' | 'waiting' | 'done' | 'sno
 export const RECENT_GROUP_LABELS: Record<RecentGroupKey, string> = {
   'needs-you': 'Needs you',
   working: 'Working',
-  waiting: 'Waiting for limit',
+  waiting: 'Waiting for reset',
   done: 'Done recently',
   snoozed: 'Snoozed',
 }

@@ -423,7 +423,7 @@ object BrowseRowPolicy {
 enum class BrowseConversationGroupKey(val label: String) {
     NeedsYou("Needs you"),
     Working("Working"),
-    WaitingForLimit("Waiting for limit"),
+    WaitingForLimit("Waiting for reset"),
     Done("Done recently"),
 }
 

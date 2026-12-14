@@ -3400,9 +3400,7 @@ private fun UsageLimitRowView(
                 LimitResume.outlookText(outlook) { timeFormat.format(Date(it)) },
                 color = TextDim,
                 style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier
-                    .semantics { liveRegion = LiveRegionMode.Polite }
-                    .testTag(ThreadTestTags.LIMIT_OUTLOOK),
+                modifier = Modifier.testTag(ThreadTestTags.LIMIT_OUTLOOK),
             )
             if (outlook is LimitOutlook.Resumes) {
                 TextButton(onClick = onCancelLimitResume, modifier = Modifier.heightIn(min = 48.dp)) {

@@ -6,14 +6,12 @@
  */
 import React, { useEffect, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
-import { limitOutlookText, type LimitOutlook } from '@shared/limit-resume'
+import { limitClock, limitOutlookText, type LimitOutlook } from '@shared/limit-resume'
 import type { SwitchboardClient } from '../lib/api'
 import { createLogger } from '@shared/logger'
 import { styles } from '../screens/thread-screen.styles'
 
 const log = createLogger('thread:limit-outlook')
-
-const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 
 export function LimitOutlookLine({ client, threadId }: { client: SwitchboardClient; threadId: string }) {
   const [outlook, setOutlook] = useState<LimitOutlook | null>(null)
@@ -40,8 +38,8 @@ export function LimitOutlookLine({ client, threadId }: { client: SwitchboardClie
 
   if (!outlook) return null
   return (
-    <View testID="limit-outlook" accessibilityLiveRegion="polite">
-      <Text style={styles.usageLimitDetailsToggle}>{limitOutlookText(outlook, clock)}</Text>
+    <View testID="limit-outlook">
+      <Text style={styles.usageLimitDetailsToggle}>{limitOutlookText(outlook, limitClock)}</Text>
       {outlook.kind === 'resumes' && (
         <Pressable
           onPress={() =>

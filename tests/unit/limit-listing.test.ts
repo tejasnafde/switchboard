@@ -53,12 +53,12 @@ describe('desktop Recents', () => {
     limit,
   })
 
-  it('a chat with an armed resume is Waiting for limit, not Needs you', () => {
+  it('a chat with an armed resume is Waiting for reset, not Needs you', () => {
     const status = recentSessionStatus(session, live(armed))
     expect(status).toBe('waiting')
     expect(recentGroupKey(status)).toBe('waiting')
     const { groups } = groupRecentSessions([{ status }], 4, 0)
-    expect(groups.map((g) => g.label)).toEqual(['Waiting for limit'])
+    expect(groups.map((g) => g.label)).toEqual(['Waiting for reset'])
   })
 
   it('a limit with no resume needs you until seen, then leaves Needs you', () => {
