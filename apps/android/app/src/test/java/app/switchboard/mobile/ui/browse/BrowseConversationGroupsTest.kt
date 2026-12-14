@@ -1,6 +1,8 @@
 package app.switchboard.mobile.ui.browse
 
 import app.switchboard.mobile.domain.remote.Conversation
+import app.switchboard.mobile.domain.thread.LimitMark
+import app.switchboard.mobile.domain.thread.LimitState
 import app.switchboard.mobile.protocol.JsonObject
 import org.junit.Assert.assertEquals
 import org.junit.Test
@@ -62,11 +64,31 @@ class BrowseConversationGroupsTest {
         assertEquals("Plan ready for your review", BrowseRowPolicy.conversationSupportingLabel(row(attention = BrowseThreadAttention.Plan)))
     }
 
+    @Test
+    fun aUsageLimitWaitsWhenArmedAndLeavesNeedsYouOnceSeen() {
+        val armed = LimitMark(LimitState.Armed(1000), seen = false)
+        val noResume = LimitMark(LimitState.NoReset, seen = false)
+        assertEquals(BrowseConversationGroupKey.WaitingForLimit, BrowseConversationGroups.key(row(status = "error", limit = armed)))
+        assertEquals(BrowseConversationGroupKey.NeedsYou, BrowseConversationGroups.key(row(status = "error", limit = noResume)))
+        assertEquals(
+            BrowseConversationGroupKey.Done,
+            BrowseConversationGroups.key(row(status = "error", limit = noResume.copy(seen = true))),
+        )
+        // A resumed chat that runs is Working again; any other error still needs you.
+        assertEquals(BrowseConversationGroupKey.Working, BrowseConversationGroups.key(row(status = "running", limit = armed)))
+        assertEquals(BrowseConversationGroupKey.NeedsYou, BrowseConversationGroups.key(row(status = "error")))
+        assertEquals(
+            listOf("Waiting for limit"),
+            BrowseConversationGroups.group(listOf(row(status = "error", limit = armed))).map { it.key.label },
+        )
+    }
+
     private fun row(
         id: String = "thread",
         status: String? = null,
         unread: Int = 0,
         attention: BrowseThreadAttention = BrowseThreadAttention.Unknown,
+        limit: LimitMark? = null,
     ) = BrowseConversationRow(
         conversation = Conversation(
             id = id,
@@ -88,5 +110,6 @@ class BrowseConversationGroupsTest {
         unread = unread,
         status = status,
         attention = attention,
+        limit = limit,
     )
 }

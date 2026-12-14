@@ -6,6 +6,7 @@ import {
 } from '../services/chat-workspace-runtime'
 import type { AgentStatus, AgentType, ChatMessage } from '@shared/types'
 import type { ReasoningEffort } from '@shared/models'
+import { nextLimitMark, type LimitMark, type LimitState } from '@shared/limit-resume'
 import type { ConversationSettledEvent } from '@shared/chat-settle'
 import { createRendererLogger } from '../logger'
 import { mergeLiveSessions, settleSessionsNotLive, toAgentStatus, toAgentType } from './live-session-merge'
@@ -190,6 +191,8 @@ interface AgentSession {
    * without gaining messages, which would skip its history load.
    */
   pendingRequests?: readonly PendingBlockingEvent[]
+  /** The chat's usage limit as the list shows it (`limitListing`), from `limit-resume.changed`. */
+  limit?: LimitMark
   /**
    * Bumped by every tracked pending-request event for the thread, changed or
    * not, so a recovery can tell a live event arrived while it was waiting on
@@ -350,6 +353,8 @@ interface AgentStore {
   clearMessages: (sessionId: string) => void
   setConversationId: (sessionId: string, conversationId: string) => void
   setPendingRequests: (sessionId: string, pending: readonly PendingBlockingEvent[]) => void
+  /** A `limit-resume.changed` for this chat: keep what the list needs of it. */
+  noteLimitState: (sessionId: string, state: LimitState) => void
   trackPendingRequestEvent: (event: RuntimeEvent) => void
   setQueuedTurns: (sessionId: string, turns: readonly QueuedTurnSummary[]) => void
   trackQueuedTurnEvent: (event: RuntimeEvent) => void
@@ -442,9 +447,13 @@ export type LastUndo =
     })
 
 /** `sessions` with session `id`'s unread count zeroed; the same array when it already is. */
+/** The chat was opened: no unread, and its usage limit counts as seen (it leaves Needs you). */
 export function clearUnread(sessions: AgentSession[], id: string | null): AgentSession[] {
-  if (!sessions.some((s) => s.id === id && s.unreadCount !== 0)) return sessions
-  return sessions.map((s) => (s.id === id ? { ...s, unreadCount: 0 } : s))
+  const unseen = (s: AgentSession) => s.unreadCount !== 0 || (s.limit !== undefined && !s.limit.seen)
+  if (!sessions.some((s) => s.id === id && unseen(s))) return sessions
+  return sessions.map((s) =>
+    s.id === id ? { ...s, unreadCount: 0, ...(s.limit ? { limit: { ...s.limit, seen: true } } : {}) } : s,
+  )
 }
 
 export const useAgentStore = create<AgentStore>((set, get) => ({
@@ -705,6 +714,13 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
       return changed ? { sessions } : state
     })
   },
+
+  noteLimitState: (sessionId, state) =>
+    set((current) => ({
+      sessions: current.sessions.map((s) =>
+        s.id === sessionId ? { ...s, limit: nextLimitMark(s.limit, state, isChatSessionDisplayed(sessionId)) } : s,
+      ),
+    })),
 
   setPendingRequests: (sessionId, pending) =>
     set((state) => ({

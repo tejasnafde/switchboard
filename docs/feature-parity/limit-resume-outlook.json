@@ -2,7 +2,7 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "limit-resume-outlook",
-  "summary": "The chat's last usage limit row says whether Switchboard will resume the chat by itself: 'Resumes by itself at 6:52 AM.' with Cancel, 'Will not resume by itself: Resume after a limit resets is off.', 'Will not resume by itself: <reason>' when the scheduler refused (no reset time, archived, a newer message ran, gave up, ...), and 'Resumed at 6:52 AM.' after it fired. The state comes from the scheduler (the limit_resumes row plus the in-memory reason a limit was not armed) through LimitResumer.outlook and the new provider:limit-resume-outlook channel (capability limit_outlook_v1); clients re-read it on every limit-resume.changed. Codex's 'try again at 6:52 AM' (local wall clock, tomorrow when past) and its dated form now parse to a reset time (codexClockReset), so the scheduler arms and the Codex adapter's final error carries usageLimitRow, giving the friendly limit row.",
+  "summary": "The chat's last usage limit row says whether Switchboard will resume the chat by itself: 'Resumes by itself at 6:52 AM.' with Cancel, 'Will not resume by itself: Resume after a limit resets is off.', 'Will not resume by itself: <reason>' when the scheduler refused (no reset time, archived, a newer message ran, gave up, ...), and 'Resumed at 6:52 AM.' after it fired. The state comes from the scheduler (the limit_resumes row plus the in-memory reason a limit was not armed) through LimitResumer.outlook and the new provider:limit-resume-outlook channel (capability limit_outlook_v1); clients re-read it on every limit-resume.changed. Codex's 'try again at 6:52 AM' (local wall clock, tomorrow when past) and its dated form now parse to a reset time (codexClockReset), so the scheduler arms and the Codex adapter's final error carries usageLimitRow, giving the friendly limit row. Chat lists (desktop Recents, the iOS chat list, Android's conversation list) keep each chat's last limit state from limit-resume.changed with a seen flag (limitListing / LimitListings): a chat whose auto-resume is armed goes to a 'Waiting for limit' group with the hint 'resumes 6:52' instead of Needs you, and comes back to normal when it resumes; a limited chat with no resume stays in Needs you until it is opened (desktop and iOS: opened on this screen; Android: thread.read or opened), then leaves it; any other error keeps today's place.",
   "surfaces": {
     "desktop": {
       "status": "implemented",
@@ -11,7 +11,11 @@
         "src/renderer/components/chat/UsageLimitRow.tsx",
         "src/main/provider/adapters/codex-adapter.ts",
         "tests/unit/limit-outlook.test.ts",
-        "tests/unit/limit-resume-e2e.test.ts"
+        "tests/unit/limit-resume-e2e.test.ts",
+        "src/renderer/components/sidebar/recent-sessions.ts",
+        "src/renderer/components/sidebar/recent-groups.ts",
+        "src/renderer/stores/agent-store.ts",
+        "tests/unit/limit-listing.test.ts"
       ]
     },
     "reactNativeIos": {
@@ -19,7 +23,10 @@
       "evidence": [
         "apps/mobile/src/components/LimitOutlookLine.tsx",
         "apps/mobile/src/screens/ThreadScreen.tsx",
-        "apps/mobile/src/components/__tests__/LimitOutlookLine.test.tsx"
+        "apps/mobile/src/components/__tests__/LimitOutlookLine.test.tsx",
+        "apps/mobile/src/lib/chat-activity.ts",
+        "apps/mobile/src/stores/chat.ts",
+        "apps/mobile/src/screens/ConversationsScreen.tsx"
       ]
     },
     "nativeAndroid": {
@@ -28,7 +35,11 @@
         "apps/android/app/src/main/java/app/switchboard/mobile/domain/thread/LimitResume.kt",
         "apps/android/app/src/main/java/app/switchboard/mobile/data/thread/ThreadSessionCoordinator.kt",
         "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadScreen.kt",
-        "apps/android/app/src/test/java/app/switchboard/mobile/domain/thread/LimitResumeFixturesTest.kt"
+        "apps/android/app/src/test/java/app/switchboard/mobile/domain/thread/LimitResumeFixturesTest.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/browse/BrowseThreadActivityIndex.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/browse/BrowseModels.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/ui/browse/BrowseConversationGroupsTest.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/ui/browse/BrowseThreadActivityIndexTest.kt"
       ]
     },
     "sharedBackendApi": {
@@ -58,11 +69,12 @@
       "tests/unit/limit-outlook.test.ts: the owner's Codex text parses to 6:52 today or tomorrow, the dated and 12-hour forms, the friendly row counts down to it, every outlook rule and the shared fixture wording.",
       "tests/unit/limit-resume-e2e.test.ts: the real Codex adapter puts the 6:52 reset on the turn end and usageLimitRow on its error for that text.",
       "tests/unit/provider-registry-limit-resume.test.ts: provider:limit-resume-outlook answers resumes when armed, resumed after the fire, refused no_reset_time for a limit with no reset, null for a chat with no limit.",
-      "apps/mobile LimitOutlookLine.test.tsx and Android LimitResumeFixturesTest: the same lines, Cancel, and live re-reads."
+      "apps/mobile LimitOutlookLine.test.tsx and Android LimitResumeFixturesTest: the same lines, Cancel, and live re-reads.",
+      "tests/unit/limit-listing.test.ts, Android BrowseConversationGroupsTest and BrowseThreadActivityIndexTest: armed is Waiting for limit, no resume is Needs you until seen and then Done, other errors stay Needs you, a resumed running chat is Working."
     ],
     "hardware": [],
     "notExercised": [
-      "Not run in a real app against a live Codex limit. A change of the Resume after a limit resets setting does not push limit-resume.changed, so an open row shows the new setting only on its next read. Phones show no link to the setting (it is a desktop setting)."
+      "Not run in a real app against a live Codex limit. A change of the Resume after a limit resets setting does not push limit-resume.changed, so an open row shows the new setting only on its next read. Phones show no link to the setting (it is a desktop setting). The limit mark is in memory: after an app restart a limited chat is listed by its status until the next limit-resume.changed. Android Home and the iOS Home recents keep their own status rules and were not changed."
     ]
   }
 }

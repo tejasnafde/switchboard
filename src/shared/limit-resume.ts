@@ -529,3 +529,38 @@ export function limitOutlookText(outlook: LimitOutlook, formatTime: (ms: number)
       return `Resumed at ${formatTime(outlook.at)}.`
   }
 }
+
+/**
+ * What a chat list knows of a chat's usage limit: the `LimitState` of its last
+ * `limit-resume.changed`, and whether the user opened the chat since.
+ */
+export interface LimitMark {
+  state: LimitState
+  seen: boolean
+}
+
+/** The mark after a `limit-resume.changed`. `viewing`: the chat is open on this screen now. */
+export function nextLimitMark(prev: LimitMark | undefined, state: LimitState, viewing: boolean): LimitMark | undefined {
+  if (state.kind === 'none') return undefined
+  return { state, seen: viewing || (prev?.seen ?? false) }
+}
+
+/**
+ * How a chat list shows a chat stopped by a usage limit. `waiting`: an
+ * auto-resume is armed, so it waits for the reset and is not Needs you.
+ * `needs_you`: no resume will come and the user has not opened it since.
+ * `quiet`: no resume, but the user has seen it, so it leaves Needs you.
+ * `normal`: not limited; every other error keeps its usual place.
+ */
+export type LimitListing = 'waiting' | 'needs_you' | 'quiet' | 'normal'
+
+export function limitListing(mark: LimitMark | undefined): LimitListing {
+  if (!mark || mark.state.kind === 'none') return 'normal'
+  if (mark.state.kind === 'armed') return 'waiting'
+  return mark.seen ? 'quiet' : 'needs_you'
+}
+
+/** The row hint of a waiting chat: "resumes 6:52". */
+export function limitWaitingHint(mark: LimitMark | undefined, formatTime: (ms: number) => string): string | null {
+  return mark?.state.kind === 'armed' ? `resumes ${formatTime(mark.state.resetAt)}` : null
+}

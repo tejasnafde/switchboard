@@ -109,3 +109,25 @@ object LimitResume {
         is LimitOutlook.Resumed -> "Resumed at ${formatTime(outlook.at)}."
     }
 }
+
+/** What a chat list knows of a chat's usage limit: its last state, and whether the chat was opened since. */
+data class LimitMark(val state: LimitState, val seen: Boolean)
+
+/** Port of `limitListing` in src/shared/limit-resume.ts. */
+enum class LimitListing { Waiting, NeedsYou, Quiet, Normal }
+
+object LimitListings {
+    /** The mark after a `limit-resume.changed`; null once the chat is not limited. */
+    fun next(prev: LimitMark?, state: LimitState, viewing: Boolean = false): LimitMark? =
+        if (state == LimitState.None) null else LimitMark(state, viewing || prev?.seen == true)
+
+    fun listing(mark: LimitMark?): LimitListing = when (mark?.state) {
+        null, LimitState.None -> LimitListing.Normal
+        is LimitState.Armed -> LimitListing.Waiting
+        else -> if (mark.seen) LimitListing.Quiet else LimitListing.NeedsYou
+    }
+
+    /** "resumes 6:52" for a waiting chat. */
+    fun hint(mark: LimitMark?, formatTime: (Long) -> String): String? =
+        (mark?.state as? LimitState.Armed)?.let { "resumes ${formatTime(it.resetAt)}" }
+}

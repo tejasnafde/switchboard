@@ -19,6 +19,8 @@ data class BrowseThreadActivity(
     val attention: BrowseThreadAttention = BrowseThreadAttention.Unknown,
     /** The current turn's digest, else its plain-text preview (`TurnPreview`). */
     val preview: String? = null,
+    /** Its usage limit, from `limit-resume.changed` (`LimitListings`). */
+    val limit: app.switchboard.mobile.domain.thread.LimitMark? = null,
 )
 
 data class BrowseProjectActivity(

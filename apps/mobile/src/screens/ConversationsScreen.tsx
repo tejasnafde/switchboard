@@ -38,6 +38,9 @@ import { agentMark } from '@shared/agent-marks'
 import { AgentMark } from '../components/AgentMark'
 import { threadPreviewLine } from '../lib/thread-preview'
 import { chatGroupKey, groupChats, type ChatActivity } from '../lib/chat-activity'
+import { limitWaitingHint } from '@shared/limit-resume'
+
+const clock = (ms: number) => new Date(ms).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })
 import { seedListPendingRequests } from '../stores/list-pending'
 import { HUB_CHILDREN_CAPABILITY } from '@shared/hub'
 import { topLevelChatRows } from '../lib/hub-children'
@@ -62,6 +65,7 @@ export const RowMeta = memo(function RowMeta({
   const unread = useChatStore((s) => s.threads[threadKeyStr]?.unread ?? 0)
   const status = useChatStore((s) => s.threads[threadKeyStr]?.status)
   const activity = useChatStore((s) => threadActivity(s, threadKeyStr))
+  const waitingHint = useChatStore((s) => limitWaitingHint(s.limits[threadKeyStr], clock))
   // A feed restored from disk may predate the backend's line, so it only fills in.
   const preview = useChatStore((s) => {
     const thread = s.threads[threadKeyStr]
@@ -79,9 +83,9 @@ export const RowMeta = memo(function RowMeta({
         </Text>
         <UnreadPill count={unread} />
       </View>
-      {preview != null && (
+      {(waitingHint ?? preview) != null && (
         <Text style={styles.preview} numberOfLines={1}>
-          {preview}
+          {waitingHint ? `Usage limit, ${waitingHint}` : preview}
         </Text>
       )}
     </>
@@ -91,6 +95,7 @@ export const RowMeta = memo(function RowMeta({
 /** The dot carries the colour; an error outranks an open card, a card the status. */
 function dotColor(status: string | undefined, activity: ChatActivity): string {
   if (activity === 'failed') return colors.error
+  if (activity === 'waiting') return colors.textDim
   if (activity !== null && activity !== 'working') return colors.warning
   return (status && statusColor[status]) ?? colors.textFaint
 }

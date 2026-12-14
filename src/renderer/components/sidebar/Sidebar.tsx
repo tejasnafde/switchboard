@@ -202,13 +202,14 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
   useEffect(
     () =>
       useAgentStore.subscribe((state) => {
-        const next = state.sessions.map(({ id, machineId, status, messages, unreadCount, pendingRequests }) => ({
+        const next = state.sessions.map(({ id, machineId, status, messages, unreadCount, pendingRequests, limit }) => ({
           id,
           machineId,
           status,
           messages,
           unreadCount,
           pendingRequests,
+          limit,
         }))
         const signal = recentLiveSignal(next)
         if (signal === recentSignalRef.current) return

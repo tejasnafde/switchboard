@@ -10,6 +10,9 @@ import app.switchboard.mobile.domain.remote.Workspace
 import app.switchboard.mobile.domain.thread.HubChildren
 import app.switchboard.mobile.ui.components.AgentMarks
 import app.switchboard.mobile.ui.home.ChatStatusRank
+import app.switchboard.mobile.domain.thread.LimitListing
+import app.switchboard.mobile.domain.thread.LimitListings
+import app.switchboard.mobile.domain.thread.LimitMark
 import app.switchboard.mobile.ui.home.HomeRecentStatus
 import java.io.Serializable
 import java.util.Locale
@@ -132,6 +135,8 @@ data class BrowseConversationRow(
     val originSource: String? = null,
     val preview: String? = null,
     val attention: BrowseThreadAttention = BrowseThreadAttention.Unknown,
+    /** Its usage limit: waiting for an armed resume, or seen (`LimitListings`). */
+    val limit: LimitMark? = null,
     /**
      * Its open children, most urgent first. A child is never a row of its own
      * while its parent is in the list, so [status], [attention] and [unread]
@@ -256,9 +261,13 @@ object BrowsePresenter {
             unread = activity[conversation.id]?.unread ?: 0,
             status = activity[conversation.id]?.status,
             originSource = conversation.originSource,
-            // Live turn text wins; the stored line covers a chat not seen live.
-            preview = activity[conversation.id]?.preview ?: conversation.statusLine,
+            // A chat waiting for its limit says when it resumes; else live turn
+            // text wins, and the stored line covers a chat not seen live.
+            preview = LimitListings.hint(activity[conversation.id]?.limit, ::shortTime)?.let { "Usage limit, $it" }
+                ?: activity[conversation.id]?.preview
+                ?: conversation.statusLine,
             attention = activity[conversation.id]?.attention ?: BrowseThreadAttention.Unknown,
+            limit = activity[conversation.id]?.limit,
         )
         val flat = BrowseDecisions.sortConversations(visible.map { it.conversation }).map(::row)
         // An open child is reached through its parent, as Home and the desktop sidebar reach it.
@@ -414,6 +423,7 @@ object BrowseRowPolicy {
 enum class BrowseConversationGroupKey(val label: String) {
     NeedsYou("Needs you"),
     Working("Working"),
+    WaitingForLimit("Waiting for limit"),
     Done("Done recently"),
 }
 
@@ -429,13 +439,29 @@ data class BrowseConversationGroup(
  */
 object BrowseConversationGroups {
 
-    fun key(row: BrowseConversationRow): BrowseConversationGroupKey =
-        when (ChatStatusRank.from(row.status, row.attention)) {
-            HomeRecentStatus.Approval, HomeRecentStatus.Input, HomeRecentStatus.Plan, HomeRecentStatus.Failed ->
+    /**
+     * A usage limit (`LimitListings`): an armed resume waits for the reset
+     * (not Needs you), and a limit with no resume leaves Needs you once the
+     * chat was read. An open card or a running turn still wins.
+     */
+    fun key(row: BrowseConversationRow): BrowseConversationGroupKey {
+        val listing = LimitListings.listing(row.limit)
+        return when (ChatStatusRank.from(row.status, row.attention)) {
+            HomeRecentStatus.Approval, HomeRecentStatus.Input, HomeRecentStatus.Plan ->
                 BrowseConversationGroupKey.NeedsYou
+            HomeRecentStatus.Failed -> when (listing) {
+                LimitListing.Waiting -> BrowseConversationGroupKey.WaitingForLimit
+                LimitListing.Quiet -> BrowseConversationGroupKey.Done
+                else -> BrowseConversationGroupKey.NeedsYou
+            }
             HomeRecentStatus.Working -> BrowseConversationGroupKey.Working
-            null -> BrowseConversationGroupKey.Done
+            null -> when (listing) {
+                LimitListing.Waiting -> BrowseConversationGroupKey.WaitingForLimit
+                LimitListing.NeedsYou -> BrowseConversationGroupKey.NeedsYou
+                else -> BrowseConversationGroupKey.Done
+            }
         }
+    }
 
     /**
      * Empty groups are dropped. A list where nothing needs you or works stays
@@ -492,3 +518,6 @@ object BrowseVisualPolicy {
         else -> if (unread > 0) BrowseActivityTone.UNREAD else BrowseActivityTone.MUTED
     }
 }
+
+private fun shortTime(ms: Long): String =
+    java.text.DateFormat.getTimeInstance(java.text.DateFormat.SHORT).format(java.util.Date(ms))
