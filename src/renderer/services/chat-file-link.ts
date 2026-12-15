@@ -33,7 +33,7 @@ export async function openChatFileLink(
   const path = localFileLinkPath(href)
   if (!path) return
   const machineId = useAgentStore.getState().sessions.find((s) => s.id === sessionId)?.machineId
-  if (machineId) {
+  if (machineId && machineId !== 'local') {
     const name = useMachineStore.getState().remotes.find((m) => m.id === machineId)?.name ?? 'another machine'
     notice(`This file is on ${name}`, path)
     return
