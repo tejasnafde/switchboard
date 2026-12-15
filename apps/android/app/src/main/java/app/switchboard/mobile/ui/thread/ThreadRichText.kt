@@ -272,3 +272,43 @@ object ThreadRichTextParser {
         else -> RichTextAlignment.NONE
     }
 }
+
+/**
+ * The path of a chat link to a file the agent produced (an absolute path, a
+ * file:// URL, `sandbox:/path`, or a path relative to the chat folder), or
+ * null for a web link. A phone cannot open a file on the computer, so a tap
+ * says where it is. Same rules as the desktop's shared/local-file-link.ts.
+ */
+internal object LocalFileLinks {
+    private val neverFile = setOf(
+        "http", "https", "mailto", "tel", "javascript", "vbscript", "data", "blob", "about", "chrome", "devtools",
+    )
+    private val scheme = Regex("^([A-Za-z][\\w+.-]*):")
+    private val driveLetter = Regex("^[A-Za-z]:[\\\\/]")
+    private val lineSuffix = Regex("(?::\\d+(?:-\\d+|:\\d+)?|#L\\d+(?:-L?\\d+)?)$")
+
+    private val networkPath = Regex("^([\\\\/]{2}|/net(/|$))", RegexOption.IGNORE_CASE)
+    private val absolute = Regex("^(/|[A-Za-z]:[\\\\/])")
+
+    fun path(href: String): String? {
+        val raw = href.trim()
+        if (raw.isEmpty() || raw.startsWith("#")) return null
+        var rest = raw
+        val name = scheme.find(raw)?.groupValues?.get(1)?.lowercase()
+        val isScheme = name != null && !driveLetter.containsMatchIn(raw)
+        if (isScheme) {
+            if (name in neverFile) return null
+            rest = raw.substring(name!!.length + 1).let { if (it.startsWith("///")) it.substring(2) else it }
+        }
+        // Decode first, then validate: %2F and %5C hide a second slash or a backslash.
+        val stripped = rest.replace(lineSuffix, "")
+        var path = runCatching { java.net.URLDecoder.decode(stripped.replace("+", "%2B"), "UTF-8") }
+            .getOrDefault(stripped)
+        if (isScheme && Regex("^/[A-Za-z]:[\\\\/]").containsMatchIn(path)) path = path.substring(1)
+        if (path.isEmpty() || networkPath.containsMatchIn(path)) return null
+        val isAbsolute = absolute.containsMatchIn(path)
+        if (isScheme && !isAbsolute) return null
+        if (isAbsolute && path.split('/', '\\').contains("..")) return null
+        return path
+    }
+}

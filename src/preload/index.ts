@@ -3,6 +3,7 @@ import { IpcTransport, type Transport } from './transport'
 import { WsTransport } from '@shared/ws-transport'
 import { HybridTransport } from './hybrid-transport'
 import { TransportRouter, shouldReplaceTransport } from './transport-router'
+import type { OpenLocalFileRequest, OpenLocalFileResult } from '@shared/local-file-link'
 import type { HistoryLoadOptions } from '@shared/phone-history-window'
 import type { ConversationSettledEvent } from '@shared/chat-settle'
 import type { ConversationTitledEvent } from '@shared/chat-titles'
@@ -25,6 +26,7 @@ import {
   GitChannels,
   IdeChannels,
   PreviewChannels,
+  LocalFileChannels,
   HtmlLiveChannels,
   VisualPreviewChannels,
   MachineChannels,
@@ -1274,6 +1276,12 @@ const api = {
   },
 
   // ─── Embedded IDE (code-server webview) ────────────────────────
+  /** Opens a file a chat links to with the OS default app; runnable files are revealed instead. */
+  localFile: {
+    open: (request: OpenLocalFileRequest): Promise<OpenLocalFileResult> =>
+      transport.invoke(LocalFileChannels.OPEN, request),
+  },
+
   // ─── HTML preview (desktop only) ──────────────────────────────
   preview: {
     open: (request: PreviewOpenRequest): Promise<PreviewOpenResult> => transport.invoke(PreviewChannels.OPEN, request),

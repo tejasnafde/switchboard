@@ -624,6 +624,7 @@ export const MessageBubble = memo(function MessageBubble({
               mutable={isMutable}
               sessionId={sessionId}
               cwd={sessionExecutionRoot(sessionId)?.path}
+              fileLinks={message.role === 'assistant'}
               onOpenImage={setPreviewImage}
               className="markdown-content markdown-opens-images"
               // Clip sideways only: a table's copy controls float just above
