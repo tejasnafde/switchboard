@@ -36,6 +36,7 @@ export const MessageMarkdown = forwardRef<HTMLDivElement, MessageMarkdownProps>(
         className={className}
         style={style}
         cwd={cwd}
+        sessionId={sessionId}
         onOpenImage={onOpenImage}
       />
     )
@@ -51,6 +52,7 @@ export const MessageMarkdown = forwardRef<HTMLDivElement, MessageMarkdownProps>(
             mutable={mutable && i === segments.length - 1}
             className=""
             cwd={cwd}
+            sessionId={sessionId}
             onOpenImage={onOpenImage}
           />
         ) : segment.kind === 'html-live' ? (

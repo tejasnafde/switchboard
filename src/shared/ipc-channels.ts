@@ -339,6 +339,11 @@ export const FilesChannels = {
   READ_HTML: 'files:read-html',
 } as const
 
+/** A file an agent linked in a chat, opened with the OS default app (desktop only, main/files/open-local-file.ts). */
+export const LocalFileChannels = {
+  OPEN: 'local-file:open',
+} as const
+
 /**
  * HTML preview pane (desktop only, see main/preview/). OPEN loads a local file
  * or remote-read content into the preview session; EVENT pushes file changes

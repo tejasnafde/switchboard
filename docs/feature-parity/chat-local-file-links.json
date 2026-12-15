@@ -1,0 +1,58 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "chat-local-file-links",
+  "summary": "A chat link to a file the agent produced (an absolute path, a path relative to the chat folder, a file:// URL or sandbox:/path) opens the file with the OS default app on the desktop, reveals runnable files instead of opening them, says where the file is for a chat on another machine, and says the file is on the computer on both phones. Web links are unchanged.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/services/chat-file-link.ts",
+        "src/renderer/components/chat/MarkdownWithCopyControls.tsx",
+        "src/renderer/components/chat/visuals/MessageMarkdown.tsx",
+        "src/main/files/open-local-file.ts",
+        "src/main/index.ts",
+        "src/preload/index.ts",
+        "tests/unit/open-local-file.test.ts",
+        "tests/unit/markdown-file-links.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": ["apps/mobile/src/components/Markdown.tsx", "src/shared/local-file-link.ts"]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadRichText.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadRichTextRenderer.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/ui/thread/LocalFileLinksTest.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": ["src/shared/local-file-link.ts", "src/shared/ipc-channels.ts", "tests/unit/local-file-link.test.ts"]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Nothing is stored: links are read from message text already in the transcript."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "A desktop-local IPC channel (local-file:open, never routed to a remote backend) and phone JS/Kotlin only; no capability, flag or native module, so the Expo change ships on the OTA lane and Android in its next build."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/local-file-link.test.ts: href shapes each agent writes (Codex absolute paths with :line, Claude absolute paths, Antigravity file:// URLs, sandbox:/path, relative paths, Windows drive paths), web links and script schemes refused, and the runnable-extension deny list.",
+      "tests/unit/open-local-file.test.ts: a missing file is refused, a relative path joins the chat folder, a script, an .app, an executable file and a document-named symlink to an app are revealed instead of opened.",
+      "tests/unit/markdown-file-links.test.ts: file and sandbox hrefs render as links, javascript:/data:/vbscript: stay text, images never load from file URLs.",
+      "LocalFileLinksTest.kt mirrors the shared href cases for Android."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Opening a real file in Preview from a packaged build, and the remote-machine notice against a live SSH machine.",
+      "Tapping a file link on an iPhone or an Android device."
+    ]
+  }
+}

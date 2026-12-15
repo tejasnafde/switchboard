@@ -21,6 +21,8 @@ import { codexDirectiveExtensions } from './codex-directive-markdown'
 import { fileMentionOf, type FileMention } from '@shared/tool-results'
 import { escapeHtml, findFileMention, renderFileMentionChip, splitPath } from './file-mention'
 import { FileMentionMenu } from './FileMentionMenu'
+import { localFileLinkPath } from '@shared/local-file-link'
+import { fileLinkAt, openChatFileLink } from '../../services/chat-file-link'
 
 const log = createRendererLogger('chat:markdown-copy')
 
@@ -37,6 +39,8 @@ interface MarkdownWithCopyControlsProps extends RenderMarkdownOptions {
   style?: CSSProperties
   /** The chat's working directory: a relative file mention opens against it. */
   cwd?: string
+  /** The chat it is in: a file link in a chat on another machine says so. */
+  sessionId?: string
   /** Opens a clicked image full size. */
   onOpenImage?: (src: string) => void
 }
@@ -291,7 +295,8 @@ function hasClosingFence(raw: string): boolean {
   })
 }
 
-function isSafeMarkdownDestination(href: string): boolean {
+/** A link may also point at a local file (file:, sandbox:); an image may not. */
+function isSafeMarkdownDestination(href: string, allowFile = false): boolean {
   const compact = href.trim().replace(/[\u0000-\u0020\u007f]/g, '')
   const firstDelimiter = compact.search(/[/:?#]/)
   const schemePrefix = firstDelimiter < 0 ? compact : compact.slice(0, firstDelimiter)
@@ -299,7 +304,8 @@ function isSafeMarkdownDestination(href: string): boolean {
   // into a hidden scheme character (for example jav&#x61;script:).
   if (/&(?:#\d+|#x[\da-f]+|[a-z][\da-z]+);/i.test(schemePrefix)) return false
   const scheme = /^([a-z][\da-z+.-]*):/i.exec(compact)?.[1]?.toLowerCase()
-  return !scheme || scheme === 'http' || scheme === 'https' || scheme === 'mailto'
+  if (!scheme || scheme === 'http' || scheme === 'https' || scheme === 'mailto') return true
+  return allowFile && localFileLinkPath(compact) !== null
 }
 
 /** A cell that reads as a number: "18", "1,204", "-3.5", "42%", "**18**". */
@@ -425,7 +431,7 @@ export function renderMarkdownDocument(
 
   renderer.html = (token: Tokens.HTML | Tokens.Tag) => escapeHtml(token.text)
   renderer.link = (token: Tokens.Link) => {
-    if (!isSafeMarkdownDestination(token.href)) return renderer.parser.parseInline(token.tokens)
+    if (!isSafeMarkdownDestination(token.href, true)) return renderer.parser.parseInline(token.tokens)
     const chip = linkDepth === 0 ? fileLinkChip(token) : null
     if (chip) return chip
     linkDepth++
@@ -511,7 +517,7 @@ class AtomicMarkdownRoot extends Component<AtomicMarkdownRootProps> {
 
 export const MarkdownWithCopyControls = forwardRef<HTMLDivElement, MarkdownWithCopyControlsProps>(
   function MarkdownWithCopyControls(
-    { markdown, mutable = false, className = 'markdown-content', style, cwd, onOpenImage },
+    { markdown, mutable = false, className = 'markdown-content', style, cwd, sessionId, onOpenImage },
     ref,
   ) {
     const [copiedBlockIndex, setCopiedBlockIndex] = useState<number | null>(null)
@@ -656,6 +662,13 @@ export const MarkdownWithCopyControls = forwardRef<HTMLDivElement, MarkdownWithC
           onOpenImage?.(imageSrc)
           return
         }
+        const fileHref = fileLinkAt(event.target)
+        if (fileHref) {
+          event.preventDefault()
+          event.stopPropagation()
+          void openChatFileLink(fileHref, sessionId, cwd)
+          return
+        }
         const wrapIndex = findWrapToggle(event.target)
         if (wrapIndex !== null) {
           event.preventDefault()
@@ -713,7 +726,7 @@ export const MarkdownWithCopyControls = forwardRef<HTMLDivElement, MarkdownWithC
           )
         })
       },
-      [closeMenu, copyTable, menuOpen, menuTableIndex, onOpenImage],
+      [closeMenu, copyTable, menuOpen, menuTableIndex, onOpenImage, sessionId, cwd],
     )
 
     return (

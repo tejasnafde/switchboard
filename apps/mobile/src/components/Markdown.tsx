@@ -3,9 +3,10 @@
  * horizontally rather than wrap.
  */
 import React, { memo, useMemo } from 'react'
-import { Linking, ScrollView, StyleSheet, Text, View } from 'react-native'
+import { Alert, Linking, ScrollView, StyleSheet, Text, View } from 'react-native'
 import { splitVisualBlocks } from '@shared/chat-visuals'
 import { codexDirectivesToMarkdown } from '@shared/codex-directives'
+import { localFileLinkPath } from '@shared/local-file-link'
 import { parseMarkdown, type Block, type Inline } from '../lib/markdown'
 import { ChatVisual } from './ChatVisual'
 import { HtmlLiveCard, type MarkdownThread } from './HtmlLiveCard'
@@ -47,6 +48,12 @@ function renderInlines(nodes: Inline[], keyPrefix = ''): React.ReactNode[] {
             key={key}
             style={styles.link}
             onPress={() => {
+              // A file the agent wrote lives on the computer, not the phone: say where.
+              const filePath = localFileLinkPath(node.href)
+              if (filePath) {
+                Alert.alert('This file is on the computer', filePath)
+                return
+              }
               void Linking.openURL(node.href).catch(() => {
                 // A malformed href from an agent is not worth an alert.
               })

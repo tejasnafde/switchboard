@@ -142,6 +142,7 @@ import {
   registerHtmlPreviewHandlers,
 } from './preview/preview-session'
 import { PREVIEW_SCHEME } from '@shared/html-preview'
+import { registerOpenLocalFileHandler } from './files/open-local-file'
 import { createMainLogger } from './logger'
 import { warmShellEnv } from './shell-env'
 import { attachRendererCrashRecovery, CRASH_RELOAD_URL, isCrashPage } from './renderer-crash-recovery'
@@ -264,6 +265,7 @@ const LAST_RUN_VERSION_SETTING = 'app.lastRunVersion'
 const menuLog = createMainLogger('app:menu')
 const ideLog = createMainLogger('ide:popup')
 const triageLog = createMainLogger('triage')
+const linkLog = createMainLogger('app:links')
 let reloadDialogOpen = false
 async function confirmReload(force: boolean): Promise<void> {
   const win = BrowserWindow.getFocusedWindow() ?? mainWindow
@@ -611,6 +613,12 @@ if (e2eBackground) {
   app.commandLine.appendSwitch('disable-renderer-backgrounding')
 }
 
+/** Hands an http(s) or mailto URL to the OS; anything else is logged and dropped. */
+function openWebUrl(url: string): void {
+  if (/^(https?|mailto):/i.test(url)) void shell.openExternal(url)
+  else linkLog.warn('refused to open non-web url', { url: url.slice(0, 200) })
+}
+
 function loadRenderer(window: BrowserWindow): void {
   if (!app.isPackaged && process.env['ELECTRON_RENDERER_URL']) {
     window.loadURL(process.env['ELECTRON_RENDERER_URL'])
@@ -697,7 +705,7 @@ function createWindow(): BrowserWindow {
   window.on('closed', endCapture)
 
   window.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url)
+    openWebUrl(url)
     return { action: 'deny' }
   })
 
@@ -720,7 +728,9 @@ function createWindow(): BrowserWindow {
     if (url === CRASH_RELOAD_URL) return
     if (url.startsWith(currentUrl.split('#')[0]) || url.startsWith('http://localhost')) return
     event.preventDefault()
-    shell.openExternal(url)
+    // A file link is opened by the chat (services/chat-file-link.ts); a file:
+    // URL here could name an app or a script, so only web links leave.
+    openWebUrl(url)
   })
 
   // Intercept ⌘W / ⌘⇧W - renderer decides whether to close a tab, window, or app.
@@ -1090,6 +1100,7 @@ app.whenReady().then(() => {
   registerSttHandlers(backendHost)
   registerIdeHandlers(backendHost)
   registerHtmlPreviewHandlers(() => mainWindow)
+  registerOpenLocalFileHandler()
   registerWorktreeManagerHandlers(backendHost)
   registerStorageHandlers(backendHost)
   registerProviderInstanceHandlers(backendHost)

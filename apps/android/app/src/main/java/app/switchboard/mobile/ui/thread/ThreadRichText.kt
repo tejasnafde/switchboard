@@ -272,3 +272,33 @@ object ThreadRichTextParser {
         else -> RichTextAlignment.NONE
     }
 }
+
+/**
+ * The path of a chat link to a file the agent produced (an absolute path, a
+ * file:// URL, `sandbox:/path`, or a path relative to the chat folder), or
+ * null for a web link. A phone cannot open a file on the computer, so a tap
+ * says where it is. Same rules as the desktop's shared/local-file-link.ts.
+ */
+internal object LocalFileLinks {
+    private val neverFile = setOf(
+        "http", "https", "mailto", "tel", "javascript", "vbscript", "data", "blob", "about", "chrome", "devtools",
+    )
+    private val scheme = Regex("^([A-Za-z][\\w+.-]*):")
+    private val driveLetter = Regex("^[A-Za-z]:[\\\\/]")
+    private val lineSuffix = Regex("(?::\\d+(?:-\\d+|:\\d+)?|#L\\d+(?:-L?\\d+)?)$")
+
+    fun path(href: String): String? {
+        val raw = href.trim()
+        if (raw.isEmpty() || raw.startsWith("#")) return null
+        var path = raw
+        val name = scheme.find(raw)?.groupValues?.get(1)?.lowercase()
+        if (name != null && !driveLetter.containsMatchIn(raw)) {
+            if (name in neverFile) return null
+            path = raw.substring(name.length + 1).let { if (it.startsWith("///")) it.substring(2) else it }
+            if (!Regex("^/[^/]").containsMatchIn(path)) return null
+        }
+        path = path.replace(lineSuffix, "")
+        val decoded = runCatching { java.net.URLDecoder.decode(path.replace("+", "%2B"), "UTF-8") }.getOrDefault(path)
+        return decoded.ifEmpty { null }
+    }
+}
