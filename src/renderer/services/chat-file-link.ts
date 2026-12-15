@@ -25,17 +25,14 @@ export function fileLinkAt(target: EventTarget | null): string | null {
   return href && localFileLinkPath(href) ? href : null
 }
 
-export async function openChatFileLink(
-  href: string,
-  sessionId: string | undefined,
-  cwd: string | undefined,
-): Promise<void> {
+export async function openChatFileLink(href: string, sessionId: string, cwd: string | undefined): Promise<void> {
   const path = localFileLinkPath(href)
   if (!path) return
-  const machineId = useAgentStore.getState().sessions.find((s) => s.id === sessionId)?.machineId
-  if (machineId && machineId !== 'local') {
-    const name = useMachineStore.getState().remotes.find((m) => m.id === machineId)?.name ?? 'another machine'
-    notice(`This file is on ${name}`, path)
+  const session = useAgentStore.getState().sessions.find((s) => s.id === sessionId)
+  // A chat this window does not know is not taken to be local.
+  if (!session || (session.machineId && session.machineId !== 'local')) {
+    const name = session && useMachineStore.getState().remotes.find((m) => m.id === session.machineId)?.name
+    notice(`This file is on ${name ?? 'another machine'}`, path)
     return
   }
   if (isHtmlPreviewPath(path) && openHtmlPreviewFromChat(path, sessionId)) return

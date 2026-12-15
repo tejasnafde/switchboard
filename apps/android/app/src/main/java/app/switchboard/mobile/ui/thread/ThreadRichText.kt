@@ -287,18 +287,28 @@ internal object LocalFileLinks {
     private val driveLetter = Regex("^[A-Za-z]:[\\\\/]")
     private val lineSuffix = Regex("(?::\\d+(?:-\\d+|:\\d+)?|#L\\d+(?:-L?\\d+)?)$")
 
+    private val networkPath = Regex("^([\\\\/]{2}|/net(/|$))", RegexOption.IGNORE_CASE)
+    private val absolute = Regex("^(/|[A-Za-z]:[\\\\/])")
+
     fun path(href: String): String? {
         val raw = href.trim()
         if (raw.isEmpty() || raw.startsWith("#")) return null
-        var path = raw
+        var rest = raw
         val name = scheme.find(raw)?.groupValues?.get(1)?.lowercase()
-        if (name != null && !driveLetter.containsMatchIn(raw)) {
+        val isScheme = name != null && !driveLetter.containsMatchIn(raw)
+        if (isScheme) {
             if (name in neverFile) return null
-            path = raw.substring(name.length + 1).let { if (it.startsWith("///")) it.substring(2) else it }
-            if (!Regex("^/[^/]").containsMatchIn(path)) return null
+            rest = raw.substring(name!!.length + 1).let { if (it.startsWith("///")) it.substring(2) else it }
         }
-        path = path.replace(lineSuffix, "")
-        val decoded = runCatching { java.net.URLDecoder.decode(path.replace("+", "%2B"), "UTF-8") }.getOrDefault(path)
-        return decoded.ifEmpty { null }
+        // Decode first, then validate: %2F and %5C hide a second slash or a backslash.
+        val stripped = rest.replace(lineSuffix, "")
+        var path = runCatching { java.net.URLDecoder.decode(stripped.replace("+", "%2B"), "UTF-8") }
+            .getOrDefault(stripped)
+        if (isScheme && Regex("^/[A-Za-z]:[\\\\/]").containsMatchIn(path)) path = path.substring(1)
+        if (path.isEmpty() || networkPath.containsMatchIn(path)) return null
+        val isAbsolute = absolute.containsMatchIn(path)
+        if (isScheme && !isAbsolute) return null
+        if (isAbsolute && path.split('/', '\\').contains("..")) return null
+        return path
     }
 }

@@ -31,16 +31,22 @@ const chatMarked = new Marked({ extensions: codexDirectiveExtensions })
 
 interface RenderMarkdownOptions {
   mutable?: boolean
+  /** Render file: and sandbox: links too. Only agent replies in a chat opt in. */
+  fileLinks?: boolean
 }
 
-interface MarkdownWithCopyControlsProps extends RenderMarkdownOptions {
+interface MarkdownWithCopyControlsProps {
+  mutable?: boolean
   markdown: string
   className?: string
   style?: CSSProperties
   /** The chat's working directory: a relative file mention opens against it. */
   cwd?: string
-  /** The chat it is in: a file link in a chat on another machine says so. */
-  sessionId?: string
+  /**
+   * The chat whose agent wrote this text. Only then do file links open: a
+   * pull request description or review comment is written by anyone.
+   */
+  fileLinkSessionId?: string
   /** Opens a clicked image full size. */
   onOpenImage?: (src: string) => void
 }
@@ -388,7 +394,7 @@ function fileLinkChip(token: Tokens.Link): string | null {
 
 export function renderMarkdownDocument(
   markdown: string,
-  { mutable = false }: RenderMarkdownOptions = {},
+  { mutable = false, fileLinks = false }: RenderMarkdownOptions = {},
 ): RenderedMarkdown {
   const renderer = new Renderer()
   const renderCode = renderer.code.bind(renderer)
@@ -431,7 +437,7 @@ export function renderMarkdownDocument(
 
   renderer.html = (token: Tokens.HTML | Tokens.Tag) => escapeHtml(token.text)
   renderer.link = (token: Tokens.Link) => {
-    if (!isSafeMarkdownDestination(token.href, true)) return renderer.parser.parseInline(token.tokens)
+    if (!isSafeMarkdownDestination(token.href, fileLinks)) return renderer.parser.parseInline(token.tokens)
     const chip = linkDepth === 0 ? fileLinkChip(token) : null
     if (chip) return chip
     linkDepth++
@@ -517,7 +523,7 @@ class AtomicMarkdownRoot extends Component<AtomicMarkdownRootProps> {
 
 export const MarkdownWithCopyControls = forwardRef<HTMLDivElement, MarkdownWithCopyControlsProps>(
   function MarkdownWithCopyControls(
-    { markdown, mutable = false, className = 'markdown-content', style, cwd, sessionId, onOpenImage },
+    { markdown, mutable = false, className = 'markdown-content', style, cwd, fileLinkSessionId, onOpenImage },
     ref,
   ) {
     const [copiedBlockIndex, setCopiedBlockIndex] = useState<number | null>(null)
@@ -536,7 +542,10 @@ export const MarkdownWithCopyControls = forwardRef<HTMLDivElement, MarkdownWithC
     const cancelFeedbackRef = useRef<(() => void) | null>(null)
     const previousFeedbackIndexRef = useRef<number | null>(null)
     const mountedRef = useRef(false)
-    const { html: rendered, tables } = useMemo(() => renderMarkdownDocument(markdown, { mutable }), [markdown, mutable])
+    const { html: rendered, tables } = useMemo(
+      () => renderMarkdownDocument(markdown, { mutable, fileLinks: !!fileLinkSessionId }),
+      [markdown, mutable, fileLinkSessionId],
+    )
     const tablesRef = useRef(tables)
     tablesRef.current = tables
 
@@ -662,11 +671,11 @@ export const MarkdownWithCopyControls = forwardRef<HTMLDivElement, MarkdownWithC
           onOpenImage?.(imageSrc)
           return
         }
-        const fileHref = fileLinkAt(event.target)
-        if (fileHref) {
+        const fileHref = fileLinkSessionId ? fileLinkAt(event.target) : null
+        if (fileHref && fileLinkSessionId) {
           event.preventDefault()
           event.stopPropagation()
-          void openChatFileLink(fileHref, sessionId, cwd)
+          void openChatFileLink(fileHref, fileLinkSessionId, cwd)
           return
         }
         const wrapIndex = findWrapToggle(event.target)
@@ -726,7 +735,7 @@ export const MarkdownWithCopyControls = forwardRef<HTMLDivElement, MarkdownWithC
           )
         })
       },
-      [closeMenu, copyTable, menuOpen, menuTableIndex, onOpenImage, sessionId, cwd],
+      [closeMenu, copyTable, menuOpen, menuTableIndex, onOpenImage, fileLinkSessionId, cwd],
     )
 
     return (

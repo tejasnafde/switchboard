@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { renderMarkdownDocument } from '../../src/renderer/components/chat/MarkdownWithCopyControls'
 
-const html = (markdown: string) => renderMarkdownDocument(markdown).html
+const html = (markdown: string, fileLinks = true) => renderMarkdownDocument(markdown, { fileLinks }).html
 
 describe('file links in chat markdown', () => {
   it.each([
@@ -9,15 +9,26 @@ describe('file links in chat markdown', () => {
     'file:///Users/dev/acme/out/demo.pdf',
     'sandbox:/workspace/out/data.csv',
     'out/data.csv',
-  ])('%s renders as a link', (href) => {
+  ])('%s renders as a link in an agent reply', (href) => {
     expect(html(`[Open the demo](${href})`)).toContain(`<a href="${href}"`)
   })
 
-  it.each(['javascript:/x/', 'data:text/html,hi', 'vbscript:/x'])('%s stays plain text', (href) => {
-    const out = html(`[Open the demo](${href})`)
-    expect(out).not.toContain('<a ')
-    expect(out).toContain('Open the demo')
-  })
+  // Reviews render PR descriptions and comments anyone can write.
+  it.each(['file:///Users/dev/acme/out/demo.pdf', 'sandbox:/workspace/out/data.csv'])(
+    '%s stays text without the opt-in',
+    (href) => {
+      expect(html(`[Open the demo](${href})`, false)).not.toContain('<a ')
+    },
+  )
+
+  it.each(['javascript:/x/', 'data:text/html,hi', 'vbscript:/x', 'file://evil/share/x.pdf'])(
+    '%s stays plain text',
+    (href) => {
+      const out = html(`[Open the demo](${href})`)
+      expect(out).not.toContain('<a ')
+      expect(out).toContain('Open the demo')
+    },
+  )
 
   it('never loads an image from a file URL', () => {
     expect(html('![chart](file:///tmp/chart.png)')).not.toContain('<img')

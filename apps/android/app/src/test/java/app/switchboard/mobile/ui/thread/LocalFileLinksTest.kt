@@ -26,4 +26,13 @@ class LocalFileLinksTest {
             "javascript:/x/", "data:text/html,hi", "file://", "sandbox:",
         ).forEach { assertNull(it, LocalFileLinks.path(it)) }
     }
+
+    @Test
+    fun `network paths are refused, decoded or not`() {
+        listOf(
+            "file://evil/share/x.docx", "file:/%2Fevil/share/x.docx", "%2F%2Fevil/share/x.docx",
+            "//evil/share/x.docx", "\\\\evil\\share\\x.docx", "%5C%5Cevil%5Cshare%5Cx.docx",
+            "/net/evil/share/x.pdf", "/Volumes/../net/evil/x.pdf", "file:///%2E%2E/net/evil/x.pdf",
+        ).forEach { assertNull(it, LocalFileLinks.path(it)) }
+    }
 }

@@ -1100,7 +1100,7 @@ app.whenReady().then(() => {
   registerSttHandlers(backendHost)
   registerIdeHandlers(backendHost)
   registerHtmlPreviewHandlers(() => mainWindow)
-  registerOpenLocalFileHandler()
+  registerOpenLocalFileHandler(() => mainWindow)
   registerWorktreeManagerHandlers(backendHost)
   registerStorageHandlers(backendHost)
   registerProviderInstanceHandlers(backendHost)

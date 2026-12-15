@@ -2,7 +2,7 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "chat-local-file-links",
-  "summary": "A chat link to a file the agent produced (an absolute path, a path relative to the chat folder, a file:// URL or sandbox:/path) opens the file with the OS default app on the desktop, reveals runnable files instead of opening them, says where the file is for a chat on another machine, and says the file is on the computer on both phones. Web links are unchanged.",
+  "summary": "A link in an agent's chat reply to a file it produced (an absolute path, a path inside the chat folder, a file:// URL or sandbox:/path) opens the file with the OS default app on the desktop when it is a plain document type, and reveals anything else (apps, scripts, macro documents, folders) in the file manager. Network paths are never touched, review and pull request markdown never opens files, a chat on another machine says where the file is, and both phones say the file is on the computer. Web links are unchanged.",
   "surfaces": {
     "desktop": {
       "status": "implemented",
@@ -14,7 +14,8 @@
         "src/main/index.ts",
         "src/preload/index.ts",
         "tests/unit/open-local-file.test.ts",
-        "tests/unit/markdown-file-links.test.ts"
+        "tests/unit/markdown-file-links.test.ts",
+        "src/renderer/components/chat/MessageBubble.tsx"
       ]
     },
     "reactNativeIos": {
@@ -50,10 +51,10 @@
   },
   "verification": {
     "automated": [
-      "tests/unit/local-file-link.test.ts: href shapes each agent writes (Codex absolute paths with :line, Claude absolute paths, Antigravity file:// URLs, sandbox:/path, relative paths, Windows drive paths), web links and script schemes refused, and the runnable-extension deny list.",
-      "tests/unit/open-local-file.test.ts: a missing file is refused, a relative path joins the chat folder, a script, an .app, an executable file and a document-named symlink to an app are revealed instead of opened.",
-      "tests/unit/markdown-file-links.test.ts: file and sandbox hrefs render as links, javascript:/data:/vbscript: stay text, images never load from file URLs.",
-      "LocalFileLinksTest.kt mirrors the shared href cases for Android."
+      "tests/unit/local-file-link.test.ts: href shapes each agent writes (Codex absolute paths with :line, Claude absolute paths, Antigravity file:// URLs, sandbox:/path, relative and Windows drive paths); web links, tel: and script schemes refused; network paths refused after decoding (file://host, %2F%2F, %5C%5C, UNC, \\\\?\\, \\\\.\\, /net, /x/../net); the document allow list, including Windows ::$DATA streams, trailing dots and spaces, mixed case and double extensions.",
+      "tests/unit/open-local-file.test.ts: relative links that climb out of the chat folder (.., a subfolder, a symlink) are refused; missing files refused; scripts, app bundles, folders, SVG, executable files and a document-named symlink to an app are revealed; network paths never reach the file system; the handler accepts only the main window's top frame; logs carry file names, never folders.",
+      "tests/unit/markdown-file-links.test.ts: file and sandbox hrefs render as links only with the agent-reply opt-in (not in review markdown); javascript:, data:, vbscript: and file://host stay text; images never load from file URLs.",
+      "LocalFileLinksTest.kt mirrors the shared href and network-path cases for Android."
     ],
     "hardware": [],
     "notExercised": [
