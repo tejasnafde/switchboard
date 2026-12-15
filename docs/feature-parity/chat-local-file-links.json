@@ -19,7 +19,9 @@
     },
     "reactNativeIos": {
       "status": "implemented",
-      "evidence": ["apps/mobile/src/components/Markdown.tsx", "src/shared/local-file-link.ts"]
+      "evidence": [
+        "apps/mobile/src/components/Markdown.tsx"
+      ]
     },
     "nativeAndroid": {
       "status": "implemented",
@@ -31,7 +33,11 @@
     },
     "sharedBackendApi": {
       "status": "implemented",
-      "evidence": ["src/shared/local-file-link.ts", "src/shared/ipc-channels.ts", "tests/unit/local-file-link.test.ts"]
+      "evidence": [
+        "src/shared/local-file-link.ts",
+        "src/shared/ipc-channels.ts",
+        "tests/unit/local-file-link.test.ts"
+      ]
     },
     "storageDataMigration": {
       "status": "not_applicable",
