@@ -1,0 +1,70 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "codex-follow-ups",
+  "summary": "Codex's suggested follow-ups (:codex-followup[label]{prompt=\"...\"} in a reply's text) no longer show as raw syntax: every client lifts them out of every assistant reply and shows them as a row of chips under the newest reply only. A click or tap puts the prompt in the composer without sending. Directives with a [label] (any name) now read as that label, and attribute values accept single quotes and backslash escapes.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/chat/FollowUpRow.tsx",
+        "src/renderer/components/chat/MessageBubble.tsx",
+        "src/renderer/components/chat/MessageList.tsx",
+        "src/renderer/components/chat/codex-directive-markdown.ts",
+        "src/renderer/styles/tailwind.css",
+        "tests/unit/message-list.test.ts",
+        "tests/unit/markdown-codex-directives.test.ts",
+        "e2e/follow-ups.e2e.mjs"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/lib/follow-ups.ts",
+        "apps/mobile/src/lib/__tests__/follow-ups.test.ts",
+        "apps/mobile/src/screens/ThreadFeedItems.tsx",
+        "apps/mobile/src/screens/ThreadScreen.tsx",
+        "apps/mobile/src/screens/thread-screen.styles.ts"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/thread/CodexDirectives.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadPresentation.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadScreen.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/domain/thread/CodexDirectivesFixturesTest.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/ui/thread/ThreadPresentationTest.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/codex-directives.ts",
+        "tests/unit/codex-directives.test.ts",
+        "tests/fixtures/codex-directive-cases.json"
+      ],
+      "notes": "Codex app-server has no item type for follow-ups: they are plain text in an agentMessage item, and the Codex app parses the text too. Nothing on the wire changes; clients parse the stored text."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Stored message text is unchanged; the directives are removed only when a reply is drawn, so older replies read the same way after an upgrade."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No protocol, capability or package change. An older client keeps showing the directive as its label (desktop) or raw text (older phones) until it updates."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/codex-directives.test.ts runs tests/fixtures/codex-directive-cases.json (list items, own line, escaped and single quotes, code kept, half-written directive while streaming), shared with the Android fixture test.",
+      "tests/unit/message-list.test.ts pins which reply shows the chips.",
+      "e2e/follow-ups.e2e.mjs against the built app with the demo adapter: chips by label, no directive text, a click fills the composer and does not send."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "The Android Gradle tests and the Expo jest suite with its normal setup were not run on this Mac; the dock gate runs them.",
+      "No phone or packaged build was exercised by hand, and no live Codex session was used."
+    ]
+  }
+}
