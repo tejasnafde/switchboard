@@ -34,6 +34,8 @@
  *                           answer (e2e/chat-render-order.e2e.mjs)
  *   - text says "to-dos" -> a long markdown list with inline code and branch
  *                           paths (e2e/message-overflow.e2e.mjs)
+ *   - text says "next steps" -> a reply ending in Codex follow-up directives
+ *                           (e2e/follow-ups.e2e.mjs)
  *   - text says "draw"   -> a ```mermaid diagram and a ```chart bar chart,
  *                           drawn in the chat (visual regression screens)
  *   - text says "live page" -> two ```html-live pages: a Chart.js chart and a
@@ -337,6 +339,13 @@ p.lede{font:13px system-ui,sans-serif;color:var(--mut);max-width:420px;margin:0 
 </div>
 </body>
 </html>
+`
+
+const FOLLOW_UP_REPLY = `The draft is ready in \`notes/draft.md\`. I kept the three strongest points and cut the rest.
+
+- :codex-followup[Review the draft together]{prompt="Walk me through the new draft point by point and challenge anything I might struggle to defend."}
+- :codex-followup[Prepare the first applications]{prompt="Research the three companies in depth and prepare tailored materials without submitting anything."}
+- :codex-followup[Shorten it]{prompt='Cut the draft to one page and keep the \\'why now\\' paragraph.'}
 `
 
 const TODO_REPLY = `**Left to-dos**
@@ -821,6 +830,8 @@ export class DemoAdapter implements ProviderAdapter {
       await this.say(threadId, turn, `Open \`${PRICING_PAGE_PATH}\` to see it. The Team plan is highlighted.`)
     } else if (/subagents/i.test(message)) {
       await this.runSubagents(threadId, turn)
+    } else if (/next steps/i.test(message)) {
+      await this.say(threadId, turn, FOLLOW_UP_REPLY)
     } else if (/to-dos/i.test(message)) {
       await this.say(threadId, turn, TODO_REPLY)
     } else {

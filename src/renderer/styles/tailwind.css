@@ -56,6 +56,7 @@
 @source '../components/chat/SwitchHint.tsx';
 @source '../components/chat/ComposerWorkingIndicator.tsx';
 @source '../components/chat/QueuedFollowUps.tsx';
+@source '../components/chat/FollowUpRow.tsx';
 @source '../components/chat/ChatStatusBand.tsx';
 @source '../components/chat/AttachmentRefusalTile.tsx';
 @source '../components/hub';
