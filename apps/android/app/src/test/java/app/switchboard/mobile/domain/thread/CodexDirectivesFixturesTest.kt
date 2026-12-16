@@ -19,8 +19,20 @@ class CodexDirectivesFixturesTest {
         cases.forEach { case ->
             val id = (case.values.getValue("id") as JsonString).value
             val text = (case.values.getValue("text") as JsonString).value
-            val markdown = (case.values.getValue("markdown") as JsonString).value
-            assertEquals(id, markdown, CodexDirectives.toMarkdown(text))
+            assertTrue("$id checks nothing", "markdown" in case.values || "stripped" in case.values)
+            (case.values["markdown"] as JsonString?)?.let { markdown ->
+                assertEquals(id, markdown.value, CodexDirectives.toMarkdown(text))
+            }
+            (case.values["stripped"] as JsonString?)?.let { stripped ->
+                val expected = (case.values.getValue("followUps") as JsonArray).values.map {
+                    val followUp = (it as JsonObject).values
+                    FollowUpSuggestion(
+                        label = (followUp.getValue("label") as JsonString).value,
+                        prompt = (followUp.getValue("prompt") as JsonString).value,
+                    )
+                }
+                assertEquals(id, FollowUps(stripped.value, expected), CodexDirectives.extractFollowUps(text))
+            }
         }
     }
 
