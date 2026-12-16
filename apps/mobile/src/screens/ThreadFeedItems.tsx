@@ -131,7 +131,7 @@ export const TextItem = memo(function TextItem({
               accessibilityRole="button"
               accessibilityHint="Puts this in the message box"
               testID="follow-up-suggestion"
-              style={styles.settingsChip}
+              style={({ pressed }) => [styles.settingsChip, pressed && styles.pressed]}
             >
               <Text style={styles.settingsChipText} numberOfLines={1}>
                 {followUp.label}
