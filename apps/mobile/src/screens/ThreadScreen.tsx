@@ -152,6 +152,7 @@ import { heldTurnActions, heldTurnFor, queueToggle } from '../lib/held-turns'
 import { collapseFileEdits } from '../lib/file-groups'
 import { FileEditItem, FileGroupItem } from './FileEditItem'
 import { collapseSubagents, type ThreadRow } from '../lib/subagent-rows'
+import { draftWithFollowUp, followUpMessageId } from '../lib/follow-ups'
 import { EventRowItem } from './EventRowItem'
 import { SubagentItem } from './SubagentItem'
 
@@ -1169,6 +1170,12 @@ export default function ThreadScreen({ route, navigation }: Props) {
 
   const focusComposer = useCallback(() => composerRef.current?.focus(), [])
 
+  const followUpId = useMemo(() => followUpMessageId(thread.items), [thread.items])
+  const takeFollowUp = useCallback((prompt: string) => {
+    setDraft((current) => draftWithFollowUp(current, prompt))
+    composerRef.current?.focus()
+  }, [])
+
   const editRejected = useCallback(
     (messageId: string) => {
       const rejected = openRejectedForEdit(messageId)
@@ -1523,6 +1530,7 @@ export default function ThreadScreen({ route, navigation }: Props) {
             <TextItem
               item={item}
               thread={markdownThread}
+              onFollowUp={item.id === followUpId ? takeFollowUp : undefined}
               onLongPress={
                 forkMessagesRef.current.has(item.id)
                   ? () => forkFromMessage(forkMessagesRef.current.get(item.id)!)
@@ -1632,6 +1640,8 @@ export default function ThreadScreen({ route, navigation }: Props) {
     },
     [
       markdownThread,
+      followUpId,
+      takeFollowUp,
       openResultChat,
       decideApproval,
       phoneApprovesHostWrites,
