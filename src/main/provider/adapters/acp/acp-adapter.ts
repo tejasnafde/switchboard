@@ -1434,7 +1434,9 @@ export class AcpAdapter implements ProviderAdapter {
     this.dispatchPrompt(threadId, active, buildPromptBlocks(message, images), false, fromQueue)
     active.startingPrompt = false
     if ((active.heldSteers?.length ?? 0) > 0 && !active.replyOpen && active.pendingPermissions.size === 0) {
-      this.flushNextHeldSteer(threadId, active)
+      // A `steerMidReply` agent takes every steer sent while this prompt was starting.
+      let flushed = this.flushNextHeldSteer(threadId, active)
+      while (flushed && this.config.steerMidReply) flushed = this.flushNextHeldSteer(threadId, active)
     }
 
     // Only after the ACP connection has accepted the prompt invocation: an

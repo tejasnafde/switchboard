@@ -698,6 +698,27 @@ describe('OpenCode queued turns', () => {
     ])
   })
 
+  it('sends every steer that arrived while the first prompt was starting', async () => {
+    const adapter = new OpencodeAcpAdapter()
+    let releaseMode!: () => void
+    const setSessionMode = vi.fn(
+      () =>
+        new Promise<void>((resolve) => {
+          releaseMode = resolve
+        }),
+    )
+    const prompt = vi.fn(() => new Promise(() => {}))
+    const active = { ...fakeSession({ prompt, setSessionMode }), canSteer: true }
+    ;(Reflect.get(adapter, 'sessions') as Map<string, unknown>).set(tid, active)
+
+    const first = adapter.sendTurn(tid, 'first', 'full-access')
+    await adapter.sendTurn(tid, 'steer a', undefined, undefined, 'steer', 's1')
+    await adapter.sendTurn(tid, 'steer b', undefined, undefined, 'steer', 's2')
+    releaseMode()
+    await first
+    expect(prompt.mock.calls.map((c) => c[0].prompt[0].text)).toEqual(['first', 'steer a', 'steer b'])
+  })
+
   it('steers OpenCode 1.x mid-reply with a second prompt, and ends the turn once both settle', async () => {
     const adapter = new OpencodeAcpAdapter()
     const settle: Array<() => void> = []
