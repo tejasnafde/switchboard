@@ -10,7 +10,9 @@ import {
   mapAvailableCommands,
   pickPermissionOptions,
   parseImageInput,
+  opencodeSteersWithPrompt,
 } from '../../src/main/provider/adapters/opencode-acp-adapter'
+import { QUEUED_BATCH_SEPARATOR } from '../../src/shared/turn-delivery'
 import { TurnNotAcceptedError } from '../../src/main/provider/durable-turn-acceptance'
 
 afterEach(() => vi.restoreAllMocks())
@@ -467,6 +469,20 @@ describe('parseImageInput', () => {
   })
 })
 
+describe('opencodeSteersWithPrompt', () => {
+  it('steers on OpenCode 1.x only (checked live on 1.18.33)', () => {
+    const init = (version?: string) => ({
+      protocolVersion: 1,
+      agentInfo: version ? { name: 'OpenCode', version } : undefined,
+    })
+    expect(opencodeSteersWithPrompt(init('1.18.33'))).toBe(true)
+    expect(opencodeSteersWithPrompt(init('v1.2.0'))).toBe(true)
+    expect(opencodeSteersWithPrompt(init('2.0.29'))).toBe(false)
+    expect(opencodeSteersWithPrompt(init('0.15.0'))).toBe(false)
+    expect(opencodeSteersWithPrompt(init())).toBe(false)
+  })
+})
+
 describe('OpenCode queued turns', () => {
   function fakeSession(connection: Record<string, unknown>) {
     return {
@@ -650,8 +666,62 @@ describe('OpenCode queued turns', () => {
     finishFirst()
     await vi.waitFor(() => expect(active.inFlightPrompt).toBeNull())
     expect(prompt).toHaveBeenCalledTimes(1)
-    // OpenCode cannot steer, so there is nothing to promote with.
-    expect((adapter as { promoteQueuedTurn?: unknown }).promoteQueuedTurn).toBeUndefined()
+  })
+
+  it('starts every queued message as one prompt when the turn ends', async () => {
+    const adapter = new OpencodeAcpAdapter()
+    let finishFirst!: () => void
+    const prompt = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            finishFirst = () => resolve({})
+          }),
+      )
+      .mockImplementation(() => new Promise(() => {}))
+    const active = fakeSession({ prompt })
+    ;(Reflect.get(adapter, 'sessions') as Map<string, unknown>).set(tid, active)
+
+    await adapter.sendTurn(tid, 'first')
+    for (const n of [1, 2, 3]) await adapter.sendTurn(tid, `queued ${n}`, undefined, undefined, 'queue', `q${n}`)
+    finishFirst()
+    await vi.waitFor(() => expect(prompt).toHaveBeenCalledTimes(2))
+    expect(prompt.mock.calls[1][0].prompt).toEqual([
+      { type: 'text', text: ['queued 1', 'queued 2', 'queued 3'].join(QUEUED_BATCH_SEPARATOR) },
+    ])
+    const dequeued = active.onEvent.mock.calls.map(([e]) => e).filter((e) => e.type === 'turn.dequeued')
+    expect(dequeued.map((e) => [e.messageId, e.reason])).toEqual([
+      ['q1', 'started'],
+      ['q2', 'promoted'],
+      ['q3', 'promoted'],
+    ])
+  })
+
+  it('steers OpenCode 1.x mid-reply with a second prompt, and ends the turn once both settle', async () => {
+    const adapter = new OpencodeAcpAdapter()
+    const settle: Array<() => void> = []
+    const prompt = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          settle.push(() => resolve({ stopReason: 'end_turn' }))
+        }),
+    )
+    const active = { ...fakeSession({ prompt }), canSteer: true, replyOpen: true }
+    ;(Reflect.get(adapter, 'sessions') as Map<string, unknown>).set(tid, active)
+
+    await adapter.sendTurn(tid, 'first')
+    active.replyOpen = true
+    await adapter.sendTurn(tid, 'also say BANANA', undefined, undefined, 'steer', 'steer-1')
+    // Not held for the reply to end: OpenCode reads it at its next step.
+    expect(prompt).toHaveBeenCalledTimes(2)
+    expect(prompt.mock.calls[1][0].prompt).toEqual([{ type: 'text', text: 'also say BANANA' }])
+    // OpenCode answers both prompts together, with the same result.
+    for (const s of settle) s()
+    await vi.waitFor(() => expect(active.inFlightPrompt).toBeNull())
+    const types = active.onEvent.mock.calls.map(([e]) => e.type)
+    expect(types.filter((t) => t === 'turn.completed')).toHaveLength(1)
+    expect(typeof (adapter as { promoteQueuedTurn?: unknown }).promoteQueuedTurn).toBe('function')
   })
 
   it('refuses a plain send while a prompt runs, so the message is not stored as sent', async () => {

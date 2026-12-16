@@ -29,6 +29,7 @@ import {
 } from '../../mcp/agent-registration'
 import { AcpAdapter } from './acp/acp-adapter'
 import type { AcpLaunchConfig, AcpSessionPrep } from './acp/launch-config'
+import type { InitializeResponse } from '@agentclientprotocol/sdk'
 
 export { mapSessionUpdate, mapAvailableCommands, pickPermissionOptions, parseImageInput } from './acp/acp-adapter'
 
@@ -486,6 +487,16 @@ async function persistOpencodeSessionSummary(input: {
   }
 }
 
+/**
+ * OpenCode 1.x takes a second `session/prompt` while a turn runs: it stores
+ * the message, its running loop reads it at the next step, and both prompts
+ * resolve together with the turn's result (checked live on 1.18.33). 2.x is
+ * not checked.
+ */
+export function opencodeSteersWithPrompt(init: InitializeResponse): boolean {
+  return /^v?1\./.test(init.agentInfo?.version?.trim() ?? '')
+}
+
 type OpencodeModelMeta = { opencode?: { modelId?: string; variant?: string | null; availableVariants?: string[] } }
 
 export const OPENCODE_ACP_LAUNCH: AcpLaunchConfig = {
@@ -524,6 +535,8 @@ export const OPENCODE_ACP_LAUNCH: AcpLaunchConfig = {
     }
   },
   onFirstPrompt: persistOpencodeSessionSummary,
+  steersWithPrompt: opencodeSteersWithPrompt,
+  steerMidReply: true,
 }
 
 export class OpencodeAcpAdapter extends AcpAdapter {

@@ -6,7 +6,7 @@
  */
 
 import { codexTurnTokens, type CodexTokenBreakdown, type TurnUsage } from '@shared/spend'
-import type { TurnDelivery } from '@shared/turn-delivery'
+import { takeQueuedBatch, type TurnDelivery } from '@shared/turn-delivery'
 import { codexErrorLimit, mergeTurnLimit, type TurnLimit } from '@shared/limit-resume'
 import { AGENT_DIGEST_PROMPT_RULE } from '@shared/agent-digest'
 import { withVisibleHistory, type VisibleHistoryState } from '../visible-history'
@@ -1243,18 +1243,25 @@ export class CodexAdapter implements ProviderAdapter {
   }
 
   /**
-   * Start the oldest queued message as a turn of its own. One that cannot
+   * Start the oldest queued message, with the ones behind it that can join it
+   * (`takeQueuedBatch`), as one turn. One that cannot
    * start is reported and resolved with a turn.completed, which the registry
    * counts as the end of that accepted turn, and the next one is tried, so a
    * failure never strands the messages behind it.
    */
   private drainQueued(threadId: string, active: ActiveSession): void {
     if (active.queueHeld) return
-    const next = active.queuedTurns.shift()
-    if (!next) return
+    const batch = takeQueuedBatch(active.queuedTurns)
+    if (!batch) return
+    const { turn: next, joined } = batch
     if (next.id) active.onEvent({ type: 'turn.dequeued', threadId, messageId: next.id, reason: 'started' })
-    this.deliverTurn(threadId, next.message, next.runtimeMode, next.images, undefined, undefined, true).catch(
+    this.deliverTurn(threadId, next.message, next.runtimeMode, next.images, undefined, undefined, true).then(
+      () => {
+        for (const t of joined)
+          if (t.id) active.onEvent({ type: 'turn.dequeued', threadId, messageId: t.id, reason: 'promoted' })
+      },
       (err: unknown) => {
+        active.queuedTurns.unshift(...joined)
         const reason = err instanceof Error ? err.message : String(err)
         log.warn(`queued codex turn failed to start for ${threadId}: ${reason}`)
         active.onEvent({ type: 'error', threadId, message: `A queued message could not be sent: ${reason}` })

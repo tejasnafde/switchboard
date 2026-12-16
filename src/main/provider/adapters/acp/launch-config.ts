@@ -120,6 +120,11 @@ export interface AcpLaunchConfig {
    */
   steersWithPrompt?(init: InitializeResponse): boolean
   /**
+   * Send a steer while the agent's reply streams instead of holding it until
+   * `usage_update` (OpenCode, which reads it at its next step).
+   */
+  readonly steerMidReply?: boolean
+  /**
    * Classify a failed prompt's error as a usage limit or full context window
    * (e.g. Antigravity quota errors, reading the reset time from `agy usage --json`).
    */

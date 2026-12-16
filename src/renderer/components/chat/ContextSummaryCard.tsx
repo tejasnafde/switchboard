@@ -10,7 +10,6 @@
 import { hostCan } from '../../services/host-capabilities'
 import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { parentStateLabel } from '@shared/hub'
-import { contextPercent } from '@shared/format'
 import { shortcutLabel } from '@shared/shortcuts'
 import type { LeftTone } from '@shared/usage-left'
 import type { AgentType } from '@shared/types'
@@ -251,13 +250,7 @@ function DetailsBody({
     void store.loadUsage(instanceId, undefined, machineId)
   }, [agentType, instanceId, machineId])
 
-  const bars = usageBars(
-    agentType,
-    usage,
-    reading,
-    contextUsage ? contextPercent(contextUsage.usedTokens, contextUsage.maxTokens) : null,
-    Date.now(),
-  )
+  const bars = usageBars(agentType, usage, reading, contextUsage ?? null, Date.now())
   const limited = reportsUsageLimits(agentType, usage)
 
   return (

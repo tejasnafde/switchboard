@@ -42,20 +42,26 @@ const reading = usage({
 
 describe('chat Details usage rows', () => {
   it('lists every window of the account, 5-hour first, filled to % left, with the reset', () => {
-    const bars = usageBars('codex', reading, false, 30, NOW)
+    const bars = usageBars('codex', reading, false, { usedTokens: 60_000, maxTokens: 200_000 }, NOW)
     expect(bars.map((b) => b.label)).toEqual(['5-hour', 'Weekly', 'Context'])
     expect(bars[0]).toMatchObject({ left: 15, tone: 'warning', reset: 'resets in 47m' })
     expect(bars[1]).toMatchObject({ left: 60, tone: 'neutral' })
-    expect(bars[2]).toMatchObject({ left: 70, reset: null })
+    expect(bars[2]).toMatchObject({ left: 70, reset: '60K of 200K tokens used' })
   })
 
   it('hides limit rows for an agent with no usage limits', () => {
-    const bars = usageBars('opencode', undefined, false, 10, NOW)
+    const bars = usageBars('opencode', undefined, false, { usedTokens: 28_000, maxTokens: 200_000 }, NOW)
     expect(bars.map((b) => b.label)).toEqual(['Context'])
   })
 
   it('hides limit rows for an account that reports none (an API key)', () => {
-    const bars = usageBars('claude-code', usage({ agentType: 'claude-code', status: 'not-applicable' }), false, 10, NOW)
+    const bars = usageBars(
+      'claude-code',
+      usage({ agentType: 'claude-code', status: 'not-applicable' }),
+      false,
+      { usedTokens: 1, maxTokens: 10 },
+      NOW,
+    )
     expect(bars.map((b) => b.label)).toEqual(['Context'])
   })
 
@@ -71,5 +77,7 @@ describe('chat Details usage rows', () => {
 
   it('omits the context row until the context size is known', () => {
     expect(usageBars('codex', reading, false, null, NOW).map((b) => b.label)).toEqual(['5-hour', 'Weekly'])
+    const noSize = usageBars('codex', reading, false, { usedTokens: 5, maxTokens: null }, NOW)
+    expect(noSize.map((b) => b.label)).toEqual(['5-hour', 'Weekly'])
   })
 })

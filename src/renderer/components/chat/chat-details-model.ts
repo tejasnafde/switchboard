@@ -9,6 +9,7 @@ import type { ProviderUsage } from '@shared/provider-usage'
 import type { AgentType } from '@shared/types'
 import { reportsUsageLimits, usageCellsFor } from '@shared/usage-view'
 import { leftPercent, leftTone, type LeftTone, type ResetFormatOptions } from '@shared/usage-left'
+import { contextPercent } from '@shared/format'
 import { rowTitle, sortLinkedPrRows, type LinkedPrRow, type RowPart } from '../reviews/linked-pr-picker'
 import { localMachineLabel } from '@shared/local-os'
 
@@ -92,7 +93,7 @@ export interface UsageBar {
   tone: LeftTone
   /** Where the pace tick sits: the share of the window's time left. */
   paceLeft: number | null
-  /** `resets in 47m`; null when the row has no window. */
+  /** The line under the bar: `resets in 47m`, or the context window in tokens; null for none. */
   reset: string | null
   /** A line of text instead of a bar (a spend cap, a signed-out account). */
   text?: string
@@ -130,18 +131,22 @@ export function usageBars(
   agentType: AgentType,
   usage: ProviderUsage | undefined,
   reading: boolean,
-  contextUsed: number | null,
+  context: { usedTokens: number; maxTokens: number | null } | null,
   nowMs: number,
   opts: ResetFormatOptions = {},
 ): UsageBar[] {
   const rows = limitRows(agentType, usage, reading, nowMs, opts)
-  if (contextUsed === null) return rows
+  const contextUsed = context ? contextPercent(context.usedTokens, context.maxTokens) : null
+  if (!context?.maxTokens || contextUsed === null) return rows
   const left = leftPercent(contextUsed)
+  const tokens = `${compactTokens(context.usedTokens)} of ${compactTokens(context.maxTokens)} tokens used`
   return [
     ...rows,
-    { label: 'Context', left, tone: leftTone(left), paceLeft: null, reset: null, pending: false, context: true },
+    { label: 'Context', left, tone: leftTone(left), paceLeft: null, reset: tokens, pending: false, context: true },
   ]
 }
+
+const compactTokens = new Intl.NumberFormat('en', { notation: 'compact', maximumFractionDigits: 1 }).format
 
 type TodoItem = NonNullable<ChatMessage['todos']>['items'][number]
 const NO_TODOS: readonly TodoItem[] = []
