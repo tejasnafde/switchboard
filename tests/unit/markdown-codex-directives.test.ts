@@ -44,4 +44,10 @@ describe('Codex directives in assistant markdown', () => {
   it('leaves a colon followed by braces in prose alone', () => {
     expect(html('ratio 3:4 {approx}')).toContain('ratio 3:4 {approx}')
   })
+
+  it('shows a labelled directive by its label', () => {
+    const out = html("Saw :codex-realtime-inline[the live note]{id='n1'} today")
+    expect(out).toContain('the live note')
+    expect(out).not.toMatch(/[[\]{}]/)
+  })
 })

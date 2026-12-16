@@ -28,5 +28,75 @@
     "id": "prose with a colon and braces",
     "text": "time 10:30 {ok} and https://x.y/{z}",
     "markdown": "time 10:30 {ok} and https://x.y/{z}"
+  },
+  {
+    "id": "labelled unknown directive shows its label",
+    "text": "Saw :codex-realtime-inline[the live note]{id=\"n1\"} today",
+    "markdown": "Saw `the live note` today"
+  },
+  {
+    "id": "single quotes and escaped quotes in attributes",
+    "text": "a :mystery-thing{title='It\\'s \"here\"'} b",
+    "markdown": "a `Mystery thing: It's \"here\"` b"
+  },
+  {
+    "id": "follow-ups in a list leave the list",
+    "text": "Done.\n\nNext steps:\n- :codex-followup[Review the draft together]{prompt=\"Walk me through the new draft bullet by bullet.\"}\n- :codex-followup[Prepare the first applications]{prompt=\"Research the three companies and prepare tailored materials without submitting anything.\"}\n",
+    "stripped": "Done.\n\nNext steps:",
+    "followUps": [
+      {
+        "label": "Review the draft together",
+        "prompt": "Walk me through the new draft bullet by bullet."
+      },
+      {
+        "label": "Prepare the first applications",
+        "prompt": "Research the three companies and prepare tailored materials without submitting anything."
+      }
+    ]
+  },
+  {
+    "id": "follow-up on its own line with escaped quotes",
+    "text": "Report ready.\n:codex-followup[Shorten it]{prompt=\"Cut the \\\"summary\\\" to two lines\"}",
+    "stripped": "Report ready.",
+    "followUps": [
+      {
+        "label": "Shorten it",
+        "prompt": "Cut the \"summary\" to two lines"
+      }
+    ]
+  },
+  {
+    "id": "follow-up with single quotes in a numbered list",
+    "text": "Ok\n1. :codex-followup[Add tests]{prompt='Write the parser tests'}\n2. Keep this item",
+    "stripped": "Ok\n2. Keep this item",
+    "followUps": [
+      {
+        "label": "Add tests",
+        "prompt": "Write the parser tests"
+      }
+    ]
+  },
+  {
+    "id": "follow-up in code stays",
+    "text": "Syntax: `:codex-followup[A]{prompt=\"b\"}`\n```\n- :codex-followup[A]{prompt=\"b\"}\n```",
+    "stripped": "Syntax: `:codex-followup[A]{prompt=\"b\"}`\n```\n- :codex-followup[A]{prompt=\"b\"}\n```",
+    "followUps": []
+  },
+  {
+    "id": "half-written follow-up at the end is hidden",
+    "text": "Done.\n- :codex-followup[Review the dr",
+    "stripped": "Done.",
+    "followUps": []
+  },
+  {
+    "id": "follow-up without a prompt uses its label",
+    "text": "x\n- :codex-followup[Run the tests]{}",
+    "stripped": "x",
+    "followUps": [
+      {
+        "label": "Run the tests",
+        "prompt": "Run the tests"
+      }
+    ]
   }
 ]
