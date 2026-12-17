@@ -16,7 +16,7 @@
  * client app (stable ACP v1) around the child's stdio.
  */
 
-import type { TurnDelivery } from '@shared/turn-delivery'
+import { takeQueuedBatch, type TurnDelivery } from '@shared/turn-delivery'
 import type { TurnUsage } from '@shared/spend'
 import { takeTurnDuration } from '../../turn-duration'
 import { parseImageDataUrl } from '@shared/provider-events'
@@ -971,23 +971,28 @@ export class AcpAdapter implements ProviderAdapter {
   }
 
   /**
-   * Start the oldest queued message. The slot stays reserved until its prompt
+   * Start the oldest queued message, with the ones behind it that can join it
+   * (`takeQueuedBatch`), as one prompt. The slot stays reserved until its prompt
    * is in flight; one that cannot start is reported and resolved with a
    * turn.completed (which the registry counts), and the next one is tried.
    */
   private drainQueued(threadId: string, active: ActiveSession): void {
-    const next = active.queueHeld ? undefined : active.queuedTurns.shift()
-    if (!next) {
+    const batch = active.queueHeld ? null : takeQueuedBatch(active.queuedTurns)
+    if (!batch) {
       active.drainingQueue = false
       return
     }
+    const { turn: next, joined } = batch
     active.drainingQueue = true
     if (next.id) active.onEvent({ type: 'turn.dequeued', threadId, messageId: next.id, reason: 'started' })
-    this.deliverTurn(threadId, next.message, next.runtimeMode, next.images, undefined, undefined, true)
-      .then(() => {
+    this.deliverTurn(threadId, next.message, next.runtimeMode, next.images, undefined, undefined, true).then(
+      () => {
         active.drainingQueue = false
-      })
-      .catch((err: unknown) => {
+        for (const t of joined)
+          if (t.id) active.onEvent({ type: 'turn.dequeued', threadId, messageId: t.id, reason: 'promoted' })
+      },
+      (err: unknown) => {
+        active.queuedTurns.unshift(...joined)
         const reason = err instanceof Error ? err.message : String(err)
         log.warn(`queued ${this.provider} turn failed to start for ${threadId}: ${reason}`)
         active.onEvent({ type: 'error', threadId, message: `A queued message could not be sent: ${reason}` })
@@ -997,7 +1002,8 @@ export class AcpAdapter implements ProviderAdapter {
         // The next one would most likely fail the same way.
         this.holdQueue(threadId, active, 'A queued message could not be sent.')
         this.drainQueued(threadId, active)
-      })
+      },
+    )
   }
 
   /**
@@ -1153,10 +1159,12 @@ export class AcpAdapter implements ProviderAdapter {
   /**
    * Send a mid-turn steer, or hold it until `usage_update` ends the streaming
    * reply so the prior reply finishes cleanly before the steer's answer starts.
+   * An agent with `steerMidReply` gets it at once: OpenCode sends
+   * `usage_update` only at the turn's end, so a held steer would miss the turn.
    */
   private steerTurn(threadId: string, active: ActiveSession, steer: HeldSteer): void {
     active.heldSteers ??= []
-    if (active.replyOpen || active.startingPrompt || active.heldSteers.length > 0) {
+    if ((active.replyOpen && !this.config.steerMidReply) || active.startingPrompt || active.heldSteers.length > 0) {
       active.heldSteers.push(steer)
       return
     }
@@ -1426,7 +1434,9 @@ export class AcpAdapter implements ProviderAdapter {
     this.dispatchPrompt(threadId, active, buildPromptBlocks(message, images), false, fromQueue)
     active.startingPrompt = false
     if ((active.heldSteers?.length ?? 0) > 0 && !active.replyOpen && active.pendingPermissions.size === 0) {
-      this.flushNextHeldSteer(threadId, active)
+      // A `steerMidReply` agent takes every steer sent while this prompt was starting.
+      let flushed = this.flushNextHeldSteer(threadId, active)
+      while (flushed && this.config.steerMidReply) flushed = this.flushNextHeldSteer(threadId, active)
     }
 
     // Only after the ACP connection has accepted the prompt invocation: an
