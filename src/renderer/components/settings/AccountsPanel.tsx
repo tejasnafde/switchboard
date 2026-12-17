@@ -1015,6 +1015,7 @@ function ProviderInstanceDialog({ instance, onClose }: { instance: ProviderInsta
               <input
                 type="text"
                 inputMode="numeric"
+                aria-label="Auto-compact after"
                 value={compaction.windowText}
                 onChange={(e) => setCompaction({ ...compaction, windowText: e.target.value })}
                 placeholder="Claude's default"
