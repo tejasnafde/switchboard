@@ -56,13 +56,13 @@ export function ComposerNoticeLine({ notices }: ComposerNoticeLineProps) {
           </Button>
           <Popover open={open} onOpenChange={setOpen}>
             <PopoverTrigger asChild>
-              <Button variant="ghost" size="sm" className="ml-auto" aria-label="All notices">
+              <Button variant="ghost" size="sm" aria-label="All notices">
                 {visible.length > 1 ? `${visible.length - 1} more` : 'More'}
               </Button>
             </PopoverTrigger>
             <PopoverContent
               side="top"
-              align="end"
+              align="start"
               aria-label="Composer notices"
               className="sb-floating-surface max-h-[320px] w-[min(440px,calc(100vw-32px))] overflow-y-auto rounded-md border border-[var(--border)] p-[8px]"
             >
