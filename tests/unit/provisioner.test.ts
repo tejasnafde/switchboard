@@ -1,12 +1,12 @@
 /** provisionRemote: probe -> plan -> (stage + activate the server archive) over a faked runner. */
-import { describe, it, expect, vi } from 'vitest'
-import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { afterEach, describe, it, expect, vi } from 'vitest'
+import { spawnSync } from 'node:child_process'
+import { chmodSync, existsSync, lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { provisionRemote, type ProvisionInputs } from '../../src/main/machines/provisioner'
-import { bridgeMarker, REMOTE_CODEX_VERSION } from '../../src/main/machines/provision-setup'
+import { bridgeMarker, oldToolLinksCleanupScript } from '../../src/main/machines/provision-setup'
 import { PROBE_MARKER } from '../../src/main/machines/provision-commands'
-import { managedToolsMarker } from '../../src/main/machines/managed-tool-plan'
 import { execProc } from '../../src/main/machines/provision-deps'
 import type { ServerArchiveSource } from '../../src/main/machines/server-archive-source'
 import { _resetShellEnvCacheForTests } from '../../src/main/shell-env'
@@ -47,7 +47,6 @@ function fakeArchive(over: Partial<ServerArchiveSource> = {}): ServerArchiveSour
 
 const inputs: ProvisionInputs = {
   appVersion: '0.4.16',
-  claudeSdkVersion: '0.2.114',
   remotePort: 3717,
   archive: fakeArchive(),
   bridgeFiles: [],
@@ -85,21 +84,19 @@ function runner(
 
 const isStage = (s: string) => s.includes('SUM=') && s.includes('.sb-verified')
 const isActivate = (s: string) => s.includes('failed its start check')
+const isCleanup = (s: string) => s.includes('*/.switchboard-server/*) rm -f') && !isActivate(s)
 
 const full = { node: null, platform: 'linux', arch: 'x86_64', server: '0.4.16' }
 
 describe('provisionRemote', () => {
-  it('ready: probes and runs idempotent IDE/tool ensures, with no server install', async () => {
+  it('ready: probes and runs the idempotent IDE ensure, with no server install', async () => {
     const r = runner(full)
     const res = await provisionRemote(machine, inputs, r)
     expect(res.action).toBe('ready')
-    // probe + remote-IDE ensure. The fixture reports no managed executables,
-    // so both tools plan `install`, which only a server update can satisfy:
-    // nothing is linked and no marker claims them.
     expect(r.exec).toHaveBeenCalledTimes(2)
     expect(r.remotes()[1]).toContain('code-server')
-    expect(res.tools?.satisfied).toBe(false)
     expect(r.remotes().some(isStage)).toBe(false)
+    expect(r.remotes().some(isCleanup)).toBe(false)
   })
 
   it('needs no Node on the remote: the probe is shell and a node-less machine installs', async () => {
@@ -110,44 +107,29 @@ describe('provisionRemote', () => {
     expect(r.remotes().some(isActivate)).toBe(true)
   })
 
-  it('still relinks a genuinely repairable claude (correct version, dangling link) on a ready server', async () => {
-    const r = runner({ ...full, claudeVersion: inputs.claudeSdkVersion, claudeBin: null })
+  it('removes old Switchboard CLI links on a ready server when one points into the server dir', async () => {
+    const r = runner({ ...full, codexBin: '/home/u/.switchboard-server/releases/0.4.10/node_modules/.bin/codex' })
     await provisionRemote(machine, inputs, r)
-    expect(r.remotes().some((s) => s.includes('ln -sfn "$BIN" "$HOME/.local/bin/claude"'))).toBe(true)
+    expect(r.remotes().filter(isCleanup)).toHaveLength(1)
   })
 
-  it('skips the whole tool block when the probe proves both CLIs are current', async () => {
-    const marker = managedToolsMarker({ claudeSdkVersion: inputs.claudeSdkVersion, codexVersion: REMOTE_CODEX_VERSION })
-    const r = runner({
-      ...full,
-      claudeBin: '/home/u/.local/bin/claude',
-      claudeVersion: inputs.claudeSdkVersion,
-      codexBin: '/home/u/.local/bin/codex',
-      codexVersion: REMOTE_CODEX_VERSION,
-      tools: marker,
-    })
-    const res = await provisionRemote(machine, inputs, r)
-    expect(res.tools?.satisfied).toBe(true)
-    expect(r.exec).toHaveBeenCalledTimes(2)
+  it("leaves the user's own CLIs alone on a ready server", async () => {
+    const r = runner({ ...full, claudeBin: '/home/u/.local/share/claude/versions/2.1.0', codexBin: '/usr/bin/codex' })
+    await provisionRemote(machine, inputs, r)
+    expect(r.remotes().some(isCleanup)).toBe(false)
   })
 
-  it('never installs a CLI on a ready server: an old codex waits for the next server update', async () => {
-    const r = runner({
-      ...full,
-      claudeBin: '/home/u/.local/bin/claude',
-      claudeVersion: inputs.claudeSdkVersion,
-      codexBin: '/home/u/.local/bin/codex',
-      codexVersion: '0.144.1',
-    })
+  it('a failed cleanup is non-fatal', async () => {
+    const r = runner({ ...full, claudeBin: '/home/u/.switchboard-server/current/claude' }, (s) =>
+      isCleanup(s) ? { code: 1, stderr: 'read-only file system' } : null,
+    )
     const logs: string[] = []
     const res = await provisionRemote(machine, inputs, r, (m) => logs.push(m))
-    expect(res.tools?.codex.action).toBe('upgrade')
-    expect(r.remotes().some((s) => s.includes('npm install'))).toBe(false)
-    expect(r.remotes().some((s) => s.includes('.local/bin/codex"') && s.includes('ln -sfn'))).toBe(false)
-    expect(logs.some((l) => l.includes('codex needs upgrade'))).toBe(true)
+    expect(res.action).toBe('ready')
+    expect(logs.some((l) => l.includes('old CLI link cleanup failed (non-fatal)'))).toBe(true)
   })
 
-  it('install: resolve, stage on the remote, activate, then link both CLIs and write the tools marker', async () => {
+  it('install: resolve, stage on the remote, activate, then remove old CLI links', async () => {
     const archive = fakeArchive()
     const r = runner({ ...full, server: null })
     const res = await provisionRemote(machine, { ...inputs, archive }, r)
@@ -162,9 +144,9 @@ describe('provisionRemote', () => {
     expect(remotes[stage]).toContain("URL='https://example.com/v0.4.16/switchboard-server-0.4.16-linux-x64.tar.gz'")
     expect(remotes[activate]).toContain('PORT=3717')
     const after = remotes.slice(activate + 1)
-    expect(after.some((s) => s.includes('ln -sfn "$BIN" "$HOME/.local/bin/claude"'))).toBe(true)
-    expect(after.some((s) => s.includes('.local/bin/codex'))).toBe(true)
-    expect(after[after.length - 1]).toContain('> tools-version')
+    expect(after).toHaveLength(1)
+    expect(isCleanup(after[0])).toBe(true)
+    expect(remotes.some((s) => s.includes('ln -sfn "$BIN"'))).toBe(false)
     // The remote downloaded it itself: nothing was uploaded.
     expect(archive.localFile).not.toHaveBeenCalled()
     expect(r.calls.some((c) => c.stdin !== undefined)).toBe(false)
@@ -297,23 +279,40 @@ describe('provisionRemote', () => {
       'preparing server 0.4.16 for linux-x64',
       'download server 0.4.16 on the remote',
       'back up database and start server 0.4.16',
-      'link claude CLI onto PATH',
-      'link Codex CLI onto PATH',
-      'write managed tools marker',
+      'remove old Switchboard CLI links',
     ])
   })
+})
 
-  it('does not write the tools marker when a link step failed', async () => {
-    const r = runner({ ...full, server: null }, (s) =>
-      !isActivate(s) && s.includes('ln -sfn "$BIN" "$HOME/.local/bin/claude"')
-        ? { code: 1, stderr: 'no bundled claude CLI' }
-        : null,
-    )
-    const logs: string[] = []
-    const res = await provisionRemote(machine, inputs, r, (m) => logs.push(m))
-    expect(res.action).toBe('install')
-    expect(logs.some((l) => l.includes('claude CLI link failed (non-fatal)'))).toBe(true)
-    expect(r.remotes().some((s) => s.includes('> tools-version'))).toBe(false)
+describe.skipIf(process.platform === 'win32')('oldToolLinksCleanupScript (run with sh)', () => {
+  let home: string
+  afterEach(() => rmSync(home, { recursive: true, force: true }))
+
+  it('removes only links into .switchboard-server, dangling ones too, and keeps user installs', () => {
+    home = mkdtempSync(join(tmpdir(), 'sb-cli-cleanup-'))
+    const bin = join(home, '.local/bin')
+    const sbDir = join(home, '.switchboard-server')
+    const target = join(sbDir, 'releases/1/node_modules/@anthropic-ai/claude-agent-sdk-linux-x64/claude')
+    mkdirSync(join(target, '..'), { recursive: true })
+    writeFileSync(target, '')
+    writeFileSync(join(sbDir, 'tools-version'), 'claude-1_codex-2')
+    mkdirSync(bin, { recursive: true })
+
+    symlinkSync(target, join(bin, 'claude'))
+    writeFileSync(join(bin, 'codex'), '#!/bin/sh\n')
+    let res = spawnSync('sh', ['-c', oldToolLinksCleanupScript()], { env: { HOME: home, PATH: '/usr/bin:/bin' } })
+    expect(res.status).toBe(0)
+    expect(existsSync(join(bin, 'claude'))).toBe(false)
+    expect(lstatSync(join(bin, 'codex')).isFile()).toBe(true)
+    expect(existsSync(join(sbDir, 'tools-version'))).toBe(false)
+
+    rmSync(join(bin, 'codex'))
+    symlinkSync(join(sbDir, 'releases/0/node_modules/.bin/codex'), join(bin, 'codex'))
+    symlinkSync('/usr/bin/true', join(bin, 'claude'))
+    res = spawnSync('sh', ['-c', oldToolLinksCleanupScript()], { env: { HOME: home, PATH: '/usr/bin:/bin' } })
+    expect(res.status).toBe(0)
+    expect(() => lstatSync(join(bin, 'codex'))).toThrow()
+    expect(lstatSync(join(bin, 'claude')).isSymbolicLink()).toBe(true)
   })
 })
 

@@ -2,7 +2,8 @@
 # Usage: smoke-server-archive.sh <archive.tar.gz> <version>
 # Runs a server archive on this Linux machine the way a remote would: no Node
 # from the host, a fresh HOME, the native modules loaded by the bundled Node,
-# both CLIs started, and the server answering `server:version` over WebSocket.
+# and the server answering `server:version` over WebSocket. The archive holds
+# no agent CLI: the server runs the ones installed on the machine.
 # Run by release.yml on the x64 archive before anything is published.
 set -euo pipefail
 ARCHIVE="$1"; V="$2"
@@ -15,9 +16,6 @@ N="$R/node/bin/node"
 [ "$(cat "$R/version")" = "$V" ] || { echo "::error::archive holds version $(cat "$R/version"), not $V"; exit 1; }
 (cd "$R" && env -i HOME="$WORK/home" PATH=/usr/bin:/bin "$N" -e \
   "require('better-sqlite3')(':memory:').prepare('select 1').get(); require('node-pty').spawn('/bin/true', [], {})")
-ARCH="$(uname -m | sed 's/aarch64/arm64/;s/x86_64/x64/')"
-"$R/node_modules/@anthropic-ai/claude-agent-sdk-linux-$ARCH/claude" --version
-env -i HOME="$WORK/home" PATH="/usr/bin:/bin:$R/node/bin" "$R/node_modules/.bin/codex" --version
 PORT=37190
 TOKEN=smoke-token
 env -i HOME="$WORK/home" PATH="/usr/bin:/bin" SWITCHBOARD_REMOTE=1 PORT="$PORT" SWITCHBOARD_TOKEN="$TOKEN" \

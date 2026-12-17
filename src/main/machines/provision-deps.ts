@@ -1,16 +1,13 @@
 /** Real (side-effecting) provisioning deps: a child_process runner + the inputs. */
 import { spawn } from 'node:child_process'
-import { createReadStream, readFileSync } from 'node:fs'
+import { createReadStream } from 'node:fs'
 import { join } from 'node:path'
 import type { Machine } from '@shared/machines'
-import { appRootDir, appVersion, userDataDir } from '../runtime'
+import { appVersion, userDataDir } from '../runtime'
 import { bundledBridgeFiles } from '../ide/bundled'
 import { childProcessEnv } from '../shell-env'
 import { provisionRemote, type ProcRunner } from './provisioner'
 import { createServerArchiveSource, type ServerArchiveSource } from './server-archive-source'
-import { createMainLogger } from '../logger'
-
-const log = createMainLogger('machines:provision')
 
 // Cap on captured child output. `cat > file` produces no stdout, but a
 // misbehaving remote (sudo retry loop, an echoing pipe) can spew without
@@ -96,21 +93,6 @@ function serverArchiveSource(): ServerArchiveSource {
   return archiveSource
 }
 
-/**
- * The INSTALLED version of a dependency, the one the server bundle was built
- * against and the archive build installs (scripts/build-server-archive.mjs).
- * Falls back to package.json's range without its prefix.
- */
-function depVersion(name: string): string {
-  try {
-    return String(JSON.parse(readFileSync(join(appRootDir(), 'node_modules', name, 'package.json'), 'utf-8')).version)
-  } catch (err) {
-    log.warn(`could not read the installed ${name}, using package.json`, err)
-    const pkg = JSON.parse(readFileSync(join(appRootDir(), 'package.json'), 'utf-8'))
-    return String(pkg.dependencies?.[name] ?? '').replace(/^[\^~]/, '')
-  }
-}
-
 /** Bundle the real deps into the ConnectionManager `provision` hook. */
 export function makeProvision(remotePort: number, log?: (msg: string) => void) {
   return (machine: Machine, onStep?: (label: string) => void) =>
@@ -118,7 +100,6 @@ export function makeProvision(remotePort: number, log?: (msg: string) => void) {
       machine,
       {
         appVersion: appVersion(),
-        claudeSdkVersion: depVersion('@anthropic-ai/claude-agent-sdk'),
         remotePort,
         archive: serverArchiveSource(),
         bridgeFiles: bundledBridgeFiles(),

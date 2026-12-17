@@ -6,6 +6,11 @@
 import { createContext, useContext } from 'react'
 import { AppChannels, ProviderChannels, ProviderInstanceChannels } from '@shared/ipc-channels'
 import { LOCAL_MACHINE, isLocalMachine, setSettingOn } from '../../services/machine-accounts'
+import type { AgentCliInfo } from '@shared/agent-cli'
+import type { AgentProvider } from '@shared/types'
+import { createRendererLogger } from '../../logger'
+
+const log = createRendererLogger('settings:accounts-machine')
 
 export interface AccountMachineOption {
   value: string
@@ -47,14 +52,18 @@ export function writeSettingOn(machineId: string, key: string, value: string): P
   return setSettingOn(window.api.routing.invokeOn, window.api.settings.set, machineId, key, value)
 }
 
-/** Which Claude binary the machine's chats run. */
-export function claudeCliOn(machineId: string) {
-  return isLocalMachine(machineId)
-    ? window.api.providerInstances.claudeCli()
-    : window.api.routing.invokeOn<Awaited<ReturnType<typeof window.api.providerInstances.claudeCli>>>(
-        machineId,
-        ProviderInstanceChannels.CLAUDE_CLI,
-      )
+/**
+ * The agent CLI the machine's chats run. A server before 0.13 has no
+ * `cli-info`; it answers null and the caller shows nothing.
+ */
+export async function cliInfoOn(machineId: string, kind: AgentProvider): Promise<AgentCliInfo | null> {
+  if (isLocalMachine(machineId)) return window.api.providerInstances.cliInfo(kind)
+  try {
+    return await window.api.routing.invokeOn<AgentCliInfo>(machineId, ProviderInstanceChannels.CLI_INFO, kind)
+  } catch (err) {
+    log.warn(`cli-info on ${machineId} failed, older server?`, err)
+    return null
+  }
 }
 
 /** Create an account's credential folder on the machine. */

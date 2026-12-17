@@ -9,7 +9,8 @@
  *       MANIFEST.json      versions of everything inside
  *       node/bin/node      Node runtime, checked against nodejs.org SHASUMS256.txt
  *                          (node/node.exe on Windows)
- *       node_modules/      better-sqlite3, node-pty, Claude Agent SDK, Codex CLI
+ *       node_modules/      better-sqlite3, node-pty, Claude Agent SDK library (no CLI
+ *                          binaries: the server runs the CLIs installed on the machine)
  *
  * and add its sha256 to SHA256SUMS in the output directory. Every native
  * module ships prebuilt binaries inside its npm package, so this runs on
@@ -24,6 +25,7 @@ import {
   copyFileSync,
   createReadStream,
   existsSync,
+  lstatSync,
   mkdirSync,
   mkdtempSync,
   readFileSync,
@@ -37,14 +39,12 @@ import { pathToFileURL } from 'node:url'
 
 /** Must equal SERVER_ARCHIVE_NODE_VERSION in src/shared/server-archive.ts (tested). */
 export const NODE_VERSION = '22.23.4'
-/** Must equal REMOTE_CODEX_VERSION in src/main/machines/provision-setup.ts (tested). */
-export const CODEX_VERSION = '0.153.2'
 /** Fork that ships Linux prebuilds for every Node ABI, which upstream node-pty omits. */
 export const NODE_PTY_SPEC = 'npm:@homebridge/node-pty-prebuilt-multiarch@^0.12.0'
 /** Upstream node-pty ships Windows prebuilds (ConPTY) in its package; the fork has none. */
 export const NODE_PTY_WIN32_SPEC = '1.1.0'
 export const ARCHES = ['x64', 'arm64']
-/** OS -> CPUs built for it. Windows on ARM has no Claude CLI build to ship. */
+/** OS -> CPUs built for it. Windows builds ship for x64 only. */
 export const TARGETS = { linux: ARCHES, win32: ['x64'] }
 
 export function archiveName(version, arch, os = 'linux') {
@@ -67,12 +67,11 @@ export function archivePackageJson({ version, betterSqlite, claudeSdk, os = 'lin
       'better-sqlite3': betterSqlite,
       'node-pty': os === 'win32' ? NODE_PTY_WIN32_SPEC : NODE_PTY_SPEC,
       '@anthropic-ai/claude-agent-sdk': claudeSdk,
-      '@openai/codex': CODEX_VERSION,
     },
   }
 }
 
-/** Files the archive must contain for the server and both CLIs to run on `os`-`arch`. */
+/** Files the archive must contain for the server to run on `os`-`arch`. */
 export function requiredArchiveFiles(arch, os = 'linux') {
   const t = `${os}-${arch}`
   return [
@@ -81,10 +80,29 @@ export function requiredArchiveFiles(arch, os = 'linux') {
     nodeBinPath(os),
     `node_modules/better-sqlite3/prebuilds/${t}.node`,
     `node_modules/node-pty/prebuilds/${t}`,
-    `node_modules/@anthropic-ai/claude-agent-sdk-${t}/${os === 'win32' ? 'claude.exe' : 'claude'}`,
-    `node_modules/@openai/codex-${t}`,
-    'node_modules/@openai/codex/package.json',
+    'node_modules/@anthropic-ai/claude-agent-sdk/package.json',
   ]
+}
+
+/** CLI binaries the archive must not contain, as paths relative to its root. */
+export function bundledCliDirs(root) {
+  const scoped = join(root, 'node_modules/@anthropic-ai')
+  const sdkBins = existsSync(scoped)
+    ? readdirSync(scoped)
+        .filter((d) => d.startsWith('claude-agent-sdk-'))
+        .map((d) => `node_modules/@anthropic-ai/${d}`)
+    : []
+  return [...sdkBins, ...['node_modules/@openai', 'node_modules/.bin/claude'].filter((p) => lexists(join(root, p)))]
+}
+
+/** existsSync that also sees a dangling symlink. */
+function lexists(path) {
+  try {
+    lstatSync(path)
+    return true
+  } catch {
+    return false
+  }
 }
 
 /** Merge one `<sha>  <name>` line into an existing SHA256SUMS text, sorted by name. */
@@ -132,6 +150,9 @@ function prune(root, arch, os) {
   for (const d of readdirSync(pty)) {
     if (d !== t) rmSync(join(pty, d), { recursive: true, force: true })
   }
+  // The SDK's optional per-platform packages hold the Claude CLI binary; the
+  // server runs the CLI installed on the machine instead.
+  for (const d of bundledCliDirs(root)) rmSync(join(root, d), { recursive: true, force: true })
   // npm's .bin links are POSIX symlinks; Windows tar cannot create them
   // without Developer Mode, and the Windows server finds the CLIs itself.
   if (os === 'win32') run('find', [root, '-type', 'l', '-delete'], root)
@@ -181,6 +202,8 @@ async function main() {
       root,
     )
     prune(root, arch, os)
+    const leftover = bundledCliDirs(root)
+    if (leftover.length) throw new Error(`archive for ${os}-${arch} still bundles a CLI: ${leftover.join(', ')}`)
 
     // nodejs.org names Windows builds `win`, ships them as zip, with node.exe at the top.
     const win = os === 'win32'

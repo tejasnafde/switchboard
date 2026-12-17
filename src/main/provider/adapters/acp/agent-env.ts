@@ -4,6 +4,7 @@
  */
 import { pathKey } from '../../managed-bin'
 import { lookupOnPath } from '../../platform-exec'
+import { findUserCli } from '../../cli-resolve'
 import { accessSync, constants } from 'fs'
 import { delimiter, isAbsolute, join } from 'path'
 import { createMainLogger } from '../../../logger'
@@ -18,7 +19,7 @@ const found = new Map<string, string>()
 const missedAt = new Map<string, number>()
 
 /** Directories npm, brew, uv, pipx, volta and bun install agent CLIs into. */
-export function agentBinaryCandidates(name: string, home: string): string[] {
+function agentInstallDirs(home: string): string[] {
   return [
     '/opt/homebrew/bin',
     '/usr/local/bin',
@@ -26,7 +27,7 @@ export function agentBinaryCandidates(name: string, home: string): string[] {
     join(home, '.npm-global', 'bin'),
     join(home, '.volta', 'bin'),
     join(home, '.bun', 'bin'),
-  ].map((dir) => join(dir, name))
+  ]
 }
 
 function isExecutable(path: string): boolean {
@@ -40,9 +41,10 @@ function isExecutable(path: string): boolean {
 }
 
 /**
- * Absolute path of `name`: the usual install directories first, then `which`
- * on the login shell's PATH (a packaged app's own PATH misses nvm and the
- * like). Null when not installed.
+ * Absolute path of `name`: the newest copy on the login shell's PATH (a
+ * packaged app's own PATH misses nvm and the like), Switchboard's PATH and
+ * the usual install dirs (`findUserCli`, the rule every agent shares). Null
+ * when not installed.
  */
 export function findAgentBinary(name: string, now = Date.now()): string | null {
   const hit = found.get(name)
@@ -50,13 +52,13 @@ export function findAgentBinary(name: string, now = Date.now()): string | null {
   const missed = missedAt.get(name)
   if (missed !== undefined && now - missed < MISS_TTL_MS) return null
 
-  const home = process.env.HOME || ''
-  let path = agentBinaryCandidates(name, home).find(isExecutable) ?? null
-  if (!path) {
+  let path = findUserCli(name, agentInstallDirs(process.env.HOME || ''))?.path ?? null
+  if (!path && process.platform === 'win32') {
+    // Windows: also the login shell's PATH, which findUserCli reads only on POSIX.
     const shellPath = peekShellEnv()?.PATH
-    path = lookupOnPath(name, shellPath ? { ...process.env, [pathKey(process.env)]: shellPath } : process.env)
-    if (!path) log.debug(`${name} not found on PATH`)
+    if (shellPath) path = lookupOnPath(name, { ...process.env, [pathKey(process.env)]: shellPath })
   }
+  if (!path) log.debug(`${name} not found on PATH or in install dirs`)
   if (path) {
     found.set(name, path)
     missedAt.delete(name)

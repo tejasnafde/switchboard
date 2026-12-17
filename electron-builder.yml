@@ -45,6 +45,10 @@ files:
   - resources/icons/**/*
   - resources/shell/**/*
   - package.json
+  # Switchboard runs the agent CLIs the user installed and ships none: leave
+  # out the SDK's per-platform packages, each a whole Claude Code binary. The
+  # SDK library itself stays (chats talk to the user's `claude` through it).
+  - "!**/node_modules/@anthropic-ai/claude-agent-sdk-*{,/**/*}"
 # Tour MP4s land at <Resources>/videos/dist/<id>.mp4 in the packaged app.
 # The main process resolves them via the `sb-tour://` custom protocol —
 # search roots include `process.resourcesPath/videos/dist`. Without this
@@ -87,11 +91,9 @@ npmRebuild: true
 mac:
   category: public.app-category.developer-tools
   minimumSystemVersion: '12.0'
-  # Target arm64 by default — Apple Silicon is dominant, and building
-  # universal hit conflicts with `@anthropic-ai/claude-agent-sdk-darwin-*`
-  # optional native packages (each arch ships its own claude binary;
-  # electron-builder's universal builder can't reconcile them).
-  # To build for Intel: `npm run dist:x64`.
+  # Target arm64 by default: Apple Silicon is dominant. (Universal builds
+  # once conflicted with the SDK's per-arch claude binaries, which are now
+  # left out of the package.) To build for Intel: `npm run dist:x64`.
   # Both dmg AND zip are required:
   #   - dmg: drag-to-install for fresh downloads from the Releases page
   #   - zip: what electron-updater fetches to swap the bundle in place

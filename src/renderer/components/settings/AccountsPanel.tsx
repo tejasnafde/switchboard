@@ -18,7 +18,8 @@ import {
 } from 'react'
 import type { ProviderInstance } from '@shared/types'
 import type { ProviderUsage } from '@shared/provider-usage'
-import { agentLabel, defaultInstanceId, type ClaudeCliSource } from '@shared/types'
+import { agentLabel, defaultInstanceId, type AgentProvider } from '@shared/types'
+import { installCommand, installedText, notInstalledText, type AgentCliInfo } from '@shared/agent-cli'
 import { localMachineLabel } from '@shared/local-os'
 import { shownPercent } from '@shared/usage-left'
 import { reportsUsageLimits, tightestForUsage } from '@shared/usage-view'
@@ -43,7 +44,7 @@ import { ChipSelect, DotsIcon } from '../ui/chip'
 import {
   AccountsMachineContext,
   accountMachineOptions,
-  claudeCliOn,
+  cliInfoOn,
   createOauthDirOn,
   getSettingOn,
   useAccountsMachine,
@@ -51,7 +52,6 @@ import {
 } from './accounts-machine'
 import type { ProviderInstanceUpsertInput } from '../../../preload'
 import { credentialHomeDisplay } from '../../shared/provider-instance-display'
-import type { AgentProvider } from '@shared/types'
 import { AGENT_PROVIDERS } from '@shared/types'
 import { confirm } from '../ui/confirm'
 import { onEscapeFirst } from '../ui/escape-first'
@@ -111,7 +111,7 @@ export function AccountsPanel({ Anchor }: { Anchor: ComponentType<{ def: Setting
   const loaded = useMachineAccounts(chosenMachine, (a) => a.loaded)
   // A generic ACP agent shows once its CLI is installed, or when the user has
   // made an account for it beyond the seeded default.
-  const installedAcpAgents = useInstalledAcpAgents()
+  const installedAcpAgents = useInstalledAcpAgents(true, chosenMachine)
   const offeredKinds = useMemo(
     () =>
       offeredAgentTypes(
@@ -133,7 +133,7 @@ export function AccountsPanel({ Anchor }: { Anchor: ComponentType<{ def: Setting
   const [adding, setAdding] = useState(false)
   const [added, setAdded] = useState<string | null>(null)
   const [stored, setStored] = useState<Record<string, string>>({})
-  const [claudeCli, setClaudeCli] = useState<ClaudeCliSource | null>(null)
+  const [cli, setCli] = useState<Partial<Record<AgentProvider, AgentCliInfo | null>>>({})
 
   // The settings read can land after the page closes. The effect body
   // re-arms the flag because StrictMode runs mount, cleanup, mount.
@@ -169,18 +169,22 @@ export function AccountsPanel({ Anchor }: { Anchor: ComponentType<{ def: Setting
     }
   }, [chosenMachine])
 
+  const kindsKey = offeredKinds.join(' ')
   useEffect(() => {
-    setClaudeCli(null)
+    setCli({})
     let current = true
-    claudeCliOn(chosenMachine)
-      .then((source) => {
-        if (mounted.current && current) setClaudeCli(source)
-      })
-      .catch((err: unknown) => log.warn(`reading the claude binary source on ${chosenMachine} failed`, err))
+    for (const kind of kindsKey.split(' ') as AgentProvider[]) {
+      if (!installCommand(kind)) continue // a local command names its own program
+      cliInfoOn(chosenMachine, kind)
+        .then((info) => {
+          if (mounted.current && current) setCli((prev) => ({ ...prev, [kind]: info }))
+        })
+        .catch((err: unknown) => log.warn(`reading the ${kind} CLI on ${chosenMachine} failed`, err))
+    }
     return () => {
       current = false
     }
-  }, [chosenMachine])
+  }, [chosenMachine, kindsKey])
 
   const writeSetting = useCallback(
     (key: string, value: string) => {
@@ -191,6 +195,7 @@ export function AccountsPanel({ Anchor }: { Anchor: ComponentType<{ def: Setting
   )
 
   const enabled = instances.filter((i) => i.enabled)
+  const machineLabel = machineOptions.find((o) => o.value === chosenMachine)?.label ?? localMachineLabel()
 
   // One read per account per visit, plus one for an account added or edited
   // during it, since main drops its cached reading on save. Declared before
@@ -218,7 +223,7 @@ export function AccountsPanel({ Anchor }: { Anchor: ComponentType<{ def: Setting
           {machineOptions.length > 1 && (
             <ChipSelect
               label="Machine"
-              full={machineOptions.find((o) => o.value === chosenMachine)?.label ?? localMachineLabel()}
+              full={machineLabel}
               options={machineOptions}
               value={chosenMachine}
               onPick={setMachineId}
@@ -278,9 +283,11 @@ export function AccountsPanel({ Anchor }: { Anchor: ComponentType<{ def: Setting
                   />
                 )}
               </div>
-              {kind === 'claude-code' && claudeCli === 'bundled' && (
-                <p className="my-2 text-[12px] text-[var(--text-muted)]">
-                  Chats use the Claude binary bundled with Switchboard. Install Claude Code and run claude auth login.
+              {cli[kind] && (
+                <p data-agent-cli={kind} className="my-2 text-[12px] text-[var(--text-muted)]">
+                  {cli[kind].installed
+                    ? installedText(kind, cli[kind])
+                    : notInstalledText(kind, machineLabel.replace(/^This /, 'this '))}
                 </p>
               )}
               {group.map((inst) => (

@@ -34,9 +34,9 @@ import { attachedPdfBlocks } from '../../attachments'
 import type { ModelOption, ReasoningEffort } from '@shared/models'
 import { claudeQueryEffort } from '@shared/effort'
 import { claudeModelOptions } from '../claude-models'
-import { accessSync, chmodSync, constants, existsSync, readdirSync } from 'fs'
+import { existsSync, readdirSync } from 'fs'
 import { homedir } from 'os'
-import { join, sep } from 'path'
+import { join } from 'path'
 import { promisify } from 'util'
 import { createMainLogger as createLogger } from '../../logger'
 import { LogLines, maskLog } from '../../secrets/log-redaction'
@@ -337,24 +337,17 @@ async function probeClaudeLogin(
   }
 }
 
-/**
- * Directories to try after Switchboard's managed bin dir. Order is the
- * precedence order, and the managed dir always precedes all of them - see
- * managed-bin.ts for why that has to be deterministic rather than
- * profile-dependent.
- */
+/** Directories added to the CLI's PATH after Switchboard's managed bin dir. */
 function claudeFallbackDirs(home: string): string[] {
   return ['/opt/homebrew/bin', '/usr/local/bin', `${home}/.npm-global/bin`]
 }
 
 /**
- * Fallback resolution order for the `claude` BINARY, after Switchboard's
- * managed dir. `${home}/.claude/local` - the native installer's own copy -
- * must outrank `${home}/.npm-global/bin`: an npm-global install is more
- * likely to be a stale shim, and this is the actual candidate order
- * `resolveClaudeBin` searches. Kept separate from `claudeFallbackDirs`, which
- * only feeds PATH construction (`buildClaudeCliEnv`) and has never included
- * `.claude/local` there.
+ * Install dirs searched for the `claude` BINARY after the PATH dirs. The
+ * newest version wins; on a tie this order does, so `${home}/.claude/local`
+ * (the native installer's own copy) outranks `${home}/.npm-global/bin`, a
+ * likelier stale shim. Kept separate from `claudeFallbackDirs`, which only
+ * feeds PATH construction (`buildClaudeCliEnv`).
  */
 export function claudeResolutionFallbackDirs(home: string): string[] {
   return ['/opt/homebrew/bin', '/usr/local/bin', `${home}/.claude/local`, `${home}/.npm-global/bin`]
@@ -364,10 +357,8 @@ export function claudeResolutionFallbackDirs(home: string): string[] {
  * Build a clean env for Claude CLI/SDK (Electron strips PATH; the remote
  * backend's non-interactive ssh PATH omits ~/.local/bin entirely).
  *
- * Switchboard's managed bin dir goes FIRST. Provisioning links the SDK's
- * bundled CLI there, and on a remote that link is the only `claude` we know is
- * the right build - anything found ahead of it is a shadow we would otherwise
- * adopt silently.
+ * Switchboard's managed bin dir (`~/.local/bin`, where the native installer
+ * puts `claude`) goes first, so a remote shell without it still finds it.
  */
 export function buildClaudeCliEnv(): Record<string, string> {
   const raw = { ...process.env }
@@ -387,62 +378,23 @@ export function buildClaudeCliEnv(): Record<string, string> {
   return env
 }
 
-function isExecutableFile(path: string): boolean {
-  try {
-    accessSync(path, constants.X_OK)
-    return true
-  } catch {
-    return false
-  }
-}
-
 /**
- * Resolve the `claude` binary, preferring Switchboard's managed bin dir.
- *
- * Two things this must not do. It must not skip the managed dir (the old
- * candidate list omitted it, and the `which` fallback ran WITHOUT the
- * managed-first PATH, so on a remote the tool provisioning had just installed
- * was invisible). And it must not adopt a path that is merely present:
- * `accessSync(X_OK)` rejects a dangling managed symlink so resolution falls
- * through to a real binary instead of failing at spawn time.
+ * The user's Claude Code: the newest copy on the login-shell PATH, Switchboard's
+ * PATH (managed dir `~/.local/bin`, the native installer's, first) and the
+ * fallback dirs. Switchboard ships no `claude` of its own (the SDK's
+ * per-platform binary packages are left out of every package), so null means
+ * not installed. The SDK spawns without a shell, so an npm `.cmd` shim
+ * becomes its `claude.exe`.
  */
 function resolveClaudeBin(): string | null {
-  const home = process.env.HOME || ''
-  const managed = preferManagedExecutable('claude', {
-    fallbackDirs: claudeResolutionFallbackDirs(home),
-    isExecutable: isExecutableFile,
-  })
-  // Managed-first PATH, so the lookup agrees with the env we spawn under. The
-  // SDK spawns without a shell, so an npm `.cmd` shim becomes its `claude.exe`.
-  const found = managed ? null : lookupOnPath('claude', buildClaudeCliEnv())
-  return chooseClaudeBin({
-    installed: managed?.path ?? (found ? claudeLaunchPath(found) : null),
-    // Remote VMs may have no linked `claude` at all; the SDK ships its CLI as a
-    // per-platform package. Resolve it ourselves and prefer the glibc variant -
-    // node's detect-libc misfires to musl on some builds (e.g. a node whose
-    // process report omits glibcVersionRuntime), so the SDK's own self-resolution
-    // picks the wrong binary. Passing this as pathToClaudeCodeExecutable skips that.
-    bundled: () => findSdkClaudeBin() ?? null,
-  })
-}
-
-/**
- * Pure: which `claude` a session runs. The user's own Claude Code wins: the
- * managed dir (the native installer's `~/.local/bin`, or on a remote the link
- * provisioning made), then the fallback dirs and PATH. The SDK's bundled
- * binary is only the fallback when none is installed.
- */
-export function chooseClaudeBin(found: { installed: string | null; bundled: () => string | null }): string | null {
-  if (found.installed) return found.installed
-  log.debug('no installed claude - falling back to the SDK-bundled binary')
-  return found.bundled()
+  const found = findUserCli('claude', claudeResolutionFallbackDirs(process.env.HOME || ''), buildClaudeCliEnv())
+  return found ? claudeLaunchPath(found.path) : null
 }
 
 /**
  * Cached, but revalidating: a miss is never cached and a repointed executable
- * invalidates the hit. The remote backend outlives the provisioning pass that
- * installs these tools, so a `claude` linked after boot has to become visible
- * without restarting a process that may have been up for days.
+ * invalidates the hit, so a `claude` installed while the app or a remote
+ * backend runs becomes visible without a restart.
  */
 const claudeExecutable = createExecutableCache({
   resolve: resolveClaudeBin,
@@ -453,13 +405,11 @@ export function findClaudeBin(): string | undefined {
   return claudeExecutable.refresh()?.path ?? undefined
 }
 
-/** Whether chats run the user's own Claude Code, the SDK's bundled binary, or nothing. */
+/** Whether chats can run Claude Code here (`provider-instances:claude-cli`, kept for older desktops). */
 export function claudeCliSource(): ClaudeCliSource {
   // The demo runs no Claude CLI; pin the answer so screenshots do not depend on the machine.
   if (process.env.SB_DEMO_ADAPTER === '1') return 'installed'
-  const bin = findClaudeBin()
-  if (!bin) return 'missing'
-  return bin === findSdkClaudeBin() ? 'bundled' : 'installed'
+  return findClaudeBin() ? 'installed' : 'missing'
 }
 
 /** Identity of the CLI a session is talking to; keys the model catalog. */
@@ -467,39 +417,12 @@ export function claudeExecutableIdentity(): string | null {
   return claudeExecutable.current()?.identity ?? null
 }
 
-/** Locate the SDK's bundled `claude` binary for this platform/arch (glibc-first on linux). */
-function findSdkClaudeBin(): string | undefined {
-  const arch = process.arch === 'arm64' ? 'arm64' : 'x64'
-  const bin = process.platform === 'win32' ? 'claude.exe' : 'claude'
-  const variants =
-    process.platform === 'linux' ? [`linux-${arch}`, `linux-${arch}-musl`] : [`${process.platform}-${arch}`]
-  // Candidate `@anthropic-ai` dirs: the bundled server's index.cjs sits next to
-  // node_modules on the VM (__dirname); plus wherever the SDK main resolves from
-  // (the SDK's exports map blocks resolving ./package.json, so use the main entry).
-  const bases = [join(__dirname, 'node_modules', '@anthropic-ai')]
-  try {
-    const main = require.resolve('@anthropic-ai/claude-agent-sdk')
-    const marker = `${sep}@anthropic-ai${sep}`
-    const i = main.lastIndexOf(marker)
-    if (i >= 0) bases.push(main.slice(0, i + marker.length - 1))
-  } catch (err) {
-    log.debug('@anthropic-ai/claude-agent-sdk not resolvable - the __dirname base still covers the VM', err)
-  }
-  for (const base of bases) {
-    for (const v of variants) {
-      const p = join(base, `claude-agent-sdk-${v}`, bin)
-      if (!existsSync(p)) continue
-      if (process.platform !== 'win32') {
-        try {
-          chmodSync(p, 0o755)
-        } catch (chmodErr) {
-          log.debug('chmod on SDK-bundled claude binary failed - may already be executable', { p, chmodErr })
-        }
-      }
-      return p
-    }
-  }
-  return undefined
+/**
+ * The SDK sends MCP servers in `initialize` by default since 0.3.333, which a
+ * Claude Code before 2.1.326 cannot read; such a CLI gets them on argv.
+ */
+export function claudeMcpDelivery(version: string | null): 'argv' | undefined {
+  return version && compareVersions(version, '2.1.326') < 0 ? 'argv' : undefined
 }
 
 const RUNTIME_MODE_TO_PERMISSION: Record<RuntimeMode, PermissionMode> = {
@@ -518,9 +441,11 @@ import { markAgentSpawnEnv } from '../agent-spawn-env'
 import { noteClaudeChildStarted } from '../claude-orphans'
 import { applyEnvOverlay } from '../env-overlay'
 import { applyClaudeHome, canonicalClaudeHome } from '../claude-home'
-import { createExecutableCache, executableIdentity, preferManagedExecutable, withManagedPath } from '../managed-bin'
+import { createExecutableCache, executableIdentity, withManagedPath } from '../managed-bin'
+import { cliVersion, compareVersions, findUserCli } from '../cli-resolve'
+import { notInstalledText } from '@shared/agent-cli'
 import { noteClaudeRateLimit } from '../usage/cache'
-import { claudeLaunchPath, lookupOnPath } from '../platform-exec'
+import { claudeLaunchPath } from '../platform-exec'
 import { noteClaudeAuthFailure } from '../remote-gate'
 import { commitCatalog, shouldRefreshCatalog, type CatalogCache } from '../model-catalog'
 import { claudeRowCovers, reconcileSelectedModel } from '@shared/model-reconcile'
@@ -878,12 +803,7 @@ export class ClaudeAdapter implements ProviderAdapter {
   }
 
   async isAvailable(): Promise<boolean> {
-    try {
-      await import('@anthropic-ai/claude-agent-sdk')
-      return true
-    } catch {
-      return false
-    }
+    return claudeCliSource() === 'installed'
   }
 
   async startSession(opts: SessionStartOpts, onEvent: (event: RuntimeEvent) => void): Promise<ProviderSession> {
@@ -1359,8 +1279,10 @@ export class ClaudeAdapter implements ProviderAdapter {
 
     // Auth preflight - see probeClaudeLogin. Spawning against a logged-out
     // profile otherwise hangs indefinitely with no events and no error.
-    if (claudeBin) {
-      const auth = await probeClaudeLogin(claudeBin, env, active.instanceOauthDir)
+    {
+      const auth = claudeBin
+        ? await probeClaudeLogin(claudeBin, env, active.instanceOauthDir)
+        : { ok: false, message: notInstalledText('claude-code') }
       if (!auth.ok) {
         active.onEvent({ type: 'error', threadId, message: auth.message })
         const durationMs = takeTurnDuration(active)
@@ -1426,6 +1348,7 @@ export class ClaudeAdapter implements ProviderAdapter {
       ...(active.session.sessionId ? { resume: active.session.sessionId } : {}),
       // Electron doesn't inherit full shell PATH - pass explicit binary + env
       ...(claudeBin ? { pathToClaudeCodeExecutable: claudeBin } : {}),
+      ...(claudeMcpDelivery(claudeBin ? cliVersion(claudeBin) : null) ? { mcpServersDelivery: 'argv' as const } : {}),
       env,
       includePartialMessages: true,
       // Buffered as well as logged, so a stall message can quote what the

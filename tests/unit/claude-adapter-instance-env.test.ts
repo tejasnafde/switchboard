@@ -54,7 +54,7 @@ describe('buildClaudeQueryEnv', () => {
 
 describe('claudeResolutionFallbackDirs', () => {
   it('ranks the native local install above an npm-global shim, after the two system dirs', () => {
-    // Regression: a refactor onto preferManagedExecutable appended
+    // Regression: an earlier refactor appended
     // `.claude/local` LAST (behind `.npm-global/bin`), inverting the original
     // precedence - an npm-global shim would win over the native installer's
     // own copy.
