@@ -2,27 +2,67 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "usage-spend-history",
-  "summary": "Usage > Spend & tokens reads stored per-turn tokens and cost. Adapters put turnUsage on turn.completed, the registry stores one turn_spend row per turn, and provider-instances:spend sums them per agent and account for 24h, 7d or 30d. The period buttons, agent tabs and machine chip now filter real data instead of being disabled or ignored.",
+  "summary": "Usage > Spend & tokens reads stored per-turn tokens and cost. Adapters put turnUsage on turn.completed, the registry stores one turn_spend row per turn, and provider-instances:spend sums them per agent and account for 24h, 7d or 30d. The period buttons, agent tabs and machine chip now filter real data instead of being disabled or ignored. Every finished Claude, Codex and ACP turn is stored, a turn without token counts (Antigravity) as a tokens_reported 0 row, so its turns still count. The spend read also returns when counting started; the tab names that day and the longer periods that add no turns yet, and shows 'Not reported' with a tooltip for tokens or cost an agent does not report. The Usage screen's agent tabs come from the added accounts and the agents with stored turns (usageAgentTabs), not a fixed list; an account counts when Settings > Accounts offers it (offeredAccounts), so a seeded default of an uninstalled ACP agent gives no tab. Limits lists every such account, with one 'Reports no plan limits' line for an agent without plan limits (OpenCode, Gemini CLI, Cline and the rest) or an API key account. A steered ACP turn sums the usage of each of its prompts.",
   "surfaces": {
     "desktop": {
       "status": "implemented",
-      "evidence": ["src/renderer/components/usage/UsageView.tsx", "src/renderer/stores/provider-instance-store.ts", "tests/unit/turn-spend.test.ts"]
+      "evidence": [
+        "src/renderer/components/usage/UsageView.tsx",
+        "src/renderer/stores/provider-instance-store.ts",
+        "src/preload/index.ts",
+        "tests/unit/turn-spend.test.ts",
+        "src/renderer/components/usage/UsageLimits.tsx", "src/renderer/services/acp-agent-availability.ts",
+        "tests/unit/usage-view.test.ts"
+      ]
     },
-    "reactNativeIos": { "status": "not_applicable", "reason": "Phone Settings > Usage shows limit bars only; it has no Spend & tokens view to keep in step. The spend channel is a backend read a later phone view can call." },
-    "nativeAndroid": { "status": "not_applicable", "reason": "Android Settings > Usage shows limit bars only; it has no Spend & tokens view. turnUsage is an optional event field the Android decoder ignores." },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "Phone Settings > Usage shows limit bars only; it has no Spend & tokens view to keep in step. The spend channel is a backend read a later phone view can call. The phones' Usage screens keep listing only accounts with plan limits; the desktop's no-limits lines and agent tabs are not on the phones yet."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "Android Settings > Usage shows limit bars only; it has no Spend & tokens view. turnUsage is an optional event field the Android decoder ignores. buildUsageGroups, which the Android parity fixture mirrors, is unchanged; the new tab and no-limits helpers are desktop-only."
+    },
     "sharedBackendApi": {
       "status": "implemented",
-      "evidence": ["src/shared/spend.ts", "src/shared/provider-events.ts", "src/main/ipc/provider-instances.ts", "src/main/provider/provider-registry.ts", "tests/unit/turn-spend.test.ts", "tests/unit/codex-protocol-schema.test.ts"]
+      "evidence": [
+        "src/shared/spend.ts",
+        "src/shared/provider-events.ts",
+        "src/main/ipc/provider-instances.ts",
+        "src/main/provider/provider-registry.ts",
+        "src/main/provider/adapters/acp/acp-adapter.ts",
+        "src/main/provider/adapters/claude-adapter.ts",
+        "src/main/provider/adapters/codex-adapter.ts",
+        "tests/unit/turn-spend.test.ts",
+        "tests/unit/codex-protocol-schema.test.ts",
+        "src/shared/usage-view.ts",
+        "tests/unit/acp-generic-adapter.test.ts"
+      ]
     },
     "storageDataMigration": {
       "status": "implemented",
-      "evidence": ["src/main/db/turn-spend.ts", "src/main/db/database.ts", "tests/unit/turn-spend.test.ts"]
+      "evidence": [
+        "src/main/db/turn-spend.ts",
+        "src/main/db/database.ts",
+        "tests/unit/turn-spend.test.ts"
+      ]
     },
-    "updateRelease": { "status": "not_applicable", "reason": "A new additive table created with CREATE TABLE IF NOT EXISTS; an older build ignores it, and no package identity, signing or update feed changes." }
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "A new additive table created with CREATE TABLE IF NOT EXISTS, plus an added tokens_reported column (default 1, so earlier rows stay reported); an older build ignores both, and the renderer reads an older remote backend's bare row list. No package identity, signing or update feed changes."
+    }
   },
   "verification": {
-    "automated": ["npx vitest run tests/unit/turn-spend.test.ts tests/unit/codex-protocol-schema.test.ts tests/unit/codex-adapter.test.ts", "npm run typecheck", "npm test"],
-    "hardware": [],
-    "notExercised": ["Not run against live Claude, Codex or Antigravity turns; the Claude cost delta follows the SDK's documented running total, and whether agy sends prompt-response usage is unknown."]
+    "automated": [
+      "npx vitest run tests/unit/turn-spend.test.ts tests/unit/codex-protocol-schema.test.ts tests/unit/codex-adapter.test.ts",
+      "npm run typecheck",
+      "npm test"
+    ],
+    "hardware": [
+      "One short real turn each for OpenCode (free model) and Antigravity over raw ACP JSON-RPC, outside Switchboard, to read what usage they send."
+    ],
+    "notExercised": [
+      "Not run through a Switchboard chat against live agents. The ACP wire was captured with a standalone client on 2026-12-17: OpenCode 1.19.6 (free model) sends per-turn usage in the prompt response with thoughtTokens beside outputTokens, and usage_update with the running session cost in USD just before it; Antigravity 1.5.23 sends per-turn usage with thoughtTokens inside outputTokens and no cost. Codex was read from its app-server schema only: per-turn tokens, no cost field; credits are an account balance."
+    ]
   }
 }

@@ -5,7 +5,7 @@
  * Pure and DOM-free, so the desktop and both phones read the same model. The
  * math (left, tone, pace, reset labels) is `usage-left.ts`.
  */
-import { agentLabel, type AgentType } from './types'
+import { AGENT_TYPES, agentLabel, isAgentProvider, type AgentType } from './types'
 import type { ProviderUsage, UsageWindow } from './provider-usage'
 import {
   formatResetExact,
@@ -249,6 +249,37 @@ export function filterUsageGroups(groups: readonly UsageGroup[], agent: UsageAge
 
 export function agentFilterOptions(groups: readonly UsageGroup[]): { value: UsageAgentFilter; label: string }[] {
   return [{ value: 'all', label: 'All agents' }, ...groups.map((g) => ({ value: g.agentType, label: g.name }))]
+}
+
+/**
+ * The Usage screen's agent tabs: every agent with an added account or stored
+ * turns, never a fixed list. Agents with plan limits come first, then the rest
+ * in the app's agent order; a row whose kind is not an agent is left out.
+ */
+export function usageAgentTabs(
+  accountAgents: readonly string[],
+  spendAgents: readonly string[],
+): { value: UsageAgentFilter; label: string }[] {
+  const present = new Set([...accountAgents, ...spendAgents].filter(isAgentProvider))
+  const order = [...USAGE_AGENT_TYPES, ...AGENT_TYPES.filter((a) => !USAGE_AGENT_TYPES.includes(a))]
+  return [
+    { value: 'all', label: 'All agents' },
+    ...order.filter((a) => present.has(a)).map((a) => ({ value: a, label: agentLabel(a) })),
+  ]
+}
+
+/** Added accounts that report no plan limits (an agent without them, or an API key), by agent. */
+export function accountsWithoutLimits(
+  accounts: readonly UsageAccountInput[],
+): { agentType: AgentType; name: string; accounts: { instanceId: string; name: string }[] }[] {
+  const out: ReturnType<typeof accountsWithoutLimits> = []
+  for (const a of accounts) {
+    if (!isAgentProvider(a.agentType) || reportsUsageLimits(a.agentType, a.usage)) continue
+    let group = out.find((g) => g.agentType === a.agentType)
+    if (!group) out.push((group = { agentType: a.agentType, name: agentLabel(a.agentType), accounts: [] }))
+    group.accounts.push({ instanceId: a.instanceId, name: a.name })
+  }
+  return out
 }
 
 export interface RunningLowItem {

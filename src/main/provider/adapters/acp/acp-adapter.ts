@@ -17,7 +17,7 @@
  */
 
 import { takeQueuedBatch, type TurnDelivery } from '@shared/turn-delivery'
-import type { TurnUsage } from '@shared/spend'
+import { costDelta, NO_TOKENS, type TurnUsage } from '@shared/spend'
 import { takeTurnDuration } from '../../turn-duration'
 import { parseImageDataUrl } from '@shared/provider-events'
 import { withVisibleHistory, type VisibleHistoryState } from '../../visible-history'
@@ -190,6 +190,11 @@ interface ActiveSession extends VisibleHistoryState {
   canSteer: boolean
   /** The session resumed the chat's earlier agent session. */
   resumed?: boolean
+  /** The latest running cost from `usage_update`, and the one the last stored turn ended at. */
+  costTotalUsd?: number
+  costCountedUsd?: number | null
+  /** Usage of the prompts this turn has settled so far; a steered turn spans several. */
+  turnPromptUsage?: AcpPromptResponse['usage']
   child: ChildProcessWithoutNullStreams | null
   connection: AcpConnection | null
   /** ACP session id returned by `session/new`. */
@@ -1200,6 +1205,7 @@ export class AcpAdapter implements ProviderAdapter {
     active.heldSteers ??= []
     active.closedMessageIds ??= new Set()
     const seq = (active.promptSeq = (active.promptSeq ?? 0) + 1)
+    if (!isSteer) active.turnPromptUsage = undefined
     liveSeqs.add(seq)
     let dispatchedPrompt: ReturnType<AcpConnection['prompt']>
     try {
@@ -1223,6 +1229,7 @@ export class AcpAdapter implements ProviderAdapter {
       .then((res) => {
         liveSeqs.delete(seq)
         if (this.sessions.get(threadId) !== active || active.turnFailed) return
+        active.turnPromptUsage = addAcpUsage(active.turnPromptUsage, res?.usage)
         // A steered turn has a newer prompt still running; this earlier prompt
         // settled with end_turn while work continues under the newer prompt.
         if (liveSeqs.size > 0) return
@@ -1239,12 +1246,15 @@ export class AcpAdapter implements ProviderAdapter {
         active.replyOpen = false
         active.session.status = 'idle'
         const durationMs = takeTurnDuration(active)
+        // A resumed session's first running cost already holds its earlier turns.
+        const previous = active.costCountedUsd === undefined ? (active.resumed ? null : 0) : active.costCountedUsd
+        if (active.costTotalUsd !== undefined) active.costCountedUsd = active.costTotalUsd
         active.onEvent({
           type: 'turn.completed',
           threadId,
           ...(res?.usage?.totalTokens !== undefined ? { usedTokens: res.usage.totalTokens } : {}),
           ...(durationMs !== undefined ? { durationMs } : {}),
-          ...acpTurnUsage(res?.usage),
+          ...acpTurnUsage(active.turnPromptUsage, { previous, total: active.costTotalUsd }),
         })
         active.onEvent({ type: 'status', threadId, status: 'idle' })
         this.drainQueued(threadId, active)
@@ -1818,6 +1828,9 @@ export class AcpAdapter implements ProviderAdapter {
             }
           }
         }
+        if (params.update.sessionUpdate === 'usage_update' && typeof params.update.cost?.amount === 'number') {
+          active.costTotalUsd = params.update.cost.amount
+        }
         const events = mapSessionUpdate(threadId, mappedParams, active.assistantMessageText)
         for (const ev of events) active.onEvent(ev)
         if (
@@ -1949,16 +1962,48 @@ export function parseImageInput(img: { url: string; mimeType?: string }): {
   return parsed ?? { mimeType: img.mimeType, data: null }
 }
 
-/** A prompt response's per-turn `usage` (unstable ACP) as `turnUsage`. Cost is cumulative on ACP, so it is left out. */
-export function acpTurnUsage(usage: AcpPromptResponse['usage']): { turnUsage?: TurnUsage } {
-  if (typeof usage?.inputTokens !== 'number' || typeof usage.outputTokens !== 'number') return {}
+/** Two prompt responses' `usage` summed: a steered turn answers each of its prompts. */
+export function addAcpUsage(a: AcpPromptResponse['usage'], b: AcpPromptResponse['usage']): AcpPromptResponse['usage'] {
+  if (!a || !b) return a ?? b ?? undefined
+  const sum = (x: number | null | undefined, y: number | null | undefined) => (x ?? 0) + (y ?? 0)
+  return {
+    inputTokens: sum(a.inputTokens, b.inputTokens),
+    outputTokens: sum(a.outputTokens, b.outputTokens),
+    totalTokens: sum(a.totalTokens, b.totalTokens),
+    cachedReadTokens: sum(a.cachedReadTokens, b.cachedReadTokens),
+    cachedWriteTokens: sum(a.cachedWriteTokens, b.cachedWriteTokens),
+  }
+}
+
+/**
+ * A prompt response's per-turn `usage` (unstable ACP) as `turnUsage`, or
+ * `NO_TOKENS` when the agent sent none, so the turn still counts. Output is
+ * what the total leaves after input and cache, so reasoning counts once
+ * whether the agent puts `thoughtTokens` inside output (Antigravity) or
+ * beside it (OpenCode). `cost` is the session's running cost from
+ * `usage_update` before and after the turn (OpenCode); a running cost of 0 is
+ * a free model, so the turn cost 0.
+ */
+export function acpTurnUsage(
+  usage: AcpPromptResponse['usage'],
+  cost?: { previous: number | null; total: number | undefined },
+): { turnUsage: TurnUsage } {
+  const costUsd = cost?.total === 0 ? 0 : costDelta(cost?.previous ?? null, cost?.total)
+  const priced = costUsd !== undefined ? { costUsd } : {}
+  if (typeof usage?.inputTokens !== 'number' || typeof usage.outputTokens !== 'number') {
+    return { turnUsage: { ...NO_TOKENS, ...priced } }
+  }
   // ponytail: input is taken as sent; ACP does not say whether it includes cached reads.
+  const cacheRead = usage.cachedReadTokens ?? 0
+  const cacheWrite = usage.cachedWriteTokens ?? 0
+  const rest = (usage.totalTokens ?? 0) - usage.inputTokens - cacheRead - cacheWrite
   return {
     turnUsage: {
       inputTokens: usage.inputTokens,
-      outputTokens: usage.outputTokens,
-      cacheReadTokens: usage.cachedReadTokens ?? 0,
-      cacheWriteTokens: usage.cachedWriteTokens ?? 0,
+      outputTokens: Math.max(usage.outputTokens, rest),
+      cacheReadTokens: cacheRead,
+      cacheWriteTokens: cacheWrite,
+      ...priced,
     },
   }
 }

@@ -8,7 +8,7 @@
  * never falls back to the local list, it shows loading, empty or the error.
  */
 
-import type { SpendPeriod, SpendRow } from '@shared/spend'
+import type { SpendPeriod, SpendReport, SpendRow } from '@shared/spend'
 import { create } from 'zustand'
 import type { ProviderInstance } from '@shared/types'
 import type { ProviderUsage } from '@shared/provider-usage'
@@ -96,8 +96,10 @@ function call<T>(machineId: string, channel: string, ...args: unknown[]): Promis
 }
 
 /** Stored spend on one machine for a period. */
-export function loadSpend(machineId: string, period: SpendPeriod): Promise<SpendRow[]> {
-  return call<SpendRow[]>(machineId, ProviderInstanceChannels.SPEND, period)
+export async function loadSpend(machineId: string, period: SpendPeriod): Promise<SpendReport> {
+  const r = await call<SpendReport | SpendRow[]>(machineId, ProviderInstanceChannels.SPEND, period)
+  // An older remote backend answers with the rows alone.
+  return Array.isArray(r) ? { rows: r, since: null } : r
 }
 
 const key = (machineId: string, id: string) => `${machineId}\u0000${id}`

@@ -41,6 +41,8 @@ interface FakeAgentState {
   lastChild: (EventEmitter & { kill: ReturnType<typeof vi.fn> }) | null
   /** Set: `prompt` fails with this JSON-RPC error. */
   promptError?: { code: number; message: string }
+  /** Running session cost sent in a usage_update before each prompt answers, oldest first. */
+  runningCosts?: number[]
   /** The `initialize` request, as the agent received it. */
   initializeParams?: unknown
   /** What `initialize` lists as auth methods. */
@@ -167,7 +169,13 @@ function fakeAgent(state: FakeAgentState): AgentApp {
             ],
           }),
         })
-        return { stopReason: 'end_turn' }
+        const cost = state.runningCosts?.shift()
+        if (cost === undefined) return { stopReason: 'end_turn' }
+        await client.notify(methods.client.session.update, {
+          sessionId: params.sessionId,
+          update: { sessionUpdate: 'usage_update', used: 3, size: 100, cost: { amount: cost, currency: 'USD' } },
+        })
+        return { stopReason: 'end_turn', usage: { inputTokens: 1, outputTokens: 2, totalTokens: 3 } } as never
       })
       .onNotification(methods.agent.session.cancel, () => {
         state.calls.push('cancel')
@@ -361,6 +369,20 @@ describe('generic ACP adapter over the protocol', () => {
     await expect(adapter.listSkills('chat-1')).resolves.toEqual([
       { name: 'review', description: 'Review', source: 'gemini' },
     ])
+  })
+
+  it("stores each turn's cost as the growth of the session's running cost", async () => {
+    const events: RuntimeEvent[] = []
+    fake.state!.runningCosts = [0.5, 0.75]
+    const adapter = await startGemini(events, { runtimeMode: 'plan' })
+    const done = () =>
+      events.filter((e) => e.type === 'turn.completed') as Array<Extract<RuntimeEvent, { type: 'turn.completed' }>>
+    await adapter.sendTurn('chat-1', 'one')
+    await vi.waitFor(() => expect(done()).toHaveLength(1))
+    await adapter.sendTurn('chat-1', 'two')
+    await vi.waitFor(() => expect(done()).toHaveLength(2))
+    expect(done().map((e) => e.turnUsage?.costUsd)).toEqual([0.5, 0.25])
+    expect(done()[0].turnUsage).toMatchObject({ inputTokens: 1, outputTokens: 2 })
   })
 
   it('denies an edit in plan mode without asking', async () => {

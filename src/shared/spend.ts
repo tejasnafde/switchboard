@@ -11,8 +11,19 @@ export interface TurnUsage {
   outputTokens: number
   cacheReadTokens: number
   cacheWriteTokens: number
+  /** False when the agent did not report tokens: the turn still counts, its zeros do not. */
+  tokensReported?: false
   costUsd?: number
   model?: string
+}
+
+/** A finished turn whose agent reported no token counts. */
+export const NO_TOKENS: TurnUsage = {
+  inputTokens: 0,
+  outputTokens: 0,
+  cacheReadTokens: 0,
+  cacheWriteTokens: 0,
+  tokensReported: false,
 }
 
 export type SpendPeriod = '24h' | '7d' | '30d'
@@ -21,6 +32,26 @@ export const SPEND_PERIOD_MS: Record<SpendPeriod, number> = {
   '24h': 24 * 3_600_000,
   '7d': 7 * 24 * 3_600_000,
   '30d': 30 * 24 * 3_600_000,
+}
+
+const PERIODS = Object.keys(SPEND_PERIOD_MS) as SpendPeriod[]
+
+/**
+ * The shortest period that already reaches back to when counting started
+ * (`base`), and the longer ones that therefore show the same turns. Null when
+ * every period adds something.
+ */
+export function spendSamePeriods(since: number | null, now: number): { base: SpendPeriod; same: SpendPeriod[] } | null {
+  if (since === null) return null
+  const i = PERIODS.findIndex((p) => now - SPEND_PERIOD_MS[p] <= since)
+  if (i < 0 || i === PERIODS.length - 1) return null
+  return { base: PERIODS[i], same: PERIODS.slice(i + 1) }
+}
+
+/** What the Spend tab reads for a period; `since` is the oldest stored turn on that machine. */
+export interface SpendReport {
+  rows: SpendRow[]
+  since: number | null
 }
 
 export function isSpendPeriod(value: unknown): value is SpendPeriod {
@@ -32,6 +63,8 @@ export interface SpendRow {
   agentType: AgentType
   instanceId: string | null
   turns: number
+  /** Turns whose agent reported tokens. Absent from an older backend, where every turn did. */
+  tokenTurns?: number
   inputTokens: number
   outputTokens: number
   cacheReadTokens: number
@@ -84,6 +117,7 @@ export function spendForAgent(
   const shown = agent === 'all' ? [...rows] : rows.filter((r) => r.agentType === agent)
   const total = {
     turns: 0,
+    tokenTurns: 0,
     inputTokens: 0,
     outputTokens: 0,
     cacheReadTokens: 0,
@@ -92,6 +126,7 @@ export function spendForAgent(
   }
   for (const r of shown) {
     total.turns += r.turns
+    total.tokenTurns += r.tokenTurns ?? r.turns
     total.inputTokens += r.inputTokens
     total.outputTokens += r.outputTokens
     total.cacheReadTokens += r.cacheReadTokens

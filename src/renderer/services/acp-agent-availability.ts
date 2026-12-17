@@ -6,7 +6,7 @@
  */
 import { useEffect, useState } from 'react'
 import { BUILT_IN_ACP_AGENTS, isGenericAcpAgent, type GenericAcpAgent } from '@shared/acp-agents'
-import type { AgentType } from '@shared/types'
+import { defaultInstanceId, type AgentType } from '@shared/types'
 import { createRendererLogger } from '../logger'
 
 const log = createRendererLogger('service:acp-agents')
@@ -31,6 +31,21 @@ export function offeredAgentTypes<T extends AgentType>(
   keep: ReadonlySet<string> = new Set(),
 ): T[] {
   return all.filter((type) => !isGenericAcpAgent(type) || installedAgents.has(type) || keep.has(type))
+}
+
+/**
+ * The enabled accounts of the agents Settings > Accounts offers: every account
+ * of a built-in agent, and a generic ACP agent's only when its CLI is installed
+ * or the user made an account beyond the seeded default.
+ */
+export function offeredAccounts<T extends { id: string; agentType: AgentType; enabled: boolean }>(
+  instances: readonly T[],
+  installedAgents: ReadonlySet<string>,
+): T[] {
+  const added = new Set(instances.filter((i) => i.id !== defaultInstanceId(i.agentType)).map((i) => i.agentType))
+  return instances.filter(
+    (i) => i.enabled && (!isGenericAcpAgent(i.agentType) || installedAgents.has(i.agentType) || added.has(i.agentType)),
+  )
 }
 
 /**

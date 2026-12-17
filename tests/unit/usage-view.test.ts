@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
+import { offeredAccounts } from '../../src/renderer/services/acp-agent-availability'
 import { buildWindow, type ProviderUsage, type UsageWindow } from '@shared/provider-usage'
 import {
+  accountsWithoutLimits,
   agentFilterOptions,
   buildUsageGroups,
   columnLabel,
@@ -10,6 +12,7 @@ import {
   runningLowGroups,
   tightestWindow,
   usageCellsFor,
+  usageAgentTabs,
   usageFreshness,
   type UsageAccountInput,
   type UsageCell,
@@ -315,5 +318,78 @@ describe('freshness', () => {
   it('reports the newest and the oldest reading', () => {
     expect(usageFreshness(ALL)).toEqual({ newestMs: NOW - 2 * MIN, oldestMs: NOW - 9 * MIN })
     expect(usageFreshness([{ ...claudeAcme, usage: undefined }])).toEqual({ newestMs: null, oldestMs: null })
+  })
+})
+
+describe('the Usage screen lists every added agent and account', () => {
+  const account = (agentType: UsageAccountInput['agentType'], instanceId: string, name: string): UsageAccountInput => ({
+    instanceId,
+    agentType,
+    name,
+    isDefault: false,
+    usage: undefined,
+  })
+
+  it('gives a tab to each agent with an account or stored turns, limit agents first', () => {
+    const tabs = usageAgentTabs(['opencode', 'claude-code', 'vibe', 'claude-code'], ['codex', 'opencode'])
+    expect(tabs.map((t) => t.label)).toEqual(['All agents', 'Claude Code', 'Codex', 'OpenCode', 'Mistral Vibe'])
+  })
+
+  it('leaves out an account row whose kind is not an agent', () => {
+    expect(usageAgentTabs(['terminal' as never], [])).toEqual([{ value: 'all', label: 'All agents' }])
+  })
+
+  it('lists a newly added agent and account on both tabs: Spend by its turns, Limits as reporting none', () => {
+    const accounts = [account('claude-code', 'claude-a', 'acme'), account('cline', 'cline-b', 'demo')]
+    expect(
+      usageAgentTabs(
+        accounts.map((a) => a.agentType),
+        [],
+      ).map((t) => t.value),
+    ).toContain('cline')
+    expect(buildUsageGroups(accounts, NOW, OPTS).map((g) => g.agentType)).toEqual(['claude-code'])
+    expect(accountsWithoutLimits(accounts)).toEqual([
+      { agentType: 'cline', name: 'Cline', accounts: [{ instanceId: 'cline-b', name: 'demo' }] },
+    ])
+  })
+
+  it('counts an account whose reading says no limits apply (an API key) as reporting none', () => {
+    const apiKey = {
+      ...account('claude-code', 'claude-k', 'key'),
+      usage: { status: 'not-applicable' } as ProviderUsage,
+    }
+    expect(accountsWithoutLimits([apiKey])).toEqual([
+      { agentType: 'claude-code', name: 'Claude Code', accounts: [{ instanceId: 'claude-k', name: 'key' }] },
+    ])
+  })
+})
+
+describe('offeredAccounts', () => {
+  const row = (id: string, agentType: string, enabled = true) => ({ id, agentType, enabled }) as never
+  const seeded = [
+    row('claude-code-default', 'claude-code'),
+    row('opencode-default', 'opencode'),
+    row('cline-default', 'cline'),
+    row('gemini-default', 'gemini'),
+  ]
+
+  it('leaves out the seeded default of an agent whose CLI is not installed, like Settings > Accounts', () => {
+    const ids = (r: { id: string }[]) => r.map((i) => i.id)
+    expect(ids(offeredAccounts(seeded, new Set()))).toEqual(['claude-code-default', 'opencode-default'])
+    expect(ids(offeredAccounts(seeded, new Set(['cline'])))).toEqual([
+      'claude-code-default',
+      'opencode-default',
+      'cline-default',
+    ])
+  })
+
+  it('keeps an agent the user added an account for, and drops disabled accounts', () => {
+    const rows = [...seeded, row('gemini-demo', 'gemini'), row('claude-code-off', 'claude-code', false)]
+    expect(offeredAccounts(rows, new Set()).map((i) => i.id)).toEqual([
+      'claude-code-default',
+      'opencode-default',
+      'gemini-default',
+      'gemini-demo',
+    ])
   })
 })
