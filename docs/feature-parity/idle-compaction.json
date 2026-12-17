@@ -45,10 +45,7 @@
       ]
     },
     "storageDataMigration": {
-      "status": "implemented",
-      "evidence": [
-        "src/shared/compaction-offer.ts"
-      ],
+      "status": "not_applicable",
       "reason": "No migration: two new backend settings keys, compaction.idleDefault and compaction.account.<instanceId> (JSON). An absent or unreadable value means When you return with Claude's own defaults, so existing data behaves as before except that Claude Code's background summaries and its own idle compaction are now off."
     },
     "updateRelease": {
