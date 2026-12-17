@@ -476,6 +476,25 @@ function makeChild(): MockChild {
           )
         })
       }
+      if (message.method === 'thread/compact/start') {
+        queueMicrotask(() => {
+          const note = (method: string, params: Record<string, unknown>) =>
+            stdout.write(JSON.stringify({ jsonrpc: '2.0', method, params }) + '\n')
+          stdout.write(JSON.stringify({ jsonrpc: '2.0', id: message.id, result: {} }) + '\n')
+          note('turn/started', { threadId: 'codex-thread-1', turn: { id: 'turn-c', status: 'inProgress' } })
+          note('item/started', {
+            threadId: 'codex-thread-1',
+            turnId: 'turn-c',
+            item: { type: 'contextCompaction', id: 'cc-1' },
+          })
+          note('item/completed', {
+            threadId: 'codex-thread-1',
+            turnId: 'turn-c',
+            item: { type: 'contextCompaction', id: 'cc-1' },
+          })
+          note('turn/completed', { threadId: 'codex-thread-1', turn: { id: 'turn-c', items: [], status: 'completed' } })
+        })
+      }
       if (message.method === 'turn/interrupt') {
         queueMicrotask(() => {
           stdout.write(
@@ -2000,6 +2019,42 @@ describe('CodexAdapter', () => {
       { type: 'skill', name: 'review', path: '/tmp/skills/review/SKILL.md' },
       { type: 'text', text: 'focus on auth' },
     ])
+  })
+
+  it('compacts on /compact with thread/compact/start and reports its start and end', async () => {
+    const { CodexAdapter } = await import('../../src/main/provider/adapters/codex-adapter')
+    const adapter = new CodexAdapter()
+    const onEvent = vi.fn()
+    await adapter.startSession({ threadId: 'thread-1', provider: 'codex', cwd: '/tmp/project' }, onEvent)
+    await adapter.sendTurn('thread-1', 'hello codex')
+    lastChild?.stdout.write(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        method: 'turn/completed',
+        params: { threadId: 'codex-thread-1', turn: { id: 'turn-1', items: [], status: 'completed' } },
+      }) + '\n',
+    )
+    await vi.waitFor(() => expect(onEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'turn.completed' })))
+    onEvent.mockClear()
+    await adapter.sendTurn('thread-1', ' /compact ')
+    await vi.waitFor(() => expect(onEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'turn.completed' })))
+
+    const sent = writes.map((line) => JSON.parse(line))
+    expect(sent.filter((m) => m.method === 'turn/start')).toHaveLength(1)
+    expect(sent.find((m) => m.method === 'thread/compact/start')?.params).toEqual({ threadId: 'codex-thread-1' })
+    const events = onEvent.mock.calls.map(([e]) => e)
+    expect(events).toContainEqual({ type: 'status', threadId: 'thread-1', status: 'running', compacting: true })
+    expect(events).toContainEqual({ type: 'status', threadId: 'thread-1', status: 'running', compacting: false })
+    const rows = events.filter((e) => e.type === 'content' && e.messageId.endsWith('cc-1')).map((e) => e.text)
+    expect(rows).toEqual(['Compacting context window...', 'Context compacted'])
+  })
+
+  it('refuses /compact before the chat has a Codex thread', async () => {
+    const { CodexAdapter } = await import('../../src/main/provider/adapters/codex-adapter')
+    const adapter = new CodexAdapter()
+    await adapter.startSession({ threadId: 'thread-1', provider: 'codex', cwd: '/tmp/project' }, vi.fn())
+    await expect(adapter.sendTurn('thread-1', '/compact')).rejects.toThrow('Nothing to compact yet.')
+    expect(writes.map((line) => JSON.parse(line)).some((m) => m.method === 'thread/start')).toBe(false)
   })
 
   it('emits session and status events from codex thread and turn notifications', async () => {

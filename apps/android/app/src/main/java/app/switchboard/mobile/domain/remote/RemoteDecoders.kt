@@ -351,6 +351,14 @@ object RemoteDecoders {
     fun limitState(value: JsonValue?): app.switchboard.mobile.domain.thread.LimitState =
         app.switchboard.mobile.domain.thread.LimitResume.decode(value)
 
+    /** `provider:compaction-policy`: null for an agent with no idle compaction, or a shape this build cannot read. */
+    fun compactionPolicy(value: JsonValue?): app.switchboard.mobile.domain.thread.CompactionOfferPolicy.Policy? {
+        val raw = value as? JsonObject ?: return null
+        val mode = raw.string("mode") ?: return null
+        val ttl = raw.long("cacheTtlMs") ?: return null
+        return app.switchboard.mobile.domain.thread.CompactionOfferPolicy.Policy(mode, ttl)
+    }
+
     fun limitOutlook(value: JsonValue?): app.switchboard.mobile.domain.thread.LimitOutlook? =
         app.switchboard.mobile.domain.thread.LimitResume.decodeOutlook(value)
 

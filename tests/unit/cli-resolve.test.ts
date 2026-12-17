@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { chooseCli, isSwitchboardServerCopy, parseCliVersion } from '../../src/main/provider/cli-resolve'
-import { claudeMcpDelivery } from '../../src/main/provider/adapters/claude-adapter'
+import { claudeMcpDelivery, claudeSettingsDelivery } from '../../src/main/provider/adapters/claude-adapter'
 import { installedText, notInstalledText } from '../../src/shared/agent-cli'
 
 function choose(installed: Record<string, string | null>, candidates: string[], opts: { skip?: string } = {}) {
@@ -55,6 +55,12 @@ describe('CLI versions', () => {
     expect(claudeMcpDelivery('2.1.300')).toBe('argv')
     expect(claudeMcpDelivery('2.1.326')).toBeUndefined()
     expect(claudeMcpDelivery(null)).toBeUndefined()
+  })
+
+  it('sends inline settings in initialize from Claude Code 2.1.327, else on argv', () => {
+    expect(claudeSettingsDelivery('2.1.326')).toBe('argv')
+    expect(claudeSettingsDelivery('2.1.351')).toBe('initialize')
+    expect(claudeSettingsDelivery(null)).toBe('argv')
   })
 })
 

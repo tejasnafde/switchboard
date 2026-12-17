@@ -44,7 +44,7 @@ import { takeOverMovedChat } from '../../services/chat-move'
 import { isMoveReadOnly } from '@shared/chat-move'
 import { MergeBackDialog } from './MergeBackDialog'
 import { PeerLinkBanner } from './PeerLinkBanner'
-import { shouldOfferCompaction } from '@shared/compaction-offer'
+import { compactionOfferKey, shouldOfferCompaction, type CompactionPolicy } from '@shared/compaction-offer'
 import { isDraftSessionId } from '@shared/new-chat-draft'
 import { canSteer, runningPlaceholder } from '@shared/turn-delivery'
 import { firstSendAgentReady, firstSendDraft, materializeDraft, takeFirstSend } from '../../services/draft-chat'
@@ -176,15 +176,41 @@ export function ChatPanel({
     const id = setInterval(() => setNow(Date.now()), 60_000)
     return () => clearInterval(id)
   }, [])
-  const [compactionDismissedFor, setCompactionDismissedFor] = useState<string | null>(null)
+  // The chat's account decides the mode and how long its prompt cache lasts.
+  const [compactionPolicy, setCompactionPolicy] = useState<{ id: string; policy?: CompactionPolicy } | null>(null)
+  const policySessionId = activeSession?.id
+  useEffect(() => {
+    if (!policySessionId) return
+    let live = true
+    window.api.provider
+      .compactionPolicy(policySessionId)
+      .then((policy) => {
+        if (live) setCompactionPolicy({ id: policySessionId, policy: policy ?? undefined })
+      })
+      // An older backend has no such channel: the chip keeps its old rule.
+      .catch((err: unknown) => {
+        log.warn('reading the compaction policy failed', err)
+        if (live) setCompactionPolicy({ id: policySessionId })
+      })
+    return () => {
+      live = false
+    }
+  }, [policySessionId])
+  // Keep holds for this idle period: a new message brings the chip back later.
+  const [compactionKept, setCompactionKept] = useState<string | null>(null)
+  const lastMessageAt = messages.length ? messages[messages.length - 1].timestamp : undefined
+  const compactionKey = compactionOfferKey(activeSession?.id ?? '', lastMessageAt)
+  // Not until the policy is read, so a chat set to Never never flashes the chip.
   const offerCompaction =
-    activeSession?.id !== compactionDismissedFor &&
+    compactionKey !== compactionKept &&
+    compactionPolicy?.id === activeSession?.id &&
     shouldOfferCompaction({
       provider: activeSession?.type,
       usedTokens: activeSession?.tokenUsage?.usedTokens,
-      lastMessageAt: messages.length ? messages[messages.length - 1].timestamp : undefined,
+      lastMessageAt,
       busy: status === 'running' || status === 'thinking',
       now,
+      policy: compactionPolicy?.policy,
     })
   const pendingDeliveryState = useMemo(() => {
     for (let index = messages.length - 1; index >= 0; index--) {
@@ -1336,8 +1362,8 @@ export function ChatPanel({
             void handleSend('/compact')
           },
         },
+        { label: 'Keep', onClick: () => setCompactionKept(compactionKey) },
       ],
-      onDismiss: () => setCompactionDismissedFor(activeSession.id),
     })
   if (wait?.error)
     notices.push({

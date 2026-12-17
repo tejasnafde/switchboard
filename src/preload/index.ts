@@ -1099,6 +1099,8 @@ const api = {
       transport.invoke(ProviderChannels.LIMIT_RESUME_GET, threadId),
     limitResumeOutlook: (threadId: string): Promise<import('@shared/limit-resume').LimitOutlook | null> =>
       transport.invoke(ProviderChannels.LIMIT_RESUME_OUTLOOK, threadId),
+    compactionPolicy: (threadId: string): Promise<import('@shared/compaction-offer').CompactionPolicy | null> =>
+      transport.invoke(ProviderChannels.COMPACTION_POLICY, threadId),
     limitResumeCancel: (threadId: string): Promise<void> =>
       transport.invoke(ProviderChannels.LIMIT_RESUME_CANCEL, threadId),
     limitResumeNow: (threadId: string): Promise<{ ok: true } | { ok: false; message: string }> =>

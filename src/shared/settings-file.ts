@@ -35,6 +35,7 @@ import { KEEP_FILE_DIFFS_DEFAULT, SETTING_KEEP_FILE_DIFFS } from './file-diff-st
 import { SETTING_DEFAULT_RUNTIME_MODE } from './session-defaults'
 import { RUNTIME_MODES } from './provider-events'
 import { PEER_LINK_DURATION_CHOICES, PEER_LINK_DURATION_SETTING } from './peer-links'
+import { IDLE_COMPACTION_DEFAULT_SETTING, IDLE_COMPACTION_MODES } from './compaction-offer'
 import { GENERATE_TITLES_SETTING, TITLE_MODEL_AUTO, TITLE_MODEL_CHOICES, TITLE_MODEL_SETTING } from './chat-titles'
 import {
   SCOPABLE_SETTINGS,
@@ -136,6 +137,12 @@ export const FILE_SETTINGS: readonly FileSetting[] = [
   ]),
   flagSetting('assistantStreamingEnabled', 'Stream assistant messages', 'true'),
   choiceSetting(PEER_LINK_DURATION_SETTING, 'Link duration', '30m', PEER_LINK_DURATION_CHOICES),
+  choiceSetting(
+    IDLE_COMPACTION_DEFAULT_SETTING,
+    'Compact idle chats',
+    'on-return',
+    IDLE_COMPACTION_MODES.map((m) => m.value),
+  ),
   choiceSetting(SETTING_SESSION_ENV_MODE, 'Recommended workspace', scopable(SETTING_SESSION_ENV_MODE), [
     'local',
     'worktree',

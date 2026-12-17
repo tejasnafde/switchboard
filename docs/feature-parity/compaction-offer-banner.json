@@ -21,7 +21,7 @@
     "nativeAndroid": {
       "status": "implemented",
       "evidence": [
-        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/CompactionOfferPolicy.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/thread/CompactionOfferPolicy.kt",
         "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadPresentation.kt",
         "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadScreen.kt",
         "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadSessionScreen.kt",
@@ -34,7 +34,7 @@
         "apps/android/app/src/main/java/app/switchboard/mobile/ui/navigation/RootNavigationRuntime.kt",
         "apps/android/app/src/main/java/app/switchboard/mobile/ui/navigation/AndroidRootNavigationRuntime.kt",
         "apps/android/app/src/main/java/app/switchboard/mobile/ui/navigation/SwitchboardNavigation.kt",
-        "apps/android/app/src/test/java/app/switchboard/mobile/ui/thread/CompactionOfferPolicyTest.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/domain/thread/CompactionOfferPolicyTest.kt",
         "apps/android/app/src/test/java/app/switchboard/mobile/ui/thread/ThreadPresentationTest.kt",
         "apps/android/app/src/test/java/app/switchboard/mobile/ui/thread/ThreadSessionCommandRouterTest.kt",
         "apps/android/app/src/test/java/app/switchboard/mobile/data/thread/ThreadStoreReducerTest.kt",

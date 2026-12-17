@@ -1,0 +1,79 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "idle-compaction",
+  "summary": "Context compaction modes. Each account (with a default in Settings > Chat) picks what a long Claude or Codex chat does once its prompt cache expires: When you return (the Compact chip, now with Keep), Before the cache expires (the backend sends /compact a few minutes early, falling back to the chip), or Never. Claude accounts add Auto-compact after (100,000 to 1,000,000 tokens) and Background summaries (Claude Code's precomputeCompactionEnabled, off by default because each summary counts toward usage). Codex reports compaction start and end and runs /compact as thread/compact/start. OpenCode chats compact between turns once they pass 65% of OpenCode's compaction point, with the summary shown as one status row.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/chat/ChatPanel.tsx",
+        "src/renderer/components/settings/AccountsPanel.tsx",
+        "src/renderer/components/settings/settings-rows.ts",
+        "src/renderer/components/SettingsPage.tsx"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/screens/ThreadScreen.tsx",
+        "apps/mobile/src/screens/__tests__/thread-compaction-offer.test.tsx"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/thread/CompactionOfferPolicy.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadScreen.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/data/thread/ThreadSessionCoordinator.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/domain/thread/CompactionOfferPolicyTest.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/compaction-offer.ts",
+        "src/main/provider/idle-compactor.ts",
+        "src/main/provider/provider-registry.ts",
+        "src/main/provider/adapters/claude-adapter.ts",
+        "src/main/provider/adapters/codex-adapter.ts",
+        "src/main/provider/adapters/acp/acp-adapter.ts",
+        "tests/unit/provider-registry-idle-compaction.test.ts",
+        "tests/unit/idle-compactor.test.ts",
+        "tests/unit/compaction-offer.test.ts",
+        "tests/fixtures/compaction-offer-cases.json"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No migration: two new backend settings keys, compaction.idleDefault and compaction.account.<instanceId> (JSON). An absent or unreadable value means When you return with Claude's own defaults, so existing data behaves as before except that Claude Code's background summaries and its own idle compaction are now off."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/ipc-channels.ts",
+        "src/shared/client/api.ts"
+      ],
+      "reason": "New channel provider:compaction-policy. Clients that call it on an older backend get an error and keep the old rule (the chip after 70 minutes). Older clients ignore the new modes and show the chip by the old rule; a Never account still gets no automatic /compact."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/compaction-offer.test.ts and the Android CompactionOfferPolicyTest run tests/fixtures/compaction-offer-cases.json.",
+      "tests/unit/idle-compactor.test.ts: Before the cache expires fires 5 minutes before an hour cache and 1 minute before a 5 minute one, skips busy, archived, snoozed and changed-mode chats; OpenCode compacts after a turn past 65% and not again on the stale size.",
+      "tests/unit/provider-registry-idle-compaction.test.ts: the policy RPC (default, then account), the /compact send through the registry, and OpenCode early compaction.",
+      "tests/unit/codex-adapter.test.ts: /compact sends thread/compact/start; contextCompaction start and end emit compacting true and false and one status row.",
+      "tests/unit/opencode-acp-adapter.test.ts: a /compact turn shows one row, queues a steer behind it and reports no context size.",
+      "tests/unit/claude-adapter-compaction-settings.test.ts: the query carries idleCompaction false, precomputeCompactionEnabled and autoCompactWindow from the account."
+    ],
+    "hardware": [
+      "Claude Code 2.1.351 on this Mac: /context with settings autoCompactWindow 150000 (argv) and 120000 (settingsDelivery initialize) reported a 150k and a 120k window."
+    ],
+    "notExercised": [
+      "No real Before the cache expires fire was waited out (55 minutes); covered by the fake-timer tests.",
+      "Codex thread/compact/start was checked against the upstream app-server test suite, not run live here.",
+      "OpenCode early compaction was not run live against a session near 109k tokens.",
+      "Expo and Android banners were not run on a device; the Expo jest test runs on the gate."
+    ]
+  }
+}

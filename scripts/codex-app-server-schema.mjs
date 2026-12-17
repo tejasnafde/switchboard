@@ -21,6 +21,7 @@ const USED = {
     'turn/start',
     'turn/steer',
     'turn/interrupt',
+    'thread/compact/start',
     'skills/list',
     'model/list',
     'account/read',

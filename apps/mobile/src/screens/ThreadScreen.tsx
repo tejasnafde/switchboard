@@ -28,7 +28,7 @@ import { useHeaderHeight } from '@react-navigation/elements'
 import type { NativeStackScreenProps } from '@react-navigation/native-stack'
 import type { ProviderKind, RuntimeMode } from '@shared/provider-events'
 import { shouldLoadPhoneHistory } from '@shared/phone-history-window'
-import { shouldOfferCompaction } from '@shared/compaction-offer'
+import { compactionOfferKey, shouldOfferCompaction, type CompactionPolicy } from '@shared/compaction-offer'
 import { canSteer, type QueuedTurnSummary } from '@shared/turn-delivery'
 import { shortModelLabel } from '@shared/models'
 import {
@@ -1755,7 +1755,26 @@ export default function ThreadScreen({ route, navigation }: Props) {
     pickerAfterSettingsRef.current = null
     if (next) openPicker(next)
   }
-  const [compactionDismissed, setCompactionDismissed] = useState(false)
+  // Keep holds for this idle period: a new message brings the banner back later.
+  const [compactionKept, setCompactionKept] = useState<string | null>(null)
+  // The chat's account decides the mode and how long its prompt cache lasts. Undefined until read.
+  const [compactionPolicy, setCompactionPolicy] = useState<{ policy?: CompactionPolicy } | undefined>(undefined)
+  useEffect(() => {
+    let live = true
+    getClient(connectionId)
+      ?.compactionPolicy(threadId)
+      .then((policy) => {
+        if (live) setCompactionPolicy({ policy: policy ?? undefined })
+      })
+      // An older backend has no such channel: the banner keeps its old rule.
+      .catch((err: unknown) => {
+        log.warn('reading the compaction policy failed', err)
+        if (live) setCompactionPolicy({})
+      })
+    return () => {
+      live = false
+    }
+  }, [connectionId, threadId])
   // Same 60s tick as the desktop pane: nothing else re-renders an idle thread.
   const [now, setNow] = useState(() => Date.now())
   useEffect(() => {
@@ -1770,14 +1789,17 @@ export default function ThreadScreen({ route, navigation }: Props) {
     }
     return undefined
   }, [thread.items])
+  const compactionKey = compactionOfferKey(threadId, thread.lastTurnAt ?? lastUserAt)
   const offerCompaction =
-    !compactionDismissed &&
+    compactionKey !== compactionKept &&
+    compactionPolicy !== undefined &&
     shouldOfferCompaction({
       provider: effectiveProvider,
       usedTokens: thread.usedTokens,
       lastMessageAt: thread.lastTurnAt ?? lastUserAt,
       busy: isRunning,
       now,
+      policy: compactionPolicy.policy,
     })
 
   return (
@@ -1836,12 +1858,13 @@ export default function ThreadScreen({ route, navigation }: Props) {
             <Text style={styles.compactAction}>Compact</Text>
           </Pressable>
           <Pressable
-            onPress={() => setCompactionDismissed(true)}
+            onPress={() => setCompactionKept(compactionKey)}
             accessibilityRole="button"
             accessibilityLabel="Keep full history"
             hitSlop={8}
+            testID="compaction-offer-keep"
           >
-            <Text style={styles.forkBannerText}>×</Text>
+            <Text style={styles.compactAction}>Keep</Text>
           </Pressable>
         </View>
       )}

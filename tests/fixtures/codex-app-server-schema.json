@@ -1,5 +1,5 @@
 {
-  "codexVersion": "codex-cli 0.162.1",
+  "codexVersion": "codex-cli 0.178.0",
   "generatedBy": "scripts/codex-app-server-schema.mjs",
   "methods": {
     "clientRequests": {
@@ -26,6 +26,10 @@
       "turn/interrupt": {
         "params": "#/definitions/v2/TurnInterruptParams",
         "response": "#/definitions/v2/TurnInterruptResponse"
+      },
+      "thread/compact/start": {
+        "params": "#/definitions/v2/ThreadCompactStartParams",
+        "response": "#/definitions/v2/ThreadCompactStartResponse"
       },
       "skills/list": {
         "params": "#/definitions/v2/SkillsListParams",
@@ -199,6 +203,10 @@
         "requestAttestation": {
           "default": false,
           "description": "Opt into `attestation/generate` requests for upstream `x-oai-attestation`.",
+          "type": "boolean"
+        },
+        "requiredHumanApproval": {
+          "description": "Present `humanCommand` approvals to a person and return only a one-time decision. Requires `experimentalApi`. Pending requests can be replayed to compatible clients.",
           "type": "boolean"
         }
       },
@@ -437,7 +445,7 @@
         ]
       },
       "ApprovalsReviewer": {
-        "description": "Configures who approval requests are routed to for review. Examples include sandbox escapes, blocked network access, MCP approval prompts, and ARC escalations. Defaults to `user`. `auto_review` uses a carefully prompted subagent to gather relevant context and apply a risk-based decision framework before approving or denying the request. The legacy value `guardian_subagent` is accepted for compatibility.",
+        "description": "Configures who approval requests are routed to for review. Examples include sandbox escapes, blocked network access, MCP approval prompts, and ARC escalations. Eligible OpenAI sessions default to `auto_review`. `user` requests manual review. `auto_review` uses a carefully prompted subagent to gather relevant context and apply a risk-based decision framework before approving or denying the request. The legacy value `guardian_subagent` is accepted for compatibility.",
         "enum": [
           "user",
           "auto_review",
@@ -1168,6 +1176,13 @@
       },
       "Turn": {
         "properties": {
+          "clientTurnId": {
+            "description": "Opaque identifier supplied by the caller when starting this turn, if any.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "completedAt": {
             "description": "Unix timestamp (in seconds) when the turn completed.",
             "format": "int64",
@@ -1288,10 +1303,17 @@
               "contextWindowExceeded",
               "sessionBudgetExceeded",
               "usageLimitExceeded",
+              "apiKeySpendLimitExceeded",
+              "projectSpendLimitExceeded",
+              "organizationSpendLimitExceeded",
+              "gatewaySpendLimitExceeded",
               "rateLimitExceeded",
               "flexUnavailable",
               "serverOverloaded",
+              "modelNotFound",
+              "policyCapacityUnavailable",
               "cyberPolicy",
+              "bioPolicy",
               "misalignmentPolicyViolation",
               "tooManyDenials",
               "internalServerError",
@@ -1300,6 +1322,13 @@
               "threadRollbackFailed",
               "sandboxError",
               "other"
+            ],
+            "type": "string"
+          },
+          {
+            "description": "The workspace's inference hook explicitly denied this request.",
+            "enum": [
+              "inferenceHookDenied"
             ],
             "type": "string"
           },
@@ -1485,6 +1514,7 @@
         "type": "object"
       },
       "ThreadItem": {
+        "description": "A thread item and its recorded lifecycle times. The payload stays flat on the wire.",
         "oneOf": [
           {
             "properties": {
@@ -1566,6 +1596,17 @@
                 "anyOf": [
                   {
                     "$ref": "#/definitions/v2/MemoryCitation"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "default": null
+              },
+              "moderation": {
+                "anyOf": [
+                  {
+                    "$ref": "#/definitions/v2/AgentMessageModeration"
                   },
                   {
                     "type": "null"
@@ -1855,6 +1896,13 @@
                 "format": "int64",
                 "type": [
                   "integer",
+                  "null"
+                ]
+              },
+              "environmentId": {
+                "description": "Registration scope, not necessarily the server's execution environment.",
+                "type": [
+                  "string",
                   "null"
                 ]
               },
@@ -2228,6 +2276,33 @@
             "type": "object"
           },
           {
+            "anyOf": [
+              {
+                "properties": {
+                  "fileId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "fileId"
+                ],
+                "title": "FileIdThreadItem",
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "result": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "result"
+                ],
+                "title": "ResultThreadItem",
+                "type": "object"
+              }
+            ],
+            "description": "Either inline generated-image data or its durable attachment-store identity.\n\n`File` must remain first so rollouts written during the migration, which contain both an empty `result` and a `fileId`, retain the file reference when deserialized.",
             "properties": {
               "failure": {
                 "anyOf": [
@@ -2240,11 +2315,28 @@
                 ],
                 "default": null
               },
+              "generationId": {
+                "default": null,
+                "description": "Image generation identifier for the generated image, when provided by the image backend.",
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
               "id": {
                 "type": "string"
               },
-              "result": {
-                "type": "string"
+              "imageMetadata": {
+                "additionalProperties": true,
+                "description": "Per-image metadata selected by the backend for the receiving surface.",
+                "type": "object"
+              },
+              "inputImages": {
+                "description": "Observed file inputs for a completed generation, absent on older items.",
+                "items": {
+                  "$ref": "#/definitions/v2/ImageGenerationInputImage"
+                },
+                "type": "array"
               },
               "revisedPrompt": {
                 "type": [
@@ -2282,7 +2374,6 @@
             },
             "required": [
               "id",
-              "result",
               "status",
               "type"
             ],
@@ -2357,7 +2448,28 @@
             "title": "ContextCompactionThreadItem",
             "type": "object"
           }
-        ]
+        ],
+        "properties": {
+          "completedAtMs": {
+            "default": null,
+            "description": "Unix timestamp in milliseconds when the item completed, if recorded.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "startedAtMs": {
+            "default": null,
+            "description": "Unix timestamp in milliseconds when the item started, if recorded.",
+            "format": "int64",
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        },
+        "type": "object"
       },
       "UserInput": {
         "oneOf": [
@@ -2474,6 +2586,32 @@
             "type": "object"
           },
           {
+            "anyOf": [
+              {
+                "properties": {
+                  "url": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "url"
+                ],
+                "title": "UrlUserInput",
+                "type": "object"
+              },
+              {
+                "properties": {
+                  "fileId": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "fileId"
+                ],
+                "title": "FileIdUserInput",
+                "type": "object"
+              }
+            ],
             "properties": {
               "type": {
                 "enum": [
@@ -2481,14 +2619,10 @@
                 ],
                 "title": "AudioUserInputType",
                 "type": "string"
-              },
-              "url": {
-                "type": "string"
               }
             },
             "required": [
-              "type",
-              "url"
+              "type"
             ],
             "title": "AudioUserInput",
             "type": "object"
@@ -2683,6 +2817,258 @@
         ],
         "type": "object"
       },
+      "AgentMessageModeration": {
+        "properties": {
+          "display": {
+            "anyOf": [
+              {
+                "$ref": "#/definitions/v2/AgentMessageDisplay"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "moderated": {
+            "type": "boolean"
+          },
+          "promptWellbeingResults": {
+            "items": {
+              "$ref": "#/definitions/v2/PromptWellbeingResult"
+            },
+            "type": [
+              "array",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "moderated"
+        ],
+        "type": "object"
+      },
+      "AgentMessageDisplay": {
+        "description": "How Chat should present a recovered answer.",
+        "oneOf": [
+          {
+            "properties": {
+              "annotation": {
+                "anyOf": [
+                  {
+                    "$ref": "#/definitions/v2/AnswerAnnotation"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "mode": {
+                "enum": [
+                  "show"
+                ],
+                "type": "string"
+              },
+              "trustedContacts": {
+                "$ref": "#/definitions/v2/TrustedContacts"
+              },
+              "version": {
+                "enum": [
+                  1
+                ],
+                "format": "uint8",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "mode",
+              "trustedContacts",
+              "version"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "mode": {
+                "enum": [
+                  "hide"
+                ],
+                "type": "string"
+              },
+              "replacement": {
+                "$ref": "#/definitions/v2/AnswerReplacement"
+              },
+              "version": {
+                "enum": [
+                  1
+                ],
+                "format": "uint8",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "mode",
+              "replacement",
+              "version"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "mode": {
+                "enum": [
+                  "block"
+                ],
+                "type": "string"
+              },
+              "reason": {
+                "$ref": "#/definitions/v2/BlockReason"
+              },
+              "version": {
+                "enum": [
+                  1
+                ],
+                "format": "uint8",
+                "minimum": 0,
+                "type": "integer"
+              }
+            },
+            "required": [
+              "mode",
+              "reason",
+              "version"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "AnswerAnnotation": {
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "wellbeingHelpline"
+                ],
+                "type": "string"
+              },
+              "subject": {
+                "$ref": "#/definitions/v2/HelplineSubject"
+              }
+            },
+            "required": [
+              "kind",
+              "subject"
+            ],
+            "type": "object"
+          }
+        ]
+      },
+      "HelplineSubject": {
+        "enum": [
+          "answer",
+          "prompt"
+        ],
+        "type": "string"
+      },
+      "TrustedContacts": {
+        "enum": [
+          "check",
+          "skip"
+        ],
+        "type": "string"
+      },
+      "AnswerReplacement": {
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "wellbeingPromptHelpline"
+                ],
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "title": "WellbeingPromptHelplineAnswerReplacement",
+            "type": "object"
+          }
+        ]
+      },
+      "BlockReason": {
+        "oneOf": [
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "protection"
+                ],
+                "type": "string"
+              },
+              "protectionType": {
+                "description": "Identifies the same moderation row that Chat writes on the live path.",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "protectionType"
+            ],
+            "type": "object"
+          },
+          {
+            "properties": {
+              "kind": {
+                "enum": [
+                  "cyber"
+                ],
+                "type": "string"
+              },
+              "trustedAccess": {
+                "type": [
+                  "boolean",
+                  "null"
+                ]
+              }
+            },
+            "required": [
+              "kind"
+            ],
+            "title": "KindBlockReason",
+            "type": "object"
+          }
+        ]
+      },
+      "PromptWellbeingResult": {
+        "description": "Wellbeing results for a single scored input item.",
+        "properties": {
+          "inputItemId": {
+            "type": "string"
+          },
+          "labels": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "scores": {
+            "additionalProperties": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": "object"
+          }
+        },
+        "required": [
+          "inputItemId",
+          "labels",
+          "scores"
+        ],
+        "type": "object"
+      },
       "MessagePhase": {
         "description": "Classifies assistant text as commentary, a partial answer, or a terminal answer.\n\nProviders do not emit this consistently, so callers must treat `None` as \"phase unknown\" and keep compatibility behavior for legacy models.",
         "oneOf": [
@@ -2819,10 +3205,34 @@
             "type": "object"
           },
           {
-            "properties": {
-              "audio_url": {
-                "type": "string"
+            "anyOf": [
+              {
+                "properties": {
+                  "audio_url": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "audio_url"
+                ],
+                "title": "AudioUrlFunctionCallOutputContentItem",
+                "type": "object"
               },
+              {
+                "properties": {
+                  "file_id": {
+                    "type": "string"
+                  }
+                },
+                "required": [
+                  "file_id"
+                ],
+                "title": "FileIdFunctionCallOutputContentItem",
+                "type": "object"
+              }
+            ],
+            "description": "Inline audio data or an uploaded file loaded by the Responses API.",
+            "properties": {
               "type": {
                 "enum": [
                   "input_audio"
@@ -2832,7 +3242,6 @@
               }
             },
             "required": [
-              "audio_url",
               "type"
             ],
             "title": "InputAudioFunctionCallOutputContentItem",
@@ -3430,6 +3839,23 @@
           }
         ]
       },
+      "ImageGenerationInputImage": {
+        "description": "An image file read for this request, with the path as it appears on the source computer.",
+        "properties": {
+          "path": {
+            "$ref": "#/definitions/v2/LegacyAppPathString"
+          },
+          "sha256": {
+            "description": "Lowercase SHA-256 of the file bytes read before image normalization.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "path",
+          "sha256"
+        ],
+        "type": "object"
+      },
       "TurnItemsView": {
         "oneOf": [
           {
@@ -3615,6 +4041,14 @@
           "itemsBackwardsCursor": {
             "default": null,
             "description": "Opaque cursor for hydrating paginated items backwards.\n\nPass this as `cursor` to `thread/items/list` with `sortDirection: \"desc\"`. The first page includes the item identified by the cursor.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "itemsRevision": {
+            "default": null,
+            "description": "Opaque revision of the thread's persisted items.\n\nSee `thread/turns/list` for when you can reuse item pages across resume.",
             "type": [
               "string",
               "null"
@@ -3923,6 +4357,10 @@
           },
           "output": {
             "$ref": "#/definitions/v2/FunctionCallOutputBody"
+          },
+          "retain": {
+            "description": "Requests retention of this output in the thread's model history.",
+            "type": "boolean"
           }
         },
         "required": [
@@ -4008,6 +4446,24 @@
       "TurnInterruptResponse": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "title": "TurnInterruptResponse",
+        "type": "object"
+      },
+      "ThreadCompactStartParams": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "properties": {
+          "threadId": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "threadId"
+        ],
+        "title": "ThreadCompactStartParams",
+        "type": "object"
+      },
+      "ThreadCompactStartResponse": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "title": "ThreadCompactStartResponse",
         "type": "object"
       },
       "SkillsListParams": {
@@ -4295,6 +4751,13 @@
               "integer",
               "null"
             ]
+          },
+          "modelProvider": {
+            "description": "List models for this configured provider instead of the app-server default.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "title": "ModelListParams",
@@ -4471,7 +4934,7 @@
         "type": "object"
       },
       "ModelAccessPrograms": {
-        "description": "Caller-specific explicit access programs advertised by model discovery.",
+        "description": "Caller-specific access programs and Daybreak availability from model discovery.",
         "properties": {
           "cyber": {
             "description": "Accepted explicit selections.",
@@ -4479,6 +4942,15 @@
               "$ref": "#/definitions/v2/CyberAccessProgram"
             },
             "type": "array"
+          },
+          "daybreakAvailability": {
+            "allOf": [
+              {
+                "$ref": "#/definitions/v2/DaybreakAvailability"
+              }
+            ],
+            "default": "default",
+            "description": "Server-resolved Daybreak availability for this caller and model."
           }
         },
         "required": [
@@ -4492,6 +4964,16 @@
           "standard",
           "daybreakBlue",
           "daybreakRed"
+        ],
+        "type": "string"
+      },
+      "DaybreakAvailability": {
+        "description": "Server-resolved Daybreak availability for this caller and model.",
+        "enum": [
+          "available",
+          "enrollmentRequired",
+          "unavailableForModel",
+          "default"
         ],
         "type": "string"
       },
@@ -4627,6 +5109,14 @@
           },
           "requiresOpenaiAuth": {
             "type": "boolean"
+          },
+          "userId": {
+            "default": null,
+            "description": "ChatGPT user ID belonging to this account response, when available.",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -4670,6 +5160,13 @@
                 ],
                 "title": "ChatgptAccountType",
                 "type": "string"
+              },
+              "workspaceName": {
+                "description": "Display name of the selected ChatGPT workspace, when available.",
+                "type": [
+                  "string",
+                  "null"
+                ]
               }
             },
             "required": [
@@ -4699,6 +5196,23 @@
             ],
             "title": "AmazonBedrockAccount",
             "type": "object"
+          },
+          {
+            "description": "Google Cloud Vertex AI with externally managed credentials.",
+            "properties": {
+              "type": {
+                "enum": [
+                  "gcp"
+                ],
+                "title": "GcpAccountType",
+                "type": "string"
+              }
+            },
+            "required": [
+              "type"
+            ],
+            "title": "GcpAccount",
+            "type": "object"
           }
         ]
       },
@@ -4715,12 +5229,17 @@
           "self_serve_business_usage_based",
           "business",
           "ent26",
+          "hc_consumption",
+          "law",
+          "finserv",
           "enterprise_cbp_automation",
           "enterprise_cbp_usage_based",
           "enterprise",
           "edu",
           "edu_plus",
           "edu_pro",
+          "sci",
+          "sci_plus",
           "unknown"
         ],
         "type": "string"
@@ -4981,15 +5500,26 @@
       "SpendControlLimitSnapshot": {
         "properties": {
           "limit": {
+            "description": "Decimal amount, or \"unlimited\" when the provider has no spend cap.",
             "type": "string"
           },
           "remainingPercent": {
+            "description": "For an unlimited cap this is 100 for compatibility. Ignore it for display and warnings.",
             "format": "int32",
             "type": "integer"
           },
           "resetsAt": {
             "format": "int64",
             "type": "integer"
+          },
+          "unit": {
+            "allOf": [
+              {
+                "$ref": "#/definitions/v2/SpendControlUnit"
+              }
+            ],
+            "default": "credit",
+            "description": "Unit of `used` and any numeric `limit`. Older servers omit this for credits."
           },
           "used": {
             "type": "string"
@@ -5002,6 +5532,13 @@
           "used"
         ],
         "type": "object"
+      },
+      "SpendControlUnit": {
+        "enum": [
+          "credit",
+          "usd"
+        ],
+        "type": "string"
       },
       "RateLimitWindow": {
         "properties": {
@@ -5651,6 +6188,16 @@
             "format": "int64",
             "type": "integer"
           },
+          "contentTokenCount": {
+            "default": null,
+            "description": "Native content tokens for the completed assistant message, including a sampled footer. Null when unavailable. Completion telemetry is not part of the stored thread item.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "item": {
             "$ref": "#/definitions/v2/ThreadItem"
           },
@@ -5939,6 +6486,22 @@
       "McpServerStatusUpdatedNotification": {
         "$schema": "http://json-schema.org/draft-07/schema#",
         "properties": {
+          "durationMs": {
+            "description": "Elapsed startup time for a measured attempt. Older servers omit this field.",
+            "format": "uint64",
+            "minimum": 0,
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "environmentId": {
+            "description": "Registration scope, not necessarily the server's execution environment.",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "error": {
             "type": [
               "string",
@@ -6110,11 +6673,22 @@
     },
     "CommandExecutionApprovalKind": {
       "description": "Distinguishes a command approval from input sent to an existing terminal.",
-      "enum": [
-        "command",
-        "writeStdin"
-      ],
-      "type": "string"
+      "oneOf": [
+        {
+          "enum": [
+            "command",
+            "writeStdin"
+          ],
+          "type": "string"
+        },
+        {
+          "description": "A managed checkpoint requiring a fresh human decision. Only `accept`, `decline`, and `cancel` are valid. Requires the `requiredHumanApproval` initialize capability. This prompt does not itself start a command execution item.",
+          "enum": [
+            "humanCommand"
+          ],
+          "type": "string"
+        }
+      ]
     },
     "NetworkApprovalContext": {
       "properties": {
@@ -6664,6 +7238,13 @@
         }
       ],
       "properties": {
+        "environmentId": {
+          "description": "Registration scope, not necessarily the server's execution environment.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "serverName": {
           "type": "string"
         },
@@ -7126,7 +7707,6 @@
       "additionalProperties": false,
       "properties": {
         "default": {
-          "format": "double",
           "type": [
             "number",
             "null"
@@ -7139,14 +7719,12 @@
           ]
         },
         "maximum": {
-          "format": "double",
           "type": [
             "number",
             "null"
           ]
         },
         "minimum": {
-          "format": "double",
           "type": [
             "number",
             "null"

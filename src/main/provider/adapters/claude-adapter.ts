@@ -425,6 +425,11 @@ export function claudeMcpDelivery(version: string | null): 'argv' | undefined {
   return version && compareVersions(version, '2.1.326') < 0 ? 'argv' : undefined
 }
 
+/** Inline settings go in `initialize` (not readable on the command line) from Claude Code 2.1.327; an older or unknown CLI keeps argv. */
+export function claudeSettingsDelivery(version: string | null): 'argv' | 'initialize' {
+  return version && compareVersions(version, '2.1.327') >= 0 ? 'initialize' : 'argv'
+}
+
 const RUNTIME_MODE_TO_PERMISSION: Record<RuntimeMode, PermissionMode> = {
   plan: 'plan',
   sandbox: 'default',
@@ -460,6 +465,7 @@ import {
 import type { MigrateResult } from '../claude-session-migrate'
 import { resolvedCredentialHome } from '../credential-home'
 import { listOauthDirsForAgent } from '../../db/provider-instances'
+import { accountCompaction, claudeCompactionSettings } from '../idle-compactor'
 import { shapeQuestionAnswers } from './question-answers'
 import { TurnWatchdog, StderrTail, countToolBrackets } from '../turn-watchdog'
 import { SWITCHBOARD_MCP_SERVER_NAME, type SwitchboardMcpLaunch } from '../../mcp/switchboard-mcp-server'
@@ -1350,6 +1356,10 @@ export class ClaudeAdapter implements ProviderAdapter {
       ...(claudeBin ? { pathToClaudeCodeExecutable: claudeBin } : {}),
       ...(claudeMcpDelivery(claudeBin ? cliVersion(claudeBin) : null) ? { mcpServersDelivery: 'argv' as const } : {}),
       env,
+      // Flag-tier settings: the account's auto-compact window and background
+      // summaries, and Claude Code's own idle compaction off (Switchboard runs it).
+      settings: claudeCompactionSettings(accountCompaction('claude-code', active.session.instanceId)),
+      settingsDelivery: claudeSettingsDelivery(claudeBin ? cliVersion(claudeBin) : null),
       includePartialMessages: true,
       // Buffered as well as logged, so a stall message can quote what the
       // subprocess actually said instead of leaving it in the dev log.

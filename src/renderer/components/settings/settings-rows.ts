@@ -21,6 +21,7 @@ import { SETTING_SESSION_ENV_MODE, SETTING_SHOW_FILE_DIFFS, type ScopableSetting
 import { RUNTIME_MODE_OPTIONS } from '../chat/runtime-mode-options'
 import { formatPeerLinkDuration, parsePeerLinkDuration, PEER_LINK_DURATION_CHOICES } from '@shared/peer-links'
 import { AUTO_RESUME_AFTER_LIMIT_SETTING } from '@shared/limit-resume'
+import { IDLE_COMPACTION_DEFAULT_SETTING, IDLE_COMPACTION_MODES } from '@shared/compaction-offer'
 import { HUB_RECONNECT_ON_LAUNCH_SETTING } from '@shared/hub'
 import { labsFlag, type LabsFlagId } from '@shared/labs'
 import { MACHINE_ALWAYS_ON_OVERRIDE_SETTING } from '@shared/project-anchor'
@@ -282,6 +283,21 @@ const ROWS = {
       { value: DEFAULT_TITLE_CLAUDE_MODEL, label: 'Claude Haiku 5.5' },
       { value: DEFAULT_TITLE_CODEX_MODEL, label: 'GPT-6-Luna' },
     ] satisfies Array<{ value: (typeof TITLE_MODEL_CHOICES)[number]; label: string }>,
+  },
+  idleCompaction: {
+    id: IDLE_COMPACTION_DEFAULT_SETTING,
+    page: 'chat',
+    section: 'All projects',
+    label: 'Compact idle chats',
+    description: 'What a long Claude or Codex chat does once its prompt cache expires. An account can choose its own.',
+    info: [
+      'The cache lasts about an hour on a subscription and 5 minutes on an API key.',
+      'When you return shows Compact and Keep. Before the cache expires sends /compact a few minutes early, and shows them if it could not.',
+      'OpenCode chats compact between turns once they near their limit, unless this is Never.',
+    ],
+    defaultValue: 'on-return',
+    defaultLabel: 'When you return',
+    options: IDLE_COMPACTION_MODES,
   },
   hubChildren: flagRow(
     'hub_children',

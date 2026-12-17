@@ -31,6 +31,7 @@ import app.switchboard.mobile.domain.remote.ProviderKind
 import app.switchboard.mobile.domain.remote.StartSession
 import app.switchboard.mobile.domain.remote.SessionMeta
 import app.switchboard.mobile.domain.remote.StartedSession
+import app.switchboard.mobile.domain.thread.CompactionOfferPolicy
 import app.switchboard.mobile.domain.thread.FeedItem
 import app.switchboard.mobile.domain.thread.MessagePill
 import app.switchboard.mobile.domain.thread.HostWriteCards
@@ -122,10 +123,15 @@ data class ThreadSessionState(
     val prLinks: List<PrLink> = emptyList(),
     val mergeBack: ThreadMergeBackState = ThreadMergeBackState(),
     val limitResume: ThreadLimitResumeState = ThreadLimitResumeState(),
+    /** Null until read: the banner waits for it. */
+    val compactionPolicy: ThreadCompactionPolicy? = null,
     val hub: ThreadHubState = ThreadHubState(),
     /** The folder the agent works in, from the loaded history (as reattach uses it); null before it loads. */
     val workingFolder: String? = null,
 )
+
+/** The chat's idle compaction policy, once read; `policy` null means the backend's defaults. */
+data class ThreadCompactionPolicy(val policy: CompactionOfferPolicy.Policy?)
 
 /** The chat's Hub row: its children, read from the backend like the desktop strip. */
 data class ThreadHubState(
@@ -476,6 +482,10 @@ interface ThreadSessionRemote {
     fun limitResumeGet(threadId: String, callback: (RemoteResponse<LimitState>) -> Unit): Unit =
         throw UnsupportedOperationException("Auto-resume is not supported")
 
+    /** The chat's idle compaction policy (`provider:compaction-policy`); fails on an older backend. */
+    fun compactionPolicy(threadId: String, callback: (RemoteResponse<CompactionOfferPolicy.Policy?>) -> Unit): Unit =
+        throw UnsupportedOperationException("Compaction policy is not supported")
+
     /** The line under the last usage limit row. Only called on `limit_outlook_v1`. */
     fun limitResumeOutlook(threadId: String, callback: (RemoteResponse<LimitOutlook?>) -> Unit): Unit =
         throw UnsupportedOperationException("Limit outlook is not supported")
@@ -675,6 +685,13 @@ class SwitchboardThreadSessionRemote(
         client.limitResumeGet(threadId, callback).let { Unit }
     }
 
+    override fun compactionPolicy(
+        threadId: String,
+        callback: (RemoteResponse<CompactionOfferPolicy.Policy?>) -> Unit,
+    ) {
+        client.compactionPolicy(threadId, callback).let { Unit }
+    }
+
     override fun limitResumeOutlook(threadId: String, callback: (RemoteResponse<LimitOutlook?>) -> Unit) {
         client.limitResumeOutlook(threadId, callback).let { Unit }
     }
@@ -861,6 +878,7 @@ class ThreadSessionCoordinator(
         outlookAvailable = LIMIT_OUTLOOK_CAPABILITY in capabilities,
     )
     private var limitResumeRequest = 0L
+    private var compactionPolicy: ThreadCompactionPolicy? = null
     private var hub = ThreadHubState(
         available = HUB_CHILDREN_CAPABILITY in capabilities,
         remoteAvailable = HUB_CHILDREN_CAPABILITY in capabilities && HUB_REMOTE_CHILDREN_CAPABILITY in capabilities,
@@ -929,6 +947,7 @@ class ThreadSessionCoordinator(
         prLinksSubscription = remote.onPullRequestLinksChanged(::loadPrLinks)
         loadPrLinks()
         loadLimitResume()
+        loadCompactionPolicy()
         loadHub()
         remote.markRead(threadId) { /* best effort; local viewing state already cleared unread */ }
     }
@@ -2171,6 +2190,7 @@ class ThreadSessionCoordinator(
             prLinks = prLinks,
             mergeBack = mergeBack,
             limitResume = limitResume,
+            compactionPolicy = compactionPolicy,
             hub = hub,
             workingFolder = currentThread()?.historyMeta?.let { it.worktreePath ?: worktreePath ?: it.projectPath },
         )
@@ -2265,6 +2285,25 @@ class ThreadSessionCoordinator(
             }
         } catch (_: RuntimeException) {
             // The row is optional; it keeps what it last showed.
+        }
+    }
+
+    /** Read once per open: a settings change applies the next time the chat opens. */
+    @Synchronized
+    private fun loadCompactionPolicy() {
+        if (closed) return
+        val readScope = scope
+        try {
+            remote.compactionPolicy(threadId) { response ->
+                synchronized(this) {
+                    if (closed || remote.scope != readScope) return@synchronized
+                    // A failure is an older backend: the banner keeps its old rule.
+                    compactionPolicy = ThreadCompactionPolicy((response.outcome as? RemoteOutcome.Success)?.value)
+                    publish()
+                }
+            }
+        } catch (_: UnsupportedOperationException) {
+            compactionPolicy = ThreadCompactionPolicy(null)
         }
     }
 

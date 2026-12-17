@@ -58,6 +58,14 @@ import { onEscapeFirst } from '../ui/escape-first'
 import { Button } from '../ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
 import { cn } from '../../lib/utils'
+import { Combobox } from '../ui/combobox'
+import { Switch } from '../ui/switch'
+import {
+  accountCompactionFromForm,
+  accountCompactionSettingKey,
+  IDLE_COMPACTION_MODES,
+  parseAccountCompaction,
+} from '@shared/compaction-offer'
 import { createRendererLogger } from '../../logger'
 import { SETTING_ROW, type SettingRowDef } from './settings-rows'
 import { SettingRow, SettingsCard, ToggleControl } from '../SettingsPage'
@@ -686,6 +694,25 @@ function ProviderInstanceDialog({ instance, onClose }: { instance: ProviderInsta
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [oauthStatus, setOauthStatus] = useState<string | null>(null)
+  // Compaction choices live in the machine's settings, not on the account row. Null until read.
+  const compactable = kind === 'claude-code' || kind === 'codex' || kind === 'opencode'
+  const [compaction, setCompaction] = useState<{ idle: string; windowText: string; precompute: boolean } | null>(null)
+  useEffect(() => {
+    if (!compactable) return
+    getSettingOn(machineId, accountCompactionSettingKey(instance.id))
+      .then((raw) => {
+        const c = parseAccountCompaction(raw)
+        setCompaction({
+          idle: c.idle ?? 'default',
+          windowText: c.autoCompactWindow ? c.autoCompactWindow.toLocaleString('en-US') : '',
+          precompute: c.precompute === true,
+        })
+      })
+      .catch((err: unknown) => {
+        log.warn('reading compaction settings failed', err)
+        setCompaction({ idle: 'default', windowText: '', precompute: false })
+      })
+  }, [compactable, machineId, instance.id])
 
   const isDefaultRow = isDefault(instance)
   const supportsOauthDir = kind === 'claude-code' || kind === 'codex'
@@ -724,6 +751,11 @@ function ProviderInstanceDialog({ instance, onClose }: { instance: ProviderInsta
       setError('Display name required.')
       return
     }
+    const compactionRow = compaction ? accountCompactionFromForm(kind, compaction) : null
+    if (compactionRow && 'error' in compactionRow) {
+      setError(compactionRow.error)
+      return
+    }
     setSaving(true)
     setError(null)
     try {
@@ -745,6 +777,8 @@ function ProviderInstanceDialog({ instance, onClose }: { instance: ProviderInsta
         enabled: instance.enabled,
       }
       await upsert(input)
+      if (compactionRow)
+        await writeSettingOn(machineId, accountCompactionSettingKey(instance.id), JSON.stringify(compactionRow.value))
       onClose()
     } catch (err) {
       setError((err as Error).message ?? 'Failed to save.')
@@ -954,6 +988,51 @@ function ProviderInstanceDialog({ instance, onClose }: { instance: ProviderInsta
               + Add variable
             </button>
           </Field>
+        )}
+
+        {compaction && (
+          <Field
+            label="Compact idle chats"
+            hint={
+              kind === 'opencode'
+                ? 'OpenCode chats compact between turns once they near their limit, unless this is Never.'
+                : 'Use default follows Settings > Chat.'
+            }
+          >
+            <Combobox
+              searchable={false}
+              aria-label="Compact idle chats"
+              value={compaction.idle}
+              onValueChange={(idle) => setCompaction({ ...compaction, idle })}
+              options={[{ value: 'default', label: 'Use default' }, ...IDLE_COMPACTION_MODES]}
+            />
+          </Field>
+        )}
+
+        {compaction && kind === 'claude-code' && (
+          <>
+            <Field label="Auto-compact after" hint="100,000 to 1,000,000 tokens. Empty uses Claude's default.">
+              <input
+                type="text"
+                inputMode="numeric"
+                aria-label="Auto-compact after"
+                value={compaction.windowText}
+                onChange={(e) => setCompaction({ ...compaction, windowText: e.target.value })}
+                placeholder="Claude's default"
+                style={inputStyle}
+              />
+            </Field>
+            <Field
+              label="Background summaries"
+              hint="Claude prepares a summary ahead of time. Each one counts toward Claude usage, even if unused."
+            >
+              <Switch
+                aria-label="Background summaries"
+                checked={compaction.precompute}
+                onCheckedChange={(precompute) => setCompaction({ ...compaction, precompute })}
+              />
+            </Field>
+          </>
         )}
 
         {error && <div style={{ fontSize: '11px', color: 'var(--danger, #d04848)', margin: '8px 0' }}>{error}</div>}

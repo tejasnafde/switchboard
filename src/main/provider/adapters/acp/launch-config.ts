@@ -125,6 +125,12 @@ export interface AcpLaunchConfig {
    */
   readonly steerMidReply?: boolean
   /**
+   * The agent compacts on the prompt `/compact` (OpenCode summarizes the
+   * session). Its turn shows one compaction row instead of the summary text,
+   * and messages sent meanwhile queue rather than steer into it.
+   */
+  readonly compactCommand?: boolean
+  /**
    * Classify a failed prompt's error as a usage limit or full context window
    * (e.g. Antigravity quota errors, reading the reset time from `agy usage --json`).
    */

@@ -11,6 +11,7 @@ import { codexErrorLimit, mergeTurnLimit, type TurnLimit } from '@shared/limit-r
 import { AGENT_DIGEST_PROMPT_RULE } from '@shared/agent-digest'
 import { withVisibleHistory, type VisibleHistoryState } from '../visible-history'
 import { takeTurnDuration } from '../turn-duration'
+import { COMPACT_COMMAND, compactingStatusId, compactionStatusText } from '../claude-prompt-too-long'
 import { spawn, type ChildProcessWithoutNullStreams } from 'child_process'
 import { inferModelTier, type ModelOption, type ReasoningEffort } from '@shared/models'
 import { codexWireEffort, parseEffortLevels } from '@shared/effort'
@@ -1112,7 +1113,19 @@ export class CodexAdapter implements ProviderAdapter {
       }
     }
 
+    // `/compact` is not text for the model: the app-server compacts on request,
+    // and reports it as a turn holding a contextCompaction item.
+    const compact = message.trim() === COMPACT_COMMAND && !images?.length
+    if (compact && !active.threadId) {
+      active.session.status = 'idle'
+      active.onEvent({ type: 'status', threadId, status: 'idle' })
+      throw new Error('Nothing to compact yet.')
+    }
     const startTurn = async (): Promise<void> => {
+      if (compact) {
+        await this.sendRpc(active, 'thread/compact/start', { threadId: active.threadId })
+        return
+      }
       const started = await this.sendRpc(active, 'turn/start', {
         threadId: active.threadId,
         input: content,
@@ -1576,14 +1589,14 @@ export class CodexAdapter implements ProviderAdapter {
     }
 
     if (itemType === 'contextCompaction') {
-      if (notification.method === 'item/started')
-        active.onEvent({ type: 'status', threadId, status: 'running', compacting: true })
+      // One status row, updated in place, as Claude's: "Compacting..." then "Context compacted".
+      const done = notification.method === 'item/completed'
+      active.onEvent({ type: 'status', threadId, status: 'running', compacting: !done })
       active.onEvent({
         type: 'content',
         threadId,
-        // A Switchboard notice, not the agent's thinking (`isReasoningNoticeId`).
-        messageId: `sys_compacted_${itemId}`,
-        text: 'Context compacted.',
+        messageId: compactingStatusId(itemId),
+        text: compactionStatusText({ id: itemId, ...(done ? { done, result: 'success' as const } : {}) }),
         streamKind: 'reasoning',
       })
       return
