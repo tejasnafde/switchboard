@@ -140,11 +140,14 @@ export class IdleCompactor {
     if (usedTokens !== undefined) this.usedTokens.set(threadId, usedTokens)
     this.clear(threadId)
     let delay: number | null = null
-    if (this.early(threadId)) delay = EARLY_DELAY_MS
-    else {
-      const policy = this.host.policy(threadId)
-      if (policy?.mode === 'before-expiry' && this.heavy(threadId))
-        delay = autoCompactDueAt(Date.now(), policy.cacheTtlMs) - Date.now()
+    try {
+      if (this.early(threadId)) delay = EARLY_DELAY_MS
+      else if (this.heavy(threadId)) {
+        const policy = this.host.policy(threadId)
+        if (policy?.mode === 'before-expiry') delay = autoCompactDueAt(Date.now(), policy.cacheTtlMs) - Date.now()
+      }
+    } catch (err) {
+      log.warn('idle compaction not armed: could not read the chat settings', { threadId, err })
     }
     if (delay === null) return
     const timer = setTimeout(() => void this.fire(threadId), delay)
@@ -160,7 +163,7 @@ export class IdleCompactor {
 
   private early(threadId: string): boolean {
     const max = this.maxTokens.get(threadId)
-    return !!max && this.host.compactsEarly(threadId) && (this.usedTokens.get(threadId) ?? 0) >= opencodeCompactAt(max)
+    return !!max && (this.usedTokens.get(threadId) ?? 0) >= opencodeCompactAt(max) && this.host.compactsEarly(threadId)
   }
 
   private heavy(threadId: string): boolean {
@@ -175,16 +178,22 @@ export class IdleCompactor {
 
   private async fire(threadId: string): Promise<void> {
     this.timers.delete(threadId)
-    const due = this.early(threadId) || (this.host.policy(threadId)?.mode === 'before-expiry' && this.heavy(threadId))
-    const skip = !due
-      ? 'no longer due'
-      : this.host.busy(threadId)
-        ? 'busy'
-        : this.host.archived(threadId)
-          ? 'archived'
-          : this.host.snoozed(threadId)
-            ? 'snoozed'
-            : null
+    let skip: string | null
+    try {
+      const due = this.early(threadId) || (this.heavy(threadId) && this.host.policy(threadId)?.mode === 'before-expiry')
+      skip = !due
+        ? 'no longer due'
+        : this.host.busy(threadId)
+          ? 'busy'
+          : this.host.archived(threadId)
+            ? 'archived'
+            : this.host.snoozed(threadId)
+              ? 'snoozed'
+              : null
+    } catch (err) {
+      log.warn('idle compaction skipped: could not read the chat settings', { threadId, err })
+      return
+    }
     if (skip) {
       log.info('idle compaction skipped', { threadId, skip })
       return

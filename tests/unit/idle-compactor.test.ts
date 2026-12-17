@@ -40,6 +40,25 @@ describe('IdleCompactor', () => {
     expect(sent).toEqual(['t'])
   })
 
+  it('never reads the policy for a light turn, and survives a failed read', async () => {
+    const policy = vi.fn((): CompactionPolicy => {
+      throw new Error('db closed')
+    })
+    const { h, sent } = host({
+      policy,
+      compactsEarly: () => {
+        throw new Error('db closed')
+      },
+    })
+    const c = new IdleCompactor(h)
+    c.onUsage('t', 10_000, 200_000)
+    c.onTurnEnded('t', 10_000)
+    expect(policy).not.toHaveBeenCalled()
+    expect(() => c.onTurnEnded('t', 150_000)).not.toThrow()
+    await vi.advanceTimersByTimeAsync(2 * HOUR)
+    expect(sent).toEqual([])
+  })
+
   it('uses the last reported context size when the end carries none', async () => {
     const { h, sent } = host()
     const c = new IdleCompactor(h)
