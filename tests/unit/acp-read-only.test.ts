@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { decideAcpPermission, isReadOnlyAcpCall, isReadOnlyCommand } from '../../src/main/provider/acp-read-only'
+import {
+  acpSecurityWarning,
+  decideAcpPermission,
+  isReadOnlyAcpCall,
+  isReadOnlyCommand,
+} from '../../src/main/provider/acp-read-only'
 
 describe('isReadOnlyCommand', () => {
   it.each([
@@ -121,7 +126,32 @@ describe('decideAcpPermission', () => {
     expect(decideAcpPermission('accept-edits', ls.title, ls)).toBe('prompt')
   })
 
-  it('plan denies every call whose name is not a plan read tool', () => {
-    for (const call of [ls, rm, read, edit]) expect(decideAcpPermission('plan', call.title, call)).toBe('deny')
+  it('never asks for a file read or search, in any mode', () => {
+    const search = { kind: 'search', title: 'foo' }
+    for (const mode of ['plan', 'sandbox', 'accept-edits', 'auto', 'full-access'] as const) {
+      expect(decideAcpPermission(mode, read.title, read)).toBe('allow')
+      expect(decideAcpPermission(mode, search.title, search)).toBe('allow')
+    }
+  })
+
+  it('plan denies commands and edits, even read-only commands', () => {
+    for (const call of [ls, rm, edit]) expect(decideAcpPermission('plan', call.title, call)).toBe('deny')
+  })
+})
+
+describe('acpSecurityWarning', () => {
+  it('reads the message, else the title, from any option', () => {
+    const opt = (w: unknown) => ({ _meta: { 'agy.security.warning': w } })
+    expect(acpSecurityWarning([{}, opt({ message: ' Runs network commands ', title: 'T' })])).toBe(
+      'Runs network commands',
+    )
+    expect(acpSecurityWarning([opt({ title: 'Shell access' })])).toBe('Shell access')
+    expect(acpSecurityWarning([{}, { _meta: null }, opt('text'), opt({ message: '' })])).toBeUndefined()
+  })
+
+  it('cuts a long warning to 512 characters', () => {
+    const text = acpSecurityWarning([{ _meta: { 'agy.security.warning': { message: 'x'.repeat(600) } } }])!
+    expect(text).toHaveLength(512)
+    expect(text.endsWith('...')).toBe(true)
   })
 })

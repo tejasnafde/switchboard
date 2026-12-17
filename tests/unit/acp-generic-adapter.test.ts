@@ -646,6 +646,41 @@ describe('permission requests in auto mode (every ACP agent)', () => {
     expect(fake.state!.permission).toBeNull()
   })
 
+  it('puts the Antigravity security warning on the Reason line', async () => {
+    const request = agyCommandRequest('curl https://example.com')
+    fake.state!.permissionRequest = {
+      ...request,
+      options: [
+        ...request.options,
+        {
+          optionId: 'always',
+          name: 'Allow always',
+          kind: 'allow_always',
+          _meta: {
+            'agy.security.warning': { title: 'Network access', message: 'This command can reach the network.' },
+          },
+        },
+      ],
+    }
+    const events: RuntimeEvent[] = []
+    await (await startGemini(events, { runtimeMode: 'auto' })).sendTurn('chat-1', 'hi')
+    await vi.waitFor(() => expect(events.some((e) => e.type === 'request.opened')).toBe(true))
+    expect(events.find((e) => e.type === 'request.opened')).toMatchObject({
+      reason: 'This command can reach the network.',
+    })
+  })
+
+  it('never asks for a file read, even in sandbox', async () => {
+    fake.state!.permissionRequest = {
+      toolCall: { toolCallId: 'r1', kind: 'read', title: 'a.txt' },
+      options: agyCommandRequest('ls').options,
+    }
+    const events: RuntimeEvent[] = []
+    await (await startGemini(events, { runtimeMode: 'sandbox' })).sendTurn('chat-1', 'hi')
+    await vi.waitFor(() => expect(events.some((e) => e.type === 'turn.completed')).toBe(true))
+    expect(fake.state!.permission).toEqual({ outcome: { outcome: 'selected', optionId: 'allow' } })
+  })
+
   it('allows any command in full access', async () => {
     fake.state!.permissionRequest = agyCommandRequest('rm a.txt')
     const events: RuntimeEvent[] = []

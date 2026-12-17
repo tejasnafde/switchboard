@@ -59,7 +59,7 @@ import type {
 } from '../../types'
 import type { ProviderSkill } from '@shared/types'
 import { denialMessage } from '../../policy'
-import { decideAcpPermission } from '../../acp-read-only'
+import { acpSecurityWarning, decideAcpPermission } from '../../acp-read-only'
 import { resolveResumeSegment } from '../../../db/database'
 import { acpSwitchboardMcpServer, uniqueAcpMcpServers } from '../../../mcp/agent-registration'
 import { markAgentSpawnEnv } from '../../agent-spawn-env'
@@ -1877,6 +1877,7 @@ export class AcpAdapter implements ProviderAdapter {
         // policy === 'prompt' - bubble up to the user via approval card.
         const requestId = `req_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
         const detail = permissionDetail(toolCall)
+        const warning = acpSecurityWarning(params.options)
 
         return new Promise<RequestPermissionResponse>((resolve) => {
           active.pendingPermissions.set(requestId, {
@@ -1892,6 +1893,7 @@ export class AcpAdapter implements ProviderAdapter {
             requestType: 'tool',
             toolName: active.prep.displayToolName(toolNameFromPermission({ ...params, toolCall })),
             detail,
+            ...(warning ? { reason: warning } : {}),
           })
         })
       },

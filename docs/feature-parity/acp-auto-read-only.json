@@ -2,23 +2,29 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "acp-auto-read-only",
-  "summary": "In Auto, a generic ACP agent (Antigravity, Gemini CLI, Vibe, Cline, Copilot) or OpenCode no longer opens an approval card for a read-only action. decideAcpPermission allows a request whose kind is read, search, fetch or think, or an execute request whose command is a known read-only one (ls, cat, git status, git diff, git log, rg, find without -exec or -delete, and similar); anything that writes, deletes, pushes, substitutes or redirects still asks. Full access, plan, sandbox and accept-edits are unchanged. Hub children run through the same adapter, so they follow the same rules.",
+  "summary": "In Auto, a generic ACP agent (Antigravity, Gemini CLI, Vibe, Cline, Copilot) or OpenCode no longer opens an approval card for a read-only action. decideAcpPermission allows a request whose kind is read, search, fetch or think, or an execute request whose command is a known read-only one (ls, cat, git status, git diff, git log, rg, find without -exec or -delete, and similar); anything that writes, deletes, pushes, substitutes or redirects still asks. Full access, plan, sandbox and accept-edits are unchanged. Hub children run through the same adapter, so they follow the same rules. A request of kind read or search never waits in any mode, plan and sandbox included. Antigravity's security warning (option _meta 'agy.security.warning') is shown on the card's existing Reason line.",
   "surfaces": {
     "desktop": {
       "status": "implemented",
-      "evidence": ["src/main/provider/adapters/acp/acp-adapter.ts", "tests/unit/acp-generic-adapter.test.ts"]
+      "evidence": [
+        "src/main/provider/adapters/acp/acp-adapter.ts",
+        "tests/unit/acp-generic-adapter.test.ts"
+      ]
     },
     "reactNativeIos": {
       "status": "not_applicable",
-      "reason": "The decision is made in the backend adapter; the phone sees fewer request.opened events and needs no client change."
+      "reason": "The decision is made in the backend adapter; the phone sees fewer request.opened events, and the warning arrives in the reason field its card already shows. No client change."
     },
     "nativeAndroid": {
       "status": "not_applicable",
-      "reason": "The decision is made in the backend adapter; the phone sees fewer request.opened events and needs no client change."
+      "reason": "The decision is made in the backend adapter; the phone sees fewer request.opened events, and the warning arrives in the reason field its card already shows. No client change."
     },
     "sharedBackendApi": {
       "status": "implemented",
-      "evidence": ["src/main/provider/acp-read-only.ts", "tests/unit/acp-read-only.test.ts"]
+      "evidence": [
+        "src/main/provider/acp-read-only.ts",
+        "tests/unit/acp-read-only.test.ts"
+      ]
     },
     "storageDataMigration": {
       "status": "not_applicable",
@@ -32,13 +38,15 @@
   "verification": {
     "automated": [
       "tests/unit/acp-read-only.test.ts: read-only and writing commands, every shell construct that asks, the command shapes of agy, Gemini CLI and OpenCode, and the decision per runtime mode.",
-      "tests/unit/acp-generic-adapter.test.ts: agy-shaped requests in auto (git status allowed with allow_once, rm opens a card, a request missing its kind is read from the earlier tool_call), sandbox (ls opens a card) and full access (rm allowed)."
+      "tests/unit/acp-generic-adapter.test.ts: agy-shaped requests in auto (git status allowed with allow_once, rm opens a card, a request missing its kind is read from the earlier tool_call), sandbox (ls opens a card) and full access (rm allowed).",
+      "tests/unit/acp-read-only.test.ts and acp-generic-adapter.test.ts: read and search kinds are allowed in every mode (a read in sandbox gets no card); the agy security warning lands on request.opened.reason, cut to 512 characters."
     ],
     "hardware": [
       "Live agy 1.5.23 with Gemini 4 Neon over raw ACP (2026-12-17): in default mode ls, git status and cat a.txt each sent session/request_permission with kind execute, rawInput.CommandLine and options allow (allow_once) and deny (reject_once); agy's own auto mode asked for nothing, rm included."
     ],
     "notExercised": [
-      "Not run inside a packaged Switchboard build with a real hub child; Gemini CLI, Vibe, Cline and Copilot are not installed here, so their command field names come from their docs."
+      "Not run inside a packaged Switchboard build with a real hub child; Gemini CLI, Vibe, Cline and Copilot are not installed here, so their command field names come from their docs.",
+      "No live agy request carrying agy.security.warning was seen; its shape comes from another ACP client's source. Allow for this thread (allow_always) is not offered on any card."
     ]
   }
 }

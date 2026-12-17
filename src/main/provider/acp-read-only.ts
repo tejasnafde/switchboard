@@ -82,11 +82,35 @@ export function isReadOnlyAcpCall(call: AcpToolCallFields): boolean {
 }
 
 /**
- * The runtime-mode decision for an ACP permission request. Auto allows a
- * read-only call; everything else follows `decidePermission` (full access
- * allows, plan denies, sandbox and the rest of auto ask).
+ * The runtime-mode decision for an ACP permission request. A file read or
+ * search never waits, in any mode (Claude's own reads never reach a card
+ * either). Auto also allows any other read-only call. Everything else
+ * follows `decidePermission`: full access allows, plan denies, sandbox,
+ * accept-edits and the rest of auto ask.
  */
 export function decideAcpPermission(mode: RuntimeMode, toolName: string, call: AcpToolCallFields): PermissionDecision {
+  if (call.kind === 'read' || call.kind === 'search') return 'allow'
   if (mode === 'auto' && isReadOnlyAcpCall(call)) return 'allow'
   return decidePermission(mode, toolName)
+}
+
+const WARNING_META_KEY = 'agy.security.warning'
+const WARNING_LIMIT = 512
+
+/**
+ * Antigravity's security warning for a request (`_meta['agy.security.warning']`
+ * on an option, `message` or else `title`), cut to 512 characters, for the
+ * card's Reason line. Undefined when no option carries one.
+ */
+export function acpSecurityWarning(options: ReadonlyArray<{ _meta?: unknown }>): string | undefined {
+  for (const option of options) {
+    const meta = option._meta
+    if (!meta || typeof meta !== 'object') continue
+    const warning = (meta as Record<string, unknown>)[WARNING_META_KEY] as { message?: unknown; title?: unknown } | null
+    if (!warning || typeof warning !== 'object') continue
+    const pick = (v: unknown) => (typeof v === 'string' ? v.trim() : '')
+    const text = pick(warning.message) || pick(warning.title)
+    if (text) return text.length > WARNING_LIMIT ? `${text.slice(0, WARNING_LIMIT - 3)}...` : text
+  }
+  return undefined
 }
