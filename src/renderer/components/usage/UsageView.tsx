@@ -21,6 +21,7 @@ import {
 import { agentLabel, defaultInstanceId } from '@shared/types'
 import { loadSpend, useMachineAccounts, useProviderInstanceStore } from '../../stores/provider-instance-store'
 import { LOCAL_MACHINE } from '../../services/machine-accounts'
+import { offeredAccounts, useInstalledAcpAgents } from '../../services/acp-agent-availability'
 import { MachineScopeChip } from '../settings/MachineScopeChip'
 import { Dialog, DialogContent, DialogTitle } from '../ui/dialog'
 import { ToggleGroup, ToggleGroupItem } from '../ui/toggle-group'
@@ -93,7 +94,9 @@ function UsageBody({
     void s.refresh(machineId)
     s.beginUsageVisit(machineId)
   }, [store, machineId])
-  const enabled = useMemo(() => instances.filter((i) => i.enabled), [instances])
+  // The agents Settings > Accounts offers: a seeded default of an uninstalled ACP agent is left out.
+  const installedAcpAgents = useInstalledAcpAgents(true, machineId)
+  const enabled = useMemo(() => offeredAccounts(instances, installedAcpAgents), [instances, installedAcpAgents])
   const versions = enabled.map((i) => `${i.id}@${i.updatedAt}`).join(' ')
   useEffect(() => {
     store.getState().syncUsage(machineId)

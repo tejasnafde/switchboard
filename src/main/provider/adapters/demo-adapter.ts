@@ -1121,5 +1121,6 @@ export function demoUsage(id: string, agentType: AgentType): ProviderUsage {
     }
   }
   if (agentType === 'codex') return reading('ok', pair(18, 182, 9, 3 * 1440))
+  if (agentType === 'antigravity') return reading('ok', pair(64, 211, 37, 4 * 1440 + 300))
   return reading('ok', pair(42, 134, 81, 2 * 1440))
 }

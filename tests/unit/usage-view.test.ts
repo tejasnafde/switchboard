@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { offeredAccounts } from '../../src/renderer/services/acp-agent-availability'
 import { buildWindow, type ProviderUsage, type UsageWindow } from '@shared/provider-usage'
 import {
   accountsWithoutLimits,
@@ -359,6 +360,36 @@ describe('the Usage screen lists every added agent and account', () => {
     }
     expect(accountsWithoutLimits([apiKey])).toEqual([
       { agentType: 'claude-code', name: 'Claude Code', accounts: [{ instanceId: 'claude-k', name: 'key' }] },
+    ])
+  })
+})
+
+describe('offeredAccounts', () => {
+  const row = (id: string, agentType: string, enabled = true) => ({ id, agentType, enabled }) as never
+  const seeded = [
+    row('claude-code-default', 'claude-code'),
+    row('opencode-default', 'opencode'),
+    row('cline-default', 'cline'),
+    row('gemini-default', 'gemini'),
+  ]
+
+  it('leaves out the seeded default of an agent whose CLI is not installed, like Settings > Accounts', () => {
+    const ids = (r: { id: string }[]) => r.map((i) => i.id)
+    expect(ids(offeredAccounts(seeded, new Set()))).toEqual(['claude-code-default', 'opencode-default'])
+    expect(ids(offeredAccounts(seeded, new Set(['cline'])))).toEqual([
+      'claude-code-default',
+      'opencode-default',
+      'cline-default',
+    ])
+  })
+
+  it('keeps an agent the user added an account for, and drops disabled accounts', () => {
+    const rows = [...seeded, row('gemini-demo', 'gemini'), row('claude-code-off', 'claude-code', false)]
+    expect(offeredAccounts(rows, new Set()).map((i) => i.id)).toEqual([
+      'claude-code-default',
+      'opencode-default',
+      'gemini-default',
+      'gemini-demo',
     ])
   })
 })
