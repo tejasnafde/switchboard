@@ -8,6 +8,7 @@ import { pillBodySegments, pillBodyText } from '@shared/pill-body-text'
 import { questionAnswersComplete, resolveQuestionAnswers } from '@shared/question-answers'
 import { fmtDuration } from '@shared/format'
 import { isDigestOnly, stripDigest } from '@shared/agent-digest'
+import { extractFollowUps } from '@shared/codex-directives'
 import { summarizeTool, toolIcon } from '@shared/tool-summary'
 import { hubToolResultLine, type ResultLink } from '@shared/result-copy'
 import { colors } from '../theme'
@@ -58,12 +59,20 @@ export const TextItem = memo(function TextItem({
   item,
   onLongPress,
   thread,
+  onFollowUp,
 }: {
   item: Extract<FeedItem, { kind: 'text' }>
   onLongPress?: () => void
   thread?: MarkdownThread
+  /** Set on the newest reply with no user message after it: a suggestion tap hands its prompt to the composer. */
+  onFollowUp?: (prompt: string) => void
 }) {
   const [expanded, setExpanded] = useState(false)
+  // <agent_digest> status tags and Codex follow-up suggestions never show in the text.
+  const reply = useMemo(
+    () => extractFollowUps(stripDigest(item.text, { streaming: !item.done })),
+    [item.text, item.done],
+  )
   // A short turn's "Worked for" shows after a long press, which also offers the fork.
   const [durationShown, setDurationShown] = useState(false)
 
@@ -112,7 +121,25 @@ export const TextItem = memo(function TextItem({
           finished message that merely quotes the tag literally is not
           chopped off - only a message still streaming in hides a trailing
           partial/unclosed tag. */}
-      <Markdown text={stripDigest(item.text, { streaming: !item.done })} thread={thread} />
+      <Markdown text={reply.text} thread={thread} />
+      {onFollowUp && reply.followUps.length > 0 && (
+        <View style={styles.followUpRow}>
+          {reply.followUps.map((followUp, i) => (
+            <Pressable
+              key={`${i}-${followUp.label}`}
+              onPress={() => onFollowUp(followUp.prompt)}
+              accessibilityRole="button"
+              accessibilityHint="Puts this in the message box"
+              testID="follow-up-suggestion"
+              style={({ pressed }) => [styles.settingsChip, pressed && styles.pressed]}
+            >
+              <Text style={styles.settingsChipText} numberOfLines={1}>
+                {followUp.label}
+              </Text>
+            </Pressable>
+          ))}
+        </View>
+      )}
       {durationVisible && item.durationMs != null && (
         <Text style={styles.durationText}>Worked for {fmtDuration(item.durationMs)}</Text>
       )}

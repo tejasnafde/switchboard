@@ -134,6 +134,8 @@ import app.switchboard.mobile.domain.outbox.OutboxDeliveryState
 import app.switchboard.mobile.domain.outbox.QueuedTurn
 import app.switchboard.mobile.domain.remote.ApprovalDecision
 import app.switchboard.mobile.domain.thread.AgentDigest
+import app.switchboard.mobile.domain.thread.CodexDirectives
+import app.switchboard.mobile.domain.thread.FollowUpSuggestion
 import app.switchboard.mobile.domain.thread.FeedItem
 import app.switchboard.mobile.domain.thread.FileDiffStorage
 import app.switchboard.mobile.domain.thread.HostWriteCards
@@ -296,6 +298,8 @@ fun ThreadScreen(
     var expandedFileGroups by rememberSaveable(threadId) { mutableStateOf(emptySet<String>()) }
     // Per-thread, in memory only - a fresh screen instance re-offers.
     var compactionDismissed by rememberSaveable(threadId) { mutableStateOf(false) }
+    // Bumped by a follow-up chip tap so the composer takes focus.
+    var composerFocus by remember(threadId) { mutableStateOf(0) }
     // onSendOverride is fire-and-forget (dispatched onto a worker coroutine), so
     // there is no synchronous result to gate a second tap on. Hide the offer the
     // instant it is tapped - that removes the Compact action before a second tap
@@ -437,6 +441,7 @@ fun ThreadScreen(
                 onAction = onAction,
                 onOutboxAction = onOutboxAction,
                 onDraftChange = onDraftChange,
+                composerFocus = composerFocus,
                 onSend = onSend,
                 onToggleDelivery = onToggleDelivery,
                 onInterrupt = onInterrupt,
@@ -561,6 +566,12 @@ fun ThreadScreen(
                                 onSwitchAgent = switchAgent,
                                 limitOutlook = limitResume.outlook.takeIf { row.key == lastUsageLimitKey },
                                 onCancelLimitResume = onCancelLimitResume,
+                                onFollowUp = { prompt ->
+                                    composer?.let {
+                                        onDraftChange(ThreadPresenter.draftWithFollowUp(it.draft, prompt))
+                                        composerFocus += 1
+                                    }
+                                },
                             )
                         }
                     }
@@ -1088,6 +1099,7 @@ private fun ThreadBottomArea(
     onAction: (ThreadUiAction) -> Unit,
     onOutboxAction: (String, OutboxUiAction) -> Unit,
     onDraftChange: (String) -> Unit,
+    composerFocus: Int,
     onSend: () -> Unit,
     onToggleDelivery: () -> Unit,
     onInterrupt: () -> Unit,
@@ -1139,6 +1151,7 @@ private fun ThreadBottomArea(
             ThreadComposer(
                 state = composer,
                 onDraftChange = onDraftChange,
+                focusNudge = composerFocus,
                 onSend = onSend,
                 onToggleDelivery = onToggleDelivery,
                 onInterrupt = onInterrupt,
@@ -1162,6 +1175,8 @@ private fun ThreadContentStatus.shouldRenderInline(): Boolean =
 private fun ThreadComposer(
     state: ThreadComposerPresentation,
     onDraftChange: (String) -> Unit,
+    /** Bumped by a follow-up chip tap: focuses the field. */
+    focusNudge: Int,
     onSend: () -> Unit,
     onToggleDelivery: () -> Unit,
     onInterrupt: () -> Unit,
@@ -1240,6 +1255,9 @@ private fun ThreadComposer(
     }
     LaunchedEffect(state.focusRequest) {
         if (state.focusRequest > 0) focusRequester.requestFocus()
+    }
+    LaunchedEffect(focusNudge) {
+        if (focusNudge > 0) focusRequester.requestFocus()
     }
     val density = ThreadComposerPresentationPolicy.density(
         focused = focused,
@@ -2072,6 +2090,8 @@ internal fun ThreadRow(
     /** Set only on the chat's last usage limit row: whether the chat resumes by itself. */
     limitOutlook: LimitOutlook? = null,
     onCancelLimitResume: () -> Unit = {},
+    /** Puts a follow-up suggestion's prompt in the composer. */
+    onFollowUp: (String) -> Unit = {},
 ) {
     when (row) {
         is ThreadRowPresentation.User -> UserRow(
@@ -2086,6 +2106,7 @@ internal fun ThreadRow(
         is ThreadRowPresentation.Text -> TextRow(
             row,
             onFork.takeIf { row.source.id.startsWith("h-") },
+            onFollowUp,
         )
         is ThreadRowPresentation.Tool -> ToolRow(row, onOpenChat = onOpenResultChat)
         is ThreadRowPresentation.Denial -> NoticeCard(
@@ -2527,6 +2548,7 @@ private fun imageSampleSize(width: Int, height: Int, maxDimension: Int): Int {
 private fun TextRow(
     row: ThreadRowPresentation.Text,
     onFork: ((String) -> Unit)? = null,
+    onFollowUp: (String) -> Unit = {},
 ) {
     var expanded by rememberSaveable(row.key) { mutableStateOf(false) }
     var durationVisible by rememberSaveable(row.key) { mutableStateOf(false) }
@@ -2573,7 +2595,16 @@ private fun TextRow(
             // same way the desktop MessageBubble strips them. streaming =
             // !done, so a finished message that merely quotes the tag
             // literally is not chopped off.
-            ThreadRichText(AgentDigest.stripDigest(row.source.text, streaming = !row.source.done))
+            // Codex's follow-up directives never show as text: the newest reply
+            // draws them as chips below (ThreadPresenter.withFollowUps).
+            val shown = remember(row.source.text, row.source.done, row.kind) {
+                val text = AgentDigest.stripDigest(row.source.text, streaming = !row.source.done)
+                if (row.kind == ThreadRowKind.ASSISTANT) CodexDirectives.extractFollowUps(text).text else text
+            }
+            ThreadRichText(shown)
+        }
+        if (row.followUps.isNotEmpty()) {
+            FollowUpChips(row.followUps, onFollowUp)
         }
         if (reasoning) {
             TextButton(
@@ -2585,6 +2616,31 @@ private fun TextRow(
         }
         row.durationLabel?.takeIf { durationVisible || ThreadChromePolicy.showsTurnDuration(row.durationMs) }?.let {
             Text("Worked for $it", color = TextDim, style = MaterialTheme.typography.bodySmall)
+        }
+    }
+}
+
+/** Suggested next messages under the newest reply. A tap puts the prompt in the composer; it does not send. */
+@Composable
+private fun FollowUpChips(followUps: List<FollowUpSuggestion>, onFollowUp: (String) -> Unit) {
+    FlowRow(
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = Modifier.semantics { contentDescription = "Suggested follow-ups" },
+    ) {
+        followUps.forEach { followUp ->
+            AssistChip(
+                onClick = { onFollowUp(followUp.prompt) },
+                label = {
+                    Text(
+                        followUp.label,
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                },
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.testTag(ThreadTestTags.FOLLOW_UP_CHIP),
+            )
         }
     }
 }

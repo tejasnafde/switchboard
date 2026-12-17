@@ -46,7 +46,7 @@ const inlineDirective: TokenizerAndRendererExtension = {
   name: 'codexDirective',
   level: 'inline',
   start(src) {
-    const index = src.search(/(?<![:\w]):[a-z][a-z0-9-]*\{/)
+    const index = src.search(/(?<![:\w]):[a-z][a-z0-9-]*[[{]/)
     return index < 0 ? undefined : index
   },
   tokenizer(src) {

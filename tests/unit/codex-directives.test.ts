@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest'
 import {
   codexDirectivesToMarkdown,
   directiveLabel,
+  extractFollowUps,
   matchBlockDirective,
   matchInlineDirective,
   parseDirectiveAttrs,
@@ -92,9 +93,29 @@ describe('codex-directive-cases.json (shared with Android)', () => {
   const cases = JSON.parse(readFileSync(join(__dirname, '../fixtures/codex-directive-cases.json'), 'utf8')) as Array<{
     id: string
     text: string
-    markdown: string
+    markdown?: string
+    stripped?: string
+    followUps?: Array<{ label: string; prompt: string }>
   }>
-  it.each(cases)('$id', ({ text, markdown }) => {
+  it.each(cases.filter((c) => c.markdown !== undefined))('markdown: $id', ({ text, markdown }) => {
     expect(codexDirectivesToMarkdown(text)).toBe(markdown)
+  })
+  it.each(cases.filter((c) => c.stripped !== undefined))('follow-ups: $id', ({ text, stripped, followUps }) => {
+    expect(extractFollowUps(text)).toEqual({ text: stripped, followUps })
+  })
+})
+
+describe('extractFollowUps', () => {
+  it('returns text with no follow-up unchanged', () => {
+    const text = 'Plain reply\n- item'
+    expect(extractFollowUps(text)).toEqual({ text, followUps: [] })
+  })
+  it('reads a label and escaped brackets', () => {
+    expect(matchInlineDirective(':codex-followup[a \\] b]{prompt="p"}')?.directive).toEqual({
+      name: 'codex-followup',
+      label: 'a ] b',
+      attrs: { prompt: 'p' },
+      block: false,
+    })
   })
 })

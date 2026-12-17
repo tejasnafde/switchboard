@@ -139,6 +139,16 @@ function MeasuredTurn({
  * Exported for unit testing - the filter inside has regressed silently
  * (e.g. forgot to keep messages with only a `question` or `plan` attachment).
  */
+/** The reply that shows follow-up suggestions: the newest assistant message, unless the user has written since. */
+export function followUpTarget(messages: ChatMessage[]): string | undefined {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i]
+    if (m.role === 'user') return undefined
+    if (m.role === 'assistant' && m.content) return m.id
+  }
+  return undefined
+}
+
 export function groupIntoTurns(messages: ChatMessage[]): ChatMessage[][] {
   const groups: ChatMessage[][] = []
   let currentGroup: ChatMessage[] = []
@@ -289,6 +299,7 @@ export function MessageList({
   )
   const hiddenTargets = useMemo(() => hiddenMessageTargets(subagents.topLevel, shown), [subagents, shown])
   const turns = useMemo(() => groupIntoTurns(shown), [shown])
+  const followUpMessageId = busy ? undefined : followUpTarget(shown)
   const turnsRef = useRef(turns)
   turnsRef.current = turns
   const turnsLengthRef = useRef(turns.length)
@@ -821,6 +832,7 @@ export function MessageList({
               onFileDiffResolve={onFileDiffResolve}
               hideTurnDuration={hideTurnDuration}
               liveTurn={liveTurn}
+              showFollowUps={msg.id === followUpMessageId}
             />
           )
 

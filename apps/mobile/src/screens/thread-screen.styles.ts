@@ -115,6 +115,7 @@ export const styles = StyleSheet.create({
     borderColor: colors.border,
     borderLeftColor: colors.border,
   },
+  followUpRow: { flexDirection: 'row', flexWrap: 'wrap', gap: space.sm, marginTop: space.sm },
   heldBar: { flexDirection: 'row', alignItems: 'center', gap: space.sm, marginTop: space.sm },
   heldChip: {
     flexDirection: 'row',

@@ -46,6 +46,8 @@ import { COMPACTION_MARKER_PREFIX, SYSTEM_MARKER_PREFIX, systemRowView } from '@
 import { SyntheticUserRow } from './SyntheticUserRow'
 import { splitSyntheticUserText } from '@shared/synthetic-message'
 import { isDigestOnly, stripDigest } from '@shared/agent-digest'
+import { extractFollowUps } from '@shared/codex-directives'
+import { FollowUpRow } from './FollowUpRow'
 import { TodoList } from './TodoList'
 import { useBookmarkStore } from '../../stores/bookmark-store'
 import { MessageMarkdown } from './visuals/MessageMarkdown'
@@ -102,6 +104,8 @@ interface MessageBubbleProps {
    * because the fork anchor digests every field.
    */
   typedText?: string
+  /** The newest reply: its Codex follow-up suggestions show under it. */
+  showFollowUps?: boolean
 }
 
 export function resolveBubbleProjectPath(
@@ -153,8 +157,14 @@ export const MessageBubble = memo(function MessageBubble({
   hideTurnDuration = false,
   liveTurn = false,
   typedText,
+  showFollowUps = false,
 }: MessageBubbleProps) {
-  const body = typedText ?? message.content
+  // A reply's follow-up suggestions never show as text: the newest reply draws them as chips.
+  const reply = useMemo(
+    () => (message.role === 'assistant' ? extractFollowUps(message.content) : { text: message.content, followUps: [] }),
+    [message.role, message.content],
+  )
+  const body = typedText ?? reply.text
   // Drives both markdownContent's stripDigest call below and the file-pill
   // enhancement effect further down - a still-streaming message hides a
   // trailing partial <agent_digest> tag; a finished one only strips
@@ -163,16 +173,16 @@ export const MessageBubble = memo(function MessageBubble({
   const isMutable = useMessageMutable(sessionId, message.id)
 
   const markdownContent = useMemo(() => {
-    if (!message.content) return ''
+    if (!reply.text) return ''
     // Strip <agent_digest> status tags - they drive the sidebar
     // previews (see @shared/agent-digest), not the chat transcript. Raw
     // stored text is untouched; this only affects what renders here.
-    const stripped = stripDigest(message.content, { streaming: isMutable })
+    const stripped = stripDigest(reply.text, { streaming: isMutable })
     // Escape lone tildes used as "approximately" (e.g. ~34) so they don't
     // pair up into ~~strikethrough~~ in GFM markdown.
     const escaped = stripped.replace(/~(\d)/g, '\\~$1')
     return escaped
-  }, [message.content, isMutable])
+  }, [reply.text, isMutable])
 
   const [copied, setCopied] = useState(false)
   // A chat never changes machine, so a read without a subscription keeps the bubble off every store change.
@@ -811,6 +821,10 @@ export const MessageBubble = memo(function MessageBubble({
         >
           Sending…
         </div>
+      )}
+
+      {showFollowUps && sessionId && reply.followUps.length > 0 && (
+        <FollowUpRow sessionId={sessionId} followUps={reply.followUps} />
       )}
 
       {/* Message action bar - sits BELOW the bubble so the buttons never
