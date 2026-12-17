@@ -740,6 +740,9 @@ function ChatPage() {
             disabled={values[SETTING_ROW.generateTitles.id] === 'false'}
           />
         </SettingRow>
+        <SettingRow def={SETTING_ROW.idleCompaction}>
+          <SelectControl def={SETTING_ROW.idleCompaction} options={SETTING_ROW.idleCompaction.options!} />
+        </SettingRow>
       </Section>
       <Section title="What agents can do" card>
         {[SETTING_ROW.hubChildren, SETTING_ROW.secretRequest, SETTING_ROW.visualPreview].map((def) => (

@@ -150,6 +150,7 @@ fun ThreadSessionScreen(
             (commandDispatcher ?: ProcessThreadCommandDispatcher).dispatch { coordinator.discardMergeBack(id) }
         },
         limitResume = session.limitResume,
+        compactionPolicy = session.compactionPolicy,
         onResumeLimitNow = {
             (commandDispatcher ?: ProcessThreadCommandDispatcher).dispatch { coordinator.resumeLimitNow() }
         },

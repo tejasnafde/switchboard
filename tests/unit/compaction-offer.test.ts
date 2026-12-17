@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import cases from '../fixtures/compaction-offer-cases.json'
 import {
+  accountCompactionFromForm,
   accountCompactionSettingKey,
   autoCompactDueAt,
   compactionOfferKey,
@@ -79,5 +80,24 @@ describe('idle compaction settings', () => {
   it('keys a Keep to one idle period', () => {
     expect(compactionOfferKey('a', 10)).not.toBe(compactionOfferKey('a', 11))
     expect(compactionOfferKey('a', 10)).toBe(compactionOfferKey('a', 10))
+  })
+
+  it('turns the account editor into the stored row', () => {
+    expect(accountCompactionFromForm('claude-code', { idle: 'default', windowText: '', precompute: false })).toEqual({
+      value: {},
+    })
+    expect(
+      accountCompactionFromForm('claude-code', { idle: 'never', windowText: '300,000', precompute: true }),
+    ).toEqual({
+      value: { idle: 'never', autoCompactWindow: 300_000, precompute: true },
+    })
+    expect(
+      accountCompactionFromForm('claude-code', { idle: 'default', windowText: '50000', precompute: false }),
+    ).toHaveProperty('error')
+    expect(accountCompactionFromForm('codex', { idle: 'before-expiry', windowText: 'junk', precompute: true })).toEqual(
+      {
+        value: { idle: 'before-expiry' },
+      },
+    )
   })
 })

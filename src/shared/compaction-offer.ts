@@ -124,3 +124,19 @@ export function shouldOfferCompaction(input: CompactionOfferInput): boolean {
   if (!input.lastMessageAt) return false
   return input.now - input.lastMessageAt >= compactionOfferIdleMs(policy.cacheTtlMs)
 }
+
+/** The account editor's fields as the stored row, or the error to show. Claude-only fields are dropped for other agents. */
+export function accountCompactionFromForm(
+  agentType: string,
+  form: { idle: string; windowText: string; precompute: boolean },
+): { value: AccountCompaction } | { error: string } {
+  const value: AccountCompaction = {}
+  const idle = parseIdleCompactionMode(form.idle)
+  if (idle) value.idle = idle
+  if (agentType !== 'claude-code') return { value }
+  const window = parseAutoCompactWindow(form.windowText)
+  if (window === 'invalid') return { error: 'Auto-compact after takes 100,000 to 1,000,000 tokens, or leave it empty.' }
+  if (window !== null) value.autoCompactWindow = window
+  if (form.precompute) value.precompute = true
+  return { value }
+}

@@ -135,6 +135,7 @@ import app.switchboard.mobile.domain.outbox.QueuedTurn
 import app.switchboard.mobile.domain.remote.ApprovalDecision
 import app.switchboard.mobile.domain.thread.AgentDigest
 import app.switchboard.mobile.domain.thread.CodexDirectives
+import app.switchboard.mobile.domain.thread.CompactionOfferPolicy
 import app.switchboard.mobile.domain.thread.FollowUpSuggestion
 import app.switchboard.mobile.domain.thread.FeedItem
 import app.switchboard.mobile.domain.thread.FileDiffStorage
@@ -168,6 +169,7 @@ import app.switchboard.mobile.domain.remote.ForkLineageMetadata
 import app.switchboard.mobile.data.thread.MergeBackSheet
 import app.switchboard.mobile.data.thread.MergeBackSheetMode
 import app.switchboard.mobile.data.thread.MergeBackSheetPhase
+import app.switchboard.mobile.data.thread.ThreadCompactionPolicy
 import app.switchboard.mobile.data.thread.ThreadHubState
 import app.switchboard.mobile.data.thread.ThreadLimitResumeState
 import app.switchboard.mobile.data.thread.ThreadMergeBackState
@@ -273,6 +275,8 @@ fun ThreadScreen(
     onMergeBackClose: () -> Unit = {},
     onDiscardMergeBack: (id: String) -> Unit = {},
     limitResume: ThreadLimitResumeState = ThreadLimitResumeState(),
+    /** The chat's idle compaction policy; null until read, so a chat set to Never never flashes the banner. */
+    compactionPolicy: ThreadCompactionPolicy? = null,
     onResumeLimitNow: () -> Unit = {},
     onCancelLimitResume: () -> Unit = {},
     hub: ThreadHubState = ThreadHubState(),
@@ -298,6 +302,8 @@ fun ThreadScreen(
     var expandedFileGroups by rememberSaveable(threadId) { mutableStateOf(emptySet<String>()) }
     // Per-thread, in memory only - a fresh screen instance re-offers.
     var compactionDismissed by rememberSaveable(threadId) { mutableStateOf(false) }
+    // Keep holds for this idle period: the last message's time it was tapped at.
+    var compactionKeptAt by rememberSaveable(threadId) { mutableStateOf<Long?>(null) }
     // Bumped by a follow-up chip tap so the composer takes focus.
     var composerFocus by remember(threadId) { mutableStateOf(0) }
     // onSendOverride is fire-and-forget (dispatched onto a worker coroutine), so
@@ -349,15 +355,18 @@ fun ThreadScreen(
     val lastUserAt = remember(rows) {
         rows.asReversed().firstNotNullOfOrNull { (it as? ThreadRowPresentation.User)?.source?.at }
     }
-    val offerCompaction = !compactionDismissed && metadata != null && CompactionOfferPolicy.shouldOffer(
-        CompactionOfferPolicy.Input(
-            provider = metadata.provider,
-            usedTokens = metadata.usedTokens,
-            lastMessageAtMs = listOfNotNull(metadata.lastTurnAt, lastUserAt).maxOrNull(),
-            busy = metadata.status in ThreadSessionCoordinator.ACTIVE_PROVIDER_STATUSES,
-            nowMs = now,
-        ),
-    )
+    val lastMessageAt = metadata?.let { listOfNotNull(it.lastTurnAt, lastUserAt).maxOrNull() }
+    val offerCompaction = !compactionDismissed && compactionKeptAt != lastMessageAt && metadata != null &&
+        compactionPolicy != null && CompactionOfferPolicy.shouldOffer(
+            CompactionOfferPolicy.Input(
+                provider = metadata.provider,
+                usedTokens = metadata.usedTokens,
+                lastMessageAtMs = lastMessageAt,
+                busy = metadata.status in ThreadSessionCoordinator.ACTIVE_PROVIDER_STATUSES,
+                nowMs = now,
+                policy = compactionPolicy.policy,
+            ),
+        )
 
     if (settingsOpen && composer != null) {
         ThreadAgentSettingsScreen(
@@ -483,7 +492,7 @@ fun ThreadScreen(
                         compactionSubmittedAtMs = System.currentTimeMillis()
                         onSendOverride("/compact")
                     },
-                    onDismiss = { compactionDismissed = true },
+                    onKeep = { compactionKeptAt = lastMessageAt },
                 )
             }
             forkMetadata?.let {
@@ -643,7 +652,7 @@ private fun formatTokensCompact(tokens: Long): String = when {
 private fun CompactionOfferBanner(
     usedTokens: Long,
     onCompact: () -> Unit,
-    onDismiss: () -> Unit,
+    onKeep: () -> Unit,
 ) {
     Row(
         modifier = Modifier
@@ -665,14 +674,10 @@ private fun CompactionOfferBanner(
             modifier = Modifier.weight(1f),
         )
         TextButton(onClick = onCompact) { Text("Compact", color = Accent) }
-        IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-            Icon(
-                Icons.Filled.Close,
-                contentDescription = "Keep full history",
-                tint = TextDim,
-                modifier = Modifier.size(16.dp),
-            )
-        }
+        TextButton(
+            onClick = onKeep,
+            modifier = Modifier.semantics { contentDescription = "Keep full history" },
+        ) { Text("Keep", color = Accent) }
     }
 }
 

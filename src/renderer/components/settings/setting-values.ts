@@ -9,6 +9,7 @@ import { parseFollowUpDefault } from '@shared/turn-delivery'
 import { PEER_LINK_DURATION_SETTING, peerLinkDurationChoice } from '@shared/peer-links'
 import { SETTING_DEFAULT_RUNTIME_MODE, isRuntimeMode } from '@shared/session-defaults'
 import { AUTO_RESUME_AFTER_LIMIT_SETTING, LIMIT_AUTO_RESUME_LABS_SETTING } from '@shared/limit-resume'
+import { IDLE_COMPACTION_DEFAULT_SETTING, parseIdleCompactionMode } from '@shared/compaction-offer'
 import { HUB_RECONNECT_ON_LAUNCH_SETTING } from '@shared/hub'
 import { LABS_FLAGS } from '@shared/labs'
 import { MACHINE_ALWAYS_ON_OVERRIDE_SETTING, parseAlwaysOnOverride } from '@shared/project-anchor'
@@ -97,6 +98,11 @@ const BINDINGS: Record<string, Binding> = {
     // The value the backend links with, so an unreadable row shows 30 minutes, not a blank select.
     read: async () => peerLinkDurationChoice(await window.api.settings.get(PEER_LINK_DURATION_SETTING)),
     write: (v) => window.api.settings.set(PEER_LINK_DURATION_SETTING, v),
+  },
+  [SETTING_ROW.idleCompaction.id]: {
+    read: async () =>
+      parseIdleCompactionMode(await window.api.settings.get(IDLE_COMPACTION_DEFAULT_SETTING)) ?? 'on-return',
+    write: (v) => window.api.settings.set(IDLE_COMPACTION_DEFAULT_SETTING, v),
   },
   [SETTING_ROW.generateTitles.id]: {
     read: async () => String(generateTitlesChoice(await window.api.settings.get(GENERATE_TITLES_SETTING))),

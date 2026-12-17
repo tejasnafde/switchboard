@@ -167,6 +167,7 @@ object BackendChannels {
     const val LimitResumeCancel = "provider:limit-resume-cancel"
     /** The line under the last usage limit row; gated behind `limit_outlook_v1`. */
     const val LimitResumeOutlook = "provider:limit-resume-outlook"
+    const val CompactionPolicy = "provider:compaction-policy"
     const val LimitResumeNow = "provider:limit-resume-resume-now"
     /** Child chats (src/shared/hub.ts); gated behind `hub_children_v1`. */
     const val HubListChildren = "provider:hub-list-children"
@@ -969,6 +970,11 @@ class SwitchboardRemoteClient(
 
     fun limitResumeOutlook(threadId: String, callback: (RemoteResponse<LimitOutlook?>) -> Unit) =
         call(BackendChannels.LimitResumeOutlook, array(JsonString(threadId)), RemoteDecoders::limitOutlook, callback)
+
+    fun compactionPolicy(
+        threadId: String,
+        callback: (RemoteResponse<app.switchboard.mobile.domain.thread.CompactionOfferPolicy.Policy?>) -> Unit,
+    ) = call(BackendChannels.CompactionPolicy, array(JsonString(threadId)), RemoteDecoders::compactionPolicy, callback)
 
     fun limitResumeCancel(threadId: String, callback: (RemoteResponse<CommandBody>) -> Unit) =
         command(BackendChannels.LimitResumeCancel, array(JsonString(threadId)), callback)
