@@ -71,3 +71,17 @@ export function applyProviderSelection(
   if (restored.model) store.setModel(sessionId, restored.model)
   if (restored.reasoningEffort) store.setReasoningEffort(sessionId, restored.reasoningEffort)
 }
+
+/**
+ * The account to show and probe with `panelType`. The panel's agent changes
+ * before the chat's stored one (a switch in flight, or a chat just opened), and
+ * for that moment the chat's account belongs to the other agent: no account
+ * then, so the agent's default is used instead of a mixed pair.
+ */
+export function instanceForAgent(
+  sessionType: AgentType | undefined,
+  panelType: AgentType,
+  instanceId: string | undefined,
+): string | undefined {
+  return sessionType === panelType ? instanceId : undefined
+}

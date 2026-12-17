@@ -46,8 +46,14 @@ object ChatVisuals {
     private const val MAX_SERIES = 8
     private const val MAX_LABEL_CHARS = 60
     private const val MAX_TITLE_CHARS = 120
-    private val specKeys = setOf("version", "type", "title", "labels", "series", "xTitle", "yTitle")
-    private val seriesKeys = setOf("name", "values")
+    /** CHART_KEY_ALIASES: keys agents write in place of the spec's own; other keys are ignored. */
+    private val keyAliases = mapOf(
+        "name" to listOf("label", "title"),
+        "values" to listOf("data"),
+        "labels" to listOf("categories"),
+        "xTitle" to listOf("xLabel"),
+        "yTitle" to listOf("yLabel"),
+    )
     private val fenceOpen = Regex("^ {0,3}(`{3,}|~{3,})(.*)$")
     private val fenceClose = Regex("^ {0,3}([`~]+)[ \\t]*$")
 
@@ -163,9 +169,16 @@ object ChatVisuals {
         return text(obj.values[key], "\"$key\"", max)
     }
 
+    private fun withAliases(obj: JsonObject): JsonObject {
+        val out = LinkedHashMap(obj.values)
+        keyAliases.forEach { (key, aliases) ->
+            if (key !in out) aliases.firstOrNull { it in obj.values }?.let { out[key] = obj.values.getValue(it) }
+        }
+        return JsonObject(out)
+    }
+
     private fun validate(raw: JsonValue): ChartSpec {
-        val obj = raw as? JsonObject ?: fail("The chart must be a JSON object")
-        obj.values.keys.firstOrNull { it !in specKeys }?.let { fail("Unknown key \"$it\"") }
+        val obj = withAliases(raw as? JsonObject ?: fail("The chart must be a JSON object"))
         if (obj.values.containsKey("version") && obj.values["version"].number() != 1.0) {
             fail("Unsupported version; use 1")
         }
@@ -181,8 +194,7 @@ object ChatVisuals {
             fail("\"series\" must be a list of 1 to $MAX_SERIES series")
         }
         val series = rawSeries.mapIndexed { s, entry ->
-            val item = entry as? JsonObject ?: fail("series[$s] must be an object")
-            item.values.keys.firstOrNull { it !in seriesKeys }?.let { fail("Unknown key \"$it\" in series[$s]") }
+            val item = withAliases(entry as? JsonObject ?: fail("series[$s] must be an object"))
             val name = text(item.values["name"], "series[$s].name", MAX_LABEL_CHARS)
             val values = (item.values["values"] as? JsonArray)?.values
             if (values == null || values.size != labels.size) {
