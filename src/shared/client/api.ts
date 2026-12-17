@@ -29,6 +29,7 @@ import {
 import type { HtmlLiveOpenRequest, HtmlLiveState } from '../html-live'
 import { ATTACHMENT_UPLOAD_CAPABILITY } from '../attachments'
 import type { LimitOutlook, LimitState } from '../limit-resume'
+import type { CompactionPolicy } from '../compaction-offer'
 import type { HubChatView } from '../hub'
 import { ChatMoveChannels } from '../chat-move'
 import type { SttTranscribeRequest, SttTranscribeResult } from '../stt'
@@ -507,6 +508,11 @@ export class SwitchboardClient {
   /** The line under the chat's limit row (needs `LIMIT_OUTLOOK_CAPABILITY`). */
   limitResumeOutlook(threadId: string): Promise<LimitOutlook | null> {
     return this.transport.invoke(ProviderChannels.LIMIT_RESUME_OUTLOOK, threadId)
+  }
+
+  /** Rejects on a backend from before idle compaction modes: treat as when you return. */
+  compactionPolicy(threadId: string): Promise<CompactionPolicy | null> {
+    return this.transport.invoke(ProviderChannels.COMPACTION_POLICY, threadId)
   }
 
   limitResumeCancel(threadId: string): Promise<void> {

@@ -621,6 +621,8 @@ export const ProviderChannels = {
   LIMIT_RESUME_ENABLED: 'provider:limit-resume-enabled',
   LIMIT_RESUME_GET: 'provider:limit-resume-get',
   LIMIT_RESUME_OUTLOOK: 'provider:limit-resume-outlook',
+  /** A chat's idle compaction mode and prompt cache lifetime (`CompactionPolicy`, null for an agent with none). */
+  COMPACTION_POLICY: 'provider:compaction-policy',
   LIMIT_RESUME_CANCEL: 'provider:limit-resume-cancel',
   LIMIT_RESUME_NOW: 'provider:limit-resume-resume-now',
   /** Child chats (`hub_children`): a chat's `HubChatView` (its parent, or its children). */

@@ -91,6 +91,12 @@ import {
   type AcpModelInfo,
 } from './session-config'
 import { stripSenderLine } from '@shared/sender-line'
+import {
+  COMPACT_COMMAND,
+  compactingStatusId,
+  compactionStatusText,
+  type CompactionState,
+} from '../../claude-prompt-too-long'
 
 const log = createLogger('provider:acp')
 const LOG_PAYLOAD_LIMIT = 4000
@@ -232,6 +238,8 @@ interface ActiveSession extends VisibleHistoryState {
   livePromptSeqs: Set<number>
   /** True while the agent is mid-reply (chunks arriving before `usage_update` ends the reply). */
   replyOpen: boolean
+  /** The status row id of a `/compact` turn in flight (`compactCommand` agents). */
+  compactingId?: string
   /** Mid-turn steers held until `usage_update` ends the streaming reply, oldest first. */
   heldSteers: HeldSteer[]
   /** Counter for fallback ids when a steer caller did not pass a chat row id. */
@@ -261,6 +269,11 @@ interface ActiveSession extends VisibleHistoryState {
   assistantMessageText: Map<string, string>
   /** The first user message of the turn, used to generate a title. */
   firstUserMessage?: string
+}
+
+/** A prompt that is only `/compact` (no images, no instructions). */
+export function isCompactPrompt(prompt: ContentBlock[]): boolean {
+  return prompt.length === 1 && prompt[0].type === 'text' && prompt[0].text.trim() === COMPACT_COMMAND
 }
 
 const FALLBACK_REPLY_KEY = '__fallback_id:agent_message_chunk'
@@ -1182,6 +1195,26 @@ export class AcpAdapter implements ProviderAdapter {
     return true
   }
 
+  /** The compaction's one status row and `status.compacting`; a result ends it. */
+  private showCompaction(
+    threadId: string,
+    active: ActiveSession,
+    end: Pick<CompactionState, 'result' | 'error'>,
+  ): void {
+    const id = active.compactingId
+    if (!id) return
+    const done = end.result !== undefined
+    if (done) active.compactingId = undefined
+    active.onEvent({ type: 'status', threadId, status: 'running', compacting: !done })
+    active.onEvent({
+      type: 'content',
+      threadId,
+      messageId: id,
+      text: compactionStatusText({ id, ...end, ...(done ? { done } : {}) }),
+      streamKind: 'reasoning',
+    })
+  }
+
   private dispatchPrompt(
     threadId: string,
     active: ActiveSession,
@@ -1201,10 +1234,16 @@ export class AcpAdapter implements ProviderAdapter {
     const seq = (active.promptSeq = (active.promptSeq ?? 0) + 1)
     liveSeqs.add(seq)
     let dispatchedPrompt: ReturnType<AcpConnection['prompt']>
+    const compacting = !isSteer && this.config.compactCommand === true && isCompactPrompt(prompt)
+    if (compacting) {
+      active.compactingId = compactingStatusId(`${threadId}_${seq}`)
+      this.showCompaction(threadId, active, {})
+    }
     try {
       dispatchedPrompt = connection.prompt({ sessionId, prompt })
     } catch (error) {
       liveSeqs.delete(seq)
+      if (compacting) this.showCompaction(threadId, active, { result: 'failed', error: 'not sent' })
       if (!isSteer) {
         active.session.status = 'idle'
         active.turnStartedAt = null
@@ -1238,10 +1277,13 @@ export class AcpAdapter implements ProviderAdapter {
         active.replyOpen = false
         active.session.status = 'idle'
         const durationMs = takeTurnDuration(active)
+        // The summary request's size is the old context, not the new one: leave the meter for the next turn.
+        const compacted = active.compactingId !== undefined
+        if (compacted) this.showCompaction(threadId, active, { result: 'success' })
         active.onEvent({
           type: 'turn.completed',
           threadId,
-          ...(res?.usage?.totalTokens !== undefined ? { usedTokens: res.usage.totalTokens } : {}),
+          ...(res?.usage?.totalTokens !== undefined && !compacted ? { usedTokens: res.usage.totalTokens } : {}),
           ...(durationMs !== undefined ? { durationMs } : {}),
           ...acpTurnUsage(res?.usage),
         })
@@ -1250,6 +1292,11 @@ export class AcpAdapter implements ProviderAdapter {
       })
       .catch(async (err: unknown) => {
         liveSeqs.delete(seq)
+        if (active.compactingId)
+          this.showCompaction(threadId, active, {
+            result: 'failed',
+            error: err instanceof Error ? err.message : String(err),
+          })
         if (this.sessions.get(threadId) !== active || active.turnFailed) return
         // Race: the agent opened a permission or question right as we steered.
         // Keep the running prompt alive and queue the steer behind it instead
@@ -1375,8 +1422,9 @@ export class AcpAdapter implements ProviderAdapter {
     }
     if (busy && active.canSteer && !active.turnFailed) {
       // If an approval card or question is open, queue instead of steering:
-      // agy rejects a mid-turn prompt while waiting for an answer.
-      if (active.pendingPermissions.size > 0) {
+      // agy rejects a mid-turn prompt while waiting for an answer. A steer
+      // into a compaction would land in the summary request, so it queues too.
+      if (active.pendingPermissions.size > 0 || active.compactingId) {
         const id = queuedId ?? this.nextSteerId(active)
         if (active.queuedTurns.length === 0 && active.queueHeld) {
           active.queueHeld = false
@@ -1802,6 +1850,15 @@ export class AcpAdapter implements ProviderAdapter {
           const configModels = modelsFromConfigOptions(params.update.configOptions)
           if (configModels) active.availableModels = configModels.models
         }
+
+        // A compaction's summary streams as a reply, and its usage is the old context: the row stands for both.
+        if (
+          active.compactingId &&
+          (params.update.sessionUpdate === 'agent_message_chunk' ||
+            params.update.sessionUpdate === 'agent_thought_chunk' ||
+            params.update.sessionUpdate === 'usage_update')
+        )
+          return
 
         noteToolCall(active.toolCalls, params.update)
         let mappedParams = params

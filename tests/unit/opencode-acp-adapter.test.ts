@@ -745,6 +745,35 @@ describe('OpenCode queued turns', () => {
     expect(typeof (adapter as { promoteQueuedTurn?: unknown }).promoteQueuedTurn).toBe('function')
   })
 
+  it('shows /compact as one compaction row, queues a steer behind it, and leaves the meter alone', async () => {
+    const adapter = new OpencodeAcpAdapter()
+    const settle: Array<() => void> = []
+    const prompt = vi.fn(
+      () =>
+        new Promise((resolve) => {
+          settle.push(() => resolve({ stopReason: 'end_turn', usage: { totalTokens: 150_000 } }))
+        }),
+    )
+    const active = { ...fakeSession({ prompt }), canSteer: true, replyOpen: false }
+    ;(Reflect.get(adapter, 'sessions') as Map<string, unknown>).set(tid, active)
+
+    await adapter.sendTurn(tid, '/compact')
+    await adapter.sendTurn(tid, 'next question', undefined, undefined, 'steer', 'steer-1')
+    expect(prompt).toHaveBeenCalledTimes(1)
+    expect(active.queuedTurns).toHaveLength(1)
+
+    settle[0]()
+    await vi.waitFor(() => expect(prompt).toHaveBeenCalledTimes(2))
+    const events = active.onEvent.mock.calls.map(([e]) => e)
+    expect(events).toContainEqual({ type: 'status', threadId: tid, status: 'running', compacting: true })
+    expect(events).toContainEqual({ type: 'status', threadId: tid, status: 'running', compacting: false })
+    const rows = events.filter((e) => e.type === 'content' && e.messageId.startsWith('sys_')).map((e) => e.text)
+    expect(rows).toEqual(['Compacting context window...', 'Context compacted'])
+    const end = events.find((e) => e.type === 'turn.completed')
+    expect(end).not.toHaveProperty('usedTokens')
+    expect(prompt.mock.calls[1][0].prompt).toEqual([{ type: 'text', text: 'next question' }])
+  })
+
   it('refuses a plain send while a prompt runs, so the message is not stored as sent', async () => {
     const adapter = new OpencodeAcpAdapter()
     const prompt = vi.fn(() => new Promise(() => {}))

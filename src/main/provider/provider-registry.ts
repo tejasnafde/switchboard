@@ -104,6 +104,7 @@ import {
   getConversationAgentType,
   getConversationModel,
   getConversationProviderInstanceId,
+  getConversationSnooze,
   getConversationRemoteConfigDir,
   setConversationRemoteConfigDir,
   getConversationPendingHandoff,
@@ -125,6 +126,8 @@ import {
   type LimitState,
 } from '@shared/limit-resume'
 import { LimitResumer, usageProbe, type LimitResumeHost } from './limit-resume'
+import { IdleCompactor, compactionPolicyFor, compactsEarlyFor } from './idle-compactor'
+import { isSnoozed } from '../../shared/chat-snooze'
 import type { ProviderUsage } from '@shared/provider-usage'
 import { ROTATION_MARKER_PREFIX } from '@shared/rotation-marker'
 import { isCompactingNotice } from './claude-prompt-too-long'
@@ -758,6 +761,7 @@ export class ProviderRegistry implements PeerToolHost {
     notebookManager.setPublisher((event) => this.publish(event))
     this.limitResumer = limitResume ? new LimitResumer(this.limitResumeHost()) : null
     this.limitResumer?.start()
+    this.idleCompactor = limitResume ? new IdleCompactor(this.idleCompactorHost()) : null
     this.hubStarter = new HubStarter(this.hubStartHost(), (key) => getSetting(key))
     this.hubSettler = new HubSettler(this.hubSettleHost())
     this.hubWakes = new HubWakeScheduler(this.hubWakeHost())
@@ -1727,6 +1731,42 @@ export class ProviderRegistry implements PeerToolHost {
     return { ...merged, phase: c.phase, remote }
   }
 
+  /** The chat's agent and account: its live session's, else the stored ones. */
+  private chatAccount(threadId: string): { agentType: string; instanceId: string | null } | null {
+    const descriptor = this.sessionDescriptors.get(this.liveSessionId(threadId) ?? threadId)
+    const agentType = descriptor ? toAgentProvider(descriptor.provider) : getConversationAgentType(threadId)
+    if (!agentType) return null
+    return { agentType, instanceId: descriptor?.instanceId ?? getConversationProviderInstanceId(threadId) }
+  }
+
+  /** The chat's idle compaction policy (`provider:compaction-policy`). */
+  compactionPolicy(threadId: string) {
+    const account = this.chatAccount(threadId)
+    return account ? compactionPolicyFor(account.agentType, account.instanceId) : null
+  }
+
+  private idleCompactorHost(): ConstructorParameters<typeof IdleCompactor>[0] {
+    return {
+      policy: (threadId) => this.compactionPolicy(threadId),
+      compactsEarly: (threadId) => {
+        const account = this.chatAccount(threadId)
+        return !!account && compactsEarlyFor(account.agentType, account.instanceId)
+      },
+      busy: (threadId) =>
+        this.runningOrPreparing(threadId) ||
+        this.hasOutstandingTurn(threadId) ||
+        this.queuedTurns.list(threadId).length > 0 ||
+        this.getPendingRequests(threadId).length > 0,
+      archived: (threadId) => isConversationArchived(threadId),
+      snoozed: (threadId) => {
+        const snooze = getConversationSnooze(threadId)
+        return !!snooze && isSnoozed(snooze)
+      },
+      sendCompact: (threadId) =>
+        this.sendApprovalResultTurn(threadId, '/compact', `idle-compact-${randomUUID()}`, false),
+    }
+  }
+
   private limitResumeHost(): LimitResumeHost {
     return {
       enabled: () => {
@@ -2299,6 +2339,8 @@ export class ProviderRegistry implements PeerToolHost {
   private readonly secretStore: SecretStore | null
   /** Auto-resume after a usage limit; null in tests that inject adapters. */
   readonly limitResumer: LimitResumer | null
+  /** 'Before the cache expires' idle compaction; null in tests that inject adapters. */
+  private readonly idleCompactor: IdleCompactor | null
   /** Names a new chat from its first turn (`conversations/chat-titler.ts`). */
   private readonly chatTitler: ChatTitler
   /** Starts child chats (`start_children`) and holds their run slots. */
@@ -4940,7 +4982,10 @@ export class ProviderRegistry implements PeerToolHost {
       this.limitResumer?.onError(event.threadId)
       this.chatTitler.onFirstTurnLost(event.threadId)
     }
+    if (event.type === 'context_window') this.idleCompactor?.onUsage(event.threadId, event.usedTokens, event.maxTokens)
+    if (event.type === 'status' && event.compacting === false) this.idleCompactor?.onCompacted(event.threadId)
     if (event.type === 'turn.completed') {
+      this.idleCompactor?.onTurnEnded(event.threadId, event.usedTokens)
       this.limitResumer?.onTurnEnded(event.threadId, event.limit, event.turnId)
       this.hubStarter.onTurnEnded(event.threadId, event)
     }
@@ -4952,8 +4997,12 @@ export class ProviderRegistry implements PeerToolHost {
     // A session that stops running may free a run slot a limited child waits for.
     if (event.type === 'status' && statusChanged && event.status !== 'running') this.limitResumer?.slotFreed()
     // A turn began: only a turn begun after the arm disarms an auto-resume.
-    if (event.type === 'status' && statusChanged && event.status === 'running')
+    if (event.type === 'status' && statusChanged && event.status === 'running') {
       this.limitResumer?.onTurnStarted(event.threadId)
+      this.idleCompactor?.onTurnStarted(event.threadId)
+    }
+    if (event.type === 'status' && (event.status === 'stopped' || event.status === 'error'))
+      this.idleCompactor?.forget(event.threadId)
     // A turn boundary of a child: a queued move runs, and the auto-move looks.
     // `error` and `stopped` too: an agent that exits on a usage limit never
     // reports idle, and a move queued behind that turn must not be stranded.
@@ -6931,6 +6980,7 @@ export class ProviderRegistry implements PeerToolHost {
       ProviderChannels.LIMIT_RESUME_OUTLOOK,
       (threadId: string): LimitOutlook | null => this.limitResumer?.outlook(threadId) ?? null,
     )
+    this.host.handle(ProviderChannels.COMPACTION_POLICY, (threadId: string) => this.compactionPolicy(threadId))
     this.host.handle(ProviderChannels.LIMIT_RESUME_CANCEL, (threadId: string) => {
       this.limitResumer?.disarm(threadId, 'cancel')
     })

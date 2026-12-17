@@ -1,0 +1,74 @@
+[
+  {
+    "id": "heavy idle claude past the subscription cache",
+    "input": { "provider": "claude-code", "usedTokens": 100000, "idleMs": 4200000, "busy": false },
+    "policy": null,
+    "expected": true
+  },
+  {
+    "id": "phone vocabulary",
+    "input": { "provider": "claude", "usedTokens": 100000, "idleMs": 4200000, "busy": false },
+    "policy": null,
+    "expected": true
+  },
+  {
+    "id": "codex is offered too",
+    "input": { "provider": "codex", "usedTokens": 150000, "idleMs": 4200000, "busy": false },
+    "policy": null,
+    "expected": true
+  },
+  {
+    "id": "opencode compacts on its own",
+    "input": { "provider": "opencode", "usedTokens": 150000, "idleMs": 4200000, "busy": false },
+    "policy": null,
+    "expected": false
+  },
+  {
+    "id": "busy",
+    "input": { "provider": "claude-code", "usedTokens": 150000, "idleMs": 4200000, "busy": true },
+    "policy": null,
+    "expected": false
+  },
+  {
+    "id": "light",
+    "input": { "provider": "claude-code", "usedTokens": 99999, "idleMs": 4200000, "busy": false },
+    "policy": null,
+    "expected": false
+  },
+  {
+    "id": "cache still warm",
+    "input": { "provider": "claude-code", "usedTokens": 150000, "idleMs": 4199999, "busy": false },
+    "policy": null,
+    "expected": false
+  },
+  {
+    "id": "no last message",
+    "input": { "provider": "claude-code", "usedTokens": 150000, "idleMs": null, "busy": false },
+    "policy": null,
+    "expected": false
+  },
+  {
+    "id": "never",
+    "input": { "provider": "claude-code", "usedTokens": 150000, "idleMs": 9000000, "busy": false },
+    "policy": { "mode": "never", "cacheTtlMs": 3600000 },
+    "expected": false
+  },
+  {
+    "id": "before the cache expires falls back to the chip when it was missed",
+    "input": { "provider": "claude-code", "usedTokens": 150000, "idleMs": 4200000, "busy": false },
+    "policy": { "mode": "before-expiry", "cacheTtlMs": 3600000 },
+    "expected": true
+  },
+  {
+    "id": "api key cache expires after five minutes",
+    "input": { "provider": "claude-code", "usedTokens": 150000, "idleMs": 900000, "busy": false },
+    "policy": { "mode": "on-return", "cacheTtlMs": 300000 },
+    "expected": true
+  },
+  {
+    "id": "api key cache still warm",
+    "input": { "provider": "claude-code", "usedTokens": 150000, "idleMs": 899999, "busy": false },
+    "policy": { "mode": "on-return", "cacheTtlMs": 300000 },
+    "expected": false
+  }
+]

@@ -537,6 +537,7 @@ export const OPENCODE_ACP_LAUNCH: AcpLaunchConfig = {
   onFirstPrompt: persistOpencodeSessionSummary,
   steersWithPrompt: opencodeSteersWithPrompt,
   steerMidReply: true,
+  compactCommand: true,
 }
 
 export class OpencodeAcpAdapter extends AcpAdapter {
