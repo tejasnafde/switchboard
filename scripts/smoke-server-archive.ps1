@@ -1,7 +1,7 @@
 # Usage: powershell -File scripts/smoke-server-archive.ps1 -Archive <switchboard-server-<v>-win32-x64.tar.gz>
 # Runs a Windows server archive the way a remote does (src/main/machines/windows-remote.ts):
-# unpack with the System32 tar, load both native modules with the bundled Node, run both
-# CLIs, answer server:version over WebSocket, then stop on the stop file. Run by ci.yml.
+# unpack with the System32 tar, load both native modules with the bundled Node, answer
+# server:version over WebSocket, then stop on the stop file. Run by ci.yml.
 param([Parameter(Mandatory = $true)][string]$Archive)
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
@@ -26,10 +26,6 @@ try {
   $code = $LASTEXITCODE
   Pop-Location
   if ($code -ne 0) { throw 'the native modules did not load' }
-  & (Join-Path $R 'node_modules\@anthropic-ai\claude-agent-sdk-win32-x64\claude.exe') --version
-  if ($LASTEXITCODE -ne 0) { throw 'claude.exe did not run' }
-  & (Join-Path $R 'node_modules\@openai\codex-win32-x64\vendor\x86_64-pc-windows-msvc\bin\codex.exe') --version
-  if ($LASTEXITCODE -ne 0) { throw 'codex.exe did not run' }
 
   $port = 37190
   $stop = Join-Path $W 'server.stop'

@@ -921,8 +921,8 @@ const api = {
       transport.invoke(ProviderInstanceChannels.CONSUME_RESET, id, creditId),
     createOauthDir: (dir: string): Promise<{ ok: boolean; path?: string; error?: string }> =>
       transport.invoke(ProviderInstanceChannels.CREATE_OAUTH_DIR, dir),
-    claudeCli: (): Promise<import('@shared/types').ClaudeCliSource> =>
-      transport.invoke(ProviderInstanceChannels.CLAUDE_CLI),
+    cliInfo: (kind: import('@shared/types').AgentProvider): Promise<import('@shared/agent-cli').AgentCliInfo> =>
+      transport.invoke(ProviderInstanceChannels.CLI_INFO, kind),
   },
 
   // ─── Provider (new agent bridge) ──────────────────────────────

@@ -7,13 +7,10 @@ import { buildProbeCommand, buildRemoteShellCommand } from './provision-commands
 import { parseProbeOutput } from './remote-probe'
 import { planProvision, type ProvisionAction } from './provision-plan'
 import {
-  claudeSymlinkScript,
-  codexEnsureScript,
-  managedToolsMarkerScript,
   codeServerEnsureScript,
   bridgeSeedScript,
   bridgeMarker,
-  REMOTE_CODEX_VERSION,
+  oldToolLinksCleanupScript,
   type BridgeFile,
 } from './provision-setup'
 import {
@@ -27,7 +24,6 @@ import {
 } from './server-install'
 import type { ServerArchiveSource } from './server-archive-source'
 import type { ServerArchiveOs } from '@shared/server-archive'
-import { planManagedTools, type ManagedToolPlan } from './managed-tool-plan'
 import { CODE_SERVER_VERSION } from '../ide/code-server-manager'
 import { asUserScript, asUserUpload } from './remote-exec'
 import { summarizeSshError } from './ssh-error'
@@ -56,9 +52,6 @@ export interface ProcRunner {
 
 export interface ProvisionInputs {
   appVersion: string
-  claudeSdkVersion: string
-  /** Pinned `@openai/codex`; defaults to REMOTE_CODEX_VERSION. */
-  codexVersion?: string
   /** The loopback port the backend binds on the remote; the update's start check uses it. */
   remotePort: number
   /** Checksums and files of the server archive. */
@@ -74,8 +67,6 @@ export interface ProvisionInputs {
 export interface ProvisionResult {
   action: ProvisionAction
   reason: string
-  /** What the managed CLIs needed, decided independently of `action`. */
-  tools?: ManagedToolPlan
   /** `win32`: the tunnel must boot the server with the PowerShell bootstrap. */
   os?: ServerArchiveOs
   /** The Windows host's ssh shell, which the tunnel's launcher must match. */
@@ -114,9 +105,6 @@ export async function provisionRemote(
   /** Coarse per-step progress for the connect UI ('download server 1.2.3 on the remote', ...). */
   onStep?: (label: string) => void,
 ): Promise<ProvisionResult> {
-  // Resolved once, up front, so the managed-tool plan and the link step agree
-  // on the same pin.
-  const codexVersion = inputs.codexVersion ?? REMOTE_CODEX_VERSION
   onStep?.('checking remote')
   if (windowsShells.has(machine.id)) {
     const win = await probeWindows(machine, inputs, runner)
@@ -194,85 +182,22 @@ export async function provisionRemote(
     }
   }
 
-  // Managed CLI repair, decided from the probed EXECUTABLES AND VERSIONS rather
-  // than from `plan.action`. This used to live inside the version-marker gate,
-  // so a remote that probed `ready` returned above and never relinked a missing
-  // `claude` nor noticed an outdated pinned `codex` - a ready server could carry
-  // a broken or years-old tool indefinitely. Non-fatal throughout: terminals and
-  // the other provider must still connect when one CLI cannot be repaired.
-  const toolPlan = planManagedTools(probe, {
-    claudeSdkVersion: inputs.claudeSdkVersion,
-    codexVersion,
-  })
-
-  const ensureManagedTools = async (force: boolean): Promise<void> => {
-    const claudeNeeded = force || toolPlan.claude.action !== 'ok'
-    const codexNeeded = force || toolPlan.codex.action !== 'ok'
-    if (!claudeNeeded && !codexNeeded && toolPlan.markerCurrent) {
-      log?.(`provision ${machine.id}: managed CLIs current (${toolPlan.marker})`)
-      return
-    }
-    let allOk = true
-    // Both link steps only point PATH at what the installed release already
-    // holds; nothing here installs a version. On the FORCE path (a release was
-    // just activated) what is on disk IS the pin. On a `ready` server an
-    // `install`/`upgrade` action means the pin is NOT on disk, and relinking
-    // would "succeed" against the stale package while the tools marker claimed
-    // a version we never installed - the silent convergence lie the marker
-    // exists to prevent. So only `repair` runs there; the next archive update
-    // (an app version bump, which is what changes the pins) brings the rest.
-    const linkTool = async (
-      name: 'claude' | 'codex',
-      decision: ManagedToolPlan['claude'],
-      wanted: string,
-      label: string,
-      script: string,
-    ) => {
-      log?.(`provision ${machine.id}: ${name} ${decision.action} - ${decision.reason}`)
-      if (!force && decision.action !== 'repair') {
-        allOk = false
-        log?.(
-          `provision ${machine.id}: ${name} needs ${decision.action} but a ready server can only relink what it ` +
-            `holds - leaving unconverged until a server update installs ${wanted}`,
-        )
-        return
-      }
-      try {
-        await run(label, asUserScript(u, script))
-      } catch (err) {
-        allOk = false
-        log?.(
-          `provision ${machine.id}: ${name} CLI link failed (non-fatal): ${err instanceof Error ? err.message : String(err)}`,
-        )
-      }
-    }
-    if (claudeNeeded) {
-      await linkTool(
-        'claude',
-        toolPlan.claude,
-        inputs.claudeSdkVersion,
-        'link claude CLI onto PATH',
-        claudeSymlinkScript(),
-      )
-    }
-    if (codexNeeded) {
-      await linkTool('codex', toolPlan.codex, codexVersion, 'link Codex CLI onto PATH', codexEnsureScript(codexVersion))
-    }
-    // Marker last, and only when EVERY tool step succeeded: a partial repair
-    // must re-run on the next connect rather than probe as done.
-    if (!allOk) return
+  // The server runs the CLIs the user installed. Links an older Switchboard
+  // put in ~/.local/bin point into its server dir; remove them. Non-fatal.
+  const cleanOldToolLinks = async (): Promise<void> => {
     try {
-      await run('write managed tools marker', asUserScript(u, managedToolsMarkerScript(toolPlan.marker)))
+      await run('remove old Switchboard CLI links', asUserScript(u, oldToolLinksCleanupScript()))
     } catch (err) {
       log?.(
-        `provision ${machine.id}: tools marker write failed (non-fatal): ${err instanceof Error ? err.message : String(err)}`,
+        `provision ${machine.id}: old CLI link cleanup failed (non-fatal): ${err instanceof Error ? err.message : String(err)}`,
       )
     }
   }
+  const ownServerDir = (p: string | null) => !!p && p.includes('/.switchboard-server/')
 
   if (plan.action === 'ready') {
-    await ensureManagedTools(false)
-    return { ...plan, tools: toolPlan }
+    if (ownServerDir(probe.claudeBin) || ownServerDir(probe.codexBin)) await cleanOldToolLinks()
+    return plan
   }
   const version = inputs.appVersion
   const arch = plan.arch
@@ -331,7 +256,6 @@ export async function provisionRemote(
     return {
       action: 'rolled-back',
       reason: `server ${version} failed to start (${cause}). Rolled back to ${back} with its database restored; details in ~/.switchboard-server/update-health.log on the remote`,
-      tools: toolPlan,
     }
   }
   if (activate.code === NEWER_INSTALLED_EXIT) {
@@ -340,7 +264,6 @@ export async function provisionRemote(
     return {
       action: 'ready',
       reason: `a newer server was installed meanwhile, not downgrading to ${version}`,
-      tools: toolPlan,
     }
   }
   if (activate.code !== 0) {
@@ -349,12 +272,10 @@ export async function provisionRemote(
     )
   }
 
-  // Forced: the release just changed, so the probe's view of the tools is
-  // stale by definition - relink and re-verify unconditionally.
-  await ensureManagedTools(true)
+  await cleanOldToolLinks()
   log?.(`provision ${machine.id}: server ${version} installed`)
 
-  return { ...plan, tools: toolPlan }
+  return plan
 }
 
 interface WindowsProbe extends RemoteProbe {
@@ -385,8 +306,8 @@ async function probeWindows(
 
 /**
  * Windows: the same stage-then-activate install as Linux, in PowerShell
- * (windows-remote.ts). No remote IDE (code-server has no Windows build) and
- * no managed-CLI links: the server finds Claude and Codex inside its release.
+ * (windows-remote.ts). No remote IDE (code-server has no Windows build); the
+ * server runs the CLIs installed on the machine.
  */
 async function provisionWindows(
   machine: Machine,

@@ -121,9 +121,8 @@ export function buildStaleProcessKill(opts: StaleProcessKillOpts): string {
  * launches, and name it explicitly so the backend does not have to re-guess.
  *
  * The tunnel's remote command runs in a NON-INTERACTIVE ssh shell: no profile,
- * so no ~/.local/bin - which is precisely where provisioning links the `claude`
- * and `codex` it installed. Without this the server could not see the tools it
- * had just been given.
+ * so no ~/.local/bin, where user installs of `claude` and `codex` often live.
+ * Without this the server could not find them.
  */
 export function buildManagedPathExport(): string {
   return (

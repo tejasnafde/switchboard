@@ -15,7 +15,6 @@ import { spawn, type ChildProcessWithoutNullStreams } from 'child_process'
 import { inferModelTier, type ModelOption, type ReasoningEffort } from '@shared/models'
 import { codexWireEffort, parseEffortLevels } from '@shared/effort'
 import { isReasoningEffort } from '@shared/provider-option-memory'
-import { accessSync, constants } from 'fs'
 import { createInterface } from 'readline'
 import { createMainLogger as createLogger } from '../../logger'
 import { LogLines, maskLog } from '../../secrets/log-redaction'
@@ -33,8 +32,9 @@ import { parseCodexTodoItems, parseCodexTodoMarkdown } from './codex-todo'
 import { markAgentSpawnEnv } from '../agent-spawn-env'
 import { applyEnvOverlay } from '../env-overlay'
 import { codexCliPathRepairArgs } from './codex-cli-path'
-import { createExecutableCache, executableIdentity, preferManagedExecutable, withManagedPath } from '../managed-bin'
-import { crossLaunch, lookupOnPath } from '../platform-exec'
+import { createExecutableCache, executableIdentity, withManagedPath } from '../managed-bin'
+import { findUserCli } from '../cli-resolve'
+import { crossLaunch } from '../platform-exec'
 import { commitCatalog, reconcileSelectedModel, shouldRefreshCatalog, type CatalogCache } from '../model-catalog'
 import { applyCodexHome, canonicalCodexHome } from '../codex-home'
 import { peekShellEnv } from '../../shell-env'
@@ -583,39 +583,18 @@ export function parseCodexSkills(input: unknown): ProviderSkill[] {
   })
 }
 
-/** Tried after the managed bin dir, in this order. */
+/** Install dirs searched after the PATH dirs; on a version tie this order wins. */
 function codexFallbackDirs(home: string): string[] {
   return ['/opt/homebrew/bin', '/usr/local/bin', `${home}/.npm-global/bin`]
 }
 
-function isExecutableFile(path: string): boolean {
-  try {
-    accessSync(path, constants.X_OK)
-    return true
-  } catch {
-    return false
-  }
-}
-
 /**
- * Resolve `codex`, preferring Switchboard's managed bin dir over every other
- * location. On a remote that link points at the pinned `@openai/codex` we
- * installed; a `codex` found earlier on PATH is some other build, and adopting
- * it silently is how a session ends up speaking to a CLI whose app-server
- * protocol and model catalog we never validated.
- *
- * X_OK, not existence: a dangling managed symlink must fall through to a real
- * binary rather than become a spawn ENOENT.
+ * The user's newest `codex` (`findUserCli`: login-shell PATH, Switchboard's
+ * PATH, the install dirs). Switchboard ships none, so null means not
+ * installed; a copy an older Switchboard left on a remote is never run.
  */
 export function findCodexPath(): string | null {
-  const home = process.env.HOME || ''
-  const found = preferManagedExecutable('codex', {
-    fallbackDirs: [...codexFallbackDirs(home), ...loginShellPathDirs()],
-    isExecutable: isExecutableFile,
-  })
-  if (found) return found.path
-
-  return lookupOnPath('codex', buildCodexCliEnv())
+  return findUserCli('codex', codexFallbackDirs(process.env.HOME || ''), buildCodexCliEnv())?.path ?? null
 }
 
 /**

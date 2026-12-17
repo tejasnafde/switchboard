@@ -139,7 +139,7 @@ export interface ProviderSkill {
  */
 export type EffectiveOauthDirSource = 'oauth_dir' | 'env' | 'default' | 'unresolved'
 
-/** Which `claude` this backend's chats run (`provider-instances:claude-cli`). */
+/** Whether this backend can run Claude Code (`provider-instances:claude-cli`); `bundled` only from servers before 0.13. */
 export type ClaudeCliSource = 'installed' | 'bundled' | 'missing'
 
 /**

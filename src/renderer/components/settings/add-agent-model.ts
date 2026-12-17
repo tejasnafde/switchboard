@@ -3,12 +3,7 @@
  * sign-in methods per agent, the env rows, the local command form and the
  * account it saves.
  */
-import {
-  ACP_COMMAND_AGENT,
-  BUILT_IN_ACP_AGENTS,
-  GENERIC_ACP_AGENT_INSTALL,
-  isGenericAcpAgent,
-} from '@shared/acp-agents'
+import { ACP_COMMAND_AGENT, BUILT_IN_ACP_AGENTS, isGenericAcpAgent } from '@shared/acp-agents'
 import { splitCommandArgs, type AcpCommandConfig } from '@shared/acp-command'
 import { agentLabel, type AgentProvider, type ProviderInstance } from '@shared/types'
 import { loginShellFor, oauthLoginCommand, suggestedOauthDir } from '@shared/provider-auth-format'
@@ -25,16 +20,7 @@ export const ADD_AGENT_STEPS = [
 
 export type AddAgentStep = (typeof ADD_AGENT_STEPS)[number]['id']
 
-const INSTALL: Partial<Record<AgentProvider, string>> = {
-  'claude-code': 'npm install -g @anthropic-ai/claude-code',
-  codex: 'npm install -g @openai/codex',
-  opencode: 'npm install -g opencode-ai',
-  ...GENERIC_ACP_AGENT_INSTALL,
-}
-
-export function installCommand(kind: AgentProvider): string | null {
-  return INSTALL[kind] ?? null
-}
+export { installCommand } from '@shared/agent-cli'
 
 /** Claude Code, Codex and OpenCode are run with Switchboard every day; the rest are not. */
 export function isTestedAgent(kind: AgentProvider): boolean {

@@ -31,7 +31,7 @@
  */
 import { REMOTE_SERVER_DIR } from './provision-commands'
 import { buildStaleProcessKill, BACKEND_CMDLINE_MATCH } from './remote-bootstrap'
-import { claudeSymlinkScript, codexEnsureScript } from './provision-setup'
+import { oldToolLinksCleanupScript } from './provision-setup'
 
 /** Exit code of the activate script after a failed start was rolled back. */
 export const ROLLED_BACK_EXIT = 3
@@ -156,15 +156,12 @@ export interface ActivateScriptOpts {
 }
 
 /**
- * Best-effort relink of the managed CLIs from whatever `current` is now. Runs
- * after the swap and after a rollback: the legacy move and the release switch
- * both change where `~/.local/bin/claude` and `codex` must point.
+ * Best-effort removal of the `claude` and `codex` links an older Switchboard
+ * put in ~/.local/bin (they point into this server dir). Runs after the swap
+ * and after a rollback, in a subshell so its `exit 0` never ends the activate.
  */
-function relinkTools(): string {
-  return (
-    `( ${claudeSymlinkScript()}\n) >/dev/null 2>&1 || echo "could not relink the claude CLI" >&2\n` +
-    `( ${codexEnsureScript()}\n) >/dev/null 2>&1 || echo "could not relink the codex CLI" >&2`
-  )
+function removeOldToolLinks(): string {
+  return `( ${oldToolLinksCleanupScript()}\n) >/dev/null 2>&1 || true`
 }
 
 /**
@@ -268,7 +265,7 @@ export function serverActivateScript(opts: ActivateScriptOpts): string {
     '    for s in "" -wal -shm; do if [ -f "$B/switchboard.db$s" ]; then cp -p "$B/switchboard.db$s" "$DB$s"; else rm -f "$DB$s"; fi; done',
     '  elif [ -z "$DBWAS" ]; then rm -f "$DB" "$DB-wal" "$DB-shm"; fi',
     '  if [ -n "$OLD" ]; then printf %s "$OLD" > "$D/version"; else rm -f "$D/version"; fi',
-    `  ${relinkTools().replace(/\n/g, '\n  ')}`,
+    `  ${removeOldToolLinks().replace(/\n/g, '\n  ')}`,
     // Start the previous server again so phones and other desktops keep
     // working. Without server.version, the next bootstrap replaces it with a
     // fully configured one (bridge, managed PATH) instead of reusing it.
@@ -285,7 +282,7 @@ export function serverActivateScript(opts: ActivateScriptOpts): string {
     //    directory it points to; nothing runs from it while the lock is held.
     'ln -sfn "releases/$V" "$D/current" || rollback "could not switch current"',
     'ln -sfn current/index.cjs "$D/index.cjs" || rollback "could not link index.cjs"',
-    relinkTools(),
+    removeOldToolLinks(),
     // 5. Health gate on the real port and the real database (migrations run here).
     'HT="$( (cat /proc/sys/kernel/random/uuid 2>/dev/null || od -An -tx1 -N16 /dev/urandom) | tr -dc \'a-f0-9\')"',
     `SWITCHBOARD_REMOTE=1 PORT=${opts.port} SWITCHBOARD_TOKEN="$HT" nohup "$D/current/node/bin/node" "$D/index.cjs" > "$HL" 2>&1 < /dev/null &`,

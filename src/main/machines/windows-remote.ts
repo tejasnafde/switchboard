@@ -129,7 +129,7 @@ function head(serverDir?: string, create = true): string {
   ].join('\n')
 }
 
-/** One-line JSON the shared probe parser reads (remote-probe.ts). The managed-tool fields stay null: Windows runs the CLIs from the release itself. */
+/** One-line JSON the shared probe parser reads (remote-probe.ts). claudeBin and codexBin stay null: no older Switchboard linked CLIs on Windows. */
 export function windowsProbeScript(serverDir?: string): string {
   return [
     head(serverDir, false),
@@ -266,11 +266,10 @@ function backendFns(port: number): string {
     // Win32_ProcessStartup.EnvironmentVariables replaces the whole block.
     'function start_detached([string]$token, [string]$log) {',
     "  $node = Join-Path $D 'current\\node\\node.exe'",
-    "  $codex = Join-Path $D 'current\\node_modules\\@openai\\codex-win32-x64\\vendor\\x86_64-pc-windows-msvc\\bin'",
     '  $vars = @{}',
     '  Get-ChildItem env: | ForEach-Object { $vars[$_.Name] = $_.Value }',
-    // Managed CLIs first, the bundled Node last (never shadows the user's).
-    "  $vars['Path'] = \"$codex;$($env:Path);$(Join-Path $D 'current\\node')\"",
+    // The user's CLIs from the session Path, the bundled Node last.
+    "  $vars['Path'] = \"$($env:Path);$(Join-Path $D 'current\\node')\"",
     "  $vars['SWITCHBOARD_REMOTE'] = '1'",
     `  $vars['PORT'] = '${port}'`,
     "  $vars['SWITCHBOARD_TOKEN'] = $token",
