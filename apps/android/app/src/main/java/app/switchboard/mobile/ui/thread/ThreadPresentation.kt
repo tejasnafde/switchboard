@@ -3,9 +3,11 @@ package app.switchboard.mobile.ui.thread
 import app.switchboard.mobile.data.thread.ThreadState
 import app.switchboard.mobile.domain.remote.AcpAgents
 import app.switchboard.mobile.domain.thread.AgentDigest
+import app.switchboard.mobile.domain.thread.CodexDirectives
 import app.switchboard.mobile.domain.thread.FeedItem
 import app.switchboard.mobile.domain.thread.EXPIRED_EVENT_TYPE
 import app.switchboard.mobile.domain.thread.FileDiffOmission
+import app.switchboard.mobile.domain.thread.FollowUpSuggestion
 import app.switchboard.mobile.domain.thread.HostWriteButton
 import app.switchboard.mobile.domain.thread.HostWriteCard
 import app.switchboard.mobile.domain.thread.HostWriteCards
@@ -191,6 +193,8 @@ sealed interface ThreadRowPresentation {
         override val kind: ThreadRowKind,
         val durationLabel: String?,
         val durationMs: Long? = null,
+        /** Codex's suggested next messages, set only on the newest finished reply with no user message after it. */
+        val followUps: List<FollowUpSuggestion> = emptyList(),
     ) : ThreadRowPresentation {
         override val key = source.id
     }
@@ -474,7 +478,7 @@ object ThreadPresenter {
             it is FeedItem.RawNotice && it.eventType == SystemMarkers.ROW_EVENT_TYPE && SystemMarkers.hidesRow(it.text)
         }
         val grouping = SubagentSteps.group(foldSwitchRows(shown, currentAgent, resolveAccount), ::subagentFacts)
-        return grouping.topLevel.flatMap { item ->
+        return withFollowUps(grouping.topLevel.flatMap { item ->
             if (item is FeedItem.Tool && SubagentSteps.isSubagentToolName(item.toolName)) {
                 listOf(
                     subagentRow(
@@ -486,8 +490,29 @@ object ThreadPresenter {
             } else {
                 rows(item)
             }
-        }
+        })
     }
+
+    /**
+     * The newest agent reply's follow-up suggestions on its row, like the
+     * desktop's `followUpTarget`: none once a user message follows it, and none
+     * while it is still streaming.
+     */
+    fun withFollowUps(rows: List<ThreadRowPresentation>): List<ThreadRowPresentation> {
+        val index = rows.indexOfLast {
+            it is ThreadRowPresentation.User ||
+                (it is ThreadRowPresentation.Text && it.kind == ThreadRowKind.ASSISTANT && it.source.text.isNotEmpty())
+        }
+        val reply = rows.getOrNull(index) as? ThreadRowPresentation.Text ?: return rows
+        if (!reply.source.done) return rows
+        val followUps = CodexDirectives.extractFollowUps(reply.source.text).followUps
+        if (followUps.isEmpty()) return rows
+        return rows.toMutableList().also { it[index] = reply.copy(followUps = followUps) }
+    }
+
+    /** The composer text after a follow-up tap: the prompt after a blank line, like the desktop's `appendDraft`. */
+    fun draftWithFollowUp(draft: String, prompt: String): String =
+        draft + (if (draft.isNotEmpty() && !draft.endsWith("\n\n")) "\n\n" else "") + prompt
 
     /** A tool step's one-line label: `summarizeTool`'s detail, else its title. */
     fun toolStepLabel(toolName: String, input: JsonValue?): String =

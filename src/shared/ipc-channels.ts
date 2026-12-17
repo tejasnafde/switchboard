@@ -280,6 +280,8 @@ export const PeerPairingChannels = {
   ONE_WAY_CHANGED: 'peer-pairing:one-way-changed',
   /** (installId) -> { ok }: ask that laptop to finish pairing; it confirms on its screen. */
   REQUEST_FINISH: 'peer-pairing:request-finish',
+  /** (machineId, 'received' | 'declined') -> { ok }: log a paired laptop's finish request on this side. */
+  NOTE_REQUEST: 'peer-pairing:note-request',
   /** (machineId) -> { ok }: confirm a finish request; hand that laptop a session here. */
   FINISH: 'peer-pairing:finish',
   /** () -> DiscoveredLaptop[] (Labs laptop_discovery): Switchboard desktops on the tailnet. */
@@ -294,7 +296,10 @@ export const PeerLinkChannels = {
   UNPAIR: 'peer-link:unpair',
   /** () -> PairRequestState: does this laptop ask the caller to finish pairing both ways? */
   PAIR_REQUEST: 'peer-link:pair-request',
-  /** Event ({ installId }): this laptop asked the paired laptop with that install id to finish pairing. */
+  /** () -> { ok }: the caller's Cancel on a finish request; drops its pending pair-back. */
+  PAIR_DECLINE: 'peer-link:pair-decline',
+  /** Event ({ installId }): this laptop asked the paired laptop with that install id to finish pairing.
+   *  Sent when asked and again each time that laptop connects while the ask is pending. */
   PAIR_REQUESTED: 'peer-link:pair-requested',
 } as const
 

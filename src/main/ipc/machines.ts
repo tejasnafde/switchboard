@@ -15,7 +15,10 @@ import {
   createLaptopPairingCard,
   describeLocalRoutes,
   enableConnectionsForPairing,
+  declinePairRequest,
   finishPairing,
+  finishRequestNote,
+  finishRequestOnConnect,
   handlePairBack,
   handleUnpair,
   inspectAddress,
@@ -103,14 +106,20 @@ let hubClients: RemoteHubClients | null = null
 let currentHost: BackendHost | null = null
 let endpointStatus: () => MobilePairingStatus = () => ({ listening: false, port: null, reason: 'not started' })
 let endpointEnable: () => MobilePairingStatus = () => endpointStatus()
+let endpointOnline: () => ReadonlySet<string> = () => new Set()
 
 /**
  * The desktop's phone endpoint, which also serves paired laptops, and how to
  * turn it on from a pairing screen. Set once from main/index.ts.
  */
-export function setLaptopEndpointStatus(read: () => MobilePairingStatus, enable?: () => MobilePairingStatus): void {
+export function setLaptopEndpointStatus(
+  read: () => MobilePairingStatus,
+  enable?: () => MobilePairingStatus,
+  online?: () => ReadonlySet<string>,
+): void {
   endpointStatus = read
   if (enable) endpointEnable = enable
+  if (online) endpointOnline = online
 }
 
 function requireRoutesFlag(): void {
@@ -305,9 +314,18 @@ export function registerMachineHandlers(host: BackendHost): RemoteHubClients {
   host.handle(PeerPairingChannels.REQUEST_FINISH, (installId: unknown) => {
     requireRoutesFlag()
     if (typeof installId !== 'string') throw new Error('invalid install id')
-    requestFinishPairing(peer.pairingDeps, installId)
+    const online = endpointOnline()
+    const { connected } = requestFinishPairing(peer.pairingDeps, installId, Date.now(), (id) => online.has(id))
     // Every socket gets it; only the laptop with that install id asks back.
+    // One that is away gets it again when it connects (the listener below).
     currentHost?.emit(PeerLinkChannels.PAIR_REQUESTED, { installId })
+    return { ok: true as const, connected }
+  })
+  host.handle(PeerPairingChannels.NOTE_REQUEST, (machineId: unknown, event: unknown) => {
+    const machine =
+      typeof machineId === 'string' && peer.isPeer(machineId) ? listMachines().find((m) => m.id === machineId) : null
+    if (!machine || (event !== 'received' && event !== 'declined')) throw new Error('invalid note')
+    log.info(finishRequestNote(machine.name, event))
     return { ok: true as const }
   })
   host.handle(PeerPairingChannels.FINISH, async (machineId: unknown, scopes: unknown) => {
@@ -332,11 +350,18 @@ export function registerMachineHandlers(host: BackendHost): RemoteHubClients {
       observeFingerprint: (url, timeoutMs) => observeFingerprint(url, timeoutMs),
     })
   })
-  // A paired laptop connected: the side that cannot reach it rereads the one-way list.
+  // A paired laptop connected: the side that cannot reach it rereads the
+  // one-way list, and a finish request still pending goes to it again. This
+  // runs inside the auth, before its socket holds scopes, so the push waits a
+  // tick to reach that socket too.
   setLaptopSessionSeenListener((installId) => {
     if (!multiDeviceRoutesOn()) return
     if (listOneWayPairs(peer.pairingDeps).some((p) => p.installId === installId)) {
       currentHost?.emit(PeerPairingChannels.ONE_WAY_CHANGED)
+    }
+    const online = endpointOnline()
+    if (finishRequestOnConnect(installId, Date.now(), (id) => online.has(id))) {
+      setImmediate(() => currentHost?.emit(PeerLinkChannels.PAIR_REQUESTED, { installId }))
     }
   })
 
@@ -349,6 +374,7 @@ export function registerMachineHandlers(host: BackendHost): RemoteHubClients {
   host.handle(PeerLinkChannels.PAIR_REQUEST, () =>
     multiDeviceRoutesOn() ? pendingPairRequest(peer.pairingDeps) : { requested: false as const },
   )
+  host.handle(PeerLinkChannels.PAIR_DECLINE, () => declinePairRequest(peer.pairingDeps))
 
   host.handle(MachineChannels.HUB_REMOTE_ENABLED, () => hubRemoteOn())
 

@@ -629,7 +629,7 @@ const api = {
         router.onWithSource(PeerPairingChannels.ONE_WAY_CHANGED, (machineId) => {
           if (machineId === 'local') callback()
         }),
-      requestFinish: (installId: string): Promise<{ ok: true }> =>
+      requestFinish: (installId: string): Promise<{ ok: true; connected?: boolean }> =>
         transport.invoke(PeerPairingChannels.REQUEST_FINISH, installId),
       finish: (machineId: string, scopes?: string[]): Promise<{ ok: true }> =>
         transport.invoke(PeerPairingChannels.FINISH, machineId, scopes),
@@ -637,6 +637,12 @@ const api = {
       /** Asked of a paired laptop: does it want this one to finish pairing both ways? */
       pairRequestOf: (machineId: string): Promise<PairRequestState> =>
         router.invokeOn(machineId, PeerLinkChannels.PAIR_REQUEST),
+      /** Write a paired laptop's finish request to this computer's log. */
+      noteRequest: (machineId: string, event: 'received' | 'declined'): Promise<{ ok: true }> =>
+        transport.invoke(PeerPairingChannels.NOTE_REQUEST, machineId, event),
+      /** Cancel on a paired laptop's finish request: it stops asking. */
+      declinePairRequestOf: (machineId: string): Promise<{ ok: true }> =>
+        router.invokeOn(machineId, PeerLinkChannels.PAIR_DECLINE),
       /** A paired laptop asked some laptop to finish pairing; ask it with `pairRequestOf`. */
       onPairRequested: (callback: (machineId: string) => void): (() => void) =>
         router.onWithSource(PeerLinkChannels.PAIR_REQUESTED, (machineId) => {

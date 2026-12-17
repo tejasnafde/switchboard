@@ -795,7 +795,10 @@ export function resolveProviderInstance(
       throw new Error(`Provider instance not found: ${instanceId}`)
     }
     if (exact.agentType !== agentType) {
-      throw new Error(`Provider instance ${instanceId} is the wrong kind for ${agentType} (it is ${exact.agentType})`)
+      throw Object.assign(
+        new Error(`Provider instance ${instanceId} is the wrong kind for ${agentType} (it is ${exact.agentType})`),
+        { code: 'WRONG_INSTANCE_KIND' },
+      )
     }
     if (!exact.enabled) {
       throw new Error(`Provider instance ${instanceId} is disabled`)

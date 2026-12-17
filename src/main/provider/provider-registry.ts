@@ -402,7 +402,7 @@ import {
 } from '@shared/handoff'
 import { saveHandoffTranscript } from './handoff-transcripts'
 import { loadConversationHistory, storedConversationMessages, transcriptPathOf } from '../conversations/history'
-import { knownModels, peekCatalog, probeCatalog } from './catalog-probe'
+import { catalogInstanceId, knownModels, peekCatalog, probeCatalog } from './catalog-probe'
 import { pendingRequestKey, type PendingBlockingEvent } from '@shared/pending-requests'
 import { turnPreviewLine } from '@shared/turn-preview'
 import { formatUsageLimitMarker } from '@shared/usage-limit-row'
@@ -6834,9 +6834,21 @@ export class ProviderRegistry implements PeerToolHost {
         // to label a menu is exactly what the agent rules forbid. An hour-old
         // answer is still the agent's own, and a better label than the list
         // this build shipped, so a cache-only read takes a stale entry too.
+        let thread: { agentType: string | null; instanceId: string | null } | null = null
+        if (req.threadId) {
+          try {
+            thread = {
+              agentType: getConversationAgentType(req.threadId),
+              instanceId: getConversationProviderInstanceId(req.threadId),
+            }
+          } catch (err) {
+            log.warn(`catalog: reading the account of ${req.threadId} failed, using the client's`, err)
+          }
+        }
+        const instanceId = catalogInstanceId(req.agentType, req.instanceId, thread)
         if (req.cached === true)
-          return peekCatalog(req.agentType, req.instanceId, req.remoteConfigDir, { stale: true }) ?? []
-        return probeCatalog(req.agentType, req.instanceId, req.remoteConfigDir, { force: req.force === true })
+          return peekCatalog(req.agentType, instanceId, req.remoteConfigDir, { stale: true }) ?? []
+        return probeCatalog(req.agentType, instanceId, req.remoteConfigDir, { force: req.force === true })
       },
     )
 

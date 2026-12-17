@@ -3,6 +3,7 @@ package app.switchboard.mobile.ui.thread
 import app.switchboard.mobile.data.thread.ThreadState
 import app.switchboard.mobile.domain.thread.FeedItem
 import app.switchboard.mobile.domain.thread.FileDiffOmission
+import app.switchboard.mobile.domain.thread.FollowUpSuggestion
 import app.switchboard.mobile.domain.thread.QuestionOption
 import app.switchboard.mobile.domain.thread.ThreadQuestion
 import app.switchboard.mobile.domain.thread.TodoEntry
@@ -594,6 +595,36 @@ class ThreadPresentationTest {
             ),
         )
         assertEquals(listOf("streaming", "answer"), rows.map { it.key })
+    }
+
+    @Test
+    fun `only the newest finished reply with no user message after it carries follow-ups`() {
+        val suggest = "Done.\n- :codex-followup[Add tests]{prompt=\"Write the tests\"}"
+        val older = FeedItem.Text("older", "m1", suggest, "assistant", done = true)
+        val newest = FeedItem.Text("newest", "m2", suggest, "assistant", done = true)
+        fun followUps(feed: List<FeedItem>) = ThreadPresenter.feedRows(feed)
+            .filterIsInstance<ThreadRowPresentation.Text>()
+            .associate { it.key to it.followUps.map(FollowUpSuggestion::prompt) }
+
+        assertEquals(
+            mapOf("older" to emptyList<String>(), "newest" to listOf("Write the tests")),
+            followUps(listOf(older, newest)),
+        )
+        assertEquals(
+            mapOf("older" to emptyList<String>(), "newest" to emptyList<String>()),
+            followUps(listOf(older, newest, FeedItem.User("u", "next", 3))),
+        )
+        assertEquals(
+            mapOf("newest" to emptyList<String>()),
+            followUps(listOf(newest.copy(done = false))),
+        )
+    }
+
+    @Test
+    fun `a follow-up goes after a blank line in a draft that has text`() {
+        assertEquals("Write the tests", ThreadPresenter.draftWithFollowUp("", "Write the tests"))
+        assertEquals("note\n\nWrite the tests", ThreadPresenter.draftWithFollowUp("note", "Write the tests"))
+        assertEquals("note\n\nWrite the tests", ThreadPresenter.draftWithFollowUp("note\n\n", "Write the tests"))
     }
 
     private fun everyFeedVariant(): List<FeedItem> = listOf(

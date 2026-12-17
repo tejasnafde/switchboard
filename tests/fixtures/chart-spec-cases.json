@@ -99,11 +99,25 @@
     }
   },
   {
-    "id": "unknown-key",
+    "id": "unknown-key-ignored",
     "source": "{\"type\": \"bar\", \"labels\": [\"a\"], \"series\": [{\"name\": \"s\", \"values\": [1]}], \"colour\": \"red\"}",
     "expected": {
-      "ok": false,
-      "error": "Unknown key \"colour\"."
+      "ok": true,
+      "spec": {
+        "version": 1,
+        "type": "bar",
+        "labels": [
+          "a"
+        ],
+        "series": [
+          {
+            "name": "s",
+            "values": [
+              1
+            ]
+          }
+        ]
+      }
     }
   },
   {
@@ -171,11 +185,102 @@
     }
   },
   {
-    "id": "series-unknown-key",
+    "id": "series-unknown-key-ignored",
     "source": "{\"type\": \"bar\", \"labels\": [\"a\"], \"series\": [{\"name\": \"s\", \"values\": [1], \"color\": \"#f00\"}]}",
     "expected": {
-      "ok": false,
-      "error": "Unknown key \"color\" in series[0]."
+      "ok": true,
+      "spec": {
+        "version": 1,
+        "type": "bar",
+        "labels": [
+          "a"
+        ],
+        "series": [
+          {
+            "name": "s",
+            "values": [
+              1
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "series-label-and-data-aliases",
+    "source": "{\"type\":\"bar\",\"labels\":[\"a\",\"b\"],\"series\":[{\"label\":\"before\",\"data\":[1,2]},{\"title\":\"after\",\"values\":[3,4]}]}",
+    "expected": {
+      "ok": true,
+      "spec": {
+        "version": 1,
+        "type": "bar",
+        "labels": [
+          "a",
+          "b"
+        ],
+        "series": [
+          {
+            "name": "before",
+            "values": [
+              1,
+              2
+            ]
+          },
+          {
+            "name": "after",
+            "values": [
+              3,
+              4
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "name-wins-over-label",
+    "source": "{\"type\":\"bar\",\"labels\":[\"a\"],\"series\":[{\"name\":\"n\",\"label\":\"l\",\"values\":[1]}]}",
+    "expected": {
+      "ok": true,
+      "spec": {
+        "version": 1,
+        "type": "bar",
+        "labels": [
+          "a"
+        ],
+        "series": [
+          {
+            "name": "n",
+            "values": [
+              1
+            ]
+          }
+        ]
+      }
+    }
+  },
+  {
+    "id": "top-level-aliases",
+    "source": "{\"type\":\"bar\",\"categories\":[\"a\"],\"series\":[{\"name\":\"s\",\"values\":[1]}],\"xLabel\":\"day\",\"yLabel\":\"ms\",\"legend\":true}",
+    "expected": {
+      "ok": true,
+      "spec": {
+        "version": 1,
+        "type": "bar",
+        "labels": [
+          "a"
+        ],
+        "series": [
+          {
+            "name": "s",
+            "values": [
+              1
+            ]
+          }
+        ],
+        "xTitle": "day",
+        "yTitle": "ms"
+      }
     }
   },
   {

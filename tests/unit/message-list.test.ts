@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { describe, it, expect } from 'vitest'
 import type { ChatMessage } from '../../src/shared/types'
-import { groupIntoTurns, roleLabel } from '../../src/renderer/components/chat/MessageList'
+import { followUpTarget, groupIntoTurns, roleLabel } from '../../src/renderer/components/chat/MessageList'
 import {
   changedFilesLabel,
   findCollapsedFilesGroupKey,
@@ -520,5 +520,17 @@ describe('roleLabel', () => {
   it('keeps user and system labels provider-neutral', () => {
     expect(roleLabel('user', 'codex')).toBe('You')
     expect(roleLabel('system', 'codex')).toBe('System')
+  })
+})
+
+describe('followUpTarget', () => {
+  const m = (id: string, role: ChatMessage['role'], content = 'x'): ChatMessage => ({ id, role, content, timestamp: 1 })
+  it('picks the newest reply with text', () => {
+    expect(followUpTarget([m('u', 'user'), m('a1', 'assistant'), m('a2', 'assistant', ''), m('s', 'system')])).toBe(
+      'a1',
+    )
+  })
+  it('shows nothing once the user has written after the reply', () => {
+    expect(followUpTarget([m('a', 'assistant'), m('u', 'user')])).toBeUndefined()
   })
 })

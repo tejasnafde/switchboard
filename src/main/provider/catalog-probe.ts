@@ -205,6 +205,9 @@ function probeTarget(
   try {
     instance = resolveProviderInstance(agentType, instanceId ?? null)
   } catch (err) {
+    // Another agent's account: the caller paired the wrong two. Probing the
+    // default here would show that account's models under this one.
+    if ((err as { code?: unknown }).code === 'WRONG_INSTANCE_KIND') throw err
     log.warn(`catalog probe: instance ${instanceId} unknown here, probing the default`, err)
     instance = resolveProviderInstance(agentType, null)
   }
@@ -221,6 +224,20 @@ function probeTarget(
     instanceEnv: instance?.env ?? {},
     instanceId: instance?.id ?? null,
   }
+}
+
+/**
+ * The account a chat's catalog ask runs as: the chat's stored one while the
+ * chat is on this agent, else the client's. A client can pair a new agent
+ * with the old agent's account for a moment during a switch; the probe then
+ * refuses that pair instead of trusting it.
+ */
+export function catalogInstanceId(
+  agentType: string,
+  requested: string | null | undefined,
+  thread: { agentType: string | null; instanceId: string | null } | null,
+): string | null | undefined {
+  return thread?.instanceId && thread.agentType === agentType ? thread.instanceId : requested
 }
 
 /**
@@ -257,7 +274,13 @@ export function probeCatalog(
   remoteConfigDir?: string,
   opts?: { force?: boolean },
 ): Promise<ModelOption[]> {
-  const target = probeTarget(agentType, instanceId, remoteConfigDir)
+  let target: ProbeTarget
+  try {
+    target = probeTarget(agentType, instanceId, remoteConfigDir)
+  } catch (err) {
+    log.warn(`catalog probe refused for ${agentType}`, err)
+    return Promise.resolve([])
+  }
   const key = target.key
   // A probe already running IS a live read, so a forced refresh joins it
   // rather than starting the agent a second time.

@@ -30,7 +30,7 @@ import {
 import { claudeCliSource, findClaudeBin } from '../provider/adapters/claude-adapter'
 import { findCodexPath } from '../provider/adapters/codex-adapter'
 import { findOpencodePath, buildOpencodeEnv } from '../provider/adapters/opencode/env'
-import { assertSupportedOpencode } from '../provider/adapters/opencode/version'
+import { assertSupportedOpencode, readOpencodeVersion } from '../provider/adapters/opencode/version'
 import { opencodeModelsArgs } from '../provider/adapters/opencode/cli-args'
 import { genericAcpLaunchConfig } from '../provider/adapters/acp/agents'
 import { ACP_COMMAND_AGENT, isGenericAcpAgent } from '@shared/acp-agents'
@@ -348,7 +348,9 @@ async function probeInstance(instance: ProviderInstanceRow): Promise<{ ok: boole
       if (out.error) return { ok: false, message: out.error.message }
       if (out.status !== 0) return { ok: false, message: out.stderr?.trim() || `exit ${out.status}` }
       const lines = (out.stdout ?? '').split('\n').filter((l) => l.trim().length > 0)
-      return { ok: true, message: `${lines.length} models available` }
+      const version = await readOpencodeVersion(bin, probeEnv)
+      const name = version ? `OpenCode ${version.raw}` : 'OpenCode'
+      return { ok: true, message: `${name} at ${bin}: ${lines.length} models available` }
     }
     if (instance.agentType === ACP_COMMAND_AGENT) {
       // Found, not run, like the other generic agents.
