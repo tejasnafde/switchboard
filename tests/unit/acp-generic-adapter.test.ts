@@ -595,6 +595,66 @@ describe('questions sent as permission requests (every ACP agent)', () => {
   })
 })
 
+/** A real agy 1.5.23 permission request for a shell command (2026-12-17), trimmed. */
+function agyCommandRequest(command: string) {
+  return {
+    toolCall: {
+      toolCallId: 'call_1772',
+      kind: 'execute',
+      title: command,
+      rawInput: { CommandLine: command, WaitMsBeforeAsync: 5000 },
+    },
+    options: [
+      { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+      { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
+    ],
+  }
+}
+
+describe('permission requests in auto mode (every ACP agent)', () => {
+  it('allows a read-only command without a card', async () => {
+    fake.state!.permissionRequest = agyCommandRequest('git status')
+    const events: RuntimeEvent[] = []
+    await (await startGemini(events, { runtimeMode: 'auto' })).sendTurn('chat-1', 'hi')
+    await vi.waitFor(() => expect(events.some((e) => e.type === 'turn.completed')).toBe(true))
+    expect(fake.state!.permission).toEqual({ outcome: { outcome: 'selected', optionId: 'allow' } })
+    expect(events.some((e) => e.type === 'request.opened')).toBe(false)
+  })
+
+  it('reads the command from the earlier tool_call when the request leaves it out', async () => {
+    fake.state!.toolCallUpdate = agyCommandRequest('git log').toolCall
+    fake.state!.permissionRequest = { ...agyCommandRequest('git log'), toolCall: { toolCallId: 'call_1772' } }
+    const events: RuntimeEvent[] = []
+    await (await startGemini(events, { runtimeMode: 'auto' })).sendTurn('chat-1', 'hi')
+    await vi.waitFor(() => expect(events.some((e) => e.type === 'turn.completed')).toBe(true))
+    expect(fake.state!.permission).toEqual({ outcome: { outcome: 'selected', optionId: 'allow' } })
+  })
+
+  it('shows a card for a command that writes', async () => {
+    fake.state!.permissionRequest = agyCommandRequest('rm a.txt')
+    const events: RuntimeEvent[] = []
+    await (await startGemini(events, { runtimeMode: 'auto' })).sendTurn('chat-1', 'hi')
+    await vi.waitFor(() => expect(events.some((e) => e.type === 'request.opened')).toBe(true))
+    expect(fake.state!.permission).toBeNull()
+  })
+
+  it('still shows a card for a read-only command in sandbox', async () => {
+    fake.state!.permissionRequest = agyCommandRequest('ls')
+    const events: RuntimeEvent[] = []
+    await (await startGemini(events, { runtimeMode: 'sandbox' })).sendTurn('chat-1', 'hi')
+    await vi.waitFor(() => expect(events.some((e) => e.type === 'request.opened')).toBe(true))
+    expect(fake.state!.permission).toBeNull()
+  })
+
+  it('allows any command in full access', async () => {
+    fake.state!.permissionRequest = agyCommandRequest('rm a.txt')
+    const events: RuntimeEvent[] = []
+    await (await startGemini(events, { runtimeMode: 'full-access' })).sendTurn('chat-1', 'hi')
+    await vi.waitFor(() => expect(events.some((e) => e.type === 'turn.completed')).toBe(true))
+    expect(fake.state!.permission).toEqual({ outcome: { outcome: 'selected', optionId: 'allow' } })
+  })
+})
+
 describe('Antigravity', () => {
   /** What agy 1.5.19 answered on this Mac (2026-12-04), trimmed. */
   const AGY_SESSION = {

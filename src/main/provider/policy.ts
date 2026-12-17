@@ -93,7 +93,8 @@ export function decidePermission(mode: RuntimeMode, toolName: string): Permissio
 
   // sandbox and auto - always prompt. In auto the provider's own reviewer
   // (Claude's classifier, Codex's auto_review) settles routine calls before
-  // they reach us; what still arrives is what it declined to decide.
+  // they reach us; what still arrives is what it declined to decide. ACP
+  // agents have no reviewer: `decideAcpPermission` allows their read-only calls.
   return 'prompt'
 }
 
