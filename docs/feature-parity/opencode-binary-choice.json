@@ -1,0 +1,49 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "opencode-binary-choice",
+  "summary": "Which opencode binary Switchboard runs. findOpencodePath used to take the first of a fixed list (/opt/homebrew/bin, /usr/local/bin, ...) before PATH, so a stale Homebrew 1.18.33 shadowed a newer npm install under nvm that the user's shell runs. It now collects every opencode in the login-shell PATH dirs, then Switchboard's own PATH dirs, then the fixed install dirs, and when there are several runs opencode --version on each and takes the newest one this build supports (1.x, or 2.x behind opencode_v2_acp); ties keep PATH order, and with no supported one the newest of all, so the version gate names it. The choice and the others found are logged. The answer is cached per login-shell PATH, so a call before the shell probe answers is recomputed once it does. Windows keeps the PATH lookup (where, .cmd first). Settings > Accounts' Test for an OpenCode account now names the version and path it ran.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/adapters/opencode/env.ts",
+        "src/main/ipc/provider-instances.ts",
+        "tests/unit/opencode-binary-choice.test.ts",
+        "tests/unit/opencode-version-gate.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "Binary lookup runs on the backend (desktop main process or headless server); the Expo app only shows the Test message string, which it already renders."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "Same as the Expo app: backend-only lookup, no wire field or Android code changed."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/adapters/opencode/env.ts",
+        "src/main/ipc/provider-instances.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Nothing is stored; the choice is cached in memory per process."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No package identity, signing, native module or release packaging changed."
+    }
+  },
+  "verification": {
+    "automated": [
+      "npx vitest run tests/unit/opencode-binary-choice.test.ts tests/unit/opencode-version-gate.test.ts: a newer opencode on PATH beats an older Homebrew one in either PATH order, numeric version compare, a newer 2.x skipped unless 2.x is allowed, PATH order kept for one install or unreadable versions, and the Settings Test message naming version and path."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Not run against the real Homebrew and nvm installs on the owner's Mac; the log line 'using opencode <version> at <path>' shows the choice on next launch."
+    ]
+  }
+}

@@ -63,7 +63,7 @@ vi.mock('../../src/main/provider/usage/codex-usage', () => ({
   },
 }))
 
-const { probeCatalog, peekCatalog, invalidateCatalog, knownModels, accountModels, unionModels } =
+const { probeCatalog, peekCatalog, invalidateCatalog, knownModels, accountModels, unionModels, catalogInstanceId } =
   await import('../../src/main/provider/catalog-probe')
 
 function answer(stdout: string) {
@@ -111,6 +111,26 @@ describe('probeCatalog', () => {
     answer('google/gemini-2.5-flash\n')
     expect((await probeCatalog('opencode', 'desktop-only')).length).toBe(1)
     expect(resolveProviderInstance).toHaveBeenLastCalledWith('opencode', null)
+  })
+
+  it('refuses an account of another agent instead of probing the default one', async () => {
+    resolveProviderInstance.mockImplementationOnce(() => {
+      throw Object.assign(new Error('Provider instance claude-code-default is the wrong kind for opencode'), {
+        code: 'WRONG_INSTANCE_KIND',
+      })
+    })
+    expect(await probeCatalog('opencode', 'claude-code-default')).toEqual([])
+    expect(execFile).not.toHaveBeenCalled()
+    expect(resolveProviderInstance).toHaveBeenCalledTimes(1)
+  })
+
+  it("takes the chat's own account while the chat is on that agent, else the client's", () => {
+    const onOpencode = { agentType: 'opencode', instanceId: 'opencode-work' }
+    expect(catalogInstanceId('opencode', 'claude-code-default', onOpencode)).toBe('opencode-work')
+    // Switch in flight: the chat is still stored on Claude, so the client's pair is checked by the probe.
+    const onClaude = { agentType: 'claude-code', instanceId: 'claude-code-default' }
+    expect(catalogInstanceId('opencode', 'claude-code-default', onClaude)).toBe('claude-code-default')
+    expect(catalogInstanceId('opencode', 'opencode-default', null)).toBe('opencode-default')
   })
 
   it('returns [] instead of throwing when the probe fails', async () => {
