@@ -16,7 +16,13 @@ import type { OneWayPair } from '@shared/machine-routes'
 import { Button } from '../ui/button'
 import { useMachineStore } from '../../stores/machine-store'
 import { createRendererLogger } from '../../logger'
-import { newlyConnected, oneWayPromptText, pairButtonLabel, pairRequestPromptText } from './laptop-pairing-model'
+import {
+  newlyConnected,
+  oneWayPromptText,
+  oneWayWaitingText,
+  pairButtonLabel,
+  pairRequestPromptText,
+} from './laptop-pairing-model'
 import { ReadinessLine, usePairingReadiness } from './LaptopPairing'
 
 const log = createRendererLogger('settings:laptop-pair-prompts')
@@ -29,15 +35,27 @@ function message(err: unknown): string {
   return text.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 }
 
+/** The card's events go to this computer's log file through main; the renderer console does not reach it. */
+function note(machineId: string, event: 'received' | 'declined'): void {
+  window.api.machines.laptops
+    .noteRequest(machineId, event)
+    .catch((err: unknown) => log.warn('writing a laptop pairing note to the log failed', err))
+}
+
 function OneWayCard({ pair, onDismiss }: { pair: OneWayPair; onDismiss: () => void }) {
   const [state, setState] = useState<'idle' | 'asking' | 'waiting'>('idle')
+  const [connected, setConnected] = useState(true)
   const [error, setError] = useState<string | null>(null)
   const ask = () => {
     setError(null)
     setState('asking')
     window.api.machines.laptops
       .requestFinish(pair.installId)
-      .then(() => setState('waiting'))
+      .then((sent) => {
+        // An older backend answers without `connected`: it only reached a laptop connected now.
+        setConnected(sent.connected !== false)
+        setState('waiting')
+      })
       .catch((err: unknown) => {
         log.warn('asking a laptop to finish pairing failed', err)
         setError(message(err))
@@ -46,11 +64,7 @@ function OneWayCard({ pair, onDismiss }: { pair: OneWayPair; onDismiss: () => vo
   }
   return (
     <div className={CARD_CLASS} role="status">
-      <div>
-        {state === 'waiting'
-          ? `Confirm on ${pair.name} to finish pairing. Switchboard must be open there.`
-          : oneWayPromptText(pair.name)}
-      </div>
+      <div>{state === 'waiting' ? oneWayWaitingText(pair.name, connected) : oneWayPromptText(pair.name)}</div>
       {error && <div className="text-[11px] text-[var(--text-error)]">{error}</div>}
       <div className="flex justify-end gap-2">
         <Button size="sm" variant="ghost" onClick={onDismiss}>
@@ -85,13 +99,21 @@ function PairRequestCard({ machineId, name, onClose }: { machineId: string; name
       })
       .finally(() => setBusy(false))
   }
+  // Tell the other laptop, so it stops asking on every connect.
+  const cancel = () => {
+    note(machineId, 'declined')
+    window.api.machines.laptops
+      .declinePairRequestOf(machineId)
+      .catch((err: unknown) => log.warn('telling a paired laptop about the decline failed', err))
+    onClose()
+  }
   return (
     <div className={CARD_CLASS} role="alertdialog" aria-label={`Pair with ${name}`}>
       <div>{pairRequestPromptText(name)}</div>
       <ReadinessLine readiness={readiness} />
       {error && <div className="text-[11px] text-[var(--text-error)]">{error}</div>}
       <div className="flex justify-end gap-2">
-        <Button size="sm" variant="ghost" onClick={onClose}>
+        <Button size="sm" variant="ghost" onClick={cancel}>
           Cancel
         </Button>
         <Button
@@ -126,9 +148,13 @@ export function LaptopPairPrompts() {
     window.api.machines.laptops
       .pairRequestOf(machineId)
       .then((state) => {
-        if (state.requested) setRequests((r) => ({ ...r, [machineId]: state.name }))
+        if (!state.requested) return
+        setRequests((r) => {
+          if (!(machineId in r)) note(machineId, 'received')
+          return { ...r, [machineId]: state.name }
+        })
       })
-      .catch((err: unknown) => log.debug('a paired laptop did not answer the pair request check', err))
+      .catch((err: unknown) => log.warn('a paired laptop did not answer the pair request check', err))
   }, [])
 
   // A pairing finished or removed changes the machines; reread then too.

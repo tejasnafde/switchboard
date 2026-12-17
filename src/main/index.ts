@@ -1182,6 +1182,7 @@ app.whenReady().then(() => {
       setSetting('mobilePairing.enabled', 'true')
       return mobileEndpoint?.apply() ?? { listening: false, port: null, reason: 'not started' }
     },
+    () => mobileEndpoint?.onlineSessionIds() ?? new Set<string>(),
   )
   connectPairedLaptopsOnLaunch()
   webEndpoint.apply()
