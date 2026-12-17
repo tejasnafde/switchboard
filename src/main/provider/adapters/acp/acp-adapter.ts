@@ -58,7 +58,8 @@ import type {
   ApprovalDecision,
 } from '../../types'
 import type { ProviderSkill } from '@shared/types'
-import { decidePermission, denialMessage } from '../../policy'
+import { denialMessage } from '../../policy'
+import { acpSecurityWarning, decideAcpPermission } from './acp-permission'
 import { resolveResumeSegment } from '../../../db/database'
 import { acpSwitchboardMcpServer, uniqueAcpMcpServers } from '../../../mcp/agent-registration'
 import { markAgentSpawnEnv } from '../../agent-spawn-env'
@@ -1851,7 +1852,9 @@ export class AcpAdapter implements ProviderAdapter {
         ) {
           return { outcome: { outcome: 'selected', optionId: allow } }
         }
-        const policy = decidePermission(active.session.runtimeMode, toolName)
+        // Older agy builds send kind and rawInput only on the earlier tool_call update.
+        const toolCall = withSeenToolCall(params.toolCall, active.toolCalls)
+        const policy = decideAcpPermission(active.session.runtimeMode, toolName, toolCall, active.session.cwd)
 
         // Fast paths keep the user out of trivial decisions.
         if (policy === 'allow' && allow && autoAnswer) {
@@ -1873,9 +1876,8 @@ export class AcpAdapter implements ProviderAdapter {
 
         // policy === 'prompt' - bubble up to the user via approval card.
         const requestId = `req_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
-        // Display only: the policy above still reads the request as the agent sent it.
-        const toolCall = withSeenToolCall(params.toolCall, active.toolCalls)
         const detail = permissionDetail(toolCall)
+        const warning = acpSecurityWarning(params.options)
 
         return new Promise<RequestPermissionResponse>((resolve) => {
           active.pendingPermissions.set(requestId, {
@@ -1891,6 +1893,7 @@ export class AcpAdapter implements ProviderAdapter {
             requestType: 'tool',
             toolName: active.prep.displayToolName(toolNameFromPermission({ ...params, toolCall })),
             detail,
+            ...(warning ? { reason: warning } : {}),
           })
         })
       },

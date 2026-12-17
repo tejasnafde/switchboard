@@ -595,6 +595,91 @@ describe('questions sent as permission requests (every ACP agent)', () => {
   })
 })
 
+/** A real agy 1.5.23 permission request for a shell command (2026-12-17), trimmed. */
+function agyCommandRequest(command: string) {
+  return {
+    toolCall: {
+      toolCallId: 'call_1772',
+      kind: 'execute',
+      title: command,
+      rawInput: { CommandLine: command, WaitMsBeforeAsync: 5000 },
+    },
+    options: [
+      { optionId: 'allow', name: 'Allow', kind: 'allow_once' },
+      { optionId: 'deny', name: 'Deny', kind: 'reject_once' },
+    ],
+  }
+}
+
+describe('permission requests by runtime mode (every ACP agent)', () => {
+  async function answerIn(runtimeMode: string, request: unknown) {
+    fake.state!.permissionRequest = request
+    const events: RuntimeEvent[] = []
+    await (await startGemini(events, { runtimeMode })).sendTurn('chat-1', 'hi')
+    await vi.waitFor(() =>
+      expect(events.some((e) => e.type === 'turn.completed' || e.type === 'request.opened')).toBe(true),
+    )
+    return events
+  }
+
+  it('allows any command in auto without a card', async () => {
+    const events = await answerIn('auto', agyCommandRequest('rm a.txt'))
+    expect(fake.state!.permission).toEqual({ outcome: { outcome: 'selected', optionId: 'allow' } })
+    expect(events.some((e) => e.type === 'request.opened')).toBe(false)
+  })
+
+  it('allows any command in full access without a card', async () => {
+    await answerIn('full-access', agyCommandRequest('rm a.txt'))
+    expect(fake.state!.permission).toEqual({ outcome: { outcome: 'selected', optionId: 'allow' } })
+  })
+
+  it('shows a card for a command in sandbox', async () => {
+    const events = await answerIn('sandbox', agyCommandRequest('ls'))
+    expect(events.some((e) => e.type === 'request.opened')).toBe(true)
+    expect(fake.state!.permission).toBeNull()
+  })
+
+  it('never asks for a file read, even in sandbox, and reads the kind from the earlier tool_call', async () => {
+    fake.state!.toolCallUpdate = { toolCallId: 'r1', kind: 'read', title: 'a.txt' }
+    await answerIn('sandbox', { toolCall: { toolCallId: 'r1' }, options: agyCommandRequest('ls').options })
+    expect(fake.state!.permission).toEqual({ outcome: { outcome: 'selected', optionId: 'allow' } })
+  })
+
+  it('allows an edit inside the chat folder in accept-edits, and asks for one outside it', async () => {
+    const edit = (p: string) => ({
+      toolCall: { toolCallId: 'e1', kind: 'edit', title: 'File b.txt', rawInput: { Path: p, Content: 'hi' } },
+      options: agyCommandRequest('ls').options,
+    })
+    await answerIn('accept-edits', edit('/tmp/project/b.txt'))
+    expect(fake.state!.permission).toEqual({ outcome: { outcome: 'selected', optionId: 'allow' } })
+    fake.state!.permission = null
+    const events = await answerIn('accept-edits', edit('/etc/hosts'))
+    expect(events.some((e) => e.type === 'request.opened')).toBe(true)
+    expect(fake.state!.permission).toBeNull()
+  })
+
+  it('puts the Antigravity security warning on the Reason line', async () => {
+    const request = agyCommandRequest('curl https://example.com')
+    const events = await answerIn('sandbox', {
+      ...request,
+      options: [
+        ...request.options,
+        {
+          optionId: 'always',
+          name: 'Allow always',
+          kind: 'allow_always',
+          _meta: {
+            'agy.security.warning': { title: 'Network access', message: 'This command can reach the network.' },
+          },
+        },
+      ],
+    })
+    expect(events.find((e) => e.type === 'request.opened')).toMatchObject({
+      reason: 'This command can reach the network.',
+    })
+  })
+})
+
 describe('Antigravity', () => {
   /** What agy 1.5.19 answered on this Mac (2026-12-04), trimmed. */
   const AGY_SESSION = {

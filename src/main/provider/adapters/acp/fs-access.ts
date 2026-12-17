@@ -33,6 +33,11 @@ export function acpFsProblem(
   return null
 }
 
+/** True when `file` is `dir` or inside it, after symlinks in both resolve. */
+export function isInsideFolder(file: string, dir: string): boolean {
+  return isInside(realish(file), realish(dir))
+}
+
 function isInside(file: string, dir: string): boolean {
   const rel = path.relative(dir, file)
   return rel === '' || (rel !== '..' && !rel.startsWith(`..${path.sep}`) && !path.isAbsolute(rel))
@@ -49,7 +54,7 @@ function realish(filePath: string): string {
   try {
     return path.join(realpathSync.native(current), ...rest)
   } catch (err) {
-    log.warn('could not resolve a path for the secrets folder check', (err as NodeJS.ErrnoException).code)
+    log.warn('could not resolve a path for a folder check', (err as NodeJS.ErrnoException).code)
     return path.resolve(filePath)
   }
 }
