@@ -4,7 +4,14 @@
  */
 import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { shownPercent } from '@shared/usage-left'
-import { runningLow, runningLowGroups, type UsageAccountRow, type UsageCell, type UsageGroup } from '@shared/usage-view'
+import {
+  runningLow,
+  runningLowGroups,
+  type accountsWithoutLimits,
+  type UsageAccountRow,
+  type UsageCell,
+  type UsageGroup,
+} from '@shared/usage-view'
 import { usageRowKey, type UsageTarget } from './open-usage'
 import { useMachineAccounts, useProviderInstanceStore } from '../../stores/provider-instance-store'
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
@@ -49,6 +56,7 @@ function useTargetRow(target: UsageTarget | null, groups: UsageGroup[]): string 
 
 export function UsageLimits({
   groups: allGroups,
+  noLimits,
   lowOnly,
   onLowOnlyChange,
   target,
@@ -57,6 +65,8 @@ export function UsageLimits({
   onOpenAccounts,
 }: {
   groups: UsageGroup[]
+  /** Added accounts that report no plan limits, listed after the groups. */
+  noLimits: ReturnType<typeof accountsWithoutLimits>
   /** Narrow the grid to the limits running low. */
   lowOnly: boolean
   onLowOnlyChange: (lowOnly: boolean) => void
@@ -75,10 +85,25 @@ export function UsageLimits({
   const groups = narrowed ? runningLowGroups(allGroups) : allGroups
   const highlight = useTargetRow(target, groups)
 
+  const none = noLimits.map((g) => (
+    <section key={`none-${g.agentType}`} aria-label={g.name} className="mb-[26px]">
+      <div className="border-b border-[var(--border)] pb-[8px]">
+        <h3 className="m-0 text-[14px] font-[600]">{g.name}</h3>
+      </div>
+      {g.accounts.map((a) => (
+        <div key={a.instanceId} className="flex items-baseline gap-[20px] py-[12px] text-[13px]">
+          <span className="min-w-0 flex-1 truncate">{a.name}</span>
+          <span className="text-[var(--text-secondary)]">Reports no plan limits</span>
+        </div>
+      ))}
+    </section>
+  ))
+
   if (allGroups.length === 0) {
+    if (none.length > 0) return <>{none}</>
     return (
       <p className="m-0 text-[13px] text-[var(--text-secondary)]">
-        {loaded ? 'No account here reports usage limits.' : 'Reading accounts…'}
+        {loaded ? 'No accounts on this machine.' : 'Reading accounts…'}
       </p>
     )
   }
@@ -155,6 +180,7 @@ export function UsageLimits({
           ))}
         </section>
       ))}
+      {!narrowed && none}
     </>
   )
 }

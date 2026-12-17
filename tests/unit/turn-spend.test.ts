@@ -248,6 +248,16 @@ describe('acpTurnUsage', () => {
     expect(acpTurnUsage(agy).turnUsage).toMatchObject({ inputTokens: 2301, outputTokens: 10, cacheReadTokens: 10351 })
   })
 
+  it('sums the usage of every prompt in a steered turn', async () => {
+    const { addAcpUsage, acpTurnUsage } = await import('../../src/main/provider/adapters/acp/acp-adapter')
+    const first = { inputTokens: 100, outputTokens: 5, totalTokens: 125, cachedReadTokens: 20 }
+    const second = { inputTokens: 10, outputTokens: 7, totalTokens: 57, cachedReadTokens: 40, thoughtTokens: 2 }
+    const both = addAcpUsage(addAcpUsage(undefined, first), second)
+    expect(acpTurnUsage(both).turnUsage).toMatchObject({ inputTokens: 110, outputTokens: 12, cacheReadTokens: 60 })
+    expect(addAcpUsage(first, null)).toEqual(first)
+    expect(addAcpUsage(undefined, null)).toBeUndefined()
+  })
+
   it("takes a turn's cost from the session's running cost", async () => {
     const { acpTurnUsage } = await import('../../src/main/provider/adapters/acp/acp-adapter')
     const u = { inputTokens: 1, outputTokens: 1, totalTokens: 2 }

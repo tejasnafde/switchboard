@@ -9,10 +9,11 @@ import { formatCostUsd, formatTokens } from '@shared/format'
 import { spendForAgent, spendSamePeriods, type SpendPeriod, type SpendReport, type SpendRow } from '@shared/spend'
 import { formatUpdatedAgo } from '@shared/usage-left'
 import {
-  agentFilterOptions,
+  accountsWithoutLimits,
   buildUsageGroups,
   filterUsageGroups,
   reportsUsageLimits,
+  usageAgentTabs,
   usageFreshness,
   type UsageAccountInput,
   type UsageAgentFilter,
@@ -78,6 +79,7 @@ function UsageBody({
     if (target?.machineId) setMachineId(target.machineId)
   }, [target])
   const [spendReads, setSpendReads] = useState(0)
+  const [spendAgents, setSpendAgents] = useState<string[]>([])
   const now = useNow()
 
   const store = useProviderInstanceStore
@@ -109,9 +111,13 @@ function UsageBody({
     [enabled, usages],
   )
   const groups = useMemo(() => buildUsageGroups(inputs, now), [inputs, now])
-  const filters = agentFilterOptions(groups)
+  const filters = usageAgentTabs(
+    inputs.map((a) => a.agentType),
+    spendAgents,
+  )
   const shownAgent = filters.some((f) => f.value === agent) ? agent : 'all'
   const shown = filterUsageGroups(groups, shownAgent)
+  const noLimits = accountsWithoutLimits(inputs).filter((g) => shownAgent === 'all' || g.agentType === shownAgent)
   const { newestMs } = usageFreshness(inputs)
   const accountName = useCallback(
     (id: string | null) => (id && instances.find((i) => i.id === id)?.displayName) || id || 'Unknown account',
@@ -121,6 +127,7 @@ function UsageBody({
 
   const refreshAll = useCallback(() => {
     const s = store.getState()
+    void s.refresh(machineId)
     for (const a of inputs) {
       if (reportsUsageLimits(a.agentType, a.usage)) void s.loadUsage(a.instanceId, { force: true }, machineId)
     }
@@ -142,20 +149,6 @@ function UsageBody({
           <ToggleGroupItem value="limits">Limits</ToggleGroupItem>
           <ToggleGroupItem value="spend">Spend & tokens</ToggleGroupItem>
         </ToggleGroup>
-        {filters.length > 2 && (
-          <ToggleGroup
-            type="single"
-            aria-label="Agent"
-            value={shownAgent}
-            onValueChange={(v) => v && setAgent(v as UsageAgentFilter)}
-          >
-            {filters.map((f) => (
-              <ToggleGroupItem key={f.value} value={f.value}>
-                {f.label}
-              </ToggleGroupItem>
-            ))}
-          </ToggleGroup>
-        )}
         <MachineScopeChip value={machineId} onPick={setMachineId} />
         <span className="flex-1" />
         {tab === 'limits' ? (
@@ -163,7 +156,7 @@ function UsageBody({
             <span aria-live="polite" className="text-[12px] text-[var(--text-secondary)] tabular-nums">
               {refreshing ? 'Reading usage…' : newestMs !== null ? `Updated ${formatUpdatedAgo(newestMs, now)}` : ''}
             </span>
-            <Button variant="outline" size="sm" disabled={refreshing || inputs.length === 0} onClick={refreshAll}>
+            <Button variant="outline" size="sm" disabled={refreshing} onClick={refreshAll}>
               Refresh
             </Button>
           </>
@@ -174,9 +167,28 @@ function UsageBody({
         )}
       </div>
 
+      {filters.length > 2 && (
+        <div className="mb-[16px]">
+          <ToggleGroup
+            type="single"
+            aria-label="Agent"
+            className="max-w-full overflow-x-auto"
+            value={shownAgent}
+            onValueChange={(v) => v && setAgent(v as UsageAgentFilter)}
+          >
+            {filters.map((f) => (
+              <ToggleGroupItem key={f.value} value={f.value}>
+                {f.label}
+              </ToggleGroupItem>
+            ))}
+          </ToggleGroup>
+        </div>
+      )}
+
       {tab === 'limits' ? (
         <UsageLimits
           groups={shown}
+          noLimits={noLimits}
           lowOnly={lowOnly}
           onLowOnlyChange={setLowOnly}
           target={target}
@@ -185,7 +197,13 @@ function UsageBody({
           onOpenAccounts={onOpenAccounts}
         />
       ) : (
-        <SpendTab agent={shownAgent} machineId={machineId} accountName={accountName} reads={spendReads} />
+        <SpendTab
+          agent={shownAgent}
+          machineId={machineId}
+          accountName={accountName}
+          reads={spendReads}
+          onAgents={setSpendAgents}
+        />
       )}
     </div>
   )
@@ -207,12 +225,15 @@ function SpendTab({
   machineId,
   accountName,
   reads,
+  onAgents,
 }: {
   agent: UsageAgentFilter
   machineId: string
   accountName: (instanceId: string | null) => string
   /** Bumped by Refresh to read again. */
   reads: number
+  /** The agents with stored turns in the period, so they get a tab with no account left. */
+  onAgents: (agents: string[]) => void
 }) {
   const [period, setPeriod] = useState<SpendPeriod>('7d')
   const [report, setReport] = useState<SpendReport | null>(null)
@@ -222,13 +243,17 @@ function SpendTab({
     setReport(null)
     setError(null)
     loadSpend(machineId, period).then(
-      (r) => live && setReport(r),
+      (r) => {
+        if (!live) return
+        setReport(r)
+        onAgents(r.rows.map((row) => row.agentType))
+      },
       (err: unknown) => live && setError(err instanceof Error ? err.message : String(err)),
     )
     return () => {
       live = false
     }
-  }, [machineId, period, reads])
+  }, [machineId, period, reads, onAgents])
   const shown = report ? spendForAgent(report.rows, agent) : null
   /** `who` is null on the Total row. */
   const notReported = (span: number, what: string, who: string | null) => (
@@ -271,7 +296,7 @@ function SpendTab({
                     : undefined
                 }
               >
-                {formatCostUsd(r.costUsd)}
+                {r.costUsd === 0 ? '$0' : formatCostUsd(r.costUsd)}
               </td>
             )}
           </>

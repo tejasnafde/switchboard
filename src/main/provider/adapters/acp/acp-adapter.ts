@@ -192,6 +192,8 @@ interface ActiveSession extends VisibleHistoryState {
   /** The latest running cost from `usage_update`, and the one the last stored turn ended at. */
   costTotalUsd?: number
   costCountedUsd?: number | null
+  /** Usage of the prompts this turn has settled so far; a steered turn spans several. */
+  turnPromptUsage?: AcpPromptResponse['usage']
   child: ChildProcessWithoutNullStreams | null
   connection: AcpConnection | null
   /** ACP session id returned by `session/new`. */
@@ -1202,6 +1204,7 @@ export class AcpAdapter implements ProviderAdapter {
     active.heldSteers ??= []
     active.closedMessageIds ??= new Set()
     const seq = (active.promptSeq = (active.promptSeq ?? 0) + 1)
+    if (!isSteer) active.turnPromptUsage = undefined
     liveSeqs.add(seq)
     let dispatchedPrompt: ReturnType<AcpConnection['prompt']>
     try {
@@ -1225,6 +1228,7 @@ export class AcpAdapter implements ProviderAdapter {
       .then((res) => {
         liveSeqs.delete(seq)
         if (this.sessions.get(threadId) !== active || active.turnFailed) return
+        active.turnPromptUsage = addAcpUsage(active.turnPromptUsage, res?.usage)
         // A steered turn has a newer prompt still running; this earlier prompt
         // settled with end_turn while work continues under the newer prompt.
         if (liveSeqs.size > 0) return
@@ -1249,7 +1253,7 @@ export class AcpAdapter implements ProviderAdapter {
           threadId,
           ...(res?.usage?.totalTokens !== undefined ? { usedTokens: res.usage.totalTokens } : {}),
           ...(durationMs !== undefined ? { durationMs } : {}),
-          ...acpTurnUsage(res?.usage, { previous, total: active.costTotalUsd }),
+          ...acpTurnUsage(active.turnPromptUsage, { previous, total: active.costTotalUsd }),
         })
         active.onEvent({ type: 'status', threadId, status: 'idle' })
         this.drainQueued(threadId, active)
@@ -1953,6 +1957,19 @@ export function parseImageInput(img: { url: string; mimeType?: string }): {
 } {
   const parsed = img.url ? parseImageDataUrl(img.url) : null
   return parsed ?? { mimeType: img.mimeType, data: null }
+}
+
+/** Two prompt responses' `usage` summed: a steered turn answers each of its prompts. */
+export function addAcpUsage(a: AcpPromptResponse['usage'], b: AcpPromptResponse['usage']): AcpPromptResponse['usage'] {
+  if (!a || !b) return a ?? b ?? undefined
+  const sum = (x: number | null | undefined, y: number | null | undefined) => (x ?? 0) + (y ?? 0)
+  return {
+    inputTokens: sum(a.inputTokens, b.inputTokens),
+    outputTokens: sum(a.outputTokens, b.outputTokens),
+    totalTokens: sum(a.totalTokens, b.totalTokens),
+    cachedReadTokens: sum(a.cachedReadTokens, b.cachedReadTokens),
+    cachedWriteTokens: sum(a.cachedWriteTokens, b.cachedWriteTokens),
+  }
 }
 
 /**
