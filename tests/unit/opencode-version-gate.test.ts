@@ -398,7 +398,7 @@ describe('the opencode_v2_acp flag', () => {
     }
     registerProviderInstanceHandlers(host as unknown as BackendHost)
     const result = (await handlers.get(ProviderInstanceChannels.TEST)!('oc')) as { ok: boolean; message: string }
-    expect(result).toEqual({ ok: true, message: '1 models available' })
+    expect(result).toEqual({ ok: true, message: `OpenCode 2.0.29 at ${fake.bin}: 1 models available` })
     expect(fake.calls()).toEqual(['--version', 'models --standalone', 'models --standalone'])
   })
 })
