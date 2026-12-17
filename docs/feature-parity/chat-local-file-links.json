@@ -52,7 +52,8 @@
   "verification": {
     "automated": [
       "tests/unit/local-file-link.test.ts: href shapes each agent writes (Codex absolute paths with :line, Claude absolute paths, Antigravity file:// URLs, sandbox:/path, relative and Windows drive paths); web links, tel: and script schemes refused; network paths refused after decoding (file://host, %2F%2F, %5C%5C, UNC, \\\\?\\, \\\\.\\, /net, /x/../net); the document allow list, including Windows ::$DATA streams, trailing dots and spaces, mixed case and double extensions.",
-      "tests/unit/open-local-file.test.ts: relative links that climb out of the chat folder (.., a subfolder, a symlink) are refused; missing files refused; scripts, app bundles, folders, SVG, executable files and a document-named symlink to an app are revealed; network paths never reach the file system; the handler accepts only the main window's top frame; logs carry file names, never folders.",
+      "tests/unit/open-local-file.test.ts: relative links that climb out of the chat folder (.., a subfolder, a symlink) are refused; missing files and fifos refused before realpath, and a symlink to a fifo refused; scripts, app bundles, folders, SVG, executable files and a document-named symlink to an app are revealed; network paths never reach the file system; the handler accepts only the main window's top frame; logs carry file names and the code open-failed, never folders or the OS error text.",
+      "tests/unit/diagnostics-open-logs.test.ts: a logs folder the OS cannot open logs only open-failed.",
       "tests/unit/markdown-file-links.test.ts: file and sandbox hrefs render as links only with the agent-reply opt-in (not in review markdown); javascript:, data:, vbscript: and file://host stay text; images never load from file URLs.",
       "LocalFileLinksTest.kt mirrors the shared href and network-path cases for Android."
     ],

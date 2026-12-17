@@ -5,11 +5,14 @@
  * - a network path (UNC, //host, /net) is refused before any file system call,
  *   since touching one contacts a host the agent chose;
  * - a relative path must stay inside the chat folder, symlinks included;
+ * - a path that is not a file, folder or symlink to one is refused, and is not
+ *   resolved first;
  * - only plain document types open (opensWithDefaultApp); anything else,
  *   folders and app bundles included, is revealed in the file manager.
  * Logs name the file, never its folder.
  */
 import { ipcMain, shell as electronShell, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
+import type { Stats } from 'fs'
 import { lstat, realpath } from 'fs/promises'
 import { basename, posix, win32 } from 'path'
 import { LocalFileChannels } from '@shared/ipc-channels'
@@ -30,6 +33,8 @@ export function isAllowedLocalPath(path: string, platform: NodeJS.Platform = pro
 const inside = (child: string, parent: string, sep: string): boolean =>
   child === parent || child.startsWith(parent.endsWith(sep) ? parent : parent + sep)
 
+const isFileOrFolder = (info: Stats): boolean => info.isFile() || info.isDirectory()
+
 const missing = (path: string | null, why: string): OpenLocalFileResult => {
   log.warn('refused file link', { file: path ? basename(path) : null, why })
   return { ok: false, reason: 'missing' }
@@ -47,13 +52,17 @@ export async function openLocalFile(request: OpenLocalFileRequest, shell: Shell)
   if (relative && !inside(resolved, p.resolve(base!), p.sep)) return missing(path, 'outside the chat folder')
 
   let real: string
-  let info: Awaited<ReturnType<typeof lstat>>
+  let info: Stats
   try {
+    // Judge the path itself first: a missing path or a fifo, socket or device is never resolved.
+    const link = await lstat(resolved)
+    if (!link.isSymbolicLink() && !isFileOrFolder(link)) return missing(path, 'not a file or folder')
     real = await realpath(resolved)
     if (!isAllowedLocalPath(real)) return missing(path, 'not a local path')
     if (relative && !inside(real, await realpath(base!), p.sep)) return missing(path, 'outside the chat folder')
     // The real path has no symlinks left, so lstat describes what would open.
     info = await lstat(real)
+    if (!isFileOrFolder(info)) return missing(path, 'not a file or folder')
   } catch (err) {
     return missing(path, `not found: ${(err as NodeJS.ErrnoException)?.code ?? 'error'}`)
   }
@@ -73,9 +82,10 @@ export async function openLocalFile(request: OpenLocalFileRequest, shell: Shell)
     return { ok: false, reason: 'failed' }
   }
   // shell.openPath resolves to '' on success and to an error string otherwise.
+  // That string can hold the full path, so it is never logged.
   const error = await shell.openPath(real)
   if (error) {
-    log.warn('open file link failed', { file: basename(real), error })
+    log.warn('open file link failed', { file: basename(real), code: 'open-failed' })
     return { ok: false, reason: 'failed' }
   }
   return { ok: true, action: 'opened' }

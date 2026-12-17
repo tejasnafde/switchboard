@@ -140,7 +140,7 @@ export function registerSettingsFileHandlers(deps: SettingsFileHostDeps): Settin
   ipcMain.handle(SettingsFileChannels.OPEN_EXTERNAL, async () => {
     // shell.openPath resolves to '' on success and to an error string otherwise.
     const error = await shell.openPath(created.path)
-    if (error) log.warn('opening settings.json in the system editor failed', { error })
+    if (error) log.warn('opening settings.json in the system editor failed', { code: 'open-failed' })
     return { ok: !error, error: error || undefined }
   })
   ipcMain.handle(SettingsFileChannels.STATUS, () => created.getStatus())

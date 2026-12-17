@@ -75,7 +75,8 @@ export function registerDiagnosticsHandlers(host: BackendHost, deps: Diagnostics
     // shell.openPath resolves to '' on success and to an error string otherwise.
     const error = await shell.openPath(dir)
     if (error) {
-      log.warn('openPath failed', { error })
+      // The error string can hold the full path, so it is never logged.
+      log.warn('open logs folder failed', { code: 'open-failed' })
       return { ok: false, error }
     }
     return { ok: true }

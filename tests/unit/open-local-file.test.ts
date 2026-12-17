@@ -1,3 +1,4 @@
+import { execFileSync } from 'child_process'
 import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
@@ -13,6 +14,14 @@ vi.mock('../../src/main/logger', () => ({
     error: (...args: unknown[]) => logged.push(args),
   }),
 }))
+
+// The real file system, with realpath calls recorded.
+const realpathSpy = vi.hoisted(() => vi.fn())
+vi.mock('fs/promises', async (original) => {
+  const fs = await original<typeof import('fs/promises')>()
+  realpathSpy.mockImplementation(fs.realpath)
+  return { ...fs, realpath: realpathSpy }
+})
 
 const { openLocalFile, isAllowedLocalPath, isMainFrameSender } = await import('../../src/main/files/open-local-file')
 
@@ -35,6 +44,7 @@ const shell = { openPath: vi.fn(async () => ''), showItemInFolder: vi.fn() }
 beforeEach(() => {
   shell.openPath.mockClear()
   shell.showItemInFolder.mockClear()
+  realpathSpy.mockClear()
   logged.length = 0
 })
 
@@ -64,7 +74,25 @@ describe('openLocalFile', () => {
 
   it('refuses a file that does not exist', async () => {
     expect(await openLocalFile({ path: join(chat, 'gone.csv') }, shell)).toEqual({ ok: false, reason: 'missing' })
+    expect(realpathSpy).not.toHaveBeenCalled()
     expect(shell.openPath).not.toHaveBeenCalled()
+  })
+
+  it.skipIf(process.platform === 'win32')('refuses a fifo without resolving it, and a symlink to one', async () => {
+    const fifo = join(chat, 'pipe.pdf')
+    execFileSync('mkfifo', [fifo])
+    symlinkSync(fifo, join(chat, 'pipe-link.pdf'))
+    expect(await openLocalFile({ path: fifo }, shell)).toEqual({ ok: false, reason: 'missing' })
+    expect(realpathSpy).not.toHaveBeenCalled()
+    expect(await openLocalFile({ path: 'pipe-link.pdf', base: chat }, shell)).toEqual({ ok: false, reason: 'missing' })
+    expect(shell.openPath).not.toHaveBeenCalled()
+    expect(shell.showItemInFolder).not.toHaveBeenCalled()
+  })
+
+  it('opens a symlink to a document inside the chat folder', async () => {
+    symlinkSync(join(chat, 'demo.pdf'), join(chat, 'link.pdf'))
+    expect(await openLocalFile({ path: 'link.pdf', base: chat }, shell)).toEqual({ ok: true, action: 'opened' })
+    expect(shell.openPath).toHaveBeenCalledWith(join(chat, 'demo.pdf'))
   })
 
   it.each(['//evil/share/x.pdf', '\\\\evil\\share\\x.pdf', '/net/evil/x.pdf', '/tmp/../net/evil/x.pdf'])(
@@ -101,9 +129,9 @@ describe('openLocalFile', () => {
   it('logs file names, never folders', async () => {
     await openLocalFile({ path: join(chat, 'gone.csv') }, shell)
     await openLocalFile({ path: join(chat, 'run.sh') }, shell)
-    shell.openPath.mockResolvedValueOnce('no app')
+    shell.openPath.mockResolvedValueOnce(`Failed to open ${join(chat, 'demo.pdf')}`)
     await openLocalFile({ path: join(chat, 'demo.pdf') }, shell)
-    expect(logged.length).toBeGreaterThan(0)
+    expect(JSON.stringify(logged)).toContain('open-failed')
     expect(JSON.stringify(logged)).not.toContain(dir)
   })
 })
