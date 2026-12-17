@@ -29,7 +29,6 @@ import {
 import { planProvision } from '../../src/main/machines/provision-plan'
 import { parseProbeOutput, type RemoteProbe } from '../../src/main/machines/remote-probe'
 import { buildProbeCommand } from '../../src/main/machines/provision-commands'
-import { REMOTE_CODEX_VERSION } from '../../src/main/machines/provision-setup'
 import { createServerArchiveSource } from '../../src/main/machines/server-archive-source'
 import { isAcceptableServerVersion } from '../../src/main/machines/connect-deps'
 import type { Machine } from '@shared/machines'
@@ -159,43 +158,31 @@ describeShell('shell probe (real bash, no node needed)', () => {
     expect(p.claudeBin).toBeNull()
   })
 
-  it('reads an archive install: version, bundled node, tool versions and links', () => {
+  it('reads an archive install: version, bundled node and old CLI links', () => {
     const d = join(home, '.switchboard-server')
     const rel = join(d, 'releases/1.2.0')
     mkdirSync(join(rel, 'node/bin'), { recursive: true })
     symlinkSync(process.execPath, join(rel, 'node/bin/node'))
-    mkdirSync(join(rel, 'node_modules/@anthropic-ai/claude-agent-sdk'), { recursive: true })
-    writeFileSync(
-      join(rel, 'node_modules/@anthropic-ai/claude-agent-sdk/package.json'),
-      '{\n  "name": "@anthropic-ai/claude-agent-sdk",\n  "version": "0.3.300",\n  "dependencies": { "x": { "version": "9" } }\n}',
-    )
-    mkdirSync(join(rel, 'node_modules/@openai/codex'), { recursive: true })
-    writeFileSync(join(rel, 'node_modules/@openai/codex/package.json'), '{"name":"@openai/codex","version":"0.153.2"}')
+    mkdirSync(join(rel, 'node_modules/.bin'), { recursive: true })
+    writeFileSync(join(rel, 'node_modules/.bin/codex'), '')
     symlinkSync('releases/1.2.0', join(d, 'current'))
     writeFileSync(join(d, 'version'), '1.2.0\n')
-    writeFileSync(join(d, 'tools-version'), 'claude-0.3.300_codex-0.153.2')
     mkdirSync(join(home, '.local/bin'), { recursive: true })
-    symlinkSync(join(d, 'current/node_modules/@openai/codex/package.json'), join(home, '.local/bin/codex'))
+    symlinkSync(join(d, 'current/node_modules/.bin/codex'), join(home, '.local/bin/codex'))
     symlinkSync(join(home, 'nowhere'), join(home, '.local/bin/claude'))
     const p = runProbe()
     expect(p.server).toBe('1.2.0')
     expect(p.node).toBe(process.version)
-    expect(p.claudeVersion).toBe('0.3.300')
-    expect(p.codexVersion).toBe('0.153.2')
-    expect(p.tools).toBe('claude-0.3.300_codex-0.153.2')
-    expect(p.codexBin).toContain('/releases/1.2.0/node_modules/@openai/codex/package.json')
-    // A dangling link reads as absent, so provisioning repairs it.
+    expect(p.codexBin).toContain('/.switchboard-server/releases/1.2.0/node_modules/.bin/codex')
+    // A dangling link reads as absent.
     expect(p.claudeBin).toBeNull()
   })
 
   it('still reads an npm-installed server', () => {
     const d = join(home, '.switchboard-server')
-    mkdirSync(join(d, 'node_modules/@openai/codex'), { recursive: true })
-    writeFileSync(join(d, 'node_modules/@openai/codex/package.json'), '{"version":"0.144.1"}')
+    mkdirSync(d, { recursive: true })
     writeFileSync(join(d, 'version'), '1.1.0')
-    const p = runProbe()
-    expect(p.server).toBe('1.1.0')
-    expect(p.codexVersion).toBe('0.144.1')
+    expect(runProbe().server).toBe('1.1.0')
   })
 
   it('cannot be broken by a hostile marker file', () => {
@@ -293,22 +280,49 @@ describe('server archive source', () => {
 })
 
 describe('build-server-archive.mjs', () => {
-  it('pins the same Node and Codex the desktop expects', () => {
+  it('pins the same Node the desktop expects', () => {
     expect(buildScript.NODE_VERSION).toBe(SERVER_ARCHIVE_NODE_VERSION)
-    expect(buildScript.CODEX_VERSION).toBe(REMOTE_CODEX_VERSION)
     expect(buildScript.archiveName('1.2.3', 'x64')).toBe(serverArchiveName('1.2.3', 'x64'))
   })
 
-  it('installs exact versions and requires both CLIs and native modules for the CPU', () => {
+  it('installs exact versions and requires the native modules for the CPU', () => {
     const pkg = buildScript.archivePackageJson({ version: '1.2.3', betterSqlite: '13.2.0', claudeSdk: '0.3.300' })
     expect(pkg.dependencies).toMatchObject({
       'better-sqlite3': '13.2.0',
       '@anthropic-ai/claude-agent-sdk': '0.3.300',
-      '@openai/codex': REMOTE_CODEX_VERSION,
     })
     expect(buildScript.requiredArchiveFiles('arm64')).toContain(
-      'node_modules/@anthropic-ai/claude-agent-sdk-linux-arm64/claude',
+      'node_modules/better-sqlite3/prebuilds/linux-arm64.node',
     )
+  })
+
+  it('bundles no agent CLI', () => {
+    for (const os of ['linux', 'win32']) {
+      const pkg = buildScript.archivePackageJson({ version: '1', betterSqlite: '1', claudeSdk: '2', os })
+      expect(Object.keys(pkg.dependencies)).not.toContain('@openai/codex')
+      for (const arch of buildScript.TARGETS[os]) {
+        const files: string[] = buildScript.requiredArchiveFiles(arch, os)
+        expect(files.filter((f) => /claude-agent-sdk-|@openai|codex|\/claude(\.exe)?$/.test(f))).toEqual([])
+      }
+    }
+  })
+
+  it('finds the CLI packages prune must remove, a dangling .bin/claude link included', () => {
+    const root = mkdtempSync(join(tmpdir(), 'sb-archive-cli-'))
+    try {
+      mkdirSync(join(root, 'node_modules/@anthropic-ai/claude-agent-sdk'), { recursive: true })
+      mkdirSync(join(root, 'node_modules/@anthropic-ai/claude-agent-sdk-linux-x64'), { recursive: true })
+      mkdirSync(join(root, 'node_modules/@openai/codex'), { recursive: true })
+      mkdirSync(join(root, 'node_modules/.bin'), { recursive: true })
+      symlinkSync('../nowhere/claude', join(root, 'node_modules/.bin/claude'))
+      expect(buildScript.bundledCliDirs(root).sort()).toEqual([
+        'node_modules/.bin/claude',
+        'node_modules/@anthropic-ai/claude-agent-sdk-linux-x64',
+        'node_modules/@openai',
+      ])
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
   })
 
   it('merges SHA256SUMS lines by name, replacing a rebuilt archive', () => {

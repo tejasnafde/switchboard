@@ -35,7 +35,9 @@ import { opencodeModelsArgs } from '../provider/adapters/opencode/cli-args'
 import { genericAcpLaunchConfig } from '../provider/adapters/acp/agents'
 import { ACP_COMMAND_AGENT, isGenericAcpAgent } from '@shared/acp-agents'
 import { acpCommandConfig } from '@shared/acp-command'
-import { isAgentProvider } from '@shared/types'
+import { isAgentProvider, type AgentProvider } from '@shared/types'
+import { notInstalledText, type AgentCliInfo } from '@shared/agent-cli'
+import { cliVersion } from '../provider/cli-resolve'
 import { resolveAgentCommand } from '../provider/adapters/acp/agent-env'
 import { applyEnvOverlay } from '../provider/env-overlay'
 import { crossLaunch } from '../provider/platform-exec'
@@ -83,6 +85,9 @@ export function registerProviderInstanceHandlers(host: BackendHost): void {
   })
 
   host.handle(ProviderInstanceChannels.CLAUDE_CLI, () => claudeCliSource())
+  host.handle(ProviderInstanceChannels.CLI_INFO, (kind: unknown) =>
+    isAgentProvider(kind) ? agentCliInfo(kind) : { installed: false },
+  )
 
   host.handle(ProviderInstanceChannels.TEST, async (id: string) => {
     return testInstance(id)
@@ -297,13 +302,32 @@ function draftInstance(draft: unknown): ProviderInstanceRow | null {
   }
 }
 
+/** The CLI chats of `kind` run on this backend (Switchboard ships none). */
+export function agentCliInfo(kind: AgentProvider): AgentCliInfo {
+  // The demo runs no CLI; pin the answer so screenshots do not depend on the machine.
+  if (process.env.SB_DEMO_ADAPTER === '1') return { installed: true }
+  const path =
+    kind === 'claude-code'
+      ? findClaudeBin()
+      : kind === 'codex'
+        ? findCodexPath()
+        : kind === 'opencode'
+          ? findOpencodePath()
+          : isGenericAcpAgent(kind) && kind !== ACP_COMMAND_AGENT
+            ? genericAcpLaunchConfig(kind).findBinary()
+            : null
+  if (!path) return { installed: false }
+  const version = cliVersion(path)
+  return { installed: true, path, ...(version ? { version } : {}) }
+}
+
 async function probeInstance(instance: ProviderInstanceRow): Promise<{ ok: boolean; message: string }> {
   const env = resolveInstanceEnv(instance)
 
   try {
     if (instance.agentType === 'claude-code') {
       const bin = findClaudeBin()
-      if (!bin) return { ok: false, message: 'claude binary not found - install Claude Code and ensure it is on PATH' }
+      if (!bin) return { ok: false, message: notInstalledText('claude-code') }
       const out = await runProbe(bin, ['auth', 'status'], env, 7000)
       if (out.error) return { ok: false, message: `claude error: ${out.error.message}` }
       // The home the probe REALLY ran under, not the oauth_dir column: a

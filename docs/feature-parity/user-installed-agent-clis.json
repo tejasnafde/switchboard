@@ -1,0 +1,64 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "user-installed-agent-clis",
+  "summary": "Switchboard runs the agent CLIs the user installed and ships none of its own, on the desktop and on the headless server. The desktop package leaves out the Claude Agent SDK's per-platform packages (each a whole Claude Code binary); the server archive keeps the SDK library but has no SDK binary package and no @openai/codex. One resolver (src/main/provider/cli-resolve.ts) picks the CLI for Claude Code, Codex, OpenCode and the generic ACP agents: every copy on the login-shell PATH, Switchboard's PATH, ~/.local/bin and the agent's install dirs, the newest --version winning, never a copy inside .switchboard-server. Provisioning no longer links claude or codex into ~/.local/bin and removes the links an older server made. provider-instances:cli-info (machine-routed) answers installed, path and version, so Settings > Accounts shows the version and path or '<Agent> is not installed on <machine>.' with the official install command, and the agent picker shows the not-installed line. A missing Claude Code ends the turn with that line. Claude Agent SDK 0.3.351 and ACP SDK 2.15; a Claude Code before 2.1.326 gets MCP servers on argv.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/cli-resolve.ts",
+        "src/main/provider/adapters/claude-adapter.ts",
+        "src/main/provider/adapters/codex-adapter.ts",
+        "src/main/provider/adapters/acp/agent-env.ts",
+        "src/main/provider/adapters/opencode/env.ts",
+        "src/main/ipc/provider-instances.ts",
+        "src/renderer/components/settings/AccountsPanel.tsx",
+        "src/renderer/components/chat/UnifiedProviderPicker.tsx",
+        "tests/unit/cli-resolve.test.ts",
+        "src/renderer/components/settings/accounts-machine.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The phone runs no agent CLI and does not read cli-info; a missing CLI reaches it as the chat's error row, which it already renders."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "Same as the Expo app: no agent CLI on the phone, no new wire field it reads."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/ipc-channels.ts",
+        "src/shared/agent-cli.ts",
+        "src/main/ipc/provider-instances.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Nothing stored changes. On a remote, provisioning deletes ~/.local/bin/claude and codex only when they are symlinks into ~/.switchboard-server, and the old tools-version marker; the user's own files are never touched."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "electron-builder.yml",
+        "scripts/build-server-archive.mjs",
+        "src/main/machines/provisioner.ts",
+        "src/main/machines/provision-setup.ts",
+        "CHANGELOG.md"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "npx vitest run tests/unit/cli-resolve.test.ts: newest install wins in any search order, ties keep search order, a .switchboard-server copy is never run, version parsing, the argv MCP delivery for an old Claude Code, the not-installed and installed lines.",
+      "Claude adapter, OpenCode binary choice, ACP launch config, server archive and provisioner unit tests.",
+      "Full gate on the Windows box dock (typecheck, vitest, Android)."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Not tested on a packaged app starting from existing user data, nor on a remote that an older server provisioned (upgrade path: the old ~/.local/bin links are removed on connect and the user's own claude and codex must be installed there). The owner decides on the merge."
+    ]
+  }
+}

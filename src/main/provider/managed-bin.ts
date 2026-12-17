@@ -1,23 +1,14 @@
 /**
  * Switchboard's managed CLI bin directory, and deterministic precedence for it.
  *
- * Provisioning links the `claude` and `codex` it installed into
- * `$HOME/.local/bin` (see machines/provision-setup.ts). Two things then went
- * wrong on remotes:
- *
- *  - The runtime PATH omitted that directory entirely. The tunnel launches the
- *    backend from a non-interactive ssh shell, whose PATH has no ~/.local/bin,
- *    so a `which`-style lookup could not see the tools we had just installed.
- *  - Where a directory earlier in the candidate list happened to contain a
- *    same-named binary, the adapters latched onto that shadow instead - a
- *    different (or broken) build, chosen silently.
- *
- * So: the managed dir goes FIRST, is deduped out of the inherited PATH so a
- * user profile cannot demote it, and candidate resolution prefers it while
- * still refusing an entry that is not actually executable.
+ * `$HOME/.local/bin` is where Claude Code's native installer puts `claude`.
+ * The tunnel launches a remote backend from a non-interactive ssh shell whose
+ * PATH has no ~/.local/bin, so it goes first on every CLI's PATH, deduped out
+ * of the inherited PATH. Which copy runs is `cli-resolve.ts`'s choice (newest
+ * wins), not this order's.
  *
  * `SWITCHBOARD_MANAGED_BIN` is exported by the remote bootstrap so the server
- * uses the dir provisioning really wrote to rather than re-deriving it.
+ * uses the same dir as its shells.
  */
 import { realpathSync, statSync } from 'node:fs'
 
@@ -69,38 +60,6 @@ export function withManagedPath<T extends NodeJS.ProcessEnv>(
 ): T {
   ;(env as NodeJS.ProcessEnv)[pathKey(env)] = managedPath(env, extraDirs, platform)
   return env
-}
-
-export interface ManagedExecutable {
-  path: string
-  source: 'managed' | 'fallback'
-}
-
-/**
- * Resolve `name` preferring the managed dir, then each fallback dir in order.
- * An entry that is not executable is skipped rather than returned, so a
- * dangling managed symlink degrades to the next real candidate instead of
- * becoming a spawn ENOENT.
- */
-export function preferManagedExecutable(
-  name: string,
-  opts: {
-    env?: NodeJS.ProcessEnv
-    fallbackDirs?: string[]
-    isExecutable: (path: string) => boolean
-  },
-): ManagedExecutable | null {
-  const env = opts.env ?? process.env
-  const managed = managedBinDir(env)
-  if (managed) {
-    const candidate = `${managed}/${name}`
-    if (opts.isExecutable(candidate)) return { path: candidate, source: 'managed' }
-  }
-  for (const dir of opts.fallbackDirs ?? []) {
-    const candidate = `${dir}/${name}`
-    if (opts.isExecutable(candidate)) return { path: candidate, source: 'fallback' }
-  }
-  return null
 }
 
 /**

@@ -10,6 +10,7 @@
 import { accessSync, constants } from 'fs'
 import { spawnSync } from 'child_process'
 import { crossLaunch, lookupOnPath } from '../../platform-exec'
+import { chooseCli } from '../../cli-resolve'
 import { opencodeV2AcpEnabled, parseOpencodeVersion, type OpencodeVersion } from './version'
 import { createMainLogger as createLogger } from '../../../logger'
 import { readOpencodeKey } from '../../../db/opencode-keys'
@@ -61,40 +62,21 @@ export interface OpencodeLookup {
   maxMajor: number
 }
 
-function compareVersions(a: string, b: string): number {
-  const pa = a.split(/[.+-]/).map(Number)
-  const pb = b.split(/[.+-]/).map(Number)
-  for (let i = 0; i < 3; i++) {
-    const d = (pa[i] || 0) - (pb[i] || 0)
-    if (d !== 0) return d
-  }
-  return 0
-}
-
 /**
  * Every opencode on the user's PATH and in the install dirs; when there are
- * several, the newest one this build runs wins (an older one stays installed
- * and would shadow the user's upgrade otherwise). Ties keep PATH order. With
- * no supported one, the newest of all, so the version gate names it.
+ * several, the newest one this build runs wins (`chooseCli`, shared with
+ * every agent). With no supported one, the newest of all, so the version gate
+ * names it.
  */
 export function resolveOpencodePath(lookup: OpencodeLookup): string | null {
-  const found = [
-    ...new Set([...lookup.pathDirs.map((dir) => `${dir}/opencode`), ...opencodeCandidatePaths(lookup.home)]),
-  ].filter(lookup.isExecutable)
-  if (found.length <= 1) return found[0] ?? null
-  const ranked = found.map((path) => ({ path, version: lookup.versionOf(path) }))
-  const newest = (list: typeof ranked) =>
-    list.reduce<(typeof ranked)[number] | null>((best, c) => {
-      if (!c.version) return best
-      if (!best?.version) return c
-      return compareVersions(c.version.raw, best.version.raw) > 0 ? c : best
-    }, null)
-  const chosen =
-    newest(ranked.filter((c) => c.version && c.version.major <= lookup.maxMajor)) ?? newest(ranked) ?? ranked[0]
-  log.info(`using opencode ${chosen.version?.raw ?? '(unknown version)'} at ${chosen.path}`, {
-    others: ranked.filter((c) => c !== chosen).map((c) => `${c.path} ${c.version?.raw ?? '?'}`),
-  })
-  return chosen.path
+  return (
+    chooseCli('opencode', {
+      candidates: [...lookup.pathDirs.map((dir) => `${dir}/opencode`), ...opencodeCandidatePaths(lookup.home)],
+      isExecutable: lookup.isExecutable,
+      versionOf: (p) => lookup.versionOf(p)?.raw ?? null,
+      accept: (v) => (parseOpencodeVersion(v)?.major ?? Infinity) <= lookup.maxMajor,
+    })?.path ?? null
+  )
 }
 
 function isExecutable(path: string): boolean {

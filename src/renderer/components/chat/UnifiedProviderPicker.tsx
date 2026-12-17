@@ -1,4 +1,9 @@
 import { offeredAgentTypes, useInstalledAcpAgents } from '../../services/acp-agent-availability'
+import { cliInfoOn } from '../settings/accounts-machine'
+import { useMachineStore } from '../../stores/machine-store'
+import { notInstalledText } from '@shared/agent-cli'
+import { localMachineLabel } from '@shared/local-os'
+import { createRendererLogger } from '../../logger'
 import type { ChatWait } from '../../stores/chat-wait-store'
 import { LoadingStatus } from '../ui/loading-status'
 import { onAgentPickerRequest } from '../../services/agent-picker-request'
@@ -122,6 +127,8 @@ export function UnifiedProviderPicker(props: UnifiedProviderPickerProps) {
       })),
     [installedAcpAgents, agentType],
   )
+
+  const missingCli = useMissingCliText(open, machineId, agentType)
 
   // The chat's own machine: a remote chat never lists this Mac's accounts.
   const allInstances = useMachineAccounts(machineId, (a) => a.instances)
@@ -268,11 +275,35 @@ export function UnifiedProviderPicker(props: UnifiedProviderPickerProps) {
           }}
           onRefreshModels={onRefreshModels}
           refreshingModels={refreshingModels}
+          missingCli={missingCli}
         />
       </PopoverContent>
     </Popover>
   )
 }
+
+/** While the picker is open: the "not installed on <machine>" line for the agent, or null when it is installed or unknown. */
+function useMissingCliText(open: boolean, machineId: string, agentType: AgentType): string | null {
+  const remoteName = useMachineStore((s) => s.remotes.find((m) => m.id === machineId)?.name)
+  const [missing, setMissing] = useState<string | null>(null)
+  useEffect(() => {
+    setMissing(null)
+    if (!open) return
+    let current = true
+    const where = remoteName ?? localMachineLabel().replace(/^This /, 'this ')
+    void cliInfoOn(machineId, agentType)
+      .then((info) => {
+        if (current && info && !info.installed) setMissing(notInstalledText(agentType, where))
+      })
+      .catch((err: unknown) => log.warn(`reading the ${agentType} CLI on ${machineId} failed`, err))
+    return () => {
+      current = false
+    }
+  }, [open, machineId, agentType, remoteName])
+  return missing
+}
+
+const log = createRendererLogger('chat:provider-picker')
 
 // The primary fill, which white initials read on at 4.6:1; --accent is too light in dark.
 const DEFAULT_PICK_ACCENT = '#1f6feb'
@@ -301,6 +332,8 @@ interface PopoverProps {
   onModelChange: (m: string) => void
   onRefreshModels?: () => void
   refreshingModels?: boolean
+  /** The agent's CLI is not installed on the chat's machine: the line saying so and how to install it. */
+  missingCli?: string | null
 }
 
 const inputClass =
@@ -325,6 +358,7 @@ function UnifiedPickerPopover(props: PopoverProps) {
     onModelChange,
     onRefreshModels,
     refreshingModels,
+    missingCli,
   } = props
   const [query, setQuery] = useState('')
   const [customValue, setCustomValue] = useState('')
@@ -400,6 +434,15 @@ function UnifiedPickerPopover(props: PopoverProps) {
           )
         })}
       </div>
+
+      {missingCli && (
+        <div
+          role="status"
+          className="border-b border-[var(--border)] px-[12px] py-[6px] text-[11px] text-[var(--text-muted)]"
+        >
+          {missingCli}
+        </div>
+      )}
 
       {/* One fixed height for every tab and query, so the popover never jumps. */}
       <div className="flex h-[300px] min-h-0 flex-col">

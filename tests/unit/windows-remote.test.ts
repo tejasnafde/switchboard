@@ -64,12 +64,12 @@ describe('Windows archive target', () => {
     expect(planProvision({ ...probe, arch: 'ARM64' }, '1.2.0').action).toBe('unsupported')
   })
 
-  it('builds Windows with upstream node-pty, node.exe and the .exe CLIs', () => {
+  it('builds Windows with upstream node-pty and node.exe', () => {
     expect(buildScript.TARGETS.win32).toEqual(['x64'])
     expect(buildScript.archiveName('1.0.0', 'x64', 'win32')).toBe(serverArchiveName('1.0.0', 'x64', 'win32'))
     const files = buildScript.requiredArchiveFiles('x64', 'win32')
     expect(files).toContain('node/node.exe')
-    expect(files).toContain('node_modules/@anthropic-ai/claude-agent-sdk-win32-x64/claude.exe')
+    expect(files.some((f: string) => f.includes('claude-agent-sdk-win32'))).toBe(false)
     expect(files).toContain('node_modules/node-pty/prebuilds/win32-x64')
     const pkg = buildScript.archivePackageJson({ version: '1.0.0', betterSqlite: '1', claudeSdk: '2', os: 'win32' })
     expect(pkg.dependencies['node-pty']).toBe(buildScript.NODE_PTY_WIN32_SPEC)
@@ -116,6 +116,12 @@ describe('PowerShell scripts', () => {
       windowsBootstrapScript({ port: 8765 }),
     ]
     for (const s of scripts) expect(s).toMatch(/^[\x09\x0a\x20-\x7e]*$/)
+  })
+
+  it('starts the server with the session Path first and the bundled Node last, no bundled CLI', () => {
+    const s = windowsActivateScript({ version: '1.0.0', sha256: SHA, port: 8765 })
+    expect(s).toContain("$vars['Path'] = \"$($env:Path);$(Join-Path $D 'current\\node')\"")
+    expect(s).not.toContain('codex')
   })
 
   it('refuses values that could leave their quotes', () => {
@@ -212,7 +218,6 @@ function windowsRunner(
 
 const inputs = (): ProvisionInputs => ({
   appVersion: '1.2.0',
-  claudeSdkVersion: '0.3.0',
   remotePort: 8765,
   bridgeFiles: [],
   archive: {
@@ -235,7 +240,7 @@ describe('provisionRemote on Windows', () => {
     const scripts = r.calls.map((c) => (typeof c.stdin === 'string' ? c.stdin : ''))
     expect(scripts.some((s) => s.includes('switchboard-server-1.2.0-win32-x64.tar.gz'))).toBe(true)
     expect(scripts.some((s) => s.includes('health-check.cjs'))).toBe(true)
-    // No code-server, bridge or managed-CLI step on Windows.
+    // No code-server, bridge or CLI link step on Windows.
     expect(r.calls.some((c) => c.remote.includes('base64 -d | bash') && !c.remote.includes('printf %s'))).toBe(false)
     expect(r.calls).toHaveLength(4)
   })

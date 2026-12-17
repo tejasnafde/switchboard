@@ -31,7 +31,13 @@ vi.mock('@anthropic-ai/claude-agent-sdk', () => ({
 // No claude binary, so no auth probe runs against a real profile.
 vi.mock('../../src/main/provider/managed-bin', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/main/provider/managed-bin')>()
-  return { ...actual, createExecutableCache: () => ({ refresh: () => null, current: () => null }) }
+  return {
+    ...actual, // An installed claude that is never run (the SDK query is mocked); null would mean not installed.
+    createExecutableCache: () => {
+      const bin = { path: '/nonexistent/claude', identity: 'test' }
+      return { refresh: () => bin, current: () => bin }
+    },
+  }
 })
 
 const launch = {

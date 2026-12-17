@@ -3259,3 +3259,9 @@ describe('CodexAdapter', () => {
     })
   })
 })
+
+// The resolver checks the file exists and reads its version; no real codex here.
+vi.mock('../../src/main/provider/cli-resolve', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/main/provider/cli-resolve')>()),
+  findUserCli: () => ({ path: '/usr/local/bin/codex', version: null }),
+}))
