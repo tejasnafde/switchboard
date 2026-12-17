@@ -1,0 +1,50 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "catalog-probe-account-pair",
+  "summary": "Switching a chat's agent no longer probes the model list with the old agent's account. The desktop ChatPanel set its local agent at once while the account came from the stored session, so for one render the composer asked provider:list-catalog for the new agent with the old agent's account; the catalog probe logged 'instance ... is the wrong kind', probed the new agent's default account instead and briefly showed its models. Now the composer gets the chat's account only while the panel's agent is the chat's (instanceForAgent), else none, which means the agent's default, the account the switch lands on. The backend resolves the account from the thread when the request names one and the chat is stored on that agent (catalogInstanceId), and the probe refuses another agent's account (resolveProviderInstance's error now carries code WRONG_INSTANCE_KIND) and answers [] instead of probing the default. An account unknown on this backend (a remote machine) still falls back to the default as before.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/chat/ChatPanel.tsx",
+        "src/renderer/components/chat/chat-session-settings.ts",
+        "tests/unit/first-send-agent.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The Expo picker sends the account of the agent tab it shows; any client that sends a mismatched pair is now refused by the backend handler, which every client shares. No Expo code changed."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "Same as Expo: the backend check covers every client and no Android code or wire field changed."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/provider-registry.ts",
+        "src/main/provider/catalog-probe.ts",
+        "src/main/db/provider-instances.ts",
+        "tests/unit/catalog-probe.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Reads the existing conversations.agent_type and provider_instance_id columns through resolveRootThreadId; nothing new is stored."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No package identity, signing, native module or release packaging changed. The request shape of provider:list-catalog is unchanged."
+    }
+  },
+  "verification": {
+    "automated": [
+      "npx vitest run tests/unit/catalog-probe.test.ts tests/unit/first-send-agent.test.ts tests/unit/provider-instances-db.test.ts: a wrong-kind account answers [] without spawning or probing the default, the thread's account wins while the chat is on the asked agent and the client's is checked otherwise, and the composer gets no account while the panel and chat agents differ."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "The agent switch was not driven in the running app; the log line 'catalog probe: instance ... is the wrong kind' should no longer appear on a switch."
+    ]
+  }
+}

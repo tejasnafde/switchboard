@@ -26,7 +26,13 @@ import { parseSendTo, resolveSendToTarget } from './send-to-command'
 import { parseLinkCommand, resolveLinkTarget } from './link-command'
 import { reduceProviderEvent, upsertAssistantContent } from './provider-event-reducer'
 import { MessageList } from './MessageList'
-import { applyProviderSelection, changeModel, changeReasoningEffort, changeRuntimeMode } from './chat-session-settings'
+import {
+  applyProviderSelection,
+  changeModel,
+  changeReasoningEffort,
+  changeRuntimeMode,
+  instanceForAgent,
+} from './chat-session-settings'
 import { useChatSearch } from './useChatSearch'
 import { SlashHelpOverlay } from './SlashHelpOverlay'
 import { ChatInput, type ChatSendResult } from './ChatInput'
@@ -1373,7 +1379,7 @@ export function ChatPanel({
         }
         agentType={agentType}
         onAgentTypeChange={handleAgentTypeChange}
-        instanceId={instanceId}
+        instanceId={instanceForAgent(activeSession?.type, agentType, instanceId)}
         onInstanceChange={handleInstanceChange}
         canChangeAgent={
           // Allow switching agent unless a turn is actively running. We
