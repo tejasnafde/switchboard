@@ -22,7 +22,7 @@
   },
   "verification": {
     "automated": ["npx vitest run tests/unit/turn-spend.test.ts tests/unit/codex-protocol-schema.test.ts tests/unit/codex-adapter.test.ts", "npm run typecheck", "npm test"],
-    "hardware": [],
-    "notExercised": ["Not run against live Claude, Codex or Antigravity turns; the Claude cost delta follows the SDK's documented running total, and agy's prompt response carries no usage (its turns store as tokens not reported); the wire was not captured live."]
+    "hardware": ["One short real turn each for OpenCode (free model) and Antigravity over raw ACP JSON-RPC, outside Switchboard, to read what usage they send."],
+    "notExercised": ["Not run through a Switchboard chat against live agents. The ACP wire was captured with a standalone client on 2026-12-17: OpenCode 1.19.6 (free model) sends per-turn usage in the prompt response with thoughtTokens beside outputTokens, and usage_update with the running session cost in USD just before it; Antigravity 1.5.23 sends per-turn usage with thoughtTokens inside outputTokens and no cost. Codex was read from its app-server schema only: per-turn tokens, no cost field; credits are an account balance."]
   }
 }

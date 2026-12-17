@@ -220,4 +220,44 @@ describe('acpTurnUsage', () => {
     expect(acpTurnUsage({ totalTokens: 12 })).toEqual({ turnUsage: NO_TOKENS })
     expect(acpTurnUsage(null)).toEqual({ turnUsage: NO_TOKENS })
   })
+
+  it('counts reasoning once, whether the agent puts it inside output or beside it', async () => {
+    const { acpTurnUsage } = await import('../../src/main/provider/adapters/acp/acp-adapter')
+    // OpenCode 1.19: thoughtTokens are beside outputTokens (total = input + output + thought + cache).
+    const opencode = {
+      inputTokens: 14793,
+      outputTokens: 3,
+      totalTokens: 16621,
+      thoughtTokens: 33,
+      cachedReadTokens: 1792,
+    }
+    expect(acpTurnUsage(opencode).turnUsage).toMatchObject({
+      inputTokens: 14793,
+      outputTokens: 36,
+      cacheReadTokens: 1792,
+    })
+    // Antigravity 1.5: thoughtTokens are inside outputTokens (total = input + output + cache).
+    const agy = {
+      inputTokens: 2301,
+      outputTokens: 10,
+      cachedReadTokens: 10351,
+      cachedWriteTokens: 0,
+      thoughtTokens: 8,
+      totalTokens: 12662,
+    }
+    expect(acpTurnUsage(agy).turnUsage).toMatchObject({ inputTokens: 2301, outputTokens: 10, cacheReadTokens: 10351 })
+  })
+
+  it("takes a turn's cost from the session's running cost", async () => {
+    const { acpTurnUsage } = await import('../../src/main/provider/adapters/acp/acp-adapter')
+    const u = { inputTokens: 1, outputTokens: 1, totalTokens: 2 }
+    expect(acpTurnUsage(u, { previous: 0.5, total: 0.75 }).turnUsage.costUsd).toBe(0.25)
+    // A free model reports a running cost of 0: the turn cost nothing.
+    expect(acpTurnUsage(u, { previous: 0, total: 0 }).turnUsage.costUsd).toBe(0)
+    expect(acpTurnUsage(u, { previous: null, total: 0 }).turnUsage.costUsd).toBe(0)
+    // No cost reported (Antigravity), or a resumed session's first total: unknown.
+    expect(acpTurnUsage(u, { previous: 0, total: undefined }).turnUsage).not.toHaveProperty('costUsd')
+    expect(acpTurnUsage(u, { previous: null, total: 3 }).turnUsage).not.toHaveProperty('costUsd')
+    expect(acpTurnUsage(null, { previous: 0, total: 0.1 }).turnUsage).toEqual({ ...NO_TOKENS, costUsd: 0.1 })
+  })
 })
