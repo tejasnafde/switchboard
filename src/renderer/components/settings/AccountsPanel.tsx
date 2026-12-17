@@ -52,7 +52,6 @@ import {
 } from './accounts-machine'
 import type { ProviderInstanceUpsertInput } from '../../../preload'
 import { credentialHomeDisplay } from '../../shared/provider-instance-display'
-import type { AgentProvider } from '@shared/types'
 import { AGENT_PROVIDERS } from '@shared/types'
 import { confirm } from '../ui/confirm'
 import { onEscapeFirst } from '../ui/escape-first'

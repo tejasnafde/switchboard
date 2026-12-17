@@ -13,10 +13,10 @@
         "src/main/provider/adapters/acp/agent-env.ts",
         "src/main/provider/adapters/opencode/env.ts",
         "src/main/ipc/provider-instances.ts",
-        "src/shared/agent-cli.ts",
         "src/renderer/components/settings/AccountsPanel.tsx",
         "src/renderer/components/chat/UnifiedProviderPicker.tsx",
-        "tests/unit/cli-resolve.test.ts"
+        "tests/unit/cli-resolve.test.ts",
+        "src/renderer/components/settings/accounts-machine.ts"
       ]
     },
     "reactNativeIos": {
@@ -32,8 +32,7 @@
       "evidence": [
         "src/shared/ipc-channels.ts",
         "src/shared/agent-cli.ts",
-        "src/main/ipc/provider-instances.ts",
-        "src/renderer/components/settings/accounts-machine.ts"
+        "src/main/ipc/provider-instances.ts"
       ]
     },
     "storageDataMigration": {
