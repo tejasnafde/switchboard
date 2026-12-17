@@ -18,6 +18,7 @@
  * The target decides the account check, the mode clamp and the model
  * fallback on its own; nothing the source sends widens them.
  */
+import { trackAnalyticsEvent } from '../analytics'
 import type { RuntimeMode } from '@shared/provider-events'
 import {
   CHAT_MOVE_BUNDLE_MAX_BYTES,
@@ -456,6 +457,7 @@ export class ChatMoveService {
       const commit: ImportRequest = { kind: 'commit', payload }
       const result = await client.invoke<ImportResult>(ChatMoveChannels.IMPORT, [commit], IMPORT_TIMEOUT_MS)
       this.commitSource(req.moveId, result)
+      trackAnalyticsEvent('chat_moved', { outcome: 'moved' })
       const sourceInstance = getConversationById(root)?.provider_instance_id
       if (sourceInstance)
         rememberTargetAccount(
@@ -469,6 +471,7 @@ export class ChatMoveService {
       const message = err instanceof MoveBundleError || err instanceof ChatMoveError ? err.message : errorText(err)
       log.warn('move failed', { moveId: req.moveId, err: errorText(err) })
       transitionMove(req.moveId, 'out', ['pending', 'departing'], 'failed', { error: message, now: this.deps.now() })
+      trackAnalyticsEvent('chat_moved', { outcome: 'failed' })
       setConversationMoveState(root, null)
       this.publish(req.moveId)
     } finally {

@@ -2770,7 +2770,10 @@ describe('CodexAdapter', () => {
     })
     expect(onEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'turn.queue-held', held: true }))
     const starts = writes.map((w) => JSON.parse(w)).filter((m) => m.method === 'turn/start')
-    expect(starts.map((m) => m.params.input[0].text)).toEqual(['q1'])
+    // Both went as one turn; only the head is the failed one, q2 is held again.
+    expect(starts.map((m) => m.params.input[0].text)).toEqual(['q1\n\n---\n\nq2'])
+    expect(onEvent).not.toHaveBeenCalledWith(expect.objectContaining({ type: 'turn.dequeued', messageId: 'remote_q2' }))
+    await expect(adapter.cancelQueuedTurn('thread-1', 'remote_q2')).resolves.toBe(true)
   })
 
   it('starts the queued message when the turn it waited for fails to start', async () => {
@@ -2900,6 +2903,46 @@ describe('CodexAdapter', () => {
       }),
     )
     await expect(adapter.promoteQueuedTurn('thread-1', 'remote_q1')).resolves.toBe(false)
+  })
+
+  it('starts every message queued behind a turn as one turn when it ends', async () => {
+    const { CodexAdapter } = await import('../../src/main/provider/adapters/codex-adapter')
+    const { QUEUED_BATCH_SEPARATOR } = await import('../../src/shared/turn-delivery')
+    const adapter = new CodexAdapter()
+    const onEvent = vi.fn()
+
+    await adapter.startSession({ threadId: 'thread-1', provider: 'codex', cwd: '/tmp/project' }, onEvent)
+    await adapter.sendTurn('thread-1', 'hello codex')
+    await adapter.sendTurn('thread-1', 'one', undefined, undefined, 'queue', 'remote_q1')
+    await adapter.sendTurn('thread-1', 'two', undefined, undefined, 'queue', 'remote_q2')
+    await adapter.sendTurn('thread-1', 'three', undefined, undefined, 'queue', 'remote_q3')
+    writes.length = 0
+    lastChild?.stdout.write(
+      JSON.stringify({
+        jsonrpc: '2.0',
+        method: 'turn/completed',
+        params: { threadId: 'codex-thread-1', turn: { id: 'turn-1', items: [], status: 'completed' } },
+      }) + '\n',
+    )
+    await vi.waitFor(() =>
+      expect(onEvent).toHaveBeenCalledWith({
+        type: 'turn.dequeued',
+        threadId: 'thread-1',
+        messageId: 'remote_q3',
+        reason: 'promoted',
+      }),
+    )
+    const starts = writes.map((w) => JSON.parse(w)).filter((m) => m.method === 'turn/start')
+    expect(starts).toHaveLength(1)
+    expect(starts[0].params.input).toEqual([
+      { type: 'text', text: ['one', 'two', 'three'].join(QUEUED_BATCH_SEPARATOR) },
+    ])
+    expect(onEvent).toHaveBeenCalledWith({
+      type: 'turn.dequeued',
+      threadId: 'thread-1',
+      messageId: 'remote_q1',
+      reason: 'started',
+    })
   })
 
   it('waits for an in-flight turn start response before steering a follow-up', async () => {

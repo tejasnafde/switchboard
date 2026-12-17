@@ -339,6 +339,11 @@ export const FilesChannels = {
   READ_HTML: 'files:read-html',
 } as const
 
+/** A file an agent linked in a chat, opened with the OS default app (desktop only, main/files/open-local-file.ts). */
+export const LocalFileChannels = {
+  OPEN: 'local-file:open',
+} as const
+
 /**
  * HTML preview pane (desktop only, see main/preview/). OPEN loads a local file
  * or remote-read content into the preview session; EVENT pushes file changes
@@ -608,6 +613,7 @@ export const ProviderChannels = {
   /** Auto-resume after a usage limit (`limit_auto_resume`): whether it is on, a chat's Limited row, Cancel, Resume now. */
   LIMIT_RESUME_ENABLED: 'provider:limit-resume-enabled',
   LIMIT_RESUME_GET: 'provider:limit-resume-get',
+  LIMIT_RESUME_OUTLOOK: 'provider:limit-resume-outlook',
   LIMIT_RESUME_CANCEL: 'provider:limit-resume-cancel',
   LIMIT_RESUME_NOW: 'provider:limit-resume-resume-now',
   /** Child chats (`hub_children`): a chat's `HubChatView` (its parent, or its children). */

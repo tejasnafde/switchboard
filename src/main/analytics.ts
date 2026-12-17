@@ -97,6 +97,7 @@ export function trackAnalyticsEvent(event: AnalyticsEventName, properties: Recor
       {
         enabled: true,
         environment: runtime.environment,
+        surface: 'desktop',
         platform: analyticsPlatformFor(process.platform),
         installId: analyticsInstallId(),
       },

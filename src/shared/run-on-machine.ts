@@ -14,6 +14,8 @@ import {
   type AnchoredProjectMemberInput,
   type ProjectLinkRecord,
 } from './project-anchor'
+import type { RunOnTarget } from './analytics-envelope'
+import type { MachineTransportKind } from './machines'
 
 export interface RunOnOption {
   machineId: string
@@ -77,4 +79,13 @@ export function runOnOptions(
 /** The chip shows only when there is a choice to make. */
 export function showRunOn(options: readonly RunOnOption[]): boolean {
   return options.length > 1
+}
+
+/** What kind of machine a Run on pick is, for the `run_on_chosen` count. Never its name or address. */
+export function runOnTarget(machineId: string, transportKind: MachineTransportKind | undefined): RunOnTarget | null {
+  if (machineId === 'local') return 'local'
+  if (transportKind === 'peer') return 'laptop'
+  if (transportKind === 'gcloud-iap') return 'iap'
+  if (transportKind === 'ssh') return 'ssh'
+  return null
 }

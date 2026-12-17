@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { AnchoredMachineInput, AnchoredProjectMemberInput, ProjectIdentity } from '@shared/project-anchor'
 import type { Project } from '@shared/types'
-import { runOnOptions, showRunOn } from '@shared/run-on-machine'
+import { runOnOptions, runOnTarget, showRunOn } from '@shared/run-on-machine'
 import { runOnInputs } from '../../src/renderer/services/run-on-machine'
 
 const git = (key: string): ProjectIdentity => ({ canonicalKey: key, originKey: key, anchorId: null, isGit: true })
@@ -209,5 +209,15 @@ describe('runOnInputs, a connected machine still loading', () => {
       'This Mac',
     )
     expect(members).toEqual([])
+  })
+})
+
+describe('runOnTarget', () => {
+  it('names the kind of machine only', () => {
+    expect(runOnTarget('local', undefined)).toBe('local')
+    expect(runOnTarget('m-1', 'peer')).toBe('laptop')
+    expect(runOnTarget('m-2', 'ssh')).toBe('ssh')
+    expect(runOnTarget('m-3', 'gcloud-iap')).toBe('iap')
+    expect(runOnTarget('m-4', undefined)).toBeNull()
   })
 })

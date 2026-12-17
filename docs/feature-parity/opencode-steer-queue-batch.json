@@ -1,0 +1,60 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "opencode-steer-queue-batch",
+  "summary": "OpenCode 1.x steers: a message sent mid-turn goes to the running turn as a second session/prompt, and Send now works on its queued messages. When a turn ends, the messages queued behind it start as one turn (Codex and ACP agents, one shared rule). The chat Details Context row names the window in tokens. Session start no longer walks a whole folder tree for notebooks.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/chat/chat-details-model.ts",
+        "src/renderer/components/chat/ContextSummaryCard.tsx",
+        "tests/unit/chat-details-usage.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The phone composer already follows the session's canSteer flag (canSteer in shared/turn-delivery.ts), which the backend now sends as true for OpenCode 1.x; the batching is backend-only. The phone Details sheet keeps its % left Context bar."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "TurnDelivery.canSteer already honours the session's canSteer flag for every provider, so OpenCode steers there with no client change; the batching is backend-only. The Android Details sheet keeps its % left Context bar."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/turn-delivery.ts",
+        "src/main/provider/adapters/opencode-acp-adapter.ts",
+        "src/main/provider/adapters/acp/acp-adapter.ts",
+        "src/main/provider/adapters/codex-adapter.ts",
+        "src/main/notebooks/discover.ts",
+        "tests/unit/queued-batch.test.ts",
+        "tests/unit/opencode-acp-adapter.test.ts",
+        "tests/unit/codex-adapter.test.ts",
+        "tests/unit/notebook-discover.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Nothing stored changes shape: each queued message keeps its own chat row, and the joined ones leave the queue with the existing promoted reason."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No new event, channel or capability. An older client reads the canSteer it already knows and the existing turn.dequeued reasons."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/queued-batch.test.ts: order, one sender line, a different mode or a slash command starts its own turn, images carried.",
+      "tests/unit/codex-adapter.test.ts and tests/unit/opencode-acp-adapter.test.ts: three queued messages start as one turn/start or session/prompt; a failed start keeps the joined message queued; an OpenCode steer mid-reply goes out at once and the turn ends once.",
+      "tests/unit/notebook-discover.test.ts: hidden and build folders skipped, folder budget stops the walk."
+    ],
+    "hardware": [
+      "Raw ACP probe against opencode 1.18.33 with opencode/deepseek-v4.1-flash-free: a second session/prompt sent 1 s into an 8 s shell call was answered in the same turn, and both prompts resolved together."
+    ],
+    "notExercised": [
+      "OpenCode 2.x steering (left off, not checked).",
+      "Phones: not run on a device; they read the same canSteer flag the desktop does."
+    ]
+  }
+}

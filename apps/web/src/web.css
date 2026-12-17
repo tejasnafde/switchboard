@@ -48,3 +48,6 @@ body { background: var(--bg-primary); color: var(--text-primary); font-family: v
 .sbw-quiet:hover { color: var(--text-primary); }
 .sbw-overlay { position: fixed; inset: 0; z-index: 3000; overflow: auto; background: var(--bg-primary); }
 .sbw-overlay > .sbw-page { min-height: 100%; }
+.sbw-notice { position: fixed; left: 16px; bottom: 16px; z-index: 3100; max-width: 440px; display: flex; align-items: center; gap: 12px; padding: 10px 14px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-surface); font-size: 12px; line-height: 1.4; color: var(--text-primary); }
+.sbw-notice .sbw-primary { margin: 0; padding: 4px 12px; border: 0; cursor: pointer; flex-shrink: 0; }
+.sbw-notice .sbw-button { flex-shrink: 0; white-space: nowrap; }

@@ -576,16 +576,19 @@ function GeneralPage() {
       </Section>
       <Section title="Notifications and privacy" card>
         <NotificationRow />
-        <SettingRow
-          def={SETTING_ROW.analytics}
-          extra={
-            <a href={PRIVACY_POLICY_URL} className="text-[var(--accent)] no-underline hover:underline">
-              Privacy policy
-            </a>
-          }
-        >
-          <ToggleControl def={SETTING_ROW.analytics} />
-        </SettingRow>
+        {/* The browser build has its own toggle on the machine list; this one is the desktop's. */}
+        {hostCan('desktopApp') && (
+          <SettingRow
+            def={SETTING_ROW.analytics}
+            extra={
+              <a href={PRIVACY_POLICY_URL} className="text-[var(--accent)] no-underline hover:underline">
+                Privacy policy
+              </a>
+            }
+          >
+            <ToggleControl def={SETTING_ROW.analytics} />
+          </SettingRow>
+        )}
       </Section>
     </>
   )

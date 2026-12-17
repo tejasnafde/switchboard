@@ -365,6 +365,13 @@ export function App() {
     return () => window.removeEventListener('sb-launch-config-fallback', handler)
   }, [])
 
+  // A link in a chat row opens a Settings page (`sb-open-settings`, detail: the page id).
+  useEffect(() => {
+    const handler = (e: Event) => setSettingsPage((e as CustomEvent<SettingsPageId>).detail)
+    window.addEventListener('sb-open-settings', handler)
+    return () => window.removeEventListener('sb-open-settings', handler)
+  }, [])
+
   useEffect(() => {
     if (!appToast) return
     const t = setTimeout(() => setAppToast(null), 4000)

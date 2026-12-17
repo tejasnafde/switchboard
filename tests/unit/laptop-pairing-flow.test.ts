@@ -10,6 +10,11 @@ vi.mock('../../src/main/logger', () => ({
   createMainLogger: () => ({ info: () => {}, warn: () => {}, error: () => {}, debug: () => {} }),
 }))
 
+const tracked = vi.hoisted(() => [] as Array<[string, Record<string, unknown>]>)
+vi.mock('../../src/main/analytics', () => ({
+  trackAnalyticsEvent: (event: string, properties: Record<string, unknown> = {}) => tracked.push([event, properties]),
+}))
+
 const pairing = await import('../../src/main/machines/laptop-pairing')
 const sessions = await import('../../src/main/backend/device-sessions')
 const { listMachines } = await import('../../src/main/db/machines')
@@ -107,6 +112,35 @@ describe('the pairing card', () => {
     expect(card.routes).toEqual([{ kind: 'lan', url: 'wss://192.168.1.9:8765' }])
     expect(parseLaptopPairingLink(card.link)).toMatchObject({ fingerprint: FP_B, code: card.code })
     expect(sessions.readPairingCode()?.shortCode).toBe(card.shortCode)
+  })
+})
+
+describe('pairing counts on the joining laptop', () => {
+  const link = buildLaptopPairingLink({ urls: ['wss://192.168.1.5:8765'], fingerprint: FP_A, code: 'c0de' })
+  beforeEach(() => {
+    tracked.length = 0
+  })
+
+  it('counts a pairing and a linked laptop', async () => {
+    await pairing.joinLaptop(fake().deps, { link, mutual: false })
+    expect(tracked).toEqual([
+      ['pairing', { kind: 'laptop', outcome: 'paired' }],
+      ['machine_linked', { kind: 'laptop' }],
+    ])
+  })
+
+  it.each([
+    [{ code: 'unauthorized' }, 'rejected'],
+    [{ code: 'timeout' }, 'unreachable'],
+    [{ code: 'pin_mismatch' }, 'failed'],
+  ])('counts a refused join (%o) as %s', async (openError, outcome) => {
+    await expect(pairing.joinLaptop(fake({ openError }).deps, { link })).rejects.toThrow()
+    expect(tracked).toEqual([['pairing', { kind: 'laptop', outcome }]])
+  })
+
+  it('does not count a form the user has not finished', async () => {
+    await expect(pairing.joinLaptop(fake().deps, { address: '192.168.1.5', code: 'ABC234' })).rejects.toThrow()
+    expect(tracked).toEqual([])
   })
 })
 

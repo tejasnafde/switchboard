@@ -13,10 +13,15 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.text.ClickableText
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -207,6 +212,15 @@ private fun RichInlineText(
 ) {
     val uriHandler = LocalUriHandler.current
     val annotated = remember(inlines) { richAnnotatedString(inlines) }
+    var filePath by remember { mutableStateOf<String?>(null) }
+    filePath?.let { path ->
+        AlertDialog(
+            onDismissRequest = { filePath = null },
+            title = { Text("This file is on the computer") },
+            text = { Text(path) },
+            confirmButton = { TextButton(onClick = { filePath = null }) { Text("OK") } },
+        )
+    }
     ClickableText(
         text = annotated,
         style = style.copy(color = style.color.takeUnless { it == Color.Unspecified }
@@ -214,7 +228,8 @@ private fun RichInlineText(
         modifier = modifier,
         onClick = { offset ->
             annotated.getStringAnnotations("URL", offset, offset).firstOrNull()?.let { annotation ->
-                runCatching { uriHandler.openUri(annotation.item) }
+                val path = LocalFileLinks.path(annotation.item)
+                if (path != null) filePath = path else runCatching { uriHandler.openUri(annotation.item) }
             }
         },
     )

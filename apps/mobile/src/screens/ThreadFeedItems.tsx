@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState } from 'react'
+import { memo, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import * as Clipboard from 'expo-clipboard'
@@ -805,15 +805,19 @@ export function HeldTurnBar({
 export function UsageLimitItem({
   row,
   onSwitchAgent,
+  outlook,
 }: {
   row: UsageLimitRow
   /** Opens the agent and profile picker; absent when nothing else can take the next message. */
   onSwitchAgent?: () => void
+  /** The chat's last limit row says whether it resumes by itself. */
+  outlook?: ReactNode
 }) {
   const [details, setDetails] = useState(false)
   return (
     <View style={styles.usageLimitRow} testID="usage-limit-row">
       <Text style={styles.errorText}>{usageLimitRowText(row, Date.now())}</Text>
+      {outlook}
       {onSwitchAgent && (
         <Pressable onPress={onSwitchAgent} accessibilityRole="button" hitSlop={8}>
           <Text style={styles.usageLimitHint}>{USAGE_LIMIT_SWITCH_HINT}</Text>

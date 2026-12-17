@@ -147,6 +147,7 @@ import app.switchboard.mobile.domain.thread.HubChatRef
 import app.switchboard.mobile.domain.thread.ResultLink
 import app.switchboard.mobile.domain.thread.HubChildView
 import app.switchboard.mobile.domain.thread.HubChildren
+import app.switchboard.mobile.domain.thread.LimitOutlook
 import app.switchboard.mobile.domain.thread.LimitResume
 import app.switchboard.mobile.domain.thread.LimitState
 import app.switchboard.mobile.domain.thread.MergeBackRow
@@ -519,6 +520,10 @@ fun ThreadScreen(
                         )
                     }
                     val feedKeys = remember(feedRows) { ThreadFeedLayoutPolicy.listKeys(feedRows.map { it.key }) }
+                    // Newest first: only the chat's last limit row says whether it resumes by itself.
+                    val lastUsageLimitKey = remember(feedRows) {
+                        feedRows.firstOrNull { it is ThreadRowPresentation.UsageLimit }?.key
+                    }
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxSize()
@@ -554,6 +559,8 @@ fun ThreadScreen(
                                 onOpenResultChat = onOpenResultChat,
                                 nowMs = now,
                                 onSwitchAgent = switchAgent,
+                                limitOutlook = limitResume.outlook.takeIf { row.key == lastUsageLimitKey },
+                                onCancelLimitResume = onCancelLimitResume,
                             )
                         }
                     }
@@ -2062,6 +2069,9 @@ internal fun ThreadRow(
     nowMs: Long = System.currentTimeMillis(),
     /** Opens the agent settings with the profile picker; null when there is nothing to switch to. */
     onSwitchAgent: (() -> Unit)? = null,
+    /** Set only on the chat's last usage limit row: whether the chat resumes by itself. */
+    limitOutlook: LimitOutlook? = null,
+    onCancelLimitResume: () -> Unit = {},
 ) {
     when (row) {
         is ThreadRowPresentation.User -> UserRow(
@@ -2100,7 +2110,8 @@ internal fun ThreadRow(
         )
 
         is ThreadRowPresentation.Error -> NoticeCard("Error", row.source.message, StatusError)
-        is ThreadRowPresentation.UsageLimit -> UsageLimitRowView(row, nowMs, onSwitchAgent)
+        is ThreadRowPresentation.UsageLimit ->
+            UsageLimitRowView(row, nowMs, onSwitchAgent, limitOutlook, onCancelLimitResume)
         is ThreadRowPresentation.Plan -> PlanRow(
             row.source,
             row.source.planId in pendingActions.planIds,
@@ -3372,10 +3383,31 @@ private fun UndeliveredRow(row: ThreadRowPresentation.Undelivered, sending: Bool
 }
 
 @Composable
-private fun UsageLimitRowView(row: ThreadRowPresentation.UsageLimit, nowMs: Long, onSwitchAgent: (() -> Unit)?) {
+private fun UsageLimitRowView(
+    row: ThreadRowPresentation.UsageLimit,
+    nowMs: Long,
+    onSwitchAgent: (() -> Unit)?,
+    outlook: LimitOutlook?,
+    onCancelLimitResume: () -> Unit,
+) {
     var expanded by rememberSaveable(row.key) { mutableStateOf(false) }
+    val context = LocalContext.current
+    val timeFormat = remember(context) { android.text.format.DateFormat.getTimeFormat(context) }
     CardContainer(tint = StatusError) {
         Text(UsageLimitRows.text(row.row, nowMs), color = StatusError, fontWeight = FontWeight.SemiBold)
+        if (outlook != null) {
+            Text(
+                LimitResume.outlookText(outlook) { timeFormat.format(Date(it)) },
+                color = TextDim,
+                style = MaterialTheme.typography.bodySmall,
+                modifier = Modifier.testTag(ThreadTestTags.LIMIT_OUTLOOK),
+            )
+            if (outlook is LimitOutlook.Resumes) {
+                TextButton(onClick = onCancelLimitResume, modifier = Modifier.heightIn(min = 48.dp)) {
+                    Text("Cancel", color = Accent)
+                }
+            }
+        }
         if (row.row.message.isNotBlank()) {
             TextButton(onClick = { expanded = !expanded }) {
                 Text(if (expanded) "Hide details" else "Details", color = TextDim)

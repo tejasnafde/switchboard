@@ -3,6 +3,7 @@ import { IpcTransport, type Transport } from './transport'
 import { WsTransport } from '@shared/ws-transport'
 import { HybridTransport } from './hybrid-transport'
 import { TransportRouter, shouldReplaceTransport } from './transport-router'
+import type { OpenLocalFileRequest, OpenLocalFileResult } from '@shared/local-file-link'
 import type { HistoryLoadOptions } from '@shared/phone-history-window'
 import type { ConversationSettledEvent } from '@shared/chat-settle'
 import type { ConversationTitledEvent } from '@shared/chat-titles'
@@ -25,6 +26,7 @@ import {
   GitChannels,
   IdeChannels,
   PreviewChannels,
+  LocalFileChannels,
   HtmlLiveChannels,
   VisualPreviewChannels,
   MachineChannels,
@@ -858,11 +860,11 @@ const api = {
   analytics: {
     /**
      * Report a renderer-side event. Main whitelists the names
-     * (`RENDERER_ANALYTICS_EVENTS`: tour_completed / tour_skipped) and
+     * (`RENDERER_ANALYTICS_EVENTS`: tour outcomes, snooze undo, Run on pick) and
      * drops everything else; resolves false when it did.
      */
     track: (
-      event: 'tour_completed' | 'tour_skipped' | 'snooze_undone',
+      event: 'tour_completed' | 'tour_skipped' | 'snooze_undone' | 'run_on_chosen',
       properties: Record<string, string> = {},
     ): Promise<boolean> => transport.invoke(AnalyticsChannels.TRACK, event, properties),
   },
@@ -1089,6 +1091,8 @@ const api = {
     limitResumeEnabled: (): Promise<boolean> => transport.invoke(ProviderChannels.LIMIT_RESUME_ENABLED),
     limitResumeGet: (threadId: string): Promise<import('@shared/limit-resume').LimitState> =>
       transport.invoke(ProviderChannels.LIMIT_RESUME_GET, threadId),
+    limitResumeOutlook: (threadId: string): Promise<import('@shared/limit-resume').LimitOutlook | null> =>
+      transport.invoke(ProviderChannels.LIMIT_RESUME_OUTLOOK, threadId),
     limitResumeCancel: (threadId: string): Promise<void> =>
       transport.invoke(ProviderChannels.LIMIT_RESUME_CANCEL, threadId),
     limitResumeNow: (threadId: string): Promise<{ ok: true } | { ok: false; message: string }> =>
@@ -1272,6 +1276,12 @@ const api = {
   },
 
   // ─── Embedded IDE (code-server webview) ────────────────────────
+  /** Opens a file a chat links to with the OS default app; runnable files are revealed instead. */
+  localFile: {
+    open: (request: OpenLocalFileRequest): Promise<OpenLocalFileResult> =>
+      transport.invoke(LocalFileChannels.OPEN, request),
+  },
+
   // ─── HTML preview (desktop only) ──────────────────────────────
   preview: {
     open: (request: PreviewOpenRequest): Promise<PreviewOpenResult> => transport.invoke(PreviewChannels.OPEN, request),

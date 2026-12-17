@@ -4,7 +4,7 @@
  * Connections, Usage, Chat, Labs and App. Machines are the home screen under
  * this one.
  */
-import { useCallback, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { ActivityIndicator, Linking, Pressable, ScrollView, Share, StyleSheet, Switch, Text, View } from 'react-native'
 import { useFocusEffect, useNavigation } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
@@ -22,6 +22,7 @@ import { getClient, useConnectionsStore } from '../stores/connections'
 import { useTriage } from '../hooks/useTriage'
 import { triageMachines } from '../lib/triage'
 import { appLogText } from '../lib/app-log'
+import { readShareUsageCounts, writeShareUsageCounts } from '../lib/analytics'
 
 type Nav = NativeStackNavigationProp<RootStackParamList, 'Settings'>
 
@@ -33,6 +34,8 @@ export const SETTINGS_COPY = {
   triage: 'A chat that reads your logs and database, read-only, to find what went wrong.',
   appLog: 'Connection events from this phone for a bug report, with no keys or messages.',
   leaveDemo: 'Sample data on this phone. Leaving keeps nothing.',
+  shareUsage:
+    'Counts of app launches and pairings, with the app version and a random install ID. Never chats, names or addresses.',
 } as const
 
 const log = createLogger('screen:settings')
@@ -122,6 +125,7 @@ export default function SettingsScreen() {
         </View>
         <Text style={styles.rowAction}>Share</Text>
       </Pressable>
+      <ShareUsageCountsSetting />
       <Pressable
         onPress={() => Linking.openURL(PRIVACY_POLICY_URL).catch((err) => log.warn('privacy policy open failed', err))}
         testID="settings-privacy-policy"
@@ -250,6 +254,39 @@ function LiveHtmlPagesSetting() {
         onValueChange={setValue}
         testID={`settings-${PHONE_HTML_LIVE_FLAG}`}
         accessibilityLabel="Run live pages"
+        trackColor={{ true: colors.accent }}
+      />
+    </View>
+  )
+}
+
+/** Anonymous launch and pairing counts: on by default, read from storage on every send. */
+function ShareUsageCountsSetting() {
+  const [value, setValue] = useState(true)
+  useEffect(() => {
+    let cancelled = false
+    void readShareUsageCounts().then((on) => {
+      if (!cancelled) setValue(on)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+  const onChange = (on: boolean) => {
+    setValue(on)
+    void writeShareUsageCounts(on)
+  }
+  return (
+    <View style={styles.row}>
+      <View style={styles.rowBody}>
+        <Text style={styles.rowTitle}>Share anonymous usage counts</Text>
+        <Text style={styles.rowDetail}>{SETTINGS_COPY.shareUsage}</Text>
+      </View>
+      <Switch
+        value={value}
+        onValueChange={onChange}
+        testID="settings-share-usage"
+        accessibilityLabel="Share anonymous usage counts"
         trackColor={{ true: colors.accent }}
       />
     </View>

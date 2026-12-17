@@ -3,22 +3,24 @@
  * running turn (the agent reads it at its next step) or queued until the turn
  * ends. Claude and Codex accept a steer natively: Claude's SDK reads a
  * mid-turn message at the next tool boundary, Codex takes `turn/steer`.
- * An ACP agent (OpenCode, Gemini CLI, ...) cannot take a mid-turn message,
- * so everything it gets is queued.
+ * OpenCode 1.x and Antigravity 1.5+ take a second `session/prompt` mid-turn;
+ * the session says so with `canSteer`. Any other ACP agent (Gemini CLI, ...)
+ * cannot take a mid-turn message, so everything it gets is queued.
  * Queueing is done by the backend: the client sends at once with
  * `delivery: 'queue'` and the adapter holds the message until the running
  * turn ends (see `QueuedTurnSummary` for what a client can do meanwhile).
  */
 
 import { speaksAcp } from './acp-agents'
+import { stripSenderLine, takesSenderLine } from './sender-line'
 import { agentLabel, toAgentProvider } from './types'
 
 export type TurnDelivery = 'steer' | 'queue'
 
 /**
  * Accepts either spelling of Claude (`claude` / `claude-code`).
- * Antigravity steers only when the running session advertises `canSteer: true`
- * (agy 1.5+); without it (older backend or older agy) clients queue safely.
+ * An ACP agent steers only when the running session advertises `canSteer: true`
+ * (OpenCode 1.x, agy 1.5+); without it (older backend or agent) clients queue safely.
  */
 export function canSteer(provider: string | undefined | null, sessionCanSteer?: boolean): boolean {
   if (provider === 'antigravity') return sessionCanSteer === true
@@ -122,7 +124,6 @@ export function runningPlaceholder(
  * so six steers end in ONE result (measured 2026-10-02). Counting each one
  * left the chat "busy" for good and refused every profile switch. A queued
  * message does count: it becomes its own turn once the running one ends.
- * OpenCode refuses a mid-turn send that is not queued, so it never steers.
  * `provider` stays in the signature for callers and a provider that differs.
  */
 export function startsOwnProviderTurn(
@@ -179,6 +180,46 @@ export interface QueuedTurnSummary {
 export type QueuedTurnActionResult =
   | { ok: true; turn: QueuedTurnSummary }
   | { ok: false; reason: 'not-found' | 'unsupported' | 'failed'; message: string }
+
+/** Between two queued messages that start as one turn. */
+export const QUEUED_BATCH_SEPARATOR = '\n\n---\n\n'
+
+interface QueuedTurnLike {
+  id?: string
+  message: string
+  runtimeMode?: string
+  images?: unknown[]
+}
+
+/**
+ * Take the messages that start together when a turn ends: the queue head and
+ * every message right behind it with the same runtime mode, as ONE user turn,
+ * in order. Three queued messages used to cost three turns. A message with
+ * another mode waits for its own turn (its mode applies to that turn only),
+ * and a slash command runs alone (the agent runs one only at the start of a
+ * prompt). Each message keeps its chat row; the adapter reports `joined` as
+ * `promoted` once the turn started, and puts them back at the queue's head
+ * when it could not start (only the head is the failed one). Codex and the ACP agents drain through this; Claude's queue is
+ * the CLI's own. Removes the taken messages from `queue`.
+ */
+export function takeQueuedBatch<T extends QueuedTurnLike>(queue: T[]): { turn: T; joined: T[] } | null {
+  const head = queue.shift()
+  if (!head) return null
+  const joins = (t: T) => t.runtimeMode === head.runtimeMode && takesSenderLine(stripSenderLine(t.message))
+  if (!joins(head)) return { turn: head, joined: [] }
+  const joined: T[] = []
+  while (queue.length > 0 && joins(queue[0])) joined.push(queue.shift()!)
+  if (joined.length === 0) return { turn: head, joined }
+  const images = [head, ...joined].flatMap((t) => t.images ?? [])
+  return {
+    turn: {
+      ...head,
+      message: [head.message, ...joined.map((t) => stripSenderLine(t.message))].join(QUEUED_BATCH_SEPARATOR),
+      images: images.length > 0 ? images : undefined,
+    },
+    joined,
+  }
+}
 
 /** Why a queued message cannot be sent now, or null when it can. */
 export function promoteUnavailableReason(

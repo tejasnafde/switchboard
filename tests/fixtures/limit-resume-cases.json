@@ -905,5 +905,136 @@
         "detail": "Send a message to try again. It fails while the limit lasts."
       }
     }
+  ],
+  "limitOutlookText": [
+    {
+      "name": "armed",
+      "input": {
+        "outlook": {
+          "kind": "resumes",
+          "at": 100000
+        },
+        "time": "6:52 AM"
+      },
+      "expected": {
+        "text": "Resumes by itself at 6:52 AM."
+      }
+    },
+    {
+      "name": "setting off",
+      "input": {
+        "outlook": {
+          "kind": "off"
+        },
+        "time": "6:52 AM"
+      },
+      "expected": {
+        "text": "Will not resume by itself: Resume after a limit resets is off."
+      }
+    },
+    {
+      "name": "no reset time",
+      "input": {
+        "outlook": {
+          "kind": "refused",
+          "reason": "no_reset_time"
+        },
+        "time": "6:52 AM"
+      },
+      "expected": {
+        "text": "Will not resume by itself: no reset time was found in the limit message."
+      }
+    },
+    {
+      "name": "a newer message ran",
+      "input": {
+        "outlook": {
+          "kind": "refused",
+          "reason": "ran"
+        },
+        "time": "6:52 AM"
+      },
+      "expected": {
+        "text": "Will not resume by itself: a newer message ran before the reset."
+      }
+    },
+    {
+      "name": "archived",
+      "input": {
+        "outlook": {
+          "kind": "refused",
+          "reason": "archive"
+        },
+        "time": "6:52 AM"
+      },
+      "expected": {
+        "text": "Will not resume by itself: the chat was archived."
+      }
+    },
+    {
+      "name": "cancelled",
+      "input": {
+        "outlook": {
+          "kind": "refused",
+          "reason": "cancel"
+        },
+        "time": "6:52 AM"
+      },
+      "expected": {
+        "text": "Will not resume by itself: you cancelled it."
+      }
+    },
+    {
+      "name": "stopped",
+      "input": {
+        "outlook": {
+          "kind": "refused",
+          "reason": "stop"
+        },
+        "time": "6:52 AM"
+      },
+      "expected": {
+        "text": "Will not resume by itself: the chat was stopped."
+      }
+    },
+    {
+      "name": "gave up",
+      "input": {
+        "outlook": {
+          "kind": "refused",
+          "reason": "gave_up"
+        },
+        "time": "6:52 AM"
+      },
+      "expected": {
+        "text": "Will not resume by itself: it hit the limit again 3 times after resuming."
+      }
+    },
+    {
+      "name": "a reason this build does not know",
+      "input": {
+        "outlook": {
+          "kind": "refused",
+          "reason": "something_new"
+        },
+        "time": "6:52 AM"
+      },
+      "expected": {
+        "text": "Will not resume by itself."
+      }
+    },
+    {
+      "name": "fired",
+      "input": {
+        "outlook": {
+          "kind": "resumed",
+          "at": 100000
+        },
+        "time": "6:52 AM"
+      },
+      "expected": {
+        "text": "Resumed at 6:52 AM."
+      }
+    }
   ]
 }
