@@ -8,7 +8,9 @@
  *   renderChart below. Every client validates it with parseChartSpec; Android
  *   ports the validator and runs tests/fixtures/chart-spec-cases.json.
  *
- * Chart spec, version 1 (unknown keys are refused, so a typo is reported):
+ * Chart spec, version 1. Agents often guess key names, so other keys are
+ * ignored and a few aliases are read (CHART_KEY_ALIASES); only data that
+ * cannot be drawn fails:
  *
  *   {
  *     "version": 1,                  optional, only 1 is accepted
@@ -133,8 +135,24 @@ function pushMarkdown(segments: MessageSegment[], text: string): void {
 
 // ── chart spec ──────────────────────────────────────────────────────────────
 
-const SPEC_KEYS = new Set(['version', 'type', 'title', 'labels', 'series', 'xTitle', 'yTitle'])
-const SERIES_KEYS = new Set(['name', 'values'])
+/** Keys agents write in place of the spec's own, tried in order after it. */
+const CHART_KEY_ALIASES: Record<string, string[]> = {
+  name: ['label', 'title'],
+  values: ['data'],
+  labels: ['categories'],
+  xTitle: ['xLabel'],
+  yTitle: ['yLabel'],
+}
+
+/** Copies an alias onto its spec key when the spec key is missing; other keys are left and never read. */
+function withAliases(obj: Record<string, unknown>): Record<string, unknown> {
+  const out = { ...obj }
+  for (const [key, aliases] of Object.entries(CHART_KEY_ALIASES)) {
+    const alias = aliases.find((a) => out[key] === undefined && obj[a] !== undefined)
+    if (alias !== undefined) out[key] = obj[alias]
+  }
+  return out
+}
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
@@ -154,11 +172,7 @@ function text(value: unknown, path: string, max: number): string {
   return value
 }
 
-function unknownKey(obj: Record<string, unknown>, allowed: Set<string>): string | undefined {
-  return Object.keys(obj).find((key) => !allowed.has(key))
-}
-
-/** Parses and strictly validates a ```chart block. Never throws. */
+/** Parses and validates a ```chart block. Never throws. */
 export function parseChartSpec(source: string): ChartParse {
   if (source.length > MAX_VISUAL_SOURCE_CHARS) {
     return { ok: false, error: `The chart is longer than ${MAX_VISUAL_SOURCE_CHARS} characters.` }
@@ -176,10 +190,9 @@ export function parseChartSpec(source: string): ChartParse {
   }
 }
 
-function validate(raw: unknown): ChartSpec {
-  if (!isRecord(raw)) throw new Error('The chart must be a JSON object')
-  const extra = unknownKey(raw, SPEC_KEYS)
-  if (extra !== undefined) throw new Error(`Unknown key "${extra}"`)
+function validate(input: unknown): ChartSpec {
+  if (!isRecord(input)) throw new Error('The chart must be a JSON object')
+  const raw = withAliases(input)
   if (raw.version !== undefined && raw.version !== CHART_SPEC_VERSION) {
     throw new Error(`Unsupported version; use ${CHART_SPEC_VERSION}`)
   }
@@ -194,10 +207,9 @@ function validate(raw: unknown): ChartSpec {
   if (!Array.isArray(raw.series) || raw.series.length === 0 || raw.series.length > MAX_SERIES) {
     throw new Error(`"series" must be a list of 1 to ${MAX_SERIES} series`)
   }
-  const series = raw.series.map((entry, s): ChartSeries => {
-    if (!isRecord(entry)) throw new Error(`series[${s}] must be an object`)
-    const extraKey = unknownKey(entry, SERIES_KEYS)
-    if (extraKey !== undefined) throw new Error(`Unknown key "${extraKey}" in series[${s}]`)
+  const series = raw.series.map((item, s): ChartSeries => {
+    if (!isRecord(item)) throw new Error(`series[${s}] must be an object`)
+    const entry = withAliases(item)
     const name = text(entry.name, `series[${s}].name`, MAX_LABEL_CHARS)
     if (!Array.isArray(entry.values) || entry.values.length !== labels.length) {
       throw new Error(`series[${s}].values must have one number per label (${labels.length})`)
