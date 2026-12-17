@@ -59,7 +59,7 @@ import type {
 } from '../../types'
 import type { ProviderSkill } from '@shared/types'
 import { denialMessage } from '../../policy'
-import { acpSecurityWarning, decideAcpPermission } from '../../acp-read-only'
+import { acpSecurityWarning, decideAcpPermission } from './acp-permission'
 import { resolveResumeSegment } from '../../../db/database'
 import { acpSwitchboardMcpServer, uniqueAcpMcpServers } from '../../../mcp/agent-registration'
 import { markAgentSpawnEnv } from '../../agent-spawn-env'
@@ -1854,7 +1854,7 @@ export class AcpAdapter implements ProviderAdapter {
         }
         // Older agy builds send kind and rawInput only on the earlier tool_call update.
         const toolCall = withSeenToolCall(params.toolCall, active.toolCalls)
-        const policy = decideAcpPermission(active.session.runtimeMode, toolName, toolCall)
+        const policy = decideAcpPermission(active.session.runtimeMode, toolName, toolCall, active.session.cwd)
 
         // Fast paths keep the user out of trivial decisions.
         if (policy === 'allow' && allow && autoAnswer) {

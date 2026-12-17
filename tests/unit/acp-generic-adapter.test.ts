@@ -611,44 +611,56 @@ function agyCommandRequest(command: string) {
   }
 }
 
-describe('permission requests in auto mode (every ACP agent)', () => {
-  it('allows a read-only command without a card', async () => {
-    fake.state!.permissionRequest = agyCommandRequest('git status')
+describe('permission requests by runtime mode (every ACP agent)', () => {
+  async function answerIn(runtimeMode: string, request: unknown) {
+    fake.state!.permissionRequest = request
     const events: RuntimeEvent[] = []
-    await (await startGemini(events, { runtimeMode: 'auto' })).sendTurn('chat-1', 'hi')
-    await vi.waitFor(() => expect(events.some((e) => e.type === 'turn.completed')).toBe(true))
+    await (await startGemini(events, { runtimeMode })).sendTurn('chat-1', 'hi')
+    await vi.waitFor(() =>
+      expect(events.some((e) => e.type === 'turn.completed' || e.type === 'request.opened')).toBe(true),
+    )
+    return events
+  }
+
+  it('allows any command in auto without a card', async () => {
+    const events = await answerIn('auto', agyCommandRequest('rm a.txt'))
     expect(fake.state!.permission).toEqual({ outcome: { outcome: 'selected', optionId: 'allow' } })
     expect(events.some((e) => e.type === 'request.opened')).toBe(false)
   })
 
-  it('reads the command from the earlier tool_call when the request leaves it out', async () => {
-    fake.state!.toolCallUpdate = agyCommandRequest('git log').toolCall
-    fake.state!.permissionRequest = { ...agyCommandRequest('git log'), toolCall: { toolCallId: 'call_1772' } }
-    const events: RuntimeEvent[] = []
-    await (await startGemini(events, { runtimeMode: 'auto' })).sendTurn('chat-1', 'hi')
-    await vi.waitFor(() => expect(events.some((e) => e.type === 'turn.completed')).toBe(true))
+  it('allows any command in full access without a card', async () => {
+    await answerIn('full-access', agyCommandRequest('rm a.txt'))
     expect(fake.state!.permission).toEqual({ outcome: { outcome: 'selected', optionId: 'allow' } })
   })
 
-  it('shows a card for a command that writes', async () => {
-    fake.state!.permissionRequest = agyCommandRequest('rm a.txt')
-    const events: RuntimeEvent[] = []
-    await (await startGemini(events, { runtimeMode: 'auto' })).sendTurn('chat-1', 'hi')
-    await vi.waitFor(() => expect(events.some((e) => e.type === 'request.opened')).toBe(true))
+  it('shows a card for a command in sandbox', async () => {
+    const events = await answerIn('sandbox', agyCommandRequest('ls'))
+    expect(events.some((e) => e.type === 'request.opened')).toBe(true)
     expect(fake.state!.permission).toBeNull()
   })
 
-  it('still shows a card for a read-only command in sandbox', async () => {
-    fake.state!.permissionRequest = agyCommandRequest('ls')
-    const events: RuntimeEvent[] = []
-    await (await startGemini(events, { runtimeMode: 'sandbox' })).sendTurn('chat-1', 'hi')
-    await vi.waitFor(() => expect(events.some((e) => e.type === 'request.opened')).toBe(true))
+  it('never asks for a file read, even in sandbox, and reads the kind from the earlier tool_call', async () => {
+    fake.state!.toolCallUpdate = { toolCallId: 'r1', kind: 'read', title: 'a.txt' }
+    await answerIn('sandbox', { toolCall: { toolCallId: 'r1' }, options: agyCommandRequest('ls').options })
+    expect(fake.state!.permission).toEqual({ outcome: { outcome: 'selected', optionId: 'allow' } })
+  })
+
+  it('allows an edit inside the chat folder in accept-edits, and asks for one outside it', async () => {
+    const edit = (p: string) => ({
+      toolCall: { toolCallId: 'e1', kind: 'edit', title: 'File b.txt', rawInput: { Path: p, Content: 'hi' } },
+      options: agyCommandRequest('ls').options,
+    })
+    await answerIn('accept-edits', edit('/tmp/project/b.txt'))
+    expect(fake.state!.permission).toEqual({ outcome: { outcome: 'selected', optionId: 'allow' } })
+    fake.state!.permission = null
+    const events = await answerIn('accept-edits', edit('/etc/hosts'))
+    expect(events.some((e) => e.type === 'request.opened')).toBe(true)
     expect(fake.state!.permission).toBeNull()
   })
 
   it('puts the Antigravity security warning on the Reason line', async () => {
     const request = agyCommandRequest('curl https://example.com')
-    fake.state!.permissionRequest = {
+    const events = await answerIn('sandbox', {
       ...request,
       options: [
         ...request.options,
@@ -661,32 +673,10 @@ describe('permission requests in auto mode (every ACP agent)', () => {
           },
         },
       ],
-    }
-    const events: RuntimeEvent[] = []
-    await (await startGemini(events, { runtimeMode: 'auto' })).sendTurn('chat-1', 'hi')
-    await vi.waitFor(() => expect(events.some((e) => e.type === 'request.opened')).toBe(true))
+    })
     expect(events.find((e) => e.type === 'request.opened')).toMatchObject({
       reason: 'This command can reach the network.',
     })
-  })
-
-  it('never asks for a file read, even in sandbox', async () => {
-    fake.state!.permissionRequest = {
-      toolCall: { toolCallId: 'r1', kind: 'read', title: 'a.txt' },
-      options: agyCommandRequest('ls').options,
-    }
-    const events: RuntimeEvent[] = []
-    await (await startGemini(events, { runtimeMode: 'sandbox' })).sendTurn('chat-1', 'hi')
-    await vi.waitFor(() => expect(events.some((e) => e.type === 'turn.completed')).toBe(true))
-    expect(fake.state!.permission).toEqual({ outcome: { outcome: 'selected', optionId: 'allow' } })
-  })
-
-  it('allows any command in full access', async () => {
-    fake.state!.permissionRequest = agyCommandRequest('rm a.txt')
-    const events: RuntimeEvent[] = []
-    await (await startGemini(events, { runtimeMode: 'full-access' })).sendTurn('chat-1', 'hi')
-    await vi.waitFor(() => expect(events.some((e) => e.type === 'turn.completed')).toBe(true))
-    expect(fake.state!.permission).toEqual({ outcome: { outcome: 'selected', optionId: 'allow' } })
   })
 })
 

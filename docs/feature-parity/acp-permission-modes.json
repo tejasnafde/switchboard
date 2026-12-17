@@ -1,0 +1,52 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "acp-permission-modes",
+  "summary": "For generic ACP agents (Antigravity, Gemini CLI, Vibe, Cline, Copilot) and OpenCode, Switchboard answers permission requests by the chat's runtime mode: a file read or search never waits in any mode; Auto and Full access approve every request without a card (an Antigravity hub child in Auto used to stall on a card for every ls); Auto-accept edits approves an edit whose every path is inside the chat's folder and asks for the rest; Plan denies and Supervised asks, as before. An agent's own question still goes to the question card. Antigravity's security warning (option _meta 'agy.security.warning') is shown on the card's existing Reason line. Hub children run through the same adapter.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/adapters/acp/acp-adapter.ts",
+        "tests/unit/acp-generic-adapter.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The decision is made in the backend adapter; the phone sees fewer request.opened events, and the warning arrives in the reason field its card already shows. No client change."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "The decision is made in the backend adapter; the phone sees fewer request.opened events, and the warning arrives in the reason field its card already shows. No client change."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/adapters/acp/acp-permission.ts",
+        "src/main/provider/adapters/acp/fs-access.ts",
+        "tests/unit/acp-permission.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No stored data; the decision is pure and reads the runtime mode and cwd as before."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No event field, capability, package identity or update channel changed."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/acp-permission.test.ts: read and search allowed in every mode; everything allowed in auto and full access; accept-edits allows edits inside the folder (rawInput or locations) and asks for paths outside it, through a symlink out, with .., relative or missing, and for commands, deletes and moves; plan denies and sandbox asks; the agy warning is read and cut to 512 characters.",
+      "tests/unit/acp-generic-adapter.test.ts: agy-shaped requests: rm allowed with allow_once in auto and full access, ls opens a card in sandbox, a read with its kind only on the earlier tool_call is allowed in sandbox, accept-edits allows /tmp/project/b.txt and asks for /etc/hosts, the warning lands on request.opened.reason; existing tests keep questions on the question card in every mode."
+    ],
+    "hardware": [
+      "Live agy 1.5.23 with Gemini 4 Neon over raw ACP (2026-12-17): in default mode ls, git status and cat a.txt each sent session/request_permission with kind execute, rawInput.CommandLine and options allow (allow_once) and deny (reject_once); agy's own auto mode asked for nothing, rm included."
+    ],
+    "notExercised": [
+      "Not run inside a packaged Switchboard build with a real hub child; Gemini CLI, Vibe, Cline and Copilot are not installed here, so their request shapes come from their docs.",
+      "No live agy request carrying agy.security.warning was seen; its shape comes from another ACP client's source. Allow for this thread (allow_always) is not offered on any card."
+    ]
+  }
+}
