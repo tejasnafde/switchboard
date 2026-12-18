@@ -687,6 +687,8 @@ interface ActiveSession {
    * model is usually the cause - see docs/notes/rate-limit-debugging.md.
    */
   lastKnownModel: string | null
+  /** The context limit the CLI last reported, so a compaction can move the meter at once. */
+  contextMax?: number | null
   /**
    * Slash commands the SDK exposes for this session - captured from the
    * `system/init` event's `slash_commands` field. Surfaced to the renderer
@@ -2105,6 +2107,7 @@ export class ClaudeAdapter implements ProviderAdapter {
               .getContextUsage()
               .then((ctx) => {
                 if (reportedModel(ctx.model)) active.lastKnownModel = ctx.model
+                active.contextMax = ctx.maxTokens
                 active.onEvent({
                   type: 'context_window',
                   threadId,
@@ -2172,6 +2175,15 @@ export class ClaudeAdapter implements ProviderAdapter {
             ...(meta?.pre_tokens !== undefined ? { preTokens: meta.pre_tokens } : {}),
             ...(meta?.post_tokens !== undefined ? { postTokens: meta.post_tokens } : {}),
           })
+          // The size after compaction is known now; the CLI's own usage read can wait for the turn to end.
+          if (meta?.post_tokens !== undefined && active.contextMax !== undefined) {
+            active.onEvent({
+              type: 'context_window',
+              threadId,
+              usedTokens: meta.post_tokens,
+              maxTokens: active.contextMax,
+            })
+          }
         }
 
         if (sys.subtype === 'status' && sys.compact_result === 'failed') {
@@ -2194,7 +2206,10 @@ export class ClaudeAdapter implements ProviderAdapter {
             active.query
               .getContextUsage()
               .then((ctx) => {
+                // Mid-turn this read can still hold the old size; the boundary's own number wins.
+                if (active.compaction?.postTokens !== undefined) return
                 if (reportedModel(ctx.model)) active.lastKnownModel = ctx.model
+                active.contextMax = ctx.maxTokens
                 active.onEvent({
                   type: 'context_window',
                   threadId,
@@ -2512,6 +2527,7 @@ export class ClaudeAdapter implements ProviderAdapter {
             .getContextUsage()
             .then((ctx) => {
               if (reportedModel(ctx.model)) active.lastKnownModel = ctx.model
+              active.contextMax = ctx.maxTokens
               active.onEvent({
                 type: 'context_window',
                 threadId,
