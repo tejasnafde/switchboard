@@ -1,0 +1,61 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "chat-load-perf",
+  "summary": "Cut measured desktop slowness with no behaviour change: the sidebar folds bursts of conversations-changed into one project read, a turn's mirror rows commit in one transaction, and a transcript copied to another Claude account takes over the source file's byte-offset index instead of being parsed and hashed in full.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/services/coalesced-refresh.ts",
+        "src/renderer/components/sidebar/Sidebar.tsx",
+        "tests/unit/coalesced-refresh.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The Expo app does not listen to app:conversations-changed and has no turn mirror or transcript index of its own; it reads history windows from the backend, which keeps the same API and answers. Its history windows get faster from the backend index handover without any client change."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "The Android app does not listen to app:conversations-changed and has no turn mirror or transcript index of its own; it reads history windows from the backend, which keeps the same API and answers. Its history windows get faster from the backend index handover without any client change."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/provider-registry.ts",
+        "tests/unit/assistant-mirror.test.ts",
+        "src/main/agent/transcript-index.ts",
+        "src/main/provider/claude-session-migrate.ts",
+        "src/main/provider/transcript-compatibility.ts",
+        "tests/unit/transcript-index.test.ts",
+        "tests/bench/long-chat.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No schema change. The turn mirror writes the same rows, now inside one transaction. The transcript index files under <userData>/data/transcript-index keep their format and version; a handed-over index is an ordinary index for the new path, and an older build reads it like any other."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No IPC channel, wire, package identity, signing or update feed change. The conversations-changed event keeps its payload; only the desktop sidebar's reaction to it changes."
+    }
+  },
+  "verification": {
+    "automated": [
+      "npm run typecheck passed (the settingsDelivery error on the base is pre-existing).",
+      "tests/unit/coalesced-refresh.test.ts pins the 250 ms trailing wait, the 1 s cap under a steady stream, one refetch in flight with exactly one more for requests made during it, a failed refetch still starting the queued one, and nothing after cancel.",
+      "tests/unit/assistant-mirror.test.ts pins that a turn's reply and tool rows are written inside one transaction; the 38 test files that build a ProviderRegistry pass.",
+      "tests/unit/transcript-index.test.ts pins the handover: a copy opened after a restart reads only the bytes appended after the switch, counts one index hit and one prefix skip and hashes nothing; a copy whose bytes differ before the indexed end, a source with no index and a source replaced since its index get no handover; a copy truncated or replaced after the handover is indexed again from byte 0; a copy that differs before the guard still throws StaleTranscriptIndexError on a slice; a copy with its own valid index keeps it.",
+      "jsonl-cache, jsonl-cache-guard, jsonl-parser, claude-session-migrate and transcript-compatibility tests pass (145 tests with transcript-index).",
+      "BENCH_TURNS=5000 vitest bench (68 MB transcript), copied transcript opened after a restart: before 214 ms, 69 MB read, 110 ms hashing, 0 index hits; after 62 ms on a machine at load average 21 (same run: 63 ms for an ordinary indexed restart), 1 MB read, no hashing, 1 index hit. Turn-end mirror: 58.6 to 28.5 WAL frames per turn, 0.98 to 0.55 ms per turn on an idle machine."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "The sidebar debounce was not watched in the running app; a chat's sidebar row can now refresh up to 250 ms (at most 1 s under a stream of events) after a turn ends.",
+      "The event still carries no changed ids, so each coalesced refetch is still the full GET_PROJECTS read.",
+      "The handover was not run against a real account switch in the running app; it is covered by unit tests on real files and the benchmark.",
+      "A source with no index at copy time (a chat never opened before the switch) still gets a full index of the copy on its first open."
+    ]
+  }
+}

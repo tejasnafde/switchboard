@@ -33,13 +33,28 @@ const reasoningRows: Array<{
   timestamp: number
   durationMs?: number
 }> = []
+// The transaction each mirror write ran in (null: none).
+let openTransaction: number | null = null
+let transactionCount = 0
+const writeTransactions: Array<number | null> = []
 vi.mock('../../src/main/db/database', () => ({
+  getDb: () => ({
+    transaction: (write: () => void) => () => {
+      openTransaction = ++transactionCount
+      try {
+        write()
+      } finally {
+        openTransaction = null
+      }
+    },
+  }),
   // A rotated id `uuid-1` belongs to thread `t1`.
   threadFamilyIds: (id: string) => (id === 't1' || id === 'uuid-1' ? ['t1', 'uuid-1'] : [id]),
   setConversationStatusLine: (id: string, line: string) => {
     statusLines.push({ id, line })
   },
   saveActivityMessageIfAbsent: (row: (typeof activity)[number]) => {
+    writeTransactions.push(openTransaction)
     activity.push(row)
     return true
   },
@@ -60,6 +75,7 @@ vi.mock('../../src/main/db/database', () => ({
     _displayBody?: string,
     timestamp?: number,
   ) => {
+    writeTransactions.push(openTransaction)
     saved.push({ id, conversationId, role, content })
     savedAt.push(timestamp)
     return true
@@ -113,6 +129,7 @@ describe('live assistant mirror', () => {
     statusLines.length = 0
     emitted.length = 0
     reasoningRows.length = 0
+    writeTransactions.length = 0
   })
 
   it('persists the folded reply once the turn completes', () => {
@@ -220,6 +237,19 @@ describe('live assistant mirror', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+
+  it('writes a turn with a reply and several tool calls in one commit', () => {
+    const { publish } = makeRegistry()
+    publish(content('t1', 'm1', 'Done', true))
+    publish({ type: 'tool.started', threadId: 't1', toolId: 'a', toolName: 'Bash', input: { command: 'ls' } })
+    publish({ type: 'tool.started', threadId: 't1', toolId: 'b', toolName: 'Bash', input: { command: 'pwd' } })
+    publish(turnEnd('t1'))
+    expect(saved).toHaveLength(1)
+    expect(activity).toHaveLength(2)
+    expect(writeTransactions).toHaveLength(3)
+    expect(new Set(writeTransactions).size).toBe(1)
+    expect(writeTransactions[0]).not.toBeNull()
   })
 
   it('mirrors each tool call with its input, output and start time', () => {

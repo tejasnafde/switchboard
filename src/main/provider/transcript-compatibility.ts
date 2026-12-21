@@ -3,6 +3,7 @@ import { createHash, randomUUID } from 'node:crypto'
 import { mkdir, open, rename, rm, type FileHandle } from 'node:fs/promises'
 import { basename, dirname, join } from 'node:path'
 import { cloneFile } from '../files/clone-file'
+import { handOverTranscriptIndex } from '../agent/transcript-index'
 import { createMainLogger } from '../logger'
 
 const log = createMainLogger('provider:transcript')
@@ -446,6 +447,8 @@ async function synchronizeOnce(
       if ((await digestOf(targetPath)) !== confirmed.source?.digest) {
         return conflict(sourcePath, targetPath, 'installed transcript did not match its source')
       }
+      // The copy is a new inode; give it the source's index so its first open is not a full parse.
+      void handOverTranscriptIndex(sourcePath, targetPath)
       return {
         ok: true,
         copied: true,

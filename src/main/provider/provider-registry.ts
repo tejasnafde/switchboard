@@ -675,6 +675,7 @@ export class ProviderRegistry implements PeerToolHost {
     this.switchboardMcp = switchboardMcp
     this.approvalStore = approvalStore
     this.queuedRows = queuedRows
+    this.mirrorTransaction = adapters ? (write) => write() : (write) => getDb().transaction(write)()
     this.checkpoints = new CheckpointTracker({ store: turnCheckpoints })
     this.sweepQueuedRowsFromEarlierLaunch()
     this.agentApprovals = new AgentApprovalBroker({
@@ -2404,6 +2405,8 @@ export class ProviderRegistry implements PeerToolHost {
   private readonly approvalStore: ApprovalCardStore<AgentWritePlan>
   /** Agent messages a link refused only for time, until they are delivered (`shared/peer-held-messages.ts`). */
   private readonly heldPeerStore: HeldPeerMessageStore
+  /** Runs a turn's mirror writes as one commit; tests that inject adapters run them plain. */
+  private readonly mirrorTransaction: (write: () => void) => void
   private readonly heldPeerMessages = new Map<string, HeldPeerMessage>()
   /** Held messages a delivery is under way for, so two triggers do not send one twice. */
   private readonly deliveringHeld = new Set<string>()
@@ -2731,58 +2734,70 @@ export class ProviderRegistry implements PeerToolHost {
   private flushTurnMirror(threadId: string, turnCompleted: boolean): void {
     const byThought = this.pendingReasoning.get(threadId)
     this.pendingReasoning.delete(threadId)
-    const now = Date.now()
-    for (const [messageId, { text, startedAt, endedAt }] of byThought ?? []) {
-      if (!text.trim()) continue
-      try {
-        saveReasoningMessageIfAbsent({
-          id: messageId,
-          conversationId: threadId,
-          content: text,
-          timestamp: startedAt,
-          durationMs: Math.max(0, (endedAt ?? now) - startedAt),
-        })
-      } catch (err) {
-        log.warn(`failed to mirror reasoning ${messageId} for ${threadId}: ${err}`)
-      }
-    }
     const byMessage = this.pendingAssistantText.get(threadId)
     this.pendingAssistantText.delete(threadId)
+    const byTool = this.pendingToolCalls.get(threadId)
+    this.pendingToolCalls.delete(threadId)
     // The buffer holds exactly this turn's assistant messages, in order.
     const statusLine = turnPreviewLine(
       [...(byMessage?.values() ?? [])].map(({ text }) => ({ text, isAssistant: true, isUser: false })),
     )
-    if (turnCompleted && statusLine) {
-      try {
-        setConversationStatusLine(threadId, statusLine)
-        // Lists that are not showing this chat live re-read the stored line.
-        this.host.emit(AppChannels.CONVERSATIONS_CHANGED)
-      } catch (err) {
-        log.warn(`failed to store status line for ${threadId}: ${err}`)
+    const now = Date.now()
+    let statusStored = false
+    // One commit per turn instead of one per row: a turn with many tool calls
+    // wrote a WAL commit for each.
+    const write = () => {
+      for (const [messageId, { text, startedAt, endedAt }] of byThought ?? []) {
+        if (!text.trim()) continue
+        try {
+          saveReasoningMessageIfAbsent({
+            id: messageId,
+            conversationId: threadId,
+            content: text,
+            timestamp: startedAt,
+            durationMs: Math.max(0, (endedAt ?? now) - startedAt),
+          })
+        } catch (err) {
+          log.warn(`failed to mirror reasoning ${messageId} for ${threadId}: ${err}`)
+        }
+      }
+      if (turnCompleted && statusLine) {
+        try {
+          setConversationStatusLine(threadId, statusLine)
+          statusStored = true
+        } catch (err) {
+          log.warn(`failed to store status line for ${threadId}: ${err}`)
+        }
+      }
+      for (const [messageId, { text, at }] of byMessage ?? []) {
+        if (!text.trim()) continue
+        try {
+          saveMessageIfAbsent(messageId, threadId, 'assistant', text, undefined, undefined, at)
+        } catch (err) {
+          log.warn(`failed to mirror assistant message ${messageId} for ${threadId}: ${err}`)
+        }
+      }
+      for (const { call, at } of byTool?.values() ?? []) {
+        try {
+          saveActivityMessageIfAbsent({
+            id: toolRowId(threadId, call.id),
+            conversationId: threadId,
+            timestamp: at,
+            toolCalls: [call],
+          })
+        } catch (err) {
+          log.warn(`failed to mirror tool call ${call.id} for ${threadId}: ${err}`)
+        }
       }
     }
-    for (const [messageId, { text, at }] of byMessage ?? []) {
-      if (!text.trim()) continue
-      try {
-        saveMessageIfAbsent(messageId, threadId, 'assistant', text, undefined, undefined, at)
-      } catch (err) {
-        log.warn(`failed to mirror assistant message ${messageId} for ${threadId}: ${err}`)
-      }
+    try {
+      this.mirrorTransaction(write)
+    } catch (err) {
+      statusStored = false
+      log.warn(`failed to commit the turn mirror for ${threadId}: ${err}`)
     }
-    const byTool = this.pendingToolCalls.get(threadId)
-    this.pendingToolCalls.delete(threadId)
-    for (const { call, at } of byTool?.values() ?? []) {
-      try {
-        saveActivityMessageIfAbsent({
-          id: toolRowId(threadId, call.id),
-          conversationId: threadId,
-          timestamp: at,
-          toolCalls: [call],
-        })
-      } catch (err) {
-        log.warn(`failed to mirror tool call ${call.id} for ${threadId}: ${err}`)
-      }
-    }
+    // Lists that are not showing this chat live re-read the stored line.
+    if (statusStored) this.host.emit(AppChannels.CONVERSATIONS_CHANGED)
   }
 
   /**

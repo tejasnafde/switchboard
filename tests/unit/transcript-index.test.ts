@@ -1,6 +1,16 @@
 /** A history window read through the transcript byte-offset index equals one cut from a full parse. */
 import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest'
-import { appendFileSync, mkdtempSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from 'node:fs'
+import {
+  appendFileSync,
+  copyFileSync,
+  mkdtempSync,
+  renameSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  utimesSync,
+  writeFileSync,
+} from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import type { ChatLoadTiming } from '../../src/shared/perf-chat'
@@ -8,7 +18,7 @@ import type { ChatMessage } from '../../src/shared/types'
 
 vi.mock('../../src/main/perf', () => ({ perfSpan: () => ({ end: () => {} }) }))
 const { clearJsonlCache, loadJsonlCached } = await import('../../src/main/agent/jsonl-cache')
-const { clearTranscriptIndexMemory, openIndexedCopies, StaleTranscriptIndexError } =
+const { clearTranscriptIndexMemory, handOverTranscriptIndex, openIndexedCopies, StaleTranscriptIndexError } =
   await import('../../src/main/agent/transcript-index')
 const { mergeHistoryWindow } = await import('../../src/main/conversations/history-window')
 
@@ -285,5 +295,107 @@ describe('transcript index', () => {
     const call = disk.materialize([disk.metas.findIndex((message) => message.id === 'tail-call')])[0]
     expect(call.toolCalls?.[0].isError).toBe(true)
     expect(pages(disk, 4)).toEqual(pages(await full(path), 4))
+  })
+})
+
+describe('transcript index handover to a copy', () => {
+  const nextLine = JSON.stringify({
+    type: 'user',
+    uuid: 'after-switch',
+    timestamp: iso(9000),
+    message: { role: 'user', content: 'after the switch' },
+  })
+
+  /** An indexed source and a byte copy of it, as an account switch makes. */
+  async function switched(name: string, turns = 40) {
+    const source = transcript(`${name}-source`, turns)
+    await indexed([source])
+    const copy = join(dir, `${name}-copy.jsonl`)
+    copyFileSync(source, copy)
+    return { source, copy }
+  }
+
+  it('opens the copy from the handed-over index: only new bytes read, the source proven without hashing', async () => {
+    const { source, copy } = await switched('hit')
+    expect(await handOverTranscriptIndex(source, copy)).toBe(true)
+    appendFileSync(copy, nextLine + '\n')
+    await clearTranscriptIndexMemory()
+    const t = timing()
+    const disk = await indexed([copy, source], t)
+    expect(t.indexHits).toBe(1)
+    expect(t.prefixSkips).toBe(1)
+    expect(t.hashMs).toBe(0)
+    expect(t.diskBytes).toBe(Buffer.byteLength(nextLine) + 1)
+    expect(disk.metas.at(-1)?.id).toBe('after-switch')
+    expect(pages(disk, 7)).toEqual(pages(await full(copy), 7))
+  })
+
+  it('hands nothing over when the copy does not match the guard before the indexed end', async () => {
+    const { source, copy } = await switched('guard')
+    // Same size, changed inside the last 64 KiB.
+    writeFileSync(copy, readFileSync(copy, 'utf8').replace('reply 39', 'reply Z9'))
+    expect(await handOverTranscriptIndex(source, copy)).toBe(false)
+    const t = timing()
+    const disk = await indexed([copy], t)
+    expect(t.indexHits).toBe(0)
+    expect(t.diskBytes).toBe(statSync(copy).size)
+    expect(pages(disk, 7)).toEqual(pages(await full(copy), 7))
+  })
+
+  it('hands nothing over when the source has no index or changed since it was indexed', async () => {
+    const plain = transcript('unindexed', 5)
+    const plainCopy = join(dir, 'unindexed-copy.jsonl')
+    copyFileSync(plain, plainCopy)
+    expect(await handOverTranscriptIndex(plain, plainCopy)).toBe(false)
+
+    const { source, copy } = await switched('source-moved')
+    // The source path now holds another file (new inode).
+    const other = join(dir, 'source-moved-other.jsonl')
+    copyFileSync(source, other)
+    renameSync(other, source)
+    expect(await handOverTranscriptIndex(source, copy)).toBe(false)
+  })
+
+  it('indexes the copy again from byte 0 when it is truncated after the handover', async () => {
+    const { source, copy } = await switched('truncated')
+    expect(await handOverTranscriptIndex(source, copy)).toBe(true)
+    const text = readFileSync(copy, 'utf8')
+    writeFileSync(copy, text.slice(0, text.indexOf('\n', text.length / 2) + 1))
+    await clearTranscriptIndexMemory()
+    const t = timing()
+    const disk = await indexed([copy], t)
+    expect(t.indexHits).toBe(0)
+    expect(t.diskBytes).toBe(statSync(copy).size)
+    expect(pages(disk, 7)).toEqual(pages(await full(copy), 7))
+  })
+
+  it('indexes the copy again from byte 0 when it is replaced after the handover', async () => {
+    const { source, copy } = await switched('replaced')
+    expect(await handOverTranscriptIndex(source, copy)).toBe(true)
+    // Same bytes, new inode: only the append rule's inode check can tell.
+    const fresh = join(dir, 'replaced-fresh.jsonl')
+    copyFileSync(copy, fresh)
+    renameSync(fresh, copy)
+    const t = timing()
+    const disk = await indexed([copy], t)
+    expect(t.indexHits).toBe(0)
+    expect(t.diskBytes).toBe(statSync(copy).size)
+    expect(pages(disk, 7)).toEqual(pages(await full(copy), 7))
+  })
+
+  it('still throws StaleTranscriptIndexError when the copy differs before the guard', async () => {
+    const { source, copy } = await switched('stale-copy', 60)
+    expect(await handOverTranscriptIndex(source, copy)).toBe(true)
+    const disk = await indexed([copy])
+    writeFileSync(copy, readFileSync(copy, 'utf8').replace('"uuid":"u1"', '"uuid":"v1"'))
+    expect(() => disk.materialize([disk.metas.findIndex((message) => message.id === 'u1')])).toThrow(
+      StaleTranscriptIndexError,
+    )
+  })
+
+  it('keeps a valid index the copy already has', async () => {
+    const { source, copy } = await switched('own-index')
+    await indexed([copy])
+    expect(await handOverTranscriptIndex(source, copy)).toBe(false)
   })
 })

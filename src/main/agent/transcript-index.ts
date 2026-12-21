@@ -19,6 +19,11 @@
  * its file (sha256 of the copy equals the same-length prefix). A proof holds
  * while the copy's stat is unchanged and the index was only appended to, so a
  * start after a restart hashes no copy again.
+ *
+ * A transcript copied to another profile (an account switch) is a new inode,
+ * so the append rule cannot reuse the source's index. `handOverTranscriptIndex`
+ * gives the copy the source's index right after the copy, checked by the same
+ * guard on both files, and records the source as a proven prefix of the copy.
  */
 import { closeSync, createReadStream, openSync, readSync } from 'node:fs'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
@@ -138,6 +143,91 @@ export async function forgetTranscriptIndex(path: string, source: JsonlSource): 
   })
 }
 
+/**
+ * Give a fresh copy of a transcript the index of the file it was copied from,
+ * so its first open reads only the bytes after the source's indexed end and
+ * hashes no copy. Call only for a byte copy (a clone), right after it is in
+ * place: the guard checks below catch a wrong or changed file, not a copy
+ * that differs only before the last 64 KiB. It does nothing when
+ * the source has no index, or when either file fails the append rule against
+ * it (inode and device of the source, both files at least as long as the
+ * indexed end, the same 64 KiB guard before it): the copy is then indexed
+ * from byte 0 on its first open, as before. A slice that later does not match
+ * still throws `StaleTranscriptIndexError`.
+ */
+export async function handOverTranscriptIndex(
+  from: string,
+  to: string,
+  source: JsonlSource = 'claude-code',
+): Promise<boolean> {
+  if (from === to) return false
+  const fromKey = keyOf(from, source)
+  const toKey = keyOf(to, source)
+  // Both locks, always in key order, so two handovers between the same files cannot wait on each other.
+  const [first, second] = [fromKey, toKey].sort()
+  try {
+    return await withLock(first, () => withLock(second, () => handOverUnlocked(fromKey, toKey, from, to, source)))
+  } catch (err) {
+    log.warn('could not hand a transcript index to its copy', { from, to, err })
+    return false
+  }
+}
+
+async function handOverUnlocked(
+  fromKey: string,
+  toKey: string,
+  from: string,
+  to: string,
+  source: JsonlSource,
+): Promise<boolean> {
+  const [fromSt, toSt] = await Promise.all([statOrNull(from), statOrNull(to)])
+  if (!fromSt || !toSt) return false
+  const current = memory.get(toKey) ?? (await readPersisted(toKey, to, source))
+  if (current && current.state.ino === toSt.ino && current.state.dev === toSt.dev) return false
+  const old = memory.get(fromKey) ?? (await readPersisted(fromKey, from, source))
+  if (!old || old.end === 0) return false
+  const matches =
+    old.state.ino === fromSt.ino &&
+    old.state.dev === fromSt.dev &&
+    fromSt.size >= old.end &&
+    toSt.size >= old.end &&
+    (await guardOf(from, old.end)) === old.guard &&
+    (await guardOf(to, old.end)) === old.guard
+  if (!matches) {
+    log.info('transcript copy does not start with its indexed source, it will be indexed in full', { from, to })
+    return false
+  }
+  // The copy holds the source's indexed bytes, so the source (when it ends
+  // inside them) and every copy proven a prefix of it are prefixes of the copy.
+  const prefixes = [
+    ...old.prefixes.filter((proof) => proof.path !== to && proof.path !== from),
+    ...(fromSt.size <= old.end ? [{ path: from, state: fromSt }] : []),
+  ]
+  const index: TranscriptIndex = {
+    source,
+    path: to,
+    state: { ...toSt, size: old.end },
+    end: old.end,
+    guard: old.guard,
+    messages: [...old.messages],
+    starts: [...old.starts],
+    ends: [...old.ends],
+    pending: [...old.pending],
+    results: { ...old.results },
+    prefixes,
+  }
+  remember(toKey, index)
+  persist(toKey, index)
+  log.info('handed a transcript index to its copy', { from, to, end: old.end, messages: old.messages.length })
+  return true
+}
+
+function remember(key: string, index: TranscriptIndex): void {
+  memory.delete(key)
+  memory.set(key, index)
+  if (memory.size > MAX_IN_MEMORY) memory.delete(memory.keys().next().value!)
+}
+
 interface Opened {
   index: TranscriptIndex
   transcript: IndexedTranscript
@@ -240,9 +330,7 @@ async function openUnlocked(
     index.state = st
     index.end = scan.end
     index.guard = guard
-    memory.delete(key)
-    memory.set(key, index)
-    if (memory.size > MAX_IN_MEMORY) memory.delete(memory.keys().next().value!)
+    remember(key, index)
     if (changed) persist(key, index)
     return { index, transcript: transcriptOf(index, scan, timing), digests: scan.digests }
   } catch (err) {
