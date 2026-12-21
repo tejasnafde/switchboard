@@ -47,6 +47,19 @@ describe('readSkillFile', () => {
     }
   })
 
+  it("reads a skill from the chat account's own config folder, still contained", async () => {
+    const home = tmp()
+    const account = tmp()
+    const outside = tmp()
+    skill(join(account, 'skills'), 'work-only', 'account skill')
+    await expect(readSkillFile('work-only', { home, env: {} })).rejects.toThrow(/No SKILL.md/)
+    expect(await readSkillFile('work-only', { home, env: {}, accountHome: account })).toBe('account skill')
+    writeFileSync(join(outside, 'secret.txt'), 'secret')
+    mkdirSync(join(account, 'skills', 'evil'), { recursive: true })
+    symlinkSync(join(outside, 'secret.txt'), join(account, 'skills', 'evil', 'SKILL.md'))
+    await expect(readSkillFile('evil', { home, env: {}, accountHome: account })).rejects.toThrow(/No SKILL.md/)
+  })
+
   it('refuses a symlink that leaves the skill folder', async () => {
     const home = tmp()
     const outside = tmp()

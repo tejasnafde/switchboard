@@ -12,15 +12,23 @@ const MAX_SKILL_BYTES = 256 * 1024
 /**
  * The folders agents load local skills from: the user's and the project's,
  * for Claude Code, Codex, OpenCode and the shared `.agents` layout. A skill is
- * `<root>/<name>/SKILL.md`.
+ * `<root>/<name>/SKILL.md`. `accountHome` is the chat's own config folder
+ * (`CLAUDE_CONFIG_DIR` or `CODEX_HOME` of its account), searched first, since
+ * an account other than the default keeps its skills there.
  */
-export function skillRoots(cwd: string | undefined, env: NodeJS.ProcessEnv = process.env, home = homedir()): string[] {
+export function skillRoots(
+  cwd: string | undefined,
+  env: NodeJS.ProcessEnv = process.env,
+  home = homedir(),
+  accountHome?: string | null,
+): string[] {
   const roots = [
     join(env.CLAUDE_CONFIG_DIR || join(home, '.claude'), 'skills'),
     join(env.CODEX_HOME || join(home, '.codex'), 'skills'),
     join(home, '.agents', 'skills'),
     join(home, '.config', 'opencode', 'skills'),
   ]
+  if (accountHome && isAbsolute(accountHome)) roots.unshift(join(accountHome, 'skills'))
   if (cwd) {
     for (const dir of ['.claude', '.agents', '.codex', '.opencode']) roots.push(join(cwd, dir, 'skills'))
   }
@@ -38,6 +46,8 @@ export interface ReadSkillOptions {
   reportedPath?: string
   env?: NodeJS.ProcessEnv
   home?: string
+  /** The config folder of the chat's account, when it has one of its own. */
+  accountHome?: string | null
 }
 
 /**
@@ -47,7 +57,12 @@ export interface ReadSkillOptions {
  */
 export async function readSkillFile(name: string, opts: ReadSkillOptions = {}): Promise<string> {
   if (!SKILL_NAME.test(name)) throw new Error(`"${name}" is not a skill name.`)
-  const candidates: Array<{ root: string; file: string }> = skillRoots(opts.cwd, opts.env, opts.home).map((root) => ({
+  const candidates: Array<{ root: string; file: string }> = skillRoots(
+    opts.cwd,
+    opts.env,
+    opts.home,
+    opts.accountHome,
+  ).map((root) => ({
     root,
     file: join(root, name, 'SKILL.md'),
   }))
@@ -61,8 +76,10 @@ export async function readSkillFile(name: string, opts: ReadSkillOptions = {}): 
     try {
       realRoot = await realpath(root)
       realFile = await realpath(file)
-    } catch {
-      continue // ponytail: a missing root or skill is the normal case, not worth a log line
+    } catch (err) {
+      // A missing root or skill is the normal case; anything else is worth a line.
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT') log.debug('skill folder unreadable', { name, root, err })
+      continue
     }
     if (!within(realRoot, realFile)) {
       log.warn('skill file leaves its folder, refused', { name })

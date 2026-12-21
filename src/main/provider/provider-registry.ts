@@ -27,6 +27,7 @@ import { OpencodeAcpAdapter } from './adapters/opencode-acp-adapter'
 import { AcpAdapter } from './adapters/acp/acp-adapter'
 import { genericAcpLaunchConfig } from './adapters/acp/agents'
 import { assertCwdReadable } from '../path-access'
+import { resolvedCredentialHome } from './credential-home'
 import { RuntimeEventBus } from './event-bus'
 import { DriftWatcher, parseWorktreeList, type WorktreeRef } from './worktree-drift'
 import {
@@ -5490,6 +5491,18 @@ export class ProviderRegistry implements PeerToolHost {
     return false
   }
 
+  /** The config folder the chat's Claude or Codex account runs under, as its session resolved it. */
+  private sessionAccountHome(threadId: string): string | null {
+    const provider = this.sessionDescriptors.get(threadId)?.provider
+    const credentials = this.sessionCredentials.get(threadId)
+    if (!credentials || (provider !== 'claude' && provider !== 'codex')) return null
+    return resolvedCredentialHome(
+      provider === 'claude' ? 'claude-code' : 'codex',
+      credentials.resolvedOauthDir,
+      credentials.resolvedEnv,
+    )
+  }
+
   private threadCwd(threadId: string): string | undefined {
     return this.sessionCwd.get(threadId) ?? this.sessionDescriptors.get(threadId)?.cwd
   }
@@ -6957,7 +6970,13 @@ export class ProviderRegistry implements PeerToolHost {
       const skills = (await adapter?.listSkills?.(threadId)) ?? []
       const skill = skills.find((s) => s.name.toLowerCase() === String(name).toLowerCase())
       if (!skill) throw new Error(`This chat's agent does not list a skill named "${name}".`)
-      return skillBody(await readSkillFile(skill.name, { cwd: this.threadCwd(threadId), reportedPath: skill.path }))
+      return skillBody(
+        await readSkillFile(skill.name, {
+          cwd: this.threadCwd(threadId),
+          reportedPath: skill.path,
+          accountHome: this.sessionAccountHome(threadId),
+        }),
+      )
     })
 
     this.host.handle(
