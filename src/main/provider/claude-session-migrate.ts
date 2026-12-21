@@ -12,6 +12,7 @@ import { basename, dirname, join } from 'path'
 import { randomUUID } from 'crypto'
 import { existsSync, mkdirSync, readdirSync, renameSync, rmSync, statSync } from 'fs'
 import { cloneFileSync } from '../files/clone-file'
+import { handOverTranscriptIndex } from '../agent/transcript-index'
 import { encodeClaudeProjectPath } from '../projects/session-scanner'
 import { listOauthDirsForAgent } from '../db/provider-instances'
 import { listRemoteClaudeConfigDirs } from './remote-gate'
@@ -180,6 +181,8 @@ function copyToResumePath(srcPath: string, dstPath: string): MigrateResult {
       throw err
     }
     log.info(`re-filed transcript: ${srcPath} → ${dstPath}`)
+    // The copy is a new inode; give it the source's index so its first open is not a full parse.
+    void handOverTranscriptIndex(srcPath, dstPath)
     return { ok: true, copied: true, from: srcPath }
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err)
