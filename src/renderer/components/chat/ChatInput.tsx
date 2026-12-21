@@ -62,7 +62,7 @@ import {
   type SlashCommand,
   type SlashCommandContext,
 } from './slash-commands'
-import { detectAtTrigger, filterAtMatches } from './at-mention'
+import { detectAtTrigger, detectSkillTrigger, filterAtMatches } from './at-mention'
 import {
   detectPeerPickTrigger,
   peerPickReplacement,
@@ -554,6 +554,21 @@ export function ChatInput({
     )
   }, [sendToQuery, sessionId])
   const sendToMatches = useMemo(() => sendToItems.map((i) => i.label), [sendToItems])
+  // `:` skill picker: expands a local skill's SKILL.md into the composer as text.
+  const [skillQuery, setSkillQuery] = useState<string | null>(null)
+  const [skillActiveIdx, setSkillActiveIdx] = useState(0)
+  const skillRangeRef = useRef<{ start: number; end: number } | null>(null)
+  const skillMatches = useMemo(
+    () =>
+      skillQuery === null
+        ? []
+        : filterAtMatches(
+            skillQuery,
+            // Codex lists a SKILL.md path for real skills; its other entries are not files.
+            agentSkills.filter((s) => s.source !== 'codex' || s.path).map((s) => s.name),
+          ),
+    [skillQuery, agentSkills],
+  )
 
   // Single fuzzy scan per keystroke, shared by the keyboard handler and the
   // menu. Previously the keydown handler re-ran filterAtMatches (a full-list
@@ -1566,6 +1581,35 @@ export function ChatInput({
     [sendToItems, sessionId],
   )
 
+  const valueRef = useRef(value)
+  valueRef.current = value
+  const runSkillPick = useCallback(
+    (name: string) => {
+      const range = skillRangeRef.current
+      setSkillQuery(null)
+      if (!range || !sessionId) return
+      const typed = valueRef.current.slice(range.start, range.end)
+      window.api.provider
+        .readSkill(sessionId, name)
+        .then((body) => {
+          // Replace the `:query` only if it is still there; else append, never overwrite other text.
+          const now = valueRef.current
+          const at = now.slice(range.start, range.end) === typed ? range : { start: now.length, end: now.length }
+          richRef.current?.replaceRange(at.start, at.end, body)
+          requestAnimationFrame(() => richRef.current?.focus())
+        })
+        .catch((err: unknown) => {
+          log.warn('read skill failed', { name, err })
+          setSendError(
+            err instanceof Error
+              ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
+              : String(err),
+          )
+        })
+    },
+    [sessionId],
+  )
+
   const runAtMention = useCallback(
     (path: string) => {
       const range = atRangeRef.current
@@ -1646,6 +1690,18 @@ export function ChatInput({
         dismissAt()
       }
 
+      const skillTrigger = detectSkillTrigger(next, cur)
+      if (skillTrigger) {
+        if (skillTrigger.query !== skillQuery) {
+          setSkillQuery(skillTrigger.query)
+          setSkillActiveIdx(0)
+        }
+        skillRangeRef.current = { start: skillTrigger.rangeStart, end: skillTrigger.rangeEnd }
+        if (agentSkills.length === 0) fetchSkills()
+      } else if (skillQuery !== null) {
+        setSkillQuery(null)
+      }
+
       const linkPick = sendToPickRef.current
       const committedLink = linkPick?.command === 'link' && linkPick.sessionId === sessionId ? linkPick.title : null
       const sendToTrigger = detectPeerPickTrigger(next, cur ?? next.length, committedLink)
@@ -1672,6 +1728,7 @@ export function ChatInput({
       dismissAt,
       ensureAtFiles,
       sendToQuery,
+      skillQuery,
     ],
   )
 
@@ -1744,6 +1801,7 @@ export function ChatInput({
         slashQuery === null || atQuery !== null ? null : filterSlashCommands(slashQuery, mergedCommands)
       const action = resolvePickerKeydown(e, {
         sendToMatches: sendToQuery === null ? null : sendToMatches.length,
+        skillMatches: skillQuery === null ? null : skillMatches.length,
         atMatches: atQuery === null ? null : atMatches.length,
         slashMatches: slashMatches?.length ?? null,
       })
@@ -1758,6 +1816,15 @@ export function ChatInput({
           runSendToPick(sendToMatches[sendToActiveIdx] ?? sendToMatches[0])
         } else {
           setSendToQuery(null)
+        }
+      } else if (action.menu === 'skill') {
+        if (action.op === 'move') {
+          const delta = action.delta
+          setSkillActiveIdx((i) => (i + delta + skillMatches.length) % skillMatches.length)
+        } else if (action.op === 'pick') {
+          runSkillPick(skillMatches[skillActiveIdx] ?? skillMatches[0])
+        } else {
+          setSkillQuery(null)
         }
       } else if (action.menu === 'at') {
         if (action.op === 'next') setAtActiveIdx((i) => i + 1)
@@ -1791,6 +1858,10 @@ export function ChatInput({
       sendToMatches,
       sendToActiveIdx,
       runSendToPick,
+      skillQuery,
+      skillMatches,
+      skillActiveIdx,
+      runSkillPick,
     ],
   )
 
@@ -1990,6 +2061,17 @@ export function ChatInput({
               onDismiss={() => setSendToQuery(null)}
               activeIndex={sendToActiveIdx}
               onActiveIndexChange={setSendToActiveIdx}
+            />
+          )}
+          {skillQuery !== null && skillMatches.length > 0 && (
+            <AtMentionMenu
+              query={skillQuery}
+              heading="Skills"
+              matches={skillMatches}
+              onSelect={runSkillPick}
+              onDismiss={() => setSkillQuery(null)}
+              activeIndex={skillActiveIdx}
+              onActiveIndexChange={setSkillActiveIdx}
             />
           )}
           {/* @-mention popover - same anchor; never simultaneously open. */}

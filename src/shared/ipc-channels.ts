@@ -638,6 +638,8 @@ export const ProviderChannels = {
   /** Settle one child from its row: `(parentId, childId)` → `{ ok, message }`. The same rules as `settle_children`. */
   HUB_SETTLE_CHILD: 'provider:hub-settle-child',
   LIST_SKILLS: 'provider:list-skills',
+  /** `(threadId, name)` → the body of a skill the chat's agent lists, read from a known skill folder only. */
+  READ_SKILL: 'provider:read-skill',
   ANSWER_QUESTION: 'provider:answer-question',
   /**
    * Hand a message from one live session to another on the same backend.

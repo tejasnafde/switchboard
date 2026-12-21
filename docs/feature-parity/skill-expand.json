@@ -1,0 +1,63 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "skill-expand",
+  "summary": "Typing : at a word boundary in the desktop composer opens a Skills picker listing the chat agent's skills; picking one replaces the :query with the skill's SKILL.md body (front matter dropped) as plain text. The new provider:read-skill call reads only a skill the agent lists, only from known skill folders (Claude, Codex, OpenCode and .agents user and project folders, or the folder of the SKILL.md path Codex skills/list reported), and refuses a file whose real path leaves its folder.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/chat/ChatInput.tsx",
+        "src/renderer/components/chat/at-mention.ts",
+        "src/renderer/components/chat/picker-keydown.ts",
+        "src/preload/index.ts",
+        "tests/unit/skill-file.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "staged",
+      "flag": "mobile_skill_expand",
+      "followUpRelease": "mobile-v0.7.0. The Expo composer has no inline picker framework for a : trigger yet; provider:read-skill is open to the chat scope, so the phone can call it when the picker is built. Nothing changes on the phone now.",
+      "evidence": [
+        "src/shared/ipc-channels.ts"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "staged",
+      "flag": "native_skill_expand",
+      "followUpRelease": "Native Android 0.7.0. Same as iOS: the backend call exists, the Compose composer picker is not built. Nothing changes on Android now.",
+      "evidence": [
+        "src/shared/ipc-channels.ts"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/skill-file.ts",
+        "src/main/provider/provider-registry.ts",
+        "src/shared/ipc-channels.ts",
+        "tests/unit/skill-file.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Reads skill files on demand; nothing is stored and no table or setting changes."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "CHANGELOG.md"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/skill-file.test.ts: user and project skills read; .., a/b, .hidden and empty names refused; a SKILL.md symlink and a skill folder symlink that leave the root are refused; a symlinked root is followed; a Codex-reported SKILL.md path is read and a non-SKILL.md path is not; front matter is dropped; the : trigger ignores times, URLs, emoticons and paths; the picker claims Enter only with matches."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "The picker was not driven in the running app, and no live Claude or Codex session listed a skill for it during this change.",
+      "A Claude account with its own CLAUDE_CONFIG_DIR: the reader looks in Switchboard's own environment and ~/.claude, not the account's config folder."
+    ]
+  }
+}
