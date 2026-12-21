@@ -25,6 +25,8 @@ vi.mock('../../src/main/provider/remote-gate', async (importOriginal) => {
 })
 
 const hubFlag = vi.hoisted(() => ({ on: true }))
+/** start_chat callers by started chat; a claim takes the entry, as the stored claim does. */
+const callers = vi.hoisted(() => new Map<string, string>())
 const children = [
   { childId: 'child1', parentId: 'parent1', title: 'Claude child', phase: 'open' },
   { childId: 'child2', parentId: 'parent1', title: 'Gemini child', phase: 'open' },
@@ -60,6 +62,11 @@ vi.mock('../../src/main/db/database', () => ({
   listPendingHubWakes: () => [],
   getHubParent: () => null,
   getHubChild: (id: string) => children.find((c) => c.childId === id) ?? null,
+  claimBridgeCallerWake: (id: string) => {
+    const caller = callers.get(id) ?? null
+    callers.delete(id)
+    return caller
+  },
 }))
 
 import { ProviderRegistry } from '../../src/main/provider/provider-registry'
@@ -252,6 +259,29 @@ describe('lineage messages', () => {
     claude.emit.get('other')!({ type: 'turn.completed', threadId: 'other' })
     await submit('next', 'steer')
     expect(claude.sends.at(-1)?.delivery).not.toBe('queue')
+  })
+
+  it('wakes the start_chat caller once, at the first turn end with nothing queued', async () => {
+    const { registry, claude, busy } = await setup()
+    const record = vi.spyOn((registry as unknown as { hubWakes: { record: (w: unknown) => void } }).hubWakes, 'record')
+    callers.set('other', 'parent1')
+    busy(claude, 'other')
+    busy(claude, 'other')
+    // Two turns counted: the first end leaves one outstanding, so nothing yet.
+    claude.emit.get('other')!({ type: 'turn.completed', threadId: 'other' })
+    expect(record).not.toHaveBeenCalled()
+    claude.emit.get('other')!({ type: 'turn.completed', threadId: 'other' })
+    expect(record).toHaveBeenCalledTimes(1)
+    expect(record.mock.calls[0][0]).toMatchObject({
+      parentId: 'parent1',
+      childId: 'other',
+      kind: 'report',
+      pointer: null,
+      summary: expect.stringContaining('read_chat'),
+    })
+    busy(claude, 'other')
+    claude.emit.get('other')!({ type: 'turn.completed', threadId: 'other' })
+    expect(record).toHaveBeenCalledTimes(1)
   })
 
   it('never answers an open approval of the child', async () => {

@@ -123,6 +123,9 @@ export function ensureBridgeSchema(db: Database.Database): void {
   if (!originColumns.has('baseline_tree')) db.exec('ALTER TABLE bridge_origins ADD COLUMN baseline_tree TEXT')
   if (!originColumns.has('baseline_commit')) db.exec('ALTER TABLE bridge_origins ADD COLUMN baseline_commit TEXT')
   if (!originColumns.has('baseline_at')) db.exec('ALTER TABLE bridge_origins ADD COLUMN baseline_at INTEGER')
+  // The chat whose agent called start_chat (root id), and when it was told the started chat's first turn ended.
+  if (!originColumns.has('caller_chat_id')) db.exec('ALTER TABLE bridge_origins ADD COLUMN caller_chat_id TEXT')
+  if (!originColumns.has('caller_woken_at')) db.exec('ALTER TABLE bridge_origins ADD COLUMN caller_woken_at INTEGER')
   const checkRunColumns = columnsOf(db, 'bridge_check_runs')
   // Why the definition no longer reads as the configured one: the chat wrote a
   // file that decides what it runs, or the project's checks were replaced.
@@ -482,17 +485,46 @@ export function recordBridgeOrigin(o: {
   machineId: string
   policyRevision: number
   source: BridgeOriginSource
+  /** start_chat from a local agent: the calling chat, told once when this chat's first turn ends. */
+  callerChatId?: string
 }): BridgeOrigin {
   const db = getDb()
   const root = resolveRootThreadId(o.conversationId, db)
   db.prepare(
     `INSERT INTO bridge_origins (conversation_id, call_id, project_id, machine_id, policy_revision, stop_generation,
-       source, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(conversation_id) DO UPDATE SET
+       source, created_at, caller_chat_id)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(conversation_id) DO UPDATE SET
        stop_generation = excluded.stop_generation, stop_state = NULL,
        source = CASE WHEN excluded.source = 'relay' THEN 'relay' ELSE source END`,
-  ).run(root, o.callId, o.projectId, o.machineId, o.policyRevision, readBridgeStopGeneration(), o.source, Date.now())
+  ).run(
+    root,
+    o.callId,
+    o.projectId,
+    o.machineId,
+    o.policyRevision,
+    readBridgeStopGeneration(),
+    o.source,
+    Date.now(),
+    o.callerChatId ? resolveRootThreadId(o.callerChatId, db) : null,
+  )
   return getBridgeOrigin(root)!
+}
+
+/**
+ * The chat that started this one with start_chat, the first time it is asked
+ * and never again (the claim is stored), or null: no such caller, or already told.
+ */
+export function claimBridgeCallerWake(conversationId: string): string | null {
+  const db = getDb()
+  const root = resolveRootThreadId(conversationId, db)
+  const claimed = db
+    .prepare(
+      `UPDATE bridge_origins SET caller_woken_at = ?
+       WHERE conversation_id = ? AND caller_chat_id IS NOT NULL AND caller_woken_at IS NULL
+       RETURNING caller_chat_id`,
+    )
+    .get(Date.now(), root) as { caller_chat_id: string } | undefined
+  return claimed?.caller_chat_id ?? null
 }
 
 /**

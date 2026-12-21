@@ -110,6 +110,7 @@ import {
   getConversationPendingHandoff,
   clearConversationPendingHandoff,
   bridgeAutoResumeBlocked,
+  claimBridgeCallerWake,
   type BridgeOriginSource,
 } from '../db/database'
 import { recordTurnSpend } from '../db/turn-spend'
@@ -929,6 +930,38 @@ export class ProviderRegistry implements PeerToolHost {
   private liveChatStatus(threadId: string): ProviderSession['status'] | null {
     const id = this.liveSessionId(threadId)
     return id === null ? null : (this.sessionStatus.get(id) ?? this.sessionDescriptors.get(id)?.status ?? null)
+  }
+
+  /**
+   * A chat an agent started with start_chat tells that agent's chat, once, when
+   * its first turn settles (nothing queued, no open card): a short hub update
+   * through the wake path, which waits for the caller to be idle. The claim is
+   * stored, so a restart or a later turn never sends a second one.
+   */
+  private wakeStartChatCaller(threadId: string, limited: boolean): void {
+    if (this.hasOutstandingTurn(threadId) || this.hasOpenApprovalOrQuestion(threadId) || !this.hubChildrenOn()) return
+    const chatId = resolveRootThreadId(threadId)
+    let callerId: string | null
+    try {
+      callerId = claimBridgeCallerWake(chatId)
+    } catch (err) {
+      log.warn(`could not read the start_chat caller of ${chatId}`, err)
+      return
+    }
+    if (!callerId) return
+    const ended = limited ? 'Its first turn stopped on a usage limit.' : 'Its first turn ended.'
+    try {
+      this.hubWakes.record({
+        parentId: callerId,
+        childId: chatId,
+        kind: 'report',
+        summary: `A chat you started with start_chat. ${ended} Read it with read_chat, chat "${chatId}".`,
+        pointer: null,
+      })
+      log.info('start_chat caller woken', { chatId, callerId, limited })
+    } catch (err) {
+      log.error(`could not store the wake for the start_chat caller of ${chatId}`, err)
+    }
   }
 
   private hubChildrenOn(): boolean {
@@ -5047,6 +5080,7 @@ export class ProviderRegistry implements PeerToolHost {
       (event.type === 'status' && (event.status === 'stopped' || event.status === 'error'))
     )
       this.hubWakes.onTurnEnded(event.threadId)
+    if (event.type === 'turn.completed') this.wakeStartChatCaller(event.threadId, !!event.limit)
     if (event.type === 'turn.completed' || (event.type === 'status' && event.status === 'idle'))
       this.hubWakes.onIdleChance(event.threadId)
     if ((event.type === 'status' ? statusChanged : HUB_VIEW_EVENTS.has(event.type)) && this.hubChildrenOn()) {

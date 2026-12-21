@@ -11,6 +11,7 @@ import {
   getDb,
   cancelInterruptedBridgeCheckRuns,
   cancelRunningBridgeCheckRuns,
+  claimBridgeCallerWake,
   claimBridgeCheckRun,
   finishBridgeCheckRun,
   flagBridgeCheckDefinitionsChanged,
@@ -267,6 +268,29 @@ describe('bridge origins', () => {
       source: 'local',
     })
     expect(origin.stopGeneration).toBe(2)
+  })
+
+  it('hands the start_chat caller to exactly one claim, by any id of the started chat', () => {
+    recordThreadSession('caller-uuid', 'agent_caller')
+    const start = (conversationId: string, callerChatId?: string) =>
+      recordBridgeOrigin({
+        conversationId,
+        callId: `bcall_${conversationId}`,
+        projectId: 'p1',
+        machineId: 'mac-work',
+        policyRevision: 1,
+        source: 'local',
+        ...(callerChatId ? { callerChatId } : {}),
+      })
+    start('agent_started', 'caller-uuid')
+    recordThreadSession('started-uuid', 'agent_started')
+    // A later send_to_chat into the same chat leaves the caller as it was.
+    start('agent_started')
+    expect(claimBridgeCallerWake('started-uuid')).toBe('agent_caller')
+    expect(claimBridgeCallerWake('agent_started')).toBeNull()
+    start('agent_owner_started')
+    expect(claimBridgeCallerWake('agent_owner_started')).toBeNull()
+    expect(claimBridgeCallerWake('agent_never_started')).toBeNull()
   })
 })
 
