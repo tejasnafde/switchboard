@@ -1,5 +1,6 @@
 import { create } from 'zustand'
 import { createRendererLogger } from '../logger'
+import { ALL_MACHINES } from '../components/sidebar/machine-filter'
 import { clearUnread, useAgentStore } from './agent-store'
 import { SETTING_SHOW_FILE_DIFFS } from '@shared/project-settings'
 import type { VisualKind } from '@shared/chat-visuals'
@@ -215,6 +216,9 @@ interface LayoutStore {
   toggleSidebarProjects: () => void
   sidebarOfflineMachinesExpanded: boolean
   toggleSidebarOfflineMachines: () => void
+  /** The sidebar machine chip: 'all' (the default), 'local' or a machine id. Persisted via settings DB. */
+  sidebarMachineFilter: string
+  setSidebarMachineFilter: (machineId: string) => void
 }
 
 // Persistence keys for sidebar collapse state - kept tight so we don't
@@ -233,6 +237,7 @@ const LOCAL_TREE_EXPANDED_KEY = 'sidebar.localTreeExpanded'
 const SNOOZED_COLLAPSED_KEY = 'sidebar.snoozedCollapsed'
 const PROJECTS_COLLAPSED_KEY = 'sidebar.projectsCollapsed'
 const OFFLINE_MACHINES_EXPANDED_KEY = 'sidebar.offlineMachinesExpanded'
+const MACHINE_FILTER_KEY = 'sidebar.machineFilter'
 
 function currentChatWorkspace(): ChatWorkspaceState {
   const state = useLayoutStore.getState()
@@ -528,6 +533,12 @@ export const useLayoutStore = create<LayoutStore>((set, get) => ({
     persistSetting(OFFLINE_MACHINES_EXPANDED_KEY, String(next))
     set({ sidebarOfflineMachinesExpanded: next })
   },
+  sidebarMachineFilter: ALL_MACHINES,
+  setSidebarMachineFilter: (machineId) => {
+    const next = machineId || ALL_MACHINES
+    persistSetting(MACHINE_FILTER_KEY, next)
+    set({ sidebarMachineFilter: next })
+  },
 }))
 
 registerChatWorkspaceController({
@@ -557,6 +568,7 @@ export async function hydrateSidebarCollapse(): Promise<void> {
       followUpStr,
       snoozedCollapsedStr,
       projectsCollapsedStr,
+      machineFilterStr,
     ] = await Promise.all([
       window.api.settings.get(COLLAPSE_PROJECTS_KEY),
       window.api.settings.get(COLLAPSE_WORKSPACES_KEY),
@@ -572,6 +584,7 @@ export async function hydrateSidebarCollapse(): Promise<void> {
       window.api.settings.get(FOLLOW_UP_DEFAULT_KEY),
       window.api.settings.get(SNOOZED_COLLAPSED_KEY),
       window.api.settings.get(PROJECTS_COLLAPSED_KEY),
+      window.api.settings.get(MACHINE_FILTER_KEY),
     ])
     const parse = (s: string | null): string[] => {
       if (!s) return []
@@ -601,6 +614,7 @@ export async function hydrateSidebarCollapse(): Promise<void> {
       sidebarProjectsCollapsed: projectsCollapsedStr === 'true',
       sidebarOfflineMachinesExpanded: offlineMachinesStr === 'true',
       followUpDefault: parseFollowUpDefault(followUpStr),
+      sidebarMachineFilter: machineFilterStr || ALL_MACHINES,
     })
   } catch (err) {
     log.warn('failed to hydrate layout settings from disk - keeping in-memory defaults', err)

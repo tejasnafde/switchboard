@@ -93,6 +93,7 @@
 @source '../components/sidebar/SnoozeCustomDialog.tsx';
 @source '../components/TriageAgentDialog.tsx';
 @source '../components/sidebar/ProjectAnchorView.tsx';
+@source '../components/sidebar/MachineFilterChip.tsx';
 @source '../components/sidebar/LinkFolderDialog.tsx';
 @source '../components/sidebar/AddMachineModal.tsx';
 @source '../components/BrowserApprovalHost.tsx';

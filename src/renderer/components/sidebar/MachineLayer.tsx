@@ -15,6 +15,8 @@ import { useMachineStore } from '../../stores/machine-store'
 import { useVisibleMachineProjects } from '../../services/chat-move'
 import { useLayoutStore } from '../../stores/layout-store'
 import { buildMachineList, type MachineNode } from './machine-list'
+import { ALL_MACHINES, machineShown } from './machine-filter'
+import { useSidebarMachineFilter } from './MachineFilterChip'
 import { syncedAgoLabel, cachedProjects } from './machine-snapshot'
 import { RelativeTimeLabel } from './RelativeTimeLabel'
 import { SessionAgentMark } from './SessionAgentMark'
@@ -257,14 +259,17 @@ export function MachineLayer({
   }
 
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 5 } }))
+  const machineFilter = useSidebarMachineFilter()
   const nodes = buildMachineList(remotes, { localName: localMachineLabel(), connections })
   const local = nodes[0]
   const remoteNodes = nodes.slice(1)
+  const shownRemoteNodes = remoteNodes.filter((node) => machineShown(machineFilter, node.id))
   // A failed or reconnecting machine stays in view; only a plain "Offline"
-  // one folds away.
-  const isFolded = (node: MachineNode) => node.status === 'offline' && !reconnecting[node.id]
-  const onlineNodes = remoteNodes.filter((node) => !isFolded(node))
-  const offlineNodes = remoteNodes.filter(isFolded)
+  // one folds away, unless the machine chip picked it.
+  const isFolded = (node: MachineNode) =>
+    machineFilter === ALL_MACHINES && node.status === 'offline' && !reconnecting[node.id]
+  const onlineNodes = shownRemoteNodes.filter((node) => !isFolded(node))
+  const offlineNodes = shownRemoteNodes.filter(isFolded)
 
   const handleDragEnd = (e: DragEndEvent) => {
     const { active, over } = e
@@ -515,7 +520,7 @@ export function MachineLayer({
 
   return (
     <>
-      {hostCan('localMachine') && renderNode(local)}
+      {hostCan('localMachine') && machineShown(machineFilter, 'local') && renderNode(local)}
       <DndContext sensors={sensors} modifiers={[restrictToVerticalAxis]} onDragEnd={handleDragEnd}>
         {renderSortable(onlineNodes)}
         {offlineNodes.length > 0 && (

@@ -123,7 +123,8 @@ import {
 } from './services/chat-landing'
 import { useRenderCount } from './services/render-counter'
 import { externalLinkAt, openExternalLink } from './services/external-link'
-import { notifyChildWaiting } from './services/notifications'
+import { notifyChildWaiting, notifyMachineCpuHigh } from './services/notifications'
+import { localMachineLabel } from '@shared/local-os'
 import { openHubChat } from './components/hub/hub-actions'
 
 const log = createRendererLogger('app')
@@ -461,6 +462,18 @@ export function App() {
           onClick: () => void openHubChat(child, parent),
         }),
       ),
+    [],
+  )
+
+  useEffect(
+    () =>
+      window.api.machines?.onCpuHigh?.((machineId, event) => {
+        const name =
+          machineId === 'local'
+            ? localMachineLabel()
+            : (useMachineStore.getState().remotes.find((m) => m.id === machineId)?.name ?? 'a machine')
+        void notifyMachineCpuHigh(machineId, name, event)
+      }),
     [],
   )
 

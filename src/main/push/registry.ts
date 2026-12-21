@@ -198,6 +198,14 @@ export function pushToThread(threadId: string, message: PushMessage): void {
   deliverToThread?.(threadId, message)
 }
 
+/** The live notifier's send to every device, for a push about the machine rather than a chat. */
+let deliverToAll: ((message: PushMessage) => void) | null = null
+
+/** One push to every registered device (a machine alert), under the on and presence rules. No-op before `attachPushNotifier`. */
+export function pushToAllDevices(message: PushMessage): void {
+  deliverToAll?.(message)
+}
+
 export function attachPushNotifier(bus: RuntimeEventBus, presence: PresenceProbe | null = null): () => void {
   /** Devices to tell about this thread now, or none (push off, the user at the machine, the thread on screen). */
   const targetsFor = (threadId: string): PushDevice[] => {
@@ -235,6 +243,12 @@ export function attachPushNotifier(bus: RuntimeEventBus, presence: PresenceProbe
     const targets = targetsFor(threadId)
     if (targets.length > 0) deliver(targets, message, conversationFor(threadId))
   }
+  deliverToAll = (message) => {
+    if (!pushEnabled()) return
+    if (!pushWhileActive() && isUserPresent(presence)) return
+    const devices = listDevices()
+    if (devices.length > 0) deliver(devices, message, {})
+  }
   const onEvent = (event: RuntimeEvent): void => {
     const targets = targetsFor(event.threadId)
     if (targets.length === 0) return
@@ -253,6 +267,7 @@ export function attachPushNotifier(bus: RuntimeEventBus, presence: PresenceProbe
     clearInterval(sweep)
     unsubscribe()
     deliverToThread = null
+    deliverToAll = null
   }
 }
 

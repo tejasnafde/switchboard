@@ -1067,9 +1067,12 @@ function IntegrationsPage() {
 
 function DevicesPage() {
   const { flags } = useContext(SettingsContext)
-  const machineRows = [SETTING_ROW.hubReconnectOnLaunch, SETTING_ROW.machineAlwaysOn].filter((row) =>
-    rowShown(row, flags.on),
-  )
+  const machineRows = [
+    SETTING_ROW.hubReconnectOnLaunch,
+    SETTING_ROW.cpuAlert,
+    SETTING_ROW.cpuAlertThreshold,
+    SETTING_ROW.machineAlwaysOn,
+  ].filter((row) => rowShown(row, flags.on))
   return (
     <>
       <Section title="Phones">
@@ -1095,6 +1098,12 @@ function DevicesPage() {
               <ToggleControl def={SETTING_ROW.hubReconnectOnLaunch} />
             </SettingRow>
           )}
+          <SettingRow def={SETTING_ROW.cpuAlert}>
+            <ToggleControl def={SETTING_ROW.cpuAlert} />
+          </SettingRow>
+          <SettingRow def={SETTING_ROW.cpuAlertThreshold}>
+            <SelectControl def={SETTING_ROW.cpuAlertThreshold} options={SETTING_ROW.cpuAlertThreshold.options!} />
+          </SettingRow>
           {flags.on.has('multi_device_projects') && (
             <SettingRow def={SETTING_ROW.machineAlwaysOn}>
               <SelectControl def={SETTING_ROW.machineAlwaysOn} options={SETTING_ROW.machineAlwaysOn.options!} />

@@ -1,0 +1,62 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "sidebar-machine-filter",
+  "summary": "A machine chip at the top of the desktop sidebar shows the chats and projects of all machines (the default) or of one machine, each listed with an icon for its kind (this computer, SSH, IAP, paired laptop). The choice persists. Phones follow behind a flag.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/sidebar/MachineFilterChip.tsx",
+        "src/renderer/components/sidebar/machine-filter.ts",
+        "src/renderer/components/sidebar/machine-list.ts",
+        "src/renderer/components/sidebar/Sidebar.tsx",
+        "src/renderer/components/sidebar/MachineLayer.tsx",
+        "src/renderer/components/sidebar/ProjectAnchorView.tsx",
+        "src/renderer/stores/layout-store.ts",
+        "src/renderer/components/ui/toolbar.tsx",
+        "src/renderer/components/ui/toolbar-steps.ts",
+        "tests/unit/sidebar-machine-filter.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "staged",
+      "flag": "chat_list_machine_filter",
+      "followUpRelease": "Expo chat list machine filter with machine icons, next mobile release",
+      "evidence": [
+        "src/renderer/components/sidebar/machine-filter.ts"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "staged",
+      "flag": "chat_list_machine_filter",
+      "followUpRelease": "Android chat list machine filter with machine icons, next Android release",
+      "evidence": [
+        "src/renderer/components/sidebar/machine-filter.ts"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "Client-side filtering of lists the renderer already holds; no channel or payload changes."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "One settings row, sidebar.machineFilter, read as 'all' when absent or when it names a removed machine; no schema change and no migration."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "Desktop renderer only; a stored machine id that no longer exists reads as All machines, so downgrades and removed machines are safe."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/sidebar-machine-filter.test.ts: options list All machines, this computer, then remotes in sidebar order with an icon kind and hint each; a removed machine reads as All; only the picked machine's rows pass."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Phones: both apps keep a chat list per paired connection, so a machine filter there is a new control on each list; nothing ships there until the chat_list_machine_filter follow-up. No phone code is changed, so nothing unflagged reaches them.",
+      "The chip is stored in the settings row sidebar.machineFilter ('all' when absent); no migration.",
+      "The overflow path (sidebar narrower than 160 px) was not exercised in a screenshot."
+    ]
+  }
+}
