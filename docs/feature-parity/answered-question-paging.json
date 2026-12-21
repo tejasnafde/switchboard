@@ -1,0 +1,44 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "answered-question-paging",
+  "summary": "On the desktop, an answered question card with more than one question keeps Back and Next, so the user can read every question and the answer picked. The card fills its column, so paging does not move the buttons.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/chat/QuestionCard.tsx",
+        "tests/unit/composer-notice-tray.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "A desktop renderer fix to the desktop QuestionCard component; the phone question cards are separate components and this change does not touch them."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "A desktop renderer fix to the desktop QuestionCard component; the Android question card is a separate component and this change does not touch it."
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "No event, wire or IPC change: the card reads the answers it already received."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Nothing is stored or migrated."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "Desktop renderer only; ships in the next desktop release with no flag or capability."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/composer-notice-tray.test.ts: an answered two-question card shows question 1, Next shows question 2 and is then disabled, Back returns to question 1."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Paging an answered card in a packaged build; checked on a build:fast demo app with injected events (screenshots in dark and light)."
+    ]
+  }
+}
