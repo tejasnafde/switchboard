@@ -161,7 +161,7 @@ export const FILE_SETTINGS: readonly FileSetting[] = [
   ),
   flagSetting(GENERATE_TITLES_SETTING, 'Generate chat titles', 'true'),
   choiceSetting(TITLE_MODEL_SETTING, 'Model that writes titles', TITLE_MODEL_AUTO, TITLE_MODEL_CHOICES),
-  flagSetting(PROMPT_SUGGESTIONS_SETTING, 'Suggest the next prompt after each turn', 'true'),
+  flagSetting(PROMPT_SUGGESTIONS_SETTING, 'Suggest the next prompt after each turn', 'false'),
   flagSetting(
     SETTING_KEEP_FILE_DIFFS,
     'Keep the two file versions behind each diff card',

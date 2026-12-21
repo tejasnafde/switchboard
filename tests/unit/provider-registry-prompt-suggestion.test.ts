@@ -117,8 +117,16 @@ const suggestions = (host: FakeHost) =>
   host.emitted.flat().filter((e) => (e as RuntimeEvent | undefined)?.type === 'prompt.suggestion')
 
 describe('prompt.suggestion in the registry', () => {
-  it('publishes a suggestion while the setting is on (the default)', async () => {
+  it('drops a suggestion while the setting was never set (off by default)', async () => {
     settings.clear()
+    const { host, adapter } = await started()
+    adapter.onEvent({ type: 'prompt.suggestion', threadId: 't1', text: 'run the tests' })
+    expect(suggestions(host)).toEqual([])
+  })
+
+  it('publishes a suggestion once the setting is on', async () => {
+    settings.clear()
+    settings.set('chat.promptSuggestions', 'true')
     const { host, adapter } = await started()
     adapter.onEvent({ type: 'prompt.suggestion', threadId: 't1', text: 'run the tests' })
     expect(suggestions(host)).toEqual([{ type: 'prompt.suggestion', threadId: 't1', text: 'run the tests' }])
@@ -126,6 +134,7 @@ describe('prompt.suggestion in the registry', () => {
 
   it('drops it once Settings > Chat > Suggest next prompt is off, without a restart', async () => {
     settings.clear()
+    settings.set('chat.promptSuggestions', 'true')
     const { host, adapter } = await started()
     settings.set('chat.promptSuggestions', 'false')
     adapter.onEvent({ type: 'prompt.suggestion', threadId: 't1', text: 'run the tests' })

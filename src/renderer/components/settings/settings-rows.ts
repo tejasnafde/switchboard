@@ -281,8 +281,9 @@ const ROWS = {
     page: 'chat',
     section: 'All projects',
     label: 'Suggest next prompt',
-    description: 'After a turn, Claude (and Codex, when it sends one) guesses your next message. Tab takes it.',
-    defaultValue: 'true',
+    description:
+      'After a turn, Claude (and Codex, when it sends one) guesses your next message. Tab takes it. Each guess is one more request, counted toward usage.',
+    defaultValue: 'false',
   },
   titleModel: {
     id: 'chat.titleModel',

@@ -2,7 +2,7 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "prompt-suggestions",
-  "summary": "Suggested next prompt: after a turn the agent's guess at the user's next message arrives as a prompt.suggestion runtime event. The desktop shows it as ghost text in the empty composer (Tab takes it, typing dismisses it); the phones show a tappable chip above the composer, only on a backend that advertises prompt_suggestion_v1. Claude via the Agent SDK promptSuggestions option; Codex thread/prediction/updated is mapped but Codex 0.178 does not send it on a normal thread; ACP agents have no equivalent. Settings > Chat > Suggest next prompt, on by default.",
+  "summary": "Suggested next prompt: after a turn the agent's guess at the user's next message arrives as a prompt.suggestion runtime event. The desktop shows it as ghost text in the empty composer (Tab takes it, typing dismisses it); the phones show a tappable chip above the composer, only on a backend that advertises prompt_suggestion_v1. Claude via the Agent SDK promptSuggestions option; Codex thread/prediction/updated is mapped but Codex 0.178 does not send it on a normal thread; ACP agents have no equivalent. Settings > Chat > Suggest next prompt, off by default because each suggestion is one more background request per turn that counts toward usage.",
   "surfaces": {
     "desktop": {
       "status": "implemented",
@@ -56,7 +56,7 @@
     },
     "storageDataMigration": {
       "status": "not_applicable",
-      "reason": "A suggestion is never stored: it lives in client memory until the next turn or the user types. The setting is one settings row (chat.promptSuggestions) read as on when absent, so no migration is needed."
+      "reason": "A suggestion is never stored: it lives in client memory until the next turn or the user types. The setting is one settings row (chat.promptSuggestions) read as off unless stored 'true', so no migration is needed."
     },
     "updateRelease": {
       "status": "implemented",

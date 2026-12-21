@@ -33,7 +33,9 @@ describe('turnTokensLabel', () => {
 
 describe('prompt suggestions', () => {
   it('is on unless stored off', () => {
-    expect(promptSuggestionsChoice(null)).toBe(true)
+    // Off by default: each suggestion is an extra background request.
+    expect(promptSuggestionsChoice(null)).toBe(false)
+    expect(promptSuggestionsChoice(undefined)).toBe(false)
     expect(promptSuggestionsChoice('true')).toBe(true)
     expect(promptSuggestionsChoice('false')).toBe(false)
   })
