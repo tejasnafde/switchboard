@@ -5,6 +5,7 @@ import { useAgentStore } from '../../stores/agent-store'
 import { useDraftStore } from '../../stores/draft-store'
 import { openReviewChat } from '../reviews/review-to-chat'
 import { confirm } from '../ui/confirm'
+import { ipcErrorMessage } from '../../services/ipc-error'
 
 /** The machine of an open chat, under any id of its thread; local when it is not open. */
 export function hubMachineOf(chat: HubChatRef): string {
@@ -39,10 +40,9 @@ export async function nudgeChild(parent: HubChatRef, child: HubChatRef): Promise
 
 /** An archive the backend refused (a chat with child chats waits on its settle card): say why. */
 export function showArchiveRefusal(err: unknown): void {
-  const message = err instanceof Error ? err.message : String(err)
   void confirm({
     title: 'Chat not archived',
-    body: message.replace(/^Error invoking remote method '[^']+': (Error: )?/, ''),
+    body: ipcErrorMessage(err),
     confirmLabel: 'OK',
     notice: true,
   })

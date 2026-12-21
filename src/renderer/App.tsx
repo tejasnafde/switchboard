@@ -477,7 +477,7 @@ export function App() {
 
   useEffect(
     () =>
-      window.api.machines?.onCpuHigh?.((machineId, event) => {
+      window.api.machines.onCpuHigh((machineId, event) => {
         const name =
           machineId === 'local'
             ? localMachineLabel()

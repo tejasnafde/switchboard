@@ -19,6 +19,7 @@ import {
 import type { Project, SessionSummary } from '@shared/types'
 import { useMachineStore } from '../stores/machine-store'
 import { createRendererLogger } from '../logger'
+import { ipcErrorMessage } from './ipc-error'
 
 const log = createRendererLogger('chat:move')
 
@@ -294,8 +295,7 @@ export async function takeOverMovedChat(
     return result.conversationId
   } catch (err) {
     log.warn('taking the chat back failed', err)
-    const reason =
-      err instanceof Error ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '') : String(err)
+    const reason = ipcErrorMessage(err)
     deps.failWait(sessionId, `${reason} Your message is back in the composer.`)
     return null
   }

@@ -24,16 +24,12 @@ import {
   pairRequestPromptText,
 } from './laptop-pairing-model'
 import { ReadinessLine, usePairingReadiness } from './LaptopPairing'
+import { ipcErrorMessage as message } from '../../services/ipc-error'
 
 const log = createRendererLogger('settings:laptop-pair-prompts')
 
 const CARD_CLASS =
   'sb-floating-surface flex w-[340px] flex-col gap-2 rounded-[10px] border border-border p-3 text-[12px] text-foreground'
-
-function message(err: unknown): string {
-  const text = err instanceof Error ? err.message : String(err)
-  return text.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
-}
 
 /** The card's events go to this computer's log file through main; the renderer console does not reach it. */
 function note(machineId: string, event: 'received' | 'declined'): void {

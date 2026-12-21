@@ -102,6 +102,7 @@ import { confirm } from '../ui/confirm'
 import { useRenderCount } from '../../services/render-counter'
 import { toComposerImage } from '../../services/image-intake'
 import { modelsCacheKeyFor } from '../../services/machine-accounts'
+import { ipcErrorMessage } from '../../services/ipc-error'
 
 export type ChatSendResult =
   | { accepted: true }
@@ -1615,11 +1616,7 @@ export function ChatInput({
         })
         .catch((err: unknown) => {
           log.warn('read skill failed', { name, err })
-          setSendError(
-            err instanceof Error
-              ? err.message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
-              : String(err),
-          )
+          setSendError(ipcErrorMessage(err))
         })
     },
     [sessionId],
@@ -2260,14 +2257,14 @@ export function ChatInput({
                 )}
                 {contextUsage && <ContextWindowMeter usage={contextUsage} />}
                 {contextUsage && canCompact && (
-                  <button
-                    type="button"
+                  <Button
+                    variant="ghost"
                     onClick={onCompact}
                     title="Summarize the conversation to free context (/compact). Runs after the current turn."
-                    className="rounded-[4px] px-[4px] text-[11px] font-[500] leading-none text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                    className="h-auto rounded-[4px] px-[4px] py-0 text-[11px] font-[500] leading-none text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
                   >
                     Compact
-                  </button>
+                  </Button>
                 )}
               </span>
             )

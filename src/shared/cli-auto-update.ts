@@ -28,6 +28,8 @@ export function parseCliUpdateResult(raw: string | null | undefined): CliUpdateR
       ? { at: v.at, ok: v.ok, message: v.message }
       : null
   } catch {
+    // A row that is not JSON reads as no attempt, so the next tick runs one and
+    // overwrites it. Shared code has no logger; there is nothing more to report.
     return null
   }
 }

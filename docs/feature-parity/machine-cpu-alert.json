@@ -60,7 +60,7 @@
     ],
     "hardware": [],
     "notExercised": [
-      "No phone was used: the phones get no code change. The push has an empty threadId, so on iOS threadRouteFromPush returns null and on Android NotificationRouteCodec finds no thread, and a tap opens the app without opening a chat. That reading of both apps is from the code, not a device.",
+      "No phone was used: the phones get no code change. The push has an empty threadId, so on iOS threadRouteFromPush returns null and on Android NotificationRouteCodec finds no thread, and a tap opens the app without opening a chat (Expo logs that the payload names no thread; neither app crashes on the unknown kind). While the Android app is in the foreground, onMessageReceived posts only kind done, so the alert is not shown there; Expo shows it as a banner. No capability is needed, since current and older phones only ignore it. That reading of both apps is from the code, not a device.",
       "Settings are two plain rows in the settings table (machines.cpuAlert.enabled, machines.cpuAlert.thresholdPct) with defaults when absent, so no migration. The desktop Settings page writes this desktop's rows only; a remote server uses its own rows, which default to on and 85% and have no editor yet.",
       "A remote machine's alert reaches the desktop only while its tunnel is connected (the event rides the renderer's transport to that machine), and reaches only the phones registered with that server, not the phones paired with the desktop.",
       "A server or desktop older than this release sends no alert; nothing breaks on either side.",
