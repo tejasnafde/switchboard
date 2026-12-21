@@ -6,6 +6,7 @@ import { showArchiveRefusal } from '../hub/hub-actions'
 import { restrictToVerticalAxis } from '@dnd-kit/modifiers'
 import { useAgentStore } from '../../stores/agent-store'
 import { holdsWholeHistory } from '../../services/history-window'
+import { coalescedRefresh } from '../../services/coalesced-refresh'
 import { useMachineStore } from '../../stores/machine-store'
 import { useBookmarkStore } from '../../stores/bookmark-store'
 import { snoozePresets } from '../../stores/snooze-presets-store'
@@ -525,16 +526,21 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
 
   // Refresh project list from disk (e.g., after unarchive)
   useEffect(() => {
-    const handler = () =>
-      void loadProjects().catch((err) => {
-        log.warn('loadProjects failed on sidebar-refresh event', err)
+    const reload = (reason: string) =>
+      loadProjects().catch((err) => {
+        log.warn(`loadProjects failed on ${reason}`, err)
       })
+    const handler = () => void reload('sidebar-refresh event')
     window.addEventListener('sidebar-refresh', handler)
     // onSessionCreated is renderer-local, so another client's chat needs this.
-    const off = window.api.app.onConversationsChanged(handler)
+    // Every turn end sends conversations-changed, so a burst of them (several
+    // agents finishing together) is one full project read, not one each.
+    const changed = coalescedRefresh(() => reload('conversations-changed'))
+    const off = window.api.app.onConversationsChanged(() => changed.request())
     return () => {
       window.removeEventListener('sidebar-refresh', handler)
       off()
+      changed.cancel()
     }
   }, [loadProjects])
 

@@ -1,0 +1,51 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "chat-load-perf",
+  "summary": "Cut measured desktop slowness with no behaviour change: the sidebar folds bursts of conversations-changed into one project read, a turn's mirror rows commit in one transaction, and a transcript copied to another Claude account takes over the source file's byte-offset index instead of being parsed and hashed in full.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/services/coalesced-refresh.ts",
+        "src/renderer/components/sidebar/Sidebar.tsx",
+        "tests/unit/coalesced-refresh.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The Expo app does not listen to app:conversations-changed and has no turn mirror or transcript index of its own; it reads history windows from the backend, which keeps the same API and answers. Its history windows get faster from the backend index handover without any client change."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "The Android app does not listen to app:conversations-changed and has no turn mirror or transcript index of its own; it reads history windows from the backend, which keeps the same API and answers. Its history windows get faster from the backend index handover without any client change."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/provider-registry.ts",
+        "tests/unit/assistant-mirror.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No schema change. The turn mirror writes the same rows, now inside one transaction. The transcript index files under <userData>/data/transcript-index keep their format and version; a handed-over index is an ordinary index for the new path, and an older build reads it like any other."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No IPC channel, wire, package identity, signing or update feed change. The conversations-changed event keeps its payload; only the desktop sidebar's reaction to it changes."
+    }
+  },
+  "verification": {
+    "automated": [
+      "npm run typecheck passed (the settingsDelivery error on the base is pre-existing).",
+      "tests/unit/coalesced-refresh.test.ts pins the 250 ms trailing wait, the 1 s cap under a steady stream, one refetch in flight with exactly one more for requests made during it, a failed refetch still starting the queued one, and nothing after cancel.",
+      "tests/unit/assistant-mirror.test.ts pins that a turn's reply and tool rows are written inside one transaction; the 38 test files that build a ProviderRegistry pass."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "The sidebar debounce was not watched in the running app; a chat's sidebar row can now refresh up to 250 ms (at most 1 s under a stream of events) after a turn ends.",
+      "The event still carries no changed ids, so each coalesced refetch is still the full GET_PROJECTS read."
+    ]
+  }
+}
