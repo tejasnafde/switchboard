@@ -97,6 +97,7 @@ object RemoteDecoders {
                 createdAt = raw.longRequired("createdAt"),
                 updatedAt = raw.longRequired("updatedAt"),
                 raw = raw,
+                lastPlan = raw.string("lastPlan"),
             )
         }
 

@@ -393,3 +393,20 @@ describe('offeredAccounts', () => {
     ])
   })
 })
+
+describe('the last known plan', () => {
+  const row = (input: UsageAccountInput) => buildUsageGroups([input], NOW, OPTS)[0].accounts[0]
+
+  it('shows the kept plan before a reading arrives and until one names a plan', () => {
+    expect(row({ ...claudePersonal, usage: undefined, lastPlan: 'pro' }).plan).toBe('Pro')
+    expect(
+      row({ ...claudePersonal, usage: usage('claude-code-default', 'claude-code', {}), lastPlan: 'pro' }).plan,
+    ).toBe('Pro')
+  })
+
+  it('lets a reading that names a plan win, and shows none for a signed-out account', () => {
+    expect(row({ ...claudePersonal, lastPlan: 'pro' }).plan).toBe('Max')
+    const signedOut = usage('claude-code-default', 'claude-code', { status: 'unauthenticated' })
+    expect(row({ ...claudePersonal, usage: signedOut, lastPlan: 'pro' }).plan).toBeNull()
+  })
+})

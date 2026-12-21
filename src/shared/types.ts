@@ -164,6 +164,9 @@ export interface ProviderInstance {
   effectiveOauthDir: string | null
   /** Where `effectiveOauthDir` came from - see `EffectiveOauthDirSource`. */
   effectiveOauthDirSource: EffectiveOauthDirSource
+  /** The plan the last usage reading named ("max", "pro"); null when none has.
+   *  Absent from an older backend. */
+  lastPlan?: string | null
   enabled: boolean
   createdAt: number
   updatedAt: number

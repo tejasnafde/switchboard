@@ -7,7 +7,7 @@
 
 import { isGenericAcpAgent } from '@shared/acp-agents'
 import { agentLabel } from '@shared/types'
-import { getProviderInstanceFull, type ProviderInstanceRow } from '../../db/provider-instances'
+import { getProviderInstanceFull, recordInstancePlan, type ProviderInstanceRow } from '../../db/provider-instances'
 import { resolveInstanceEnv } from '../instance-env'
 import { findCodexPath } from '../adapters/codex-adapter'
 import type { ProviderUsage } from '@shared/provider-usage'
@@ -194,7 +194,10 @@ export async function fetchInstanceUsage(id: string, opts: UsageRequestOptions =
 
   const task: Promise<ProviderUsage> = probe(id, agentType, opts)
     .then((result) => {
-      if (!active.stale) cache.set(id, result)
+      if (!active.stale) {
+        cache.set(id, result)
+        rememberPlan(result)
+      }
       return result
     })
     .catch((err): ProviderUsage => {
@@ -209,6 +212,16 @@ export async function fetchInstanceUsage(id: string, opts: UsageRequestOptions =
   const active: ActiveProbe = { task, strength: wanted, stale: false }
   inFlight.set(id, active)
   return task
+}
+
+/** Keeps the plan a signed-in reading named, so Accounts shows it before the next reading. */
+function rememberPlan(usage: ProviderUsage): void {
+  if (usage.status !== 'ok' || !usage.plan) return
+  try {
+    recordInstancePlan(usage.instanceId, usage.plan)
+  } catch (err) {
+    log.warn(`could not keep the plan of ${usage.instanceId}`, err)
+  }
 }
 
 async function spendReset(id: string, creditId: string | null): Promise<CodexResetOutcome> {

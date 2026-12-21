@@ -220,6 +220,12 @@ export class ChatTitler {
     const span = perfSpan('chat.title', { chatId })
     try {
       const runners = await this.deps.runners({ model: settings.model || TITLE_MODEL_AUTO })
+      if (runners.length === 0) {
+        cancelAutoTitle(chatId, requestId)
+        log.info(`no signed-in account can name ${chatId}; it keeps the title it has`)
+        span.end({ outcome: 'no-account' })
+        return
+      }
       const result = await runTitleAttempts(runners, prompt, {
         timeoutMs: this.deps.timeoutMs ?? TITLE_TIMEOUT_MS,
         retries: this.deps.retries ?? TITLE_RETRIES,
