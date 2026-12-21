@@ -37,6 +37,8 @@ import { COMPOSER_SELECTOR } from '../ui/focus-return'
 import type { RecentSessionItem } from './recent-sessions'
 import { serializeConversationToMarkdown, suggestedExportFilename } from '../../services/export-markdown'
 import { SidebarFilter } from './SidebarFilter'
+import { MachineFilterChip, useSidebarMachineFilter } from './MachineFilterChip'
+import { machineShown } from './machine-filter'
 import { decideDragOutcome } from './drag-logic'
 import { WorkspaceManager } from './WorkspaceManager'
 import { PromptModal } from './PromptModal'
@@ -854,6 +856,11 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
       }),
     [shownProjects, hiddenProjects, machineProjects, recentLiveSessions],
   )
+  const machineFilter = useSidebarMachineFilter()
+  const shownRecentSessions = useMemo(
+    () => recentSessions.filter((item) => machineShown(machineFilter, item.machineId)),
+    [recentSessions, machineFilter],
+  )
   // The composer line and the palette read each chat's snooze from this store.
   useEffect(() => {
     useSnoozeStore
@@ -1350,6 +1357,7 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
           )}
         </div>
       )}
+      {sidebarView === 'threads' && <MachineFilterChip />}
       {/* Filter input - debounced 100ms, fuzzy substring on session titles */}
       {sidebarView === 'threads' && (projects.length > 0 || (projectAnchorOn && hasRemoteProjects)) && (
         <SidebarFilter onChange={setFilterQuery} />
@@ -1360,7 +1368,7 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
         <div className="sidebar-list" ref={listRef}>
           {!isFiltering && (
             <RecentSessionsSection
-              items={recentSessions}
+              items={shownRecentSessions}
               initialLimit={fillRecentLimit(recentLimit, listHeight, !projectsOpen)}
               activeSessionId={activeSessionId}
               displayedSessionIds={displayedSessionIds}

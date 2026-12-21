@@ -9,6 +9,8 @@
  * chip shows the model only, below 600 the runtime mode moves into "...",
  * below 480 the checkout, below 400 the effort.
  * In the chat header, below 480 the Hub chip moves into "...".
+ * In the sidebar (140 px at its narrowest), below 160 the machine chip moves
+ * into "...".
  *
  * CSS container queries (the `/toolbar` max-width variants) hide the items in
  * the row. The "..." menu is portalled out of the toolbar, so no container
@@ -16,7 +18,7 @@
  * `overflowedItems` says what the menu lists. `tests/unit/toolbar.test.ts`
  * keeps the classes on these steps.
  */
-export const TOOLBAR_STEPS = [760, 680, 600, 480, 400] as const
+export const TOOLBAR_STEPS = [760, 680, 600, 480, 400, 160] as const
 
 export type ToolbarStep = (typeof TOOLBAR_STEPS)[number]
 

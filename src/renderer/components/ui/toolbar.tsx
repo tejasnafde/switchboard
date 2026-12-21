@@ -20,6 +20,7 @@ const HIDE_BELOW: Record<ToolbarStep, string> = {
   600: '@max-[600px]/toolbar:hidden',
   480: '@max-[480px]/toolbar:hidden',
   400: '@max-[400px]/toolbar:hidden',
+  160: '@max-[160px]/toolbar:hidden',
 }
 
 const SHOW_BELOW: Record<ToolbarStep, string> = {
@@ -28,6 +29,7 @@ const SHOW_BELOW: Record<ToolbarStep, string> = {
   600: '@max-[600px]/toolbar:inline-flex',
   480: '@max-[480px]/toolbar:inline-flex',
   400: '@max-[400px]/toolbar:inline-flex',
+  160: '@max-[160px]/toolbar:inline-flex',
 }
 
 /**
