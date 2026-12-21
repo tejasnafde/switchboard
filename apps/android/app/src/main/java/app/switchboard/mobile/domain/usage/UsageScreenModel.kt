@@ -87,6 +87,7 @@ object UsageScreenModel {
                 name = instance.displayName,
                 isDefault = instance.id == "${instance.agentType}-default",
                 usage = load.usage[instance.id],
+                lastPlan = instance.lastPlan,
             )
         }
     }

@@ -252,6 +252,8 @@ data class ProviderInstance(
     val createdAt: Long,
     val updatedAt: Long,
     val raw: JsonObject,
+    /** The plan the backend kept from an earlier usage reading; null from an older backend. */
+    val lastPlan: String? = null,
 )
 
 data class SessionDefaults(

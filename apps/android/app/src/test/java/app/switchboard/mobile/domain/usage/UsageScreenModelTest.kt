@@ -107,6 +107,15 @@ class UsageScreenModelTest {
         assertEquals(UsageScreenModel.NO_ACCOUNTS, none.empty)
     }
 
+    @Test
+    fun `the plan the backend kept shows before a reading and never for a signed-out account`() {
+        val kept = listOf(instance("a", "acme").copy(lastPlan = "pro"))
+        assertEquals("Pro", present(kept, emptyMap()).groups.single().accounts.single().subtitle)
+        assertEquals("Max · dev@example.com", present(kept, mapOf("a" to usage("a"))).groups.single().accounts.single().subtitle)
+        val signedOut = present(kept, mapOf("a" to ProviderUsage("a", "claude-code", UsageStatus.Unauthenticated)))
+        assertNull(signedOut.groups.single().accounts.single().subtitle)
+    }
+
     private fun present(
         instances: List<ProviderInstance>,
         reads: Map<String, ProviderUsage>,

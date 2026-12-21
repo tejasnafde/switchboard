@@ -22,7 +22,7 @@ import { agentLabel, defaultInstanceId, type AgentProvider } from '@shared/types
 import { installCommand, installedText, notInstalledText, type AgentCliInfo } from '@shared/agent-cli'
 import { localMachineLabel } from '@shared/local-os'
 import { shownPercent } from '@shared/usage-left'
-import { reportsUsageLimits, tightestForUsage } from '@shared/usage-view'
+import { planLabel, reportsUsageLimits, tightestForUsage } from '@shared/usage-view'
 import {
   loginShellFor,
   oauthCreateDirCommand,
@@ -491,9 +491,10 @@ function AccountRow({
   const limited = reportsUsageLimits(instance.agentType, usage)
   const signedOut = usage?.status === 'unauthenticated'
   const failed = needsAttention(usage) && !signedOut
-  const identity = [usage?.plan && usage.plan.charAt(0).toUpperCase() + usage.plan.slice(1), usage?.account]
-    .filter(Boolean)
-    .join(' · ')
+  // The plan of this reading, else the last one the backend kept, so the
+  // badge shows before any reading. A signed-out account shows none.
+  const plan = signedOut ? null : planLabel(usage?.plan || instance.lastPlan)
+  const identity = usage?.account ?? ''
 
   let detail: ReactNode
   if (signedOut) detail = <span className="text-[var(--text-error)]">Signed out</span>
@@ -517,7 +518,18 @@ function AccountRow({
     >
       <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,250px)_auto] items-center gap-[14px]">
         <div className="min-w-0">
-          <div className="truncate text-[13px]">{instance.displayName}</div>
+          <div className="flex min-w-0 items-center gap-[6px]">
+            <span className="truncate text-[13px]">{instance.displayName}</span>
+            {plan && (
+              <span
+                data-plan-badge
+                title={`Plan: ${plan}`}
+                className="shrink-0 rounded-[4px] border border-[var(--border)] px-[5px] text-[10px] leading-[15px] text-[var(--text-secondary)]"
+              >
+                {plan}
+              </span>
+            )}
+          </div>
           <div className="truncate text-[12px] text-[var(--text-secondary)]">{detail}</div>
         </div>
         <div className="flex justify-end">

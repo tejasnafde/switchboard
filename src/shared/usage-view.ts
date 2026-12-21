@@ -33,6 +33,8 @@ export interface UsageAccountInput {
   name: string
   isDefault: boolean
   usage: ProviderUsage | undefined
+  /** The plan the backend kept from an earlier reading, shown until this one names it. */
+  lastPlan?: string | null
 }
 
 export interface LimitCell {
@@ -118,7 +120,8 @@ function columnRank(w: UsageWindow | null, column: string): number {
   return 4
 }
 
-function planLabel(plan: string | null): string | null {
+/** `max` → `Max`; null for no plan. */
+export function planLabel(plan: string | null | undefined): string | null {
   if (!plan) return null
   return plan.charAt(0).toUpperCase() + plan.slice(1)
 }
@@ -212,7 +215,7 @@ export function buildUsageGroups(
       return {
         instanceId: a.instanceId,
         name: a.name,
-        plan: planLabel(a.usage?.plan ?? null),
+        plan: state === 'signed-out' ? null : planLabel(a.usage?.plan || a.lastPlan),
         email: a.usage?.account ?? null,
         isDefault: a.isDefault,
         state,

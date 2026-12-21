@@ -69,6 +69,7 @@ export function usageInputs(
         name: i.displayName,
         isDefault: i.id === defaultInstanceId(i.agentType),
         usage: read === 'failed' ? failedRead(i, nowMs) : read,
+        lastPlan: i.lastPlan ?? null,
       }
     })
     .sort((a, b) => Number(b.isDefault) - Number(a.isDefault) || a.name.localeCompare(b.name))

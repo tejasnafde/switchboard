@@ -563,6 +563,13 @@ export function migrate(db: Database.Database): void {
     db.exec('ALTER TABLE provider_instances ADD COLUMN env_keys TEXT')
   }
 
+  // Migration (2026-12-21): the last plan a usage reading named for the
+  // account ("max", "pro", "team"), so Accounts and the phones can show it
+  // without a new reading. Plain text, never a credential.
+  if (!piCols.some((c) => c.name === 'last_plan')) {
+    db.exec('ALTER TABLE provider_instances ADD COLUMN last_plan TEXT')
+  }
+
   // Seed one default instance per agent kind (idempotent via OR IGNORE). A
   // local command has none: a default row would have no command to run.
   const seed = db.prepare(
