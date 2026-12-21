@@ -40,6 +40,8 @@ import { CommandPalette } from './components/CommandPalette'
 import { SearchModal } from './components/SearchModal'
 import { searchHitReadyId, type MachineSearchHit } from './services/message-search'
 import { GoToChatDialog } from './components/GoToChatDialog'
+import { ChatSwitcher, type RecentChatEntry } from './components/ChatSwitcher'
+import { stepSwitcher, touchRecent } from './services/recent-chats'
 import { QuickPromptModal } from './components/QuickPromptModal'
 import { FeatureTourModal } from './components/onboarding/FeatureTourModal'
 import { UpdateToast } from './components/UpdateToast'
@@ -108,7 +110,7 @@ import type { ReasoningEffort } from '@shared/models'
 import { recoverPendingRequests } from './services/pending-request-recovery'
 import { ProviderChannels } from '@shared/ipc-channels'
 import type { LiveSessionSummary } from '@shared/live-sessions'
-import { isUndoKeydown, resolveGlobalKeydown } from './services/global-keybindings'
+import { isChatSwitchCommitKeyup, isUndoKeydown, resolveGlobalKeydown } from './services/global-keybindings'
 import { noteChatOpened, undoLastInbox } from './services/chat-inbox'
 import { focusUndoneRow } from './components/sidebar/recent-row-focus'
 import { toggleChatDetails } from './components/chat/ContextSummaryCard'
@@ -208,6 +210,14 @@ export function App() {
   const [paletteOpen, setPaletteOpen] = useState(false)
   const [searchOpen, setSearchOpen] = useState(false)
   const [goToChatOpen, setGoToChatOpen] = useState(false)
+  // Ctrl+Tab: chats opened, newest first, and the switcher shown while Ctrl is held.
+  const recentChatsRef = useRef<RecentChatEntry[]>([])
+  const [chatSwitcher, setChatSwitcherState] = useState<{ entries: RecentChatEntry[]; index: number } | null>(null)
+  const chatSwitcherRef = useRef(chatSwitcher)
+  const setChatSwitcher = useCallback((next: { entries: RecentChatEntry[]; index: number } | null) => {
+    chatSwitcherRef.current = next
+    setChatSwitcherState(next)
+  }, [])
   const [quickPromptOpen, setQuickPromptOpen] = useState(false)
   // Refs mirror modal-open state so the keybinding effect (which only
   // depends on toggle callbacks) reads fresh values without re-binding
@@ -1097,6 +1107,7 @@ export function App() {
   const handleSessionSelect = useCallback(
     async (session: SessionSummary, projectPath: string, machineId: string = 'local') => {
       const openTiming = beginChatOpen(session.id)
+      recentChatsRef.current = touchRecent(recentChatsRef.current, { id: session.id, session, projectPath, machineId })
       let storeMs = 0
       const setLoadedMessages = (id: string, messages: ChatMessage[], olderCursor: string | null | undefined) => {
         const start = performance.now()
@@ -1519,9 +1530,24 @@ export function App() {
         if (restored) focusUndoneRow(restored, lastUndo.kind)
         return
       }
+      if (chatSwitcherRef.current && e.key === 'Escape') {
+        e.preventDefault()
+        e.stopPropagation()
+        setChatSwitcher(null)
+        return
+      }
       const action = resolveGlobalKeydown(e)
       if (!action) return
       switch (action.type) {
+        case 'switch-chat': {
+          const open = chatSwitcherRef.current
+          const current = useLayoutStore.getState().primarySessionId
+          const entries = open?.entries ?? recentChatsRef.current.filter((c) => c.id !== current)
+          if (entries.length === 0) break
+          e.preventDefault()
+          setChatSwitcher({ entries, index: stepSwitcher(open?.index ?? null, entries.length, action.direction) })
+          break
+        }
         case 'toggle-sidebar':
           e.preventDefault()
           toggleSidebar()
@@ -1696,7 +1722,25 @@ export function App() {
     // Capture phase so we get events before element-level handlers (xterm, etc.)
     window.addEventListener('keydown', handleKeyDown, true)
     return () => window.removeEventListener('keydown', handleKeyDown, true)
-  }, [toggleSidebar, showLandingScreen])
+  }, [toggleSidebar, showLandingScreen, setChatSwitcher])
+
+  // Releasing Ctrl opens the chat the switcher points at; leaving the window drops it.
+  useEffect(() => {
+    const onKeyUp = (e: KeyboardEvent) => {
+      const open = chatSwitcherRef.current
+      if (!open || !isChatSwitchCommitKeyup(e)) return
+      setChatSwitcher(null)
+      const pick = open.entries[open.index]
+      if (pick) void handleSessionSelect(pick.session, pick.projectPath, pick.machineId)
+    }
+    const onBlur = () => setChatSwitcher(null)
+    window.addEventListener('keyup', onKeyUp, true)
+    window.addEventListener('blur', onBlur)
+    return () => {
+      window.removeEventListener('keyup', onKeyUp, true)
+      window.removeEventListener('blur', onBlur)
+    }
+  }, [handleSessionSelect, setChatSwitcher])
 
   const handleSidebarResizeEnd = useCallback((px: number) => setSidebarWidth(px), [setSidebarWidth])
 
@@ -1953,6 +1997,7 @@ export function App() {
           runTriage()
         }}
       />
+      {chatSwitcher && <ChatSwitcher entries={chatSwitcher.entries} index={chatSwitcher.index} />}
       <GoToChatDialog
         open={goToChatOpen}
         onClose={() => setGoToChatOpen(false)}

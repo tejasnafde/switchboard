@@ -29,8 +29,10 @@ export type GlobalKeyAction =
   | { type: 'cycle-tab'; direction: 'next' | 'prev' }
   | { type: 'focus-direction'; direction: 'left' | 'right' | 'up' | 'down' }
   | { type: 'focus-window'; index: number }
+  | { type: 'switch-chat'; direction: 1 | -1 }
 
-export type GlobalKeyInput = ShortcutKeyInput
+/** `target` is the focused element (a KeyboardEvent carries it), used to leave Ctrl+Tab to a terminal. */
+export type GlobalKeyInput = ShortcutKeyInput & { target?: unknown }
 
 const ACTIONS: Record<string, GlobalKeyAction | ((index: number) => GlobalKeyAction)> = {
   'app.toggle-sidebar': { type: 'toggle-sidebar' },
@@ -42,6 +44,8 @@ const ACTIONS: Record<string, GlobalKeyAction | ((index: number) => GlobalKeyAct
   'app.command-palette': { type: 'toggle-palette' },
   'app.search': { type: 'toggle-search' },
   'app.go-to-chat': { type: 'go-to-chat' },
+  'app.recent-chat-next': { type: 'switch-chat', direction: 1 },
+  'app.recent-chat-prev': { type: 'switch-chat', direction: -1 },
   'app.usage': { type: 'toggle-usage' },
   'terminal.new-window-right': { type: 'new-terminal-window', direction: 'row' },
   'terminal.new-window-below': { type: 'new-terminal-window', direction: 'column' },
@@ -72,9 +76,23 @@ export function resolveGlobalKeydown(
 ): GlobalKeyAction | null {
   for (const [id, action] of Object.entries(ACTIONS)) {
     const index = matchShortcut(e, id, platform, commands)
-    if (index >= 0) return typeof action === 'function' ? action(index) : action
+    if (index < 0) continue
+    // Ctrl+Tab is a key a shell or a TUI may use (it reaches xterm as a tab).
+    if (typeof action !== 'function' && action.type === 'switch-chat' && isTerminalTarget(e.target)) return null
+    return typeof action === 'function' ? action(index) : action
   }
   return null
+}
+
+/** Whether focus is inside an xterm terminal. The IDE's webview keeps its own keys, so they never reach here. */
+function isTerminalTarget(target: unknown): boolean {
+  const el = target as { closest?: (selector: string) => unknown } | null
+  return typeof el?.closest === 'function' && el.closest('.xterm') != null
+}
+
+/** Whether a keyup ends a held Ctrl+Tab switch: Ctrl itself coming up. */
+export function isChatSwitchCommitKeyup(e: Pick<KeyboardEvent, 'key'>): boolean {
+  return e.key === 'Control'
 }
 
 export const UNDO_BINDING = 'Mod+Z'
