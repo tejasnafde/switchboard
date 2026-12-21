@@ -470,9 +470,15 @@ export function connectPairedLaptopsOnLaunch(): void {
   peers?.connectAllOnLaunch()
 }
 
+/** The computer is going to sleep: remember which tunnels to bring back on wake. */
+export function machinesOnSuspend(): void {
+  connections?.noteSuspend()
+}
+
 /**
- * The computer woke (`powerMonitor` resume): probe each live tunnel and
- * laptop route before replacing it, and dial unreachable laptops now.
+ * The computer woke (`powerMonitor` resume or unlock): probe each live tunnel
+ * and laptop route before replacing it, redial tunnels that dropped while
+ * asleep, and dial unreachable laptops now.
  */
 export function machinesOnResume(): void {
   void connections?.checkAfterResume(listMachines().filter((m) => m.transportKind !== 'peer'))

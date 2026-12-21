@@ -69,6 +69,7 @@ import {
   setLaptopEndpointStatus,
   connectPairedLaptopsOnLaunch,
   machinesOnResume,
+  machinesOnSuspend,
   machineDialInfo,
   moveTargetMachines,
 } from './ipc/machines'
@@ -162,6 +163,7 @@ const log = createMainLogger('tour')
 import { AppChannels, ProviderInstanceChannels } from '@shared/ipc-channels'
 import { updatedNoticeVersion } from '@shared/update-status'
 import type { AgentType } from '@shared/types'
+import { watchPowerForMachines } from './machines/wake-watch'
 import {
   KEYBOARD_OVERRIDES_SETTING,
   matchesShortcut,
@@ -1163,9 +1165,10 @@ app.whenReady().then(() => {
   detachAutoLink = attachPullRequestAutoLink(providerRegistry.bus, backendHost, linkedChatActivity)
   startPullRequestHistoryScan()
   startChatSnoozer(snoozeHost(backendHost))
+  // Probe live tunnels and laptop routes before replacing any of them, and
+  // redial the tunnels that dropped while asleep.
+  watchPowerForMachines(powerMonitor, { suspend: machinesOnSuspend, wake: machinesOnResume })
   powerMonitor.on('resume', () => {
-    // Probe live tunnels and laptop routes before replacing any of them.
-    machinesOnResume()
     chatSnoozer()?.resync()
     void bridgeStopService()?.onWake().catch(failedStop('wake'))
     void webEndpoint?.sendHeartbeatNow()
