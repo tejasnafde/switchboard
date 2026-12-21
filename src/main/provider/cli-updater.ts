@@ -2,13 +2,15 @@
  * Opt-in daily update of the agent CLIs the user installed (Settings >
  * Accounts). Off unless `cliAutoUpdate.<agent>` is `'true'`. Runs an agent's
  * update only while no session of that agent is live, at most once a day, and
- * stores the outcome for Settings. Every command is an argument array run with
- * execFile, never a shell string.
+ * stores the outcome for Settings. While it runs the agent is marked updating
+ * (`cli-update-gate.ts`), so a session that starts meanwhile waits for it, and
+ * the live-session check is made again right before the command. Every command
+ * is an argument array run with execFile, never a shell string.
  */
 import { execFile } from 'node:child_process'
 import { realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { delimiter, dirname, join } from 'node:path'
+import { dirname, join } from 'node:path'
 import {
   AUTO_UPDATE_AGENTS,
   cliAutoUpdateKey,
@@ -20,6 +22,9 @@ import {
 import { providerKindFor } from '@shared/types'
 import type { ProviderKind } from '@shared/provider-events'
 import { compareVersions, cliVersion } from './cli-resolve'
+import { beginCliUpdate, CLI_UPDATE_RUN_TIMEOUT_MS } from './cli-update-gate'
+import { withManagedPath } from './managed-bin'
+import { crossLaunch, lookupOnPath } from './platform-exec'
 import { getSetting, setSetting } from '../db/database'
 import { agentCliInfo } from '../ipc/provider-instances'
 import { createMainLogger } from '../logger'
@@ -28,7 +33,6 @@ const log = createMainLogger('provider:cli-updater')
 
 const DAY_MS = 24 * 60 * 60 * 1000
 const TICK_MS = 60 * 60 * 1000
-const RUN_TIMEOUT_MS = 5 * 60 * 1000
 
 export type InstallMethod = 'brew' | 'npm' | 'local' | 'other'
 
@@ -50,8 +54,19 @@ export function brewFor(realPath: string): string {
   return join(realPath.replace(/[\\/](Cellar|Caskroom)[\\/].*$/, ''), 'bin', 'brew')
 }
 
-/** `npm` of the prefix the package sits in: `<prefix>/lib/node_modules/...` → `<prefix>/bin/npm`. */
-export function npmFor(realPath: string): string {
+export interface PlatformLookup {
+  platform?: NodeJS.Platform
+  lookup?: (name: string) => string | null
+}
+
+/**
+ * `npm` of the prefix the package sits in: `<prefix>/lib/node_modules/...` →
+ * `<prefix>/bin/npm`. A Windows global prefix has no `lib` or `bin` and npm
+ * lives with node, so there it is `npm.cmd` from PATH (`lookupOnPath`).
+ */
+export function npmFor(realPath: string, os: PlatformLookup = {}): string | null {
+  const platform = os.platform ?? process.platform
+  if (platform === 'win32') return (os.lookup ?? ((name) => lookupOnPath(name, process.env, platform)))('npm')
   return join(realPath.replace(/[\\/]lib[\\/]node_modules[\\/].*$/, ''), 'bin', 'npm')
 }
 
@@ -64,6 +79,7 @@ export function updateCommand(
   cliPath: string,
   realPath: string,
   opencodeTarget?: string,
+  os: PlatformLookup = {},
 ): UpdateCommand | { skip: string } {
   const method = installMethod(realPath)
   if (agent === 'claude-code') {
@@ -73,7 +89,11 @@ export function updateCommand(
   }
   if (agent === 'codex') {
     if (method === 'brew') return { file: brewFor(realPath), args: ['upgrade', 'codex'] }
-    if (method === 'npm') return { file: npmFor(realPath), args: ['install', '-g', '@openai/codex@latest'] }
+    if (method === 'npm') {
+      const npm = npmFor(realPath, os)
+      if (!npm) return { skip: 'Codex was installed with npm, but npm is not on PATH.' }
+      return { file: npm, args: ['install', '-g', '@openai/codex@latest'] }
+    }
     return { skip: 'Codex was not installed with Homebrew or npm, so it is left alone.' }
   }
   // Homebrew upgrades to whatever its formula holds, which may be a new major.
@@ -99,27 +119,29 @@ async function opencodeReleases(): Promise<string[]> {
 }
 
 function run(cmd: UpdateCommand): Promise<string> {
-  // The npm and brew scripts find node and git on PATH; put the tool's own bin first.
-  const env = { ...process.env, PATH: `${dirname(cmd.file)}${delimiter}${process.env.PATH ?? ''}` }
+  // The npm and brew scripts find node and git on PATH; put the tool's own bin near the front.
+  const env = withManagedPath({ ...process.env }, [dirname(cmd.file)])
+  // crossLaunch: Node refuses a Windows `.cmd` (npm, an npm-installed CLI) without a shell.
+  const [file, args, options] = crossLaunch(cmd.file, cmd.args, {
+    env,
+    timeout: CLI_UPDATE_RUN_TIMEOUT_MS,
+    maxBuffer: 4 * 1024 * 1024,
+    windowsHide: true,
+  })
   return new Promise((resolve, reject) => {
-    execFile(
-      cmd.file,
-      cmd.args,
-      { env, timeout: RUN_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024 },
-      (err, stdout, stderr) => {
-        if (err)
-          reject(
-            new Error(
-              `${String(stderr || err.message)
-                .trim()
-                .split('\n')
-                .slice(-3)
-                .join(' ')}`,
-            ),
-          )
-        else resolve(String(stdout))
-      },
-    )
+    execFile(file, args, options, (err, stdout, stderr) => {
+      if (err)
+        reject(
+          new Error(
+            String(stderr || err.message)
+              .trim()
+              .split('\n')
+              .slice(-3)
+              .join(' '),
+          ),
+        )
+      else resolve(String(stdout))
+    })
   })
 }
 
@@ -135,8 +157,12 @@ export interface CliUpdaterDeps {
   releases?: () => Promise<string[]>
 }
 
-/** One attempt for one agent. Exported for tests. */
-export async function updateAgentCli(agent: AutoUpdateAgent, deps: CliUpdaterDeps): Promise<CliUpdateResult> {
+/**
+ * One attempt for one agent. Null when a session of the agent went live
+ * before the command could run: nothing ran, nothing is recorded, and the next
+ * tick tries again. Exported for tests.
+ */
+export async function updateAgentCli(agent: AutoUpdateAgent, deps: CliUpdaterDeps): Promise<CliUpdateResult | null> {
   const at = (deps.now ?? Date.now)()
   const versionOf = deps.versionOf ?? cliVersion
   const cliPath = deps.findCli(agent)
@@ -154,6 +180,8 @@ export async function updateAgentCli(agent: AutoUpdateAgent, deps: CliUpdaterDep
   }
   const cmd = updateCommand(agent, cliPath, realPath, target)
   if ('skip' in cmd) return { at, ok: false, message: cmd.skip }
+  // A session may have started during the registry read or before this agent was marked updating.
+  if (deps.agentBusy(agent)) return null
   await (deps.runCommand ?? run)(cmd)
   const after = versionOf(cliPath)
   if (agent === 'opencode' && before && after && after.split('.')[0] !== before.split('.')[0]) {
@@ -180,11 +208,19 @@ export async function runCliUpdates(deps: CliUpdaterDeps): Promise<void> {
       log.info('cli update waits, a session is running', { agent })
       continue
     }
-    let result: CliUpdateResult
+    const finish = beginCliUpdate(agent)
+    if (!finish) continue
+    let result: CliUpdateResult | null
     try {
       result = await updateAgentCli(agent, deps)
     } catch (err) {
       result = { at: now, ok: false, message: err instanceof Error ? err.message : String(err) }
+    } finally {
+      finish()
+    }
+    if (!result) {
+      log.info('cli update waits, a session started', { agent })
+      continue
     }
     log.info('cli update', { agent, ok: result.ok, message: result.message })
     deps.setSetting(cliAutoUpdateLastKey(agent), JSON.stringify(result))

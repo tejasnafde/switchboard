@@ -9,6 +9,7 @@ vi.mock('../../src/main/logger', () => ({
 vi.mock('../../src/main/db/database', () => ({ getSetting: vi.fn(), setSetting: vi.fn() }))
 vi.mock('../../src/main/ipc/provider-instances', () => ({ agentCliInfo: vi.fn() }))
 
+import { waitForCliUpdate } from '../../src/main/provider/cli-update-gate'
 import {
   installMethod,
   newestInMajor,
@@ -45,7 +46,11 @@ describe('installMethod and updateCommand', () => {
       file: '/opt/homebrew/bin/brew',
       args: ['upgrade', 'codex'],
     })
-    expect(updateCommand('codex', '/x/codex', '/usr/local/lib/node_modules/@openai/codex/bin/codex.js')).toEqual({
+    expect(
+      updateCommand('codex', '/x/codex', '/usr/local/lib/node_modules/@openai/codex/bin/codex.js', undefined, {
+        platform: 'linux',
+      }),
+    ).toEqual({
       file: '/usr/local/bin/npm',
       args: ['install', '-g', '@openai/codex@latest'],
     })
@@ -56,6 +61,16 @@ describe('installMethod and updateCommand', () => {
     })
     expect(
       updateCommand('opencode', '/x/opencode', '/opt/homebrew/Cellar/opencode/1/bin/opencode', '1.2.0'),
+    ).toHaveProperty('skip')
+  })
+  it('runs npm.cmd from PATH for a Windows npm install, where the prefix has no bin', () => {
+    const real = 'C:\\Users\\u\\AppData\\Roaming\\npm\\node_modules\\@openai\\codex\\bin\\codex.js'
+    const npm = 'C:\\Program Files\\nodejs\\npm.cmd'
+    expect(
+      updateCommand('codex', 'C:\\x\\codex.cmd', real, undefined, { platform: 'win32', lookup: () => npm }),
+    ).toEqual({ file: npm, args: ['install', '-g', '@openai/codex@latest'] })
+    expect(
+      updateCommand('codex', 'C:\\x\\codex.cmd', real, undefined, { platform: 'win32', lookup: () => null }),
     ).toHaveProperty('skip')
   })
   it('never picks a release outside the installed major', () => {
@@ -122,5 +137,39 @@ describe('runCliUpdates', () => {
     await runCliUpdates(failing.d)
     // A plain path is not brew or npm: skipped with a reason, nothing run.
     expect(JSON.parse(failing.settings['cliAutoUpdate.last.codex'])).toMatchObject({ ok: false })
+  })
+
+  it('checks for a live session again right before the command, and records nothing when one started', async () => {
+    let checks = 0
+    const { d, ran, settings } = deps({ agentBusy: () => ++checks > 1 })
+    settings['cliAutoUpdate.claude-code'] = 'true'
+    await runCliUpdates(d)
+    expect(checks).toBe(2)
+    expect(ran).toEqual([])
+    expect(settings['cliAutoUpdate.last.claude-code']).toBeUndefined()
+  })
+
+  it('makes a session of the agent wait while its update runs', async () => {
+    let release!: () => void
+    let waited = false
+    const { d, settings } = deps({
+      runCommand: () =>
+        new Promise<string>((resolve) => {
+          release = () => resolve('')
+        }),
+    })
+    settings['cliAutoUpdate.claude-code'] = 'true'
+    const pass = runCliUpdates(d)
+    await vi.waitFor(() => expect(release).toBeTypeOf('function'))
+    const session = waitForCliUpdate('claude-code').then(() => {
+      waited = true
+    })
+    await Promise.resolve()
+    expect(waited).toBe(false)
+    release()
+    await pass
+    await session
+    expect(waited).toBe(true)
+    await waitForCliUpdate('codex', 1)
   })
 })

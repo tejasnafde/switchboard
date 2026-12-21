@@ -28,6 +28,7 @@ import { AcpAdapter } from './adapters/acp/acp-adapter'
 import { genericAcpLaunchConfig } from './adapters/acp/agents'
 import { assertCwdReadable } from '../path-access'
 import { resolvedCredentialHome } from './credential-home'
+import { waitForCliUpdate } from './cli-update-gate'
 import { RuntimeEventBus } from './event-bus'
 import { DriftWatcher, parseWorktreeList, type WorktreeRef } from './worktree-drift'
 import {
@@ -6297,6 +6298,8 @@ export class ProviderRegistry implements PeerToolHost {
           await assertCwdReadable(opts.cwd)
 
           const agentType = toAgentProvider(opts.provider)
+          // The auto-updater may be replacing this agent's CLI: start on the new one.
+          await waitForCliUpdate(agentType)
           // A desktop-routed remote session carries the local profile id plus a
           // sanitized remote config-dir basename. Do not replace that identity
           // with the remote DB's default row merely because the ids differ.
