@@ -403,6 +403,7 @@ export type RuntimeEvent = (
   | RuntimeRequestClosedEvent
   | RuntimeRequestExpiredEvent
   | RuntimeTurnCompletedEvent
+  | RuntimePromptSuggestionEvent
   | RuntimeTurnRetryingEvent
   | RuntimeTurnQueuedEvent
   | RuntimeTurnDequeuedEvent
@@ -780,6 +781,25 @@ export interface RuntimeTurnCompletedEvent {
   limit?: TurnLimit
   /** What this turn used, when the agent reports it; stored for Usage > Spend & tokens. */
   turnUsage?: TurnUsage
+  /**
+   * This turn's input tokens, cached input included, and output tokens, for the
+   * line next to the cost. Absent when the agent did not report them, and from
+   * backends older than these fields (`turnTokenCounts` in shared/spend).
+   */
+  inputTokens?: number
+  outputTokens?: number
+}
+
+/**
+ * The agent's guess at the user's next message, sent after a turn ends (Claude
+ * `promptSuggestions`, Codex `thread/prediction/updated`). Shown in the empty
+ * composer, never stored. Clients drop it when a new turn starts. Phones show
+ * it only on a backend that advertises `prompt_suggestion_v1`.
+ */
+export interface RuntimePromptSuggestionEvent {
+  type: 'prompt.suggestion'
+  threadId: string
+  text: string
 }
 
 /**

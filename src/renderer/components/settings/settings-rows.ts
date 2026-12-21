@@ -270,6 +270,14 @@ const ROWS = {
     description: 'Names a chat after its first reply. A title you set is kept.',
     defaultValue: 'true',
   },
+  promptSuggestions: {
+    id: 'chat.promptSuggestions',
+    page: 'chat',
+    section: 'All projects',
+    label: 'Suggest next prompt',
+    description: 'After a turn, Claude (and Codex, when it sends one) guesses your next message. Tab takes it.',
+    defaultValue: 'true',
+  },
   titleModel: {
     id: 'chat.titleModel',
     page: 'chat',

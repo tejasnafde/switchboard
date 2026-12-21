@@ -38,6 +38,7 @@ const USED = {
   ],
   serverNotifications: [
     'thread/started',
+    'thread/prediction/updated',
     'thread/status/changed',
     'thread/tokenUsage/updated',
     'turn/started',

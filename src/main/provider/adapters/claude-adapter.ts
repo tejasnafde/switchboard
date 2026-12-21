@@ -8,7 +8,8 @@
  * Promise until the user decides.
  */
 
-import { costDelta, NO_TOKENS, type TurnUsage } from '@shared/spend'
+import { costDelta, NO_TOKENS, turnTokenCounts, type TurnUsage } from '@shared/spend'
+import { cleanPromptSuggestion } from '@shared/prompt-suggestion'
 import type { TurnDelivery } from '@shared/turn-delivery'
 import { takeTurnDuration } from '../turn-duration'
 import {
@@ -466,6 +467,7 @@ import type { MigrateResult } from '../claude-session-migrate'
 import { resolvedCredentialHome } from '../credential-home'
 import { listOauthDirsForAgent } from '../../db/provider-instances'
 import { accountCompaction, claudeCompactionSettings } from '../idle-compactor'
+import { promptSuggestionsEnabled } from '../prompt-suggestions'
 import { shapeQuestionAnswers } from './question-answers'
 import { TurnWatchdog, StderrTail, countToolBrackets } from '../turn-watchdog'
 import { SWITCHBOARD_MCP_SERVER_NAME, type SwitchboardMcpLaunch } from '../../mcp/switchboard-mcp-server'
@@ -1362,6 +1364,8 @@ export class ClaudeAdapter implements ProviderAdapter {
       // summaries, and Claude Code's own idle compaction off (Switchboard runs it).
       settings: claudeCompactionSettings(accountCompaction('claude-code', active.session.instanceId)),
       settingsDelivery: claudeSettingsDelivery(claudeBin ? cliVersion(claudeBin) : null),
+      // A `prompt_suggestion` after each result; it reuses the turn's prompt cache.
+      promptSuggestions: promptSuggestionsEnabled(),
       includePartialMessages: true,
       // Buffered as well as logged, so a stall message can quote what the
       // subprocess actually said instead of leaving it in the dev log.
@@ -2513,6 +2517,7 @@ export class ClaudeAdapter implements ProviderAdapter {
             numTurns: result.num_turns,
             usedTokens: result.usage?.input_tokens,
             turnUsage,
+            ...turnTokenCounts(turnUsage),
             ...(durationMs !== undefined ? { durationMs } : {}),
             ...(limit ? { limit } : {}),
           })
@@ -2550,6 +2555,12 @@ export class ClaudeAdapter implements ProviderAdapter {
         const next = active.turnStartedAt != null || active.awaitingNextTurn ? 'running' : 'idle'
         active.session.status = next
         active.onEvent({ type: 'status', threadId, status: next })
+        break
+      }
+
+      case 'prompt_suggestion': {
+        const text = cleanPromptSuggestion((msg as { suggestion?: unknown }).suggestion)
+        if (text) active.onEvent({ type: 'prompt.suggestion', threadId, text })
         break
       }
 

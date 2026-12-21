@@ -41,7 +41,7 @@ import { useChatDropZone } from './useChatDropZone'
 import { Dialog, DialogContent, DialogTitle } from '../ui/dialog'
 import { modelsForAgent, type ModelOption, type ReasoningEffort } from '@shared/models'
 import { effortControlFor, effortPick } from '@shared/effort'
-import { sessionCostLabel } from '@shared/format'
+import { sessionCostLabel, turnTokensLabel } from '@shared/format'
 import { defaultInstanceId, type AgentType, type ProviderSkill } from '@shared/types'
 import { useAgentStore } from '../../stores/agent-store'
 import { useShallow } from 'zustand/react/shallow'
@@ -424,6 +424,9 @@ export function ChatInput({
   const models = dynamicModels && dynamicModels.length > 0 ? dynamicModels : staticModels
 
   const costLabel = sessionCostLabel(useAgentStore((s) => s.sessions.find((x) => x.id === sessionId)?.costUsd))
+  const lastTurnTokens = useAgentStore((s) => s.sessions.find((x) => x.id === sessionId)?.lastTurnTokens)
+  const tokensLabel = turnTokensLabel(lastTurnTokens?.inputTokens, lastTurnTokens?.outputTokens)
+  const promptSuggestion = useAgentStore((s) => s.sessions.find((x) => x.id === sessionId)?.promptSuggestion ?? null)
   const availableVariants = useAgentStore(
     (s) => s.sessions.find((x) => x.id === sessionId)?.availableVariants ?? EMPTY_VARIANTS,
   )
@@ -1606,11 +1609,22 @@ export function ChatInput({
   // Stable identity matters: this callback is a prop on RichChatTextarea,
   // and unstable props would make the editor's plugins re-register every
   // render - that's exactly what caused the original infinite-update loop.
+  // Tab on the ghost text: the suggestion becomes the draft, caret at its end, not sent.
+  const acceptSuggestion = useCallback(() => {
+    if (!sessionId || !promptSuggestion) return
+    useAgentStore.getState().setPromptSuggestion(sessionId, null)
+    setValue(promptSuggestion)
+    setDraft(sessionId, promptSuggestion)
+    requestAnimationFrame(() => richRef.current?.focus(true))
+  }, [sessionId, promptSuggestion, setDraft])
+
   const handleEditorChange = useCallback(
     (next: string, caretNow: number | null = null) => {
       setSendError(null)
       setValue(next)
       if (sessionId) setDraft(sessionId, next)
+      // Typing anything dismisses the suggested prompt for good.
+      if (sessionId && next !== '') useAgentStore.getState().setPromptSuggestion(sessionId, null)
       // Prefer the caret reported WITH this change: the `caret` state is one
       // Lexical update behind here, so after a click into an empty composer it
       // still reads 0 and a lone `/` never opened the menu. Fall back to
@@ -2032,6 +2046,8 @@ export function ChatInput({
               placeholder={placeholder}
               disabled={disabled}
               trailingInset={longMessage ? COMPOSER_ACTIONS_COUNTER_INSET : COMPOSER_ACTIONS_INSET}
+              suggestion={value === '' ? promptSuggestion : null}
+              onAcceptSuggestion={acceptSuggestion}
             />
             <div
               data-composer-actions
@@ -2124,12 +2140,20 @@ export function ChatInput({
           // Context meter (24px), last so it sits centred under the Send
           // button. shrink-0: it must never be squeezed under the pane edge.
           meter={
-            (contextUsage || costLabel) && (
+            (contextUsage || costLabel || tokensLabel) && (
               <span
                 className="inline-flex h-[24px] shrink-0 items-center gap-[8px]"
                 style={{ marginRight: `calc(${COMPOSER_ACTION_INSET} + (${COMPOSER_ACTION_SIZE} - 24px) / 2)` }}
               >
-                {/* What the agent reported this session has cost (OpenCode). */}
+                {tokensLabel && lastTurnTokens && (
+                  <span
+                    title={`Last turn: ${lastTurnTokens.inputTokens.toLocaleString()} input tokens (cached included), ${lastTurnTokens.outputTokens.toLocaleString()} output tokens`}
+                    className="text-[11px] tabular-nums text-[var(--text-muted)] whitespace-nowrap"
+                  >
+                    {tokensLabel}
+                  </span>
+                )}
+                {/* What the agent reported this session has cost. */}
                 {costLabel && (
                   <span
                     title="Session cost reported by the agent"

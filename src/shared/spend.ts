@@ -17,6 +17,18 @@ export interface TurnUsage {
   model?: string
 }
 
+/**
+ * A turn's input (cached input included) and output tokens for `turn.completed`,
+ * or nothing when the agent did not report them.
+ */
+export function turnTokenCounts(usage: TurnUsage | undefined): { inputTokens?: number; outputTokens?: number } {
+  if (!usage || usage.tokensReported === false) return {}
+  return {
+    inputTokens: usage.inputTokens + usage.cacheReadTokens + usage.cacheWriteTokens,
+    outputTokens: usage.outputTokens,
+  }
+}
+
 /** A finished turn whose agent reported no token counts. */
 export const NO_TOKENS: TurnUsage = {
   inputTokens: 0,

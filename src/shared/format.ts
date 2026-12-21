@@ -71,3 +71,9 @@ export function contextPercent(used: number, max: number | null | undefined): nu
   if (!max || max <= 0) return null
   return Math.min(100, Math.max(0, (used / max) * 100))
 }
+
+/** A turn's token counts for the line next to the cost: `12.3k in · 1.2k out`, or null when either is missing. */
+export function turnTokensLabel(inputTokens: number | undefined, outputTokens: number | undefined): string | null {
+  if (typeof inputTokens !== 'number' || typeof outputTokens !== 'number') return null
+  return `${formatTokens(inputTokens)} in · ${formatTokens(outputTokens)} out`
+}

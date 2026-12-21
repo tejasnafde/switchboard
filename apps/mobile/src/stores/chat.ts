@@ -52,6 +52,7 @@ import { parseMergeBackMarker, type MergeBackRow } from '@shared/merge-back'
 import { withoutDemo } from '@shared/phone-demo/phone-demo'
 import { chatActivity, type ChatActivity } from '../lib/chat-activity'
 import { nextLimitMark, type LimitMark } from '@shared/limit-resume'
+import { cleanPromptSuggestion } from '@shared/prompt-suggestion'
 import {
   applyPendingRequestEvent,
   PENDING_REQUEST_EVENT_TYPES,
@@ -81,6 +82,12 @@ export interface ThreadState {
   maxTokens?: number | null
   costUsd?: number
   lastTurnDurationMs?: number
+  /** The last turn's input (cached included) and output tokens, when the backend reports them. */
+  lastTurnInputTokens?: number
+  lastTurnOutputTokens?: number
+  /** The agent's guess at the next message (`prompt.suggestion`), until a new
+   *  turn starts or the user types or takes it. Not cached. */
+  promptSuggestion?: string
   /** When the agent last finished a turn. `updatedAt` is bumped by every
    *  event, read receipts included, so it cannot stand in for this. */
   lastTurnAt?: number
@@ -144,6 +151,7 @@ export function prunePersistedThreads(
       historyMessages: _history,
       title: _title,
       titlePending: _titlePending,
+      promptSuggestion: _suggestion,
       ...rest
     } = thread
     out[key] = {
@@ -216,6 +224,8 @@ interface ChatState {
   setTitle: (key: string, title: string, pending: boolean) => void
   /** The chat screen opened with a title its list just read: forget an older report. */
   forgetTitle: (key: string) => void
+  /** The user took or typed over the suggested prompt. */
+  dismissPromptSuggestion: (key: string) => void
   /** Queued: coalesced and applied on the next flush tick. */
   ingest: (connectionId: string, event: RuntimeEvent) => void
   /** Unbatched single-event apply. Used by the flush path and by tests. */
@@ -596,6 +606,9 @@ function reduceEvent(t: ThreadState, event: RuntimeEvent, isActive: boolean): Pa
         maxTokens: event.maxTokens ?? t.maxTokens,
         costUsd: event.costUsd ?? t.costUsd,
         lastTurnDurationMs: event.durationMs,
+        // Per turn, so a backend that omits them leaves no older turn's counts on show.
+        lastTurnInputTokens: event.inputTokens,
+        lastTurnOutputTokens: event.outputTokens,
         lastTurnAt: Date.now(),
       }
     }
@@ -663,6 +676,12 @@ function reduceEvent(t: ThreadState, event: RuntimeEvent, isActive: boolean): Pa
           items: event.items,
         }),
       }
+    case 'prompt.suggestion': {
+      // A queued message may already have started the next turn.
+      if (t.status === 'running') return {}
+      const text = cleanPromptSuggestion(event.text)
+      return text ? { promptSuggestion: text } : {}
+    }
     case 'turn.queued':
     case 'turn.queue-held':
       return { heldTurns: applyQueuedTurnEvent(t.heldTurns ?? {}, event), heldRevision: (t.heldRevision ?? 0) + 1 }
@@ -789,7 +808,19 @@ function applyEvent(
   activeKey: string | null,
 ): Record<string, ThreadState> {
   const key = threadKey(connectionId, event.threadId)
-  return patchThread(threads, key, (t) => reduceEvent(t, event, activeKey === key))
+  return patchThread(threads, key, (t) => {
+    const patch = reduceEvent(t, event, activeKey === key)
+    return t.promptSuggestion !== undefined && startsTurn(event) ? { ...patch, promptSuggestion: undefined } : patch
+  })
+}
+
+/** A new turn is under way or on its way (from any client), so the suggestion is stale. */
+function startsTurn(event: RuntimeEvent): boolean {
+  return (
+    event.type === 'user.message' ||
+    event.type === 'turn.queued' ||
+    (event.type === 'status' && event.status === 'running')
+  )
 }
 
 function applyPending(
@@ -889,9 +920,17 @@ export const useChatStore = create<ChatState>()(
           threads: patchThread(s.threads, key, (t) => (t.pickedMode === mode ? { pickedMode: undefined } : {})),
         })),
 
+      dismissPromptSuggestion: (key) =>
+        set((s) =>
+          s.threads[key]?.promptSuggestion === undefined
+            ? {}
+            : { threads: patchThread(s.threads, key, () => ({ promptSuggestion: undefined })) },
+        ),
+
       addUserMessage: (key, text, images, id, pillsMeta) =>
         set((s) => ({
           threads: patchThread(s.threads, key, (t) => ({
+            promptSuggestion: undefined,
             items: [
               ...t.items,
               {

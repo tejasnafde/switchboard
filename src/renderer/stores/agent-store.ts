@@ -248,6 +248,10 @@ interface AgentSession {
    * leave it undefined. The composer footer shows it next to the context-window ring.
    */
   costUsd?: number
+  /** The last finished turn's input (cached included) and output tokens, shown next to the cost. */
+  lastTurnTokens?: { inputTokens: number; outputTokens: number }
+  /** The agent's suggested next prompt: ghost text in the empty composer until a turn starts or the user types. */
+  promptSuggestion?: string
   /**
    * Variants advertised by the agent for the currently selected model
    * (e.g. 'low' / 'medium' / 'high' / 'max'). Empty/undefined for models
@@ -368,6 +372,9 @@ interface AgentStore {
   setResolvedModel: (sessionId: string, resolvedModel: string) => void
   setReasoningEffort: (sessionId: string, effort: ReasoningEffort) => void
   setCostUsd: (sessionId: string, costUsd: number) => void
+  setLastTurnTokens: (sessionId: string, tokens: { inputTokens: number; outputTokens: number }) => void
+  /** Null clears it; a no-op when nothing changes, since every status event calls it. */
+  setPromptSuggestion: (sessionId: string, text: string | null) => void
   setVariants: (sessionId: string, available: string[], current: string, modelId: string) => void
   setTokenUsage: (sessionId: string, usage: { usedTokens: number; maxTokens: number | null }) => void
   /**
@@ -794,6 +801,19 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
     set((state) => ({
       sessions: state.sessions.map((s) => (s.id === sessionId ? { ...s, costUsd } : s)),
     })),
+
+  setLastTurnTokens: (sessionId, lastTurnTokens) =>
+    set((state) => ({
+      sessions: state.sessions.map((s) => (s.id === sessionId ? { ...s, lastTurnTokens } : s)),
+    })),
+
+  setPromptSuggestion: (sessionId, text) =>
+    set((state) => {
+      const next = text ?? undefined
+      const target = state.sessions.find((s) => s.id === sessionId)
+      if (!target || target.promptSuggestion === next) return state
+      return { sessions: state.sessions.map((s) => (s.id === sessionId ? { ...s, promptSuggestion: next } : s)) }
+    }),
 
   setVariants: (sessionId, available, current, modelId) =>
     set((state) => ({

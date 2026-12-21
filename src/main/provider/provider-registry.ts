@@ -127,6 +127,7 @@ import {
 } from '@shared/limit-resume'
 import { LimitResumer, usageProbe, type LimitResumeHost } from './limit-resume'
 import { IdleCompactor, compactionPolicyFor, compactsEarlyFor } from './idle-compactor'
+import { promptSuggestionsEnabled } from './prompt-suggestions'
 import { isSnoozed } from '../../shared/chat-snooze'
 import type { ProviderUsage } from '@shared/provider-usage'
 import { ROTATION_MARKER_PREFIX } from '@shared/rotation-marker'
@@ -155,6 +156,7 @@ import {
   isSwitchboardNotice,
   REQUEST_EXPIRED,
   SESSION_START_STOPPED,
+  type RuntimePromptSuggestionEvent,
 } from '@shared/provider-events'
 import { isReasoningEffort } from '@shared/provider-option-memory'
 import {
@@ -4757,6 +4759,7 @@ export class ProviderRegistry implements PeerToolHost {
    * later, with the thread's next event.
    */
   private publish(event: RuntimeEvent): void {
+    if (event.type === 'prompt.suggestion') return this.publishSuggestion(event)
     const { events, masked } = this.secretRedaction.apply(event)
     for (const next of events) this.publishEvent(next)
     if (masked) this.noteSecretMasked(event.threadId, masked)
@@ -4766,6 +4769,18 @@ export class ProviderRegistry implements PeerToolHost {
         (event.type === 'status' && (event.status === 'stopped' || event.status === 'error')))
     )
       this.maskedTurns.delete(resolveRootThreadId(event.threadId))
+  }
+
+  /**
+   * A suggested next prompt goes out only while Settings > Chat > Suggest next
+   * prompt is on (read per event, so the switch applies at once), and never
+   * with a saved secret in it: a masked guess is no use to type.
+   */
+  private publishSuggestion(event: RuntimePromptSuggestionEvent): void {
+    if (!promptSuggestionsEnabled()) return
+    const { event: next, masked } = this.secretRedaction.mask(event)
+    if (masked) return
+    this.bus.publish(next)
   }
 
   private readonly secretRedaction = new RuntimeEventRedaction(secretRedactor, secretScope)

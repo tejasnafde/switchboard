@@ -740,6 +740,9 @@ function ChatPage() {
             disabled={values[SETTING_ROW.generateTitles.id] === 'false'}
           />
         </SettingRow>
+        <SettingRow def={SETTING_ROW.promptSuggestions}>
+          <ToggleControl def={SETTING_ROW.promptSuggestions} />
+        </SettingRow>
         <SettingRow def={SETTING_ROW.idleCompaction}>
           <SelectControl def={SETTING_ROW.idleCompaction} options={SETTING_ROW.idleCompaction.options!} />
         </SettingRow>

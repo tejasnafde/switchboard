@@ -32,6 +32,7 @@ import app.switchboard.mobile.domain.thread.SwitchRows
 import app.switchboard.mobile.domain.thread.SyntheticUserMessage
 import app.switchboard.mobile.domain.thread.SystemMarkers
 import app.switchboard.mobile.domain.thread.SystemRowView
+import app.switchboard.mobile.domain.thread.TurnTokens
 import app.switchboard.mobile.domain.thread.UsageLimitRow
 import app.switchboard.mobile.protocol.JsonArray
 import app.switchboard.mobile.protocol.JsonCodec
@@ -129,6 +130,9 @@ data class ThreadMetadataPresentation(
     val costLabel: String?,
     val durationLabel: String?,
     val unread: Int,
+    /** The last turn's tokens, "12.3k in · 1.2k out", and how a screen reader says it. */
+    val tokensLabel: String? = null,
+    val tokensSpokenLabel: String? = null,
     /** Raw fields the formatted labels above are built from, needed
      *  unformatted by CompactionOfferPolicy (see ThreadScreen). */
     val usedTokens: Long? = null,
@@ -625,6 +629,8 @@ object ThreadPresenter {
             contextLabel = contextLabel,
             contextFraction = contextFraction,
             costLabel = thread.costUsd?.let { String.format(Locale.US, "$%.2f", it) },
+            tokensLabel = TurnTokens.label(thread.inputTokens, thread.outputTokens),
+            tokensSpokenLabel = TurnTokens.spokenLabel(thread.inputTokens, thread.outputTokens),
             durationLabel = thread.lastTurnDurationMs?.let(::formatDuration),
             unread = thread.unread,
             usedTokens = thread.usedTokens,

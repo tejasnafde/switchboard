@@ -107,6 +107,9 @@ import {
   type MovedSend,
 } from '../lib/chat-move'
 import { ReviewPillChip } from '../components/ReviewPillChip'
+import { PromptSuggestionChip } from '../components/PromptSuggestionChip'
+import { shownPromptSuggestion } from '../lib/prompt-suggestion'
+import { PROMPT_SUGGESTION_CAPABILITY } from '@shared/prompt-suggestion'
 import { unlinkPrLink } from '../lib/pr-link-unlink'
 import type { PrLink } from '@shared/pull-request-links'
 import { VoiceNoteBar } from '../components/MicButton'
@@ -1741,6 +1744,19 @@ export default function ThreadScreen({ route, navigation }: Props) {
   })
 
   const usage = usageLine(thread)
+  const suggestion = shownPromptSuggestion({
+    suggestion: thread.promptSuggestion,
+    draft,
+    supported: currentClient?.supportsCapability(PROMPT_SUGGESTION_CAPABILITY) === true,
+  })
+  // Typing anything (or taking the suggestion) answers it, so it does not come back.
+  useEffect(() => {
+    if (draft.trim()) useChatStore.getState().dismissPromptSuggestion(key)
+  }, [draft, key])
+  const takeSuggestion = useCallback((text: string) => {
+    setDraft(text)
+    composerRef.current?.focus()
+  }, [])
   const footerShown = composerFocused || isRunning
   const showsQueueSegment = isRunning && canSteer(thread.provider ?? provider, thread.canSteer)
   const openPicker = (which: 'model' | 'profile') =>
@@ -2058,6 +2074,7 @@ export default function ThreadScreen({ route, navigation }: Props) {
             />
           )}
           <FileChips files={composerFiles.files} onRemove={composerFiles.remove} />
+          {suggestion && <PromptSuggestionChip text={suggestion} onTake={() => takeSuggestion(suggestion)} />}
           <View style={styles.inputCard}>
             <View style={styles.inputRow}>
               {/* Attach sits left of the input, the primary button right of it. */}
