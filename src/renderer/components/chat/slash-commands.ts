@@ -13,7 +13,7 @@
 
 import { agentLabel, type AgentStatus, type ProviderSkill } from '@shared/types'
 import type { RuntimeMode } from '@shared/provider-events'
-import type { AgentProvider } from '@shared/types'
+import type { AgentProvider, AgentType } from '@shared/types'
 
 /**
  * Context passed to every slash-command action. Keeping this in one place
@@ -35,6 +35,8 @@ export interface SlashCommandContext {
   interrupt: () => void
   /** In a fork: open the dialog that sends its work back to the parent chat. */
   mergeBack: () => void
+  /** Send `/compact`, after the running turn when one runs. */
+  compact: () => void
   /** Current agent status - used to gate commands that only make sense while running. */
   status?: AgentStatus
 }
@@ -140,6 +142,11 @@ export const SLASH_COMMANDS: SlashCommand[] = [
     name: 'merge-back',
     description: "In a forked chat: send a summary of the fork's work to its parent chat (context only, no git merge)",
     run: (ctx) => ctx.mergeBack(),
+  },
+  {
+    name: 'compact',
+    description: "Summarize the conversation to free the agent's context (runs after the current turn)",
+    run: (ctx) => ctx.compact(),
   },
   {
     name: 'clear',
@@ -291,4 +298,13 @@ export function mergeWithAgentSkills(builtIns: SlashCommand[], skills: ProviderS
   const taken = new Set(builtIns.map((c) => c.name.toLowerCase()))
   const fromSkills = skillsToSlashCommands(skills).filter((c) => !taken.has(c.name.toLowerCase()))
   return [...builtIns, ...fromSkills]
+}
+
+/**
+ * Whether the agent compacts on `/compact`: Claude (the CLI command) and
+ * Codex (`thread/compact/start`) always; any other agent only when it lists
+ * a `compact` command itself (OpenCode does).
+ */
+export function supportsCompact(agentType: AgentType, skills: readonly ProviderSkill[]): boolean {
+  return agentType === 'claude-code' || agentType === 'codex' || skills.some((s) => s.name === 'compact')
 }

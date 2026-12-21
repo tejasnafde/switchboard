@@ -66,7 +66,8 @@ import { ProviderRegistry } from '../../src/main/provider/provider-registry'
 import { ProviderChannels } from '../../src/shared/ipc-channels'
 import type { BackendHost } from '../../src/main/backend/host'
 import type { ProviderAdapter, ProviderKind, ProviderSession, SessionStartOpts } from '../../src/main/provider/types'
-import type { RuntimeEvent } from '../../src/shared/provider-events'
+import type { RuntimeEvent, UserTurnSubmissionV1 } from '../../src/shared/provider-events'
+import type { AtomicUserTurnContext } from '../../src/main/provider/durable-turn-acceptance'
 
 class FakeHost implements BackendHost {
   private readonly handlers = new Map<string, (...args: unknown[]) => unknown>()
@@ -119,6 +120,21 @@ class Adapter implements ProviderAdapter {
   }
 }
 
+/** Accepts every user turn at once, no durable store (getDb is a stub here). */
+const passThroughSubmission = {
+  async submit(input: UserTurnSubmissionV1, context: AtomicUserTurnContext) {
+    await context.prepare()
+    await context.dispatch(context.finalize ? await context.finalize(input) : input)
+    return {
+      status: 'accepted' as const,
+      accepted: true as const,
+      duplicate: false,
+      state: 'completed' as const,
+      acceptedAt: 1,
+    }
+  },
+}
+
 async function setup() {
   const host = new FakeHost()
   const claude = new Adapter('claude')
@@ -129,6 +145,8 @@ async function setup() {
       ['claude', claude],
       ['gemini', gemini],
     ]),
+    undefined,
+    passThroughSubmission,
   )
   registry.registerIpcHandlers()
   for (const [threadId, provider] of [
@@ -188,6 +206,52 @@ describe('lineage messages', () => {
     await host.invoke(ProviderChannels.INTERRUPT, 'child1')
     await send('parent1', 'child1', 'steer')
     expect(claude.sends.at(-1)?.delivery).toBe('queue')
+  })
+
+  it("queues the user's own steer while the chat compacts, and a /compact sent mid-turn", async () => {
+    const { host, claude, busy } = await setup()
+    let n = 0
+    const submit = (providerText: string, delivery?: 'steer' | 'queue') =>
+      host.invoke(ProviderChannels.SUBMIT_USER_TURN, {
+        version: 1,
+        threadId: 'other',
+        origin: `user-${++n}`,
+        providerText,
+        ...(delivery ? { delivery } : {}),
+      })
+    busy(claude, 'other')
+    await submit('/compact', 'steer')
+    expect(claude.sends.at(-1)).toMatchObject({ threadId: 'other', delivery: 'queue' })
+    await submit('look here', 'steer')
+    expect(claude.sends.at(-1)?.delivery).toBe('steer')
+
+    claude.emit.get('other')!({ type: 'status', threadId: 'other', status: 'running', compacting: true })
+    await submit('typed while compacting', 'steer')
+    expect(claude.sends.at(-1)).toMatchObject({ delivery: 'queue', queuedId: expect.any(String) })
+
+    claude.emit.get('other')!({ type: 'status', threadId: 'other', status: 'running', compacting: false })
+    await submit('after', 'steer')
+    expect(claude.sends.at(-1)?.delivery).toBe('steer')
+  })
+
+  it('holds steers from the moment an idle /compact is sent until its turn ends', async () => {
+    const { host, claude } = await setup()
+    let n = 0
+    const submit = (providerText: string, delivery?: 'steer') =>
+      host.invoke(ProviderChannels.SUBMIT_USER_TURN, {
+        version: 1,
+        threadId: 'other',
+        origin: `user-${++n}`,
+        providerText,
+        ...(delivery ? { delivery } : {}),
+      })
+    await submit('/compact')
+    expect(claude.sends.at(-1)?.delivery).toBe('turn')
+    await submit('right behind it', 'steer')
+    expect(claude.sends.at(-1)?.delivery).toBe('queue')
+    claude.emit.get('other')!({ type: 'turn.completed', threadId: 'other' })
+    await submit('next', 'steer')
+    expect(claude.sends.at(-1)?.delivery).not.toBe('queue')
   })
 
   it('never answers an open approval of the child', async () => {

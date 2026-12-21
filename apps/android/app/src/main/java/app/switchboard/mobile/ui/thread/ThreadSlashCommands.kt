@@ -13,6 +13,7 @@ sealed interface ThreadSlashAction {
     data object ClearLocalFeed : ThreadSlashAction
     data object Interrupt : ThreadSlashAction
     data object AttachImage : ThreadSlashAction
+    data object Compact : ThreadSlashAction
     data class Insert(val text: String) : ThreadSlashAction
 }
 
@@ -81,7 +82,20 @@ object ThreadSlashPolicy {
         ?.groupValues
         ?.get(1)
 
-    fun commands(skills: List<ProviderSkill>): List<ThreadSlashCommand> {
+    val compact = ThreadSlashCommand(
+        "compact",
+        "Summarize the chat to free context (after the current turn)",
+        ThreadSlashAction.Compact,
+        ThreadSlashSource.Switchboard,
+    )
+
+    /** Claude and Codex compact on `/compact`; another agent only when it lists the command. */
+    fun compacts(provider: String?, skills: List<ProviderSkill>): Boolean =
+        provider in setOf("claude", "claude-code", "codex") ||
+            skills.any { it.name.removePrefix("/").equals("compact", ignoreCase = true) }
+
+    fun commands(skills: List<ProviderSkill>, canCompact: Boolean = false): List<ThreadSlashCommand> {
+        val builtIns = if (canCompact) builtIns + compact else builtIns
         val taken = builtIns.mapTo(mutableSetOf()) { it.name.lowercase() }
         val agent = skills.mapNotNull { skill ->
             val name = skill.name.removePrefix("/")

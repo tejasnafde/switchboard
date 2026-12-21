@@ -59,6 +59,7 @@ import {
   mergeWithAgentSkills,
   commandInsertion,
   SLASH_COMMANDS,
+  supportsCompact,
   type SlashCommand,
   type SlashCommandContext,
 } from './slash-commands'
@@ -183,6 +184,8 @@ interface ChatInputProps {
   onShowSlashHelp?: () => void
   /** `/merge-back`: open the dialog that sends this fork's work to its parent. */
   onMergeBack?: () => void
+  /** `/compact` and the button by the context meter. */
+  onCompact?: () => void
   /** Rendered first in the footer bar (the landing screen's project chip). */
   leadingControl?: ReactNode
   notices?: ComposerNotice[]
@@ -279,6 +282,7 @@ export function ChatInput({
   onArchive,
   onShowSlashHelp,
   onMergeBack,
+  onCompact,
   leadingControl,
   notices = [],
   actionTray,
@@ -629,7 +633,15 @@ export function ChatInput({
     }
   }, [sessionId, agentType, instanceId, skillsScope])
 
-  const mergedCommands = useMemo(() => mergeWithAgentSkills(SLASH_COMMANDS, agentSkills), [agentSkills])
+  const canCompact = !!onCompact && supportsCompact(agentType, agentSkills)
+  const mergedCommands = useMemo(
+    () =>
+      mergeWithAgentSkills(
+        canCompact ? SLASH_COMMANDS : SLASH_COMMANDS.filter((c) => c.name !== 'compact'),
+        agentSkills,
+      ),
+    [agentSkills, canCompact],
+  )
 
   // Publish the merged skill-name set so MessageBubble can validate
   // leading `/<cmd>` chips against a real registry instead of rendering
@@ -1716,6 +1728,7 @@ export function ChatInput({
         pickImage: () => filePickerRef.current?.click(),
         interrupt: () => onInterrupt?.(),
         mergeBack: () => onMergeBack?.(),
+        compact: () => onCompact?.(),
       }
       cmd.run?.(ctx)
 
@@ -1730,6 +1743,7 @@ export function ChatInput({
       onShowSlashHelp,
       onInterrupt,
       onMergeBack,
+      onCompact,
     ],
   )
 
@@ -2139,6 +2153,16 @@ export function ChatInput({
                   </span>
                 )}
                 {contextUsage && <ContextWindowMeter usage={contextUsage} />}
+                {contextUsage && canCompact && (
+                  <button
+                    type="button"
+                    onClick={onCompact}
+                    title="Summarize the conversation to free context (/compact). Runs after the current turn."
+                    className="rounded-[4px] px-[4px] text-[11px] font-[500] leading-none text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                  >
+                    Compact
+                  </button>
+                )}
               </span>
             )
           }

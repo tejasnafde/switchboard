@@ -130,7 +130,7 @@ import { IdleCompactor, compactionPolicyFor, compactsEarlyFor } from './idle-com
 import { isSnoozed } from '../../shared/chat-snooze'
 import type { ProviderUsage } from '@shared/provider-usage'
 import { ROTATION_MARKER_PREFIX } from '@shared/rotation-marker'
-import { isCompactingNotice } from './claude-prompt-too-long'
+import { COMPACT_COMMAND, isCompactingNotice } from './claude-prompt-too-long'
 import { stripSenderLine, withSenderLine } from '@shared/sender-line'
 import { senderLineForTurn } from './sender-context'
 import {
@@ -162,6 +162,7 @@ import {
   promoteUnavailableReason,
   peerDelivery,
   startsOwnProviderTurn,
+  userTurnDelivery,
   type QueuedTurnActionResult,
   type QueuedTurnSummary,
   type TurnDelivery,
@@ -541,6 +542,8 @@ export class ProviderRegistry implements PeerToolHost {
    * Cleared when the turn ends.
    */
   private readonly steerBlocked = new Set<string>()
+  /** Threads compacting now (status `compacting`, or a `/compact` turn just sent): the user's steers queue. */
+  private readonly compactingThreads = new Set<string>()
   /** The last `session.provider` published per thread, re-sent with a mode change. */
   private sessionIdentity = new Map<string, Extract<RuntimeEvent, { type: 'session.provider' }>>()
   /** Mode a held message was sent with, by its chat row id: it applies only when that message starts. */
@@ -4879,10 +4882,17 @@ export class ProviderRegistry implements PeerToolHost {
     const statusChanged = event.type === 'status' && this.sessionStatus.get(event.threadId) !== event.status
     if (event.type === 'status') this.sessionStatus.set(event.threadId, event.status)
     if (event.type === 'status' && event.compacting !== undefined) {
-      if (event.compacting) this.steerBlocked.add(event.threadId)
-      else this.steerBlocked.delete(event.threadId)
-    } else if ((event.type === 'status' && event.status !== 'running') || event.type === 'turn.completed')
+      if (event.compacting) {
+        this.steerBlocked.add(event.threadId)
+        this.compactingThreads.add(event.threadId)
+      } else {
+        this.steerBlocked.delete(event.threadId)
+        this.compactingThreads.delete(event.threadId)
+      }
+    } else if ((event.type === 'status' && event.status !== 'running') || event.type === 'turn.completed') {
       this.steerBlocked.delete(event.threadId)
+      this.compactingThreads.delete(event.threadId)
+    }
     if (event.type === 'session.provider') this.sessionIdentity.set(event.threadId, event)
     // Open cards a reconnecting or reloaded client can recover - see
     // `getPendingRequests`. `request.opened` / `question.asked` block the
@@ -5536,10 +5546,14 @@ export class ProviderRegistry implements PeerToolHost {
             speaksAcp(adapter.provider) &&
             sessionSteers &&
             this.hasOpenApprovalOrQuestion(threadId, adapter)
+          const midTurn = this.hasRunningTurn(threadId)
+          const isCompact = turn.providerText.trim() === COMPACT_COMMAND && !input.images?.length
           const delivery =
             acpCardOpen || (input.delivery === 'steer' && steerFallback && this.bridgeSteerBlocked(threadId))
               ? 'queue'
-              : input.delivery
+              : userTurnDelivery(input.delivery, midTurn, this.compactingThreads.has(threadId), isCompact)
+          // A `/compact` that starts now compacts at once: hold steers from here, not from the agent's first status.
+          if (isCompact && !midTurn) this.compactingThreads.add(threadId)
           // Here, past every check that can still refuse the turn, so an agent
           // is never told of a message that then does not arrive. A message
           // queued on purpose where a steer was possible waits for the card.
@@ -5581,6 +5595,7 @@ export class ProviderRegistry implements PeerToolHost {
           } catch (error) {
             mergeBack?.release()
             wakes?.release()
+            if (isCompact && !midTurn) this.compactingThreads.delete(threadId)
             if (startsNewProviderTurn) this.finishOutstandingTurn(threadId)
             if (isDefiniteAdapterPreconditionFailure(error, threadId)) {
               throw new TurnNotAcceptedError(errorMessage(error), { cause: error })
@@ -5862,6 +5877,7 @@ export class ProviderRegistry implements PeerToolHost {
       this.sessionCwd.delete(threadId)
       this.sessionStatus.delete(threadId)
       this.steerBlocked.delete(threadId)
+      this.compactingThreads.delete(threadId)
       this.turnErrored.delete(threadId)
       this.turnInterrupted.delete(threadId)
       this.sessionIdentity.delete(threadId)

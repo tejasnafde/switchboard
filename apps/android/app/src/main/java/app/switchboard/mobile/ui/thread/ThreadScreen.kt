@@ -458,6 +458,9 @@ fun ThreadScreen(
                 onRuntimeModeChange = onRuntimeModeChange,
                 onClearLocalFeed = onClearLocalFeed,
                 skills = skills,
+                onCompact = { onSendOverride("/compact") }.takeIf {
+                    ThreadSlashPolicy.compacts(metadata?.provider, skills)
+                },
                 onImagesSelected = onImagesSelected,
                 onLargePaste = onLargePaste,
                 onRemoveImage = onRemoveImage,
@@ -1112,6 +1115,8 @@ private fun ThreadBottomArea(
     onRuntimeModeChange: (RuntimeMode) -> Unit,
     onClearLocalFeed: () -> Unit,
     skills: List<ProviderSkill>,
+    /** Sends `/compact`; null when the agent does not compact. */
+    onCompact: (() -> Unit)?,
     onImagesSelected: (List<ComposerImageSource>) -> Unit,
     onLargePaste: ((paste: ComposerFiles.LargePaste, onFailed: (String) -> Boolean) -> Unit)?,
     onRemoveImage: (String) -> Unit,
@@ -1164,6 +1169,7 @@ private fun ThreadBottomArea(
                 onRuntimeModeChange = onRuntimeModeChange,
                 onClearLocalFeed = onClearLocalFeed,
                 skills = skills,
+                onCompact = onCompact,
                 onImagesSelected = onImagesSelected,
                 onLargePaste = onLargePaste,
                 onRemoveImage = onRemoveImage,
@@ -1189,6 +1195,8 @@ private fun ThreadComposer(
     onRuntimeModeChange: (RuntimeMode) -> Unit,
     onClearLocalFeed: () -> Unit,
     skills: List<ProviderSkill>,
+    /** Sends `/compact`; null when the agent does not compact. */
+    onCompact: (() -> Unit)?,
     onImagesSelected: (List<ComposerImageSource>) -> Unit,
     onLargePaste: ((paste: ComposerFiles.LargePaste, onFailed: (String) -> Boolean) -> Unit)?,
     onRemoveImage: (String) -> Unit,
@@ -1243,8 +1251,9 @@ private fun ThreadComposer(
     val focusRequester = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
     val slashQuery = ThreadSlashPolicy.query(state.draft)
-    val slashCommands = remember(skills, slashQuery) {
-        slashQuery?.let { ThreadSlashPolicy.filter(ThreadSlashPolicy.commands(skills), it) }.orEmpty()
+    val canCompact = onCompact != null
+    val slashCommands = remember(skills, slashQuery, canCompact) {
+        slashQuery?.let { ThreadSlashPolicy.filter(ThreadSlashPolicy.commands(skills, canCompact), it) }.orEmpty()
     }
     fun runSlash(command: ThreadSlashCommand) {
         val action = command.action
@@ -1253,6 +1262,7 @@ private fun ThreadComposer(
             is ThreadSlashAction.SetMode -> onRuntimeModeChange(action.mode)
             ThreadSlashAction.ClearLocalFeed -> onClearLocalFeed()
             ThreadSlashAction.Interrupt -> onInterrupt()
+            ThreadSlashAction.Compact -> onCompact?.invoke()
             ThreadSlashAction.AttachImage ->
                 if (demo) demoNotice = PhoneDemoCopy.NOT_IN_DEMO else imagePicker.launch(arrayOf("*/*"))
             is ThreadSlashAction.Insert -> focusRequester.requestFocus()

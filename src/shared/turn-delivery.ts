@@ -56,6 +56,22 @@ export function peerDelivery(
   return requested === 'steer' && canSteer(provider, sessionCanSteer) && !steerBlocked ? 'steer' : 'queue'
 }
 
+/**
+ * How the user's own mid-turn message goes in. While the turn compacts a
+ * steer would land inside the summary, and a `/compact` steered into a
+ * running turn is plain text, not a command, so both wait for the turn to
+ * end. Idle, or already queued: unchanged.
+ */
+export function userTurnDelivery(
+  requested: TurnDelivery | undefined,
+  midTurn: boolean,
+  compacting: boolean,
+  isCompactCommand: boolean,
+): TurnDelivery | undefined {
+  if (!midTurn || requested === 'queue') return requested
+  return compacting || isCompactCommand ? 'queue' : requested
+}
+
 /** Settings key for what a plain Enter does while the agent works. */
 export const FOLLOW_UP_DEFAULT_KEY = 'chat.followUpDefault'
 

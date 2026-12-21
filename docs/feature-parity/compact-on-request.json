@@ -1,0 +1,51 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "compact-on-request",
+  "summary": "A /compact built-in in every slash menu (Claude, Codex, and an agent that lists compact) plus a desktop Compact button by the context meter. The backend queues a /compact sent mid-turn, and queues the user's steers while the chat compacts or right after an idle /compact starts, so compaction runs between turns and messages typed meanwhile send after it.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/chat/slash-commands.ts",
+        "src/renderer/components/chat/ChatInput.tsx",
+        "src/renderer/components/chat/ChatPanel.tsx"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": ["apps/mobile/src/lib/slash.ts", "apps/mobile/src/screens/ThreadScreen.tsx"]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadSlashCommands.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadScreen.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": ["src/shared/turn-delivery.ts", "src/main/provider/provider-registry.ts"]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Nothing new is stored: /compact is sent as an ordinary user turn, and the compacting set lives in memory per live thread."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No identity, signing, deep link or update channel change. The phone changes are JS (Expo OTA lane) and Kotlin in the next Play build; an older phone keeps its Compact chip, and an older backend steers as before."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/compact-on-request.test.ts covers userTurnDelivery, the desktop /compact built-in and supportsCompact, and the Expo menu's compacts/allCommands.",
+      "tests/unit/hub-lineage-messages.test.ts drives the registry: a mid-turn /compact and a steer during compacting reach the adapter as queue, steers resume after compacting ends, and an idle /compact holds steers until its turn ends.",
+      "apps/android ThreadSlashCommandsTest covers compacts and the Compact action in the Android menu."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "No live Claude, Codex or OpenCode compaction was run with this change; the adapters' /compact paths are unchanged.",
+      "The desktop Compact button and the phone menus were not driven in a running app."
+    ]
+  }
+}
