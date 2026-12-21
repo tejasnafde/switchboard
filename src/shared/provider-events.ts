@@ -25,6 +25,7 @@ import { GENERIC_ACP_AGENTS, type GenericAcpAgent } from './acp-agents'
 import type { QueuedTurnExit } from './turn-delivery'
 import type { LimitState, TurnLimit } from './limit-resume'
 import type { FollowSuggestionMode } from './follow-suggestions'
+import type { SubagentTask } from './subagent-tree'
 
 export type ProviderSessionStatus = 'connecting' | 'idle' | 'running' | 'error' | 'stopped'
 
@@ -393,6 +394,17 @@ export interface RuntimeTaskNotificationEvent {
   at: number
 }
 
+/**
+ * A Claude session's subagents and background tasks after a change, the whole
+ * list (REPLACE). Read by the registry for the subagent tree; gated for phones
+ * (`subagent_tree_events_v1`), which read the tree on demand instead.
+ */
+export interface RuntimeSubagentTasksEvent {
+  type: 'subagent.tasks'
+  threadId: string
+  tasks: SubagentTask[]
+}
+
 export type RuntimeEvent = (
   | RuntimeContentEvent
   | RuntimeUserMessageEvent
@@ -430,6 +442,7 @@ export type RuntimeEvent = (
   | RuntimeMergeBackRowEvent
   | RuntimeTodoUpdatedEvent
   | RuntimeTaskNotificationEvent
+  | RuntimeSubagentTasksEvent
 ) & {
   /** Which machine emitted this event ('local' or a remote's id). Stamped by
    *  preload's provider.onEvent, not the adapter - used to reject cross-machine

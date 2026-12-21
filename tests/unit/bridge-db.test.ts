@@ -23,6 +23,7 @@ import {
   listBridgeProjectPolicies,
   migrate,
   readBridgeStopGeneration,
+  listBridgeChildren,
   recordBridgeOrigin,
   recordThreadSession,
   recoverBridgeCalls,
@@ -254,6 +255,36 @@ describe('bridge origins', () => {
       source: 'local',
     })
     expect(second).toEqual(first)
+  })
+
+  it('links a chat to the chat whose agent started it, under both root ids', () => {
+    recordThreadSession('claude-parent', 'agent_parent')
+    const base = { projectId: 'p1', machineId: 'mac-work', policyRevision: 1, source: 'local' as const }
+    recordBridgeOrigin({ ...base, conversationId: 'agent_b', callId: 'bcall_b', parentConversationId: 'claude-parent' })
+    recordBridgeOrigin({ ...base, conversationId: 'agent_a', callId: 'bcall_a', parentConversationId: 'agent_parent' })
+    // The owner's relay starts have no parent, and a chat is never its own parent.
+    recordBridgeOrigin({ ...base, conversationId: 'agent_c', callId: 'bcall_c', source: 'relay' })
+    recordBridgeOrigin({
+      ...base,
+      conversationId: 'agent_parent',
+      callId: 'bcall_p',
+      parentConversationId: 'agent_parent',
+    })
+    expect(
+      listBridgeChildren('claude-parent')
+        .map((c) => c.conversationId)
+        .sort(),
+    ).toEqual(['agent_a', 'agent_b'])
+    expect(listBridgeChildren('agent_parent')).toHaveLength(2)
+    expect(listBridgeChildren('agent_c')).toEqual([])
+  })
+
+  it('keeps the first parent when a later call reaches the same chat', () => {
+    const base = { projectId: 'p1', machineId: 'mac-work', policyRevision: 1, source: 'local' as const }
+    recordBridgeOrigin({ ...base, conversationId: 'agent_x', callId: 'bcall_1', parentConversationId: 'agent_p1' })
+    recordBridgeOrigin({ ...base, conversationId: 'agent_x', callId: 'bcall_2', parentConversationId: 'agent_p2' })
+    expect(listBridgeChildren('agent_p1').map((c) => c.conversationId)).toEqual(['agent_x'])
+    expect(listBridgeChildren('agent_p2')).toEqual([])
   })
 
   it('stamps the stop generation current at the start', () => {

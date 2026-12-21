@@ -40,6 +40,8 @@ import app.switchboard.mobile.domain.thread.FORK_MERGE_BACK_CAPABILITY
 import app.switchboard.mobile.domain.thread.HUB_CHILDREN_CAPABILITY
 import app.switchboard.mobile.domain.thread.HUB_CHILDREN_CHANGED
 import app.switchboard.mobile.domain.thread.HUB_REMOTE_CHILDREN_CAPABILITY
+import app.switchboard.mobile.domain.thread.SUBAGENT_TREE_CAPABILITY
+import app.switchboard.mobile.domain.thread.SubagentTree
 import app.switchboard.mobile.domain.thread.HubChatView
 import app.switchboard.mobile.domain.thread.HubChildren
 import app.switchboard.mobile.domain.thread.LIMIT_AUTO_RESUME_CAPABILITY
@@ -126,6 +128,7 @@ data class ThreadSessionState(
     /** Null until read: the banner waits for it. */
     val compactionPolicy: ThreadCompactionPolicy? = null,
     val hub: ThreadHubState = ThreadHubState(),
+    val subagents: ThreadSubagentState = ThreadSubagentState(),
     /** The folder the agent works in, from the loaded history (as reattach uses it); null before it loads. */
     val workingFolder: String? = null,
 )
@@ -150,6 +153,15 @@ data class ThreadHubState(
     /** Why a Stop or a Stop all did not go through. */
     val note: String? = null,
     /** Why the last read of the view failed; cleared by the next read that succeeds. */
+    val readError: String? = null,
+)
+
+/** The chat's subagent tree (read-only), read from the backend like the desktop panel. */
+data class ThreadSubagentState(
+    /** The backend advertises `subagent_tree_v1`. */
+    val available: Boolean = false,
+    val tree: SubagentTree? = null,
+    /** Why the last read failed; cleared by the next read that succeeds. */
     val readError: String? = null,
 )
 
@@ -503,6 +515,10 @@ interface ThreadSessionRemote {
     /** Stop all on a parent. Only called on `hub_children_v1`. */
     fun hubStopChildren(parentId: String, callback: (RemoteResponse<CommandBody>) -> Unit): Unit =
         throw UnsupportedOperationException("Child chats are not supported")
+
+    /** The chat's subagent tree. Only called on `subagent_tree_v1`. */
+    fun subagentTree(threadId: String, callback: (RemoteResponse<SubagentTree>) -> Unit): Unit =
+        throw UnsupportedOperationException("The subagent tree is not supported")
 }
 
 class SwitchboardThreadSessionRemote(
@@ -711,6 +727,10 @@ class SwitchboardThreadSessionRemote(
     override fun hubStopChildren(parentId: String, callback: (RemoteResponse<CommandBody>) -> Unit) {
         client.hubStopChildren(parentId, callback).let { Unit }
     }
+
+    override fun subagentTree(threadId: String, callback: (RemoteResponse<SubagentTree>) -> Unit) {
+        client.subagentTree(threadId, callback).let { Unit }
+    }
 }
 
 object LoadedSessionSnapshotMapper {
@@ -884,6 +904,8 @@ class ThreadSessionCoordinator(
         remoteAvailable = HUB_CHILDREN_CAPABILITY in capabilities && HUB_REMOTE_CHILDREN_CAPABILITY in capabilities,
     )
     private var hubRequest = 0L
+    private var subagents = ThreadSubagentState(available = SUBAGENT_TREE_CAPABILITY in capabilities)
+    private var subagentsRequest = 0L
     private val mutableState = MutableStateFlow(
         ThreadSessionState(load, composer, models = models, profiles = profiles),
     )
@@ -949,6 +971,7 @@ class ThreadSessionCoordinator(
         loadLimitResume()
         loadCompactionPolicy()
         loadHub()
+        loadSubagents()
         remote.markRead(threadId) { /* best effort; local viewing state already cleared unread */ }
     }
 
@@ -1015,6 +1038,7 @@ class ThreadSessionCoordinator(
         // The gap may have dropped a `limit-resume.changed` or a `hub.children-changed`.
         loadLimitResume()
         loadHub()
+        loadSubagents()
     }
 
     @Synchronized
@@ -1576,6 +1600,7 @@ class ThreadSessionCoordinator(
         mergeBackSheetRequest += 1
         limitResumeRequest += 1
         hubRequest += 1
+        subagentsRequest += 1
         subscription?.cancel()
         gapSubscription?.cancel()
         prLinksSubscription?.cancel()
@@ -1851,8 +1876,12 @@ class ThreadSessionCoordinator(
                 limitResume = limitResume.copy(note = null)
                 loadLimitResume()
             }
-            if (payload.type == HUB_CHILDREN_CHANGED && namesHubChat(payload.threadId)) loadHub()
+            if (payload.type == HUB_CHILDREN_CHANGED && namesHubChat(payload.threadId)) {
+                loadHub()
+                loadSubagents()
+            }
             if (payload.threadId != threadId) return
+            if (payload.type in SUBAGENT_TREE_REREAD_EVENTS) loadSubagents()
             val event = ThreadEventDecoder.decode(payload.raw)
             if (event.threadId != threadId) return
             val known = event as? app.switchboard.mobile.domain.thread.ThreadRuntimeEvent.Known
@@ -2192,6 +2221,7 @@ class ThreadSessionCoordinator(
             limitResume = limitResume,
             compactionPolicy = compactionPolicy,
             hub = hub,
+            subagents = subagents,
             workingFolder = currentThread()?.historyMeta?.let { it.worktreePath ?: worktreePath ?: it.projectPath },
         )
     }
@@ -2393,6 +2423,34 @@ class ThreadSessionCoordinator(
             publish()
         }
     }
+
+    @Synchronized
+    private fun loadSubagents() {
+        if (closed || !subagents.available || remote.scope != scope) return
+        val request = ++subagentsRequest
+        try {
+            remote.subagentTree(threadId) { response ->
+                synchronized(this) {
+                    if (!accepts(response, request, subagentsRequest) || remote.scope != scope) return@synchronized
+                    subagents = when (val outcome = response.outcome) {
+                        is RemoteOutcome.Success -> subagents.copy(tree = outcome.value, readError = null)
+                        is RemoteOutcome.Failure -> {
+                            SbLog.w(LOG_SCOPE, "$threadId subagent tree read failed: ${outcome.message}")
+                            subagents.copy(readError = outcome.message)
+                        }
+                    }
+                    publish()
+                }
+            }
+        } catch (error: RuntimeException) {
+            SbLog.w(LOG_SCOPE, "$threadId subagent tree read failed", error)
+            subagents = subagents.copy(readError = error.message ?: "Could not read the subagents")
+            publish()
+        }
+    }
+
+    /** Re-reads the subagent tree: the sheet calls it when it opens. */
+    fun refreshSubagents() = loadSubagents()
 
     /** The Hub row's Retry after a failed read. */
     fun retryHub() = loadHub()
@@ -2739,6 +2797,9 @@ class ThreadSessionCoordinator(
         const val HISTORY_LIMIT = 250L
         private const val LOG_SCOPE = "chat"
         private const val LIMIT_RESUME_CHANGED = "limit-resume.changed"
+        /** This chat's status changed: its tasks and the tree's states may have too. */
+        private val SUBAGENT_TREE_REREAD_EVENTS =
+            setOf("status", "turn.completed", "error", "request.opened", "request.closed")
         private const val HELD_RECOVERY_ATTEMPTS = 3
         private const val HELD_LIST_FAILURE = "Could not list queued messages: "
 

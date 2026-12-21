@@ -1,0 +1,39 @@
+{
+  "runningTime": [
+    { "ms": 0, "text": "0s" },
+    { "ms": 999, "text": "0s" },
+    { "ms": 12000, "text": "12s" },
+    { "ms": 59999, "text": "59s" },
+    { "ms": 60000, "text": "1m 00s" },
+    { "ms": 185000, "text": "3m 05s" },
+    { "ms": 3600000, "text": "1h 00m" },
+    { "ms": 3840000, "text": "1h 04m" },
+    { "ms": 97200000, "text": "1d 3h" },
+    { "ms": -5, "text": "0s" }
+  ],
+  "statusWords": [
+    { "status": "running", "text": "Running" },
+    { "status": "waiting", "text": "Waiting" },
+    { "status": "idle", "text": "Idle" },
+    { "status": "done", "text": "Done" },
+    { "status": "failed", "text": "Failed" },
+    { "status": "stopped", "text": "Stopped" }
+  ],
+  "kindWords": [
+    { "kind": "hub_child", "text": "Child chat" },
+    { "kind": "started_chat", "text": "Started chat" },
+    { "kind": "claude_task", "text": "Subagent" }
+  ],
+  "hubStatus": [
+    { "state": "starting", "status": "running" },
+    { "state": "working", "status": "running" },
+    { "state": "needs_you", "status": "waiting" },
+    { "state": "asked_hub", "status": "waiting" },
+    { "state": "limited", "status": "waiting" },
+    { "state": "blocked", "status": "waiting" },
+    { "state": "paused", "status": "waiting" },
+    { "state": "result_ready", "status": "idle" },
+    { "state": "failed", "status": "failed" },
+    { "state": "settled", "status": "done" }
+  ]
+}

@@ -17,6 +17,8 @@ import { IdePane } from '../ide/IdePane'
 import { HtmlPreviewPane } from '../preview/HtmlPreviewPane'
 import { ChatVisual } from '../chat/visuals/ChatVisual'
 import { HubChildrenList } from '../hub/HubChildrenList'
+import { SubagentTreePanel } from '../hub/SubagentTreePanel'
+import { useSubagentTree } from '../../stores/subagent-tree-store'
 import { TerminalStrip } from '../terminal/TerminalStrip'
 import { dockButtonClass, dockIconClass } from '../terminal/TerminalDrawer'
 import { ContextDiffTab } from './ContextDiffTab'
@@ -28,6 +30,7 @@ const TAB_LABEL: Record<ContextTab, string> = {
   preview: 'Preview',
   visual: 'Visual',
   hub: 'Hub',
+  agents: 'Agents',
   terminal: 'Terminal',
 }
 
@@ -62,6 +65,22 @@ function HubTab({ sessionId }: { sessionId: string | null }) {
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
       <HubChildrenList view={view} onDone={() => {}} fill />
+    </div>
+  )
+}
+
+function AgentsTab({ sessionId }: { sessionId: string | null }) {
+  const tree = useSubagentTree(sessionId)
+  if (!sessionId || tree.nodes.length === 0) {
+    return (
+      <Empty>
+        No subagents. Child chats, chats an agent started, and Claude subagents and background tasks show here.
+      </Empty>
+    )
+  }
+  return (
+    <div className="min-h-0 flex-1 overflow-y-auto">
+      <SubagentTreePanel tree={tree} chatId={sessionId} />
     </div>
   )
 }
@@ -165,6 +184,9 @@ export function ContextPanel() {
         </Pane>
         <Pane tab="hub" shown={shown('hub')}>
           {shown('hub') && <HubTab sessionId={sessionId} />}
+        </Pane>
+        <Pane tab="agents" shown={shown('agents')}>
+          {shown('agents') && <AgentsTab sessionId={sessionId} />}
         </Pane>
         {dock === 'panel' && (
           <Pane tab="terminal" shown={shown('terminal')}>

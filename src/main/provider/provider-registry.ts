@@ -269,6 +269,16 @@ import { bridgeEvidenceReader } from '../bridge/evidence'
 import { readPullRequestForBridge } from '../ipc/pull-requests'
 import { BridgeDeliveryService, type BridgeDeliveryHost } from '../bridge/delivery-service'
 import { instinctBridgeEnabled } from '@shared/bridge'
+import { listBridgeChildren } from '../db/bridge'
+import {
+  capSubagentTree,
+  hubChildNodeStatus,
+  startedChatNodeStatus,
+  taskNodes,
+  type SubagentTask,
+  type SubagentTree,
+  type SubagentTreeNode,
+} from '@shared/subagent-tree'
 import {
   trackSecretAnswered,
   trackSecretClosed,
@@ -299,6 +309,7 @@ import { HubCardAlerts } from '../hub/hub-card-alerts'
 import {
   CHILD_READ_ONLY_TEXT,
   childState,
+  childStateLabel,
   hubCardAlert,
   EMPTY_HUB_VIEW,
   formatHubUpdateMarker,
@@ -1671,6 +1682,70 @@ export class ProviderRegistry implements PeerToolHost {
     }
   }
 
+  /**
+   * One chat's subagent tree: its own Claude tasks, its hub children and the
+   * chats its agent started with start_chat, each child with its own tasks.
+   * Read-only; every client gets the same nodes (`shared/subagent-tree.ts`).
+   */
+  subagentTree(threadId: string): SubagentTree {
+    const span = perfSpan('subagent.tree')
+    const root = resolveRootThreadId(threadId)
+    const seen = new Set<string>([root])
+    const nodes = this.subagentNodesOf(root, seen, 0)
+    const tree = { chatId: root, nodes: capSubagentTree(nodes) }
+    span.end({ nodes: seen.size - 1 })
+    return tree
+  }
+
+  private tasksOf(chat: HubChatRef): SubagentTreeNode[] {
+    const tasks = this.subagentTasks.get(this.liveSessionId(chat.id) ?? chat.id)
+    return tasks ? taskNodes(chat, tasks) : []
+  }
+
+  private subagentNodesOf(root: string, seen: Set<string>, depth: number): SubagentTreeNode[] {
+    const nodes = this.tasksOf(hubChatRef(root))
+    if (depth > 3) return nodes
+    const hubRows = this.hubChildrenOn() && !this.hubStarter.parentOfOpenChild(root) ? listHubChildren(root) : []
+    for (const row of hubRows) {
+      if (seen.has(row.childId)) continue
+      seen.add(row.childId)
+      const view = this.hubChildView(row, null)
+      nodes.push({
+        id: `hub:${row.childId}`,
+        kind: 'hub_child',
+        title: view.chat.title,
+        label: childStateLabel(view),
+        status: hubChildNodeStatus(view.state),
+        startedAt: row.createdAt,
+        endedAt: row.settledAt,
+        chat: view.chat,
+        children: this.tasksOf(view.chat),
+      })
+    }
+    for (const started of listBridgeChildren(root)) {
+      const id = started.conversationId
+      if (seen.has(id)) continue
+      seen.add(id)
+      const chat = hubChatRef(id)
+      const status = startedChatNodeStatus({
+        running: this.liveTurnRunning(id),
+        blockingRequest: this.getPendingRequests(id).length > 0,
+      })
+      nodes.push({
+        id: `chat:${id}`,
+        kind: 'started_chat',
+        title: chat.title,
+        label: status === 'waiting' ? 'Needs you' : status === 'running' ? 'Working' : 'Idle',
+        status,
+        startedAt: started.createdAt,
+        endedAt: null,
+        chat,
+        children: this.subagentNodesOf(id, seen, depth + 1),
+      })
+    }
+    return nodes
+  }
+
   private liveTurnRunning(conversationId: string): boolean {
     const live = this.liveSessionId(conversationId)
     return live !== null && (this.sessionStatus.get(live) === 'running' || this.hasOutstandingTurn(live))
@@ -2360,6 +2435,8 @@ export class ProviderRegistry implements PeerToolHost {
   private readonly orphanReap: Promise<number>
   /** Running Agent/Task calls per thread: a child with one is Working and is never reaped. */
   readonly hubSubagents = new NativeSubagents()
+  /** Each Claude thread's last `subagent.tasks` list, for the subagent tree. Kept after a stop, so ended tasks still show. */
+  private readonly subagentTasks = new Map<string, SubagentTask[]>()
   private readonly visualPreviews = new VisualPreviewTurnCounter()
   /** The Instinct bridge's read tools (flag `instinct_bridge`); it records live activity from the bus. */
   private readonly bridgeReads: BridgeReadService
@@ -5013,6 +5090,7 @@ export class ProviderRegistry implements PeerToolHost {
     )
       this.onChildTurnBoundary(event.threadId)
     this.hubSubagents.observe(event)
+    if (event.type === 'subagent.tasks') this.subagentTasks.set(event.threadId, event.tasks)
     this.onChildEvent(event, statusChanged)
     if (event.type === 'turn.completed') this.hubReaper.onTurnEnded(event.threadId)
     if (event.type === 'tool.started' && /report_to_hub$/.test(event.toolName))
@@ -6941,6 +7019,10 @@ export class ProviderRegistry implements PeerToolHost {
     this.host.handle(ProviderChannels.LIST_QUEUED_TURNS, (threadId: string) => this.listQueuedTurns(threadId))
     this.host.handle(ProviderChannels.RESUME_QUEUED_TURNS, (threadId: string) => this.resumeQueuedTurns(threadId))
     this.host.handle(ProviderChannels.HUB_LIST_CHILDREN, (threadId: string) => this.hubView(threadId))
+    this.host.handle(ProviderChannels.SUBAGENT_TREE, (threadId: string) => {
+      if (typeof threadId !== 'string' || threadId.length === 0) throw new Error('subagent-tree: threadId required')
+      return this.subagentTree(threadId)
+    })
     // Stop all, or one child, from any client: routed by the parent's machine.
     this.host.handle(ProviderChannels.HUB_STOP_CHILDREN, async (parentId: string, childId?: string) => {
       if (typeof parentId !== 'string' || !this.hubChildrenOn()) return

@@ -10,7 +10,7 @@
  * Pane layout per chat wherever it is shown.
  */
 
-export const CONTEXT_TABS = ['diff', 'files', 'preview', 'visual', 'hub', 'terminal'] as const
+export const CONTEXT_TABS = ['diff', 'files', 'preview', 'visual', 'hub', 'agents', 'terminal'] as const
 export type ContextTab = (typeof CONTEXT_TABS)[number]
 
 export type TerminalDock = 'drawer' | 'panel'
@@ -39,7 +39,7 @@ export const DEFAULT_CONTEXT_LAYOUT: ContextLayout = {
 }
 
 /** Tabs worth reopening after a restart: the rest need content (a file, a visual) or a docked terminal. */
-const RESTORABLE_TABS: ReadonlySet<ContextTab> = new Set(['diff', 'files', 'hub'])
+const RESTORABLE_TABS: ReadonlySet<ContextTab> = new Set(['diff', 'files', 'hub', 'agents'])
 
 export function parseContextTab(value: unknown): ContextTab | null {
   return typeof value === 'string' && (CONTEXT_TABS as readonly string[]).includes(value) ? (value as ContextTab) : null

@@ -66,7 +66,9 @@ import { detailsCwd } from './chat-details-model'
 import { shortcutLabel } from '@shared/shortcuts'
 import { useElementWidth } from '../../hooks/useElementWidth'
 import { summaryPlacement } from '../../services/context-panel'
-import { PanelBottomIcon, PanelRightIcon } from '../context/panel-icons'
+import { PanelBottomIcon, PanelRightIcon, TreeIcon } from '../context/panel-icons'
+import { useSubagentTree } from '../../stores/subagent-tree-store'
+import { runningSubagentCount } from '@shared/subagent-tree'
 import { expireIfRefused } from './expired-request'
 import {
   interruptFoundNoTurn,
@@ -238,6 +240,7 @@ export function ChatPanel({
   const resumeSessionId = activeSession?.resumeSessionId
   const chatTitle = opening?.title ?? activeSession?.title ?? 'New conversation'
   const hub = useHubView(activeSession?.draft ? null : sessionId)
+  const subagents = useSubagentTree(activeSession?.draft ? null : sessionId)
   const statusNotices = useChatStatusNotices({
     sessionId,
     primary: workspace,
@@ -1588,6 +1591,9 @@ export function ChatPanel({
                 >
                   <PanelBottomIcon />
                 </button>
+                {subagents.nodes.length > 0 && (
+                  <AgentsHeaderButton sessionId={activeSession.id} running={runningSubagentCount(subagents.nodes)} />
+                )}
                 <button
                   type="button"
                   className="chat-header-icon"
@@ -1659,5 +1665,31 @@ export function ChatPanel({
       )}
       {slashHelpOpen && <SlashHelpOverlay onClose={() => setSlashHelpOpen(false)} />}
     </div>
+  )
+}
+
+/** Opens the Context Panel on Agents (the subagent tree); shown while the chat has one. */
+function AgentsHeaderButton({ sessionId, running }: { sessionId: string; running: number }) {
+  const onAgents = useLayoutStore((s) => {
+    const panel = focusedPanelOf(s, sessionId)
+    return panel.open && panel.tab === 'agents'
+  })
+  return (
+    <button
+      type="button"
+      className="chat-header-icon gap-[3px]"
+      style={running > 0 ? { width: 'auto', paddingInline: 4 } : undefined}
+      aria-label={running > 0 ? `Subagents, ${running} running` : 'Subagents'}
+      aria-pressed={onAgents}
+      title="Subagents"
+      onClick={() => {
+        const layout = useLayoutStore.getState()
+        if (onAgents) layout.closeContextPanel(sessionId)
+        else layout.openContextTab('agents', sessionId)
+      }}
+    >
+      <TreeIcon />
+      {running > 0 && <span className="text-[11px] tabular-nums">{running}</span>}
+    </button>
   )
 }

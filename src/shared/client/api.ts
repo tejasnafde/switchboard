@@ -3,6 +3,7 @@
  * window.api subset. One instance per paired backend. Channel names and event
  * types come from src/shared, so this stays in lockstep with the server.
  */
+import { parseSubagentTree, type SubagentTree } from '../subagent-tree'
 import type {
   ConversationSnoozedEvent,
   SnoozePresetSpec,
@@ -526,6 +527,11 @@ export class SwitchboardClient {
   /** A chat's hub view: its parent while it is an open child, else its children (needs `HUB_CHILDREN_CAPABILITY`). */
   hubListChildren(threadId: string): Promise<HubChatView> {
     return this.transport.invoke(ProviderChannels.HUB_LIST_CHILDREN, threadId)
+  }
+
+  /** A chat's subagent tree, read-only (needs `SUBAGENT_TREE_CAPABILITY`). Null when the answer is not a tree. */
+  async subagentTree(threadId: string): Promise<SubagentTree | null> {
+    return parseSubagentTree(await this.transport.invoke(ProviderChannels.SUBAGENT_TREE, threadId))
   }
 
   /** Stop all of a parent's open children; the backend holds its updates until the next message. */
