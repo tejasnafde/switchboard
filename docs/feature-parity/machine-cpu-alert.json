@@ -22,17 +22,13 @@
     "reactNativeIos": {
       "status": "implemented",
       "evidence": [
-        "apps/mobile/src/lib/push-route.ts",
-        "src/main/push/registry.ts",
-        "tests/unit/push-to-all-devices.test.ts"
+        "apps/mobile/src/lib/push-route.ts"
       ]
     },
     "nativeAndroid": {
       "status": "implemented",
       "evidence": [
-        "apps/android/app/src/main/java/app/switchboard/mobile/platform/notification/NotificationRoute.kt",
-        "src/main/push/registry.ts",
-        "tests/unit/push-to-all-devices.test.ts"
+        "apps/android/app/src/main/java/app/switchboard/mobile/platform/notification/NotificationRoute.kt"
       ]
     },
     "sharedBackendApi": {
@@ -46,10 +42,8 @@
       ]
     },
     "storageDataMigration": {
-      "status": "implemented",
-      "evidence": [
-        "src/shared/machine-cpu-alert.ts"
-      ]
+      "status": "not_applicable",
+      "reason": "Two settings rows, machines.cpuAlert.enabled and machines.cpuAlert.thresholdPct, read with defaults (on, 85%) when absent; no schema change and no migration."
     },
     "updateRelease": {
       "status": "implemented",
