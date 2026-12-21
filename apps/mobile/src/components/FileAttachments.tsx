@@ -9,7 +9,7 @@ import type { ComposerFile } from '../lib/file-attachments'
 import { ComposerChip } from './ReviewPillChip'
 import { chat, colors, space, type } from '../theme'
 
-export type AttachSource = 'photos' | 'files'
+export type AttachSource = 'photos' | 'camera' | 'files'
 
 function SourceRow({
   icon,
@@ -34,7 +34,7 @@ function SourceRow({
 }
 
 /**
- * Photos or Files. The caller opens the picker from `onDismiss`, once the
+ * Photos, Camera or Files. The caller opens the picker from `onDismiss`, once the
  * sheet is gone: iOS does not present a picker over a modal that is closing.
  */
 export function AttachSheet({
@@ -57,6 +57,7 @@ export function AttachSheet({
             Attach
           </Text>
           <SourceRow icon="images-outline" label="Photos" onPress={() => onPick('photos')} />
+          <SourceRow icon="camera-outline" label="Camera" onPress={() => onPick('camera')} />
           <SourceRow icon="document-outline" label="Files" onPress={() => onPick('files')} />
         </Pressable>
       </Pressable>

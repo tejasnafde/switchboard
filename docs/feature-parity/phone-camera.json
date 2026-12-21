@@ -1,0 +1,53 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "phone-camera",
+  "summary": "The phone composer's attach button offers Camera next to Photos and Files. A photo taken with the camera goes through the same image path as a picked photo (shrunk to the turn budget, sent as an image). iOS asks for camera access through expo-image-picker and says how to turn it on in Settings when refused. Android's attach button becomes a menu: Photos (the system Photo Picker, PickMultipleVisualMedia), Camera (TakePicture into a FileProvider file under cache/camera/, after the CAMERA grant) and Files (the document picker it had before).",
+  "surfaces": {
+    "desktop": {
+      "status": "not_applicable",
+      "reason": "A desktop has no phone camera to take a picture with; it already attaches images by drag, paste and the file picker, and receives a camera photo as an ordinary image."
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/components/ImageAttachments.tsx",
+        "apps/mobile/src/components/FileAttachments.tsx",
+        "apps/mobile/app.json",
+        "apps/mobile/src/components/__tests__/FileAttachments.test.tsx"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ComposerAttachMenu.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadScreen.kt",
+        "apps/android/app/src/main/res/xml/file_paths.xml",
+        "apps/android/app/src/test/java/app/switchboard/mobile/ui/thread/ComposerAttachMenuUiTest.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "A camera photo is sent as an ordinary image in the existing turn shape; no request, field or capability changes."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "The photo becomes the same draft image attachment as a picked one. Android keeps the camera's file in cache/camera/ only until the draft has copied it; nothing stored changes shape."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": ["apps/mobile/app.json", "apps/android/app/src/main/res/xml/file_paths.xml"]
+    }
+  },
+  "verification": {
+    "automated": [
+      "jest: apps/mobile/src/components/__tests__/FileAttachments.test.tsx (Expo: the attach sheet offers Photos, Camera and Files).",
+      "Android Robolectric: ComposerAttachMenuUiTest (the attach button opens Photos, Camera and Files). Written, not yet run: Android tests run on another machine."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Expo iOS: taking a photo, the camera permission prompt and the refusal alert on a real iPhone. NSCameraUsageDescription changes the native config, so this needs a new iOS build (the fingerprint keeps the OTA off older binaries); none was made.",
+      "Android: the Photo Picker, the camera capture through the FileProvider uri, the permission prompt and refusal line, and the camera activity recreating the composer, on a real device."
+    ]
+  }
+}

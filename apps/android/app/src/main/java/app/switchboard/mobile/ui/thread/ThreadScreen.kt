@@ -2,6 +2,7 @@ package app.switchboard.mobile.ui.thread
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.net.Uri
 import android.provider.OpenableColumns
 import android.graphics.BitmapFactory
 import android.util.Base64
@@ -71,7 +72,6 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Info
@@ -1204,9 +1204,7 @@ private fun ThreadComposer(
     ).let { binding ->
         if (demo) binding.withStart { demoNotice = PhoneDemoCopy.NOT_IN_DEMO } else binding
     }
-    val imagePicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenMultipleDocuments(),
-    ) { uris ->
+    fun attachUris(uris: List<Uri>) {
         onImagesSelected(
             uris.map { uri ->
                 val displayName = runCatching {
@@ -1234,6 +1232,9 @@ private fun ThreadComposer(
             },
         )
     }
+    val imagePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris -> attachUris(uris) }
     // A large paste that could not be saved as a file comes back into the field with why.
     var pasteError by remember { mutableStateOf<String?>(null) }
     val currentDraft by rememberUpdatedState(state.draft)
@@ -1339,13 +1340,11 @@ private fun ThreadComposer(
             Column(modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
             Row(verticalAlignment = Alignment.Bottom) {
                 if (!demo) {
-                    IconButton(
-                        onClick = { imagePicker.launch(arrayOf("*/*")) },
+                    ComposerAttachMenu(
                         enabled = !state.submitting,
-                        modifier = Modifier.size(SwitchboardDimensions.minimumTouchTarget),
-                    ) {
-                        Icon(Icons.Filled.Add, contentDescription = "Attach file")
-                    }
+                        onUris = ::attachUris,
+                        onNotice = { pasteError = it },
+                    )
                 }
                 TextField(
                     value = state.draft,
