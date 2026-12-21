@@ -41,7 +41,10 @@ vi.mock('../../src/main/provider/adapters/opencode/env', () => ({
   findOpencodePath: () => '/bin/opencode',
   buildOpencodeEnv: () => ({}),
 }))
-vi.mock('../../src/main/provider/adapters/opencode/version', () => ({ assertSupportedOpencode: async () => {} }))
+vi.mock('../../src/main/provider/adapters/opencode/version', () => ({
+  assertSupportedOpencode: async () => {},
+  OpencodeUnsupportedVersionError: class extends Error {},
+}))
 vi.mock('../../src/main/provider/instance-env', () => ({ resolveInstanceEnv: () => ({}) }))
 vi.mock('../../src/main/provider/adapters/acp/agents', () => ({
   genericAcpLaunchConfig: (agent: string) => ({ provider: agent }),
@@ -63,8 +66,20 @@ vi.mock('../../src/main/provider/usage/codex-usage', () => ({
   },
 }))
 
-const { probeCatalog, peekCatalog, invalidateCatalog, knownModels, accountModels, unionModels, catalogInstanceId } =
-  await import('../../src/main/provider/catalog-probe')
+const {
+  probeCatalog,
+  peekCatalog,
+  invalidateCatalog,
+  knownModels,
+  accountModels,
+  unionModels,
+  catalogInstanceId,
+  _setProbeRetryDelayForTests,
+} = await import('../../src/main/provider/catalog-probe')
+
+function fail(message: string) {
+  return (_b: string, _a: string[], _o: unknown, cb: (e: Error | null) => void) => cb(new Error(message))
+}
 
 function answer(stdout: string) {
   execFile.mockImplementationOnce(
@@ -76,6 +91,9 @@ afterAll(() => rmSync(dataDir, { recursive: true, force: true }))
 
 beforeEach(() => {
   execFile.mockReset()
+  // A probe nobody queued an answer for fails, as a missing CLI does.
+  execFile.mockImplementation(fail('no answer queued'))
+  _setProbeRetryDelayForTests(0)
   probeAcpCatalog.mockReset()
   resolveProviderInstance.mockReset()
   resolveProviderInstance.mockReturnValue({ id: 'opencode-default', env: {} })
@@ -97,11 +115,27 @@ describe('probeCatalog', () => {
     expect(execFile).toHaveBeenCalledTimes(1)
   })
 
-  it('does not cache an empty answer, so the next ask retries', async () => {
+  it('retries a probe that lists nothing and answers the list the retry finds', async () => {
     answer('')
     answer('google/gemini-2.5-flash\n')
+    expect((await probeCatalog('opencode', undefined)).map((m) => m.id)).toEqual(['google/gemini-2.5-flash'])
+    expect(execFile).toHaveBeenCalledTimes(2)
+    expect(peekCatalog('opencode', undefined)?.length).toBe(1)
+  })
+
+  it('retries an agent that exits while it signs in, then stores its models', async () => {
+    resolveProviderInstance.mockReturnValue({ id: 'antigravity-default', env: {} })
+    probeAcpCatalog
+      .mockRejectedValueOnce(new Error('Antigravity exited (code 0) before listing its models'))
+      .mockResolvedValueOnce([{ id: 'neon', label: 'Neon', tier: 'max' }])
+    expect((await probeCatalog('antigravity', 'antigravity-default')).map((m) => m.id)).toEqual(['neon'])
+    expect(probeAcpCatalog).toHaveBeenCalledTimes(2)
+  })
+
+  it('gives up after two retries and caches nothing', async () => {
     expect(await probeCatalog('opencode', undefined)).toEqual([])
-    expect((await probeCatalog('opencode', undefined)).length).toBe(1)
+    expect(execFile).toHaveBeenCalledTimes(3)
+    expect(peekCatalog('opencode', undefined, undefined, { stale: true })).toBeUndefined()
   })
 
   it('falls back to the default instance for an id this backend does not know', async () => {
@@ -134,9 +168,7 @@ describe('probeCatalog', () => {
   })
 
   it('returns [] instead of throwing when the probe fails', async () => {
-    execFile.mockImplementationOnce((_b: string, _a: string[], _o: unknown, cb: (e: Error | null) => void) =>
-      cb(new Error('boom')),
-    )
+    execFile.mockImplementation(fail('boom'))
     expect(await probeCatalog('opencode', undefined)).toEqual([])
   })
 
@@ -178,15 +210,21 @@ describe('probeCatalog', () => {
     fresh.invalidateCatalog()
   })
 
-  it('drops a stale catalog when its refresh finds no models', async () => {
+  it('keeps a stale catalog when its refresh finds no models', async () => {
     mkdirSync(join(dataDir, 'data'), { recursive: true })
     const old = { id: 'google/old', label: 'old', tier: 'balanced' }
     writeFileSync(cacheFile, JSON.stringify({ 'opencode:opencode-default': { models: [old], at: 0 } }))
     vi.resetModules()
     const fresh = await import('../../src/main/provider/catalog-probe')
-    answer('')
+    fresh._setProbeRetryDelayForTests(0)
+    execFile.mockImplementation((_b: string, _a: string[], _o: unknown, cb: (e: Error | null, out: string) => void) =>
+      cb(null, ''),
+    )
     expect((await fresh.probeCatalog('opencode', undefined)).map((m) => m.id)).toEqual(['google/old'])
-    await vi.waitFor(() => expect(readFileSync(cacheFile, 'utf8')).toBe('{}'))
+    await vi.waitFor(() => expect(execFile).toHaveBeenCalledTimes(3))
+    await new Promise((r) => setImmediate(r))
+    expect(fresh.knownModels('opencode').map((m) => m.id)).toEqual(['google/old'])
+    expect(readFileSync(cacheFile, 'utf8')).toContain('google/old')
     fresh.invalidateCatalog()
   })
 
@@ -240,18 +278,24 @@ describe('knownModels', () => {
     expect(execFile).toHaveBeenCalledTimes(1)
   })
 
-  it('keeps the last catalog when a forced refresh fails, and drops it when the agent lists none', async () => {
+  it('keeps the last catalog, marked stale, when a forced refresh fails or lists none', async () => {
     answer('google/one\n')
     await probeCatalog('opencode', undefined)
-    execFile.mockImplementationOnce((_b: string, _a: string[], _o: unknown, cb: (e: Error | null) => void) =>
-      cb(new Error('opencode is busy')),
-    )
-    expect(await probeCatalog('opencode', undefined, undefined, { force: true })).toEqual([])
+    execFile.mockImplementation(fail('opencode is busy'))
+    expect((await probeCatalog('opencode', undefined, undefined, { force: true })).map((m) => m.id)).toEqual([
+      'google/one',
+    ])
     expect(knownModels('opencode').map((m) => m.id)).toEqual(['google/one'])
+    expect(peekCatalog('opencode', undefined)).toBeUndefined()
+    expect(peekCatalog('opencode', undefined, undefined, { stale: true })?.map((m) => m.id)).toEqual(['google/one'])
 
-    answer('')
-    expect(await probeCatalog('opencode', undefined, undefined, { force: true })).toEqual([])
-    expect(knownModels('opencode').map((m) => m.id)).toEqual(OPENCODE_MODELS.map((m) => m.id))
+    execFile.mockImplementation((_b: string, _a: string[], _o: unknown, cb: (e: Error | null, out: string) => void) =>
+      cb(null, ''),
+    )
+    expect((await probeCatalog('opencode', undefined, undefined, { force: true })).map((m) => m.id)).toEqual([
+      'google/one',
+    ])
+    expect(knownModels('opencode').map((m) => m.id)).toEqual(['google/one'])
   })
 })
 
@@ -294,14 +338,14 @@ describe('accountModels', () => {
       id: id ?? 'opencode-default',
       env: {},
     }))
-    answer('')
     accountModels('opencode', 'opencode-signed-out')
-    await vi.waitFor(() => expect(execFile).toHaveBeenCalledTimes(1))
+    // One background probe: the first try and its two retries.
+    await vi.waitFor(() => expect(execFile).toHaveBeenCalledTimes(3))
     await new Promise((r) => setImmediate(r))
     accountModels('opencode', 'opencode-signed-out')
     accountModels('opencode', 'opencode-signed-out')
     await new Promise((r) => setImmediate(r))
-    expect(execFile).toHaveBeenCalledTimes(1)
+    expect(execFile).toHaveBeenCalledTimes(3)
   })
 
   it('warms an ACP agent catalog on a remote machine too', async () => {

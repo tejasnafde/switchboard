@@ -27,7 +27,7 @@ import { buildClaudeCliEnv, findClaudeBin } from './adapters/claude-adapter'
 import { claudeModelOptions } from './claude-models'
 import { buildCodexCliEnv, findCodexPath, parseCodexModels } from './adapters/codex-adapter'
 import { buildOpencodeEnv, findOpencodePath } from './adapters/opencode/env'
-import { assertSupportedOpencode } from './adapters/opencode/version'
+import { assertSupportedOpencode, OpencodeUnsupportedVersionError } from './adapters/opencode/version'
 import { opencodeModelsArgs } from './adapters/opencode/cli-args'
 import { genericAcpLaunchConfig } from './adapters/acp/agents'
 import { probeAcpCatalog } from './adapters/acp/acp-catalog'
@@ -48,6 +48,14 @@ const PROBE_TIMEOUT_MS = 20_000
  * one-request probes.
  */
 const ACP_PROBE_TIMEOUT_MS = 45_000
+/**
+ * A probe that fails or lists nothing is tried again this many times, this
+ * far apart: an agent can exit on its first start while it finishes signing
+ * in (Antigravity does), and a second start a few seconds later lists its
+ * models.
+ */
+const PROBE_RETRIES = 2
+let probeRetryDelayMs = 3_000
 
 type CacheEntry = { models: ModelOption[]; at: number }
 let cache: Map<string, CacheEntry> | null = null
@@ -90,10 +98,30 @@ function saveCache(): void {
 }
 
 function storeProbe(key: string, models: ModelOption[]): void {
-  const entries = loadedCache()
-  if (models.length > 0) entries.set(key, { models, at: Date.now() })
-  else if (!entries.delete(key)) return
+  loadedCache().set(key, { models, at: Date.now() })
   saveCache()
+}
+
+/**
+ * A probe that failed or listed nothing never replaces the last list it did
+ * report: that list is kept, marked stale, so the next ask probes again.
+ * Answers the kept list, or [] when there is none.
+ */
+function keepLastGood(key: string): ModelOption[] {
+  const entries = loadedCache()
+  const kept = entries.get(key)
+  if (!kept) return []
+  const staleAt = Date.now() - TTL_MS
+  if (kept.at > staleAt) {
+    entries.set(key, { models: kept.models, at: staleAt })
+    saveCache()
+  }
+  return kept.models
+}
+
+/** Test-only: no wait between probe attempts. */
+export function _setProbeRetryDelayForTests(ms: number): void {
+  probeRetryDelayMs = ms
 }
 
 function withTimeout<T>(promise: Promise<T>, what: string): Promise<T> {
@@ -290,28 +318,41 @@ export function probeCatalog(
   if (running) return hit ? Promise.resolve(hit.models) : running
 
   const started = generation
+  const probeOnce = (): Promise<ModelOption[]> =>
+    agentType === 'claude-code'
+      ? probeClaude(target.env)
+      : agentType === 'codex'
+        ? probeCodex(target.env)
+        : isGenericAcpAgent(agentType)
+          ? probeGenericAcp(agentType, target)
+          : probeOpencode(target.instanceEnv)
   const task = (async () => {
     try {
-      const models =
-        agentType === 'claude-code'
-          ? await probeClaude(target.env)
-          : agentType === 'codex'
-            ? await probeCodex(target.env)
-            : isGenericAcpAgent(agentType)
-              ? await probeGenericAcp(agentType, target)
-              : await probeOpencode(target.instanceEnv)
-      // An empty answer is not cached, so the next ask retries, and it drops
-      // a stale entry (signed out, CLI removed).
-      if (started === generation) storeProbe(key, models)
-      return models
-    } catch (err) {
-      // A probe that THREW proves nothing about the account's models (the
-      // CLI was busy, the machine was offline), so the last catalog it did
-      // report is kept. Only an agent that answered with no models at all
-      // drops it. Without that, one Refresh at a bad moment dropped the
-      // bridge and the hub back to the shipped list.
-      log.warn(`catalog probe failed for ${key}: ${err instanceof Error ? err.message : String(err)}`)
-      return []
+      for (let attempt = 0; ; attempt++) {
+        let models: ModelOption[] = []
+        let permanent = false
+        try {
+          models = await probeOnce()
+        } catch (err) {
+          // A refused OpenCode version answers the same way every time.
+          permanent = err instanceof OpencodeUnsupportedVersionError
+          log.warn(`catalog probe failed for ${key}: ${err instanceof Error ? err.message : String(err)}`)
+        }
+        if (started !== generation) return models
+        if (models.length > 0) {
+          storeProbe(key, models)
+          return models
+        }
+        if (permanent || attempt >= PROBE_RETRIES) break
+        log.info(`catalog probe for ${key} listed no models, retrying`, { attempt: attempt + 1 })
+        await new Promise((resolve) => setTimeout(resolve, probeRetryDelayMs))
+        if (started !== generation) return []
+      }
+      // Neither a failure nor an empty list proves the account lost its
+      // models (the agent was signing in, busy, offline), so the last list
+      // stays. One bad moment used to drop the picker to the shipped list
+      // for an hour.
+      return keepLastGood(key)
     } finally {
       if (started === generation) inFlight.delete(key)
     }

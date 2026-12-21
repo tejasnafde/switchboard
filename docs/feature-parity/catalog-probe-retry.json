@@ -1,0 +1,46 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "catalog-probe-retry",
+  "summary": "The model-catalog probe retries a probe that throws or lists no models twice, 3 seconds apart (not a refused OpenCode version), and a failed or empty result never replaces the last list an account reported: the list is kept and marked stale so the next ask probes again. Antigravity exits on its first start while it finishes signing in, which left its models unavailable for up to an hour. findOpencodePath reuses its cached path only while that file is still executable, so an uninstalled Homebrew opencode no longer fails every probe with ENOENT while another copy is on PATH, and a copy installed after a miss is found.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/catalog-probe.ts",
+        "src/main/provider/adapters/opencode/env.ts",
+        "tests/unit/catalog-probe.test.ts",
+        "tests/unit/opencode-path-cache.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The phone reads the catalog through provider:list-catalog, whose answer now keeps the last good list; no Expo code or wire field changed."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "Same as Expo: the backend change covers every client and no Android code or wire field changed."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": ["src/main/provider/catalog-probe.ts", "tests/unit/catalog-probe.test.ts"]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "model-catalog.json keeps its shape; a kept entry only gets an older timestamp. Nothing new is stored."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No package identity, signing, native module or release packaging changed."
+    }
+  },
+  "verification": {
+    "automated": [
+      "npx vitest run tests/unit/catalog-probe.test.ts tests/unit/opencode-path-cache.test.ts tests/unit/opencode-version-gate.test.ts: an empty or failed probe is retried and the found list stored, an Antigravity exit during sign-in is retried, three failures cache nothing, a failed or empty refresh keeps the last list marked stale, a refused OpenCode 2.x is not retried, and the OpenCode path is looked up again after the found copy is removed or when none was found."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Not driven against a real agy sign-in in the running app; the retry is covered with a mocked ACP probe."
+    ]
+  }
+}
