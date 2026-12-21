@@ -104,7 +104,9 @@ function syncOpencodeVersion(path: string): OpencodeVersion | null {
 export function findOpencodePath(): string | null {
   // Recomputed once when the login-shell PATH arrives, so an early call never pins the app's own PATH.
   const shellPath = peekShellEnv()?.PATH ?? ''
-  if (cachedPath && cachedPath.key === shellPath) return cachedPath.path
+  // A cached path is reused only while it still runs: an uninstalled copy (a
+  // removed Homebrew opencode) or a miss before an install is looked up again.
+  if (cachedPath?.key === shellPath && cachedPath.path && isExecutable(cachedPath.path)) return cachedPath.path
   // Windows: PATH dirs hold npm's extensionless sh shim too; lookupOnPath picks the .cmd.
   const pathDirs =
     process.platform === 'win32'
