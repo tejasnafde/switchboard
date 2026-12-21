@@ -103,13 +103,21 @@ describe('titleRunners', () => {
     expect(await labels('claude-haiku-5-5')).toEqual(['claude-haiku-5-5 on claude-b'])
   })
 
-  it('does not count the seeded empty Default unless a reading shows it signed in', async () => {
+  it('skips the seeded Default only when its reading says signed out', async () => {
     instances = [seededDefault('claude-code')]
     fetched = { 'claude-code-default': usage('claude-code-default', 'unauthenticated') }
     expect(await labels('claude-haiku-5-5')).toEqual([])
     expect(fetchCalls).toEqual(['claude-code-default'])
 
     fetched = { 'claude-code-default': usage('claude-code-default', 'ok', 10) }
+    expect(await labels('claude-haiku-5-5')).toEqual(['claude-haiku-5-5 on claude-code-default'])
+  })
+
+  it('keeps the seeded Default when usage cannot be read (headless, old CLI, failed probe)', async () => {
+    instances = [seededDefault('claude-code')]
+    fetched = { 'claude-code-default': usage('claude-code-default', 'unsupported') }
+    expect(await labels('claude-haiku-5-5')).toEqual(['claude-haiku-5-5 on claude-code-default'])
+    fetched = {}
     expect(await labels('claude-haiku-5-5')).toEqual(['claude-haiku-5-5 on claude-code-default'])
   })
 

@@ -68,12 +68,6 @@ export function pickTitleAccount(accounts: readonly TitleAccountRoom[]): string 
 /** One enabled account of the agent asked for a title, as the title picker sees it. */
 export interface TitleAccountCandidate {
   instanceId: string
-  /**
-   * The Default row Switchboard seeds for every agent, with no key and no
-   * folder of its own. It exists whether or not anyone signed in on it, so it
-   * is no evidence of an account.
-   */
-  seededEmpty: boolean
   /** Its latest usage reading, or null when none is at hand. */
   usage: { status: UsageStatus; sessionUsedPercent: number | null } | null
 }
@@ -84,18 +78,17 @@ export interface TitleAccountCandidate {
  *
  * - A reading that says signed out (`unauthenticated`) rules the account out:
  *   the call would fail on every try.
- * - A seeded empty Default counts only when a reading shows it signed in
- *   (`ok`, or `not-applicable` for an API key).
- * - Any other account without a usable reading (none, an error, a backend that
- *   cannot read the store) stays, as a last resort: the call itself is the test.
+ * - Any account without a usable reading (none, an error, `unsupported` on a
+ *   CLI or headless backend that cannot read usage, a slow probe) stays, as a
+ *   last resort: the call itself is the test. That includes the seeded Default
+ *   row, which is the user's own `~/.claude` or `~/.codex` login and often the
+ *   only account there is.
  */
 export function titleAccountRooms(candidates: readonly TitleAccountCandidate[]): TitleAccountRoom[] {
   const rooms: TitleAccountRoom[] = []
   for (const candidate of candidates) {
     const status = candidate.usage?.status ?? null
     if (status === 'unauthenticated') continue
-    const signedIn = status === 'ok' || status === 'not-applicable'
-    if (candidate.seededEmpty && !signedIn) continue
     rooms.push({
       instanceId: candidate.instanceId,
       usedPercent: status === 'ok' ? (candidate.usage?.sessionUsedPercent ?? null) : null,

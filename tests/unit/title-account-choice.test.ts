@@ -1,8 +1,9 @@
 /**
  * Which account writes a chat's title. Pins the three ways a title used to
- * land on an account that could not answer: a signed-out reading counted as
- * no reading, the seeded empty Default row counted as an account, and Codex
- * took its first account with no check at all.
+ * land on an account that could not answer (a signed-out reading counted as
+ * no reading, and Codex took its first account with no check at all), and the
+ * one way titles stopped: the seeded Default was dropped on any reading but
+ * `ok`, so a single-account user or an SSH machine never got a title.
  */
 import { describe, expect, it } from 'vitest'
 import { pickTitleAccount, titleAccountRooms, type TitleAccountCandidate } from '../../src/shared/chat-titles'
@@ -18,36 +19,36 @@ const reading = (
 describe('titleAccountRooms', () => {
   it('leaves out an account whose reading says it is signed out', () => {
     const rooms = titleAccountRooms([
-      { instanceId: 'signed-out', seededEmpty: false, usage: reading('unauthenticated') },
-      { instanceId: 'unread', seededEmpty: false, usage: null },
+      { instanceId: 'signed-out', usage: reading('unauthenticated') },
+      { instanceId: 'unread', usage: null },
     ])
     expect(rooms.map((r) => r.instanceId)).toEqual(['unread'])
     expect(pickTitleAccount(rooms)).toBe('unread')
   })
 
   it('picks nothing when the only account is signed out', () => {
-    const rooms = titleAccountRooms([{ instanceId: 'a', seededEmpty: false, usage: reading('unauthenticated') }])
+    const rooms = titleAccountRooms([{ instanceId: 'a', usage: reading('unauthenticated') }])
     expect(pickTitleAccount(rooms)).toBeNull()
   })
 
-  it('counts the seeded empty Default only when a reading shows it signed in', () => {
-    expect(titleAccountRooms([{ instanceId: 'claude-code-default', seededEmpty: true, usage: null }])).toEqual([])
-    expect(
-      titleAccountRooms([{ instanceId: 'claude-code-default', seededEmpty: true, usage: reading('error') }]),
-    ).toEqual([])
-    expect(
-      titleAccountRooms([{ instanceId: 'claude-code-default', seededEmpty: true, usage: reading('ok', 30) }]),
-    ).toEqual([{ instanceId: 'claude-code-default', usedPercent: 30 }])
-    expect(
-      titleAccountRooms([{ instanceId: 'claude-code-default', seededEmpty: true, usage: reading('not-applicable') }]),
-    ).toEqual([{ instanceId: 'claude-code-default', usedPercent: null }])
+  it('keeps the Default login on any reading but signed out', () => {
+    // The seeded Default is the user's own ~/.claude or ~/.codex login.
+    for (const usage of [null, reading('error'), reading('unsupported'), reading('not-applicable')]) {
+      expect(titleAccountRooms([{ instanceId: 'claude-code-default', usage }])).toEqual([
+        { instanceId: 'claude-code-default', usedPercent: null },
+      ])
+    }
+    expect(titleAccountRooms([{ instanceId: 'claude-code-default', usage: reading('ok', 30) }])).toEqual([
+      { instanceId: 'claude-code-default', usedPercent: 30 },
+    ])
+    expect(titleAccountRooms([{ instanceId: 'claude-code-default', usage: reading('unauthenticated') }])).toEqual([])
   })
 
   it('still prefers a measured account with room over an unread one', () => {
     const rooms = titleAccountRooms([
-      { instanceId: 'unread', seededEmpty: false, usage: reading('error') },
-      { instanceId: 'busy', seededEmpty: false, usage: reading('ok', 95) },
-      { instanceId: 'roomy', seededEmpty: false, usage: reading('ok', 20) },
+      { instanceId: 'unread', usage: reading('error') },
+      { instanceId: 'busy', usage: reading('ok', 95) },
+      { instanceId: 'roomy', usage: reading('ok', 20) },
     ])
     expect(pickTitleAccount(rooms)).toBe('roomy')
   })

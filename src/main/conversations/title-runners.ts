@@ -104,8 +104,7 @@ async function pickAccount(agentType: 'claude-code' | 'codex'): Promise<string |
   if (instances.length === 0) return null
   const candidates: TitleAccountCandidate[] = await Promise.all(
     instances.map(async (instance) => {
-      const seededEmpty = isSeededEmpty(instance)
-      return { instanceId: instance.id, seededEmpty, usage: await titleReading(instance.id, seededEmpty) }
+      return { instanceId: instance.id, usage: await titleReading(instance.id, isSeededEmpty(instance)) }
     }),
   )
   return pickTitleAccount(titleAccountRooms(candidates))
@@ -120,8 +119,9 @@ export function isSeededEmpty(instance: ProviderInstanceWire): boolean {
 
 /**
  * The account's latest reading. From the usage cache only, except for a
- * seeded empty Default with none cached: that row proves nothing until a
- * reading shows someone signed in on it, so it gets one bounded reading.
+ * seeded empty Default with none cached: it exists whether or not anyone
+ * signed in, so it gets one bounded reading, and only a reading that says
+ * `unauthenticated` takes it out. No reading keeps it, like any account.
  */
 async function titleReading(instanceId: string, seededEmpty: boolean): Promise<TitleAccountCandidate['usage']> {
   let usage = cachedInstanceUsage(instanceId)
@@ -137,7 +137,7 @@ async function readUsage(instanceId: string): Promise<ProviderUsage | null> {
   try {
     return await withTimeout(fetchInstanceUsage(instanceId), SIGN_IN_READ_MS, 'title sign-in reading')
   } catch (err) {
-    log.debug(`no usage reading for ${instanceId}; it is not asked for a title`, err)
+    log.debug(`no usage reading for ${instanceId}; it is still offered for a title`, err)
     return null
   }
 }

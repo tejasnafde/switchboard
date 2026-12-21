@@ -58,7 +58,7 @@
   },
   "verification": {
     "automated": [
-      "tests/unit/title-account-choice.test.ts and tests/unit/title-runners-accounts.test.ts pin the three causes: a signed-out reading rules an account out, the seeded empty Default counts only with a signed-in reading (one bounded usage reading when none is cached), and Codex accounts go through the same rule instead of taking the first. They also pin the Claude then Codex fallback and the empty list when neither can answer.",
+      "tests/unit/title-account-choice.test.ts and tests/unit/title-runners-accounts.test.ts pin the three causes: a signed-out reading rules an account out, the seeded Default is dropped only on a signed-out reading and kept when usage is unsupported, errors or times out (one bounded usage reading when none is cached), and Codex accounts go through the same rule instead of taking the first. They also pin the Claude then Codex fallback and the empty list when neither can answer.",
       "tests/unit/provider-instance-last-plan.test.ts runs the real migration in memory: the last_plan column starts empty, a reading stores the plan without touching updated_at, a rename keeps it and a credential change clears it.",
       "tests/unit/usage-view.test.ts pins the shared rule the desktop and iOS Usage views use: the kept plan shows until a reading names one, and never for a signed-out account. UsageScreenModelTest.kt pins the same on Android.",
       "npm run typecheck passed for main, renderer and web."
