@@ -47,11 +47,12 @@ describe('AttachRefusals', () => {
 })
 
 describe('AttachSheet', () => {
-  it('offers Photos and Files', () => {
+  it('offers Photos, Camera and Files', () => {
     const onPick = jest.fn()
     const v = renderComponent(<AttachSheet visible onPick={onPick} onClose={() => {}} onDismiss={() => {}} />)
     act(() => v.byLabel('Files').props.onPress())
     act(() => v.byLabel('Photos').props.onPress())
-    expect(onPick.mock.calls).toEqual([['files'], ['photos']])
+    act(() => v.byLabel('Camera').props.onPress())
+    expect(onPick.mock.calls).toEqual([['files'], ['photos'], ['camera']])
   })
 })

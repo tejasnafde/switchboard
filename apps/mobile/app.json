@@ -39,7 +39,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Switchboard scans a QR code shown by the desktop app to pair with a backend."
+          "cameraPermission": "Switchboard uses the camera to scan the pairing QR code shown by the desktop app, and to take photos you attach to messages you send to an agent."
         }
       ],
       [
@@ -54,7 +54,8 @@
       [
         "expo-image-picker",
         {
-          "photosPermission": "Switchboard attaches screenshots and photos from your library to messages you send to an agent."
+          "photosPermission": "Switchboard attaches screenshots and photos from your library to messages you send to an agent.",
+          "cameraPermission": "Switchboard uses the camera to scan the pairing QR code shown by the desktop app, and to take photos you attach to messages you send to an agent."
         }
       ],
       "expo-notifications",
