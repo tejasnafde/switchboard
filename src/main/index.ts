@@ -19,6 +19,7 @@ process.on('unhandledRejection', (reason) => {
   crashLog.error('unhandled rejection', msg)
 })
 
+import { startBackendCliAutoUpdater } from './provider/cli-updater'
 import {
   app,
   BrowserWindow,
@@ -1142,6 +1143,8 @@ app.whenReady().then(() => {
   // Provider registry - new agent bridge (SDK-based)
   providerRegistry = new ProviderRegistry(backendHost)
   providerRegistry.setRemoteHubClients(remoteHubClients)
+  // The registry is replaced when the window reopens; read the current one.
+  startBackendCliAutoUpdater({ hasLiveSessionOf: (kind) => providerRegistry?.hasLiveSessionOf(kind) ?? false })
   detachChatMove = attachChatMove(backendHost, providerRegistry, chatMoveHostOptions)
   void reconnectHubMachinesOnLaunch()
   startBridgeCommandDispatch(providerRegistry)

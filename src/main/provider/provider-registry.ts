@@ -5408,6 +5408,14 @@ export class ProviderRegistry implements PeerToolHost {
     log.info('owner turn to open child', { childId })
   }
 
+  /** True while any session of `provider` is live (not stopped), so its CLI must not be replaced. */
+  hasLiveSessionOf(provider: ProviderKind): boolean {
+    for (const session of this.sessionDescriptors.values()) {
+      if (session.provider === provider && session.status !== 'stopped') return true
+    }
+    return false
+  }
+
   private threadCwd(threadId: string): string | undefined {
     return this.sessionCwd.get(threadId) ?? this.sessionDescriptors.get(threadId)?.cwd
   }
