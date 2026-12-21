@@ -103,6 +103,33 @@ describe('composer decisions', () => {
     expect(button('Implement Plan')).toBeUndefined()
     expect(reject).toHaveBeenCalledTimes(1)
   })
+  it('pages through an answered card so every answer stays readable', () => {
+    const q = (id: string, text: string) => ({
+      id,
+      header: id,
+      question: text,
+      multiSelect: false,
+      options: [{ label: 'One' }, { label: 'Two' }],
+    })
+    act(() =>
+      root.render(
+        createElement(QuestionCard, {
+          question: {
+            requestId: 'q',
+            status: 'answered',
+            answers: [['One'], ['Two']],
+            questions: [q('q1', 'First?'), q('q2', 'Second?')],
+          },
+        }),
+      ),
+    )
+    expect(container.textContent).toContain('First?')
+    act(() => button('Next').click())
+    expect(container.textContent).toContain('Second?')
+    expect(button('Next').disabled).toBe(true)
+    act(() => button('Back').click())
+    expect(container.textContent).toContain('First?')
+  })
   it('keeps number-key question answering available in the tray', async () => {
     vi.useFakeTimers()
     const answer = vi.fn()

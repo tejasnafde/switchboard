@@ -400,6 +400,26 @@ export function QuestionCard({ question, onAnswer }: QuestionCardProps) {
           </Button>
         </div>
       )}
+      {/* An answered card still pages through its questions, so each answer stays readable. */}
+      {answered && question.questions.length > 1 && (
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'flex-end',
+            gap: '8px',
+            padding: '6px 10px',
+            borderTop: '1px solid var(--border)',
+            background: 'var(--bg-secondary)',
+          }}
+        >
+          <Button size="sm" variant="ghost" disabled={qIdx === 0} onClick={() => setQIdx(qIdx - 1)}>
+            Back
+          </Button>
+          <Button size="sm" variant="ghost" disabled={isLast} onClick={() => setQIdx(qIdx + 1)}>
+            Next
+          </Button>
+        </div>
+      )}
     </div>
   )
 }
