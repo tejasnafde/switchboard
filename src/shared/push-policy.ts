@@ -22,7 +22,8 @@ export interface PushMessage {
   data: { threadId: string; kind: PushKind; projectPath?: string; clientRef?: string; title?: string }
 }
 
-export type PushKind = 'approval' | 'question' | 'done' | 'error' | 'link' | 'woke'
+/** `machine-cpu` is about the machine, not a chat: its threadId is empty, so a tap opens no chat. */
+export type PushKind = 'approval' | 'question' | 'done' | 'error' | 'link' | 'woke' | 'machine-cpu'
 
 /**
  * Android 8+ delivers only through a channel, and a payload naming a channel

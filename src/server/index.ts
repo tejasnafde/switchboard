@@ -22,7 +22,8 @@ import { MultiHost } from '../main/backend/multi-host'
 import { RemotePhoneEndpoint, registerRemotePhoneHandlers } from '../main/backend/remote-phone-endpoint'
 import { WebEndpoint, registerWebAccessHandlers } from '../main/backend/web-endpoint'
 import { registerPushHandlers } from '../main/ipc/push'
-import { attachPushNotifier, pushToThread } from '../main/push/registry'
+import { attachPushNotifier, pushToAllDevices, pushToThread } from '../main/push/registry'
+import { startMachineCpuAlerts } from '../main/machines/cpu-alert-monitor'
 import { startChatSnoozer } from '../main/conversations/chat-snooze'
 import { wokePush } from '@shared/push-policy'
 import { registerAppHandlers } from '../main/ipc/app'
@@ -237,6 +238,13 @@ registerTriageHandlers(host, { env: process.env, machineKind: 'headless' })
 attachChatMove(host, registry, { label: () => hostname(), targets: () => [], dial: () => null })
 // Notify paired phones about approvals, questions, finished turns and errors.
 attachPushNotifier(registry.bus)
+// Watch this host's CPU: a push to its phones, and `machines:cpu-high` for a desktop to name it.
+startMachineCpuAlerts({
+  getSetting,
+  emit: (channel, payload) => host.emit(channel, payload),
+  push: pushToAllDevices,
+  machineName: () => hostname(),
+})
 attachPullRequestAutoLink(registry.bus, host, {
   busy: (id) => registry.isBusy(id),
   needsUser: (id) => registry.needsUser(id),

@@ -9,6 +9,7 @@
  * parent process when it connects (`SwitchboardMcpServer.agentPid`).
  */
 import { execFile } from 'node:child_process'
+import { cpus } from 'node:os'
 import { promisify } from 'node:util'
 import { createMainLogger } from '../logger'
 import { perfSpan } from '../perf'
@@ -77,6 +78,32 @@ export function treeUsage(rows: readonly ProcessRow[], rootPid: number): TreeUsa
   }
   usage.cpuPct = Math.round(usage.cpuPct * 10) / 10
   return usage
+}
+
+/** Cumulative CPU time of the whole host, summed over every core, in ms. */
+export interface HostCpuTimes {
+  idle: number
+  total: number
+}
+
+export function hostCpuTimes(cores: ReadonlyArray<{ times: Record<string, number> }> = cpus()): HostCpuTimes {
+  let idle = 0
+  let total = 0
+  for (const core of cores) {
+    for (const [kind, ms] of Object.entries(core.times)) {
+      total += ms
+      if (kind === 'idle') idle += ms
+    }
+  }
+  return { idle, total }
+}
+
+/** Whole-host CPU busy between two readings, 0 to 100, or null when no time passed. */
+export function hostCpuPercent(prev: HostCpuTimes, next: HostCpuTimes): number | null {
+  const total = next.total - prev.total
+  if (total <= 0) return null
+  const busy = total - (next.idle - prev.idle)
+  return Math.min(100, Math.max(0, Math.round((busy / total) * 1000) / 10))
 }
 
 export interface ChatResources extends TreeUsage {

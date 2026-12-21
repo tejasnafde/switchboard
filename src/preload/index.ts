@@ -63,6 +63,7 @@ import type { HtmlLiveState, HtmlLiveTheme } from '@shared/html-live'
 import type { VisualPreviewRequest, VisualPreviewResult } from '@shared/visual-preview'
 import type { ReasoningEffort } from '@shared/models'
 import type { Machine, MachineInput, SshHost, MachineSnapshot } from '@shared/machines'
+import type { MachineCpuHighEvent } from '@shared/machine-cpu-alert'
 import type {
   JoinLaptopInput,
   JoinLaptopResult,
@@ -677,6 +678,9 @@ const api = {
         (machineId, status, url, reason, willRetry, idePort) =>
           callback(machineId, status, url ?? null, reason, willRetry, idePort),
       ),
+    /** A machine's CPU stayed high: from this desktop ('local') or any connected machine. */
+    onCpuHigh: (callback: (machineId: string, event: MachineCpuHighEvent) => void): (() => void) =>
+      router.onWithSource<[MachineCpuHighEvent]>(MachineChannels.CPU_HIGH, callback),
   },
 
   // ─── Project anchor links ───────────────────────────────────────

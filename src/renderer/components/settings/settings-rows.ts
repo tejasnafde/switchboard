@@ -37,6 +37,12 @@ import {
   BRIDGE_CHATS_AT_ONCE_DEFAULT,
   BRIDGE_CHATS_AT_ONCE_SETTING,
 } from '@shared/bridge'
+import {
+  MACHINE_CPU_ALERT_DEFAULT_THRESHOLD,
+  MACHINE_CPU_ALERT_ENABLED_SETTING,
+  MACHINE_CPU_ALERT_THRESHOLD_SETTING,
+  MACHINE_CPU_THRESHOLD_CHOICES,
+} from '@shared/machine-cpu-alert'
 
 export type SettingsPageId =
   | 'general'
@@ -440,6 +446,28 @@ const ROWS = {
     info: ['A machine that needs a sign-in stays offline.'],
     defaultValue: 'true',
     requiresFlag: 'hub_remote_children',
+  },
+  cpuAlert: {
+    id: MACHINE_CPU_ALERT_ENABLED_SETTING,
+    page: 'devices',
+    section: 'Machines',
+    label: 'Alert on high CPU',
+    description: 'Notify this computer and your phones when a machine stays busy for 5 minutes.',
+    info: [
+      'Each machine checks its own CPU once a minute. One alert, then quiet until it drops below the limit and climbs back.',
+      'This switch and the limit apply to this computer; a remote machine uses its own settings.',
+    ],
+    defaultValue: 'true',
+  },
+  cpuAlertThreshold: {
+    id: MACHINE_CPU_ALERT_THRESHOLD_SETTING,
+    page: 'devices',
+    section: 'Machines',
+    label: 'High CPU limit',
+    description: 'The whole-machine CPU that counts as busy.',
+    defaultValue: String(MACHINE_CPU_ALERT_DEFAULT_THRESHOLD),
+    defaultLabel: `${MACHINE_CPU_ALERT_DEFAULT_THRESHOLD}%`,
+    options: MACHINE_CPU_THRESHOLD_CHOICES.map((pct) => ({ value: String(pct), label: `${pct}%` })),
   },
   machineAlwaysOn: {
     id: MACHINE_ALWAYS_ON_OVERRIDE_SETTING,

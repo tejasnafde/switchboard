@@ -16,6 +16,7 @@
  */
 
 import { peerLinkSpentText } from '@shared/peer-links'
+import { cpuHighText, type MachineCpuHighEvent } from '@shared/machine-cpu-alert'
 import { createRendererLogger } from '../logger'
 
 const log = createRendererLogger('service:notifications')
@@ -245,4 +246,19 @@ export async function notifyUpdateReady(version: string, onClick: () => void): P
     notif.close()
   }
   return true
+}
+
+/** OS notification for a machine whose CPU stayed high. Shown in front too: it is an alert, not a turn. */
+export async function notifyMachineCpuHigh(machineId: string, machineName: string, event: MachineCpuHighEvent) {
+  if (!(await areNotificationsEnabled())) return
+  if (typeof Notification === 'undefined' || Notification.permission !== 'granted') {
+    log.info('cpu alert not shown: notifications not permitted', { machineId })
+    return
+  }
+  const { title, body } = cpuHighText(machineName, event)
+  const notif = new Notification(title, { body, tag: `machine-cpu.${machineId}` })
+  notif.onclick = () => {
+    window.focus()
+    notif.close()
+  }
 }

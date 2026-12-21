@@ -41,7 +41,9 @@ import { registerTriageHandlers } from './ipc/triage'
 import { sweepTriageFolders } from './triage/triage'
 import { configureAnalytics, attachAnalyticsCrashHooks, trackAppLaunched, registerAnalyticsHandlers } from './analytics'
 import { registerPushHandlers } from './ipc/push'
-import { attachPushNotifier, pushToThread } from './push/registry'
+import { attachPushNotifier, pushToAllDevices, pushToThread } from './push/registry'
+import { startMachineCpuAlerts } from './machines/cpu-alert-monitor'
+import { hostname } from 'node:os'
 import { chatSnoozer, startChatSnoozer, type ChatSnoozeHost } from './conversations/chat-snooze'
 import { wokePush } from '@shared/push-policy'
 import { registerAppHandlers, type AppHandlerDependencies } from './ipc/app'
@@ -177,6 +179,9 @@ const isDev = !app.isPackaged
 
 /** Unsubscribe for the push notifier, so a reactivated window can re-attach. */
 let detachPush: (() => void) | null = null
+/** Where `machines:cpu-high` goes: the current window's host (a reopened window gets a new one). */
+let cpuAlertHost: BackendHost | null = null
+let stopCpuAlerts: (() => void) | null = null
 let detachChatMove: (() => void) | null = null
 const chatMoveHostOptions: Omit<ChatMoveHostOptions, 'turnRunning'> = {
   // The name other machines show ("Moved to <name>"), not "This Mac".
@@ -225,6 +230,8 @@ const quitCoordinator = new QuitCoordinator(
             chatSnoozer()?.dispose()
             detachPush?.()
             detachPush = null
+            stopCpuAlerts?.()
+            stopCpuAlerts = null
             detachAutoLink?.()
             detachAutoLink = null
           },
@@ -1163,6 +1170,13 @@ app.whenReady().then(() => {
     idleMs: () => powerMonitor.getSystemIdleTime() * 1000,
   })
   detachAutoLink = attachPullRequestAutoLink(providerRegistry.bus, backendHost, linkedChatActivity)
+  cpuAlertHost = backendHost
+  stopCpuAlerts ??= startMachineCpuAlerts({
+    getSetting,
+    emit: (channel, payload) => cpuAlertHost?.emit(channel, payload),
+    push: pushToAllDevices,
+    machineName: () => hostname(),
+  })
   startPullRequestHistoryScan()
   startChatSnoozer(snoozeHost(backendHost))
   // Probe live tunnels and laptop routes before replacing any of them, and
@@ -1244,6 +1258,7 @@ app.whenReady().then(() => {
         // server passes nothing and therefore never suppresses.
         idleMs: () => powerMonitor.getSystemIdleTime() * 1000,
       })
+      cpuAlertHost = reactivatedHost
       detachAutoLink?.()
       detachAutoLink = attachPullRequestAutoLink(providerRegistry.bus, reactivatedHost, linkedChatActivity)
       startChatSnoozer(snoozeHost(reactivatedHost))
