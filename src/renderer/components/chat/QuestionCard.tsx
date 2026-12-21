@@ -140,6 +140,9 @@ export function QuestionCard({ question, onAnswer }: QuestionCardProps) {
       style={{
         border: '1px solid var(--border)',
         borderRadius: 'var(--radius)',
+        // Full width, so paging between questions of different lengths does not move the buttons.
+        width: '100%',
+        boxSizing: 'border-box',
         background: 'var(--bg-secondary)',
         overflow: 'hidden',
       }}
