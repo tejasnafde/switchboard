@@ -14,8 +14,7 @@
     "reactNativeIos": {
       "status": "implemented",
       "evidence": [
-        "apps/mobile/src/lib/usage-screen.ts",
-        "src/shared/usage-view.ts"
+        "apps/mobile/src/lib/usage-screen.ts"
       ]
     },
     "nativeAndroid": {
@@ -33,6 +32,7 @@
       "evidence": [
         "src/shared/chat-titles.ts",
         "src/shared/types.ts",
+        "src/shared/usage-view.ts",
         "src/main/conversations/title-runners.ts",
         "src/main/conversations/chat-titler.ts",
         "src/main/provider/usage/index.ts",
