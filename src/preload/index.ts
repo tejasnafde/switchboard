@@ -1138,6 +1138,9 @@ const api = {
      */
     listSkills: (threadId: string): Promise<import('@shared/types').ProviderSkill[]> =>
       transport.invoke(ProviderChannels.LIST_SKILLS, threadId),
+    /** A listed skill's SKILL.md body (front matter dropped), for the `:` composer picker. */
+    readSkill: (threadId: string, name: string): Promise<string> =>
+      transport.invoke(ProviderChannels.READ_SKILL, threadId, name),
 
     answerQuestion: (threadId: string, requestId: string, answers: string[][]) =>
       transport.invoke(ProviderChannels.ANSWER_QUESTION, threadId, requestId, answers),

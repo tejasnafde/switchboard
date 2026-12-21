@@ -410,6 +410,7 @@ import { pendingRequestKey, type PendingBlockingEvent } from '@shared/pending-re
 import { turnPreviewLine } from '@shared/turn-preview'
 import { formatUsageLimitMarker } from '@shared/usage-limit-row'
 import { reapOrphanedClaudeChildrenOnce } from './claude-orphans'
+import { readSkillFile, skillBody } from './skill-file'
 
 const log = createLogger('provider:registry')
 
@@ -5407,6 +5408,14 @@ export class ProviderRegistry implements PeerToolHost {
     log.info('owner turn to open child', { childId })
   }
 
+  /** True while any session of `provider` is live (not stopped), so its CLI must not be replaced. */
+  hasLiveSessionOf(provider: ProviderKind): boolean {
+    for (const session of this.sessionDescriptors.values()) {
+      if (session.provider === provider && session.status !== 'stopped') return true
+    }
+    return false
+  }
+
   private threadCwd(threadId: string): string | undefined {
     return this.sessionCwd.get(threadId) ?? this.sessionDescriptors.get(threadId)?.cwd
   }
@@ -6861,6 +6870,14 @@ export class ProviderRegistry implements PeerToolHost {
         log.warn(`listSkills failed for ${threadId}: ${err}`)
         return []
       }
+    })
+
+    this.host.handle(ProviderChannels.READ_SKILL, async (threadId: string, name: string) => {
+      const adapter = this.sessionAdapters.get(threadId)
+      const skills = (await adapter?.listSkills?.(threadId)) ?? []
+      const skill = skills.find((s) => s.name.toLowerCase() === String(name).toLowerCase())
+      if (!skill) throw new Error(`This chat's agent does not list a skill named "${name}".`)
+      return skillBody(await readSkillFile(skill.name, { cwd: this.threadCwd(threadId), reportedPath: skill.path }))
     })
 
     this.host.handle(

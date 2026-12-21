@@ -6,6 +6,7 @@
  * passphrase), SWITCHBOARD_TOKEN (WS connection auth - required when binding
  * beyond loopback, e.g. HOST=0.0.0.0 for LAN/tailnet mobile clients).
  */
+import { startBackendCliAutoUpdater } from '../main/provider/cli-updater'
 import { homedir, hostname, networkInterfaces } from 'node:os'
 import { randomBytes } from 'node:crypto'
 import { join, dirname } from 'node:path'
@@ -209,6 +210,7 @@ const registry = new ProviderRegistry(host)
 // This backend runs on an SSH machine, so a saved secret's result names it.
 registry.setMachineLabel(hostname())
 registry.setBackendVersion(__SERVER_VERSION__)
+startBackendCliAutoUpdater(registry)
 const worktreeCreationRuntime = createDefaultWorktreeCreationRuntime(host, () => registry)
 configureHubWorktrees(worktreeCreationRuntime)
 setFlagCapabilities(() => labsFlagCapabilities(process.env, getSetting, { headless: true }))

@@ -20,6 +20,14 @@ import type { ProviderInstance } from '@shared/types'
 import type { ProviderUsage } from '@shared/provider-usage'
 import { agentLabel, defaultInstanceId, type AgentProvider } from '@shared/types'
 import { installCommand, installedText, notInstalledText, type AgentCliInfo } from '@shared/agent-cli'
+import {
+  AUTO_UPDATE_AGENTS,
+  cliAutoUpdateKey,
+  cliAutoUpdateLastKey,
+  isAutoUpdateAgent,
+  parseCliUpdateResult,
+} from '@shared/cli-auto-update'
+import { Checkbox } from '../ui/checkbox'
 import { localMachineLabel } from '@shared/local-os'
 import { shownPercent } from '@shared/usage-left'
 import { planLabel, reportsUsageLimits, tightestForUsage } from '@shared/usage-view'
@@ -83,6 +91,7 @@ const DEFAULT_ACCENT_PALETTE = ['#ff8a3d', '#3da8ff', '#7c5cff', '#3dd17a', '#ff
 const SETTING_KEYS = [
   SETTING_DEFAULT_INSTANCE_ID,
   ...AGENT_PROVIDERS.flatMap((kind) => [defaultInstanceSettingKey(kind), defaultModelSettingKey(kind)]),
+  ...AUTO_UPDATE_AGENTS.flatMap((kind) => [cliAutoUpdateKey(kind), cliAutoUpdateLastKey(kind)]),
 ]
 
 type LoadUsage = (id: string, opts?: { force?: boolean }) => Promise<void>
@@ -297,6 +306,14 @@ export function AccountsPanel({ Anchor }: { Anchor: ComponentType<{ def: Setting
                     ? installedText(kind, cli[kind])
                     : notInstalledText(kind, machineLabel.replace(/^This /, 'this '))}
                 </p>
+              )}
+              {cli[kind]?.installed && isAutoUpdateAgent(kind) && (
+                <CliAutoUpdateRow
+                  kind={kind}
+                  on={stored[cliAutoUpdateKey(kind)] === 'true'}
+                  last={stored[cliAutoUpdateLastKey(kind)]}
+                  onChange={(on) => writeSetting(cliAutoUpdateKey(kind), on ? 'true' : 'false')}
+                />
               )}
               {group.map((inst) => (
                 <AccountRow
@@ -1147,5 +1164,33 @@ function ModeButton({
     >
       {children}
     </button>
+  )
+}
+
+function CliAutoUpdateRow({
+  kind,
+  on,
+  last,
+  onChange,
+}: {
+  kind: AgentProvider
+  on: boolean
+  last: string | undefined
+  onChange: (on: boolean) => void
+}) {
+  const result = parseCliUpdateResult(last)
+  const id = `cli-auto-update-${kind}`
+  return (
+    <div data-cli-auto-update={kind} className="my-2 text-[12px]">
+      <label htmlFor={id} className="flex items-center gap-2">
+        <Checkbox id={id} checked={on} onCheckedChange={(v) => onChange(v === true)} />
+        <span>Update automatically, once a day while no {agentLabel(kind)} chat is running</span>
+      </label>
+      {result && (
+        <p className={`mt-1 mb-0 ml-[23px] ${result.ok ? 'text-[var(--text-muted)]' : 'text-[var(--error)]'}`}>
+          Last update {new Date(result.at).toLocaleString()}: {result.message}
+        </p>
+      )}
+    </div>
   )
 }

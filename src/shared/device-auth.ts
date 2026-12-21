@@ -10,6 +10,7 @@
  * administer pairings. It CAN do everything the chat surface does, and that
  * surface runs an agent. This is a reduction in blast radius, not a sandbox.
  */
+import { AUTO_UPDATE_AGENTS, cliAutoUpdateKey } from './cli-auto-update'
 import { KEYBOARD_OVERRIDES_SETTING } from './shortcuts'
 import { SETTING_KEEP_FILE_DIFFS } from './file-diff-storage'
 import {
@@ -186,6 +187,8 @@ const ADMIN_ONLY_SETTING_KEYS: readonly string[] = [
   // The widest mode a chat moved here keeps: raising it widens what arrives.
   CHAT_MOVE_MAX_MODE_SETTING,
   ...LABS_SETTING_KEYS,
+  // Each one makes the backend run an installer once a day.
+  ...AUTO_UPDATE_AGENTS.map(cliAutoUpdateKey),
 ]
 
 /**
