@@ -77,7 +77,7 @@ import { usePushStore } from '../stores/push'
 import { HistoryPageStatus } from '../components/HistoryPageStatus'
 import { ProfilePicker } from '../components/ProfilePicker'
 import { SlashMenu } from '../components/SlashMenu'
-import { allCommands, detectSlash, filterCommands, type SlashCommand } from '../lib/slash'
+import { allCommands, compacts, detectSlash, filterCommands, type SlashCommand } from '../lib/slash'
 import { canSwitchFrom, profilesFor } from '../lib/profiles'
 import { rotateWithinAgent } from '../lib/profile-rotation'
 import { buildTurn, enqueueTurn, modeToRestore } from '../lib/turn-submit'
@@ -1697,8 +1697,8 @@ export default function ThreadScreen({ route, navigation }: Props) {
 
   const slashQuery = detectSlash(draft)
   const slashMatches = useMemo(
-    () => (slashQuery === null ? [] : filterCommands(allCommands(skills), slashQuery)),
-    [slashQuery, skills],
+    () => (slashQuery === null ? [] : filterCommands(allCommands(skills, compacts(provider, skills)), slashQuery)),
+    [slashQuery, skills, provider],
   )
 
   const runSlash = useCallback(
@@ -1719,13 +1719,16 @@ export default function ThreadScreen({ route, navigation }: Props) {
         case 'stop':
           stop()
           break
+        case 'compact':
+          send('/compact')
+          break
         case 'attach':
         case 'insert':
           composerRef.current?.focus()
           break
       }
     },
-    [key, setMode, stop],
+    [key, setMode, stop, send],
   )
 
   const isRunning = thread.status === 'running'

@@ -1,0 +1,47 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "ctrl-tab-recent-chats",
+  "summary": "Ctrl+Tab and Ctrl+Shift+Tab walk a most-recent-first list of chats opened this run. Holding Ctrl shows a switcher overlay, releasing Ctrl opens the selected chat, Escape or leaving the window cancels. A focused terminal keeps the key.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/services/recent-chats.ts",
+        "src/renderer/services/global-keybindings.ts",
+        "src/renderer/components/ChatSwitcher.tsx",
+        "src/renderer/App.tsx"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The React Native client handles no hardware key events, so there is no Ctrl key to hold; switching chats is the chat list."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "The native Android client handles no hardware key events (no KeyEvent or isCtrlPressed), so there is no Ctrl key to hold; switching chats is the chat list."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": ["src/shared/shortcuts.ts"]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "The recent list lives in renderer memory for the run; nothing is stored and the two new shortcuts are fixed, so they never enter keyboard.overrides."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "Desktop renderer change only. No package identity, signing, deep link, update channel or native module change."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/recent-chats-switcher.test.ts covers the recent list (move to front, cap), the switcher step and wrap, Ctrl+Tab and Ctrl+Shift+Tab on macOS and other platforms, Cmd+Tab not matching, a focused xterm keeping the key, and the Ctrl keyup commit."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "The overlay and the Ctrl release were not driven in a running app or by a screenshot test.",
+      "Windows and Linux builds were not run."
+    ]
+  }
+}

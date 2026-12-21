@@ -16,6 +16,8 @@ export type SlashAction =
   | { kind: 'clear' }
   | { kind: 'stop' }
   | { kind: 'attach' }
+  /** Sends `/compact`; the backend holds it until a running turn ends. */
+  | { kind: 'compact' }
   /** Agent skills are typed into the draft; the CLI parses the leading slash. */
   | { kind: 'insert'; text: string }
 
@@ -114,7 +116,25 @@ export function filterCommands(commands: SlashCommand[], query: string): SlashCo
   return scored.sort((a, b) => a.rank - b.rank).map((s) => s.cmd)
 }
 
-/** Built-ins then agent skills, ready to render. */
-export function allCommands(skills: ProviderSkill[]): SlashCommand[] {
-  return [...BUILT_IN_COMMANDS, ...skillCommands(skills)]
+export const COMPACT_COMMAND: SlashCommand = {
+  name: 'compact',
+  description: 'Summarize the chat to free context (after the current turn)',
+  action: { kind: 'compact' },
+  source: 'switchboard',
+}
+
+/** Claude and Codex compact on `/compact`; another agent only when it lists the command. */
+export function compacts(provider: string | null | undefined, skills: ProviderSkill[]): boolean {
+  return (
+    provider === 'claude' ||
+    provider === 'claude-code' ||
+    provider === 'codex' ||
+    skills.some((s) => s.name.replace(/^\//, '').toLowerCase() === 'compact')
+  )
+}
+
+/** Built-ins then agent skills, ready to render. `/compact` only where the agent compacts. */
+export function allCommands(skills: ProviderSkill[], canCompact = false): SlashCommand[] {
+  const builtIns = canCompact ? [...BUILT_IN_COMMANDS, COMPACT_COMMAND] : BUILT_IN_COMMANDS
+  return [...builtIns, ...skillCommands(skills, builtIns)]
 }

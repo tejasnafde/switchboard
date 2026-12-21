@@ -91,6 +91,23 @@ export const SHORTCUTS: readonly ShortcutCommand[] = [
   },
   { id: 'app.search', label: 'Search across chats', group: 'Navigation', scope: 'global', bindings: ['Mod+Shift+F'] },
   { id: 'app.go-to-chat', label: 'Go to chat', group: 'Navigation', scope: 'global', bindings: ['Mod+P'] },
+  // Ctrl on every OS (not Mod): releasing Ctrl opens the chosen chat, so the hold key cannot move.
+  {
+    id: 'app.recent-chat-next',
+    label: 'Switch to the previous chat (hold Ctrl to pick)',
+    group: 'Navigation',
+    scope: 'global',
+    bindings: ['Ctrl+Tab'],
+    fixed: true,
+  },
+  {
+    id: 'app.recent-chat-prev',
+    label: 'Switch chats backwards (hold Ctrl to pick)',
+    group: 'Navigation',
+    scope: 'global',
+    bindings: ['Ctrl+Shift+Tab'],
+    fixed: true,
+  },
   { id: 'app.usage', label: 'Usage', group: 'General', scope: 'global', bindings: ['Mod+Shift+U'] },
   { id: 'chat.new', label: 'New chat', group: 'Chat', scope: 'global', bindings: ['Mod+Shift+O'] },
   {

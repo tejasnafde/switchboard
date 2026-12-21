@@ -1455,6 +1455,14 @@ export function ChatPanel({
         }}
         onShowSlashHelp={() => setSlashHelpOpen(true)}
         onMergeBack={() => setMergeBackFor(sessionId ?? null)}
+        onCompact={() => {
+          // Between turns: a mid-turn `/compact` is queued (the backend queues it either way).
+          void handleSend('/compact', status === 'running' || status === 'thinking' ? 'queue' : undefined).then(
+            (result) => {
+              if (!result.accepted) log.warn('compact was not sent', result.error)
+            },
+          )
+        }}
         leadingControl={landing?.composerLead}
       />
     </>

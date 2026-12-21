@@ -480,6 +480,7 @@ export class BridgeDeliveryService {
           machineId,
           policyRevision: policy.revision,
           source: callerSource(caller),
+          ...(caller.kind === 'local-agent' ? { callerChatId: caller.chatId } : {}),
         })
       })()
       const fence = this.fence(chatId)

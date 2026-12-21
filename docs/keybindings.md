@@ -38,6 +38,7 @@ The Switchboard bridge adds these defaults (`resources/sb-bridge/package.json`):
 | Keys | Action |
 |---|---|
 | `⌘P` | Go to chat (search titles and projects) |
+| `Ctrl+Tab` / `Ctrl+Shift+Tab` | Switch between recently opened chats; hold Ctrl to pick from the list, release to open (not inside a terminal) |
 | `⌘⇧P` | Command palette |
 | `⌘K` | Quick prompt |
 | `⌘⇧O` | New chat |

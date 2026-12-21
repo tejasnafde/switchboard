@@ -1,6 +1,8 @@
 import { createMigratedDb } from './helpers/test-db'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
+  addProject,
+  createConversation,
   deletePendingHubWakes,
   getDb,
   getHubParent,
@@ -121,6 +123,23 @@ describe('HubWakeScheduler', () => {
     expect(parseHubUpdateMarker(h.rows[0]!)?.map((e) => e.title)).toEqual(['Child A', 'Child B', 'Child C'])
     h.s.onActivity(PARENT)
     expect(h.rows).toHaveLength(1)
+  })
+
+  it('names a chat started with start_chat by its own title, with no read_child pointer', async () => {
+    const h = harness()
+    addProject('/tmp/p', 'p')
+    createConversation('agent_started', '/tmp/p', 'claude-code', 'Fix the parser')
+    h.s.record({
+      parentId: PARENT,
+      childId: 'agent_started',
+      kind: 'report',
+      summary: 'Read it with read_chat.',
+      pointer: null,
+    })
+    await vi.advanceTimersByTimeAsync(HUB_WAKE_QUIET_MS)
+    const body = h.sent[0]!.body
+    expect(body).toContain('Fix the parser (result_ready): Read it with read_chat.')
+    expect(body).not.toContain('read_child')
   })
 
   it('waits while the parent runs and sends at its next idle', async () => {
