@@ -141,6 +141,9 @@ export const BACKEND_CAPABILITIES = [
   'details_sheet_v1',
   /** The phones' Settle and its Undo (`CHAT_SETTLE_CAPABILITY` in shared/chat-settle). */
   'chat_settle_v1',
+  /** `provider:subagent-tree` answers a chat's subagent tree, read-only
+   *  (`SUBAGENT_TREE_CAPABILITY` in shared/subagent-tree). */
+  'subagent_tree_v1',
 ] as const
 
 export function isReplayableEventChannel(channel: string): boolean {

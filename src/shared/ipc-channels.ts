@@ -629,6 +629,8 @@ export const ProviderChannels = {
   LIMIT_RESUME_NOW: 'provider:limit-resume-resume-now',
   /** Child chats (`hub_children`): a chat's `HubChatView` (its parent, or its children). */
   HUB_LIST_CHILDREN: 'provider:hub-list-children',
+  /** A chat's subagent tree (`SubagentTree`, shared/subagent-tree): hub children, start_chat chats, Claude tasks. Read-only. */
+  SUBAGENT_TREE: 'provider:subagent-tree',
   /** Main -> clients: an open child's card has waited `HUB_CARD_ALERT_MS` (`{ child, parent, summary }`, chat refs). */
   HUB_CHILD_WAITING: 'provider:hub-child-waiting',
   /** Deliver: lift a parent's hold and send its pending child updates at its next idle. */

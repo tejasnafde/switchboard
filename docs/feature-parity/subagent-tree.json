@@ -1,0 +1,87 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "subagent-tree",
+  "summary": "One read-only tree per chat of the work it handed off: hub children, chats its agent started with start_chat, and Claude subagents and background tasks (from the SDK's task events), each with status, running time and Open. Desktop Agents tab and header button; the same tree on iOS and Android behind the backend capability subagent_tree_v1.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/hub/SubagentTreePanel.tsx",
+        "src/renderer/stores/subagent-tree-store.ts",
+        "src/renderer/components/context/ContextPanel.tsx",
+        "src/renderer/components/chat/ChatPanel.tsx",
+        "src/renderer/services/context-panel.ts",
+        "src/preload/index.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/components/SubagentTreeRow.tsx",
+        "apps/mobile/src/screens/ThreadScreen.tsx",
+        "apps/mobile/src/components/__tests__/SubagentTreeRow.test.tsx"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/thread/SubagentTree.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/SubagentTreeSheet.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/data/thread/ThreadSessionCoordinator.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/data/remote/SwitchboardRemoteClient.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/domain/thread/SubagentTreeTest.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/data/thread/ThreadSessionCoordinatorTest.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/subagent-tree.ts",
+        "src/shared/provider-events.ts",
+        "src/shared/ipc-channels.ts",
+        "src/shared/ws-protocol.ts",
+        "src/shared/client-capabilities.ts",
+        "src/main/provider/adapters/claude-task-book.ts",
+        "src/main/provider/adapters/claude-adapter.ts",
+        "src/main/provider/provider-registry.ts",
+        "src/main/secrets/runtime-event-redaction.ts",
+        "tests/unit/subagent-tree.test.ts",
+        "tests/unit/claude-task-book.test.ts",
+        "tests/unit/subagent-tree-registry.test.ts",
+        "tests/fixtures/subagent-tree-cases.json",
+        "src/shared/client/api.ts",
+        "src/main/bridge/delivery-service.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/db/bridge.ts",
+        "tests/unit/bridge-db.test.ts"
+      ]
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/ws-protocol.ts",
+        "src/shared/client-capabilities.ts",
+        "CHANGELOG.md"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "vitest (--maxWorkers=2, before the Mac crash): subagent-tree, claude-task-book, subagent-tree-registry, bridge-db, context-panel-layout, host-capabilities, ws-host-client-capabilities, ws-protocol and device-auth all passed.",
+      "jest (apps/mobile): SubagentTreeRow.test.tsx and HubChildrenRow.test.tsx passed (26 tests), run with a temporary config mapping react-native-view-shot and expo-sharing to stubs because the worktree's apps/mobile/node_modules lacks them.",
+      "The new nullable column bridge_origins.parent_conversation_id is added with ALTER TABLE ADD COLUMN; an older build names its insert columns, so a downgrade still writes rows."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Android unit tests (SubagentTreeTest, the coordinator test) were written but not run here: gradle is not allowed on this Mac after a memory-pressure crash.",
+      "No screenshots of the desktop Agents tab (dark and light) or the phone rows: Electron builds and e2e are not allowed on this Mac for this task.",
+      "A live Claude session emitting background_tasks_changed and task_updated was not exercised; the task book is covered by unit tests over the SDK 0.3.351 message shapes.",
+      "Codex child threads are not followed; a Codex chat shows only its hub children and started chats."
+    ]
+  }
+}

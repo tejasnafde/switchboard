@@ -1063,6 +1063,9 @@ const api = {
     /** Auto-resume after a usage limit: whether the flag is on, a chat's Limited row, Cancel, Resume now. */
     hubListChildren: (threadId: string): Promise<import('@shared/hub').HubChatView> =>
       transport.invoke(ProviderChannels.HUB_LIST_CHILDREN, threadId),
+    /** A chat's subagent tree: hub children, start_chat chats and Claude tasks, read-only. */
+    subagentTree: (threadId: string): Promise<import('@shared/subagent-tree').SubagentTree> =>
+      transport.invoke(ProviderChannels.SUBAGENT_TREE, threadId),
     /** An open child's card has waited past the alert threshold: the desktop notifies the owner. */
     onHubChildWaiting: (callback: (alert: import('@shared/hub').HubChildWaitingAlert) => void) =>
       transport.on<[import('@shared/hub').HubChildWaitingAlert]>(ProviderChannels.HUB_CHILD_WAITING, (alert) =>

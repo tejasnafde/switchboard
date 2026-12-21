@@ -490,6 +490,7 @@ export function recordBridgeOrigin(o: {
 }): BridgeOrigin {
   const db = getDb()
   const root = resolveRootThreadId(o.conversationId, db)
+  const caller = o.callerChatId ? resolveRootThreadId(o.callerChatId, db) : null
   db.prepare(
     `INSERT INTO bridge_origins (conversation_id, call_id, project_id, machine_id, policy_revision, stop_generation,
        source, created_at, caller_chat_id)
@@ -505,9 +506,18 @@ export function recordBridgeOrigin(o: {
     readBridgeStopGeneration(),
     o.source,
     Date.now(),
-    o.callerChatId ? resolveRootThreadId(o.callerChatId, db) : null,
+    caller && caller !== root ? caller : null,
   )
   return getBridgeOrigin(root)!
+}
+
+/** The chats an agent of this chat started with start_chat (any id of the parent), oldest first. */
+export function listBridgeChildren(parentConversationId: string): Array<{ conversationId: string; createdAt: number }> {
+  const db = getDb()
+  const rows = db
+    .prepare('SELECT conversation_id, created_at FROM bridge_origins WHERE caller_chat_id = ? ORDER BY created_at')
+    .all(resolveRootThreadId(parentConversationId, db)) as Array<{ conversation_id: string; created_at: number }>
+  return rows.map((r) => ({ conversationId: r.conversation_id, createdAt: r.created_at }))
 }
 
 /**

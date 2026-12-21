@@ -469,6 +469,7 @@ import { listOauthDirsForAgent } from '../../db/provider-instances'
 import { accountCompaction, claudeCompactionSettings } from '../idle-compactor'
 import { promptSuggestionsEnabled } from '../prompt-suggestions'
 import { shapeQuestionAnswers } from './question-answers'
+import { ClaudeTaskBook } from './claude-task-book'
 import { TurnWatchdog, StderrTail, countToolBrackets } from '../turn-watchdog'
 import { SWITCHBOARD_MCP_SERVER_NAME, type SwitchboardMcpLaunch } from '../../mcp/switchboard-mcp-server'
 
@@ -670,6 +671,8 @@ interface ActiveSession {
    * the user hasn't sent yet.
    */
   turnStartedAt: number | null
+  /** Subagents and background tasks of this session, from the SDK's task events. */
+  taskBook: ClaudeTaskBook
   /** Messages sent with `priority: 'later'`, oldest first; one per queued turn. */
   queuedTurns: QueuedClaudeTurn[]
   /** A turn ended while the head of the queue was being cancelled; start the next once that settles. */
@@ -893,6 +896,7 @@ export class ClaudeAdapter implements ProviderAdapter {
       currentMessageId: null,
       currentReasoningMessageId: null,
       partialMessageText: new Map(),
+      taskBook: new ClaudeTaskBook(),
       draining: false,
       skills: [],
       models: opts.knownModels?.length ? { models: opts.knownModels, identity: claudeExecutableIdentity() } : null,
@@ -1480,6 +1484,8 @@ export class ClaudeAdapter implements ProviderAdapter {
       }
     } finally {
       active.query = null
+      // The background level is per CLI process: nothing of this one runs on.
+      if (active.taskBook.processEnded(Date.now())) this.publishTasks(threadId, active)
       active.promptTooLongSeen = false
       active.promptTooLongRecovery = undefined
       active.steeredThisTurn = false
@@ -1991,6 +1997,10 @@ export class ClaudeAdapter implements ProviderAdapter {
     log.info(`approval responded: ${requestId} → ${decision}`)
   }
 
+  private publishTasks(threadId: string, active: ActiveSession): void {
+    active.onEvent({ type: 'subagent.tasks', threadId, tasks: active.taskBook.list() })
+  }
+
   async stopSession(threadId: string): Promise<void> {
     const active = this.sessions.get(threadId)
     if (!active) return
@@ -2229,6 +2239,8 @@ export class ClaudeAdapter implements ProviderAdapter {
               })
           }
         }
+
+        if (active.taskBook.observe(sys, Date.now())) this.publishTasks(threadId, active)
 
         // A background task settled. skip_transcript tasks never reach the
         // transcript, so showing them live would leave a row a reload drops.

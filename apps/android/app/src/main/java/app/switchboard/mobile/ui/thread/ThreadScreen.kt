@@ -172,6 +172,7 @@ import app.switchboard.mobile.data.thread.MergeBackSheetMode
 import app.switchboard.mobile.data.thread.MergeBackSheetPhase
 import app.switchboard.mobile.data.thread.ThreadCompactionPolicy
 import app.switchboard.mobile.data.thread.ThreadHubState
+import app.switchboard.mobile.data.thread.ThreadSubagentState
 import app.switchboard.mobile.data.thread.ThreadLimitResumeState
 import app.switchboard.mobile.data.thread.ThreadMergeBackState
 import app.switchboard.mobile.data.thread.ThreadPendingActions
@@ -286,6 +287,8 @@ fun ThreadScreen(
     onStopHubChild: (childId: String) -> Unit = {},
     onStopAllHubChildren: () -> Unit = {},
     onOpenHubChat: (HubChatRef) -> Unit = {},
+    subagents: ThreadSubagentState = ThreadSubagentState(),
+    onRefreshSubagents: () -> Unit = {},
     /** Opens a chat a tool result names (a child start_children started); null shows no Open. */
     onOpenResultChat: ((ResultLink) -> Unit)? = null,
     /** The snoozed chat's line ([ThreadSnoozeLine]); empty when it is not snoozed. */
@@ -515,6 +518,12 @@ fun ThreadScreen(
                 onRetry = onRetryHub,
                 onStop = onStopHubChild,
                 onStopAll = onStopAllHubChildren,
+                onOpen = onOpenHubChat,
+            )
+            SubagentTreeRow(
+                subagents = subagents,
+                viewedIds = setOf(threadId) + hub.view?.self?.familyIds.orEmpty(),
+                onRefresh = onRefreshSubagents,
                 onOpen = onOpenHubChat,
             )
             LimitResumeRow(limitResume, onResumeNow = onResumeLimitNow, onCancel = onCancelLimitResume)

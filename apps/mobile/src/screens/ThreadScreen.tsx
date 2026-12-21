@@ -95,6 +95,8 @@ import { settingsChipLabel, usageAccessibilityLabel, usageLine } from '../lib/th
 import { LimitResumeRow } from '../components/LimitResumeRow'
 import { LimitOutlookLine } from '../components/LimitOutlookLine'
 import { HubChildrenRow } from '../components/HubChildrenRow'
+import { SubagentTreeRow } from '../components/SubagentTreeRow'
+import { SUBAGENT_TREE_CAPABILITY } from '@shared/subagent-tree'
 import { hubChatRoute } from '../lib/hub-children'
 import { SnoozeLine } from '../components/SnoozeLine'
 import { markWokeSeen, useRecentsStore, wakeChat } from '../stores/recents'
@@ -1416,6 +1418,7 @@ export default function ThreadScreen({ route, navigation }: Props) {
   // Child chats (`hub_children_v1`, advertised only while the flag is on).
   const hubClient = currentClient?.supportsCapability(HUB_CHILDREN_CAPABILITY) === true ? currentClient : null
   const hubRemoteOn = currentClient?.supportsCapability(HUB_REMOTE_CHILDREN_CAPABILITY) === true
+  const subagentClient = currentClient?.supportsCapability(SUBAGENT_TREE_CAPABILITY) === true ? currentClient : null
   const openHubChat = useCallback(
     (chat: HubChatRef) => navigation.push('Thread', hubChatRoute(connectionId, chat)),
     [connectionId, navigation],
@@ -1900,6 +1903,14 @@ export default function ThreadScreen({ route, navigation }: Props) {
           client={hubClient}
           threadId={threadId}
           remoteOn={hubRemoteOn}
+          onOpenChat={openHubChat}
+        />
+      )}
+      {subagentClient && (
+        <SubagentTreeRow
+          key={`subagents:${threadId}:${staleGeneration}`}
+          client={subagentClient}
+          threadId={threadId}
           onOpenChat={openHubChat}
         />
       )}
