@@ -54,6 +54,11 @@ data class ThreadState(
     val usedTokens: Long? = null,
     val maxTokens: Long? = null,
     val costUsd: Double? = null,
+    /** The last turn's input (cached input included) and output tokens; null when it did not report them. */
+    val inputTokens: Long? = null,
+    val outputTokens: Long? = null,
+    /** The agent's suggested next prompt, in memory only; cleared when a new turn starts. */
+    val promptSuggestion: String? = null,
     val resolvedModel: String? = null,
     val availableVariants: List<String> = emptyList(),
     val currentVariant: String? = null,
@@ -106,6 +111,8 @@ sealed interface ThreadAction {
         val queueHeld: Boolean = false,
         val failed: Map<String, String> = emptyMap(),
     ) : ThreadAction
+    /** The user took the suggestion, typed, or sent: the chip goes. */
+    data class ClearPromptSuggestion(val connectionId: String, val threadId: String) : ThreadAction
 }
 
 object ThreadEventCoalescer {
@@ -158,6 +165,15 @@ object ThreadStoreReducer {
                         key to thread.copy(heldTurns = action.messageIds, queueHeld = action.queueHeld, failedHeld = action.failed)
                     ),
                 )
+            }
+            is ThreadAction.ClearPromptSuggestion -> {
+                val key = ThreadKey(action.connectionId, action.threadId)
+                val thread = state.threads[key]
+                if (thread?.promptSuggestion == null) {
+                    state
+                } else {
+                    state.copy(threads = state.threads + (key to thread.copy(promptSuggestion = null)))
+                }
             }
         }
 
@@ -299,14 +315,15 @@ object ThreadStoreReducer {
         return when (val event = known.payload) {
             is ThreadEventPayload.Content -> content(withJournal, event, isViewing)
             is ThreadEventPayload.UserMessage -> {
+                val sent = withJournal.copy(promptSuggestion = null)
                 // The backend's context handoff marker, same row as the history load.
                 val marker = event.handoffMarker?.let {
                     FeedItem.RawNotice("h-${it.id}", SystemMarkers.ROW_EVENT_TYPE, it.text, JsonObject(linkedMapOf()))
                 }
-                val withMarker = if (marker == null || withJournal.feed.any { it.id == marker.id }) {
-                    withJournal
+                val withMarker = if (marker == null || sent.feed.any { it.id == marker.id }) {
+                    sent
                 } else {
-                    withJournal.copy(feed = withJournal.feed + marker)
+                    sent.copy(feed = sent.feed + marker)
                 }
                 val text = UserMessageVisibility.visibleText(event.text, event.displayBody)
                 // Context-only text is hidden, but images sent with it still show.
@@ -415,6 +432,7 @@ object ThreadStoreReducer {
             }
             is ThreadEventPayload.Status -> withJournal.copy(
                 status = event.status,
+                promptSuggestion = if (event.status == "running") null else withJournal.promptSuggestion,
                 // A session that stopped or died holds nothing any more.
                 // An error keeps them: the backend holds the queue after a
                 // failed turn and announces each message it drops.
@@ -530,10 +548,17 @@ object ThreadStoreReducer {
                 ),
             )
             is ThreadEventPayload.TurnQueued -> withJournal.copy(
+                promptSuggestion = null,
                 heldTurns = withJournal.heldTurns + event.messageId,
                 queueHeld = event.held,
             )
             is ThreadEventPayload.TurnQueueHeld -> withJournal.copy(queueHeld = event.held)
+            // A suggestion that arrives once the next turn is running is already stale.
+            is ThreadEventPayload.PromptSuggestion -> if (withJournal.status == "running") {
+                withJournal
+            } else {
+                withJournal.copy(promptSuggestion = event.text)
+            }
             // It could not start: back on its row, marked, until Cancel.
             is ThreadEventPayload.TurnDequeued -> if (event.reason == "failed") {
                 withJournal.copy(
@@ -605,6 +630,9 @@ object ThreadStoreReducer {
             usedTokens = event.usedTokens ?: thread.usedTokens,
             maxTokens = event.maxTokens ?: thread.maxTokens,
             costUsd = event.costUsd ?: thread.costUsd,
+            // Per turn, so a turn without counts shows none rather than the previous turn's.
+            inputTokens = event.inputTokens,
+            outputTokens = event.outputTokens,
             lastTurnDurationMs = event.durationMs,
             lastTurnAt = nowMs,
         )

@@ -28,15 +28,23 @@ object ThreadChromePolicy {
         ).joinToString(" · ")
     }
 
-    fun metadataSummary(metadata: ThreadMetadataPresentation): List<String> = listOfNotNull(
-        metadata.contextLabel?.formatTokenCounts(),
-        metadata.costLabel,
-        metadata.durationLabel?.let { "last turn $it" },
-    )
+    fun metadataSummary(metadata: ThreadMetadataPresentation): List<String> =
+        summary(metadata, metadata.tokensLabel)
 
-    /** "576,511 of 1,000,000 tokens · $904.67 · last turn 1.3s", shown on a title tap. */
+    /** "576,511 of 1,000,000 tokens · $904.67 · 12.3k in · 1.2k out · last turn 1.3s", shown on a title tap. */
     fun usageLine(metadata: ThreadMetadataPresentation): String? =
         metadataSummary(metadata).takeIf { it.isNotEmpty() }?.joinToString(" · ")
+
+    /** [usageLine] for a screen reader: the token counts spelled out as input and output tokens. */
+    fun usageSpokenLine(metadata: ThreadMetadataPresentation): String? =
+        summary(metadata, metadata.tokensSpokenLabel).takeIf { it.isNotEmpty() }?.joinToString(" · ")
+
+    private fun summary(metadata: ThreadMetadataPresentation, tokens: String?): List<String> = listOfNotNull(
+        metadata.contextLabel?.formatTokenCounts(),
+        metadata.costLabel,
+        tokens,
+        metadata.durationLabel?.let { "last turn $it" },
+    )
 
     fun pendingApproval(rows: List<ThreadRowPresentation>): ThreadRowPresentation.Approval? =
         rows.asReversed()

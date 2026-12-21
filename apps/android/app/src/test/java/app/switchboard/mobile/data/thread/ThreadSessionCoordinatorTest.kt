@@ -1091,6 +1091,38 @@ class ThreadSessionCoordinatorTest {
     }
 
     @Test
+    fun `a suggested prompt shows only on a backend that advertises it and typing dismisses it`() {
+        fun shown(coordinator: ThreadSessionCoordinator) = coordinator.state.value.toComposerPresentation().promptSuggestion
+        val suggestion = event("prompt.suggestion", "thread-1", "text" to JsonString("Run the tests"))
+
+        val old = FakeThreadSessionRemote(scope)
+        val oldCoordinator = coordinator(old, capabilities = emptySet())
+        oldCoordinator.start()
+        old.completeLoad(success("load", loadedSession()))
+        old.emit(scope, suggestion)
+        assertNull(shown(oldCoordinator))
+
+        val remote = FakeThreadSessionRemote(scope)
+        val coordinator = coordinator(remote, capabilities = setOf("prompt_suggestion_v1"))
+        coordinator.start()
+        remote.completeLoad(success("load", loadedSession()))
+        remote.emit(scope, suggestion)
+        assertEquals("Run the tests", shown(coordinator))
+
+        // Taking it fills the draft and the chip goes, also once the draft is cleared again.
+        coordinator.updateDraft("Run the tests")
+        assertEquals("Run the tests", coordinator.state.value.composer.draft)
+        assertNull(shown(coordinator))
+        coordinator.updateDraft("")
+        assertNull(shown(coordinator))
+
+        remote.emit(scope, event("prompt.suggestion", "thread-1", "text" to JsonString("Commit it")))
+        assertEquals("Commit it", shown(coordinator))
+        remote.emit(scope, event("status", "thread-1", "status" to JsonString("running")))
+        assertNull(shown(coordinator))
+    }
+
+    @Test
     fun `held messages are listed after load and Cancel puts the text back in the composer`() {
         val remote = FakeThreadSessionRemote(scope)
         val coordinator = coordinator(remote, capabilities = setOf("turn_queue_v1", "turn_queue_controls_v1"))

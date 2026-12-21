@@ -179,6 +179,8 @@ object ThreadSnapshotCacheCodec {
             "usedTokens" to state.usedTokens.jsonNumber(),
             "maxTokens" to state.maxTokens.jsonNumber(),
             "costUsd" to state.costUsd.jsonNumber(),
+            "inputTokens" to state.inputTokens.jsonNumber(),
+            "outputTokens" to state.outputTokens.jsonNumber(),
             "resolvedModel" to state.resolvedModel.jsonString(),
             "availableVariants" to JsonArray(state.availableVariants.map(::JsonString)),
             "currentVariant" to state.currentVariant.jsonString(),

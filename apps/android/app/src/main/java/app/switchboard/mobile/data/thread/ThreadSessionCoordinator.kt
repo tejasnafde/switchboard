@@ -44,6 +44,7 @@ import app.switchboard.mobile.domain.thread.HubChatView
 import app.switchboard.mobile.domain.thread.HubChildren
 import app.switchboard.mobile.domain.thread.LIMIT_AUTO_RESUME_CAPABILITY
 import app.switchboard.mobile.domain.thread.LIMIT_OUTLOOK_CAPABILITY
+import app.switchboard.mobile.domain.thread.PROMPT_SUGGESTION_CAPABILITY
 import app.switchboard.mobile.domain.thread.LimitOutlook
 import app.switchboard.mobile.domain.thread.LimitResumeNowResult
 import app.switchboard.mobile.domain.thread.LimitState
@@ -128,6 +129,8 @@ data class ThreadSessionState(
     val hub: ThreadHubState = ThreadHubState(),
     /** The folder the agent works in, from the loaded history (as reattach uses it); null before it loads. */
     val workingFolder: String? = null,
+    /** The backend advertises `prompt_suggestion_v1`: the suggested next prompt shows above the composer. */
+    val promptSuggestionAvailable: Boolean = false,
 )
 
 /** The chat's idle compaction policy, once read; `policy` null means the backend's defaults. */
@@ -1034,6 +1037,8 @@ class ThreadSessionCoordinator(
 
     @Synchronized
     fun updateDraft(text: String) {
+        // Typing anything, or taking the suggestion, dismisses it.
+        if (text.isNotEmpty()) clearPromptSuggestion()
         composer = composer.copy(draft = text, error = null)
         composerHasUnacknowledgedLocalChanges = true
         persistComposer()
@@ -2140,11 +2145,22 @@ class ThreadSessionCoordinator(
         } else {
             current.feed.toMutableList().also { it[index] = item }
         }
-        store = store.copy(threads = store.threads + (key to current.copy(feed = feed)))
+        // A sent message starts a new turn: the old suggestion no longer applies.
+        store = store.copy(threads = store.threads + (key to current.copy(feed = feed, promptSuggestion = null)))
         load = when (val currentLoad = load) {
             is ThreadSessionLoad.Loading -> currentLoad.copy(cached = currentThread())
             is ThreadSessionLoad.Failed -> currentLoad.copy(cached = currentThread())
             is ThreadSessionLoad.Ready -> currentLoad.copy(thread = requireNotNull(currentThread()))
+        }
+    }
+
+    private fun clearPromptSuggestion() {
+        if (currentThread()?.promptSuggestion == null) return
+        reduce(ThreadAction.ClearPromptSuggestion(scope.connectionId, threadId))
+        load = when (val current = load) {
+            is ThreadSessionLoad.Loading -> current.copy(cached = currentThread())
+            is ThreadSessionLoad.Failed -> current.copy(cached = currentThread())
+            is ThreadSessionLoad.Ready -> current.copy(thread = requireNotNull(currentThread()))
         }
     }
 
@@ -2193,6 +2209,7 @@ class ThreadSessionCoordinator(
             compactionPolicy = compactionPolicy,
             hub = hub,
             workingFolder = currentThread()?.historyMeta?.let { it.worktreePath ?: worktreePath ?: it.projectPath },
+            promptSuggestionAvailable = PROMPT_SUGGESTION_CAPABILITY in capabilities,
         )
     }
 

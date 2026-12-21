@@ -33,6 +33,8 @@ data class ThreadComposerPresentation(
     val reviewPillLabel: String? = null,
     /** Files still uploading; Send shows but waits for them. */
     val uploading: Int = 0,
+    /** The agent's suggested next prompt, shown as a chip above the composer; null hides it. */
+    val promptSuggestion: String? = null,
 ) {
     val canSend: Boolean
         get() = canSendNow()
@@ -106,6 +108,9 @@ fun ThreadSessionState.toComposerPresentation(): ThreadComposerPresentation {
     ).copy(
         queueToggle = toggle,
         runningPlaceholder = if (running) TurnDeliveryPolicy.runningPlaceholder(provider, toggle?.queues == true, thread?.canSteer) else null,
+        promptSuggestion = thread?.promptSuggestion?.takeIf {
+            promptSuggestionAvailable && !running && composer.draft.isEmpty() && !composer.submitting
+        },
     )
 }
 

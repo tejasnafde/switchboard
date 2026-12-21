@@ -5,7 +5,7 @@
  * `ThreadComposerPresentationPolicy`.
  */
 import { GENERIC_ACP_AGENT_LABELS, isGenericAcpAgent } from '@shared/acp-agents'
-import { contextPercent, fmtDuration, formatCostUsd } from '@shared/format'
+import { contextPercent, fmtDuration, formatCostUsd, formatTokens, turnTokensLabel } from '@shared/format'
 import type { ProviderSessionStatus, RuntimeMode } from '@shared/provider-events'
 import { leftPercent } from '@shared/usage-left'
 
@@ -57,12 +57,36 @@ export interface ThreadUsage {
   maxTokens?: number | null
   costUsd?: number
   lastTurnDurationMs?: number
+  /** The last turn's tokens; shown only when the backend reported both. */
+  lastTurnInputTokens?: number
+  lastTurnOutputTokens?: number
 }
 
 function grouped(n: number): string {
   return Math.round(n)
     .toString()
     .replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+}
+
+/** "last turn 1.3s · 12.3k in · 1.2k out": the duration and the turn's tokens, whichever are known. */
+function lastTurnPart(usage: ThreadUsage): string | null {
+  const parts = [
+    usage.lastTurnDurationMs != null ? fmtDuration(usage.lastTurnDurationMs) : null,
+    turnTokensLabel(usage.lastTurnInputTokens, usage.lastTurnOutputTokens),
+  ].filter(Boolean)
+  return parts.length > 0 ? `last turn ${parts.join(' · ')}` : null
+}
+
+/** "last turn 1.3s, 12.3k input tokens, 1.2k output tokens" for a screen reader. */
+function lastTurnSpoken(usage: ThreadUsage): string | null {
+  const { lastTurnInputTokens: input, lastTurnOutputTokens: output } = usage
+  const parts = [
+    usage.lastTurnDurationMs != null ? fmtDuration(usage.lastTurnDurationMs) : null,
+    input != null && output != null
+      ? `${formatTokens(input)} input tokens, ${formatTokens(output)} output tokens`
+      : null,
+  ].filter(Boolean)
+  return parts.length > 0 ? `last turn ${parts.join(', ')}` : null
 }
 
 function usageParts(usage: ThreadUsage): { tokens: string | null; cost: string | null; lastTurn: string | null } {
@@ -75,20 +99,21 @@ function usageParts(usage: ThreadUsage): { tokens: string | null; cost: string |
   return {
     tokens,
     cost: usage.costUsd != null ? formatCostUsd(usage.costUsd) : null,
-    lastTurn: usage.lastTurnDurationMs != null ? `last turn ${fmtDuration(usage.lastTurnDurationMs)}` : null,
+    lastTurn: lastTurnPart(usage),
   }
 }
 
-/** "576,511 of 1,000,000 tokens · $904.67 · last turn 1.3s", or null before the first turn reports any. */
+/** "576,511 of 1,000,000 tokens · $904.67 · last turn 1.3s · 12.3k in · 1.2k out", or null before the first turn reports any. */
 export function usageLine(usage: ThreadUsage): string | null {
   const { tokens, cost, lastTurn } = usageParts(usage)
   const parts = [tokens, cost, lastTurn].filter(Boolean)
   return parts.length > 0 ? parts.join(' · ') : null
 }
 
-/** The usage line as one spoken sentence, context on the usage rule (% left): "context 42 percent left, 576,511 of 1,000,000 tokens, cost 904.67 dollars, last turn 1.3s". */
+/** The usage line as one spoken sentence, context on the usage rule (% left): "context 42 percent left, 576,511 of 1,000,000 tokens, cost 904.67 dollars, last turn 1.3s, 12.3k input tokens, 1.2k output tokens". */
 export function usageAccessibilityLabel(usage: ThreadUsage): string | null {
-  const { tokens, lastTurn } = usageParts(usage)
+  const { tokens } = usageParts(usage)
+  const lastTurn = lastTurnSpoken(usage)
   const left = usage.usedTokens != null ? leftPercent(contextPercent(usage.usedTokens, usage.maxTokens)) : null
   const parts = [
     left != null ? `context ${left} percent left` : null,

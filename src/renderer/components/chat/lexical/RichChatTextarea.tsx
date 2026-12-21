@@ -72,6 +72,7 @@ import {
   KEY_ARROW_RIGHT_COMMAND,
   KEY_DOWN_COMMAND,
   KEY_ENTER_COMMAND,
+  KEY_TAB_COMMAND,
   PASTE_COMMAND,
   SKIP_DOM_SELECTION_TAG,
   UNDO_COMMAND,
@@ -138,6 +139,10 @@ interface RichChatTextareaProps {
   dataAttrs?: Record<string, string>
   /** Right padding (a CSS length), so text and placeholder stop short of controls the host overlays on the box. */
   trailingInset?: string
+  /** The agent's suggested next prompt, shown as ghost text in place of the placeholder while the editor is empty. */
+  suggestion?: string | null
+  /** Tab in the empty editor while a suggestion shows: the host writes it into the draft. */
+  onAcceptSuggestion?: () => void
 }
 
 /** What the editor needs of a pill; `content` feeds the chip's count and card, the source its open. */
@@ -688,6 +693,33 @@ function EnterKeyPlugin({ onEnter }: { onEnter?: (key: { altKey: boolean }) => v
   return null
 }
 
+/** Plugin: Tab takes the suggestion while the editor is empty; otherwise Tab does what it always did. */
+function SuggestionTabPlugin({
+  active,
+  isEmpty,
+  onAccept,
+}: {
+  active: boolean
+  isEmpty: () => boolean
+  onAccept?: () => void
+}): null {
+  const [editor] = useLexicalComposerContext()
+  useEffect(() => {
+    if (!active || !onAccept) return
+    return editor.registerCommand<KeyboardEvent>(
+      KEY_TAB_COMMAND,
+      (event) => {
+        if (event.shiftKey || event.altKey || event.metaKey || event.ctrlKey || !isEmpty()) return false
+        event.preventDefault()
+        onAccept()
+        return true
+      },
+      COMMAND_PRIORITY_NORMAL,
+    )
+  }, [editor, active, isEmpty, onAccept])
+  return null
+}
+
 /** The clipboard of a paste; Lexical also sends a paste as an input or key event, which has none. */
 function pastedData(event: PasteCommandType): DataTransfer | null {
   return 'clipboardData' in event ? event.clipboardData : null
@@ -897,10 +929,14 @@ export const RichChatTextarea = forwardRef<RichChatTextareaHandle, RichChatTexta
       disabled = false,
       dataAttrs,
       trailingInset = '12px',
+      suggestion,
+      onAcceptSuggestion,
     } = props
 
     const valueRef = useRef(value)
     valueRef.current = value
+    const isEmpty = useCallback(() => valueRef.current === '', [])
+    const showSuggestion = !!suggestion && !disabled
     const lastCollapseRef = useRef<LastCollapse | null>(null)
     const pillData = useCallback((id: string) => pillsById[id], [pillsById])
     // The host computes the right inset, so it reaches the classes as a variable.
@@ -943,18 +979,31 @@ export const RichChatTextarea = forwardRef<RichChatTextareaHandle, RichChatTexta
                 {...(dataAttrs ?? {})}
                 spellCheck={false}
                 aria-label="Chat message"
-                data-placeholder={placeholder}
+                data-placeholder={showSuggestion ? suggestion : placeholder}
                 className="sb-rci-content flex-1 resize-none py-[10px] pl-[12px] pr-[var(--sb-rci-inset)] rounded-[var(--radius)] border border-[var(--border)] bg-[var(--bg-primary)] text-[var(--text-primary)] text-[13px] [font-family:var(--font-sans)] leading-[1.5] outline-none max-h-[200px] overflow-y-auto min-h-[42px] whitespace-pre-wrap [word-break:break-word]"
                 style={insetStyle}
               />
             }
             placeholder={
-              <div
-                className="sb-rci-placeholder absolute top-[10px] left-[12px] right-[var(--sb-rci-inset)] truncate text-[var(--text-muted)] pointer-events-none text-[13px] [font-family:var(--font-sans)]"
-                style={insetStyle}
-              >
-                {placeholder}
-              </div>
+              showSuggestion ? (
+                <div
+                  data-testid="composer-suggestion"
+                  className="sb-rci-placeholder absolute top-[10px] left-[12px] right-[var(--sb-rci-inset)] flex items-center gap-[8px] text-[var(--text-muted)] pointer-events-none text-[13px] [font-family:var(--font-sans)]"
+                  style={insetStyle}
+                >
+                  <span className="min-w-0 truncate opacity-80">{suggestion}</span>
+                  <kbd className="shrink-0 rounded-[4px] border border-[var(--border)] px-[5px] text-[10px] leading-[16px] [font-family:var(--font-sans)]">
+                    Tab
+                  </kbd>
+                </div>
+              ) : (
+                <div
+                  className="sb-rci-placeholder absolute top-[10px] left-[12px] right-[var(--sb-rci-inset)] truncate text-[var(--text-muted)] pointer-events-none text-[13px] [font-family:var(--font-sans)]"
+                  style={insetStyle}
+                >
+                  {placeholder}
+                </div>
+              )
             }
             ErrorBoundary={LexicalErrorBoundary}
           />
@@ -962,6 +1011,7 @@ export const RichChatTextarea = forwardRef<RichChatTextareaHandle, RichChatTexta
           {/* A collapsed paste's undo is a history-merge update: the host must still see it. */}
           <OnChangePlugin onChange={handleChange} ignoreHistoryMergeTagChange={false} />
           <EnterKeyPlugin onEnter={onEnter} />
+          <SuggestionTabPlugin active={showSuggestion} isEmpty={isEmpty} onAccept={onAcceptSuggestion} />
           <PasteFilesPlugin onPasteFiles={onPasteFiles} onPasteText={onPasteText} />
           <PasteTextPlugin pillsById={pillsById} />
           <PillInsertPlugin />

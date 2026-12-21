@@ -7,6 +7,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { parseFollowUpDefault } from '@shared/turn-delivery'
 import { PEER_LINK_DURATION_SETTING, peerLinkDurationChoice } from '@shared/peer-links'
+import { PROMPT_SUGGESTIONS_SETTING, promptSuggestionsChoice } from '@shared/prompt-suggestion'
 import { SETTING_DEFAULT_RUNTIME_MODE, isRuntimeMode } from '@shared/session-defaults'
 import { AUTO_RESUME_AFTER_LIMIT_SETTING, LIMIT_AUTO_RESUME_LABS_SETTING } from '@shared/limit-resume'
 import { IDLE_COMPACTION_DEFAULT_SETTING, parseIdleCompactionMode } from '@shared/compaction-offer'
@@ -113,6 +114,10 @@ const BINDINGS: Record<string, Binding> = {
   [SETTING_ROW.generateTitles.id]: {
     read: async () => String(generateTitlesChoice(await window.api.settings.get(GENERATE_TITLES_SETTING))),
     write: (v) => window.api.settings.set(GENERATE_TITLES_SETTING, v),
+  },
+  [SETTING_ROW.promptSuggestions.id]: {
+    read: async () => String(promptSuggestionsChoice(await window.api.settings.get(PROMPT_SUGGESTIONS_SETTING))),
+    write: (v) => window.api.settings.set(PROMPT_SUGGESTIONS_SETTING, v),
   },
   [SETTING_ROW.titleModel.id]: {
     read: async () => (await window.api.settings.get(TITLE_MODEL_SETTING)) || TITLE_MODEL_AUTO,

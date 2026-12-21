@@ -1,0 +1,76 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "turn-token-counts",
+  "summary": "Show the last turn's input and output tokens next to the cost on the desktop composer and on both phones. turn.completed carries two new optional fields, inputTokens (cached input included) and outputTokens, filled by the Claude, Codex and ACP adapters from the turn usage they already read.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/chat/provider-event-reducer.ts",
+        "src/renderer/stores/agent-store.ts",
+        "src/renderer/components/chat/ChatInput.tsx",
+        "tests/unit/provider-event-reducer.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/stores/chat.ts",
+        "apps/mobile/src/lib/thread-chrome.ts",
+        "apps/mobile/src/lib/__tests__/thread-chrome-turn-tokens.test.ts",
+        "apps/mobile/src/stores/__tests__/turn-tokens-suggestion.test.ts"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/thread/ThreadEventDecoder.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/data/thread/ThreadStoreReducer.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/thread/PromptSuggestion.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadChromePolicy.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadPresentation.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/domain/thread/TurnTokensTest.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/ui/thread/ThreadChromePolicyTest.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/provider-events.ts",
+        "src/shared/spend.ts",
+        "src/shared/format.ts",
+        "src/main/provider/adapters/claude-adapter.ts",
+        "src/main/provider/adapters/codex-adapter.ts",
+        "src/main/provider/adapters/acp/acp-adapter.ts",
+        "tests/unit/turn-tokens-prompt-suggestion.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "The counts ride on the live turn.completed event and are kept in client memory only; nothing new is stored and no table changes. Usage > Spend & tokens already stores per-turn tokens."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/provider-events.ts",
+        "CHANGELOG.md"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/turn-tokens-prompt-suggestion.test.ts: turnTokenCounts counts cached input as input and says nothing for an unreported turn; turnTokensLabel formats and returns null on a missing count; the Claude adapter puts the counts on turn.completed.",
+      "tests/unit/provider-event-reducer.test.ts: the desktop keeps the last counts and ignores a turn end from a backend without them.",
+      "Codex and ACP adapter suites (codex-adapter, acp-generic-adapter, opencode-acp-adapter, turn-spend) pass unchanged.",
+      "Expo jest suites (store, thread-chrome, capability gate, chip) pass, run with a temporary config that stubs react-native-view-shot, expo-sharing and react-native-svg, which this worktree's apps/mobile/node_modules lacks."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "No live turn against a real agent; the counts come from the same usage the Spend & tokens view already stores.",
+      "An older desktop sends neither field: every client then shows the cost line as before (covered by the optional-field tests, not by a mixed-version run).",
+      "Android JVM unit tests were written but not run on this machine (gradle was off limits after a memory-pressure crash); they still need a run.",
+      "No screenshots were taken of the token line on any surface."
+    ]
+  }
+}

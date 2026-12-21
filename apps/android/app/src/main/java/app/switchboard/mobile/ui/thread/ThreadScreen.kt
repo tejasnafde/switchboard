@@ -158,6 +158,7 @@ import app.switchboard.mobile.domain.thread.PrLink
 import app.switchboard.mobile.domain.thread.PrLinkRef
 import app.switchboard.mobile.domain.thread.ChatDetails
 import app.switchboard.mobile.domain.thread.PrLinkRows
+import app.switchboard.mobile.domain.thread.PromptSuggestions
 import app.switchboard.mobile.domain.thread.QueueToggle
 import app.switchboard.mobile.domain.thread.SyntheticTone
 import app.switchboard.mobile.domain.thread.SystemMarkers
@@ -451,6 +452,10 @@ fun ThreadScreen(
                 onOutboxAction = onOutboxAction,
                 onDraftChange = onDraftChange,
                 composerFocus = composerFocus,
+                onTakeSuggestion = { text ->
+                    onDraftChange(text)
+                    composerFocus += 1
+                },
                 onSend = onSend,
                 onToggleDelivery = onToggleDelivery,
                 onInterrupt = onInterrupt,
@@ -471,7 +476,7 @@ fun ThreadScreen(
                 .padding(scaffoldPadding),
         ) {
             moveBanner()
-            if (usageVisible) usageLine?.let { ThreadUsageLine(it) }
+            if (usageVisible) usageLine?.let { ThreadUsageLine(it, metadata?.let(ThreadChromePolicy::usageSpokenLine) ?: it) }
             if (profiles.changing) {
                 InlineStatus(
                     message = "Switching to ${profiles.switchingTo}...",
@@ -1105,6 +1110,7 @@ private fun ThreadBottomArea(
     onOutboxAction: (String, OutboxUiAction) -> Unit,
     onDraftChange: (String) -> Unit,
     composerFocus: Int,
+    onTakeSuggestion: (String) -> Unit,
     onSend: () -> Unit,
     onToggleDelivery: () -> Unit,
     onInterrupt: () -> Unit,
@@ -1151,6 +1157,9 @@ private fun ThreadBottomArea(
                     .padding(horizontal = 16.dp, vertical = 6.dp)
                     .testTag(ThreadTestTags.SWITCH_HINT),
             )
+        }
+        composer?.promptSuggestion?.let { suggestion ->
+            PromptSuggestionChip(suggestion, onTake = { onTakeSuggestion(suggestion) })
         }
         if (composer != null) {
             ThreadComposer(
@@ -2030,7 +2039,7 @@ private fun OutboxTray(
 
 /** Tokens, cost and the last turn's time, shown under the app bar on a title tap. */
 @Composable
-private fun ThreadUsageLine(text: String) {
+private fun ThreadUsageLine(text: String, spoken: String) {
     Text(
         text = text,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2041,7 +2050,7 @@ private fun ThreadUsageLine(text: String) {
             .fillMaxWidth()
             .testTag(ThreadTestTags.USAGE_LINE)
             .padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
-            .semantics(mergeDescendants = true) { contentDescription = text },
+            .semantics(mergeDescendants = true) { contentDescription = spoken },
     )
 }
 
@@ -2622,6 +2631,27 @@ private fun TextRow(
             Text("Worked for $it", color = TextDim, style = MaterialTheme.typography.bodySmall)
         }
     }
+}
+
+/** The agent's suggested next prompt above the composer. A tap puts it in the draft; it does not send. */
+@Composable
+private fun PromptSuggestionChip(text: String, onTake: () -> Unit) {
+    AssistChip(
+        onClick = onTake,
+        label = {
+            Text(
+                text,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .padding(horizontal = 16.dp)
+            .testTag(ThreadTestTags.PROMPT_SUGGESTION_CHIP)
+            .semantics { contentDescription = PromptSuggestions.contentDescription(text) },
+    )
 }
 
 /** Suggested next messages under the newest reply. A tap puts the prompt in the composer; it does not send. */

@@ -520,6 +520,8 @@ class ThreadPresentationTest {
             usedTokens = 1_500,
             maxTokens = 2_000,
             costUsd = 0.42,
+            inputTokens = 12_345,
+            outputTokens = 1_200,
             resolvedModel = "gpt-5.6-luna",
             lastTurnDurationMs = 1_250,
             lastTurnAt = 999_000,
@@ -537,6 +539,8 @@ class ThreadPresentationTest {
         assertEquals("1,500 / 2,000 tokens", metadata.contextLabel)
         assertEquals(0.75f, metadata.contextFraction)
         assertEquals("$0.42", metadata.costLabel)
+        assertEquals("12.3k in · 1.2k out", metadata.tokensLabel)
+        assertEquals("12.3k input tokens, 1.2k output tokens", metadata.tokensSpokenLabel)
         assertEquals("1.3s", metadata.durationLabel)
         assertEquals(3, metadata.unread)
         assertEquals(1_500L, metadata.usedTokens)

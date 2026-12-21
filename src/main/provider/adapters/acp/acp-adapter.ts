@@ -17,7 +17,7 @@
  */
 
 import { takeQueuedBatch, type TurnDelivery } from '@shared/turn-delivery'
-import { costDelta, NO_TOKENS, type TurnUsage } from '@shared/spend'
+import { costDelta, NO_TOKENS, turnTokenCounts, type TurnUsage } from '@shared/spend'
 import { takeTurnDuration } from '../../turn-duration'
 import { parseImageDataUrl } from '@shared/provider-events'
 import { withVisibleHistory, type VisibleHistoryState } from '../../visible-history'
@@ -1296,7 +1296,7 @@ export class AcpAdapter implements ProviderAdapter {
           threadId,
           ...(res?.usage?.totalTokens !== undefined && !compacted ? { usedTokens: res.usage.totalTokens } : {}),
           ...(durationMs !== undefined ? { durationMs } : {}),
-          ...acpTurnUsage(active.turnPromptUsage, { previous, total: active.costTotalUsd }),
+          ...withTurnTokens(acpTurnUsage(active.turnPromptUsage, { previous, total: active.costTotalUsd })),
         })
         active.onEvent({ type: 'status', threadId, status: 'idle' })
         this.drainQueued(threadId, active)
@@ -2030,6 +2030,11 @@ export function addAcpUsage(a: AcpPromptResponse['usage'], b: AcpPromptResponse[
     cachedReadTokens: sum(a.cachedReadTokens, b.cachedReadTokens),
     cachedWriteTokens: sum(a.cachedWriteTokens, b.cachedWriteTokens),
   }
+}
+
+/** The turn's usage plus its input and output counts for the line next to the cost. */
+function withTurnTokens(usage: { turnUsage: TurnUsage }) {
+  return { ...usage, ...turnTokenCounts(usage.turnUsage) }
 }
 
 /**

@@ -5,7 +5,8 @@
  * via JSON-RPC 2.0 over newline-delimited JSON on stdio.
  */
 
-import { codexTurnTokens, NO_TOKENS, type CodexTokenBreakdown, type TurnUsage } from '@shared/spend'
+import { codexTurnTokens, NO_TOKENS, turnTokenCounts, type CodexTokenBreakdown, type TurnUsage } from '@shared/spend'
+import { cleanPromptSuggestion } from '@shared/prompt-suggestion'
 import { takeQueuedBatch, type TurnDelivery } from '@shared/turn-delivery'
 import { codexErrorLimit, mergeTurnLimit, type TurnLimit } from '@shared/limit-resume'
 import { AGENT_DIGEST_PROMPT_RULE } from '@shared/agent-digest'
@@ -2052,7 +2053,7 @@ export class CodexAdapter implements ProviderAdapter {
           ...(typeof turnId === 'string' ? { turnId } : {}),
           ...(durationMs !== undefined ? { durationMs } : {}),
           ...(limit ? { limit } : {}),
-          ...(turnUsage ? { turnUsage } : {}),
+          ...(turnUsage ? { turnUsage, ...turnTokenCounts(turnUsage) } : {}),
         })
         if (usageLimit) active.onEvent(error)
         active.onEvent({ type: 'status', threadId, status: 'error' })
@@ -2067,6 +2068,7 @@ export class CodexAdapter implements ProviderAdapter {
           numTurns: notification.params?.numTurns,
           ...(durationMs !== undefined ? { durationMs } : {}),
           turnUsage: turnUsage ?? NO_TOKENS,
+          ...turnTokenCounts(turnUsage),
         })
         active.onEvent({ type: 'status', threadId, status: 'idle' })
       }
@@ -2147,6 +2149,12 @@ export class CodexAdapter implements ProviderAdapter {
           maxTokens: typeof modelContextWindow === 'number' ? modelContextWindow : null,
         })
       }
+    } else if (method === 'thread/prediction/updated') {
+      // The guessed next prompt. Codex 0.178 sends it only for an experimental
+      // prediction fork, which this adapter never starts, so this stays quiet today.
+      const result = asRecord(notification.params?.result)
+      const text = result?.type === 'completed' ? cleanPromptSuggestion(result.text) : null
+      if (text) active.onEvent({ type: 'prompt.suggestion', threadId, text })
     } else if (
       method === 'account/rateLimits/updated' ||
       method === 'remoteControl/status/changed' ||

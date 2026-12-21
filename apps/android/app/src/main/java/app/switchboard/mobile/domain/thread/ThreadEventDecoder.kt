@@ -81,6 +81,7 @@ object ThreadEventDecoder {
             "turn.completed" -> ThreadEventKind.TurnCompleted to ThreadEventPayload.TurnCompleted(
                 raw.string("turnId"), raw.double("costUsd"), raw.long("usedTokens"),
                 raw.long("maxTokens"), raw.long("numTurns"), raw.long("durationMs"),
+                raw.tokenCount("inputTokens"), raw.tokenCount("outputTokens"),
             )
             "turn.retrying" -> ThreadEventKind.TurnRetrying to ThreadEventPayload.TurnRetrying(
                 raw.requiredString("turnId"), raw.requiredString("message"),
@@ -160,6 +161,9 @@ object ThreadEventDecoder {
                 raw.requiredString("messageId"), raw.requiredString("reason"), raw.string("error"),
             )
             "turn.queue-held" -> ThreadEventKind.TurnQueueHeld to ThreadEventPayload.TurnQueueHeld(raw.boolean("held") ?: false)
+            "prompt.suggestion" -> ThreadEventKind.PromptSuggestion to ThreadEventPayload.PromptSuggestion(
+                PromptSuggestions.clean((raw.values["text"] as? JsonString)?.value),
+            )
             else -> null
         }
 
@@ -190,6 +194,9 @@ object ThreadEventDecoder {
         is JsonNumber -> value.source.toLongOrNull() ?: error("Expected integer: $key")
         else -> error("Expected nullable integer: $key")
     }
+    /** An optional count added after the event shipped: anything but a number reads as absent, so it never breaks the event. */
+    private fun JsonObject.tokenCount(key: String): Long? =
+        (values[key] as? JsonNumber)?.source?.let { it.toLongOrNull() ?: it.toDoubleOrNull()?.toLong() }
     private fun JsonObject.double(key: String): Double? = when (val value = values[key]) {
         null, JsonNull -> null
         is JsonNumber -> value.source.toDoubleOrNull() ?: error("Expected number: $key")

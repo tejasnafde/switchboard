@@ -36,6 +36,9 @@
  *                           paths (e2e/message-overflow.e2e.mjs)
  *   - text says "next steps" -> a reply ending in Codex follow-up directives
  *                           (e2e/follow-ups.e2e.mjs)
+ *   - text says "suggest a prompt" -> a short reply whose turn end carries
+ *                           input and output tokens, then a suggested next
+ *                           prompt (e2e/prompt-suggestion.e2e.mjs)
  *   - text says "draw"   -> a ```mermaid diagram and a ```chart bar chart,
  *                           drawn in the chat (visual regression screens)
  *   - text says "live page" -> two ```html-live pages: a Chart.js chart and a
@@ -186,6 +189,9 @@ interface DemoTurn {
   scriptedMs: number
   /** Set by interrupt or stop; a later message does not clear it. */
   cancelled: boolean
+  /** Token counts for the turn end, and the suggestion sent after it. */
+  tokens?: { inputTokens: number; outputTokens: number }
+  suggestion?: string
 }
 
 interface DemoQueuedTurn {
@@ -525,9 +531,10 @@ export class DemoAdapter implements ProviderAdapter {
       session.turns.delete(turn)
     }
     if (turn.cancelled) return
-    session.onEvent({ type: 'turn.completed', threadId, durationMs: turn.scriptedMs, numTurns: 1 })
+    session.onEvent({ type: 'turn.completed', threadId, durationMs: turn.scriptedMs, numTurns: 1, ...turn.tokens })
     // Another run (a steer) may still be going, or blocked on an approval.
     if (session.turns.size === 0) session.onEvent({ type: 'status', threadId, status: 'idle' })
+    if (turn.suggestion) session.onEvent({ type: 'prompt.suggestion', threadId, text: turn.suggestion })
   }
 
   private async script(threadId: string, turn: DemoTurn, message: string): Promise<void> {
@@ -830,6 +837,10 @@ export class DemoAdapter implements ProviderAdapter {
       await this.say(threadId, turn, `Open \`${PRICING_PAGE_PATH}\` to see it. The Team plan is highlighted.`)
     } else if (/subagents/i.test(message)) {
       await this.runSubagents(threadId, turn)
+    } else if (/suggest a prompt/i.test(message)) {
+      turn.tokens = { inputTokens: 48_215, outputTokens: 1_342 }
+      turn.suggestion = 'Add a test for the expired state and run the suite'
+      await this.say(threadId, turn, 'The state check now rejects an expired value before any network call.')
     } else if (/next steps/i.test(message)) {
       await this.say(threadId, turn, FOLLOW_UP_REPLY)
     } else if (/to-dos/i.test(message)) {
