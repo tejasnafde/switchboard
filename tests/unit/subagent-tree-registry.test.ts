@@ -36,6 +36,8 @@ const db = vi.hoisted(() => ({
   }>,
   bridgeChildren: new Map<string, Array<{ conversationId: string; createdAt: number }>>(),
   wakes: [] as Array<Record<string, unknown>>,
+  /** `lastHubWakes`: each child's last wake to its parent. */
+  lastWakes: new Map<string, { kind: string; summary: string }>(),
   held: new Map<string, string | null>(),
   /** `conversations.session_id`, which a restart reads to resume a child. */
   sessionIds: new Map<string, string>(),
@@ -72,10 +74,10 @@ vi.mock('../../src/main/db/database', () => ({
   isConversationArchived: (id: string) => db.archived.has(id),
   openChildParentId: (id: string) => db.children.find((c) => c.childId === id)?.parentId ?? null,
   listHubChildrenInPhase: (phase: string) => db.children.filter((c) => c.phase === phase),
-  listHubChildren: (parentId: string) => db.children.filter((c) => c.parentId === parentId),
+  listHubChildren: (parentId: string) => db.children.filter((c) => c.parentId === parentId && c.phase !== 'settled'),
   getHubChild: (id: string) => db.children.find((c) => c.childId === id) ?? null,
   threadFamilyIds: (id: string) => [id],
-  lastHubWakes: () => new Map(),
+  lastHubWakes: () => new Map(db.lastWakes),
   listPendingHubWakes: () => [],
   listParentsWithPendingHubWakes: () => [],
   insertHubWake: (w: Record<string, unknown>) => db.wakes.push(w),
@@ -100,7 +102,8 @@ import type { ProviderAdapter, ProviderSession, SessionStartOpts } from '../../s
 import type { RuntimeEvent, RuntimeMode } from '../../src/shared/provider-events'
 import type { SwitchboardMcpServer } from '../../src/main/mcp/switchboard-mcp-server'
 import type { McpTool } from '../../src/main/mcp/mcp-session'
-import type { SubagentTask, SubagentTree } from '../../src/shared/subagent-tree'
+import { runningSubagentCount, type SubagentTask, type SubagentTree } from '../../src/shared/subagent-tree'
+import { childStateLabel, childStateWord, type ChildState } from '../../src/shared/hub'
 
 class FakeHost implements BackendHost {
   private readonly handlers = new Map<string, (...args: unknown[]) => unknown>()
@@ -178,6 +181,7 @@ async function setup(childCount = 2) {
   }))
   db.bridgeChildren.clear()
   db.wakes.length = 0
+  db.lastWakes.clear()
   db.held.clear()
   db.sessionIds.clear()
   db.modes.clear()
@@ -252,5 +256,57 @@ describe('provider:subagent-tree', () => {
   it('refuses a call without a thread id', async () => {
     const { host } = await setup(0)
     await expect(host.invoke(ProviderChannels.SUBAGENT_TREE, '')).rejects.toThrow(/threadId required/)
+  })
+
+  it('has one node per unsettled hub child in every state, worded as the sidebar words it', async () => {
+    const { host, registry, busy, event } = await setup(8)
+    const phases: Record<string, string> = { child7: 'starting', child8: 'failed_start' }
+    for (const c of db.children) c.phase = phases[c.childId] ?? 'open'
+    db.children.push({ childId: 'child9', parentId: 'parent1', title: 'Child 9', phase: 'settled', settledAt: 50 })
+    db.lastWakes.set('child2', { kind: 'question', summary: 'Which one?' })
+    db.lastWakes.set('child3', { kind: 'report', summary: 'Done.' })
+    db.lastWakes.set('child4', { kind: 'blocked', summary: 'Stuck.' })
+    db.lastWakes.set('child5', { kind: 'failed', summary: 'Broke.' })
+    busy('child1')
+    event({
+      type: 'request.opened',
+      threadId: 'child6',
+      requestId: 'r1',
+      requestType: 'command',
+      toolName: 'Bash',
+      detail: 'ls',
+    })
+
+    const views = registry.hubView('parent1').children
+    const tree = await host.invoke<SubagentTree>(ProviderChannels.SUBAGENT_TREE, 'parent1')
+    const expected: Record<string, ChildState> = {
+      child1: 'working',
+      child2: 'asked_hub',
+      child3: 'result_ready',
+      child4: 'blocked',
+      child5: 'failed',
+      child6: 'needs_you',
+      child7: 'starting',
+      child8: 'failed',
+    }
+    expect(Object.fromEntries(views.map((v) => [v.chat.id, v.state]))).toEqual(expected)
+    const hubNodes = tree.nodes.filter((n) => n.kind === 'hub_child')
+    expect(hubNodes.map((n) => n.id)).toEqual(Object.keys(expected).map((id) => `hub:${id}`))
+    for (const view of views) {
+      const node = hubNodes.find((n) => n.id === `hub:${view.chat.id}`)!
+      expect(node.label).toBe(childStateWord(view))
+      expect(node.label).toBe(childStateLabel(view))
+    }
+    expect(runningSubagentCount(tree.nodes)).toBe(2)
+  })
+
+  it('shows a paused child as idle and a reported one as done, as the sidebar dots do', async () => {
+    const { host } = await setup(2)
+    db.lastWakes.set('child2', { kind: 'report', summary: 'Done.' })
+    const tree = await host.invoke<SubagentTree>(ProviderChannels.SUBAGENT_TREE, 'parent1')
+    expect(tree.nodes.map((n) => [n.label, n.status])).toEqual([
+      ['Paused', 'idle'],
+      ['Result ready', 'done'],
+    ])
   })
 })

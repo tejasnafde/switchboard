@@ -1699,13 +1699,11 @@ export class ProviderRegistry implements PeerToolHost {
     const span = perfSpan('hub.view')
     const root = resolveRootThreadId(threadId)
     const parentId = this.hubStarter.parentOfOpenChild(root)
-    const rows = parentId ? [] : listHubChildren(root)
-    const wakes = rows.length > 0 ? lastHubWakes(root) : null
-    const children = rows.map((c) => this.hubChildView(c, wakes?.get(c.childId) ?? null))
+    const children = parentId ? [] : this.hubChildViewsOf(root).map(({ view }) => view)
     // Held updates outlive the children: settled ones still leave them for Deliver.
     const heldUpdates = !parentId && getHubParent(root)?.held ? listPendingHubWakes(root).length : 0
     const state =
-      rows.length > 0
+      children.length > 0
         ? parentState({
             ownTurnRunning: this.liveTurnRunning(root),
             ownLimit: this.limitResumer?.view(root).kind ?? 'none',
@@ -1714,7 +1712,7 @@ export class ProviderRegistry implements PeerToolHost {
           })
         : null
     span.end({ children: children.length, child: parentId !== null })
-    if (!parentId && rows.length === 0 && heldUpdates === 0) return EMPTY_HUB_VIEW
+    if (!parentId && children.length === 0 && heldUpdates === 0) return EMPTY_HUB_VIEW
     return {
       self: hubChatRef(root),
       parent: parentId ? hubChatRef(parentId) : null,
@@ -1747,11 +1745,12 @@ export class ProviderRegistry implements PeerToolHost {
   private subagentNodesOf(root: string, seen: Set<string>, depth: number): SubagentTreeNode[] {
     const nodes = this.tasksOf(hubChatRef(root))
     if (depth > 3) return nodes
-    const hubRows = this.hubChildrenOn() && !this.hubStarter.parentOfOpenChild(root) ? listHubChildren(root) : []
-    for (const row of hubRows) {
+    // The same views as the Hub tab and the sidebar rows (`hubView`), so the words never disagree.
+    const hubChildren =
+      this.hubChildrenOn() && !this.hubStarter.parentOfOpenChild(root) ? this.hubChildViewsOf(root) : []
+    for (const { row, view } of hubChildren) {
       if (seen.has(row.childId)) continue
       seen.add(row.childId)
-      const view = this.hubChildView(row, null)
       nodes.push({
         id: `hub:${row.childId}`,
         kind: 'hub_child',
@@ -1791,6 +1790,13 @@ export class ProviderRegistry implements PeerToolHost {
   private liveTurnRunning(conversationId: string): boolean {
     const live = this.liveSessionId(conversationId)
     return live !== null && (this.sessionStatus.get(live) === 'running' || this.hasOutstandingTurn(live))
+  }
+
+  /** Every unsettled child of `root` with the view the Hub tab and the sidebar show, its last wake included. */
+  private hubChildViewsOf(root: string): Array<{ row: HubChildRow; view: HubChildView }> {
+    const rows = listHubChildren(root)
+    const wakes = rows.length > 0 ? lastHubWakes(root) : null
+    return rows.map((row) => ({ row, view: this.hubChildView(row, wakes?.get(row.childId) ?? null) }))
   }
 
   private hubChildView(c: HubChildRow, wake: { kind: HubWakeKind; summary: string } | null): HubChildView {

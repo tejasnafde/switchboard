@@ -31,8 +31,8 @@
     { "state": "asked_hub", "status": "waiting" },
     { "state": "limited", "status": "waiting" },
     { "state": "blocked", "status": "waiting" },
-    { "state": "paused", "status": "waiting" },
-    { "state": "result_ready", "status": "idle" },
+    { "state": "paused", "status": "idle" },
+    { "state": "result_ready", "status": "done" },
     { "state": "failed", "status": "failed" },
     { "state": "settled", "status": "done" }
   ]

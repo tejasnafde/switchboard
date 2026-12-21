@@ -135,7 +135,11 @@ function taskLabel(t: SubagentTask): string {
   return t.background ? `${kind}, background` : kind
 }
 
-/** A hub child's state (`shared/hub.ts` `ChildState`) as a tree status. */
+/**
+ * A hub child's state (`shared/hub.ts` `ChildState`) as a tree status, grouped
+ * as the sidebar's child dot groups them (`childDot`): a reported result is
+ * done, a paused child idle.
+ */
 export function hubChildNodeStatus(state: string): SubagentNodeStatus {
   switch (state) {
     case 'starting':
@@ -145,10 +149,10 @@ export function hubChildNodeStatus(state: string): SubagentNodeStatus {
     case 'asked_hub':
     case 'limited':
     case 'blocked':
-    case 'paused':
       return 'waiting'
     case 'failed':
       return 'failed'
+    case 'result_ready':
     case 'settled':
       return 'done'
     default:
