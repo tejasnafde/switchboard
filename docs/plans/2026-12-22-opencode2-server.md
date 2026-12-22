@@ -207,7 +207,7 @@ What OpenCode 2.x does to a shared `opencode.db` (source: `core/src/database/v1-
 
 **What to tell the user, once:** "OpenCode 2 chats in Switchboard use their own history file. Your OpenCode 1 chats are copied in. Chats you make here do not show in the OpenCode terminal app."
 
-**Sign-ins.** Later sign-ins in the user's own OpenCode will not reach ours, so the sign-in command we offer must set our `OPENCODE_DB`. Keys stored in Switchboard are unaffected. Our test with a fake key in `auth.json` and an empty database did **not** show that provider's models, so slice 1 must prove the sign-in copy with a real converted file.
+**Sign-ins.** Later sign-ins in the user's own OpenCode will not reach ours, so the sign-in command we offer must set our `OPENCODE_DB`. Keys stored in Switchboard are unaffected. Our test with a fake key in `auth.json` and an empty database did **not** show that provider's models, so slice 2 must prove the sign-in copy with a real converted file.
 
 ## 7. The `opencode_v2_acp` code
 
