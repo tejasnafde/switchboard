@@ -16,7 +16,10 @@ import {
 import { armedSecretScope } from '../db/secret-mask'
 import { mergeConversationMessages } from '../agent/dedupe-messages'
 import { enrichMessagesWithDisplayBody } from '../ipc/enrich-display-body'
+import { createMainLogger } from '../logger'
 import { maskMessages, type ConversationHistoryWindow } from './history'
+
+const log = createMainLogger('conversations:history-database')
 
 /** Extra DB rows fetched so collapsing duplicate stored task notices still fills the window. */
 const DB_WINDOW_DEDUPE_MARGIN = 32
@@ -123,7 +126,8 @@ export function loadDatabaseMessageById(conversationId: string, messageId: strin
   try {
     const message = getMessageByIdInFamily(threadFamilyIds(conversationId), messageId)
     return message ? maskForConversation(conversationId, [message])[0] : undefined
-  } catch {
+  } catch (err) {
+    log.warn('failed to read stored message by id', { conversationId, messageId, err })
     return undefined
   }
 }

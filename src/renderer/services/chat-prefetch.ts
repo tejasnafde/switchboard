@@ -11,7 +11,10 @@
 import type { PointerEvent } from 'react'
 import type { ChatMessage, SessionSummary } from '@shared/types'
 import type { ChatLoadDiagnostics } from '@shared/perf-chat'
+import { createRendererLogger } from '../logger'
 import { useAgentStore } from '../stores/agent-store'
+
+const log = createRendererLogger('chat:prefetch')
 import { useLayoutStore } from '../stores/layout-store'
 import { needsMessageReload } from '../utils/session-eviction'
 import { FAST_NEWEST_HISTORY_WINDOW } from './history-loader'
@@ -143,7 +146,8 @@ export function createChatPrefetcher(deps: ChatPrefetchDeps): ChatPrefetcher {
     let rawPromise: Promise<PrefetchedSessionResult | null>
     try {
       rawPromise = Promise.resolve(deps.load(sessionId, machineId))
-    } catch {
+    } catch (err) {
+      log.warn('chat prefetch start failed', { sessionId, machineId, err })
       rawPromise = Promise.resolve(null)
     }
 
@@ -168,7 +172,8 @@ export function createChatPrefetcher(deps: ChatPrefetchDeps): ChatPrefetcher {
         drainQueued()
         return result
       })
-      .catch(() => {
+      .catch((err) => {
+        log.warn('chat prefetch load failed', { sessionId, machineId, err })
         if (inFlight === entry) inFlight = null
         drainQueued()
         return null

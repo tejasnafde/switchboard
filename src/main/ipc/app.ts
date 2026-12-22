@@ -737,6 +737,7 @@ export function registerAppHandlers(host: BackendHost, deps: AppHandlerDependenc
       nextBeforeId?: string | null
       cursorReset?: boolean
       reconcile?: boolean
+      idAliases?: Record<string, string>
       timing?: import('@shared/perf-chat').ChatLoadTiming
       loadStatus?: import('@shared/perf-chat').ChatLoadDiagnostics['loadStatus']
     }> => {
@@ -825,6 +826,7 @@ export function registerAppHandlers(host: BackendHost, deps: AppHandlerDependenc
         const response = {
           ...shown,
           ...('reconcile' in history && history.reconcile ? { reconcile: true } : {}),
+          ...('idAliases' in history && history.idAliases ? { idAliases: history.idAliases } : {}),
           timing: history.timing,
           loadStatus: 'loaded' as const,
         }
@@ -860,8 +862,11 @@ export function registerAppHandlers(host: BackendHost, deps: AppHandlerDependenc
       const remembered = rememberedHistoryImage(rootThreadId, messageId, index)
       if (remembered) return { url: remembered }
       try {
-        const fromDb = loadDatabaseMessageById(conversationId, messageId)?.images?.[index]?.url ?? null
-        const url = fromDb ?? (await historyMessage(conversationId, messageId))?.images?.[index]?.url ?? null
+        // Authoritative merged transcript+DB read first (also resolves provisional
+        // DB ids via `mergedInto`); fall back to SQLite only on a miss so a
+        // stored image never shadows a richer transcript copy.
+        const fromHistory = (await historyMessage(conversationId, messageId))?.images?.[index]?.url ?? null
+        const url = fromHistory ?? loadDatabaseMessageById(conversationId, messageId)?.images?.[index]?.url ?? null
         if (url) rememberHistoryImage(rootThreadId, messageId, index, url)
         return { url }
       } catch (err) {
@@ -885,12 +890,14 @@ export function registerAppHandlers(host: BackendHost, deps: AppHandlerDependenc
       const remembered = find(mergedHistoryMessages(conversationId) ?? [])
       if (remembered?.output !== undefined) return { toolCall: remembered }
       try {
-        const dbMessage = loadDatabaseMessageById(conversationId, messageId)
-        const fromDb = find(dbMessage ? [dbMessage] : [])
-        if (fromDb?.output !== undefined) return { toolCall: fromDb }
+        // Authoritative merged transcript+DB read first (resolves provisional DB
+        // ids via `mergedInto`); fall back to SQLite only when the merged path
+        // finds nothing, so a stored output never shadows a newer transcript output.
         const message = await historyMessage(conversationId, messageId)
-        const fromHistory = find(message ? [message] : [])
-        return { toolCall: fromHistory ?? fromDb }
+        const fromHistory = message?.toolCalls?.find((call) => call.id === toolCallId) ?? null
+        if (fromHistory) return { toolCall: fromHistory }
+        const dbMessage = loadDatabaseMessageById(conversationId, messageId)
+        return { toolCall: dbMessage?.toolCalls?.find((call) => call.id === toolCallId) ?? null }
       } catch (err) {
         log.warn(`tool call load failed for ${conversationId}: ${err}`)
         return { toolCall: null }

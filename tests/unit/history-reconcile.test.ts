@@ -1,9 +1,10 @@
 /**
- * Background reconciliation after a database-first open: never clobbers live
- * turns or user sends, preserves recovered cards and file-diff decisions,
- * avoids re-renders when unchanged, and gates loadOlderHistory / ensureFullHistory.
+ * Background reconciliation after a database-first open: preserves rendered
+ * row keys, preserves recovered cards and file-diff decisions, keeps already
+ * loaded older pages, avoids re-renders when unchanged or cursor-only, retries
+ * after live turns and bounded failures, and gates loadOlderHistory / ensureFullHistory.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAgentStore } from '../../src/renderer/stores/agent-store'
 import {
   clearReconcileState,
@@ -36,33 +37,55 @@ function seedSession(messages: ChatMessage[], cursor: string | null, status: 'id
 const session = () => useAgentStore.getState().sessions.find((s) => s.id === 's')!
 
 describe('planHistoryReconciliation', () => {
-  it('replaces provisional DB rows with canonical merged rows when they differ', () => {
+  it('keeps provisional row keys via idAliases and avoids replace when only ids and cursor differ', () => {
+    const provisional = [msg('db-1', 'user', 'hi', 1), msg('db-2', 'assistant', 'hello', 2)]
+    const canonical = [msg('disk-1', 'user', 'hi', 1), msg('disk-2', 'assistant', 'hello', 2)]
+    const plan = planHistoryReconciliation(provisional, canonical, {
+      isLive: false,
+      currentCursor: 'db-1',
+      nextCursor: 'disk-1',
+      idAliases: { 'db-1': 'disk-1', 'db-2': 'disk-2' },
+    })
+    expect(plan.kind).toBe('cursor-only')
+    if (plan.kind === 'cursor-only') {
+      expect(plan.nextCursor).toBe('disk-1')
+      expect(plan.keyMap.get('disk-1')).toBe('db-1')
+      expect(plan.keyMap.get('disk-2')).toBe('db-2')
+    }
+  })
+
+  it('replaces when disk adds new rows while preserving keys on existing matched rows', () => {
     const provisional = [msg('db-1', 'user', 'hi', 1), msg('db-2', 'assistant', 'hello', 2)]
     const canonical = [
       msg('disk-1', 'user', 'hi', 1),
       msg('disk-2', 'assistant', 'hello', 2),
       msg('disk-3', 'assistant', 'more', 3),
     ]
-    const plan = planHistoryReconciliation(provisional, provisional, canonical, {
+    const plan = planHistoryReconciliation(provisional, canonical, {
       isLive: false,
       currentCursor: null,
       nextCursor: 'disk-1',
+      idAliases: { 'db-1': 'disk-1', 'db-2': 'disk-2' },
     })
-    expect(plan).toEqual({ kind: 'replace', messages: canonical })
+    expect(plan.kind).toBe('replace')
+    if (plan.kind === 'replace') {
+      expect(plan.messages.map((m) => m.id)).toEqual(['db-1', 'db-2', 'disk-3'])
+      expect(plan.nextCursor).toBe('disk-1')
+    }
   })
 
   it('returns unchanged when messages and cursor are already identical', () => {
     const provisional = [msg('m1', 'user', 'hi', 1), msg('m2', 'assistant', 'hello', 2)]
     const canonical = [msg('m1', 'user', 'hi', 1), msg('m2', 'assistant', 'hello', 2)]
-    const plan = planHistoryReconciliation(provisional, provisional, canonical, {
+    const plan = planHistoryReconciliation(provisional, canonical, {
       isLive: false,
       currentCursor: 'm1',
       nextCursor: 'm1',
     })
-    expect(plan).toEqual({ kind: 'unchanged' })
+    expect(plan.kind).toBe('unchanged')
   })
 
-  it('preserves pending approval/question/plan cards appended during reconciliation', () => {
+  it('preserves pending approval/question/plan cards and unmatched live-appended rows', () => {
     const provisional = [msg('db-1', 'user', 'hi', 1)]
     const card: ChatMessage = {
       id: 'approval_r1',
@@ -71,13 +94,19 @@ describe('planHistoryReconciliation', () => {
       timestamp: 5,
       approval: { toolName: 'Bash', detail: 'ls', status: 'pending' },
     }
-    const canonical = [msg('disk-1', 'user', 'hi', 1)]
-    const plan = planHistoryReconciliation([...provisional, card], provisional, canonical, {
+    const liveSent = msg('local-2', 'user', 'follow-up', 10)
+    const canonical = [msg('disk-1', 'user', 'hi', 1), msg('disk-extra', 'assistant', 'from cli', 2)]
+    const plan = planHistoryReconciliation([...provisional, card, liveSent], canonical, {
       isLive: false,
       currentCursor: null,
       nextCursor: null,
+      idAliases: { 'db-1': 'disk-1' },
+      liveIds: new Set(['local-2']),
     })
-    expect(plan).toEqual({ kind: 'replace', messages: [...canonical, card] })
+    expect(plan.kind).toBe('replace')
+    if (plan.kind === 'replace') {
+      expect(plan.messages.map((m) => m.id)).toEqual(['db-1', 'disk-extra', 'approval_r1', 'local-2'])
+    }
   })
 
   it('preserves resolved fileDiff status changes made while reconciliation was in flight', () => {
@@ -90,32 +119,22 @@ describe('planHistoryReconciliation', () => {
       newContent: 'b',
       status: 'pending' as const,
     }
-    const provisional: ChatMessage[] = [
-      { id: 'db-d1', role: 'assistant', content: '', timestamp: 2, fileDiff: baseDiff },
-    ]
     const current: ChatMessage[] = [
       { id: 'db-d1', role: 'assistant', content: '', timestamp: 2, fileDiff: { ...baseDiff, status: 'accepted' } },
     ]
-    // When nothing else differs, keeping the resolved status means no re-render is needed.
     expect(
       planHistoryReconciliation(
         current,
-        provisional,
         [{ id: 'db-d1', role: 'assistant', content: '', timestamp: 2, fileDiff: baseDiff }],
-        {
-          isLive: false,
-          currentCursor: null,
-          nextCursor: null,
-        },
-      ),
-    ).toEqual({ kind: 'unchanged' })
+        { isLive: false, currentCursor: null, nextCursor: null },
+      ).kind,
+    ).toBe('unchanged')
 
-    // When canonical also updates another row, the resolved diff status carries over.
     const canonical: ChatMessage[] = [
       { id: 'db-d1', role: 'assistant', content: '', timestamp: 2, fileDiff: baseDiff },
       msg('disk-2', 'assistant', 'done', 3),
     ]
-    const plan = planHistoryReconciliation(current, provisional, canonical, {
+    const plan = planHistoryReconciliation(current, canonical, {
       isLive: false,
       currentCursor: null,
       nextCursor: null,
@@ -124,31 +143,26 @@ describe('planHistoryReconciliation', () => {
     expect(plan.kind === 'replace' ? plan.messages[0].fileDiff?.status : null).toBe('accepted')
   })
 
-  it('skips when a live turn started or a user sent a message mid-reconciliation', () => {
+  it('skips while a live turn is running', () => {
     const provisional = [msg('db-1', 'user', 'hi', 1)]
     const canonical = [msg('disk-1', 'user', 'hi', 1)]
     expect(
-      planHistoryReconciliation(provisional, provisional, canonical, {
+      planHistoryReconciliation(provisional, canonical, {
         isLive: true,
         currentCursor: null,
         nextCursor: null,
       }),
     ).toEqual({ kind: 'skip', reason: 'live-turn' })
-
-    const sent = msg('local-2', 'user', 'follow-up', 10)
-    expect(
-      planHistoryReconciliation([...provisional, sent], provisional, canonical, {
-        isLive: false,
-        currentCursor: null,
-        nextCursor: null,
-      }),
-    ).toEqual({ kind: 'skip', reason: 'live-appended' })
   })
 })
 
 describe('scheduleHistoryReconcile coordination', () => {
   beforeEach(() => {
     loadMock.mockReset()
+    clearReconcileState('s')
+  })
+  afterEach(() => {
+    vi.useRealTimers()
     clearReconcileState('s')
   })
 
@@ -164,7 +178,12 @@ describe('scheduleHistoryReconcile coordination', () => {
       await new Promise<void>((r) => {
         releaseReconcile = r
       })
-      return { messages: canonical, nextBeforeId: 'disk-200', loadStatus: 'loaded' }
+      return {
+        messages: canonical,
+        nextBeforeId: 'disk-200',
+        idAliases: { 'db-200': 'disk-200', 'db-201': 'disk-201' },
+        loadStatus: 'loaded',
+      }
     })
     loadMock.mockImplementationOnce(async (_id, opts) => {
       expect(opts?.beforeId).toBe('disk-200')
@@ -175,18 +194,17 @@ describe('scheduleHistoryReconcile coordination', () => {
     expect(hasUnreconciledHistory('s')).toBe(true)
     const olderPromise = loadOlderHistory('s')
     await Promise.resolve()
-    // Trim waits while reconciliation is in flight.
     expect(trimHistoryToBudget('s', { maxMessages: 1, maxBytes: 1, keepShare: 0.5, keepTurns: 0 })).toBe(0)
 
     releaseReconcile()
     await Promise.all([rec, olderPromise])
     expect(hasUnreconciledHistory('s')).toBe(false)
-    expect(session().messages.map((m) => m.id)).toEqual(['disk-199', 'disk-200', 'disk-201'])
+    // Provisional row keys were preserved, and older rows prepended cleanly.
+    expect(session().messages.map((m) => m.id)).toEqual(['disk-199', 'db-200', 'db-201'])
     expect(session().olderHistoryCursor).toBeNull()
   })
 
   it('gates ensureFullHistory even when the DB-first window had no olderHistoryCursor', async () => {
-    // DB only had 1 recent message (cursor = null), while disk holds older turns too.
     const provisional = [msg('db-10', 'user', 'latest', 10)]
     seedSession(provisional, null)
 
@@ -195,10 +213,16 @@ describe('scheduleHistoryReconcile coordination', () => {
       await new Promise<void>((r) => {
         releaseReconcile = r
       })
-      return { messages: [msg('disk-10', 'user', 'latest', 10)], nextBeforeId: 'disk-10', loadStatus: 'loaded' }
+      return {
+        messages: [msg('disk-10', 'user', 'latest', 10)],
+        nextBeforeId: 'disk-10',
+        idAliases: { 'db-10': 'disk-10' },
+        loadStatus: 'loaded',
+      }
     })
     loadMock.mockImplementationOnce(async () => ({
       messages: [msg('disk-1', 'user', 'oldest', 1), msg('disk-10', 'user', 'latest', 10)],
+      idAliases: { 'db-10': 'disk-10' },
       loadStatus: 'loaded',
     }))
 
@@ -208,7 +232,36 @@ describe('scheduleHistoryReconcile coordination', () => {
     releaseReconcile()
     const [ok] = await Promise.all([fullPromise, rec])
     expect(ok).toBe(true)
-    expect(session().messages.map((m) => m.id)).toEqual(['disk-1', 'disk-10'])
+    expect(session().messages.map((m) => m.id)).toEqual(['disk-1', 'db-10'])
+  })
+
+  it('retries failed reconciliation with a bounded retry limit', async () => {
+    vi.useFakeTimers()
+    const provisional = [msg('db-1', 'user', 'hi', 1)]
+    seedSession(provisional, null)
+
+    loadMock
+      .mockRejectedValueOnce(new Error('fail 1'))
+      .mockRejectedValueOnce(new Error('fail 2'))
+      .mockResolvedValueOnce({
+        messages: [msg('disk-1', 'user', 'hi', 1), msg('disk-2', 'assistant', 'recovered', 2)],
+        nextBeforeId: null,
+        idAliases: { 'db-1': 'disk-1' },
+        loadStatus: 'loaded',
+      })
+
+    await scheduleHistoryReconcile('s', provisional)
+    expect(hasUnreconciledHistory('s')).toBe(true)
+    expect(loadMock).toHaveBeenCalledTimes(1)
+
+    await vi.advanceTimersByTimeAsync(500)
+    expect(loadMock).toHaveBeenCalledTimes(2)
+    expect(hasUnreconciledHistory('s')).toBe(true)
+
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(loadMock).toHaveBeenCalledTimes(3)
+    expect(hasUnreconciledHistory('s')).toBe(false)
+    expect(session().messages.map((m) => m.id)).toEqual(['db-1', 'disk-2'])
   })
 
   it('drops reconciliation cleanly if the chat was evicted before it landed', async () => {
