@@ -12,6 +12,9 @@ const state = vi.hoisted(() => ({
   reply: null as unknown,
   starts: [] as Array<{ cwd: string; env: Record<string, string> }>,
   closed: 0,
+  requests: [] as Array<{ path: string; timeoutMs?: number }>,
+  /** How many reads of the plugin list find it still empty. */
+  starting: 0,
 }))
 vi.mock('../../src/main/logger', () => ({
   createMainLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }),
@@ -27,6 +30,7 @@ vi.mock('../../src/main/provider/adapters/opencode/version', () => ({
 }))
 vi.mock('../../src/main/provider/adapters/opencode/server/database', () => ({
   NO_AUTOMATIONS: { automations: false },
+  opencodeSignInCommand: () => 'SIGN-IN',
   opencodeV2Env: async (_bin: string, env: object) => ({ ...env, OPENCODE_DB: '/own.db' }),
 }))
 vi.mock('../../src/main/provider/adapters/opencode/server/process', async (original) => ({
@@ -34,7 +38,10 @@ vi.mock('../../src/main/provider/adapters/opencode/server/process', async (origi
   startOpencodeServer: async (input: { cwd: string; env: Record<string, string> }) => {
     state.starts.push(input)
     return {
-      request: async () => {
+      request: async (_method: string, path: string, _body: unknown, timeoutMs?: number) => {
+        state.requests.push({ path: path.split('?')[0], timeoutMs })
+        if (path.startsWith('/api/plugin'))
+          return state.starting-- > 0 ? [] : [{ id: 'opencode.provider.opencode', state: { status: 'active' } }]
         if (state.reply instanceof Error) throw state.reply
         return state.reply
       },
@@ -63,7 +70,7 @@ const budget = (over: object = {}) => ({
 const workspace = { id: 'wrk_1', name: 'Acme', usageURL: 'https://example.com' }
 
 beforeEach(() => {
-  Object.assign(state, { enabled: true, generation: 2, reply: null, starts: [], closed: 0 })
+  Object.assign(state, { enabled: true, generation: 2, reply: null, starts: [], closed: 0, requests: [], starting: 0 })
   state.dir = mkdtempSync(join(tmpdir(), 'sb-oc-usage-'))
 })
 afterEach(() => rmSync(state.dir, { recursive: true, force: true }))
@@ -95,8 +102,26 @@ describe('OpenCode account usage', () => {
     const [{ cwd, env }] = state.starts
     expect(env).toMatchObject({ ACME_KEY: 'k', OPENCODE_DB: '/own.db', OPENCODE_CONFIG_DIR: cwd })
     expect(env).not.toHaveProperty('OPENCODE_CONFIG')
-    expect(JSON.parse(env.OPENCODE_CONFIG_CONTENT)).toEqual({ automations: false })
+    expect(JSON.parse(env.OPENCODE_CONFIG_CONTENT)).toEqual({ automations: false, plugins: ['-*'] })
     expect(existsSync(cwd)).toBe(true)
+  })
+
+  it('waits for the plugin that renews the sign-in, and longer than a renewal takes', async () => {
+    state.starting = 2
+    await fetchOpencodeUsage('i', {})
+    expect(state.requests.map((r) => r.path)).toEqual([
+      '/api/plugin',
+      '/api/plugin',
+      '/api/plugin',
+      '/api/experimental/usage/limits',
+    ])
+    // OpenCode gives the renewal 30 s and then its own requests 15 s. A token taken but not saved signs the user out.
+    expect(state.requests.at(-1)?.timeoutMs).toBeGreaterThan(45_000)
+  })
+
+  it('says that an account is not signed in, and how to sign in', async () => {
+    const usage = await fetchOpencodeUsage('i', {})
+    expect(usage).toMatchObject({ status: 'not-applicable', message: expect.stringMatching(/^Not signed in.*SIGN-IN/) })
   })
 
   it.each([

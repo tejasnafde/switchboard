@@ -9,12 +9,20 @@ import { buildWindow, type ProviderUsage, type UsageWindow } from '@shared/provi
 import { userDataDir } from '../../runtime'
 import { applyEnvOverlay } from '../env-overlay'
 import { buildOpencodeEnv, findOpencodePath } from '../adapters/opencode/env'
-import { NO_AUTOMATIONS, opencodeV2Env } from '../adapters/opencode/server/database'
-import { OpencodeApiError, startOpencodeServer } from '../adapters/opencode/server/process'
+import { NO_AUTOMATIONS, opencodeSignInCommand, opencodeV2Env } from '../adapters/opencode/server/database'
+import { OpencodeApiError, startOpencodeServer, type OpencodeServer } from '../adapters/opencode/server/process'
 import { assertSupportedOpencode, opencodeV2ServerEnabled } from '../adapters/opencode/version'
 
-/** OpenCode gives its own two requests 15 s. */
-const TIMEOUT_MS = 20_000
+/**
+ * OpenCode gives the renewal of a sign-in 30 s, and then its own two requests
+ * 15 s. Giving up earlier would close the server with a token taken and not saved.
+ */
+const TIMEOUT_MS = 50_000
+
+/** Renews the Console sign-in. Until it runs, OpenCode uses an expired one as it is. */
+const CONSOLE_PLUGIN = 'opencode.provider.opencode'
+const PLUGIN_TIMEOUT_MS = 10_000
+const PLUGIN_POLL_MS = 50
 
 interface Meter {
   percent: number
@@ -100,21 +108,31 @@ export async function fetchOpencodeUsage(
   if ((await assertSupportedOpencode(bin, env)) !== 2) return result('not-applicable', { message: NO_PLAN })
   const limits = await readLimits(bin, await opencodeV2Env(bin, env))
   if (typeof limits === 'string') return result('error', { message: limits })
-  const windows = limits ? opencodeUsageWindows(limits) : []
-  if (!limits || windows.length === 0) return result('not-applicable', { message: NO_PLAN })
+  if (!limits) {
+    const message = `Not signed in to the OpenCode Console, so there is no plan or budget to show. OpenCode 2 chats need their own sign-in: ${opencodeSignInCommand(env)}`
+    return result('not-applicable', { message })
+  }
+  const windows = opencodeUsageWindows(limits)
+  if (windows.length === 0) return result('not-applicable', { message: NO_PLAN })
   return result('ok', { windows, plan: limits.go ? 'go' : null, account: limits.workspace.name ?? null })
 }
 
 /** The limits, or why OpenCode could not read them. */
 async function readLimits(bin: string, env: Record<string, string>): Promise<OpencodeLimits | null | string> {
-  // An empty config folder, or the read would start the user's MCP servers and plugins.
+  // An empty config folder, so the MCP servers and plugins of the user's own files do not start. One MCP server can:
+  // from an organisation's config URL, which OpenCode keeps in its database.
   const dir = join(userDataDir(), 'opencode', 'no-config')
   mkdirSync(dir, { recursive: true, mode: 0o700 })
   const { OPENCODE_CONFIG: _file, ...bare } = env
-  const config = { OPENCODE_CONFIG_DIR: dir, OPENCODE_CONFIG_CONTENT: JSON.stringify(NO_AUTOMATIONS) }
+  // Every plugin off but the two OpenCode always keeps, the Console's and policies: another provider's could be
+  // renewing its sign-in when this server closes.
+  const content = JSON.stringify({ ...NO_AUTOMATIONS, plugins: ['-*'] })
+  const config = { OPENCODE_CONFIG_DIR: dir, OPENCODE_CONFIG_CONTENT: content }
   const server = await startOpencodeServer({ bin, cwd: dir, env: { ...bare, ...config } })
   try {
-    const path = `/api/experimental/usage/limits?location[directory]=${encodeURIComponent(dir)}`
+    const at = `location[directory]=${encodeURIComponent(dir)}`
+    await consolePluginReady(server, at)
+    const path = `/api/experimental/usage/limits?${at}`
     return await server.request<OpencodeLimits | null>('GET', path, undefined, TIMEOUT_MS)
   } catch (err) {
     // An OpenCode from before this route has nothing to report.
@@ -122,5 +140,14 @@ async function readLimits(bin: string, env: Record<string, string>): Promise<Ope
     throw err
   } finally {
     await server.close()
+  }
+}
+
+async function consolePluginReady(server: OpencodeServer, at: string): Promise<void> {
+  const deadline = Date.now() + PLUGIN_TIMEOUT_MS
+  while (Date.now() < deadline) {
+    const plugins = await server.request<Array<{ id?: string; state: { status: string } }>>('GET', `/api/plugin?${at}`)
+    if (plugins.some((plugin) => plugin.id === CONSOLE_PLUGIN && plugin.state.status === 'active')) return
+    await new Promise((wait) => setTimeout(wait, PLUGIN_POLL_MS))
   }
 }
