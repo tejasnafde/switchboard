@@ -49,6 +49,7 @@
     "codex",
     "eas",
     "unset",
+    "taskkill.exe",
     "tmutil",
     "pmset"
   ]
