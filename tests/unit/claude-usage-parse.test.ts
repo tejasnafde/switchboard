@@ -58,6 +58,22 @@ describe('Claude usage from the SDK usage request', () => {
     expect(usage).toMatchObject({ status: 'unsupported', message: 'Usage unavailable.' })
   })
 
+  it('reads no limits as signed out only when the CLI says so', async () => {
+    const none = { subscription_type: null, rate_limits_available: false, rate_limits: null }
+    const status = async (answer: typeof none | typeof SDK_RESPONSE, signedOut: boolean) =>
+      (
+        await fetchClaudeUsage(
+          'a',
+          {},
+          () => Promise.resolve(answer),
+          () => Promise.resolve(signedOut),
+        )
+      ).status
+    expect(await status(none, true)).toBe('unauthenticated')
+    expect(await status(none, false)).toBe('not-applicable')
+    expect(await status(SDK_RESPONSE, true)).toBe('ok')
+  })
+
   it('starts the probe with the account env', async () => {
     const read = vi.fn().mockResolvedValue(SDK_RESPONSE)
     await fetchClaudeUsage('a', { CLAUDE_CONFIG_DIR: '/x/.claude-work' }, read)

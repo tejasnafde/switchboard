@@ -10,7 +10,6 @@
 import { isSpendPeriod, SPEND_PERIOD_MS, type SpendReport } from '@shared/spend'
 import { spendCountingSince, spendSummary } from '../db/turn-spend'
 import type { BackendHost } from '../backend/host'
-import { execFile } from 'child_process'
 import { mkdirSync } from 'fs'
 import { homedir } from 'os'
 import { ProviderInstanceChannels } from '@shared/ipc-channels'
@@ -43,6 +42,7 @@ import { applyEnvOverlay } from '../provider/env-overlay'
 import { crossLaunch } from '../provider/platform-exec'
 import { invalidateCatalog } from '../provider/catalog-probe'
 import { resolveInstanceEnv } from '../provider/instance-env'
+import { runProbe } from '../provider/run-probe'
 import { resolveOauthDirForCreate } from '../provider/oauth-path'
 import { demoUsage } from '../provider/adapters/demo-adapter'
 import {
@@ -211,45 +211,6 @@ export function createOauthDir(dir: string): { ok: boolean; path?: string; error
   }
 }
 
-interface ProbeResult {
-  status: number | null
-  stdout: string
-  stderr: string
-  error?: Error
-}
-
-/**
- * Async replacement for the old `spawnSync` probes, mirroring spawnSync's
- * result shape so the branch logic below is unchanged. spawnSync froze the
- * whole main-process event loop for up to the probe timeout (5-8s) - every
- * PTY and streaming turn stalled while a Settings "Test" ran.
- */
-function runProbe(bin: string, args: string[], env: Record<string, string>, timeoutMs: number): Promise<ProbeResult> {
-  return new Promise((resolve) => {
-    execFile(
-      ...crossLaunch(bin, args, { env, timeout: timeoutMs, encoding: 'utf-8' as const }),
-      (err, stdout, stderr) => {
-        if (!err) {
-          resolve({ status: 0, stdout, stderr })
-          return
-        }
-        const e = err as NodeJS.ErrnoException & { killed?: boolean }
-        // Timeout: execFile kills the child and sets .killed.
-        if (e.killed) {
-          resolve({ status: null, stdout, stderr, error: new Error(`timed out after ${timeoutMs}ms`) })
-          return
-        }
-        // Non-zero exit: numeric .code. Spawn failure (ENOENT etc.): string .code.
-        if (typeof e.code === 'number') {
-          resolve({ status: e.code, stdout, stderr })
-          return
-        }
-        resolve({ status: null, stdout, stderr, error: e })
-      },
-    )
-  })
-}
-
 /**
  * Probe an instance's credentials with a no-op call. Each agent kind
  * has its own cheap "is this binary installed and authenticated" check:
@@ -335,7 +296,8 @@ async function probeInstance(instance: ProviderInstanceRow): Promise<{ ok: boole
       // that user to log in to `~/.claude` would leave the profile that just
       // failed exactly as logged-out as before.
       const configDir = env.CLAUDE_CONFIG_DIR || '~/.claude'
-      if (out.status !== 0) {
+      // Signed out exits non-zero with its answer as JSON on stdout.
+      if (out.status !== 0 && !out.stdout.trim().startsWith('{')) {
         const stderr = out.stderr?.trim() || out.stdout?.trim() || `exit ${out.status}`
         return {
           ok: false,

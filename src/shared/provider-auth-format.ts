@@ -163,6 +163,26 @@ export function oauthCreateDirCommand(oauthDir: string, shell: LoginShell = 'pos
   return `mkdir -p ${shellQuotePath(dir)}`
 }
 
+/**
+ * The login command for a terminal Switchboard opens: the shell exits only
+ * when the login worked, so its exit says the sign-in finished and a failed
+ * login stays on screen.
+ */
+export function loginTerminalCommand(agentType: AgentType, oauthDir: string, shell: LoginShell = 'posix'): string {
+  const envName = oauthEnvName(agentType)
+  const dir = oauthDir.trim()
+  if (!envName || !dir) return ''
+  const cli = agentType === 'claude-code' ? 'claude auth login' : 'codex login'
+  const exit = shell === 'powershell' ? '; if ($LASTEXITCODE -eq 0) { exit }' : ' && exit'
+  return envCommand(envName, dir, `${cli}${exit}`, shell)
+}
+
+function authDate(value: unknown): string | null {
+  const date = typeof value === 'string' ? new Date(value) : null
+  if (!date || Number.isNaN(date.getTime())) return null
+  return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+}
+
 export function formatClaudeAuthStatus(
   stdout: string,
   oauthDir?: string | null,
@@ -173,13 +193,21 @@ export function formatClaudeAuthStatus(
 
   try {
     const parsed = JSON.parse(trimmed) as Record<string, unknown>
+    const expiry = authDate(parsed.loginExpiresAt)
     // The CLI's own answer: an expired access token with a refresh token
     // still reports loggedIn true, and it is.
     if (parsed.loggedIn !== true) {
       const command = oauthLoginCommand('claude-code', oauthDir || '~/.claude', shell)
       return {
         ok: false,
-        message: command ? `Not logged in. Run: ${command}` : 'Not logged in to Claude Code.',
+        message: [
+          'Not signed in to Claude Code',
+          typeof parsed.configDirectory === 'string' ? `Folder: ${parsed.configDirectory}` : null,
+          expiry ? `Last sign-in expired ${expiry}` : null,
+          command ? `Run: ${command}` : null,
+        ]
+          .filter(Boolean)
+          .join(' | '),
       }
     }
 
@@ -193,6 +221,7 @@ export function formatClaudeAuthStatus(
       orgName ? `Org: ${orgName}` : null,
       subscriptionType ? `Plan: ${subscriptionType}` : null,
       authMethod || provider ? `Auth: ${[authMethod, provider].filter(Boolean).join(' / ')}` : null,
+      expiry ? `Signed in until ${expiry}` : null,
     ].filter((part): part is string => Boolean(part))
 
     return { ok: true, message: parts.join(' | ') }

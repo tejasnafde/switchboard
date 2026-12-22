@@ -12,6 +12,7 @@ import { parseClaudeSdkUsage, type ClaudeSdkRateLimits } from '@shared/claude-us
 import type { ProviderUsage } from '@shared/provider-usage'
 import { createMainLogger } from '../../logger'
 import { findClaudeBin } from '../adapters/claude-adapter'
+import { runProbe } from '../run-probe'
 
 const log = createMainLogger('provider:usage-claude')
 
@@ -73,7 +74,6 @@ export function claudeUsageFromSdk(
   if (!response) return { ...base, status: 'unsupported', message: UNAVAILABLE }
   const { windows, overage } = parseClaudeSdkUsage((response.rate_limits_available && response.rate_limits) || {})
   if (windows.length === 0 && overage.length === 0) {
-    // The CLI answers the same for an API key and for a missing login.
     const message = base.plan
       ? 'No plan limits are reported for this account.'
       : 'No plan limits are reported. If this account has a Claude plan, run claude auth login.'
@@ -82,10 +82,24 @@ export function claudeUsageFromSdk(
   return { ...base, windows, overage }
 }
 
+/** True only when the CLI itself says so: a probe that fails is not a sign-out. */
+async function readSignedOut(env: Record<string, string>): Promise<boolean> {
+  const bin = findClaudeBin()
+  if (!bin) return false
+  const out = await runProbe(bin, ['auth', 'status'], env, 7000)
+  try {
+    return (JSON.parse(out.stdout) as { loggedIn?: unknown }).loggedIn === false
+  } catch (err) {
+    log.warn(`claude auth status gave no answer (exit ${out.status})`, out.error ?? err)
+    return false
+  }
+}
+
 export async function fetchClaudeUsage(
   instanceId: string,
   env: Record<string, string>,
   read: ClaudeUsageReader = readThroughSdk,
+  signedOut: (env: Record<string, string>) => Promise<boolean> = readSignedOut,
 ): Promise<ProviderUsage> {
   let response: ClaudeSdkUsageResponse | null = null
   try {
@@ -93,5 +107,10 @@ export async function fetchClaudeUsage(
   } catch (err) {
     log.warn(`claude usage probe failed for ${instanceId}: ${err instanceof Error ? err.message : String(err)}`)
   }
-  return claudeUsageFromSdk(instanceId, response, Date.now())
+  const usage = claudeUsageFromSdk(instanceId, response, Date.now())
+  // The usage answer is the same for an API key and for a missing login.
+  if (usage.status === 'not-applicable' && !usage.plan && (await signedOut(env))) {
+    return { ...usage, status: 'unauthenticated', message: 'Signed out.' }
+  }
+  return usage
 }

@@ -10,7 +10,7 @@
     },
     "reactNativeIos": {
       "status": "implemented",
-      "evidence": ["src/shared/attachments.ts", "tests/unit/mobile-outbox.test.ts"]
+      "evidence": ["apps/mobile/src/lib/file-attachments.ts", "tests/unit/mobile-outbox.test.ts"]
     },
     "nativeAndroid": {
       "status": "implemented",

@@ -33,6 +33,7 @@ import { shownPercent } from '@shared/usage-left'
 import { planLabel, reportsUsageLimits, tightestForUsage } from '@shared/usage-view'
 import {
   loginShellFor,
+  loginTerminalCommand,
   oauthCreateDirCommand,
   oauthLoginCommand,
   suggestedOauthDir,
@@ -47,7 +48,7 @@ import { coversFor } from '@shared/model-reconcile'
 import { useModelCatalog } from '../../hooks/useModelCatalog'
 import { useMachineAccounts, useProviderInstanceStore } from '../../stores/provider-instance-store'
 import { useMachineStore } from '../../stores/machine-store'
-import { LOCAL_MACHINE } from '../../services/machine-accounts'
+import { isLocalMachine, LOCAL_MACHINE } from '../../services/machine-accounts'
 import { ChipSelect, DotsIcon } from '../ui/chip'
 import {
   AccountsMachineContext,
@@ -62,6 +63,7 @@ import type { ProviderInstanceUpsertInput } from '../../../preload'
 import { credentialHomeDisplay } from '../../shared/provider-instance-display'
 import { AGENT_PROVIDERS } from '@shared/types'
 import { confirm } from '../ui/confirm'
+import { SignInDialog } from './SignInDialog'
 import { onEscapeFirst } from '../ui/escape-first'
 import { Button } from '../ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
@@ -447,6 +449,7 @@ function AccountRow({
   const consumeReset = (creditId: string | null) => consumeResetOn(instance.id, creditId, machineId)
   const [note, setNote] = useState<{ ok: boolean; message: string } | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
+  const [signInCommand, setSignInCommand] = useState<string | null>(null)
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
@@ -469,6 +472,7 @@ function AccountRow({
       setNote(null)
       const result = await test(instance.id)
       if (mounted.current) setNote(result)
+      if (!result.ok) void loadUsage(instance.id, { force: true })
     })
 
   async function copy(text: string, done: string) {
@@ -482,6 +486,13 @@ function AccountRow({
   }
 
   function signIn() {
+    const login = loginTerminalCommand(instance.agentType, instance.effectiveOauthDir ?? '', loginShellFor())
+    // A remote machine's login would open a browser there, so its command is copied instead.
+    if (login && isLocalMachine(machineId)) {
+      setNote(null)
+      setSignInCommand(login)
+      return
+    }
     const command =
       usage?.command || oauthLoginCommand(instance.agentType, instance.effectiveOauthDir ?? '', loginShellFor())
     if (!command) {
@@ -489,6 +500,12 @@ function AccountRow({
       return
     }
     void copy(command, `Copied "${command}". Run it in a terminal, then test the sign-in.`)
+  }
+
+  function endSignIn(finished: boolean) {
+    setSignInCommand(null)
+    void loadUsage(instance.id, { force: true })
+    if (finished) void handleTest()
   }
 
   async function handleDelete() {
@@ -584,6 +601,7 @@ function AccountRow({
         </div>
       )}
       <CodexResetControls usage={usage} onConsume={consumeReset} />
+      {signInCommand && <SignInDialog name={instance.displayName} command={signInCommand} onClose={endSignIn} />}
     </div>
   )
 }
