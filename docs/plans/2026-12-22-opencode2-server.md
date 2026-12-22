@@ -1,7 +1,7 @@
 # OpenCode 2.x over its own server
 
-Status: proposal, waiting for the owner. No product code is written.
-Checked against OpenCode 2.6.7 (live, in a sandbox) and the 1.19.6 source.
+Status: accepted by the owner on 2026-12-22. Slice 1 is built.
+Checked live against OpenCode 2.6.7 and 1.19.6 in a sandbox.
 
 ## Summary
 
@@ -181,7 +181,7 @@ Live on 2.x: with the server frozen, the interrupt got no answer, SIGTERM did no
 
 **1.x, small first step.** `interruptTurn` (`acp-adapter.ts:1554`) sends the cancel and waits forever. Add steps 3 to 5.
 
-**1.x limit notice.** The server inside `opencode acp` can be reached. The command takes `--port` and `--hostname`, and `OPENCODE_SERVER_PASSWORD` protects it (source; we run it without a password today). So: pick a free port, set a random password, and listen to `GET /event` for `session.status` of type `retry`. If the reason is `free_tier_limit` or `account_rate_limit`, or the next try is 60 s or more away, publish the limit and cancel the turn. If the port or stream fails, the chat works as today and Stop still works.
+**1.x limit notice.** The server inside `opencode acp` can be reached. The command takes `--port` and `--hostname`, and `OPENCODE_SERVER_PASSWORD` protects it (source; we run it without a password today). So: pick a free port, set a random password, and listen to `GET /event` for `session.status` of type `retry`. If the next try is 60 s or more away, publish the limit and cancel the turn. If no port is free or the stream fails, the chat works as today and Stop still works.
 
 Cheaper alternative: no server, only a "no news for N minutes" note. It cannot know the reset time, so it cannot resume by itself. Not recommended.
 
@@ -258,8 +258,10 @@ Every slice adds or updates `docs/feature-parity/opencode-v2-server.json`. Phone
 
 **Proved live on 2.6.7** (private HOME, macOS arm64): start, password, exit on closed stdin; allow, reject, lost stream; the section 3 table except the cells marked *; the user's denies; plan agent running shell; subagent asks; questions; MCP call; guide text; image; fork; queue; limits from a fake server; Stop when hung, waiting, asking and frozen; resume after SIGKILL; the shared service repeating a turn, also **while our server was still alive**; no repeat with our own database; one real free-model turn with a shell approval.
 
-**Only read in the source:** everything about 1.x, the database conversion, model switch, skills, usage limits, the 1.x status stream.
+**Proved live on 1.19.6** while building slice 1: port and password on `opencode acp`, the retry event with its reset time, cancel during the wait (it settles as a normal `end_turn`), a frozen process killed, resume with the history on the next message.
 
-**Assumed, to check in the named slice:** 1.x starts with a chosen port on Windows (1); ACP cancel works during a 1.x retry wait (1); the next message restarts a killed 1.x process and resumes (1); sign-in copy (2); steer reaches a running reply (4); compaction with a real model (4); a 1.x chat resumes after conversion (5).
+**Only read in the source:** the database conversion, model switch, skills, usage limits.
+
+**Assumed, to check in the named slice:** 1.x starts with a chosen port on Windows, and `taskkill` ends it there (1); sign-in copy (2); steer reaches a running reply (4); compaction with a real model (4); a 1.x chat resumes after conversion (5).
 
 Raw event samples, with paths removed, are on the owner's Mac in the ignored folder `.switchboard/review/opencode2/samples/`. Slice 2 should copy the useful ones into `tests/fixtures/`.

@@ -1,0 +1,53 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "opencode-v2-server",
+  "summary": "OpenCode through its own HTTP server, built in slices (docs/plans/2026-12-22-opencode2-server.md). Slice 1, for every ACP agent and OpenCode 1.x: a Stop the agent does not answer within 3 seconds ends the turn anyway, kills the agent and resumes the same session on the next message; and a usage limit OpenCode 1.x would wait out in silence is read from the server inside `opencode acp` and ends the turn as a usage limit with its reset time.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/adapters/acp/acp-adapter.ts",
+        "src/main/provider/adapters/opencode/v1-status.ts",
+        "src/main/provider/kill-agent.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The app already shows the usage limit row, the stopped turn and the held queue from the same runtime events; no wire field changed."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "Same as the Expo app: the events are ones it already handles; no wire field or Android code changed."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/adapters/acp/acp-adapter.ts",
+        "src/main/provider/adapters/opencode/v1-status.ts",
+        "src/main/provider/kill-agent.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Nothing new is stored; the port and password live only in memory and the agent's environment."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No package identity, signing, native module or release packaging changed."
+    }
+  },
+  "verification": {
+    "automated": [
+      "npx vitest run tests/unit/acp-stop-and-limits.test.ts tests/unit/opencode-v1-status.test.ts: forced stop ends the turn once, keeps the queue, resumes the same session, retries a failed restart; the limit ends the turn once whether or not the agent answers the cancel; port, password and status stream."
+    ],
+    "hardware": [
+      "macOS arm64, 2026-12-22: the ACP adapter against the real opencode 1.19.6 in a private home with a local fake model. A free limit with a 5400 s reset ended the turn after 149 ms with that reset; a frozen process was stopped after 3.0 s and left no process; the next message resumed with the whole history."
+    ],
+    "notExercised": [
+      "Windows (taskkill and the chosen port).",
+      "Antigravity: a Stop with an approval open is now answered cancelled, and a Stop with no answer kills it.",
+      "A real provider's free limit."
+    ]
+  }
+}

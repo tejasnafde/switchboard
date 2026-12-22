@@ -22,6 +22,7 @@ import type { SessionSummary } from '@shared/types'
 import { findOpencodePath, buildOpencodeEnv } from './opencode/env'
 import { assertSupportedOpencode } from './opencode/version'
 import { opencodeAcpArgs } from './opencode/cli-args'
+import { v1StatusServer } from './opencode/v1-status'
 import {
   isSwitchboardOpencodeReadTool,
   isSwitchboardOpencodeTool,
@@ -521,7 +522,9 @@ export const OPENCODE_ACP_LAUNCH: AcpLaunchConfig = {
   // the variant through its `effort` config option.
   preflight: async (bin, env, cwd) => {
     const generation = await assertSupportedOpencode(bin, env, cwd)
-    return { args: opencodeAcpArgs(cwd, generation), effortConfigId: generation === 2 ? 'effort' : null }
+    if (generation === 2) return { args: opencodeAcpArgs(cwd, generation), effortConfigId: 'effort' }
+    const status = await v1StatusServer(cwd)
+    return { ...status, args: [...opencodeAcpArgs(cwd, generation), ...status.args], effortConfigId: null }
   },
   prepareSession: prepareOpencodeSession,
   modelLabel: (model) => formatOpencodeModelLabel(model.modelId),
