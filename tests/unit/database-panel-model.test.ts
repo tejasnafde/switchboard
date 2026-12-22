@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import {
   backupHelp,
   databaseRowView,
+  deleteBackupConfirm,
   RECLAIM_CONFIRM,
   restoreConfirm,
   resultLine,
@@ -35,8 +36,18 @@ describe('the Database card', () => {
   })
 
   it('says when the backup goes, and that only then the space is back', () => {
-    expect(backupHelp(backup)).toMatch(/comes back fully when it is gone\. It is deleted after .* and 3 starts/)
+    expect(backupHelp(backup)).toMatch(
+      /comes back fully when it is gone\. It is deleted by itself after the app has started well on 3 days, not before /,
+    )
     expect(backupHelp({ ...backup, deletesAfter: null, createdAt: 0 })).toContain('stays until you delete it')
+  })
+
+  it('says in plain words that newer messages are only in the file a restore replaced', () => {
+    const replaced: DatabaseBackupInfo = { ...backup, kind: 'before-restore', deletesAfter: null }
+    expect(backupHelp(replaced)).toContain('are only in this file. It stays until you delete it.')
+    expect(deleteBackupConfirm(replaced).body).toContain('Deleting it deletes those messages for good.')
+    expect(deleteBackupConfirm({ ...replaced, kind: 'unknown' }).body).toContain('nowhere else')
+    expect(deleteBackupConfirm(backup).body).not.toContain('only in this file')
   })
 
   it('warns about what is lost before each restart', () => {

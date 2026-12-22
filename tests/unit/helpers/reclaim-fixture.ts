@@ -117,5 +117,8 @@ export function dump(dbPath: string): Record<string, unknown[]> {
 }
 
 export function filesIn(dir: string): string[] {
-  return readdirSync(join(dir, 'data')).sort()
+  // The lock is an empty file that stays.
+  return readdirSync(join(dir, 'data'))
+    .filter((name) => name !== 'storage-reclaim.lock')
+    .sort()
 }

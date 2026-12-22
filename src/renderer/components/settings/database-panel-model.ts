@@ -1,7 +1,7 @@
 /** What the Database card says and offers, as pure functions over the reported status. */
 import { formatBytes } from '@shared/worktree-manager'
 import {
-  BACKUP_GOOD_STARTS,
+  BACKUP_GOOD_DAYS,
   MIN_FREEABLE_BYTES,
   type DatabaseBackupInfo,
   type DatabaseStorageStatus,
@@ -31,13 +31,18 @@ export function databaseRowView(status: DatabaseStorageStatus, freeable: number 
   return { help: `${size}. About ${formatBytes(freeable)} can be freed.`, canReclaim: true }
 }
 
+const ONLY_COPY = 'Messages from after the reclaim, up to when you went back, are only in this file.'
+
 export function backupHelp(backup: DatabaseBackupInfo): string {
   const size = formatBytes(backup.bytes)
   const from = backup.createdAt > 0 ? ` from ${moment(backup.createdAt)}` : ''
+  if (backup.kind === 'before-restore') {
+    return `${size}${from}. ${ONLY_COPY} It stays until you delete it.`
+  }
   const goes =
     backup.deletesAfter === null
       ? 'It stays until you delete it.'
-      : `It is deleted after ${day(backup.deletesAfter)} and ${BACKUP_GOOD_STARTS} starts of the app.`
+      : `It is deleted by itself after the app has started well on ${BACKUP_GOOD_DAYS} days, not before ${day(backup.deletesAfter)}.`
   return `${size}${from}. The space comes back fully when it is gone. ${goes}`
 }
 
@@ -56,15 +61,22 @@ export function restoreConfirm(backup: DatabaseBackupInfo): ConfirmOptions {
     title: 'Go back to the backup?',
     body:
       `Switchboard restarts on the database${from}. Messages and settings from after that are not in it. ` +
-      'The database you use now is kept as the new backup.',
+      'They stay in the database you use now, which is kept as the new backup until you delete it.',
     confirmLabel: 'Restart and go back',
   }
 }
 
 export function deleteBackupConfirm(backup: DatabaseBackupInfo): ConfirmOptions {
+  const frees = `This frees ${formatBytes(backup.bytes)}.`
+  const lost =
+    backup.kind === 'before-restore'
+      ? `${ONLY_COPY} Deleting it deletes those messages for good.`
+      : backup.kind === 'unknown'
+        ? 'It may hold messages that are nowhere else. You cannot go back to it after that.'
+        : 'You cannot go back to it after that.'
   return {
     title: 'Delete the backup?',
-    body: `This frees ${formatBytes(backup.bytes)}. You cannot go back to it after that.`,
+    body: `${lost} ${frees}`,
     confirmLabel: 'Delete backup',
     destructive: true,
   }

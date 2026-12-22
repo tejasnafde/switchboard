@@ -77,12 +77,22 @@ export async function runPendingReclaimOnDesktop(background: boolean): Promise<P
       },
     })
   } catch (err) {
+    // The app must open whatever happened: the database in use is whole.
     log.error('the reclaim could not run', err)
-    cancelRequest(dbPath)
+    try {
+      cancelRequest(dbPath)
+    } catch (cancelErr) {
+      log.warn('the request could not be taken back', cancelErr)
+    }
   } finally {
     releaseDb()
   }
   return window
+}
+
+/** For `startStorageUpkeep`: reads the whole database in use before its backup may go. */
+export async function checkInUseOnDesktop(dbPath: string): Promise<void> {
+  await runWorker({ kind: 'check-in-use', dbPath })
 }
 
 let estimate: { forBytes: number; value: Promise<number | null> } | null = null
@@ -120,7 +130,11 @@ export function registerDatabaseStorageHandlers(deps: { runningTurns: () => numb
       return { ok: true }
     } catch (err) {
       log.warn('the restart did not start', err)
-      cancelRequest(dbPath)
+      try {
+        cancelRequest(dbPath)
+      } catch (cancelErr) {
+        log.warn('the request could not be taken back', cancelErr)
+      }
       return { ok: false, error: reclaimErrorText(err) }
     }
   }

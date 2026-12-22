@@ -29,7 +29,9 @@ import { ensureProjectLinksSchema } from './project-links'
 import { ensureChatMoveSchema } from './chat-moves'
 import { startIncrementalVacuum, stopIncrementalVacuum } from './incremental-vacuum'
 import { recoverReclaim } from '../storage-reclaim/swap'
-import { dropExpiredBackup, noteGoodStart } from '../storage-reclaim/backup'
+import { dropExpiredBackup, noteGoodStart, noteOpenTime } from '../storage-reclaim/backup'
+import { DatabaseHeldError, lockDatabaseFile } from '../storage-reclaim/lock'
+import { canPackColumns, isCompactDatabase } from './column-codec'
 import { perfSpan } from '../perf'
 
 const log = createLogger('db')
@@ -80,12 +82,13 @@ export function getDb(): Database.Database {
   if (heldClosed) throw new Error('database is closed - its file is being rewritten')
 
   const dbPath = getDbPath()
-  recoverReclaim(dbPath)
-  log.info(`opening database: ${dbPath}`)
-
+  const unlock = lockForOpening(dbPath)
   try {
-    db = openAndMigrate(dbPath)
+    recoverReclaim(dbPath)
+    log.info(`opening database: ${dbPath}`)
+    db = openAndMigrate(dbPath, unlock)
   } catch (err) {
+    unlock()
     // A native binding that will not load says NOTHING about the database file.
     // Moving it aside here destroyed a perfectly good DB whenever
     // better-sqlite3 was built for a different ABI than the running runtime -
@@ -126,10 +129,36 @@ export function getDb(): Database.Database {
   return db
 }
 
-function openAndMigrate(dbPath: string): Database.Database {
+/**
+ * Throws while another process rewrites or swaps the file. Any other failure
+ * of the lock only gets logged: it must not keep the app from opening.
+ */
+function lockForOpening(dbPath: string): () => void {
+  try {
+    return lockDatabaseFile(dbPath)
+  } catch (err) {
+    if (err instanceof DatabaseHeldError) throw err
+    log.warn('opening the database without its lock', err)
+    return () => {}
+  }
+}
+
+/** `onOpen` runs once other processes can see that this one has the file open. */
+function openAndMigrate(dbPath: string, onOpen: () => void = () => {}): Database.Database {
   const d = new Database(dbPath)
-  d.pragma('journal_mode = WAL')
-  d.pragma('foreign_keys = ON')
+  try {
+    d.pragma('journal_mode = WAL')
+    d.pragma('foreign_keys = ON')
+    // The first read makes the -shm file, which a swap looks for.
+    const compact = isCompactDatabase(d)
+    if (compact && !canPackColumns()) {
+      throw new Error('This database was made smaller with Reclaim space. Reading it needs Node 22.15 or newer.')
+    }
+  } catch (err) {
+    d.close()
+    throw err
+  }
+  onOpen()
   migrate(d)
   return d
 }
@@ -933,12 +962,25 @@ function runSlowMigrationsOn(db: Database.Database): void {
 
 /**
  * The host has started well: counts that towards deleting a reclaim's backup,
- * and from now on gives freed pages back to the disk.
+ * and from now on gives freed pages back to the disk. `checkInUse` reads the
+ * whole database in a process of its own, and throws unless it is sound.
  */
-export function startStorageUpkeep(): void {
+export function startStorageUpkeep(checkInUse: (dbPath: string) => Promise<void>): void {
   const dbPath = getDbPath()
   noteGoodStart(dbPath)
-  startIncrementalVacuum(getDb, () => dropExpiredBackup(dbPath))
+  let seen = performance.now()
+  let checked = false
+  startIncrementalVacuum(getDb, () => {
+    const now = performance.now()
+    noteOpenTime(dbPath, now - seen)
+    seen = now
+    // One full read per start is enough, also when it failed.
+    if (checked) return
+    checked = true
+    void dropExpiredBackup(dbPath, checkInUse).then((due) => {
+      checked = due
+    })
+  })
 }
 
 /** The quit did not happen after all (an update that never started): allow reopening. */

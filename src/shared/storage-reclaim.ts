@@ -1,13 +1,17 @@
 /** Settings > Storage & data > Database: what the desktop reports about reclaiming its space. */
 
-/** What the kept file is: the database before a reclaim, or the one a restore replaced. */
-export type DatabaseBackupKind = 'before-reclaim' | 'before-restore'
+/**
+ * What the kept file is: the database before a reclaim, the one a restore
+ * replaced (the only copy of the messages written between the two), or
+ * `unknown` when its record is lost.
+ */
+export type DatabaseBackupKind = 'before-reclaim' | 'before-restore' | 'unknown'
 
 export interface DatabaseBackupInfo {
   kind: DatabaseBackupKind
   bytes: number
   createdAt: number
-  /** When it may be deleted by itself at the earliest, or null when only the user deletes it. */
+  /** It is not deleted by itself before this, or null when only the user deletes it. */
   deletesAfter: number | null
   /** Full path, for restoring by hand. */
   path: string
@@ -35,8 +39,8 @@ export interface DatabaseStorageStatus {
 
 export type ReclaimActionResult = { ok: true } | { ok: false; error: string }
 
-/** The backup goes after this many good starts AND this long. */
-export const BACKUP_GOOD_STARTS = 3
+/** A backup from a reclaim goes after good starts on this many days AND this long with the app open. */
+export const BACKUP_GOOD_DAYS = 3
 export const BACKUP_KEEP_MS = 7 * 24 * 60 * 60_000
 /** Less than this is not worth a restart. */
 export const MIN_FREEABLE_BYTES = 50 * 1024 * 1024

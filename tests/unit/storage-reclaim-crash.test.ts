@@ -1,7 +1,7 @@
 /** A real process is killed at every step; what is left must be one whole database and no half file. */
-import { spawnSync } from 'node:child_process'
+import { spawn, spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { buildSync } from 'esbuild'
@@ -9,7 +9,9 @@ import Database from 'better-sqlite3'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { closeDb, getDb, getMessagesForConversation } from '../../src/main/db/database'
 import { isCompactDatabase } from '../../src/main/db/column-codec'
-import { backupInfo } from '../../src/main/storage-reclaim/backup'
+import { backupInfo, deleteBackup } from '../../src/main/storage-reclaim/backup'
+import { databaseCommand, runDatabaseCommand } from '../../src/main/storage-reclaim/cli'
+import { requestReclaim } from '../../src/main/storage-reclaim/run'
 import { readState } from '../../src/main/storage-reclaim/files'
 import { CHAT, CHAT_ROWS, dump, filesIn, makeDatabase, type Fixture } from './helpers/reclaim-fixture'
 
@@ -149,6 +151,48 @@ describe('a restore killed at each step', () => {
       // Which can be gone back to in turn: nothing written since is lost.
       expect(drive(fixture, 'restore').status).toBe(0)
       expect(title()).toBe('After the reclaim')
+    },
+  )
+})
+
+describe.skipIf(process.platform === 'win32')('a run in another process that still lives', () => {
+  const flags = ['--database-status', '--check-database', '--reclaim-space', '--restore-backup', '--delete-backup']
+
+  it.each(['copy', 'check', 'swap:link', 'swap:rename', 'swap:sync', 'swap:finish'])(
+    '%s: nobody opens or cleans up anything, and it finishes',
+    { timeout: TIMEOUT },
+    async (step) => {
+      const fixture = database()
+      const { dir, dbPath } = fixture
+      const env = { ...process.env, NODE_PATH: resolve('node_modules'), SWITCHBOARD_DATA_DIR: dir }
+      const runner = spawn(process.execPath, [join(driverDir, 'driver.cjs'), dbPath, 'reclaim', step, 'SIGSTOP'], {
+        env,
+      })
+      const ended = new Promise((done) => runner.once('exit', done))
+      const state = () => spawnSync('ps', ['-o', 'stat=', '-p', String(runner.pid)], { encoding: 'utf8' }).stdout.trim()
+      while (!state().startsWith('T')) await new Promise((r) => setTimeout(r, 50))
+      const look = () =>
+        readdirSync(join(dir, 'data')).map((n) => [
+          n,
+          statSync(join(dir, 'data', n)).mtimeMs,
+          statSync(join(dir, 'data', n)).size,
+        ])
+      const before = look()
+
+      expect(() => getDb()).toThrow('Another Switchboard process')
+      expect(() => requestReclaim(dbPath, 'reclaim', 'dark')).toThrow('Another Switchboard process')
+      expect(deleteBackup(dbPath)).toMatchObject({ ok: false })
+      for (const flag of flags) {
+        const lines: string[] = []
+        expect(await runDatabaseCommand(databaseCommand([flag])!, dbPath, null, (line) => lines.push(line))).toBe(1)
+        expect(lines).toEqual([expect.stringContaining('Another Switchboard process')])
+      }
+      expect(look()).toEqual(before)
+
+      runner.kill('SIGCONT')
+      await ended
+      expect(readState(dbPath)).toMatchObject({ phase: 'idle', result: { ok: true } })
+      expect(chat()).toHaveLength(CHAT_ROWS)
     },
   )
 })

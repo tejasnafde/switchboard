@@ -1,4 +1,16 @@
-import { existsSync, linkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
+import {
+  chmodSync,
+  closeSync,
+  existsSync,
+  linkSync,
+  openSync,
+  renameSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+  writeSync,
+} from 'node:fs'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -13,14 +25,31 @@ import {
   setFileDiffStatus,
 } from '../../src/main/db/database'
 import { decodeStoredText, isCompactDatabase, packBytes } from '../../src/main/db/column-codec'
-import { getMessageByIdInFamily, readNewestDatabaseMessages } from '../../src/main/db/messages'
+import {
+  assertStoredMessagesReadable,
+  getMessageByIdInFamily,
+  readNewestDatabaseMessages,
+} from '../../src/main/db/messages'
 import { vacuumSlice } from '../../src/main/db/incremental-vacuum'
+import { envelopeIsWhole, slimEnvelope } from '../../src/main/db/envelope-slim'
 import { SqliteTurnAcceptanceStore } from '../../src/main/db/turn-acceptance'
-import { backupInfo, deleteBackup, dropExpiredBackup, noteGoodStart } from '../../src/main/storage-reclaim/backup'
+import {
+  backupInfo,
+  deleteBackup,
+  dropExpiredBackup,
+  noteGoodStart,
+  noteOpenTime,
+} from '../../src/main/storage-reclaim/backup'
 import { databaseCommand, runDatabaseCommand } from '../../src/main/storage-reclaim/cli'
 import { compareDatabases, DatabasesDifferError } from '../../src/main/storage-reclaim/compare'
 import { inodeOf, readState, workPaths, writeState } from '../../src/main/storage-reclaim/files'
-import { assertRoom, checkBackup, estimateFreeable, rewriteDatabase } from '../../src/main/storage-reclaim/rewrite'
+import {
+  assertRoom,
+  checkBackup,
+  checkInUse,
+  estimateFreeable,
+  rewriteDatabase,
+} from '../../src/main/storage-reclaim/rewrite'
 import { requestReclaim, runPendingReclaim, type ReclaimWorker } from '../../src/main/storage-reclaim/run'
 import { settleClosedDatabase } from '../../src/main/storage-reclaim/swap'
 import { BACKUP_KEEP_MS } from '../../src/shared/storage-reclaim'
@@ -40,6 +69,13 @@ function database(): Fixture {
   const fixture = makeDatabase()
   made.push(fixture)
   return fixture
+}
+
+/** Overwrites three pages in the middle of the file. */
+function damage(dbPath: string) {
+  const fd = openSync(dbPath, 'r+')
+  writeSync(fd, Buffer.alloc(4096 * 3, 7), 0, 4096 * 3, 4096 * 40)
+  closeSync(fd)
 }
 
 async function reclaim(dbPath: string, worker = inProcess) {
@@ -190,16 +226,38 @@ describe('a reclaim that must not replace anything', () => {
     expect(getDb().prepare("SELECT value FROM settings WHERE key = 'written'").pluck().get()).toBe('meanwhile')
   })
 
-  it('stops on a damaged database', async () => {
+  it('stops on a damaged database, and says so', async () => {
     const fixture = database()
-    const page = 4096
-    const bytes = Buffer.alloc(page * 3, 7)
-    const { openSync, writeSync, closeSync } = await import('node:fs')
-    const fd = openSync(fixture.dbPath, 'r+')
-    writeSync(fd, bytes, 0, bytes.length, page * 40)
-    closeSync(fd)
-    expect(await reclaim(fixture.dbPath)).toMatchObject({ ok: false })
+    damage(fixture.dbPath)
+    expect(await reclaim(fixture.dbPath)).toMatchObject({ ok: false, error: expect.stringContaining('has damage') })
     expect(filesIn(fixture.dir)).toEqual(['storage-reclaim.json', 'switchboard.db'])
+  })
+
+  it('stops when only a full check sees the damage in the old file', async () => {
+    const { dbPath } = database()
+    const db = new Database(dbPath)
+    db.unsafeMode(true)
+    // An index that lost its entries: every row can still be read and compared.
+    const index = db.prepare("SELECT rootpage FROM sqlite_master WHERE name = 'idx_probe'")
+    db.exec('CREATE INDEX idx_probe ON messages(role)')
+    db.pragma('writable_schema = ON')
+    const root = index.pluck().get()
+    db.exec("CREATE INDEX idx_empty ON messages(role) WHERE role = 'nobody'")
+    db.prepare(
+      "UPDATE sqlite_master SET rootpage = (SELECT rootpage FROM sqlite_master WHERE name = 'idx_empty') WHERE name = 'idx_probe'",
+    ).run()
+    db.prepare("DELETE FROM sqlite_master WHERE name = 'idx_empty'").run()
+    expect(root).toBeGreaterThan(0)
+    db.close()
+    expect(await reclaim(dbPath)).toMatchObject({ ok: false, error: expect.stringContaining('has damage') })
+  })
+
+  it('says why when ANALYZE has left statistics in the file', async () => {
+    const { dbPath } = database()
+    const db = new Database(dbPath)
+    db.exec('ANALYZE')
+    db.close()
+    expect(await reclaim(dbPath)).toMatchObject({ ok: false, error: expect.stringContaining('ANALYZE') })
   })
 
   it('says how much disk space is missing', () => {
@@ -227,19 +285,64 @@ describe('a reclaim that must not replace anything', () => {
 })
 
 describe('the backup', () => {
-  it('goes after three good starts and seven days, not before', async () => {
+  const day = (n: number) => new Date(2026, 0, n, 12)
+  const sound = () => {}
+  const old = (dbPath: string) => {
+    for (const n of [1, 2, 3]) noteGoodStart(dbPath, day(n))
+    noteOpenTime(dbPath, BACKUP_KEEP_MS)
+  }
+
+  it('goes after good starts on three days and seven days open, not before', async () => {
     const { dbPath } = database()
     await reclaim(dbPath)
-    const later = Date.now() + BACKUP_KEEP_MS + 1000
-    noteGoodStart(dbPath)
-    noteGoodStart(dbPath)
-    dropExpiredBackup(dbPath, later)
-    expect(backupInfo(dbPath)).not.toBeNull()
-    noteGoodStart(dbPath)
-    expect(backupInfo(dbPath)).not.toBeNull()
-    dropExpiredBackup(dbPath, later)
+    noteOpenTime(dbPath, BACKUP_KEEP_MS)
+    for (let i = 0; i < 5; i++) noteGoodStart(dbPath, day(1))
+    noteGoodStart(dbPath, day(2))
+    expect(await dropExpiredBackup(dbPath, sound)).toBe(false)
+    noteGoodStart(dbPath, day(3))
+    expect(await dropExpiredBackup(dbPath, sound)).toBe(true)
     expect(backupInfo(dbPath)).toBeNull()
     expect(filesIn(made[0].dir)).toEqual(['storage-reclaim.json', 'switchboard.db'])
+  })
+
+  it('is never brought closer to its end by a changed date', async () => {
+    const { dbPath } = database()
+    await reclaim(dbPath)
+    noteOpenTime(dbPath, BACKUP_KEEP_MS - 1000)
+    for (const at of [day(1), new Date(2031, 5, 1), new Date(1999, 5, 1), day(2)]) noteGoodStart(dbPath, at)
+    noteOpenTime(dbPath, -5 * BACKUP_KEEP_MS)
+    expect(await dropExpiredBackup(dbPath, sound)).toBe(false)
+    expect(backupInfo(dbPath, day(1).getTime())!.deletesAfter).toBe(day(1).getTime() + 1000)
+  })
+
+  it('stays when the database in use is damaged or could not be checked', async () => {
+    const { dbPath } = database()
+    await reclaim(dbPath)
+    old(dbPath)
+    getDb()
+    expect(() => checkInUse(dbPath)).not.toThrow()
+    closeDb()
+    damage(dbPath)
+    expect(() => checkInUse(dbPath)).toThrow()
+    expect(await dropExpiredBackup(dbPath, checkInUse)).toBe(true)
+    expect(backupInfo(dbPath)).not.toBeNull()
+    await dropExpiredBackup(dbPath, () => Promise.reject(new Error('the process died')))
+    expect(backupInfo(dbPath)).not.toBeNull()
+  })
+
+  it('from a restore never goes by itself: it alone holds the messages written in between', async () => {
+    const { dbPath } = database()
+    await reclaim(dbPath)
+    getDb()
+    saveMessage('between', CHAT, 'user', 'written after the reclaim')
+    closeDb()
+    requestReclaim(dbPath, 'restore', 'dark')
+    await runPendingReclaim(dbPath, inProcess)
+    expect(backupInfo(dbPath)).toMatchObject({ kind: 'before-restore', deletesAfter: null })
+    old(dbPath)
+    expect(await dropExpiredBackup(dbPath, sound)).toBe(false)
+    const kept = dump(backupInfo(dbPath)!.path).messages as Array<{ id: string }>
+    expect(kept.some((m) => m.id === 'between')).toBe(true)
   })
 
   it('stays when another database took the place of the reclaimed one', async () => {
@@ -248,8 +351,8 @@ describe('the backup', () => {
     // What `getDb` does with a corrupt file.
     renameSync(dbPath, `${dbPath}.corrupt-1`)
     getDb()
-    for (let i = 0; i < 5; i++) noteGoodStart(dbPath)
-    dropExpiredBackup(dbPath, Date.now() + 2 * BACKUP_KEEP_MS)
+    old(dbPath)
+    expect(await dropExpiredBackup(dbPath, sound)).toBe(false)
     expect(backupInfo(dbPath)).toMatchObject({ deletesAfter: null })
   })
 
@@ -257,8 +360,9 @@ describe('the backup', () => {
     const { dbPath } = database()
     await reclaim(dbPath)
     writeState(dbPath, { phase: 'idle' })
-    expect(backupInfo(dbPath)).toMatchObject({ deletesAfter: null })
-    dropExpiredBackup(dbPath, Date.now() + 2 * BACKUP_KEEP_MS)
+    expect(backupInfo(dbPath)).toMatchObject({ kind: 'unknown', deletesAfter: null })
+    old(dbPath)
+    expect(await dropExpiredBackup(dbPath, sound)).toBe(false)
     expect(deleteBackup(dbPath)).toEqual({ ok: true })
     expect(backupInfo(dbPath)).toBeNull()
   })
@@ -378,6 +482,36 @@ describe('after a reclaim', () => {
   })
 })
 
+it('a changed image URL in a stored turn is not taken for the one the message holds', () => {
+  const twin = {
+    threadId: 't',
+    origin: 'o',
+    content: 'x',
+    images: JSON.stringify([{ url: IMAGE }]),
+    displayBody: null,
+    pillsMeta: null,
+  }
+  const original = JSON.stringify({ images: [{ url: IMAGE, name: 'a.png' }] })
+  expect(envelopeIsWhole(original, slimEnvelope(original, twin)!, twin)).toBe(true)
+  const changed = JSON.stringify({ images: [{ url: 'data:image/png;base64,AAAA', name: 'a.png' }] })
+  expect(envelopeIsWhole(original, changed, twin)).toBe(false)
+})
+
+it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+  'a folder that cannot be written stops the run and still opens the database',
+  async () => {
+    const { dir, dbPath } = database()
+    requestReclaim(dbPath, 'reclaim', 'dark')
+    chmodSync(join(dir, 'data'), 0o500)
+    try {
+      await expect(runPendingReclaim(dbPath, inProcess)).rejects.toThrow()
+    } finally {
+      chmodSync(join(dir, 'data'), 0o700)
+    }
+    expect(getMessagesForConversation(CHAT)).toHaveLength(CHAT_ROWS)
+  },
+)
+
 describe('an unreadable packed value', () => {
   it('reads as absent, and does not stop the chat from opening', () => {
     database()
@@ -387,6 +521,10 @@ describe('an unreadable packed value', () => {
       .run(packed.subarray(0, packed.length - 9))
     const row = getMessagesForConversation(CHAT).find((m) => m.id === 'm7')!
     expect(row.tool_calls).toBeNull()
+    // A copy of the chat must not leave it out silently.
+    expect(() => assertStoredMessagesReadable([CHAT])).toThrow('not copied')
+    getDb().prepare("UPDATE messages SET tool_calls = ? WHERE id = 'm7'").run(packed)
+    expect(() => assertStoredMessagesReadable([CHAT])).not.toThrow()
   })
 })
 
@@ -399,10 +537,12 @@ describe('the server command', () => {
     expect(databaseCommand(['--port', '1'])).toBeNull()
     expect(await run('--reclaim-space', 42)).toBe(1)
     expect(lines.at(-1)).toContain('Stop it first')
+    expect(await run('--check-database', 42)).toBe(0)
     expect(await run('--reclaim-space')).toBe(0)
     expect(await run('--database-status')).toBe(0)
     expect(lines.at(-1)).toContain('.backup-')
     expect(await run('--restore-backup')).toBe(0)
+    expect(lines.at(-1)).toContain('only in that file')
     expect(isCompactDatabase(getDb())).toBe(false)
     closeDb()
     expect(await run('--delete-backup')).toBe(0)

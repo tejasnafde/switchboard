@@ -57,6 +57,7 @@ import { setMachineDescriptor } from '../main/backend/machine-descriptor'
 import { resolveLocalAlwaysOn } from '../main/machines/always-on'
 import { labsFlagCapabilities } from '@shared/labs'
 import { getSetting, hubInstallId, startStorageUpkeep } from '../main/db/database'
+import { checkInUseInOwnProcess } from '../main/storage-reclaim/cli'
 import { createBindLifecycle } from './lifecycle'
 import { nodePidFileIo } from './pidfile'
 
@@ -283,7 +284,7 @@ wss.on('listening', () => {
   // Claim the pidfile only now: we demonstrably hold the port, so the pid the
   // bootstrap's stale-server kill reads is the pid that actually owns it.
   bindLifecycle.onListening()
-  startStorageUpkeep()
+  startStorageUpkeep(checkInUseInOwnProcess)
   log.info(`switchboard backend listening on ${bindHost}:${port} (v${__SERVER_VERSION__})`)
   void printPairingInfo()
 })

@@ -8,8 +8,17 @@ import { createMainLogger } from '../logger'
 import { findBackup } from './backup'
 import { DatabasesDifferError } from './compare'
 import { readState, siblingPath, workPaths, writeState } from './files'
+import { DatabaseHeldError, lockDatabaseFile } from './lock'
 import type { RewriteReport } from './rewrite'
-import { failRun, ReclaimRefusedError, recoverReclaim, settleClosedDatabase, swapIn, type StepHook } from './swap'
+import {
+  DAMAGED,
+  failRun,
+  ReclaimRefusedError,
+  recoverReclaim,
+  settleClosedDatabase,
+  swapIn,
+  type StepHook,
+} from './swap'
 
 const log = createMainLogger('storage:reclaim')
 
@@ -23,13 +32,18 @@ export interface ReclaimWorker {
 }
 
 export function requestReclaim(dbPath: string, action: ReclaimAction, theme: string): ReclaimActionResult {
-  const state = readState(dbPath)
-  if (state.phase !== 'idle') return { ok: false, error: 'A restart for this is already waiting.' }
-  const backup = findBackup(dbPath)
-  if (action === 'reclaim' && backup) return { ok: false, error: 'Delete the backup of the last reclaim first.' }
-  if (action === 'restore' && !backup) return { ok: false, error: 'There is no backup.' }
-  writeState(dbPath, { ...state, phase: 'requested', request: { action, at: Date.now(), theme }, result: undefined })
-  return { ok: true }
+  const unlock = lockDatabaseFile(dbPath)
+  try {
+    const state = readState(dbPath)
+    if (state.phase !== 'idle') return { ok: false, error: 'A restart for this is already waiting.' }
+    const backup = findBackup(dbPath)
+    if (action === 'reclaim' && backup) return { ok: false, error: 'Delete the backup of the last reclaim first.' }
+    if (action === 'restore' && !backup) return { ok: false, error: 'There is no backup.' }
+    writeState(dbPath, { ...state, phase: 'requested', request: { action, at: Date.now(), theme }, result: undefined })
+    return { ok: true }
+  } finally {
+    unlock()
+  }
 }
 
 /** Takes the request back when the restart could not start. */
@@ -44,10 +58,27 @@ export function pendingRequest(dbPath: string): { action: ReclaimAction; theme: 
   return phase === 'requested' && request ? request : null
 }
 
+/**
+ * How it ended is in the state file. Throws when another process works on the
+ * database, or when that file cannot be written: nothing was replaced then.
+ */
 export async function runPendingReclaim(
   dbPath: string,
   worker: ReclaimWorker,
   opts: { step?: StepHook; now?: number } = {},
+): Promise<void> {
+  const unlock = lockDatabaseFile(dbPath)
+  try {
+    await runLocked(dbPath, worker, opts)
+  } finally {
+    unlock()
+  }
+}
+
+async function runLocked(
+  dbPath: string,
+  worker: ReclaimWorker,
+  opts: { step?: StepHook; now?: number },
 ): Promise<void> {
   recoverReclaim(dbPath)
   const state = readState(dbPath)
@@ -88,10 +119,11 @@ export async function runPendingReclaim(
 }
 
 export function reclaimErrorText(err: unknown): string {
-  if (err instanceof ReclaimRefusedError) return err.message
+  if (err instanceof ReclaimRefusedError || err instanceof DatabaseHeldError) return err.message
   const unchanged = 'Your database is unchanged.'
   if (err instanceof DatabasesDifferError) return `The new copy did not match, so it was deleted. ${unchanged}`
   const code = (err as { code?: unknown } | null)?.code
+  if (code === 'SQLITE_CORRUPT' || code === 'SQLITE_NOTADB') return DAMAGED
   if (code === 'ENOSPC' || code === 'SQLITE_FULL') return `The disk is full. ${unchanged}`
   return `Something went wrong. ${unchanged} The log has the details.`
 }

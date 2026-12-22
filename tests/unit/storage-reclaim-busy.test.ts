@@ -49,7 +49,7 @@ vi.mock('../../src/main/db/database', () => ({
   threadFamilyIds: (id: string) => [id],
   getDbPath: () => '/made-up/switchboard.db',
   holdDbClosed: () => {},
-  releaseDb: () => {},
+  releaseDb: () => electron.releaseDb(),
 }))
 
 const electron = vi.hoisted(() => ({
@@ -57,6 +57,8 @@ const electron = vi.hoisted(() => ({
   relaunch: vi.fn(),
   quit: vi.fn(),
   requestReclaim: vi.fn(() => ({ ok: true as const })),
+  releaseDb: vi.fn(),
+  progress: { update: () => {}, close: () => {} },
 }))
 vi.mock('electron', () => ({
   app: { relaunch: electron.relaunch, quit: electron.quit, getPath: () => '/made-up', isPackaged: false, on: () => {} },
@@ -71,8 +73,14 @@ vi.mock('../../src/main/storage-reclaim/rewrite-process?modulePath', () => ({ de
 vi.mock('../../src/main/storage-reclaim/run', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/main/storage-reclaim/run')>()),
   requestReclaim: electron.requestReclaim,
-  cancelRequest: () => {},
+  // A disk that takes no write: neither the run nor its undo can record anything.
+  pendingRequest: () => ({ action: 'reclaim', theme: 'dark' }),
+  runPendingReclaim: () => Promise.reject(Object.assign(new Error('full'), { code: 'ENOSPC' })),
+  cancelRequest: () => {
+    throw Object.assign(new Error('full'), { code: 'ENOSPC' })
+  },
 }))
+vi.mock('../../src/main/storage-reclaim/progress-window', () => ({ openProgressWindow: () => electron.progress }))
 vi.mock('../../src/main/storage-reclaim/rewrite', () => ({
   assertRoom: () => {},
   freeBytesAt: () => 1,
@@ -80,7 +88,7 @@ vi.mock('../../src/main/storage-reclaim/rewrite', () => ({
 }))
 
 import { ProviderRegistry } from '../../src/main/provider/provider-registry'
-import { registerDatabaseStorageHandlers } from '../../src/main/storage-reclaim/desktop'
+import { registerDatabaseStorageHandlers, runPendingReclaimOnDesktop } from '../../src/main/storage-reclaim/desktop'
 import { DatabaseStorageChannels, ProviderChannels } from '../../src/shared/ipc-channels'
 import type { BackendHost } from '../../src/main/backend/host'
 import type { ProviderAdapter, ProviderSession, SessionStartOpts } from '../../src/main/provider/types'
@@ -152,4 +160,10 @@ describe('reclaim and restore while an agent works', () => {
       expect(electron.quit).toHaveBeenCalledOnce()
     },
   )
+})
+
+it('the app goes on to open its window when nothing about the run can be written', async () => {
+  electron.releaseDb.mockClear()
+  await expect(runPendingReclaimOnDesktop(false)).resolves.toBe(electron.progress)
+  expect(electron.releaseDb).toHaveBeenCalledOnce()
 })

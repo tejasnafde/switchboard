@@ -24,6 +24,7 @@ import { canPackColumns, COMPACT_MARKER, MIN_PACK_BYTES, packBytes } from '../db
 import { slimEnvelope, type EnvelopeTwin } from '../db/envelope-slim'
 import { compareDatabases, type CompareReport } from './compare'
 import { bytesOf, fsyncPath, SIDECARS, workPaths } from './files'
+import { lockDatabaseFile } from './lock'
 import { ReclaimRefusedError, type StepHook } from './swap'
 
 export type ReclaimStage = 'copy' | 'turns' | 'messages' | 'search' | 'write' | 'check'
@@ -216,6 +217,25 @@ export function checkBackup(dbPath: string, backupPath: string, runId: string): 
   } finally {
     db.close()
     for (const suffix of ['', ...SIDECARS]) rmSync(link + suffix, { force: true })
+  }
+}
+
+/** Throws unless the database in use is sound from end to end. For a process of its own: it reads the whole file. */
+export function checkInUse(dbPath: string): void {
+  const unlock = lockDatabaseFile(dbPath)
+  let db: Database.Database
+  try {
+    db = new Database(dbPath, { readonly: true, fileMustExist: true })
+    // From this read on, others can see that the file is open.
+    db.prepare('SELECT count(*) FROM sqlite_master').get()
+  } finally {
+    unlock()
+  }
+  try {
+    const result = db.pragma('integrity_check(1)', { simple: true })
+    if (result !== 'ok') throw new Error(`integrity check of the database in use: ${String(result)}`)
+  } finally {
+    db.close()
   }
 }
 

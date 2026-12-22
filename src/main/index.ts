@@ -100,6 +100,7 @@ import { registerIdeHandlers, resumeIdeAfterAbortedQuit, shutdownIde } from './i
 import { registerWorktreeManagerHandlers } from './ipc/worktree-manager'
 import { registerStorageHandlers } from './ipc/storage'
 import {
+  checkInUseOnDesktop,
   registerDatabaseStorageHandlers,
   runPendingReclaimOnDesktop,
   stopReclaimWorkers,
@@ -1064,7 +1065,7 @@ app.whenReady().then(async () => {
     setTimeout(() => {
       if (quitCoordinator.isQuitting) return
       runSlowMigrations()
-      startStorageUpkeep()
+      startStorageUpkeep(checkInUseOnDesktop)
     }, 2000),
   )
 

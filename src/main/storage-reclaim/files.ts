@@ -31,7 +31,10 @@ export interface BackupRecord {
   file: string
   kind: DatabaseBackupKind
   createdAt: number
-  goodStarts: number
+  /** Local dates on which the app started well on the database that replaced it. */
+  goodDays: string[]
+  /** How long the app has been open on it, by a clock that does not follow the date. */
+  openMs: number
   /** The database that was in use when the backup was made. Another one is never proof that all is well. */
   liveInode: string | null
 }

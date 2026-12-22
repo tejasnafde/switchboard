@@ -1,6 +1,6 @@
 /**
  * What `out/server/index.cjs` runs: one database command (`storage-reclaim/cli.ts`)
- * on the stopped server's data, or the server itself.
+ * on the server's data, or the server itself.
  */
 import { homedir } from 'node:os'
 import { join } from 'node:path'

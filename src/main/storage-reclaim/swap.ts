@@ -33,6 +33,7 @@ const log = createMainLogger('storage:reclaim')
 /** A reason the user can read. Every other error is reported in general words. */
 export class ReclaimRefusedError extends Error {}
 
+export const DAMAGED = 'The database has damage, so it was not rewritten. It is unchanged.'
 const IN_USE = 'Another program has the database open. Close it and try again.'
 const INTERRUPTED: Record<ReclaimAction, string> = {
   reclaim: 'It stopped before it finished. Your database is unchanged.',
@@ -139,7 +140,8 @@ function finishSwap(dbPath: string, state: ReclaimState): void {
       file: keepAs,
       kind: action === 'reclaim' ? 'before-reclaim' : 'before-restore',
       createdAt: at,
-      goodStarts: 0,
+      goodDays: [],
+      openMs: 0,
       liveInode: inodeOf(dbPath),
     },
     result: { action, ok: true, at, beforeBytes, afterBytes: bytesOf(dbPath) },
@@ -160,7 +162,8 @@ export function failRun(dbPath: string, action: ReclaimAction, error: string): v
 /**
  * Finishes or undoes what a stopped process left, before the database opens.
  * The file under the database's name is whole on both sides, so a failure here
- * is logged and the app still opens it.
+ * is logged and the app still opens it. The caller holds the lock
+ * (`lockDatabaseFile`), so whoever wrote this state is not running any more.
  */
 export function recoverReclaim(dbPath: string): void {
   try {

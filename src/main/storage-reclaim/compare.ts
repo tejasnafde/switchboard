@@ -9,11 +9,12 @@
  * - the `compact_v1` marker,
  * - the search index, which is compared with the messages instead.
  *
- * Anything else throws. Both files are opened read-only.
+ * Anything else throws, and so does an old file that is damaged itself. Both files are opened read-only.
  */
 import Database from 'better-sqlite3'
 import { COMPACT_MARKER, unpackBytes } from '../db/column-codec'
 import { envelopeIsWhole, type EnvelopeTwin } from '../db/envelope-slim'
+import { DAMAGED, ReclaimRefusedError } from './swap'
 
 export class DatabasesDifferError extends Error {}
 
@@ -61,6 +62,10 @@ function compareAttached(db: Database.Database, onTable: (done: number, total: n
     JSON.stringify(db.prepare(`SELECT type, name, tbl_name, sql FROM ${side}.sqlite_master ORDER BY type, name`).all())
   if (schema('main') !== schema('old')) differ('schema')
 
+  // A damaged file can hide rows from the comparison below.
+  if (one<string>('PRAGMA old.integrity_check') !== 'ok') {
+    throw new ReclaimRefusedError(DAMAGED)
+  }
   // Covers every index and, through FTS5's own check, the search index against its content.
   if (one<string>('PRAGMA main.integrity_check') !== 'ok') differ('integrity check')
 
@@ -109,6 +114,11 @@ function compareAttached(db: Database.Database, onTable: (done: number, total: n
       `SELECT count(*) FROM old.${table} o JOIN main.${table} n ON ${key} WHERE ${columns.map((c) => same(c.name)).join(' AND ')}`,
     )
     if (oldCount !== newCount || equalRows !== oldCount) {
+      if (name.startsWith('sqlite_stat')) {
+        throw new ReclaimRefusedError(
+          'The database holds statistics from ANALYZE, which this cannot carry over. Nothing was changed.',
+        )
+      }
       differ(`table ${name}, ${oldCount} rows before, ${newCount} after, ${equalRows} equal`)
     }
     if (name === 'mobile_turn_acceptances') slimmedEnvelopes = compareEnvelopes(db)
