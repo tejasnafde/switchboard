@@ -1,5 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { ClaudeAdapter } from '../../src/main/provider/adapters/claude-adapter'
+import { ClaudeTaskBook } from '../../src/main/provider/adapters/claude-task-book'
 
 describe('Claude compaction moves the context meter', () => {
   it('reports the size after compaction at once, with the last known limit', () => {
@@ -11,6 +12,7 @@ describe('Claude compaction moves the context meter', () => {
       contextMax: 400_000,
       session: { threadId: 't' },
       watchdog: { activity: vi.fn() },
+      taskBook: new ClaudeTaskBook(),
     }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     ;(adapter as any).handleSDKMessage('t', active, {

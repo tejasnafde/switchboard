@@ -10,7 +10,7 @@
 import { execFile } from 'node:child_process'
 import { realpathSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { dirname, join } from 'node:path'
+import { dirname, join, posix } from 'node:path'
 import {
   AUTO_UPDATE_AGENTS,
   cliAutoUpdateKey,
@@ -40,7 +40,9 @@ export type InstallMethod = 'brew' | 'npm' | 'local' | 'other'
 export function installMethod(realPath: string, home = homedir()): InstallMethod {
   if (/[\\/](Cellar|Caskroom)[\\/]/.test(realPath)) return 'brew'
   if (/[\\/]node_modules[\\/]/.test(realPath)) return 'npm'
-  if (['.local', '.opencode', '.claude'].some((d) => realPath.startsWith(join(home, d) + '/'))) return 'local'
+  const slashed = (p: string) => p.replace(/\\/g, '/')
+  const real = slashed(realPath)
+  if (['.local', '.opencode', '.claude'].some((d) => real.startsWith(slashed(join(home, d)) + '/'))) return 'local'
   return 'other'
 }
 
@@ -49,9 +51,9 @@ export interface UpdateCommand {
   args: string[]
 }
 
-/** `brew` of the prefix the binary sits in: `<prefix>/Cellar/...` → `<prefix>/bin/brew`. */
+/** `brew` of the prefix the binary sits in: `<prefix>/Cellar/...` → `<prefix>/bin/brew` (Homebrew paths are always POSIX). */
 export function brewFor(realPath: string): string {
-  return join(realPath.replace(/[\\/](Cellar|Caskroom)[\\/].*$/, ''), 'bin', 'brew')
+  return posix.join(realPath.replace(/[\\/](Cellar|Caskroom)[\\/].*$/, ''), 'bin', 'brew')
 }
 
 export interface PlatformLookup {
@@ -67,7 +69,7 @@ export interface PlatformLookup {
 export function npmFor(realPath: string, os: PlatformLookup = {}): string | null {
   const platform = os.platform ?? process.platform
   if (platform === 'win32') return (os.lookup ?? ((name) => lookupOnPath(name, process.env, platform)))('npm')
-  return join(realPath.replace(/[\\/]lib[\\/]node_modules[\\/].*$/, ''), 'bin', 'npm')
+  return posix.join(realPath.replace(/[\\/]lib[\\/]node_modules[\\/].*$/, ''), 'bin', 'npm')
 }
 
 /**

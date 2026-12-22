@@ -36,6 +36,7 @@ describe('installMethod and updateCommand', () => {
     expect(installMethod('/usr/local/lib/node_modules/@openai/codex/bin/codex.js', home)).toBe('npm')
     expect(installMethod('/Users/u/.local/share/claude/versions/2.1.3', home)).toBe('local')
     expect(installMethod('/usr/bin/codex', home)).toBe('other')
+    expect(installMethod('C:\\Users\\u\\.local\\bin\\claude.exe', 'C:\\Users\\u')).toBe('local')
   })
   it('picks an argument-array command per agent and method', () => {
     expect(updateCommand('claude-code', '/x/claude', '/Users/u/.local/share/claude/versions/2')).toEqual({
