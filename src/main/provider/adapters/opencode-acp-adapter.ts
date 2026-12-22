@@ -464,7 +464,7 @@ async function prepareOpencodeSession(input: {
 }
 
 /** Writes the summary that makes the session visible to the session scanner. */
-async function persistOpencodeSessionSummary(input: {
+export async function persistOpencodeSessionSummary(input: {
   sessionId: string
   message: string
   session: { cwd: string; createdAt: number }

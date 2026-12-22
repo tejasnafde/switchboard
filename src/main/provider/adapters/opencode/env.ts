@@ -11,7 +11,7 @@ import { accessSync, constants } from 'fs'
 import { spawnSync } from 'child_process'
 import { crossLaunch, lookupOnPath } from '../../platform-exec'
 import { chooseCli } from '../../cli-resolve'
-import { opencodeV2AcpEnabled, parseOpencodeVersion, type OpencodeVersion } from './version'
+import { opencodeV2Allowed, parseOpencodeVersion, type OpencodeVersion } from './version'
 import { createMainLogger as createLogger } from '../../../logger'
 import { readOpencodeKey } from '../../../db/opencode-keys'
 import { _resetShellEnvCacheForTests, peekShellEnv } from '../../../shell-env'
@@ -58,7 +58,7 @@ export interface OpencodeLookup {
   pathDirs: string[]
   isExecutable: (path: string) => boolean
   versionOf: (path: string) => OpencodeVersion | null
-  /** Highest major this build runs (1, or 2 behind `opencode_v2_acp`). */
+  /** Highest major this build runs (1, or 2 behind a flag). */
   maxMajor: number
 }
 
@@ -118,7 +118,7 @@ export function findOpencodePath(): string | null {
       pathDirs,
       isExecutable,
       versionOf: syncOpencodeVersion,
-      maxMajor: opencodeV2AcpEnabled() ? 2 : 1,
+      maxMajor: opencodeV2Allowed() ? 2 : 1,
     }) ?? lookupOnPath('opencode', process.env)
   if (!path) log.debug('opencode not found on PATH or in install dirs')
   cachedPath = { key: shellPath, path }

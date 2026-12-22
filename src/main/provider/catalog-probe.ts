@@ -29,6 +29,7 @@ import { buildCodexCliEnv, findCodexPath, parseCodexModels } from './adapters/co
 import { buildOpencodeEnv, findOpencodePath } from './adapters/opencode/env'
 import { assertSupportedOpencode, OpencodeUnsupportedVersionError } from './adapters/opencode/version'
 import { opencodeModelsArgs } from './adapters/opencode/cli-args'
+import { opencodeCommandEnv } from './adapters/opencode/server/database'
 import { genericAcpLaunchConfig } from './adapters/acp/agents'
 import { probeAcpCatalog } from './adapters/acp/acp-catalog'
 import { applyCredentialHome } from './credential-home'
@@ -173,8 +174,9 @@ async function probeOpencode(instanceEnv: Record<string, string>): Promise<Model
   if (!bin) throw new Error('opencode binary not found')
   const overlay: Record<string, string> = {}
   applyEnvOverlay(overlay, instanceEnv)
-  const env = buildOpencodeEnv(overlay)
-  const generation = await assertSupportedOpencode(bin, env)
+  const baseEnv = buildOpencodeEnv(overlay)
+  const generation = await assertSupportedOpencode(bin, baseEnv)
+  const env = await opencodeCommandEnv(bin, baseEnv, generation)
   return new Promise((resolve, reject) => {
     execFile(
       ...crossLaunch(bin, opencodeModelsArgs(generation), { env, timeout: PROBE_TIMEOUT_MS, maxBuffer: 1024 * 1024 }),

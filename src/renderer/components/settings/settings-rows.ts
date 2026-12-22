@@ -562,6 +562,17 @@ const ROWS = {
       'Desktop and phones. Applies to new chats.',
     ],
   ),
+  labsOpencode2Server: flagRow(
+    'opencode_v2_server',
+    'labs',
+    'Labs',
+    'OpenCode 2 with its own history',
+    'Run OpenCode version 2 on a copy of your OpenCode history and sign-ins.',
+    [
+      'Text only for now: the agent has no tools.',
+      'Your own OpenCode data stays as it is. Desktop and phones. Applies to new chats.',
+    ],
+  ),
   labsTriageIssue: flagRow(
     'triage_issue',
     'labs',
