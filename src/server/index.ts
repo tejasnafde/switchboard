@@ -56,7 +56,7 @@ import { setFlagCapabilities } from '../main/backend/flag-capabilities'
 import { setMachineDescriptor } from '../main/backend/machine-descriptor'
 import { resolveLocalAlwaysOn } from '../main/machines/always-on'
 import { labsFlagCapabilities } from '@shared/labs'
-import { getSetting, hubInstallId } from '../main/db/database'
+import { getSetting, hubInstallId, startBackgroundStorageJobs, stopStorageJobs } from '../main/db/database'
 import { createBindLifecycle } from './lifecycle'
 import { nodePidFileIo } from './pidfile'
 
@@ -283,6 +283,7 @@ wss.on('listening', () => {
   // Claim the pidfile only now: we demonstrably hold the port, so the pid the
   // bootstrap's stale-server kill reads is the pid that actually owns it.
   bindLifecycle.onListening()
+  startBackgroundStorageJobs()
   log.info(`switchboard backend listening on ${bindHost}:${port} (v${__SERVER_VERSION__})`)
   void printPairingInfo()
 })
@@ -391,6 +392,7 @@ for (const sig of ['SIGINT', 'SIGTERM'] as const) {
     }, SHUTDOWN_FORCE_EXIT_MS)
 
     // process.exit skips the probe's own `finally`, so kill any survivor here.
+    stopStorageJobs()
     disposeUsageProbes()
 
     // `wss.close()` alone stops accepting new connections but, per `ws`,

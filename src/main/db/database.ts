@@ -27,6 +27,13 @@ import { ensureLimitResumesSchema } from './limit-resumes'
 import { ensureBridgeSchema } from './bridge'
 import { ensureProjectLinksSchema } from './project-links'
 import { ensureChatMoveSchema } from './chat-moves'
+import {
+  ensureStorageJobsSchema,
+  ftsIndexHealthy,
+  isExternalContentFts,
+  startStorageJobs,
+  stopStorageJobs,
+} from './storage-jobs'
 import { perfSpan } from '../perf'
 
 const log = createLogger('db')
@@ -44,6 +51,8 @@ export * from './hubs'
 export * from './limit-resumes'
 export * from './bridge'
 export * from './project-links'
+export * from './column-codec'
+export * from './storage-jobs'
 
 let db: Database.Database | null = null
 /** The read-only connection for history reads, opened by `getReadDb`. */
@@ -111,7 +120,14 @@ export function getDb(): Database.Database {
 
 function openAndMigrate(dbPath: string): Database.Database {
   const d = new Database(dbPath)
+  // Incremental auto-vacuum only takes effect on an empty file; existing
+  // databases stay unchanged until repacked with VACUUM.
+  if (Number(d.pragma('page_count', { simple: true })) === 0) {
+    d.pragma('auto_vacuum = INCREMENTAL')
+  }
   d.pragma('journal_mode = WAL')
+  // Cap retained WAL size after checkpoints to 64 MiB.
+  d.pragma('journal_size_limit = 67108864')
   d.pragma('foreign_keys = ON')
   migrate(d)
   return d
@@ -810,6 +826,7 @@ export function migrate(db: Database.Database): void {
   ensureBridgeSchema(db)
   ensureProjectLinksSchema(db)
   ensureChatMoveSchema(db)
+  ensureStorageJobsSchema(db)
   if (deferSlowMigrations) pendingSlowMigrations = true
   else runSlowMigrationsOn(db)
 
@@ -875,7 +892,18 @@ function runSlowMigrationsOn(db: Database.Database): void {
   // database at every start, so a marker row records that the check passed.
   try {
     db.exec('CREATE TABLE IF NOT EXISTS db_markers (name TEXT PRIMARY KEY) WITHOUT ROWID')
-    if (!db.prepare("SELECT 1 FROM db_markers WHERE name = 'fts_backfilled'").get()) {
+    if (isExternalContentFts(db)) {
+      // On an external-content table, `SELECT count(*) FROM messages_fts` reads
+      // `messages` and `DELETE FROM messages_fts` corrupts the index. Verify
+      // through docsize + word probe instead, and rebuild natively if needed.
+      const health = ftsIndexHealthy(db, { probeCount: 5 })
+      if (!health.healthy) {
+        log.warn('external FTS index unhealthy on startup, rebuilding', health)
+        db.exec("INSERT INTO messages_fts(messages_fts) VALUES('rebuild')")
+      }
+      db.exec("INSERT OR IGNORE INTO db_markers (name) VALUES ('fts_backfilled')")
+      db.exec("INSERT OR IGNORE INTO db_markers (name) VALUES ('fts_external_v1')")
+    } else if (!db.prepare("SELECT 1 FROM db_markers WHERE name = 'fts_backfilled'").get()) {
       const ftsCount = (db.prepare('SELECT count(*) as c FROM messages_fts').get() as { c: number } | undefined)?.c ?? 0
       const msgCount =
         (db.prepare("SELECT count(*) as c FROM messages WHERE content != ''").get() as { c: number } | undefined)?.c ??
@@ -895,6 +923,11 @@ function runSlowMigrationsOn(db: Database.Database): void {
   span.end()
 }
 
+/** Launch sliced background storage maintenance jobs on the main DB handle. */
+export function startBackgroundStorageJobs(): void {
+  startStorageJobs(getDb)
+}
+
 /** The quit did not happen after all (an update that never started): allow reopening. */
 export function reopenDbAfterAbortedQuit(): void {
   closedForQuit = false
@@ -906,6 +939,7 @@ export function reopenDbAfterAbortedQuit(): void {
  * the process is being torn down.
  */
 export function closeDb(opts: { forQuit?: boolean } = {}): void {
+  stopStorageJobs()
   if (opts.forQuit) closedForQuit = true
   readDbUnavailable = false
   if (readDb) {

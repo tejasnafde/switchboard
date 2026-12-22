@@ -135,6 +135,7 @@ import {
   reopenDbAfterAbortedQuit,
   deferSlowMigrationsUntilWindow,
   runSlowMigrations,
+  startBackgroundStorageJobs,
   getConversationTitle,
   readBridgeStopRecord,
 } from './db/database'
@@ -1045,7 +1046,12 @@ app.whenReady().then(() => {
   mainWindow = createWindow()
   // The window paints and loads its first lists before a one-time index build
   // holds the main process.
-  mainWindow.webContents.once('did-finish-load', () => setTimeout(runSlowMigrations, 2000))
+  mainWindow.webContents.once('did-finish-load', () =>
+    setTimeout(() => {
+      runSlowMigrations()
+      startBackgroundStorageJobs()
+    }, 2000),
+  )
 
   // Handlers migrating to the BackendHost seam (remote-ready); rest take the window.
   // The mobile endpoint is ALWAYS in the fan-out; whether it actually listens is

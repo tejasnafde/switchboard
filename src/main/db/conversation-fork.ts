@@ -6,6 +6,7 @@ import type {
 } from '../../shared/conversation-fork'
 import type { ForkMessageRow } from '../conversations/fork-message-codec'
 import { maskStoredText } from './secret-mask'
+import { encodeColumnForStorage } from './column-codec'
 
 export type ConversationForkOperationStatus = 'pending' | 'completed' | 'failed'
 
@@ -332,12 +333,12 @@ export class SqliteConversationForkStore {
         message.conversationId,
         message.role,
         maskStoredText(message.conversationId, message.content),
-        maskStoredText(message.conversationId, message.toolCallsJson),
+        encodeColumnForStorage(this.db, maskStoredText(message.conversationId, message.toolCallsJson)),
         message.imagesJson,
         message.timestamp,
         maskStoredText(message.conversationId, message.displayBody),
         maskStoredText(message.conversationId, message.pillsMetaJson),
-        maskStoredText(message.conversationId, message.attachmentsJson),
+        encodeColumnForStorage(this.db, maskStoredText(message.conversationId, message.attachmentsJson)),
       )
     }
 

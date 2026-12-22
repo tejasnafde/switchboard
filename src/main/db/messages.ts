@@ -8,6 +8,7 @@ import { armedSecretScope, maskStoredText, maskStoredValue } from './secret-mask
 import { secretRedactor } from '../secrets/secret-redactor'
 import { parsePersistedPillsMeta } from '../provider/pill-metadata'
 import type { WindowRows } from '../conversations/history-window'
+import { decodeStoredText, encodeColumnForStorage, type StoredColumnValue } from './column-codec'
 
 const log = createLogger('db')
 
@@ -58,11 +59,12 @@ function saveMessageStmts(db: Database.Database) {
     const convExists = db.prepare('SELECT 1 FROM conversations WHERE id = ?')
     const cols = '(id, conversation_id, role, content, tool_calls, images, timestamp, display_body, pills_meta)'
     const values = 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
-    const insert = db.prepare(`INSERT OR REPLACE INTO messages ${cols} ${values}`)
-    // OR IGNORE, for a writer that must not overwrite a richer row. REPLACE is
-    // whole-row, so it also nulls columns the caller does not pass, and it does
-    // NOT fire the FTS delete trigger (recursive_triggers is off), which leaves
-    // an orphaned index row behind.
+    // Explicit DELETE + INSERT instead of INSERT OR REPLACE: with
+    // recursive_triggers off, REPLACE's implicit delete skips the FTS delete
+    // trigger and leaves stale postings (fatal for an external-content FTS5
+    // index). Columns not passed still become NULL, as with REPLACE.
+    const deleteExisting = db.prepare('DELETE FROM messages WHERE id = ?')
+    const insert = db.prepare(`INSERT INTO messages ${cols} ${values}`)
     const insertIfAbsent = db.prepare(`INSERT OR IGNORE INTO messages ${cols} ${values}`)
     const touch = db.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?')
     const run = (stmt: Database.Statement, args: SaveMessageArgs): Database.RunResult => {
@@ -72,7 +74,7 @@ function saveMessageStmts(db: Database.Database) {
         a.conversationId,
         a.role,
         a.content,
-        a.toolCalls,
+        encodeColumnForStorage(db, a.toolCalls),
         a.images,
         a.now,
         a.displayBody,
@@ -80,6 +82,7 @@ function saveMessageStmts(db: Database.Database) {
       )
     }
     const write = db.transaction((a: SaveMessageArgs) => {
+      deleteExisting.run(a.id)
       run(insert, a)
       touch.run(a.now, a.conversationId)
       if (a.role === 'user') clearConversationInboxForTurn(db, a.conversationId)
@@ -157,10 +160,25 @@ export interface MessageRow {
   attachments_json?: string | null
 }
 
+type RawMessageRow = Omit<MessageRow, 'tool_calls' | 'attachments_json'> & {
+  tool_calls: StoredColumnValue
+  attachments_json?: StoredColumnValue
+}
+
+function normalizeMessageRow(row: RawMessageRow): MessageRow {
+  const { tool_calls, attachments_json, ...rest } = row
+  return {
+    ...rest,
+    tool_calls: decodeStoredText(tool_calls),
+    ...(attachments_json !== undefined ? { attachments_json: decodeStoredText(attachments_json) } : {}),
+  }
+}
+
 export function getMessagesForConversation(conversationId: string): MessageRow[] {
-  return getDb()
+  const rows = getDb()
     .prepare('SELECT * FROM messages WHERE conversation_id = ? ORDER BY timestamp ASC, rowid ASC')
-    .all(conversationId) as MessageRow[]
+    .all(conversationId) as RawMessageRow[]
+  return rows.map(normalizeMessageRow)
 }
 
 // The window passes open ends as +-Infinity; bind finite numbers.
@@ -291,12 +309,18 @@ export function lastMessageAt(conversationIds: readonly string[]): number | null
 }
 
 /** Text columns only, one row at a time, oldest first: for readers that may stop early. */
-export function iterateMessageTextForConversation(
+export function* iterateMessageTextForConversation(
   conversationId: string,
 ): IterableIterator<{ content: string; tool_calls: string | null }> {
-  return getDb()
+  const iter = getDb()
     .prepare('SELECT content, tool_calls FROM messages WHERE conversation_id = ? ORDER BY timestamp ASC')
-    .iterate(conversationId) as IterableIterator<{ content: string; tool_calls: string | null }>
+    .iterate(conversationId) as IterableIterator<{ content: string; tool_calls: StoredColumnValue }>
+  for (const row of iter) {
+    yield {
+      content: row.content,
+      tool_calls: decodeStoredText(row.tool_calls),
+    }
+  }
 }
 
 function tryParseJson<T>(s: string): T | undefined {
@@ -314,18 +338,22 @@ function tryParseJson<T>(s: string): T | undefined {
  * this is the authoritative source when a conversation's provider JSONL is
  * missing - fork assembly and JSONL-less session loads both reuse it.
  */
-export function messageRowsToChatMessages(rows: MessageRow[]): ChatMessage[] {
-  return rows.map((row) => ({
-    id: row.id,
-    role: row.role as ChatMessage['role'],
-    content: row.content,
-    timestamp: row.timestamp,
-    toolCalls: row.tool_calls ? tryParseJson(row.tool_calls) : undefined,
-    images: row.images ? tryParseJson(row.images) : undefined,
-    displayBody: row.display_body ?? undefined,
-    pillsMeta: parsePersistedPillsMeta(row.pills_meta),
-    ...attachmentsOf(row.attachments_json),
-  }))
+export function messageRowsToChatMessages(rows: Array<MessageRow | RawMessageRow>): ChatMessage[] {
+  return rows.map((row) => {
+    const toolCallsJson = decodeStoredText(row.tool_calls)
+    const attachmentsJson = decodeStoredText(row.attachments_json)
+    return {
+      id: row.id,
+      role: row.role as ChatMessage['role'],
+      content: row.content,
+      timestamp: row.timestamp,
+      toolCalls: toolCallsJson ? tryParseJson(toolCallsJson) : undefined,
+      images: row.images ? tryParseJson(row.images) : undefined,
+      displayBody: row.display_body ?? undefined,
+      pillsMeta: parsePersistedPillsMeta(row.pills_meta),
+      ...attachmentsOf(attachmentsJson),
+    }
+  })
 }
 
 /** The changed-file card and the thinking marker: the other fork attachments are live-only cards. */
@@ -437,7 +465,12 @@ export function saveMessageIfAbsent(
   })
 }
 
-let activityStmts: { db: Database.Database; insert: Database.Statement; setStatus: Database.Statement } | null = null
+let activityStmts: {
+  db: Database.Database
+  insert: Database.Statement
+  readAttachment: Database.Statement
+  writeAttachment: Database.Statement
+} | null = null
 
 function activityMessageStmts(db: Database.Database) {
   if (activityStmts?.db !== db) {
@@ -447,10 +480,10 @@ function activityMessageStmts(db: Database.Database) {
         `INSERT OR IGNORE INTO messages (id, conversation_id, role, content, tool_calls, timestamp, attachments_json)
          VALUES (?, ?, 'assistant', '', ?, ?, ?)`,
       ),
-      setStatus: db.prepare(
-        `UPDATE messages SET attachments_json = json_set(attachments_json, '$.fileDiff.status', ?)
-          WHERE id = ? AND conversation_id = ? AND json_extract(attachments_json, '$.fileDiff') IS NOT NULL`,
+      readAttachment: db.prepare(
+        'SELECT rowid, attachments_json FROM messages WHERE id = ? AND conversation_id = ? AND attachments_json IS NOT NULL',
       ),
+      writeAttachment: db.prepare('UPDATE messages SET attachments_json = ? WHERE rowid = ?'),
     }
   }
   return activityStmts
@@ -480,9 +513,9 @@ export function saveActivityMessageIfAbsent(row: {
     activityMessageStmts(db).insert.run(
       row.id,
       row.conversationId,
-      toolCalls ? JSON.stringify(toolCalls) : null,
+      encodeColumnForStorage(db, toolCalls ? JSON.stringify(toolCalls) : null),
       row.timestamp,
-      fileDiff ? JSON.stringify({ fileDiff }) : null,
+      encodeColumnForStorage(db, fileDiff ? JSON.stringify({ fileDiff }) : null),
     ).changes > 0
   )
 }
@@ -512,21 +545,39 @@ export function saveReasoningMessageIfAbsent(row: {
         `INSERT OR IGNORE INTO messages (id, conversation_id, role, content, timestamp, attachments_json)
          VALUES (?, ?, 'assistant', ?, ?, ?)`,
       )
-      .run(row.id, row.conversationId, content, row.timestamp, JSON.stringify({ reasoning })).changes > 0
+      .run(
+        row.id,
+        row.conversationId,
+        content,
+        row.timestamp,
+        encodeColumnForStorage(db, JSON.stringify({ reasoning })),
+      ).changes > 0
   )
 }
 
 /**
  * Record the user's accept/reject on a stored changed-file card. Looked up
  * across the thread family: the sidebar may hand back a rotated session id.
+ * Decodes and re-encodes through `column-codec` so it works identically on both
+ * plain JSON and zstd-compressed rows.
  */
 export function setFileDiffStatus(
   conversationId: string,
   messageId: string,
   status: FileDiffAttachment['status'],
 ): boolean {
-  const { setStatus } = activityMessageStmts(getDb())
-  return threadFamilyIds(conversationId).some((id) => setStatus.run(status, messageId, id).changes > 0)
+  const db = getDb()
+  const { readAttachment, writeAttachment } = activityMessageStmts(db)
+  return threadFamilyIds(conversationId).some((id) => {
+    const row = readAttachment.get(messageId, id) as { rowid: number; attachments_json: StoredColumnValue } | undefined
+    if (!row) return false
+    const decoded = decodeStoredText(row.attachments_json)
+    if (!decoded) return false
+    const parsed = tryParseJson<{ fileDiff?: Record<string, unknown>; [key: string]: unknown }>(decoded)
+    if (!parsed?.fileDiff || typeof parsed.fileDiff !== 'object') return false
+    const next = JSON.stringify({ ...parsed, fileDiff: { ...parsed.fileDiff, status } })
+    return writeAttachment.run(encodeColumnForStorage(db, next), row.rowid).changes > 0
+  })
 }
 
 /**

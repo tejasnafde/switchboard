@@ -17,6 +17,7 @@ export const PERF_THRESHOLDS = {
   'handoff.build': 300,
   'db.migrate': 1000,
   'db.migrate-slow': 1000,
+  'db.storage-job': 100,
   // Fires are rare (one per usage limit), so every one is logged: counts, outcomes, probe time.
   'limit-resume.fire': 0,
   // One per new chat, and it names a model call: every one is logged with its outcome.

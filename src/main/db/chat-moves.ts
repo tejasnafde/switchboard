@@ -12,6 +12,7 @@
  * Every column is nullable or new, so an older build reads the rows as before.
  */
 import type Database from 'better-sqlite3'
+import { encodeColumnForStorage } from './column-codec'
 import {
   moveFieldOf,
   type ConversationMoveColumns,
@@ -383,7 +384,7 @@ export function importMovedConversation(input: ImportConversationInput): void {
         input.conversationId,
         m.role,
         m.content,
-        json(m.toolCalls),
+        encodeColumnForStorage(db, json(m.toolCalls)),
         json(m.images),
         m.timestamp,
         m.displayBody ?? null,

@@ -255,7 +255,15 @@ export class SqliteTurnAcceptanceStore implements TurnAcceptanceStore {
       this.database()
         .prepare(`
       UPDATE mobile_turn_acceptances
-         SET state = 'completed', completed_at = ?
+         SET state = 'completed',
+             completed_at = ?,
+             envelope_json = CASE
+               WHEN envelope_json IS NULL THEN NULL
+               WHEN json_valid(envelope_json) AND json_type(envelope_json, '$.handoff') = 'object'
+                 THEN json_object('handoff', json(envelope_json -> '$.handoff'))
+               WHEN json_valid(envelope_json) THEN NULL
+               ELSE envelope_json
+             END
        WHERE client_scope = ? AND thread_id = ? AND origin = ?
          AND payload_hash = ? AND state = 'dispatching'
     `)
@@ -301,7 +309,16 @@ export class SqliteTurnAcceptanceStore implements TurnAcceptanceStore {
       const completion = db
         .prepare(`
         UPDATE mobile_turn_acceptances
-           SET state = 'completed', completed_at = ?, event_at = ?
+           SET state = 'completed',
+               completed_at = ?,
+               event_at = ?,
+               envelope_json = CASE
+                 WHEN envelope_json IS NULL THEN NULL
+                 WHEN json_valid(envelope_json) AND json_type(envelope_json, '$.handoff') = 'object'
+                   THEN json_object('handoff', json(envelope_json -> '$.handoff'))
+                 WHEN json_valid(envelope_json) THEN NULL
+                 ELSE envelope_json
+               END
          WHERE client_scope = ? AND thread_id = ? AND origin = ?
            AND payload_hash = ? AND state = 'dispatching'
       `)
@@ -361,12 +378,17 @@ export class SqliteTurnAcceptanceStore implements TurnAcceptanceStore {
            WHERE id = ? AND pending_handoff_from = ?
         `).run(key.threadId, turn.handoff.expectedFrom)
         // A backend-built handoff is not in the client's envelope; the
-        // canonical echo reads its marker from there.
+        // canonical echo reads its marker from there. Guard against a malformed
+        // stored envelope so json_set never aborts the turn commit.
         db.prepare(`
           UPDATE mobile_turn_acceptances
-             SET envelope_json = json_set(COALESCE(envelope_json, '{}'), '$.handoff', json(?))
+             SET envelope_json = CASE
+                   WHEN envelope_json IS NOT NULL AND json_valid(envelope_json)
+                     THEN json_set(envelope_json, '$.handoff', json(?))
+                   ELSE json_object('handoff', json(?))
+                 END
            WHERE client_scope = ? AND thread_id = ? AND origin = ?
-        `).run(JSON.stringify(turn.handoff), key.clientScope, key.threadId, key.origin)
+        `).run(JSON.stringify(turn.handoff), JSON.stringify(turn.handoff), key.clientScope, key.threadId, key.origin)
       }
 
       let conversationTitle: string | undefined
