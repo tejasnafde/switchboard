@@ -10,6 +10,7 @@ import { fileDiffRowId, toolInputText, toolRowId } from '@shared/turn-activity'
 import { defaultModelSettingKey } from '@shared/session-defaults'
 import { followSuggestionView } from '@shared/follow-suggestions'
 import type { AgentStatus, ChatMessage } from '@shared/types'
+import { setSignedOut } from '../../stores/signed-out-store'
 import { useAgentStore } from '../../stores/agent-store'
 import { useLayoutStore } from '../../stores/layout-store'
 import { useSpendBlockStore } from '../../stores/spend-block-store'
@@ -664,6 +665,7 @@ export function reduceProviderEvent(event: RuntimeEvent, ctx: ProviderEventConte
       break
     }
     case 'error': {
+      if (event.signedOut) setSignedOut(tid, true)
       clearProviderRetry(tid)
       closeOpenReasoning(tid, Date.now())
       const errMsg: ChatMessage = {
@@ -684,8 +686,11 @@ export function reduceProviderEvent(event: RuntimeEvent, ctx: ProviderEventConte
     case 'status': {
       updateStatus(tid, event.status as AgentStatus)
       if (event.status !== 'running') clearProviderRetry(tid)
-      // A new turn makes the last suggestion stale.
-      else useAgentStore.getState().setPromptSuggestion(tid, null)
+      else {
+        setSignedOut(tid, false)
+        // A new turn makes the last suggestion stale.
+        useAgentStore.getState().setPromptSuggestion(tid, null)
+      }
       break
     }
     case 'prompt.suggestion': {

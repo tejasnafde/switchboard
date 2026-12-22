@@ -869,6 +869,12 @@ export interface RuntimeErrorEvent {
   message: string
   turnId?: string
   /**
+   * The account's login is gone or expired, so the turn's message was not
+   * answered. The adapter keeps it; `provider:resume-queued-turns` sends it
+   * once the account is signed in.
+   */
+  signedOut?: true
+  /**
    * The usage limit the turn just ended on (sent after that `turn.completed`).
    * The backend drops it while the chat's composer band shows the limit.
    */

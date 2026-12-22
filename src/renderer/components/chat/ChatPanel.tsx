@@ -37,6 +37,7 @@ import { useChatSearch } from './useChatSearch'
 import { SlashHelpOverlay } from './SlashHelpOverlay'
 import { ChatInput, type ChatSendResult } from './ChatInput'
 import { chatIdentity } from './chat-identity'
+import { useSignInNotice } from './useSignInNotice'
 import { useRemoteAuthNotice, invalidateRemoteAuthCache } from './RemoteAuthBanner'
 import { ForkLineageBanner } from './ForkLineageBanner'
 import { CHAT_MOVE_CHANGED_EVENT, MovedChatBanner, useChatMoveField } from './MovedChatBanner'
@@ -1332,6 +1333,7 @@ export function ChatPanel({
     agentType,
     instanceId,
   })
+  const signIn = useSignInNotice(sessionId, instanceId ?? defaultInstanceId(agentType), activeSession?.machineId)
   const switchNotice = useSwitchNotice({
     messages,
     agentType,
@@ -1347,6 +1349,7 @@ export function ChatPanel({
   })
   const notices: ComposerNotice[] = [...statusNotices]
   if (remoteAuthNotice) notices.push(remoteAuthNotice)
+  if (signIn.notice) notices.push(signIn.notice)
   if (switchNotice) notices.push(switchNotice)
   if (sessionId && queuedSwitch)
     notices.push({
@@ -1386,6 +1389,7 @@ export function ChatPanel({
     })
   const composer = (
     <>
+      {signIn.dialog}
       <ChatInput
         sessionId={sessionId}
         notices={notices}

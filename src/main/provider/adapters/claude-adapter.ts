@@ -29,7 +29,6 @@ import {
 } from '../claude-prompt-too-long'
 import { parseImageDataUrl } from '@shared/provider-events'
 import { withHandoffPreamble } from '@shared/handoff'
-import { execFile } from 'child_process'
 import { randomUUID } from 'crypto'
 import { attachedPdfBlocks } from '../../attachments'
 import type { ModelOption, ReasoningEffort } from '@shared/models'
@@ -38,7 +37,6 @@ import { claudeModelOptions } from '../claude-models'
 import { existsSync, readdirSync } from 'fs'
 import { homedir } from 'os'
 import { join } from 'path'
-import { promisify } from 'util'
 import { createMainLogger as createLogger } from '../../logger'
 import { LogLines, maskLog } from '../../secrets/log-redaction'
 import {
@@ -203,7 +201,8 @@ import type {
   ApprovalDecision,
 } from '../types'
 import type { ClaudeCliSource, ProviderSkill } from '@shared/types'
-import { formatClaudeAuthStatus, loginShellFor } from '@shared/provider-auth-format'
+import { formatClaudeAuthStatus, loginShellFor, oauthLoginCommand } from '@shared/provider-auth-format'
+import { runProbe } from '../run-probe'
 import {
   buildRateLimitMessage,
   classifyOverageScope,
@@ -309,7 +308,23 @@ function noteRefusedLogin(active: ActiveSession): void {
   noteClaudeAuthFailure(env.CLAUDE_CONFIG_DIR || join(homedir(), '.claude'))
 }
 
-const execFileAsync = promisify(execFile)
+/** Keys that sign the CLI in without a stored login, so `claude auth status` does not decide. */
+const OWN_CREDENTIAL_KEYS = [
+  'ANTHROPIC_API_KEY',
+  'ANTHROPIC_AUTH_TOKEN',
+  'CLAUDE_CODE_OAUTH_TOKEN',
+  'CLAUDE_CODE_USE_BEDROCK',
+  'CLAUDE_CODE_USE_VERTEX',
+]
+
+function signedOutMessage(oauthDir: string | null): string {
+  const command = oauthLoginCommand('claude-code', oauthDir || '~/.claude', loginShellFor())
+  return `This Claude account is signed out. Your message is kept and is sent when you sign in. In a terminal: \`${command}\``
+}
+
+type TextOrBlocks = SDKUserMessage['message']['content']
+const asBlocks = (content: TextOrBlocks) =>
+  typeof content === 'string' ? [{ type: 'text' as const, text: content }] : content
 
 /**
  * Preflight login state under the resolved CLAUDE_CONFIG_DIR before spawning a
@@ -325,17 +340,14 @@ async function probeClaudeLogin(
   env: Record<string, string>,
   oauthDir: string | null,
 ): Promise<{ ok: boolean; message: string }> {
-  try {
-    const { stdout } = await execFileAsync(bin, ['auth', 'status'], {
-      env,
-      timeout: 7000,
-      maxBuffer: 1024 * 1024,
-    })
-    return formatClaudeAuthStatus(stdout, oauthDir, loginShellFor())
-  } catch (err) {
-    log.warn(`auth preflight probe failed, proceeding: ${err instanceof Error ? err.message : String(err)}`)
+  if (OWN_CREDENTIAL_KEYS.some((key) => env[key])) return { ok: true, message: '' }
+  // A signed-out CLI exits 1 and still prints its JSON answer, so the exit status is not an error here.
+  const { stdout, error } = await runProbe(bin, ['auth', 'status'], env, 7000)
+  if (error) {
+    log.warn(`auth preflight probe failed, proceeding: ${error.message}`)
     return { ok: true, message: '' }
   }
+  return formatClaudeAuthStatus(stdout, oauthDir, loginShellFor())
 }
 
 /** Directories added to the CLI's PATH after Switchboard's managed bin dir. */
@@ -673,6 +685,11 @@ interface ActiveSession {
   turnStartedAt: number | null
   /** Subagents and background tasks of this session, from the SDK's task events. */
   taskBook: ClaudeTaskBook
+  /**
+   * The messages of a turn a missing login refused, kept until the account is
+   * signed in. `read`: the CLI already has them in its transcript.
+   */
+  signedOut?: { messages: SDKUserMessage[]; read: boolean }
   /** Messages sent with `priority: 'later'`, oldest first; one per queued turn. */
   queuedTurns: QueuedClaudeTurn[]
   /** A turn ended while the head of the queue was being cancelled; start the next once that settles. */
@@ -1001,6 +1018,15 @@ export class ClaudeAdapter implements ProviderAdapter {
       content = message
     }
 
+    // A message a missing login kept back goes with this one, or the agent never sees it.
+    const kept = active.signedOut
+    active.signedOut = undefined
+    if (kept && !kept.read && !message.startsWith('/')) {
+      content = [...kept.messages.map((m) => m.message.content), content as TextOrBlocks].flatMap(
+        asBlocks,
+      ) as ContentBlock[]
+    }
+
     // Push the message into the prompt queue - must match SDKUserMessage shape:
     // { type: 'user', message: MessageParam, parent_tool_use_id: string | null }
     // Mid-turn, the SDK reads a message at the next tool boundary (a steer).
@@ -1298,7 +1324,14 @@ export class ClaudeAdapter implements ProviderAdapter {
         ? await probeClaudeLogin(claudeBin, env, active.instanceOauthDir)
         : { ok: false, message: notInstalledText('claude-code') }
       if (!auth.ok) {
-        active.onEvent({ type: 'error', threadId, message: auth.message })
+        // Out of the prompt queue: a later send would otherwise start it as a turn nobody counts.
+        if (claudeBin) this.keepSignedOutMessages(active, false)
+        active.prompt = new PromptQueue()
+        active.onEvent(
+          claudeBin
+            ? { type: 'error', threadId, message: signedOutMessage(active.instanceOauthDir), signedOut: true }
+            : { type: 'error', threadId, message: auth.message },
+        )
         const durationMs = takeTurnDuration(active)
         active.watchdog.turnEnded()
         active.currentMessageId = null
@@ -1802,8 +1835,36 @@ export class ClaudeAdapter implements ProviderAdapter {
     })().catch((err: unknown) => log.warn(`holding the queue on ${threadId} failed`, err))
   }
 
+  private keepSignedOutMessages(active: ActiveSession, read: boolean): void {
+    const queued = new Set(active.queuedTurns.map((turn) => turn.sdkMessage))
+    const messages = active.prompt.pendingMessages().filter((message) => !queued.has(message))
+    active.signedOut = messages.length > 0 ? { messages, read } : undefined
+  }
+
+  /** Sends the message a missing login kept back, as a turn the registry counts. */
+  private sendSignedOutMessages(threadId: string, active: ActiveSession, messages: SDKUserMessage[]): void {
+    active.signedOut = undefined
+    active.turnStartedAt = Date.now()
+    active.turnLimit = null
+    active.endedByRejection = false
+    active.watchdog.turnStarted(Date.now())
+    active.session.status = 'running'
+    active.onEvent({ type: 'status', threadId, status: 'running', newTurn: true })
+    for (const message of messages) {
+      const { uuid: _uuid, priority: _priority, ...rest } = message as SDKUserMessage & { priority?: string }
+      active.prompt.push(rest as SDKUserMessage)
+    }
+    if (active.draining) return
+    active.draining = true
+    this.startDraining(threadId, active).catch((err) => log.error(`drain failed: ${threadId}`, err))
+  }
+
   async resumeQueuedTurns(threadId: string): Promise<boolean> {
     const active = this.sessions.get(threadId)
+    if (active?.signedOut && active.turnStartedAt == null) {
+      this.sendSignedOutMessages(threadId, active, active.signedOut.messages)
+      return true
+    }
     if (!active?.queueHeld) return false
     active.queueHeld = false
     active.onEvent({ type: 'turn.queue-held', threadId, held: false })
@@ -2360,8 +2421,10 @@ export class ClaudeAdapter implements ProviderAdapter {
         // Sidechain errors stay out: a subagent's transient 529 is not the
         // parent turn's failure, and the parent often recovers from it.
         if (errMsg.error || errMsg.message?.model === SYNTHETIC_MODEL) {
-          if (errMsg.error === 'authentication_failed' && !errMsg.parent_tool_use_id) {
+          const refused = errMsg.error === 'authentication_failed' && !errMsg.parent_tool_use_id
+          if (refused) {
             noteRefusedLogin(active)
+            this.keepSignedOutMessages(active, true)
           }
           if (errMsg.error && errMsg.error !== 'rate_limit' && !errMsg.parent_tool_use_id) {
             const text = (errMsg.message?.content ?? [])
@@ -2378,6 +2441,7 @@ export class ClaudeAdapter implements ProviderAdapter {
               type: 'error',
               threadId,
               message: text || `Claude Code reported an API error (${errMsg.error}).`,
+              ...(refused ? { signedOut: true as const } : {}),
             })
           }
           break
