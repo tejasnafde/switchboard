@@ -1,5 +1,6 @@
 import { useState, type ComponentType, type ReactNode } from 'react'
 import { ArchivedPanel } from './ArchivedPanel'
+import { DatabasePanel } from './DatabasePanel'
 import { StoragePanel } from './StoragePanel'
 import { WorktreesPanel, useWorktreeInventory } from './WorktreesPanel'
 import { inventorySummary } from './worktree-list'
@@ -53,6 +54,12 @@ export function StorageDataPage({
         <h3 className={sectionTitleClass}>{SETTING_ROW.storageUsage.section}</h3>
         <Anchor def={SETTING_ROW.storageUsage}>
           <StoragePanel />
+        </Anchor>
+      </section>
+      <section className="mb-[18px]">
+        <h3 className={sectionTitleClass}>{SETTING_ROW.database.section}</h3>
+        <Anchor def={SETTING_ROW.database}>
+          <DatabasePanel />
         </Anchor>
       </section>
       {keepDiffs}

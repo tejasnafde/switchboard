@@ -501,6 +501,13 @@ const ROWS = {
     label: 'Disk space',
     description: 'How much each part of Switchboard keeps on disk, and what you can free.',
   },
+  database: {
+    id: 'storage.database',
+    page: 'storage',
+    section: 'Database',
+    label: 'Database',
+    description: 'Make the database file smaller, go back to its backup, or delete the backup.',
+  },
   keepFileDiffs: {
     id: 'storage.keepFileDiffs',
     page: 'storage',

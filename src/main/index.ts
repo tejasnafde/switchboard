@@ -965,7 +965,7 @@ app.whenReady().then(async () => {
 
   // Before anything opens the database: a reclaim or a restore the last
   // session asked for. Nothing to do on every other start.
-  const reclaimProgress = await runPendingReclaimOnDesktop(!e2eBackground)
+  const reclaimProgress = await runPendingReclaimOnDesktop(e2eBackground)
   if (quitCoordinator.isQuitting) return
 
   // Start the login-shell PATH probe now, off the critical path. A

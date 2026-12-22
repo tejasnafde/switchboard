@@ -59,12 +59,12 @@ export interface ProgressWindow {
   close(): void
 }
 
-export function openProgressWindow(action: ReclaimAction, theme: string, show: boolean): ProgressWindow {
+export function openProgressWindow(action: ReclaimAction, theme: string, background: boolean): ProgressWindow {
   const light = theme === 'light' || (theme === 'system' && !nativeTheme.shouldUseDarkColors)
   const window = new BrowserWindow({
     width: 440,
     height: 190,
-    show,
+    show: !background,
     resizable: false,
     minimizable: true,
     maximizable: false,
@@ -75,6 +75,12 @@ export function openProgressWindow(action: ReclaimAction, theme: string, show: b
     backgroundColor: light ? '#ffffff' : '#141416',
     webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false },
   })
+  // As the main window does for a test run: painted, but invisible and never in front.
+  if (background) {
+    window.setOpacity(0)
+    window.setIgnoreMouseEvents(true)
+    window.once('ready-to-show', () => window.showInactive())
+  }
   const page = `data:text/html;charset=utf-8,${encodeURIComponent(progressHtml(action, light))}`
   window.loadURL(page).catch((err) => log.warn('the progress window did not load', err))
   // It has no close button, and must not hold up a quit.

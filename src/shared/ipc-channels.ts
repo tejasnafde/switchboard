@@ -323,6 +323,8 @@ export const StorageChannels = {
 export const DatabaseStorageChannels = {
   /** () -> DatabaseStorageStatus. */
   STATUS: 'storage:database-status',
+  /** () -> number | null. Roughly what a reclaim frees; reads the whole message table, in a process of its own. */
+  FREEABLE: 'storage:database-freeable',
   /** () -> ReclaimActionResult. Restarts the app and rewrites the database before it opens. */
   RECLAIM: 'storage:database-reclaim',
   /** () -> ReclaimActionResult. Restarts the app on the backup, and keeps the current database. */

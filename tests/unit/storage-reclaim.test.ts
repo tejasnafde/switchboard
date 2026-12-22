@@ -1,4 +1,4 @@
-import { existsSync, linkSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, linkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
 import Database from 'better-sqlite3'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -162,6 +162,15 @@ describe('a reclaim that must not replace anything', () => {
     expect(result).toMatchObject({ ok: false, error: expect.stringContaining('Another program') })
     other.close()
     expect(backupInfo(fixture.dbPath)).toBeNull()
+  })
+
+  it.skipIf(process.platform === 'win32')('stops when the database is a link to another place', async () => {
+    const { dir, dbPath } = database()
+    const real = join(dir, 'elsewhere.db')
+    renameSync(dbPath, real)
+    symlinkSync(real, dbPath)
+    expect(await reclaim(dbPath)).toMatchObject({ ok: false, error: expect.stringContaining('a link') })
+    expect(getMessagesForConversation(CHAT)).toHaveLength(CHAT_ROWS)
   })
 
   it('stops when the database was written during the rewrite', async () => {

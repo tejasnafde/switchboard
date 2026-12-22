@@ -869,6 +869,7 @@ const api = {
     // This desktop's database only.
     database: {
       status: (): Promise<DatabaseStorageStatus> => transport.invoke(DatabaseStorageChannels.STATUS),
+      freeable: (): Promise<number | null> => transport.invoke(DatabaseStorageChannels.FREEABLE),
       reclaim: (): Promise<ReclaimActionResult> => transport.invoke(DatabaseStorageChannels.RECLAIM),
       restore: (): Promise<ReclaimActionResult> => transport.invoke(DatabaseStorageChannels.RESTORE),
       deleteBackup: (): Promise<ReclaimActionResult> => transport.invoke(DatabaseStorageChannels.DELETE_BACKUP),

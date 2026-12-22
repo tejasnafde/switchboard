@@ -28,8 +28,6 @@ export interface ReclaimResult {
 export interface DatabaseStorageStatus {
   /** The database file and its write-ahead log. */
   bytes: number
-  /** Roughly what a reclaim frees. Null when it could not be estimated. */
-  freeableBytes: number | null
   backup: DatabaseBackupInfo | null
   /** How the last reclaim or restore ended. Null once the user dismissed it. */
   lastResult: ReclaimResult | null

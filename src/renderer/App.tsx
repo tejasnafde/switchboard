@@ -45,6 +45,7 @@ import { stepSwitcher, touchRecent } from './services/recent-chats'
 import { QuickPromptModal } from './components/QuickPromptModal'
 import { FeatureTourModal } from './components/onboarding/FeatureTourModal'
 import { UpdateToast } from './components/UpdateToast'
+import { DatabaseResultToast } from './components/DatabaseResultToast'
 import { hostCan } from './services/host-capabilities'
 import { LaptopPairPrompts } from './components/settings/LaptopPairPrompts'
 import { AnalyticsNotice } from './components/AnalyticsNotice'
@@ -2055,6 +2056,7 @@ export function App() {
         </div>
       )}
       {hostCan('desktopApp') && <UpdateToast />}
+      {hostCan('desktopApp') && <DatabaseResultToast />}
       {hostCan('machineAdmin') && <LaptopPairPrompts />}
       {hostCan('desktopApp') && <AnalyticsNotice />}
       <ConfirmHost />

@@ -128,6 +128,7 @@ there**. Add new area detail to the nearest one, not to this file.
 | Reviews, PR providers, chat-to-PR links, human writes | `src/main/pull-requests/AGENTS.md` |
 | Conversation forking and merge-back | `src/main/conversations/AGENTS.md` |
 | Embedded IDE (code-server), HTML preview pane, inline ```html-live pages and file IPC | `src/main/ide/AGENTS.md` |
+| Reclaiming database space, the backup, packed message columns | `src/main/storage-reclaim/AGENTS.md` |
 | Expo mobile app: update lanes, push, jest setup | `apps/mobile/AGENTS.md` |
 | Screenshot regression tests and background windows | `e2e/AGENTS.md` |
 | What ships today, feature by feature | `docs/features.md` |

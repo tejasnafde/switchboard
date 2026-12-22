@@ -14,6 +14,7 @@ import {
   decodeForkMessageRow,
   type ForkMessageRow,
 } from '../../src/main/conversations/fork-message-codec'
+import { decodeStoredText } from '../../src/main/db/column-codec'
 import { SqliteConversationForkStore } from '../../src/main/db/conversation-fork'
 
 afterEach(() => {
@@ -263,7 +264,7 @@ describe('conversation fork SQLite store', () => {
       pending_handoff_from: 'codex',
     })
 
-    const rows = db
+    const stored = db
       .prepare(`
       SELECT id, conversation_id AS conversationId, role, content,
              tool_calls AS toolCallsJson, images AS imagesJson, timestamp,
@@ -273,6 +274,11 @@ describe('conversation fork SQLite store', () => {
        ORDER BY rowid
     `)
       .all() as ForkMessageRow[]
+    const rows = stored.map((row) => ({
+      ...row,
+      toolCallsJson: decodeStoredText(row.toolCallsJson),
+      attachmentsJson: decodeStoredText(row.attachmentsJson),
+    }))
     const result = store.getResult('machine-remote', 'fork-request-1')
     expect(rows.map(decodeForkMessageRow)).toEqual(result?.messages)
     expect(rows.map((row) => row.id)).toEqual(result?.messages.map((message) => message.id))

@@ -61,14 +61,14 @@ export function stopReclaimWorkers(): void {
  * Runs what the last session asked for, with the database held closed.
  * Returns the progress window, to close once the app has a window of its own.
  */
-export async function runPendingReclaimOnDesktop(show: boolean): Promise<ProgressWindow | null> {
+export async function runPendingReclaimOnDesktop(background: boolean): Promise<ProgressWindow | null> {
   const dbPath = getDbPath()
   const request = pendingRequest(dbPath)
   if (!request) return null
   let window: ProgressWindow | null = null
   try {
     holdDbClosed()
-    window = openProgressWindow(request.action, request.theme, show)
+    window = openProgressWindow(request.action, request.theme, background)
     await runPendingReclaim(dbPath, {
       rewrite: (path, runId) =>
         runWorker({ kind: 'rewrite', dbPath: path, runId }, (p) => window?.update(p)) as Promise<RewriteReport>,
@@ -129,12 +129,11 @@ export function registerDatabaseStorageHandlers(deps: { runningTurns: () => numb
     ipcMain.removeHandler(channel)
     ipcMain.handle(channel, run)
   }
-  handle(DatabaseStorageChannels.STATUS, async (): Promise<DatabaseStorageStatus> => {
+  handle(DatabaseStorageChannels.FREEABLE, () => freeableBytes(getDbPath()))
+  handle(DatabaseStorageChannels.STATUS, (): DatabaseStorageStatus => {
     const dbPath = getDbPath()
-    const freeable = await freeableBytes(dbPath)
     return {
       bytes: bytesOf(dbPath) + bytesOf(`${dbPath}-wal`),
-      freeableBytes: freeable,
       backup: backupInfo(dbPath),
       lastResult: readState(dbPath).result ?? null,
     }

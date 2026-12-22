@@ -69,6 +69,7 @@ describe('headless server registrars', () => {
     registerAnalyticsHandlers: 'desktop product analytics',
     registerDiagnosticsHandlers: 'Electron metrics; the server registers registerHeadlessDiagnosticsHandlers',
     registerStorageHandlers: 'Electron sessions; the server registers registerHeadlessStorageHandlers',
+    registerDatabaseStorageHandlers: 'restarts the app; a server runs the database flags in storage-reclaim/cli.ts',
     registerBridgeHandlers: 'the phone bridge relay runs in the desktop app',
     registerHubRemoteHandlers: 'hub remote control is a desktop hub feature',
     registerHubRemoteControlHandlers: 'hub remote control is a desktop hub feature',

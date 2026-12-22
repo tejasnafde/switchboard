@@ -1,5 +1,6 @@
 import { createMigratedDb } from './helpers/test-db'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { decodeStoredText } from '../../src/main/db/column-codec'
 import { getDb } from '../../src/main/db/database'
 import {
   addProject,
@@ -74,13 +75,19 @@ function makeDeps(overrides: Partial<ChatMoveDeps> = {}): ChatMoveDeps {
         )
         .all(id)
         .map((r) => {
-          const row = r as { id: string; role: string; content: string; timestamp: number; tool_calls: string | null }
+          const row = r as {
+            id: string
+            role: string
+            content: string
+            timestamp: number
+            tool_calls: string | Buffer | null
+          }
           return {
             id: row.id,
             role: row.role,
             content: row.content,
             timestamp: row.timestamp,
-            toolCalls: row.tool_calls ? JSON.parse(row.tool_calls) : undefined,
+            toolCalls: row.tool_calls ? JSON.parse(decodeStoredText(row.tool_calls)!) : undefined,
           }
         }),
     mask: <T>(_id: string, value: T): T => JSON.parse(JSON.stringify(value).replace(/sk-live-[a-z0-9]+/g, '****')) as T,

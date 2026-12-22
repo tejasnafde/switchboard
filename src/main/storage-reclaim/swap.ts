@@ -10,7 +10,7 @@
  * There is no moment without a database. After a stop, the inodes tell which
  * side of step 3 it was on, whatever the state managed to say.
  */
-import { existsSync, linkSync, renameSync, rmSync, statSync } from 'node:fs'
+import { existsSync, linkSync, lstatSync, renameSync, rmSync, statSync } from 'node:fs'
 import { basename } from 'node:path'
 import Database from 'better-sqlite3'
 import type { ReclaimAction } from '@shared/storage-reclaim'
@@ -61,6 +61,10 @@ export function printOf(dbPath: string): FilePrint {
  * opened for writing again.
  */
 export function settleClosedDatabase(dbPath: string): FilePrint {
+  // A rename would replace the link, not the file it points to.
+  if (lstatSync(dbPath).isSymbolicLink()) {
+    throw new ReclaimRefusedError('The database is a link to another place, so it cannot be replaced.')
+  }
   if (SIDECARS.some((suffix) => existsSync(dbPath + suffix))) {
     const db = new Database(dbPath, { fileMustExist: true, timeout: 2000 })
     try {
