@@ -237,6 +237,21 @@ export function takeQueuedBatch<T extends QueuedTurnLike>(queue: T[]): { turn: T
   }
 }
 
+/** What one turn was given, kept so a turn its signed-out account refused can be sent again. */
+export interface TurnInput {
+  message: string
+  images?: Array<{ url: string; mimeType?: string }>
+}
+
+/** `kept` with `next` behind it, as one message; null when `next` must go alone (a slash command). */
+export function joinTurnInput(kept: TurnInput, next: TurnInput): TurnInput | null {
+  const batch = takeQueuedBatch<TurnInput>([
+    { message: kept.message, images: kept.images },
+    { message: next.message, images: next.images },
+  ])
+  return batch && batch.joined.length > 0 ? batch.turn : null
+}
+
 /** Why a queued message cannot be sent now, or null when it can. */
 export function promoteUnavailableReason(
   provider: string | undefined | null,

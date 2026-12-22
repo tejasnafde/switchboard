@@ -150,6 +150,21 @@ export function codexErrorLimit(
     : null
 }
 
+/**
+ * Codex: a final error that means the account is signed out. A login the
+ * server refuses reads `unauthorized`; with no login at all the request fails
+ * with a 401 inside the connection error (Codex 0.178).
+ */
+export function codexErrorSignedOut(error: CodexTurnErrorView | null | undefined): boolean {
+  const info = error?.codexErrorInfo
+  if (info === 'unauthorized') return true
+  return (
+    typeof info === 'object' &&
+    info !== null &&
+    Object.values(info).some((v: { httpStatusCode?: unknown } | null) => v?.httpStatusCode === 401)
+  )
+}
+
 const MONTHS = 'janfebmaraprmayjunjulaugsepoctnovdec'
 const CODEX_CLOCK_RE =
   /try again at (?:([a-z]{3})[a-z]*\.? (\d{1,2})(?:st|nd|rd|th)?,? (\d{4}),? )?(\d{1,2}):(\d{2})(?:\s*([ap])\.?m\b\.?)?/i

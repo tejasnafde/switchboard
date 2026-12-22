@@ -7,8 +7,9 @@
 
 import { codexTurnTokens, NO_TOKENS, turnTokenCounts, type CodexTokenBreakdown, type TurnUsage } from '@shared/spend'
 import { cleanPromptSuggestion } from '@shared/prompt-suggestion'
-import { takeQueuedBatch, type TurnDelivery } from '@shared/turn-delivery'
-import { codexErrorLimit, mergeTurnLimit, type TurnLimit } from '@shared/limit-resume'
+import { joinTurnInput, takeQueuedBatch, type TurnDelivery, type TurnInput } from '@shared/turn-delivery'
+import { loginShellFor, oauthLoginCommand } from '@shared/provider-auth-format'
+import { codexErrorLimit, codexErrorSignedOut, mergeTurnLimit, type TurnLimit } from '@shared/limit-resume'
 import { AGENT_DIGEST_PROMPT_RULE } from '@shared/agent-digest'
 import { withVisibleHistory, type VisibleHistoryState } from '../visible-history'
 import { takeTurnDuration } from '../turn-duration'
@@ -278,6 +279,12 @@ interface ActiveSession extends VisibleHistoryState {
   }>
   /** Nothing queued starts until the user resumes: a turn failed (see holdQueue). */
   queueHeld: boolean
+  /** What the running or last turn was given, steers included. */
+  turnInput?: TurnInput
+  /** The turn a signed-out account refused: sent on resume, or with the next message. */
+  signedOut?: TurnInput
+  /** Replaced by a new app-server on purpose: its exit is not reported. */
+  replaced?: boolean
   /** From the running turn's final `error` notification; its turn/completed carries it. */
   turnLimit?: TurnLimit | null
   /** Active codex turn id (from turn/start response or turn/started); null
@@ -303,6 +310,18 @@ function stringifyMaybe(value: unknown): string | undefined {
   } catch {
     return String(value)
   }
+}
+
+/** An account that runs on its own key has no login to renew. */
+function isSignedOut(active: ActiveSession, error: Parameters<typeof codexErrorSignedOut>[0]): boolean {
+  if (!codexErrorSignedOut(error)) return false
+  const env = active.startOpts.resolvedEnv
+  return !env?.OPENAI_API_KEY && !env?.CODEX_API_KEY
+}
+
+function signedOutMessage(active: ActiveSession): string {
+  const command = oauthLoginCommand('codex', active.startOpts.resolvedOauthDir || '~/.codex', loginShellFor())
+  return `This Codex account is signed out. Your message is kept and is sent when you sign in. In a terminal: \`${command}\``
 }
 
 function isMissingThreadError(error: unknown): boolean {
@@ -789,6 +808,7 @@ export class CodexAdapter implements ProviderAdapter {
         pending.reject(new Error('Codex process exited'))
       }
       active.pendingRpcs.clear()
+      if (active.replaced) return
       this.dropQueuedOnExit(opts.threadId, active)
       onEvent({ type: 'status', threadId: opts.threadId, status: active.session.status })
     })
@@ -918,6 +938,11 @@ export class CodexAdapter implements ProviderAdapter {
         if (dead.needsVisibleHistory) next.needsVisibleHistory = true
         next.skills ??= dead.skills
         next.models ??= dead.models
+        next.signedOut = dead.signedOut
+        if (dead.replaced) {
+          next.queuedTurns = dead.queuedTurns
+          next.queueHeld = dead.queueHeld
+        }
         return next
       } catch (err) {
         // Not after stopSession, which drops the pending restart.
@@ -931,6 +956,14 @@ export class CodexAdapter implements ProviderAdapter {
     })
     this.restarts.set(threadId, restart)
     return restart
+  }
+
+  /** A running app-server keeps the login it started with, so a turn kept by a sign-out needs a new one. */
+  private restartForLogin(threadId: string, active: ActiveSession): Promise<ActiveSession> {
+    active.replaced = true
+    active.child?.kill('SIGTERM')
+    active.child = null
+    return this.restartAppServer(threadId, active)
   }
 
   private async resolveResumeThreadId(opts: SessionStartOpts): Promise<string | null> {
@@ -979,6 +1012,8 @@ export class CodexAdapter implements ProviderAdapter {
     // A send during a restart waits for its initialize and thread/resume.
     const restarting = this.restarts.get(threadId)
     let active = restarting ? await restarting : this.sessions.get(threadId)
+    if (active?.signedOut && active.child && !active.activeTurnId && !active.turnStartPromise)
+      active = await this.restartForLogin(threadId, active)
     if (active && !active.child) active = await this.restartAppServer(threadId, active)
     if (!active?.child) throw new Error(`Session ${threadId} not found or not connected`)
 
@@ -997,6 +1032,14 @@ export class CodexAdapter implements ProviderAdapter {
     if (runtimeMode && runtimeMode !== active.session.runtimeMode) {
       active.session.runtimeMode = runtimeMode
     }
+    // The message a sign-out kept goes first, in the same turn.
+    const kept = active.signedOut && joinTurnInput(active.signedOut, { message, images })
+    if (kept) {
+      active.signedOut = undefined
+      message = kept.message
+      images = kept.images
+    }
+    const input: TurnInput = { message, images }
     message = await withVisibleHistory(active, threadId, message)
 
     // A model chosen before the live catalog existed - a persisted picker
@@ -1049,6 +1092,9 @@ export class CodexAdapter implements ProviderAdapter {
     // status/timestamp; steering leaves the in-flight turn's clock alone.
     const activeTurnId = active.activeTurnId
     if (activeTurnId) {
+      const noteSteer = () => {
+        active.turnInput = (active.turnInput && joinTurnInput(active.turnInput, input)) ?? active.turnInput
+      }
       const steer = (expectedTurnId: string) =>
         this.sendRpc(active, 'turn/steer', {
           threadId: active.threadId,
@@ -1061,6 +1107,7 @@ export class CodexAdapter implements ProviderAdapter {
         // the right turn.
         const steeredTurnId = (steered as { turnId?: string } | null)?.turnId
         if (typeof steeredTurnId === 'string') active.activeTurnId = steeredTurnId
+        noteSteer()
         return
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err)
@@ -1072,6 +1119,7 @@ export class CodexAdapter implements ProviderAdapter {
         const steered = await steer(liveTurnId)
         const steeredTurnId = (steered as { turnId?: string } | null)?.turnId
         if (typeof steeredTurnId === 'string') active.activeTurnId = steeredTurnId
+        noteSteer()
         return
       }
     }
@@ -1079,6 +1127,7 @@ export class CodexAdapter implements ProviderAdapter {
     active.session.status = 'running'
     active.turnStartedAt = Date.now()
     active.turnLimit = null
+    active.turnInput = input
     active.onEvent({ type: 'status', threadId, status: 'running' })
 
     const approvalPolicy = RUNTIME_MODE_TO_CODEX_POLICY[active.session.runtimeMode] ?? 'on-request'
@@ -1279,8 +1328,34 @@ export class CodexAdapter implements ProviderAdapter {
     active.onEvent({ type: 'turn.queue-held', threadId, held: true, reason })
   }
 
+  /** Sends the turn a sign-out kept, on an app-server that reads the new login. The queue behind it follows. */
+  private async sendSignedOutTurn(threadId: string, dead: ActiveSession): Promise<void> {
+    const active = await this.restartForLogin(threadId, dead)
+    const kept = active.signedOut
+    // A message sent meanwhile took it along.
+    if (!kept) return
+    active.signedOut = undefined
+    if (active.queueHeld) {
+      active.queueHeld = false
+      active.onEvent({ type: 'turn.queue-held', threadId, held: false })
+    }
+    active.onEvent({ type: 'status', threadId, status: 'running', newTurn: true })
+    try {
+      await this.deliverTurn(threadId, kept.message, undefined, kept.images, undefined, undefined, true)
+    } catch (err) {
+      active.signedOut = kept
+      active.onEvent({ type: 'turn.completed', threadId })
+      this.holdQueue(threadId, active, 'Your message could not be sent.')
+      throw err
+    }
+  }
+
   async resumeQueuedTurns(threadId: string): Promise<boolean> {
     const active = this.sessions.get(threadId)
+    if (active?.signedOut && !active.activeTurnId && !active.turnStartPromise && !this.restarts.has(threadId)) {
+      await this.sendSignedOutTurn(threadId, active)
+      return true
+    }
     if (!active?.queueHeld) return false
     active.queueHeld = false
     active.onEvent({ type: 'turn.queue-held', threadId, held: false })
@@ -1980,7 +2055,10 @@ export class CodexAdapter implements ProviderAdapter {
         })
       }
     } else if (method === 'error') {
-      const message = notification.params?.error?.message ?? notification.params?.message ?? 'Codex reported an error'
+      const signedOut = !notification.params?.willRetry && isSignedOut(active, notification.params?.error)
+      const message = signedOut
+        ? signedOutMessage(active)
+        : (notification.params?.error?.message ?? notification.params?.message ?? 'Codex reported an error')
       const turnId = typeof notification.params?.turnId === 'string' ? notification.params.turnId : active.activeTurnId
       if (notification.params?.willRetry) {
         log.warn(`codex retry notification: ${message}`, notification.params ?? {})
@@ -2005,6 +2083,7 @@ export class CodexAdapter implements ProviderAdapter {
           message,
           ...(turnId ? { turnId } : {}),
           ...(resetAt !== null ? { usageLimitRow: { agent: 'Codex', resetAt } } : {}),
+          ...(signedOut && !stoppedTurn ? { signedOut: true as const } : {}),
         })
         active.session.status = 'error'
         active.onEvent({ type: 'status', threadId, status: 'error' })
@@ -2027,7 +2106,11 @@ export class CodexAdapter implements ProviderAdapter {
       const turnStatus = notification.params?.turn?.status
       const turnUsage = takeCodexTurnUsage(active, completedTurnId)
       if (turnStatus === 'failed') {
-        const message = notification.params?.turn?.error?.message ?? 'Codex turn failed'
+        const signedOut = isSignedOut(active, notification.params?.turn?.error)
+        if (signedOut) active.signedOut = active.turnInput
+        const message = signedOut
+          ? signedOutMessage(active)
+          : (notification.params?.turn?.error?.message ?? 'Codex turn failed')
         const turnId = notification.params?.turn?.id
         log.error(`codex turn failed: ${message}`, notification.params ?? {})
         active.session.status = 'error'
@@ -2041,6 +2124,7 @@ export class CodexAdapter implements ProviderAdapter {
           message,
           ...(typeof turnId === 'string' ? { turnId } : {}),
           ...(usageLimit ? { usageLimit: true as const } : {}),
+          ...(signedOut ? { signedOut: true as const } : {}),
         }
         if (!usageLimit) active.onEvent(error)
         // A failed turn still ends: the registry counts it as outstanding

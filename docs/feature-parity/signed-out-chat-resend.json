@@ -2,7 +2,7 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "signed-out-chat-resend",
-  "summary": "A Claude turn on an account whose login is missing or expired is stopped by the login check, keeps its message, and sends it after the sign-in. The desktop composer offers Sign in; any later message from any client carries the kept one.",
+  "summary": "A Claude, Codex or Antigravity turn on an account whose login is missing or expired keeps its message and sends it after the sign-in. When Antigravity cannot start, the message stays in the desktop composer and is sent from there. The desktop composer offers Sign in; any later message from any client carries the kept one.",
   "surfaces": {
     "desktop": {
       "status": "implemented",
@@ -23,7 +23,14 @@
     },
     "sharedBackendApi": {
       "status": "implemented",
-      "evidence": ["src/main/provider/adapters/claude-adapter.ts", "src/shared/provider-events.ts"],
+      "evidence": [
+        "src/main/provider/adapters/claude-adapter.ts",
+        "src/main/provider/adapters/codex-adapter.ts",
+        "src/main/provider/adapters/acp/acp-adapter.ts",
+        "src/shared/turn-delivery.ts",
+        "src/shared/limit-resume.ts",
+        "src/shared/provider-events.ts"
+      ],
       "reason": "The error event gains the optional signedOut flag, which older clients ignore. provider:resume-queued-turns also sends a kept message."
     },
     "storageDataMigration": {
@@ -37,9 +44,13 @@
   },
   "verification": {
     "automated": [
-      "tests/unit/claude-signed-out-resend.test.ts: the message is kept, sent once after the sign-in as a counted turn, kept again when still signed out, and merged into a later message."
+      "tests/unit/claude-signed-out-resend.test.ts: the message is kept, sent once after the sign-in as a counted turn, kept again when still signed out, and merged into a later message.",
+      "tests/unit/codex-adapter.test.ts: a 401 turn is kept, sent once on a new app-server with its queue, merged into a later message, and not kept for an API key.",
+      "tests/unit/acp-generic-adapter.test.ts: a refused prompt is kept and sent once; a refused start is marked, except on an API key."
     ],
     "hardware": [],
-    "notExercised": ["A real expired login end to end.", "A login the server refuses while the CLI still reads it as signed in."]
+    "notExercised": [
+      "A real expired login end to end, on any of the three agents.",
+      "agy acp --login in the dialog.", "A login the server refuses while the CLI still reads it as signed in."]
   }
 }

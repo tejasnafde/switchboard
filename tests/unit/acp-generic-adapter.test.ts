@@ -851,7 +851,32 @@ describe('Antigravity', () => {
       code: -32603,
       message: 'No browser is available here. Run agy acp --login in a terminal on this machine, then retry.',
     }
-    await expect(startAgy([])).rejects.toThrow(/Run `agy` in a terminal and sign in, then try again\./)
+    const events: RuntimeEvent[] = []
+    await expect(startAgy(events)).rejects.toThrow(/Run `agy` in a terminal and sign in, then try again\./)
+    expect(events).toContainEqual(expect.objectContaining({ type: 'error', signedOut: true }))
+
+    // An account on its own key has no login to renew.
+    const keyed: RuntimeEvent[] = []
+    await expect(startAgy(keyed, { resolvedEnv: { GEMINI_API_KEY: 'test-key' } })).rejects.toThrow()
+    expect(keyed).not.toContainEqual(expect.objectContaining({ signedOut: true }))
+  })
+})
+
+describe('a signed-out agent', () => {
+  it('keeps a refused prompt and sends it once on resume, as a counted turn', async () => {
+    fake.state!.promptError = { code: -32000, message: 'Authentication required' }
+    const events: RuntimeEvent[] = []
+    const adapter = await startGemini(events, { runtimeMode: 'full-access' })
+    const ends = () => events.filter((e) => e.type === 'turn.completed').length
+    await adapter.sendTurn('chat-1', 'hi')
+    await vi.waitFor(() => expect(ends()).toBe(1))
+    expect(events).toContainEqual(expect.objectContaining({ type: 'error', signedOut: true }))
+
+    fake.state!.promptError = undefined
+    expect(await adapter.resumeQueuedTurns('chat-1')).toBe(true)
+    expect(events).toContainEqual(expect.objectContaining({ type: 'status', status: 'running', newTurn: true }))
+    await vi.waitFor(() => expect(ends()).toBe(2))
+    expect(await adapter.resumeQueuedTurns('chat-1')).toBe(false)
   })
 })
 

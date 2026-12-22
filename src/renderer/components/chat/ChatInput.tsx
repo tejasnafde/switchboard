@@ -689,10 +689,12 @@ export function ChatInput({
   const slashRangeRef = useRef<{ start: number; end: number } | null>(null)
   const composerRef = useRef<HTMLDivElement>(null)
   const richRef = useRef<RichChatTextareaHandle>(null)
+  const resendRef = useRef<() => boolean>(() => false)
   useEffect(() => {
     if (!sessionId) return
     return registerComposer(sessionId, {
       focus: (atEnd) => richRef.current?.focus(atEnd),
+      resend: () => resendRef.current(),
     })
   }, [sessionId])
   const filePickerRef = useRef<HTMLInputElement>(null)
@@ -1344,6 +1346,11 @@ export function ChatInput({
       isRunning,
     ],
   )
+  resendRef.current = () => {
+    if (!recovery?.restored || recovery.ambiguous || recovery.fingerprint !== composerFingerprint) return false
+    void handleSend()
+    return true
+  }
 
   const restoreRecovery = useCallback(async () => {
     if (!sessionId || !recovery || (recovery.restored && !recovery.collisionPayload)) return

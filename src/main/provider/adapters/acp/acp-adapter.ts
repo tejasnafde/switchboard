@@ -16,7 +16,7 @@
  * client app (stable ACP v1) around the child's stdio.
  */
 
-import { takeQueuedBatch, type TurnDelivery } from '@shared/turn-delivery'
+import { joinTurnInput, takeQueuedBatch, type TurnDelivery, type TurnInput } from '@shared/turn-delivery'
 import { costDelta, NO_TOKENS, turnTokenCounts, type TurnUsage } from '@shared/spend'
 import { takeTurnDuration } from '../../turn-duration'
 import { parseImageDataUrl } from '@shared/provider-events'
@@ -267,6 +267,10 @@ interface ActiveSession extends VisibleHistoryState {
     runtimeMode?: RuntimeMode
     images?: Array<{ url: string; mimeType?: string }>
   }>
+  /** What the running or last turn was given. */
+  turnInput?: TurnInput
+  /** The turn a signed-out agent refused: sent on resume, or with the next message. */
+  signedOut?: TurnInput
   /** Nothing queued starts until the user resumes: a turn failed (see holdQueue). */
   queueHeld: boolean
   /** Wall-clock turn-start timestamp; null when no turn is in flight. */
@@ -933,11 +937,18 @@ export class AcpAdapter implements ProviderAdapter {
     } catch (err) {
       log.error(`acp init/newSession failed: ${errorText(err)}`)
       active.session.status = 'error'
+      // An account that runs on its own key has no login to renew.
+      const signedOut = needsSignIn(err) && !config.authMethodId?.(active.prep.env)
       const timedOut = err instanceof Error && ACP_HANDSHAKE_TIMEOUT_RE.test(err.message)
       const message = timedOut
         ? `${config.label} did not answer over ACP within ${ACP_HANDSHAKE_TIMEOUT_MS / 1000}s. Run it once in a terminal to finish any first-run or sign-in step, then try again.`
         : `${config.label} ACP init failed: ${errorText(err)}${needsSignIn(err) ? ` ${config.signInHint}` : ''}`
-      onEvent({ type: 'error', threadId: opts.threadId, message })
+      onEvent({
+        type: 'error',
+        threadId: opts.threadId,
+        message,
+        ...(signedOut ? { signedOut: true as const } : {}),
+      })
       onEvent({ type: 'status', threadId: opts.threadId, status: 'error' })
       // Tear down the child so the user can retry cleanly
       try {
@@ -1038,6 +1049,24 @@ export class AcpAdapter implements ProviderAdapter {
 
   async resumeQueuedTurns(threadId: string): Promise<boolean> {
     const active = this.sessions.get(threadId)
+    const kept = active?.signedOut
+    if (active && kept && active.inFlightPrompt === null && !active.startingPrompt && !active.drainingQueue) {
+      active.signedOut = undefined
+      if (active.queueHeld) {
+        active.queueHeld = false
+        active.onEvent({ type: 'turn.queue-held', threadId, held: false })
+      }
+      active.onEvent({ type: 'status', threadId, status: 'running', newTurn: true })
+      try {
+        await this.deliverTurn(threadId, kept.message, undefined, kept.images, undefined, undefined, true)
+      } catch (err) {
+        active.signedOut = kept
+        active.onEvent({ type: 'turn.completed', threadId })
+        this.holdQueue(threadId, active, 'Your message could not be sent.')
+        throw err
+      }
+      return true
+    }
     if (!active?.queueHeld) return false
     active.queueHeld = false
     active.onEvent({ type: 'turn.queue-held', threadId, held: false })
@@ -1363,8 +1392,11 @@ export class AcpAdapter implements ProviderAdapter {
         }
         // Cancellation surfaces as `cancelled` stopReason - the SDK still
         // resolves cleanly, so this catch is for hard transport errors.
-        const msg =
+        const signedOut = needsSignIn(err) && !this.config.authMethodId?.(active.prep.env)
+        const reason =
           err instanceof RequestError ? `${err.code}: ${err.message}` : err instanceof Error ? err.message : String(err)
+        const msg = signedOut ? `${reason} ${this.config.signInHint}` : reason
+        if (signedOut) active.signedOut = active.turnInput
         log.error(`acp prompt failed: ${msg}`)
         let limit: Awaited<ReturnType<NonNullable<AcpLaunchConfig['classifyPromptError']>>> = null
         if (this.config.classifyPromptError) {
@@ -1391,6 +1423,7 @@ export class AcpAdapter implements ProviderAdapter {
           threadId,
           message: msg,
           ...(resetAt !== null ? { usageLimitRow: { agent: this.config.label, resetAt } } : {}),
+          ...(signedOut ? { signedOut: true as const } : {}),
         })
         // The failed prompt still ends its turn, which the registry counts.
         // The queue behind it is held, not started.
@@ -1470,6 +1503,14 @@ export class AcpAdapter implements ProviderAdapter {
     // Hold the slot across the mode await below, or a queued send arriving
     // now would start its own prompt ahead of this one.
     active.startingPrompt = true
+    // The message a sign-out kept goes first, in the same turn.
+    const kept = active.signedOut && joinTurnInput(active.signedOut, { message, images })
+    if (kept) {
+      active.signedOut = undefined
+      message = kept.message
+      images = kept.images
+    }
+    active.turnInput = { message, images }
     // The title and first-prompt hook use what the user typed, never the history preamble or sender line.
     const userText = stripSenderLine(message)
     message = await withVisibleHistory(active, threadId, message)

@@ -169,11 +169,13 @@ export function oauthCreateDirCommand(oauthDir: string, shell: LoginShell = 'pos
  * login stays on screen.
  */
 export function loginTerminalCommand(agentType: AgentType, oauthDir: string, shell: LoginShell = 'posix'): string {
+  const exit = shell === 'powershell' ? '; if ($LASTEXITCODE -eq 0) { exit }' : ' && exit'
+  // Every Antigravity account uses the user's own ~/.gemini.
+  if (agentType === 'antigravity') return `agy acp --login${exit}`
   const envName = oauthEnvName(agentType)
   const dir = oauthDir.trim()
   if (!envName || !dir) return ''
   const cli = agentType === 'claude-code' ? 'claude auth login' : 'codex login'
-  const exit = shell === 'powershell' ? '; if ($LASTEXITCODE -eq 0) { exit }' : ' && exit'
   return envCommand(envName, dir, `${cli}${exit}`, shell)
 }
 
