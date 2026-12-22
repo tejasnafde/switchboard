@@ -99,6 +99,11 @@ import { registerSttHandlers } from './ipc/stt'
 import { registerIdeHandlers, resumeIdeAfterAbortedQuit, shutdownIde } from './ipc/ide'
 import { registerWorktreeManagerHandlers } from './ipc/worktree-manager'
 import { registerStorageHandlers } from './ipc/storage'
+import {
+  registerDatabaseStorageHandlers,
+  runPendingReclaimOnDesktop,
+  stopReclaimWorkers,
+} from './storage-reclaim/desktop'
 import { registerProviderInstanceHandlers } from './ipc/provider-instances'
 import {
   attachPullRequestAutoLink,
@@ -135,7 +140,7 @@ import {
   reopenDbAfterAbortedQuit,
   deferSlowMigrationsUntilWindow,
   runSlowMigrations,
-  startBackgroundStorageJobs,
+  startStorageUpkeep,
   getConversationTitle,
   readBridgeStopRecord,
 } from './db/database'
@@ -259,6 +264,7 @@ const quitCoordinator = new QuitCoordinator(
             closeAllHeadWatchers()
           },
         },
+        { name: 'database-worker', run: stopReclaimWorkers },
         { name: 'database', run: () => closeDb({ forQuit: true }) },
       ],
       { log: shutdownLog },
@@ -952,8 +958,15 @@ if (process.platform !== 'darwin') {
   app.setAboutPanelOptions({ applicationName: 'Switchboard', applicationVersion: app.getVersion(), version: '' })
 }
 
-app.whenReady().then(() => {
+app.whenReady().then(async () => {
   if (process.argv.includes('--smoke-test')) return
+  // A second instance is on its way out: the first one may be rewriting the database.
+  if (!gotTheLock) return
+
+  // Before anything opens the database: a reclaim or a restore the last
+  // session asked for. Nothing to do on every other start.
+  const reclaimProgress = await runPendingReclaimOnDesktop(!e2eBackground)
+  if (quitCoordinator.isQuitting) return
 
   // Start the login-shell PATH probe now, off the critical path. A
   // Finder-launched app needs it to see CLIs installed only on the user's
@@ -1044,12 +1057,14 @@ app.whenReady().then(() => {
   applyKeyboardOverrides()
 
   mainWindow = createWindow()
+  reclaimProgress?.close()
   // The window paints and loads its first lists before a one-time index build
   // holds the main process.
   mainWindow.webContents.once('did-finish-load', () =>
     setTimeout(() => {
+      if (quitCoordinator.isQuitting) return
       runSlowMigrations()
-      startBackgroundStorageJobs()
+      startStorageUpkeep()
     }, 2000),
   )
 
@@ -1119,6 +1134,7 @@ app.whenReady().then(() => {
   registerOpenLocalFileHandler(() => mainWindow)
   registerWorktreeManagerHandlers(backendHost)
   registerStorageHandlers(backendHost)
+  registerDatabaseStorageHandlers({ runningTurns: () => providerRegistry?.runningTurnCount() ?? 0 })
   registerProviderInstanceHandlers(backendHost)
   registerPullRequestHandlers(backendHost)
   // Local-only resolver: hand preload an instance's oauth_dir BASENAME (a path

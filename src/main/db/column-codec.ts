@@ -1,112 +1,77 @@
 /**
- * Transparent per-row zstd compression for large JSON text columns in SQLite
- * (`messages.tool_calls`, `messages.attachments_json`).
+ * Per-row zstd for the two large JSON columns, `messages.tool_calls` and
+ * `messages.attachments_json`.
  *
- * Stored values are self-describing:
- * - Legacy or small rows stay plain UTF-8 TEXT (`typeof(col) = 'text'`).
- * - Compressed rows are raw RFC 8878 zstd frames stored as SQLite BLOB
- *   (`typeof(col) = 'blob'`), starting with the 4-byte magic `28 b5 2f fd`.
- *   SQLite TEXT affinity never coerces bound BLOB buffers to TEXT, so no
- *   base64 wrapper or schema migration is needed.
- *
- * Readers ALWAYS decode both formats so a rollback or flag toggle never loses
- * readability. Writers compress ONLY when explicitly enabled (off by default:
- * stored format changes are high-risk and opt-in until the owner decides to
- * ship).
+ * A stored value describes itself: plain rows are TEXT, packed rows are one
+ * zstd frame in a BLOB. Readers accept both, always. Writers pack only in a
+ * database that a reclaim has rewritten (the `compact_v1` marker), because an
+ * app version from before this cannot read a packed value: a database nobody
+ * reclaimed can always be opened by an older version.
  */
 import type Database from 'better-sqlite3'
 import { constants as zlibConstants, zstdCompressSync, zstdDecompressSync } from 'node:zlib'
+import { createMainLogger } from '../logger'
 
-export type StoredColumnValue = string | Buffer | Uint8Array | null | undefined
+const log = createMainLogger('db:codec')
 
-/** Standard RFC 8878 zstd frame magic (little-endian 0xFD2FB528). */
-export const ZSTD_MAGIC = Buffer.from([0x28, 0xb5, 0x2f, 0xfd])
+export type StoredColumnValue = string | Buffer | null | undefined
 
-/** Settings key and env override for opting in to compressed column writes and backfill. */
-export const COMPRESS_COLUMNS_SETTING = 'storage.compressColumns'
-export const COMPRESS_COLUMNS_ENV = 'SB_DB_COMPRESS_COLUMNS'
+/** The `db_markers` row a reclaim leaves in the file it writes. */
+export const COMPACT_MARKER = 'compact_v1'
+/** Below this a frame rarely pays for itself. */
+export const MIN_PACK_BYTES = 256
 
-/** Rows smaller than this rarely benefit after frame overhead and stay plain TEXT. */
-export const DEFAULT_MIN_COMPRESS_BYTES = 256
-const DEFAULT_ZSTD_LEVEL = 3
+const ZSTD_MAGIC = Buffer.from([0x28, 0xb5, 0x2f, 0xfd])
+const ZSTD_OPTIONS = { params: { [zlibConstants.ZSTD_c_compressionLevel]: 3 } }
 
-const ZSTD_OPTIONS = {
-  params: {
-    [zlibConstants.ZSTD_c_compressionLevel]: DEFAULT_ZSTD_LEVEL,
-  },
+/** False on a Node older than 22.15, which a headless server may run on. */
+export function canPackColumns(): boolean {
+  return typeof zstdCompressSync === 'function' && typeof zstdDecompressSync === 'function'
 }
 
-const settingStmtByDb = new WeakMap<Database.Database, Database.Statement>()
+/** One zstd frame of `raw`, or null when it is small or does not shrink. */
+export function packBytes(raw: Buffer): Buffer | null {
+  if (raw.length < MIN_PACK_BYTES) return null
+  const packed = zstdCompressSync(raw, ZSTD_OPTIONS)
+  return packed.length < raw.length ? packed : null
+}
 
-function readSettingValue(db: Database.Database, key: string): string | null {
-  let stmt = settingStmtByDb.get(db)
-  if (!stmt) {
-    stmt = db.prepare('SELECT value FROM settings WHERE key = ?')
-    settingStmtByDb.set(db, stmt)
-  }
-  try {
-    const row = stmt.get(key) as { value: string } | undefined
-    return row?.value ?? null
-  } catch {
-    return null
-  }
+/** The bytes `packBytes` was given. Throws on anything that is not a whole zstd frame. */
+export function unpackBytes(packed: Buffer): Buffer {
+  if (!packed.subarray(0, 4).equals(ZSTD_MAGIC)) throw new Error('stored value is not a zstd frame')
+  return zstdDecompressSync(packed)
 }
 
 /**
- * Off by default. Enabled when `SB_DB_COMPRESS_COLUMNS=1` or when the
- * `storage.compressColumns` settings row is `'true'`.
- */
-export function isColumnCompressionEnabled(db: Database.Database, env: NodeJS.ProcessEnv = process.env): boolean {
-  if (env[COMPRESS_COLUMNS_ENV] === '1') return true
-  if (env[COMPRESS_COLUMNS_ENV] === '0') return false
-  return readSettingValue(db, COMPRESS_COLUMNS_SETTING) === 'true'
-}
-
-export function isZstdCompressedBuffer(value: unknown): value is Buffer | Uint8Array {
-  if (!Buffer.isBuffer(value) && !(value instanceof Uint8Array)) return false
-  return (
-    value.length >= 4 &&
-    value[0] === ZSTD_MAGIC[0] &&
-    value[1] === ZSTD_MAGIC[1] &&
-    value[2] === ZSTD_MAGIC[2] &&
-    value[3] === ZSTD_MAGIC[3]
-  )
-}
-
-/**
- * Compress a UTF-8 string into a zstd BLOB when it is at least `minBytes` and
- * strictly shrinks; otherwise return the original string unchanged.
- */
-export function encodeCompressedText(value: string | null, opts: { minBytes?: number } = {}): string | Buffer | null {
-  if (value === null) return null
-  if (typeof zstdCompressSync !== 'function') return value
-  const minBytes = opts.minBytes ?? DEFAULT_MIN_COMPRESS_BYTES
-  const raw = Buffer.from(value, 'utf8')
-  if (raw.length < minBytes) return value
-  const compressed = zstdCompressSync(raw, ZSTD_OPTIONS)
-  return compressed.length < raw.length ? compressed : value
-}
-
-/**
- * Decode either a plain TEXT column or a zstd-compressed BLOB back into the
- * exact UTF-8 string that was written.
+ * The text of a stored column. An unreadable value is logged and read as
+ * absent, so one bad row cannot keep a whole chat from opening.
  */
 export function decodeStoredText(value: StoredColumnValue): string | null {
   if (value === null || value === undefined) return null
   if (typeof value === 'string') return value
-  if (isZstdCompressedBuffer(value)) {
-    return zstdDecompressSync(value).toString('utf8')
+  try {
+    return unpackBytes(value).toString('utf8')
+  } catch (err) {
+    log.warn('a packed message column could not be read', { bytes: value.length, err: String(err) })
+    return null
   }
-  return Buffer.from(value).toString('utf8')
 }
 
-/** Encode for storage if column compression is enabled on `db`, else keep plain TEXT. */
-export function encodeColumnForStorage(
-  db: Database.Database,
-  value: string | null,
-  env: NodeJS.ProcessEnv = process.env,
-): string | Buffer | null {
-  if (value === null) return null
-  if (!isColumnCompressionEnabled(db, env)) return value
-  return encodeCompressedText(value)
+const compactByDb = new WeakMap<Database.Database, boolean>()
+
+/** True when a reclaim wrote this file. Read once per connection: only a closed database gets the marker. */
+export function isCompactDatabase(db: Database.Database): boolean {
+  let compact = compactByDb.get(db)
+  if (compact === undefined) {
+    const hasMarkers = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'db_markers'").get()
+    compact = Boolean(hasMarkers && db.prepare('SELECT 1 FROM db_markers WHERE name = ?').get(COMPACT_MARKER))
+    compactByDb.set(db, compact)
+  }
+  return compact
+}
+
+/** What to store for a new value: packed in a compact database, else the text itself. */
+export function encodeColumnForStorage(db: Database.Database, value: string | null): string | Buffer | null {
+  if (value === null || !isCompactDatabase(db) || !canPackColumns()) return value
+  return packBytes(Buffer.from(value, 'utf8')) ?? value
 }

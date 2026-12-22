@@ -3062,6 +3062,11 @@ export class ProviderRegistry implements PeerToolHost {
     return this.isTurnInFlight(threadId) || threadFamilyIds(threadId).some((id) => this.runningOrPreparing(id))
   }
 
+  /** Chats whose agent works on a turn now, or is about to. */
+  runningTurnCount(): number {
+    return [...this.sessionDescriptors.keys()].filter((id) => this.isBusy(id)).length
+  }
+
   /** Whether the thread waits on the user: an open card, or a session that stopped with an error. */
   needsUser(threadId: string): boolean {
     return (

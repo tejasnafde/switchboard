@@ -2,6 +2,11 @@ import type Database from 'better-sqlite3'
 import { STORED_TASK_NOTICE_PREFIX } from '@shared/synthetic-message'
 import { maskStoredText } from './secret-mask'
 import { CLEAR_INBOX_FOR_TURN_SQL } from './conversations'
+import { isCompactDatabase } from './column-codec'
+import { slimEnvelope, type EnvelopeTwin } from './envelope-slim'
+import { createMainLogger } from '../logger'
+
+const log = createMainLogger('db:turn-acceptance')
 
 export type TurnAcceptanceState = 'reserved' | 'dispatching' | 'completed' | 'abandoned'
 
@@ -255,15 +260,7 @@ export class SqliteTurnAcceptanceStore implements TurnAcceptanceStore {
       this.database()
         .prepare(`
       UPDATE mobile_turn_acceptances
-         SET state = 'completed',
-             completed_at = ?,
-             envelope_json = CASE
-               WHEN envelope_json IS NULL THEN NULL
-               WHEN json_valid(envelope_json) AND json_type(envelope_json, '$.handoff') = 'object'
-                 THEN json_object('handoff', json(envelope_json -> '$.handoff'))
-               WHEN json_valid(envelope_json) THEN NULL
-               ELSE envelope_json
-             END
+         SET state = 'completed', completed_at = ?
        WHERE client_scope = ? AND thread_id = ? AND origin = ?
          AND payload_hash = ? AND state = 'dispatching'
     `)
@@ -309,16 +306,7 @@ export class SqliteTurnAcceptanceStore implements TurnAcceptanceStore {
       const completion = db
         .prepare(`
         UPDATE mobile_turn_acceptances
-           SET state = 'completed',
-               completed_at = ?,
-               event_at = ?,
-               envelope_json = CASE
-                 WHEN envelope_json IS NULL THEN NULL
-                 WHEN json_valid(envelope_json) AND json_type(envelope_json, '$.handoff') = 'object'
-                   THEN json_object('handoff', json(envelope_json -> '$.handoff'))
-                 WHEN json_valid(envelope_json) THEN NULL
-                 ELSE envelope_json
-               END
+           SET state = 'completed', completed_at = ?, event_at = ?
          WHERE client_scope = ? AND thread_id = ? AND origin = ?
            AND payload_hash = ? AND state = 'dispatching'
       `)
@@ -378,17 +366,12 @@ export class SqliteTurnAcceptanceStore implements TurnAcceptanceStore {
            WHERE id = ? AND pending_handoff_from = ?
         `).run(key.threadId, turn.handoff.expectedFrom)
         // A backend-built handoff is not in the client's envelope; the
-        // canonical echo reads its marker from there. Guard against a malformed
-        // stored envelope so json_set never aborts the turn commit.
+        // canonical echo reads its marker from there.
         db.prepare(`
           UPDATE mobile_turn_acceptances
-             SET envelope_json = CASE
-                   WHEN envelope_json IS NOT NULL AND json_valid(envelope_json)
-                     THEN json_set(envelope_json, '$.handoff', json(?))
-                   ELSE json_object('handoff', json(?))
-                 END
+             SET envelope_json = json_set(COALESCE(envelope_json, '{}'), '$.handoff', json(?))
            WHERE client_scope = ? AND thread_id = ? AND origin = ?
-        `).run(JSON.stringify(turn.handoff), JSON.stringify(turn.handoff), key.clientScope, key.threadId, key.origin)
+        `).run(JSON.stringify(turn.handoff), key.clientScope, key.threadId, key.origin)
       }
 
       let conversationTitle: string | undefined
@@ -408,8 +391,29 @@ export class SqliteTurnAcceptanceStore implements TurnAcceptanceStore {
         key.threadId,
       )
       turn.commitInTransaction?.(db, turn.acceptedAt)
+      if (isCompactDatabase(db)) this.slimCompleted(db, key)
       return { completed: true, ...(conversationTitle ? { conversationTitle } : {}) }
     })()
+  }
+
+  /** Drops what the message row just stored too. Only saves space, so a failure must not fail the turn. */
+  private slimCompleted(db: Database.Database, key: TurnAcceptanceKey): void {
+    try {
+      const where = 'client_scope = ? AND thread_id = ? AND origin = ?'
+      const keys = [key.clientScope, key.threadId, key.origin]
+      const row = db
+        .prepare(`
+        SELECT a.envelope_json AS envelope, m.content, m.images, m.display_body AS displayBody, m.pills_meta AS pillsMeta
+          FROM mobile_turn_acceptances a
+          JOIN messages m ON m.id = a.message_id AND m.conversation_id = a.thread_id
+         WHERE ${where} AND a.envelope_json IS NOT NULL
+      `)
+        .get(...keys) as (Omit<EnvelopeTwin, 'threadId' | 'origin'> & { envelope: string }) | undefined
+      const slim = row && slimEnvelope(row.envelope, { ...row, threadId: key.threadId, origin: key.origin })
+      if (slim) db.prepare(`UPDATE mobile_turn_acceptances SET envelope_json = ? WHERE ${where}`).run(slim, ...keys)
+    } catch (err) {
+      log.warn(`could not slim the stored turn of ${key.threadId}`, err)
+    }
   }
 
   readCanonicalUserTurn(key: TurnAcceptanceKey): CanonicalUserTurnRow | null {

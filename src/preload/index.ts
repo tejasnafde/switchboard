@@ -43,6 +43,7 @@ import {
   AgentSecretChannels,
   BridgeChannels,
   StorageChannels,
+  DatabaseStorageChannels,
   ProjectLinkChannels,
   WebAccessChannels,
 } from '@shared/ipc-channels'
@@ -129,6 +130,7 @@ import type { DiagnosticsSnapshot } from '@shared/diagnostics-report'
 import type { TriageAgentChoice, TriagePrepared } from '@shared/triage'
 import { createRendererLogger } from '../renderer/logger'
 import { createWorktreeCreationApi } from './worktree-creation-api'
+import type { DatabaseStorageStatus, ReclaimActionResult } from '@shared/storage-reclaim'
 import { createWorktreeManagerApi } from './worktree-manager-api'
 import type { AgentProvider, SaveImageResult, ToolCall } from '@shared/types'
 
@@ -864,6 +866,14 @@ const api = {
       router.invokeOn(machineId, StorageChannels.CLEAR_CACHE, id),
     removeFeature: (id: RemovableStorageId, machineId = 'local'): Promise<StorageActionResult> =>
       router.invokeOn(machineId, StorageChannels.REMOVE_FEATURE, id),
+    // This desktop's database only.
+    database: {
+      status: (): Promise<DatabaseStorageStatus> => transport.invoke(DatabaseStorageChannels.STATUS),
+      reclaim: (): Promise<ReclaimActionResult> => transport.invoke(DatabaseStorageChannels.RECLAIM),
+      restore: (): Promise<ReclaimActionResult> => transport.invoke(DatabaseStorageChannels.RESTORE),
+      deleteBackup: (): Promise<ReclaimActionResult> => transport.invoke(DatabaseStorageChannels.DELETE_BACKUP),
+      dismissResult: (): Promise<void> => transport.invoke(DatabaseStorageChannels.DISMISS_RESULT),
+    },
   },
 
   // ─── Anonymous usage counts ────────────────────────────────────

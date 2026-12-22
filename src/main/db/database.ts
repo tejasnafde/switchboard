@@ -27,13 +27,9 @@ import { ensureLimitResumesSchema } from './limit-resumes'
 import { ensureBridgeSchema } from './bridge'
 import { ensureProjectLinksSchema } from './project-links'
 import { ensureChatMoveSchema } from './chat-moves'
-import {
-  ensureStorageJobsSchema,
-  ftsIndexHealthy,
-  isExternalContentFts,
-  startStorageJobs,
-  stopStorageJobs,
-} from './storage-jobs'
+import { startIncrementalVacuum, stopIncrementalVacuum } from './incremental-vacuum'
+import { recoverReclaim } from '../storage-reclaim/swap'
+import { dropExpiredBackup, noteGoodStart } from '../storage-reclaim/backup'
 import { perfSpan } from '../perf'
 
 const log = createLogger('db')
@@ -51,8 +47,6 @@ export * from './hubs'
 export * from './limit-resumes'
 export * from './bridge'
 export * from './project-links'
-export * from './column-codec'
-export * from './storage-jobs'
 
 let db: Database.Database | null = null
 /** The read-only connection for history reads, opened by `getReadDb`. */
@@ -61,8 +55,20 @@ let readDb: Database.Database | null = null
 let readDbUnavailable = false
 /** Set by the quit path: a write after it must fail, not reopen the file. */
 let closedForQuit = false
+/** Set while a reclaim rewrites the closed file (`storage-reclaim/`): nothing may open it. */
+let heldClosed = false
 
-function getDbPath(): string {
+/** Keeps the database closed until `releaseDb`. Refuses when it is already open. */
+export function holdDbClosed(): void {
+  if (db) throw new Error('the database is already open')
+  heldClosed = true
+}
+
+export function releaseDb(): void {
+  heldClosed = false
+}
+
+export function getDbPath(): string {
   const dbDir = join(userDataDir(), 'data')
   mkdirSync(dbDir, { recursive: true })
   return join(dbDir, 'switchboard.db')
@@ -71,8 +77,10 @@ function getDbPath(): string {
 export function getDb(): Database.Database {
   if (db) return db
   if (closedForQuit) throw new Error('database is closed - the app is quitting')
+  if (heldClosed) throw new Error('database is closed - its file is being rewritten')
 
   const dbPath = getDbPath()
+  recoverReclaim(dbPath)
   log.info(`opening database: ${dbPath}`)
 
   try {
@@ -120,14 +128,7 @@ export function getDb(): Database.Database {
 
 function openAndMigrate(dbPath: string): Database.Database {
   const d = new Database(dbPath)
-  // Incremental auto-vacuum only takes effect on an empty file; existing
-  // databases stay unchanged until repacked with VACUUM.
-  if (Number(d.pragma('page_count', { simple: true })) === 0) {
-    d.pragma('auto_vacuum = INCREMENTAL')
-  }
   d.pragma('journal_mode = WAL')
-  // Cap retained WAL size after checkpoints to 64 MiB.
-  d.pragma('journal_size_limit = 67108864')
   d.pragma('foreign_keys = ON')
   migrate(d)
   return d
@@ -826,7 +827,6 @@ export function migrate(db: Database.Database): void {
   ensureBridgeSchema(db)
   ensureProjectLinksSchema(db)
   ensureChatMoveSchema(db)
-  ensureStorageJobsSchema(db)
   if (deferSlowMigrations) pendingSlowMigrations = true
   else runSlowMigrationsOn(db)
 
@@ -892,18 +892,7 @@ function runSlowMigrationsOn(db: Database.Database): void {
   // database at every start, so a marker row records that the check passed.
   try {
     db.exec('CREATE TABLE IF NOT EXISTS db_markers (name TEXT PRIMARY KEY) WITHOUT ROWID')
-    if (isExternalContentFts(db)) {
-      // On an external-content table, `SELECT count(*) FROM messages_fts` reads
-      // `messages` and `DELETE FROM messages_fts` corrupts the index. Verify
-      // through docsize + word probe instead, and rebuild natively if needed.
-      const health = ftsIndexHealthy(db, { probeCount: 5 })
-      if (!health.healthy) {
-        log.warn('external FTS index unhealthy on startup, rebuilding', health)
-        db.exec("INSERT INTO messages_fts(messages_fts) VALUES('rebuild')")
-      }
-      db.exec("INSERT OR IGNORE INTO db_markers (name) VALUES ('fts_backfilled')")
-      db.exec("INSERT OR IGNORE INTO db_markers (name) VALUES ('fts_external_v1')")
-    } else if (!db.prepare("SELECT 1 FROM db_markers WHERE name = 'fts_backfilled'").get()) {
+    if (!db.prepare("SELECT 1 FROM db_markers WHERE name = 'fts_backfilled'").get()) {
       const ftsCount = (db.prepare('SELECT count(*) as c FROM messages_fts').get() as { c: number } | undefined)?.c ?? 0
       const msgCount =
         (db.prepare("SELECT count(*) as c FROM messages WHERE content != ''").get() as { c: number } | undefined)?.c ??
@@ -923,9 +912,14 @@ function runSlowMigrationsOn(db: Database.Database): void {
   span.end()
 }
 
-/** Launch sliced background storage maintenance jobs on the main DB handle. */
-export function startBackgroundStorageJobs(): void {
-  startStorageJobs(getDb)
+/**
+ * The host has started well: counts that towards deleting a reclaim's backup,
+ * and from now on gives freed pages back to the disk.
+ */
+export function startStorageUpkeep(): void {
+  const dbPath = getDbPath()
+  noteGoodStart(dbPath)
+  startIncrementalVacuum(getDb, () => dropExpiredBackup(dbPath))
 }
 
 /** The quit did not happen after all (an update that never started): allow reopening. */
@@ -939,7 +933,7 @@ export function reopenDbAfterAbortedQuit(): void {
  * the process is being torn down.
  */
 export function closeDb(opts: { forQuit?: boolean } = {}): void {
-  stopStorageJobs()
+  stopIncrementalVacuum()
   if (opts.forQuit) closedForQuit = true
   readDbUnavailable = false
   if (readDb) {
