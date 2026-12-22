@@ -415,7 +415,15 @@ export class OpencodeChat implements VisibleHistoryState {
   // ─── Turns ───────────────────────────────────────────────────
 
   async send(turn: QueuedTurn, delivery: TurnDelivery | undefined): Promise<void> {
-    if (!this.busy) return this.begin(turn)
+    if (!this.busy) {
+      try {
+        return await this.begin(turn)
+      } catch (err) {
+        // What was queued behind it would wait with no word.
+        this.holdQueue(err instanceof Error ? err.message : String(err))
+        throw err
+      }
+    }
     if (delivery !== 'queue') return this.steer(turn)
     // A message joining an empty queue starts a new one, not held.
     if (this.queue.length === 0) this.queueHeld = false
@@ -474,6 +482,7 @@ export class OpencodeChat implements VisibleHistoryState {
     running: RunningTurn,
     steer = false,
   ): Promise<string | undefined> {
+    if (running.stopping) throw new TurnNotAcceptedError(STOPPED)
     const path = `/api/session/${sessionId}`
     const files = (input.images ?? []).map((image, i) => ({ uri: image.url, name: `image-${i + 1}` }))
     const body = { ...(files.length > 0 ? { files } : {}), ...(steer ? { delivery: 'steer' } : {}) }
@@ -534,12 +543,15 @@ export class OpencodeChat implements VisibleHistoryState {
 
   async promote(id: string): Promise<boolean> {
     const index = this.queue.findIndex((turn) => turn.id === id)
-    if (index < 0 || !this.turn) return false
+    const running = this.turn
+    if (index < 0 || !running) return false
     const [turn] = this.queue.splice(index, 1)
     try {
       await this.steer(turn)
     } catch (err) {
       this.queue.splice(index, 0, turn)
+      // The turn ended or was stopped without it.
+      if (running.stopping || running.ended) this.holdQueue(err instanceof Error ? err.message : String(err))
       throw err
     }
     this.dequeued(turn, 'promoted')

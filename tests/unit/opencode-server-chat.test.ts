@@ -262,6 +262,39 @@ describe('Stop while a server starts for the message', () => {
     expect(servers).toHaveLength(2)
   })
 
+  it.each([
+    ['the user stopped it', 'Stopped.'],
+    ['the server does not start', 'no session'],
+  ])('holds what was queued behind it when %s, and Resume sends that', async (_name, reason) => {
+    const stop = reason === 'Stopped.'
+    let broken = false
+    const { chat, prompts, of } = await dead({}, (fake) => broken && fake.faults.set('GET /api/model', 500))
+    broken = !stop
+    const refused = expect(chat.send({ message: 'one' }, undefined)).rejects.toThrow()
+    if (stop) await chat.interrupt()
+    await chat.send({ id: 'q1', message: 'two' }, 'queue')
+    await refused
+    broken = false
+    expect(of('turn.queue-held')).toEqual([
+      { type: 'turn.queue-held', threadId: 't', held: true, reason: stop ? reason : expect.any(String) },
+    ])
+    expect(await chat.resumeQueue()).toBe(true)
+    await vi.waitFor(() => expect(prompts()).toMatchObject([{ text: 'two' }]))
+  })
+
+  it('reports a queued message that cannot start once', async () => {
+    const { chat, servers, of, until } = await setup()
+    await chat.send({ message: 'one' }, undefined)
+    beginTurn(servers[0])
+    await chat.send({ id: 'q1', message: '/review' }, 'queue')
+    await chat.send({ id: 'q2', message: 'three' }, 'queue')
+    servers[0].faults.set('POST /api/session/ses_1/command', 500)
+    servers[0].push('session.execution.succeeded')
+    await until('turn.queue-held')
+    expect(of('turn.queue-held')).toHaveLength(1)
+    expect(of('error')).toHaveLength(1)
+  })
+
   it('also while it reads the visible conversation, which the next message still carries', async () => {
     let read = (_text: string) => {}
     const portableHistory = vi.fn(() => new Promise<string>((done) => (read = done)))

@@ -207,6 +207,34 @@ describe('commands and skills', () => {
 })
 
 describe('steering', () => {
+  it('holds a queued message that Stop caught on its way into the turn', async () => {
+    const { chat, fake, of, sent, running, until } = await setup()
+    await running()
+    await chat.send({ id: 'q1', message: 'later', runtimeMode: 'auto' }, 'queue')
+    let modeSet = () => {}
+    vi.spyOn(chat, 'setRuntimeMode').mockReturnValueOnce(new Promise((done) => (modeSet = done)))
+    const refused = expect(chat.promote('q1')).rejects.toThrow('Stopped.')
+    await chat.interrupt()
+    modeSet()
+    await refused
+    fake.push('session.execution.interrupted')
+    await until('turn.completed')
+    expect(of('turn.queue-held')).toMatchObject([{ held: true, reason: 'Stopped.' }])
+    expect(sent('/prompt')).toHaveLength(1)
+  })
+
+  it.each(['/review now', '/compact'])('does not send %s when Stop came while its mode was set', async (message) => {
+    const { chat, sent, running } = await setup()
+    await running()
+    let modeSet = () => {}
+    vi.spyOn(chat, 'setRuntimeMode').mockReturnValue(new Promise((done) => (modeSet = done)))
+    const refused = expect(chat.send({ message, runtimeMode: 'auto' }, 'steer')).rejects.toThrow('Stopped.')
+    await chat.interrupt()
+    modeSet()
+    await refused
+    expect([...sent('/command'), ...sent('/compact')]).toEqual([])
+  })
+
   it('hands a message to the running turn, which ends once', async () => {
     const { chat, fake, of, until, sent, running } = await setup()
     await running()
