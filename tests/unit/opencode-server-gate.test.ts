@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { OpencodeChat } from '../../src/main/provider/adapters/opencode/server/chat'
+import type { SwitchboardMcpLaunch } from '../../src/main/mcp/switchboard-mcp-server'
 import type { RuntimeEvent, RuntimeMode } from '../../src/main/provider/types'
 import { fakeOpencodeServer, type FakeOpencodeServer } from './helpers/fake-opencode-server'
 
@@ -12,11 +13,23 @@ afterEach(async () => {
   await Promise.all(chats.splice(0).map((chat) => chat.close()))
 })
 
-async function setup(runtimeMode: RuntimeMode = 'sandbox', prepare: (fake: FakeOpencodeServer) => void = () => {}) {
+const MCP: SwitchboardMcpLaunch = {
+  command: '/bin/node',
+  args: ['bridge.js'],
+  env: { PORT: '1' },
+  instructions: 'the guide',
+  toolNames: ['list_agents', 'send_agent_message'],
+}
+
+async function setup(
+  runtimeMode: RuntimeMode = 'sandbox',
+  prepare: (fake: FakeOpencodeServer) => void = () => {},
+  switchboardMcp?: SwitchboardMcpLaunch,
+) {
   const servers: FakeOpencodeServer[] = []
   const events: RuntimeEvent[] = []
   const chat = new OpencodeChat(
-    { threadId: 't', provider: 'opencode', cwd: '/p', model: 'acme/big', runtimeMode },
+    { threadId: 't', provider: 'opencode', cwd: '/p', model: 'acme/big', runtimeMode, switchboardMcp },
     null,
     (event) => events.push(event),
     {
@@ -185,7 +198,48 @@ describe('answering OpenCode', () => {
   })
 })
 
+describe("Switchboard's own tools", () => {
+  const added = (fake: FakeOpencodeServer) => fake.calls.filter((c) => c.method === 'PUT' && c.path.includes('/mcp/'))
+
+  it('come from a server named for this chat, beside a user server named switchboard', async () => {
+    const { fake, of, until, replied } = await setup('sandbox', (f) => f.mcp.push({ name: 'switchboard' }), MCP)
+    expect(added(fake)).toHaveLength(1)
+    const name = added(fake)[0].path.split('/').at(-1)!
+    expect(name).toMatch(/^switchboard_[0-9a-f]{8}$/)
+    expect(added(fake)[0].body).toEqual({
+      config: { type: 'local', command: ['/bin/node', 'bridge.js'], environment: { PORT: '1' }, codemode: false },
+    })
+    fake.ask({ action: `${name}_send_agent_message` })
+    await replied()
+    expect(fake.replies()).toEqual([['per_1', { decision: 'once' }]])
+    expect(of('tool.started')[0].toolName).toBe('switchboard_send_agent_message')
+    fake.ask({ id: 'per_2', action: 'switchboard_send_agent_message' })
+    await until('request.opened')
+    expect(fake.replies()).toHaveLength(1)
+  })
+
+  it('are added again when OpenCode reloads the folder and forgets them', async () => {
+    const { fake } = await setup('sandbox', undefined, MCP)
+    fake.mcp.length = 0
+    fake.push('mcp.status.changed', { server: 'docs' }, { live: true })
+    await vi.waitFor(() => expect(added(fake)).toHaveLength(2))
+  })
+})
+
 describe('subagents', () => {
+  it('shows what a new one is asked to do', async () => {
+    const { fake, of, until } = await setup()
+    fake.push('session.tool.input.started', { id: 'call_1', name: 'subagent' })
+    fake.push('session.tool.called', { id: 'call_1', input: { agent: 'general', prompt: 'delete the logs' } })
+    fake.push(
+      'permission.asked',
+      { id: 'per_1', action: 'subagent', resources: ['general'], source: { type: 'tool', id: 'call_1' } },
+      { live: true },
+    )
+    await until('request.opened')
+    expect(of('request.opened')[0].detail).toContain('delete the logs')
+  })
+
   it("keeps a subagent's own denies, and answers the rest by the chat's mode", async () => {
     const { fake } = await setup('full-access', (f) =>
       f.sessions.set('ses_kid', { parentID: 'ses_1', agent: 'explore' }),

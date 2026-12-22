@@ -30,6 +30,10 @@ export async function fakeOpencodeServer() {
   /** By session id, besides the main one. */
   const sessions = new Map<string, { parentID?: string; agent?: string }>()
   const gate = { effect: 'ask', required: true }
+  const mcp = [{ name: 'docs' }]
+  let forms: Array<{ id: string }> = []
+  let active = false
+  let messages = 0
   let asks: Array<Record<string, unknown> & { id: string; sessionID: string }> = []
 
   const http = createServer((req, res) => {
@@ -64,7 +68,23 @@ export async function fakeOpencodeServer() {
           { id: 'big', providerID: 'acme', name: 'Big', variants: [{ id: 'high' }], limit: { context: 1000 } },
         ])
       if (path === '/api/agent') return reply(agents)
-      if (path === '/api/mcp') return reply([{ name: 'docs' }])
+      if (path === '/api/command') return reply([{ name: 'review', description: 'Review changes' }])
+      if (path === '/api/skill') return reply([{ id: 'pdf', name: 'PDF files', description: 'Read a PDF' }])
+      if (path === '/api/form') return reply(forms)
+      if (path === '/api/session/active') return reply(active ? { ses_1: {} } : {})
+      const form = /\/form\/([^/]+)(\/reply)?$/.exec(path)
+      if (form) {
+        if (!forms.some((f) => f.id === form[1])) {
+          res.statusCode = 404
+          return res.end(JSON.stringify({ message: 'gone' }))
+        }
+        forms = forms.filter((f) => f.id !== form[1])
+        return reply({})
+      }
+      if (path.endsWith('/prompt') || path.endsWith('/compact')) return reply({ id: `msg_${++messages}` })
+      if (path === '/api/mcp') return reply(mcp)
+      const added = /^\/api\/experimental\/mcp\/([^/]+)$/.exec(path)
+      if (req.method === 'PUT' && added) mcp.push({ name: added[1] })
       if (path === '/api/permission/request') return reply(asks)
       if (key === 'POST /api/session/ses_1/permission') {
         if (gate.effect === 'ask')
@@ -126,6 +146,7 @@ export async function fakeOpencodeServer() {
     faults,
     inbox,
     agents,
+    mcp,
     sessions,
     gate,
     /** The answers sent, the start check's left out. */
@@ -138,6 +159,13 @@ export async function fakeOpencodeServer() {
     child,
     crash: () => exit(),
     dropStreams: () => streams.forEach((res) => res.destroy()),
+    /** Whether OpenCode says that it works on the session. */
+    setActive: (value: boolean) => (active = value),
+    askForm(form: { id: string } & Record<string, unknown>) {
+      forms.push(form)
+      this.push('form.created', { form }, { live: true })
+    },
+    dropForm: (id: string) => (forms = forms.filter((form) => form.id !== id)),
     /** A tool call that asks. */
     ask(input: {
       id?: string

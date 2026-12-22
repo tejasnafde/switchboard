@@ -3,6 +3,7 @@ import { resolveResumeSegment } from '../../../../db/database'
 import { createMainLogger } from '../../../../logger'
 import type { TurnDelivery } from '@shared/turn-delivery'
 import type { ModelOption } from '@shared/models'
+import type { ProviderSkill } from '@shared/types'
 import type {
   ApprovalDecision,
   ProviderAdapter,
@@ -76,6 +77,10 @@ export class OpencodeServerAdapter implements ProviderAdapter {
     return this.chats.get(threadId)?.cancelQueued(queuedId) ?? false
   }
 
+  async promoteQueuedTurn(threadId: string, queuedId: string): Promise<boolean> {
+    return (await this.chats.get(threadId)?.promote(queuedId)) ?? false
+  }
+
   async resumeQueuedTurns(threadId: string): Promise<boolean> {
     return (await this.chats.get(threadId)?.resumeQueue()) ?? false
   }
@@ -91,6 +96,14 @@ export class OpencodeServerAdapter implements ProviderAdapter {
     reason?: string,
   ): Promise<void> {
     await this.chats.get(threadId)?.respond(requestId, decision, reason)
+  }
+
+  async answerQuestion(threadId: string, requestId: string, answers: string[][]): Promise<void> {
+    await this.chats.get(threadId)?.answerQuestion(requestId, answers)
+  }
+
+  async listSkills(threadId: string): Promise<ProviderSkill[]> {
+    return this.chats.get(threadId)?.listSkills() ?? []
   }
 
   hasPendingRequest(threadId: string): boolean {

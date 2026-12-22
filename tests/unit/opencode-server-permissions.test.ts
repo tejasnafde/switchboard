@@ -5,6 +5,7 @@ import { afterAll, describe, expect, it, vi } from 'vitest'
 import {
   decideAsk,
   gateConfig,
+  ownTools,
   sessionRules,
   type OpencodeRule,
   type PermissionAsk,
@@ -63,10 +64,16 @@ describe('the session rules', () => {
   })
 
   it("bring back only tools known to ask, whatever the agent's own rules allow", () => {
-    // OpenCode's default agent allows `question` this way.
-    const agent = [...BUILD, rule('question', 'allow'), rule('plugin_tool', 'ask'), rule('*_tool', 'allow')]
+    const agent = [...BUILD, rule('other_tool', 'allow'), rule('plugin_tool', 'ask'), rule('*_tool', 'allow')]
     const rules = inSession(agent, 'full-access', ['docs'])
-    for (const action of ['question', 'plugin_tool']) expect(effect(rules, action)).toBe('deny')
+    for (const action of ['other_tool', 'plugin_tool']) expect(effect(rules, action)).toBe('deny')
+  })
+
+  it.each(MODES)('let the agent ask the user in %s, unless the user denies that', (mode) => {
+    const ask = { id: 'per_1', sessionID: 'ses_1', action: 'question', resources: ['*'] }
+    expect(effect(inSession(BUILD, mode), 'question')).toBe('ask')
+    expect(decideAsk({ ask, mode, cwd: '/p', agentRules: BUILD })).toBe('allow')
+    expect(decideAsk({ ask, mode, cwd: '/p', agentRules: [...BUILD, rule('question', 'deny')] })).toBe('deny')
   })
 
   it('deny shell, edits, subagents and MCP tools in plan mode, even when the user allows them', () => {
@@ -75,6 +82,41 @@ describe('the session rules', () => {
     for (const action of ['shell', 'subagent', 'docs_search']) expect(effect(rules, action)).toBe('deny')
     expect(effect(rules, 'edit', 'plans/a.md')).toBe('deny')
     for (const action of ['read', 'grep', 'glob', 'webfetch']) expect(effect(rules, action)).toBe('ask')
+  })
+})
+
+describe("Switchboard's own tools", () => {
+  const own = (mode: RuntimeMode) =>
+    ownTools('switchboard_1a2b3c4d', ['list_agent_sessions', 'send_agent_message'], mode)
+  const ask = (action: string) => ({ id: 'per_1', sessionID: 'ses_1', action, resources: ['*'] })
+
+  it('run without a card, by exact name only, since the server shows its own', () => {
+    for (const mode of MODES.filter((m) => m !== 'plan')) {
+      const decide = (action: string) =>
+        decideAsk({ ask: ask(action), mode, cwd: '/p', agentRules: BUILD, own: own(mode) })
+      expect(decide('switchboard_1a2b3c4d_send_agent_message')).toBe('allow')
+      if (mode === 'auto' || mode === 'full-access') continue
+      expect(decide('switchboard_1a2b3c4d_other')).toBe('prompt')
+      expect(decide('switchboard_send_agent_message')).toBe('prompt')
+    }
+  })
+
+  it('are only the reading ones in plan mode, by rule and by answer', () => {
+    const rules = [...BUILD, ...sessionRules(BUILD, 'plan', [], own('plan'))]
+    expect(effect(rules, 'switchboard_1a2b3c4d_list_agent_sessions')).toBe('ask')
+    expect(effect(rules, 'switchboard_1a2b3c4d_send_agent_message')).toBe('deny')
+    const decide = (action: string) =>
+      decideAsk({ ask: ask(action), mode: 'plan', cwd: '/p', agentRules: BUILD, own: own('plan') })
+    expect(decide('switchboard_1a2b3c4d_list_agent_sessions')).toBe('allow')
+    expect(decide('switchboard_1a2b3c4d_send_agent_message')).toBe('deny')
+  })
+
+  it("stay denied when the user's agent denies them", () => {
+    const agentRules = [...BUILD, rule('switchboard_*', 'deny')]
+    const action = 'switchboard_1a2b3c4d_list_agent_sessions'
+    expect(decideAsk({ ask: ask(action), mode: 'full-access', cwd: '/p', agentRules, own: own('full-access') })).toBe(
+      'deny',
+    )
   })
 })
 
@@ -155,7 +197,7 @@ describe('answering an ask', () => {
   it.each(['sandbox', 'accept-edits'] as const)(
     'a user MCP server also named switchboard gets no pass in %s',
     (mode) => {
-      expect(decide(mode, ask('switchboard_list_agents'))).toBe('prompt')
+      expect(decide(mode, ask('switchboard_list_agent_sessions'))).toBe('prompt')
       expect(decide(mode, ask('switchboard_send_agent_message'))).toBe('prompt')
     },
   )

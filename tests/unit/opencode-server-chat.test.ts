@@ -130,7 +130,6 @@ describe('an OpenCode 2.x chat', () => {
   it('holds queued messages and starts them together', async () => {
     const { chat, servers, of, until, prompts } = await setup()
     await chat.send({ message: 'one' }, undefined)
-    await expect(chat.send({ message: 'now' }, undefined)).rejects.toThrow(/mid-turn/)
     await chat.send({ message: 'two', id: 'q2' }, 'queue')
     await chat.send({ message: 'three', id: 'q3' }, 'queue')
     beginTurn(servers[0])

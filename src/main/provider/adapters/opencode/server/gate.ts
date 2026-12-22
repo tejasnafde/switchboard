@@ -3,11 +3,13 @@
  * the chat's mode or with a card, and stops a server that ran a tool unasked.
  * One per server process, so an answer never reaches another one.
  */
+import { createHash } from 'node:crypto'
 import { createMainLogger } from '../../../../logger'
+import type { SwitchboardMcpLaunch } from '../../../../mcp/switchboard-mcp-server'
 import { denialMessage } from '../../../policy'
 import type { ApprovalDecision, RuntimeEvent, RuntimeMode } from '../../../types'
 import type { OpencodeEvent } from './event-stream'
-import { decideAsk, sessionRules, type OpencodeRule, type PermissionAsk } from './permissions'
+import { decideAsk, ownTools, sessionRules, type OpencodeRule, type PermissionAsk } from './permissions'
 import { OpencodeApiError, type OpencodeServer } from './process'
 
 const log = createMainLogger('provider:opencode:gate')
@@ -35,6 +37,7 @@ interface Call {
 export interface OpencodeGateDeps {
   threadId: string
   cwd: string
+  mcp?: SwitchboardMcpLaunch
   mode(): RuntimeMode
   /** The user pressed Stop and the turn has not ended yet. */
   stopping(): boolean
@@ -58,6 +61,10 @@ export class OpencodeGate {
     private readonly deps: OpencodeGateDeps,
   ) {
     this.ours = new Set([sessionId])
+  }
+
+  private own(mode: RuntimeMode): ReadonlySet<string> {
+    return ownTools(ownServerName(this.sessionId), this.deps.mcp?.toolNames ?? [], mode)
   }
 
   private at(path: string): string {
@@ -108,8 +115,30 @@ export class OpencodeGate {
     const agent = agents.find((a) => a.id === wanted) ?? agents.find((a) => a.id === current)
     if (!agent) throw new Error('OpenCode lists no agent to run')
     const names = servers.map((s) => s.name)
-    await this.server.request('PATCH', path, { permissions: sessionRules(agent.permissions, mode, names) })
+    const ours = ownServerName(this.sessionId)
+    // OpenCode forgets it whenever it reloads the folder.
+    if (this.deps.mcp && !names.includes(ours)) await this.addOwnServer(ours, this.deps.mcp)
+    await this.server.request('PATCH', path, {
+      permissions: sessionRules(
+        agent.permissions,
+        mode,
+        names.filter((n) => n !== ours),
+        this.own(mode),
+      ),
+    })
     if (agent.id !== current) await this.server.request('POST', `${path}/agent`, { agent: agent.id })
+  }
+
+  private async addOwnServer(name: string, launch: SwitchboardMcpLaunch): Promise<void> {
+    await this.server.request('PUT', this.at(`/api/experimental/mcp/${name}`), {
+      config: {
+        type: 'local',
+        command: [launch.command, ...launch.args],
+        environment: launch.env,
+        // As tools of their own, not behind a script.
+        codemode: false,
+      },
+    })
   }
 
   private pending(): Promise<PermissionAsk[]> {
@@ -125,6 +154,10 @@ export class OpencodeGate {
     const { data } = event
     const callId = String(data.id)
     switch (event.type) {
+      case 'session.agent.selected':
+        // One of the user's commands can pick another agent.
+        if (data.sessionID !== this.sessionId) return
+      // falls through
       case 'agent.updated':
       case 'mcp.status.changed':
         this.applyMode().catch((err: unknown) => log.warn('could not renew the rules', err))
@@ -190,7 +223,9 @@ export class OpencodeGate {
     if (this.deps.stopping()) return this.deny(ask, 'Stopped.')
     const mode = this.deps.mode()
     const caller = ask.source && this.calls.get(ask.source.id)?.name
-    const decision = agentRules ? decideAsk({ ask, mode, cwd: this.deps.cwd, agentRules, caller }) : 'deny'
+    const decision = agentRules
+      ? decideAsk({ ask, mode, cwd: this.deps.cwd, agentRules, caller, own: this.own(mode) })
+      : 'deny'
     if (decision === 'allow') return void (await this.answer(ask, { decision: 'once' }))
     if (decision === 'deny') return this.deny(ask, denialMessage(mode, ask.action))
     this.asks.set(ask.id, { ask, state: 'card' })
@@ -287,6 +322,15 @@ export class OpencodeGate {
   }
 }
 
+/**
+ * Ours, named for the session: a server in the user's or the project's config
+ * can also be called `switchboard`, and its tools must not pass as ours. The
+ * same after a restart, since the agent remembers its tools by name.
+ */
+export function ownServerName(sessionId: string): string {
+  return `switchboard_${createHash('sha256').update(sessionId).digest('hex').slice(0, 8)}`
+}
+
 /** Everything an approval grants, never cut. */
 function askDetail(ask: PermissionAsk, call: Call | undefined): string {
   const { metadata } = ask
@@ -302,6 +346,7 @@ function askDetail(ask: PermissionAsk, call: Call | undefined): string {
   if (Array.isArray(metadata?.files))
     for (const file of metadata.files as Array<{ patch?: unknown }>)
       if (typeof file.patch === 'string') parts.push(file.patch)
+  if (ask.action === 'subagent' && call?.input) parts.push(JSON.stringify(call.input, null, 2))
   if (metadata?.input !== undefined) parts.push(JSON.stringify(metadata.input, null, 2))
   return parts.filter(Boolean).join('\n\n')
 }

@@ -8,6 +8,7 @@ import path from 'node:path'
 import type { RuntimeMode } from '../../../types'
 import type { PermissionDecision } from '../../../policy'
 import { decideAcpPermission } from '../../acp/acp-permission'
+import { isSwitchboardOpencodeReadTool } from '../../../../mcp/agent-registration'
 
 export interface OpencodeRule {
   action: string
@@ -27,7 +28,7 @@ export interface PermissionAsk {
 
 /** Tools known to ask before they act, by what decides the answer. */
 const READS = ['read', 'grep', 'glob', 'skill']
-const PLAN_ACTIONS = [...READS, 'webfetch', 'websearch', 'todowrite', 'external_directory', 'execute']
+const PLAN_ACTIONS = [...READS, 'question', 'webfetch', 'websearch', 'todowrite', 'external_directory', 'execute']
 const ACTIONS = [...PLAN_ACTIONS, 'shell', 'edit', 'subagent']
 
 /** The names `decidePermission` knows them by. */
@@ -43,6 +44,15 @@ const every = (actions: readonly string[], effect: OpencodeRule['effect']): Open
 const serverTools = (server: string): string => `${server.replace(/[^a-zA-Z0-9_-]/g, '_')}_*`
 
 /**
+ * Switchboard's own tools that may run in this mode, by OpenCode's full name.
+ * They get no card here: their server decides and shows its own.
+ */
+export function ownTools(server: string, tools: readonly string[], mode: RuntimeMode): ReadonlySet<string> {
+  const allowed = tools.filter((tool) => mode !== 'plan' || isSwitchboardOpencodeReadTool(`switchboard_${tool}`))
+  return new Set(allowed.map((tool) => `${server}_${tool}`))
+}
+
+/**
  * The session's rules, which OpenCode reads after the agent's own (the last
  * match wins). OpenCode hides a tool that is denied outright, so a tool we do
  * not know to ask, such as a plugin's, is not offered. The agent's own rules
@@ -52,6 +62,7 @@ export function sessionRules(
   agentRules: readonly OpencodeRule[],
   mode: RuntimeMode,
   mcpServers: readonly string[],
+  own: ReadonlySet<string> = new Set(),
 ): OpencodeRule[] {
   // A blanket allow or ask takes back everything before it.
   const last = agentRules.map((r) => r.action === '*' && r.resource === '*' && r.effect !== 'deny').lastIndexOf(true)
@@ -59,11 +70,12 @@ export function sessionRules(
   // Only a tool known to ask may come back: OpenCode's own agent allows some that never do.
   const asks = (action: string) =>
     ACTIONS.includes(action) || servers.some((s) => action === s || action.startsWith(s.slice(0, -1)))
-  const own = agentRules.slice(last + 1).filter((r) => r.effect === 'deny' || (mode !== 'plan' && asks(r.action)))
+  const theirs = agentRules.slice(last + 1).filter((r) => r.effect === 'deny' || (mode !== 'plan' && asks(r.action)))
   return [
     ...every(['*'], 'deny'),
     ...every(mode === 'plan' ? PLAN_ACTIONS : [...ACTIONS, ...servers], 'ask'),
-    ...own.map((r): OpencodeRule => (r.effect === 'allow' ? { ...r, effect: 'ask' } : r)),
+    ...every([...own], 'ask'),
+    ...theirs.map((r): OpencodeRule => (r.effect === 'allow' ? { ...r, effect: 'ask' } : r)),
     ...every(NEVER_ASK, 'deny'),
   ]
 }
@@ -118,9 +130,12 @@ export function decideAsk(input: {
   cwd: string
   agentRules: readonly OpencodeRule[]
   caller?: string
+  own?: ReadonlySet<string>
 }): PermissionDecision {
-  const { ask, mode, cwd, agentRules, caller } = input
+  const { ask, mode, cwd, agentRules, caller, own } = input
   if (denies(agentRules, ask)) return 'deny'
+  // Its card asks the user by itself.
+  if (ask.action === 'question' || own?.has(ask.action)) return 'allow'
   // A file tool asks for another folder before it asks for the file.
   const reads = READS.includes(ask.action === 'external_directory' ? (caller ?? '') : ask.action)
   const call = {

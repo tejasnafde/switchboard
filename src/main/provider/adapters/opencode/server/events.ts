@@ -2,7 +2,9 @@
 import type { TurnLimit } from '@shared/limit-resume'
 import type { TurnUsage } from '@shared/spend'
 import type { RuntimeEvent } from '../../../types'
+import { compactingStatusId, compactionStatusText, type CompactionState } from '../../../claude-prompt-too-long'
 import type { OpencodeEvent } from './event-stream'
+import { SUBAGENT_TOOL_NAME } from './subagents'
 
 export interface OpencodeError {
   type: string
@@ -43,7 +45,11 @@ export function limitOfError(error: OpencodeError | undefined, at: number): Turn
 export class OpencodeEventMapper {
   /** Text shown so far, by message id, so an event repeated after a reconnect adds nothing. */
   private readonly texts = new Map<string, string>()
+  /** Kept past the turn: a subagent's calls outlive it. */
   private readonly toolNames = new Map<string, string>()
+  private compactionId = ''
+  /** Switchboard's MCP server, whose tools the clients know as `switchboard_*`. */
+  ownServer = ''
   private usage: TurnUsage | null = null
   /** `step.ended` does not name its model. */
   private model = ''
@@ -55,7 +61,6 @@ export class OpencodeEventMapper {
     const usage = this.usage
     this.usage = null
     this.texts.clear()
-    this.toolNames.clear()
     return usage
   }
 
@@ -73,20 +78,27 @@ export class OpencodeEventMapper {
       case 'session.reasoning.ended':
         return this.textEnded(`${textId(data)}:thought`, String(data.text ?? ''), 'reasoning')
       case 'session.tool.input.started':
-        this.toolNames.set(callId, String(data.name))
+        this.toolNames.set(callId, this.displayName(String(data.name)))
         return []
-      case 'session.tool.called':
+      case 'session.tool.called': {
+        const name = this.toolNames.get(callId) ?? 'tool'
+        // The question card shows it.
+        if (name === 'question') return []
         return [
           {
             type: 'tool.started',
             threadId,
             toolId: callId,
-            toolName: this.toolNames.get(callId) ?? 'tool',
+            toolName: name === 'subagent' ? SUBAGENT_TOOL_NAME : name,
             input: data.input ?? null,
           },
         ]
+      }
       case 'session.tool.success': {
-        const output = textOf(data.content)
+        const name = this.toolNames.get(callId)
+        if (name === 'question') return []
+        // It goes on after its call. The clients know a started subagent by these words.
+        const output = name === 'subagent' ? 'Async agent launched.' : textOf(data.content)
         const writtenPaths = filesOf(data.metadata)
         return [
           {
@@ -99,7 +111,15 @@ export class OpencodeEventMapper {
           },
         ]
       }
+      case 'session.compaction.started':
+        this.compactionId = compactingStatusId(String(data.inputID ?? event.id))
+        return this.compaction({})
+      case 'session.compaction.ended':
+        return this.compaction({ result: 'success' })
+      case 'session.compaction.failed':
+        return this.compaction({ result: 'failed', error: (data.error as OpencodeError | undefined)?.message })
       case 'session.tool.failed':
+        if (this.toolNames.get(callId) === 'question') return []
         return [
           {
             type: 'tool.completed',
@@ -129,6 +149,30 @@ export class OpencodeEventMapper {
       default:
         return []
     }
+  }
+
+  private displayName(name: string): string {
+    const own = this.ownServer && name.startsWith(`${this.ownServer}_`)
+    return own ? `switchboard${name.slice(this.ownServer.length)}` : name
+  }
+
+  private compaction(end: Pick<CompactionState, 'result' | 'error'>): RuntimeEvent[] {
+    const { threadId, compactionId: id } = this
+    if (!id) return []
+    if (end.result) this.compactionId = ''
+    return [
+      { type: 'status', threadId, status: 'running', compacting: !end.result },
+      { type: 'content', threadId, messageId: id, text: compactionStatusText({ id, ...end }), streamKind: 'reasoning' },
+    ]
+  }
+
+  /** The turn ended inside a compaction, which never says so itself. */
+  endCompaction(): RuntimeEvent[] {
+    return this.compaction({ result: 'failed', error: 'Stopped.' })
+  }
+
+  get compacting(): boolean {
+    return this.compactionId !== ''
   }
 
   private textDelta(messageId: string, delta: string, streamKind: 'assistant' | 'reasoning'): RuntimeEvent[] {
