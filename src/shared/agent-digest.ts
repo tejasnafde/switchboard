@@ -84,13 +84,16 @@ function trailingPartialOpenTagLength(text: string): number {
  */
 export function stripDigest(text: string, options: { streaming: boolean }): string {
   if (!text) return text
-  const withoutComplete = text.replace(digestTagPattern(), '')
+  const hasOpen = text.includes(OPEN_TAG)
+  const withoutComplete = hasOpen ? text.replace(digestTagPattern(), '') : text
   if (!options.streaming) return withoutComplete
-  const openIdx = withoutComplete.indexOf(OPEN_TAG)
-  if (openIdx !== -1) {
-    // An open tag with no matching close anywhere after it - the rest of
-    // the text (body plus any partial close tag) is still streaming in.
-    return withoutComplete.slice(0, openIdx)
+  if (hasOpen) {
+    const openIdx = withoutComplete.indexOf(OPEN_TAG)
+    if (openIdx !== -1) {
+      // An open tag with no matching close anywhere after it - the rest of
+      // the text (body plus any partial close tag) is still streaming in.
+      return withoutComplete.slice(0, openIdx)
+    }
   }
   const partialLen = trailingPartialOpenTagLength(withoutComplete)
   return partialLen > 0 ? withoutComplete.slice(0, withoutComplete.length - partialLen) : withoutComplete
@@ -102,7 +105,9 @@ export function stripDigest(text: string, options: { streaming: boolean }): stri
  * Codex commentary messages between tool calls often hold only a digest.
  */
 export function isDigestOnly(text: string): boolean {
-  return !!text && stripDigest(text, { streaming: false }).trim() === ''
+  if (!text) return false
+  if (!text.includes(OPEN_TAG)) return text.trim() === ''
+  return stripDigest(text, { streaming: false }).trim() === ''
 }
 
 /**
