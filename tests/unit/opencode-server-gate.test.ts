@@ -1,0 +1,292 @@
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { OpencodeChat } from '../../src/main/provider/adapters/opencode/server/chat'
+import type { RuntimeEvent, RuntimeMode } from '../../src/main/provider/types'
+import { fakeOpencodeServer, type FakeOpencodeServer } from './helpers/fake-opencode-server'
+
+vi.mock('../../src/main/logger', () => ({
+  createMainLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }),
+}))
+
+const chats: OpencodeChat[] = []
+afterEach(async () => {
+  await Promise.all(chats.splice(0).map((chat) => chat.close()))
+})
+
+async function setup(runtimeMode: RuntimeMode = 'sandbox', prepare: (fake: FakeOpencodeServer) => void = () => {}) {
+  const servers: FakeOpencodeServer[] = []
+  const events: RuntimeEvent[] = []
+  const chat = new OpencodeChat(
+    { threadId: 't', provider: 'opencode', cwd: '/p', model: 'acme/big', runtimeMode },
+    null,
+    (event) => events.push(event),
+    {
+      start: async () => {
+        const fake = await fakeOpencodeServer()
+        prepare(fake)
+        servers.push(fake)
+        return fake.server
+      },
+      onFirstPrompt: async () => {},
+    },
+  )
+  chats.push(chat)
+  await chat.start()
+  await chat.send({ message: 'go' }, undefined)
+  const [fake] = servers
+  fake.push('session.execution.started')
+  fake.push('session.inbox.delivered', { inboxID: 'm' })
+  const of = <T extends RuntimeEvent['type']>(type: T) =>
+    events.filter((event): event is Extract<RuntimeEvent, { type: T }> => event.type === type)
+  const until = (type: RuntimeEvent['type'], count = 1) =>
+    vi.waitFor(() => expect(of(type).length).toBeGreaterThanOrEqual(count), { timeout: 4000 })
+  const replied = () => vi.waitFor(() => expect(fake.replies().length).toBeGreaterThan(0), { timeout: 4000 })
+  return { chat, fake, servers, of, until, replied }
+}
+
+const rulesSent = (fake: FakeOpencodeServer) =>
+  fake.calls.filter((c) => c.method === 'PATCH').map((c) => (c.body as { permissions: object[] }).permissions)
+
+describe('the start check', () => {
+  it('asks what a shell call would do, takes the ask back, and starts', async () => {
+    const { fake, of } = await setup()
+    const check = fake.calls.find((c) => c.path.endsWith('/permission'))
+    expect(check?.body).toMatchObject({ action: 'shell' })
+    expect(fake.calls.find((c) => c.path.endsWith('/per_check/reply'))?.body).toEqual({ decision: 'reject' })
+    expect(of('request.opened')).toEqual([])
+    // Before the first message goes out.
+    const paths = fake.calls.map((c) => c.path)
+    expect(paths.findIndex((p) => p.endsWith('/permission'))).toBeLessThan(
+      paths.findIndex((p) => p.endsWith('/prompt')),
+    )
+  })
+
+  it.each([
+    ['a tool would run unasked', { effect: 'allow', required: true }],
+    ['the policy file does not apply', { effect: 'ask', required: false }],
+  ])('refuses to start when %s', async (_name, gate) => {
+    let fake!: FakeOpencodeServer
+    await expect(
+      setup('sandbox', (f) => {
+        fake = f
+        Object.assign(f.gate, gate)
+      }),
+    ).rejects.toThrow(/without asking/)
+    expect(fake.calls.some((c) => c.path.endsWith('/prompt'))).toBe(false)
+  })
+
+  it('sends no message that comes in before the check has passed', async () => {
+    const fake = await fakeOpencodeServer()
+    fake.gate.effect = 'allow'
+    const chat = new OpencodeChat({ threadId: 't', provider: 'opencode', cwd: '/p' }, null, () => {}, {
+      start: async () => fake.server,
+      onFirstPrompt: async () => {},
+    })
+    chats.push(chat)
+    const started = chat.start()
+    await vi.waitFor(() => expect(fake.calls.some((c) => c.path === '/api/agent')).toBe(true), { interval: 1 })
+    await Promise.all([
+      expect(chat.send({ message: 'early' }, undefined)).rejects.toThrow(/without asking/),
+      expect(started).rejects.toThrow(/without asking/),
+    ])
+    expect(fake.calls.some((c) => c.path.endsWith('/prompt'))).toBe(false)
+  })
+
+  it('starts when the user denies every tool it could check', async () => {
+    const { chat } = await setup('sandbox', (f) => Object.assign(f.gate, { effect: 'deny' }))
+    expect(chat.session.status).toBe('running')
+  })
+})
+
+describe('answering OpenCode', () => {
+  it('opens a card with the whole command, and an approval allows it once', async () => {
+    const { chat, fake, of, until } = await setup()
+    fake.ask({ action: 'shell', resources: ['rm x'] })
+    await until('request.opened')
+    expect(of('request.opened')).toEqual([
+      expect.objectContaining({ requestId: 'per_1', requestType: 'command', toolName: 'shell', detail: 'rm x > out' }),
+    ])
+    expect(chat.hasPendingRequest()).toBe(true)
+    expect(fake.replies()).toEqual([])
+    await chat.respond('per_1', 'approve')
+    expect(fake.replies()).toEqual([['per_1', { decision: 'once' }]])
+    expect(of('request.closed')).toMatchObject([{ requestId: 'per_1', decision: 'approve' }])
+    // OpenCode's own echo of it closes nothing twice.
+    fake.push('permission.replied', { requestID: 'per_1', reply: 'once' }, { live: true })
+    fake.push('session.tool.success', { id: 'call_per_1', content: [], executed: false })
+    await until('tool.completed')
+    expect(of('request.expired')).toEqual([])
+    expect(chat.hasPendingRequest()).toBe(false)
+  })
+
+  it('tells the agent why the user said no, so the turn goes on', async () => {
+    const { chat, fake, until } = await setup()
+    fake.ask({ action: 'shell' })
+    fake.ask({ id: 'per_2', action: 'shell' })
+    await until('request.opened', 2)
+    await chat.respond('per_1', 'deny', 'use trash')
+    await chat.respond('per_2', 'deny')
+    expect(fake.replies()).toEqual([
+      ['per_1', { decision: 'reject', message: 'use trash' }],
+      ['per_2', { decision: 'reject', message: expect.any(String) }],
+    ])
+  })
+
+  it('never answers always, in the widest mode either', async () => {
+    const { fake, of, replied } = await setup('full-access')
+    fake.ask({ action: 'shell' })
+    await replied()
+    expect(fake.replies()).toEqual([['per_1', { decision: 'once' }]])
+    expect(of('request.opened')).toEqual([])
+  })
+
+  it("asks for the tools of a user's own server that is also named switchboard", async () => {
+    const { fake, of, until } = await setup('accept-edits')
+    fake.ask({ action: 'switchboard_list_agent_sessions', metadata: { input: { q: 'x' } } })
+    await until('request.opened')
+    expect(of('request.opened')).toMatchObject([
+      { requestType: 'tool', toolName: 'switchboard_list_agent_sessions', detail: expect.stringContaining('"q": "x"') },
+    ])
+    expect(fake.replies()).toEqual([])
+  })
+
+  it('denies shell in plan mode, by rule and by answer', async () => {
+    const { fake, of, replied } = await setup('plan')
+    expect(fake.calls.find((c) => c.path.endsWith('/ses_1/agent'))?.body).toEqual({ agent: 'plan' })
+    expect(rulesSent(fake).at(-1)).not.toContainEqual({ action: 'shell', resource: '*', effect: 'ask' })
+    fake.ask({ action: 'shell' })
+    await replied()
+    expect(fake.replies()).toMatchObject([['per_1', { decision: 'reject' }]])
+    expect(of('tool.denied')).toMatchObject([{ toolName: 'shell', mode: 'plan' }])
+  })
+
+  it('applies a mode change to the running turn', async () => {
+    const { chat, fake, replied } = await setup('sandbox')
+    await chat.setRuntimeMode('plan')
+    expect(rulesSent(fake).at(-1)).not.toContainEqual({ action: 'shell', resource: '*', effect: 'ask' })
+    fake.ask({ action: 'shell' })
+    await replied()
+    expect(fake.replies()).toMatchObject([['per_1', { decision: 'reject' }]])
+  })
+
+  it("reads the user's denies again for each ask", async () => {
+    const { fake, replied } = await setup('full-access')
+    fake.agents[0].permissions.push({ action: 'shell', resource: 'rm *', effect: 'deny' })
+    fake.ask({ action: 'shell', resources: ['rm x'] })
+    await replied()
+    expect(fake.replies()).toMatchObject([['per_1', { decision: 'reject' }]])
+  })
+
+  it('denies when it cannot read those rules', async () => {
+    const { fake, replied } = await setup('full-access')
+    fake.faults.set('GET /api/agent', 500)
+    fake.ask({ action: 'shell' })
+    await replied()
+    expect(fake.replies()).toMatchObject([['per_1', { decision: 'reject' }]])
+  })
+})
+
+describe('subagents', () => {
+  it("keeps a subagent's own denies, and answers the rest by the chat's mode", async () => {
+    const { fake } = await setup('full-access', (f) =>
+      f.sessions.set('ses_kid', { parentID: 'ses_1', agent: 'explore' }),
+    )
+    fake.ask({ id: 'per_1', sessionID: 'ses_kid', action: 'edit', resources: ['a.ts'] })
+    await vi.waitFor(() => expect(fake.replies()).toHaveLength(1))
+    fake.ask({ id: 'per_2', sessionID: 'ses_kid', action: 'read', resources: ['a.ts'] })
+    await vi.waitFor(() => expect(fake.replies()).toHaveLength(2))
+    expect(fake.replies()).toMatchObject([
+      ['per_1', { decision: 'reject' }],
+      ['per_2', { decision: 'once' }],
+    ])
+  })
+
+  it('denies a session that is not from this chat', async () => {
+    const { fake, replied } = await setup('full-access', (f) => f.sessions.set('ses_other', { agent: 'build' }))
+    fake.ask({ sessionID: 'ses_other', action: 'read' })
+    await replied()
+    expect(fake.replies()).toMatchObject([['per_1', { decision: 'reject' }]])
+  })
+})
+
+describe('a tool that ran without asking', () => {
+  it.each(['ses_1', 'ses_kid'])('stops the turn and says so (%s)', async (sessionID) => {
+    const { fake, of, until } = await setup('full-access')
+    fake.push('session.tool.input.started', { sessionID, id: 'call_9', name: 'shell' })
+    fake.push('session.tool.called', { sessionID, id: 'call_9', input: {} })
+    fake.push('session.tool.success', { sessionID, id: 'call_9', content: [], executed: false })
+    await until('turn.completed')
+    expect(of('error')[0].message).toMatch(/"shell" without asking/)
+    expect(fake.child.signals).toContain('SIGTERM')
+  })
+
+  it.each([
+    ['cd sub', 0],
+    ['cd ../a-b/c.d', 0],
+    ['cd a; rm x', 1],
+    ['cd\nrm', 1],
+    ['cd a\nrm', 1],
+    ['cd $(rm x)', 1],
+    ['A=1', 1],
+    ['', 1],
+  ])('knows a bare cd does nothing: %j', async (command, errors) => {
+    const { fake, of, until } = await setup()
+    fake.push('session.tool.input.started', { id: 'call_1', name: 'shell' })
+    fake.push('session.tool.called', { id: 'call_1', input: { command } })
+    fake.push('session.tool.success', { id: 'call_1', content: [], executed: false })
+    await until(errors ? 'error' : 'tool.completed')
+    expect(of('error')).toHaveLength(errors)
+  })
+
+  it('leaves alone a script, whose calls ask themselves, and a search the provider ran', async () => {
+    const { fake, of, until } = await setup()
+    fake.push('session.tool.input.started', { id: 'call_1', name: 'execute' })
+    fake.push('session.tool.success', { id: 'call_1', content: [], executed: false })
+    fake.push('session.tool.input.started', { id: 'call_2', name: 'web_search' })
+    fake.push('session.tool.success', { id: 'call_2', content: [], executed: true })
+    await until('tool.completed', 2)
+    expect(of('error')).toEqual([])
+  })
+})
+
+describe('a lost event stream', () => {
+  it('allows nothing, keeps one card, and expires it when the ask is gone', async () => {
+    const { fake, of, until } = await setup()
+    fake.ask({ action: 'shell' })
+    fake.ask({ id: 'per_2', action: 'shell' })
+    await until('request.opened', 2)
+    fake.dropStreams()
+    fake.withdraw('per_2')
+    await until('request.expired')
+    expect(of('request.expired')).toMatchObject([{ requestId: 'per_2' }])
+    expect(of('request.opened')).toHaveLength(2)
+    expect(fake.replies()).toEqual([])
+  })
+
+  it('shows an ask that came while it was away', async () => {
+    const { fake, until } = await setup()
+    fake.dropStreams()
+    fake.ask({ action: 'shell' })
+    await until('request.opened')
+    expect(fake.replies()).toEqual([])
+  })
+
+  it('expires the card when the server dies, and a late approval reaches nobody', async () => {
+    const { chat, fake, of, until } = await setup()
+    fake.ask({ action: 'shell' })
+    await until('request.opened')
+    fake.crash()
+    await until('turn.completed')
+    expect(of('request.expired')).toMatchObject([{ requestId: 'per_1' }])
+    await chat.respond('per_1', 'approve')
+    expect(fake.replies()).toEqual([])
+  })
+})
+
+it('Stop expires the open card and denies the ask', async () => {
+  const { chat, fake, of, until } = await setup()
+  fake.ask({ action: 'shell' })
+  await until('request.opened')
+  await chat.interrupt()
+  expect(of('request.expired')).toMatchObject([{ requestId: 'per_1', reason: 'Stopped.' }])
+  await vi.waitFor(() => expect(fake.replies()).toMatchObject([['per_1', { decision: 'reject' }]]))
+})

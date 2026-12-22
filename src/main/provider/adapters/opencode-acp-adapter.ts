@@ -230,7 +230,7 @@ function removeTrailingJsonCommas(input: string): string {
   return out
 }
 
-function parseOpencodeConfigObject(source: string, label: string): Record<string, unknown> | null {
+export function parseOpencodeConfigObject(source: string, label: string): Record<string, unknown> | null {
   try {
     const parsed = JSON.parse(removeTrailingJsonCommas(removeJsonComments(source)))
     if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) return parsed as Record<string, unknown>

@@ -2,12 +2,12 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "opencode-v2-server",
-  "summary": "OpenCode through its own HTTP server, built in slices (docs/plans/2026-12-22-opencode2-server.md). Slice 1, for every ACP agent and OpenCode 1.x: a Stop the agent does not answer within 3 seconds ends the turn anyway, kills the agent and resumes the same session on the next message; and a usage limit OpenCode 1.x would wait out in silence is read from the server inside `opencode acp` and ends the turn as a usage limit with its reset time. Slice 2, behind the flag opencode_v2_server (off): new chats on an installed OpenCode 2.x run through its own local server on a private copy of the user's OpenCode database, text only, with every tool denied.",
+  "summary": "OpenCode through its own HTTP server, built in slices (docs/plans/2026-12-22-opencode2-server.md). Slice 1, for every ACP agent and OpenCode 1.x: a Stop the agent does not answer within 3 seconds ends the turn anyway, kills the agent and resumes the same session on the next message; and a usage limit OpenCode 1.x would wait out in silence is read from the server inside `opencode acp` and ends the turn as a usage limit with its reset time. Slice 2, behind the flag opencode_v2_server (off): new chats on an installed OpenCode 2.x run through its own local server on a private copy of the user's OpenCode database. Slice 3: its tools ask, and the chat's mode or an approval card answers; a server that would run tools unasked is not started, and one that did is stopped.",
   "surfaces": {
     "desktop": {
       "status": "staged",
       "flag": "opencode_v2_server",
-      "followUpRelease": "desktop v0.10.0, after slices 3 to 6: approvals, questions, images and MCP, the upgrade notice, then on by default. Slice 1 (Stop and limits) is not behind the flag.",
+      "followUpRelease": "desktop v0.10.0, after slices 4 to 6: questions, skills and MCP, the upgrade notice, then on by default. Slice 1 (Stop and limits) is not behind the flag.",
       "evidence": [
         "src/main/provider/adapters/acp/acp-adapter.ts",
         "src/main/provider/adapters/opencode/v1-status.ts",
@@ -15,7 +15,10 @@
         "src/main/provider/adapters/opencode/adapter.ts",
         "src/main/provider/adapters/opencode/server/chat.ts",
         "src/main/provider/adapters/opencode/server/process.ts",
-        "src/main/provider/adapters/opencode/server/event-stream.ts"
+        "src/main/provider/adapters/opencode/server/event-stream.ts",
+        "src/main/provider/adapters/opencode/server/gate.ts",
+        "src/main/provider/adapters/opencode/server/permissions.ts",
+        "src/main/provider/adapters/opencode/server/gate-config.ts"
       ]
     },
     "reactNativeIos": {
@@ -29,7 +32,7 @@
     "sharedBackendApi": {
       "status": "staged",
       "flag": "opencode_v2_server",
-      "followUpRelease": "desktop v0.10.0, after slices 3 to 6: approvals, questions, images and MCP, the upgrade notice, then on by default. Slice 1 (Stop and limits) is not behind the flag.",
+      "followUpRelease": "desktop v0.10.0, after slices 4 to 6: questions, skills and MCP, the upgrade notice, then on by default. Slice 1 (Stop and limits) is not behind the flag.",
       "evidence": [
         "src/main/provider/adapters/acp/acp-adapter.ts",
         "src/main/provider/adapters/opencode/v1-status.ts",
@@ -37,7 +40,10 @@
         "src/main/provider/adapters/opencode/adapter.ts",
         "src/main/provider/adapters/opencode/server/chat.ts",
         "src/main/provider/adapters/opencode/server/process.ts",
-        "src/main/provider/adapters/opencode/server/event-stream.ts"
+        "src/main/provider/adapters/opencode/server/event-stream.ts",
+        "src/main/provider/adapters/opencode/server/gate.ts",
+        "src/main/provider/adapters/opencode/server/permissions.ts",
+        "src/main/provider/adapters/opencode/server/gate-config.ts"
       ]
     },
     "storageDataMigration": {
@@ -57,17 +63,20 @@
   "verification": {
     "automated": [
       "npx vitest run tests/unit/acp-stop-and-limits.test.ts tests/unit/opencode-v1-status.test.ts: forced stop ends the turn once, keeps the queue, resumes the same session, retries a failed restart; the limit ends the turn once whether or not the agent answers the cancel; port, password and status stream.",
-      "npx vitest run tests/unit/opencode-server-events.test.ts tests/unit/opencode-server-chat.test.ts tests/unit/opencode-server-database.test.ts tests/unit/opencode-adapter-dispatch.test.ts: event mapping on samples recorded from 2.6.7; turns, reconnect replay, queue, forced stop, dead server, limits, sign-out and refused sends against an in-process fake server; the one-time database copy; which adapter a chat gets."
+      "npx vitest run tests/unit/opencode-server-events.test.ts tests/unit/opencode-server-chat.test.ts tests/unit/opencode-server-database.test.ts tests/unit/opencode-adapter-dispatch.test.ts: event mapping on samples recorded from 2.6.7; turns, reconnect replay, queue, forced stop, dead server, limits, sign-out and refused sends against an in-process fake server; the one-time database copy; which adapter a chat gets.",
+      "npx vitest run tests/unit/opencode-server-permissions.test.ts tests/unit/opencode-server-gate.test.ts tests/unit/opencode-server-gate-config.test.ts: the rules per mode, the policy file, the start check, cards and answers, a subagent's own denies, plan mode, a user server also named switchboard, a tool that ran unasked, a lost stream, a dead server and Stop."
     ],
     "hardware": [
       "macOS arm64, 2026-12-22: the ACP adapter against the real opencode 1.19.6 in a private home with a local fake model. A free limit with a 5400 s reset ended the turn after 149 ms with that reset; a frozen process was stopped after 3.0 s and left no process; the next message resumed with the whole history.",
-      "macOS arm64, 2026-12-22: OpencodeAdapter against the real opencode 2.6.7 in a private home. A session made by 1.19.6 was copied, converted and resumed under its own id with its history; the auth.json sign-in arrived in the copy (that provider's models were listed); the user's database file was unchanged. A tool call from the model was refused and left no file. A process frozen mid-reply ended 3.0 s after Stop with nothing left running, and the next message had the whole history. The free model's real usage limit ended the turn after 1 s with its reset time."
+      "macOS arm64, 2026-12-22: OpencodeAdapter against the real opencode 2.6.7 in a private home. A session made by 1.19.6 was copied, converted and resumed under its own id with its history; the auth.json sign-in arrived in the copy (that provider's models were listed); the user's database file was unchanged. A tool call from the model was refused and left no file. A process frozen mid-reply ended 3.0 s after Stop with nothing left running, and the next message had the whole history. The free model's real usage limit ended the turn after 1 s with its reset time.",
+      "macOS arm64, 2026-12-22: the real opencode 2.6.7 in a private home with a local fake model. Reads ran, shell and edits got cards with the full command or patch, a saved \"always allow\" for both was ignored, a refusal let the turn go on, plan mode offered no shell or edit, the explore subagent could not edit in full access, a user MCP server named switchboard got a card, Stop with an open card took 55 ms and nothing ran, a killed server expired the card, and without the policy file the chat did not start."
     ],
     "notExercised": [
       "Windows (taskkill and the chosen port).",
       "Antigravity: a Stop with an approval open is now answered cancelled, and a Stop with no answer kills it.",
       "2.x: a packaged build with real user data, a large 1.x history, Windows, a refused sign-in from a real provider.",
-      "OpenCode 1.x: a real provider's free limit."
+      "OpenCode 1.x: a real provider's free limit.",
+      "2.x approvals: a real model, the card on a phone, a packaged build, a reconnect against the real server."
     ]
   }
 }

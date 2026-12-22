@@ -10,11 +10,12 @@ import { joinTurnInput, takeQueuedBatch, type TurnDelivery, type TurnInput } fro
 import { createMainLogger } from '../../../../logger'
 import { TurnNotAcceptedError } from '../../../durable-turn-acceptance'
 import { takeTurnDuration } from '../../../turn-duration'
-import type { ProviderSession, RuntimeEvent, RuntimeMode, SessionStartOpts } from '../../../types'
+import type { ApprovalDecision, ProviderSession, RuntimeEvent, RuntimeMode, SessionStartOpts } from '../../../types'
 import { withVisibleHistory, type VisibleHistoryState } from '../../../visible-history'
 import { splitConfigModelId } from '../../acp/session-config'
 import { followOpencodeEvents, type OpencodeEvent } from './event-stream'
 import { LIMIT_WAIT_MS, limitOfError, OpencodeEventMapper, type OpencodeError } from './events'
+import { OpencodeGate } from './gate'
 import { REQUEST_TIMEOUT_MS, type OpencodeServer } from './process'
 
 const log = createMainLogger('provider:opencode:chat')
@@ -26,7 +27,7 @@ export const STOP_DEADLINE_MS = 3_000
 const MODELS_TIMEOUT_MS = 5_000
 const MODELS_POLL_MS = 250
 
-/** No tool can run until Switchboard answers OpenCode's permission questions. */
+/** A session's rules until its gate has set those of the chat's mode. */
 const DENY_ALL_TOOLS = [{ action: '*', resource: '*', effect: 'deny' }]
 
 interface OpencodeModel {
@@ -73,6 +74,7 @@ export class OpencodeChat implements VisibleHistoryState {
   turnStartedAt: number | null = null
 
   private server: OpencodeServer | null = null
+  private gate: OpencodeGate | null = null
   private stopEvents: () => void = () => {}
   private connecting: Promise<void> | null = null
   private closed = false
@@ -131,7 +133,8 @@ export class OpencodeChat implements VisibleHistoryState {
 
   /** The running server, started again first when the last one ended. */
   private async live(): Promise<{ server: OpencodeServer; sessionId: string }> {
-    if (!this.server) await this.connect()
+    // While it connects, its permission rules are not proven yet.
+    if (this.connecting || !this.server) await this.connect()
     if (!this.server || !this.sessionId) throw new Error(`${LABEL} session was closed`)
     return { server: this.server, sessionId: this.sessionId }
   }
@@ -149,9 +152,12 @@ export class OpencodeChat implements VisibleHistoryState {
       this.server = server
       this.sessionId = sessionId
       this.session.sessionId = sessionId
+      const gate = this.openGate(server, sessionId)
+      this.gate = gate
+      await gate.open()
       await this.follow(server)
     } catch (err) {
-      this.release()
+      this.release(`${LABEL} could not start.`)
       void server.close()
       throw err
     }
@@ -159,6 +165,19 @@ export class OpencodeChat implements VisibleHistoryState {
       if (this.server === server && !server.closing) this.lost(server, `${LABEL} stopped unexpectedly.`)
     })
     this.publishVariants()
+  }
+
+  private openGate(server: OpencodeServer, sessionId: string): OpencodeGate {
+    return new OpencodeGate(server, sessionId, {
+      threadId: this.threadId,
+      cwd: this.opts.cwd,
+      mode: () => this.session.runtimeMode,
+      stopping: () => this.turn?.stopping ?? false,
+      emit: this.emit,
+      onBroken: (reason) => {
+        if (this.server === server) this.lost(server, reason)
+      },
+    })
   }
 
   private async openSession(server: OpencodeServer): Promise<string> {
@@ -213,6 +232,7 @@ export class OpencodeChat implements VisibleHistoryState {
 
   /** Applies what the session logged while no stream was open. */
   private async catchUp(server: OpencodeServer): Promise<void> {
+    await this.gate?.catchUp()
     const since = this.lastSeq
     if (since === null && !this.turn) return
     const from = this.turnStartedAt ?? 0
@@ -229,16 +249,18 @@ export class OpencodeChat implements VisibleHistoryState {
   }
 
   /** Lets go of the server: the next message starts another one on the same session. */
-  private release(): OpencodeServer | null {
+  private release(reason: string): OpencodeServer | null {
     const server = this.server
     this.server = null
+    this.gate?.close(reason)
+    this.gate = null
     this.stopEvents()
     return server
   }
 
   private lost(server: OpencodeServer, reason: string): void {
     log.warn(`${reason} ${this.threadId}`)
-    this.release()
+    this.release(reason)
     server.kill()
     if (this.turn) this.endTurn({ error: `${reason} Send a message to continue.` })
   }
@@ -247,7 +269,7 @@ export class OpencodeChat implements VisibleHistoryState {
     this.closed = true
     this.turn = null
     for (const turn of this.queue.splice(0)) this.dequeued(turn, 'dropped')
-    await this.release()?.close()
+    await this.release('The session ended.')?.close()
   }
 
   // ─── Models ──────────────────────────────────────────────────
@@ -312,6 +334,27 @@ export class OpencodeChat implements VisibleHistoryState {
     this.publishVariants()
   }
 
+  // ─── Permissions ─────────────────────────────────────────────
+
+  async setRuntimeMode(mode: RuntimeMode): Promise<void> {
+    if (mode === this.session.runtimeMode) return
+    this.session.runtimeMode = mode
+    try {
+      await this.gate?.applyMode()
+    } catch (err) {
+      // Each ask is still answered by the new mode.
+      log.warn('could not give OpenCode the rules of the new mode', err)
+    }
+  }
+
+  async respond(requestId: string, decision: ApprovalDecision, reason?: string): Promise<void> {
+    await this.gate?.respond(requestId, decision, reason)
+  }
+
+  hasPendingRequest(): boolean {
+    return this.gate?.hasCard ?? false
+  }
+
   // ─── Turns ───────────────────────────────────────────────────
 
   async send(turn: QueuedTurn, delivery: TurnDelivery | undefined): Promise<void> {
@@ -333,7 +376,7 @@ export class OpencodeChat implements VisibleHistoryState {
       const { server, sessionId } = await this.live()
       const input: TurnInput = joined || { message: turn.message, images: turn.images }
       const text = await withVisibleHistory(this, this.threadId, input.message)
-      if (turn.runtimeMode) this.session.runtimeMode = turn.runtimeMode
+      if (turn.runtimeMode) await this.setRuntimeMode(turn.runtimeMode)
       this.turnInput = input
       this.turnStartedAt = Date.now()
       if (joined) this.signedOut = undefined
@@ -352,7 +395,7 @@ export class OpencodeChat implements VisibleHistoryState {
       this.turnStartedAt = null
       if (!this.closed) this.setStatus('idle')
       // It may have the message after all; a new server drops it unread.
-      const server = this.release()
+      const server = this.release('The message could not be sent.')
       server?.kill()
       throw new TurnNotAcceptedError(err instanceof Error ? err.message : `${LABEL} refused the message`, {
         cause: err,
@@ -374,6 +417,7 @@ export class OpencodeChat implements VisibleHistoryState {
 
   private onEvent(event: OpencodeEvent): void {
     if (event.type === 'model.updated') return this.refreshModels()
+    this.gate?.onEvent(event)
     if (event.data?.sessionID !== this.sessionId) return
     if (event.durable) {
       if (this.lastSeq !== null && event.durable.seq <= this.lastSeq) return
@@ -464,7 +508,7 @@ export class OpencodeChat implements VisibleHistoryState {
     })
     this.setStatus(message ? 'error' : 'idle')
     // A running server keeps the sign-ins it started with.
-    if (end.signedOut) void this.release()?.close()
+    if (end.signedOut) void this.release('OpenCode is signed out.')?.close()
     this.drain()
   }
 
@@ -479,10 +523,11 @@ export class OpencodeChat implements VisibleHistoryState {
     turn.stopping = true
     const server = this.server
     if (!server) return
+    this.gate?.refuseAll('Stopped.')
     setTimeout(() => {
       if (this.turn !== turn || this.server !== server) return
       log.warn(`${LABEL} did not end its turn ${STOP_DEADLINE_MS} ms after Stop; killing it: ${this.threadId}`)
-      this.release()
+      this.release('Stopped.')
       server.kill()
       this.endTurn({})
     }, STOP_DEADLINE_MS).unref()

@@ -16,6 +16,21 @@ export async function fakeOpencodeServer() {
   /** Per `METHOD path`: a status to answer with, or `hang`. */
   const faults = new Map<string, number | 'hang'>()
   const inbox: Array<{ id: string }> = []
+  const agents = [
+    { id: 'build', permissions: [{ action: '*', resource: '*', effect: 'allow' }] },
+    { id: 'plan', permissions: [{ action: '*', resource: '*', effect: 'allow' }] },
+    {
+      id: 'explore',
+      permissions: [
+        { action: '*', resource: '*', effect: 'deny' },
+        { action: 'read', resource: '*', effect: 'allow' },
+      ],
+    },
+  ]
+  /** By session id, besides the main one. */
+  const sessions = new Map<string, { parentID?: string; agent?: string }>()
+  const gate = { effect: 'ask', required: true }
+  let asks: Array<Record<string, unknown> & { id: string; sessionID: string }> = []
 
   const http = createServer((req, res) => {
     let text = ''
@@ -48,9 +63,39 @@ export async function fakeOpencodeServer() {
         return reply([
           { id: 'big', providerID: 'acme', name: 'Big', variants: [{ id: 'high' }], limit: { context: 1000 } },
         ])
+      if (path === '/api/agent') return reply(agents)
+      if (path === '/api/mcp') return reply([{ name: 'docs' }])
+      if (path === '/api/permission/request') return reply(asks)
+      if (key === 'POST /api/session/ses_1/permission') {
+        if (gate.effect === 'ask')
+          asks.push({
+            ...JSON.parse(text),
+            id: 'per_check',
+            sessionID: SESSION,
+            metadata: gate.required ? { required: true } : {},
+          })
+        return reply({ id: 'per_check', effect: gate.effect })
+      }
+      const replied = /\/permission\/([^/]+)\/reply$/.exec(path)
+      if (replied) {
+        if (!asks.some((ask) => ask.id === replied[1])) {
+          res.statusCode = 404
+          return res.end(JSON.stringify({ message: 'gone' }))
+        }
+        asks = asks.filter((ask) => ask.id !== replied[1])
+        return reply({})
+      }
+      const other = /^\/api\/session\/([^/]+)$/.exec(path)
+      if (req.method === 'GET' && other && sessions.has(other[1]))
+        return reply({ id: other[1], ...sessions.get(other[1]) })
+      if (req.method === 'GET' && other && other[1] !== SESSION) {
+        res.statusCode = 404
+        return res.end(JSON.stringify({ message: 'no session' }))
+      }
       if (key === 'GET /api/session/ses_1/inbox') return reply(inbox)
-      if (key === 'POST /api/session') return reply({ id: SESSION })
-      if (key === 'GET /api/session/ses_1') return reply({ id: SESSION })
+      if (key === 'POST /api/session') faults.delete('GET /api/session/ses_1')
+      if (key === 'POST /api/session') return reply({ id: SESSION, agent: 'build' })
+      if (key === 'GET /api/session/ses_1') return reply({ id: SESSION, agent: 'build' })
       reply({})
     })
   })
@@ -80,9 +125,48 @@ export async function fakeOpencodeServer() {
     calls,
     faults,
     inbox,
+    agents,
+    sessions,
+    gate,
+    /** The answers sent, the start check's left out. */
+    replies: () =>
+      calls
+        .filter((c) => c.path.endsWith('/reply') && !c.path.includes('per_check'))
+        .map((c) => [c.path.split('/')[5], c.body]),
+    /** An ask goes away on the server's side, as after a Stop there. */
+    withdraw: (id: string) => (asks = asks.filter((ask) => ask.id !== id)),
     child,
     crash: () => exit(),
     dropStreams: () => streams.forEach((res) => res.destroy()),
+    /** A tool call that asks. */
+    ask(input: {
+      id?: string
+      sessionID?: string
+      action: string
+      resources?: string[]
+      tool?: string
+      metadata?: object
+    }) {
+      const { id = 'per_1', sessionID = SESSION, action, resources = ['*'], tool = action, metadata = {} } = input
+      const callId = `call_${id}`
+      this.push('session.tool.input.started', { sessionID, id: callId, name: tool })
+      this.push('session.tool.called', {
+        sessionID,
+        id: callId,
+        input: action === 'shell' ? { command: `${resources[0]} > out` } : {},
+      })
+      const ask = {
+        id,
+        sessionID,
+        action,
+        resources,
+        metadata: { ...metadata, required: true },
+        source: { type: 'tool', id: callId },
+      }
+      asks.push(ask)
+      this.push('permission.asked', ask, { live: true })
+      return callId
+    },
     /** Logs a durable event, and streams it unless `silent`. */
     push(type: string, data: Record<string, unknown> = {}, opts: { live?: true; silent?: true } = {}) {
       const event: OpencodeEvent = {
@@ -90,7 +174,7 @@ export async function fakeOpencodeServer() {
         type,
         created: Date.now(),
         data: { sessionID: SESSION, ...data },
-        ...(opts.live ? {} : { durable: { aggregateID: SESSION, seq: ++seq } }),
+        ...(opts.live ? {} : { durable: { aggregateID: String(data.sessionID ?? SESSION), seq: ++seq } }),
       }
       if (!opts.live) logged.push(event)
       if (!opts.silent) streams.forEach((res) => res.write(`data: ${JSON.stringify(event)}\n\n`))

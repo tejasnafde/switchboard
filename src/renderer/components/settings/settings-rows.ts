@@ -553,7 +553,7 @@ const ROWS = {
     'OpenCode 2 with its own history',
     'Run OpenCode version 2 on a copy of your OpenCode history and sign-ins.',
     [
-      'Text only for now: the agent has no tools.',
+      'Not there yet: questions from the agent, skills and Switchboard tools.',
       'Your own OpenCode data stays as it is. Desktop and phones. Applies to new chats.',
     ],
   ),
