@@ -13,11 +13,14 @@
  *      folder's `package.json`: clone. `prepare` does not count: it builds the
  *      package itself or sets up git hooks, outside `node_modules`, and a clone
  *      does not run it either.
- *   L3 the base commit's `package.json` or lockfile differs from the main
+ *   L3 the packages of the base commit (`packagesKey`: the lockfile and the
+ *      `package.json` fields that decide packages) differ from the main
  *      checkout's: install. The installed tree (`node_modules/.package-lock.json`)
  *      differs from the main checkout's lockfile (not installed since a pull):
  *      clone, so the child has the packages the main checkout runs and can
- *      install over its own copy.
+ *      install over its own copy. In both cases a clone of another worktree
+ *      that has exactly the base's packages installed (`findDonor`, npm only)
+ *      comes first. Never a link to it: a worktree can be removed.
  *   L4 `workspaces` or `pnpm-workspace.yaml`: clone, since links to workspace
  *      packages would point at the main checkout's sources.
  *   L5 links only on macOS and Linux; elsewhere install.
@@ -28,7 +31,7 @@
  */
 import { createHash, randomBytes } from 'node:crypto'
 import { execFile } from 'node:child_process'
-import { access, readFile, rename, rm, unlink } from 'node:fs/promises'
+import { access, lstat, readFile, rename, rm, unlink } from 'node:fs/promises'
 import { platform as osPlatform } from 'node:os'
 import { realpathSync } from 'node:fs'
 import { join, resolve, sep } from 'node:path'
@@ -39,6 +42,7 @@ import { cloneDependencyDirs, cloneFolderTo, findDependencyDirs } from '../git/d
 import { forgetDependencyLink, linkDependencyFolder, linkTarget } from '../git/dependency-links'
 import { readLaunchConfig } from '../launch-config/launch-config-store'
 import { childProcessEnv } from '../shell-env'
+import { listWorktrees } from '../worktree'
 import { createMainLogger } from '../logger'
 
 const log = createMainLogger('hub:deps')
@@ -58,14 +62,23 @@ export interface DepsFolderFacts {
   installScript: boolean
   workspaces: boolean
   hasLockfile: boolean
-  /** L3: `package.json` and the lockfile at the base commit equal the main checkout's. */
+  /** L3: the base commit asks for the packages the main checkout asks for. */
   baseMatches: boolean
   /** L3: the installed tree matches the lockfile; null when the package manager keeps no record to compare. */
   installedMatches: boolean | null
+  /** L3: another worktree with the base's packages installed, looked for only when the main checkout's do not match. */
+  donor: string | null
 }
 
+const mainIsStale = (f: Pick<DepsFolderFacts, 'baseMatches' | 'installedMatches'>): boolean =>
+  !f.baseMatches || f.installedMatches === false
+
+const DONOR_REASON =
+  'copied from another worktree with the same lockfile, since the main checkout has other packages. ' +
+  'Native modules are as that worktree built them, so rebuild one that does not load'
+
 /** L1 to L5: the first mode to try for a folder, and why it is not `link` when it is not. */
-export function depsRule(f: DepsFolderFacts): { mode: HubDepsMode; reason: string | null } {
+export function depsRule(f: DepsFolderFacts): { mode: HubDepsMode; reason: string | null; from?: string } {
   // Windows links a folder as a junction, which needs no admin rights; it has no copy-on-write clone.
   const canLink = f.platform === 'darwin' || f.platform === 'linux' || f.platform === 'win32'
   const clone = (reason: string | null): { mode: HubDepsMode; reason: string | null } =>
@@ -78,8 +91,8 @@ export function depsRule(f: DepsFolderFacts): { mode: HubDepsMode; reason: strin
   }
   if (f.setting === 'none' || f.setting === 'install') return { mode: f.setting, reason: null }
   if (!canLink) return { mode: 'install', reason: 'links and clones need macOS, Linux or Windows' }
-  if (!f.baseMatches)
-    return { mode: 'install', reason: "the base commit's package.json or lockfile differs from the main checkout" }
+  if (f.donor && mainIsStale(f) && f.platform !== 'win32') return { mode: 'clone', reason: DONOR_REASON, from: f.donor }
+  if (!f.baseMatches) return { mode: 'install', reason: "the base commit's packages differ from the main checkout" }
   if (f.setting === 'clone') return clone(null)
   if (f.workspaces) return clone('the package uses workspaces')
   if (f.installScript) return clone('the package has an install script')
@@ -102,6 +115,8 @@ export interface DepsFolderPlan {
   pkgDir: string | null
   mode: HubDepsMode
   reason: string | null
+  /** The worktree to clone from, when it is not the main checkout. */
+  from?: string
 }
 
 /** One folder as the child has it. Stored in `hub_children.deps_json`. */
@@ -197,6 +212,103 @@ export function npmTreeMatches(lockText: string, installedText: string): boolean
   return true
 }
 
+const INSTALL_SCRIPTS = ['preinstall', 'install', 'postinstall'] as const
+/** The `package.json` fields that decide which packages an install writes. */
+const PACKAGE_FIELDS = [
+  'dependencies',
+  'devDependencies',
+  'optionalDependencies',
+  'peerDependencies',
+  'peerDependenciesMeta',
+  'dependenciesMeta',
+  'bundleDependencies',
+  'bundledDependencies',
+  'overrides',
+  'resolutions',
+  'pnpm',
+  'workspaces',
+] as const
+
+/**
+ * What a `package.json` or lockfile says about packages, to compare two
+ * versions of it: a changed npm script or a version bump of the project itself
+ * (which npm repeats in its lockfile) installs nothing. A file that does not
+ * parse, and any lockfile but npm's, compares as text.
+ */
+export function packagesKey(file: string, text: string): string {
+  if (!file.endsWith('.json')) return text
+  try {
+    const json = JSON.parse(text)
+    if (file === 'package.json')
+      return JSON.stringify([
+        PACKAGE_FIELDS.map((field) => json[field] ?? null),
+        INSTALL_SCRIPTS.map((name) => json.scripts?.[name] ?? null),
+      ])
+    const { name: _name, version: _version, ...lock } = json
+    // The root entry repeats `package.json`, which is compared itself.
+    return JSON.stringify({ ...lock, packages: { ...lock.packages, '': null } })
+  } catch (err) {
+    log.debug(`${file} did not parse; comparing it as text`, err)
+    return text
+  }
+}
+
+/** Whether two versions of a file ask for the same packages; false when one is missing. */
+const samePackages = (file: string, a: string | null, b: string | null): boolean =>
+  a !== null && b !== null && (a === b || packagesKey(file, a) === packagesKey(file, b))
+
+const isNpmLock = (name: string | null): name is 'package-lock.json' | 'npm-shrinkwrap.json' =>
+  name === 'package-lock.json' || name === 'npm-shrinkwrap.json'
+
+/**
+ * Another worktree of the repository whose files ask for the base's packages
+ * and whose own `node_modules` has them. npm only: no other package manager
+ * leaves a record to check. An install or a clone still running there has no
+ * matching record yet; a locked worktree is one git is still making, or kept
+ * by someone.
+ */
+async function findDonor(
+  main: string,
+  pkgDir: string,
+  lockName: string,
+  base: { pkg: string; lock: string },
+): Promise<string | null> {
+  const worktrees = await listWorktrees(main).catch((err) => {
+    log.warn(`could not list the worktrees of ${main}`, err)
+    return []
+  })
+  for (const { path, locked, prunable } of worktrees) {
+    if (locked || prunable) continue
+    const at = (file: string) => join(path, inPkg(pkgDir, file))
+    try {
+      if (!(await lstat(at('node_modules'))).isDirectory()) continue
+    } catch (err) {
+      log.debug(`${path} has no packages to copy: ${(err as NodeJS.ErrnoException).code}`)
+      continue
+    }
+    if (!samePackages(lockName, await readText(at(lockName)), base.lock)) continue
+    if (!samePackages('package.json', await readText(at('package.json')), base.pkg)) continue
+    const installed = await readText(at('node_modules/.package-lock.json'))
+    if (installed !== null && npmTreeMatches(base.lock, installed)) return path
+  }
+  return null
+}
+
+/**
+ * Whether a copy of another worktree's packages is whole and is what the
+ * child's lockfile asks for: that worktree could be removed, or install,
+ * while it was copied.
+ */
+async function copyIsWhole(worktree: string, pkgDir: string): Promise<boolean> {
+  const at = (file: string) => join(worktree, inPkg(pkgDir, file))
+  const lockName = await lockfileOf(worktree, pkgDir)
+  const lock = lockName && (await readText(at(lockName)))
+  const installed = await readText(at('node_modules/.package-lock.json'))
+  if (!lock || !installed || !npmTreeMatches(lock, installed)) return false
+  const keys = Object.keys((JSON.parse(installed) as { packages?: object }).packages ?? {})
+  return (await Promise.all(keys.map((key) => exists(at(`${key}/package.json`))))).every(Boolean)
+}
+
 async function gitShow(cwd: string, sha: string, path: string): Promise<string | null> {
   try {
     return (await execFileP('git', ['-C', cwd, 'show', `${sha}:./${path}`], { maxBuffer: 64 * 1024 * 1024 })).stdout
@@ -222,24 +334,29 @@ async function folderFacts(
   }
   const lockName = await lockfileOf(main, pkgDir)
   const lockText = lockName ? await readText(join(main, inPkg(pkgDir, lockName))) : null
-  const sameAtBase = async (file: string, disk: string | null) =>
-    disk !== null && (await gitShow(main, baseSha, inPkg(pkgDir, file))) === disk
+  const basePkg = await gitShow(main, baseSha, inPkg(pkgDir, 'package.json'))
+  const baseLock = lockName && (await gitShow(main, baseSha, inPkg(pkgDir, lockName)))
   const baseMatches =
-    (await sameAtBase('package.json', pkgText)) && (lockName === null || (await sameAtBase(lockName, lockText)))
+    samePackages('package.json', pkgText, basePkg) && (lockName === null || samePackages(lockName, lockText, baseLock))
   let installedMatches: boolean | null = null
-  if (lockName === 'package-lock.json' || lockName === 'npm-shrinkwrap.json') {
+  if (isNpmLock(lockName)) {
     const installed = await readText(join(main, inPkg(pkgDir, 'node_modules/.package-lock.json')))
     installedMatches = installed !== null && lockText !== null && npmTreeMatches(lockText, installed)
   }
+  const canClone = (setting === 'link' || setting === 'clone') && (platform === 'darwin' || platform === 'linux')
+  let donor: string | null = null
+  if (canClone && mainIsStale({ baseMatches, installedMatches }) && isNpmLock(lockName) && basePkg && baseLock)
+    donor = await findDonor(main, pkgDir, lockName, { pkg: basePkg, lock: baseLock })
   return {
     setting,
     platform,
     extra: false,
-    installScript: ['preinstall', 'install', 'postinstall'].some((name) => Boolean(pkg.scripts?.[name])),
+    installScript: INSTALL_SCRIPTS.some((name) => Boolean(pkg.scripts?.[name])),
     workspaces: pkg.workspaces !== undefined || (await exists(join(main, inPkg(pkgDir, 'pnpm-workspace.yaml')))),
     hasLockfile: lockName !== null,
     baseMatches,
     installedMatches,
+    donor,
   }
 }
 
@@ -278,6 +395,7 @@ export async function planChildDeps(
       hasLockfile: false,
       baseMatches: true,
       installedMatches: null,
+      donor: null,
     })
     plans.push({ path, pkgDir: null, ...rule })
   }
@@ -357,9 +475,13 @@ async function prepareFolder(main: string, worktree: string, plan: DepsFolderPla
     mode = plan.pkgDir === null ? 'none' : 'clone'
   }
   if (mode === 'clone') {
-    if (await cloneDependencyDirs(main, worktree, { dir: plan.path, isEnabled: () => true }))
-      return { ...plan, mode, reason }
-    reason = 'a copy-on-write clone is not possible here'
+    const cloned = await cloneDependencyDirs(plan.from ?? main, worktree, { dir: plan.path, isEnabled: () => true })
+    if (cloned && (!plan.from || (await copyIsWhole(worktree, plan.pkgDir ?? '')))) return { ...plan, mode, reason }
+    if (cloned) {
+      log.warn(`the copy of ${plan.path} from ${plan.from} is not whole; installing instead`)
+      await rm(join(worktree, plan.path), { recursive: true, force: true })
+    }
+    reason = cloned ? 'the copy from another worktree was not whole' : 'a copy-on-write clone is not possible here'
     mode = 'install'
   }
   if (mode === 'install' && plan.pkgDir !== null) {
