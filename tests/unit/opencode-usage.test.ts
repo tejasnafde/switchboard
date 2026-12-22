@@ -26,6 +26,7 @@ vi.mock('../../src/main/provider/adapters/opencode/version', () => ({
   opencodeV2ServerEnabled: () => state.enabled,
 }))
 vi.mock('../../src/main/provider/adapters/opencode/server/database', () => ({
+  NO_AUTOMATIONS: { automations: false },
   opencodeV2Env: async (_bin: string, env: object) => ({ ...env, OPENCODE_DB: '/own.db' }),
 }))
 vi.mock('../../src/main/provider/adapters/opencode/server/process', async (original) => ({
@@ -94,7 +95,7 @@ describe('OpenCode account usage', () => {
     const [{ cwd, env }] = state.starts
     expect(env).toMatchObject({ ACME_KEY: 'k', OPENCODE_DB: '/own.db', OPENCODE_CONFIG_DIR: cwd })
     expect(env).not.toHaveProperty('OPENCODE_CONFIG')
-    expect(env).not.toHaveProperty('OPENCODE_CONFIG_CONTENT')
+    expect(JSON.parse(env.OPENCODE_CONFIG_CONTENT)).toEqual({ automations: false })
     expect(existsSync(cwd)).toBe(true)
   })
 

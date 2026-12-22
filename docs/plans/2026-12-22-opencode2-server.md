@@ -278,6 +278,7 @@ What a full OpenCode 2 client offers, against ours with the flag on. "Better" me
 | Notice for a short automatic retry | left out | the chat just shows as running; a wait of a minute or more is a limit |
 | Account limits and budgets | done | in Usage, Accounts and the chat's Details |
 | Tokens, cost and context meter | done | |
+| Automations (timers that run a prompt or a command) | left out | the user's own OpenCode runs them; our servers must not, or each would run twice and without a card |
 | Native fork at a message | next | until then a fork carries the visible conversation |
 | Roll the conversation back in place | left out | fork from the message instead; file changes can be undone per hunk |
 | Hand a chat to another agent | done | same as for every agent |

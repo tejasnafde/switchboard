@@ -70,6 +70,14 @@ describe('the OpenCode 2.x database', () => {
     expect(starts[0].env.OPENCODE_CONFIG_PROJECT_DISABLE).toBe('1')
   })
 
+  it("turns off the automations that came with the copy, and keeps the rest of the user's inline config", async () => {
+    const theirs = { ...env(), OPENCODE_CONFIG_CONTENT: '{ "model": "a/b", // mine\n "automations": true }' }
+    const own = await opencodeCommandEnv('oc', theirs, 2)
+    expect(JSON.parse(own.OPENCODE_CONFIG_CONTENT)).toEqual({ model: 'a/b', automations: false })
+    expect(JSON.parse(starts[0].env.OPENCODE_CONFIG_CONTENT)).toMatchObject({ automations: false })
+    await expect(opencodeV2Env('oc', { ...env(), OPENCODE_CONFIG_CONTENT: '[' })).rejects.toThrow(/CONFIG_CONTENT/)
+  })
+
   it('gives an account with its own data folder its own database', async () => {
     const one = await opencodeV2Env('oc', env())
     const two = await opencodeV2Env('oc', { ...env(), XDG_DATA_HOME: join(root, 'other') })

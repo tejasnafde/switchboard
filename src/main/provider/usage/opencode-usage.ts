@@ -9,7 +9,7 @@ import { buildWindow, type ProviderUsage, type UsageWindow } from '@shared/provi
 import { userDataDir } from '../../runtime'
 import { applyEnvOverlay } from '../env-overlay'
 import { buildOpencodeEnv, findOpencodePath } from '../adapters/opencode/env'
-import { opencodeV2Env } from '../adapters/opencode/server/database'
+import { NO_AUTOMATIONS, opencodeV2Env } from '../adapters/opencode/server/database'
 import { OpencodeApiError, startOpencodeServer } from '../adapters/opencode/server/process'
 import { assertSupportedOpencode, opencodeV2ServerEnabled } from '../adapters/opencode/version'
 
@@ -110,8 +110,9 @@ async function readLimits(bin: string, env: Record<string, string>): Promise<Ope
   // An empty config folder, or the read would start the user's MCP servers and plugins.
   const dir = join(userDataDir(), 'opencode', 'no-config')
   mkdirSync(dir, { recursive: true, mode: 0o700 })
-  const { OPENCODE_CONFIG: _file, OPENCODE_CONFIG_CONTENT: _content, ...bare } = env
-  const server = await startOpencodeServer({ bin, cwd: dir, env: { ...bare, OPENCODE_CONFIG_DIR: dir } })
+  const { OPENCODE_CONFIG: _file, ...bare } = env
+  const config = { OPENCODE_CONFIG_DIR: dir, OPENCODE_CONFIG_CONTENT: JSON.stringify(NO_AUTOMATIONS) }
+  const server = await startOpencodeServer({ bin, cwd: dir, env: { ...bare, ...config } })
   try {
     const path = `/api/experimental/usage/limits?location[directory]=${encodeURIComponent(dir)}`
     return await server.request<OpencodeLimits | null>('GET', path, undefined, TIMEOUT_MS)
