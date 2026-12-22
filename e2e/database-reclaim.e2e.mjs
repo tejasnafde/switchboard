@@ -35,6 +35,13 @@ const q = (sql, file = db) =>
     .toString()
     .trim()
 const state = () => JSON.parse(readFileSync(join(data, 'storage-reclaim.json'), 'utf8'))
+/** Same rows, and the size of the file before any reclaim, give or take what the app itself writes. */
+const isOld = (file) => {
+  const seen = q(COUNTS, file)
+  const size = statSync(file).size
+  const ok = seen === counts && Math.abs(size - fullSize) < fullSize / 100
+  return { ok, detail: `rows ${seen === counts ? 'equal' : `${seen} not ${counts}`}, ${size} bytes, was ${fullSize}` }
+}
 const leftovers = () => readdirSync(data).filter((name) => name.includes('.reclaim-'))
 
 async function until(what, probe, ms = 60_000) {
@@ -98,6 +105,15 @@ async function page(match, ms) {
 const isProgress = (url) => url.startsWith('data:')
 const isApp = (url) => url.includes('index.html')
 
+const showsAStep = (win) =>
+  win
+    .getByText(/Step [2-6] of 6/)
+    .waitFor({ timeout: 60_000 })
+    .then(
+      () => true,
+      () => false,
+    )
+
 async function appWindow() {
   const win = await page(isApp, 120_000)
   await win.waitForFunction(() => !!window.api?.settings, null, { timeout: 30_000 })
@@ -115,8 +131,8 @@ async function shot(win, name) {
   await win.screenshot({ path: join(shots, `r-${name}.png`) })
 }
 async function openCard(win) {
-  await win.keyboard.press(process.platform === 'darwin' ? 'Meta+,' : 'Control+,')
-  await win.getByRole('button', { name: 'Storage & data' }).first().click()
+  await win.getByTitle('Settings').click()
+  await win.getByRole('dialog', { name: 'Settings' }).locator('nav').getByText('Storage & data').click()
   const card = win.getByRole('button', { name: 'Reclaim space' })
   await card.scrollIntoViewIfNeeded()
   return card
@@ -170,12 +186,9 @@ for (const theme of ['light', 'dark']) {
 }
 await restartWith(win, win.getByRole('button', { name: 'Reclaim space' }), 'Restart and reclaim')
 const progress = await page(isProgress)
-await progress
-  .getByText(/Step [2-6] of 6/)
-  .waitFor({ timeout: 60_000 })
-  .catch(() => {})
-await shot(progress, 'progress-dark').catch(() => {})
-check('the progress window shows while the database is closed', true)
+const progressShown = await showsAStep(progress)
+await shot(progress, 'progress-dark')
+check('the progress window shows while the database is closed', progressShown)
 win = await appWindow()
 await win.getByText(/The database went from/).waitFor({ timeout: 30_000 })
 check('the app opens again and says how it ended', true)
@@ -187,7 +200,8 @@ check('every row is there', q(COUNTS) === counts)
 check('freed pages will return by themselves', q('PRAGMA auto_vacuum') === '2')
 check('no work files are left', leftovers().length === 0, leftovers().join(' '))
 const firstBackup = join(data, state().backup.file)
-check('the backup is the old file', statSync(firstBackup).size === fullSize && q(COUNTS, firstBackup) === counts)
+const checkOld = (name, file = db) => check(name, isOld(file).ok, isOld(file).detail)
+checkOld('the backup is the old file', firstBackup)
 const shown = await win.evaluate(async () => (await window.api.storage.database.status()).backup?.path)
 check('the card names the backup file', shown === firstBackup)
 
@@ -195,7 +209,7 @@ check('the card names the backup file', shown === firstBackup)
 await restartWith(win, win.getByRole('button', { name: 'Go back to it' }), 'Restart and go back', 'restore-dark')
 win = await appWindow()
 await win.getByText('You are back on the backup.').waitFor({ timeout: 30_000 })
-check('the backup is in use again', statSync(db).size === fullSize && q(COUNTS) === counts)
+checkOld('the backup is in use again')
 check('the reclaimed database is the backup now', state().backup.kind === 'before-restore' && !existsSync(firstBackup))
 await openCard(win)
 await win.getByRole('button', { name: 'Delete backup now' }).click()
@@ -215,7 +229,7 @@ await wait(500)
 start()
 win = await appWindow()
 await win.getByText(/Space was not reclaimed/).waitFor({ timeout: 30_000 })
-check('after a power cut the old database is in use', statSync(db).size === fullSize && q(COUNTS) === counts)
+checkOld('after a power cut the old database is in use')
 check('and nothing half done is left', leftovers().length === 0, leftovers().join(' '))
 for (const theme of ['light', 'dark']) {
   await win.evaluate((t) => window.api.settings.set('theme', t), theme)
@@ -230,20 +244,16 @@ for (const theme of ['light', 'dark']) {
 await win.evaluate(() => window.api.settings.set('theme', 'light'))
 await restartWith(win, win.getByRole('button', { name: 'Reclaim space' }), 'Restart and reclaim')
 const second = await page(isProgress)
-await second
-  .getByText(/Step [2-6] of 6/)
-  .waitFor({ timeout: 60_000 })
-  .catch(() => {})
-await shot(second, 'progress-light').catch(() => {})
+const secondShown = await showsAStep(second)
+await shot(second, 'progress-light')
+check('it runs again with its progress shown', secondShown)
 await quit()
-check('Quit stops it at once', true)
+check('Quit stops it before the swap', !readdirSync(data).some((name) => name.includes('.backup-')))
 start()
 win = await appWindow()
 await win.getByText(/Space was not reclaimed/).waitFor({ timeout: 30_000 })
-check(
-  'and the old database is in use',
-  statSync(db).size === fullSize && q(COUNTS) === counts && leftovers().length === 0,
-)
+checkOld('and the old database is in use')
+check('with nothing half done left', leftovers().length === 0)
 await quit()
 
 const failed = results.filter((ok) => !ok).length
