@@ -8,6 +8,7 @@ import path from 'node:path'
 import type { RuntimeMode } from '../../../types'
 import type { PermissionDecision } from '../../../policy'
 import { decideAcpPermission } from '../../acp/acp-permission'
+import { isInsideFolder, realish } from '../../acp/fs-access'
 import { isSwitchboardOpencodeReadTool } from '../../../../mcp/agent-registration'
 
 export interface OpencodeRule {
@@ -22,7 +23,7 @@ export interface PermissionAsk {
   action: string
   resources: string[]
   metadata?: Record<string, unknown>
-  source?: { type: string; id: string }
+  source?: { type: string; messageID: string; id: string }
   message?: string
 }
 
@@ -119,10 +120,33 @@ function editPath(resource: string, cwd: string): string {
   return plain && !elsewhere ? path.resolve(cwd, resource) : resource
 }
 
+/** The files an edit shows. Without them it is no edit: removing a worktree asks for one too. */
+export function editedFiles(ask: PermissionAsk): Array<{ file: string; patch?: string }> {
+  const files = ask.metadata?.files
+  return Array.isArray(files) ? files.filter((f) => typeof f?.file === 'string') : []
+}
+
+/**
+ * True for a file OpenCode may load as soon as it changes, plugins included:
+ * writing one is running code. `loaded` are the folders it says it reads.
+ */
+function isLoaded(file: string, loaded: readonly string[]): boolean {
+  if (loaded.some((dir) => isInsideFolder(file, dir))) return true
+  return [file, realish(file)].some((name) => {
+    // A whole checkout, which can be the chat's own folder.
+    const parts = name.toLowerCase().replaceAll('\\', '/').replaceAll('/.claude/worktrees/', '/').split('/')
+    return (
+      parts.some((part) => ['.opencode', '.claude', '.agents'].includes(part)) ||
+      ['opencode.json', 'opencode.jsonc'].includes(parts.at(-1) ?? '')
+    )
+  })
+}
+
 /**
  * The answer to one ask. `agentRules` are those of the agent that asks: a
  * subagent's session carries the parent's rules on top of its own, which lets
  * a read-only one ask to write. `caller` is the tool whose call this is.
+ * `loaded` are the folders OpenCode loads config and plugins from.
  */
 export function decideAsk(input: {
   ask: PermissionAsk
@@ -131,16 +155,27 @@ export function decideAsk(input: {
   agentRules: readonly OpencodeRule[]
   caller?: string
   own?: ReadonlySet<string>
+  loaded?: readonly string[]
 }): PermissionDecision {
-  const { ask, mode, cwd, agentRules, caller, own } = input
+  const { ask, mode, cwd, agentRules, caller, own, loaded = [] } = input
   if (denies(agentRules, ask)) return 'deny'
   // Its card asks the user by itself.
   if (ask.action === 'question' || own?.has(ask.action)) return 'allow'
   // A file tool asks for another folder before it asks for the file.
   const reads = READS.includes(ask.action === 'external_directory' ? (caller ?? '') : ask.action)
+  const files = editedFiles(ask).map((f) => f.file)
+  const paths = ask.action === 'edit' ? [...ask.resources, ...files].map((r) => editPath(r, cwd)) : []
+  const edits = files.length > 0 && !paths.some((file) => isLoaded(file, loaded))
   const call = {
-    kind: reads ? ('read' as const) : ask.action === 'edit' ? ('edit' as const) : ('other' as const),
-    locations: ask.action === 'edit' ? ask.resources.map((r) => ({ path: editPath(r, cwd) })) : [],
+    kind: reads ? ('read' as const) : ask.action === 'edit' && edits ? ('edit' as const) : ('other' as const),
+    locations: paths.map((file) => ({ path: file })),
   }
-  return decideAcpPermission(mode, POLICY_NAMES[ask.action] ?? ask.action, call, cwd)
+  return decideAcpPermission(mode, policyName(ask), call, cwd)
+}
+
+function policyName(ask: PermissionAsk): string {
+  const method = ask.metadata?.method
+  // A script's `fetch` asks as `webfetch` whatever it sends.
+  if (method !== undefined && !/^(GET|HEAD)$/i.test(String(method))) return `${ask.action} ${String(method)}`
+  return POLICY_NAMES[ask.action] ?? ask.action
 }

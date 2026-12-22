@@ -9,7 +9,8 @@ import type { SwitchboardMcpLaunch } from '../../../../mcp/switchboard-mcp-serve
 import { denialMessage } from '../../../policy'
 import type { ApprovalDecision, RuntimeEvent, RuntimeMode } from '../../../types'
 import type { OpencodeEvent } from './event-stream'
-import { decideAsk, ownTools, sessionRules, type OpencodeRule, type PermissionAsk } from './permissions'
+import { BARE_CD, GATE_PLUGIN_ID, gatePluginDir } from './gate-plugin'
+import { decideAsk, editedFiles, ownTools, sessionRules, type OpencodeRule, type PermissionAsk } from './permissions'
 import { OpencodeApiError, type OpencodeServer } from './process'
 
 const log = createMainLogger('provider:opencode:gate')
@@ -18,8 +19,10 @@ const log = createMainLogger('provider:opencode:gate')
 const CHECKED_ACTIONS = ['shell', 'edit', 'webfetch', 'read']
 /** Answers nothing by itself: the calls its script makes ask. */
 const SCRIPT_TOOL = 'execute'
-/** OpenCode never asks for a `cd` inside the folder, and it changes nothing: each command has its own shell. */
-const BARE_CD = /^cd[ \t]+[\w./-]+[ \t]*$/
+/** What a tool asks for when that is not its own name. */
+const TOOL_ACTIONS: Record<string, string[]> = { write: ['edit'], patch: ['edit'], read: ['read', 'skill'] }
+const NOT_STARTED = 'OpenCode would run tools without asking, so Switchboard did not start it.'
+const NOT_ASKING = 'OpenCode could run tools without asking, so Switchboard stopped it.'
 /** Without a message a refusal ends OpenCode's turn. */
 const USER_DENIED = 'The user denied this request.'
 
@@ -31,7 +34,17 @@ interface Agent {
 interface Call {
   name?: string
   input?: Record<string, unknown>
-  approved?: true
+  /** The actions that were allowed for it. */
+  approved: Set<string>
+  /** Commands allowed when our plugin asked, that OpenCode has not asked about yet. */
+  commands: string[]
+  done?: true
+}
+
+interface Plugin {
+  id?: string
+  source: { type: string; path?: string }
+  state: { status: string }
 }
 
 export interface OpencodeGateDeps {
@@ -76,6 +89,7 @@ export class OpencodeGate {
   /** Rules first, then proof that they hold. No message may go out before this resolves. */
   async open(): Promise<void> {
     await this.applyMode()
+    if (!(await this.pluginLoaded())) throw new Error(NOT_STARTED)
     const path = `/api/session/${this.sessionId}/permission`
     for (const action of CHECKED_ACTIONS) {
       const resources = [action === 'webfetch' ? 'https://example.com' : 'switchboard-check']
@@ -87,10 +101,32 @@ export class OpencodeGate {
       const asked = effect === 'ask' ? (await this.pending()).find((ask) => ask.id === id) : undefined
       if (asked) await this.server.request('POST', `${path}/${id}/reply`, { decision: 'reject' })
       // Only the policy file marks an ask as required. Our session rules alone would yield to a saved "always allow".
-      if (asked?.metadata?.required !== true)
-        throw new Error('OpenCode would run tools without asking, so Switchboard did not start it.')
+      if (asked?.metadata?.required !== true) throw new Error(NOT_STARTED)
       return
     }
+  }
+
+  private plugins(): Promise<Plugin[]> {
+    return this.server.request('GET', this.at('/api/plugin'))
+  }
+
+  /** By its folder too: a project can bring a plugin with the same id. */
+  private async pluginLoaded(): Promise<boolean> {
+    return (await this.plugins()).some(
+      ({ id, source, state }) =>
+        id === GATE_PLUGIN_ID &&
+        source.type === 'local' &&
+        source.path === gatePluginDir() &&
+        state.status === 'active',
+    )
+  }
+
+  private async checkPlugin(): Promise<void> {
+    const loaded = await this.pluginLoaded().catch((err: unknown) => {
+      log.warn('could not list the plugins', err)
+      return false
+    })
+    if (!loaded && !this.closed) this.deps.onBroken(NOT_ASKING)
   }
 
   /** Gives OpenCode the rules of the chat's mode. */
@@ -152,7 +188,7 @@ export class OpencodeGate {
     // A replayed log can hold calls the last server's gate answered.
     if (this.closed || (event.created ?? Infinity) < this.since) return
     const { data } = event
-    const callId = String(data.id)
+    const callKey = keyOf(data.sessionID, data.assistantMessageID, data.id)
     switch (event.type) {
       case 'session.agent.selected':
         // One of the user's commands can pick another agent.
@@ -161,6 +197,9 @@ export class OpencodeGate {
       case 'agent.updated':
       case 'mcp.status.changed':
         this.applyMode().catch((err: unknown) => log.warn('could not renew the rules', err))
+        return
+      case 'plugin.updated':
+        void this.checkPlugin()
         return
       case 'permission.asked':
         return this.take(data as unknown as PermissionAsk)
@@ -172,30 +211,42 @@ export class OpencodeGate {
         // OpenCode drops the asks of a run that ended without a word.
         return this.expire('The turn ended.', (ask) => ask.sessionID === data.sessionID)
       case 'session.tool.input.started':
-        this.call(callId).name = String(data.name)
+        // A model can use an id again. An entry with no name yet is this call's: its ask came first.
+        if (this.calls.get(callKey)?.name) this.calls.delete(callKey)
+        this.call(callKey).name = String(data.name)
         return
       case 'session.tool.called':
-        this.call(callId).input = data.input as Record<string, unknown>
+        this.call(callKey).input = data.input as Record<string, unknown>
         return
       case 'session.tool.failed':
-        delete this.call(callId).input
-        return
-      case 'session.tool.success': {
-        const call = this.call(callId)
-        const bareCd = call.name === 'shell' && BARE_CD.test(String(call.input?.command))
-        delete call.input
-        if (bareCd) return
+        // Most failures come before the tool did anything. Only a command says that it ran.
+        return this.ended(callKey, (data.metadata as { shellID?: unknown } | undefined)?.shellID !== undefined)
+      case 'session.tool.success':
         // `executed` marks a tool the model's provider ran, such as its own web search.
-        if (call.approved || call.name === SCRIPT_TOOL || data.executed === true) return
-        this.deps.onBroken(`OpenCode ran "${call.name ?? 'a tool'}" without asking, so Switchboard stopped it.`)
-      }
+        return this.ended(callKey, data.executed !== true)
     }
   }
 
-  private call(id: string): Call {
-    let call = this.calls.get(id)
-    if (!call) this.calls.set(id, (call = {}))
+  private ended(callKey: string, ran: boolean): void {
+    const call = this.call(callKey)
+    // Said twice after a reconnect.
+    if (call.done) return
+    const { name = 'a tool', input } = call
+    call.done = true
+    delete call.input
+    if (!ran || name === SCRIPT_TOOL || (name === 'shell' && BARE_CD.test(String(input?.command)))) return
+    if ((TOOL_ACTIONS[name] ?? [name]).some((action) => call.approved.has(action))) return
+    this.deps.onBroken(`OpenCode ran "${name}" without asking, so Switchboard stopped it.`)
+  }
+
+  private call(key: string): Call {
+    let call = this.calls.get(key)
+    if (!call) this.calls.set(key, (call = { approved: new Set(), commands: [] }))
     return call
+  }
+
+  private callOf({ sessionID, source }: PermissionAsk): Call | undefined {
+    return source && this.calls.get(keyOf(sessionID, source.messageID, source.id))
   }
 
   /** After a reconnect: asks that went away or came in while no stream was open. */
@@ -221,11 +272,19 @@ export class OpencodeGate {
     const agentRules = await this.rulesOf(ask.sessionID)
     if (this.asks.get(ask.id)?.state !== 'deciding') return
     if (this.deps.stopping()) return this.deny(ask, 'Stopped.')
+    if (ask.metadata?.required !== true) {
+      // Our policy did not make this ask, so its file no longer counts and the next tool may not ask.
+      await this.deny(ask, NOT_ASKING)
+      return this.deps.onBroken(NOT_ASKING)
+    }
+    const loaded = ask.action === 'edit' && this.deps.mode() === 'accept-edits' ? await this.loadedFolders() : []
+    if (this.asks.get(ask.id)?.state !== 'deciding') return
     const mode = this.deps.mode()
-    const caller = ask.source && this.calls.get(ask.source.id)?.name
-    const decision = agentRules
-      ? decideAsk({ ask, mode, cwd: this.deps.cwd, agentRules, caller, own: this.own(mode) })
+    const call = this.callOf(ask)
+    let decision = agentRules
+      ? decideAsk({ ask, mode, cwd: this.deps.cwd, agentRules, caller: call?.name, own: this.own(mode), loaded })
       : 'deny'
+    if (decision === 'prompt' && takeApproved(ask, call)) decision = 'allow'
     if (decision === 'allow') return void (await this.answer(ask, { decision: 'once' }))
     if (decision === 'deny') return this.deny(ask, denialMessage(mode, ask.action))
     this.asks.set(ask.id, { ask, state: 'card' })
@@ -236,9 +295,20 @@ export class OpencodeGate {
       requestId: ask.id,
       requestType: ask.action === 'shell' ? 'command' : ask.action === 'edit' ? 'file' : 'tool',
       toolName: ask.action,
-      detail: askDetail(ask, ask.source && this.calls.get(ask.source.id)),
+      detail: JSON.stringify(askDetail(ask, call), null, 2),
       ...(typeof reason === 'string' && reason ? { reason } : {}),
     })
+  }
+
+  /** Where OpenCode loads config and plugins from, read each time since both can change. */
+  private async loadedFolders(): Promise<string[]> {
+    const [entries, plugins] = await Promise.all([
+      this.server.request<Array<{ type: string; path?: string }>>('GET', this.at('/api/config')),
+      this.plugins(),
+    ])
+    return [...entries.filter((e) => e.type === 'directory'), ...plugins.map((p) => p.source)].flatMap(
+      ({ path }) => path ?? [],
+    )
   }
 
   /** The rules of the agent that asks, read each time since the user can change them. Null when it is not this chat's. */
@@ -270,7 +340,12 @@ export class OpencodeGate {
     if (this.closed) return false
     this.asks.set(ask.id, { ask, state: 'settled' })
     // Before it goes out: the tool may end before the reply returns.
-    if (body.decision === 'once' && ask.source) this.call(ask.source.id).approved = true
+    if (body.decision === 'once' && ask.source) {
+      const call = this.call(keyOf(ask.sessionID, ask.source.messageID, ask.source.id))
+      call.approved.add(ask.action)
+      const command = pluginCall(ask)?.command
+      if (command !== undefined) call.commands.push(command)
+    }
     try {
       await this.server.request('POST', `/api/session/${ask.sessionID}/permission/${ask.id}/reply`, body)
       return true
@@ -331,22 +406,39 @@ export function ownServerName(sessionId: string): string {
   return `switchboard_${createHash('sha256').update(sessionId).digest('hex').slice(0, 8)}`
 }
 
-/** Everything an approval grants, never cut. */
-function askDetail(ask: PermissionAsk, call: Call | undefined): string {
-  const { metadata } = ask
+/** A model can use a call's id again in another message. */
+const keyOf = (...ids: unknown[]): string => ids.join('/')
+
+/** The command as our plugin saw it. OpenCode's own ask names the commands it parsed, without redirects or `cd`. */
+function pluginCall(ask: PermissionAsk): { command: string } | undefined {
+  return ask.action === 'shell' ? (ask.metadata?.switchboard as { command: string } | undefined) : undefined
+}
+
+/** OpenCode asks again for a command our plugin asked about. The answer holds, once, for what it showed. */
+function takeApproved(ask: PermissionAsk, call: Call | undefined): boolean {
+  if (ask.action !== 'shell' || pluginCall(ask) || !call) return false
+  const at = call.commands.findIndex((command) => ask.resources.every((part) => command.includes(part)))
+  if (at < 0) return false
+  call.commands.splice(at, 1)
+  return true
+}
+
+/**
+ * Everything an approval grants, never cut. An object, since it goes out as
+ * JSON: in plain text a client can take `"command": "..."` inside a command or
+ * a file for the command itself. Only a shell ask has a `command` of its own.
+ */
+function askDetail(ask: PermissionAsk, call: Call | undefined): object {
+  const { action, metadata } = ask
   const resources = ask.resources.join('\n')
-  const parts = [resources]
-  if (call?.name === SCRIPT_TOOL) parts.push(String(call.input?.code ?? ''))
-  // OpenCode names the parsed commands only, without redirects.
-  else if (call?.name === 'shell' && call.input?.command) {
-    const command = String(call.input.command)
-    if (ask.action === 'shell') parts[0] = command
-    else parts.push(command)
+  const script = call?.name === SCRIPT_TOOL ? call.input?.code : undefined
+  if (action === 'shell') return pluginCall(ask) ?? { command: resources, script }
+  if (action === 'edit')
+    return { path: resources, patch: editedFiles(ask).flatMap((f) => f.patch?.split('\n') ?? []), script }
+  return {
+    [action === 'external_directory' ? 'folder' : 'for']: resources === '*' ? undefined : resources,
+    input: metadata?.input ?? (script === undefined ? call?.input : undefined),
+    method: metadata?.method,
+    script,
   }
-  if (Array.isArray(metadata?.files))
-    for (const file of metadata.files as Array<{ patch?: unknown }>)
-      if (typeof file.patch === 'string') parts.push(file.patch)
-  if (ask.action === 'subagent' && call?.input) parts.push(JSON.stringify(call.input, null, 2))
-  if (metadata?.input !== undefined) parts.push(JSON.stringify(metadata.input, null, 2))
-  return parts.filter(Boolean).join('\n\n')
 }

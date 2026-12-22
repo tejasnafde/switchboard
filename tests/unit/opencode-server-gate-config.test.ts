@@ -3,6 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { withGateConfig } from '../../src/main/provider/adapters/opencode/server/gate-config'
+import { GATE_PLUGIN_SOURCE, gatePluginDir } from '../../src/main/provider/adapters/opencode/server/gate-plugin'
 
 const state = vi.hoisted(() => ({ dir: '' }))
 vi.mock('../../src/main/runtime', async (original) => ({ ...(await original<object>()), userDataDir: () => state.dir }))
@@ -38,4 +39,28 @@ it("refuses to start on a user's file it cannot read", () => {
   writeFileSync(join(state.dir, 'mine.json'), '[]')
   expect(() => withGateConfig({ OPENCODE_CONFIG: 'mine.json' }, state.dir)).toThrow(/OPENCODE_CONFIG/)
   expect(() => withGateConfig({ OPENCODE_CONFIG: 'missing.json' }, state.dir)).toThrow()
+})
+
+it('loads our plugin after every other config, and leaves its file alone when nothing changed', () => {
+  const mine = '{ "model": "a/b", // mine\n "plugins": ["-*", "x"] }'
+  const env = withGateConfig({ OPENCODE_CONFIG_CONTENT: mine }, '/p')
+  const dir = gatePluginDir()
+  expect(dir.startsWith(state.dir)).toBe(true)
+  expect(JSON.parse(env.OPENCODE_CONFIG_CONTENT)).toEqual({ model: 'a/b', plugins: ['-*', 'x', dir] })
+  const file = join(dir, 'index.js')
+  expect(readFileSync(file, 'utf8')).toBe(GATE_PLUGIN_SOURCE)
+  // A change would reload it in every running server.
+  const before = statSync(file, { bigint: true })
+  withGateConfig({}, '/p')
+  expect(statSync(file, { bigint: true }).mtimeNs).toBe(before.mtimeNs)
+  writeFileSync(file, 'broken')
+  withGateConfig({}, '/p')
+  expect(readFileSync(file, 'utf8')).toBe(GATE_PLUGIN_SOURCE)
+  expect(() => withGateConfig({ OPENCODE_CONFIG_CONTENT: '[' }, '/p')).toThrow(/OPENCODE_CONFIG_CONTENT/)
+})
+
+it('turns off what could run tools another way, whatever the user turned on', () => {
+  const flags = withGateConfig({ OPENCODE_FLAGS: 'all,full_codemode' }, '/p').OPENCODE_FLAGS.split(',')
+  expect(flags.slice(0, 2)).toEqual(['all', 'full_codemode'])
+  expect(flags.slice(2)).toEqual(['-full_codemode', '-codemode_agents', '-machines'])
 })

@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, describe, expect, it, vi } from 'vitest'
@@ -150,6 +150,10 @@ describe('answering an ask', () => {
   })
   const decide = (mode: RuntimeMode, request: PermissionAsk, rules = BUILD, caller?: string) =>
     decideAsk({ ask: request, mode, cwd, agentRules: rules, caller })
+  const editOf = (...files: string[]): PermissionAsk => ({
+    ...ask('edit', ...files),
+    metadata: { files: files.map((file) => ({ file, patch: '+x' })) },
+  })
 
   it.each([
     ['plan', 'deny'],
@@ -175,7 +179,7 @@ describe('answering an ask', () => {
   })
 
   it('accept-edits allows edits inside the folder only', () => {
-    const edit = (...files: string[]) => decide('accept-edits', ask('edit', ...files))
+    const edit = (...files: string[]) => decide('accept-edits', editOf(...files))
     expect(edit('src/a.ts', join(cwd, 'b.ts'))).toBe('allow')
     expect(edit('src/a.ts', '../b.ts')).toBe('prompt')
     expect(edit(join(outside, 'a.ts'))).toBe('prompt')
@@ -184,6 +188,52 @@ describe('answering an ask', () => {
     // A file on another machine that OpenCode is paired with.
     expect(edit('build-box:/etc/hosts')).toBe('prompt')
     expect(edit()).toBe('prompt')
+  })
+
+  it.each([
+    '.opencode/plugins/x.ts',
+    'sub/.OpenCode/agent/a.md',
+    'opencode.json',
+    'sub/OPENCODE.jsonc',
+    '.claude/skills/a/SKILL.md',
+    '.agents/x.md',
+    'config-link/plugins/x.ts',
+    'opencode.json/../src/a.ts',
+  ])('accept-edits gives a card for %s, which OpenCode loads', (file) => {
+    mkdirSync(join(cwd, '.opencode'), { recursive: true })
+    if (!existsSync(join(cwd, 'config-link'))) symlinkSync(join(cwd, '.opencode'), join(cwd, 'config-link'))
+    expect(decide('accept-edits', editOf(file))).toBe('prompt')
+    expect(decide('accept-edits', editOf('src/a.ts', file))).toBe('prompt')
+    // Named by the diff only, as the target of a move could be.
+    const moved = { ...ask('edit', 'src/a.ts'), metadata: { files: [{ file, patch: '+x' }] } }
+    expect(decide('accept-edits', moved)).toBe('prompt')
+    expect(decide('auto', editOf(file))).toBe('allow')
+  })
+
+  it('accept-edits still edits a worktree under .claude, but not the settings in it', () => {
+    const tree = join(cwd, '.claude', 'worktrees', 'a')
+    mkdirSync(tree, { recursive: true })
+    const inTree = (file: string) =>
+      decideAsk({ ask: editOf(file), mode: 'accept-edits', cwd: tree, agentRules: BUILD })
+    expect(inTree('src/a.ts')).toBe('allow')
+    expect(inTree('.claude/agents/a.md')).toBe('prompt')
+  })
+
+  it('accept-edits gives a card for an "edit" with no files, such as removing a worktree', () => {
+    expect(decide('accept-edits', ask('edit', 'trees/a'))).toBe('prompt')
+    expect(decide('accept-edits', { ...ask('edit', 'trees/a'), metadata: { files: [] } })).toBe('prompt')
+  })
+
+  it.each([
+    ['POST', 'deny', 'prompt'],
+    ['delete', 'deny', 'prompt'],
+    ['GET', 'allow', 'prompt'],
+    ['HEAD', 'allow', 'prompt'],
+    [undefined, 'allow', 'prompt'],
+  ])('a script that fetches with %s: plan %s, sandbox %s', (method, plan, sandbox) => {
+    const request = { ...ask('webfetch', 'https://example.com'), metadata: { method } }
+    expect(decide('plan', request)).toBe(plan)
+    expect(decide('sandbox', request)).toBe(sandbox)
   })
 
   it.each(MODES)("a subagent's own deny holds in %s", (mode) => {

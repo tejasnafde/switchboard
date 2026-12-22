@@ -4,6 +4,7 @@ import type { AddressInfo } from 'node:net'
 import type { ChildProcess } from 'node:child_process'
 import type { OpencodeEvent } from '../../../src/main/provider/adapters/opencode/server/event-stream'
 import { OpencodeServer } from '../../../src/main/provider/adapters/opencode/server/process'
+import { GATE_PLUGIN_ID, gatePluginDir } from '../../../src/main/provider/adapters/opencode/server/gate-plugin'
 
 export const SESSION = 'ses_1'
 
@@ -31,6 +32,11 @@ export async function fakeOpencodeServer() {
   const sessions = new Map<string, { parentID?: string; agent?: string }>()
   const gate = { effect: 'ask', required: true }
   const mcp = [{ name: 'docs' }]
+  const plugins: Array<Record<string, unknown>> = [
+    { id: GATE_PLUGIN_ID, source: { type: 'local', path: gatePluginDir() }, state: { status: 'active' } },
+  ]
+  /** The folders OpenCode reads its config from. */
+  const configDirs: string[] = []
   let forms: Array<{ id: string }> = []
   let active = false
   let messages = 0
@@ -83,6 +89,8 @@ export async function fakeOpencodeServer() {
       }
       if (path.endsWith('/prompt') || path.endsWith('/compact')) return reply({ id: `msg_${++messages}` })
       if (path === '/api/mcp') return reply(mcp)
+      if (path === '/api/plugin') return reply(plugins)
+      if (path === '/api/config') return reply(configDirs.map((dir) => ({ type: 'directory', path: dir })))
       const added = /^\/api\/experimental\/mcp\/([^/]+)$/.exec(path)
       if (req.method === 'PUT' && added) mcp.push({ name: added[1] })
       if (path === '/api/permission/request') return reply(asks)
@@ -147,6 +155,8 @@ export async function fakeOpencodeServer() {
     inbox,
     agents,
     mcp,
+    plugins,
+    configDirs,
     sessions,
     gate,
     /** The answers sent, the start check's left out. */
@@ -166,7 +176,7 @@ export async function fakeOpencodeServer() {
       this.push('form.created', { form }, { live: true })
     },
     dropForm: (id: string) => (forms = forms.filter((form) => form.id !== id)),
-    /** A tool call that asks. */
+    /** A tool call that asks. For a shell call it is our plugin that asks, unless `plugin` is false. */
     ask(input: {
       id?: string
       sessionID?: string
@@ -174,22 +184,24 @@ export async function fakeOpencodeServer() {
       resources?: string[]
       tool?: string
       metadata?: object
+      plugin?: false
+      callId?: string
     }) {
       const { id = 'per_1', sessionID = SESSION, action, resources = ['*'], tool = action, metadata = {} } = input
-      const callId = `call_${id}`
-      this.push('session.tool.input.started', { sessionID, id: callId, name: tool })
-      this.push('session.tool.called', {
-        sessionID,
-        id: callId,
-        input: action === 'shell' ? { command: `${resources[0]} > out` } : {},
-      })
+      const callId = input.callId ?? `call_${id}`
+      const call = { command: `${resources[0]} > out` }
+      if (!input.callId) {
+        this.push('session.tool.input.started', { sessionID, id: callId, name: tool })
+        this.push('session.tool.called', { sessionID, id: callId, input: tool === 'shell' ? call : {} })
+      }
+      const ours = action === 'shell' && input.plugin !== false
       const ask = {
         id,
         sessionID,
         action,
-        resources,
-        metadata: { ...metadata, required: true },
-        source: { type: 'tool', id: callId },
+        resources: ours ? [call.command] : resources,
+        metadata: { ...(ours ? { switchboard: call } : {}), required: true, ...metadata },
+        source: { type: 'tool', messageID: 'msg_a', id: callId },
       }
       asks.push(ask)
       this.push('permission.asked', ask, { live: true })
@@ -201,7 +213,7 @@ export async function fakeOpencodeServer() {
         id: `evt_${type}`,
         type,
         created: Date.now(),
-        data: { sessionID: SESSION, ...data },
+        data: { sessionID: SESSION, assistantMessageID: 'msg_a', ...data },
         ...(opts.live ? {} : { durable: { aggregateID: String(data.sessionID ?? SESSION), seq: ++seq } }),
       }
       if (!opts.live) logged.push(event)

@@ -44,7 +44,7 @@ function isInside(file: string, dir: string): boolean {
 }
 
 /** The path with its nearest existing ancestor resolved through symlinks, so a link into the folder is caught. */
-function realish(filePath: string): string {
+export function realish(filePath: string): string {
   const rest: string[] = []
   let current = path.resolve(filePath)
   while (!existsSync(current) && path.dirname(current) !== current) {
