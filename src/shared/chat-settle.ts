@@ -37,7 +37,9 @@ export function isSettled(settledAt: number | null | undefined): boolean {
 /**
  * Whether a linked PR's state change settles its chat: only a change to
  * merged, only for a chat that is idle (no turn running, nothing waiting on
- * the user) and not settled already. The caller passes changes only, so a
+ * the user), not settled already, and with nothing left to do: another linked
+ * PR still open, or child chats of its own (an orchestrator outlives any one
+ * PR), keeps it. The caller passes changes only, so a
  * PR read as merged again does not settle a chat the user brought back.
  */
 export function shouldAutoSettle(input: {
@@ -45,8 +47,18 @@ export function shouldAutoSettle(input: {
   busy: boolean
   needsUser: boolean
   settledAt: number | null
+  /** The state of every PR linked to the chat; null when it was never read. */
+  linkedStates: readonly (PrState | null)[]
+  hasChildren: boolean
 }): boolean {
-  return input.state === 'merged' && !input.busy && !input.needsUser && !isSettled(input.settledAt)
+  return (
+    input.state === 'merged' &&
+    !input.busy &&
+    !input.needsUser &&
+    !isSettled(input.settledAt) &&
+    !input.hasChildren &&
+    input.linkedStates.every((s) => s === 'merged' || s === 'closed')
+  )
 }
 
 /** Broadcast after a chat is settled or unsettled; `prNumber` when a merged PR settled it. */

@@ -57,6 +57,7 @@ import {
   unhidePullRequestRepos,
   unlinkConversationPullRequest,
 } from '../db/database'
+import { listHubChildren } from '../db/hubs'
 import type { RuntimeEventBus } from '../provider/event-bus'
 import type { PrReading } from '@shared/chat-snooze'
 import type { BridgePrReading } from '../bridge/evidence'
@@ -210,7 +211,13 @@ export function attachPullRequestAutoLink(
   const settler = createSettleOnMerge({
     readChat: (chatId) => {
       const row = getConversationByThreadId(chatId)
-      return row ? { id: row.id, settledAt: row.settled_at ?? null } : null
+      if (!row) return null
+      return {
+        id: row.id,
+        settledAt: row.settled_at ?? null,
+        linkedStates: listConversationPullRequests(row.id).map((link) => link.state ?? null),
+        hasChildren: listHubChildren(row.id, { includeSettled: true }).length > 0,
+      }
     },
     busy: chats.busy,
     needsUser: chats.needsUser,
