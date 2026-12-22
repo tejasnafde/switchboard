@@ -40,20 +40,31 @@ function userDatabase(): string {
   return file
 }
 
+/** Runs `use` on the file and closes it: Windows cannot delete an open one. */
+function withDatabase<T>(file: string, use: (db: Database.Database) => T): T {
+  const db = new Database(file)
+  try {
+    return use(db)
+  } finally {
+    db.close()
+  }
+}
+const valueIn = (file: string) => withDatabase(file, (db) => db.prepare('SELECT v FROM t').get())
+
 describe('the OpenCode 2.x database', () => {
   it('starts as a private copy, made once, and never writes the user file', async () => {
     const file = userDatabase()
     const before = readFileSync(file)
     const [own] = await Promise.all([opencodeV2Env('oc', env()), opencodeV2Env('oc', env())])
     expect(own.OPENCODE_DB.startsWith(join(root, 'userdata'))).toBe(true)
-    expect(new Database(own.OPENCODE_DB).prepare('SELECT v FROM t').get()).toEqual({ v: 'theirs' })
+    expect(valueIn(own.OPENCODE_DB)).toEqual({ v: 'theirs' })
     if (process.platform !== 'win32') expect(statSync(own.OPENCODE_DB).mode & 0o777).toBe(0o600)
     expect(readFileSync(file).equals(before)).toBe(true)
     expect(starts).toHaveLength(1)
 
-    new Database(own.OPENCODE_DB).exec("UPDATE t SET v = 'ours'")
+    withDatabase(own.OPENCODE_DB, (db) => db.exec("UPDATE t SET v = 'ours'"))
     const again = await opencodeV2Env('oc', env())
-    expect(new Database(again.OPENCODE_DB).prepare('SELECT v FROM t').get()).toEqual({ v: 'ours' })
+    expect(valueIn(again.OPENCODE_DB)).toEqual({ v: 'ours' })
   })
 
   it("keeps the account's env but not the user's server password", async () => {
