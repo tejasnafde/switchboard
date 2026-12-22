@@ -8,7 +8,7 @@
  * app instead, SB_E2E_TMP moves the profile, SB_SHOTS_DIR saves screenshots.
  */
 import { chromium } from 'playwright'
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -68,18 +68,21 @@ function appPid() {
     return null
   }
 }
+/** Every app on this run's port, also one that failed before it listened and shows an error dialog. */
+const killApps = () => spawnSync('pkill', ['-9', '-f', `remote-debugging-port=${PORT}`])
 process.on('exit', () => {
-  const pid = appPid()
-  if (pid) process.kill(pid, 'SIGKILL')
+  killApps()
   rmSync(root, { recursive: true, force: true })
 })
+for (const signal of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.on(signal, () => process.exit(1))
 
-function start() {
+async function start() {
   const packaged = process.env.SB_PACKAGED_EXECUTABLE
   const bin = packaged ?? join(repoRoot, 'node_modules', '.bin', 'electron')
   const env = { ...process.env, SB_USER_DATA: userData, SB_DEMO_ADAPTER: '1', SHELL: '/bin/sh' }
   delete env.ELECTRON_RUN_AS_NODE
   spawn(bin, [...(packaged ? [] : ['.']), `--remote-debugging-port=${PORT}`], { cwd: repoRoot, env, stdio: 'ignore' })
+  await until('the app to start', appPid, 30_000)
 }
 
 let browser = null
@@ -149,7 +152,7 @@ async function restartWith(win, button, confirmLabel, shotName) {
   browser = null
 }
 
-start()
+await start()
 let win = await appWindow()
 await win.evaluate(() =>
   Promise.all([
@@ -170,7 +173,7 @@ const counts = q(COUNTS)
 const fullSize = statSync(db).size
 
 // ── Reclaim ──
-start()
+await start()
 win = await appWindow()
 for (const theme of ['light', 'dark']) {
   await win.evaluate((t) => window.api.settings.set('theme', t), theme)
@@ -226,7 +229,7 @@ process.kill(appPid(), 'SIGKILL')
 await until('the app to die', () => !appPid())
 browser = null
 await wait(500)
-start()
+await start()
 win = await appWindow()
 await win.getByText(/Space was not reclaimed/).waitFor({ timeout: 30_000 })
 checkOld('after a power cut the old database is in use')
@@ -249,7 +252,7 @@ await shot(second, 'progress-light')
 check('it runs again with its progress shown', secondShown)
 await quit()
 check('Quit stops it before the swap', !readdirSync(data).some((name) => name.includes('.backup-')))
-start()
+await start()
 win = await appWindow()
 await win.getByText(/Space was not reclaimed/).waitFor({ timeout: 30_000 })
 checkOld('and the old database is in use')
