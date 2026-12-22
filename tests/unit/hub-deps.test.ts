@@ -5,10 +5,12 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   readlinkSync,
   realpathSync,
   rmSync,
   symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -16,6 +18,8 @@ import { join, resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('../../src/main/launch-config/launch-config-store', () => ({ readLaunchConfig: () => null }))
+// No package manager on the PATH: an install that a test reaches fails at once.
+vi.mock('../../src/main/shell-env', () => ({ childProcessEnv: () => ({ PATH: '/nonexistent' }) }))
 
 import {
   checkChildDeps,
@@ -25,6 +29,7 @@ import {
   frozenInstallCommand,
   linkedDependencyAt,
   npmTreeMatches,
+  packagesKey,
   ownChildDeps,
   planChildDeps,
   prepareChildDeps,
@@ -44,6 +49,7 @@ const facts = (extra: Partial<DepsFolderFacts> = {}): DepsFolderFacts => ({
   hasLockfile: true,
   baseMatches: true,
   installedMatches: true,
+  donor: null,
   ...extra,
 })
 
@@ -60,6 +66,14 @@ describe('depsRule (L1 to L5)', () => {
     expect(depsRule(facts({ installedMatches: false })).mode).toBe('clone')
     expect(depsRule(facts({ baseMatches: false })).mode).toBe('install')
     expect(depsRule(facts({ platform: 'freebsd' })).mode).toBe('install')
+  })
+
+  it('clones from another worktree when the main checkout has other packages, never links to it', () => {
+    for (const stale of [{ baseMatches: false }, { installedMatches: false }, { baseMatches: false, workspaces: true }])
+      expect(depsRule(facts({ ...stale, donor: '/w' }))).toMatchObject({ mode: 'clone', from: '/w' })
+    expect(depsRule(facts({ donor: '/w' }))).toEqual({ mode: 'link', reason: null })
+    expect(depsRule(facts({ baseMatches: false, donor: '/w', platform: 'win32' })).mode).toBe('install')
+    expect(depsRule(facts({ baseMatches: false, donor: '/w', setting: 'install' })).mode).toBe('install')
   })
 
   it('links on Windows, and installs where it would clone', () => {
@@ -97,6 +111,43 @@ describe('frozenInstallCommand', () => {
       args: ['install', '--frozen-lockfile'],
       shell: true,
     })
+  })
+})
+
+describe('packagesKey', () => {
+  const pkg = (extra: object) => packagesKey('package.json', JSON.stringify({ name: 'x', version: '1.0.0', ...extra }))
+  it('ignores what does not decide the packages', () => {
+    expect(pkg({ version: '2.0.0', scripts: { test: 'a' }, main: 'b.js' })).toBe(pkg({ scripts: { test: 'c' } }))
+  })
+
+  it('sees dependency fields, overrides, workspaces and install scripts', () => {
+    for (const extra of [
+      { dependencies: { a: '1' } },
+      { devDependencies: { a: '1' } },
+      { optionalDependencies: { a: '1' } },
+      { peerDependencies: { a: '1' } },
+      { overrides: { a: '1' } },
+      { resolutions: { a: '1' } },
+      { pnpm: { overrides: { a: '1' } } },
+      { workspaces: ['p'] },
+      { scripts: { postinstall: 'x' } },
+    ])
+      expect(pkg(extra)).not.toBe(pkg({}))
+  })
+
+  it("ignores the project's own version in an npm lockfile, and nothing else", () => {
+    const lock = (version: string, a: string) =>
+      packagesKey(
+        'package-lock.json',
+        JSON.stringify({ name: 'x', version, packages: { '': { version }, 'node_modules/a': { version: a } } }),
+      )
+    expect(lock('1.0.0', '1')).toBe(lock('1.0.1', '1'))
+    expect(lock('1.0.0', '1')).not.toBe(lock('1.0.0', '2'))
+  })
+
+  it('compares a file it cannot parse, or another lockfile, as text', () => {
+    expect(packagesKey('package.json', '{')).toBe('{')
+    expect(packagesKey('yarn.lock', 'a@1:')).toBe('a@1:')
   })
 })
 
@@ -197,6 +248,83 @@ describe('a child worktree with linked node_modules', () => {
     const plans = await planChildDeps(main, base, 'link', 'darwin')
     expect(plans.find((p) => p.path === 'node_modules')?.mode).toBe('install')
     expect(plans.find((p) => p.path === 'apps/mobile/node_modules')?.mode).toBe('link')
+  })
+
+  it('still links when only a script or the version changed since the base', async () => {
+    writeFileSync(join(main, 'package.json'), JSON.stringify({ name: 'root', version: '2.0.0', scripts: { t: 'x' } }))
+    writeFileSync(join(main, 'package-lock.json'), JSON.stringify({ version: '2.0.0', ...JSON.parse(lockText) }))
+    expect((await planChildDeps(main, base, 'link', 'darwin')).map((p) => p.mode)).toEqual(['link', 'link'])
+  })
+
+  describe('when the main checkout has other packages', () => {
+    let donor: string
+    const rootPlan = async () =>
+      (await planChildDeps(main, base, 'link', 'darwin')).find((p) => p.path === 'node_modules')!
+    const installTree = (at: string, installed = lockText) => {
+      mkdirSync(join(at, 'node_modules', 'a'), { recursive: true })
+      writeFileSync(join(at, 'node_modules', '.package-lock.json'), installed)
+      writeFileSync(join(at, 'node_modules', 'a', 'package.json'), '{"version":"1.0.0"}')
+      writeFileSync(join(at, 'node_modules', 'a', 'index.js'), 'donor')
+    }
+
+    beforeEach(() => {
+      const other = JSON.stringify({ packages: { '': {}, 'node_modules/a': { version: '2.0.0' } } })
+      writeFileSync(join(main, 'package-lock.json'), other)
+      writeFileSync(join(main, 'node_modules', '.package-lock.json'), other)
+      donor = join(main, '.switchboard', 'worktrees', 'donor')
+      git(main, 'worktree', 'add', '-q', '-b', 'hub/donor', donor, base)
+    })
+
+    it.runIf(process.platform === 'darwin')('copies from a worktree with exactly the base packages', async () => {
+      installTree(donor)
+      mkdirSync(join(donor, 'node_modules.sb-clone-dead'))
+      const plan = await rootPlan()
+      expect(plan).toMatchObject({ mode: 'clone', from: donor })
+      const state = await prepareChildDeps(main, wt, [plan])
+      expect(state.folders[0]?.mode).toBe('clone')
+      expect(depsBriefLine(state)).toContain('Native modules')
+      expect(lstatSync(join(wt, 'node_modules')).isSymbolicLink()).toBe(false)
+      expect(readdirSync(wt).filter((n) => n.startsWith('node_modules'))).toEqual(['node_modules'])
+      await removeWorktree(main, donor, { force: true })
+      expect(readFileSync(join(wt, 'node_modules/a/index.js'), 'utf8')).toBe('donor')
+    })
+
+    it('copies for a main checkout that pulled and did not install', async () => {
+      installTree(donor)
+      writeFileSync(join(main, 'package-lock.json'), lockText)
+      expect(await rootPlan()).toMatchObject({ mode: 'clone', from: donor })
+    })
+
+    it('installs when no worktree has the packages', async () => {
+      expect((await rootPlan()).mode).toBe('install') // not installed there
+      installTree(donor, JSON.stringify({ packages: { 'node_modules/a': { version: '1.0.1' } } }))
+      expect((await rootPlan()).mode).toBe('install') // installed something else
+      installTree(donor)
+      writeFileSync(join(donor, 'package-lock.json'), JSON.stringify({ packages: { 'node_modules/b': {} } }))
+      expect((await rootPlan()).mode).toBe('install') // another lockfile
+    })
+
+    it('never copies through a link, or from a worktree git is still making or has locked', async () => {
+      symlinkSync(join(main, 'node_modules'), join(donor, 'node_modules'), 'junction')
+      writeFileSync(join(main, 'node_modules', '.package-lock.json'), lockText)
+      expect((await rootPlan()).mode).toBe('install')
+      unlinkSync(join(donor, 'node_modules'))
+      installTree(donor)
+      git(main, 'worktree', 'lock', '--reason', 'initializing', donor)
+      expect((await rootPlan()).mode).toBe('install')
+    })
+
+    it.runIf(process.platform === 'darwin')('drops a copy that is not whole, and installs', async () => {
+      installTree(donor)
+      const plan = await rootPlan()
+      rmSync(join(donor, 'node_modules', 'a'), { recursive: true }) // its removal began after the plan
+      const state = await prepareChildDeps(main, wt, [plan])
+      expect(state.folders[0]).toMatchObject({
+        mode: 'none',
+        reason: expect.stringContaining('npm ci failed'),
+      })
+      expect(existsSync(join(wt, 'node_modules'))).toBe(false)
+    })
   })
 
   it('never deletes a real folder to make room for a link', async () => {

@@ -251,6 +251,14 @@ export interface ProviderAdapter {
   /** Whether this live session can steer a running turn (e.g. agy 1.5+ yes, older agy and other ACP no). */
   canSteerSession?(threadId: string): boolean
 
+  /**
+   * Why this session's agent process must not be stopped while the chat is
+   * idle: a timer, background work, a kept message, no way to resume. Empty
+   * when nothing holds it. Null, or no such method: the adapter cannot tell,
+   * and the process stays (`provider/idle-agents.ts`).
+   */
+  idleHolds?(threadId: string): Promise<string[] | null>
+
   /** True while the adapter holds an open permission card or agent question for this thread. */
   hasPendingRequest?(threadId: string): boolean
 }

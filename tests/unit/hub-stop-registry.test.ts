@@ -394,12 +394,12 @@ describe('native subagents of a child', () => {
   })
 })
 
-describe('a reaped child', () => {
-  it('starts again from its session for its parent message', async () => {
+describe('a child whose idle agent was stopped', () => {
+  it('stays a live chat and starts again from its session for its parent message', async () => {
     const { adapter, registry, event } = await setup()
     event({ type: 'session', threadId: 'child1', sessionId: 'sess-1' })
-    await registry['hubReaperHost']().stop('child1', 'child1')
-    expect(registry['sessionAdapters'].has('child1')).toBe(false)
+    await registry['parkSession']('child1', [])
+    expect(registry['sessionAdapters'].has('child1')).toBe(true)
     await registry.deliverPeerMessage({
       fromThreadId: 'parent1',
       targetThreadId: 'child1',
@@ -407,18 +407,17 @@ describe('a reaped child', () => {
       initiator: 'agent',
     })
     expect(adapter.starts.filter((s) => s.threadId === 'child1').at(-1)).toMatchObject({ resumeSessionId: 'sess-1' })
-    expect(registry['sessionAdapters'].has('child1')).toBe(true)
+    expect(registry['parkedSessions'].has('child1')).toBe(false)
   })
 })
 
 describe('a child with no session', () => {
-  it('starts from its stored row for its parent message, after a restart lost the reaped options', async () => {
+  it('starts from its stored row for its parent message, after a restart', async () => {
     const { host, adapter, registry } = await setup()
     db.sessionIds.set('child1', 'sess-restart')
     // A restart: the session is gone and nothing of it is in memory.
     await host.invoke(ProviderChannels.STOP_SESSION, 'child1')
     expect(registry['sessionAdapters'].has('child1')).toBe(false)
-    expect(registry['reapedChildren'].has('child1')).toBe(false)
     await registry.deliverPeerMessage({
       fromThreadId: 'parent1',
       targetThreadId: 'child1',

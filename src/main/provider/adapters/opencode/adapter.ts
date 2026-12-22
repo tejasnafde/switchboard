@@ -19,7 +19,8 @@ import { buildOpencodeEnv, findOpencodePath } from './env'
 import { OpencodeServerAdapter } from './server/adapter'
 import { assertSupportedOpencode, opencodeV2ServerEnabled } from './version'
 
-export class OpencodeAdapter implements ProviderAdapter {
+/** Every method is required here: one that is not passed on is lost without an error. OpenCode sets effort by model variant. */
+export class OpencodeAdapter implements Required<Omit<ProviderAdapter, 'setReasoningEffort'>> {
   readonly provider = 'opencode' as const
   private readonly acp: ProviderAdapter
   private readonly server: ProviderAdapter
@@ -115,6 +116,10 @@ export class OpencodeAdapter implements ProviderAdapter {
 
   canSteerSession(threadId: string): boolean {
     return this.of(threadId).canSteerSession?.(threadId) ?? false
+  }
+
+  async idleHolds(threadId: string): Promise<string[] | null> {
+    return (await this.of(threadId).idleHolds?.(threadId)) ?? null
   }
 
   hasPendingRequest(threadId: string): boolean {

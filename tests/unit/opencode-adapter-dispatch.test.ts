@@ -58,4 +58,14 @@ describe('OpencodeAdapter', () => {
     expect(server.stopSession).toHaveBeenCalledWith('t')
     expect(acp.startSession).toHaveBeenCalled()
   })
+
+  it('passes the idle check on, and says it cannot tell for an adapter without one', async () => {
+    state.generation = 1
+    const adapter = new OpencodeAdapter({ ...fake(), idleHolds: async () => ['turn'] }, fake())
+    await adapter.startSession(opts, () => {})
+    expect(await adapter.idleHolds('t')).toEqual(['turn'])
+    state.generation = 2
+    await adapter.startSession(opts, () => {})
+    expect(await adapter.idleHolds('t')).toBeNull()
+  })
 })

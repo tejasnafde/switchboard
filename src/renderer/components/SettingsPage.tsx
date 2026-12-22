@@ -746,6 +746,9 @@ function ChatPage() {
         <SettingRow def={SETTING_ROW.idleCompaction}>
           <SelectControl def={SETTING_ROW.idleCompaction} options={SETTING_ROW.idleCompaction.options!} />
         </SettingRow>
+        <SettingRow def={SETTING_ROW.idleAgents}>
+          <SelectControl def={SETTING_ROW.idleAgents} options={SETTING_ROW.idleAgents.options!} />
+        </SettingRow>
       </Section>
       <Section title="What agents can do" card>
         {[SETTING_ROW.hubChildren, SETTING_ROW.secretRequest, SETTING_ROW.visualPreview].map((def) => (
