@@ -428,6 +428,7 @@ import { turnPreviewLine } from '@shared/turn-preview'
 import { formatUsageLimitMarker } from '@shared/usage-limit-row'
 import { reapOrphanedClaudeChildrenOnce } from './claude-orphans'
 import { readSkillFile, skillBody } from './skill-file'
+import { withSavedImages } from '../attachments'
 
 const log = createLogger('provider:registry')
 
@@ -5761,7 +5762,14 @@ export class ProviderRegistry implements PeerToolHost {
           const providerText = wakes ? wakes.apply(withMergeBack) : withMergeBack
           try {
             await this.dispatchToAdapter(adapter, threadId, providerText, senderLine, (text) =>
-              adapter.sendTurn(threadId, text, input.runtimeMode, providerImages, delivery, turnMessageId),
+              adapter.sendTurn(
+                threadId,
+                withSavedImages(text, input.images),
+                input.runtimeMode,
+                providerImages,
+                delivery,
+                turnMessageId,
+              ),
             )
           } catch (error) {
             mergeBack?.release()
@@ -6908,7 +6916,8 @@ export class ProviderRegistry implements PeerToolHost {
                 threadId,
                 message,
                 senderLineForTurn(message, this.threadCwd(threadId)),
-                (text) => adapter.sendTurn(threadId, text, runtimeMode, providerImages),
+                (text) =>
+                  adapter.sendTurn(threadId, withSavedImages(text, acceptedImages), runtimeMode, providerImages),
               )
             } catch (error) {
               if (startsNewProviderTurn) this.finishOutstandingTurn(threadId)

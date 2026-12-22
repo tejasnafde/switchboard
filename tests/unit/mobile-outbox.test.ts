@@ -376,7 +376,7 @@ describe('attachments on a queued message', () => {
 
   it('puts the text first, then one path line and one file chip per file', () => {
     expect(queuedTurnBody(message)).toEqual({
-      providerText: 'see the log\n\n[Attached file "log.txt" is saved at: /data/attachments/u1/log.txt]',
+      providerText: 'see the log\n\n[Attached file "log.txt" is saved at: "/data/attachments/u1/log.txt"]',
       displayBody: 'see the log\n\n[[pill:file-a]]',
       pillsMeta: { 'file-a': { label: 'log.txt (12 lines)', kind: 'file' } },
     })
@@ -386,7 +386,7 @@ describe('attachments on a queued message', () => {
     const pill = { id: 'review-1', label: 'L', content: 'Review context' }
     expect(queuedTurnBody({ ...message, reviewPill: pill })).toEqual({
       providerText:
-        'Review context\n\nsee the log\n\n[Attached file "log.txt" is saved at: /data/attachments/u1/log.txt]',
+        'Review context\n\nsee the log\n\n[Attached file "log.txt" is saved at: "/data/attachments/u1/log.txt"]',
       displayBody: '[[pill:review-1]] see the log\n\n[[pill:file-a]]',
       pillsMeta: {
         'review-1': { label: 'L', kind: 'review' },

@@ -12,15 +12,21 @@ import {
   folderEntryCount,
   pruneAttachments,
   saveAttachment,
+  saveTurnImages,
   uploadAttachment,
+  withSavedImages,
 } from '../../src/main/attachments'
 import {
   attachmentPromptLine,
   attachmentTurn,
+  imagePromptLine,
   MAX_UPLOAD_ATTACHMENT_BYTES,
+  parseAttachmentLine,
   nextPastedTextName,
 } from '../../src/shared/attachments'
 import { MAX_LINE_BYTES } from '../../src/main/backend/tcp-host'
+import { stripSenderLine } from '../../src/shared/sender-line'
+import { readdirSync } from 'fs'
 
 const pdf = (pages: number): Buffer =>
   Buffer.from(
@@ -123,5 +129,33 @@ describe('phone attachments', () => {
   it('numbers pasted text after the highest one attached', () => {
     expect(nextPastedTextName([])).toBe('pasted-text-1.txt')
     expect(nextPastedTextName(['pasted-text-2.txt (900 lines)', 'spec.pdf'])).toBe('pasted-text-3.txt')
+  })
+
+  it('saves turn images once by content and appends a quoted line per image', () => {
+    const png = { url: `data:image/png;base64,${Buffer.from('png-bytes').toString('base64')}`, mimeType: 'image/png' }
+    const named = { url: `data:image/jpeg;base64,${Buffer.from('jpg').toString('base64')}`, name: 'My Photo.jpg' }
+    const text = withSavedImages('look', [png, named, { url: 'https://example.com/x.png' }])
+    const [a, b] = saveTurnImages([png, named])
+    expect(text).toBe(`look\n\n${a}\n${b}`)
+    expect(a).toMatch(/^\[Attached image "image-1\.png" is saved at: ".+image-1\.png"\]$/)
+    expect(b).toContain('My Photo.jpg"]')
+    // A retry or a steer of the same images reuses the copies.
+    expect(readdirSync(attachmentsDir())).toHaveLength(2)
+    expect(withSavedImages('hi', [])).toBe('hi')
+    expect(withSavedImages('', [png])).toBe(a)
+  })
+
+  it('quotes paths with spaces, still reads bare ones, and strips image lines on reload', () => {
+    const line = attachmentPromptLine('file', 'a b.pdf', '/Users/me/Application Support/a b.pdf')
+    expect(line).toBe('[Attached file "a b.pdf" is saved at: "/Users/me/Application Support/a b.pdf"]')
+    expect(parseAttachmentLine(line)?.path).toBe('/Users/me/Application Support/a b.pdf')
+    expect(parseAttachmentLine('[Attached file "x" is saved at: /old/x]')?.path).toBe('/old/x')
+    expect(parseAttachmentLine(attachmentPromptLine('folder', 'd', '/p q/d'))?.path).toBe('/p q/d')
+    const image = imagePromptLine('p.png', '/A S/p.png')
+    expect(stripSenderLine(`<switchboard-sender>From: x.</switchboard-sender>\n\nlook\n${line}\n\n${image}`)).toBe(
+      `look\n${line}`,
+    )
+    expect(stripSenderLine(image)).toBe('')
+    expect(stripSenderLine(`${image}\nnot at the end`)).toBe(`${image}\nnot at the end`)
   })
 })

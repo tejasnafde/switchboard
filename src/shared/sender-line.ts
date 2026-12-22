@@ -10,6 +10,8 @@
  * shows it.
  */
 
+import { stripImageLines } from './attachments'
+
 export const SENDER_LINE_OPEN = '<switchboard-sender>'
 export const SENDER_LINE_CLOSE = '</switchboard-sender>'
 
@@ -92,13 +94,17 @@ export function withSenderLine(text: string, line: string): string {
   return `${line}\n\n${text}`
 }
 
-/** `text` without any sender line at its start (a client may send its own). */
+/**
+ * `text` without any sender line at its start (a client may send its own),
+ * and without the saved-image lines the backend appends at its end
+ * (`imagePromptLine`), the other provider-only text in a turn.
+ */
 export function stripSenderLine(text: string): string {
   let rest = text
   while (rest.startsWith(SENDER_LINE_OPEN)) {
     const end = rest.indexOf(SENDER_LINE_CLOSE)
-    if (end < 0) return rest
+    if (end < 0) return stripImageLines(rest)
     rest = rest.slice(end + SENDER_LINE_CLOSE.length).replace(/^\n+/, '')
   }
-  return rest
+  return stripImageLines(rest)
 }
