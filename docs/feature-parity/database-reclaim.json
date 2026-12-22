@@ -1,0 +1,79 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "database-reclaim",
+  "summary": "Reclaim space in Settings rewrites the closed chat database into a smaller, compared copy and keeps the old file as a backup the user can go back to or delete.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/storage-reclaim/desktop.ts",
+        "src/main/storage-reclaim/run.ts",
+        "src/main/storage-reclaim/rewrite.ts",
+        "src/main/storage-reclaim/compare.ts",
+        "src/main/storage-reclaim/swap.ts",
+        "src/main/storage-reclaim/backup.ts",
+        "src/main/index.ts",
+        "src/renderer/components/settings/DatabasePanel.tsx",
+        "src/renderer/components/DatabaseResultToast.tsx",
+        "e2e/database-reclaim.e2e.mjs"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "It is an action on the desktop's own disk that restarts the desktop app. The channels are on ipcMain only, so a phone cannot start it. The history a phone receives is decoded by the desktop and does not change."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "It is an action on the desktop's own disk that restarts the desktop app. The channels are on ipcMain only, so a phone cannot start it. The history a phone receives is decoded by the desktop and does not change."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/storage-reclaim.ts",
+        "src/shared/ipc-channels.ts",
+        "src/preload/index.ts",
+        "src/server/entry.ts",
+        "src/main/storage-reclaim/cli.ts",
+        "tests/unit/headless-handlers.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/db/column-codec.ts",
+        "src/main/db/envelope-slim.ts",
+        "src/main/db/messages.ts",
+        "src/main/db/turn-acceptance.ts",
+        "src/main/db/incremental-vacuum.ts",
+        "tests/unit/storage-reclaim.test.ts",
+        "tests/unit/storage-reclaim-crash.test.ts",
+        "tests/unit/storage-reclaim-busy.test.ts"
+      ]
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "CHANGELOG.md",
+        "docs/features.md",
+        "src/main/storage-reclaim/AGENTS.md"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/storage-reclaim-crash.test.ts kills a real process at every step of a reclaim and of a restore: before the rename the old database is byte for byte the same, after it the new one is in use with the old one kept.",
+      "tests/unit/storage-reclaim.test.ts spoils the new file in twelve ways and each is refused; it also covers the backup's age rule, restore by hand and the column and envelope codecs.",
+      "tests/unit/storage-reclaim-busy.test.ts: reclaim and restore refuse while an agent works on a turn.",
+      "e2e/database-reclaim.e2e.mjs passed 17 of 17 on the development build and on an unsigned packaged arm64 app with its own data folder: reclaim, restore, delete backup, SIGKILL and Quit in the middle.",
+      "On clones of a real 1.95 GB database, outside the repository: three full reclaims to 1.24 GB in 82 to 97 s, each table compared; history, search, fork and message text of 2,079 chats gave the same answers as v0.13.1 on the old file; SIGKILL at each reclaim step and each restore step up to the sync after the rename; restore by hand and by command, byte-identical."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "The owner's installed app with its real data folder, which the root AGENTS.md requires before a merge.",
+      "A signed and notarized build, and an update from the released version.",
+      "Windows and Linux, and a disk that cannot clone files (a full copy is made there).",
+      "A real power loss: the tests kill the process, not the machine."
+    ]
+  }
+}
