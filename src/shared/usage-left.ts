@@ -67,41 +67,6 @@ export interface ResetFormatOptions {
   timeZone?: string
 }
 
-const shortDateFormatters = new Map<string, Intl.DateTimeFormat>()
-const exactDateFormatters = new Map<string, Intl.DateTimeFormat>()
-
-function shortDateFormatter(opts: ResetFormatOptions): Intl.DateTimeFormat {
-  const key = `${opts.locale ?? ''}\0${opts.timeZone ?? ''}`
-  let fmt = shortDateFormatters.get(key)
-  if (!fmt) {
-    fmt = new Intl.DateTimeFormat(opts.locale, {
-      weekday: 'short',
-      day: 'numeric',
-      month: 'short',
-      ...(opts.timeZone ? { timeZone: opts.timeZone } : {}),
-    })
-    shortDateFormatters.set(key, fmt)
-  }
-  return fmt
-}
-
-function exactDateFormatter(opts: ResetFormatOptions): Intl.DateTimeFormat {
-  const key = `${opts.locale ?? ''}\0${opts.timeZone ?? ''}`
-  let fmt = exactDateFormatters.get(key)
-  if (!fmt) {
-    fmt = new Intl.DateTimeFormat(opts.locale, {
-      weekday: 'short',
-      day: 'numeric',
-      month: 'short',
-      hour: '2-digit',
-      minute: '2-digit',
-      ...(opts.timeZone ? { timeZone: opts.timeZone } : {}),
-    })
-    exactDateFormatters.set(key, fmt)
-  }
-  return fmt
-}
-
 /**
  * When a limit resets: `in 47m`, `in 2h 14m` under a day, then the day
  * (`Tue 15 Dec`, in the locale's order). `now` once passed; null when unknown.
@@ -117,7 +82,14 @@ export function formatReset(resetsAtMs: number | null, nowMs: number, opts: Rese
     const minutes = totalMinutes % 60
     return minutes > 0 ? `in ${hours}h ${minutes}m` : `in ${hours}h`
   }
-  return shortDateFormatter(opts).format(resetsAtMs).replace(/,/g, '')
+  return new Intl.DateTimeFormat(opts.locale, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    ...(opts.timeZone ? { timeZone: opts.timeZone } : {}),
+  })
+    .format(new Date(resetsAtMs))
+    .replace(/,/g, '')
 }
 
 /** `resets in 47m`, `resets Tue 15 Dec`, or `not started` for a window with no reset yet. */
@@ -129,7 +101,14 @@ export function resetLabel(resetsAtMs: number | null, nowMs: number, opts: Reset
 /** The exact reset, for a hover or a popover: `Tue 15 Dec, 09:00`. */
 export function formatResetExact(resetsAtMs: number | null, opts: ResetFormatOptions = {}): string | null {
   if (resetsAtMs === null || !Number.isFinite(resetsAtMs)) return null
-  return exactDateFormatter(opts).format(resetsAtMs)
+  return new Intl.DateTimeFormat(opts.locale, {
+    weekday: 'short',
+    day: 'numeric',
+    month: 'short',
+    hour: '2-digit',
+    minute: '2-digit',
+    ...(opts.timeZone ? { timeZone: opts.timeZone } : {}),
+  }).format(new Date(resetsAtMs))
 }
 
 /** `Updated just now`, `2 min ago`, `3 h ago`: the age of a usage snapshot. */

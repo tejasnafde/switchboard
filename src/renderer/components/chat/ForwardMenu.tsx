@@ -24,7 +24,14 @@ const triggerButtonStyle = {
 
 function ForwardTriggerButton({ onClick }: { onClick?: () => void }) {
   return (
-    <button type="button" title="Forward to another agent" onClick={onClick} style={triggerButtonStyle}>
+    <button
+      type="button"
+      title="Forward to another agent"
+      aria-haspopup="dialog"
+      aria-expanded={false}
+      onClick={onClick}
+      style={triggerButtonStyle}
+    >
       <svg
         width="10"
         height="10"

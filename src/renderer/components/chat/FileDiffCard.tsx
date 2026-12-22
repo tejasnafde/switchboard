@@ -21,29 +21,19 @@ import { fileDiffNoRevertMessage } from '@shared/file-diff-revert'
 const log = createRendererLogger('chat:file-diff-card')
 
 type BuiltFileDiff = ReturnType<typeof buildFileDiff>
-const DIFF_CACHE_MAX = 64
-const diffCache = new Map<string, BuiltFileDiff | null>()
+/** Built diffs by attachment: a card scrolled back into view reuses one, and it goes when the message does. */
+const builtDiffs = new WeakMap<FileDiffAttachment, BuiltFileDiff | null>()
 
-function cachedBuildFileDiff(relPath: string, oldContent: string, newContent: string): BuiltFileDiff | null {
-  const key = `${relPath}\0${oldContent.length}\0${newContent.length}\0${oldContent}\0${newContent}`
-  if (diffCache.has(key)) {
-    const hit = diffCache.get(key) ?? null
-    diffCache.delete(key)
-    diffCache.set(key, hit)
-    return hit
-  }
-  let built: BuiltFileDiff | null
+function cachedFileDiff(fileDiff: FileDiffAttachment): BuiltFileDiff | null {
+  const hit = builtDiffs.get(fileDiff)
+  if (hit !== undefined) return hit
+  let built: BuiltFileDiff | null = null
   try {
-    built = buildFileDiff(relPath, oldContent, newContent)
+    built = buildFileDiff(fileDiff.relPath, fileDiff.oldContent, fileDiff.newContent)
   } catch (err) {
-    log.warn('failed to build file diff', { relPath, err })
-    built = null
+    log.warn('failed to build file diff', { relPath: fileDiff.relPath, err })
   }
-  diffCache.set(key, built)
-  if (diffCache.size > DIFF_CACHE_MAX) {
-    const oldest = diffCache.keys().next().value
-    if (oldest !== undefined) diffCache.delete(oldest)
-  }
+  builtDiffs.set(fileDiff, built)
   return built
 }
 
@@ -142,11 +132,7 @@ function FullFileDiffCard({ fileDiff, onResolve }: Props): React.ReactElement {
     })
   }
 
-  // Build diff metadata once per (old,new), backed by LRU cache across remounts.
-  const metadata = useMemo(() => {
-    if (!hasOpened) return null
-    return cachedBuildFileDiff(relPath, oldContent, newContent)
-  }, [hasOpened, relPath, oldContent, newContent])
+  const metadata = useMemo(() => (hasOpened ? cachedFileDiff(fileDiff) : null), [hasOpened, fileDiff])
 
   // The code block's Wrap control: off scrolls long lines sideways, on wraps them.
   const [wrap, setWrap] = useState(false)

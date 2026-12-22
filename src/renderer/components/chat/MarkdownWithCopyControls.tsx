@@ -13,14 +13,13 @@ import {
   type MouseEvent,
   type RefObject,
 } from 'react'
-import { Marked, marked, Renderer, type Token, type Tokens } from 'marked'
+import { marked, Renderer, type Token, type Tokens } from 'marked'
 import { createRendererLogger } from '../../logger'
 import { useRenderCount } from '../../services/render-counter'
-import { getCachedMarkdown, setCachedMarkdown, splitStreamingMarkdown } from './markdown-blocks'
+import { chatMarked, getCachedMarkdown, setCachedMarkdown, splitStreamingMarkdown } from './markdown-blocks'
 import { tableClipboardPayload, tableToCsv, tableToMarkdown, type CopyTableSource } from './table-copy'
 import { TableCopyMenu, type TableCopyFormat } from './TableCopyMenu'
 import { selectInlineCodeOnDoubleClick } from './inline-code-selection'
-import { codexDirectiveExtensions } from './codex-directive-markdown'
 import { fileMentionOf, type FileMention } from '@shared/tool-results'
 import { escapeHtml, findFileMention, renderFileMentionChip, splitPath } from './file-mention'
 import { FileMentionMenu } from './FileMentionMenu'
@@ -30,7 +29,6 @@ import { fileLinkAt, openChatFileLink } from '../../services/chat-file-link'
 const log = createRendererLogger('chat:markdown-copy')
 
 /** Chat markdown: `marked` plus Codex's text directives, drawn as chips and rows. */
-const chatMarked = new Marked({ extensions: codexDirectiveExtensions })
 
 interface RenderMarkdownOptions {
   mutable?: boolean
@@ -613,7 +611,7 @@ export const MarkdownWithCopyControls = memo(
             split: true as const,
             stableHtml,
             tailHtml: tailDoc.html,
-            renderKey: `${stableHtml.length}:${tailDoc.html.length}`,
+            renderKey: `${stableHtml.length}:${tailDoc.html}`,
             tables: allTables,
           }
         }

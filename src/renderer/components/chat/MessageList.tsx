@@ -59,7 +59,13 @@ import {
 } from '../../services/turn-height-cache'
 
 const NO_MESSAGES: readonly ChatMessage[] = []
-const TIME_FORMAT = new Intl.DateTimeFormat(undefined, { hour: '2-digit', minute: '2-digit' })
+
+/** True when two versions of one message differ only in their text, so its place in the timeline is unchanged. */
+export function onlyContentChanged(before: ChatMessage, after: ChatMessage): boolean {
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)]) as Set<keyof ChatMessage>
+  for (const key of keys) if (key !== 'content' && before[key] !== after[key]) return false
+  return true
+}
 
 interface MessageListProps {
   messages: ChatMessage[]
@@ -325,7 +331,7 @@ const TurnContent = memo(function TurnContent({
           isUser ? 'text-right' : 'text-left',
         )}
       >
-        {TIME_FORMAT.format(timestamp)}
+        {new Date(timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
       </div>
     </>
   )
@@ -524,11 +530,9 @@ export const MessageList = memo(function MessageList({
       const nextLast = messages[lastIdx]
       let onlyLastChanged =
         prevLast !== nextLast &&
-        prevLast.id === nextLast.id &&
-        prevLast.role === 'assistant' &&
         nextLast.role === 'assistant' &&
-        !prevLast.parentToolCallId &&
         !nextLast.parentToolCallId &&
+        onlyContentChanged(prevLast, nextLast) &&
         Boolean(prevLast.content) &&
         !isDigestOnly(prevLast.content) &&
         Boolean(nextLast.content) &&
@@ -831,7 +835,7 @@ export const MessageList = memo(function MessageList({
       visible &&
       hasOlderRef.current &&
       !loadingOlderRef.current &&
-      virtualizer.getTotalSize() <= 2400 &&
+      virtualizer.getTotalSize() <= 5000 &&
       container.clientHeight > 0 &&
       container.scrollHeight <= container.clientHeight
     ) {

@@ -1,11 +1,16 @@
 /**
- * Coalesces streaming `content` events so the agent store commits aligned to
- * animation frames (~30fps by default) instead of once per token or on
- * unsynchronized timers mid-frame.
+ * Coalesces streaming `content` events so the agent store commits at ~30fps
+ * instead of once per token.
+ *
+ * Each store commit rebuilds the session's message array and re-renders the
+ * streaming bubble (full markdown re-parse), which made per-token commits
+ * O(tokens x messages) - the single hottest renderer path.
  *
  * Chunks are folded with `mergeContentChunks`, so an increment extends what is
  * pending and a full snapshot replaces it. That operation is associative, which
- * is what makes dropping intermediate commits lossless.
+ * is what makes dropping intermediate commits lossless: folding the batch gives
+ * the same text as applying every chunk in order. Last-write-wins would have
+ * been correct only while adapters shipped the whole body every token.
  *
  * Ordering: ChatPanel must call `flushThread(tid)` before committing any
  * NON-content event for the same thread (tool.started, turn.completed, ...),
@@ -34,59 +39,16 @@ export interface ContentCoalescer {
 export function createContentCoalescer(commit: (p: PendingContent) => void, flushMs = 33): ContentCoalescer {
   const pending = new Map<string, PendingContent>()
   let timer: ReturnType<typeof setTimeout> | null = null
-  let rafId: number | null = null
-  let lastFlushAt = 0
 
-  function cancelScheduled(): void {
+  function flushAll(): void {
     if (timer) {
       clearTimeout(timer)
       timer = null
     }
-    if (rafId !== null && typeof cancelAnimationFrame === 'function') {
-      cancelAnimationFrame(rafId)
-      rafId = null
-    }
-  }
-
-  function flushAll(): void {
-    cancelScheduled()
     if (pending.size === 0) return
-    lastFlushAt = typeof performance !== 'undefined' ? performance.now() : Date.now()
     const items = [...pending.values()]
     pending.clear()
     for (const p of items) commit(p)
-  }
-
-  function scheduleFlush(): void {
-    if (timer || rafId !== null) return
-    const canRaf =
-      typeof requestAnimationFrame === 'function' &&
-      (typeof document === 'undefined' || document.visibilityState !== 'hidden')
-    if (!canRaf) {
-      timer = setTimeout(flushAll, flushMs)
-      return
-    }
-    const now = typeof performance !== 'undefined' ? performance.now() : Date.now()
-    const wait = Math.max(0, flushMs - (now - lastFlushAt))
-    if (wait <= 4) {
-      rafId = requestAnimationFrame(() => {
-        rafId = null
-        flushAll()
-      })
-    } else {
-      timer = setTimeout(() => {
-        timer = null
-        if (pending.size === 0) return
-        if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
-          flushAll()
-          return
-        }
-        rafId = requestAnimationFrame(() => {
-          rafId = null
-          flushAll()
-        })
-      }, wait)
-    }
   }
 
   return {
@@ -95,7 +57,7 @@ export function createContentCoalescer(commit: (p: PendingContent) => void, flus
       const prior = pending.get(key)
       const merged = prior ? mergeContentChunks(prior, chunk) : chunk
       pending.set(key, { threadId, messageId, text: merged.text, append: merged.append })
-      scheduleFlush()
+      if (!timer) timer = setTimeout(flushAll, flushMs)
     },
     flushThread(threadId) {
       const items: PendingContent[] = []
@@ -105,7 +67,10 @@ export function createContentCoalescer(commit: (p: PendingContent) => void, flus
           pending.delete(key)
         }
       }
-      if (pending.size === 0) cancelScheduled()
+      if (pending.size === 0 && timer) {
+        clearTimeout(timer)
+        timer = null
+      }
       for (const p of items) commit(p)
     },
     dispose: flushAll,
