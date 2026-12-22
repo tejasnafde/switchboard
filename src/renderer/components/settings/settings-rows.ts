@@ -22,6 +22,7 @@ import { RUNTIME_MODE_OPTIONS } from '../chat/runtime-mode-options'
 import { formatPeerLinkDuration, parsePeerLinkDuration, PEER_LINK_DURATION_CHOICES } from '@shared/peer-links'
 import { AUTO_RESUME_AFTER_LIMIT_SETTING } from '@shared/limit-resume'
 import { IDLE_COMPACTION_DEFAULT_SETTING, IDLE_COMPACTION_MODES } from '@shared/compaction-offer'
+import { IDLE_AGENT_STOP_CHOICES, IDLE_AGENT_STOP_DEFAULT, IDLE_AGENT_STOP_SETTING } from '@shared/idle-agents'
 import { HUB_RECONNECT_ON_LAUNCH_SETTING } from '@shared/hub'
 import { labsFlag, type LabsFlagId } from '@shared/labs'
 import { MACHINE_ALWAYS_ON_OVERRIDE_SETTING } from '@shared/project-anchor'
@@ -314,6 +315,21 @@ const ROWS = {
     defaultLabel: 'When you return',
     options: IDLE_COMPACTION_MODES,
   },
+  idleAgents: {
+    id: IDLE_AGENT_STOP_SETTING,
+    page: 'chat',
+    section: 'All projects',
+    label: 'Stop idle agents after',
+    description: 'Frees the memory of an idle chat. Your next message starts its agent again, where it left off.',
+    info: [
+      'An agent with a timer, a background command, a subagent, a queued message or an open question keeps running.',
+      'Child chats that reported to their parent have their own time.',
+      'Does nothing on Windows.',
+    ],
+    defaultValue: IDLE_AGENT_STOP_DEFAULT,
+    defaultLabel: '30 minutes',
+    options: IDLE_AGENT_STOP_CHOICES.map(({ value, label }) => ({ value, label })),
+  },
   hubChildren: flagRow(
     'hub_children',
     'chat',
@@ -551,6 +567,17 @@ const ROWS = {
     [
       'OpenCode 2 upgrades its own data and sign-ins, and turning this off does not undo that.',
       'Desktop and phones. Applies to new chats.',
+    ],
+  ),
+  labsOpencode2Server: flagRow(
+    'opencode_v2_server',
+    'labs',
+    'Labs',
+    'OpenCode 2 with its own history',
+    'Run OpenCode version 2 on a copy of your OpenCode history and sign-ins.',
+    [
+      'Text only for now: the agent has no tools.',
+      'Your own OpenCode data stays as it is. Desktop and phones. Applies to new chats.',
     ],
   ),
   labsTriageIssue: flagRow(

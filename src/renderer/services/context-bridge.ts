@@ -20,6 +20,7 @@ import { useTerminalStore } from '../stores/terminal-store'
 import { useAgentStore } from '../stores/agent-store'
 import { emitSessionActivity } from './session-events'
 import { useDraftStore } from '../stores/draft-store'
+import { canonicalMessageId } from './history-loader'
 import { agentShortLabel } from '@shared/types'
 import {
   formatFileViewerContext,
@@ -287,13 +288,14 @@ export function captureSelection(): boolean {
       startNode instanceof Element ? startNode : (startNode?.parentElement ?? contextEl),
       'data-message-id',
     )
+    const sourceMessageId = messageId ? canonicalMessageId(sid, messageId) : null
     const pillId = `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`
     useDraftStore.getState().addPill(sid, {
       id: pillId,
       kind: 'chat-message',
       label: `${agent}: "${preview}${preview.length === 40 ? '…' : ''}"`,
       content,
-      ...(messageId ? { sourceConversationId: sid, sourceMessageId: messageId } : {}),
+      ...(sourceMessageId ? { sourceConversationId: sid, sourceMessageId } : {}),
     })
     reportUnavailableContextTarget(sid)
     window.dispatchEvent(new CustomEvent('sb-pill-added', { detail: { sessionId: sid, pillId } }))

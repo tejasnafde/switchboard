@@ -1,0 +1,67 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "idle-agent-stop",
+  "summary": "The backend stops the agent process of a chat left idle (agents.idleStopMinutes: 2, 5, 10, 30 by default, 60 or 120 minutes, or off) and starts it again for the chat's next message, with the same session, account, model, mode and effort. The chat stays a live, idle session for every client. An agent with a timer, background work, a queued message, an open card or an unknown process is kept.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/SettingsPage.tsx",
+        "src/renderer/components/settings/settings-rows.ts",
+        "src/renderer/components/settings/setting-values.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "No client change: a stopped agent publishes no event, the chat stays in LIST_SESSIONS as idle, and the sends the app already makes start the agent again in the backend."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "No client change, for the same reason as iOS: the backend hides the stop and the start from every client."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/idle-agents.ts",
+        "src/main/provider/idle-agents.ts",
+        "src/main/provider/provider-registry.ts",
+        "src/main/provider/adapters/claude-adapter.ts",
+        "src/main/provider/adapters/codex-adapter.ts",
+        "src/main/provider/adapters/acp/acp-adapter.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "One new settings key, agents.idleStopMinutes. A missing or unknown value reads as 30 minutes. Nothing else is stored: after a restart a chat starts from its stored session as before."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/settings-file.ts"
+      ],
+      "reason": "No channel or event changed, so older clients work with a newer backend. The key is also in settings.json."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/idle-agents.test.ts: the setting, the process tree rule, and the reaper (clock, live setting, every kept case, a race during the check).",
+      "tests/unit/idle-holds.test.ts: what the Claude, Codex and ACP adapters report as holding an agent.",
+      "tests/unit/idle-agents-registry.test.ts: no client event on a stop, links and skills kept, one restart with the same settings, messages during the stop and the start sent once and in order, a failed start, Stop during a start.",
+      "tests/unit/hub-stop-registry.test.ts: a child whose agent was stopped starts again for its parent's message."
+    ],
+    "hardware": [
+      "Claude Code 2.1.355 on this Mac: the SDK Stop hook got session_crons and background_tasks for one CronCreate and one background sleep, a project's own Stop hook also ran, and the sleep's process started after the first tool call.",
+      "The registry, the Claude adapter and the reaper against a real Claude Code 2.1.355 process on a local fake API, with the reaper's clock moved forward: kept while a background sleep ran, then stopped in 105 ms with no process left and no client event, and started again on the same session id for the next message.",
+      "ps on this Mac, 12 running Claude agents: helpers started within 1 s of the agent; later ones were commands and git's file watcher, which the rule knows by name.",
+      "The Settings row in a build of this branch, dark and light: choosing 5 minutes stored 5.",
+      "Codex 0.178.0 on this Mac, no turn: thread/backgroundTerminals/list, thread/read of an idle thread and of a missing one answered as the adapter expects."
+    ],
+    "notExercised": [
+      "No real chat was left idle for the full time in the running app.",
+      "OpenCode and Antigravity were not run live.",
+      "The phones were not run on a device.",
+      "A packaged build on existing user data was not run."
+    ]
+  }
+}

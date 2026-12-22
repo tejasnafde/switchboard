@@ -287,6 +287,60 @@ export function messageWindowRows(familyIds: readonly string[], onRead?: (ms: nu
   }
 }
 
+/**
+ * Read the newest stored rows of a conversation family using only the
+ * `(conversation_id, timestamp)` index, without `COUNT(*)` or scanning older
+ * rows. Returns them oldest first in the same tie-break order as
+ * `messageWindowRows`.
+ */
+export function readNewestDatabaseMessages(
+  familyIds: readonly string[],
+  limit: number,
+  onRead?: (ms: number) => void,
+): { messages: ChatMessage[]; truncated: boolean; rowsRead: number } {
+  const start = performance.now()
+  try {
+    const db = getReadDb()
+    const statement = db.prepare(
+      'SELECT rowid AS sb_rowid, * FROM messages WHERE conversation_id = ? ORDER BY timestamp DESC, rowid DESC LIMIT ?',
+    )
+    const fetchLimit = limit + 1
+    let hasOlder = false
+    const byId = new Map<string, MessageRow & { sb_rowid: number; familyIndex: number }>()
+    let rowsRead = 0
+    familyIds.forEach((id, familyIndex) => {
+      const rows = statement.all(id, fetchLimit) as Array<MessageRow & { sb_rowid: number }>
+      rowsRead += rows.length
+      if (rows.length > limit) {
+        hasOlder = true
+        rows.length = limit
+      }
+      for (const row of rows) {
+        byId.set(row.id, { ...row, familyIndex })
+      }
+    })
+    const combined = [...byId.values()].sort(
+      (a, b) => a.timestamp - b.timestamp || a.familyIndex - b.familyIndex || a.sb_rowid - b.sb_rowid,
+    )
+    const startAt = Math.max(0, combined.length - limit)
+    if (startAt > 0) hasOlder = true
+    return {
+      messages: messageRowsToChatMessages(combined.slice(startAt)),
+      truncated: hasOlder,
+      rowsRead,
+    }
+  } finally {
+    onRead?.(performance.now() - start)
+  }
+}
+
+/** Primary-key read of one stored message inside a conversation family. */
+export function getMessageByIdInFamily(familyIds: readonly string[], messageId: string): ChatMessage | undefined {
+  const row = getReadDb().prepare('SELECT * FROM messages WHERE id = ?').get(messageId) as MessageRow | undefined
+  if (!row || !familyIds.includes(row.conversation_id)) return undefined
+  return messageRowsToChatMessages([row])[0]
+}
+
 /** Each conversation's `message_revisions` counter, 0 when it has none yet. */
 export function getMessageRevisions(conversationIds: readonly string[]): number[] {
   const read = getDb().prepare('SELECT revision FROM message_revisions WHERE conversation_id = ?')

@@ -92,7 +92,14 @@ import {
 } from './services/draft-chat'
 import { toAgentProvider, type SessionSummary, type ChatMessage, type Project } from '@shared/types'
 import { SETTING_DEFAULT_RUNTIME_MODE, isRuntimeMode } from '@shared/session-defaults'
-import { NEWEST_HISTORY_WINDOW, ensureFullHistory } from './services/history-loader'
+import {
+  clearReconcileState,
+  ensureFullHistory,
+  FAST_NEWEST_HISTORY_WINDOW,
+  NEWEST_HISTORY_WINDOW,
+  scheduleHistoryReconcile,
+} from './services/history-loader'
+import { cancelChatPrefetch, consumePrefetchedLoad, prefetchChatNow } from './services/chat-prefetch'
 import {
   needsMessageReload,
   resolveSessionDisplayTitle,
@@ -587,6 +594,7 @@ export function App() {
             const now = useAgentStore.getState().sessions.find((s) => s.id === id)
             // A turn that started while this loaded owns the transcript now.
             if (now && now.status !== 'running' && now.status !== 'thinking' && loaded?.messages?.length) {
+              clearReconcileState(id)
               useAgentStore.getState().setMessages(id, loaded.messages, loaded.nextBeforeId ?? null)
               void recoverPendingRequests(id)
             }
@@ -1182,15 +1190,19 @@ export function App() {
           let loadDiagnostics: ChatLoadDiagnostics | null = {}
           placeAndEvict(session.id)
           setTitle(session.id, resolveSessionDisplayTitle(session.title, existing.title))
-          // Messages may have been evicted - reload from disk if so.
+          // Messages may have been evicted - reload from DB first (then reconcile) if idle.
           if (needsMessageReload(existing)) {
             try {
-              const resp = (await window.api.app.loadSessionById(
-                session.id,
-                NEWEST_HISTORY_WINDOW,
-              )) as ChatLoadDiagnostics & {
+              const isLive = existing.status === 'running' || existing.status === 'thinking'
+              const prefetched = !isLive ? consumePrefetchedLoad(session.id, effectiveMachineId) : null
+              const resp = ((prefetched ? await prefetched : null) ??
+                (await window.api.app.loadSessionById(
+                  session.id,
+                  isLive ? NEWEST_HISTORY_WINDOW : FAST_NEWEST_HISTORY_WINDOW,
+                ))) as ChatLoadDiagnostics & {
                 messages: ChatMessage[]
                 nextBeforeId?: string | null
+                reconcile?: boolean
                 meta: { id: string; title: string; projectPath: string; agentType: string } | null
               }
               if (!isCurrentOpen()) return
@@ -1198,6 +1210,8 @@ export function App() {
               loadDiagnostics = resp ?? null
               if (resp?.messages?.length) {
                 setLoadedMessages(session.id, resp.messages, resp.nextBeforeId)
+                if (resp.reconcile) void scheduleHistoryReconcile(session.id, resp.messages)
+                else clearReconcileState(session.id)
               } else if (effectiveMachineId !== 'local') {
                 // Empty reload for a remote chat means routing/scan failure, not
                 // an empty conversation.
@@ -1227,6 +1241,7 @@ export function App() {
         type LoadedSession = ChatLoadDiagnostics & {
           messages: ChatMessage[]
           nextBeforeId?: string | null
+          reconcile?: boolean
           meta: {
             id: string
             title: string
@@ -1247,7 +1262,9 @@ export function App() {
         }
         let loaded: LoadedSession | null = null
         try {
-          loaded = (await window.api.app.loadSessionById(session.id, NEWEST_HISTORY_WINDOW)) as LoadedSession
+          const prefetched = consumePrefetchedLoad(session.id, effectiveMachineId)
+          loaded = ((prefetched ? await prefetched : null) ??
+            (await window.api.app.loadSessionById(session.id, FAST_NEWEST_HISTORY_WINDOW))) as LoadedSession
           waits.settleLoad(openingTicket, session.id)
         } catch (err) {
           log.warn('session history load failed', { sessionId: session.id, machineId: effectiveMachineId, err })
@@ -1337,77 +1354,79 @@ export function App() {
         })
         placeAndEvict(session.id)
 
-        // Ensure conversation row exists in DB so subsequent saveMessage /
-        // bulkSaveMessages calls don't skip due to missing FK.
-        await window.api.app
-          .createConversation({
-            id: session.id,
-            projectPath,
-            agentType: toAgentProvider(session.source),
-            title: session.title,
-          })
-          .catch((err) => {
-            log.debug(`createConversation failed for ${session.id} - row may already exist`, err)
-          })
+        // When `loaded.meta` is absent (an unpersisted native session), ensure
+        // the conversation row exists before saving or retrying the load. When
+        // `loaded.meta` is present, the row already exists in SQLite.
+        if (!loaded?.meta) {
+          await window.api.app
+            .createConversation({
+              id: session.id,
+              projectPath,
+              agentType: toAgentProvider(session.source),
+              title: session.title,
+            })
+            .catch((err) => {
+              log.debug(`createConversation failed for ${session.id} - row may already exist`, err)
+            })
 
-        if (shouldRetrySessionLoadAfterCreate(Boolean(loaded?.meta), session.filePath)) {
-          try {
-            loaded = (await window.api.app.loadSessionById(session.id, NEWEST_HISTORY_WINDOW)) as LoadedSession
-            loadDiagnostics = loaded
-            waits.settleLoad(openingTicket, session.id)
-          } catch (err) {
-            loadDiagnostics = null
-            log.warn('session history reload after create failed', { sessionId: session.id, err })
-            waits.settleLoad(openingTicket, session.id, 'Could not load conversation. Select this chat to retry.')
+          if (shouldRetrySessionLoadAfterCreate(Boolean(loaded?.meta), session.filePath)) {
+            try {
+              loaded = (await window.api.app.loadSessionById(session.id, FAST_NEWEST_HISTORY_WINDOW)) as LoadedSession
+              loadDiagnostics = loaded
+              waits.settleLoad(openingTicket, session.id)
+            } catch (err) {
+              loadDiagnostics = null
+              log.warn('session history reload after create failed', { sessionId: session.id, err })
+              waits.settleLoad(openingTicket, session.id, 'Could not load conversation. Select this chat to retry.')
+            }
           }
-        }
-
-        // Hydrate the persisted runtime mode, provider instance, and pinned
-        // model (if the user previously picked one for this conversation).
-        // Without this, the pickers show the module default until the user
-        // re-toggles, which feels like "the value is hardcoded on chat load."
-        // Fired concurrently - the three reads are independent and each has
-        // its own failure handling, so there's no reason to pay three
-        // sequential round trips (real latency over a remote/WS backend).
-        // Each entry is wrapped in an async IIFE, not called bare: the old
-        // code gave each call its own try/catch, so a synchronous throw (e.g.
-        // a missing method on a degraded transport) only dropped that one
-        // field. A bare call here would throw while building this array,
-        // before Promise.allSettled exists to catch anything, taking down
-        // the rest of handleSessionSelect - including loadSessionById below.
-        const [runtimeModeResult, instanceResult, modelResult] = await Promise.allSettled([
-          (async () => window.api.app.getConversationRuntimeMode?.(session.id))(),
-          (async () => window.api.app.getConversationProviderInstanceId(session.id))(),
-          (async () => window.api.app.getConversationModel?.(session.id))(),
-        ])
-        // A newer open or a focus change superseded this one while it waited.
-        if (!isCurrentOpen()) return
-        if (runtimeModeResult.status === 'fulfilled') {
-          const persisted = runtimeModeResult.value?.mode
-          if (isRuntimeMode(persisted)) {
-            useAgentStore.getState().setRuntimeMode(session.id, persisted)
-          }
-        } else {
-          log.warn('restore runtime mode failed', { sessionId: session.id, err: runtimeModeResult.reason })
-        }
-        if (instanceResult.status === 'fulfilled') {
-          if (instanceResult.value?.instanceId) {
-            useAgentStore.getState().setInstanceId(session.id, instanceResult.value.instanceId)
-          }
-        } else {
-          log.warn('restore provider instance failed', { sessionId: session.id, err: instanceResult.reason })
-        }
-        if (modelResult.status === 'fulfilled') {
-          if (modelResult.value?.model) {
-            useAgentStore.getState().setModel(session.id, modelResult.value.model)
-          }
-        } else {
-          log.warn('restore pinned model failed', { sessionId: session.id, err: modelResult.reason })
+          if (!isCurrentOpen()) return
         }
 
-        if (loaded?.messages?.length) setLoadedMessages(session.id, loaded.messages, loaded.nextBeforeId)
+        if (loaded?.messages?.length) {
+          setLoadedMessages(session.id, loaded.messages, loaded.nextBeforeId)
+          if (loaded.reconcile) void scheduleHistoryReconcile(session.id, loaded.messages)
+          else clearReconcileState(session.id)
+        }
         readyTiming(session.id, loadDiagnostics)
         void recoverPendingRequests(session.id)
+
+        // Modern backends already return runtimeMode, providerInstanceId and
+        // model on `loaded.meta` (applied in `addSession` above). Only fall back
+        // to the three separate IPC reads for older remote backends or missing meta.
+        const metaHasSettings = Boolean(
+          loaded?.meta && 'runtimeMode' in loaded.meta && 'providerInstanceId' in loaded.meta && 'model' in loaded.meta,
+        )
+        if (!metaHasSettings) {
+          const [runtimeModeResult, instanceResult, modelResult] = await Promise.allSettled([
+            (async () => window.api.app.getConversationRuntimeMode?.(session.id))(),
+            (async () => window.api.app.getConversationProviderInstanceId(session.id))(),
+            (async () => window.api.app.getConversationModel?.(session.id))(),
+          ])
+          if (!isCurrentOpen()) return
+          if (runtimeModeResult.status === 'fulfilled') {
+            const persisted = runtimeModeResult.value?.mode
+            if (isRuntimeMode(persisted)) {
+              useAgentStore.getState().setRuntimeMode(session.id, persisted)
+            }
+          } else {
+            log.warn('restore runtime mode failed', { sessionId: session.id, err: runtimeModeResult.reason })
+          }
+          if (instanceResult.status === 'fulfilled') {
+            if (instanceResult.value?.instanceId) {
+              useAgentStore.getState().setInstanceId(session.id, instanceResult.value.instanceId)
+            }
+          } else {
+            log.warn('restore provider instance failed', { sessionId: session.id, err: instanceResult.reason })
+          }
+          if (modelResult.status === 'fulfilled') {
+            if (modelResult.value?.model) {
+              useAgentStore.getState().setModel(session.id, modelResult.value.model)
+            }
+          } else {
+            log.warn('restore pinned model failed', { sessionId: session.id, err: modelResult.reason })
+          }
+        }
       } finally {
         waits.finishOpen(openingTicket)
       }
@@ -1547,6 +1566,7 @@ export function App() {
       if (chatSwitcherRef.current && e.key === 'Escape') {
         e.preventDefault()
         e.stopPropagation()
+        cancelChatPrefetch()
         setChatSwitcher(null)
         return
       }
@@ -1559,7 +1579,10 @@ export function App() {
           const entries = open?.entries ?? recentChatsRef.current.filter((c) => c.id !== current)
           if (entries.length === 0) break
           e.preventDefault()
-          setChatSwitcher({ entries, index: stepSwitcher(open?.index ?? null, entries.length, action.direction) })
+          const index = stepSwitcher(open?.index ?? null, entries.length, action.direction)
+          setChatSwitcher({ entries, index })
+          const pick = entries[index]
+          if (pick) prefetchChatNow(pick.session, pick.machineId)
           break
         }
         case 'toggle-sidebar':
@@ -1747,7 +1770,10 @@ export function App() {
       const pick = open.entries[open.index]
       if (pick) void handleSessionSelect(pick.session, pick.projectPath, pick.machineId)
     }
-    const onBlur = () => setChatSwitcher(null)
+    const onBlur = () => {
+      cancelChatPrefetch()
+      setChatSwitcher(null)
+    }
     window.addEventListener('keyup', onKeyUp, true)
     window.addEventListener('blur', onBlur)
     return () => {

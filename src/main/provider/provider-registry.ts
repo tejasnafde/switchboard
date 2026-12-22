@@ -23,7 +23,7 @@ import { analyticsModel, analyticsProvider, turnOutcome, turnTokensBucket } from
 import { ClaudeAdapter } from './adapters/claude-adapter'
 import { CodexAdapter } from './adapters/codex-adapter'
 import { demoAdapters, demoCatalog } from './adapters/demo-adapter'
-import { OpencodeAcpAdapter } from './adapters/opencode-acp-adapter'
+import { OpencodeAdapter } from './adapters/opencode/adapter'
 import { AcpAdapter } from './adapters/acp/acp-adapter'
 import { genericAcpLaunchConfig } from './adapters/acp/agents'
 import { assertCwdReadable } from '../path-access'
@@ -310,7 +310,10 @@ import {
 import { HubResourceSampler } from '../hub/hub-measure'
 import { HubWakeScheduler, type HubWakeHost } from '../hub/hub-wakes'
 import { readChild } from '../hub/hub-read'
-import { ChildTaskNotes, HubIdleReaper, NativeSubagents, type HubReaperHost } from '../hub/hub-stop'
+import { ChildTaskNotes, NativeSubagents, killLeft } from '../hub/hub-stop'
+import { IDLE_AGENT_STOP_SETTING, idleAgentStopMinutes } from '@shared/idle-agents'
+import { IdleAgentReaper, type IdleAgentHost } from './idle-agents'
+import type { ProviderSkill } from '@shared/types'
 import { HubCardAlerts } from '../hub/hub-card-alerts'
 import {
   CHILD_READ_ONLY_TEXT,
@@ -542,6 +545,16 @@ type StoppedSessionSnapshot = {
   credentials: ProviderCredentialSnapshot
 }
 
+type AdapterModels = Awaited<ReturnType<NonNullable<ProviderAdapter['listModels']>>>
+
+interface ParkedSession {
+  /** Resolves once the old process is gone. Never rejects. */
+  stopping: Promise<void>
+  /** The options of the start under way, which tell it from a client's. */
+  restart: SessionStartOpts | null
+  waking: Promise<void> | null
+}
+
 export class ProviderRegistry implements PeerToolHost {
   private adapters: Map<ProviderKind, ProviderAdapter>
   private host: BackendHost
@@ -722,7 +735,7 @@ export class ProviderRegistry implements PeerToolHost {
         : new Map<ProviderKind, ProviderAdapter>([
             ['claude', new ClaudeAdapter()],
             ['codex', new CodexAdapter()],
-            ['opencode', new OpencodeAcpAdapter()],
+            ['opencode', new OpencodeAdapter()],
             ...GENERIC_ACP_AGENTS.map((agent) => [agent, new AcpAdapter(genericAcpLaunchConfig(agent))] as const),
           ]))
     const turnStore = new SqliteTurnAcceptanceStore(() => getDb())
@@ -804,12 +817,12 @@ export class ProviderRegistry implements PeerToolHost {
         log.error('could not recover child chats cut off mid-start', err)
       }
     }
-    this.hubReaper = new HubIdleReaper(this.hubReaperHost())
+    this.idleReaper = new IdleAgentReaper(this.idleAgentHost())
     this.syncLineageLinks()
     this.hubSampler?.start()
     this.hubWakes.start()
     if (!adapters) pruneAckedHubOutbox()
-    if (!adapters) this.hubReaper.start()
+    if (!adapters) this.idleReaper.start()
     // Last: an expired card publishes request.closed, which reads the bus and the hub fields.
     this.agentApprovals.expireOld()
   }
@@ -1086,7 +1099,6 @@ export class ProviderRegistry implements PeerToolHost {
         return live ? (this.switchboardMcp?.agentPid(live) ?? null) : null
       },
       stop: async (childId) => {
-        this.reapedChildren.delete(childId)
         await this.stopHubChild(childId, 'parent')
         const live = this.liveSessionId(childId)
         if (live) await this.stopChildSession?.(live)
@@ -1328,46 +1340,204 @@ export class ProviderRegistry implements PeerToolHost {
     }
   }
 
-  private hubReaperHost(): HubReaperHost {
+  private idleAgentHost(): IdleAgentHost {
     return {
-      idleReapMinutes: () => (this.hubChildrenOn() ? readHubSettings(getSetting).idleReapMinutes : null),
-      openChildren: () => listHubChildrenInPhase('open').map((c) => ({ childId: c.childId, parentId: c.parentId })),
-      // Stale ones too: a child that reported and then ran again is still a
-      // child that reported, and the reap frees its agent either way.
-      lastWakes: (parentId) => lastHubWakes(parentId, { includeStale: true }),
-      liveThread: (childId) => this.liveSessionId(childId),
-      idle: (threadId) =>
-        this.sessionStatus.get(threadId) === 'idle' &&
-        !this.preparingTurns.has(threadId) &&
-        !this.hasOutstandingTurn(threadId) &&
-        this.getPendingRequests(threadId).length === 0 &&
-        !this.switchingSessions.has(threadId),
-      subagentsRunning: (threadId) => this.hubSubagents.runningOf(threadId),
-      agentPid: (threadId) => this.switchboardMcp?.agentPid(threadId) ?? null,
-      stop: async (childId, threadId) => {
-        this.pendingMoves.delete(childId)
-        const snapshot = await this.stopChildSession?.(threadId)
-        if (!snapshot) return
-        const { descriptor, credentials } = snapshot
-        this.reapedChildren.set(childId, {
-          threadId,
-          provider: descriptor.provider,
-          cwd: descriptor.cwd,
-          model: descriptor.model,
-          runtimeMode: descriptor.runtimeMode,
-          resumeSessionId: descriptor.sessionId,
-          instanceId: credentials.instanceId,
-          remoteConfigDir: credentials.remoteConfigDir,
-        })
-        this.publishHubChange(resolveRootThreadId(childId))
+      chats: () => {
+        const minutes = idleAgentStopMinutes(getSetting(IDLE_AGENT_STOP_SETTING))
+        const children = this.reportedChildren()
+        const childMinutes = children.size > 0 ? readHubSettings(getSetting).idleReapMinutes : null
+        return [...this.sessionAdapters.keys()]
+          .filter((threadId) => !this.parkedSessions.has(threadId))
+          .map((threadId) => ({
+            threadId,
+            minutes: children.has(resolveRootThreadId(threadId)) ? childMinutes : minutes,
+          }))
       },
+      hold: (threadId) => this.idleHold(threadId),
+      agentHolds: async (threadId) => {
+        const adapter = this.sessionAdapters.get(threadId)
+        const holds = (await adapter?.idleHolds?.(threadId)) ?? null
+        // Read while the agent still runs: a stopped one cannot list them.
+        if (adapter && holds?.length === 0) await this.keepAgentLists(adapter, threadId)
+        return holds
+      },
+      agentPid: (threadId) => this.switchboardMcp?.agentPid(threadId) ?? null,
+      toolTimes: (threadId) => this.agentToolTimes.get(threadId) ?? [],
+      activity: (threadId) => this.agentEvents.get(threadId) ?? 0,
+      park: (threadId, pids) => this.parkSession(threadId, pids),
+    }
+  }
+
+  /** Open children whose last wake is a report: they keep their own idle time (`hub.idleReapMinutes`). */
+  private reportedChildren(): Set<string> {
+    const reported = new Set<string>()
+    if (!this.hubChildrenOn()) return reported
+    const open = listHubChildrenInPhase('open')
+    // Stale ones too: a child that reported and then ran again is still a child that reported.
+    const wakes = new Map(
+      [...new Set(open.map((c) => c.parentId))].map((id) => [id, lastHubWakes(id, { includeStale: true })]),
+    )
+    for (const c of open) if (wakes.get(c.parentId)?.get(c.childId)?.kind === 'report') reported.add(c.childId)
+    return reported
+  }
+
+  /** Why the registry says this chat is not idle, or null. What the agent itself runs is the adapter's to say. */
+  private idleHold(threadId: string): string | null {
+    const root = resolveRootThreadId(threadId)
+    const descriptor = this.sessionDescriptors.get(threadId)
+    if (!descriptor || this.parkedSessions.has(threadId)) return 'no_session'
+    if (this.sessionStatus.get(threadId) !== 'idle') return 'not_idle'
+    if (this.preparingTurns.has(threadId) || this.startingSessions.has(threadId)) return 'preparing'
+    if (this.hasOutstandingTurn(threadId)) return 'turn'
+    if (this.queuedTurns.list(threadId).length > 0) return 'queued'
+    if ([...this.heldPeerMessages.values()].some((m) => m.targetRoot === root)) return 'held_message'
+    if (this.getPendingRequests(threadId).length > 0) return 'card'
+    if (this.compactingThreads.has(threadId)) return 'compacting'
+    if (
+      this.switchingSessions.has(threadId) ||
+      this.executionRoot?.isRelocating(threadId) ||
+      this.executionRoot?.hasQueued(threadId) ||
+      this.pendingMoves.has(root) ||
+      this.movingChildren.has(root) ||
+      this.moveGate?.blocked(threadId)
+    )
+      return 'moving'
+    if (this.limitResumer?.isResuming(root)) return 'limit_resume'
+    if (this.hubSubagents.runningOf(threadId) > 0) return 'subagent'
+    // An agent stores its session with its first turn, so before one there is nothing to resume.
+    const ran = this.agentRanTurn.has(threadId) || this.sessionAdapters.get(threadId)?.resumedNativeSession?.(threadId)
+    return descriptor.sessionId && ran ? null : 'no_resume'
+  }
+
+  /** What the idle check needs to know about each thread's agent. */
+  private noteAgentWork(event: RuntimeEvent): void {
+    const { threadId } = event
+    if (!this.sessionAdapters.has(threadId)) return
+    this.agentEvents.set(threadId, (this.agentEvents.get(threadId) ?? 0) + 1)
+    if (event.type === 'turn.completed') {
+      this.agentRanTurn.add(threadId)
+      this.agentToolSeen.delete(threadId)
+    }
+    if (event.type !== 'tool.started' || this.agentToolSeen.has(threadId)) return
+    this.agentToolSeen.add(threadId)
+    this.agentToolTimes.set(threadId, [...(this.agentToolTimes.get(threadId) ?? []), Date.now()])
+  }
+
+  private forgetAgentWork(threadId: string): void {
+    this.agentEvents.delete(threadId)
+    this.agentToolSeen.delete(threadId)
+    this.agentToolTimes.delete(threadId)
+  }
+
+  private async keepAgentLists(adapter: ProviderAdapter, threadId: string): Promise<void> {
+    const read = async <T>(list?: Promise<T[]>): Promise<T[]> => {
+      try {
+        return (await list) ?? []
+      } catch (err) {
+        log.debug(`could not read a list of ${threadId} before its agent stops`, err)
+        return []
+      }
+    }
+    this.agentLists.set(threadId, {
+      skills: await read(adapter.listSkills?.(threadId)),
+      models: await read(adapter.listModels?.(threadId)),
+    })
+  }
+
+  /**
+   * Stops the agent process of an idle chat and keeps everything else: the
+   * chat stays a live, idle session with its links, cards and status, and no
+   * client is told. `wakeParked` starts the agent again.
+   *
+   * Everything up to the first await runs in the same step as the caller's
+   * last check, so a message either was seen by that check or finds the
+   * parked session and waits for the stop to end.
+   */
+  private parkSession(threadId: string, pids: number[]): Promise<{ killed: number }> {
+    const adapter = this.sessionAdapters.get(threadId)
+    const descriptor = this.sessionDescriptors.get(threadId)
+    if (!adapter || !descriptor) return Promise.reject(new Error(`No session: ${threadId}`))
+    descriptor.runtimeMode = adapter.runtimeModeOf?.(threadId) ?? descriptor.runtimeMode
+    // The process's last events are its exit, not the chat's news.
+    this.sessionEpochs.set(threadId, ++this.nextSessionEpoch)
+    const stop = async (): Promise<{ killed: number }> => {
+      try {
+        await adapter.stopSession(threadId)
+      } finally {
+        this.switchboardMcp?.close(threadId)
+        this.forgetAgentWork(threadId)
+      }
+      // The old process is gone before a new one may resume its session.
+      return { killed: await killLeft(pids) }
+    }
+    const stopping = stop()
+    this.parkedSessions.set(threadId, {
+      stopping: stopping.then(
+        () => undefined,
+        (err) => log.warn(`the idle agent of ${threadId} did not stop cleanly`, err),
+      ),
+      restart: null,
+      waking: null,
+    })
+    return stopping
+  }
+
+  /** The session of a parked chat, where a change waits for its next start. Null once an agent runs. */
+  private async parkedDescriptor(threadId: string): Promise<ProviderSession | null> {
+    const waking = this.parkedSessions.get(threadId)?.waking
+    if (waking) await waking.catch((err) => log.debug(`a change of ${threadId} waited for a failed start`, err))
+    return this.parkedSessions.has(threadId) ? (this.sessionDescriptors.get(threadId) ?? null) : null
+  }
+
+  /**
+   * Starts the agent of a parked chat again, under the same account, model,
+   * mode, effort and session. Every send awaits it before the message reaches
+   * the adapter, so a message sent during the stop or the start waits, and
+   * goes out once. Rejects when the agent cannot start: the chat stays parked
+   * and the next message tries again.
+   */
+  private async wakeParked(threadId: string): Promise<void> {
+    const parked = this.parkedSessions.get(threadId)
+    if (!parked) return
+    parked.waking ??= this.restartParked(threadId, parked).finally(() => {
+      parked.waking = null
+      parked.restart = null
+    })
+    await parked.waking
+  }
+
+  private async restartParked(threadId: string, parked: ParkedSession): Promise<void> {
+    await parked.stopping
+    const descriptor = this.sessionDescriptors.get(threadId)
+    if (this.parkedSessions.get(threadId) !== parked || !descriptor) return
+    const credentials = this.sessionCredentials.get(threadId)
+    parked.restart = {
+      threadId,
+      provider: descriptor.provider,
+      cwd: this.sessionCwd.get(threadId) ?? descriptor.cwd,
+      model: descriptor.model,
+      runtimeMode: descriptor.runtimeMode,
+      reasoningEffort: descriptor.reasoningEffort,
+      resumeSessionId: descriptor.sessionId,
+      instanceId: credentials?.instanceId,
+      remoteConfigDir: credentials?.remoteConfigDir,
+    }
+    const span = perfSpan('agent.idle-wake', { thread: threadId })
+    try {
+      await this.startManagedSession(parked.restart)
+      this.parkedSessions.delete(threadId)
+      span.end({ outcome: 'started' })
+    } catch (err) {
+      span.end({ outcome: 'failed' })
+      this.switchboardMcp?.close(threadId)
+      log.warn(`could not start the agent of ${threadId} again`, err)
+      throw err
     }
   }
 
   /**
    * The start options of an open child whose session this process never ran:
-   * after a restart nothing is in `reapedChildren`, so its stored row is the
-   * only source. Null when the row cannot name a folder, when the child is
+   * after a restart its stored row is the only source. Null when the row cannot name a folder, when the child is
    * still starting (its launch owns the start) or when it runs elsewhere.
    */
   private storedChildStartOpts(childId: string): SessionStartOpts | null {
@@ -1398,31 +1568,24 @@ export class ProviderRegistry implements PeerToolHost {
   }
 
   /**
-   * A child with no session resumes for its parent's message: a reaped one
-   * from where the reaper stopped it, and one this process never ran from its
-   * stored row, so a restart does not leave an idle child nobody can wake.
-   * Returns the id it runs under.
+   * A child this process never ran starts from its stored row for its parent's
+   * message, so a restart does not leave an idle child nobody can wake. One
+   * whose idle agent was stopped is still live here: the send wakes it
+   * (`wakeParked`). Returns the id it runs under.
    */
-  private async resumeReapedChild(childId: string, threadId: string): Promise<string> {
-    // It never stopped, or the user opened it meanwhile. Before the stored
-    // row is read, so an ordinary message to a live child reads nothing.
+  private async startStoredChild(childId: string, threadId: string): Promise<string> {
+    // Before the stored row is read, so an ordinary message to a live child reads nothing.
     const live = this.liveSessionId(childId)
-    if (live) {
-      this.reapedChildren.delete(childId)
-      return live
-    }
-    const opts = this.reapedChildren.get(childId) ?? this.storedChildStartOpts(childId)
+    if (live) return live
+    const opts = this.storedChildStartOpts(childId)
     if (!opts) return threadId
-    this.reapedChildren.delete(childId)
     const span = perfSpan('hub.resume-reaped', { childId })
     try {
       await this.startManagedSession(opts)
       span.end({ outcome: 'started' })
     } catch (err) {
       span.end({ outcome: 'failed' })
-      log.warn(`could not resume reaped child ${childId}`, err)
-      // The next message tries again.
-      this.reapedChildren.set(childId, opts)
+      log.warn(`could not start child ${childId} from its stored row`, err)
       throw err
     }
     return this.liveSessionId(childId) ?? opts.threadId
@@ -1915,7 +2078,7 @@ export class ProviderRegistry implements PeerToolHost {
         if (!this.hubChildrenOn()) return null
         const child = getHubChild(conversationId)
         if (!child || child.phase !== 'open' || child.machineId) return null
-        await this.resumeReapedChild(conversationId, conversationId)
+        await this.startStoredChild(conversationId, conversationId)
         return this.liveSessionId(conversationId)
       },
       sendResume: (threadId) => this.sendLimitResume(threadId),
@@ -2184,8 +2347,8 @@ export class ProviderRegistry implements PeerToolHost {
     if (child.machineId) return { ok: false, message: `${child.title} runs on another machine. Resume it there.` }
     const span = perfSpan('hub.resume', { childId: root, parentId })
     try {
-      // A reaped child has no session until its next message: start it again.
-      if (!this.liveSessionId(root)) await this.resumeReapedChild(root, root)
+      // After a restart a child has no session until its next message: start it again.
+      if (!this.liveSessionId(root)) await this.startStoredChild(root, root)
       const live = this.liveSessionId(root)
       if (!live || !this.sessionAdapters.has(live)) {
         span.end({ outcome: 'no_session' })
@@ -2513,10 +2676,19 @@ export class ProviderRegistry implements PeerToolHost {
     // The child shows its state alone again, not "waits for approval", until its next update.
     answered: (childId) => this.clearChildUpdate(childId),
   })
-  /** Stops reported children left idle (`hub.idleReapMinutes`). */
-  readonly hubReaper: HubIdleReaper
-  /** How to restart each reaped child, by root id, until its parent's next message. */
-  private readonly reapedChildren = new Map<string, SessionStartOpts>()
+  /** Stops the agent process of chats left idle. */
+  readonly idleReaper: IdleAgentReaper
+  /** Live chats whose idle agent process was stopped. Their next message starts it again. */
+  private readonly parkedSessions = new Map<string, ParkedSession>()
+  /** Skills and models as the agent last listed them, for a parked chat. */
+  private readonly agentLists = new Map<string, { skills: ProviderSkill[]; models: AdapterModels }>()
+  /** Threads whose agent ended a turn here. */
+  private readonly agentRanTurn = new Set<string>()
+  /** Events per thread, so the idle check sees one that arrives while it reads. */
+  private readonly agentEvents = new Map<string, number>()
+  /** When each turn of a thread first used a tool: a process older than that is not the agent's work. */
+  private readonly agentToolTimes = new Map<string, number[]>()
+  private readonly agentToolSeen = new Set<string>()
   /** The last error of each thread's running turn, for its child wake. */
   private readonly turnErrors = new Map<string, string>()
   /** When each child's turn last ended on a usage limit, by root id: an exit right after it is that limit. */
@@ -3656,7 +3828,7 @@ export class ProviderRegistry implements PeerToolHost {
     if (childParent) {
       const childId = resolveRootThreadId(targetThreadId)
       this.hubNotes.task(childId)
-      targetThreadId = await this.resumeReapedChild(childId, targetThreadId)
+      targetThreadId = await this.startStoredChild(childId, targetThreadId)
     }
     const senderParent = initiator === 'agent' ? this.hubStarter.parentOfOpenChild(input.fromThreadId) : null
     if (senderParent && resolveRootThreadId(targetThreadId) !== senderParent) {
@@ -3881,6 +4053,7 @@ export class ProviderRegistry implements PeerToolHost {
         // Before the send: a snooze written while it is pending came after this message.
         const sentAt = Date.now()
         try {
+          await this.wakeParked(targetThreadId)
           if (delivery) await adapter.sendTurn(targetThreadId, body, undefined, undefined, delivery, turnMessageId)
           else await adapter.sendTurn(targetThreadId, body)
         } catch (err) {
@@ -4261,6 +4434,7 @@ export class ProviderRegistry implements PeerToolHost {
       }
       release()
       try {
+        await this.wakeParked(threadId)
         await adapter.sendTurn(threadId, body, undefined, undefined, delivery, queuedId)
       } catch (err) {
         if (startsNewProviderTurn) this.finishOutstandingTurn(threadId)
@@ -4313,7 +4487,10 @@ export class ProviderRegistry implements PeerToolHost {
   private async interruptChat(threadId: string): Promise<{ live: boolean }> {
     if (!this.hubChildrenOn()) return this.interruptOwnTurn(threadId)
     if (this.hubStarter.isOpenChild(threadId)) {
-      if (this.startingSessions.has(threadId) && !this.sessionAdapters.has(threadId))
+      if (
+        (this.startingSessions.has(threadId) && !this.sessionAdapters.has(threadId)) ||
+        this.parkedSessions.get(threadId)?.waking
+      )
         return this.interruptOwnTurn(threadId)
       return { live: await this.stopHubChild(threadId, 'user') }
     }
@@ -4326,10 +4503,11 @@ export class ProviderRegistry implements PeerToolHost {
 
   private async interruptOwnTurn(threadId: string): Promise<{ live: boolean }> {
     const adapter = this.sessionAdapters.get(threadId)
-    if (!adapter) {
+    const waking = !!this.parkedSessions.get(threadId)?.waking
+    if (!adapter || waking) {
       // A profile switch restarts the session itself; a Stop there is not
       // a cancel of the switch.
-      if (this.startingSessions.has(threadId) && !this.switchingSessions.has(threadId))
+      if ((waking || this.startingSessions.has(threadId)) && !this.switchingSessions.has(threadId))
         this.stopRequestedDuringStart.add(threadId)
       return { live: false }
     }
@@ -5180,7 +5358,8 @@ export class ProviderRegistry implements PeerToolHost {
     this.hubSubagents.observe(event)
     if (event.type === 'subagent.tasks') this.subagentTasks.set(event.threadId, event.tasks)
     this.onChildEvent(event, statusChanged)
-    if (event.type === 'turn.completed') this.hubReaper.onTurnEnded(event.threadId)
+    if (event.type === 'turn.completed') this.idleReaper.onTurnEnded(event.threadId)
+    this.noteAgentWork(event)
     if (event.type === 'tool.started' && /report_to_hub$/.test(event.toolName))
       this.reportCalls.set(event.threadId, [...(this.reportCalls.get(event.threadId) ?? []), event.toolId])
     if (event.type === 'status' && (event.status === 'stopped' || event.status === 'error'))
@@ -5576,7 +5755,8 @@ export class ProviderRegistry implements PeerToolHost {
 
   /** True while any session of `provider` is live (not stopped), so its CLI must not be replaced. */
   hasLiveSessionOf(provider: ProviderKind): boolean {
-    for (const session of this.sessionDescriptors.values()) {
+    for (const [threadId, session] of this.sessionDescriptors) {
+      if (this.parkedSessions.has(threadId)) continue
       if (session.provider === provider && session.status !== 'stopped') return true
     }
     return false
@@ -5641,6 +5821,12 @@ export class ProviderRegistry implements PeerToolHost {
       return rejectedAtomicTurn(
         'This chat is moving to its worktree after the current turn. Send again once the move completes.',
       )
+    }
+    // Before the wait for a start: every message to a parked chat waits on the one wake, so they go out in order.
+    try {
+      await this.wakeParked(threadId)
+    } catch (err) {
+      return rejectedAtomicTurn(errorMessage(err))
     }
     const starting = this.startingSessions.get(threadId)
     if (starting) await starting
@@ -6026,6 +6212,15 @@ export class ProviderRegistry implements PeerToolHost {
     const stopSession = async (threadId: string): Promise<StoppedSessionSnapshot | null> => {
       const adapter = this.sessionAdapters.get(threadId)
       if (!adapter) return null
+      const parked = this.parkedSessions.get(threadId)
+      if (parked) {
+        await parked.stopping
+        // A start under way ends first: this stop is then an ordinary one. A failed start told its sender.
+        await parked.waking?.catch((err) => log.debug(`stop of ${threadId} while its agent started`, err))
+        this.parkedSessions.delete(threadId)
+      }
+      this.agentLists.delete(threadId)
+      this.agentRanTurn.delete(threadId)
       const stopSpan = perfSpan('provider.stop', { thread: threadId })
       this.stoppingThreads.add(threadId)
       try {
@@ -6056,6 +6251,7 @@ export class ProviderRegistry implements PeerToolHost {
         throw new Error('Provider stopped without a recoverable session snapshot')
       }
       this.sessionEpochs.delete(threadId)
+      this.forgetAgentWork(threadId)
       this.flushTurnMirror(threadId, false)
       this.sessionAdapters.delete(threadId)
       this.sessionCwd.delete(threadId)
@@ -6283,7 +6479,9 @@ export class ProviderRegistry implements PeerToolHost {
 
         // Idempotent re-attach: a second client must share a completed or
         // in-flight provider start instead of spawning another adapter process.
-        if (this.sessionAdapters.has(opts.threadId)) {
+        // A parked chat is live too: only its own wake starts an agent for it.
+        const waking = this.parkedSessions.get(opts.threadId)?.restart === initialOpts
+        if (this.sessionAdapters.has(opts.threadId) && !waking) {
           log.info(`startSession ${opts.threadId} already live - re-attaching`)
           const live = this.sessionDescriptors.get(opts.threadId)
           const liveInstance = live?.instanceId ? getProviderInstanceFull(live.instanceId) : null
@@ -6469,6 +6667,9 @@ export class ProviderRegistry implements PeerToolHost {
             this.firstEventSpans.get(opts.threadId)?.end({ event: event.type })
             this.firstEventSpans.delete(opts.threadId)
             if (event.type === 'session') latestSessionId = event.sessionId
+            // The chat never looked stopped, so its restart is not shown: the turn that woke it sets the status.
+            if (waking && this.parkedSessions.has(opts.threadId) && event.type === 'status' && event.status !== 'error')
+              return
             if (eventGate?.state === 'staging' || eventGate?.state === 'flushing') {
               eventGate.events.push(event)
               return
@@ -6505,16 +6706,20 @@ export class ProviderRegistry implements PeerToolHost {
           })
           await this.attachNotebooks(opts.threadId, session.cwd)
           // A turn an earlier process was running when it stopped: its cards now.
-          if (this.checkpoints.restoreEarlier(opts.threadId)) void this.emitFileEdits(opts.threadId, Date.now())
-          trackAnalyticsEvent('session_started', {
-            provider: analyticsProvider(opts.provider),
-            model: analyticsModel(opts.model),
-          })
+          if (!waking && this.checkpoints.restoreEarlier(opts.threadId))
+            void this.emitFileEdits(opts.threadId, Date.now())
+          if (!waking)
+            trackAnalyticsEvent('session_started', {
+              provider: analyticsProvider(opts.provider),
+              model: analyticsModel(opts.model),
+            })
           // Stop arrived while the adapter was starting: stop what just came up
           // instead of letting the waiting turn run in it. Checked before the flush
           // below, so held approval results stay held for the next start.
           if (this.stopRequestedDuringStart.delete(opts.threadId)) {
             log.info(`startSession ${opts.threadId} stopped by the user during start`)
+            // Not parked any more: the stop must not wait for the wake it runs in.
+            this.parkedSessions.delete(opts.threadId)
             await stopSession(opts.threadId)
             throw new Error(SESSION_START_STOPPED)
           }
@@ -6526,7 +6731,7 @@ export class ProviderRegistry implements PeerToolHost {
             this.limitResumer?.onSessionStarted(opts.threadId)
           }
           // Messages held for this chat while its link was out of time: it runs again.
-          if (this.heldPeerMessages.size > 0) {
+          if (!waking && this.heldPeerMessages.size > 0) {
             const startedRoot = resolveRootThreadId(opts.threadId)
             this.deliverHeldPeerMessages((m) => m.targetRoot === startedRoot)
           }
@@ -6857,6 +7062,11 @@ export class ProviderRegistry implements PeerToolHost {
           // boundary and may safely be attempted after the switch commits.
           throw new TurnNotAcceptedError('Session queue full while a profile switch is in progress')
         }
+        try {
+          await this.wakeParked(threadId)
+        } catch (err) {
+          throw new TurnNotAcceptedError(errorMessage(err), { cause: err })
+        }
         const starting = this.startingSessions.get(threadId)
         if (starting) await starting
         if (this.switchingSessions.has(threadId)) {
@@ -6997,19 +7207,28 @@ export class ProviderRegistry implements PeerToolHost {
       if (!isRuntimeMode(mode)) throw new Error(`Unknown runtime mode: ${String(mode)}`)
       mode = this.capChildMode(threadId, mode)
       // Saved even with no live session, so the chat starts in it next time.
-      await this.sessionAdapters.get(threadId)?.setRuntimeMode(threadId, mode)
+      const parked = await this.parkedDescriptor(threadId)
+      if (parked) parked.runtimeMode = mode
+      else await this.sessionAdapters.get(threadId)?.setRuntimeMode(threadId, mode)
       this.announceRuntimeMode(threadId, mode)
     })
 
     this.host.handle(ProviderChannels.SET_MODEL, async (threadId: string, model: string) => {
       const adapter = this.sessionAdapters.get(threadId)
       if (!adapter) return
+      const parked = await this.parkedDescriptor(threadId)
+      if (parked) {
+        parked.model = model
+        return
+      }
       if (adapter.setModel) await adapter.setModel(threadId, model)
     })
 
     this.host.handle(ProviderChannels.SET_REASONING_EFFORT, async (threadId: string, effort: string) => {
       if (!isReasoningEffort(effort)) throw new Error(`Unknown reasoning effort: ${String(effort)}`)
-      await this.sessionAdapters.get(threadId)?.setReasoningEffort?.(threadId, effort)
+      const parked = await this.parkedDescriptor(threadId)
+      if (parked) parked.reasoningEffort = effort
+      else await this.sessionAdapters.get(threadId)?.setReasoningEffort?.(threadId, effort)
     })
 
     // An answer to a request the provider no longer waits on is refused, so
@@ -7056,6 +7275,7 @@ export class ProviderRegistry implements PeerToolHost {
     )
 
     this.host.handle(ProviderChannels.LIST_SKILLS, async (threadId: string) => {
+      if (this.parkedSessions.has(threadId)) return this.agentLists.get(threadId)?.skills ?? []
       const adapter = this.sessionAdapters.get(threadId)
       if (!adapter?.listSkills) return []
       try {
@@ -7068,7 +7288,9 @@ export class ProviderRegistry implements PeerToolHost {
 
     this.host.handle(ProviderChannels.READ_SKILL, async (threadId: string, name: string) => {
       const adapter = this.sessionAdapters.get(threadId)
-      const skills = (await adapter?.listSkills?.(threadId)) ?? []
+      const skills = this.parkedSessions.has(threadId)
+        ? (this.agentLists.get(threadId)?.skills ?? [])
+        : ((await adapter?.listSkills?.(threadId)) ?? [])
       const skill = skills.find((s) => s.name.toLowerCase() === String(name).toLowerCase())
       if (!skill) throw new Error(`This chat's agent does not list a skill named "${name}".`)
       return skillBody(
@@ -7119,6 +7341,7 @@ export class ProviderRegistry implements PeerToolHost {
     )
 
     this.host.handle(ProviderChannels.LIST_MODELS, async (threadId: string) => {
+      if (this.parkedSessions.has(threadId)) return this.agentLists.get(threadId)?.models ?? []
       const adapter = this.sessionAdapters.get(threadId)
       if (!adapter?.listModels) return null
       try {
@@ -7272,7 +7495,7 @@ export class ProviderRegistry implements PeerToolHost {
     this.hubSampler?.stop()
     this.hubWakes.stop()
     this.hubCardAlerts.stop()
-    this.hubReaper.stop()
+    this.idleReaper.stop()
     this.hubStarter.dispose()
     this.hubOutbox?.dispose()
     this.hubChanges.dispose()

@@ -32,8 +32,21 @@ export type AcpExpectedCapability = 'loadSession' | 'resume' | 'fork' | 'image' 
  */
 export type AcpModeStrategy = { kind: 'fixed'; plan: string; other: string } | { kind: 'advertised' }
 
+/** A usage limit the agent waits out by itself instead of ending the turn. */
+export interface AcpLimitNotice {
+  message: string
+  limit: TurnLimit
+}
+
 /** What `preflight` learned about the binary it checked. */
 export interface AcpPreflight {
+  /** Added to this spawn's env. */
+  env?: Record<string, string>
+  /**
+   * Reports a usage limit ACP itself does not carry (OpenCode 1.x). Started
+   * with the session, for the process's life; returns its stop.
+   */
+  watchLimit?(onLimit: (notice: AcpLimitNotice) => void): () => void
   /** Replaces `args(cwd)` for this spawn. */
   args?: string[]
   /**

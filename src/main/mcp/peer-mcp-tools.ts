@@ -22,6 +22,7 @@
  * the user and returns, and the approval sends it later (`runPeerSendPlan`),
  * with plan mode and every delivery guard checked then.
  */
+import { approvalDetail } from '../provider/approval-detail'
 import type { RuntimeEvent, RuntimeMode } from '@shared/provider-events'
 import { decidePermission, denialMessage } from '../provider/policy'
 import {
@@ -153,7 +154,7 @@ export function buildPeerMcpTools(ctx: PeerMcpToolContext): McpTool[] {
             threadId: ctx.threadId,
             chatId: ctx.chatId,
             toolName: PEER_SEND_TOOL,
-            detail: JSON.stringify(input, null, 2).slice(0, 500),
+            detail: approvalDetail(input),
             plan: { kind: 'peer-send', ...input },
           })
           return opened.ok ? toolText(queuedToolText(opened.requestId)) : toolText(opened.message, true)

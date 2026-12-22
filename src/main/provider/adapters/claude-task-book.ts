@@ -6,7 +6,9 @@
  * per thread for the subagent tree (`shared/subagent-tree.ts`).
  *
  * Ambient tasks (live-update watchers) and `skip_transcript` tasks are not
- * activity and never enter the book. The SDK's background level is per CLI
+ * activity and never enter the list. A live-update watcher can still wake the
+ * agent, so `hasWatcher` reports one for the idle check (`provider/idle-agents.ts`);
+ * `skip_transcript` housekeeping holds nothing. The SDK's background level is per CLI
  * process, so a process end (`processEnded`) marks every task still running
  * as stopped.
  */
@@ -35,9 +37,12 @@ function endedStatus(v: unknown): SubagentTask['status'] | null {
 
 export class ClaudeTaskBook {
   private readonly tasks = new Map<string, SubagentTask>()
+  private watchers = new Set<string>()
+  private readonly housekeeping = new Set<string>()
 
   /** Reads one SDK system message; true when the list changed. */
   observe(msg: SysMessage, now: number): boolean {
+    this.noteWatchers(msg)
     switch (msg.subtype) {
       case 'task_started':
         return this.started(msg, now)
@@ -68,8 +73,27 @@ export class ClaudeTaskBook {
       .map((t) => t.taskId)
   }
 
+  /** A live-update watcher runs. */
+  get hasWatcher(): boolean {
+    return this.watchers.size > 0
+  }
+
+  private noteWatchers(msg: SysMessage): void {
+    const id = str(msg.task_id)
+    if (msg.subtype === 'background_tasks_changed' && Array.isArray(msg.tasks)) {
+      const ambient = (msg.tasks as Array<Record<string, unknown>>).filter((t) => t?.ambient === true)
+      this.watchers = new Set(ambient.flatMap((t) => str(t.task_id) ?? []).filter((t) => !this.housekeeping.has(t)))
+    } else if (id && msg.subtype === 'task_started' && msg.skip_transcript === true) {
+      this.housekeeping.add(id)
+      this.watchers.delete(id)
+    } else if (id && msg.subtype === 'task_started' && msg.ambient === true) this.watchers.add(id)
+    else if (id && msg.subtype === 'task_notification') this.watchers.delete(id)
+  }
+
   /** The CLI process ended: nothing of it runs any more. True when a task changed. */
   processEnded(now: number): boolean {
+    this.watchers.clear()
+    this.housekeeping.clear()
     let changed = false
     for (const t of this.tasks.values()) {
       if (t.status !== 'running') continue

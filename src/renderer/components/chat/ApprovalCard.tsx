@@ -454,9 +454,6 @@ function ApprovalCommand({ command }: { command: string }) {
  * an expand toggle. Uses native <details> for zero-dep accessibility.
  */
 function ApprovalDetail({ detail }: { detail: string }) {
-  // Extract a meaningful one-line summary. The detail is often pretty-printed
-  // JSON truncated at 500 chars by the adapter, so JSON.parse may fail. Use
-  // regex fallbacks so we still pull out the "interesting" bit.
   const summary = extractSummary(detail)
 
   const isLong = detail.length > summary.length + 20 || detail.includes('\n')
@@ -546,18 +543,10 @@ export function extractSummary(detail: string): string {
       }
     }
   } catch (err) {
-    // JSON is likely truncated. Fall through to regex.
-    log.debug('approval detail JSON is likely truncated - falling back to regex summary', err)
+    log.debug('approval detail is not JSON, showing its first line', err)
   }
 
-  // Regex fallback - pull known keys from the raw (possibly truncated) text.
-  // These patterns match pretty-printed JSON like: "file_path": "/Users/foo/bar.ts"
-  for (const key of ['file_path', 'command', 'path', 'url']) {
-    const match = new RegExp(`"${key}":\\s*"([^"]*)"`, 'i').exec(detail)
-    if (match?.[1]) return truncLine(match[1])
-  }
-
-  // Last resort: first non-brace line (skip the opening `{`).
+  // First non-brace line (skip the opening `{`).
   const lines = detail
     .split('\n')
     .map((l) => l.trim())

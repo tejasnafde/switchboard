@@ -379,7 +379,9 @@ describe('the opencode_v2_acp flag', () => {
       .startSession({ threadId: 't-v1-on', provider: 'opencode', cwd, runtimeMode: 'sandbox' }, vi.fn())
       .catch(() => undefined)
     await adapter.stopSession('t-v1-on')
-    expect(fake.calls()).toEqual(['--version', `acp --cwd ${cwd}`])
+    const [version, acp] = fake.calls()
+    expect(version).toBe('--version')
+    expect(acp.startsWith(`acp --cwd ${cwd} --port `)).toBe(true)
   })
 
   itWithPosixToolShims('the catalog probe and Settings Test run `models --standalone` on 2.x', async () => {

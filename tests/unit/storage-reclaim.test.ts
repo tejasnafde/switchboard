@@ -13,6 +13,7 @@ import {
   setFileDiffStatus,
 } from '../../src/main/db/database'
 import { decodeStoredText, isCompactDatabase, packBytes } from '../../src/main/db/column-codec'
+import { getMessageByIdInFamily, readNewestDatabaseMessages } from '../../src/main/db/messages'
 import { vacuumSlice } from '../../src/main/db/incremental-vacuum'
 import { SqliteTurnAcceptanceStore } from '../../src/main/db/turn-acceptance'
 import { backupInfo, deleteBackup, dropExpiredBackup, noteGoodStart } from '../../src/main/storage-reclaim/backup'
@@ -307,6 +308,21 @@ describe('after a reclaim', () => {
     expect(stored('packed', 'tool_calls')).toBe('blob')
     const byId = new Map(getMessagesForConversation(CHAT).map((row) => [row.id, row.tool_calls]))
     expect(byId.get('packed')).toBe(byId.get('plain'))
+  })
+
+  it('answers the database-first reads the same as before', async () => {
+    const { dbPath } = database()
+    const read = () => ({
+      newest: readNewestDatabaseMessages([CHAT], 500).messages,
+      one: getMessageByIdInFamily([CHAT], 'm20'),
+    })
+    const before = read()
+    expect(before.one?.fileDiff).toBeDefined()
+    expect(before.newest.some((message) => message.toolCalls?.length)).toBe(true)
+    closeDb()
+    await reclaim(dbPath)
+    expect(stored('m20', 'attachments_json')).toBe('blob')
+    expect(read()).toEqual(before)
   })
 
   it('records an accepted diff in a packed row', async () => {

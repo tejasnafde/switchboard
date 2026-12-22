@@ -16,6 +16,8 @@ export interface ChatLoadTiming {
   indexHits?: number
   /** The merged history was reused: the transcripts and SQLite rows were unchanged. */
   mergeHit?: boolean
+  /** Served directly from SQLite without touching transcript files on disk. */
+  databaseOnly?: boolean
 }
 
 export interface ChatLoadDiagnostics {

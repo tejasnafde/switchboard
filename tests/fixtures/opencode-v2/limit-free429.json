@@ -1,0 +1,131 @@
+[
+ {
+  "id": "evt_29dd9b1e20018tEw9c79Lpg03k",
+  "created": 1797944619490,
+  "type": "session.inbox.enqueued",
+  "location": {
+   "directory": "/sandbox/work"
+  },
+  "data": {
+   "inboxID": "msg_29dd9b1e1001lOUCKX0AdUXA4w",
+   "sessionID": "ses_d62266cf2ffeAPzReNSiEEli61",
+   "item": {
+    "type": "user",
+    "payload": {
+     "text": "DO:free429"
+    },
+    "delivery": "steer"
+   }
+  },
+  "durable": {
+   "aggregateID": "ses_d62266cf2ffeAPzReNSiEEli61",
+   "seq": 52,
+   "version": 1
+  }
+ },
+ {
+  "id": "evt_29dd9b1e4001jU6LbNX9DfdWKU",
+  "created": 1797944619492,
+  "type": "session.execution.started",
+  "data": {
+   "sessionID": "ses_d62266cf2ffeAPzReNSiEEli61"
+  },
+  "durable": {
+   "aggregateID": "ses_d62266cf2ffeAPzReNSiEEli61",
+   "seq": 53,
+   "version": 1
+  }
+ },
+ {
+  "id": "evt_29dd9b1e9001BFTFLl2qAPja6D",
+  "created": 1797944619497,
+  "type": "session.inbox.delivered",
+  "location": {
+   "directory": "/sandbox/work"
+  },
+  "data": {
+   "sessionID": "ses_d62266cf2ffeAPzReNSiEEli61",
+   "inboxID": "msg_29dd9b1e1001lOUCKX0AdUXA4w"
+  },
+  "durable": {
+   "aggregateID": "ses_d62266cf2ffeAPzReNSiEEli61",
+   "seq": 54,
+   "version": 1
+  }
+ },
+ {
+  "id": "evt_29dd9b209001F3kelXnvWZApwi",
+  "created": 1797944619529,
+  "type": "session.step.started",
+  "location": {
+   "directory": "/sandbox/work"
+  },
+  "data": {
+   "sessionID": "ses_d62266cf2ffeAPzReNSiEEli61",
+   "agent": "build",
+   "model": {
+    "id": "m",
+    "providerID": "mock",
+    "variant": "default"
+   },
+   "assistantMessageID": "msg_29dd9b1ee001Qxu1K7N704EN0W",
+   "snapshot": "32c062cc21e60adc1d8680a3da432a041fa214ac",
+   "started": 1797944619507
+  },
+  "durable": {
+   "aggregateID": "ses_d62266cf2ffeAPzReNSiEEli61",
+   "seq": 55,
+   "version": 1
+  }
+ },
+ {
+  "id": "evt_29dd9b219001sClyf2rGJ24DCl",
+  "created": 1797944619545,
+  "type": "session.step.failed",
+  "location": {
+   "directory": "/sandbox/work"
+  },
+  "data": {
+   "sessionID": "ses_d62266cf2ffeAPzReNSiEEli61",
+   "assistantMessageID": "msg_29dd9b1ee001Qxu1K7N704EN0W",
+   "error": {
+    "type": "provider.free-limit",
+    "message": "Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.",
+    "status": 429,
+    "response": {
+     "body": "{\"type\":\"error\",\"error\":{\"type\":\"FreeUsageLimitError\",\"message\":\"Rate limit exceeded. Please try again later.\"}}"
+    },
+    "retryAfterMs": 5400000
+   },
+   "snapshot": "32c062cc21e60adc1d8680a3da432a041fa214ac",
+   "files": []
+  },
+  "durable": {
+   "aggregateID": "ses_d62266cf2ffeAPzReNSiEEli61",
+   "seq": 56,
+   "version": 1
+  }
+ },
+ {
+  "id": "evt_29dd9b21e001ks8pHawThnPOYU",
+  "created": 1797944619550,
+  "type": "session.execution.failed",
+  "data": {
+   "sessionID": "ses_d62266cf2ffeAPzReNSiEEli61",
+   "error": {
+    "type": "provider.free-limit",
+    "message": "Free usage limit reached. Connect a provider or subscribe to OpenCode Go to keep going, or switch models.",
+    "status": 429,
+    "response": {
+     "body": "{\"type\":\"error\",\"error\":{\"type\":\"FreeUsageLimitError\",\"message\":\"Rate limit exceeded. Please try again later.\"}}"
+    },
+    "retryAfterMs": 5400000
+   }
+  },
+  "durable": {
+   "aggregateID": "ses_d62266cf2ffeAPzReNSiEEli61",
+   "seq": 57,
+   "version": 1
+  }
+ }
+]

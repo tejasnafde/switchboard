@@ -5,9 +5,10 @@
  * ACP surface we drive: `opencode acp --cwd` is rejected, `session/set_model`
  * is gone, and `opencode models` attaches to a shared background service
  * (see AGENTS.md, OpenCode section). Every spawn site refuses a 2.x binary
- * with one clear message instead of a CLI usage error, unless the staged
- * `opencode_v2_acp` flag is on: then a 2.x runs through the v2 path (see
- * `cli-args.ts` and the ACP adapter's effort config option).
+ * with one clear message instead of a CLI usage error, unless a staged flag is
+ * on: `opencode_v2_server` runs a 2.x through its own HTTP server, and
+ * `opencode_v2_acp` over ACP (see `cli-args.ts` and the ACP adapter's effort
+ * config option).
  */
 import { execFile } from 'node:child_process'
 import { crossLaunch } from '../../platform-exec'
@@ -48,6 +49,22 @@ export function opencodeV2AcpEnabled(
   readSetting: SettingReader = storedSetting,
 ): boolean {
   return OPENCODE_V2_ACP_ENABLED || labsFlagOn('opencode_v2_acp', env, readSetting)
+}
+
+/**
+ * Staged flag `opencode_v2_server`: OpenCode 2.x through its own local HTTP
+ * server (`opencode/server/`). It wins over `opencode_v2_acp`.
+ */
+export function opencodeV2ServerEnabled(
+  env: NodeJS.ProcessEnv = process.env,
+  readSetting: SettingReader = storedSetting,
+): boolean {
+  return labsFlagOn('opencode_v2_server', env, readSetting)
+}
+
+/** Whether a 2.x binary may run at all. */
+export function opencodeV2Allowed(): boolean {
+  return opencodeV2ServerEnabled() || opencodeV2AcpEnabled()
 }
 
 /** Which OpenCode command line a binary speaks: 1.x, or 2.x behind the flag. */
@@ -209,7 +226,7 @@ export function readOpencodeVersion(
 
 /**
  * The generation `bin` speaks, or throws OpencodeUnsupportedVersionError: for
- * a 2.x binary while `v2Allowed` (the `opencode_v2_acp` flag) is off, and for
+ * a 2.x binary while `v2Allowed` (either 2.x flag) is off, and for
  * a 3.x or later always. When `--version` gives no answer, the install's
  * files decide (`opencodeV2InstallSignal`); with neither, the binary is let
  * through as 1.x, since refusing on a failed read would lock out a working
@@ -220,7 +237,7 @@ export async function assertSupportedOpencode(
   env: Record<string, string>,
   cwd?: string,
   run?: VersionRunner,
-  v2Allowed = opencodeV2AcpEnabled(),
+  v2Allowed = opencodeV2Allowed(),
 ): Promise<OpencodeGeneration> {
   const firstUnsupported = v2Allowed ? OPENCODE_FIRST_UNSUPPORTED_MAJOR + 1 : OPENCODE_FIRST_UNSUPPORTED_MAJOR
   const version = await readOpencodeVersion(bin, env, cwd, run)

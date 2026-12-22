@@ -9,7 +9,7 @@ import { createMainLogger } from '../logger'
 import { scanCodexSessionCopies } from '../projects/session-scanner'
 import { findCodexPath } from '../provider/adapters/codex-adapter'
 import { buildOpencodeEnv, findOpencodePath } from '../provider/adapters/opencode/env'
-import { assertSupportedOpencode } from '../provider/adapters/opencode/version'
+import { assertSupportedOpencode, opencodeV2ServerEnabled } from '../provider/adapters/opencode/version'
 import { opencodeAcpArgs } from '../provider/adapters/opencode/cli-args'
 import { ACP_PROTOCOL_VERSION, AcpConnection, advertisesFork } from '../provider/adapters/acp/connection'
 import { resolveInstanceEnv } from '../provider/instance-env'
@@ -112,6 +112,8 @@ export function createNativeForkRunners(
       if (!bin) throw new Error('OpenCode CLI not found')
       const env = opencodeEnvOf(instanceId)
       const generation = await assertSupportedOpencode(bin, env, params.cwd)
+      if (generation === 2 && opencodeV2ServerEnabled())
+        throw new NativeForkUnsupportedError('OpenCode 2 chats are forked with their visible conversation')
       const child = spawn(
         ...crossLaunch(bin, opencodeAcpArgs(params.cwd, generation), {
           cwd: params.cwd,

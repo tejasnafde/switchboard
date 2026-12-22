@@ -44,6 +44,7 @@ import { useProjectVisibilityStore } from '../../stores/project-visibility-store
 import { cachedProjects } from './machine-snapshot'
 import { ProjectFavicon } from './ProjectFavicon'
 import { SessionAgentMark } from './SessionAgentMark'
+import { sidebarPrefetchProps } from '../../services/chat-prefetch'
 import { UnreadBadge, GroupUnreadBadge } from './UnreadBadge'
 import { RelativeTimeLabel } from './RelativeTimeLabel'
 import { LinkFolderDialog, type LinkableFolderOption } from './LinkFolderDialog'
@@ -526,6 +527,7 @@ export function ProjectAnchorView({
                               ? `${row.machineLabel} is asleep. Wake it to reply.`
                               : `${row.machineLabel} is offline. Connect to open.`
                         }
+                        {...sidebarPrefetchProps(row.session, row.machineId, openable)}
                         onClick={() => openable && onOpenSession?.(row.session, row.projectPath, row.machineId)}
                       >
                         <SessionAgentMark session={row.session} />

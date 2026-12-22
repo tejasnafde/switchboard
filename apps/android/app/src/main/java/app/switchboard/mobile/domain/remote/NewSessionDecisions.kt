@@ -74,7 +74,9 @@ object NewSessionDecisions {
         instances: List<ProviderInstance>,
         provider: ProviderKind,
     ): List<ProviderInstance> {
-        val agentType = providers.first { it.kind == provider }.agentType
+        // An open chat can run an agent the new-chat list leaves out (Antigravity and other
+        // generic ACP agents); their wire name is their agent type.
+        val agentType = providers.firstOrNull { it.kind == provider }?.agentType ?: provider.wire
         val conventionalDefault = "$agentType-default"
         return instances.withIndex()
             .filter { it.value.enabled && it.value.agentType == agentType }

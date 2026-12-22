@@ -36,6 +36,7 @@ import { SETTING_DEFAULT_RUNTIME_MODE } from './session-defaults'
 import { RUNTIME_MODES } from './provider-events'
 import { PEER_LINK_DURATION_CHOICES, PEER_LINK_DURATION_SETTING } from './peer-links'
 import { IDLE_COMPACTION_DEFAULT_SETTING, IDLE_COMPACTION_MODES } from './compaction-offer'
+import { IDLE_AGENT_STOP_CHOICES, IDLE_AGENT_STOP_DEFAULT, IDLE_AGENT_STOP_SETTING } from './idle-agents'
 import { PROMPT_SUGGESTIONS_SETTING } from './prompt-suggestion'
 import { GENERATE_TITLES_SETTING, TITLE_MODEL_AUTO, TITLE_MODEL_CHOICES, TITLE_MODEL_SETTING } from './chat-titles'
 import {
@@ -143,6 +144,12 @@ export const FILE_SETTINGS: readonly FileSetting[] = [
     'Compact idle chats',
     'on-return',
     IDLE_COMPACTION_MODES.map((m) => m.value),
+  ),
+  choiceSetting(
+    IDLE_AGENT_STOP_SETTING,
+    'Stop idle agents after (minutes, or "off")',
+    IDLE_AGENT_STOP_DEFAULT,
+    IDLE_AGENT_STOP_CHOICES.map((c) => c.value),
   ),
   choiceSetting(SETTING_SESSION_ENV_MODE, 'Recommended workspace', scopable(SETTING_SESSION_ENV_MODE), [
     'local',
