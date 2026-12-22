@@ -101,7 +101,7 @@ class ComposerFilesTest {
         val b = UploadedFile("log.txt", "/att/2/log.txt", "log.txt")
         val turn = ComposerFiles.turn("look", listOf(a, b))
         assertEquals(
-            "look\n\n[Attached file \"spec.pdf\" is saved at: /att/1/spec.pdf]\n[Attached file \"log.txt\" is saved at: /att/2/log.txt]",
+            "look\n\n[Attached file \"spec.pdf\" is saved at: \"/att/1/spec.pdf\"]\n[Attached file \"log.txt\" is saved at: \"/att/2/log.txt\"]",
             turn.providerText,
         )
         assertEquals("look\n\n[[pill:${a.pillId}]]\n[[pill:${b.pillId}]]", turn.displayBody)
@@ -109,7 +109,7 @@ class ComposerFilesTest {
         assertEquals(a.pillId, UploadedFile("other", a.path, "other").pillId)
 
         val bare = ComposerFiles.turn("", listOf(a))
-        assertEquals("[Attached file \"spec.pdf\" is saved at: /att/1/spec.pdf]", bare.providerText)
+        assertEquals("[Attached file \"spec.pdf\" is saved at: \"/att/1/spec.pdf\"]", bare.providerText)
         assertEquals("[[pill:${a.pillId}]]", bare.displayBody)
 
         val plain = ComposerFiles.turn("hi", emptyList())

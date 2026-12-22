@@ -9,18 +9,38 @@ export const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024
 
 export type AttachmentKind = 'file' | 'folder'
 
+/** The path is quoted: it can hold spaces (`Application Support`). Lines sent before 2026-12-22 have it bare. */
 export function attachmentPromptLine(kind: AttachmentKind, name: string, path: string): string {
   return kind === 'file'
-    ? `[Attached file "${name}" is saved at: ${path}]`
-    : `[Attached folder "${name}" is at: ${path}]`
+    ? `[Attached file "${name}" is saved at: "${path}"]`
+    : `[Attached folder "${name}" is at: "${path}"]`
 }
 
-const LINE = /^\[Attached (file|folder) "(.*)" is (?:saved )?at: (.+)\]$/
+/**
+ * The line the backend appends to a turn for each attached image, naming the
+ * copy it saved (`saveTurnImages`), so an agent whose tools need a file has
+ * one. Only the provider gets it: `stripImageLines` takes it off on reload.
+ */
+export function imagePromptLine(name: string, path: string): string {
+  return `[Attached image "${name}" is saved at: "${path}"]`
+}
+
+const LINE = /^\[Attached (file|folder) "(.*)" is (?:saved )?at: (?:"(.+)"|(.+))\]$/
+const IMAGE_LINE = /^\[Attached image ".*" is saved at: ".+"\]$/
 
 /** The attachment a prompt line names, or null for any other text. */
 export function parseAttachmentLine(line: string): { kind: AttachmentKind; name: string; path: string } | null {
   const m = LINE.exec(line.trim())
-  return m ? { kind: m[1] as AttachmentKind, name: m[2], path: m[3] } : null
+  return m ? { kind: m[1] as AttachmentKind, name: m[2], path: m[3] ?? m[4] } : null
+}
+
+/** `text` without the image lines the backend appended at its end. */
+export function stripImageLines(text: string): string {
+  if (!text.includes('[Attached image ')) return text
+  const lines = text.split('\n')
+  let end = lines.length
+  while (end > 0 && IMAGE_LINE.test(lines[end - 1].trim())) end--
+  return end === lines.length ? text : lines.slice(0, end).join('\n').replace(/\n+$/, '')
 }
 
 export function parseAttachmentLines(text: string): Array<{ kind: AttachmentKind; name: string; path: string }> {

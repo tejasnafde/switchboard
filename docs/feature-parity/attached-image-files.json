@@ -1,0 +1,56 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "attached-image-files",
+  "summary": "Every attached image is also saved as a file. When a turn carries images (desktop composer or a phone, local or SSH machine), the backend saves each one under <data dir>/attachments/img-<sha256>/<name> (same 50 MB limit and 30-day prune as other attachments) and appends [Attached image \"<name>\" is saved at: \"<path>\"] to the text the agent gets, next to the image data sent as before. The folder is named by the bytes' hash, so a retried or steered turn reuses the copy. The line is provider-only, like the sender line: the stored message is unchanged and stripSenderLine takes the lines off a reloaded transcript. File and folder attachment lines now quote their path (it can hold spaces); bare paths in older messages still parse.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": ["src/main/provider/provider-registry.ts", "src/main/attachments.ts"]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": ["src/shared/attachments.ts", "tests/unit/mobile-outbox.test.ts"]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/composer/ComposerFiles.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/domain/composer/ComposerFilesTest.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/data/outbox/OutboxRemoteSenderTest.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/attachments.ts",
+        "src/shared/sender-line.ts",
+        "src/main/attachments.ts",
+        "src/main/provider/provider-registry.ts",
+        "tests/unit/main-attachments.test.ts",
+        "tests/unit/provider-registry-image-limit.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No table or column changes. The saved image is a file in the existing attachments folder, pruned at 30 days like the others, and the stored message keeps its text and images as sent."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "Backend-only behaviour with no new channel or capability: a phone sends images as before, and an older client's bare-path file lines are still parsed."
+    }
+  },
+  "verification": {
+    "automated": [
+      "vitest: tests/unit/main-attachments.test.ts (images saved once by content, quoted line per image, non-data URLs skipped; quoted and bare paths parse; stripSenderLine removes trailing image lines only).",
+      "vitest: tests/unit/provider-registry-image-limit.test.ts (a phone SUBMIT_USER_TURN and a legacy SEND_TURN both reach the adapter with the image line; two turns with the same image share one file holding the bytes as sent).",
+      "vitest: tests/unit/mobile-outbox.test.ts (Expo queued turn carries quoted file lines)."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "A real OpenCode, Claude or Codex agent reading the saved image file.",
+      "Android JUnit (ComposerFilesTest, OutboxRemoteSenderTest updated for quoted paths) was not run: no gradle on this machine today.",
+      "A turn on an SSH machine (same registry code in the headless server, not run)."
+    ]
+  }
+}

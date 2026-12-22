@@ -5,11 +5,16 @@
  * A Claude turn also carries an attached PDF as a document block
  * (`attachedPdfBlocks`). Copies older than `KEEP_DAYS` are removed at startup.
  */
-import { randomUUID } from 'crypto'
-import { readFileSync, statSync } from 'fs'
+import { createHash, randomUUID } from 'crypto'
+import { existsSync, mkdirSync, readFileSync, statSync, utimesSync, writeFileSync } from 'fs'
 import { copyFile, mkdir, readdir, readFile, rm, stat, writeFile } from 'fs/promises'
 import { basename, join, relative, isAbsolute } from 'path'
-import { MAX_ATTACHMENT_BYTES, MAX_UPLOAD_ATTACHMENT_BYTES, parseAttachmentLines } from '@shared/attachments'
+import {
+  imagePromptLine,
+  MAX_ATTACHMENT_BYTES,
+  MAX_UPLOAD_ATTACHMENT_BYTES,
+  parseAttachmentLines,
+} from '@shared/attachments'
 import { createMainLogger } from './logger'
 import { userDataDir } from './runtime'
 
@@ -71,6 +76,60 @@ export async function uploadAttachment(input: { name: string; data: string }): P
   if (bytes.byteLength > MAX_UPLOAD_ATTACHMENT_BYTES)
     throw new Error(`${input.name} is over the ${limitMb} MB upload limit`)
   return saveAttachment({ name: input.name, bytes })
+}
+
+const IMAGE_EXT: Record<string, string> = {
+  'image/jpeg': 'jpg',
+  'image/png': 'png',
+  'image/gif': 'gif',
+  'image/webp': 'webp',
+}
+
+/**
+ * Save each image of a turn (a data URL) as a file in the attachments folder
+ * and return one `imagePromptLine` per saved image. The folder is named by the
+ * hash of the bytes, so a retried or steered turn, or the same image sent
+ * again, reuses the copy (its folder time is renewed for the prune) and is
+ * never written twice. An image that cannot be saved is left out, logged.
+ * ponytail: synchronous, so back-to-back turns reach the agent in order; a
+ * turn's images are at most a few MB.
+ */
+export function saveTurnImages(
+  images: ReadonlyArray<{ url: string; mimeType?: string; name?: string }> = [],
+): string[] {
+  const lines: string[] = []
+  images.forEach((image, i) => {
+    const m = /^data:([^;,]+)?(?:;[^,]*)?;base64,(.*)$/s.exec(image.url)
+    if (!m) return
+    try {
+      const bytes = Buffer.from(m[2], 'base64')
+      if (bytes.byteLength > MAX_ATTACHMENT_BYTES) throw new Error('over the attachment limit')
+      const mime = image.mimeType ?? m[1] ?? 'image/png'
+      const name = basename(image.name ?? '') || `image-${i + 1}.${IMAGE_EXT[mime] ?? 'png'}`
+      const dir = join(attachmentsDir(), `img-${createHash('sha256').update(bytes).digest('hex').slice(0, 32)}`)
+      const path = join(dir, name)
+      if (existsSync(path)) {
+        const now = new Date()
+        utimesSync(dir, now, now)
+      } else {
+        mkdirSync(dir, { recursive: true })
+        writeFileSync(path, bytes)
+      }
+      lines.push(imagePromptLine(name, path))
+    } catch (err) {
+      log.warn('could not save attached image as a file', { index: i, err })
+    }
+  })
+  return lines
+}
+
+/** `text` with a line naming the saved copy of each image appended. */
+export function withSavedImages(
+  text: string,
+  images?: ReadonlyArray<{ url: string; mimeType?: string; name?: string }>,
+): string {
+  const lines = saveTurnImages(images)
+  return lines.length ? [text, lines.join('\n')].filter(Boolean).join('\n\n') : text
 }
 
 /** Number of entries directly inside a dropped folder, or null when it is not a readable folder. */
