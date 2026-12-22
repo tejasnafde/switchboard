@@ -1,6 +1,7 @@
 export const PERF_THRESHOLDS = {
   'chat.open': 300,
   'chat.load': 300,
+  'chat.reconcile': 300,
   'chat.load-older': 300,
   'chat.load-full': 1000,
   'chat.load-tool-call': 200,

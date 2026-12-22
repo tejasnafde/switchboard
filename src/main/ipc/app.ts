@@ -116,6 +116,7 @@ import {
   maskMessages,
   mergedHistoryMessages,
 } from '../conversations/history'
+import { loadConversationHistoryDatabaseWindow, loadDatabaseMessageById } from '../conversations/history-database'
 import { secretRedactor } from '../secrets/secret-redactor'
 import { capWindowBytes } from '../conversations/history-window'
 import { sessionPreviewLine } from '@shared/turn-preview'
@@ -735,6 +736,8 @@ export function registerAppHandlers(host: BackendHost, deps: AppHandlerDependenc
       truncated: boolean
       nextBeforeId?: string | null
       cursorReset?: boolean
+      reconcile?: boolean
+      idAliases?: Record<string, string>
       timing?: import('@shared/perf-chat').ChatLoadTiming
       loadStatus?: import('@shared/perf-chat').ChatLoadDiagnostics['loadStatus']
     }> => {
@@ -777,9 +780,15 @@ export function registerAppHandlers(host: BackendHost, deps: AppHandlerDependenc
       }
 
       try {
-        const history = opts?.window
-          ? await loadConversationHistoryWindow(conversationId, { limit: opts.limit, beforeId: opts.beforeId })
-          : await loadConversationHistory(conversationId, row.project_path)
+        const dbFast =
+          opts?.window && opts?.preferDatabase && !opts?.beforeId
+            ? loadConversationHistoryDatabaseWindow(conversationId, { limit: opts.limit }, meta.agentType)
+            : null
+        const history =
+          dbFast ??
+          (opts?.window
+            ? await loadConversationHistoryWindow(conversationId, { limit: opts.limit, beforeId: opts.beforeId })
+            : await loadConversationHistory(conversationId, row.project_path))
         // Lazy backfill for chats whose last turn ended before the column existed.
         // Skipped mid-turn: the history's newest text is not a finished turn yet.
         // Skipped for an older page: its newest text is not the chat's last turn.
@@ -816,6 +825,8 @@ export function registerAppHandlers(host: BackendHost, deps: AppHandlerDependenc
             : capTail({ messages: history.messages, meta }, opts, rootThreadId)
         const response = {
           ...shown,
+          ...('reconcile' in history && history.reconcile ? { reconcile: true } : {}),
+          ...('idAliases' in history && history.idAliases ? { idAliases: history.idAliases } : {}),
           timing: history.timing,
           loadStatus: 'loaded' as const,
         }
@@ -851,7 +862,11 @@ export function registerAppHandlers(host: BackendHost, deps: AppHandlerDependenc
       const remembered = rememberedHistoryImage(rootThreadId, messageId, index)
       if (remembered) return { url: remembered }
       try {
-        const url = (await historyMessage(conversationId, messageId))?.images?.[index]?.url ?? null
+        // Authoritative merged transcript+DB read first (also resolves provisional
+        // DB ids via `mergedInto`); fall back to SQLite only on a miss so a
+        // stored image never shadows a richer transcript copy.
+        const fromHistory = (await historyMessage(conversationId, messageId))?.images?.[index]?.url ?? null
+        const url = fromHistory ?? loadDatabaseMessageById(conversationId, messageId)?.images?.[index]?.url ?? null
         if (url) rememberHistoryImage(rootThreadId, messageId, index, url)
         return { url }
       } catch (err) {
@@ -875,8 +890,14 @@ export function registerAppHandlers(host: BackendHost, deps: AppHandlerDependenc
       const remembered = find(mergedHistoryMessages(conversationId) ?? [])
       if (remembered?.output !== undefined) return { toolCall: remembered }
       try {
+        // Authoritative merged transcript+DB read first (resolves provisional DB
+        // ids via `mergedInto`); fall back to SQLite only when the merged path
+        // finds nothing, so a stored output never shadows a newer transcript output.
         const message = await historyMessage(conversationId, messageId)
-        return { toolCall: find(message ? [message] : []) }
+        const fromHistory = message?.toolCalls?.find((call) => call.id === toolCallId) ?? null
+        if (fromHistory) return { toolCall: fromHistory }
+        const dbMessage = loadDatabaseMessageById(conversationId, messageId)
+        return { toolCall: dbMessage?.toolCalls?.find((call) => call.id === toolCallId) ?? null }
       } catch (err) {
         log.warn(`tool call load failed for ${conversationId}: ${err}`)
         return { toolCall: null }

@@ -61,7 +61,11 @@ const USER_COPY_SKEW_MS = 5_000
  * out-of-band agent completion cannot disappear merely because one JSONL
  * fragment survived.
  */
-export function mergeConversationMessages(diskMessages: ChatMessage[], mirroredMessages: ChatMessage[]): ChatMessage[] {
+export function mergeConversationMessages(
+  diskMessages: ChatMessage[],
+  mirroredMessages: ChatMessage[],
+  mergedInto?: Map<string, string>,
+): ChatMessage[] {
   // Stored task notices pair with a transcript line by task, not by text, and
   // must not open a turn below: the transcript's own line already does.
   const storedNotices = mirroredMessages.filter(isStoredTaskNotice)
@@ -125,6 +129,9 @@ export function mergeConversationMessages(diskMessages: ChatMessage[], mirroredM
           ...disk[diskIndex],
           toolCalls: withToolOutputs(disk[diskIndex].toolCalls ?? [], message.toolCalls ?? []),
         }
+        if (mergedInto && message.id !== disk[diskIndex].id) {
+          mergedInto.set(message.id, disk[diskIndex].id)
+        }
       }
       continue
     }
@@ -141,6 +148,9 @@ export function mergeConversationMessages(diskMessages: ChatMessage[], mirroredM
       const diskIndex = candidates[cursor].index
       disk[diskIndex] = enrichDiskMessage(disk[diskIndex], message)
       matchedDiskIndexes.add(diskIndex)
+      if (mergedInto && message.id !== disk[diskIndex].id) {
+        mergedInto.set(message.id, disk[diskIndex].id)
+      }
       candidateCursor.set(key, cursor + 1)
       continue
     }
@@ -148,7 +158,7 @@ export function mergeConversationMessages(diskMessages: ChatMessage[], mirroredM
     databaseOnly.push(message)
   }
 
-  return [...disk, ...databaseOnly, ...noticesMissingFromTranscript(storedNotices, disk)].sort(
+  return [...disk, ...databaseOnly, ...noticesMissingFromTranscript(storedNotices, disk, mergedInto)].sort(
     (a, b) => a.timestamp - b.timestamp,
   )
 }
@@ -173,13 +183,17 @@ function taskNoticePart(message: ChatMessage): TaskNoticePart | undefined {
  * two equal notices the line goes to the one it was written for; equal ones
  * inside the skew are one notice.
  */
-function noticesMissingFromTranscript(stored: ChatMessage[], disk: ChatMessage[]): ChatMessage[] {
+function noticesMissingFromTranscript(
+  stored: ChatMessage[],
+  disk: ChatMessage[],
+  mergedInto?: Map<string, string>,
+): ChatMessage[] {
   if (stored.length === 0) return []
   // Lines indexed by key: a line with a task id pairs on the full key, one
   // without on the key with no task id (and only inside the skew). Comparing
   // every notice with every line was quadratic (1,146 x 1,500 in a real chat).
-  const withTask = new Map<string, Array<{ index: number; at: number }>>()
-  const withoutTask = new Map<string, Array<{ index: number; at: number }>>()
+  const withTask = new Map<string, Array<{ index: number; at: number; diskId: string }>>()
+  const withoutTask = new Map<string, Array<{ index: number; at: number; diskId: string }>>()
   let lineCount = 0
   for (const message of disk) {
     if (message.role !== 'user') continue
@@ -188,12 +202,12 @@ function noticesMissingFromTranscript(stored: ChatMessage[], disk: ChatMessage[]
       const byKey = part.taskId ? withTask : withoutTask
       const key = taskNoticeKey(part.taskId ? part : { ...part, taskId: undefined })
       const lines = byKey.get(key) ?? []
-      lines.push({ index: lineCount++, at: message.timestamp })
+      lines.push({ index: lineCount++, at: message.timestamp, diskId: message.id })
       byKey.set(key, lines)
     }
   }
   const notices = collapseRepeatedNotices(stored)
-  const pairs: Array<{ notice: number; line: number; distance: number }> = []
+  const pairs: Array<{ notice: number; line: number; diskId: string; distance: number }> = []
   notices.forEach((message, notice) => {
     const part = taskNoticePart(message)
     if (!part) return
@@ -206,16 +220,19 @@ function noticesMissingFromTranscript(stored: ChatMessage[], disk: ChatMessage[]
       .filter((line) => line.distance <= TRANSCRIPT_NOTICE_SKEW_MS)
     // Line order within a notice keeps equal distances resolved as before.
     for (const line of [...tasked, ...untasked].sort((a, b) => a.index - b.index)) {
-      pairs.push({ notice, line: line.index, distance: line.distance })
+      pairs.push({ notice, line: line.index, diskId: line.diskId, distance: line.distance })
     }
   })
   pairs.sort((a, b) => a.distance - b.distance)
   const shown = new Set<number>()
   const claimed = new Set<number>()
-  for (const { notice, line } of pairs) {
+  for (const { notice, line, diskId } of pairs) {
     if (shown.has(notice) || claimed.has(line)) continue
     shown.add(notice)
     claimed.add(line)
+    if (mergedInto && notices[notice].id !== diskId) {
+      mergedInto.set(notices[notice].id, diskId)
+    }
   }
   return notices.filter((_, notice) => !shown.has(notice))
 }
