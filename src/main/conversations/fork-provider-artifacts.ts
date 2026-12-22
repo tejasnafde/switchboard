@@ -15,6 +15,7 @@ import type {
 import {
   findCodexForkTurn,
   isUnsupportedMethodError,
+  NativeForkPointError,
   pickOpencodeForkSession,
   type OpencodeForkSegment,
 } from './native-fork'
@@ -216,14 +217,22 @@ export class DefaultProviderForkArtifacts implements ProviderForkArtifactPort {
       return handoff(prepared, 'source-profile-missing', 'The source OpenCode profile is missing or disabled.')
     }
     try {
+      const { anchor } = prepared
+      const latest = anchor.canonicalIndex === anchor.canonicalMessageCount - 1
+      const anywhere = !latest && (await native.forksOpencodeAnywhere(instanceId, targetCwd))
       const picked = pickOpencodeForkSession({
         segments: this.deps.listSegments(prepared.source.conversationId),
         instanceId,
         firstMessageAt: prepared.prefix[0]?.timestamp,
-        anchor: prepared.anchor,
+        anchor,
+        anywhere,
       })
       if (!picked.ok) return handoff(prepared, picked.code, picked.message)
-      const sessionId = await native.forkOpencodeSession(instanceId, { sessionId: picked.sessionId, cwd: targetCwd })
+      const sessionId = await native.forkOpencodeSession(instanceId, {
+        sessionId: picked.sessionId,
+        cwd: targetCwd,
+        anchor: { messageId: anchor.messageId, latest },
+      })
       // No stage: ACP cannot delete a session, so a fork that fails to commit
       // leaves an unused OpenCode session behind.
       return {
@@ -256,6 +265,7 @@ export class DefaultProviderForkArtifacts implements ProviderForkArtifactPort {
         `${error.message} The fork starts with a transcript handoff.`,
       )
     }
+    if (error instanceof NativeForkPointError) return handoff(prepared, 'native-anchor-mid-turn', error.message)
     const unsupported = isUnsupportedMethodError(error, method)
     log.warn(`native ${method} failed, falling back to a transcript handoff`, {
       conversationId: prepared.source.conversationId,

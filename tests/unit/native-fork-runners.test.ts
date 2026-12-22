@@ -84,6 +84,8 @@ function runners(dir: string, mode = '', extra: Record<string, string> = {}) {
   )
 }
 
+const LATEST = { messageId: 'm', latest: true }
+
 describe('native fork runners', () => {
   itWithPosixToolShims('forks a Codex thread through a turn over app-server', async () => {
     const dir = scratch()
@@ -115,16 +117,16 @@ describe('native fork runners', () => {
 
   itWithPosixToolShims('forks an OpenCode session over ACP when the agent advertises session/fork', async () => {
     const dir = scratch()
-    await expect(runners(dir).forkOpencodeSession('inst', { sessionId: 'ses_1', cwd: dir })).resolves.toBe(
-      'forked-ses_1',
-    )
+    await expect(
+      runners(dir).forkOpencodeSession('inst', { sessionId: 'ses_1', cwd: dir, anchor: LATEST }),
+    ).resolves.toBe('forked-ses_1')
   })
 
   itWithPosixToolShims('refuses an OpenCode 2.x before spawning acp', async () => {
     const dir = scratch()
     const pidFile = join(dir, 'pid')
     const failure = await runners(dir, '', { FAKE_VERSION: '2.0.19', FAKE_PID_FILE: pidFile })
-      .forkOpencodeSession('inst', { sessionId: 'ses_1', cwd: dir })
+      .forkOpencodeSession('inst', { sessionId: 'ses_1', cwd: dir, anchor: LATEST })
       .catch((error: unknown) => error)
     expect(failure).toBeInstanceOf(OpencodeUnsupportedVersionError)
     expect(existsSync(pidFile)).toBe(false)
@@ -134,14 +136,18 @@ describe('native fork runners', () => {
     vi.stubEnv('SB_OPENCODE_V2_ACP', '1')
     const dir = scratch()
     await expect(
-      runners(dir, '', { FAKE_VERSION: '2.0.29' }).forkOpencodeSession('inst', { sessionId: 'ses_1', cwd: dir }),
+      runners(dir, '', { FAKE_VERSION: '2.0.29' }).forkOpencodeSession('inst', {
+        sessionId: 'ses_1',
+        cwd: dir,
+        anchor: LATEST,
+      }),
     ).resolves.toBe('forked-ses_1')
   })
 
   itWithPosixToolShims('reports an OpenCode without session/fork as unsupported, without calling it', async () => {
     const dir = scratch()
     const failure = await runners(dir, 'nofork')
-      .forkOpencodeSession('inst', { sessionId: 'ses_1', cwd: dir })
+      .forkOpencodeSession('inst', { sessionId: 'ses_1', cwd: dir, anchor: LATEST })
       .catch((error: unknown) => error)
     expect(isUnsupportedMethodError(failure, 'session/fork')).toBe(true)
   })
@@ -149,7 +155,7 @@ describe('native fork runners', () => {
   itWithPosixToolShims('reports an OpenCode that can fork but not resume as unsupported', async () => {
     const dir = scratch()
     const failure = await runners(dir, 'noresume')
-      .forkOpencodeSession('inst', { sessionId: 'ses_1', cwd: dir })
+      .forkOpencodeSession('inst', { sessionId: 'ses_1', cwd: dir, anchor: LATEST })
       .catch((error: unknown) => error)
     expect(isUnsupportedMethodError(failure, 'session/fork')).toBe(true)
   })
@@ -158,7 +164,7 @@ describe('native fork runners', () => {
     const dir = scratch()
     const pidFile = join(dir, 'pid')
     await runners(dir, 'nofork', { FAKE_PID_FILE: pidFile })
-      .forkOpencodeSession('inst', { sessionId: 'ses_1', cwd: dir })
+      .forkOpencodeSession('inst', { sessionId: 'ses_1', cwd: dir, anchor: LATEST })
       .catch((error: unknown) => error)
     const pid = Number(readFileSync(pidFile, 'utf8'))
     const alive = () => {

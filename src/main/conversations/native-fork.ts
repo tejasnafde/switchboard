@@ -108,6 +108,39 @@ export function isUnsupportedMethodError(error: unknown, method: string): boolea
   return message.includes(`unknown variant \`${method}\``) || /method not found/i.test(message)
 }
 
+/** The agent cannot cut its session behind the chosen message. The message says why. */
+export class NativeForkPointError extends Error {}
+
+export interface OpencodeMessage {
+  id: string
+  type: string
+  content?: Array<{ type: string }>
+}
+
+/**
+ * Where an OpenCode 2.x session is cut for a fork through a reply, whose id is
+ * `<message>:<nth text>` (`opencode/server/events.ts`). `newestFirst` holds
+ * the session's messages back to that one at least; a session's end needs no
+ * cut. Not found: the id is not OpenCode's, or `newestFirst` stops too early.
+ */
+export function opencodeForkPoint(
+  newestFirst: readonly OpencodeMessage[],
+  anchorId: string,
+): { found: true; before?: string } | { found: false } {
+  const [, id, text] = /^(msg_[^:]+):(\d+)$/.exec(anchorId) ?? []
+  const at = newestFirst.findIndex((message) => message.id === id)
+  if (!id || at < 0) return { found: false }
+  const content = newestFirst[at].content ?? []
+  const next = newestFirst
+    .slice(0, at)
+    .reverse()
+    .find((message) => message.type !== 'idle')
+  const isEnd = content.at(-1)?.type === 'text' && content.filter((c) => c.type === 'text').length === Number(text) + 1
+  if (!isEnd || next?.type === 'assistant')
+    throw new NativeForkPointError('OpenCode forks natively only after a finished reply.')
+  return { found: true, ...(next ? { before: next.id } : {}) }
+}
+
 export interface OpencodeForkSegment {
   provider: string
   provider_session_id: string
@@ -123,7 +156,7 @@ export type OpencodeForkSession = { ok: true; sessionId: string } | { ok: false;
 /**
  * OpenCode's ACP fork copies the WHOLE session (1.18.33 calls
  * `session.fork` without a message id), so it is native only for the latest
- * reply, and only when one OpenCode session, started with the chat, holds
+ * reply, unless OpenCode can fork `anywhere` (2.x over its own server), and only when one OpenCode session, started with the chat, holds
  * all of it. A chat older than session recording, or one whose session was
  * replaced, has earlier turns that session never saw.
  */
@@ -132,9 +165,10 @@ export function pickOpencodeForkSession(input: {
   instanceId: string
   firstMessageAt: number | undefined
   anchor: { role: string; canonicalIndex: number; canonicalMessageCount: number }
+  anywhere?: boolean
 }): OpencodeForkSession {
   const { anchor } = input
-  if (anchor.canonicalIndex !== anchor.canonicalMessageCount - 1) {
+  if (!input.anywhere && anchor.canonicalIndex !== anchor.canonicalMessageCount - 1) {
     return {
       ok: false,
       code: 'native-anchor-not-latest',

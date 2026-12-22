@@ -1,6 +1,6 @@
 # OpenCode 2.x over its own server
 
-Status: accepted by the owner on 2026-12-22. Slices 1 to 3 are built; slice 4 is built but for native fork.
+Status: accepted by the owner on 2026-12-22. Slices 1 to 3 are built, slice 4 too, with the feature comparison in section 8.
 Checked live against OpenCode 2.6.7 and 1.19.6 in a sandbox.
 
 ## Summary
@@ -232,7 +232,7 @@ Sizes are rough lines, tests included. Each slice ships alone.
 | 5 | **Upgrade:** one-time notice, sign-in command, failed-copy handling, 1.x to 2.x on a real history | `opencode/server/database.ts`, sign-in command, notice row | 350 | **yes, and installed build** |
 | 6 | **On by default; delete the ACP 2.x path** | `opencode/version.ts`, `cli-args.ts`, `labs.ts`, `settings-rows.ts`, `cli-updater.ts`, docs | 300, mostly removed | **yes** |
 
-Later and optional: native fork at a message. Subagent rows and account usage were built in slice 4.
+The optional parts (native fork at a message, subagent rows, account usage) were built in slice 4.
 
 Every slice adds or updates `docs/feature-parity/opencode-v2-server.json`. Phones need no change: they get the same runtime events. Slice 1 also covers other ACP agents for Stop, so test Antigravity there.
 
@@ -279,7 +279,7 @@ What a full OpenCode 2 client offers, against ours with the flag on. "Better" me
 | Account limits and budgets | done | in Usage, Accounts and the chat's Details |
 | Tokens, cost and context meter | done | |
 | Automations (timers that run a prompt or a command) | left out | the user's own OpenCode runs them; our servers must not, or each would run twice and without a card |
-| Native fork at a message | next | until then a fork carries the visible conversation |
+| Native fork at a message | done | behind any finished reply, in the same folder; a fork into a new worktree carries the visible conversation |
 | Roll the conversation back in place | left out | fork from the message instead; file changes can be undone per hunk |
 | Hand a chat to another agent | done | same as for every agent |
 | Model list with refresh | done | |

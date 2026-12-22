@@ -2,12 +2,12 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "opencode-v2-server",
-  "summary": "OpenCode through its own HTTP server, built in slices (docs/plans/2026-12-22-opencode2-server.md). Slice 1, for every ACP agent and OpenCode 1.x: a Stop the agent does not answer within 3 seconds ends the turn anyway, kills the agent and resumes the same session on the next message; and a usage limit OpenCode 1.x would wait out in silence is read from the server inside `opencode acp` and ends the turn as a usage limit with its reset time. Slice 2, behind the flag opencode_v2_server (off): new chats on an installed OpenCode 2.x run through its own local server on a private copy of the user's OpenCode database. Slice 3: its tools ask, and the chat's mode or an approval card answers; a server that would run tools unasked is not started, and one that did is stopped. Slice 4: questions, commands, skills, compaction, steering, subagent rows, Switchboard's own tools and account limits. These chats do not load a project's own OpenCode config, but they read its AGENTS.md and CLAUDE.md.",
+  "summary": "OpenCode through its own HTTP server, built in slices (docs/plans/2026-12-22-opencode2-server.md). Slice 1, for every ACP agent and OpenCode 1.x: a Stop the agent does not answer within 3 seconds ends the turn anyway, kills the agent and resumes the same session on the next message; and a usage limit OpenCode 1.x would wait out in silence is read from the server inside `opencode acp` and ends the turn as a usage limit with its reset time. Slice 2, behind the flag opencode_v2_server (off): new chats on an installed OpenCode 2.x run through its own local server on a private copy of the user's OpenCode database. Slice 3: its tools ask, and the chat's mode or an approval card answers; a server that would run tools unasked is not started, and one that did is stopped. Slice 4: questions, commands, skills, compaction, steering, subagent rows, Switchboard's own tools, account limits and native fork at any finished reply. These chats do not load a project's own OpenCode config, but they read its AGENTS.md and CLAUDE.md.",
   "surfaces": {
     "desktop": {
       "status": "staged",
       "flag": "opencode_v2_server",
-      "followUpRelease": "desktop v0.10.0, after the rest of slice 4 and slices 5 and 6: native fork, the upgrade notice, then on by default. Slice 1 (Stop and limits) is not behind the flag.",
+      "followUpRelease": "desktop v0.10.0, after slices 5 and 6: the upgrade notice, then on by default. Slice 1 (Stop and limits) is not behind the flag.",
       "evidence": [
         "src/main/provider/adapters/acp/acp-adapter.ts",
         "src/main/provider/adapters/opencode/v1-status.ts",
@@ -24,7 +24,8 @@
         "src/main/provider/adapters/opencode/server/subagents.ts",
         "src/main/bridge/delivery-service.ts",
         "src/main/provider/adapters/opencode/server/instructions.ts",
-        "src/main/provider/usage/opencode-usage.ts"
+        "src/main/provider/usage/opencode-usage.ts",
+        "src/main/conversations/native-fork-runners.ts"
       ]
     },
     "reactNativeIos": {
@@ -50,7 +51,7 @@
     "sharedBackendApi": {
       "status": "staged",
       "flag": "opencode_v2_server",
-      "followUpRelease": "desktop v0.10.0, after the rest of slice 4 and slices 5 and 6: native fork, the upgrade notice, then on by default. Slice 1 (Stop and limits) is not behind the flag.",
+      "followUpRelease": "desktop v0.10.0, after slices 5 and 6: the upgrade notice, then on by default. Slice 1 (Stop and limits) is not behind the flag.",
       "evidence": [
         "src/main/provider/adapters/acp/acp-adapter.ts",
         "src/main/provider/adapters/opencode/v1-status.ts",
@@ -67,7 +68,8 @@
         "src/main/provider/adapters/opencode/server/subagents.ts",
         "src/main/bridge/delivery-service.ts",
         "src/main/provider/adapters/opencode/server/instructions.ts",
-        "src/main/provider/usage/opencode-usage.ts"
+        "src/main/provider/usage/opencode-usage.ts",
+        "src/main/conversations/native-fork-runners.ts"
       ]
     },
     "storageDataMigration": {
@@ -92,7 +94,8 @@
       "npx vitest run tests/unit/opencode-server-parity.test.ts: questions, commands and skills, compaction, steering, subagent rows and tasks.",
       "npx vitest run tests/unit/bridge-delivery-service.test.ts: a bridge message to an OpenCode chat cannot start one of its commands.",
       "npx vitest run tests/unit/opencode-usage.test.ts tests/unit/chat-details-usage.test.ts, and Android ChatDetailsTest and domain.usage: the plan's windows and budgets, no sign-in, an older OpenCode, a failed read, the flag off, no config of the user's in the reading's server, and the limits in the chat's Details.",
-      "SB_LIVE_OPENCODE=<binary> npx vitest run tests/unit/opencode-project-switch-live.test.ts: whether an installed OpenCode still leaves a project's config alone. Run it for each new OpenCode version. Passed on 2.6.7."
+      "SB_LIVE_OPENCODE=<binary> npx vitest run tests/unit/opencode-project-switch-live.test.ts: whether an installed OpenCode still leaves a project's config alone. Run it for each new OpenCode version. Passed on 2.6.7.",
+      "npx vitest run tests/unit/native-fork.test.ts tests/unit/native-fork-opencode2.test.ts tests/unit/native-fork-coordinator.test.ts: where a session is cut for a reply, paging, a reply the agent went on from, one from before 2.x, and the handoff in every other case."
     ],
     "hardware": [
       "macOS arm64, 2026-12-22: the ACP adapter against the real opencode 1.19.6 in a private home with a local fake model. A free limit with a 5400 s reset ended the turn after 149 ms with that reset; a frozen process was stopped after 3.0 s and left no process; the next message resumed with the whole history.",
@@ -105,7 +108,8 @@
       "macOS arm64, 2026-12-22: the real opencode 2.6.7 with a local fake model, the instruction text it received with OpenCode's own search and with ours: a plain repository, a folder two levels down with spaces and brackets in its path, a linked worktree beside and inside its repository, only a CLAUDE.md, both ways to turn CLAUDE.md off, no repository, a chat in the home folder and a linked file. The same texts each time, each once, with the project's after the user's own `instructions` instead of before.",
       "macOS arm64, 2026-12-22: account usage from the real opencode 2.6.7 with a fake Console: plan meters and a budget read in 0.3 s, no sign-in reported no limits, a Console that answers 500 gave an error. The user's MCP server did not start for a reading, and did for an ordinary server.",
       "macOS arm64, 2026-12-22: the real opencode 2.6.7 with a local fake model, accept-edits. An edit of a file in the project that OPENCODE_CONFIG names, and of a plugin listed as file:<project folder>, each got a card; an edit of another file did not.",
-      "macOS arm64, 2026-12-22: an automation with a shell command, saved in the user's own OpenCode 2.6.7, came along with the database copy and ran in our server without a card. With automations turned off for our servers it did not, also with a global config that turns them on; the same copy without the switch ran it again."
+      "macOS arm64, 2026-12-22: an automation with a shell command, saved in the user's own OpenCode 2.6.7, came along with the database copy and ran in our server without a card. With automations turned off for our servers it did not, also with a global config that turns them on; the same copy without the switch ran it again.",
+      "macOS arm64, 2026-12-22: the real opencode 2.6.7 with a local fake model. A chat of three turns was forked at each reply and held exactly the turns up to it; the fork at the first one resumed under its own id, the model saw only that history, and a shell command got a card."
     ],
     "notExercised": [
       "Windows (taskkill and the chosen port).",

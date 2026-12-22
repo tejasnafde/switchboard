@@ -134,7 +134,7 @@ The Terminal provider tab and terminal-backed agent sessions have been removed. 
 ## What's NOT working yet
 
 - **Production signing credentials** - complete credential sets enable signing; absent sets keep the unsigned lane and partial sets fail. Source code does not establish which credentials are currently configured.
-- **Codex / OpenCode native fork limits** - Codex cannot fork natively at a user message or mid-turn (turns are atomic); OpenCode only forks natively at the latest reply and never into a new worktree, and chats older than OpenCode session recording (or whose session was replaced) keep the handoff. A fork that fails to commit leaves an unused OpenCode session behind (ACP cannot delete one); a forked Codex rollout is deleted
+- **Codex / OpenCode native fork limits** - Codex cannot fork natively at a user message or mid-turn (turns are atomic); OpenCode only forks natively at the latest reply (OpenCode 2 through its own server, a Labs switch: at any finished reply) and never into a new worktree, and chats older than OpenCode session recording (or whose session was replaced) keep the handoff. A fork that fails to commit leaves an unused OpenCode session behind (ACP cannot delete one); a forked Codex rollout is deleted
 
 ## Settings and Usage redesign (2026-12-12)
 

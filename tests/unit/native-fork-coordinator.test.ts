@@ -116,6 +116,7 @@ function harness(
   const native: NativeForkRunners = {
     readCodexRollout: vi.fn(async () => rollout),
     forkCodexThread: vi.fn(async () => ({ threadId: 'forked-thread', path: null })),
+    forksOpencodeAnywhere: vi.fn(async () => false),
     forkOpencodeSession: vi.fn(async () => 'ses_forked'),
     ...runners,
   }
@@ -261,7 +262,11 @@ describe('native OpenCode fork', () => {
     const h = harness('opencode')
     const outcome = await h.coordinator.createOrGet(request(messages[3]))
 
-    expect(h.native.forkOpencodeSession).toHaveBeenCalledWith('inst', { sessionId: 'ses_source', cwd: '/repo' })
+    expect(h.native.forkOpencodeSession).toHaveBeenCalledWith('inst', {
+      sessionId: 'ses_source',
+      cwd: '/repo',
+      anchor: { messageId: 'a2', latest: true },
+    })
     expect(outcome).toMatchObject({
       kind: 'completed',
       result: {
@@ -299,6 +304,31 @@ describe('native OpenCode fork', () => {
       result: { conversation: { resumeMode: 'transcript-handoff' }, warnings: [{ code: 'native-anchor-not-latest' }] },
     })
     expect(h.native.forkOpencodeSession).not.toHaveBeenCalled()
+  })
+
+  it('forks at an earlier reply when OpenCode can cut there', async () => {
+    const h = harness('opencode', { forksOpencodeAnywhere: async () => true })
+    const outcome = await h.coordinator.createOrGet(request(messages[1]))
+    expect(h.native.forkOpencodeSession).toHaveBeenCalledWith('inst', {
+      sessionId: 'ses_source',
+      cwd: '/repo',
+      anchor: { messageId: 'a1', latest: false },
+    })
+    expect(outcome).toMatchObject({ kind: 'completed', result: { conversation: { resumeMode: 'native' } } })
+  })
+
+  it('keeps the handoff and says why for a reply the agent went on from', async () => {
+    const { NativeForkPointError } = await import('../../src/main/conversations/native-fork')
+    const h = harness('opencode', {
+      forksOpencodeAnywhere: async () => true,
+      forkOpencodeSession: async () => {
+        throw new NativeForkPointError('not there')
+      },
+    })
+    const outcome = await h.coordinator.createOrGet(request(messages[1]))
+    expect(outcome).toMatchObject({
+      result: { warnings: [{ code: 'native-anchor-mid-turn', message: 'not there' }] },
+    })
   })
 
   it('keeps the handoff when the agent lacks session/fork', async () => {

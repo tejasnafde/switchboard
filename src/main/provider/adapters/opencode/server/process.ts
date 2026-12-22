@@ -47,6 +47,12 @@ export class OpencodeServer {
 
   /** The `data` of the reply, or the reply itself when it has none. */
   async request<T>(method: string, path: string, body?: unknown, timeoutMs = REQUEST_TIMEOUT_MS): Promise<T> {
+    const reply = await this.reply<T | { data: T } | null>(method, path, body, timeoutMs)
+    return (reply && typeof reply === 'object' && 'data' in reply ? reply.data : reply) as T
+  }
+
+  /** The whole reply: a list keeps its cursor beside `data`. */
+  async reply<T>(method: string, path: string, body?: unknown, timeoutMs = REQUEST_TIMEOUT_MS): Promise<T> {
     const res = await fetch(this.url + path, {
       method,
       headers: { authorization: this.authorization, 'content-type': 'application/json' },
@@ -55,8 +61,7 @@ export class OpencodeServer {
     })
     const text = await res.text()
     if (!res.ok) throw new OpencodeApiError(res.status, errorMessage(text) ?? `OpenCode answered HTTP ${res.status}`)
-    const reply = text ? JSON.parse(text) : null
-    return reply && typeof reply === 'object' && 'data' in reply ? reply.data : reply
+    return (text ? JSON.parse(text) : null) as T
   }
 
   /** Reads an event stream until it ends or `signal` stops it. `onChunk` runs for heartbeats too. */
