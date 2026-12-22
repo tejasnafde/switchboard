@@ -28,6 +28,7 @@ export const FAST_NEWEST_HISTORY_WINDOW: HistoryLoadOptions = {
 }
 
 const MAX_RECONCILE_RETRIES = 3
+const MAX_BRIDGE_PAGES = 20
 const RECONCILE_RETRY_BASE_MS = 500
 const SEMANTIC_LIVE_MATCH_WINDOW_MS = 60_000
 
@@ -42,13 +43,39 @@ interface HistoryResponse extends ChatLoadDiagnostics {
 interface PendingReconcile {
   attempts: number
   retryTimer: ReturnType<typeof setTimeout> | null
+  /** True when a reconcile would drop rows protected by a scrolled-up view or hold. */
+  waitingForView: boolean
+  /** Canonical ids loaded through the merged path (`loadOlderHistory` / `ensureFullHistory`) while pending. */
+  provenCanonicalIds: Set<string>
+  /** Shown ids corresponding to `provenCanonicalIds`. */
+  provenShownIds: Set<string>
+  /** Canonical id of the newest row in the contiguous proven prefix. */
+  provenPrefixEndCanonicalId: string | null
+  /** Shown id of `provenPrefixEndCanonicalId` in `session.messages`. */
+  provenPrefixEndShownId: string | null
+  /**
+   * When the proven prefix came from `loadOlderHistory(beforeId: cursor)`, the
+   * shown id immediately after `provenPrefixEndShownId`. Null for `ensureFullHistory`.
+   */
+  provenRightNeighborShownId: string | null
+}
+
+function createPendingReconcile(): PendingReconcile {
+  return {
+    attempts: 0,
+    retryTimer: null,
+    waitingForView: false,
+    provenCanonicalIds: new Set(),
+    provenShownIds: new Set(),
+    provenPrefixEndCanonicalId: null,
+    provenPrefixEndShownId: null,
+    provenRightNeighborShownId: null,
+  }
 }
 
 const inFlight = new Map<string, Promise<unknown>>()
 /** Sessions still awaiting a clean transcript reconciliation after a database-first open. */
 const pendingReconciles = new Map<string, PendingReconcile>()
-/** Sessions that already prepended older pages while reconciliation was pending. */
-const prependedOlderSessions = new Set<string>()
 /** Per-session mapping between canonical transcript ids and preserved provisional DB row keys. */
 const shownToCanonical = new Map<string, Map<string, string>>()
 const canonicalToShown = new Map<string, Map<string, string>>()
@@ -186,7 +213,17 @@ export function planHistoryReconciliation(
     idAliases?: Readonly<Record<string, string>>
     existingShownToCanonical?: ReadonlyMap<string, string>
     liveIds?: ReadonlySet<string>
-    preserveOlderPrefix?: boolean
+    /**
+     * Proven canonical shown ids strictly before `canonicalMessages[0]` whose
+     * continuity with `canonicalMessages[0]` has been verified. Only rows in
+     * this set may stay in `olderPrefix`; provisional DB rows never leak into it.
+     */
+    allowedPrefixIds?: ReadonlySet<string>
+    /**
+     * When true (live `ensureFullHistory`), keep matched `liveIds` rows untouched
+     * so in-flight streaming content and tool calls are never overwritten.
+     */
+    preserveLiveContent?: boolean
   },
 ): ReconciliationPlan {
   if (options.isLive) return { kind: 'skip', reason: 'live-turn' }
@@ -226,18 +263,16 @@ export function planHistoryReconciliation(
     if (hit) claim(hit.id, shown)
   }
 
-  // Keep already-loaded older pages strictly before the first matched row of
-  // the canonical window only when older pages were explicitly prepended and
-  // connect contiguously (`firstMatchedIndex > 0`), so a stale DB tail that is
-  // disjoint from a newer disk window never creates a gap in history.
+  // Keep only proven older rows before the first matched row when the caller
+  // has verified that the proven prefix connects contiguously to `canonicalMessages[0]`.
   const firstMatchedIndex = currentMessages.findIndex((shown) => matchedShownIds.has(shown.id))
-  const windowStartTs = canonicalMessages[0]?.timestamp ?? Infinity
+  const prefixLimit = firstMatchedIndex >= 0 ? firstMatchedIndex : currentMessages.length
   const olderPrefix: ChatMessage[] = []
-  if (options.preserveOlderPrefix && firstMatchedIndex > 0) {
-    for (let i = 0; i < firstMatchedIndex; i++) {
+  if (options.allowedPrefixIds && options.allowedPrefixIds.size > 0) {
+    for (let i = 0; i < prefixLimit; i++) {
       const shown = currentMessages[i]
       if (matchedShownIds.has(shown.id) || isLiveOnlyCard(shown)) continue
-      if (shown.timestamp <= windowStartTs) olderPrefix.push(shown)
+      if (options.allowedPrefixIds.has(shown.id)) olderPrefix.push(shown)
     }
   }
 
@@ -248,7 +283,8 @@ export function planHistoryReconciliation(
   for (const canonical of canonicalMessages) {
     const shown = canonicalToShownRow.get(canonical.id)
     if (shown && !usedIds.has(shown.id)) {
-      const merged = withPreservedKey(canonical, shown)
+      const merged =
+        options.preserveLiveContent && options.liveIds?.has(shown.id) ? shown : withPreservedKey(canonical, shown)
       stabilized.push(merged)
       usedIds.add(merged.id)
       if (merged.id !== canonical.id) keyMap.set(canonical.id, merged.id)
@@ -258,18 +294,57 @@ export function planHistoryReconciliation(
     }
   }
 
-  // Keep live-only UI cards (approval/question/plan) and any live-appended
-  // messages not yet present in canonical history.
-  const liveExtras: ChatMessage[] = []
-  for (const shown of currentMessages) {
-    if (matchedShownIds.has(shown.id) || usedIds.has(shown.id)) continue
-    if (isLiveOnlyCard(shown) || options.liveIds?.has(shown.id)) {
-      liveExtras.push(shown)
-      usedIds.add(shown.id)
+  const baseMessages = [...olderPrefix, ...stabilized]
+  const keptIds = new Set(baseMessages.map((message) => message.id))
+
+  // Place each live-only card (approval/question/plan) and each unmatched
+  // live-appended row directly after its nearest earlier row that was kept,
+  // preserving original order without relying on timestamps.
+  const extrasAfter = new Map<string, ChatMessage[]>()
+  const extrasBefore = new Map<string, ChatMessage[]>()
+  const trailingExtras: ChatMessage[] = []
+  let lastKeptId: string | null = null
+  for (let i = 0; i < currentMessages.length; i++) {
+    const shown = currentMessages[i]
+    if (keptIds.has(shown.id)) {
+      lastKeptId = shown.id
+      continue
+    }
+    if (usedIds.has(shown.id)) continue
+    if (!isLiveOnlyCard(shown) && !options.liveIds?.has(shown.id)) continue
+    usedIds.add(shown.id)
+    if (lastKeptId !== null) {
+      let bucket = extrasAfter.get(lastKeptId)
+      if (!bucket) extrasAfter.set(lastKeptId, (bucket = []))
+      bucket.push(shown)
+    } else {
+      let nextKeptId: string | null = null
+      for (let j = i + 1; j < currentMessages.length; j++) {
+        if (keptIds.has(currentMessages[j].id)) {
+          nextKeptId = currentMessages[j].id
+          break
+        }
+      }
+      if (nextKeptId !== null) {
+        let bucket = extrasBefore.get(nextKeptId)
+        if (!bucket) extrasBefore.set(nextKeptId, (bucket = []))
+        bucket.push(shown)
+      } else {
+        trailingExtras.push(shown)
+      }
     }
   }
 
-  const nextMessages = [...olderPrefix, ...stabilized, ...liveExtras]
+  const nextMessages: ChatMessage[] = []
+  for (const message of baseMessages) {
+    const before = extrasBefore.get(message.id)
+    if (before) nextMessages.push(...before)
+    nextMessages.push(message)
+    const after = extrasAfter.get(message.id)
+    if (after) nextMessages.push(...after)
+  }
+  if (trailingExtras.length > 0) nextMessages.push(...trailingExtras)
+
   // If older pages are already loaded above the canonical window, keep the
   // cursor that points before `olderPrefix[0]` instead of jumping forward.
   const nextCursor = olderPrefix.length > 0 ? options.currentCursor : options.nextCursor
@@ -314,7 +389,6 @@ export function clearReconcileState(sessionId: string): void {
   const entry = pendingReconciles.get(sessionId)
   if (entry?.retryTimer) clearTimeout(entry.retryTimer)
   pendingReconciles.delete(sessionId)
-  prependedOlderSessions.delete(sessionId)
   shownToCanonical.delete(sessionId)
   canonicalToShown.delete(sessionId)
 }
@@ -342,6 +416,141 @@ function scheduleReconcileRetry(sessionId: string, entry: PendingReconcile): voi
   }, delay)
 }
 
+type BridgeOutcome =
+  | {
+      kind: 'connected'
+      messages: ChatMessage[]
+      aliases: Record<string, string>
+      keepPrefix: boolean
+      reachedStart: boolean
+    }
+  | { kind: 'unconnected'; messages: ChatMessage[]; aliases: Record<string, string> }
+
+/**
+ * When older canonical pages were loaded during a skipped/pending reconcile,
+ * verify that the newest canonical window touches that proven prefix without a
+ * gap. If provisional DB rows (and possibly disk-only turns) sit between them,
+ * fetch the intervening canonical pages before reconciling.
+ */
+async function bridgeProvenPrefix(
+  sessionId: string,
+  currentMessages: readonly ChatMessage[],
+  canonicalMessages: ChatMessage[],
+  nextBeforeId: string | null,
+  idAliases: Readonly<Record<string, string>> | undefined,
+  pending: PendingReconcile | undefined,
+): Promise<BridgeOutcome> {
+  const allAliases: Record<string, string> = { ...(idAliases ?? {}) }
+  if (!pending?.provenPrefixEndCanonicalId || !pending.provenPrefixEndShownId) {
+    return {
+      kind: 'connected',
+      messages: canonicalMessages,
+      aliases: allAliases,
+      keepPrefix: false,
+      reachedStart: false,
+    }
+  }
+  if (!currentMessages.some((message) => message.id === pending.provenPrefixEndShownId)) {
+    return {
+      kind: 'connected',
+      messages: canonicalMessages,
+      aliases: allAliases,
+      keepPrefix: false,
+      reachedStart: false,
+    }
+  }
+  const firstCanonicalId = canonicalMessages[0]?.id ?? null
+  const resolveAlias = (id: string) => allAliases[id] ?? shownToCanonical.get(sessionId)?.get(id) ?? id
+  const alreadyTouches =
+    firstCanonicalId !== null &&
+    (pending.provenCanonicalIds.has(firstCanonicalId) ||
+      (pending.provenRightNeighborShownId !== null &&
+        resolveAlias(pending.provenRightNeighborShownId) === firstCanonicalId))
+  if (alreadyTouches) {
+    return {
+      kind: 'connected',
+      messages: canonicalMessages,
+      aliases: allAliases,
+      keepPrefix: true,
+      reachedStart: false,
+    }
+  }
+  if (!nextBeforeId) {
+    return {
+      kind: 'connected',
+      messages: canonicalMessages,
+      aliases: allAliases,
+      keepPrefix: false,
+      reachedStart: true,
+    }
+  }
+
+  const bridgeChunks: ChatMessage[][] = []
+  let bridgeCursor: string | null = nextBeforeId
+  for (let page = 0; page < MAX_BRIDGE_PAGES && bridgeCursor; page++) {
+    const olderResp = (await window.api.app.loadSessionById(sessionId, {
+      ...NEWEST_HISTORY_WINDOW,
+      beforeId: bridgeCursor,
+    })) as HistoryResponse | null
+    if (
+      !olderResp ||
+      olderResp.cursorReset ||
+      olderResp.loadStatus === 'error' ||
+      olderResp.loadStatus === 'missing' ||
+      !Array.isArray(olderResp.messages)
+    ) {
+      return { kind: 'unconnected', messages: canonicalMessages, aliases: allAliases }
+    }
+    if (olderResp.idAliases) Object.assign(allAliases, olderResp.idAliases)
+    const rows = olderResp.messages
+    const hitIndex = rows.findIndex((message) => message.id === pending.provenPrefixEndCanonicalId)
+    if (hitIndex >= 0) {
+      const afterHit = rows.slice(hitIndex + 1)
+      if (afterHit.length > 0) bridgeChunks.push(afterHit)
+      return {
+        kind: 'connected',
+        messages: [...bridgeChunks.reverse().flat(), ...canonicalMessages],
+        aliases: allAliases,
+        keepPrefix: true,
+        reachedStart: false,
+      }
+    }
+    if (rows.length > 0) bridgeChunks.push(rows)
+    const prevCursor = olderResp.nextBeforeId ?? null
+    if (!prevCursor) {
+      return {
+        kind: 'connected',
+        messages: [...bridgeChunks.reverse().flat(), ...canonicalMessages],
+        aliases: allAliases,
+        keepPrefix: false,
+        reachedStart: true,
+      }
+    }
+    if (prevCursor === bridgeCursor) {
+      return { kind: 'unconnected', messages: canonicalMessages, aliases: allAliases }
+    }
+    bridgeCursor = prevCursor
+  }
+  return { kind: 'unconnected', messages: canonicalMessages, aliases: allAliases }
+}
+
+/** Reuse `trimHistoryToBudget` view/hold rules before dropping any currently shown row. */
+function canDropMessages(
+  sessionId: string,
+  currentMessages: readonly ChatMessage[],
+  keptIds: ReadonlySet<string>,
+): boolean {
+  const droppedAny = currentMessages.some((message) => !keptIds.has(message.id))
+  if (!droppedAny) return true
+  if (holds.has(sessionId)) return false
+  if (useAgentStore.getState().pendingScrollToMessage?.sessionId === sessionId) return false
+  for (const view of views.get(sessionId)?.values() ?? []) {
+    if (!view.following) return false
+    if (view.firstMessageId && !keptIds.has(view.firstMessageId)) return false
+  }
+  return true
+}
+
 function runHistoryReconcile(sessionId: string): Promise<void> {
   return once(`reconcile:${sessionId}`, async () => {
     const span = perfSpan('chat.reconcile', { thread: sessionId })
@@ -350,6 +559,7 @@ function runHistoryReconcile(sessionId: string): Promise<void> {
       clearTimeout(entry.retryTimer)
       entry.retryTimer = null
     }
+    if (entry) entry.waitingForView = false
     try {
       const resp = (await window.api.app.loadSessionById(sessionId, NEWEST_HISTORY_WINDOW)) as HistoryResponse | null
       if (!resp || resp.loadStatus === 'error' || resp.loadStatus === 'missing' || !Array.isArray(resp.messages)) {
@@ -361,47 +571,74 @@ function runHistoryReconcile(sessionId: string): Promise<void> {
         span.end({ outcome: 'load-error' })
         return
       }
-      const store = useAgentStore.getState()
-      const session = store.sessions.find((s) => s.id === sessionId)
+      let store = useAgentStore.getState()
+      let session = store.sessions.find((s) => s.id === sessionId)
       if (!session || session.messages.length === 0) {
         clearReconcileState(sessionId)
         span.end({ outcome: 'evicted' })
         return
       }
+      if (session.status === 'running' || session.status === 'thinking') {
+        span.end({ ...resp.timing, outcome: 'skipped-live-turn' })
+        return
+      }
+
       const nextCursor = resp.nextBeforeId ?? null
-      const plan = planHistoryReconciliation(session.messages, resp.messages, {
+      const pendingBeforeBridge = pendingReconciles.get(sessionId)
+      const bridge = await bridgeProvenPrefix(
+        sessionId,
+        session.messages,
+        resp.messages,
+        nextCursor,
+        resp.idAliases,
+        pendingBeforeBridge,
+      )
+
+      // Re-read state after any bridge IPC calls.
+      store = useAgentStore.getState()
+      session = store.sessions.find((s) => s.id === sessionId)
+      if (!session || session.messages.length === 0) {
+        clearReconcileState(sessionId)
+        span.end({ outcome: 'evicted' })
+        return
+      }
+      const pending = pendingReconciles.get(sessionId)
+      const allowedPrefixIds = bridge.kind === 'connected' && bridge.keepPrefix ? pending?.provenShownIds : undefined
+      const effectiveNextCursor = bridge.kind === 'connected' && bridge.reachedStart ? null : nextCursor
+
+      const plan = planHistoryReconciliation(session.messages, bridge.messages, {
         isLive: session.status === 'running' || session.status === 'thinking',
         currentCursor: session.olderHistoryCursor ?? null,
-        nextCursor,
-        idAliases: resp.idAliases,
+        nextCursor: effectiveNextCursor,
+        idAliases: bridge.aliases,
         existingShownToCanonical: shownToCanonical.get(sessionId),
         liveIds: liveAppendedIds(sessionId),
-        preserveOlderPrefix: prependedOlderSessions.has(sessionId),
+        allowedPrefixIds,
       })
       if (plan.kind === 'replace') {
+        const keptIds = new Set(plan.messages.map((message) => message.id))
+        if (!canDropMessages(sessionId, session.messages, keptIds)) {
+          if (pending) pending.waitingForView = true
+          span.end({ ...resp.timing, outcome: 'deferred-view' })
+          return
+        }
         recordKeyMap(sessionId, plan.keyMap)
         store.setMessages(sessionId, plan.messages, plan.nextCursor)
-        const pending = pendingReconciles.get(sessionId)
         if (pending?.retryTimer) clearTimeout(pending.retryTimer)
         pendingReconciles.delete(sessionId)
-        prependedOlderSessions.delete(sessionId)
         trimHistoryToBudget(sessionId)
         span.end({ ...resp.timing, outcome: 'replaced', messages: plan.messages.length })
       } else if (plan.kind === 'cursor-only') {
         recordKeyMap(sessionId, plan.keyMap)
         // Keeps the exact `session.messages` array reference so MessageList does not re-render.
         store.setMessages(sessionId, session.messages, plan.nextCursor)
-        const pending = pendingReconciles.get(sessionId)
         if (pending?.retryTimer) clearTimeout(pending.retryTimer)
         pendingReconciles.delete(sessionId)
-        prependedOlderSessions.delete(sessionId)
         span.end({ ...resp.timing, outcome: 'unchanged', messages: session.messages.length })
       } else if (plan.kind === 'unchanged') {
         recordKeyMap(sessionId, plan.keyMap)
-        const pending = pendingReconciles.get(sessionId)
         if (pending?.retryTimer) clearTimeout(pending.retryTimer)
         pendingReconciles.delete(sessionId)
-        prependedOlderSessions.delete(sessionId)
         span.end({ ...resp.timing, outcome: 'unchanged', messages: session.messages.length })
       } else {
         if (plan.reason === 'empty') clearReconcileState(sessionId)
@@ -426,9 +663,8 @@ function runHistoryReconcile(sessionId: string): Promise<void> {
  * when the turn ends; if the read fails, retries with a bounded attempt cap.
  */
 export function scheduleHistoryReconcile(sessionId: string, _provisionalMessages?: ChatMessage[]): Promise<void> {
-  const existing = pendingReconciles.get(sessionId)
-  if (!existing) {
-    pendingReconciles.set(sessionId, { attempts: 0, retryTimer: null })
+  if (!pendingReconciles.has(sessionId)) {
+    pendingReconciles.set(sessionId, createPendingReconcile())
   }
   return runHistoryReconcile(sessionId)
 }
@@ -458,7 +694,9 @@ useAgentStore.subscribe((state, prev) => {
     const before = prev.sessions.find((s) => s.id === sessionId)
     const wasLive = before?.status === 'running' || before?.status === 'thinking'
     const isLive = now.status === 'running' || now.status === 'thinking'
-    if (wasLive && !isLive) {
+    const scrollCleared =
+      prev.pendingScrollToMessage?.sessionId === sessionId && state.pendingScrollToMessage?.sessionId !== sessionId
+    if ((wasLive && !isLive) || (scrollCleared && !isLive && pendingReconciles.get(sessionId)?.waitingForView)) {
       void runHistoryReconcile(sessionId)
     }
   }
@@ -510,8 +748,18 @@ function loadOlderWindow(sessionId: string): Promise<void> {
       const applied = useAgentStore
         .getState()
         .prependOlderMessages(sessionId, cursor, older, resp?.nextBeforeId ?? null)
-      if (applied && older.length > 0 && pendingReconciles.has(sessionId)) {
-        prependedOlderSessions.add(sessionId)
+      const pending = pendingReconciles.get(sessionId)
+      if (applied && older.length > 0 && pending) {
+        for (const row of older) {
+          pending.provenCanonicalIds.add(row.id)
+          pending.provenShownIds.add(row.id)
+        }
+        if (pending.provenPrefixEndCanonicalId === null) {
+          const last = older[older.length - 1]
+          pending.provenPrefixEndCanonicalId = last.id
+          pending.provenPrefixEndShownId = last.id
+          pending.provenRightNeighborShownId = cursor
+        }
       }
       span.end({ outcome: applied ? 'loaded' : 'stale', messages: older.length })
     } catch (err) {
@@ -537,55 +785,66 @@ export function ensureFullHistory(sessionId: string): Promise<boolean> {
         imageRefs: true,
         toolPreviews: true,
         reasoning: true,
-      })) as HistoryResponse
-      const full = resp?.messages ?? []
-      // An older window may have landed meanwhile; cut at the row shown now.
-      const current = cursorOf(sessionId)
-      if (!current) {
-        if (!pendingReconciles.has(sessionId)) {
-          span.end({ outcome: 'stale' })
-          return holdsAllRows(sessionId)
-        }
+      })) as HistoryResponse | null
+      if (!resp || resp.loadStatus === 'error' || resp.loadStatus === 'missing' || !Array.isArray(resp.messages)) {
+        span.end({ outcome: 'error' })
+        return false
+      }
+      const full = resp.messages
+      const pending = pendingReconciles.get(sessionId)
+      if (pending) {
         const session = useAgentStore.getState().sessions.find((s) => s.id === sessionId)
-        if (!session) {
+        if (!session || session.messages.length === 0) {
+          if (session) clearReconcileState(sessionId)
           span.end({ outcome: 'stale' })
           return false
         }
-        if (session.status !== 'running' && session.status !== 'thinking') {
-          const plan = planHistoryReconciliation(session.messages, full, {
-            isLive: false,
-            currentCursor: null,
-            nextCursor: null,
-            idAliases: resp?.idAliases,
-            existingShownToCanonical: shownToCanonical.get(sessionId),
-            liveIds: liveAppendedIds(sessionId),
-          })
-          if (plan.kind === 'replace') {
-            recordKeyMap(sessionId, plan.keyMap)
-            useAgentStore.getState().setMessages(sessionId, plan.messages, null)
-          } else if (plan.kind === 'unchanged' || plan.kind === 'cursor-only') {
-            recordKeyMap(sessionId, plan.keyMap)
+        const isLive = session.status === 'running' || session.status === 'thinking'
+        const plan = planHistoryReconciliation(session.messages, full, {
+          isLive: false,
+          currentCursor: session.olderHistoryCursor ?? null,
+          nextCursor: null,
+          idAliases: resp.idAliases,
+          existingShownToCanonical: shownToCanonical.get(sessionId),
+          liveIds: liveAppendedIds(sessionId),
+          preserveLiveContent: isLive,
+        })
+        if (plan.kind === 'replace') {
+          recordKeyMap(sessionId, plan.keyMap)
+          useAgentStore.getState().setMessages(sessionId, plan.messages, null)
+        } else if (plan.kind === 'cursor-only') {
+          recordKeyMap(sessionId, plan.keyMap)
+          useAgentStore.getState().setMessages(sessionId, session.messages, null)
+        } else if (plan.kind === 'unchanged') {
+          recordKeyMap(sessionId, plan.keyMap)
+        }
+        if (isLive) {
+          // Every row in `full` is now proven canonical; keep pending so the
+          // finished turn still reconciles once the turn ends.
+          for (const row of full) {
+            pending.provenCanonicalIds.add(row.id)
+            pending.provenShownIds.add(shownMessageId(sessionId, row.id))
           }
-          const pending = pendingReconciles.get(sessionId)
-          if (pending?.retryTimer) clearTimeout(pending.retryTimer)
+          const lastFull = full[full.length - 1]
+          if (lastFull) {
+            pending.provenPrefixEndCanonicalId = lastFull.id
+            pending.provenPrefixEndShownId = shownMessageId(sessionId, lastFull.id)
+            pending.provenRightNeighborShownId = null
+          }
+        } else {
+          if (pending.retryTimer) clearTimeout(pending.retryTimer)
           pendingReconciles.delete(sessionId)
-          span.end({ outcome: 'loaded', messages: full.length })
-          return true
         }
-        // Running turn on a short unreconciled DB window: prepend rows strictly before the first shown row.
-        const firstShown = session.messages[0]
-        const firstCanonical = firstShown
-          ? (resp?.idAliases?.[firstShown.id] ?? canonicalMessageId(sessionId, firstShown.id))
-          : null
-        const older = firstCanonical ? olderThan(full, firstCanonical) : null
-        if (older && older.length > 0) {
-          useAgentStore.getState().setMessages(sessionId, [...older, ...session.messages], null)
-          prependedOlderSessions.add(sessionId)
-        }
-        span.end({ outcome: 'loaded', messages: older?.length ?? 0 })
+        span.end({ outcome: 'loaded', messages: full.length })
         return holdsAllRows(sessionId)
       }
-      const resolvedCursor = resp?.idAliases?.[current] ?? canonicalMessageId(sessionId, current)
+      // An older window may have landed meanwhile; cut at the row shown now.
+      const current = cursorOf(sessionId)
+      if (!current) {
+        span.end({ outcome: 'stale' })
+        return holdsAllRows(sessionId)
+      }
+      const resolvedCursor = resp.idAliases?.[current] ?? canonicalMessageId(sessionId, current)
       const older = olderThan(full, resolvedCursor)
       if (!older) {
         log.warn('full history does not hold the oldest shown row', { sessionId })
@@ -593,15 +852,12 @@ export function ensureFullHistory(sessionId: string): Promise<boolean> {
         return false
       }
       const applied = useAgentStore.getState().prependOlderMessages(sessionId, current, older, null)
-      if (applied && older.length > 0 && pendingReconciles.has(sessionId)) {
-        prependedOlderSessions.add(sessionId)
-      }
       span.end({ outcome: applied ? 'loaded' : 'stale', messages: older.length })
       return holdsAllRows(sessionId)
     } catch (err) {
       span.end({ outcome: 'error' })
       log.warn('full history load failed', { sessionId, err })
-      return holdsAllRows(sessionId)
+      return false
     }
   })
 }
@@ -620,15 +876,20 @@ export function reportHistoryView(sessionId: string, token: symbol, view: Histor
   let byList = views.get(sessionId)
   if (!byList) views.set(sessionId, (byList = new Map()))
   byList.set(token, view)
+  if (view.following && pendingReconciles.get(sessionId)?.waitingForView) {
+    void retryPendingReconcile(sessionId)
+  }
 }
 
 /** The list no longer shows the chat. A chat no list shows is trimmed now. */
 export function forgetHistoryView(sessionId: string, token: symbol): void {
   const byList = views.get(sessionId)
   if (!byList?.delete(token)) return
-  if (byList.size > 0) return
-  views.delete(sessionId)
-  trimHistoryToBudget(sessionId)
+  if (byList.size === 0) views.delete(sessionId)
+  if (pendingReconciles.get(sessionId)?.waitingForView) {
+    void retryPendingReconcile(sessionId)
+  }
+  if (!views.has(sessionId)) trimHistoryToBudget(sessionId)
 }
 
 /** Keep every loaded row while a reader of the whole chat (cmd+F) is open. Returns the release. */
@@ -640,7 +901,12 @@ export function holdFullHistory(sessionId: string): () => void {
     released = true
     const left = (holds.get(sessionId) ?? 1) - 1
     if (left > 0) holds.set(sessionId, left)
-    else holds.delete(sessionId)
+    else {
+      holds.delete(sessionId)
+      if (pendingReconciles.get(sessionId)?.waitingForView) {
+        void retryPendingReconcile(sessionId)
+      }
+    }
   }
 }
 

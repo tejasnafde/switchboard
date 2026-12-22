@@ -85,8 +85,8 @@ describe('planHistoryReconciliation', () => {
     expect(plan.kind).toBe('unchanged')
   })
 
-  it('preserves pending approval/question/plan cards and unmatched live-appended rows', () => {
-    const provisional = [msg('db-1', 'user', 'hi', 1)]
+  it('preserves pending approval/question/plan cards and unmatched live-appended rows right after their nearest kept predecessor', () => {
+    const provisional = [msg('db-1', 'user', 'hi', 1), msg('db-2', 'assistant', 'reply', 3)]
     const card: ChatMessage = {
       id: 'approval_r1',
       role: 'assistant',
@@ -95,17 +95,21 @@ describe('planHistoryReconciliation', () => {
       approval: { toolName: 'Bash', detail: 'ls', status: 'pending' },
     }
     const liveSent = msg('local-2', 'user', 'follow-up', 10)
-    const canonical = [msg('disk-1', 'user', 'hi', 1), msg('disk-extra', 'assistant', 'from cli', 2)]
-    const plan = planHistoryReconciliation([...provisional, card, liveSent], canonical, {
+    const canonical = [
+      msg('disk-1', 'user', 'hi', 1),
+      msg('disk-extra', 'assistant', 'from cli', 2),
+      msg('disk-2', 'assistant', 'reply', 3),
+    ]
+    const plan = planHistoryReconciliation([provisional[0], card, provisional[1], liveSent], canonical, {
       isLive: false,
       currentCursor: null,
       nextCursor: null,
-      idAliases: { 'db-1': 'disk-1' },
+      idAliases: { 'db-1': 'disk-1', 'db-2': 'disk-2' },
       liveIds: new Set(['local-2']),
     })
     expect(plan.kind).toBe('replace')
     if (plan.kind === 'replace') {
-      expect(plan.messages.map((m) => m.id)).toEqual(['db-1', 'disk-extra', 'approval_r1', 'local-2'])
+      expect(plan.messages.map((m) => m.id)).toEqual(['db-1', 'approval_r1', 'disk-extra', 'db-2', 'local-2'])
     }
   })
 
@@ -282,5 +286,36 @@ describe('scheduleHistoryReconcile coordination', () => {
     await rec
     expect(session().messages).toEqual([])
     expect(hasUnreconciledHistory('s')).toBe(false)
+  })
+
+  it('defers dropping rows while a view is scrolled up and finishes once the view follows the bottom', async () => {
+    const { forgetHistoryView, reportHistoryView, waitForHistoryReconcile } =
+      await import('../../src/renderer/services/history-loader')
+    const provisional = [msg('db-1', 'user', 'old', 1), msg('db-2', 'assistant', 'new', 2)]
+    seedSession(provisional, 'db-1')
+
+    const token = Symbol('list')
+    reportHistoryView('s', token, { firstMessageId: 'db-1', following: false })
+
+    const canonical = [msg('disk-2', 'assistant', 'new', 2), msg('disk-3', 'user', 'newer', 3)]
+    loadMock.mockResolvedValue({
+      messages: canonical,
+      nextBeforeId: 'disk-2',
+      idAliases: { 'db-2': 'disk-2' },
+      loadStatus: 'loaded',
+    })
+
+    await scheduleHistoryReconcile('s', provisional)
+    // `db-1` is protected by the scrolled-up view, so reconcile waits instead of jumping.
+    expect(hasUnreconciledHistory('s')).toBe(true)
+    expect(session().messages.map((m) => m.id)).toEqual(['db-1', 'db-2'])
+
+    // Once the view follows the bottom again, reconcile runs and applies cleanly.
+    reportHistoryView('s', token, { firstMessageId: 'db-2', following: true })
+    await waitForHistoryReconcile('s')
+    forgetHistoryView('s', token)
+    expect(hasUnreconciledHistory('s')).toBe(false)
+    expect(session().messages.map((m) => m.id)).toEqual(['db-2', 'disk-3'])
+    expect(session().olderHistoryCursor).toBe('disk-2')
   })
 })

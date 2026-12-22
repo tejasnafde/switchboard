@@ -468,4 +468,384 @@ describe('database-first open + reconcile end-to-end', () => {
     expect(session().messages.some((m) => m.id === 'approval_live_1')).toBe(true)
     expect(session().olderHistoryCursor).toBeNull()
   })
+
+  it('does not lose a transcript-only turn when the user pages during a live turn before reconcile lands', async () => {
+    const turns: TurnSpec[] = Array.from({ length: 40 }, (_, turn) => ({
+      turn,
+      diskOnly: turn === 35,
+    }))
+    seedChat(turns)
+    const fast = await openFast()
+
+    let releaseFirst!: () => void
+    let held = false
+    interceptLoad = (id, opts) => {
+      if (opts?.window && !opts.preferDatabase && !opts.beforeId && !held) {
+        held = true
+        return new Promise((resolve) => {
+          releaseFirst = () => resolve(invoke(AppChannels.LOAD_SESSION_BY_ID, id, { ...opts, limit: 10 }))
+        })
+      }
+      return null
+    }
+
+    const firstRec = scheduleHistoryReconcile(SESSION, fast.messages)
+    const at40 = T0 + 40 * 60_000
+    useAgentStore.getState().appendMessage(SESSION, {
+      id: 'local-u-40',
+      role: 'user',
+      content: 'prompt 40',
+      timestamp: at40,
+    })
+    useAgentStore.getState().updateStatus(SESSION, 'running')
+    releaseFirst()
+    await firstRec
+
+    await loadOlderHistory(SESSION)
+
+    useAgentStore.getState().appendMessage(SESSION, {
+      id: 'live-a-40',
+      role: 'assistant',
+      content: 'reply 40',
+      timestamp: at40 + 1000,
+    })
+    const db = getDb()
+    db.prepare('INSERT INTO messages (id, conversation_id, role, content, timestamp) VALUES (?, ?, ?, ?, ?)').run(
+      'local-u-40',
+      SESSION,
+      'user',
+      'prompt 40',
+      at40,
+    )
+    db.prepare('INSERT INTO messages (id, conversation_id, role, content, timestamp) VALUES (?, ?, ?, ?, ?)').run(
+      'live-a-40',
+      SESSION,
+      'assistant',
+      'reply 40',
+      at40 + 1000,
+    )
+    appendDiskTurn(40, 'prompt 40', 'reply 40')
+
+    useAgentStore.getState().updateStatus(SESSION, 'idle')
+    await waitForHistoryReconcile(SESSION)
+
+    let pages = 0
+    while (session().olderHistoryCursor && pages < 20) {
+      await loadOlderHistory(SESSION)
+      pages++
+    }
+
+    expect(session().olderHistoryCursor).toBeNull()
+    const expected = Array.from({ length: 41 }, (_, i) => [`prompt ${i}`, `reply ${i}`]).flat()
+    expect(session().messages.map((m) => m.content)).toEqual(expected)
+    expect(new Set(session().messages.map((m) => m.id)).size).toBe(expected.length)
+  })
+
+  it('recovers two transcript-only turns on opposite sides of the canonical window start when paging during a turn', async () => {
+    // Window limit 10 after turn 40 starts at turn 36: turn 35 is before it, turn 38 is inside it.
+    const turns: TurnSpec[] = Array.from({ length: 40 }, (_, turn) => ({
+      turn,
+      diskOnly: turn === 35 || turn === 38,
+    }))
+    seedChat(turns)
+    const fast = await openFast()
+
+    let releaseFirst!: () => void
+    let held = false
+    interceptLoad = (id, opts) => {
+      if (opts?.window && !opts.preferDatabase && !opts.beforeId && !held) {
+        held = true
+        return new Promise((resolve) => {
+          releaseFirst = () => resolve(invoke(AppChannels.LOAD_SESSION_BY_ID, id, { ...opts, limit: 10 }))
+        })
+      }
+      return null
+    }
+
+    const firstRec = scheduleHistoryReconcile(SESSION, fast.messages)
+    const at40 = T0 + 40 * 60_000
+    useAgentStore.getState().appendMessage(SESSION, {
+      id: 'local-u-40',
+      role: 'user',
+      content: 'prompt 40',
+      timestamp: at40,
+    })
+    useAgentStore.getState().updateStatus(SESSION, 'running')
+    releaseFirst()
+    await firstRec
+
+    await loadOlderHistory(SESSION)
+
+    useAgentStore.getState().appendMessage(SESSION, {
+      id: 'live-a-40',
+      role: 'assistant',
+      content: 'reply 40',
+      timestamp: at40 + 1000,
+    })
+    const db = getDb()
+    db.prepare('INSERT INTO messages (id, conversation_id, role, content, timestamp) VALUES (?, ?, ?, ?, ?)').run(
+      'local-u-40',
+      SESSION,
+      'user',
+      'prompt 40',
+      at40,
+    )
+    db.prepare('INSERT INTO messages (id, conversation_id, role, content, timestamp) VALUES (?, ?, ?, ?, ?)').run(
+      'live-a-40',
+      SESSION,
+      'assistant',
+      'reply 40',
+      at40 + 1000,
+    )
+    appendDiskTurn(40, 'prompt 40', 'reply 40')
+
+    useAgentStore.getState().updateStatus(SESSION, 'idle')
+    await waitForHistoryReconcile(SESSION)
+
+    let pages = 0
+    while (session().olderHistoryCursor && pages < 20) {
+      await loadOlderHistory(SESSION)
+      pages++
+    }
+
+    expect(session().olderHistoryCursor).toBeNull()
+    const expected = Array.from({ length: 41 }, (_, i) => [`prompt ${i}`, `reply ${i}`]).flat()
+    expect(session().messages.map((m) => m.content)).toEqual(expected)
+    expect(new Set(session().messages.map((m) => m.id)).size).toBe(expected.length)
+  })
+
+  it('recovers transcript-only turns before the window start when ensureFullHistory runs during a live turn', async () => {
+    const turns: TurnSpec[] = Array.from({ length: 40 }, (_, turn) => ({
+      turn,
+      diskOnly: turn === 35 || turn === 38,
+    }))
+    seedChat(turns)
+    const fast = await openFast()
+
+    let releaseFirst!: () => void
+    let held = false
+    interceptLoad = (id, opts) => {
+      if (opts?.window && !opts.preferDatabase && !opts.beforeId && !held) {
+        held = true
+        return new Promise((resolve) => {
+          releaseFirst = () => resolve(invoke(AppChannels.LOAD_SESSION_BY_ID, id, { ...opts, limit: 10 }))
+        })
+      }
+      return null
+    }
+
+    const firstRec = scheduleHistoryReconcile(SESSION, fast.messages)
+    const at40 = T0 + 40 * 60_000
+    useAgentStore.getState().appendMessage(SESSION, {
+      id: 'local-u-40',
+      role: 'user',
+      content: 'prompt 40',
+      timestamp: at40,
+    })
+    useAgentStore.getState().updateStatus(SESSION, 'running')
+    releaseFirst()
+    await firstRec
+
+    // Full history during the live turn must already include disk-only turns 35 and 38.
+    expect(await ensureFullHistory(SESSION)).toBe(true)
+    const duringTurnContents = session().messages.map((m) => m.content)
+    expect(duringTurnContents).toContain('prompt 35')
+    expect(duringTurnContents).toContain('reply 35')
+    expect(duringTurnContents).toContain('prompt 38')
+    expect(duringTurnContents).toContain('reply 38')
+
+    useAgentStore.getState().appendMessage(SESSION, {
+      id: 'live-a-40',
+      role: 'assistant',
+      content: 'reply 40',
+      timestamp: at40 + 1000,
+    })
+    const db = getDb()
+    db.prepare('INSERT INTO messages (id, conversation_id, role, content, timestamp) VALUES (?, ?, ?, ?, ?)').run(
+      'local-u-40',
+      SESSION,
+      'user',
+      'prompt 40',
+      at40,
+    )
+    db.prepare('INSERT INTO messages (id, conversation_id, role, content, timestamp) VALUES (?, ?, ?, ?, ?)').run(
+      'live-a-40',
+      SESSION,
+      'assistant',
+      'reply 40',
+      at40 + 1000,
+    )
+    appendDiskTurn(40, 'prompt 40', 'reply 40')
+
+    useAgentStore.getState().updateStatus(SESSION, 'idle')
+    await waitForHistoryReconcile(SESSION)
+
+    expect(session().olderHistoryCursor).toBeNull()
+    const expected = Array.from({ length: 41 }, (_, i) => [`prompt ${i}`, `reply ${i}`]).flat()
+    expect(session().messages.map((m) => m.content)).toEqual(expected)
+    expect(new Set(session().messages.map((m) => m.id)).size).toBe(expected.length)
+  })
+
+  it('keeps an answered approval card between prompt 40 and reply 40 after reconcile', async () => {
+    seedChat(Array.from({ length: 40 }, (_, turn) => ({ turn })))
+    const fast = await openFast()
+
+    let releaseFirst!: () => void
+    let held = false
+    interceptLoad = (id, opts) => {
+      if (opts?.window && !opts.preferDatabase && !opts.beforeId && !held) {
+        held = true
+        return new Promise((resolve) => {
+          releaseFirst = () => resolve(invoke(AppChannels.LOAD_SESSION_BY_ID, id, { ...opts, limit: 10 }))
+        })
+      }
+      return null
+    }
+
+    const firstRec = scheduleHistoryReconcile(SESSION, fast.messages)
+    const at40 = T0 + 40 * 60_000
+    useAgentStore.getState().appendMessage(SESSION, {
+      id: 'local-u-40',
+      role: 'user',
+      content: 'prompt 40',
+      timestamp: at40,
+    })
+    useAgentStore.getState().updateStatus(SESSION, 'running')
+    useAgentStore.getState().appendMessage(SESSION, {
+      id: 'approval_40',
+      role: 'assistant',
+      content: '',
+      timestamp: at40 + 500,
+      approval: { toolName: 'Bash', detail: 'npm test', status: 'approved' },
+    })
+    useAgentStore.getState().appendMessage(SESSION, {
+      id: 'live-a-40',
+      role: 'assistant',
+      content: 'reply 40',
+      timestamp: at40 + 1000,
+    })
+
+    releaseFirst()
+    await firstRec
+
+    const db = getDb()
+    db.prepare('INSERT INTO messages (id, conversation_id, role, content, timestamp) VALUES (?, ?, ?, ?, ?)').run(
+      'local-u-40',
+      SESSION,
+      'user',
+      'prompt 40',
+      at40,
+    )
+    db.prepare('INSERT INTO messages (id, conversation_id, role, content, timestamp) VALUES (?, ?, ?, ?, ?)').run(
+      'live-a-40',
+      SESSION,
+      'assistant',
+      'reply 40',
+      at40 + 1000,
+    )
+    appendDiskTurn(40, 'prompt 40', 'reply 40')
+
+    useAgentStore.getState().updateStatus(SESSION, 'idle')
+    await waitForHistoryReconcile(SESSION)
+
+    const tail = session()
+      .messages.slice(-3)
+      .map((m) => (m.approval ? `card:${m.id}` : m.content))
+    expect(tail).toEqual(['prompt 40', 'card:approval_40', 'reply 40'])
+  })
+
+  it('keeps a live-only card in an earlier turn inside the window in its exact position after reconcile', async () => {
+    seedChat(Array.from({ length: 40 }, (_, turn) => ({ turn })))
+    const fast = await openFast()
+
+    // Insert an answered question card right after prompt 37 inside the shown window.
+    const msgs = [...session().messages]
+    const at37 = msgs.findIndex((m) => m.content === 'prompt 37')
+    expect(at37).toBeGreaterThanOrEqual(0)
+    msgs.splice(at37 + 1, 0, {
+      id: 'question_37',
+      role: 'assistant',
+      content: '',
+      // Deliberately give it a newer timestamp than reply 37 to prove placement uses shown order, not timestamp.
+      timestamp: T0 + 99 * 60_000,
+      question: {
+        question: 'Proceed?',
+        options: [{ label: 'Yes' }],
+        status: 'answered',
+        answer: 'Yes',
+      },
+    })
+    useAgentStore.getState().setMessages(SESSION, msgs, fast.nextBeforeId ?? null)
+
+    await scheduleHistoryReconcile(SESSION, fast.messages)
+
+    const labels = session().messages.map((m) => (m.question ? `card:${m.id}` : m.content))
+    const idxPrompt37 = labels.indexOf('prompt 37')
+    expect(labels.slice(idxPrompt37, idxPrompt37 + 3)).toEqual(['prompt 37', 'card:question_37', 'reply 37'])
+  })
+
+  it('sends canonicalMessageId in fork requests while keeping durableForkKey stable, and resolves canonical quote ids to shown keys', async () => {
+    const { canonicalMessageId, shownMessageId } = await import('../../src/renderer/services/history-loader')
+    const { durableForkKey, forkAndOpenSession } = await import('../../src/renderer/services/fork-session')
+    const { resolvePillMessage } = await import('../../src/renderer/services/pill-message-open')
+
+    // Two turns with identical prompt text so fingerprint fallback would refuse if canonical id were not sent.
+    const turns: TurnSpec[] = Array.from({ length: 40 }, (_, turn) => ({
+      turn,
+      userText: turn === 36 || turn === 37 ? 'duplicate prompt' : `prompt ${turn}`,
+    }))
+    seedChat(turns)
+    const fast = await openFast()
+
+    const beforeRow = session().messages.find((m) => m.id === 'db-u-37')!
+    const keyBefore = durableForkKey(SESSION, beforeRow.id, 'shared-checkout')
+
+    await scheduleHistoryReconcile(SESSION, fast.messages)
+
+    // Row keeps its provisional React key, while canonical/shown maps translate both ways.
+    const afterRow = session().messages.find((m) => m.id === 'db-u-37')!
+    expect(afterRow).toBeDefined()
+    expect(durableForkKey(SESSION, afterRow.id, 'shared-checkout')).toBe(keyBefore)
+    expect(canonicalMessageId(SESSION, 'db-u-37')).toBe('disk-u-37')
+    expect(shownMessageId(SESSION, 'disk-u-37')).toBe('db-u-37')
+
+    // Fork request carries canonicalMessageId (`disk-u-37`), not the provisional DB key.
+    let capturedAnchorId: string | null = null
+    const win = window as unknown as {
+      api: {
+        app: Record<string, unknown>
+        routing?: { bind: (id: string, machineId: string) => void }
+      }
+    }
+    win.api.app.getConversationFork = async () => null
+    win.api.app.forkConversation = async (req: { anchor: { messageId: string } }) => {
+      capturedAnchorId = req.anchor.messageId
+      return {
+        kind: 'failed',
+        requestId: 'r',
+        error: { code: 'cancelled', message: 'stop', retryable: false },
+      }
+    }
+    await forkAndOpenSession(SESSION, afterRow, false)
+    expect(capturedAnchorId).toBe('disk-u-37')
+
+    // Quote chip holding the canonical id resolves to the rendered provisional row key (`db-u-37`).
+    const resolution = await resolvePillMessage(
+      {
+        type: 'message',
+        role: 'user',
+        quote: 'duplicate prompt',
+        source: { conversationId: SESSION, messageId: 'disk-u-37' },
+      },
+      SESSION,
+      {
+        focusedId: () => SESSION,
+        sessionMessages: (id) => useAgentStore.getState().sessions.find((s) => s.id === id)?.messages,
+        openChat: async () => SESSION,
+        ensureFullHistory,
+        isCurrent: () => true,
+      },
+    )
+    expect(resolution).toEqual({ status: 'found', sessionId: SESSION, messageId: 'db-u-37' })
+  })
 })
