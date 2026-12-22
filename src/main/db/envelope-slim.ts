@@ -91,6 +91,8 @@ export function envelopeIsWhole(original: string, next: string, twin: EnvelopeTw
     if (key !== 'images' || !Array.isArray(after.images)) return false
     const stored = parseColumn(twin.images)
     if (!Array.isArray(stored) || stored.length !== after.images.length) return false
+    // A slimmed image has no URL. One that has another URL is a changed image.
+    if (after.images.some((image) => image && typeof image === 'object' && 'url' in image)) return false
     const rebuilt = after.images.map((image: Json, i) => ({ ...image, url: (stored[i] as Json | null)?.url }))
     return isDeepStrictEqual(rebuilt, value)
   })

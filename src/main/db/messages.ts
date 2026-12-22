@@ -8,7 +8,7 @@ import { armedSecretScope, maskStoredText, maskStoredValue } from './secret-mask
 import { secretRedactor } from '../secrets/secret-redactor'
 import { parsePersistedPillsMeta } from '../provider/pill-metadata'
 import type { WindowRows } from '../conversations/history-window'
-import { decodeStoredText, encodeColumnForStorage, type StoredColumnValue } from './column-codec'
+import { decodeStoredText, encodeColumnForStorage, unpackBytes, type StoredColumnValue } from './column-codec'
 
 const log = createLogger('db')
 
@@ -337,6 +337,33 @@ export function getMessageByIdInFamily(familyIds: readonly string[], messageId: 
   const row = getReadDb().prepare('SELECT * FROM messages WHERE id = ?').get(messageId) as MessageRow | undefined
   if (!row || !familyIds.includes(row.conversation_id)) return undefined
   return messageRowsToChatMessages([row])[0]
+}
+
+/**
+ * For a copy of a chat (a fork, a move to another machine). Showing a chat
+ * leaves out a packed value that cannot be read; a copy must not do that
+ * silently, so this throws instead.
+ */
+export function assertStoredMessagesReadable(conversationIds: readonly string[]): void {
+  for (const column of ['tool_calls', 'attachments_json']) {
+    const read = getReadDb()
+      .prepare(`SELECT ${column} FROM messages WHERE conversation_id = ? AND typeof(${column}) = 'blob'`)
+      .pluck()
+    for (const id of conversationIds) {
+      for (const value of read.iterate(id) as IterableIterator<Buffer>) {
+        try {
+          unpackBytes(value)
+        } catch (err) {
+          log.error('a chat was not copied: a packed message column could not be read', {
+            conversationId: id,
+            column,
+            err,
+          })
+          throw new Error('A stored message of this chat is damaged and cannot be read, so the chat was not copied.')
+        }
+      }
+    }
+  }
 }
 
 /** Each conversation's `message_revisions` counter, 0 when it has none yet. */
