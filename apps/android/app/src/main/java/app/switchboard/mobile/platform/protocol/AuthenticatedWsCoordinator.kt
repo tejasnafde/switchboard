@@ -535,7 +535,13 @@ class AuthenticatedWsCoordinator(
         wire: String,
     ) {
         receivedLocked(generation, wire)
-        drainDeferred()
+        try {
+            drainDeferred()
+        } catch (error: RuntimeException) {
+            // Thrown into the socket's reader, this would fail the socket, and the redial
+            // would ask for the same answer again: an endless reconnect loop.
+            SbLog.e(LOG_SCOPE, "${generation.connectionId} gen=${generation.value} frame handler threw", error)
+        }
     }
 
     @Synchronized
