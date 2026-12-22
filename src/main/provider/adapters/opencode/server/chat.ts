@@ -77,6 +77,8 @@ export interface OpencodeChatDeps {
   start(): Promise<OpencodeServer>
   /** The file of the user's own that `OPENCODE_CONFIG` names, as the last start found it. */
   namedConfig?(): string | null
+  /** What the user runs in a terminal to sign in for these chats. */
+  signInCommand(): string
   /** The first message of a session went out. */
   onFirstPrompt(input: { sessionId: string; message: string; session: ProviderSession }): Promise<void>
 }
@@ -634,7 +636,7 @@ export class OpencodeChat implements VisibleHistoryState {
           this.endTurn({
             error: error?.message ?? `${LABEL} could not finish the turn.`,
             limit: limitOfError(error, event.created ?? Date.now()),
-            ...(error?.type === 'provider.auth' ? { signedOut: true as const } : {}),
+            ...(this.lacksSignIn(error) ? { signedOut: true as const } : {}),
           })
         return
       case 'session.retry.scheduled': {
@@ -669,6 +671,12 @@ export class OpencodeChat implements VisibleHistoryState {
     )
   }
 
+  /** Without a sign-in for its provider OpenCode does not list a model, and says only that it is unavailable. */
+  private lacksSignIn(error: OpencodeError | undefined): boolean {
+    if (error?.type === 'provider.auth') return true
+    return error?.type === 'provider.no-route' && !this.modelOf(this.session.model ?? '')
+  }
+
   private endTurn(end: TurnEnd): void {
     const turn = this.turn
     if (!turn) return
@@ -690,7 +698,9 @@ export class OpencodeChat implements VisibleHistoryState {
       this.emit({
         type: 'error',
         threadId,
-        message: end.signedOut ? `${message} Run \`opencode auth login\` in a terminal, then try again.` : message,
+        message: end.signedOut
+          ? `${message.replace(/\.?$/, '.')} OpenCode 2 chats in Switchboard need their own sign-in. Run this in a terminal, then send a message: \`${this.deps.signInCommand()}\``
+          : message,
         ...(resetAt !== null ? { usageLimitRow: { agent: LABEL, resetAt } } : {}),
         ...(end.signedOut ? { signedOut: true as const } : {}),
       })

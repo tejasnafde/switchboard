@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 let root = ''
 const starts: Array<{ env: Record<string, string> }> = []
+let onStart: (file: string) => void = () => {}
 let migration: { status: string; error?: string } = { status: 'completed' }
 
 vi.mock('../../src/main/logger', () => ({
@@ -16,10 +17,11 @@ vi.mock('../../src/main/provider/adapters/opencode/version', () => ({ opencodeV2
 vi.mock('../../src/main/provider/adapters/opencode/server/process', () => ({
   startOpencodeServer: async (input: { env: Record<string, string> }) => {
     starts.push(input)
+    onStart(input.env.OPENCODE_DB)
     return { request: async () => migration, close: async () => {} }
   },
 }))
-const { opencodeCommandEnv, opencodeV2Env, userOpencodeDatabase } =
+const { opencodeCommandEnv, opencodeSignInCommand, opencodeV2Env, ownOpencodeDatabase, userOpencodeDatabase } =
   await import('../../src/main/provider/adapters/opencode/server/database')
 
 const env = () => ({ HOME: join(root, 'home'), KEEP: 'yes', OPENCODE_SERVER_PASSWORD: 'theirs' })
@@ -27,6 +29,7 @@ const env = () => ({ HOME: join(root, 'home'), KEEP: 'yes', OPENCODE_SERVER_PASS
 beforeEach(() => {
   root = mkdtempSync(join(tmpdir(), 'sb-oc-db-'))
   starts.length = 0
+  onStart = () => {}
   migration = { status: 'completed' }
 })
 afterEach(() => rmSync(root, { recursive: true, force: true }))
@@ -39,6 +42,90 @@ function userDatabase(): string {
   db.close()
   return file
 }
+
+const CREDENTIALS =
+  'CREATE TABLE IF NOT EXISTS credential (id TEXT PRIMARY KEY, integration_id TEXT, label TEXT NOT NULL, value TEXT NOT NULL)'
+
+function signIn(file: string, id: string, value: Record<string, unknown>): void {
+  mkdirSync(join(file, '..'), { recursive: true })
+  const db = new Database(file)
+  db.exec(CREDENTIALS)
+  db.prepare("INSERT OR REPLACE INTO credential VALUES (?, 'p', 'x', ?)").run(id, JSON.stringify(value))
+  db.close()
+}
+
+const oauth = (refresh: string) => ({ type: 'oauth', methodID: 'device', refresh, access: 'a', expires: 1 })
+
+function signIns(file: string): string[] {
+  const db = new Database(file, { readonly: true })
+  const rows = db.prepare('SELECT id FROM credential ORDER BY id').all() as Array<{ id: string }>
+  db.close()
+  return rows.map((row) => row.id)
+}
+
+/** The same database, as the next app run opens it. */
+async function nextRun(): Promise<void> {
+  vi.resetModules()
+  const next = await import('../../src/main/provider/adapters/opencode/server/database')
+  await next.opencodeV2Env('oc', env())
+}
+
+describe('sign-ins in the copy', () => {
+  it('leaves out one that OpenCode refreshes, before any server of ours runs, and keeps keys', async () => {
+    const file = userOpencodeDatabase(env())
+    signIn(file, 'console', oauth('fake-refresh-in-use'))
+    signIn(file, 'key', { type: 'key', key: 'k' })
+    signIn(file, 'external', { type: 'external', methodID: 'm' })
+    const old = new Database(file)
+    old.exec("CREATE TABLE account (id TEXT, refresh_token TEXT); INSERT INTO account VALUES ('a', 'fake-refresh-old')")
+    old.close()
+    const before = readFileSync(file)
+    let atStart: string[] = []
+    onStart = (own) => (atStart = signIns(own))
+    const own = await opencodeV2Env('oc', env())
+    expect(atStart).toEqual(['external', 'key'])
+    expect(signIns(own.OPENCODE_DB)).toEqual(['external', 'key'])
+    // Not in a freed page either.
+    expect(readFileSync(own.OPENCODE_DB).includes('fake-refresh')).toBe(false)
+    expect(readFileSync(file).equals(before)).toBe(true)
+  })
+
+  it('leaves out one that OpenCode imports from auth.json while it upgrades the copy', async () => {
+    onStart = (own) => signIn(own, 'imported', oauth('r'))
+    const own = await opencodeV2Env('oc', env())
+    expect(signIns(own.OPENCODE_DB)).toEqual([])
+  })
+
+  it('cleans a copy an earlier build made, once: a sign-in made in it later stays', async () => {
+    const own = ownOpencodeDatabase(env())
+    signIn(own, 'copied', oauth('r'))
+    await nextRun()
+    expect(signIns(own)).toEqual([])
+    signIn(own, 'ours', oauth('r2'))
+    await nextRun()
+    expect(signIns(own)).toEqual(['ours'])
+  })
+
+  it('cleans it again when the first run stopped before the upgrade was done', async () => {
+    migration = { status: 'error', error: 'bad row' }
+    onStart = (own) => signIn(own, 'imported', oauth('r'))
+    await expect(opencodeV2Env('oc', env())).rejects.toThrow(/bad row/)
+    migration = { status: 'completed' }
+    onStart = () => {}
+    const own = await opencodeV2Env('oc', env())
+    expect(signIns(own.OPENCODE_DB)).toEqual([])
+  })
+
+  it('names a sign-in command for our database, with a server of its own and no automations', () => {
+    const file = ownOpencodeDatabase(env())
+    expect(opencodeSignInCommand(env(), 'darwin')).toBe(
+      `OPENCODE_DB='${file}' OPENCODE_CONFIG_CONTENT='{"automations":false}' opencode auth login --standalone`,
+    )
+    expect(opencodeSignInCommand(env(), 'win32')).toBe(
+      `$env:OPENCODE_DB='${file}'; $env:OPENCODE_CONFIG_CONTENT='{"automations":false}'; opencode auth login --standalone`,
+    )
+  })
+})
 
 describe('the OpenCode 2.x database', () => {
   it('starts as a private copy, made once, and never writes the user file', async () => {

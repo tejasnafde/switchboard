@@ -32,6 +32,7 @@ async function setup(
         servers.push(fake)
         return fake.server
       },
+      signInCommand: () => 'SIGN-IN',
       onFirstPrompt: vi.fn(async () => {}),
     },
   )
@@ -209,10 +210,32 @@ describe('an OpenCode 2.x chat', () => {
     beginTurn(servers[0])
     servers[0].push('session.execution.failed', { error: { type: 'provider.auth', message: 'No key.' } })
     await until('turn.completed')
-    expect(of('error')).toMatchObject([{ signedOut: true }])
+    expect(of('error')).toMatchObject([
+      { signedOut: true, message: expect.stringMatching(/^No key\. OpenCode 2 chats .*own sign-in.*`SIGN-IN`/) },
+    ])
     await chat.send({ message: 'two' }, undefined)
     expect(servers).toHaveLength(2)
     expect(JSON.stringify(prompts()[1])).toMatch(/one.*two/)
+  })
+
+  it('says how to sign in when OpenCode does not list the model, as without a sign-in for its provider', async () => {
+    const { chat, servers, of, until } = await setup()
+    const failed = { error: { type: 'provider.no-route', message: 'Model unavailable: acme/big' } }
+    await chat.send({ message: 'one' }, undefined)
+    beginTurn(servers[0])
+    servers[0].push('session.execution.failed', failed)
+    await until('turn.completed')
+    // The model is there, so this is some other failure.
+    expect(of('error')).toEqual([expect.not.objectContaining({ signedOut: true })])
+    await chat.setModel('other/big')
+    await chat.send({ message: 'two' }, undefined)
+    beginTurn(servers[0])
+    servers[0].push('session.execution.failed', failed)
+    await until('turn.completed', 2)
+    expect(of('error').at(-1)).toMatchObject({
+      signedOut: true,
+      message: expect.stringMatching(/^Model unavailable: acme\/big\. .*`SIGN-IN`/),
+    })
   })
 
   it('refuses a message OpenCode did not take', async () => {

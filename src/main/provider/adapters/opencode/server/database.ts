@@ -3,6 +3,10 @@
  * background OpenCode service repeats a turn whose server died (seen live on
  * 2.6.7), and 2.x converts a 1.x history in place. So ours starts as a copy
  * and the user's file is only ever read.
+ *
+ * It never holds a sign-in with a refresh token that the user's OpenCode also
+ * has: a provider may take each token once, so the one that refreshes second is
+ * signed out. Such a provider needs a sign-in of its own here.
  */
 import { createHash } from 'node:crypto'
 import { chmodSync, existsSync, mkdirSync, renameSync, rmSync } from 'node:fs'
@@ -32,7 +36,7 @@ export function userOpencodeDatabase(env: Record<string, string | undefined>): s
   return resolve(dataDir(env), env.OPENCODE_DB || 'opencode.db')
 }
 
-/** Ours. An account whose env gives OpenCode another data folder keeps its own copy, sign-ins included. */
+/** Ours. An account whose env gives OpenCode another data folder keeps its own copy. */
 export function ownOpencodeDatabase(env: Record<string, string | undefined>): string {
   const source = userOpencodeDatabase(env)
   const isDefault = source === userOpencodeDatabase({})
@@ -58,10 +62,50 @@ export async function copyOpencodeDatabase(source: string, target: string): Prom
   } finally {
     db.close()
   }
-  // It can hold sign-ins.
+  // It can hold API keys.
   chmodSync(partial, 0o600)
   renameSync(partial, target)
   span.end()
+}
+
+/** A table of ours in our copy: the sign-ins that came with it are gone, and any it has now were made in it. */
+const OWN_SIGN_INS = 'switchboard_own_sign_ins'
+
+/** Removes what the copy, or OpenCode's import of `auth.json`, brought. `upgraded` says nothing more will come. */
+function dropCopiedSignIns(file: string, upgraded = false): void {
+  if (!existsSync(file)) return
+  const db = new Database(file)
+  try {
+    const has = (table: string) =>
+      db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(table)
+    if (has(OWN_SIGN_INS)) return
+    // Or the tokens stay readable in the freed pages.
+    db.pragma('secure_delete = ON')
+    db.transaction(() => {
+      if (has('credential')) db.exec("DELETE FROM credential WHERE json_extract(value, '$.type') = 'oauth'")
+      // Where 1.x kept its Console sign-in.
+      for (const table of ['account', 'control_account']) if (has(table)) db.exec(`DELETE FROM ${table}`)
+      if (upgraded) db.exec(`CREATE TABLE ${OWN_SIGN_INS} (done INTEGER)`)
+    }).immediate()
+  } finally {
+    db.close()
+  }
+}
+
+/**
+ * What a user runs to sign in for our chats. `--standalone`, or OpenCode hands
+ * it to the background service, which has the user's own database.
+ */
+export function opencodeSignInCommand(env: Record<string, string | undefined>, platform = process.platform): string {
+  const vars = {
+    OPENCODE_DB: ownOpencodeDatabase(env),
+    OPENCODE_CONFIG_CONTENT: JSON.stringify(NO_AUTOMATIONS),
+  }
+  const windows = platform === 'win32'
+  const set = Object.entries(vars).map(([key, value]) =>
+    windows ? `$env:${key}='${value.replaceAll("'", "''")}';` : `${key}='${value.replaceAll("'", `'\\''`)}'`,
+  )
+  return [...set, 'opencode auth login --standalone'].join(' ')
 }
 
 /**
@@ -102,6 +146,14 @@ function withoutAutomations(content: string | undefined): string {
   return JSON.stringify({ ...theirs, ...NO_AUTOMATIONS })
 }
 
+async function prepareDatabase(bin: string, source: string, own: Record<string, string>): Promise<void> {
+  const file = own.OPENCODE_DB
+  await copyOpencodeDatabase(source, file)
+  dropCopiedSignIns(file)
+  await upgradeDatabase(bin, own)
+  dropCopiedSignIns(file, true)
+}
+
 /** Once per app run and database. A failure is tried again next time. */
 const ready = new Map<string, Promise<void>>()
 
@@ -120,7 +172,7 @@ export async function opencodeV2Env(bin: string, env: Record<string, string>): P
   for (const key of FOREIGN_KEYS) delete own[key]
   let done = ready.get(target)
   if (!done) {
-    done = copyOpencodeDatabase(userOpencodeDatabase(env), target).then(() => upgradeDatabase(bin, own))
+    done = prepareDatabase(bin, userOpencodeDatabase(env), own)
     ready.set(target, done)
     done.catch((err: unknown) => {
       log.warn('the OpenCode database is not ready', err)
