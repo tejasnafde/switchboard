@@ -11,6 +11,7 @@ import { PROMPT_SUGGESTIONS_SETTING, promptSuggestionsChoice } from '@shared/pro
 import { SETTING_DEFAULT_RUNTIME_MODE, isRuntimeMode } from '@shared/session-defaults'
 import { AUTO_RESUME_AFTER_LIMIT_SETTING, LIMIT_AUTO_RESUME_LABS_SETTING } from '@shared/limit-resume'
 import { IDLE_COMPACTION_DEFAULT_SETTING, parseIdleCompactionMode } from '@shared/compaction-offer'
+import { IDLE_AGENT_STOP_SETTING, idleAgentStopChoice } from '@shared/idle-agents'
 import { HUB_RECONNECT_ON_LAUNCH_SETTING } from '@shared/hub'
 import {
   MACHINE_CPU_ALERT_ENABLED_SETTING,
@@ -110,6 +111,10 @@ const BINDINGS: Record<string, Binding> = {
     read: async () =>
       parseIdleCompactionMode(await window.api.settings.get(IDLE_COMPACTION_DEFAULT_SETTING)) ?? 'on-return',
     write: (v) => window.api.settings.set(IDLE_COMPACTION_DEFAULT_SETTING, v),
+  },
+  [SETTING_ROW.idleAgents.id]: {
+    read: async () => idleAgentStopChoice(await window.api.settings.get(IDLE_AGENT_STOP_SETTING)),
+    write: (v) => window.api.settings.set(IDLE_AGENT_STOP_SETTING, v),
   },
   [SETTING_ROW.generateTitles.id]: {
     read: async () => String(generateTitlesChoice(await window.api.settings.get(GENERATE_TITLES_SETTING))),

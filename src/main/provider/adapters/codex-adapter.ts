@@ -296,6 +296,24 @@ interface ActiveSession extends VisibleHistoryState {
   turnStartPromise: Promise<void> | null
   /** Turns Stop interrupted whose own turn/completed has not arrived yet. */
   stoppedTurnIds: Set<string>
+  /** Commands and tool calls that started and did not complete. */
+  openItems: Set<string>
+  /** Codex threads of the agents this one spawned. */
+  agentThreads: Set<string>
+}
+
+const OPEN_ITEM_TYPES = new Set(['commandExecution', 'mcpToolCall', 'dynamicToolCall', 'collabAgentToolCall'])
+
+/** What an item says about work that can outlive the turn: open calls and spawned agents. */
+function noteCodexWork(active: ActiveSession, method: string, item: Record<string, unknown>): void {
+  const id = typeof item.id === 'string' ? item.id : ''
+  if (id && OPEN_ITEM_TYPES.has(String(item.type))) {
+    if (method === 'item/started') active.openItems.add(id)
+    else if (method === 'item/completed') active.openItems.delete(id)
+  }
+  const receivers = Array.isArray(item.receiverThreadIds) ? item.receiverThreadIds : []
+  for (const agent of [...receivers, item.agentThreadId])
+    if (typeof agent === 'string' && agent !== active.threadId) active.agentThreads.add(agent)
 }
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -737,6 +755,8 @@ export class CodexAdapter implements ProviderAdapter {
       activeTurnId: null,
       turnStartPromise: null,
       stoppedTurnIds: new Set(),
+      openItems: new Set(),
+      agentThreads: new Set(),
     }
 
     this.sessions.set(opts.threadId, active)
@@ -1552,6 +1572,51 @@ export class CodexAdapter implements ProviderAdapter {
     active.onEvent({ type: 'question.answered', threadId, requestId, answers })
   }
 
+  async idleHolds(threadId: string): Promise<string[] | null> {
+    const active = this.sessions.get(threadId)
+    if (!active || this.restarts.has(threadId)) return null
+    const holds: Array<[boolean, string]> = [
+      [!active.child, 'no_process'],
+      [!active.threadId, 'no_resume'],
+      [active.turnStartedAt != null || !!active.activeTurnId || !!active.turnStartPromise, 'turn'],
+      [active.queuedTurns.length > 0, 'queued'],
+      [!!active.signedOut, 'signed_out'],
+      [active.pendingApprovals.size > 0, 'card'],
+      [active.openItems.size > 0, 'background_command'],
+    ]
+    const found = holds.filter(([held]) => held).map(([, why]) => why)
+    if (found.length > 0) return found
+    try {
+      if (await this.hasBackgroundTerminal(active)) return ['background_command']
+      for (const agent of active.agentThreads) if (await this.agentThreadActive(active, agent)) return ['subagent']
+    } catch (err) {
+      log.debug(`could not read what still runs on ${threadId}`, err)
+      return null
+    }
+    return []
+  }
+
+  private async hasBackgroundTerminal(active: ActiveSession): Promise<boolean> {
+    const answer = asRecord(
+      await this.sendRpc(active, 'thread/backgroundTerminals/list', { threadId: active.threadId }),
+    )
+    if (!Array.isArray(answer?.data)) throw new Error('unexpected background terminal list')
+    return answer.data.length > 0
+  }
+
+  private async agentThreadActive(active: ActiveSession, agent: string): Promise<boolean> {
+    try {
+      const answer = asRecord(await this.sendRpc(active, 'thread/read', { threadId: agent }))
+      const type = asRecord(asRecord(answer?.thread)?.status)?.type
+      if (typeof type !== 'string') throw new Error('unexpected agent thread status')
+      return type === 'active'
+    } catch (err) {
+      // A closed agent's thread is gone, and its work with it.
+      if (isMissingThreadError(err)) return false
+      throw err
+    }
+  }
+
   async stopSession(threadId: string): Promise<void> {
     this.restarts.delete(threadId)
     const active = this.sessions.get(threadId)
@@ -1618,6 +1683,7 @@ export class CodexAdapter implements ProviderAdapter {
     const params = asRecord(notification.params)
     const item = asRecord(params?.item)
     if (!item) return
+    noteCodexWork(active, notification.method, item)
 
     const itemId = typeof item.id === 'string' ? item.id : typeof params?.itemId === 'string' ? params.itemId : null
     if (!itemId) return

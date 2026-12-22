@@ -685,6 +685,10 @@ interface ActiveSession {
   turnStartedAt: number | null
   /** Subagents and background tasks of this session, from the SDK's task events. */
   taskBook: ClaudeTaskBook
+  /** Timers that will wake this agent (CronCreate, ScheduleWakeup, /loop), as the last Stop hook listed them. */
+  timers: number
+  /** A timer tool ran since the last Stop hook that listed the timers: one may be pending. */
+  timerToolUsed: boolean
   /**
    * The messages of a turn a missing login refused, kept until the account is
    * signed in. `read`: the CLI already has them in its transcript.
@@ -787,6 +791,24 @@ async function rebuildExpiredTranscript(opts: SessionStartOpts, sessionId: strin
     log.warn(`could not rebuild the expired transcript for ${opts.threadId}`, err)
     return false
   }
+}
+
+const TIMER_TOOLS = new Set(['ScheduleWakeup', 'CronCreate'])
+
+function usesTimerTool(msg: SDKMessage): boolean {
+  if (msg.type !== 'assistant') return false
+  const content = msg.message.content as Array<{ type: string; name?: string }> | string
+  return Array.isArray(content) && content.some((b) => b.type === 'tool_use' && TIMER_TOOLS.has(b.name ?? ''))
+}
+
+/** The Stop hook lists every pending timer. An older CLI leaves the field out, and the tool call seen stands. */
+function noteStopHook(active: ActiveSession, input: { session_crons?: unknown[] } | object): Record<string, never> {
+  const crons = (input as { session_crons?: unknown }).session_crons
+  if (Array.isArray(crons)) {
+    active.timers = crons.length
+    active.timerToolUsed = false
+  }
+  return {}
 }
 
 export class ClaudeAdapter implements ProviderAdapter {
@@ -914,6 +936,8 @@ export class ClaudeAdapter implements ProviderAdapter {
       currentReasoningMessageId: null,
       partialMessageText: new Map(),
       taskBook: new ClaudeTaskBook(),
+      timers: 0,
+      timerToolUsed: false,
       draining: false,
       skills: [],
       models: opts.knownModels?.length ? { models: opts.knownModels, identity: claudeExecutableIdentity() } : null,
@@ -1403,6 +1427,8 @@ export class ClaudeAdapter implements ProviderAdapter {
       settingsDelivery: claudeSettingsDelivery(claudeBin ? cliVersion(claudeBin) : null),
       // A `prompt_suggestion` after each result; it reuses the turn's prompt cache.
       promptSuggestions: promptSuggestionsEnabled(),
+      // Reads only, and runs beside the user's own Stop hooks.
+      hooks: { Stop: [{ hooks: [async (input) => noteStopHook(active, input)] }] },
       includePartialMessages: true,
       // Buffered as well as logged, so a stall message can quote what the
       // subprocess actually said instead of leaving it in the dev log.
@@ -1519,6 +1545,8 @@ export class ClaudeAdapter implements ProviderAdapter {
       active.query = null
       // The background level is per CLI process: nothing of this one runs on.
       if (active.taskBook.processEnded(Date.now())) this.publishTasks(threadId, active)
+      active.timers = 0
+      active.timerToolUsed = false
       active.promptTooLongSeen = false
       active.promptTooLongRecovery = undefined
       active.steeredThisTurn = false
@@ -2062,6 +2090,25 @@ export class ClaudeAdapter implements ProviderAdapter {
     active.onEvent({ type: 'subagent.tasks', threadId, tasks: active.taskBook.list() })
   }
 
+  async idleHolds(threadId: string): Promise<string[] | null> {
+    const active = this.sessions.get(threadId)
+    if (!active) return null
+    const holds: Array<[boolean, string]> = [
+      // Nothing to free: the CLI starts with the next message.
+      [!active.query, 'no_process'],
+      [!active.session.sessionId, 'no_resume'],
+      [active.turnStartedAt != null || !!active.awaitingNextTurn || !!active.promptTooLongRecovery, 'turn'],
+      [active.queuedTurns.length > 0, 'queued'],
+      [!!active.signedOut, 'signed_out'],
+      [active.pendingApprovals.size > 0 || active.pendingQuestions.size > 0, 'card'],
+      [!!active.compaction && !active.compaction.done, 'compacting'],
+      [active.timers > 0 || active.timerToolUsed, 'timer'],
+      [active.taskBook.runningIds().length > 0, 'background_task'],
+      [active.taskBook.hasWatcher, 'watcher'],
+    ]
+    return holds.filter(([held]) => held).map(([, why]) => why)
+  }
+
   async stopSession(threadId: string): Promise<void> {
     const active = this.sessions.get(threadId)
     if (!active) return
@@ -2157,6 +2204,7 @@ export class ClaudeAdapter implements ProviderAdapter {
     // Auto-approved tools never hit the pendingApprovals path, so this is
     // the only place their (legitimately silent) run gets bracketed.
     countToolBrackets(msg, active.watchdog, Date.now())
+    if (usesTimerTool(msg)) active.timerToolUsed = true
     if (msg.type === 'stream_event') this.noteTurnStart(threadId, active, msg)
     switch (msg.type) {
       case 'system': {
