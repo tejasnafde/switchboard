@@ -4,12 +4,14 @@ import type { AddressInfo } from 'node:net'
 import type { ChildProcess } from 'node:child_process'
 import type { OpencodeEvent } from '../../../src/main/provider/adapters/opencode/server/event-stream'
 import { OpencodeServer } from '../../../src/main/provider/adapters/opencode/server/process'
+import { writeGatePlugin } from '../../../src/main/provider/adapters/opencode/server/gate-config'
 import { GATE_PLUGIN_ID, gatePluginDir } from '../../../src/main/provider/adapters/opencode/server/gate-plugin'
 
 export const SESSION = 'ses_1'
 
 /** An in-process stand-in for `opencode serve`: answers the routes the chat uses and streams what a test pushes. */
 export async function fakeOpencodeServer() {
+  writeGatePlugin()
   const calls: Array<{ method: string; path: string; body: unknown }> = []
   const streams = new Set<ServerResponse>()
   const logged: OpencodeEvent[] = []
@@ -35,8 +37,8 @@ export async function fakeOpencodeServer() {
   const plugins: Array<Record<string, unknown>> = [
     { id: GATE_PLUGIN_ID, source: { type: 'local', path: gatePluginDir() }, state: { status: 'active' } },
   ]
-  /** The folders OpenCode reads its config from. */
-  const configDirs: string[] = []
+  /** What OpenCode reads its config from. */
+  const config: Array<{ type: 'directory' | 'document'; path?: string }> = [{ type: 'document' }]
   const jobs: Array<Record<string, unknown>> = []
   let forms: Array<{ id: string }> = []
   let active = false
@@ -92,7 +94,7 @@ export async function fakeOpencodeServer() {
       if (path === '/api/mcp') return reply(mcp)
       if (path === '/api/experimental/job') return reply(jobs)
       if (path === '/api/plugin') return reply(plugins)
-      if (path === '/api/config') return reply(configDirs.map((dir) => ({ type: 'directory', path: dir })))
+      if (path === '/api/config') return reply(config)
       const added = /^\/api\/experimental\/mcp\/([^/]+)$/.exec(path)
       if (req.method === 'PUT' && added) mcp.push({ name: added[1] })
       if (path === '/api/permission/request') return reply(asks)
@@ -159,7 +161,7 @@ export async function fakeOpencodeServer() {
     mcp,
     plugins,
     jobs,
-    configDirs,
+    config,
     sessions,
     gate,
     /** The answers sent, the start check's left out. */

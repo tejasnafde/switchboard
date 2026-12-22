@@ -4,7 +4,7 @@ import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from '
 import { dirname, join, resolve } from 'node:path'
 import { userDataDir } from '../../../../runtime'
 import { parseOpencodeConfigObject } from '../../opencode-acp-adapter'
-import { GATE_PLUGIN_SOURCE, gatePluginDir } from './gate-plugin'
+import { GATE_PLUGIN_FILES, gatePluginDir } from './gate-plugin'
 import { gateConfig } from './permissions'
 
 /** Scripts that start agents or reach other machines, and scripts in place of the tools we know to ask. */
@@ -14,8 +14,8 @@ const FLAGS_OFF = ['-full_codemode', '-codemode_agents', '-machines']
  * `env` with our three additions. `OPENCODE_CONFIG` names the policy file:
  * OpenCode reads that one first, and the first file to name a policy wins. A
  * file the user names there is carried in ours, or it would be lost.
- * `OPENCODE_CONFIG_CONTENT` loads the plugin: OpenCode reads it after the
- * user's and the project's files, so none of them can take the plugin out.
+ * `OPENCODE_CONFIG_CONTENT` loads the plugin: OpenCode reads it after every
+ * file, so none of them can take the plugin out.
  * In `OPENCODE_FLAGS` the last word on a flag wins, over every file.
  */
 export function withGateConfig(env: Record<string, string>, cwd: string): Record<string, string> {
@@ -37,10 +37,12 @@ function withGatePlugin(content: string | undefined): string {
   const theirs = content ? parseOpencodeConfigObject(content, 'OPENCODE_CONFIG_CONTENT') : null
   if (content && !theirs) throw new Error('OPENCODE_CONFIG_CONTENT could not be read')
   const plugins = Array.isArray(theirs?.plugins) ? theirs.plugins : []
-  const dir = gatePluginDir()
-  writeWhole(join(dir, 'package.json'), '{"type":"module"}')
-  writeWhole(join(dir, 'index.js'), GATE_PLUGIN_SOURCE)
-  return JSON.stringify({ ...theirs, plugins: [...plugins, dir] })
+  writeGatePlugin()
+  return JSON.stringify({ ...theirs, plugins: [...plugins, gatePluginDir()] })
+}
+
+export function writeGatePlugin(): void {
+  for (const [name, text] of Object.entries(GATE_PLUGIN_FILES)) writeWhole(join(gatePluginDir(), name), text)
 }
 
 /** Private, never half written (chats start side by side), and untouched when nothing changed. */

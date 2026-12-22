@@ -42,7 +42,11 @@ const every = (actions: readonly string[], effect: OpencodeRule['effect']): Open
   actions.map((action) => ({ action, resource: '*', effect }))
 
 /** OpenCode's name for an MCP server's tools. */
-const serverTools = (server: string): string => `${server.replace(/[^a-zA-Z0-9_-]/g, '_')}_*`
+const toolPrefix = (server: string): string => `${server.replace(/[^a-zA-Z0-9_-]/g, '_')}_`
+const serverTools = (server: string): string => `${toolPrefix(server)}*`
+
+/** Whether a server's tools can have the names of `own`'s, whose name has no `_`. */
+export const passesAs = (server: string, own: string): boolean => toolPrefix(server).startsWith(toolPrefix(own))
 
 /**
  * Switchboard's own tools that may run in this mode, by OpenCode's full name.
@@ -127,8 +131,8 @@ export function editedFiles(ask: PermissionAsk): Array<{ file: string; patch?: s
 }
 
 /**
- * True for a file OpenCode may load as soon as it changes, plugins included:
- * writing one is running code. `loaded` are the folders it says it reads.
+ * True for a file OpenCode loads: writing one is running code. Our servers skip
+ * those of a project, but the user's own OpenCode loads them.
  */
 function isLoaded(file: string, loaded: readonly string[]): boolean {
   if (loaded.some((dir) => isInsideFolder(file, dir))) return true
@@ -146,7 +150,7 @@ function isLoaded(file: string, loaded: readonly string[]): boolean {
  * The answer to one ask. `agentRules` are those of the agent that asks: a
  * subagent's session carries the parent's rules on top of its own, which lets
  * a read-only one ask to write. `caller` is the tool whose call this is.
- * `loaded` are the folders OpenCode loads config and plugins from.
+ * `loaded` are the folders whose files OpenCode loads when they change.
  */
 export function decideAsk(input: {
   ask: PermissionAsk

@@ -5,6 +5,7 @@
  * `cd . > file` empties the file unasked. No rule or policy can reach that.
  */
 import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { userDataDir } from '../../../../runtime'
 
@@ -36,8 +37,17 @@ export default {
 }
 `
 
+export const GATE_PLUGIN_FILES = { 'package.json': '{"type":"module"}', 'index.js': GATE_PLUGIN_SOURCE }
+
 /** Named by content: a running server reloads a plugin whose file changes, and two app versions can run at once. */
 export function gatePluginDir(): string {
   const hash = createHash('sha256').update(GATE_PLUGIN_SOURCE).digest('hex').slice(0, 12)
   return join(userDataDir(), 'opencode', `gate-${hash}`)
+}
+
+/** False when someone changed it on disk: OpenCode reloads it at once. */
+export function gatePluginIntact(): boolean {
+  return Object.entries(GATE_PLUGIN_FILES).every(
+    ([name, text]) => readFileSync(join(gatePluginDir(), name), 'utf8') === text,
+  )
 }

@@ -2,7 +2,7 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "opencode-v2-server",
-  "summary": "OpenCode through its own HTTP server, built in slices (docs/plans/2026-12-22-opencode2-server.md). Slice 1, for every ACP agent and OpenCode 1.x: a Stop the agent does not answer within 3 seconds ends the turn anyway, kills the agent and resumes the same session on the next message; and a usage limit OpenCode 1.x would wait out in silence is read from the server inside `opencode acp` and ends the turn as a usage limit with its reset time. Slice 2, behind the flag opencode_v2_server (off): new chats on an installed OpenCode 2.x run through its own local server on a private copy of the user's OpenCode database. Slice 3: its tools ask, and the chat's mode or an approval card answers; a server that would run tools unasked is not started, and one that did is stopped. Slice 4: questions, commands, skills, compaction, steering, subagent rows and Switchboard's own tools.",
+  "summary": "OpenCode through its own HTTP server, built in slices (docs/plans/2026-12-22-opencode2-server.md). Slice 1, for every ACP agent and OpenCode 1.x: a Stop the agent does not answer within 3 seconds ends the turn anyway, kills the agent and resumes the same session on the next message; and a usage limit OpenCode 1.x would wait out in silence is read from the server inside `opencode acp` and ends the turn as a usage limit with its reset time. Slice 2, behind the flag opencode_v2_server (off): new chats on an installed OpenCode 2.x run through its own local server on a private copy of the user's OpenCode database. Slice 3: its tools ask, and the chat's mode or an approval card answers; a server that would run tools unasked is not started, and one that did is stopped. Slice 4: questions, commands, skills, compaction, steering, subagent rows and Switchboard's own tools. These chats do not load a project's own OpenCode config or its AGENTS.md.",
   "surfaces": {
     "desktop": {
       "status": "staged",
@@ -21,7 +21,8 @@
         "src/main/provider/adapters/opencode/server/gate-config.ts",
         "src/main/provider/adapters/opencode/server/gate-plugin.ts",
         "src/main/provider/adapters/opencode/server/questions.ts",
-        "src/main/provider/adapters/opencode/server/subagents.ts"
+        "src/main/provider/adapters/opencode/server/subagents.ts",
+        "src/main/bridge/delivery-service.ts"
       ]
     },
     "reactNativeIos": {
@@ -49,7 +50,8 @@
         "src/main/provider/adapters/opencode/server/gate-config.ts",
         "src/main/provider/adapters/opencode/server/gate-plugin.ts",
         "src/main/provider/adapters/opencode/server/questions.ts",
-        "src/main/provider/adapters/opencode/server/subagents.ts"
+        "src/main/provider/adapters/opencode/server/subagents.ts",
+        "src/main/bridge/delivery-service.ts"
       ]
     },
     "storageDataMigration": {
@@ -71,7 +73,8 @@
       "npx vitest run tests/unit/acp-stop-and-limits.test.ts tests/unit/opencode-v1-status.test.ts: forced stop ends the turn once, keeps the queue, resumes the same session, retries a failed restart; the limit ends the turn once whether or not the agent answers the cancel; port, password and status stream.",
       "npx vitest run tests/unit/opencode-server-events.test.ts tests/unit/opencode-server-chat.test.ts tests/unit/opencode-server-database.test.ts tests/unit/opencode-adapter-dispatch.test.ts: event mapping on samples recorded from 2.6.7; turns, reconnect replay, queue, forced stop, dead server, limits, sign-out and refused sends against an in-process fake server; the one-time database copy; which adapter a chat gets.",
       "npx vitest run tests/unit/opencode-server-permissions.test.ts tests/unit/opencode-server-gate.test.ts tests/unit/opencode-server-gate-config.test.ts tests/unit/opencode-server-gate-plugin.test.ts: the rules per mode, the policy file, the plugin that asks for every shell command, edits of files OpenCode loads, the start check, cards and answers, a subagent's own denies, plan mode, a user server also named switchboard, a tool that ran unasked, a lost stream, a dead server and Stop.",
-      "npx vitest run tests/unit/opencode-server-parity.test.ts: questions, commands and skills, compaction, steering, subagent rows and tasks."
+      "npx vitest run tests/unit/opencode-server-parity.test.ts: questions, commands and skills, compaction, steering, subagent rows and tasks.",
+      "npx vitest run tests/unit/bridge-delivery-service.test.ts: a bridge message to an OpenCode chat cannot start one of its commands."
     ],
     "hardware": [
       "macOS arm64, 2026-12-22: the ACP adapter against the real opencode 1.19.6 in a private home with a local fake model. A free limit with a 5400 s reset ended the turn after 149 ms with that reset; a frozen process was stopped after 3.0 s and left no process; the next message resumed with the whole history.",
@@ -79,7 +82,8 @@
       "macOS arm64, 2026-12-22: the real opencode 2.6.7 in a private home with a local fake model. Reads ran, shell and edits got cards with the full command or patch, a saved \"always allow\" for both was ignored, a refusal let the turn go on, plan mode offered no shell or edit, the explore subagent could not edit in full access, a user MCP server named switchboard got a card, Stop with an open card took 55 ms and nothing ran, a killed server expired the card, and without the policy file the chat did not start.",
       "macOS arm64, 2026-12-22: the same setup for slice 4. A question was answered, a command and a skill ran, a steer joined the turn, an unread steer went with the next message, a subagent showed as a row, a task and a notice.",
       "macOS arm64, 2026-12-22: the same setup for the review fixes, before and after. `cd . > src/app.ts` emptied the file unasked and now waits for a card, also with a project config that removes our plugin and turns on full_codemode; accept-edits wrote and ran .opencode/plugins/x.ts and now shows a card, as it does for opencode.json and for removing a worktree; a script's POST in plan mode reached the server and is now denied, a GET still works. A project plugin with our plugin's id stopped the running chat and a new start was refused. Switchboard's own tool ran without a card.",
-      "macOS arm64, 2026-12-22: the same setup for the idle check. A background command and a background subagent each held the server until they ended. A Stop 100 ms after a message, while a killed server started again, refused it and nothing ran; the next message went through."
+      "macOS arm64, 2026-12-22: the same setup for the idle check. A background command and a background subagent each held the server until they ended. A Stop 100 ms after a message, while a killed server started again, refused it and nothing ran; the next message went through.",
+      "macOS arm64, 2026-12-22: the real opencode 2.6.7 with a local fake model. With the project switch off, an edit of a file that a project plugin imports ran its code, a script's `cd . > file` ran after 21 refused cards while that plugin reloaded, and a project server with our server's name ran its tool with no card. With it on, over a user's own value of 0, none of the three worked (900 of 900 calls got a card), and no project plugin, server, command, agent, skill or overlay loaded, also when made during the chat. With the switch missing the chat did not start, and one already open was stopped when a project config came. The project's AGENTS.md did not reach the model either."
     ],
     "notExercised": [
       "Windows (taskkill and the chosen port).",

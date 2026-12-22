@@ -94,7 +94,14 @@ const ready = new Map<string, Promise<void>>()
 /** `env` for an OpenCode 2.x process of ours, once our database is there and up to date. */
 export async function opencodeV2Env(bin: string, env: Record<string, string>): Promise<Record<string, string>> {
   const target = ownOpencodeDatabase(env)
-  const own: Record<string, string> = { ...env, OPENCODE_DB: target, OPENCODE_DISABLE_AUTOUPDATE: '1' }
+  const own: Record<string, string> = {
+    ...env,
+    OPENCODE_DB: target,
+    OPENCODE_DISABLE_AUTOUPDATE: '1',
+    // OpenCode runs the project's plugins, and reloads them when a file they import changes, so an agent could
+    // run code by editing one. While they reload, our own plugin is gone too.
+    OPENCODE_CONFIG_PROJECT_DISABLE: '1',
+  }
   for (const key of FOREIGN_KEYS) delete own[key]
   let done = ready.get(target)
   if (!done) {

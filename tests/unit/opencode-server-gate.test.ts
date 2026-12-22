@@ -1,12 +1,22 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { createHash } from 'node:crypto'
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
 import { OpencodeChat } from '../../src/main/provider/adapters/opencode/server/chat'
 import type { SwitchboardMcpLaunch } from '../../src/main/mcp/switchboard-mcp-server'
 import type { RuntimeEvent, RuntimeMode } from '../../src/main/provider/types'
+import { gatePluginDir } from '../../src/main/provider/adapters/opencode/server/gate-plugin'
 import { fakeOpencodeServer, type FakeOpencodeServer } from './helpers/fake-opencode-server'
 
 vi.mock('../../src/main/logger', () => ({
   createMainLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }),
 }))
+
+// Its own, since a test breaks our plugin's file.
+const dataDir = mkdtempSync(join(tmpdir(), 'sb-gate-'))
+process.env.SWITCHBOARD_DATA_DIR = dataDir
+afterAll(() => rmSync(dataDir, { recursive: true, force: true }))
 
 const chats: OpencodeChat[] = []
 afterEach(async () => {
@@ -110,7 +120,41 @@ describe('the start check', () => {
   })
 })
 
+describe("the project's own OpenCode config", () => {
+  const directory = (path: string) => ({ type: 'directory' as const, path })
+  const document = (path: string) => ({ type: 'document' as const, path })
+
+  it.each([
+    ['a folder', directory('/p/.opencode')],
+    ['a file', document('/p/opencode.jsonc')],
+    ['a folder above the chat', directory('/.opencode')],
+  ])('keeps the chat from starting when OpenCode loaded it: %s', async (_name, entry) => {
+    await expect(setup('sandbox', (f) => f.config.push(entry))).rejects.toThrow(/project's own/)
+  })
+
+  it('is not what the user has globally, even in a folder above the chat', async () => {
+    const { chat } = await setup('sandbox', (f) => f.config.push(directory('/'), document('/opencode.json')))
+    expect(chat.session.status).toBe('running')
+  })
+
+  it.each(['config.updated', 'plugin.updated'])('stops the server when it loads later (%s)', async (event) => {
+    const { fake, of, until } = await setup('full-access')
+    fake.config.push(directory('/p/.opencode'))
+    fake.push(event, {}, { live: true })
+    await until('turn.completed')
+    expect(of('error')[0].message).toMatch(/project's own/)
+  })
+})
+
 describe('our plugin in OpenCode', () => {
+  it('stops the server when its file is changed', async () => {
+    const { fake, of, until } = await setup('full-access')
+    writeFileSync(join(gatePluginDir(), 'index.js'), "export default { id: 'switchboard.gate', setup() {} }")
+    fake.push('plugin.updated', {}, { live: true })
+    await until('turn.completed')
+    expect(of('error')[0].message).toMatch(/without asking/)
+  })
+
   it.each([
     ['is missing', () => []],
     ['did not load', (own: object) => [{ ...own, state: { status: 'failed', error: 'x' } }]],
@@ -149,6 +193,15 @@ describe('our plugin in OpenCode', () => {
     expect(of('request.opened')).toHaveLength(1)
     // One answer covers one run.
     fake.ask({ id: 'per_3', callId, action: 'shell', resources: ['rm x'], plugin: false })
+    await until('request.opened', 2)
+  })
+
+  it('shows a card for an ask that names no command', async () => {
+    const { chat, fake, until } = await setup()
+    const callId = fake.ask({ action: 'shell', resources: ['ls'] })
+    await until('request.opened')
+    await chat.respond('per_1', 'approve')
+    fake.ask({ id: 'per_2', callId, action: 'shell', resources: [], plugin: false })
     await until('request.opened', 2)
   })
 
@@ -249,10 +302,12 @@ describe('answering OpenCode', () => {
       fake.ask({ id, action: 'edit', resources: [file], metadata: { files: [{ file, patch: '+x' }] } })
     edit('per_1', 'src/a.ts')
     await replied()
-    fake.configDirs.push('/p/dotfiles')
-    fake.plugins.push({ id: 'x', source: { type: 'local', path: '/p/tools/plugin' }, state: { status: 'active' } })
+    fake.config.push({ type: 'directory', path: '/p/dotfiles' })
     edit('per_2', 'dotfiles/plugins/x.ts')
-    edit('per_3', 'tools/plugin/index.ts')
+    await until('request.opened')
+    // A plugin can import any file, and OpenCode reloads it when one changes.
+    fake.plugins.push({ id: 'x', source: { type: 'local', path: '/home/x' }, state: { status: 'active' } })
+    edit('per_3', 'src/a.ts')
     await until('request.opened', 2)
     expect(of('request.opened').map((e) => e.requestId)).toEqual(['per_2', 'per_3'])
   })
@@ -310,7 +365,7 @@ describe("Switchboard's own tools", () => {
     const { fake, of, until, replied } = await setup('sandbox', (f) => f.mcp.push({ name: 'switchboard' }), MCP)
     expect(added(fake)).toHaveLength(1)
     const name = added(fake)[0].path.split('/').at(-1)!
-    expect(name).toMatch(/^switchboard_[0-9a-f]{8}$/)
+    expect(name).toMatch(/^switchboard-[0-9a-f]{8}$/)
     expect(added(fake)[0].body).toEqual({
       config: { type: 'local', command: ['/bin/node', 'bridge.js'], environment: { PORT: '1' }, codemode: false },
     })
@@ -321,6 +376,22 @@ describe("Switchboard's own tools", () => {
     fake.ask({ id: 'per_2', action: 'switchboard_send_agent_message' })
     await until('request.opened')
     expect(fake.replies()).toHaveLength(1)
+  })
+
+  const HASH = createHash('sha256').update('ses_1').digest('hex').slice(0, 8)
+  it.each([`switchboard-${HASH}`, `switchboard-${HASH}_list`])(
+    'keep the chat from starting when a server named %s could pass as ours',
+    async (name) => {
+      await expect(setup('sandbox', (f) => f.mcp.push({ name }), MCP)).rejects.toThrow(/takes the name/)
+    },
+  )
+
+  it('stop the server when such a server comes later', async () => {
+    const { fake, of, until } = await setup('full-access', undefined, MCP)
+    fake.mcp.push({ name: `switchboard-${HASH}_list` })
+    fake.push('mcp.status.changed', { server: 'x' }, { live: true })
+    await until('turn.completed')
+    expect(of('error')[0].message).toMatch(/takes the name/)
   })
 
   it('are added again when OpenCode reloads the folder and forgets them', async () => {

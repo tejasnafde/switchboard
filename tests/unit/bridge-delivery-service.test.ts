@@ -623,6 +623,18 @@ describe('the mode cap refusal', () => {
 })
 
 describe('send_to_chat', () => {
+  it.each([
+    ['opencode', 'From another session:\n\n/deploy now'],
+    ['claude', '/deploy now'],
+  ] as const)('gives %s a message that starts with a command name', async (provider, text) => {
+    // OpenCode runs the shell lines of a command unasked: only the user may start one.
+    const [policy] = listBridgeProjectPolicies()
+    saveBridgeProjectPolicy({ ...policy, allowed_agents: ['claude-code', 'opencode'] })
+    idleChat('slash', provider)
+    ok(await delivery.sendToChat(agent(), { chat: 'slash', message: '/deploy now', idempotency_key: key() }))
+    expect(host.dispatched[0].providerText).toBe(text)
+  })
+
   it('sends an idle chat a normal turn, as a queue send that cannot become a steer', async () => {
     idleChat('c1')
     const receipt = ok(await delivery.sendToChat(agent(), { chat: 'c1', message: 'Next', idempotency_key: key() }))

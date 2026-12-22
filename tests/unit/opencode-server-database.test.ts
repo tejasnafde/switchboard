@@ -62,6 +62,14 @@ describe('the OpenCode 2.x database', () => {
     expect(own).not.toHaveProperty('OPENCODE_SERVER_PASSWORD')
   })
 
+  it("turns off the project's own OpenCode config, whatever the user set", async () => {
+    const theirs = { ...env(), OPENCODE_CONFIG_PROJECT_DISABLE: '0', OPENCODE_DISABLE_PROJECT_CONFIG: '0' }
+    const own = await opencodeCommandEnv('oc', theirs, 2)
+    expect(own.OPENCODE_CONFIG_PROJECT_DISABLE).toBe('1')
+    // The server that upgrades the database too.
+    expect(starts[0].env.OPENCODE_CONFIG_PROJECT_DISABLE).toBe('1')
+  })
+
   it('gives an account with its own data folder its own database', async () => {
     const one = await opencodeV2Env('oc', env())
     const two = await opencodeV2Env('oc', { ...env(), XDG_DATA_HOME: join(root, 'other') })

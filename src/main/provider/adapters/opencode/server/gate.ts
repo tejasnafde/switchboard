@@ -4,13 +4,23 @@
  * One per server process, so an answer never reaches another one.
  */
 import { createHash } from 'node:crypto'
+import { basename, dirname, parse } from 'node:path'
 import { createMainLogger } from '../../../../logger'
 import type { SwitchboardMcpLaunch } from '../../../../mcp/switchboard-mcp-server'
 import { denialMessage } from '../../../policy'
 import type { ApprovalDecision, RuntimeEvent, RuntimeMode } from '../../../types'
 import type { OpencodeEvent } from './event-stream'
-import { BARE_CD, GATE_PLUGIN_ID, gatePluginDir } from './gate-plugin'
-import { decideAsk, editedFiles, ownTools, sessionRules, type OpencodeRule, type PermissionAsk } from './permissions'
+import { isInsideFolder } from '../../acp/fs-access'
+import { BARE_CD, GATE_PLUGIN_ID, gatePluginDir, gatePluginIntact } from './gate-plugin'
+import {
+  decideAsk,
+  editedFiles,
+  ownTools,
+  passesAs,
+  sessionRules,
+  type OpencodeRule,
+  type PermissionAsk,
+} from './permissions'
 import { OpencodeApiError, type OpencodeServer } from './process'
 
 const log = createMainLogger('provider:opencode:gate')
@@ -23,6 +33,8 @@ const SCRIPT_TOOL = 'execute'
 const TOOL_ACTIONS: Record<string, string[]> = { write: ['edit'], patch: ['edit'], read: ['read', 'skill'] }
 const NOT_STARTED = 'OpenCode would run tools without asking, so Switchboard did not start it.'
 const NOT_ASKING = 'OpenCode could run tools without asking, so Switchboard stopped it.'
+const PROJECT_CONFIG =
+  "OpenCode loaded this project's own OpenCode config, which can run code without asking, so Switchboard stopped it."
 /** Without a message a refusal ends OpenCode's turn. */
 const USER_DENIED = 'The user denied this request.'
 
@@ -39,6 +51,11 @@ interface Call {
   /** Commands allowed when our plugin asked, that OpenCode has not asked about yet. */
   commands: string[]
   done?: true
+}
+
+interface ConfigEntry {
+  type: string
+  path?: string
 }
 
 interface Plugin {
@@ -67,6 +84,7 @@ export class OpencodeGate {
   private readonly calls = new Map<string, Call>()
   private readonly ours: Set<string>
   private applying: Promise<void> = Promise.resolve()
+  private serverAdded = false
 
   constructor(
     private readonly server: OpencodeServer,
@@ -89,7 +107,8 @@ export class OpencodeGate {
   /** Rules first, then proof that they hold. No message may go out before this resolves. */
   async open(): Promise<void> {
     await this.applyMode()
-    if (!(await this.pluginLoaded())) throw new Error(NOT_STARTED)
+    const unsafe = await this.unsafe()
+    if (unsafe) throw new Error(unsafe)
     const path = `/api/session/${this.sessionId}/permission`
     for (const action of CHECKED_ACTIONS) {
       const resources = [action === 'webfetch' ? 'https://example.com' : 'switchboard-check']
@@ -110,23 +129,25 @@ export class OpencodeGate {
     return this.server.request('GET', this.at('/api/plugin'))
   }
 
-  /** By its folder too: a project can bring a plugin with the same id. */
-  private async pluginLoaded(): Promise<boolean> {
-    return (await this.plugins()).some(
-      ({ id, source, state }) =>
-        id === GATE_PLUGIN_ID &&
-        source.type === 'local' &&
-        source.path === gatePluginDir() &&
-        state.status === 'active',
-    )
+  private config(): Promise<ConfigEntry[]> {
+    return this.server.request('GET', this.at('/api/config'))
   }
 
-  private async checkPlugin(): Promise<void> {
-    const loaded = await this.pluginLoaded().catch((err: unknown) => {
-      log.warn('could not list the plugins', err)
-      return false
+  /** Why what OpenCode has loaded cannot be trusted to ask, if so. */
+  private async unsafe(): Promise<string | null> {
+    const [plugins, config] = await Promise.all([this.plugins(), this.config()])
+    // Our servers turn it off. A later OpenCode could name that switch another way.
+    if (hasProjectConfig(config, this.deps.cwd)) return PROJECT_CONFIG
+    const active = plugins.some((plugin) => isOurs(plugin) && plugin.state.status === 'active')
+    return active && gatePluginIntact() ? null : NOT_ASKING
+  }
+
+  private async checkLoaded(): Promise<void> {
+    const unsafe = await this.unsafe().catch((err: unknown) => {
+      log.warn('could not read what OpenCode has loaded', err)
+      return NOT_ASKING
     })
-    if (!loaded && !this.closed) this.deps.onBroken(NOT_ASKING)
+    if (unsafe && !this.closed) this.deps.onBroken(unsafe)
   }
 
   /** Gives OpenCode the rules of the chat's mode. */
@@ -152,8 +173,14 @@ export class OpencodeGate {
     if (!agent) throw new Error('OpenCode lists no agent to run')
     const names = servers.map((s) => s.name)
     const ours = ownServerName(this.sessionId)
-    // OpenCode forgets it whenever it reloads the folder.
-    if (this.deps.mcp && !names.includes(ours)) await this.addOwnServer(ours, this.deps.mcp)
+    if (this.deps.mcp) {
+      // One with our name before we added ours is somebody else's.
+      const taken = names.find((name) => passesAs(name, ours) && !(name === ours && this.serverAdded))
+      if (taken) throw new NameTakenError(taken)
+      this.serverAdded = true
+      // OpenCode forgets it whenever it reloads the folder.
+      if (!names.includes(ours)) await this.addOwnServer(ours, this.deps.mcp)
+    }
     await this.server.request('PATCH', path, {
       permissions: sessionRules(
         agent.permissions,
@@ -196,10 +223,14 @@ export class OpencodeGate {
       // falls through
       case 'agent.updated':
       case 'mcp.status.changed':
-        this.applyMode().catch((err: unknown) => log.warn('could not renew the rules', err))
+        this.applyMode().catch((err: unknown) => {
+          log.warn('could not renew the rules', err)
+          if (err instanceof NameTakenError && !this.closed) this.deps.onBroken(err.message)
+        })
         return
       case 'plugin.updated':
-        void this.checkPlugin()
+      case 'config.updated':
+        void this.checkLoaded()
         return
       case 'permission.asked':
         return this.take(data as unknown as PermissionAsk)
@@ -300,15 +331,12 @@ export class OpencodeGate {
     })
   }
 
-  /** Where OpenCode loads config and plugins from, read each time since both can change. */
+  /** The folders whose files OpenCode loads when they change, read each time since that can change too. */
   private async loadedFolders(): Promise<string[]> {
-    const [entries, plugins] = await Promise.all([
-      this.server.request<Array<{ type: string; path?: string }>>('GET', this.at('/api/config')),
-      this.plugins(),
-    ])
-    return [...entries.filter((e) => e.type === 'directory'), ...plugins.map((p) => p.source)].flatMap(
-      ({ path }) => path ?? [],
-    )
+    const [config, plugins] = await Promise.all([this.config(), this.plugins()])
+    // A plugin can import any file.
+    if (plugins.some((plugin) => plugin.source.type === 'local' && !isOurs(plugin))) return [parse(this.deps.cwd).root]
+    return config.flatMap(({ type, path }) => (type === 'directory' && path ? [path] : []))
   }
 
   /** The rules of the agent that asks, read each time since the user can change them. Null when it is not this chat's. */
@@ -397,13 +425,37 @@ export class OpencodeGate {
   }
 }
 
+class NameTakenError extends Error {
+  constructor(server: string) {
+    super(
+      `The MCP server "${server}" in your OpenCode config takes the name of Switchboard's own. Rename it, then try again.`,
+    )
+  }
+}
+
+/** By its folder too: another plugin can have the same id. */
+const isOurs = ({ id, source }: Plugin): boolean =>
+  id === GATE_PLUGIN_ID && source.type === 'local' && source.path === gatePluginDir()
+
+/** OpenCode looks for a project's config in the chat's folder and in every one above it. */
+function hasProjectConfig(entries: readonly ConfigEntry[], cwd: string): boolean {
+  const folders = entries.flatMap(({ type, path }) => (type === 'directory' && path ? [path] : []))
+  return entries.some(({ path }) => {
+    if (!path || !isInsideFolder(cwd, dirname(path))) return false
+    if (basename(path) === '.opencode') return true
+    // The user's global one can be above the chat too. Its folder is listed as well.
+    return /^opencode\.jsonc?$/.test(basename(path)) && !folders.includes(dirname(path))
+  })
+}
+
 /**
- * Ours, named for the session: a server in the user's or the project's config
- * can also be called `switchboard`, and its tools must not pass as ours. The
- * same after a restart, since the agent remembers its tools by name.
+ * Ours, named for the session: a server in the user's config can also be
+ * called `switchboard`, and its tools must not pass as ours. With no `_`, only
+ * a server whose name starts with ours can do that. The same after a restart,
+ * since the agent remembers its tools by name.
  */
 export function ownServerName(sessionId: string): string {
-  return `switchboard_${createHash('sha256').update(sessionId).digest('hex').slice(0, 8)}`
+  return `switchboard-${createHash('sha256').update(sessionId).digest('hex').slice(0, 8)}`
 }
 
 /** A model can use a call's id again in another message. */
@@ -416,7 +468,7 @@ function pluginCall(ask: PermissionAsk): { command: string } | undefined {
 
 /** OpenCode asks again for a command our plugin asked about. The answer holds, once, for what it showed. */
 function takeApproved(ask: PermissionAsk, call: Call | undefined): boolean {
-  if (ask.action !== 'shell' || pluginCall(ask) || !call) return false
+  if (ask.action !== 'shell' || pluginCall(ask) || !call || ask.resources.length === 0) return false
   const at = call.commands.findIndex((command) => ask.resources.every((part) => command.includes(part)))
   if (at < 0) return false
   call.commands.splice(at, 1)
