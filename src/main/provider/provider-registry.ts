@@ -23,7 +23,7 @@ import { analyticsModel, analyticsProvider, turnOutcome, turnTokensBucket } from
 import { ClaudeAdapter } from './adapters/claude-adapter'
 import { CodexAdapter } from './adapters/codex-adapter'
 import { demoAdapters, demoCatalog } from './adapters/demo-adapter'
-import { OpencodeAcpAdapter } from './adapters/opencode-acp-adapter'
+import { OpencodeAdapter } from './adapters/opencode/adapter'
 import { AcpAdapter } from './adapters/acp/acp-adapter'
 import { genericAcpLaunchConfig } from './adapters/acp/agents'
 import { assertCwdReadable } from '../path-access'
@@ -722,7 +722,7 @@ export class ProviderRegistry implements PeerToolHost {
         : new Map<ProviderKind, ProviderAdapter>([
             ['claude', new ClaudeAdapter()],
             ['codex', new CodexAdapter()],
-            ['opencode', new OpencodeAcpAdapter()],
+            ['opencode', new OpencodeAdapter()],
             ...GENERIC_ACP_AGENTS.map((agent) => [agent, new AcpAdapter(genericAcpLaunchConfig(agent))] as const),
           ]))
     const turnStore = new SqliteTurnAcceptanceStore(() => getDb())

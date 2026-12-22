@@ -81,6 +81,7 @@ describe('the Labs page', () => {
       [
         'hub_remote_children',
         'opencode_v2_acp',
+        'opencode_v2_server',
         'triage_issue',
         'multi_device_projects',
         'multi_device_routes',

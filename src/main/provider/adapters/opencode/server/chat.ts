@@ -1,0 +1,580 @@
+/**
+ * One chat on OpenCode 2.x: its private server process, its OpenCode session,
+ * the running turn and the messages held behind it.
+ */
+import { formatOpencodeModelLabel, inferModelTier, type ModelOption } from '@shared/models'
+import type { TurnLimit } from '@shared/limit-resume'
+import { NO_TOKENS, turnTokenCounts } from '@shared/spend'
+import { stripSenderLine } from '@shared/sender-line'
+import { joinTurnInput, takeQueuedBatch, type TurnDelivery, type TurnInput } from '@shared/turn-delivery'
+import { createMainLogger } from '../../../../logger'
+import { TurnNotAcceptedError } from '../../../durable-turn-acceptance'
+import { takeTurnDuration } from '../../../turn-duration'
+import type { ProviderSession, RuntimeEvent, RuntimeMode, SessionStartOpts } from '../../../types'
+import { withVisibleHistory, type VisibleHistoryState } from '../../../visible-history'
+import { splitConfigModelId } from '../../acp/session-config'
+import { followOpencodeEvents, type OpencodeEvent } from './event-stream'
+import { LIMIT_WAIT_MS, limitOfError, OpencodeEventMapper, type OpencodeError } from './events'
+import { REQUEST_TIMEOUT_MS, type OpencodeServer } from './process'
+
+const log = createMainLogger('provider:opencode:chat')
+
+const LABEL = 'OpenCode'
+/** A stopped turn that has not ended by then is ended here, and its server killed. */
+export const STOP_DEADLINE_MS = 3_000
+/** OpenCode lists its models a moment after the first request for a folder. */
+const MODELS_TIMEOUT_MS = 5_000
+const MODELS_POLL_MS = 250
+
+/** No tool can run until Switchboard answers OpenCode's permission questions. */
+const DENY_ALL_TOOLS = [{ action: '*', resource: '*', effect: 'deny' }]
+
+interface OpencodeModel {
+  id: string
+  providerID: string
+  name: string
+  variants?: Array<{ id: string }>
+  limit?: { context?: number }
+}
+
+interface QueuedTurn extends TurnInput {
+  id?: string
+  runtimeMode?: RuntimeMode
+}
+
+interface RunningTurn {
+  /** OpenCode took a message in since the turn began, so the next end is this turn's. */
+  delivered: boolean
+  /** OpenCode began it by itself. */
+  own?: true
+  ended?: true
+  stopping?: true
+  /** The usage limit it sleeps on: its end is reported as that limit. */
+  limit?: { message: string; limit: TurnLimit }
+}
+
+interface TurnEnd {
+  error?: string
+  limit?: TurnLimit | null
+  signedOut?: true
+}
+
+export interface OpencodeChatDeps {
+  start(): Promise<OpencodeServer>
+  /** The first message of a session went out. */
+  onFirstPrompt(input: { sessionId: string; message: string; session: ProviderSession }): Promise<void>
+}
+
+export class OpencodeChat implements VisibleHistoryState {
+  readonly session: ProviderSession
+  resumed = false
+  needsVisibleHistory?: boolean
+  portableHistory?: () => Promise<string | null>
+  turnStartedAt: number | null = null
+
+  private server: OpencodeServer | null = null
+  private stopEvents: () => void = () => {}
+  private connecting: Promise<void> | null = null
+  private closed = false
+  private sessionId: string | null
+  /** The last logged event applied, so a replay adds only what was missed. */
+  private lastSeq: number | null = null
+  private readonly mapper: OpencodeEventMapper
+  private models: OpencodeModel[] = []
+  private turn: RunningTurn | null = null
+  /** A message is on its way to OpenCode. */
+  private starting = false
+  private queue: QueuedTurn[] = []
+  private queueHeld = false
+  private turnInput?: TurnInput
+  /** The turn a signed-out account refused: sent on resume, or with the next message. */
+  private signedOut?: TurnInput
+  private prompted = false
+
+  constructor(
+    private readonly opts: SessionStartOpts,
+    resumeId: string | null,
+    private readonly emit: (event: RuntimeEvent) => void,
+    private readonly deps: OpencodeChatDeps,
+  ) {
+    this.sessionId = resumeId
+    this.portableHistory = opts.portableHistory
+    this.mapper = new OpencodeEventMapper(opts.threadId)
+    this.session = {
+      threadId: opts.threadId,
+      provider: 'opencode',
+      status: 'connecting',
+      model: opts.model,
+      runtimeMode: opts.runtimeMode ?? 'sandbox',
+      cwd: opts.cwd,
+      createdAt: Date.now(),
+      instanceId: opts.instanceId,
+      canSteer: false,
+    }
+  }
+
+  private get threadId(): string {
+    return this.opts.threadId
+  }
+
+  private get busy(): boolean {
+    return this.turn !== null || this.starting
+  }
+
+  // ─── The server and its session ──────────────────────────────
+
+  async start(): Promise<void> {
+    this.setStatus('connecting')
+    await this.connect()
+    this.setStatus('idle')
+  }
+
+  /** The running server, started again first when the last one ended. */
+  private async live(): Promise<{ server: OpencodeServer; sessionId: string }> {
+    if (!this.server) await this.connect()
+    if (!this.server || !this.sessionId) throw new Error(`${LABEL} session was closed`)
+    return { server: this.server, sessionId: this.sessionId }
+  }
+
+  private connect(): Promise<void> {
+    this.connecting ??= this.openServer().finally(() => (this.connecting = null))
+    return this.connecting
+  }
+
+  private async openServer(): Promise<void> {
+    const server = await this.deps.start()
+    try {
+      const sessionId = await this.openSession(server)
+      if (this.closed) throw new Error(`${LABEL} session was closed`)
+      this.server = server
+      this.sessionId = sessionId
+      this.session.sessionId = sessionId
+      await this.follow(server)
+    } catch (err) {
+      this.release()
+      void server.close()
+      throw err
+    }
+    void server.exited.then(() => {
+      if (this.server === server && !server.closing) this.lost(server, `${LABEL} stopped unexpectedly.`)
+    })
+    this.publishVariants()
+  }
+
+  private async openSession(server: OpencodeServer): Promise<string> {
+    await this.loadModels(server)
+    const model = this.modelRef(this.session.model)
+    if (this.sessionId) {
+      const path = `/api/session/${this.sessionId}`
+      try {
+        await server.request('GET', path)
+        await server.request('PATCH', path, { permissions: DENY_ALL_TOOLS })
+        // Messages an earlier server never read must not run with the next one.
+        for (const item of await server.request<Array<{ id: string }>>('GET', `${path}/inbox`))
+          await server.request('DELETE', `${path}/inbox/${item.id}`)
+        if (model) await server.request('POST', `${path}/model`, { model })
+        this.resumed = true
+        return this.sessionId
+      } catch (err) {
+        const reason = err instanceof Error ? err.message : String(err)
+        log.warn(`could not resume ${this.sessionId}, starting a new session: ${reason}`)
+        this.needsVisibleHistory = true
+        this.resumed = false
+        this.lastSeq = null
+        this.emit({
+          type: 'error',
+          threadId: this.threadId,
+          message: `Could not resume ${LABEL} session ${this.sessionId}; this chat continues in a new session with the visible conversation as context. ${reason}`,
+        })
+      }
+    }
+    const created = await server.request<{ id: string }>('POST', '/api/session', {
+      location: { directory: this.opts.cwd },
+      permissions: DENY_ALL_TOOLS,
+      ...(model ? { model } : {}),
+    })
+    this.emit({ type: 'session', threadId: this.threadId, sessionId: created.id })
+    return created.id
+  }
+
+  /** Resolves once the event stream is open. */
+  private follow(server: OpencodeServer): Promise<void> {
+    return new Promise((opened, failed) => {
+      this.stopEvents = followOpencodeEvents(server, {
+        onOpen: () => this.catchUp(server).then(opened),
+        onEvent: (event) => this.onEvent(event),
+        onLost: () => {
+          failed(new Error(`${LABEL} did not open its event stream`))
+          if (this.server === server) this.lost(server, `${LABEL} stopped answering.`)
+        },
+      })
+    })
+  }
+
+  /** Applies what the session logged while no stream was open. */
+  private async catchUp(server: OpencodeServer): Promise<void> {
+    const since = this.lastSeq
+    if (since === null && !this.turn) return
+    const from = this.turnStartedAt ?? 0
+    const query = since === null ? '' : `?after=${since}`
+    await server.stream(
+      `/api/experimental/session/${this.sessionId}/log${query}`,
+      AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+      (raw) => {
+        const event = raw as OpencodeEvent
+        // Without a last event the log starts at the session's beginning.
+        if (event.durable && (since !== null || (event.created ?? 0) >= from)) this.onEvent(event)
+      },
+    )
+  }
+
+  /** Lets go of the server: the next message starts another one on the same session. */
+  private release(): OpencodeServer | null {
+    const server = this.server
+    this.server = null
+    this.stopEvents()
+    return server
+  }
+
+  private lost(server: OpencodeServer, reason: string): void {
+    log.warn(`${reason} ${this.threadId}`)
+    this.release()
+    server.kill()
+    if (this.turn) this.endTurn({ error: `${reason} Send a message to continue.` })
+  }
+
+  async close(): Promise<void> {
+    this.closed = true
+    this.turn = null
+    for (const turn of this.queue.splice(0)) this.dequeued(turn, 'dropped')
+    await this.release()?.close()
+  }
+
+  // ─── Models ──────────────────────────────────────────────────
+
+  private async loadModels(server: OpencodeServer): Promise<void> {
+    const path = `/api/model?location[directory]=${encodeURIComponent(this.opts.cwd)}`
+    const wanted = this.session.model
+    const deadline = Date.now() + MODELS_TIMEOUT_MS
+    for (;;) {
+      this.models = await server.request<OpencodeModel[]>('GET', path)
+      if (wanted ? this.modelOf(wanted) : this.models.length > 0) return
+      if (Date.now() > deadline) return log.warn(`${LABEL} does not list the model this chat uses`, { model: wanted })
+      await new Promise((wait) => setTimeout(wait, MODELS_POLL_MS))
+    }
+  }
+
+  private split(id: string): { model: string; variant: string } {
+    return splitConfigModelId(
+      id,
+      this.models.map((m) => `${m.providerID}/${m.id}`),
+    )
+  }
+
+  private modelOf(id: string): OpencodeModel | undefined {
+    const { model } = this.split(id)
+    return this.models.find((m) => `${m.providerID}/${m.id}` === model)
+  }
+
+  private modelRef(id: string | undefined): { providerID: string; id: string; variant?: string } | null {
+    if (!id) return null
+    const { model, variant } = this.split(id)
+    const slash = model.indexOf('/')
+    if (slash < 0) return null
+    return { providerID: model.slice(0, slash), id: model.slice(slash + 1), ...(variant ? { variant } : {}) }
+  }
+
+  private publishVariants(): void {
+    const id = this.session.model
+    const model = id && this.modelOf(id)
+    if (!id || !model) return
+    this.emit({
+      type: 'model.variants',
+      threadId: this.threadId,
+      modelId: `${model.providerID}/${model.id}`,
+      availableVariants: (model.variants ?? []).map((v) => v.id),
+      currentVariant: this.split(id).variant,
+    })
+  }
+
+  listModels(): ModelOption[] {
+    return this.models.map((m) => {
+      const id = `${m.providerID}/${m.id}`
+      return { id, label: formatOpencodeModelLabel(id), tier: inferModelTier(id) }
+    })
+  }
+
+  async setModel(id: string): Promise<void> {
+    this.session.model = id
+    const ref = this.modelRef(id)
+    // Without a server, the next start sets it.
+    if (ref && this.server) await this.server.request('POST', `/api/session/${this.sessionId}/model`, { model: ref })
+    this.publishVariants()
+  }
+
+  // ─── Turns ───────────────────────────────────────────────────
+
+  async send(turn: QueuedTurn, delivery: TurnDelivery | undefined): Promise<void> {
+    if (!this.busy) return this.begin(turn)
+    if (delivery !== 'queue') throw new TurnNotAcceptedError(`${LABEL} is mid-turn and cannot take another message yet`)
+    // A message joining an empty queue starts a new one, not held.
+    if (this.queue.length === 0) this.queueHeld = false
+    this.queue.push(turn)
+    if (turn.id) this.emit({ type: 'turn.queued', threadId: this.threadId, messageId: turn.id })
+  }
+
+  private async begin(turn: QueuedTurn): Promise<void> {
+    this.starting = true
+    const running: RunningTurn = { delivered: false }
+    // The message a sign-out kept goes first, in the same turn.
+    const kept = this.signedOut
+    const joined = kept && joinTurnInput(kept, turn)
+    try {
+      const { server, sessionId } = await this.live()
+      const input: TurnInput = joined || { message: turn.message, images: turn.images }
+      const text = await withVisibleHistory(this, this.threadId, input.message)
+      if (turn.runtimeMode) this.session.runtimeMode = turn.runtimeMode
+      this.turnInput = input
+      this.turnStartedAt = Date.now()
+      if (joined) this.signedOut = undefined
+      this.turn = running
+      this.setStatus('running')
+      const files = (input.images ?? []).map((image, i) => ({ uri: image.url, name: `image-${i + 1}` }))
+      await server.request('POST', `/api/session/${sessionId}/prompt`, { text, ...(files.length > 0 ? { files } : {}) })
+      // A Stop that came before OpenCode had the message found nothing to stop.
+      if (running.stopping && this.turn === running) void this.stopTurn(running)
+      this.firstPrompt(sessionId, input.message)
+    } catch (err) {
+      // The server went away with the message: that already ended the turn.
+      if (running.ended) return
+      if (joined) this.signedOut = kept
+      this.turn = null
+      this.turnStartedAt = null
+      if (!this.closed) this.setStatus('idle')
+      // It may have the message after all; a new server drops it unread.
+      const server = this.release()
+      server?.kill()
+      throw new TurnNotAcceptedError(err instanceof Error ? err.message : `${LABEL} refused the message`, {
+        cause: err,
+      })
+    } finally {
+      this.starting = false
+    }
+    // It ended before OpenCode answered the send.
+    if (!this.turn) this.drain()
+  }
+
+  private firstPrompt(sessionId: string, message: string): void {
+    if (this.prompted) return
+    this.prompted = true
+    this.deps
+      .onFirstPrompt({ sessionId, message: stripSenderLine(message), session: this.session })
+      .catch((err: unknown) => log.warn('first-prompt hook failed', err))
+  }
+
+  private onEvent(event: OpencodeEvent): void {
+    if (event.type === 'model.updated') return this.refreshModels()
+    if (event.data?.sessionID !== this.sessionId) return
+    if (event.durable) {
+      if (this.lastSeq !== null && event.durable.seq <= this.lastSeq) return
+      this.lastSeq = event.durable.seq
+    }
+    const error = event.data.error as OpencodeError | undefined
+    switch (event.type) {
+      case 'session.execution.started':
+        // A turn nobody here sent, such as OpenCode's own follow-up.
+        if (!this.turn) {
+          this.turn = { delivered: true, own: true }
+          this.turnStartedAt = Date.now()
+          this.setStatus('running', true)
+        }
+        return
+      case 'session.inbox.delivered':
+        if (this.turn) this.turn.delivered = true
+        return
+      case 'session.execution.succeeded':
+        // The end of an earlier run; ours is still to start.
+        if (this.turn?.delivered) this.endTurn({})
+        return
+      case 'session.execution.interrupted':
+        if (this.turn) this.endTurn({})
+        return
+      case 'session.execution.failed':
+        if (this.turn)
+          this.endTurn({
+            error: error?.message ?? `${LABEL} could not finish the turn.`,
+            limit: limitOfError(error, event.created ?? Date.now()),
+            ...(error?.type === 'provider.auth' ? { signedOut: true as const } : {}),
+          })
+        return
+      case 'session.retry.scheduled': {
+        const at = Number(event.data.at)
+        if (!this.turn || this.turn.limit || at - (event.created ?? Date.now()) < LIMIT_WAIT_MS) return
+        this.turn.limit = {
+          message: error?.message ?? `${LABEL} reached a usage limit.`,
+          limit: { limitClass: 'usage_limit', resetAt: at },
+        }
+        void this.stopTurn(this.turn)
+        return
+      }
+    }
+    if (!this.turn) return
+    for (const out of this.mapper.map(event, (id) => this.modelOf(id)?.limit?.context)) this.emit(out)
+  }
+
+  private refreshModels(): void {
+    const server = this.server
+    if (!server) return
+    const path = `/api/model?location[directory]=${encodeURIComponent(this.opts.cwd)}`
+    server.request<OpencodeModel[]>('GET', path).then(
+      (models) => (this.models = models),
+      (err: unknown) => log.warn('could not read the model list again', err),
+    )
+  }
+
+  private endTurn(end: TurnEnd): void {
+    const turn = this.turn
+    if (!turn) return
+    this.turn = null
+    turn.ended = true
+    const { threadId } = this
+    const message = turn.limit?.message ?? end.error
+    const limit = turn.limit?.limit ?? end.limit ?? null
+    if (end.signedOut && !turn.own) this.signedOut = this.turnInput
+    if (message) {
+      const resetAt = limit?.resetAt ?? null
+      this.emit({
+        type: 'error',
+        threadId,
+        message: end.signedOut ? `${message} Run \`opencode auth login\` in a terminal, then try again.` : message,
+        ...(resetAt !== null ? { usageLimitRow: { agent: LABEL, resetAt } } : {}),
+        ...(end.signedOut ? { signedOut: true as const } : {}),
+      })
+      this.holdQueue(message)
+    }
+    const durationMs = takeTurnDuration(this)
+    const turnUsage = this.mapper.takeUsage() ?? NO_TOKENS
+    this.emit({
+      type: 'turn.completed',
+      threadId,
+      ...(durationMs !== undefined ? { durationMs } : {}),
+      turnUsage,
+      ...turnTokenCounts(turnUsage),
+      ...(limit ? { limit } : {}),
+    })
+    this.setStatus(message ? 'error' : 'idle')
+    // A running server keeps the sign-ins it started with.
+    if (end.signedOut) void this.release()?.close()
+    this.drain()
+  }
+
+  async interrupt(): Promise<void> {
+    // Stop means stop: queued messages wait for Resume or Cancel.
+    this.holdQueue('Stopped.')
+    if (this.turn) await this.stopTurn(this.turn)
+  }
+
+  /** Asks OpenCode to stop, and ends the turn here when it does not. */
+  private async stopTurn(turn: RunningTurn): Promise<void> {
+    turn.stopping = true
+    const server = this.server
+    if (!server) return
+    setTimeout(() => {
+      if (this.turn !== turn || this.server !== server) return
+      log.warn(`${LABEL} did not end its turn ${STOP_DEADLINE_MS} ms after Stop; killing it: ${this.threadId}`)
+      this.release()
+      server.kill()
+      this.endTurn({})
+    }, STOP_DEADLINE_MS).unref()
+    try {
+      await server.request('POST', `/api/session/${this.sessionId}/interrupt`, undefined, STOP_DEADLINE_MS)
+    } catch (err) {
+      log.warn('interrupt failed', err)
+    }
+  }
+
+  // ─── The queue ───────────────────────────────────────────────
+
+  /** Starts the oldest held message, with the ones behind it that can join it. */
+  private drain(): void {
+    const batch = this.queueHeld || this.closed || this.starting ? null : takeQueuedBatch(this.queue)
+    if (!batch) return
+    const { turn, joined } = batch
+    this.dequeued(turn, 'started')
+    this.begin(turn).then(
+      () => joined.forEach((t) => this.dequeued(t, 'promoted')),
+      (err: unknown) => {
+        if (this.closed) return
+        this.queue.unshift(...joined)
+        const reason = err instanceof Error ? err.message : String(err)
+        this.emit({
+          type: 'error',
+          threadId: this.threadId,
+          message: `A queued message could not be sent: ${reason}`,
+        })
+        this.dequeued(turn, 'failed', reason)
+        this.emit({ type: 'turn.completed', threadId: this.threadId })
+        // The next one would most likely fail the same way.
+        this.holdQueue('A queued message could not be sent.')
+      },
+    )
+  }
+
+  private dequeued(
+    turn: QueuedTurn,
+    reason: 'started' | 'promoted' | 'cancelled' | 'dropped' | 'failed',
+    error?: string,
+  ): void {
+    if (!turn.id) return
+    this.emit({
+      type: 'turn.dequeued',
+      threadId: this.threadId,
+      messageId: turn.id,
+      reason,
+      ...(error ? { error } : {}),
+    })
+  }
+
+  private holdQueue(reason: string): void {
+    if (this.queueHeld || this.queue.length === 0) return
+    this.queueHeld = true
+    this.emit({ type: 'turn.queue-held', threadId: this.threadId, held: true, reason })
+  }
+
+  async resumeQueue(): Promise<boolean> {
+    if (this.busy || (!this.queueHeld && !this.signedOut)) return false
+    if (this.queueHeld) {
+      this.queueHeld = false
+      this.emit({ type: 'turn.queue-held', threadId: this.threadId, held: false })
+    }
+    const kept = this.signedOut
+    if (!kept) {
+      this.drain()
+      return true
+    }
+    this.signedOut = undefined
+    this.setStatus('running', true)
+    try {
+      await this.begin(kept)
+    } catch (err) {
+      this.signedOut = kept
+      this.emit({ type: 'turn.completed', threadId: this.threadId })
+      this.holdQueue('Your message could not be sent.')
+      throw err
+    }
+    return true
+  }
+
+  cancelQueued(id: string): boolean {
+    const index = this.queue.findIndex((turn) => turn.id === id)
+    if (index < 0) return false
+    const [turn] = this.queue.splice(index, 1)
+    this.dequeued(turn, 'cancelled')
+    return true
+  }
+
+  private setStatus(status: ProviderSession['status'], newTurn?: true): void {
+    this.session.status = status
+    this.emit({ type: 'status', threadId: this.threadId, status, ...(newTurn ? { newTurn } : {}) })
+  }
+}

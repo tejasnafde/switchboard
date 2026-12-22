@@ -10,7 +10,7 @@ vi.mock('../../src/main/db/opencode-keys', () => ({ readOpencodeKey: () => undef
 vi.mock('../../src/main/shell-env', () => ({ peekShellEnv: () => undefined, _resetShellEnvCacheForTests: () => {} }))
 vi.mock('../../src/main/provider/adapters/opencode/version', async (importOriginal) => ({
   ...(await importOriginal<object>()),
-  opencodeV2AcpEnabled: () => false,
+  opencodeV2Allowed: () => false,
 }))
 
 const { findOpencodePath, _resetOpencodeEnvCachesForTests } =
