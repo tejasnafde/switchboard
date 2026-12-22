@@ -298,22 +298,30 @@ export function planHistoryReconciliation(
   const keptIds = new Set(baseMessages.map((message) => message.id))
 
   // Place each live-only card (approval/question/plan) and each unmatched
-  // live-appended row directly after its nearest earlier row that was kept,
-  // preserving original order without relying on timestamps.
+  // live-appended row after its nearest earlier row that was kept, and after
+  // the older canonical rows behind it that were never shown (a turn only the
+  // transcript has, in a read that predates the live turn).
+  const shownIds = new Set(currentMessages.map((message) => message.id))
+  const baseIndex = new Map(baseMessages.map((message, index) => [message.id, index]))
   const extrasAfter = new Map<string, ChatMessage[]>()
   const extrasBefore = new Map<string, ChatMessage[]>()
   const trailingExtras: ChatMessage[] = []
-  let lastKeptId: string | null = null
+  let lastKept = -1
   for (let i = 0; i < currentMessages.length; i++) {
     const shown = currentMessages[i]
     if (keptIds.has(shown.id)) {
-      lastKeptId = shown.id
+      lastKept = baseIndex.get(shown.id)!
       continue
     }
     if (usedIds.has(shown.id)) continue
     if (!isLiveOnlyCard(shown) && !options.liveIds?.has(shown.id)) continue
     usedIds.add(shown.id)
-    if (lastKeptId !== null) {
+    if (lastKept >= 0) {
+      for (let next = baseMessages[lastKept + 1]; next; next = baseMessages[lastKept + 1]) {
+        if (shownIds.has(next.id) || next.timestamp > shown.timestamp) break
+        lastKept++
+      }
+      const lastKeptId = baseMessages[lastKept].id
       let bucket = extrasAfter.get(lastKeptId)
       if (!bucket) extrasAfter.set(lastKeptId, (bucket = []))
       bucket.push(shown)
@@ -603,8 +611,16 @@ function runHistoryReconcile(sessionId: string): Promise<void> {
         return
       }
       const pending = pendingReconciles.get(sessionId)
+      // A full load settled the chat while this run was reading: its rows are
+      // newer and complete, so this answer must not replace them.
+      if (entry && pending !== entry) {
+        span.end({ ...resp.timing, outcome: 'superseded' })
+        return
+      }
       const allowedPrefixIds = bridge.kind === 'connected' && bridge.keepPrefix ? pending?.provenShownIds : undefined
-      const effectiveNextCursor = bridge.kind === 'connected' && bridge.reachedStart ? null : nextCursor
+      // Bridged rows start above the newest window, so paging continues from the first of them.
+      const bridgedCursor = bridge.messages.length > resp.messages.length ? bridge.messages[0].id : nextCursor
+      const effectiveNextCursor = bridge.kind === 'connected' && bridge.reachedStart ? null : bridgedCursor
 
       const plan = planHistoryReconciliation(session.messages, bridge.messages, {
         isLive: session.status === 'running' || session.status === 'thinking',

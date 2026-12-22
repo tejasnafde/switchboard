@@ -5,7 +5,8 @@
  * of rewriting), but replacements and rewrites are possible. Size, mtime,
  * ctime, device and inode find a candidate, and a hash of the last 64 KiB
  * before the cached end confirms it (metadata alone misses a same-size
- * rewrite); a changing read is never cached. A file that grew past a cached
+ * rewrite); a changing read is never cached: it is read once more, and if the
+ * file only grew again, what was read is returned uncached. A file that grew past a cached
  * state is parsed from the old end only when that guard still matches, so a
  * reopen reads the guard and the new bytes, never the whole file.
  * ponytail: a rewrite that keeps every stat field and the last 64 KiB is
@@ -170,6 +171,7 @@ async function loadJsonlSnapshot(
   let guard: string | null
   let endsWithNewline = false
   let pendingToolCalls: ToolCall[]
+  let settled: boolean
   try {
     const readStart = performance.now()
     let parseMs = 0
@@ -205,7 +207,8 @@ async function loadJsonlSnapshot(
     }
     guard = await guardOf(filePath, st.size)
     const after = await stat(filePath)
-    if (guard === null || read !== st.size - appendFrom || !sameState(st, after)) {
+    settled = sameState(st, after)
+    if (guard === null || read !== st.size - appendFrom || (!settled && (retry || !onlyGrew(st, after)))) {
       log.warn('session jsonl changed during read', { filePath, retry })
       return retry ? loadJsonlSnapshot(filePath, source, timing, false, append) : null
     }
@@ -217,11 +220,6 @@ async function loadJsonlSnapshot(
     return null
   }
 
-  const prev = cache.get(key)
-  if (prev) {
-    cache.delete(key)
-    totalBytes -= prev.retainedBytes
-  }
   const parsedBytes = retainedJsonBytes(messages)
   if (base) messages = base.messages.concat(messages)
   const entry: CacheEntry = {
@@ -236,6 +234,12 @@ async function loadJsonlSnapshot(
     messages,
     pendingToolCalls,
     lineage: base?.lineage ?? nextLineage++,
+  }
+  if (!settled) return entry
+  const prev = cache.get(key)
+  if (prev) {
+    cache.delete(key)
+    totalBytes -= prev.retainedBytes
   }
   cache.set(key, entry)
   totalBytes += entry.retainedBytes
@@ -253,6 +257,15 @@ export interface FileState {
 
 export function sameState(a: FileState, b: FileState): boolean {
   return a.mtimeMs === b.mtimeMs && a.size === b.size && a.ctimeMs === b.ctimeMs && a.ino === b.ino && a.dev === b.dev
+}
+
+/**
+ * A transcript a running turn appended to while it was read: the bytes before
+ * the old end still stand. Dropping the read would drop every row only the
+ * transcript has.
+ */
+export function onlyGrew(before: FileState, after: FileState): boolean {
+  return before.ino === after.ino && before.dev === after.dev && after.size > before.size
 }
 
 /** A file that vanished after its hash is a miss, not a rejected load. */

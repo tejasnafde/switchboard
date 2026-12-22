@@ -91,7 +91,7 @@ describe('planHistoryReconciliation', () => {
       id: 'approval_r1',
       role: 'assistant',
       content: '',
-      timestamp: 5,
+      timestamp: 1.5,
       approval: { toolName: 'Bash', detail: 'ls', status: 'pending' },
     }
     const liveSent = msg('local-2', 'user', 'follow-up', 10)

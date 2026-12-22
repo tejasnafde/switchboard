@@ -784,6 +784,99 @@ describe('database-first open + reconcile end-to-end', () => {
     expect(labels.slice(idxPrompt37, idxPrompt37 + 3)).toEqual(['prompt 37', 'card:question_37', 'reply 37'])
   })
 
+  /** Append a live turn to the store; `end` stores it in SQLite and the transcript and settles the chat. */
+  function runLiveTurn(turn: number) {
+    const at = T0 + turn * 60_000
+    const store = useAgentStore.getState()
+    store.appendMessage(SESSION, {
+      id: `local-u-${turn}`,
+      role: 'user',
+      content: `prompt ${turn}`,
+      timestamp: at,
+    })
+    store.updateStatus(SESSION, 'running')
+    store.appendMessage(SESSION, {
+      id: `live-a-${turn}`,
+      role: 'assistant',
+      content: `reply ${turn}`,
+      timestamp: at + 1000,
+    })
+    return {
+      end: () => {
+        const insert = getDb().prepare(
+          'INSERT INTO messages (id, conversation_id, role, content, timestamp) VALUES (?, ?, ?, ?, ?)',
+        )
+        insert.run(`local-u-${turn}`, SESSION, 'user', `prompt ${turn}`, at)
+        insert.run(`live-a-${turn}`, SESSION, 'assistant', `reply ${turn}`, at + 1000)
+        appendDiskTurn(turn, `prompt ${turn}`, `reply ${turn}`)
+        useAgentStore.getState().updateStatus(SESSION, 'idle')
+      },
+    }
+  }
+
+  it('puts a transcript-only turn before a live turn when the canonical read predates that turn', async () => {
+    seedChat(Array.from({ length: 40 }, (_, turn) => ({ turn, diskOnly: turn === 39 })))
+    const fast = await openFast()
+
+    // The read is answered now, so it holds turn 39 but not turn 40, and lands after turn 40 ended.
+    let release: (() => void) | undefined
+    interceptLoad = async (id, opts) => {
+      interceptLoad = null
+      const answer = await invoke(AppChannels.LOAD_SESSION_BY_ID, id, { ...opts, limit: 10 })
+      await new Promise<void>((resolve) => {
+        release = resolve
+      })
+      return answer
+    }
+    const reconcile = scheduleHistoryReconcile(SESSION, fast.messages)
+    await vi.waitFor(() => expect(release).toBeDefined())
+    runLiveTurn(40).end()
+    release!()
+    await reconcile
+    await waitForHistoryReconcile(SESSION)
+
+    expect(
+      session()
+        .messages.slice(-6)
+        .map((m) => m.content),
+    ).toEqual(['prompt 38', 'reply 38', 'prompt 39', 'reply 39', 'prompt 40', 'reply 40'])
+  })
+
+  it('does not repeat a turn when a full load settles the chat while a reconcile is still reading', async () => {
+    seedChat(Array.from({ length: 40 }, (_, turn) => ({ turn })))
+    const fast = await openFast()
+    const turn = runLiveTurn(40)
+    await scheduleHistoryReconcile(SESSION, fast.messages)
+    await loadOlderHistory(SESSION)
+
+    // Hold the full read (started during the turn) and the page the reconcile reads after it.
+    let releaseFull: (() => void) | undefined
+    let releasePage: (() => void) | undefined
+    interceptLoad = (id, opts) => {
+      const isPage = Boolean(opts?.beforeId)
+      if (opts?.window && !isPage) return null
+      return new Promise((resolve) => {
+        const answer = () => resolve(invoke(AppChannels.LOAD_SESSION_BY_ID, id, isPage ? { ...opts, limit: 10 } : opts))
+        if (isPage) releasePage = answer
+        else releaseFull = answer
+      })
+    }
+    const full = ensureFullHistory(SESSION)
+    await vi.waitFor(() => expect(releaseFull).toBeDefined())
+    turn.end()
+    await vi.waitFor(() => expect(releasePage).toBeDefined())
+    releaseFull!()
+    expect(await full).toBe(true)
+    interceptLoad = null
+    releasePage!()
+    await waitForHistoryReconcile(SESSION)
+
+    while (session().olderHistoryCursor) await loadOlderHistory(SESSION)
+    expect(session().messages.map((m) => m.content)).toEqual(
+      Array.from({ length: 41 }, (_, i) => [`prompt ${i}`, `reply ${i}`]).flat(),
+    )
+  })
+
   it('sends canonicalMessageId in fork requests while keeping durableForkKey stable, and resolves canonical quote ids to shown keys', async () => {
     const { canonicalMessageId, shownMessageId } = await import('../../src/renderer/services/history-loader')
     const { durableForkKey, forkAndOpenSession } = await import('../../src/renderer/services/fork-session')

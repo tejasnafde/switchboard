@@ -44,7 +44,11 @@
         "src/main/conversations/history-database.ts",
         "src/main/ipc/app.ts",
         "tests/unit/history-database-first.test.ts",
-        "tests/unit/history-database-reconcile-e2e.test.ts"
+        "tests/unit/history-database-reconcile-e2e.test.ts",
+        "src/main/agent/jsonl-cache.ts",
+        "src/main/agent/transcript-index.ts",
+        "tests/unit/jsonl-cache.test.ts",
+        "tests/unit/transcript-index.test.ts"
       ]
     },
     "storageDataMigration": {
@@ -62,7 +66,8 @@
       "tests/unit/history-database-reconcile-e2e.test.ts: end-to-end through app:load-session-by-id, SQLite, JSONL, useAgentStore and history-loader: sending before reconcile lands, unprompted turn start before reconcile, failed reconcile read then paging and full history, disk-only terminal rows appearing after turn end, paging and full history during an active turn with pending cards and disk-only turns on both sides of the window start preserved via proven-prefix bridging, answered approval and earlier-turn question cards kept in place rather than moved to the end, stable rendered row keys on id-only differences, canonicalMessageId in fork requests with stable durableForkKey, and shownMessageId lookup in resolvePillMessage.",
       "tests/unit/history-reconcile.test.ts: planHistoryReconciliation keeps provisional row keys via idAliases, uses cursor-only when only ids/cursor differ, preserves approval/question/plan cards and live-appended rows right after their nearest kept predecessor, preserves resolved fileDiff statuses, defers dropping rows while a view is scrolled up, retries failed reconciliations up to a bounded limit, and gates loadOlderHistory, ensureFullHistory and trimHistoryToBudget until reconciliation finishes.",
       "tests/unit/chat-prefetch.test.ts: zero fetches on fast pointer sweeps, 150 ms mouse-only rest delay, immediate pointerDown and Ctrl+Tab prefetch, 1 s retention after leave, strictly one fetch at a time, and in-flight promise reuse on click.",
-      "Like-for-like benchmark on read-only copy of real 1.95 GB switchboard-copy.db and real transcripts (8 chats, newest 200 rows, toolPreviews + imageRefs + capWindowBytes): largest 723 MB / 8-copy chat dropped from 9,658 ms cold miss (310 ms restart hit, 83.5 ms warm) to 27.0 ms cold / 8.9 ms warm / 0.14 ms hover hit; 694 MB chat dropped from 10,442 ms cold miss to 13.7 ms cold / 3.1 ms warm; 130.9k-row DB chat dropped from 686 ms warm to 2.7 ms warm; 40-row pointer pass-over fired 0 fetches."
+      "Like-for-like benchmark on read-only copy of real 1.95 GB switchboard-copy.db and real transcripts (8 chats, newest 200 rows, toolPreviews + imageRefs + capWindowBytes): largest 723 MB / 8-copy chat dropped from 9,658 ms cold miss (310 ms restart hit, 83.5 ms warm) to 27.0 ms cold / 8.9 ms warm / 0.14 ms hover hit; 694 MB chat dropped from 10,442 ms cold miss to 13.7 ms cold / 3.1 ms warm; 130.9k-row DB chat dropped from 686 ms warm to 2.7 ms warm; 40-row pointer pass-over fired 0 fetches.",
+      "tests/unit/jsonl-cache.test.ts and tests/unit/transcript-index.test.ts: a transcript that only grows during both read attempts returns what was read, uncached; one rewritten during the read is still refused."
     ],
     "hardware": [],
     "notExercised": [
