@@ -25,6 +25,7 @@ async function setup(opts: Partial<SessionStartOpts> = {}) {
         servers.push(fake)
         return fake.server
       },
+      signInCommand: () => 'SIGN-IN',
       onFirstPrompt: async () => {},
     },
   )
@@ -290,23 +291,106 @@ describe('steering', () => {
       await chat.send({ message: 'rm -rf x' }, 'steer')
       fake.push('session.execution.failed', { error: { type: 'provider.auth', message: 'No key.' } })
       await until('turn.completed')
-      if (how === 'next message') {
-        await chat.send({ message: 'next' }, undefined)
-        expect((sent('/prompt').at(-1) as { text: string }).text).toMatch(/rm -rf x[^]*next/)
-      } else {
-        expect(await chat.resumeQueue()).toBe(true)
-        expect(sent('/command').at(-1)).toMatchObject({ name: 'review', text: 'now' })
-        await vi.waitFor(() => expect(sent('/prompt')).toHaveLength(2), { timeout: 4000 })
-        expect(sent('/prompt').at(-1)).toEqual({ text: 'rm -rf x' })
-        begun(servers[1])
-        servers[1].push('session.execution.succeeded', {}, { live: true })
-        await until('turn.completed', 3)
-        expect(of('status').filter((s) => s.newTurn)).toHaveLength(2)
-        expect(await chat.resumeQueue()).toBe(false)
-      }
+      const next = how === 'next message'
+      if (next) await chat.send({ message: 'next' }, undefined)
+      else expect(await chat.resumeQueue()).toBe(true)
+      expect(sent('/command').at(-1)).toMatchObject({ name: 'review', text: 'now' })
+      await vi.waitFor(() => expect(sent('/prompt')).toHaveLength(2), { timeout: 4000 })
+      expect((sent('/prompt').at(-1) as { text: string }).text).toMatch(next ? /^rm -rf x[^]*next$/ : /^rm -rf x$/)
+      begun(servers[1])
+      servers[1].push('session.execution.succeeded', {}, { live: true })
+      await until('turn.completed', 3)
+      // The backend counts the turn of a new message itself.
+      expect(of('status').filter((s) => s.newTurn)).toHaveLength(next ? 1 : 2)
+      expect(await chat.resumeQueue()).toBe(false)
       expect(JSON.stringify(sent('/command'))).not.toContain('rm -rf')
     },
   )
+
+  /** Sends `steers` into a running turn, which Stop ends before OpenCode read them. */
+  const stoppedWith = async (...steers: string[]) => {
+    const all = await setup()
+    await all.running()
+    for (const message of steers) await all.chat.send({ message }, 'steer')
+    await all.chat.interrupt()
+    all.fake.push('session.execution.interrupted', { reason: 'user' })
+    await all.until('turn.completed')
+    let inbox = 1 + steers.length
+    /** Reads the message on its way and ends its turn; `end` is the event. */
+    const finish = async (end = 'succeeded', data = {}) => {
+      const ends = all.of('turn.completed').length
+      all.fake.push('session.execution.started')
+      all.fake.push('session.inbox.delivered', { inboxID: `msg_${++inbox}` })
+      all.fake.push(`session.execution.${end}`, data)
+      await all.until('turn.completed', ends + 1)
+    }
+    const texts = () => all.sent('/prompt').slice(1 + steers.length) as Array<{ text: string; skills?: unknown }>
+    const sentCount = (count: number) => vi.waitFor(() => expect(texts()).toHaveLength(count), { timeout: 4000 })
+    return { ...all, finish, texts, sentCount }
+  }
+
+  it.each([
+    [['/pdf report.pdf'], ['report.pdf', 'two']],
+    [
+      ['text', '/pdf a'],
+      ['text', 'a', 'two'],
+    ],
+  ])('sends what Stop kept, %j, in order and before the next message', async (steers, expected) => {
+    const { chat, of, finish, texts, sentCount } = await stoppedWith(...steers)
+    await chat.send({ message: 'two', runtimeMode: 'auto' }, undefined)
+    // A mode picked after it stays.
+    await chat.setRuntimeMode('sandbox')
+    for (let i = 1; i <= expected.length; i++) {
+      await sentCount(i)
+      await finish()
+    }
+    expect(texts().map((prompt) => prompt.text)).toEqual(expected)
+    expect(texts().at(-2)).toMatchObject({ skills: [{ id: 'pdf' }] })
+    // The stopped turn, then one for each; the backend already counts the first of these.
+    expect(of('turn.completed')).toHaveLength(1 + expected.length)
+    expect(of('status').filter((status) => status.newTurn)).toHaveLength(expected.length - 1)
+    expect(await chat.idleHolds()).toEqual([])
+    expect(chat.session.runtimeMode).toBe('sandbox')
+    await chat.send({ message: 'three' }, undefined)
+    await sentCount(expected.length + 1)
+    expect(texts().at(-1)).toEqual({ text: 'three' })
+  })
+
+  it('keeps the order when the account turns out to be signed out', async () => {
+    const { chat, servers, finish, texts, sentCount } = await stoppedWith('/pdf a')
+    await chat.send({ message: 'two' }, undefined)
+    await sentCount(1)
+    await finish('failed', { error: { type: 'provider.auth', message: 'No key.' } })
+    expect(await chat.idleHolds()).toContain('kept_message')
+    expect(await chat.resumeQueue()).toBe(true)
+    await sentCount(2)
+    servers[1].push('session.execution.started', {}, { live: true })
+    servers[1].push('session.inbox.delivered', { inboxID: 'x' }, { live: true })
+    servers[1].push('session.execution.succeeded', {}, { live: true })
+    await sentCount(3)
+    expect(texts().map((prompt) => prompt.text)).toEqual(['a', 'a', 'two'])
+  })
+
+  it('refuses the next message, and keeps the rest, when the first cannot be sent', async () => {
+    const { chat, fake, texts, sentCount } = await stoppedWith('/pdf a')
+    fake.faults.set('POST /api/session/ses_1/prompt', 500)
+    await expect(chat.send({ message: 'two' }, undefined)).rejects.toThrow()
+    fake.faults.clear()
+    await chat.send({ message: 'three' }, undefined)
+    await sentCount(2)
+    expect(texts().map((prompt) => prompt.text)).toEqual(['a', 'a'])
+  })
+
+  it('says so and goes on when OpenCode refuses a command it kept', async () => {
+    const { chat, of, texts, sentCount } = await stoppedWith()
+    // A command has no inbox id to take back, so it is kept only by a sign-out: put it there as one would.
+    ;(chat as unknown as { kept: unknown[] }).kept.push({ message: '/review now' })
+    await chat.send({ message: 'two', runtimeMode: 'plan' }, undefined)
+    await sentCount(1)
+    expect(texts()).toEqual([{ text: 'two' }])
+    expect(of('error')).toMatchObject([{ message: expect.stringContaining('/review now') }])
+    expect(await chat.idleHolds()).not.toContain('kept_message')
+  })
 
   it('sends a queued message now', async () => {
     const { chat, of, sent, running } = await setup()

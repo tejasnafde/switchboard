@@ -361,7 +361,7 @@ describe('what keeps an idle server running', () => {
     beginTurn(servers[0])
     servers[0].push('session.execution.failed', { error: { type: 'provider.auth', message: 'no key' } })
     await until('turn.completed')
-    expect(await chat.idleHolds()).toEqual(['no_process', 'signed_out'])
+    expect(await chat.idleHolds()).toEqual(['no_process', 'kept_message'])
   })
 
   it('is background work OpenCode still runs, or that it cannot list', async () => {

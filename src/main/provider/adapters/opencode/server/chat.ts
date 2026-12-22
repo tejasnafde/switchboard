@@ -73,6 +73,9 @@ interface TurnEnd {
   signedOut?: true
 }
 
+/** OpenCode, or the chat's mode, will not run this command: sending it again would not help. */
+class CommandRefusedError extends TurnNotAcceptedError {}
+
 export interface OpencodeChatDeps {
   start(): Promise<OpencodeServer>
   /** The file of the user's own that `OPENCODE_CONFIG` names, as the last start found it. */
@@ -115,7 +118,7 @@ export class OpencodeChat implements VisibleHistoryState {
   /** Read before OpenCode answered the send. */
   private readonly read = new Set<string>()
   private clearing: Promise<unknown> = Promise.resolve()
-  /** What the agent never read (a signed-out account, a Stop): sent on resume, or with the next message. */
+  /** What the agent never read (a signed-out account, a Stop): sent on resume, or before the next message. */
   private kept: TurnInput[] = []
   /** The user asked for all of `kept`: the next one goes when this turn ends. */
   private resending = false
@@ -424,7 +427,7 @@ export class OpencodeChat implements VisibleHistoryState {
   async send(turn: QueuedTurn, delivery: TurnDelivery | undefined): Promise<void> {
     if (!this.busy) {
       try {
-        return await this.begin(turn)
+        return await this.beginAfterKept(turn)
       } catch (err) {
         // What was queued behind it would wait with no word.
         this.holdQueue(err instanceof Error ? err.message : String(err))
@@ -438,21 +441,47 @@ export class OpencodeChat implements VisibleHistoryState {
     if (turn.id) this.emit({ type: 'turn.queued', threadId: this.threadId, messageId: turn.id })
   }
 
-  private async begin(turn: QueuedTurn, alone = false): Promise<void> {
+  /** Starts a turn for `turn`, or for the oldest kept message with the others and then `turn` behind it, a turn each. */
+  private async beginAfterKept(turn: QueuedTurn): Promise<void> {
+    for (;;) {
+      const { kept } = this
+      const last = kept.at(-1)
+      // Its mode applies now, and must not be set again when its own turn comes.
+      const input: TurnInput = { message: turn.message, images: turn.images }
+      const joined = last && joinTurnInput(last, input)
+      const [first, ...rest] = joined ? [...kept.slice(0, -1), joined] : [...kept, input]
+      try {
+        return await this.begin({ ...turn, message: first.message, images: first.images }, rest)
+      } catch (err) {
+        if (!(err instanceof CommandRefusedError) || kept.length === 0) throw err
+        this.dropRefused(this.kept.shift()!, err)
+      }
+    }
+  }
+
+  /** It would hold up every message behind it. */
+  private dropRefused(input: TurnInput, err: CommandRefusedError): void {
+    const message = `Not sent: ${stripSenderLine(input.message)}\n\n${err.message}`
+    this.emit({ type: 'error', threadId: this.threadId, message })
+  }
+
+  /** `rest` is what stays kept, to be sent after this turn. */
+  private async begin(turn: QueuedTurn, rest: TurnInput[]): Promise<void> {
     const running: RunningTurn = { delivered: false }
     this.starting = running
-    // What was kept goes first, in the same turn.
-    const kept = alone ? undefined : this.kept.at(-1)
-    const joined = kept && joinTurnInput(kept, turn)
+    const before = this.kept
+    let took = false
     try {
       const { server, sessionId } = await this.live()
-      const input: TurnInput = joined || { message: turn.message, images: turn.images }
+      const input: TurnInput = { message: turn.message, images: turn.images }
       if (turn.runtimeMode) await this.setRuntimeMode(turn.runtimeMode)
       await this.clearing
       if (running.stopping) throw new TurnNotAcceptedError(STOPPED)
       this.turnInput = input
       this.turnStartedAt = Date.now()
-      if (joined) this.kept = this.kept.filter((input) => input !== kept)
+      this.kept = rest
+      this.resending = rest.length > 0
+      took = true
       this.turn = running
       this.setStatus('running')
       await this.deliver(server, sessionId, input, running)
@@ -462,7 +491,8 @@ export class OpencodeChat implements VisibleHistoryState {
     } catch (err) {
       // The server went away with the message: that already ended the turn.
       if (running.ended) return
-      if (kept && joined && !this.kept.includes(kept)) this.kept.push(kept)
+      if (took) this.kept = before
+      this.resending = false
       this.turn = null
       this.turnStartedAt = null
       if (!this.closed) this.setStatus('idle')
@@ -496,12 +526,12 @@ export class OpencodeChat implements VisibleHistoryState {
     const [, name, args = ''] = /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(input.message.trim()) ?? []
     if (name === 'compact') return (await server.request<{ id: string }>('POST', `${path}/compact`, {})).id
     if (this.commands.some((command) => command.name === name)) {
-      if (this.session.runtimeMode === 'plan') throw new TurnNotAcceptedError(PLAN_COMMAND_MESSAGE)
+      if (this.session.runtimeMode === 'plan') throw new CommandRefusedError(PLAN_COMMAND_MESSAGE)
       try {
         await server.request('POST', `${path}/command`, { name, text: args, ...body }, COMMAND_TIMEOUT_MS)
       } catch (err) {
         // The command's own answer, such as "No goal is set." The server is fine.
-        if (err instanceof OpencodeApiError) throw new TurnNotAcceptedError(err.message, { cause: err })
+        if (err instanceof OpencodeApiError) throw new CommandRefusedError(err.message, { cause: err })
         throw err
       }
       if (!steer) await this.endIfIdle(server, sessionId, running)
@@ -573,7 +603,7 @@ export class OpencodeChat implements VisibleHistoryState {
     this.kept.push(joined || input)
   }
 
-  /** What OpenCode has not read when a turn is cut short waits here, for the next message. */
+  /** What OpenCode has not read when a turn is cut short waits here, and goes before the next message. */
   private takeBackSteers(): void {
     const { server, sessionId } = this
     const ids = [...this.steers.keys()]
@@ -687,7 +717,8 @@ export class OpencodeChat implements VisibleHistoryState {
     const message = turn.limit?.message ?? end.error
     const limit = turn.limit?.limit ?? end.limit ?? null
     this.mapper.endCompaction().forEach(this.emit)
-    if (end.signedOut && !turn.own && this.turnInput) this.keep(this.turnInput)
+    // Ahead of what was to follow it.
+    if (end.signedOut && !turn.own && this.turnInput) this.kept = [this.turnInput, ...this.kept]
     if (!end.finished) {
       this.resending = false
       this.takeBackSteers()
@@ -744,7 +775,7 @@ export class OpencodeChat implements VisibleHistoryState {
       [!this.sessionId, 'no_resume'],
       [this.busy || this.connecting !== null, 'turn'],
       [this.queue.length > 0, 'queued'],
-      [this.kept.length > 0, 'signed_out'],
+      [this.kept.length > 0, 'kept_message'],
       [this.hasPendingRequest(), 'card'],
       [this.mapper.compacting, 'compacting'],
       [jobs.some((job) => job.status === 'running'), 'background_command'],
@@ -790,7 +821,7 @@ export class OpencodeChat implements VisibleHistoryState {
     if (!batch) return
     const { turn, joined } = batch
     this.dequeued(turn, 'started')
-    this.begin(turn).then(
+    this.beginAfterKept(turn).then(
       () => joined.forEach((t) => this.dequeued(t, 'promoted')),
       (err: unknown) => {
         if (this.closed) return
@@ -841,17 +872,19 @@ export class OpencodeChat implements VisibleHistoryState {
     return true
   }
 
-  /** Sends the oldest kept message. Those that could not join it follow, a turn each, before the queue. */
+  /** Sends the oldest kept message. The others follow, a turn each, before the queue. */
   private async sendKept(): Promise<void> {
-    const kept = this.kept.shift()!
-    this.resending = this.kept.length > 0
+    const [first, ...rest] = this.kept
     this.setStatus('running', true)
     try {
-      await this.begin(kept, true)
+      await this.begin(first, rest)
     } catch (err) {
-      this.kept.unshift(kept)
-      this.resending = false
       this.emit({ type: 'turn.completed', threadId: this.threadId })
+      if (err instanceof CommandRefusedError) {
+        this.dropRefused(this.kept.shift()!, err)
+        this.resending = this.kept.length > 0
+        return this.drain()
+      }
       this.holdQueue('Your message could not be sent.')
       throw err
     }
