@@ -1,6 +1,6 @@
 # OpenCode 2.x over its own server
 
-Status: accepted by the owner on 2026-12-22. Slice 1 is built.
+Status: accepted by the owner on 2026-12-22. Slices 1 and 2 are built.
 Checked live against OpenCode 2.6.7 and 1.19.6 in a sandbox.
 
 ## Summary

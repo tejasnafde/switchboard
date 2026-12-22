@@ -1,0 +1,50 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "child-dependency-reuse",
+  "summary": "A child chat's worktree links to the main checkout's node_modules when both ask for the same packages (dependency fields, overrides, workspaces, install scripts and lockfile, not the file text). When the main checkout has other packages, it gets a copy-on-write clone from another worktree of the repository whose lockfile and installed npm tree match the base commit. A frozen install stays the fallback.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/hub/hub-deps.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "Worktrees and their packages are made by the backend. The phone shows the same mode words (link, clone, install, none) as before."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "For the same reason as iOS: no client code reads how a folder was chosen."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/hub/hub-deps.ts",
+        "tests/unit/hub-deps.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "hub_children.deps_json may hold one more optional field, from. Older builds ignore it, and older rows have none."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No channel, setting, dependency or package change."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/hub-deps.test.ts: what counts as the same packages, the rule order, a real clone from another worktree in a temporary repository (with a .sb-clone- leftover beside it), a main checkout that pulled and did not install, no donor, a linked or locked donor, and a copy that is not whole."
+    ],
+    "hardware": [
+      "This repository on macOS (APFS), scratch clone with its main checkout before the last lockfile change, root node_modules only (912 packages), free space read with df: install 14.9 s and 1,022 MB; clone from a worktree 13.4 s and 17.0 s, 18 MB and 28 MB. The time is all in cp; checking the copy took 45 ms. With only an npm script changed the folder was installed before and is linked now. better-sqlite3 loaded from the copy."
+    ],
+    "notExercised": [
+      "Linux with reflinks, and a headless backend.",
+      "A real child chat in the running app.",
+      "Removing a worktree at the same moment as it is copied: only a copy that lost a package is tested."
+    ]
+  }
+}

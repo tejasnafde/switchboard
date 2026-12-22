@@ -20,6 +20,7 @@ export type LabsFlagId =
   | 'agent_visual_preview'
   | 'limit_auto_resume'
   | 'opencode_v2_acp'
+  | 'opencode_v2_server'
   | 'hub_children'
   | 'hub_remote_children'
   | 'instinct_bridge'
@@ -82,6 +83,14 @@ export const LABS_FLAGS: readonly LabsFlag[] = [
     id: 'opencode_v2_acp',
     setting: 'labs.opencode_v2_acp',
     envVar: 'SB_OPENCODE_V2_ACP',
+    defaultOn: false,
+    page: 'labs',
+    applies: 'new_chats',
+  },
+  {
+    id: 'opencode_v2_server',
+    setting: 'labs.opencode_v2_server',
+    envVar: 'SB_OPENCODE_V2_SERVER',
     defaultOn: false,
     page: 'labs',
     applies: 'new_chats',

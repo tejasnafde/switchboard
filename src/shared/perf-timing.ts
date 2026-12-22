@@ -19,6 +19,8 @@ export const PERF_THRESHOLDS = {
   'db.migrate-slow': 1000,
   // Fires are rare (one per usage limit), so every one is logged: counts, outcomes, probe time.
   'limit-resume.fire': 0,
+  'opencode.copy-database': 1000,
+  'opencode.upgrade-database': 5000,
   // One per new chat, and it names a model call: every one is logged with its outcome.
   'chat.title': 0,
   // Child chats: every batch, child start, child turn end and 30 s resource sample is logged.
@@ -38,10 +40,13 @@ export const PERF_THRESHOLDS = {
   // Every wake turn (wakes, bytes, attempt, outcome, ms to first activity) and every read_child call.
   'hub.wake': 0,
   'hub.read-child': 0,
-  // Stop on a parent (children, stopped, failed, ms), each idle reap, and each reaped child's restart.
+  // Stop on a parent (children, stopped, failed, ms), and each start of a child that had no session.
   'hub.stop': 0,
-  'hub.reap': 0,
   'hub.resume-reaped': 0,
+  // An idle chat's agent: each check of a chat that is due, each stop, and each start for its next message.
+  'agent.idle-check': 1000,
+  'agent.idle-stop': 0,
+  'agent.idle-wake': 0,
   // Every move_child call, with its outcome (moved, queued for the turn end, or why not).
   'hub.move': 0,
   // Every Resume on a child row, with its outcome.

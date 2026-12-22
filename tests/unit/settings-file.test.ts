@@ -36,6 +36,7 @@ const ROW_KEYS: Record<string, string> = {
   [SETTING_ROW.streaming.id]: 'assistantStreamingEnabled',
   [SETTING_ROW.linkDuration.id]: 'chat.peerLinkDuration',
   [SETTING_ROW.idleCompaction.id]: 'compaction.idleDefault',
+  [SETTING_ROW.idleAgents.id]: 'agents.idleStopMinutes',
   [SETTING_ROW.envMode.id]: 'defaultSessionEnvMode',
   [SETTING_ROW.runtimeMode.id]: 'chat.defaultRuntimeMode',
   [SETTING_ROW.fileDiffs.id]: 'chat.showFileDiffs',
