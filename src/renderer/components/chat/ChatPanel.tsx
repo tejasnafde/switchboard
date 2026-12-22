@@ -330,6 +330,8 @@ export function ChatPanel({
   const accountBeforeSwitchRef = useRef(new Map<string, string>())
   const handleAgentTypeChange = useCallback(
     async (t: AgentType): Promise<boolean> => {
+      // The tab of the agent already in use: a switch would stop the running turn and reset the account.
+      if (t === agentType) return false
       if (opening || (sessionId && useChatWaitStore.getState().waits[sessionId]?.pending)) return false
       const prevType = agentType
       setAgentType(t)
