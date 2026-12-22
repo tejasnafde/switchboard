@@ -152,9 +152,8 @@ object ChatDetails {
     ): List<UsageBar> {
         val agentType = if (provider == null || provider == "claude") "claude-code" else provider
         val limits: List<UsageBar> = when {
-            !UsageView.reportsUsageLimits(agentType) -> emptyList()
+            !UsageView.reportsUsageLimits(agentType, usage) -> emptyList()
             usage == null -> listOf(UsageBar(LIMITS_LABEL, null, LeftTone.Neutral, pending = reading))
-            usage.status == UsageStatus.NotApplicable -> emptyList()
             !UsageView.reportsUsageLimits(usage.agentType, usage) -> emptyList()
             usage.status == UsageStatus.Ok -> UsageView.usageCellsFor(usage, nowMs, locale, zone).map { (label, cell) ->
                 when (cell) {

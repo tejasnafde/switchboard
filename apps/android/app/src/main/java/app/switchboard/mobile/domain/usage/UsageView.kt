@@ -92,7 +92,7 @@ data class TightestLimit(
 
 object UsageView {
     /** The agents that report plan limits, in the order the Usage view lists them. */
-    val USAGE_AGENT_TYPES = listOf("claude-code", "codex", "antigravity")
+    val USAGE_AGENT_TYPES = listOf("claude-code", "codex", "antigravity", "opencode")
 
     /** At or below this much left, a limit is listed as running low. */
     private const val RUNNING_LOW_LEFT = USAGE_WARN_LEFT
@@ -107,10 +107,10 @@ object UsageView {
         else -> AcpAgents.label(agentType) ?: "Claude Code"
     }
 
-    /** False for an agent with no plan limits, or an account whose reading says none apply (an API key). */
+    /** False for an agent with no plan limits, or an account whose reading says none apply (an API key). OpenCode has them only on its own plan. */
     fun reportsUsageLimits(agentType: String, usage: ProviderUsage? = null): Boolean {
         if (agentType !in USAGE_AGENT_TYPES) return false
-        return usage?.status != UsageStatus.NotApplicable
+        return if (usage != null) usage.status != UsageStatus.NotApplicable else agentType != "opencode"
     }
 
     /** `5-hour session` reads `5-hour`; `Weekly (Opus)` reads `Weekly, Opus`. */

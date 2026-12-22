@@ -1,6 +1,6 @@
 # OpenCode 2.x over its own server
 
-Status: accepted by the owner on 2026-12-22. Slices 1 to 3 are built; slice 4 is built but for native fork, account usage and the feature comparison.
+Status: accepted by the owner on 2026-12-22. Slices 1 to 3 are built; slice 4 is built but for native fork.
 Checked live against OpenCode 2.6.7 and 1.19.6 in a sandbox.
 
 ## Summary
@@ -107,7 +107,7 @@ Names of new functions are proposals. OpenCode paths below are under its `packag
 | Slash commands | `POST S/command` | works, live | |
 | Compaction | `POST S/compact`, `compaction.*` | partial | started live; the fake model's summary was refused. Try with a real model |
 | Usage and cost | `step.ended {tokens, cost}` | works, live | real free turn: 19,204 input tokens on step 1, cost 0 |
-| Account usage | `/api/experimental/usage/limits` | source | later slice |
+| Account usage | `/api/experimental/usage/limits` | works, live | with a fake Console; null without a Console sign-in |
 | Todo | the todo tool | missing by default | not in the live tool list |
 | Subagents | child session with a parent id | works, live | its asks arrive under the child's id |
 | MCP servers | `PUT /api/experimental/mcp/:server` | works, live | lost when the folder reloads: add again on `location.shutdown` |
@@ -232,7 +232,7 @@ Sizes are rough lines, tests included. Each slice ships alone.
 | 5 | **Upgrade:** one-time notice, sign-in command, failed-copy handling, 1.x to 2.x on a real history | `opencode/server/database.ts`, sign-in command, notice row | 350 | **yes, and installed build** |
 | 6 | **On by default; delete the ACP 2.x path** | `opencode/version.ts`, `cli-args.ts`, `labs.ts`, `settings-rows.ts`, `cli-updater.ts`, docs | 300, mostly removed | **yes** |
 
-Later and optional: native fork at a message, subagent rows in the tree, account usage.
+Later and optional: native fork at a message. Subagent rows and account usage were built in slice 4.
 
 Every slice adds or updates `docs/feature-parity/opencode-v2-server.json`. Phones need no change: they get the same runtime events. Slice 1 also covers other ACP agents for Stop, so test Antigravity there.
 
@@ -247,6 +247,45 @@ Every slice adds or updates `docs/feature-parity/opencode-v2-server.json`. Phone
 | Database copy is large | Measure first, check free space, show progress |
 | Windows is untested on 2.x | The owner's machine stays on 1.x until slice 5 is tested there |
 
+### Feature comparison (2026-12-22)
+
+What a full OpenCode 2 client offers, against ours with the flag on. "Better" means ours does more.
+
+| Feature | Ours | How, or why not |
+|---|---|---|
+| Start, resume, folder per chat | done | one private server per chat |
+| Model and effort change in a chat | done | |
+| Mode change in a chat, without a restart | better | also in the middle of a turn |
+| Text and thinking as they arrive | done | |
+| Stop, also when OpenCode hangs | better | the turn always ends in about 3 s and the session goes on |
+| Reconnect and catch up on missed events | done | from OpenCode's own session log |
+| Steer into the running turn | done | without interrupting it |
+| Queued messages | better | send now, cancel, hold after Stop, on the phones too |
+| Approvals, subagents' included | better | every shell command asks, and a server that would skip an ask is not started |
+| "Always allow" on a card | left out | the chat's mode is the only rule (section 9, decision 2) |
+| Questions | done | the question card |
+| Images and files | done | |
+| Commands, skills, `/compact` | done | a compaction that succeeds still needs a try with a real model |
+| Skills switched on or off per chat | left out | we have no such switch for any agent |
+| User's MCP servers, and ours | done | the user's global ones; a project's own are off for safety (section 3) |
+| Subagent rows and tree | done | |
+| A chat of its own for a subagent | left out | our tree shows subagents inside their chat |
+| Background jobs | partly | they show in the tree and keep the server open; moving a running command to the background has no place in our UI |
+| Command output while it runs | left out | our tool rows show output at the end, for every agent |
+| Todo list | left out | the tool was not offered to the model on 2.6.7 |
+| Goals | left out | Switchboard has no goal feature |
+| Usage limit notice with the reset | better | the chat can also resume by itself after it |
+| Notice for a short automatic retry | left out | the chat just shows as running; a wait of a minute or more is a limit |
+| Account limits and budgets | done | in Usage, Accounts and the chat's Details |
+| Tokens, cost and context meter | done | |
+| Native fork at a message | next | until then a fork carries the visible conversation |
+| Roll the conversation back in place | left out | fork from the message instead; file changes can be undone per hunk |
+| Hand a chat to another agent | done | same as for every agent |
+| Model list with refresh | done | |
+| Titles written by the model | left out | ours come from the first message, for every agent |
+| Connect to a server run elsewhere | left out | its approvals would not be ours, so the start check could not hold |
+| Path of the binary as a setting | left out | the newest installed copy is found, for every agent |
+
 ## 9. Decisions for the owner
 
 1. **Own database file for Switchboard's 2.x chats?** Recommended: yes. No means sharing history with the OpenCode app, but a crash can then let the shared service repeat a turn, and a saved "always allow" can run a command whose card is still open.
@@ -260,7 +299,9 @@ Every slice adds or updates `docs/feature-parity/opencode-v2-server.json`. Phone
 
 **Proved live on 1.19.6** while building slice 1: port and password on `opencode acp`, the retry event with its reset time, cancel during the wait (it settles as a normal `end_turn`), a frozen process killed, resume with the history on the next message.
 
-**Only read in the source:** the database conversion, model switch, skills, usage limits.
+**Proved live on 2.6.7 with a fake Console** (2026-12-22): account usage with a plan and a budget, with no sign-in, and with the Console down. A real plan was not tried.
+
+**Only read in the source:** the database conversion, model switch, skills.
 
 **Assumed, to check in the named slice:** 1.x starts with a chosen port on Windows, and `taskkill` ends it there (1); sign-in copy (2); steer reaches a running reply (4); compaction with a real model (4); a 1.x chat resumes after conversion (5).
 

@@ -15,7 +15,9 @@ import { usageCache as cache } from './cache'
 import { createMainLogger } from '../../logger'
 import { fetchClaudeUsage } from './claude-usage'
 import { fetchCodexUsage } from './codex-usage'
+import { fetchOpencodeUsage } from './opencode-usage'
 import { fetchAntigravityUsage, forgetAntigravityUsage } from './antigravity-usage'
+import { opencodeV2ServerEnabled } from '../adapters/opencode/version'
 import { genericAcpLaunchConfig } from '../adapters/acp/agents'
 import { consumeCodexReset, ResetKeyBook } from './codex-reset'
 import type { CodexResetOutcome, CodexResetResult } from '@shared/codex-reset'
@@ -44,7 +46,7 @@ const resetKeys = new ResetKeyBook()
 const consuming = new Map<string, Promise<CodexResetResult>>()
 
 /**
- * Codex and Antigravity probes spawn a large binary, so they run one at a
+ * Codex, Antigravity and OpenCode probes spawn a large binary, so they run one at a
  * time no matter how fast the user clicks down a list of instances.
  */
 let codexQueue: Promise<unknown> = Promise.resolve()
@@ -89,7 +91,10 @@ export function usageInstance(id: string): ProviderInstanceRow | null {
   const meta = getProviderInstanceFull(id, { withEnv: false })
   if (!meta) return null
   const spawnsWithEnv =
-    meta.agentType === 'claude-code' || meta.agentType === 'codex' || meta.agentType === 'antigravity'
+    meta.agentType === 'claude-code' ||
+    meta.agentType === 'codex' ||
+    meta.agentType === 'antigravity' ||
+    (meta.agentType === 'opencode' && opencodeV2ServerEnabled())
   return spawnsWithEnv ? (getProviderInstanceFull(id) ?? meta) : meta
 }
 
@@ -116,12 +121,7 @@ async function probe(
   }
 
   if (instance.agentType === 'opencode') {
-    return flat(
-      id,
-      'opencode',
-      'not-applicable',
-      'OpenCode runs on your own provider API keys, so there is no subscription quota to report.',
-    )
+    return runExclusive(() => fetchOpencodeUsage(id, env))
   }
   if (instance.agentType === 'antigravity') {
     const launch = genericAcpLaunchConfig('antigravity')
