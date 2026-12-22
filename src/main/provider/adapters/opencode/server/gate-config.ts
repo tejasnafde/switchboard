@@ -5,6 +5,7 @@ import { dirname, join, resolve } from 'node:path'
 import { userDataDir } from '../../../../runtime'
 import { parseOpencodeConfigObject } from '../../opencode-acp-adapter'
 import { GATE_PLUGIN_FILES, gatePluginDir } from './gate-plugin'
+import { projectInstructions } from './instructions'
 import { gateConfig } from './permissions'
 
 /** Scripts that start agents or reach other machines, and scripts in place of the tools we know to ask. */
@@ -15,7 +16,8 @@ const FLAGS_OFF = ['-full_codemode', '-codemode_agents', '-machines']
  * OpenCode reads that one first, and the first file to name a policy wins. A
  * file the user names there is carried in ours, or it would be lost.
  * `OPENCODE_CONFIG_CONTENT` loads the plugin: OpenCode reads it after every
- * file, so none of them can take the plugin out.
+ * file, so none of them can take the plugin out. It also names the project's
+ * AGENTS.md files.
  * In `OPENCODE_FLAGS` the last word on a flag wins, over every file.
  */
 export function withGateConfig(env: Record<string, string>, cwd: string): Record<string, string> {
@@ -28,17 +30,22 @@ export function withGateConfig(env: Record<string, string>, cwd: string): Record
   return {
     ...env,
     OPENCODE_CONFIG: file,
-    OPENCODE_CONFIG_CONTENT: withGatePlugin(env.OPENCODE_CONFIG_CONTENT),
+    OPENCODE_CONFIG_CONTENT: withOurs(env.OPENCODE_CONFIG_CONTENT, projectInstructions(env, cwd)),
     OPENCODE_FLAGS: [env.OPENCODE_FLAGS, ...FLAGS_OFF].filter(Boolean).join(','),
   }
 }
 
-function withGatePlugin(content: string | undefined): string {
+function withOurs(content: string | undefined, instructions: string[]): string {
   const theirs = content ? parseOpencodeConfigObject(content, 'OPENCODE_CONFIG_CONTENT') : null
   if (content && !theirs) throw new Error('OPENCODE_CONFIG_CONTENT could not be read')
   const plugins = Array.isArray(theirs?.plugins) ? theirs.plugins : []
+  const files = Array.isArray(theirs?.instructions) ? theirs.instructions : []
   writeGatePlugin()
-  return JSON.stringify({ ...theirs, plugins: [...plugins, gatePluginDir()] })
+  return JSON.stringify({
+    ...theirs,
+    plugins: [...plugins, gatePluginDir()],
+    instructions: [...files, ...instructions],
+  })
 }
 
 export function writeGatePlugin(): void {

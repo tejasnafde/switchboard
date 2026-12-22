@@ -569,7 +569,7 @@ const ROWS = {
     'OpenCode 2 with its own history',
     'Run OpenCode version 2 on a copy of your OpenCode history and sign-ins.',
     [
-      "For now these chats ignore a project's own OpenCode config: its servers, commands, agents, skills and plugins, and its AGENTS.md.",
+      "For now these chats ignore a project's own OpenCode config: its servers, commands, agents, skills and plugins. Its AGENTS.md is read.",
       'Your own OpenCode data stays as it is. Desktop and phones. Applies to new chats.',
     ],
   ),
