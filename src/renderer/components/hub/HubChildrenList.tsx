@@ -2,7 +2,7 @@
  * A parent's children, as the Context Panel's Hub tab shows them: a line with
  * the counts, this chat's own state and the updates waiting, then one row per
  * unsettled child with its state, its newest update, its account and tokens,
- * and Open, Resume, Nudge, Stop and Settle. Rows come from the backend's hub
+ * and Open, Resume, Nudge, Stop and Settle, with its subagents nested under it. Rows come from the backend's hub
  * view, so
  * every client shows the same states.
  *
@@ -21,12 +21,14 @@ import {
   type HubChatView,
   type HubChildView,
 } from '@shared/hub'
+import type { SubagentTreeNode } from '@shared/subagent-tree'
 import { agentMarkLabel } from '@shared/agent-marks'
 import { AgentMark } from '../ui/agent-mark'
 import { createRendererLogger } from '../../logger'
 import { hubChildDot } from './child-dot'
 import { confirm } from '../ui/confirm'
 import { nudgeChild, openHubChat } from './hub-actions'
+import { RunningTime, SubagentRows } from './SubagentRows'
 import { MachineBadge } from './MachineBadge'
 
 const log = createRendererLogger('hub:children')
@@ -107,7 +109,17 @@ export function hubTokenText(tokens: number | null | undefined): string | null {
   return tokens != null && tokens >= 1000 ? kTokens(tokens) : null
 }
 
-function ChildRow({ parent, child, onOpened }: { parent: HubChatRef; child: HubChildView; onOpened: () => void }) {
+function ChildRow({
+  parent,
+  child,
+  node,
+  onOpened,
+}: {
+  parent: HubChatRef
+  child: HubChildView
+  node: SubagentTreeNode | undefined
+  onOpened: () => void
+}) {
   const tokens = hubTokenText(child.lastTurn?.usedTokens)
   const muted = [child.account, tokens].filter(Boolean)
   const agent = child.chat.agentType
@@ -115,56 +127,61 @@ function ChildRow({ parent, child, onOpened }: { parent: HubChatRef; child: HubC
     <li
       data-hub-child={child.state}
       title={[agentMarkLabel(agent), child.branch].filter(Boolean).join(' · ')}
-      className="border-t border-[var(--border)] px-3 py-[6px] first:border-t-0"
+      className="border-t border-[var(--border)] first:border-t-0"
     >
-      <div className="flex min-w-0 items-center gap-[8px]">
-        <span className="sidebar-recent-dot" data-dot={hubChildDot(child)} />
-        <AgentMark agent={agent} label={agentMarkLabel(agent)} className="text-[var(--text-muted)]" />
-        <span title={child.chat.title} className="min-w-0 truncate text-[var(--text-primary)]">
-          {child.chat.title}
-        </span>
-        {child.remote && <MachineBadge name={child.remote.machine} className="max-w-[40%]" />}
-      </div>
-      <div className={`truncate pl-[15px] ${ATTENTION.has(child.state) ? 'text-[var(--text-primary)]' : ''}`}>
-        {childStateLabel(child)}
-        {child.lastWake && `: ${child.lastWake.summary}`}
-        {muted.length > 0 && <span className="text-[var(--text-muted)]"> · {muted.join(' · ')}</span>}
-      </div>
-      <div className="flex flex-wrap gap-x-[10px] pl-[15px] whitespace-nowrap">
-        <button
-          type="button"
-          className={linkClass}
-          onClick={() => {
-            onOpened()
-            void openHubChat(child.chat, parent)
-          }}
-        >
-          Open
-        </button>
-        {canResumeHubChild(child) && (
-          <button type="button" className={linkClass} onClick={() => resumeChild(parent, child)}>
-            Resume
+      <div className="px-3 py-[6px]">
+        <div className="flex min-w-0 items-center gap-[8px]">
+          <span className="sidebar-recent-dot" data-dot={hubChildDot(child)} />
+          <AgentMark agent={agent} label={agentMarkLabel(agent)} className="text-[var(--text-muted)]" />
+          <span title={child.chat.title} className="min-w-0 truncate text-[var(--text-primary)]">
+            {child.chat.title}
+          </span>
+          {child.remote && <MachineBadge name={child.remote.machine} className="max-w-[40%]" />}
+          <span className="flex-1" />
+          {node && <RunningTime node={node} />}
+        </div>
+        <div className={`truncate pl-[15px] ${ATTENTION.has(child.state) ? 'text-[var(--text-primary)]' : ''}`}>
+          {childStateLabel(child)}
+          {child.lastWake && `: ${child.lastWake.summary}`}
+          {muted.length > 0 && <span className="text-[var(--text-muted)]"> · {muted.join(' · ')}</span>}
+        </div>
+        <div className="flex flex-wrap gap-x-[10px] pl-[15px] whitespace-nowrap">
+          <button
+            type="button"
+            className={linkClass}
+            onClick={() => {
+              onOpened()
+              void openHubChat(child.chat, parent)
+            }}
+          >
+            Open
           </button>
-        )}
-        <button
-          type="button"
-          className={linkClass}
-          onClick={() => {
-            onOpened()
-            void nudgeChild(parent, child.chat)
-          }}
-        >
-          Nudge
-        </button>
-        {canStopHubChild(child) && (
-          <button type="button" className={stopClass} onClick={() => stopChild(parent, child)}>
-            Stop
+          {canResumeHubChild(child) && (
+            <button type="button" className={linkClass} onClick={() => resumeChild(parent, child)}>
+              Resume
+            </button>
+          )}
+          <button
+            type="button"
+            className={linkClass}
+            onClick={() => {
+              onOpened()
+              void nudgeChild(parent, child.chat)
+            }}
+          >
+            Nudge
           </button>
-        )}
-        <button type="button" className={linkClass} onClick={() => void settleChild(parent, child)}>
-          Settle
-        </button>
+          {canStopHubChild(child) && (
+            <button type="button" className={stopClass} onClick={() => stopChild(parent, child)}>
+              Stop
+            </button>
+          )}
+          <button type="button" className={linkClass} onClick={() => void settleChild(parent, child)}>
+            Settle
+          </button>
+        </div>
       </div>
+      {node && <SubagentRows nodes={node.children} chatId={parent.id} depth={1} />}
     </li>
   )
 }
@@ -176,13 +193,13 @@ function ChildRow({ parent, child, onOpened }: { parent: HubChatRef; child: HubC
  */
 export function HubChildrenList({
   view,
+  nodes,
   onDone,
-  fill = false,
 }: {
   view: HubChatView
+  /** The children's tree nodes by chat id: running time and subagents. */
+  nodes: ReadonlyMap<string, SubagentTreeNode>
   onDone: () => void
-  /** The list takes the height it needs (a scrolling tab holds it) instead of capping at 320 px. */
-  fill?: boolean
 }) {
   const parent = view.self
   const items = view.children
@@ -225,9 +242,9 @@ export function HubChildrenList({
           </button>
         </div>
       )}
-      <ul className={fill ? 'm-0 list-none p-0' : 'm-0 max-h-[320px] list-none overflow-y-auto p-0'}>
+      <ul className="m-0 list-none p-0">
         {items.map((c) => (
-          <ChildRow key={c.chat.id} parent={parent} child={c} onOpened={onDone} />
+          <ChildRow key={c.chat.id} parent={parent} child={c} node={nodes.get(c.chat.id)} onOpened={onDone} />
         ))}
       </ul>
     </section>

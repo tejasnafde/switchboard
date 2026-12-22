@@ -166,6 +166,20 @@ export function startedChatNodeStatus(c: { running: boolean; blockingRequest: bo
   return c.running ? 'running' : 'idle'
 }
 
+/** The hub children by chat id, and the rest (started chats and the chat's own tasks): the Hub tab lists the two apart. */
+export function splitHubNodes(nodes: readonly SubagentTreeNode[]): {
+  hub: ReadonlyMap<string, SubagentTreeNode>
+  rest: SubagentTreeNode[]
+} {
+  const hub = new Map<string, SubagentTreeNode>()
+  const rest: SubagentTreeNode[] = []
+  for (const n of nodes) {
+    if (n.kind === 'hub_child' && n.chat) hub.set(n.chat.id, n)
+    else rest.push(n)
+  }
+  return { hub, rest }
+}
+
 /** Every node in the tree, depth first. */
 export function flattenSubagentTree(nodes: readonly SubagentTreeNode[]): SubagentTreeNode[] {
   const out: SubagentTreeNode[] = []

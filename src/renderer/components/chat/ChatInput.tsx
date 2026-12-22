@@ -2261,7 +2261,7 @@ export function ChatInput({
                     variant="ghost"
                     onClick={onCompact}
                     title="Summarize the conversation to free context (/compact). Runs after the current turn."
-                    className="h-auto rounded-[4px] px-[4px] py-0 text-[11px] font-[500] leading-none text-[var(--text-muted)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
+                    className="h-auto p-0 text-[11px] font-[500] leading-none text-[var(--text-muted)] hover:bg-transparent hover:text-[var(--text-primary)] hover:underline"
                   >
                     Compact
                   </Button>

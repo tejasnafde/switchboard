@@ -33,7 +33,7 @@ export const PERF_THRESHOLDS = {
   'hub.deps-plan': 200,
   // A chat's children view (strip, banner, chip): DB reads per open, per change event.
   'hub.view': 100,
-  // A chat's subagent tree (Agents tab, phones): DB reads per open, per change event.
+  // A chat's subagent tree (Hub tab, phones): DB reads per open, per change event.
   'subagent.tree': 100,
   // Every wake turn (wakes, bytes, attempt, outcome, ms to first activity) and every read_child call.
   'hub.wake': 0,

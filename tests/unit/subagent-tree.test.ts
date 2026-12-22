@@ -6,6 +6,7 @@ import {
   formatSubagentRunningTime,
   hubChildNodeStatus,
   parseSubagentTree,
+  splitHubNodes,
   runningSubagentCount,
   startedChatNodeStatus,
   subagentKindWord,
@@ -147,5 +148,32 @@ describe('parseSubagentTree', () => {
     expect(parseSubagentTree(null)).toBeNull()
     expect(parseSubagentTree({ nodes: [] })).toBeNull()
     expect(parseSubagentTree({ chatId: 'x', nodes: 'no' })).toBeNull()
+  })
+})
+
+describe('splitHubNodes', () => {
+  it('keys hub children by chat id and leaves started chats and tasks in order', () => {
+    const chat = (id: string) => ({
+      id,
+      familyIds: [id],
+      title: id,
+      agentType: 'codex',
+      projectPath: '/p',
+      updatedAt: 0,
+    })
+    const node = (id: string, kind: SubagentTreeNode['kind']): SubagentTreeNode => ({
+      id,
+      kind,
+      title: id,
+      label: '',
+      status: 'running',
+      startedAt: 0,
+      endedAt: null,
+      chat: chat(id),
+      children: [],
+    })
+    const { hub, rest } = splitHubNodes([node('t', 'claude_task'), node('h', 'hub_child'), node('s', 'started_chat')])
+    expect([...hub.keys()]).toEqual(['h'])
+    expect(rest.map((n) => n.id)).toEqual(['t', 's'])
   })
 })

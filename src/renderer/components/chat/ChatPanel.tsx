@@ -1600,7 +1600,7 @@ export function ChatPanel({
                   <PanelBottomIcon />
                 </button>
                 {subagents.nodes.length > 0 && (
-                  <AgentsHeaderButton sessionId={activeSession.id} running={runningSubagentCount(subagents.nodes)} />
+                  <HubHeaderButton sessionId={activeSession.id} running={runningSubagentCount(subagents.nodes)} />
                 )}
                 <button
                   type="button"
@@ -1676,24 +1676,24 @@ export function ChatPanel({
   )
 }
 
-/** Opens the Context Panel on Agents (the subagent tree); shown while the chat has one. */
-function AgentsHeaderButton({ sessionId, running }: { sessionId: string; running: number }) {
-  const onAgents = useLayoutStore((s) => {
+/** Opens the Context Panel on Hub; shown while the chat has handed off work. */
+function HubHeaderButton({ sessionId, running }: { sessionId: string; running: number }) {
+  const onHub = useLayoutStore((s) => {
     const panel = focusedPanelOf(s, sessionId)
-    return panel.open && panel.tab === 'agents'
+    return panel.open && panel.tab === 'hub'
   })
   return (
     <button
       type="button"
       className="chat-header-icon gap-[3px]"
       style={running > 0 ? { width: 'auto', paddingInline: 4 } : undefined}
-      aria-label={running > 0 ? `Subagents, ${running} running` : 'Subagents'}
-      aria-pressed={onAgents}
-      title="Subagents"
+      aria-label={running > 0 ? `Hub, ${running} running` : 'Hub'}
+      aria-pressed={onHub}
+      title="Child chats and subagents"
       onClick={() => {
         const layout = useLayoutStore.getState()
-        if (onAgents) layout.closeContextPanel(sessionId)
-        else layout.openContextTab('agents', sessionId)
+        if (onHub) layout.closeContextPanel(sessionId)
+        else layout.openContextTab('hub', sessionId)
       }}
     >
       <TreeIcon />

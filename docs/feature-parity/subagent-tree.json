@@ -2,12 +2,12 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "subagent-tree",
-  "summary": "One read-only tree per chat of the work it handed off: hub children, chats its agent started with start_chat, and Claude subagents and background tasks (from the SDK's task events), each with status, running time and Open. Desktop Agents tab and header button; the same tree on iOS and Android behind the backend capability subagent_tree_v1.",
+  "summary": "One read-only tree per chat of the work it handed off: hub children, chats its agent started with start_chat, and Claude subagents and background tasks (from the SDK's task events), each with status, running time and Open. Desktop Hub tab and header button; the same tree on iOS and Android behind the backend capability subagent_tree_v1.",
   "surfaces": {
     "desktop": {
       "status": "implemented",
       "evidence": [
-        "src/renderer/components/hub/SubagentTreePanel.tsx",
+        "src/renderer/components/hub/SubagentRows.tsx",
         "src/renderer/stores/subagent-tree-store.ts",
         "src/renderer/components/context/ContextPanel.tsx",
         "src/renderer/components/chat/ChatPanel.tsx",
@@ -79,7 +79,7 @@
     "hardware": [],
     "notExercised": [
       "Android unit tests (SubagentTreeTest, the coordinator test) were written but not run here: gradle is not allowed on this Mac after a memory-pressure crash.",
-      "No screenshots of the desktop Agents tab (dark and light) or the phone rows: Electron builds and e2e are not allowed on this Mac for this task.",
+      "No screenshots of the phone rows.",
       "A live Claude session emitting background_tasks_changed and task_updated was not exercised; the task book is covered by unit tests over the SDK 0.3.351 message shapes.",
       "Codex child threads are not followed; a Codex chat shows only its hub children and started chats."
     ]

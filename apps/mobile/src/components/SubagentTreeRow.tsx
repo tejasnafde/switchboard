@@ -4,7 +4,7 @@
  * start_chat, and Claude subagents and background tasks, each with its status,
  * running time and Open. Read from `provider:subagent-tree` (backend
  * capability `subagent_tree_v1`) on mount and after the events that can move
- * it, so it shows what the desktop's Agents tab shows. No stop controls.
+ * it, so it shows what the desktop's Hub tab shows. No stop controls.
  */
 import React, { useEffect, useState } from 'react'
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native'

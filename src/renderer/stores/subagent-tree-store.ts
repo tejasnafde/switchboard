@@ -7,7 +7,7 @@ const log = createRendererLogger('store:subagent-tree')
 
 /**
  * The subagent tree of each shown chat (`provider:subagent-tree`). Read when
- * the chat header or the Agents tab mounts, and again after a burst of the
+ * the chat header or the Hub tab mounts, and again after a burst of the
  * events that can move it: a Claude task change, a hub change, a turn start
  * or end. It holds only the chats on screen.
  */

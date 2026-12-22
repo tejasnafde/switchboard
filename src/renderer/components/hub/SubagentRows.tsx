@@ -1,19 +1,17 @@
 /**
- * A chat's subagent tree, as the Context Panel's Agents tab shows it: one row
- * per hub child, chat started with start_chat, and Claude subagent or
- * background task, nested under what started it. Each row has its status, its
- * running time and Open (the chat it is, or runs in). Read-only; Stop for a
- * child stays in the Hub tab. Nodes come from the backend
- * (`provider:subagent-tree`), so every client shows the same tree.
+ * Rows for the work a chat handed off, in the Context Panel's Hub tab: chats
+ * started with start_chat, and Claude subagents and background tasks, nested
+ * under what started them. A hub child has its own row with its controls
+ * (`HubChildrenList`), and its subagents nest under it through these rows.
+ * Read-only. Nodes come from the backend (`provider:subagent-tree`), so every
+ * client shows the same tree.
  */
 import { useEffect, useState } from 'react'
 import {
   formatSubagentRunningTime,
-  runningSubagentCount,
   subagentKindWord,
   subagentRunningMs,
   type SubagentNodeStatus,
-  type SubagentTree,
   type SubagentTreeNode,
 } from '@shared/subagent-tree'
 import { openReviewChat } from '../reviews/review-to-chat'
@@ -47,8 +45,22 @@ function machineOf(chatId: string, fromId: string): string {
   return sessions.find((s) => s.id === chatId)?.machineId ?? sessions.find((s) => s.id === fromId)?.machineId ?? 'local'
 }
 
-function NodeRow({ node, now, fromId, depth }: { node: SubagentTreeNode; now: number; fromId: string; depth: number }) {
-  const ms = subagentRunningMs(node, now)
+/** How long a node has run, ticking, or how long it ran. Nothing for one that sits idle: its age is not work. */
+export function RunningTime({ node }: { node: SubagentTreeNode }) {
+  const now = useNow(node.status === 'running')
+  const ms = node.status === 'running' || node.endedAt !== null ? subagentRunningMs(node, now) : null
+  if (ms === null) return null
+  return (
+    <span
+      className="shrink-0 text-[var(--text-muted)] tabular-nums"
+      title={node.endedAt === null ? 'Running time' : 'Ran for'}
+    >
+      {formatSubagentRunningTime(ms)}
+    </span>
+  )
+}
+
+function NodeRow({ node, fromId, depth }: { node: SubagentTreeNode; fromId: string; depth: number }) {
   const chat = node.chat
   // A task opens the chat it runs in; the tree's own chat is already open.
   const canOpen =
@@ -56,7 +68,7 @@ function NodeRow({ node, now, fromId, depth }: { node: SubagentTreeNode; now: nu
   return (
     <li data-testid="subagent-node" data-kind={node.kind} data-status={node.status}>
       <div
-        className="flex min-w-0 items-center gap-[8px] border-b border-[var(--border)] py-[6px] pr-3"
+        className="flex min-w-0 items-center gap-[8px] border-t border-[var(--border)] py-[6px] pr-3"
         style={{ paddingLeft: 12 + depth * 16 }}
       >
         <span className="sidebar-recent-dot shrink-0" data-dot={DOT[node.status]} />
@@ -68,14 +80,7 @@ function NodeRow({ node, now, fromId, depth }: { node: SubagentTreeNode; now: nu
             {subagentKindWord(node.kind)} · {node.label}
           </span>
         </span>
-        {ms !== null && (
-          <span
-            className="shrink-0 text-[var(--text-muted)] tabular-nums"
-            title={node.endedAt === null ? 'Running time' : 'Ran for'}
-          >
-            {formatSubagentRunningTime(ms)}
-          </span>
-        )}
+        <RunningTime node={node} />
         {canOpen && (
           <button
             type="button"
@@ -86,28 +91,26 @@ function NodeRow({ node, now, fromId, depth }: { node: SubagentTreeNode; now: nu
           </button>
         )}
       </div>
-      {node.children.length > 0 && (
-        <ul className="m-0 list-none p-0">
-          {node.children.map((c) => (
-            <NodeRow key={c.id} node={c} now={now} fromId={fromId} depth={depth + 1} />
-          ))}
-        </ul>
-      )}
+      <SubagentRows nodes={node.children} chatId={fromId} depth={depth + 1} />
     </li>
   )
 }
 
-export function SubagentTreePanel({ tree, chatId }: { tree: SubagentTree; chatId: string }) {
-  const running = runningSubagentCount(tree.nodes)
-  const now = useNow(running > 0)
+export function SubagentRows({
+  nodes,
+  chatId,
+  depth = 0,
+}: {
+  nodes: readonly SubagentTreeNode[]
+  chatId: string
+  depth?: number
+}) {
+  if (nodes.length === 0) return null
   return (
-    <section aria-label="Subagents" data-testid="subagent-tree" className="text-[12px] text-[var(--text-secondary)]">
-      <div className="border-b border-[var(--border)] px-3 py-[6px]">{running} running</div>
-      <ul className="m-0 list-none p-0">
-        {tree.nodes.map((n) => (
-          <NodeRow key={n.id} node={n} now={now} fromId={chatId} depth={0} />
-        ))}
-      </ul>
-    </section>
+    <ul className="m-0 list-none p-0 text-[12px] text-[var(--text-secondary)]">
+      {nodes.map((n) => (
+        <NodeRow key={n.id} node={n} fromId={chatId} depth={depth} />
+      ))}
+    </ul>
   )
 }
