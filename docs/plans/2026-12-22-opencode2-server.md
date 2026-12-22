@@ -232,6 +232,8 @@ Sizes are rough lines, tests included. Each slice ships alone.
 | 5 | **Upgrade:** one-time notice, sign-in command, failed-copy handling, 1.x to 2.x on a real history | `opencode/server/database.ts`, sign-in command, notice row | 350 | **yes, and installed build** |
 | 6 | **On by default; delete the ACP 2.x path** | `opencode/version.ts`, `cli-args.ts`, `labs.ts`, `settings-rows.ts`, `cli-updater.ts`, docs | 300, mostly removed | **yes** |
 
+The installed-build test: [steps](2026-12-22-opencode2-installed-test.md).
+
 The optional parts (native fork at a message, subagent rows, account usage) were built in slice 4.
 
 Every slice adds or updates `docs/feature-parity/opencode-v2-server.json`. Phones need no change: they get the same runtime events. Slice 1 also covers other ACP agents for Stop, so test Antigravity there.
