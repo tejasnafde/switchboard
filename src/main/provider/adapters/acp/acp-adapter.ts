@@ -238,6 +238,10 @@ interface ActiveSession extends VisibleHistoryState {
   pendingPermissions: Map<string, PendingPermission>
   /** What each `tool_call` update said, by toolCallId (`noteToolCall`). */
   toolCalls: Map<string, ToolCallFields>
+  /** Tool calls with no `completed` or `failed` yet. One left after a turn is background work. */
+  openToolCalls: Set<string>
+  /** The agent can resume a session, so its process may be stopped and started again. */
+  canResume: boolean
   /** Cached skill list, kept fresh by `available_commands_update`. */
   skills: ProviderSkill[]
   /** Catalog from `session/new`: `models.availableModels`, or a model config option. */
@@ -292,6 +296,12 @@ interface ActiveSession extends VisibleHistoryState {
   assistantMessageText: Map<string, string>
   /** The first user message of the turn, used to generate a title. */
   firstUserMessage?: string
+}
+
+function noteOpenToolCall(open: Set<string>, update: SessionUpdate): void {
+  if (update.sessionUpdate !== 'tool_call' && update.sessionUpdate !== 'tool_call_update') return
+  if (update.status === 'completed' || update.status === 'failed') open.delete(update.toolCallId)
+  else open.add(update.toolCallId)
 }
 
 /** A prompt that is only `/compact` (no images, no instructions). */
@@ -753,6 +763,8 @@ export class AcpAdapter implements ProviderAdapter {
       modelChange: Promise.resolve(),
       pendingPermissions: new Map(),
       toolCalls: new Map(),
+      openToolCalls: new Set(),
+      canResume: false,
       skills: [],
       availableModels: [],
       inFlightPrompt: null,
@@ -876,6 +888,7 @@ export class AcpAdapter implements ProviderAdapter {
           // can resume one; otherwise a new session, which starts without the
           // chat's earlier context.
           const canResume = Boolean(init.agentCapabilities?.sessionCapabilities?.resume)
+          active.canResume = canResume
           const resumeId = canResume ? (parkedSessionId ?? this.resumeTarget(opts)) : null
           // An agent that cannot resume starts this chat's next session blind.
           if (!canResume && (parkedSessionId ?? this.resumeTarget(opts))) active.needsVisibleHistory = true
@@ -1761,6 +1774,25 @@ export class AcpAdapter implements ProviderAdapter {
     }
   }
 
+  async idleHolds(threadId: string): Promise<string[] | null> {
+    const active = this.sessions.get(threadId)
+    if (!active) return null
+    const holds: Array<[boolean, string]> = [
+      [!active.child, 'no_process'],
+      [!active.canResume || !active.sessionId, 'no_resume'],
+      [
+        active.inFlightPrompt !== null || active.startingPrompt || active.drainingQueue || active.turnStartedAt != null,
+        'turn',
+      ],
+      [active.queuedTurns.length > 0 || active.heldSteers.length > 0, 'queued'],
+      [!!active.signedOut, 'signed_out'],
+      [active.pendingPermissions.size > 0, 'card'],
+      [!!active.compactingId, 'compacting'],
+      [active.openToolCalls.size > 0, 'background_command'],
+    ]
+    return holds.filter(([held]) => held).map(([, why]) => why)
+  }
+
   async stopSession(threadId: string): Promise<void> {
     const active = this.sessions.get(threadId)
     if (!active) return
@@ -2061,6 +2093,7 @@ export class AcpAdapter implements ProviderAdapter {
           return
 
         noteToolCall(active.toolCalls, params.update)
+        noteOpenToolCall(active.openToolCalls, params.update)
         let mappedParams = params
         if (
           params.update.sessionUpdate === 'agent_message_chunk' ||

@@ -18,7 +18,7 @@ export function Switch({
       onClick={() => onCheckedChange(!checked)}
       // The focus ring leaves a 2 px gap in the surface colour, so it reads on an On track of the same blue.
       className={cn(
-        'relative h-[18px] w-8 shrink-0 cursor-pointer rounded-full border-0 p-0 outline-none transition-[background-color,box-shadow] duration-100 disabled:cursor-default disabled:opacity-50',
+        'relative h-[18px] w-[32px] shrink-0 cursor-pointer rounded-full border-0 p-0 outline-none transition-[background-color,box-shadow] duration-100 disabled:cursor-default disabled:opacity-50',
         checked
           ? 'bg-[var(--accent)] focus-visible:shadow-[0_0_0_2px_var(--bg-surface),0_0_0_4px_var(--switch-focus)]'
           : 'bg-[var(--switch-off)] shadow-[inset_0_0_0_1px_var(--switch-off-line)] focus-visible:shadow-[inset_0_0_0_1px_var(--switch-off-line),0_0_0_2px_var(--bg-surface),0_0_0_4px_var(--switch-focus)]',
