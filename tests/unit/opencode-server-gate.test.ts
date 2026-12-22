@@ -50,6 +50,7 @@ async function setup(
         servers.push(fake)
         return fake.server
       },
+      signInCommand: () => 'SIGN-IN',
       onFirstPrompt: async () => {},
       namedConfig: () => namedConfig,
     },
@@ -104,6 +105,7 @@ describe('the start check', () => {
     fake.gate.effect = 'allow'
     const chat = new OpencodeChat({ threadId: 't', provider: 'opencode', cwd: '/p' }, null, () => {}, {
       start: async () => fake.server,
+      signInCommand: () => 'SIGN-IN',
       onFirstPrompt: async () => {},
     })
     chats.push(chat)
@@ -312,6 +314,49 @@ describe('answering OpenCode', () => {
     edit('per_3', 'src/a.ts')
     await until('request.opened', 2)
     expect(of('request.opened').map((e) => e.requestId)).toEqual(['per_2', 'per_3'])
+  })
+
+  it.each(['dotfiles', './dotfiles', '../p/dotfiles'])(
+    'finds a config folder that OpenCode names from the chat folder: %s',
+    async (path) => {
+      const { fake, of, until, replied } = await setup('accept-edits', (f) =>
+        f.config.push({ type: 'document', path: `${path}/opencode.json` }, { type: 'directory', path }),
+      )
+      const edit = (id: string, file: string) =>
+        fake.ask({ id, action: 'edit', resources: [file], metadata: { files: [{ file, patch: '+x' }] } })
+      edit('per_1', 'src/a.ts')
+      await replied()
+      edit('per_2', 'dotfiles/plugins/x.ts')
+      await until('request.opened')
+      expect(of('request.opened').map((e) => e.requestId)).toEqual(['per_2'])
+    },
+  )
+
+  it.each([
+    ['aisdk:file:///p/provider/index.js', true],
+    ['mine@file:../p/provider', true],
+    ['../p/provider', true],
+    ['aisdk:/p/provider', true],
+    ['aisdk:@ai-sdk/openai-compatible', false],
+    ['@opencode/ai/providers/anthropic', false],
+  ])("gives a card for every edit while a provider's code is a local file: %s", async (code, local) => {
+    const edit = {
+      id: 'per_1',
+      action: 'edit',
+      resources: ['a.ts'],
+      metadata: { files: [{ file: 'a.ts', patch: '+x' }] },
+    }
+    for (const provider of [{ package: code }, { models: { m: { package: code } } }]) {
+      const { fake, of } = await setup('accept-edits')
+      fake.config.push({
+        type: 'document',
+        path: '/home/opencode.json',
+        info: { providers: { other: {}, mine: provider } },
+      })
+      fake.ask(edit)
+      await vi.waitFor(() => expect(of('request.opened').length + fake.replies().length).toBe(1), { timeout: 4000 })
+      expect(of('request.opened')).toHaveLength(local ? 1 : 0)
+    }
   })
 
   it('gives a card for an edit of the config file OPENCODE_CONFIG names, or of what it links to', async () => {

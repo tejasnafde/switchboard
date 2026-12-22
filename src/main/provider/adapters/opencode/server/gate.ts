@@ -4,7 +4,7 @@
  * One per server process, so an answer never reaches another one.
  */
 import { createHash } from 'node:crypto'
-import { basename, dirname, parse } from 'node:path'
+import { basename, dirname, parse, resolve } from 'node:path'
 import { createMainLogger } from '../../../../logger'
 import type { SwitchboardMcpLaunch } from '../../../../mcp/switchboard-mcp-server'
 import { denialMessage } from '../../../policy'
@@ -53,9 +53,15 @@ interface Call {
   done?: true
 }
 
+/** Code a provider or one of its models runs through. */
+interface Packaged {
+  package?: string
+}
+
 interface ConfigEntry {
   type: string
   path?: string
+  info?: { providers?: Record<string, Packaged & { models?: Record<string, Packaged> }> }
 }
 
 interface Plugin {
@@ -131,8 +137,10 @@ export class OpencodeGate {
     return this.server.request('GET', this.at('/api/plugin'))
   }
 
-  private config(): Promise<ConfigEntry[]> {
-    return this.server.request('GET', this.at('/api/config'))
+  private async config(): Promise<ConfigEntry[]> {
+    const entries = await this.server.request<ConfigEntry[]>('GET', this.at('/api/config'))
+    // A relative OPENCODE_CONFIG_DIR is listed as it is written. OpenCode runs in the chat's folder.
+    return entries.map((entry) => (entry.path ? { ...entry, path: resolve(this.deps.cwd, entry.path) } : entry))
   }
 
   /** Why what OpenCode has loaded cannot be trusted to ask, if so. */
@@ -336,8 +344,9 @@ export class OpencodeGate {
   /** The folders and files that OpenCode loads when they change or at its next start, read each time since that can change too. */
   private async loadedFolders(): Promise<string[]> {
     const [config, plugins] = await Promise.all([this.config(), this.plugins()])
-    // A plugin can import any file.
-    if (plugins.some((plugin) => isLocal(plugin) && !isOurs(plugin))) return [parse(this.deps.cwd).root]
+    // A plugin can import any file, and so can a provider's package.
+    if (plugins.some((plugin) => isLocal(plugin) && !isOurs(plugin)) || config.some(hasLocalProvider))
+      return [parse(this.deps.cwd).root]
     const named = this.deps.namedConfig?.()
     return [
       ...config.flatMap(({ type, path }) => (type === 'directory' && path ? [path] : [])),
@@ -456,6 +465,15 @@ function isLocal({ source: { type, target = '' } }: Plugin): boolean {
   if (type !== 'package') return type === 'local'
   const url = REMOTE_PACKAGE[2].test(target)
   return !url && (/\.(tgz|tar|tar\.gz)$/i.test(target) || !REMOTE_PACKAGE.some((form) => form.test(target)))
+}
+
+/** With or without the `aisdk:` that OpenCode puts before it. */
+const LOCAL_CODE = /(^|[:@+])(file|link):|^(aisdk:)?(\.{0,2}[\\/]|~|[a-z]:\\)/i
+
+function hasLocalProvider({ info }: ConfigEntry): boolean {
+  return Object.values(info?.providers ?? {}).some((provider) =>
+    [provider, ...Object.values(provider.models ?? {})].some((code) => LOCAL_CODE.test(code.package ?? '')),
+  )
 }
 
 /** OpenCode looks for a project's config in the chat's folder and in every one above it. */

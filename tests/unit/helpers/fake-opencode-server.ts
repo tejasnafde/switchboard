@@ -38,7 +38,7 @@ export async function fakeOpencodeServer() {
     { id: GATE_PLUGIN_ID, source: { type: 'local', path: gatePluginDir() }, state: { status: 'active' } },
   ]
   /** What OpenCode reads its config from. */
-  const config: Array<{ type: 'directory' | 'document'; path?: string }> = [{ type: 'document' }]
+  const config: Array<{ type: 'directory' | 'document'; path?: string; info?: object }> = [{ type: 'document' }]
   const jobs: Array<Record<string, unknown>> = []
   let forms: Array<{ id: string }> = []
   let active = false
