@@ -1,9 +1,10 @@
-import { useEffect, useState } from 'react'
+import { memo, useEffect, useState } from 'react'
 import type { ChatMessage } from '@shared/types'
 import { isReasoningMessage, thoughtLabel } from '@shared/reasoning'
 import { stepDurationLabel } from '@shared/work-log'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger, useCollapsibleOpen } from '../ui/collapsible'
 import { cn } from '../../lib/utils'
+import { useRenderCount } from '../../services/render-counter'
 import { HistoryToolCall } from './HistoryToolCall'
 import { workGroupView } from './turn-presentation'
 
@@ -136,7 +137,7 @@ function Steps({ messages, live, sessionId }: { messages: ChatMessage[]; live: b
  * While it runs, its newest steps show live under that line, the older ones
  * folded into "N earlier steps".
  */
-export function WorkGroup({
+export const WorkGroup = memo(function WorkGroup({
   messages,
   live,
   turnDurationMs,
@@ -148,6 +149,7 @@ export function WorkGroup({
   turnDurationMs?: number
   sessionId?: string
 }) {
+  useRenderCount('WorkGroup')
   const view = workGroupView(messages, { live, turnDurationMs })
   const [showEarlier, setShowEarlier] = useState(false)
   const [userOpen, setUserOpen] = useState<boolean | null>(null)
@@ -188,4 +190,4 @@ export function WorkGroup({
       </CollapsibleContent>
     </Collapsible>
   )
-}
+})
