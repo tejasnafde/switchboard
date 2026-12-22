@@ -47,7 +47,16 @@ const streamingBuffer = createStreamingBuffer()
 export function upsertAssistantContent(threadId: string, messageId: string, chunk: ContentChunk): void {
   const store = useAgentStore.getState()
   const session = store.sessions.find((s) => s.id === threadId)
-  const existing = session?.messages.find((m) => m.id === messageId)
+  const messages = session?.messages
+  let existing: ChatMessage | undefined
+  if (messages) {
+    for (let i = messages.length - 1; i >= 0; i--) {
+      if (messages[i].id === messageId) {
+        existing = messages[i]
+        break
+      }
+    }
+  }
   const text = applyContentText(existing?.content, chunk)
   if (existing) {
     store.updateMessage(threadId, messageId, { content: text })

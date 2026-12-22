@@ -4,6 +4,7 @@ import { timelineMessages } from '../../services/composer-notices'
 import { chatMessagesCommitted, chatMessagesUnmounted } from '../../services/perf-chat-open'
 import {
   Fragment,
+  memo,
   useRef,
   useEffect,
   useCallback,
@@ -50,8 +51,21 @@ import { messageSearchTerms } from '@shared/message-search'
 import { isQuietFileDiff } from '@shared/file-diff-storage'
 import { cn } from '../../lib/utils'
 import { useRenderCount } from '../../services/render-counter'
+import {
+  estimateTurnHeight,
+  getCachedTurnHeight,
+  setCachedTurnHeight,
+  stabilizeTurnGroups,
+} from '../../services/turn-height-cache'
 
 const NO_MESSAGES: readonly ChatMessage[] = []
+
+/** True when two versions of one message differ only in their text, so its place in the timeline is unchanged. */
+export function onlyContentChanged(before: ChatMessage, after: ChatMessage): boolean {
+  const keys = new Set([...Object.keys(before), ...Object.keys(after)]) as Set<keyof ChatMessage>
+  for (const key of keys) if (key !== 'content' && before[key] !== after[key]) return false
+  return true
+}
 
 interface MessageListProps {
   messages: ChatMessage[]
@@ -79,19 +93,15 @@ interface MessageListProps {
   ) => void | Promise<void>
 }
 
-function MeasuredTurn({
-  index,
-  start,
-  group,
-  measureElement,
-  children,
-}: {
+interface MeasuredTurnProps extends TurnContentProps {
   index: number
   start: number
-  group: ChatMessage[]
   measureElement: (node: HTMLDivElement | null) => void
-  children: ReactNode
-}) {
+}
+
+const MeasuredTurn = memo(function MeasuredTurn({ index, start, measureElement, ...contentProps }: MeasuredTurnProps) {
+  useRenderCount('MeasuredTurn')
+  const { group } = contentProps
   const rowRef = useRef<HTMLDivElement>(null)
   const previousGroupRef = useRef<ChatMessage[] | null>(null)
   const setRowRef = useCallback(
@@ -103,18 +113,19 @@ function MeasuredTurn({
   )
 
   // ResizeObserver is the long-lived safety net, but a React commit already
-  // knows this same-key turn may have changed height. Grouping creates fresh
-  // array wrappers whenever any message changes, so compare the preserved
-  // message object identities and only force layout for the affected turn.
+  // knows this same-key turn may have changed height. Structural sharing keeps
+  // `group` identity stable for unchanged turns, so only the mutated turn runs
+  // a synchronous re-measure.
   useLayoutEffect(() => {
     const previous = previousGroupRef.current
     previousGroupRef.current = group
+    if (previous === group) return
     const changed =
       !previous ||
       previous.length !== group.length ||
       group.some((message, messageIndex) => message !== previous[messageIndex])
     if (changed && rowRef.current) measureElement(rowRef.current)
-  })
+  }, [group, measureElement])
 
   return (
     <div
@@ -122,13 +133,209 @@ function MeasuredTurn({
       data-index={index}
       data-virtual-turn
       className="absolute top-0 left-0 w-full mb-[4px]"
-      style={{ transform: `translateY(${start}px)` }}
+      style={{ transform: `translateY(${start}px)`, contain: 'layout style' }}
     >
       {/* A readable measure: prose does not stretch across a wide window. */}
-      <div className="mx-auto w-full max-w-[820px]">{children}</div>
+      <div className="mx-auto w-full max-w-[820px]">
+        <TurnContent {...contentProps} />
+      </div>
     </div>
   )
+})
+
+interface TurnContentProps {
+  group: ChatMessage[]
+  sessionId?: string | null
+  agentType: AgentType
+  liveTurn: boolean
+  followUpMessageId?: string
+  knownSkillNames?: Set<string>
+  showFileDiffCards: boolean
+  expandedFileGroups: ReadonlySet<string>
+  onExpandFileGroup: (groupKey: string) => void
+  stepsByAgent?: ReadonlyMap<string, ChatMessage[]>
+  completionsByAgent?: ReadonlyMap<string, ChatMessage[]>
+  queuedMessageIds?: ReadonlySet<string>
+  onApproval?: MessageListProps['onApproval']
+  onAnswerQuestion?: MessageListProps['onAnswerQuestion']
+  onPlanAction?: MessageListProps['onPlanAction']
+  onFileDiffResolve?: MessageListProps['onFileDiffResolve']
 }
+
+const TurnContent = memo(function TurnContent({
+  group,
+  sessionId,
+  agentType,
+  liveTurn,
+  followUpMessageId,
+  knownSkillNames,
+  showFileDiffCards,
+  expandedFileGroups,
+  onExpandFileGroup,
+  stepsByAgent,
+  completionsByAgent,
+  queuedMessageIds,
+  onApproval,
+  onAnswerQuestion,
+  onPlanAction,
+  onFileDiffResolve,
+}: TurnContentProps) {
+  useRenderCount('TurnContent')
+  const role = group[0].role
+  const isUser = role === 'user'
+  const isSystem = role === 'system'
+  const timestamp = group[group.length - 1].timestamp
+  const prevPresentationRef = useRef<ReturnType<typeof projectTurnPresentation>>([])
+  const presentation = useMemo(() => {
+    const next = projectTurnPresentation(group)
+    const prev = prevPresentationRef.current
+    if (prev.length > 0 && next.length > 0) {
+      const prevGroups = new Map<string, ChatMessage[]>()
+      for (const item of prev) {
+        if (item.kind === 'activity' || item.kind === 'files') {
+          const key = `${item.kind}:${item.messages[0]?.id ?? ''}`
+          prevGroups.set(key, item.messages)
+        }
+      }
+      for (const item of next) {
+        if (item.kind === 'activity' || item.kind === 'files') {
+          const old = prevGroups.get(`${item.kind}:${item.messages[0]?.id ?? ''}`)
+          if (old && old.length === item.messages.length && item.messages.every((m, idx) => m === old[idx])) {
+            item.messages = old
+          }
+        }
+      }
+    }
+    prevPresentationRef.current = next
+    return next
+  }, [group])
+  const workGroups = useMemo(() => presentation.filter((item) => item.kind === 'activity'), [presentation])
+  const turnDurationMs = useMemo(
+    () =>
+      group.reduce<number | undefined>(
+        (duration, message) => (typeof message.turnDurationMs === 'number' ? message.turnDurationMs : duration),
+        undefined,
+      ),
+    [group],
+  )
+  // "Worked for" sits on the work line when the turn used tools, else under the reply.
+  const hasActivity = workGroups.some((item) => item.kind === 'activity' && item.toolCount > 0)
+
+  const renderMessage = (msg: ChatMessage, hideTurnDuration = hasActivity) => (
+    <MessageBubble
+      key={msg.id}
+      message={msg}
+      sessionId={sessionId ?? undefined}
+      knownSkillNames={knownSkillNames}
+      onApproval={onApproval}
+      onAnswerQuestion={onAnswerQuestion}
+      onPlanAction={onPlanAction}
+      onFileDiffResolve={onFileDiffResolve}
+      hideTurnDuration={hideTurnDuration}
+      liveTurn={liveTurn}
+      showFollowUps={msg.id === followUpMessageId}
+      isQueued={isUser && Boolean(queuedMessageIds?.has(msg.id))}
+    />
+  )
+
+  // A written .html file gets a preview card after the work that wrote it.
+  const renderHtmlFileCards = (messages: ChatMessage[]) =>
+    sessionId
+      ? htmlFilesWritten(messages).map((path) => (
+          <div key={`html:${path}`} className="px-[16px]">
+            <HtmlFileCard path={path} sessionId={sessionId} />
+          </div>
+        ))
+      : null
+
+  return (
+    <>
+      {/* Turn role label: the agent's name over its replies. A user bubble
+          speaks for itself, and Switchboard's own rows (dividers, alerts)
+          carry no "System" header. */}
+      {!isUser && !(isSystem && group.every(drawsOwnTimelineRow)) && (
+        <div
+          className={cn(
+            'pt-[4px] px-[16px] pb-0 text-[11px] [font-weight:500]',
+            isSystem ? 'text-[var(--text-warning)]' : 'text-[var(--text-muted)]',
+            isUser ? 'text-right' : 'text-left',
+          )}
+        >
+          {roleLabel(role, agentType)}
+        </div>
+      )}
+
+      {/* Preserve message objects and handlers while lowering the
+          default prominence of implementation detail. */}
+      {presentation.map((item) => {
+        if (item.kind === 'message')
+          return (
+            <Fragment key={item.message.id}>
+              {renderMessage(item.message)}
+              {renderHtmlFileCards([item.message])}
+            </Fragment>
+          )
+        if (item.kind === 'subagents') {
+          return subagentCallsOf(item.message).map((call) => (
+            <SubagentRow
+              key={call.id}
+              call={call}
+              startedAt={item.message.timestamp}
+              steps={stepsByAgent?.get(call.id) ?? NO_MESSAGES}
+              completions={completionsByAgent?.get(call.id) ?? NO_MESSAGES}
+              sessionId={sessionId ?? undefined}
+            />
+          ))
+        }
+        if (item.kind === 'activity') {
+          return (
+            <Fragment key={item.messages[0].id}>
+              <WorkGroup
+                messages={item.messages}
+                live={liveTurn && item === presentation.at(-1)}
+                turnDurationMs={workGroups.length === 1 ? turnDurationMs : undefined}
+                sessionId={sessionId ?? undefined}
+              />
+              {renderHtmlFileCards(item.messages)}
+            </Fragment>
+          )
+        }
+        const groupKey = item.messages[0].id
+        const expanded = isFilesGroupExpanded(showFileDiffCards, expandedFileGroups, groupKey)
+        return (
+          <section className="turn-files" key={groupKey}>
+            {expanded ? (
+              <>
+                <header tabIndex={-1} data-files-group-header={groupKey}>
+                  {changedFilesLabel(item.messages.length)}
+                </header>
+                {item.messages.map((message) => renderMessage(message))}
+              </>
+            ) : (
+              <div className="turn-files-summary">
+                <button type="button" className="turn-files-toggle" onClick={() => onExpandFileGroup(groupKey)}>
+                  {changedFilesLabel(item.messages.length)}
+                </button>
+                {sessionId && <ViewDiffLink messages={item.messages} sessionId={sessionId} />}
+              </div>
+            )}
+            {renderHtmlFileCards(item.messages)}
+          </section>
+        )
+      })}
+
+      {/* Turn timestamp */}
+      <div
+        className={cn(
+          'turn-timestamp py-0 px-[16px] text-[10px] text-[var(--text-muted)] opacity-50',
+          isUser ? 'text-right' : 'text-left',
+        )}
+      >
+        {new Date(timestamp).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+      </div>
+    </>
+  )
+})
 
 /**
  * Groups consecutive same-role messages into "turns".
@@ -255,7 +462,7 @@ export function roleLabel(role: ChatMessage['role'], agentType: AgentType = 'cla
  * matches the pre-virtualized layout exactly; tests for `groupIntoTurns`
  * still pass since the grouping is the same.
  */
-export function MessageList({
+export const MessageList = memo(function MessageList({
   messages,
   sessionId,
   visible = true,
@@ -288,17 +495,98 @@ export function MessageList({
 
   // A subagent's rows render inside its agent's row, so they never open a turn.
   const queuedTurns = useAgentStore((s) => s.sessions.find((session) => session.id === sessionId)?.queuedTurns)
-  const subagents = useMemo(() => groupChatSubagents(timelineMessages(messages, queuedTurns)), [messages, queuedTurns])
   // Account names come from the machine the chat runs on.
   const machineId = useAgentStore((s) => s.sessions.find((x) => x.id === sessionId)?.machineId)
   const instances = useMachineAccounts(machineId, (a) => a.instances)
-  // One switch stores up to three marker rows; the timeline shows one.
-  const shown = useMemo(
-    () => foldSwitchRows(subagents.topLevel, agentLabel(agentType), instances),
-    [subagents, agentType, instances],
-  )
-  const hiddenTargets = useMemo(() => hiddenMessageTargets(subagents.topLevel, shown), [subagents, shown])
-  const turns = useMemo(() => groupIntoTurns(shown), [shown])
+
+  // Fast-path streaming updates: when only the last assistant message's body
+  // grew (same prefix, same id/role, already visible in the last turn), patch
+  // only that tail entry in O(1) instead of re-running 4 full-history passes
+  // (timelineMessages, groupChatSubagents, foldSwitchRows, groupIntoTurns).
+  const derivedCacheRef = useRef<{
+    messages: ChatMessage[]
+    queuedTurns: typeof queuedTurns
+    agentType: AgentType
+    instances: typeof instances
+    subagents: ReturnType<typeof groupChatSubagents>
+    shown: ChatMessage[]
+    hiddenTargets: Map<string, string>
+    turns: ChatMessage[][]
+  } | null>(null)
+
+  const { subagents, shown, hiddenTargets, turns } = useMemo(() => {
+    const prev = derivedCacheRef.current
+    if (
+      prev &&
+      prev.queuedTurns === queuedTurns &&
+      prev.agentType === agentType &&
+      prev.instances === instances &&
+      prev.messages.length === messages.length &&
+      messages.length > 0 &&
+      prev.turns.length > 0
+    ) {
+      const lastIdx = messages.length - 1
+      const prevLast = prev.messages[lastIdx]
+      const nextLast = messages[lastIdx]
+      let onlyLastChanged =
+        prevLast !== nextLast &&
+        nextLast.role === 'assistant' &&
+        !nextLast.parentToolCallId &&
+        onlyContentChanged(prevLast, nextLast) &&
+        Boolean(prevLast.content) &&
+        !isDigestOnly(prevLast.content) &&
+        Boolean(nextLast.content) &&
+        !isDigestOnly(nextLast.content) &&
+        prev.turns[prev.turns.length - 1]?.at(-1) === prevLast &&
+        prev.shown.at(-1) === prevLast
+      if (onlyLastChanged) {
+        for (let i = 0; i < lastIdx; i++) {
+          if (prev.messages[i] !== messages[i]) {
+            onlyLastChanged = false
+            break
+          }
+        }
+      }
+      if (onlyLastChanged) {
+        const nextShown = prev.shown.slice()
+        nextShown[nextShown.length - 1] = nextLast
+        const nextTurns = prev.turns.slice()
+        const lastTurn = nextTurns[nextTurns.length - 1].slice()
+        lastTurn[lastTurn.length - 1] = nextLast
+        nextTurns[nextTurns.length - 1] = lastTurn
+        const next = {
+          messages,
+          queuedTurns,
+          agentType,
+          instances,
+          subagents: prev.subagents,
+          shown: nextShown,
+          hiddenTargets: prev.hiddenTargets,
+          turns: nextTurns,
+        }
+        derivedCacheRef.current = next
+        return next
+      }
+    }
+
+    const nextSubagents = groupChatSubagents(timelineMessages(messages, queuedTurns))
+    // One switch stores up to three marker rows; the timeline shows one.
+    const nextShown = foldSwitchRows(nextSubagents.topLevel, agentLabel(agentType), instances)
+    const nextHiddenTargets = hiddenMessageTargets(nextSubagents.topLevel, nextShown)
+    const nextTurns = stabilizeTurnGroups(prev?.turns ?? [], groupIntoTurns(nextShown))
+    const next = {
+      messages,
+      queuedTurns,
+      agentType,
+      instances,
+      subagents: nextSubagents,
+      shown: nextShown,
+      hiddenTargets: nextHiddenTargets,
+      turns: nextTurns,
+    }
+    derivedCacheRef.current = next
+    return next
+  }, [messages, queuedTurns, agentType, instances])
   const followUpMessageId = busy ? undefined : followUpTarget(shown)
   const turnsRef = useRef(turns)
   turnsRef.current = turns
@@ -306,6 +594,9 @@ export function MessageList({
   turnsLengthRef.current = turns.length
 
   const showFileDiffCards = useShowFileDiffCards(sessionId)
+  const showFileDiffCardsRef = useRef(showFileDiffCards)
+  showFileDiffCardsRef.current = showFileDiffCards
+  const containerWidthRef = useRef(820)
   // Per-turn override: expanding one collapsed "Changed N files" group only
   // affects that group, keyed by its first message id (stable across
   // re-renders since presentation re-derives from the same message objects).
@@ -314,6 +605,15 @@ export function MessageList({
   // the effect below can move focus to the header once the button (which a
   // keyboard user may have focused) unmounts.
   const focusFilesHeaderKeyRef = useRef<string | null>(null)
+  const handleExpandFileGroup = useCallback((groupKey: string) => {
+    focusFilesHeaderKeyRef.current = groupKey
+    setExpandedFileGroups((prev) => new Set(prev).add(groupKey))
+  }, [])
+  const queuedMessageIds = useMemo(() => {
+    if (!queuedTurns) return undefined
+    const keys = Object.keys(queuedTurns)
+    return keys.length > 0 ? new Set(keys) : undefined
+  }, [queuedTurns])
 
   // Skill-name set for the current session - passed to each bubble so
   // leading-`/cmd` chips only render for commands that actually exist.
@@ -325,29 +625,61 @@ export function MessageList({
   // A measured row above the view moves the scroll at once, but the virtualizer
   // re-renders the rows' positions in a later task: one frame painted the
   // content shifted by the size correction (the jump and flicker when
-  // scrolling up). Re-render before that frame instead.
+  // scrolling up). Re-render before that frame instead, coalesced to one flush
+  // per microtask tick so a cascade of measurements cannot hit React #185.
   const [, rerender] = useReducer((n: number) => n + 1, 0)
   const scrollCorrectedRef = useRef(false)
+  const flushPendingRef = useRef(false)
+  const estimateTurnSize = useCallback((index: number) => {
+    const group = turnsRef.current[index]
+    if (!group || group.length === 0) return 120
+    const width = containerWidthRef.current || containerRef.current?.clientWidth || 820
+    if (width > 0) containerWidthRef.current = width
+    const key = group[0].id
+    const showDiffs = showFileDiffCardsRef.current
+    return getCachedTurnHeight(key, width, group, showDiffs) ?? estimateTurnHeight(group, width, showDiffs)
+  }, [])
+  const measureTurnElement = useCallback(
+    (element: Element, entry: ResizeObserverEntry | undefined, instance: { scrollElement: HTMLDivElement | null }) => {
+      const size = entry?.borderBoxSize?.[0]
+        ? Math.round(entry.borderBoxSize[0].blockSize)
+        : (element as HTMLElement).offsetHeight
+      const idx = Number(element.getAttribute('data-index'))
+      const group = Number.isInteger(idx) ? turnsRef.current[idx] : undefined
+      const key = group?.[0]?.id
+      if (key && size > 0) {
+        const width = containerWidthRef.current || instance.scrollElement?.clientWidth || 820
+        if (width > 0) containerWidthRef.current = width
+        setCachedTurnHeight(key, width, group, showFileDiffCardsRef.current, size)
+      }
+      return size
+    },
+    [],
+  )
   const virtualizer = useVirtualizer({
     count: turns.length,
     onChange: (_instance, sync) => {
       if (sync || !scrollCorrectedRef.current) return
       scrollCorrectedRef.current = false
+      if (flushPendingRef.current) return
+      flushPendingRef.current = true
       // A microtask: still before paint, and outside the commit a ref
       // measurement may run in, where flushSync is not allowed.
-      queueMicrotask(() => flushSync(rerender))
+      queueMicrotask(() => {
+        flushPendingRef.current = false
+        flushSync(rerender)
+      })
     },
     getScrollElement: () => containerRef.current,
-    // Rough estimate - the measurer corrects this on mount via the ref.
-    // 120px covers a short chat bubble + role label + timestamp.
-    estimateSize: () => 120,
+    estimateSize: estimateTurnSize,
+    measureElement: measureTurnElement,
     // The list's vertical padding lives here, not in CSS, so an end-aligned
     // scroll lands on the real bottom. With CSS padding the virtualizer
     // stopped 17 px short and clipped the last row.
     paddingStart: 8,
     paddingEnd: 8,
     scrollPaddingEnd: 8,
-    overscan: 6,
+    overscan: 4,
     // Track by first message id in a group so streaming updates to the
     // LAST turn don't invalidate earlier virtualized rows' measurements.
     getItemKey: (index) => turns[index]?.[0]?.id ?? index,
@@ -361,7 +693,14 @@ export function MessageList({
     const container = instance.scrollElement
     if (!container || !keepViewOnRowResize(container, contentRef.current, item.start, delta)) return false
     instance.scrollOffset = container.scrollTop
-    scrollCorrectedRef.current = true
+    if (viewAnchorRef.current && item.index < viewAnchorRef.current.index) {
+      viewAnchorRef.current = { ...viewAnchorRef.current, start: viewAnchorRef.current.start + delta }
+    }
+    // When the very last turn grows while following the bottom, no turns sit
+    // below it whose translateY shifted, so skip the redundant flushSync pass.
+    if (item.index < turnsLengthRef.current - 1) {
+      scrollCorrectedRef.current = true
+    }
     return false
   }
   // keepViewOnRowResize writes room for a growth to the DOM, and React skips the
@@ -372,7 +711,7 @@ export function MessageList({
 
   // The first row in view, so rows added above it (an older history window)
   // do not move what the user is reading.
-  const viewAnchorRef = useRef<{ messageId: string; index: number; offset: number } | null>(null)
+  const viewAnchorRef = useRef<{ messageId: string; index: number; start: number } | null>(null)
   const hasOlderRef = useRef(hasOlderHistory)
   hasOlderRef.current = hasOlderHistory
   const loadingOlderRef = useRef(false)
@@ -427,8 +766,7 @@ export function MessageList({
     if (!container) return
     const first = virtualizer.getVirtualItems().find((item) => item.end > container.scrollTop)
     const firstId = first ? turnsRef.current[first.index]?.[0]?.id : undefined
-    viewAnchorRef.current =
-      first && firstId ? { messageId: firstId, index: first.index, offset: first.start - container.scrollTop } : null
+    viewAnchorRef.current = first && firstId ? { messageId: firstId, index: first.index, start: first.start } : null
     maybeLoadOlder()
     const wasLocked = isScrollLockedRef.current
     const distanceFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight
@@ -476,8 +814,11 @@ export function MessageList({
       const index = turnIndexHolding(turns, anchor.messageId)
       const start = index >= 0 ? virtualizer.measurementsCache[index]?.start : undefined
       if (index !== anchor.index && start !== undefined) {
-        container.scrollTop = start - anchor.offset
-        viewAnchorRef.current = { ...anchor, index }
+        // Shift scrollTop by the anchor's start delta rather than resetting to
+        // an earlier scrollTop so a scroll step that arrived right before the
+        // prepend commit is preserved with 0 px drift.
+        container.scrollTop += start - anchor.start
+        viewAnchorRef.current = { ...anchor, index, start }
         // This render laid out the rows around the old offset, which now
         // hold other turns: one frame showed an empty view. Render the rows
         // around the anchor before that frame (an update from a layout
@@ -487,7 +828,19 @@ export function MessageList({
       }
     }
     // A window shorter than the pane cannot be scrolled to its top.
-    if (visible && container.clientHeight > 0 && container.scrollHeight <= container.clientHeight) maybeLoadOlder()
+    // Guard with hasOlderHistory + totalSize so streaming commits in a long
+    // chat never read scrollHeight right after setting content.style.height
+    // (which forces a full synchronous layout every frame).
+    if (
+      visible &&
+      hasOlderRef.current &&
+      !loadingOlderRef.current &&
+      virtualizer.getTotalSize() <= 5000 &&
+      container.clientHeight > 0 &&
+      container.scrollHeight <= container.clientHeight
+    ) {
+      maybeLoadOlder()
+    }
   }, [turns, visible, virtualizer, maybeLoadOlder])
 
   const beginProgrammaticFollow = useCallback(() => {
@@ -570,6 +923,7 @@ export function MessageList({
     let secondFrame = 0
     const observer = new ResizeObserver((entries) => {
       const box = entries[0]?.contentRect
+      if (box && box.width > 0) containerWidthRef.current = box.width
       const visible = !!box && box.width > 0 && box.height > 0
       if (visible && !wasVisible) {
         // Clearing is intentionally separated from DOM measurement by a
@@ -791,6 +1145,8 @@ export function MessageList({
         programmaticScrollRef.current = false
       }}
       onPointerMove={(event) => {
+        if (!hasOlderRef.current || loadingOlderRef.current || intentSpentAtRef.current === turnsLengthRef.current)
+          return
         const rect = event.currentTarget.getBoundingClientRect()
         if (event.clientY - rect.top < rect.height * PREFETCH_OLDER_POINTER_SHARE) maybeLoadOlder(true)
       }}
@@ -805,46 +1161,17 @@ export function MessageList({
       <div ref={contentRef} className="relative w-full" style={{ height: `${totalSize}px` }}>
         {virtualItems.map((vi) => {
           const group = turns[vi.index]
-          const role = group[0].role
-          const isUser = role === 'user'
-          const isSystem = role === 'system'
-          const timestamp = group[group.length - 1].timestamp
-          const presentation = projectTurnPresentation(group)
-          const workGroups = presentation.filter((item) => item.kind === 'activity')
-          const turnDurationMs = group.reduce<number | undefined>(
-            (duration, message) => (typeof message.turnDurationMs === 'number' ? message.turnDurationMs : duration),
-            undefined,
-          )
-          // "Worked for" sits on the work line when the turn used tools, else under the reply.
-          const hasActivity = workGroups.some((item) => item.kind === 'activity' && item.toolCount > 0)
           // The newest turn's work is live while the agent runs.
           const liveTurn = Boolean(busy) && vi.index === turns.length - 1
-
-          const renderMessage = (msg: ChatMessage, hideTurnDuration = hasActivity) => (
-            <MessageBubble
-              key={msg.id}
-              message={msg}
-              sessionId={sessionId ?? undefined}
-              knownSkillNames={knownSkillNames}
-              onApproval={onApproval}
-              onAnswerQuestion={onAnswerQuestion}
-              onPlanAction={onPlanAction}
-              onFileDiffResolve={onFileDiffResolve}
-              hideTurnDuration={hideTurnDuration}
-              liveTurn={liveTurn}
-              showFollowUps={msg.id === followUpMessageId}
-            />
-          )
-
-          // A written .html file gets a preview card after the work that wrote it.
-          const renderHtmlFileCards = (messages: ChatMessage[]) =>
-            sessionId
-              ? htmlFilesWritten(messages).map((path) => (
-                  <div key={`html:${path}`} className="px-[16px]">
-                    <HtmlFileCard path={path} sessionId={sessionId} />
-                  </div>
-                ))
-              : null
+          const turnFollowUpId =
+            followUpMessageId && group.some((m) => m.id === followUpMessageId) ? followUpMessageId : undefined
+          const hasSubagents =
+            (subagents.stepsByAgent.size > 0 || subagents.completionsByAgent.size > 0) &&
+            group.some((m) => subagentCallsOf(m).length > 0)
+          const turnQueuedIds =
+            queuedMessageIds && group[0].role === 'user' && group.some((m) => queuedMessageIds.has(m.id))
+              ? queuedMessageIds
+              : undefined
 
           return (
             <MeasuredTurn
@@ -853,107 +1180,28 @@ export function MessageList({
               start={vi.start}
               group={group}
               measureElement={virtualizer.measureElement}
-            >
-              {/* Turn role label: the agent's name over its replies. A user bubble
-                  speaks for itself, and Switchboard's own rows (dividers, alerts)
-                  carry no "System" header. */}
-              {!isUser && !(isSystem && group.every(drawsOwnTimelineRow)) && (
-                <div
-                  className={cn(
-                    'pt-[4px] px-[16px] pb-0 text-[11px] [font-weight:500]',
-                    isSystem ? 'text-[var(--text-warning)]' : 'text-[var(--text-muted)]',
-                    isUser ? 'text-right' : 'text-left',
-                  )}
-                >
-                  {roleLabel(role, agentType)}
-                </div>
-              )}
-
-              {/* Preserve message objects and handlers while lowering the
-                  default prominence of implementation detail. */}
-              {presentation.map((item) => {
-                if (item.kind === 'message')
-                  return (
-                    <Fragment key={item.message.id}>
-                      {renderMessage(item.message)}
-                      {renderHtmlFileCards([item.message])}
-                    </Fragment>
-                  )
-                if (item.kind === 'subagents') {
-                  return subagentCallsOf(item.message).map((call) => (
-                    <SubagentRow
-                      key={call.id}
-                      call={call}
-                      startedAt={item.message.timestamp}
-                      steps={subagents.stepsByAgent.get(call.id) ?? NO_MESSAGES}
-                      completions={subagents.completionsByAgent.get(call.id) ?? NO_MESSAGES}
-                      sessionId={sessionId ?? undefined}
-                    />
-                  ))
-                }
-                if (item.kind === 'activity') {
-                  return (
-                    <Fragment key={item.messages[0].id}>
-                      <WorkGroup
-                        messages={item.messages}
-                        live={liveTurn && item === presentation.at(-1)}
-                        turnDurationMs={workGroups.length === 1 ? turnDurationMs : undefined}
-                        sessionId={sessionId ?? undefined}
-                      />
-                      {renderHtmlFileCards(item.messages)}
-                    </Fragment>
-                  )
-                }
-                const groupKey = item.messages[0].id
-                const expanded = isFilesGroupExpanded(showFileDiffCards, expandedFileGroups, groupKey)
-                return (
-                  <section className="turn-files" key={groupKey}>
-                    {expanded ? (
-                      <>
-                        <header tabIndex={-1} data-files-group-header={groupKey}>
-                          {changedFilesLabel(item.messages.length)}
-                        </header>
-                        {item.messages.map((message) => renderMessage(message))}
-                      </>
-                    ) : (
-                      <div className="turn-files-summary">
-                        <button
-                          type="button"
-                          className="turn-files-toggle"
-                          onClick={() => {
-                            focusFilesHeaderKeyRef.current = groupKey
-                            setExpandedFileGroups((prev) => new Set(prev).add(groupKey))
-                          }}
-                        >
-                          {changedFilesLabel(item.messages.length)}
-                        </button>
-                        {sessionId && <ViewDiffLink messages={item.messages} sessionId={sessionId} />}
-                      </div>
-                    )}
-                    {renderHtmlFileCards(item.messages)}
-                  </section>
-                )
-              })}
-
-              {/* Turn timestamp */}
-              <div
-                className={cn(
-                  'turn-timestamp py-0 px-[16px] text-[10px] text-[var(--text-muted)] opacity-50',
-                  isUser ? 'text-right' : 'text-left',
-                )}
-              >
-                {new Date(timestamp).toLocaleTimeString([], {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                })}
-              </div>
-            </MeasuredTurn>
+              sessionId={sessionId}
+              agentType={agentType}
+              liveTurn={liveTurn}
+              followUpMessageId={turnFollowUpId}
+              knownSkillNames={knownSkillNames}
+              showFileDiffCards={showFileDiffCards}
+              expandedFileGroups={expandedFileGroups}
+              onExpandFileGroup={handleExpandFileGroup}
+              stepsByAgent={hasSubagents ? subagents.stepsByAgent : undefined}
+              completionsByAgent={hasSubagents ? subagents.completionsByAgent : undefined}
+              queuedMessageIds={turnQueuedIds}
+              onApproval={onApproval}
+              onAnswerQuestion={onAnswerQuestion}
+              onPlanAction={onPlanAction}
+              onFileDiffResolve={onFileDiffResolve}
+            />
           )
         })}
       </div>
     </div>
   )
-}
+})
 
 /** The changed-files row's "+N -M View diff": opens the chat's Diff tab in the Context Panel. */
 function ViewDiffLink({ messages, sessionId }: { messages: ChatMessage[]; sessionId: string }) {
