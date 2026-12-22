@@ -24,7 +24,8 @@ vi.mock('../../src/main/projects/session-scanner', () => ({
   scanCodexSessionCopies: async () => [],
   encodeClaudeProjectPath: (path: string) => path.replace(/[^a-zA-Z0-9]/g, '-'),
 }))
-const { loadConversationHistory } = await import('../../src/main/conversations/history')
+const { loadConversationHistory, loadConversationHistoryWindow } = await import('../../src/main/conversations/history')
+const { loadConversationHistoryDatabaseWindow } = await import('../../src/main/conversations/history-database')
 
 it.skipIf(!process.env.SB_PERF_BENCH)(
   'measures synthetic 80 MiB history and transcript switch without accounts',
@@ -167,6 +168,10 @@ it.skipIf(!process.env.SB_PERF_BENCH)(
       secondCopy = join(root, 'equal.jsonl')
       await measure('history.two-copies.cold', () => loadConversationHistory('synthetic', '/synthetic'))
       await measure('history.two-copies.warm', () => loadConversationHistory('synthetic', '/synthetic'))
+      await measure('window.disk-and-db', () => loadConversationHistoryWindow('synthetic', { limit: 200 }))
+      await measure('window.database-first', async () =>
+        loadConversationHistoryDatabaseWindow('synthetic', { limit: 200 }, 'claude-code'),
+      )
       const fromDir = join(root, 'source-profile')
       const toDir = join(root, 'target-profile')
       const resumePath = claudeSessionResumePath(fromDir, 'synthetic', '/synthetic')

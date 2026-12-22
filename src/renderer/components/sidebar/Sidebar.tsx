@@ -6,6 +6,8 @@ import { showArchiveRefusal } from '../hub/hub-actions'
 import { restrictToVerticalAxis } from '@dnd-kit/modifiers'
 import { useAgentStore } from '../../stores/agent-store'
 import { holdsWholeHistory } from '../../services/history-window'
+import { hasUnreconciledHistory } from '../../services/history-loader'
+import { sidebarPrefetchProps } from '../../services/chat-prefetch'
 import { coalescedRefresh } from '../../services/coalesced-refresh'
 import { useMachineStore } from '../../stores/machine-store'
 import { useBookmarkStore } from '../../stores/bookmark-store'
@@ -581,8 +583,9 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
     // already loaded. Otherwise, load from disk first so exports of
     // never-opened sessions still work.
     const stored = useAgentStore.getState().sessions.find((s) => s.id === session.id)
-    // A windowed chat holds only its newest rows and image references.
-    let messages = stored && holdsWholeHistory(stored) ? stored.messages : undefined
+    // A windowed or still-reconciling chat holds only its newest rows and image references.
+    let messages =
+      stored && !hasUnreconciledHistory(stored.id) && holdsWholeHistory(stored) ? stored.messages : undefined
     if (!messages || messages.length === 0) {
       try {
         if (session.filePath) {
@@ -691,7 +694,8 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
   const handleRemoteExport = useCallback(
     async (menu: { machineId: string; projectPath: string; session: SessionSummary }) => {
       const stored = useAgentStore.getState().sessions.find((s) => s.id === menu.session.id)
-      let messages = stored && holdsWholeHistory(stored) ? stored.messages : undefined
+      let messages =
+        stored && !hasUnreconciledHistory(stored.id) && holdsWholeHistory(stored) ? stored.messages : undefined
       if (!messages || messages.length === 0) {
         try {
           // Remote rows carry no filePath - load by id, routed to the machine.
@@ -1166,6 +1170,7 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
                             type="button"
                             className="sidebar-thread-main"
                             aria-current={isActive ? 'page' : undefined}
+                            {...sidebarPrefetchProps(s, 'local')}
                             onClick={() => onSessionSelect?.(s, project.path)}
                           >
                             {isChild && <ChildStateDot parentId={hubRow.id} childId={s.id} />}

@@ -27,6 +27,8 @@ export interface MergedWindow {
   truncated: boolean
   nextBeforeId: string | null
   cursorReset: boolean
+  /** Stored SQLite row ids folded into canonical transcript ids in this window (`dbId -> diskId`). */
+  idAliases?: Record<string, string>
   /** Rows read from SQLite for this window. */
   rowsRead: number
 }
@@ -145,10 +147,12 @@ export function mergeHistoryWindow(
     near.sort((a, b) => a - b)
   }
 
-  const merged = mergeConversationMessages(source.materialize(near), stored)
+  const mergedInto = new Map<string, string>()
+  const merged = mergeConversationMessages(source.materialize(near), stored, mergedInto)
   let end = merged.length
   if (cursorId) {
-    const at = merged.findIndex((message) => message.id === cursorId)
+    const resolvedCursorId = mergedInto.get(cursorId) ?? cursorId
+    const at = merged.findIndex((message) => message.id === resolvedCursorId)
     if (at < 0) {
       if (request.throughId) return emptyWindow(disk.length, rows, stored.length)
       return { ...mergeHistoryWindow(source, rows, { limit }), cursorReset: true }
@@ -162,14 +166,31 @@ export function mergeHistoryWindow(
   const truncated =
     start > 0 || disk.some((at) => metas[at].timestamp < from) || (from > -Infinity && rows.hasRowBefore(from))
   const messages = merged.slice(start, end)
+  const idAliases = aliasesForMessages(mergedInto, messages)
   return {
     messages,
     total: Math.max(disk.length, rows.count()),
     truncated,
     nextBeforeId: truncated && messages.length > 0 ? messages[0].id : null,
     cursorReset: false,
+    ...(idAliases ? { idAliases } : {}),
     rowsRead: stored.length,
   }
+}
+
+export function aliasesForMessages(
+  mergedInto: ReadonlyMap<string, string>,
+  messages: readonly Pick<ChatMessage, 'id'>[],
+): Record<string, string> | undefined {
+  if (mergedInto.size === 0 || messages.length === 0) return undefined
+  const shown = new Set(messages.map((message) => message.id))
+  let aliases: Record<string, string> | undefined
+  for (const [storedId, diskId] of mergedInto) {
+    if (storedId === diskId || !shown.has(diskId)) continue
+    aliases ??= {}
+    aliases[storedId] = diskId
+  }
+  return aliases
 }
 
 function isWindowDisk(input: readonly ChatMessage[] | WindowDisk): input is WindowDisk {

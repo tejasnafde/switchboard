@@ -7,7 +7,7 @@ vi.mock('node:fs/promises', async (importOriginal) => {
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { JsonlParser } from '../../src/main/agent/jsonl-parser'
-import { appendFileSync } from 'node:fs'
+import { appendFileSync, writeFileSync } from 'node:fs'
 import { loadJsonlCached, clearJsonlCache } from '../../src/main/agent/jsonl-cache'
 
 // Minimal claude-code JSONL line the parser accepts.
@@ -188,7 +188,7 @@ it('re-reads a file changed after parsing before returning a transcript', async 
   }
 })
 
-it('stops after one retry and returns null if the file keeps changing', async () => {
+it('returns what it read, uncached, when the file is still growing after one retry', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'sb-jsonl-cache-'))
   try {
     const path = join(dir, 'changing.jsonl')
@@ -199,12 +199,34 @@ it('stops after one retry and returns null if the file keeps changing', async ()
       appendFileSync(path, line('two', '2026-01-01T00:00:01Z'))
     })
     try {
-      expect(await loadJsonlCached(path, 'claude-code')).toBeNull()
+      expect((await loadJsonlCached(path, 'claude-code'))?.map((m) => m.content)).toEqual(['one', 'two'])
       expect(flush).toHaveBeenCalledTimes(2)
     } finally {
       flush.mockRestore()
     }
     expect((await loadJsonlCached(path, 'claude-code'))?.length).toBe(3)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+it('returns null when the file keeps being rewritten during the read', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'sb-jsonl-cache-'))
+  try {
+    const path = join(dir, 'rewritten.jsonl')
+    await writeFile(path, line('first text', '2026-01-01T00:00:00Z'))
+    const original = JsonlParser.prototype.flush
+    let text = 'shorter 1'
+    const flush = vi.spyOn(JsonlParser.prototype, 'flush').mockImplementation(function (this: JsonlParser) {
+      original.call(this)
+      writeFileSync(path, line(text, '2026-01-01T00:00:00Z'))
+      text = 'short'
+    })
+    try {
+      expect(await loadJsonlCached(path, 'claude-code')).toBeNull()
+    } finally {
+      flush.mockRestore()
+    }
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

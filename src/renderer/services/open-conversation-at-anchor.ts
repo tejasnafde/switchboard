@@ -3,7 +3,7 @@ import type { ForkLineageMetadata } from '@shared/conversation-fork'
 import type { ReasoningEffort } from '@shared/models'
 import type { AgentType, ChatMessage } from '@shared/types'
 import { useAgentStore } from '../stores/agent-store'
-import { ensureFullHistory } from './history-loader'
+import { ensureFullHistory, shownMessageId } from './history-loader'
 import type { RuntimeMode } from '../../shared/provider-events'
 
 interface LoadedConversation {
@@ -59,11 +59,12 @@ export async function openConversationAtAnchor(metadata: ForkLineageMetadata): P
 
   // The anchor can be older than the window an open chat holds.
   const complete = await ensureFullHistory(parentId)
+  const targetMessageId = shownMessageId(parentId, metadata.anchor.messageId)
   const shown = useAgentStore
     .getState()
     .sessions.find((session) => session.id === parentId)
-    ?.messages.some((message) => message.id === metadata.anchor.messageId)
+    ?.messages.some((message) => message.id === targetMessageId)
   if (!complete && !shown) throw new Error('The parent conversation could not be fully loaded. Try again.')
   store.setActiveSession(parentId)
-  store.requestScrollToMessage(parentId, metadata.anchor.messageId)
+  store.requestScrollToMessage(parentId, targetMessageId)
 }

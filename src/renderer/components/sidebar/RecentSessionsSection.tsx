@@ -8,6 +8,7 @@ import { useRenderCount } from '../../services/render-counter'
 import { choiceStands, type SnoozeChoice } from '../../services/chat-inbox'
 import { focusRecentRow, neighbourAfterRemoval } from './recent-row-focus'
 import { SnoozeMenu, type SnoozeMenuExtra, type SnoozePrChoice } from './SnoozeMenu'
+import { sidebarPrefetchProps } from '../../services/chat-prefetch'
 
 /** What the rows need for Snooze; without it they offer none. */
 export interface RecentSnoozeProps {
@@ -129,6 +130,7 @@ export function RecentSessionsSection({
           className="sidebar-recent-row-button"
           data-recent-id={id}
           aria-current={active ? 'page' : undefined}
+          {...sidebarPrefetchProps(item.session, item.machineId)}
           onClick={() => {
             focusedId.current = id
             onSelect(item)
