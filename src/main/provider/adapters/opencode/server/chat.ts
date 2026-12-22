@@ -75,6 +75,8 @@ interface TurnEnd {
 
 export interface OpencodeChatDeps {
   start(): Promise<OpencodeServer>
+  /** The file of the user's own that `OPENCODE_CONFIG` names, as the last start found it. */
+  namedConfig?(): string | null
   /** The first message of a session went out. */
   onFirstPrompt(input: { sessionId: string; message: string; session: ProviderSession }): Promise<void>
 }
@@ -112,7 +114,9 @@ export class OpencodeChat implements VisibleHistoryState {
   private readonly read = new Set<string>()
   private clearing: Promise<unknown> = Promise.resolve()
   /** What the agent never read (a signed-out account, a Stop): sent on resume, or with the next message. */
-  private kept?: TurnInput
+  private kept: TurnInput[] = []
+  /** The user asked for all of `kept`: the next one goes when this turn ends. */
+  private resending = false
   private prompted = false
 
   constructor(
@@ -200,6 +204,7 @@ export class OpencodeChat implements VisibleHistoryState {
       mcp: this.opts.switchboardMcp,
       mode: () => this.session.runtimeMode,
       stopping: () => this.turn?.stopping ?? false,
+      namedConfig: this.deps.namedConfig,
       emit: this.emit,
       onBroken: (reason) => {
         if (this.server === server) this.lost(server, reason)
@@ -431,11 +436,11 @@ export class OpencodeChat implements VisibleHistoryState {
     if (turn.id) this.emit({ type: 'turn.queued', threadId: this.threadId, messageId: turn.id })
   }
 
-  private async begin(turn: QueuedTurn): Promise<void> {
+  private async begin(turn: QueuedTurn, alone = false): Promise<void> {
     const running: RunningTurn = { delivered: false }
     this.starting = running
-    // The message a sign-out kept goes first, in the same turn.
-    const kept = this.kept
+    // What was kept goes first, in the same turn.
+    const kept = alone ? undefined : this.kept.at(-1)
     const joined = kept && joinTurnInput(kept, turn)
     try {
       const { server, sessionId } = await this.live()
@@ -445,7 +450,7 @@ export class OpencodeChat implements VisibleHistoryState {
       if (running.stopping) throw new TurnNotAcceptedError(STOPPED)
       this.turnInput = input
       this.turnStartedAt = Date.now()
-      if (joined) this.kept = undefined
+      if (joined) this.kept = this.kept.filter((input) => input !== kept)
       this.turn = running
       this.setStatus('running')
       await this.deliver(server, sessionId, input, running)
@@ -455,7 +460,7 @@ export class OpencodeChat implements VisibleHistoryState {
     } catch (err) {
       // The server went away with the message: that already ended the turn.
       if (running.ended) return
-      if (joined) this.kept = kept
+      if (kept && joined && !this.kept.includes(kept)) this.kept.push(kept)
       this.turn = null
       this.turnStartedAt = null
       if (!this.closed) this.setStatus('idle')
@@ -558,16 +563,19 @@ export class OpencodeChat implements VisibleHistoryState {
     return true
   }
 
+  /** Behind what is kept, and joined to it only when both are plain text: a command would take the rest as its arguments. */
+  private keep(input: TurnInput): void {
+    const last = this.kept.at(-1)
+    const joined = last && joinTurnInput(last, input)
+    if (joined) this.kept.pop()
+    this.kept.push(joined || input)
+  }
+
   /** What OpenCode has not read when a turn is cut short waits here, for the next message. */
   private takeBackSteers(): void {
     const { server, sessionId } = this
     const ids = [...this.steers.keys()]
-    for (const steer of this.steers.values()) {
-      const { kept } = this
-      this.kept = kept
-        ? (joinTurnInput(kept, steer) ?? { ...kept, message: `${kept.message}\n\n${steer.message}` })
-        : steer
-    }
+    this.steers.forEach((steer) => this.keep(steer))
     this.steers.clear()
     // A server that is gone drops its inbox at the next start.
     if (server)
@@ -671,8 +679,11 @@ export class OpencodeChat implements VisibleHistoryState {
     const message = turn.limit?.message ?? end.error
     const limit = turn.limit?.limit ?? end.limit ?? null
     this.mapper.endCompaction().forEach(this.emit)
-    if (end.signedOut && !turn.own) this.kept = this.turnInput
-    if (!end.finished) this.takeBackSteers()
+    if (end.signedOut && !turn.own && this.turnInput) this.keep(this.turnInput)
+    if (!end.finished) {
+      this.resending = false
+      this.takeBackSteers()
+    }
     this.read.clear()
     if (message) {
       const resetAt = limit?.resetAt ?? null
@@ -723,7 +734,7 @@ export class OpencodeChat implements VisibleHistoryState {
       [!this.sessionId, 'no_resume'],
       [this.busy || this.connecting !== null, 'turn'],
       [this.queue.length > 0, 'queued'],
-      [this.kept !== undefined, 'signed_out'],
+      [this.kept.length > 0, 'signed_out'],
       [this.hasPendingRequest(), 'card'],
       [this.mapper.compacting, 'compacting'],
       [jobs.some((job) => job.status === 'running'), 'background_command'],
@@ -756,7 +767,16 @@ export class OpencodeChat implements VisibleHistoryState {
 
   /** Starts the oldest held message, with the ones behind it that can join it. */
   private drain(): void {
-    const batch = this.queueHeld || this.closed || this.starting ? null : takeQueuedBatch(this.queue)
+    if (this.queueHeld || this.closed || this.starting) return
+    if (this.resending)
+      return void this.sendKept().catch((err: unknown) =>
+        this.emit({
+          type: 'error',
+          threadId: this.threadId,
+          message: `A message could not be sent: ${err instanceof Error ? err.message : String(err)}`,
+        }),
+      )
+    const batch = takeQueuedBatch(this.queue)
     if (!batch) return
     const { turn, joined } = batch
     this.dequeued(turn, 'started')
@@ -801,27 +821,30 @@ export class OpencodeChat implements VisibleHistoryState {
   }
 
   async resumeQueue(): Promise<boolean> {
-    if (this.busy || (!this.queueHeld && !this.kept)) return false
+    if (this.busy || (!this.queueHeld && this.kept.length === 0)) return false
     if (this.queueHeld) {
       this.queueHeld = false
       this.emit({ type: 'turn.queue-held', threadId: this.threadId, held: false })
     }
-    const kept = this.kept
-    if (!kept) {
-      this.drain()
-      return true
-    }
-    this.kept = undefined
+    if (this.kept.length === 0) this.drain()
+    else await this.sendKept()
+    return true
+  }
+
+  /** Sends the oldest kept message. Those that could not join it follow, a turn each, before the queue. */
+  private async sendKept(): Promise<void> {
+    const kept = this.kept.shift()!
+    this.resending = this.kept.length > 0
     this.setStatus('running', true)
     try {
-      await this.begin(kept)
+      await this.begin(kept, true)
     } catch (err) {
-      this.kept = kept
+      this.kept.unshift(kept)
+      this.resending = false
       this.emit({ type: 'turn.completed', threadId: this.threadId })
       this.holdQueue('Your message could not be sent.')
       throw err
     }
-    return true
   }
 
   cancelQueued(id: string): boolean {

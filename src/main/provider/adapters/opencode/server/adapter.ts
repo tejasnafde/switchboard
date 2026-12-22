@@ -16,7 +16,7 @@ import { persistOpencodeSessionSummary } from '../../opencode-acp-adapter'
 import { buildOpencodeEnv, findOpencodePath } from '../env'
 import { OpencodeChat } from './chat'
 import { opencodeV2Env } from './database'
-import { withGateConfig } from './gate-config'
+import { namedConfig, withGateConfig } from './gate-config'
 import { startOpencodeServer } from './process'
 
 const log = createMainLogger('provider:opencode:server-adapter')
@@ -31,6 +31,7 @@ export class OpencodeServerAdapter implements ProviderAdapter {
 
   async startSession(opts: SessionStartOpts, onEvent: (event: RuntimeEvent) => void): Promise<ProviderSession> {
     await this.stopSession(opts.threadId)
+    let named: string | null = null
     const chat = new OpencodeChat(opts, resumeTarget(opts), onEvent, {
       // Looked up at every start, so a server started again runs the current install.
       start: async () => {
@@ -38,9 +39,11 @@ export class OpencodeServerAdapter implements ProviderAdapter {
         if (!bin) throw new Error('OpenCode not found. Install: curl -fsSL https://opencode.ai/install | bash')
         const overlay = Object.fromEntries(Object.entries(opts.resolvedEnv ?? {}).filter(([, value]) => value))
         const env = await opencodeV2Env(bin, buildOpencodeEnv(overlay))
+        named = namedConfig(env, opts.cwd)
         return startOpencodeServer({ bin, cwd: opts.cwd, env: withGateConfig(env, opts.cwd) })
       },
       onFirstPrompt: persistOpencodeSessionSummary,
+      namedConfig: () => named,
     })
     this.chats.set(opts.threadId, chat)
     try {

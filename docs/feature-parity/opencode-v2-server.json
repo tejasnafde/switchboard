@@ -91,7 +91,8 @@
       "npx vitest run tests/unit/opencode-server-permissions.test.ts tests/unit/opencode-server-gate.test.ts tests/unit/opencode-server-gate-config.test.ts tests/unit/opencode-server-gate-plugin.test.ts: the rules per mode, the policy file, the plugin that asks for every shell command, edits of files OpenCode loads, the start check, cards and answers, a subagent's own denies, plan mode, a user server also named switchboard, a tool that ran unasked, a lost stream, a dead server and Stop.",
       "npx vitest run tests/unit/opencode-server-parity.test.ts: questions, commands and skills, compaction, steering, subagent rows and tasks.",
       "npx vitest run tests/unit/bridge-delivery-service.test.ts: a bridge message to an OpenCode chat cannot start one of its commands.",
-      "npx vitest run tests/unit/opencode-usage.test.ts tests/unit/chat-details-usage.test.ts, and Android ChatDetailsTest and domain.usage: the plan's windows and budgets, no sign-in, an older OpenCode, a failed read, the flag off, no config of the user's in the reading's server, and the limits in the chat's Details."
+      "npx vitest run tests/unit/opencode-usage.test.ts tests/unit/chat-details-usage.test.ts, and Android ChatDetailsTest and domain.usage: the plan's windows and budgets, no sign-in, an older OpenCode, a failed read, the flag off, no config of the user's in the reading's server, and the limits in the chat's Details.",
+      "SB_LIVE_OPENCODE=<binary> npx vitest run tests/unit/opencode-project-switch-live.test.ts: whether an installed OpenCode still leaves a project's config alone. Run it for each new OpenCode version. Passed on 2.6.7."
     ],
     "hardware": [
       "macOS arm64, 2026-12-22: the ACP adapter against the real opencode 1.19.6 in a private home with a local fake model. A free limit with a 5400 s reset ended the turn after 149 ms with that reset; a frozen process was stopped after 3.0 s and left no process; the next message resumed with the whole history.",
@@ -102,7 +103,8 @@
       "macOS arm64, 2026-12-22: the same setup for the idle check. A background command and a background subagent each held the server until they ended. A Stop 100 ms after a message, while a killed server started again, refused it and nothing ran; the next message went through.",
       "macOS arm64, 2026-12-22: the real opencode 2.6.7 with a local fake model. With the project switch off, an edit of a file that a project plugin imports ran its code, a script's `cd . > file` ran after 21 refused cards while that plugin reloaded, and a project server with our server's name ran its tool with no card. With it on, over a user's own value of 0, none of the three worked (900 of 900 calls got a card), and no project plugin, server, command, agent, skill or overlay loaded, also when made during the chat. With the switch missing the chat did not start, and one already open was stopped when a project config came.",
       "macOS arm64, 2026-12-22: the real opencode 2.6.7 with a local fake model, the instruction text it received with OpenCode's own search and with ours: a plain repository, a folder two levels down with spaces and brackets in its path, a linked worktree beside and inside its repository, only a CLAUDE.md, both ways to turn CLAUDE.md off, no repository, a chat in the home folder and a linked file. The same texts each time, each once, with the project's after the user's own `instructions` instead of before.",
-      "macOS arm64, 2026-12-22: account usage from the real opencode 2.6.7 with a fake Console: plan meters and a budget read in 0.3 s, no sign-in reported no limits, a Console that answers 500 gave an error. The user's MCP server did not start for a reading, and did for an ordinary server."
+      "macOS arm64, 2026-12-22: account usage from the real opencode 2.6.7 with a fake Console: plan meters and a budget read in 0.3 s, no sign-in reported no limits, a Console that answers 500 gave an error. The user's MCP server did not start for a reading, and did for an ordinary server.",
+      "macOS arm64, 2026-12-22: the real opencode 2.6.7 with a local fake model, accept-edits. An edit of a file in the project that OPENCODE_CONFIG names, and of a plugin listed as file:<project folder>, each got a card; an edit of another file did not."
     ],
     "notExercised": [
       "Windows (taskkill and the chosen port).",
@@ -111,7 +113,10 @@
       "OpenCode 1.x: a real provider's free limit.",
       "2.x approvals: a real model, the card on a phone, a packaged build, a reconnect against the real server.",
       "2.x: a compaction that succeeds against the real server.",
-      "2.x account usage: a real Go plan, and the limits on a real phone."
+      "2.x account usage: a real Go plan, and the limits on a real phone.",
+      "Known limit: a slow global plugin of the user's leaves a short gap in the shell check while it reloads itself.",
+      "Known limit: an AGENTS.md that is a symlink can send a file from outside the repository to the model, as in OpenCode itself.",
+      "Known limit: a global command of the user's runs its own shell lines without a card, in sandbox and up."
     ]
   }
 }

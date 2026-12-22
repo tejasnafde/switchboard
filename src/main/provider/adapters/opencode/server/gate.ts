@@ -60,7 +60,7 @@ interface ConfigEntry {
 
 interface Plugin {
   id?: string
-  source: { type: string; path?: string }
+  source: { type: string; path?: string; target?: string }
   state: { status: string }
 }
 
@@ -71,6 +71,8 @@ export interface OpencodeGateDeps {
   mode(): RuntimeMode
   /** The user pressed Stop and the turn has not ended yet. */
   stopping(): boolean
+  /** The user's own config file named by `OPENCODE_CONFIG`. OpenCode sees only our copy of it. */
+  namedConfig?(): string | null
   emit(event: RuntimeEvent): void
   /** OpenCode can no longer be held to its answers: its server must go. */
   onBroken(reason: string): void
@@ -331,12 +333,16 @@ export class OpencodeGate {
     })
   }
 
-  /** The folders whose files OpenCode loads when they change, read each time since that can change too. */
+  /** The folders and files that OpenCode loads when they change or at its next start, read each time since that can change too. */
   private async loadedFolders(): Promise<string[]> {
     const [config, plugins] = await Promise.all([this.config(), this.plugins()])
     // A plugin can import any file.
-    if (plugins.some((plugin) => plugin.source.type === 'local' && !isOurs(plugin))) return [parse(this.deps.cwd).root]
-    return config.flatMap(({ type, path }) => (type === 'directory' && path ? [path] : []))
+    if (plugins.some((plugin) => isLocal(plugin) && !isOurs(plugin))) return [parse(this.deps.cwd).root]
+    const named = this.deps.namedConfig?.()
+    return [
+      ...config.flatMap(({ type, path }) => (type === 'directory' && path ? [path] : [])),
+      ...(named ? [named] : []),
+    ]
   }
 
   /** The rules of the agent that asks, read each time since the user can change them. Null when it is not this chat's. */
@@ -436,6 +442,21 @@ class NameTakenError extends Error {
 /** By its folder too: another plugin can have the same id. */
 const isOurs = ({ id, source }: Plugin): boolean =>
   id === GATE_PLUGIN_ID && source.type === 'local' && source.path === gatePluginDir()
+
+/** A name with an optional version, a GitHub shorthand, or a URL of another machine. */
+const REMOTE_PACKAGE = [
+  /^(@[^@/\\:]+\/)?[^@/\\:.~][^@/\\:]*(@(npm:)?[^/\\:]*)?$/,
+  /^[\w-]+\/[\w.-]+(#[^\\]*)?$/,
+  /^(github|gitlab|bitbucket|git|(git\+)?(https?|ssh)):/,
+]
+
+/** OpenCode calls `file:<folder>` a package too. Whatever is not surely from elsewhere counts as local. */
+function isLocal({ source: { type, target = '' } }: Plugin): boolean {
+  // The rest are OpenCode's own.
+  if (type !== 'package') return type === 'local'
+  const url = REMOTE_PACKAGE[2].test(target)
+  return !url && (/\.(tgz|tar|tar\.gz)$/i.test(target) || !REMOTE_PACKAGE.some((form) => form.test(target)))
+}
 
 /** OpenCode looks for a project's config in the chat's folder and in every one above it. */
 function hasProjectConfig(entries: readonly ConfigEntry[], cwd: string): boolean {

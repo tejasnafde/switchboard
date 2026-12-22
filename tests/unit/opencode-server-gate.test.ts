@@ -1,5 +1,5 @@
 import { createHash } from 'node:crypto'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
@@ -35,11 +35,12 @@ async function setup(
   runtimeMode: RuntimeMode = 'sandbox',
   prepare: (fake: FakeOpencodeServer) => void = () => {},
   switchboardMcp?: SwitchboardMcpLaunch,
+  { cwd = '/p', namedConfig = null as string | null } = {},
 ) {
   const servers: FakeOpencodeServer[] = []
   const events: RuntimeEvent[] = []
   const chat = new OpencodeChat(
-    { threadId: 't', provider: 'opencode', cwd: '/p', model: 'acme/big', runtimeMode, switchboardMcp },
+    { threadId: 't', provider: 'opencode', cwd, model: 'acme/big', runtimeMode, switchboardMcp },
     null,
     (event) => events.push(event),
     {
@@ -50,6 +51,7 @@ async function setup(
         return fake.server
       },
       onFirstPrompt: async () => {},
+      namedConfig: () => namedConfig,
     },
   )
   chats.push(chat)
@@ -310,6 +312,54 @@ describe('answering OpenCode', () => {
     edit('per_3', 'src/a.ts')
     await until('request.opened', 2)
     expect(of('request.opened').map((e) => e.requestId)).toEqual(['per_2', 'per_3'])
+  })
+
+  it('gives a card for an edit of the config file OPENCODE_CONFIG names, or of what it links to', async () => {
+    const cwd = realpathSync(mkdtempSync(join(tmpdir(), 'sb-gate-cwd-')))
+    try {
+      writeFileSync(join(cwd, 'real.json'), '{}')
+      symlinkSync(join(cwd, 'real.json'), join(cwd, 'my.json'))
+      const { fake, of, until, replied } = await setup('accept-edits', undefined, undefined, {
+        cwd,
+        namedConfig: join(cwd, 'my.json'),
+      })
+      const edit = (id: string, file: string) =>
+        fake.ask({ id, action: 'edit', resources: [file], metadata: { files: [{ file, patch: '+x' }] } })
+      edit('per_1', 'other.json')
+      await replied()
+      edit('per_2', 'my.json')
+      edit('per_3', 'real.json')
+      await until('request.opened', 2)
+      expect(of('request.opened').map((e) => e.requestId)).toEqual(['per_2', 'per_3'])
+    } finally {
+      rmSync(cwd, { recursive: true, force: true })
+    }
+  })
+
+  it.each([
+    ['file:/p/plugin', true],
+    ['mine@file:../p/plugin', true],
+    ['link:./plugin', true],
+    ['./plugin', true],
+    ['../p/plugin', true],
+    ['/p/plugin', true],
+    ['~/p/plugin', true],
+    ['C:\\p\\plugin', true],
+    ['git+file:///p/plugin', true],
+    ['plugin-1.0.0.tgz', true],
+    ['opencode-plugin', false],
+    ['@acme/plugin@^1.2.0', false],
+    ['mine@npm:other@1', false],
+    ['github:acme/plugin#v1', false],
+    ['acme/plugin', false],
+    ['git+https://example.com/acme/plugin.git', false],
+  ])('knows whether a package plugin is a local folder: %s', async (target, local) => {
+    const { fake, of } = await setup('accept-edits')
+    fake.plugins.push({ id: 'y', source: { type: 'builtin' }, state: { status: 'active' } })
+    fake.plugins.push({ id: 'x', source: { type: 'package', target }, state: { status: 'active' } })
+    fake.ask({ id: 'per_1', action: 'edit', resources: ['a.ts'], metadata: { files: [{ file: 'a.ts', patch: '+x' }] } })
+    await vi.waitFor(() => expect(of('request.opened').length + fake.replies().length).toBe(1), { timeout: 4000 })
+    expect(of('request.opened')).toHaveLength(local ? 1 : 0)
   })
 
   it("asks for the tools of a user's own server that is also named switchboard", async () => {

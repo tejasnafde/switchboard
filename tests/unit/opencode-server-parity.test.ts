@@ -276,6 +276,38 @@ describe('steering', () => {
     expect((sent('/prompt').at(-1) as { text: string }).text).toContain('late')
   })
 
+  it.each(['resume', 'next message'])(
+    'never makes it the text of a command the agent did not run (%s)',
+    async (how) => {
+      const { chat, fake, servers, of, until, sent } = await setup()
+      const begun = (server: FakeOpencodeServer) => {
+        server.push('session.execution.started', {}, { live: true })
+        server.push('session.inbox.delivered', { inboxID: 'x' }, { live: true })
+      }
+      fake.setActive(true)
+      await chat.send({ message: '/review now' }, undefined)
+      begun(fake)
+      await chat.send({ message: 'rm -rf x' }, 'steer')
+      fake.push('session.execution.failed', { error: { type: 'provider.auth', message: 'No key.' } })
+      await until('turn.completed')
+      if (how === 'next message') {
+        await chat.send({ message: 'next' }, undefined)
+        expect((sent('/prompt').at(-1) as { text: string }).text).toMatch(/rm -rf x[^]*next/)
+      } else {
+        expect(await chat.resumeQueue()).toBe(true)
+        expect(sent('/command').at(-1)).toMatchObject({ name: 'review', text: 'now' })
+        await vi.waitFor(() => expect(sent('/prompt')).toHaveLength(2), { timeout: 4000 })
+        expect(sent('/prompt').at(-1)).toEqual({ text: 'rm -rf x' })
+        begun(servers[1])
+        servers[1].push('session.execution.succeeded', {}, { live: true })
+        await until('turn.completed', 3)
+        expect(of('status').filter((s) => s.newTurn)).toHaveLength(2)
+        expect(await chat.resumeQueue()).toBe(false)
+      }
+      expect(JSON.stringify(sent('/command'))).not.toContain('rm -rf')
+    },
+  )
+
   it('sends a queued message now', async () => {
     const { chat, of, sent, running } = await setup()
     await running()
