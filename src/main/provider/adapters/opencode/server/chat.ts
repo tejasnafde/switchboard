@@ -32,6 +32,7 @@ const MODELS_POLL_MS = 250
 /** A command's template can run shell lines before its prompt goes out. */
 const COMMAND_TIMEOUT_MS = 120_000
 
+const STOPPED = 'Stopped.'
 const PLAN_COMMAND_MESSAGE =
   'OpenCode commands can run shell lines of their own, so they do not run in plan mode. Switch the mode, then send it again.'
 
@@ -100,8 +101,8 @@ export class OpencodeChat implements VisibleHistoryState {
   private readonly mapper: OpencodeEventMapper
   private models: OpencodeModel[] = []
   private turn: RunningTurn | null = null
-  /** A message is on its way to OpenCode. */
-  private starting = false
+  /** The turn whose message is on its way to OpenCode. */
+  private starting: RunningTurn | null = null
   private queue: QueuedTurn[] = []
   private queueHeld = false
   private turnInput?: TurnInput
@@ -141,7 +142,7 @@ export class OpencodeChat implements VisibleHistoryState {
   }
 
   private get busy(): boolean {
-    return this.turn !== null || this.starting
+    return this.turn !== null || this.starting !== null
   }
 
   // ─── The server and its session ──────────────────────────────
@@ -423,8 +424,8 @@ export class OpencodeChat implements VisibleHistoryState {
   }
 
   private async begin(turn: QueuedTurn): Promise<void> {
-    this.starting = true
     const running: RunningTurn = { delivered: false }
+    this.starting = running
     // The message a sign-out kept goes first, in the same turn.
     const kept = this.kept
     const joined = kept && joinTurnInput(kept, turn)
@@ -433,6 +434,7 @@ export class OpencodeChat implements VisibleHistoryState {
       const input: TurnInput = joined || { message: turn.message, images: turn.images }
       if (turn.runtimeMode) await this.setRuntimeMode(turn.runtimeMode)
       await this.clearing
+      if (running.stopping) throw new TurnNotAcceptedError(STOPPED)
       this.turnInput = input
       this.turnStartedAt = Date.now()
       if (joined) this.kept = undefined
@@ -458,7 +460,7 @@ export class OpencodeChat implements VisibleHistoryState {
         cause: err,
       })
     } finally {
-      this.starting = false
+      this.starting = null
     }
     // It ended before OpenCode answered the send.
     if (!this.turn) this.drain()
@@ -490,7 +492,12 @@ export class OpencodeChat implements VisibleHistoryState {
       return undefined
     }
     const skill = this.skills.find((s) => s.name === name)
+    const { needsVisibleHistory } = this
     const text = await withVisibleHistory(this, this.threadId, skill ? args : input.message)
+    if (running.stopping) {
+      this.needsVisibleHistory = needsVisibleHistory
+      throw new TurnNotAcceptedError(STOPPED)
+    }
     const skills = skill ? { skills: [{ id: skill.id }] } : {}
     return (await server.request<{ id: string }>('POST', `${path}/prompt`, { text, ...body, ...skills })).id
   }
@@ -684,8 +691,32 @@ export class OpencodeChat implements VisibleHistoryState {
 
   async interrupt(): Promise<void> {
     // Stop means stop: queued messages wait for Resume or Cancel.
-    this.holdQueue('Stopped.')
+    this.holdQueue(STOPPED)
     if (this.turn) await this.stopTurn(this.turn)
+    // Its server is still starting, so there is nothing to stop but the send.
+    else if (this.starting) this.starting.stopping = true
+  }
+
+  /** See `ProviderAdapter.idleHolds`. */
+  async idleHolds(): Promise<string[]> {
+    const { server, sessionId } = this
+    const jobs = server
+      ? await server.request<Array<{ status: string }>>(
+          'GET',
+          `/api/experimental/job?sessionID=${sessionId}&descendants=true`,
+        )
+      : []
+    const holds: Array<[boolean, string]> = [
+      [!this.server, 'no_process'],
+      [!this.sessionId, 'no_resume'],
+      [this.busy || this.connecting !== null, 'turn'],
+      [this.queue.length > 0, 'queued'],
+      [this.kept !== undefined, 'signed_out'],
+      [this.hasPendingRequest(), 'card'],
+      [this.mapper.compacting, 'compacting'],
+      [jobs.some((job) => job.status === 'running'), 'background_command'],
+    ]
+    return holds.filter(([held]) => held).map(([, why]) => why)
   }
 
   /** Asks OpenCode to stop, and ends the turn here when it does not. */
@@ -693,12 +724,12 @@ export class OpencodeChat implements VisibleHistoryState {
     turn.stopping = true
     const server = this.server
     if (!server) return
-    this.gate?.refuseAll('Stopped.')
-    this.questions?.expire('Stopped.')
+    this.gate?.refuseAll(STOPPED)
+    this.questions?.expire(STOPPED)
     setTimeout(() => {
       if (this.turn !== turn || this.server !== server) return
       log.warn(`${LABEL} did not end its turn ${STOP_DEADLINE_MS} ms after Stop; killing it: ${this.threadId}`)
-      this.release('Stopped.')
+      this.release(STOPPED)
       server.kill()
       this.endTurn({})
     }, STOP_DEADLINE_MS).unref()

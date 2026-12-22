@@ -18,7 +18,7 @@ interface Job {
   time: { started: number; completed?: number }
 }
 
-const STATUS: Record<string, SubagentTask['status']> = { running: 'running', completed: 'done', failed: 'failed' }
+const STATUS: Record<string, SubagentTask['status']> = { running: 'running', completed: 'done', error: 'failed' }
 
 export class OpencodeSubagents {
   /** The call that started each session. */

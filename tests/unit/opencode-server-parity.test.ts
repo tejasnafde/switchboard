@@ -260,6 +260,15 @@ describe('steering', () => {
 })
 
 describe('subagents', () => {
+  it('shows one that failed as failed', async () => {
+    const { fake, of, until, running } = await setup()
+    await running()
+    const info = { kind: 'subagent', id: 'ses_kid', sessionID: 'ses_1', status: 'error', time: { started: 5 } }
+    fake.push('experimental.job.updated', { info }, { live: true })
+    await until('task.notification')
+    expect(of('task.notification')).toMatchObject([{ status: 'failed' }])
+  })
+
   it("puts a subagent's steps under its call, and tells when it is done", async () => {
     const { chat, fake, of, until, running } = await setup()
     await running()

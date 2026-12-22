@@ -37,6 +37,7 @@ export async function fakeOpencodeServer() {
   ]
   /** The folders OpenCode reads its config from. */
   const configDirs: string[] = []
+  const jobs: Array<Record<string, unknown>> = []
   let forms: Array<{ id: string }> = []
   let active = false
   let messages = 0
@@ -89,6 +90,7 @@ export async function fakeOpencodeServer() {
       }
       if (path.endsWith('/prompt') || path.endsWith('/compact')) return reply({ id: `msg_${++messages}` })
       if (path === '/api/mcp') return reply(mcp)
+      if (path === '/api/experimental/job') return reply(jobs)
       if (path === '/api/plugin') return reply(plugins)
       if (path === '/api/config') return reply(configDirs.map((dir) => ({ type: 'directory', path: dir })))
       const added = /^\/api\/experimental\/mcp\/([^/]+)$/.exec(path)
@@ -156,6 +158,7 @@ export async function fakeOpencodeServer() {
     agents,
     mcp,
     plugins,
+    jobs,
     configDirs,
     sessions,
     gate,

@@ -106,6 +106,10 @@ export class OpencodeServerAdapter implements ProviderAdapter {
     return this.chats.get(threadId)?.listSkills() ?? []
   }
 
+  async idleHolds(threadId: string): Promise<string[] | null> {
+    return (await this.chats.get(threadId)?.idleHolds()) ?? null
+  }
+
   hasPendingRequest(threadId: string): boolean {
     return this.chats.get(threadId)?.hasPendingRequest() ?? false
   }

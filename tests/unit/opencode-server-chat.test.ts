@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { OpencodeChat, STOP_DEADLINE_MS } from '../../src/main/provider/adapters/opencode/server/chat'
+import { OpencodeServerAdapter } from '../../src/main/provider/adapters/opencode/server/adapter'
 import type { RuntimeEvent, SessionStartOpts } from '../../src/main/provider/types'
 import { fakeOpencodeServer, SESSION, type FakeOpencodeServer } from './helpers/fake-opencode-server'
 
@@ -235,5 +236,89 @@ describe('an OpenCode 2.x chat', () => {
     expect(of('status').at(-1)).toMatchObject({ status: 'running', newTurn: true })
     servers[0].push('session.execution.succeeded')
     await until('turn.completed')
+  })
+})
+
+describe('Stop while a server starts for the message', () => {
+  const dead = async (opts: Partial<SessionStartOpts> = {}, prepare?: (s: FakeOpencodeServer) => void) => {
+    const all = await setup(opts, SESSION, prepare)
+    all.servers[0].crash()
+    await vi.waitFor(async () => expect(await all.chat.idleHolds()).toContain('no_process'))
+    return all
+  }
+
+  it('sends nothing, and the next message goes out alone', async () => {
+    const { chat, prompts, of, servers } = await dead()
+    const sent = chat.send({ message: 'one' }, undefined)
+    const refused = expect(sent).rejects.toThrow('Stopped.')
+    await chat.interrupt()
+    await refused
+    expect(prompts()).toEqual([])
+    expect(chat.session.status).toBe('idle')
+    expect(of('turn.completed')).toEqual([])
+    await chat.send({ message: 'two' }, undefined)
+    expect(prompts()).toMatchObject([{ text: 'two' }])
+    // The server that came up meanwhile is used.
+    expect(servers).toHaveLength(2)
+  })
+
+  it('also while it reads the visible conversation, which the next message still carries', async () => {
+    let read = (_text: string) => {}
+    const portableHistory = vi.fn(() => new Promise<string>((done) => (read = done)))
+    const { chat, prompts } = await setup({ portableHistory }, SESSION, (fake) =>
+      fake.faults.set('GET /api/session/ses_1', 404),
+    )
+    const refused = expect(chat.send({ message: 'one' }, undefined)).rejects.toThrow('Stopped.')
+    await vi.waitFor(() => expect(portableHistory).toHaveBeenCalled())
+    await chat.interrupt()
+    read('EARLIER')
+    await refused
+    expect(prompts()).toEqual([])
+    portableHistory.mockResolvedValue('EARLIER')
+    await chat.send({ message: 'two' }, undefined)
+    expect(JSON.stringify(prompts())).toContain('EARLIER')
+  })
+})
+
+describe('what keeps an idle server running', () => {
+  it('is nothing in an idle chat', async () => {
+    const { chat } = await setup()
+    expect(await chat.idleHolds()).toEqual([])
+  })
+
+  it('is a message on its way, a turn, a held message and a card', async () => {
+    const { chat, servers, until } = await setup()
+    const sent = chat.send({ message: 'one' }, undefined)
+    expect(await chat.idleHolds()).toEqual(['turn'])
+    await sent
+    beginTurn(servers[0])
+    await chat.send({ message: 'two', id: 'q' }, 'queue')
+    expect(await chat.idleHolds()).toEqual(['turn', 'queued'])
+    servers[0].ask({ action: 'docs_search' })
+    await until('request.opened')
+    expect(await chat.idleHolds()).toEqual(['turn', 'queued', 'card'])
+  })
+
+  it('is a message a signed-out account refused', async () => {
+    const { chat, servers, until } = await setup()
+    await chat.send({ message: 'hi' }, undefined)
+    beginTurn(servers[0])
+    servers[0].push('session.execution.failed', { error: { type: 'provider.auth', message: 'no key' } })
+    await until('turn.completed')
+    expect(await chat.idleHolds()).toEqual(['no_process', 'signed_out'])
+  })
+
+  it('is background work OpenCode still runs, or that it cannot list', async () => {
+    const { chat, servers } = await setup()
+    servers[0].jobs.push({ id: 'j1', kind: 'shell', status: 'completed' })
+    expect(await chat.idleHolds()).toEqual([])
+    servers[0].jobs.push({ id: 'j2', kind: 'shell', status: 'running' })
+    expect(await chat.idleHolds()).toEqual(['background_command'])
+    servers[0].faults.set('GET /api/experimental/job', 500)
+    await expect(chat.idleHolds()).rejects.toThrow()
+  })
+
+  it('is not known for a chat that never started', async () => {
+    expect(await new OpencodeServerAdapter().idleHolds('none')).toBeNull()
   })
 })
