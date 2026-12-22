@@ -5,6 +5,7 @@
  * rule, so a chat that started a turn or was settled meanwhile is left alone.
  */
 import { shouldAutoSettle } from '@shared/chat-settle'
+import type { PrState } from '@shared/pull-requests'
 import { createMainLogger } from '../logger'
 
 const log = createMainLogger('pr:settle-on-merge')
@@ -12,9 +13,16 @@ const log = createMainLogger('pr:settle-on-merge')
 /** Delays before each retry of a settle that threw. */
 export const SETTLE_RETRY_DELAYS_MS = [2_000, 10_000, 60_000] as const
 
+export interface SettleCandidate {
+  id: string
+  settledAt: number | null
+  linkedStates: readonly (PrState | null)[]
+  hasChildren: boolean
+}
+
 export interface SettleOnMergeDeps {
   /** The chat's root row, or null when it is gone. */
-  readChat: (chatId: string) => { id: string; settledAt: number | null } | null
+  readChat: (chatId: string) => SettleCandidate | null
   busy: (threadId: string) => boolean
   needsUser: (threadId: string) => boolean
   /** Stores the settle and tells clients; false when the chat has no row. */
@@ -43,6 +51,8 @@ export function createSettleOnMerge(deps: SettleOnMergeDeps): SettleOnMerge {
           busy: deps.busy(row.id),
           needsUser: deps.needsUser(row.id),
           settledAt: row.settledAt,
+          linkedStates: row.linkedStates,
+          hasChildren: row.hasChildren,
         })
       ) {
         if (tryIndex > 0) log.info('a merged pull request no longer settles its chat', { chatId, number: prNumber })

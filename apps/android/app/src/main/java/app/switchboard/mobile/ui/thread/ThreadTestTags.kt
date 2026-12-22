@@ -6,6 +6,7 @@ object ThreadTestTags {
     const val COMPOSER_INPUT = "thread-composer-input"
     const val SWITCH_HINT = "thread-switch-hint"
     const val FOLLOW_UP_CHIP = "thread-follow-up-chip"
+    const val PROMPT_SUGGESTION_CHIP = "thread-prompt-suggestion-chip"
     const val AGENT_SETTINGS_ACTION = "thread-agent-settings-action"
     const val AGENT_SETTINGS_SCREEN = "thread-agent-settings-screen"
     const val AGENT_SETTINGS_BACK = "thread-agent-settings-back"
@@ -35,6 +36,8 @@ object ThreadTestTags {
     const val HUB_STOP_ALL = "thread-hub-stop-all"
     const val HUB_LIST = "thread-hub-list"
     const val HUB_READ_ERROR = "thread-hub-read-error"
+    const val SUBAGENT_CHIP = "thread-subagent-chip"
+    const val SUBAGENT_SHEET = "thread-subagent-sheet"
     const val SNOOZE_LINE = "thread-snooze-line"
     const val SNOOZE_WAKE = "thread-snooze-wake"
     const val MERGE_BACK_SHEET = "thread-merge-back-sheet"
@@ -43,6 +46,7 @@ object ThreadTestTags {
     const val MERGE_BACK_SHEET_CANCEL = "thread-merge-back-sheet-cancel"
 
     fun hubChild(id: String) = "thread-hub-child:$id"
+    fun subagentNode(id: String) = "thread-subagent-node:$id"
     fun mergeBackEdit(id: String) = "thread-merge-back-edit:$id"
     fun mergeBackDiscard(id: String) = "thread-merge-back-discard:$id"
 

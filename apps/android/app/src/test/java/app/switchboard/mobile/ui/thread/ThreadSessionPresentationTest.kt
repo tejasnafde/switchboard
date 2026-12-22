@@ -11,6 +11,7 @@ import app.switchboard.mobile.domain.remote.RuntimeMode
 import app.switchboard.mobile.domain.thread.FeedItem
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -62,6 +63,21 @@ class ThreadSessionPresentationTest {
         val submitting = running.copy(submitting = true)
         assertFalse(submitting.canSendNow())
         assertTrue(submitting.showInterrupt)
+    }
+
+    @Test
+    fun `the suggested prompt shows on an empty idle composer of a backend that advertises it`() {
+        fun shown(draft: String = "", status: String = "idle", available: Boolean = true) = ThreadSessionState(
+            load = ThreadSessionLoad.Ready(ThreadState(status = status, promptSuggestion = "Run the tests")),
+            composer = ThreadComposerState(draft = draft),
+            promptSuggestionAvailable = available,
+        ).toComposerPresentation().promptSuggestion
+
+        assertEquals("Run the tests", shown())
+        assertNull(shown(draft = "R"))
+        assertNull(shown(draft = " "))
+        assertNull(shown(status = "running"))
+        assertNull(shown(available = false))
     }
 
     @Test

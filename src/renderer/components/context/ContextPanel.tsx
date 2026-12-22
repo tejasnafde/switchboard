@@ -17,6 +17,9 @@ import { IdePane } from '../ide/IdePane'
 import { HtmlPreviewPane } from '../preview/HtmlPreviewPane'
 import { ChatVisual } from '../chat/visuals/ChatVisual'
 import { HubChildrenList } from '../hub/HubChildrenList'
+import { SubagentRows } from '../hub/SubagentRows'
+import { splitHubNodes } from '@shared/subagent-tree'
+import { useSubagentTree } from '../../stores/subagent-tree-store'
 import { TerminalStrip } from '../terminal/TerminalStrip'
 import { dockButtonClass, dockIconClass } from '../terminal/TerminalDrawer'
 import { ContextDiffTab } from './ContextDiffTab'
@@ -51,17 +54,27 @@ function Empty({ children }: { children: ReactNode }) {
   return <p className="m-0 p-[16px] text-[12px] text-[var(--text-muted)]">{children}</p>
 }
 
+/** Everything this chat handed off: hub children with their controls, then started chats and its own subagents. */
 function HubTab({ sessionId }: { sessionId: string | null }) {
   const view = useHubView(sessionId)
-  if (view.parent && view.self) {
-    return <Empty>This chat is a child of {view.parent.title}. Its parent&apos;s Hub tab lists the children.</Empty>
-  }
-  if (view.children.length === 0 && (view.heldUpdates ?? 0) === 0) {
-    return <Empty>No child chats. When an agent hands work to child chats, they show here.</Empty>
+  const { hub, rest } = splitHubNodes(useSubagentTree(sessionId).nodes)
+  const isChild = view.parent && view.self
+  const hasChildren = !isChild && (view.children.length > 0 || (view.heldUpdates ?? 0) > 0)
+  if (!isChild && !hasChildren && rest.length === 0) {
+    return <Empty>Nothing handed off yet. Child chats, started chats and subagents show here.</Empty>
   }
   return (
     <div className="min-h-0 flex-1 overflow-y-auto">
-      <HubChildrenList view={view} onDone={() => {}} fill />
+      {isChild && (
+        <Empty>This chat is a child of {view.parent?.title}. Its parent&apos;s Hub tab lists the children.</Empty>
+      )}
+      {hasChildren && <HubChildrenList view={view} nodes={hub} onDone={() => {}} />}
+      {sessionId && (
+        // The first row's top line falls on the tab bar's line when nothing is above it.
+        <div className="-mt-px" data-testid="subagent-tree">
+          <SubagentRows nodes={rest} chatId={sessionId} />
+        </div>
+      )}
     </div>
   )
 }
@@ -80,7 +93,7 @@ export function ContextPanel() {
       }
     }),
   )
-  const hubCount = useHubView(sessionId).children.length
+  const hubCount = useHubView(sessionId).children.length + splitHubNodes(useSubagentTree(sessionId).nodes).rest.length
   const tabs = visibleTabs(dock)
   const tabRefs = useRef(new Map<ContextTab, HTMLButtonElement>())
   const layout = () => useLayoutStore.getState()

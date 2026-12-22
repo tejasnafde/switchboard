@@ -2,6 +2,7 @@ package app.switchboard.mobile.ui.thread
 
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.net.Uri
 import android.provider.OpenableColumns
 import android.graphics.BitmapFactory
 import android.util.Base64
@@ -71,7 +72,6 @@ import androidx.compose.material3.TextField
 import androidx.compose.material3.TextFieldDefaults
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Info
@@ -158,6 +158,7 @@ import app.switchboard.mobile.domain.thread.PrLink
 import app.switchboard.mobile.domain.thread.PrLinkRef
 import app.switchboard.mobile.domain.thread.ChatDetails
 import app.switchboard.mobile.domain.thread.PrLinkRows
+import app.switchboard.mobile.domain.thread.PromptSuggestions
 import app.switchboard.mobile.domain.thread.QueueToggle
 import app.switchboard.mobile.domain.thread.SyntheticTone
 import app.switchboard.mobile.domain.thread.SystemMarkers
@@ -171,6 +172,7 @@ import app.switchboard.mobile.data.thread.MergeBackSheetMode
 import app.switchboard.mobile.data.thread.MergeBackSheetPhase
 import app.switchboard.mobile.data.thread.ThreadCompactionPolicy
 import app.switchboard.mobile.data.thread.ThreadHubState
+import app.switchboard.mobile.data.thread.ThreadSubagentState
 import app.switchboard.mobile.data.thread.ThreadLimitResumeState
 import app.switchboard.mobile.data.thread.ThreadMergeBackState
 import app.switchboard.mobile.data.thread.ThreadPendingActions
@@ -285,6 +287,8 @@ fun ThreadScreen(
     onStopHubChild: (childId: String) -> Unit = {},
     onStopAllHubChildren: () -> Unit = {},
     onOpenHubChat: (HubChatRef) -> Unit = {},
+    subagents: ThreadSubagentState = ThreadSubagentState(),
+    onRefreshSubagents: () -> Unit = {},
     /** Opens a chat a tool result names (a child start_children started); null shows no Open. */
     onOpenResultChat: ((ResultLink) -> Unit)? = null,
     /** The snoozed chat's line ([ThreadSnoozeLine]); empty when it is not snoozed. */
@@ -451,6 +455,10 @@ fun ThreadScreen(
                 onOutboxAction = onOutboxAction,
                 onDraftChange = onDraftChange,
                 composerFocus = composerFocus,
+                onTakeSuggestion = { text ->
+                    onDraftChange(text)
+                    composerFocus += 1
+                },
                 onSend = onSend,
                 onToggleDelivery = onToggleDelivery,
                 onInterrupt = onInterrupt,
@@ -458,6 +466,9 @@ fun ThreadScreen(
                 onRuntimeModeChange = onRuntimeModeChange,
                 onClearLocalFeed = onClearLocalFeed,
                 skills = skills,
+                onCompact = { onSendOverride("/compact") }.takeIf {
+                    ThreadSlashPolicy.compacts(metadata?.provider, skills)
+                },
                 onImagesSelected = onImagesSelected,
                 onLargePaste = onLargePaste,
                 onRemoveImage = onRemoveImage,
@@ -471,7 +482,7 @@ fun ThreadScreen(
                 .padding(scaffoldPadding),
         ) {
             moveBanner()
-            if (usageVisible) usageLine?.let { ThreadUsageLine(it) }
+            if (usageVisible) usageLine?.let { ThreadUsageLine(it, metadata?.let(ThreadChromePolicy::usageSpokenLine) ?: it) }
             if (profiles.changing) {
                 InlineStatus(
                     message = "Switching to ${profiles.switchingTo}...",
@@ -507,6 +518,12 @@ fun ThreadScreen(
                 onRetry = onRetryHub,
                 onStop = onStopHubChild,
                 onStopAll = onStopAllHubChildren,
+                onOpen = onOpenHubChat,
+            )
+            SubagentTreeRow(
+                subagents = subagents,
+                viewedIds = setOf(threadId) + hub.view?.self?.familyIds.orEmpty(),
+                onRefresh = onRefreshSubagents,
                 onOpen = onOpenHubChat,
             )
             LimitResumeRow(limitResume, onResumeNow = onResumeLimitNow, onCancel = onCancelLimitResume)
@@ -1105,6 +1122,7 @@ private fun ThreadBottomArea(
     onOutboxAction: (String, OutboxUiAction) -> Unit,
     onDraftChange: (String) -> Unit,
     composerFocus: Int,
+    onTakeSuggestion: (String) -> Unit,
     onSend: () -> Unit,
     onToggleDelivery: () -> Unit,
     onInterrupt: () -> Unit,
@@ -1112,6 +1130,8 @@ private fun ThreadBottomArea(
     onRuntimeModeChange: (RuntimeMode) -> Unit,
     onClearLocalFeed: () -> Unit,
     skills: List<ProviderSkill>,
+    /** Sends `/compact`; null when the agent does not compact. */
+    onCompact: (() -> Unit)?,
     onImagesSelected: (List<ComposerImageSource>) -> Unit,
     onLargePaste: ((paste: ComposerFiles.LargePaste, onFailed: (String) -> Boolean) -> Unit)?,
     onRemoveImage: (String) -> Unit,
@@ -1152,6 +1172,9 @@ private fun ThreadBottomArea(
                     .testTag(ThreadTestTags.SWITCH_HINT),
             )
         }
+        composer?.promptSuggestion?.let { suggestion ->
+            PromptSuggestionChip(suggestion, onTake = { onTakeSuggestion(suggestion) })
+        }
         if (composer != null) {
             ThreadComposer(
                 state = composer,
@@ -1164,6 +1187,7 @@ private fun ThreadBottomArea(
                 onRuntimeModeChange = onRuntimeModeChange,
                 onClearLocalFeed = onClearLocalFeed,
                 skills = skills,
+                onCompact = onCompact,
                 onImagesSelected = onImagesSelected,
                 onLargePaste = onLargePaste,
                 onRemoveImage = onRemoveImage,
@@ -1189,6 +1213,8 @@ private fun ThreadComposer(
     onRuntimeModeChange: (RuntimeMode) -> Unit,
     onClearLocalFeed: () -> Unit,
     skills: List<ProviderSkill>,
+    /** Sends `/compact`; null when the agent does not compact. */
+    onCompact: (() -> Unit)?,
     onImagesSelected: (List<ComposerImageSource>) -> Unit,
     onLargePaste: ((paste: ComposerFiles.LargePaste, onFailed: (String) -> Boolean) -> Unit)?,
     onRemoveImage: (String) -> Unit,
@@ -1204,9 +1230,7 @@ private fun ThreadComposer(
     ).let { binding ->
         if (demo) binding.withStart { demoNotice = PhoneDemoCopy.NOT_IN_DEMO } else binding
     }
-    val imagePicker = rememberLauncherForActivityResult(
-        ActivityResultContracts.OpenMultipleDocuments(),
-    ) { uris ->
+    fun attachUris(uris: List<Uri>) {
         onImagesSelected(
             uris.map { uri ->
                 val displayName = runCatching {
@@ -1234,6 +1258,9 @@ private fun ThreadComposer(
             },
         )
     }
+    val imagePicker = rememberLauncherForActivityResult(
+        ActivityResultContracts.OpenMultipleDocuments(),
+    ) { uris -> attachUris(uris) }
     // A large paste that could not be saved as a file comes back into the field with why.
     var pasteError by remember { mutableStateOf<String?>(null) }
     val currentDraft by rememberUpdatedState(state.draft)
@@ -1243,8 +1270,9 @@ private fun ThreadComposer(
     val focusRequester = remember { FocusRequester() }
     var focused by remember { mutableStateOf(false) }
     val slashQuery = ThreadSlashPolicy.query(state.draft)
-    val slashCommands = remember(skills, slashQuery) {
-        slashQuery?.let { ThreadSlashPolicy.filter(ThreadSlashPolicy.commands(skills), it) }.orEmpty()
+    val canCompact = onCompact != null
+    val slashCommands = remember(skills, slashQuery, canCompact) {
+        slashQuery?.let { ThreadSlashPolicy.filter(ThreadSlashPolicy.commands(skills, canCompact), it) }.orEmpty()
     }
     fun runSlash(command: ThreadSlashCommand) {
         val action = command.action
@@ -1253,6 +1281,7 @@ private fun ThreadComposer(
             is ThreadSlashAction.SetMode -> onRuntimeModeChange(action.mode)
             ThreadSlashAction.ClearLocalFeed -> onClearLocalFeed()
             ThreadSlashAction.Interrupt -> onInterrupt()
+            ThreadSlashAction.Compact -> onCompact?.invoke()
             ThreadSlashAction.AttachImage ->
                 if (demo) demoNotice = PhoneDemoCopy.NOT_IN_DEMO else imagePicker.launch(arrayOf("*/*"))
             is ThreadSlashAction.Insert -> focusRequester.requestFocus()
@@ -1339,13 +1368,11 @@ private fun ThreadComposer(
             Column(modifier = Modifier.padding(horizontal = 4.dp, vertical = 4.dp)) {
             Row(verticalAlignment = Alignment.Bottom) {
                 if (!demo) {
-                    IconButton(
-                        onClick = { imagePicker.launch(arrayOf("*/*")) },
+                    ComposerAttachMenu(
                         enabled = !state.submitting,
-                        modifier = Modifier.size(SwitchboardDimensions.minimumTouchTarget),
-                    ) {
-                        Icon(Icons.Filled.Add, contentDescription = "Attach file")
-                    }
+                        onUris = ::attachUris,
+                        onNotice = { pasteError = it },
+                    )
                 }
                 TextField(
                     value = state.draft,
@@ -2031,7 +2058,7 @@ private fun OutboxTray(
 
 /** Tokens, cost and the last turn's time, shown under the app bar on a title tap. */
 @Composable
-private fun ThreadUsageLine(text: String) {
+private fun ThreadUsageLine(text: String, spoken: String) {
     Text(
         text = text,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -2042,7 +2069,7 @@ private fun ThreadUsageLine(text: String) {
             .fillMaxWidth()
             .testTag(ThreadTestTags.USAGE_LINE)
             .padding(start = 16.dp, end = 16.dp, bottom = 10.dp)
-            .semantics(mergeDescendants = true) { contentDescription = text },
+            .semantics(mergeDescendants = true) { contentDescription = spoken },
     )
 }
 
@@ -2623,6 +2650,27 @@ private fun TextRow(
             Text("Worked for $it", color = TextDim, style = MaterialTheme.typography.bodySmall)
         }
     }
+}
+
+/** The agent's suggested next prompt above the composer. A tap puts it in the draft; it does not send. */
+@Composable
+private fun PromptSuggestionChip(text: String, onTake: () -> Unit) {
+    AssistChip(
+        onClick = onTake,
+        label = {
+            Text(
+                text,
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        modifier = Modifier
+            .padding(horizontal = 16.dp)
+            .testTag(ThreadTestTags.PROMPT_SUGGESTION_CHIP)
+            .semantics { contentDescription = PromptSuggestions.contentDescription(text) },
+    )
 }
 
 /** Suggested next messages under the newest reply. A tap puts the prompt in the composer; it does not send. */

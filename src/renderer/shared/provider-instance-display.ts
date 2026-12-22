@@ -9,20 +9,20 @@ import type { AgentType, EffectiveOauthDirSource } from '@shared/types'
 
 export interface CredentialHomeDisplay {
   /** Text to render after "Credential home:". Never a raw guess - the
-   *  'unresolved' case renders "cannot verify" instead of a directory. */
+   *  'unresolved' case renders "folder unknown" instead of a directory. */
   text: string
   /** True only when this instance's credential home is genuinely isolated
    *  from every other instance of its kind (oauth_dir or a legacy env
    *  overlay) - false for the shared canonical default and for unresolved. */
   isolated: boolean
   /** Isolation-risk warning to show alongside `text`, or null when there is
-   *  none to show (isolated, or unresolved - "cannot verify" already says
+   *  none to show (isolated, or unresolved - "folder unknown" already says
    *  enough without compounding it with a risk claim it cannot back up). */
   warning: string | null
 }
 
-const CANNOT_VERIFY = 'cannot verify'
-const SHARED_WARNING = 'shared/ambient - not isolated to this instance'
+const CANNOT_VERIFY = 'folder unknown'
+const SHARED_WARNING = "shares the default account's folder"
 
 /**
  * Render an instance's credential-home directory per `effectiveOauthDirSource`
@@ -38,13 +38,13 @@ export function credentialHomeDisplay(
       return { text: effectiveOauthDir ?? CANNOT_VERIFY, isolated: true, warning: null }
     case 'env':
       return {
-        text: `${effectiveOauthDir ?? CANNOT_VERIFY} (legacy env-overlay home)`,
+        text: `${effectiveOauthDir ?? CANNOT_VERIFY} (set in environment variables)`,
         isolated: true,
         warning: null,
       }
     case 'default':
       return {
-        text: `${effectiveOauthDir ?? CANNOT_VERIFY} (shared canonical home)`,
+        text: effectiveOauthDir ?? CANNOT_VERIFY,
         isolated: false,
         warning: SHARED_WARNING,
       }

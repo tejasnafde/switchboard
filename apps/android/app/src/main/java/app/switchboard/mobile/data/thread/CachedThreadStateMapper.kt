@@ -59,6 +59,9 @@ object CachedThreadStateMapper {
             usedTokens = metadata.long("usedTokens"),
             maxTokens = metadata.long("maxTokens"),
             costUsd = metadata.double("costUsd"),
+            // Absent from caches written before these fields: null shows no counts.
+            inputTokens = metadata.long("inputTokens"),
+            outputTokens = metadata.long("outputTokens"),
             resolvedModel = metadata.string("resolvedModel"),
             availableVariants = metadata.stringArray("availableVariants"),
             currentVariant = metadata.string("currentVariant"),

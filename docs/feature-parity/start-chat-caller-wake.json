@@ -1,0 +1,43 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "start-chat-caller-wake",
+  "summary": "A chat an agent starts with the start_chat bridge tool wakes the calling chat once, at its first settled turn end, with a short hub update (title, how the turn ended, read it with read_chat) through the existing hub wake path.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": ["src/main/provider/provider-registry.ts", "src/main/hub/hub-wakes.ts"]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The phone starts no chat with start_chat and sends nothing here; the caller's update is a stored [[sb:hub-update]] row the iOS app already renders, named by the started chat's title."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "The phone starts no chat with start_chat and sends nothing here; the caller's update is a stored [[sb:hub-update]] row Android already renders (SystemMarkers.kt), named by the started chat's title."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": ["src/main/bridge/delivery-service.ts", "src/main/db/bridge.ts"]
+    },
+    "storageDataMigration": {
+      "status": "implemented",
+      "evidence": ["src/main/db/bridge.ts"]
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "Two nullable columns added to bridge_origins with ALTER TABLE ADD COLUMN; an older build ignores them on downgrade. No identity, signing, deep link or update channel change."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/bridge-db.test.ts: the caller is stored under root ids, survives a later send_to_chat, and is claimed exactly once; owner starts and unknown chats claim nothing.",
+      "tests/unit/hub-lineage-messages.test.ts: the registry records one report wake for the caller at the first turn end with nothing outstanding, and none for later turns.",
+      "tests/unit/hub-wakes.test.ts: the update for a started chat uses its own title and carries no read_child pointer."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "No live start_chat round trip with a real agent was run; the wake delivery itself is the existing hub path."
+    ]
+  }
+}

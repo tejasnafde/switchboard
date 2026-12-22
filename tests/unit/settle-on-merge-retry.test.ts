@@ -10,6 +10,8 @@ const db = vi.hoisted(() => ({
   failures: 0,
   readFailures: 0,
   writes: 0,
+  linkedStates: ['merged'] as (string | null)[],
+  children: 0,
 }))
 
 vi.mock('../../src/main/logger', () => ({
@@ -20,6 +22,7 @@ vi.mock('../../src/main/db/database', () => ({
   getProjects: () => [],
   listHiddenPullRequestRepos: () => [],
   setPullRequestLinkState: () => ['chat-1'],
+  listConversationPullRequests: () => db.linkedStates.map((state) => ({ state })),
   getConversationByThreadId: (id: string) => {
     if (db.readFailures > 0) {
       db.readFailures--
@@ -40,6 +43,7 @@ vi.mock('../../src/main/db/database', () => ({
   getConversationSnooze: () => null,
   resolveRootThreadId: (id: string) => id,
 }))
+vi.mock('../../src/main/db/hubs', () => ({ listHubChildren: () => Array.from({ length: db.children }) }))
 vi.mock('../../src/main/pull-requests/service', () => ({
   PullRequestService: class {
     merge() {
@@ -74,6 +78,8 @@ beforeEach(() => {
   db.failures = 0
   db.readFailures = 0
   db.writes = 0
+  db.linkedStates = ['merged']
+  db.children = 0
 })
 afterEach(() => vi.useRealTimers())
 
@@ -129,6 +135,26 @@ describe('settle on merge retry', () => {
     await vi.advanceTimersByTimeAsync(600_000)
     expect(db.writes).toBe(0)
     expect(settled()).toHaveLength(0)
+    detach()
+  })
+
+  it.each([
+    ['another linked PR is open', ['merged', 'open'], 0],
+    ['another linked PR was never read', ['merged', null], 0],
+    ['the chat started child chats', ['merged'], 2],
+  ])('keeps the chat when %s', async (_why, linkedStates, children) => {
+    Object.assign(db, { linkedStates, children })
+    const { merge, settled, detach } = setup()
+    await merge()
+    expect(settled()).toHaveLength(0)
+    detach()
+  })
+
+  it('settles once every linked PR is merged or closed', async () => {
+    db.linkedStates = ['closed', 'merged']
+    const { merge, settled, detach } = setup()
+    await merge()
+    expect(settled()).toHaveLength(1)
     detach()
   })
 

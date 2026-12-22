@@ -196,7 +196,7 @@ object ComposerFiles {
 
     /**
      * The desktop's turn shape (`attachmentTurn`): the provider text ends with
-     * one `[Attached file "x" is saved at: /path]` line per file, the display
+     * one `[Attached file "x" is saved at: "/path"]` line per file, the display
      * body with one `[[pill:id]]` token per file. [displayText] is the body
      * text when it differs from [text] (a review pill's chip).
      */
@@ -205,7 +205,7 @@ object ComposerFiles {
         fun join(head: String, tail: List<String>) =
             listOf(head, tail.joinToString("\n")).filter(String::isNotEmpty).joinToString("\n\n")
         return FileAttachmentTurn(
-            providerText = join(text, files.map { "[Attached file \"${it.name}\" is saved at: ${it.path}]" }),
+            providerText = join(text, files.map { "[Attached file \"${it.name}\" is saved at: \"${it.path}\"]" }),
             displayBody = join(displayText, files.map { "[[pill:${it.pillId}]]" }),
             pillsMeta = files.associate { it.pillId to it.label },
         )

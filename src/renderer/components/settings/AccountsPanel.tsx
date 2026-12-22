@@ -20,11 +20,20 @@ import type { ProviderInstance } from '@shared/types'
 import type { ProviderUsage } from '@shared/provider-usage'
 import { agentLabel, defaultInstanceId, type AgentProvider } from '@shared/types'
 import { installCommand, installedText, notInstalledText, type AgentCliInfo } from '@shared/agent-cli'
+import {
+  AUTO_UPDATE_AGENTS,
+  cliAutoUpdateKey,
+  cliAutoUpdateLastKey,
+  isAutoUpdateAgent,
+  parseCliUpdateResult,
+} from '@shared/cli-auto-update'
+import { Checkbox } from '../ui/checkbox'
 import { localMachineLabel } from '@shared/local-os'
 import { shownPercent } from '@shared/usage-left'
-import { reportsUsageLimits, tightestForUsage } from '@shared/usage-view'
+import { planLabel, reportsUsageLimits, tightestForUsage } from '@shared/usage-view'
 import {
   loginShellFor,
+  loginTerminalCommand,
   oauthCreateDirCommand,
   oauthLoginCommand,
   suggestedOauthDir,
@@ -39,7 +48,7 @@ import { coversFor } from '@shared/model-reconcile'
 import { useModelCatalog } from '../../hooks/useModelCatalog'
 import { useMachineAccounts, useProviderInstanceStore } from '../../stores/provider-instance-store'
 import { useMachineStore } from '../../stores/machine-store'
-import { LOCAL_MACHINE } from '../../services/machine-accounts'
+import { isLocalMachine, LOCAL_MACHINE } from '../../services/machine-accounts'
 import { ChipSelect, DotsIcon } from '../ui/chip'
 import {
   AccountsMachineContext,
@@ -54,6 +63,7 @@ import type { ProviderInstanceUpsertInput } from '../../../preload'
 import { credentialHomeDisplay } from '../../shared/provider-instance-display'
 import { AGENT_PROVIDERS } from '@shared/types'
 import { confirm } from '../ui/confirm'
+import { SignInDialog } from './SignInDialog'
 import { onEscapeFirst } from '../ui/escape-first'
 import { Button } from '../ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
@@ -83,6 +93,7 @@ const DEFAULT_ACCENT_PALETTE = ['#ff8a3d', '#3da8ff', '#7c5cff', '#3dd17a', '#ff
 const SETTING_KEYS = [
   SETTING_DEFAULT_INSTANCE_ID,
   ...AGENT_PROVIDERS.flatMap((kind) => [defaultInstanceSettingKey(kind), defaultModelSettingKey(kind)]),
+  ...AUTO_UPDATE_AGENTS.flatMap((kind) => [cliAutoUpdateKey(kind), cliAutoUpdateLastKey(kind)]),
 ]
 
 type LoadUsage = (id: string, opts?: { force?: boolean }) => Promise<void>
@@ -298,6 +309,14 @@ export function AccountsPanel({ Anchor }: { Anchor: ComponentType<{ def: Setting
                     : notInstalledText(kind, machineLabel.replace(/^This /, 'this '))}
                 </p>
               )}
+              {cli[kind]?.installed && isAutoUpdateAgent(kind) && (
+                <CliAutoUpdateRow
+                  kind={kind}
+                  on={stored[cliAutoUpdateKey(kind)] === 'true'}
+                  last={stored[cliAutoUpdateLastKey(kind)]}
+                  onChange={(on) => writeSetting(cliAutoUpdateKey(kind), on ? 'true' : 'false')}
+                />
+              )}
               {group.map((inst) => (
                 <AccountRow
                   key={inst.id}
@@ -430,6 +449,7 @@ function AccountRow({
   const consumeReset = (creditId: string | null) => consumeResetOn(instance.id, creditId, machineId)
   const [note, setNote] = useState<{ ok: boolean; message: string } | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
+  const [signInCommand, setSignInCommand] = useState<string | null>(null)
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
@@ -452,6 +472,7 @@ function AccountRow({
       setNote(null)
       const result = await test(instance.id)
       if (mounted.current) setNote(result)
+      if (!result.ok) void loadUsage(instance.id, { force: true })
     })
 
   async function copy(text: string, done: string) {
@@ -465,6 +486,13 @@ function AccountRow({
   }
 
   function signIn() {
+    const login = loginTerminalCommand(instance.agentType, instance.effectiveOauthDir ?? '', loginShellFor())
+    // A remote machine's login would open a browser there, so its command is copied instead.
+    if (login && isLocalMachine(machineId)) {
+      setNote(null)
+      setSignInCommand(login)
+      return
+    }
     const command =
       usage?.command || oauthLoginCommand(instance.agentType, instance.effectiveOauthDir ?? '', loginShellFor())
     if (!command) {
@@ -472,6 +500,12 @@ function AccountRow({
       return
     }
     void copy(command, `Copied "${command}". Run it in a terminal, then test the sign-in.`)
+  }
+
+  function endSignIn(finished: boolean) {
+    setSignInCommand(null)
+    void loadUsage(instance.id, { force: true })
+    if (finished) void handleTest()
   }
 
   async function handleDelete() {
@@ -491,9 +525,10 @@ function AccountRow({
   const limited = reportsUsageLimits(instance.agentType, usage)
   const signedOut = usage?.status === 'unauthenticated'
   const failed = needsAttention(usage) && !signedOut
-  const identity = [usage?.plan && usage.plan.charAt(0).toUpperCase() + usage.plan.slice(1), usage?.account]
-    .filter(Boolean)
-    .join(' · ')
+  // The plan of this reading, else the last one the backend kept, so the
+  // badge shows before any reading. A signed-out account shows none.
+  const plan = signedOut ? null : planLabel(usage?.plan || instance.lastPlan)
+  const identity = usage?.account ?? ''
 
   let detail: ReactNode
   if (signedOut) detail = <span className="text-[var(--text-error)]">Signed out</span>
@@ -517,7 +552,18 @@ function AccountRow({
     >
       <div className="grid grid-cols-[minmax(0,1fr)_minmax(0,250px)_auto] items-center gap-[14px]">
         <div className="min-w-0">
-          <div className="truncate text-[13px]">{instance.displayName}</div>
+          <div className="flex min-w-0 items-center gap-[6px]">
+            <span className="truncate text-[13px]">{instance.displayName}</span>
+            {plan && (
+              <span
+                data-plan-badge
+                title={`Plan: ${plan}`}
+                className="shrink-0 rounded-[4px] border border-[var(--border)] px-[5px] text-[10px] leading-[15px] text-[var(--text-secondary)]"
+              >
+                {plan}
+              </span>
+            )}
+          </div>
           <div className="truncate text-[12px] text-[var(--text-secondary)]">{detail}</div>
         </div>
         <div className="flex justify-end">
@@ -555,6 +601,7 @@ function AccountRow({
         </div>
       )}
       <CodexResetControls usage={usage} onConsume={consumeReset} />
+      {signInCommand && <SignInDialog name={instance.displayName} command={signInCommand} onClose={endSignIn} />}
     </div>
   )
 }
@@ -1135,5 +1182,33 @@ function ModeButton({
     >
       {children}
     </button>
+  )
+}
+
+function CliAutoUpdateRow({
+  kind,
+  on,
+  last,
+  onChange,
+}: {
+  kind: AgentProvider
+  on: boolean
+  last: string | undefined
+  onChange: (on: boolean) => void
+}) {
+  const result = parseCliUpdateResult(last)
+  const id = `cli-auto-update-${kind}`
+  return (
+    <div data-cli-auto-update={kind} className="my-2 text-[12px]">
+      <label htmlFor={id} className="flex items-center gap-2">
+        <Checkbox id={id} checked={on} onCheckedChange={(v) => onChange(v === true)} />
+        <span>Update automatically, once a day while no {agentLabel(kind)} chat is running</span>
+      </label>
+      {result && (
+        <p className={`mt-1 mb-0 ml-[23px] ${result.ok ? 'text-[var(--text-muted)]' : 'text-[var(--error)]'}`}>
+          Last update {new Date(result.at).toLocaleString()}: {result.message}
+        </p>
+      )}
+    </div>
   )
 }

@@ -243,6 +243,8 @@ export const MachineChannels = {
   STATUS: 'machines:status',
   /** Current status + tunnel URL for every machine, so a reloaded renderer can re-dial live connections. */
   GET_STATUSES: 'machines:get-statuses',
+  /** Backend -> clients: this backend's host CPU stayed high (`MachineCpuHighEvent`, shared/machine-cpu-alert.ts). */
+  CPU_HIGH: 'machines:cpu-high',
   /** Whether `hub_remote_children` is on in the desktop: Settings shows the launch reconnect switch then. */
   HUB_REMOTE_ENABLED: 'machines:hub-remote-enabled',
   /** Desktop-only (ipcMain, never a phone): the token a connected machine's
@@ -627,6 +629,8 @@ export const ProviderChannels = {
   LIMIT_RESUME_NOW: 'provider:limit-resume-resume-now',
   /** Child chats (`hub_children`): a chat's `HubChatView` (its parent, or its children). */
   HUB_LIST_CHILDREN: 'provider:hub-list-children',
+  /** A chat's subagent tree (`SubagentTree`, shared/subagent-tree): hub children, start_chat chats, Claude tasks. Read-only. */
+  SUBAGENT_TREE: 'provider:subagent-tree',
   /** Main -> clients: an open child's card has waited `HUB_CARD_ALERT_MS` (`{ child, parent, summary }`, chat refs). */
   HUB_CHILD_WAITING: 'provider:hub-child-waiting',
   /** Deliver: lift a parent's hold and send its pending child updates at its next idle. */
@@ -638,6 +642,8 @@ export const ProviderChannels = {
   /** Settle one child from its row: `(parentId, childId)` → `{ ok, message }`. The same rules as `settle_children`. */
   HUB_SETTLE_CHILD: 'provider:hub-settle-child',
   LIST_SKILLS: 'provider:list-skills',
+  /** `(threadId, name)` → the body of a skill the chat's agent lists, read from a known skill folder only. */
+  READ_SKILL: 'provider:read-skill',
   ANSWER_QUESTION: 'provider:answer-question',
   /**
    * Hand a message from one live session to another on the same backend.

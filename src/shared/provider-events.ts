@@ -25,6 +25,7 @@ import { GENERIC_ACP_AGENTS, type GenericAcpAgent } from './acp-agents'
 import type { QueuedTurnExit } from './turn-delivery'
 import type { LimitState, TurnLimit } from './limit-resume'
 import type { FollowSuggestionMode } from './follow-suggestions'
+import type { SubagentTask } from './subagent-tree'
 
 export type ProviderSessionStatus = 'connecting' | 'idle' | 'running' | 'error' | 'stopped'
 
@@ -393,6 +394,17 @@ export interface RuntimeTaskNotificationEvent {
   at: number
 }
 
+/**
+ * A Claude session's subagents and background tasks after a change, the whole
+ * list (REPLACE). Read by the registry for the subagent tree; gated for phones
+ * (`subagent_tree_events_v1`), which read the tree on demand instead.
+ */
+export interface RuntimeSubagentTasksEvent {
+  type: 'subagent.tasks'
+  threadId: string
+  tasks: SubagentTask[]
+}
+
 export type RuntimeEvent = (
   | RuntimeContentEvent
   | RuntimeUserMessageEvent
@@ -403,6 +415,7 @@ export type RuntimeEvent = (
   | RuntimeRequestClosedEvent
   | RuntimeRequestExpiredEvent
   | RuntimeTurnCompletedEvent
+  | RuntimePromptSuggestionEvent
   | RuntimeTurnRetryingEvent
   | RuntimeTurnQueuedEvent
   | RuntimeTurnDequeuedEvent
@@ -430,6 +443,7 @@ export type RuntimeEvent = (
   | RuntimeMergeBackRowEvent
   | RuntimeTodoUpdatedEvent
   | RuntimeTaskNotificationEvent
+  | RuntimeSubagentTasksEvent
 ) & {
   /** Which machine emitted this event ('local' or a remote's id). Stamped by
    *  preload's provider.onEvent, not the adapter - used to reject cross-machine
@@ -780,6 +794,25 @@ export interface RuntimeTurnCompletedEvent {
   limit?: TurnLimit
   /** What this turn used, when the agent reports it; stored for Usage > Spend & tokens. */
   turnUsage?: TurnUsage
+  /**
+   * This turn's input tokens, cached input included, and output tokens, for the
+   * line next to the cost. Absent when the agent did not report them, and from
+   * backends older than these fields (`turnTokenCounts` in shared/spend).
+   */
+  inputTokens?: number
+  outputTokens?: number
+}
+
+/**
+ * The agent's guess at the user's next message, sent after a turn ends (Claude
+ * `promptSuggestions`, Codex `thread/prediction/updated`). Shown in the empty
+ * composer, never stored. Clients drop it when a new turn starts. Phones show
+ * it only on a backend that advertises `prompt_suggestion_v1`.
+ */
+export interface RuntimePromptSuggestionEvent {
+  type: 'prompt.suggestion'
+  threadId: string
+  text: string
 }
 
 /**
@@ -835,6 +868,12 @@ export interface RuntimeErrorEvent {
   threadId: string
   message: string
   turnId?: string
+  /**
+   * The account's login is gone or expired, so the turn's message was not
+   * answered. The adapter keeps it; `provider:resume-queued-turns` sends it
+   * once the account is signed in.
+   */
+  signedOut?: true
   /**
    * The usage limit the turn just ended on (sent after that `turn.completed`).
    * The backend drops it while the chat's composer band shows the limit.

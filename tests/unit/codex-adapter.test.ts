@@ -1095,6 +1095,83 @@ describe('CodexAdapter', () => {
     expect(methods.indexOf('turn/steer')).toBeGreaterThan(resumedAt)
   })
 
+  /** The end of `turn-1` as a signed-out Codex 0.178 reports it. */
+  function endSignedOut(): void {
+    const error = {
+      message: 'unexpected status 401 Unauthorized: Missing bearer or basic authentication in header',
+      codexErrorInfo: { httpConnectionFailed: { httpStatusCode: 401 } },
+    }
+    const turn = { id: 'turn-1', items: [], status: 'failed', error }
+    for (const [method, params] of [
+      ['error', { error, willRetry: false, threadId: 'codex-thread-1', turnId: 'turn-1' }],
+      ['turn/completed', { threadId: 'codex-thread-1', turn }],
+    ] as const)
+      lastChild!.stdout.write(JSON.stringify({ jsonrpc: '2.0', method, params }) + '\n')
+  }
+  const startedInputs = () =>
+    writes
+      .map((line) => JSON.parse(line))
+      .filter((m) => m.method === 'turn/start')
+      .map((m) => m.params.input[0].text)
+
+  it('keeps the message of a signed-out account and sends it on a new app-server after the sign-in', async () => {
+    const { CodexAdapter } = await import('../../src/main/provider/adapters/codex-adapter')
+    const { spawn } = await import('child_process')
+    const adapter = new CodexAdapter()
+    const onEvent = vi.fn()
+    await adapter.startSession({ threadId: 'thread-1', provider: 'codex', cwd: '/tmp/project' }, onEvent)
+    await adapter.sendTurn('thread-1', 'first')
+    await adapter.sendTurn('thread-1', 'behind', undefined, undefined, 'queue', 'q-1')
+    const old = lastChild!
+    endSignedOut()
+    await vi.waitFor(() =>
+      expect(onEvent).toHaveBeenCalledWith(
+        expect.objectContaining({ type: 'error', signedOut: true, message: expect.stringContaining('codex login') }),
+      ),
+    )
+    await vi.waitFor(() => expect(onEvent).toHaveBeenCalledWith(expect.objectContaining({ type: 'turn.queue-held' })))
+    writes.length = 0
+    onEvent.mockClear()
+
+    expect(await adapter.resumeQueuedTurns('thread-1')).toBe(true)
+    old.emit('close', null)
+
+    expect(old.kill).toHaveBeenCalled()
+    expect(vi.mocked(spawn)).toHaveBeenCalledTimes(2)
+    expect(startedInputs()).toEqual(['first'])
+    const sent = onEvent.mock.calls.map(([event]) => event)
+    expect(sent).toContainEqual({ type: 'status', threadId: 'thread-1', status: 'running', newTurn: true })
+    // The replaced app-server's exit neither stops the chat nor drops the queue.
+    expect(sent).not.toContainEqual(expect.objectContaining({ status: 'error' }))
+    expect(sent).not.toContainEqual(expect.objectContaining({ reason: 'dropped' }))
+    expect(await adapter.cancelQueuedTurn('thread-1', 'q-1')).toBe(true)
+    expect(await adapter.resumeQueuedTurns('thread-1')).toBe(false)
+  })
+
+  it('sends a kept message with the next one, and keeps none for an account on its own key', async () => {
+    const { CodexAdapter } = await import('../../src/main/provider/adapters/codex-adapter')
+    const adapter = new CodexAdapter()
+    const onEvent = vi.fn()
+    const opts = { threadId: 'thread-1', provider: 'codex' as const, cwd: '/tmp/project' }
+    const failed = () => onEvent.mock.calls.some(([event]) => event.type === 'turn.completed')
+    await adapter.startSession(opts, onEvent)
+    await adapter.sendTurn('thread-1', 'first')
+    endSignedOut()
+    await vi.waitFor(() => expect(failed()).toBe(true))
+    writes.length = 0
+    await adapter.sendTurn('thread-1', 'second')
+    expect(startedInputs()).toEqual(['first\n\n---\n\nsecond'])
+    await adapter.stopSession('thread-1')
+
+    onEvent.mockClear()
+    await adapter.startSession({ ...opts, resolvedEnv: { OPENAI_API_KEY: 'sk-test' } }, onEvent)
+    await adapter.sendTurn('thread-1', 'third')
+    endSignedOut()
+    await vi.waitFor(() => expect(failed()).toBe(true))
+    expect(onEvent).not.toHaveBeenCalledWith(expect.objectContaining({ signedOut: true }))
+    expect(await adapter.resumeQueuedTurns('thread-1')).toBe(false)
+  })
+
   it('does not start a new app-server when the chat is stopped while its restart looks up the thread', async () => {
     const { CodexAdapter } = await import('../../src/main/provider/adapters/codex-adapter')
     const { spawn } = await import('child_process')

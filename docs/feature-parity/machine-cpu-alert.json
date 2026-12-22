@@ -1,0 +1,70 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "machine-cpu-alert",
+  "summary": "Each backend (desktop and headless server) samples its own host CPU once a minute. When it stays at or above the threshold (default 85%) for 5 samples it sends one push to the phones registered with it and emits machines:cpu-high, which the desktop turns into one notification naming the machine; then it stays quiet until the CPU drops below and climbs back. On and the threshold are in Settings > Devices > Machines, default on.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/machines/cpu-alert-monitor.ts",
+        "src/main/hub/hub-measure.ts",
+        "src/main/index.ts",
+        "src/preload/index.ts",
+        "src/renderer/App.tsx",
+        "src/renderer/services/notifications.ts",
+        "src/renderer/components/settings/settings-rows.ts",
+        "src/renderer/components/settings/setting-values.ts",
+        "src/renderer/components/SettingsPage.tsx",
+        "tests/unit/machine-cpu-alert.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/lib/push-route.ts"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/platform/notification/NotificationRoute.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/machine-cpu-alert.ts",
+        "src/shared/ipc-channels.ts",
+        "src/shared/push-policy.ts",
+        "src/main/push/registry.ts",
+        "src/server/index.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Two settings rows, machines.cpuAlert.enabled and machines.cpuAlert.thresholdPct, read with defaults (on, 85%) when absent; no schema change and no migration."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "src/server/index.ts",
+        "src/main/machines/cpu-alert-monitor.ts"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/machine-cpu-alert.test.ts: one alert after five samples at or above the threshold, a dip restarts the count, quiet until it drops below and rises again, settings parsing (on unless 'false', threshold 1 to 100 else 85), host CPU maths over every core, and the monitor with fake readings (duration, off resets, threshold from settings).",
+      "tests/unit/push-to-all-devices.test.ts: the push goes to every registered phone once per clientRef with an empty threadId and kind machine-cpu, and nothing is sent with push off or while the user is at the machine."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "No phone was used: the phones get no code change. The push has an empty threadId, so on iOS threadRouteFromPush returns null and on Android NotificationRouteCodec finds no thread, and a tap opens the app without opening a chat (Expo logs that the payload names no thread; neither app crashes on the unknown kind). While the Android app is in the foreground, onMessageReceived posts only kind done, so the alert is not shown there; Expo shows it as a banner. No capability is needed, since current and older phones only ignore it. That reading of both apps is from the code, not a device.",
+      "Settings are two plain rows in the settings table (machines.cpuAlert.enabled, machines.cpuAlert.thresholdPct) with defaults when absent, so no migration. The desktop Settings page writes this desktop's rows only; a remote server uses its own rows, which default to on and 85% and have no editor yet.",
+      "A remote machine's alert reaches the desktop only while its tunnel is connected (the event rides the renderer's transport to that machine), and reaches only the phones registered with that server, not the phones paired with the desktop.",
+      "A server or desktop older than this release sends no alert; nothing breaks on either side.",
+      "Not run on a real busy machine; the minute timer and Electron's Notification permission were not exercised by a test."
+    ]
+  }
+}

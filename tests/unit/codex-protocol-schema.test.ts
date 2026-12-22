@@ -77,6 +77,7 @@ const SERVER_REQUEST_READS: Record<string, string[]> = {
 const NOTIFICATION_READS: Record<string, string[]> = {
   'thread/started': ['thread.id'],
   'thread/status/changed': ['threadId', 'status.type'],
+  'thread/prediction/updated': ['result.type', 'result(completed).text'],
   'thread/tokenUsage/updated': [
     'tokenUsage.last.totalTokens',
     'tokenUsage.total.totalTokens',

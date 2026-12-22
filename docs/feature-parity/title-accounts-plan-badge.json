@@ -1,0 +1,73 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "title-accounts-plan-badge",
+  "summary": "Chat titles run only on a signed-in, usable account for Claude and Codex alike, and skip with a log line when none is; the backend keeps each account's last known plan and sends it with the account list, so Accounts and the Usage views show it before a new reading.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/settings/AccountsPanel.tsx",
+        "src/renderer/components/usage/UsageView.tsx"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/lib/usage-screen.ts"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/remote/RemoteModels.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/remote/RemoteDecoders.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/usage/UsageView.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/usage/UsageScreenModel.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/domain/usage/UsageScreenModelTest.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/chat-titles.ts",
+        "src/shared/types.ts",
+        "src/shared/usage-view.ts",
+        "src/main/conversations/title-runners.ts",
+        "src/main/conversations/chat-titler.ts",
+        "src/main/provider/usage/index.ts",
+        "tests/unit/title-account-choice.test.ts",
+        "tests/unit/title-runners-accounts.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/db/database.ts",
+        "src/main/db/provider-instances.ts",
+        "tests/unit/provider-instance-last-plan.test.ts"
+      ]
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "CHANGELOG.md",
+        "src/shared/types.ts"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/title-account-choice.test.ts and tests/unit/title-runners-accounts.test.ts pin the three causes: a signed-out reading rules an account out, the seeded Default is dropped only on a signed-out reading and kept when usage is unsupported, errors or times out (one bounded usage reading when none is cached), and Codex accounts go through the same rule instead of taking the first. They also pin the Claude then Codex fallback and the empty list when neither can answer.",
+      "tests/unit/provider-instance-last-plan.test.ts runs the real migration in memory: the last_plan column starts empty, a reading stores the plan without touching updated_at, a rename keeps it and a credential change clears it.",
+      "tests/unit/usage-view.test.ts pins the shared rule the desktop and iOS Usage views use: the kept plan shows until a reading names one, and never for a signed-out account. UsageScreenModelTest.kt pins the same on Android.",
+      "npm run typecheck passed for main, renderer and web."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "No packaged build was started against existing user data. The migration only adds a nullable column (ALTER TABLE ADD COLUMN), and the wire field is optional, so an older phone ignores it and a newer phone reads an older backend's list as having no kept plan.",
+      "No title was written on a real account after the change; the account choice is covered by unit tests with a fake account list and usage cache.",
+      "The iOS jest suite could not load in this worktree (its node_modules lacks react-native-view-shot and expo-sharing); the one-line iOS change is covered by the shared usage-view test and the mobile typecheck of that file."
+    ]
+  }
+}

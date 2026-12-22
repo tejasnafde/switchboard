@@ -30,6 +30,10 @@ export const CLIENT_CAPABILITIES = [
    *  backend sends it nobody on that connection; the list still shows where a
    *  chat went on its next read. */
   'chat_move_events_v1',
+  /** The client reads `subagent.tasks` (a Claude chat's task list) and will not
+   *  draw it as a row. Without it the backend sends it nobody on that
+   *  connection; the client reads the tree with `provider:subagent-tree`. */
+  'subagent_tree_events_v1',
 ] as const
 
 export type ClientCapability = (typeof CLIENT_CAPABILITIES)[number]
@@ -37,6 +41,7 @@ export type ClientCapability = (typeof CLIENT_CAPABILITIES)[number]
 /** Runtime event types (`provider:event`) that need a client capability. */
 const GATED_EVENT_TYPES: ReadonlyMap<string, ClientCapability> = new Map([
   ['hub.children-changed', 'hub_children_events_v1' as ClientCapability],
+  ['subagent.tasks', 'subagent_tree_events_v1' as ClientCapability],
 ])
 
 /** Whole event channels that need a client capability. */

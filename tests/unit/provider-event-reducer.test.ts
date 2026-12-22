@@ -492,3 +492,26 @@ describe('agent store queued messages', () => {
     expect(session().queuedTurnRevision).toBe(before + 2)
   })
 })
+
+describe('reduceProviderEvent: turn tokens and suggested prompt', () => {
+  it('keeps the last turn tokens, and ignores a turn end from a backend without them', () => {
+    reduce({ type: 'turn.completed', inputTokens: 12_000, outputTokens: 300 })
+    expect(session().lastTurnTokens).toEqual({ inputTokens: 12_000, outputTokens: 300 })
+    reduce({ type: 'turn.completed' })
+    expect(session().lastTurnTokens).toEqual({ inputTokens: 12_000, outputTokens: 300 })
+  })
+
+  it('shows a suggestion on an idle chat and drops it when the next turn starts', () => {
+    reduce({ type: 'prompt.suggestion', text: 'early' })
+    expect(session().promptSuggestion).toBeUndefined()
+    reduce({ type: 'status', status: 'idle' })
+    reduce({ type: 'prompt.suggestion', text: 'run the tests' })
+    expect(session().promptSuggestion).toBe('run the tests')
+    reduce({ type: 'status', status: 'running' })
+    expect(session().promptSuggestion).toBeUndefined()
+    reduce({ type: 'status', status: 'idle' })
+    reduce({ type: 'prompt.suggestion', text: 'again' })
+    reduce({ type: 'user.message', text: 'hi', at: 1 })
+    expect(session().promptSuggestion).toBeUndefined()
+  })
+})

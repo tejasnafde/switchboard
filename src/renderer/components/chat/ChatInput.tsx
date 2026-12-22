@@ -41,7 +41,7 @@ import { useChatDropZone } from './useChatDropZone'
 import { Dialog, DialogContent, DialogTitle } from '../ui/dialog'
 import { modelsForAgent, type ModelOption, type ReasoningEffort } from '@shared/models'
 import { effortControlFor, effortPick } from '@shared/effort'
-import { sessionCostLabel } from '@shared/format'
+import { sessionCostLabel, turnTokensLabel } from '@shared/format'
 import { defaultInstanceId, type AgentType, type ProviderSkill } from '@shared/types'
 import { useAgentStore } from '../../stores/agent-store'
 import { useShallow } from 'zustand/react/shallow'
@@ -59,10 +59,11 @@ import {
   mergeWithAgentSkills,
   commandInsertion,
   SLASH_COMMANDS,
+  supportsCompact,
   type SlashCommand,
   type SlashCommandContext,
 } from './slash-commands'
-import { detectAtTrigger, filterAtMatches } from './at-mention'
+import { detectAtTrigger, detectSkillTrigger, filterAtMatches } from './at-mention'
 import {
   detectPeerPickTrigger,
   peerPickReplacement,
@@ -101,6 +102,7 @@ import { confirm } from '../ui/confirm'
 import { useRenderCount } from '../../services/render-counter'
 import { toComposerImage } from '../../services/image-intake'
 import { modelsCacheKeyFor } from '../../services/machine-accounts'
+import { ipcErrorMessage } from '../../services/ipc-error'
 
 export type ChatSendResult =
   | { accepted: true }
@@ -183,6 +185,8 @@ interface ChatInputProps {
   onShowSlashHelp?: () => void
   /** `/merge-back`: open the dialog that sends this fork's work to its parent. */
   onMergeBack?: () => void
+  /** `/compact` and the button by the context meter. */
+  onCompact?: () => void
   /** Rendered first in the footer bar (the landing screen's project chip). */
   leadingControl?: ReactNode
   notices?: ComposerNotice[]
@@ -279,6 +283,7 @@ export function ChatInput({
   onArchive,
   onShowSlashHelp,
   onMergeBack,
+  onCompact,
   leadingControl,
   notices = [],
   actionTray,
@@ -424,6 +429,9 @@ export function ChatInput({
   const models = dynamicModels && dynamicModels.length > 0 ? dynamicModels : staticModels
 
   const costLabel = sessionCostLabel(useAgentStore((s) => s.sessions.find((x) => x.id === sessionId)?.costUsd))
+  const lastTurnTokens = useAgentStore((s) => s.sessions.find((x) => x.id === sessionId)?.lastTurnTokens)
+  const tokensLabel = turnTokensLabel(lastTurnTokens?.inputTokens, lastTurnTokens?.outputTokens)
+  const promptSuggestion = useAgentStore((s) => s.sessions.find((x) => x.id === sessionId)?.promptSuggestion ?? null)
   const availableVariants = useAgentStore(
     (s) => s.sessions.find((x) => x.id === sessionId)?.availableVariants ?? EMPTY_VARIANTS,
   )
@@ -554,6 +562,21 @@ export function ChatInput({
     )
   }, [sendToQuery, sessionId])
   const sendToMatches = useMemo(() => sendToItems.map((i) => i.label), [sendToItems])
+  // `:` skill picker: expands a local skill's SKILL.md into the composer as text.
+  const [skillQuery, setSkillQuery] = useState<string | null>(null)
+  const [skillActiveIdx, setSkillActiveIdx] = useState(0)
+  const skillRangeRef = useRef<{ start: number; end: number } | null>(null)
+  const skillMatches = useMemo(
+    () =>
+      skillQuery === null
+        ? []
+        : filterAtMatches(
+            skillQuery,
+            // Codex lists a SKILL.md path for real skills; its other entries are not files.
+            agentSkills.filter((s) => s.source !== 'codex' || s.path).map((s) => s.name),
+          ),
+    [skillQuery, agentSkills],
+  )
 
   // Single fuzzy scan per keystroke, shared by the keyboard handler and the
   // menu. Previously the keydown handler re-ran filterAtMatches (a full-list
@@ -629,7 +652,15 @@ export function ChatInput({
     }
   }, [sessionId, agentType, instanceId, skillsScope])
 
-  const mergedCommands = useMemo(() => mergeWithAgentSkills(SLASH_COMMANDS, agentSkills), [agentSkills])
+  const canCompact = !!onCompact && supportsCompact(agentType, agentSkills)
+  const mergedCommands = useMemo(
+    () =>
+      mergeWithAgentSkills(
+        canCompact ? SLASH_COMMANDS : SLASH_COMMANDS.filter((c) => c.name !== 'compact'),
+        agentSkills,
+      ),
+    [agentSkills, canCompact],
+  )
 
   // Publish the merged skill-name set so MessageBubble can validate
   // leading `/<cmd>` chips against a real registry instead of rendering
@@ -658,10 +689,12 @@ export function ChatInput({
   const slashRangeRef = useRef<{ start: number; end: number } | null>(null)
   const composerRef = useRef<HTMLDivElement>(null)
   const richRef = useRef<RichChatTextareaHandle>(null)
+  const resendRef = useRef<() => boolean>(() => false)
   useEffect(() => {
     if (!sessionId) return
     return registerComposer(sessionId, {
       focus: (atEnd) => richRef.current?.focus(atEnd),
+      resend: () => resendRef.current(),
     })
   }, [sessionId])
   const filePickerRef = useRef<HTMLInputElement>(null)
@@ -1313,6 +1346,11 @@ export function ChatInput({
       isRunning,
     ],
   )
+  resendRef.current = () => {
+    if (!recovery?.restored || recovery.ambiguous || recovery.fingerprint !== composerFingerprint) return false
+    void handleSend()
+    return true
+  }
 
   const restoreRecovery = useCallback(async () => {
     if (!sessionId || !recovery || (recovery.restored && !recovery.collisionPayload)) return
@@ -1566,6 +1604,31 @@ export function ChatInput({
     [sendToItems, sessionId],
   )
 
+  const valueRef = useRef(value)
+  valueRef.current = value
+  const runSkillPick = useCallback(
+    (name: string) => {
+      const range = skillRangeRef.current
+      setSkillQuery(null)
+      if (!range || !sessionId) return
+      const typed = valueRef.current.slice(range.start, range.end)
+      window.api.provider
+        .readSkill(sessionId, name)
+        .then((body) => {
+          // Replace the `:query` only if it is still there; else append, never overwrite other text.
+          const now = valueRef.current
+          const at = now.slice(range.start, range.end) === typed ? range : { start: now.length, end: now.length }
+          richRef.current?.replaceRange(at.start, at.end, body)
+          requestAnimationFrame(() => richRef.current?.focus())
+        })
+        .catch((err: unknown) => {
+          log.warn('read skill failed', { name, err })
+          setSendError(ipcErrorMessage(err))
+        })
+    },
+    [sessionId],
+  )
+
   const runAtMention = useCallback(
     (path: string) => {
       const range = atRangeRef.current
@@ -1606,11 +1669,22 @@ export function ChatInput({
   // Stable identity matters: this callback is a prop on RichChatTextarea,
   // and unstable props would make the editor's plugins re-register every
   // render - that's exactly what caused the original infinite-update loop.
+  // Tab on the ghost text: the suggestion becomes the draft, caret at its end, not sent.
+  const acceptSuggestion = useCallback(() => {
+    if (!sessionId || !promptSuggestion) return
+    useAgentStore.getState().setPromptSuggestion(sessionId, null)
+    setValue(promptSuggestion)
+    setDraft(sessionId, promptSuggestion)
+    requestAnimationFrame(() => richRef.current?.focus(true))
+  }, [sessionId, promptSuggestion, setDraft])
+
   const handleEditorChange = useCallback(
     (next: string, caretNow: number | null = null) => {
       setSendError(null)
       setValue(next)
       if (sessionId) setDraft(sessionId, next)
+      // Typing anything dismisses the suggested prompt for good.
+      if (sessionId && next !== '') useAgentStore.getState().setPromptSuggestion(sessionId, null)
       // Prefer the caret reported WITH this change: the `caret` state is one
       // Lexical update behind here, so after a click into an empty composer it
       // still reads 0 and a lone `/` never opened the menu. Fall back to
@@ -1646,6 +1720,18 @@ export function ChatInput({
         dismissAt()
       }
 
+      const skillTrigger = detectSkillTrigger(next, cur)
+      if (skillTrigger) {
+        if (skillTrigger.query !== skillQuery) {
+          setSkillQuery(skillTrigger.query)
+          setSkillActiveIdx(0)
+        }
+        skillRangeRef.current = { start: skillTrigger.rangeStart, end: skillTrigger.rangeEnd }
+        if (agentSkills.length === 0) fetchSkills()
+      } else if (skillQuery !== null) {
+        setSkillQuery(null)
+      }
+
       const linkPick = sendToPickRef.current
       const committedLink = linkPick?.command === 'link' && linkPick.sessionId === sessionId ? linkPick.title : null
       const sendToTrigger = detectPeerPickTrigger(next, cur ?? next.length, committedLink)
@@ -1672,6 +1758,7 @@ export function ChatInput({
       dismissAt,
       ensureAtFiles,
       sendToQuery,
+      skillQuery,
     ],
   )
 
@@ -1716,6 +1803,7 @@ export function ChatInput({
         pickImage: () => filePickerRef.current?.click(),
         interrupt: () => onInterrupt?.(),
         mergeBack: () => onMergeBack?.(),
+        compact: () => onCompact?.(),
       }
       cmd.run?.(ctx)
 
@@ -1730,6 +1818,7 @@ export function ChatInput({
       onShowSlashHelp,
       onInterrupt,
       onMergeBack,
+      onCompact,
     ],
   )
 
@@ -1744,6 +1833,7 @@ export function ChatInput({
         slashQuery === null || atQuery !== null ? null : filterSlashCommands(slashQuery, mergedCommands)
       const action = resolvePickerKeydown(e, {
         sendToMatches: sendToQuery === null ? null : sendToMatches.length,
+        skillMatches: skillQuery === null ? null : skillMatches.length,
         atMatches: atQuery === null ? null : atMatches.length,
         slashMatches: slashMatches?.length ?? null,
       })
@@ -1758,6 +1848,15 @@ export function ChatInput({
           runSendToPick(sendToMatches[sendToActiveIdx] ?? sendToMatches[0])
         } else {
           setSendToQuery(null)
+        }
+      } else if (action.menu === 'skill') {
+        if (action.op === 'move') {
+          const delta = action.delta
+          setSkillActiveIdx((i) => (i + delta + skillMatches.length) % skillMatches.length)
+        } else if (action.op === 'pick') {
+          runSkillPick(skillMatches[skillActiveIdx] ?? skillMatches[0])
+        } else {
+          setSkillQuery(null)
         }
       } else if (action.menu === 'at') {
         if (action.op === 'next') setAtActiveIdx((i) => i + 1)
@@ -1791,6 +1890,10 @@ export function ChatInput({
       sendToMatches,
       sendToActiveIdx,
       runSendToPick,
+      skillQuery,
+      skillMatches,
+      skillActiveIdx,
+      runSkillPick,
     ],
   )
 
@@ -1992,6 +2095,17 @@ export function ChatInput({
               onActiveIndexChange={setSendToActiveIdx}
             />
           )}
+          {skillQuery !== null && skillMatches.length > 0 && (
+            <AtMentionMenu
+              query={skillQuery}
+              heading="Skills"
+              matches={skillMatches}
+              onSelect={runSkillPick}
+              onDismiss={() => setSkillQuery(null)}
+              activeIndex={skillActiveIdx}
+              onActiveIndexChange={setSkillActiveIdx}
+            />
+          )}
           {/* @-mention popover - same anchor; never simultaneously open. */}
           {atQuery !== null && (
             <AtMentionMenu
@@ -2032,6 +2146,8 @@ export function ChatInput({
               placeholder={placeholder}
               disabled={disabled}
               trailingInset={longMessage ? COMPOSER_ACTIONS_COUNTER_INSET : COMPOSER_ACTIONS_INSET}
+              suggestion={value === '' ? promptSuggestion : null}
+              onAcceptSuggestion={acceptSuggestion}
             />
             <div
               data-composer-actions
@@ -2124,12 +2240,20 @@ export function ChatInput({
           // Context meter (24px), last so it sits centred under the Send
           // button. shrink-0: it must never be squeezed under the pane edge.
           meter={
-            (contextUsage || costLabel) && (
+            (contextUsage || costLabel || tokensLabel) && (
               <span
                 className="inline-flex h-[24px] shrink-0 items-center gap-[8px]"
                 style={{ marginRight: `calc(${COMPOSER_ACTION_INSET} + (${COMPOSER_ACTION_SIZE} - 24px) / 2)` }}
               >
-                {/* What the agent reported this session has cost (OpenCode). */}
+                {tokensLabel && lastTurnTokens && (
+                  <span
+                    title={`Last turn: ${lastTurnTokens.inputTokens.toLocaleString()} input tokens (cached included), ${lastTurnTokens.outputTokens.toLocaleString()} output tokens`}
+                    className="text-[11px] tabular-nums text-[var(--text-muted)] whitespace-nowrap"
+                  >
+                    {tokensLabel}
+                  </span>
+                )}
+                {/* What the agent reported this session has cost. */}
                 {costLabel && (
                   <span
                     title="Session cost reported by the agent"
@@ -2139,6 +2263,16 @@ export function ChatInput({
                   </span>
                 )}
                 {contextUsage && <ContextWindowMeter usage={contextUsage} />}
+                {contextUsage && canCompact && (
+                  <Button
+                    variant="ghost"
+                    onClick={onCompact}
+                    title="Summarize the conversation to free context (/compact). Runs after the current turn."
+                    className="h-auto p-0 text-[11px] font-[500] leading-none text-[var(--text-muted)] hover:bg-transparent hover:text-[var(--text-primary)] hover:underline"
+                  >
+                    Compact
+                  </Button>
+                )}
               </span>
             )
           }

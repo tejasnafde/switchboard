@@ -16,8 +16,8 @@
  * client app (stable ACP v1) around the child's stdio.
  */
 
-import { takeQueuedBatch, type TurnDelivery } from '@shared/turn-delivery'
-import { costDelta, NO_TOKENS, type TurnUsage } from '@shared/spend'
+import { joinTurnInput, takeQueuedBatch, type TurnDelivery, type TurnInput } from '@shared/turn-delivery'
+import { costDelta, NO_TOKENS, turnTokenCounts, type TurnUsage } from '@shared/spend'
 import { takeTurnDuration } from '../../turn-duration'
 import { parseImageDataUrl } from '@shared/provider-events'
 import { withVisibleHistory, type VisibleHistoryState } from '../../visible-history'
@@ -63,10 +63,13 @@ import { acpSecurityWarning, decideAcpPermission } from './acp-permission'
 import { resolveResumeSegment } from '../../../db/database'
 import { acpSwitchboardMcpServer, uniqueAcpMcpServers } from '../../../mcp/agent-registration'
 import { markAgentSpawnEnv } from '../../agent-spawn-env'
+import { killAgent } from '../../kill-agent'
+import type { TurnLimit } from '@shared/limit-resume'
 import {
   acpInitializeRequest,
   type AcpExpectedCapability,
   type AcpLaunchConfig,
+  type AcpLimitNotice,
   type AcpProviderKind,
   type AcpSessionPrep,
 } from './launch-config'
@@ -189,6 +192,8 @@ interface HeldSteer {
 
 interface ActiveSession extends VisibleHistoryState {
   session: ProviderSession
+  /** What the session was started with, to start it again after `endStuckTurn`. */
+  startOpts: SessionStartOpts
   onEvent: (event: RuntimeEvent) => void
   /** Resolved binary path used to spawn this session (reused by error classifiers like `agy usage`). */
   binPath: string
@@ -254,6 +259,14 @@ interface ActiveSession extends VisibleHistoryState {
   steerEpoch: number
   /** Message ids closed before a steer boundary so reused ids never merge across a steer. */
   closedMessageIds: Set<string>
+  /** Ends the limit watcher (`AcpPreflight.watchLimit`). */
+  stopLimitWatch?: () => void
+  /** The usage limit the running turn hit: its end is reported as that limit. */
+  limitNotice?: AcpLimitNotice
+  /** The agent was killed because a Stop got no answer; the next message starts it again. */
+  parked?: boolean
+  /** The restart of a parked session, shared by sends that arrive meanwhile. */
+  reviving?: Promise<ActiveSession>
   /** True once a fatal prompt failure already finalized the current turn. */
   turnFailed: boolean
   /** True while drainQueued sets up the next queued prompt (the slot stays taken). */
@@ -267,6 +280,10 @@ interface ActiveSession extends VisibleHistoryState {
     runtimeMode?: RuntimeMode
     images?: Array<{ url: string; mimeType?: string }>
   }>
+  /** What the running or last turn was given. */
+  turnInput?: TurnInput
+  /** The turn a signed-out agent refused: sent on resume, or with the next message. */
+  signedOut?: TurnInput
   /** Nothing queued starts until the user resumes: a turn failed (see holdQueue). */
   queueHeld: boolean
   /** Wall-clock turn-start timestamp; null when no turn is in flight. */
@@ -659,6 +676,8 @@ export function isChildSessionText(update: SessionUpdate): boolean {
  * so a slow but real first boot still finishes inside it.
  */
 export const ACP_HANDSHAKE_TIMEOUT_MS = 180_000
+/** After a Stop the agent has this long to end the turn before it is killed. */
+export const STOP_DEADLINE_MS = 3_000
 const ACP_HANDSHAKE_OP = 'ACP handshake'
 /** Matches the error `withTimeout` produces for `ACP_HANDSHAKE_OP` - mirrors `updater-error.ts`'s `CHECK_TIMEOUT_RE`. */
 const ACP_HANDSHAKE_TIMEOUT_RE = new RegExp(`^${ACP_HANDSHAKE_OP} timed out after \\d+ms$`)
@@ -710,8 +729,11 @@ export class AcpAdapter implements ProviderAdapter {
     }
 
     const switchboardMcpToolNames = opts.switchboardMcp?.toolNames ? new Set(opts.switchboardMcp.toolNames) : null
+    const parked = this.sessions.get(opts.threadId)
+    const parkedSessionId = parked?.parked && parked.session.instanceId === opts.instanceId ? parked.sessionId : null
     const active: ActiveSession = {
       session,
+      startOpts: opts,
       onEvent,
       binPath,
       canSteer: false,
@@ -775,7 +797,7 @@ export class AcpAdapter implements ProviderAdapter {
     const child = spawn(binPath, preflight?.args ?? config.args(opts.cwd, opts.instanceId), {
       cwd: spawnCwd,
       stdio: ['pipe', 'pipe', 'pipe'],
-      env: markAgentSpawnEnv(active.prep.env),
+      env: markAgentSpawnEnv({ ...active.prep.env, ...preflight?.env }),
     }) as ChildProcessWithoutNullStreams
     active.child = child
     log.info(`spawned ${this.provider} acp pid=${child.pid} cwd=${spawnCwd}`)
@@ -786,6 +808,9 @@ export class AcpAdapter implements ProviderAdapter {
     child.on('close', (code) => {
       stderrLines.end()
       log.info(`${this.provider} acp exited: code=${code} threadId=${opts.threadId}`)
+      active.stopLimitWatch?.()
+      // `endStuckTurn` already ended the turn and keeps the queue for the next process.
+      if (active.parked) return
       const wasActive = active.child !== null
       active.child = null
       active.connection = null
@@ -851,9 +876,9 @@ export class AcpAdapter implements ProviderAdapter {
           // can resume one; otherwise a new session, which starts without the
           // chat's earlier context.
           const canResume = Boolean(init.agentCapabilities?.sessionCapabilities?.resume)
-          const resumeId = canResume ? this.resumeTarget(opts) : null
+          const resumeId = canResume ? (parkedSessionId ?? this.resumeTarget(opts)) : null
           // An agent that cannot resume starts this chat's next session blind.
-          if (!canResume && this.resumeTarget(opts)) active.needsVisibleHistory = true
+          if (!canResume && (parkedSessionId ?? this.resumeTarget(opts))) active.needsVisibleHistory = true
           let newSession:
             | (Pick<NewSessionResponse, 'sessionId' | 'modes' | 'configOptions'> & { models: AcpModelInfo[] | null })
             | null = null
@@ -928,16 +953,24 @@ export class AcpAdapter implements ProviderAdapter {
       const startsIn = config.modes.kind === 'fixed' ? config.modes.other : active.currentModeId
       if (acpMode && acpMode !== startsIn) await this.applyMode(active, acpMode)
 
+      active.stopLimitWatch = preflight?.watchLimit?.((notice) => this.onLimitNotice(opts.threadId, active, notice))
       active.session.status = 'idle'
       onEvent({ type: 'status', threadId: opts.threadId, status: 'idle' })
     } catch (err) {
       log.error(`acp init/newSession failed: ${errorText(err)}`)
       active.session.status = 'error'
+      // An account that runs on its own key has no login to renew.
+      const signedOut = needsSignIn(err) && !config.authMethodId?.(active.prep.env)
       const timedOut = err instanceof Error && ACP_HANDSHAKE_TIMEOUT_RE.test(err.message)
       const message = timedOut
         ? `${config.label} did not answer over ACP within ${ACP_HANDSHAKE_TIMEOUT_MS / 1000}s. Run it once in a terminal to finish any first-run or sign-in step, then try again.`
         : `${config.label} ACP init failed: ${errorText(err)}${needsSignIn(err) ? ` ${config.signInHint}` : ''}`
-      onEvent({ type: 'error', threadId: opts.threadId, message })
+      onEvent({
+        type: 'error',
+        threadId: opts.threadId,
+        message,
+        ...(signedOut ? { signedOut: true as const } : {}),
+      })
       onEvent({ type: 'status', threadId: opts.threadId, status: 'error' })
       // Tear down the child so the user can retry cleanly
       try {
@@ -972,6 +1005,46 @@ export class AcpAdapter implements ProviderAdapter {
       log.warn(`${this.provider} acp refused the system prompt, starting without it: ${errorText(err)}`)
       return connection.newSession(request)
     }
+  }
+
+  /**
+   * The session, started again first when a Stop had to kill its agent. It
+   * resumes the same agent session, with the queue and settings it had.
+   */
+  private async liveSession(threadId: string): Promise<ActiveSession | undefined> {
+    const old = this.sessions.get(threadId)
+    if (!old?.parked) return old
+    old.reviving ??= this.revive(threadId, old).finally(() => {
+      old.reviving = undefined
+    })
+    return old.reviving
+  }
+
+  private async revive(threadId: string, old: ActiveSession): Promise<ActiveSession> {
+    log.info(`starting ${this.provider} again after a forced stop: ${threadId}`)
+    let starting = true
+    const opts = { ...old.startOpts, model: old.session.model, runtimeMode: old.session.runtimeMode }
+    try {
+      await this.startSession(opts, (event) => {
+        // The chat already has a session; the turn about to start says it runs.
+        if (starting && event.type === 'status' && event.status !== 'error') return
+        old.onEvent(event)
+      })
+    } catch (err) {
+      // Kept, so the next message tries again, unless the chat was closed meanwhile.
+      if (!this.sessions.has(threadId) && old.parked) this.sessions.set(threadId, old)
+      throw err
+    } finally {
+      starting = false
+    }
+    const active = this.sessions.get(threadId)
+    if (!active) throw new TurnNotAcceptedError(`${this.config.label} session was closed`)
+    active.queuedTurns.unshift(...old.queuedTurns.splice(0))
+    active.queueHeld = old.queueHeld
+    active.firstUserMessage = old.firstUserMessage
+    active.costCountedUsd = old.costCountedUsd
+    active.signedOut = old.signedOut
+    return active
   }
 
   private resumeTarget(opts: SessionStartOpts): string | null {
@@ -1037,7 +1110,27 @@ export class AcpAdapter implements ProviderAdapter {
   }
 
   async resumeQueuedTurns(threadId: string): Promise<boolean> {
-    const active = this.sessions.get(threadId)
+    const current = this.sessions.get(threadId)
+    if (!current?.queueHeld && !current?.signedOut) return false
+    const active = await this.liveSession(threadId)
+    const kept = active?.signedOut
+    if (active && kept && active.inFlightPrompt === null && !active.startingPrompt && !active.drainingQueue) {
+      active.signedOut = undefined
+      if (active.queueHeld) {
+        active.queueHeld = false
+        active.onEvent({ type: 'turn.queue-held', threadId, held: false })
+      }
+      active.onEvent({ type: 'status', threadId, status: 'running', newTurn: true })
+      try {
+        await this.deliverTurn(threadId, kept.message, undefined, kept.images, undefined, undefined, true)
+      } catch (err) {
+        active.signedOut = kept
+        active.onEvent({ type: 'turn.completed', threadId })
+        this.holdQueue(threadId, active, 'Your message could not be sent.')
+        throw err
+      }
+      return true
+    }
     if (!active?.queueHeld) return false
     active.queueHeld = false
     active.onEvent({ type: 'turn.queue-held', threadId, held: false })
@@ -1059,6 +1152,7 @@ export class AcpAdapter implements ProviderAdapter {
     delivery?: TurnDelivery,
     queuedId?: string,
   ): Promise<void> {
+    await this.liveSession(threadId)
     return this.deliverTurn(threadId, message, runtimeMode, images, delivery, queuedId, false)
   }
 
@@ -1291,14 +1385,17 @@ export class AcpAdapter implements ProviderAdapter {
         // The summary request's size is the old context, not the new one: leave the meter for the next turn.
         const compacted = active.compactingId !== undefined
         if (compacted) this.showCompaction(threadId, active, { result: 'success' })
+        const limited = this.reportLimit(threadId, active)
         active.onEvent({
           type: 'turn.completed',
           threadId,
           ...(res?.usage?.totalTokens !== undefined && !compacted ? { usedTokens: res.usage.totalTokens } : {}),
           ...(durationMs !== undefined ? { durationMs } : {}),
-          ...acpTurnUsage(active.turnPromptUsage, { previous, total: active.costTotalUsd }),
+          ...withTurnTokens(acpTurnUsage(active.turnPromptUsage, { previous, total: active.costTotalUsd })),
+          ...(limited ? { limit: limited } : {}),
         })
-        active.onEvent({ type: 'status', threadId, status: 'idle' })
+        active.session.status = limited ? 'error' : 'idle'
+        active.onEvent({ type: 'status', threadId, status: active.session.status })
         this.drainQueued(threadId, active)
       })
       .catch(async (err: unknown) => {
@@ -1363,11 +1460,16 @@ export class AcpAdapter implements ProviderAdapter {
         }
         // Cancellation surfaces as `cancelled` stopReason - the SDK still
         // resolves cleanly, so this catch is for hard transport errors.
-        const msg =
+        const signedOut = needsSignIn(err) && !this.config.authMethodId?.(active.prep.env)
+        const reason =
           err instanceof RequestError ? `${err.code}: ${err.message}` : err instanceof Error ? err.message : String(err)
+        const msg = signedOut ? `${reason} ${this.config.signInHint}` : reason
+        if (signedOut) active.signedOut = active.turnInput
         log.error(`acp prompt failed: ${msg}`)
-        let limit: Awaited<ReturnType<NonNullable<AcpLaunchConfig['classifyPromptError']>>> = null
-        if (this.config.classifyPromptError) {
+        const notice = active.limitNotice
+        active.limitNotice = undefined
+        let limit: TurnLimit | null = notice?.limit ?? null
+        if (!limit && this.config.classifyPromptError) {
           try {
             limit = await this.config.classifyPromptError({
               error: err,
@@ -1389,8 +1491,9 @@ export class AcpAdapter implements ProviderAdapter {
         active.onEvent({
           type: 'error',
           threadId,
-          message: msg,
+          message: notice?.message ?? msg,
           ...(resetAt !== null ? { usageLimitRow: { agent: this.config.label, resetAt } } : {}),
+          ...(signedOut ? { signedOut: true as const } : {}),
         })
         // The failed prompt still ends its turn, which the registry counts.
         // The queue behind it is held, not started.
@@ -1470,6 +1573,14 @@ export class AcpAdapter implements ProviderAdapter {
     // Hold the slot across the mode await below, or a queued send arriving
     // now would start its own prompt ahead of this one.
     active.startingPrompt = true
+    // The message a sign-out kept goes first, in the same turn.
+    const kept = active.signedOut && joinTurnInput(active.signedOut, { message, images })
+    if (kept) {
+      active.signedOut = undefined
+      message = kept.message
+      images = kept.images
+    }
+    active.turnInput = { message, images }
     // The title and first-prompt hook use what the user typed, never the history preamble or sender line.
     const userText = stripSenderLine(message)
     message = await withVisibleHistory(active, threadId, message)
@@ -1487,6 +1598,7 @@ export class AcpAdapter implements ProviderAdapter {
     active.steerEpoch = 0
     active.replyOpen = false
     active.turnFailed = false
+    active.limitNotice = undefined
     active.onEvent({ type: 'status', threadId, status: 'running' })
 
     const sessionId = active.sessionId
@@ -1517,19 +1629,94 @@ export class AcpAdapter implements ProviderAdapter {
     // of starting when the cancelled prompt ends.
     this.moveHeldSteersToQueue(threadId, active)
     this.holdQueue(threadId, active, 'Stopped.')
-    // ACP: after a cancel the client answers the agent's open questions with `cancelled`.
+    // ACP: after a cancel the client answers every open request with `cancelled`.
     for (const [requestId, pending] of active.pendingPermissions) {
-      if (!pending.answers) continue
       active.pendingPermissions.delete(requestId)
       pending.resolve({ outcome: { outcome: 'cancelled' } })
       active.onEvent({ type: 'request.expired', threadId, requestId, reason: 'Stopped.' })
     }
+    await this.cancelTurn(threadId, active)
+  }
+
+  /** Sends the cancel, and ends the turn itself when the agent does not. */
+  private async cancelTurn(threadId: string, active: ActiveSession): Promise<void> {
+    const { connection, sessionId } = active
+    if (!connection || !sessionId) return
+    const stopped = [...active.livePromptSeqs]
+    if (stopped.length > 0) {
+      setTimeout(() => {
+        const stuck = stopped.some((seq) => active.livePromptSeqs.has(seq))
+        if (stuck && this.sessions.get(threadId) === active && active.child) this.endStuckTurn(threadId, active)
+      }, STOP_DEADLINE_MS).unref()
+    }
     try {
-      await active.connection.cancel({ sessionId: active.sessionId })
+      await connection.cancel({ sessionId })
       log.info(`acp cancel sent: ${threadId}`)
     } catch (err) {
       log.warn(`acp cancel failed: ${err instanceof Error ? err.message : String(err)}`)
     }
+  }
+
+  /**
+   * The agent did not end a stopped turn: kill it and end the turn here. The
+   * session stays, parked, and the next message resumes it in a new process.
+   */
+  private endStuckTurn(threadId: string, active: ActiveSession): void {
+    log.warn(`${this.provider} did not end its turn ${STOP_DEADLINE_MS} ms after Stop; killing it: ${threadId}`)
+    const child = active.child
+    active.parked = true
+    // The killed process rejects its prompts; this turn is already over.
+    active.turnFailed = true
+    active.child = null
+    active.connection = null
+    active.stopLimitWatch?.()
+    if (child) killAgent(child)
+    for (const [requestId, pending] of active.pendingPermissions) {
+      pending.resolve({ outcome: { outcome: 'cancelled' } })
+      active.onEvent({ type: 'request.expired', threadId, requestId, reason: 'Stopped.' })
+    }
+    active.pendingPermissions.clear()
+    active.livePromptSeqs.clear()
+    active.inFlightPrompt = null
+    active.replyOpen = false
+    this.moveHeldSteersToQueue(threadId, active)
+    this.holdQueue(threadId, active, 'Stopped.')
+    if (active.compactingId) this.showCompaction(threadId, active, { result: 'failed', error: 'Stopped.' })
+    const durationMs = takeTurnDuration(active)
+    const limit = this.reportLimit(threadId, active)
+    active.onEvent({
+      type: 'turn.completed',
+      threadId,
+      ...(durationMs !== undefined ? { durationMs } : {}),
+      ...(limit ? { limit } : {}),
+    })
+    active.session.status = limit ? 'error' : 'idle'
+    active.onEvent({ type: 'status', threadId, status: active.session.status })
+  }
+
+  /** The agent sleeps until a usage limit resets: stop it, and end the turn on the limit. */
+  private onLimitNotice(threadId: string, active: ActiveSession, notice: AcpLimitNotice): void {
+    if (this.sessions.get(threadId) !== active || active.livePromptSeqs.size === 0 || active.limitNotice) return
+    log.info(`${this.provider} waits for a usage limit; ending the turn: ${threadId}`)
+    active.limitNotice = notice
+    this.moveHeldSteersToQueue(threadId, active)
+    this.holdQueue(threadId, active, notice.message)
+    void this.cancelTurn(threadId, active)
+  }
+
+  /** Shows the limit the ending turn hit, and returns it for `turn.completed`. */
+  private reportLimit(threadId: string, active: ActiveSession): TurnLimit | null {
+    const notice = active.limitNotice
+    if (!notice) return null
+    active.limitNotice = undefined
+    const { resetAt } = notice.limit
+    active.onEvent({
+      type: 'error',
+      threadId,
+      message: notice.message,
+      ...(resetAt !== null ? { usageLimitRow: { agent: this.config.label, resetAt } } : {}),
+    })
+    return notice.limit
   }
 
   async respondToRequest(threadId: string, requestId: string, decision: ApprovalDecision): Promise<void> {
@@ -1577,6 +1764,8 @@ export class AcpAdapter implements ProviderAdapter {
   async stopSession(threadId: string): Promise<void> {
     const active = this.sessions.get(threadId)
     if (!active) return
+    active.stopLimitWatch?.()
+    active.parked = false
     if (active.child) {
       try {
         active.child.kill('SIGTERM')
@@ -2030,6 +2219,11 @@ export function addAcpUsage(a: AcpPromptResponse['usage'], b: AcpPromptResponse[
     cachedReadTokens: sum(a.cachedReadTokens, b.cachedReadTokens),
     cachedWriteTokens: sum(a.cachedWriteTokens, b.cachedWriteTokens),
   }
+}
+
+/** The turn's usage plus its input and output counts for the line next to the cost. */
+function withTurnTokens(usage: { turnUsage: TurnUsage }) {
+  return { ...usage, ...turnTokenCounts(usage.turnUsage) }
 }
 
 /**

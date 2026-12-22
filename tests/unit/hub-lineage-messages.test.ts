@@ -25,6 +25,8 @@ vi.mock('../../src/main/provider/remote-gate', async (importOriginal) => {
 })
 
 const hubFlag = vi.hoisted(() => ({ on: true }))
+/** start_chat callers by started chat; a claim takes the entry, as the stored claim does. */
+const callers = vi.hoisted(() => new Map<string, string>())
 const children = [
   { childId: 'child1', parentId: 'parent1', title: 'Claude child', phase: 'open' },
   { childId: 'child2', parentId: 'parent1', title: 'Gemini child', phase: 'open' },
@@ -60,13 +62,19 @@ vi.mock('../../src/main/db/database', () => ({
   listPendingHubWakes: () => [],
   getHubParent: () => null,
   getHubChild: (id: string) => children.find((c) => c.childId === id) ?? null,
+  claimBridgeCallerWake: (id: string) => {
+    const caller = callers.get(id) ?? null
+    callers.delete(id)
+    return caller
+  },
 }))
 
 import { ProviderRegistry } from '../../src/main/provider/provider-registry'
 import { ProviderChannels } from '../../src/shared/ipc-channels'
 import type { BackendHost } from '../../src/main/backend/host'
 import type { ProviderAdapter, ProviderKind, ProviderSession, SessionStartOpts } from '../../src/main/provider/types'
-import type { RuntimeEvent } from '../../src/shared/provider-events'
+import type { RuntimeEvent, UserTurnSubmissionV1 } from '../../src/shared/provider-events'
+import type { AtomicUserTurnContext } from '../../src/main/provider/durable-turn-acceptance'
 
 class FakeHost implements BackendHost {
   private readonly handlers = new Map<string, (...args: unknown[]) => unknown>()
@@ -119,6 +127,21 @@ class Adapter implements ProviderAdapter {
   }
 }
 
+/** Accepts every user turn at once, no durable store (getDb is a stub here). */
+const passThroughSubmission = {
+  async submit(input: UserTurnSubmissionV1, context: AtomicUserTurnContext) {
+    await context.prepare()
+    await context.dispatch(context.finalize ? await context.finalize(input) : input)
+    return {
+      status: 'accepted' as const,
+      accepted: true as const,
+      duplicate: false,
+      state: 'completed' as const,
+      acceptedAt: 1,
+    }
+  },
+}
+
 async function setup() {
   const host = new FakeHost()
   const claude = new Adapter('claude')
@@ -129,6 +152,8 @@ async function setup() {
       ['claude', claude],
       ['gemini', gemini],
     ]),
+    undefined,
+    passThroughSubmission,
   )
   registry.registerIpcHandlers()
   for (const [threadId, provider] of [
@@ -188,6 +213,75 @@ describe('lineage messages', () => {
     await host.invoke(ProviderChannels.INTERRUPT, 'child1')
     await send('parent1', 'child1', 'steer')
     expect(claude.sends.at(-1)?.delivery).toBe('queue')
+  })
+
+  it("queues the user's own steer while the chat compacts, and a /compact sent mid-turn", async () => {
+    const { host, claude, busy } = await setup()
+    let n = 0
+    const submit = (providerText: string, delivery?: 'steer' | 'queue') =>
+      host.invoke(ProviderChannels.SUBMIT_USER_TURN, {
+        version: 1,
+        threadId: 'other',
+        origin: `user-${++n}`,
+        providerText,
+        ...(delivery ? { delivery } : {}),
+      })
+    busy(claude, 'other')
+    await submit('/compact', 'steer')
+    expect(claude.sends.at(-1)).toMatchObject({ threadId: 'other', delivery: 'queue' })
+    await submit('look here', 'steer')
+    expect(claude.sends.at(-1)?.delivery).toBe('steer')
+
+    claude.emit.get('other')!({ type: 'status', threadId: 'other', status: 'running', compacting: true })
+    await submit('typed while compacting', 'steer')
+    expect(claude.sends.at(-1)).toMatchObject({ delivery: 'queue', queuedId: expect.any(String) })
+
+    claude.emit.get('other')!({ type: 'status', threadId: 'other', status: 'running', compacting: false })
+    await submit('after', 'steer')
+    expect(claude.sends.at(-1)?.delivery).toBe('steer')
+  })
+
+  it('holds steers from the moment an idle /compact is sent until its turn ends', async () => {
+    const { host, claude } = await setup()
+    let n = 0
+    const submit = (providerText: string, delivery?: 'steer') =>
+      host.invoke(ProviderChannels.SUBMIT_USER_TURN, {
+        version: 1,
+        threadId: 'other',
+        origin: `user-${++n}`,
+        providerText,
+        ...(delivery ? { delivery } : {}),
+      })
+    await submit('/compact')
+    expect(claude.sends.at(-1)?.delivery).toBe('turn')
+    await submit('right behind it', 'steer')
+    expect(claude.sends.at(-1)?.delivery).toBe('queue')
+    claude.emit.get('other')!({ type: 'turn.completed', threadId: 'other' })
+    await submit('next', 'steer')
+    expect(claude.sends.at(-1)?.delivery).not.toBe('queue')
+  })
+
+  it('wakes the start_chat caller once, at the first turn end with nothing queued', async () => {
+    const { registry, claude, busy } = await setup()
+    const record = vi.spyOn((registry as unknown as { hubWakes: { record: (w: unknown) => void } }).hubWakes, 'record')
+    callers.set('other', 'parent1')
+    busy(claude, 'other')
+    busy(claude, 'other')
+    // Two turns counted: the first end leaves one outstanding, so nothing yet.
+    claude.emit.get('other')!({ type: 'turn.completed', threadId: 'other' })
+    expect(record).not.toHaveBeenCalled()
+    claude.emit.get('other')!({ type: 'turn.completed', threadId: 'other' })
+    expect(record).toHaveBeenCalledTimes(1)
+    expect(record.mock.calls[0][0]).toMatchObject({
+      parentId: 'parent1',
+      childId: 'other',
+      kind: 'report',
+      pointer: null,
+      summary: expect.stringContaining('read_chat'),
+    })
+    busy(claude, 'other')
+    claude.emit.get('other')!({ type: 'turn.completed', threadId: 'other' })
+    expect(record).toHaveBeenCalledTimes(1)
   })
 
   it('never answers an open approval of the child', async () => {

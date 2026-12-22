@@ -55,6 +55,18 @@ class ThreadSlashCommandsTest {
         )
     }
 
+    @Test
+    fun `compact is offered only where the agent compacts`() {
+        assertTrue(ThreadSlashPolicy.compacts("claude", emptyList()))
+        assertTrue(ThreadSlashPolicy.compacts("codex", emptyList()))
+        assertTrue(ThreadSlashPolicy.compacts("opencode", listOf(skill("compact", null, "opencode"))))
+        assertEquals(false, ThreadSlashPolicy.compacts("gemini", emptyList()))
+        assertEquals(false, ThreadSlashPolicy.commands(emptyList()).any { it.name == "compact" })
+        val withCompact = ThreadSlashPolicy.commands(listOf(skill("compact", "agent's own", "opencode")), canCompact = true)
+        assertEquals(1, withCompact.count { it.name == "compact" })
+        assertEquals(ThreadSlashAction.Compact, withCompact.first { it.name == "compact" }.action)
+    }
+
     private fun skill(
         name: String,
         description: String?,

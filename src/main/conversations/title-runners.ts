@@ -13,22 +13,28 @@ import {
   DEFAULT_TITLE_CODEX_MODEL,
   pickTitleAccount,
   TITLE_MODEL_AUTO,
-  type TitleAccountRoom,
+  titleAccountRooms,
+  type TitleAccountCandidate,
 } from '@shared/chat-titles'
 import { applyContentText } from '@shared/content-stream'
 import type { RuntimeEvent } from '@shared/provider-events'
-import { listProviderInstances, getProviderInstanceFull } from '../db/provider-instances'
+import type { ProviderUsage } from '@shared/provider-usage'
+import { defaultInstanceId } from '@shared/types'
+import { listProviderInstances, getProviderInstanceFull, type ProviderInstanceWire } from '../db/provider-instances'
 import { createMainLogger } from '../logger'
 import { buildClaudeCliEnv, findClaudeBin } from '../provider/adapters/claude-adapter'
 import { CodexAdapter } from '../provider/adapters/codex-adapter'
 import { resolveInstanceEnv } from '../provider/instance-env'
-import { cachedInstanceUsage } from '../provider/usage'
+import { cachedInstanceUsage, fetchInstanceUsage } from '../provider/usage'
 import type { TitleRunner } from './title-attempts'
 
 const log = createMainLogger('chat:title-runners')
 
 /** A 5-hour window, as the usage readings name it. */
 const SESSION_WINDOW = 'session'
+
+/** How long a title waits for the one usage reading it may ask for. */
+const SIGN_IN_READ_MS = 5_000
 
 /** What the title model is told when it reaches for a tool. */
 const NO_TOOLS = 'Answer with the title alone. No tool is available for this.'
@@ -68,54 +74,72 @@ export interface TitleModelChoice {
 /**
  * Who to ask, in order.
  *
- * On `auto`: the Claude account with the most 5-hour room first
- * (`pickTitleAccount`), then a cheap Codex model on the Codex account
- * Switchboard would start a chat with. A model the owner picked in Settings is
- * the only one asked, on the same account rule, so picking one is a decision
- * and not a preference. An account whose usage cannot be read is still
- * offered: the call itself is the test, and a failure costs the seed title
- * only.
+ * On `auto`: the Claude account with the most 5-hour room first, then a cheap
+ * Codex model on the Codex account with the most room, both chosen by
+ * `titleAccountRooms` and `pickTitleAccount`. A model the owner picked in
+ * Settings is the only one asked, on the same account rule, so picking one is
+ * a decision and not a preference. An account signed out is never asked; an
+ * account whose usage cannot be read is still offered, since the call itself
+ * is the test. An empty list means no account can write the title.
  */
 export async function titleRunners(choice: TitleModelChoice): Promise<TitleRunner[]> {
   const runners: TitleRunner[] = []
   const wantsCodex = choice.model.startsWith('gpt-')
   if (!wantsCodex) {
-    const claudeId = await pickClaudeAccount()
+    const claudeId = await pickAccount('claude-code')
     const model = choice.model.startsWith('claude-') ? choice.model : DEFAULT_TITLE_CLAUDE_MODEL
     if (claudeId !== null) runners.push(claudeRunner(claudeId, model))
   }
   if (wantsCodex || choice.model === TITLE_MODEL_AUTO) {
-    const codexId = enabledInstances('codex')[0]?.id
+    const codexId = await pickAccount('codex')
     const model = wantsCodex ? choice.model : DEFAULT_TITLE_CODEX_MODEL
-    if (codexId !== undefined) runners.push(codexRunner(codexId, model))
+    if (codexId !== null) runners.push(codexRunner(codexId, model))
   }
+  if (runners.length === 0) log.info(`no signed-in account can write a title with ${choice.model}`)
   return runners
 }
 
-function enabledInstances(agentType: 'claude-code' | 'codex'): Array<{ id: string }> {
-  return listProviderInstances().filter((row) => row.enabled && row.agentType === agentType)
+async function pickAccount(agentType: 'claude-code' | 'codex'): Promise<string | null> {
+  const instances = listProviderInstances().filter((row) => row.enabled && row.agentType === agentType)
+  if (instances.length === 0) return null
+  const candidates: TitleAccountCandidate[] = await Promise.all(
+    instances.map(async (instance) => {
+      return { instanceId: instance.id, usage: await titleReading(instance.id, isSeededEmpty(instance)) }
+    }),
+  )
+  return pickTitleAccount(titleAccountRooms(candidates))
 }
 
-async function pickClaudeAccount(): Promise<string | null> {
-  const instances = enabledInstances('claude-code')
-  if (instances.length === 0) return null
-  const rooms: TitleAccountRoom[] = await Promise.all(
-    instances.map(async (instance) => ({
-      instanceId: instance.id,
-      usedPercent: await sessionRoom(instance.id),
-    })),
+/** The Default row the database seeds for every agent, with no key and no folder set. */
+export function isSeededEmpty(instance: ProviderInstanceWire): boolean {
+  return (
+    instance.id === defaultInstanceId(instance.agentType) && instance.envKeys.length === 0 && !instance.oauthDir?.trim()
   )
-  return pickTitleAccount(rooms)
 }
 
 /**
- * The account's 5-hour window, or null when nothing can say. Read from the
- * usage cache only: a title is not worth starting a CLI per account.
+ * The account's latest reading. From the usage cache only, except for a
+ * seeded empty Default with none cached: it exists whether or not anyone
+ * signed in, so it gets one bounded reading, and only a reading that says
+ * `unauthenticated` takes it out. No reading keeps it, like any account.
  */
-async function sessionRoom(instanceId: string): Promise<number | null> {
-  const usage = cachedInstanceUsage(instanceId)
-  if (usage?.status !== 'ok') return null
-  return usage.windows.find((window) => window.kind === SESSION_WINDOW)?.usedPercent ?? null
+async function titleReading(instanceId: string, seededEmpty: boolean): Promise<TitleAccountCandidate['usage']> {
+  let usage = cachedInstanceUsage(instanceId)
+  if (!usage && seededEmpty) usage = await readUsage(instanceId)
+  if (!usage) return null
+  return {
+    status: usage.status,
+    sessionUsedPercent: usage.windows.find((window) => window.kind === SESSION_WINDOW)?.usedPercent ?? null,
+  }
+}
+
+async function readUsage(instanceId: string): Promise<ProviderUsage | null> {
+  try {
+    return await withTimeout(fetchInstanceUsage(instanceId), SIGN_IN_READ_MS, 'title sign-in reading')
+  } catch (err) {
+    log.debug(`no usage reading for ${instanceId}; it is still offered for a title`, err)
+    return null
+  }
 }
 
 function claudeRunner(instanceId: string, model: string): TitleRunner {

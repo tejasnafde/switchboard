@@ -27,6 +27,8 @@ import { OpencodeAcpAdapter } from './adapters/opencode-acp-adapter'
 import { AcpAdapter } from './adapters/acp/acp-adapter'
 import { genericAcpLaunchConfig } from './adapters/acp/agents'
 import { assertCwdReadable } from '../path-access'
+import { resolvedCredentialHome } from './credential-home'
+import { waitForCliUpdate } from './cli-update-gate'
 import { RuntimeEventBus } from './event-bus'
 import { DriftWatcher, parseWorktreeList, type WorktreeRef } from './worktree-drift'
 import {
@@ -110,6 +112,7 @@ import {
   getConversationPendingHandoff,
   clearConversationPendingHandoff,
   bridgeAutoResumeBlocked,
+  claimBridgeCallerWake,
   type BridgeOriginSource,
 } from '../db/database'
 import { recordTurnSpend } from '../db/turn-spend'
@@ -127,10 +130,11 @@ import {
 } from '@shared/limit-resume'
 import { LimitResumer, usageProbe, type LimitResumeHost } from './limit-resume'
 import { IdleCompactor, compactionPolicyFor, compactsEarlyFor } from './idle-compactor'
+import { promptSuggestionsEnabled } from './prompt-suggestions'
 import { isSnoozed } from '../../shared/chat-snooze'
 import type { ProviderUsage } from '@shared/provider-usage'
 import { ROTATION_MARKER_PREFIX } from '@shared/rotation-marker'
-import { isCompactingNotice } from './claude-prompt-too-long'
+import { COMPACT_COMMAND, isCompactingNotice } from './claude-prompt-too-long'
 import { stripSenderLine, withSenderLine } from '@shared/sender-line'
 import { senderLineForTurn } from './sender-context'
 import {
@@ -155,6 +159,7 @@ import {
   isSwitchboardNotice,
   REQUEST_EXPIRED,
   SESSION_START_STOPPED,
+  type RuntimePromptSuggestionEvent,
 } from '@shared/provider-events'
 import { isReasoningEffort } from '@shared/provider-option-memory'
 import {
@@ -162,6 +167,7 @@ import {
   promoteUnavailableReason,
   peerDelivery,
   startsOwnProviderTurn,
+  userTurnDelivery,
   type QueuedTurnActionResult,
   type QueuedTurnSummary,
   type TurnDelivery,
@@ -269,6 +275,16 @@ import { bridgeEvidenceReader } from '../bridge/evidence'
 import { readPullRequestForBridge } from '../ipc/pull-requests'
 import { BridgeDeliveryService, type BridgeDeliveryHost } from '../bridge/delivery-service'
 import { instinctBridgeEnabled } from '@shared/bridge'
+import { listBridgeChildren } from '../db/bridge'
+import {
+  capSubagentTree,
+  hubChildNodeStatus,
+  startedChatNodeStatus,
+  taskNodes,
+  type SubagentTask,
+  type SubagentTree,
+  type SubagentTreeNode,
+} from '@shared/subagent-tree'
 import {
   trackSecretAnswered,
   trackSecretClosed,
@@ -299,6 +315,7 @@ import { HubCardAlerts } from '../hub/hub-card-alerts'
 import {
   CHILD_READ_ONLY_TEXT,
   childState,
+  childStateLabel,
   hubCardAlert,
   EMPTY_HUB_VIEW,
   formatHubUpdateMarker,
@@ -410,6 +427,8 @@ import { pendingRequestKey, type PendingBlockingEvent } from '@shared/pending-re
 import { turnPreviewLine } from '@shared/turn-preview'
 import { formatUsageLimitMarker } from '@shared/usage-limit-row'
 import { reapOrphanedClaudeChildrenOnce } from './claude-orphans'
+import { readSkillFile, skillBody } from './skill-file'
+import { withSavedImages } from '../attachments'
 
 const log = createLogger('provider:registry')
 
@@ -541,6 +560,8 @@ export class ProviderRegistry implements PeerToolHost {
    * Cleared when the turn ends.
    */
   private readonly steerBlocked = new Set<string>()
+  /** Threads compacting now (status `compacting`, or a `/compact` turn just sent): the user's steers queue. */
+  private readonly compactingThreads = new Set<string>()
   /** The last `session.provider` published per thread, re-sent with a mode change. */
   private sessionIdentity = new Map<string, Extract<RuntimeEvent, { type: 'session.provider' }>>()
   /** Mode a held message was sent with, by its chat row id: it applies only when that message starts. */
@@ -672,6 +693,7 @@ export class ProviderRegistry implements PeerToolHost {
     this.switchboardMcp = switchboardMcp
     this.approvalStore = approvalStore
     this.queuedRows = queuedRows
+    this.mirrorTransaction = adapters ? (write) => write() : (write) => getDb().transaction(write)()
     this.checkpoints = new CheckpointTracker({ store: turnCheckpoints })
     this.sweepQueuedRowsFromEarlierLaunch()
     this.agentApprovals = new AgentApprovalBroker({
@@ -926,6 +948,38 @@ export class ProviderRegistry implements PeerToolHost {
   private liveChatStatus(threadId: string): ProviderSession['status'] | null {
     const id = this.liveSessionId(threadId)
     return id === null ? null : (this.sessionStatus.get(id) ?? this.sessionDescriptors.get(id)?.status ?? null)
+  }
+
+  /**
+   * A chat an agent started with start_chat tells that agent's chat, once, when
+   * its first turn settles (nothing queued, no open card): a short hub update
+   * through the wake path, which waits for the caller to be idle. The claim is
+   * stored, so a restart or a later turn never sends a second one.
+   */
+  private wakeStartChatCaller(threadId: string, limited: boolean): void {
+    if (this.hasOutstandingTurn(threadId) || this.hasOpenApprovalOrQuestion(threadId) || !this.hubChildrenOn()) return
+    const chatId = resolveRootThreadId(threadId)
+    let callerId: string | null
+    try {
+      callerId = claimBridgeCallerWake(chatId)
+    } catch (err) {
+      log.warn(`could not read the start_chat caller of ${chatId}`, err)
+      return
+    }
+    if (!callerId) return
+    const ended = limited ? 'Its first turn stopped on a usage limit.' : 'Its first turn ended.'
+    try {
+      this.hubWakes.record({
+        parentId: callerId,
+        childId: chatId,
+        kind: 'report',
+        summary: `A chat you started with start_chat. ${ended} Read it with read_chat, chat "${chatId}".`,
+        pointer: null,
+      })
+      log.info('start_chat caller woken', { chatId, callerId, limited })
+    } catch (err) {
+      log.error(`could not store the wake for the start_chat caller of ${chatId}`, err)
+    }
   }
 
   private hubChildrenOn(): boolean {
@@ -1646,13 +1700,11 @@ export class ProviderRegistry implements PeerToolHost {
     const span = perfSpan('hub.view')
     const root = resolveRootThreadId(threadId)
     const parentId = this.hubStarter.parentOfOpenChild(root)
-    const rows = parentId ? [] : listHubChildren(root)
-    const wakes = rows.length > 0 ? lastHubWakes(root) : null
-    const children = rows.map((c) => this.hubChildView(c, wakes?.get(c.childId) ?? null))
+    const children = parentId ? [] : this.hubChildViewsOf(root).map(({ view }) => view)
     // Held updates outlive the children: settled ones still leave them for Deliver.
     const heldUpdates = !parentId && getHubParent(root)?.held ? listPendingHubWakes(root).length : 0
     const state =
-      rows.length > 0
+      children.length > 0
         ? parentState({
             ownTurnRunning: this.liveTurnRunning(root),
             ownLimit: this.limitResumer?.view(root).kind ?? 'none',
@@ -1661,7 +1713,7 @@ export class ProviderRegistry implements PeerToolHost {
           })
         : null
     span.end({ children: children.length, child: parentId !== null })
-    if (!parentId && rows.length === 0 && heldUpdates === 0) return EMPTY_HUB_VIEW
+    if (!parentId && children.length === 0 && heldUpdates === 0) return EMPTY_HUB_VIEW
     return {
       self: hubChatRef(root),
       parent: parentId ? hubChatRef(parentId) : null,
@@ -1671,9 +1723,81 @@ export class ProviderRegistry implements PeerToolHost {
     }
   }
 
+  /**
+   * One chat's subagent tree: its own Claude tasks, its hub children and the
+   * chats its agent started with start_chat, each child with its own tasks.
+   * Read-only; every client gets the same nodes (`shared/subagent-tree.ts`).
+   */
+  subagentTree(threadId: string): SubagentTree {
+    const span = perfSpan('subagent.tree')
+    const root = resolveRootThreadId(threadId)
+    const seen = new Set<string>([root])
+    const nodes = this.subagentNodesOf(root, seen, 0)
+    const tree = { chatId: root, nodes: capSubagentTree(nodes) }
+    span.end({ nodes: seen.size - 1 })
+    return tree
+  }
+
+  private tasksOf(chat: HubChatRef): SubagentTreeNode[] {
+    const tasks = this.subagentTasks.get(this.liveSessionId(chat.id) ?? chat.id)
+    return tasks ? taskNodes(chat, tasks) : []
+  }
+
+  private subagentNodesOf(root: string, seen: Set<string>, depth: number): SubagentTreeNode[] {
+    const nodes = this.tasksOf(hubChatRef(root))
+    if (depth > 3) return nodes
+    // The same views as the Hub tab and the sidebar rows (`hubView`), so the words never disagree.
+    const hubChildren =
+      this.hubChildrenOn() && !this.hubStarter.parentOfOpenChild(root) ? this.hubChildViewsOf(root) : []
+    for (const { row, view } of hubChildren) {
+      if (seen.has(row.childId)) continue
+      seen.add(row.childId)
+      nodes.push({
+        id: `hub:${row.childId}`,
+        kind: 'hub_child',
+        title: view.chat.title,
+        label: childStateLabel(view),
+        status: hubChildNodeStatus(view.state),
+        startedAt: row.createdAt,
+        endedAt: row.settledAt,
+        chat: view.chat,
+        children: this.tasksOf(view.chat),
+      })
+    }
+    for (const started of listBridgeChildren(root)) {
+      const id = started.conversationId
+      if (seen.has(id)) continue
+      seen.add(id)
+      const chat = hubChatRef(id)
+      const status = startedChatNodeStatus({
+        running: this.liveTurnRunning(id),
+        blockingRequest: this.getPendingRequests(id).length > 0,
+      })
+      nodes.push({
+        id: `chat:${id}`,
+        kind: 'started_chat',
+        title: chat.title,
+        label: status === 'waiting' ? 'Needs you' : status === 'running' ? 'Working' : 'Idle',
+        status,
+        startedAt: started.createdAt,
+        endedAt: null,
+        chat,
+        children: this.subagentNodesOf(id, seen, depth + 1),
+      })
+    }
+    return nodes
+  }
+
   private liveTurnRunning(conversationId: string): boolean {
     const live = this.liveSessionId(conversationId)
     return live !== null && (this.sessionStatus.get(live) === 'running' || this.hasOutstandingTurn(live))
+  }
+
+  /** Every unsettled child of `root` with the view the Hub tab and the sidebar show, its last wake included. */
+  private hubChildViewsOf(root: string): Array<{ row: HubChildRow; view: HubChildView }> {
+    const rows = listHubChildren(root)
+    const wakes = rows.length > 0 ? lastHubWakes(root) : null
+    return rows.map((row) => ({ row, view: this.hubChildView(row, wakes?.get(row.childId) ?? null) }))
   }
 
   private hubChildView(c: HubChildRow, wake: { kind: HubWakeKind; summary: string } | null): HubChildView {
@@ -2360,6 +2484,8 @@ export class ProviderRegistry implements PeerToolHost {
   private readonly orphanReap: Promise<number>
   /** Running Agent/Task calls per thread: a child with one is Working and is never reaped. */
   readonly hubSubagents = new NativeSubagents()
+  /** Each Claude thread's last `subagent.tasks` list, for the subagent tree. Kept after a stop, so ended tasks still show. */
+  private readonly subagentTasks = new Map<string, SubagentTask[]>()
   private readonly visualPreviews = new VisualPreviewTurnCounter()
   /** The Instinct bridge's read tools (flag `instinct_bridge`); it records live activity from the bus. */
   private readonly bridgeReads: BridgeReadService
@@ -2401,6 +2527,8 @@ export class ProviderRegistry implements PeerToolHost {
   private readonly approvalStore: ApprovalCardStore<AgentWritePlan>
   /** Agent messages a link refused only for time, until they are delivered (`shared/peer-held-messages.ts`). */
   private readonly heldPeerStore: HeldPeerMessageStore
+  /** Runs a turn's mirror writes as one commit; tests that inject adapters run them plain. */
+  private readonly mirrorTransaction: (write: () => void) => void
   private readonly heldPeerMessages = new Map<string, HeldPeerMessage>()
   /** Held messages a delivery is under way for, so two triggers do not send one twice. */
   private readonly deliveringHeld = new Set<string>()
@@ -2728,58 +2856,70 @@ export class ProviderRegistry implements PeerToolHost {
   private flushTurnMirror(threadId: string, turnCompleted: boolean): void {
     const byThought = this.pendingReasoning.get(threadId)
     this.pendingReasoning.delete(threadId)
-    const now = Date.now()
-    for (const [messageId, { text, startedAt, endedAt }] of byThought ?? []) {
-      if (!text.trim()) continue
-      try {
-        saveReasoningMessageIfAbsent({
-          id: messageId,
-          conversationId: threadId,
-          content: text,
-          timestamp: startedAt,
-          durationMs: Math.max(0, (endedAt ?? now) - startedAt),
-        })
-      } catch (err) {
-        log.warn(`failed to mirror reasoning ${messageId} for ${threadId}: ${err}`)
-      }
-    }
     const byMessage = this.pendingAssistantText.get(threadId)
     this.pendingAssistantText.delete(threadId)
+    const byTool = this.pendingToolCalls.get(threadId)
+    this.pendingToolCalls.delete(threadId)
     // The buffer holds exactly this turn's assistant messages, in order.
     const statusLine = turnPreviewLine(
       [...(byMessage?.values() ?? [])].map(({ text }) => ({ text, isAssistant: true, isUser: false })),
     )
-    if (turnCompleted && statusLine) {
-      try {
-        setConversationStatusLine(threadId, statusLine)
-        // Lists that are not showing this chat live re-read the stored line.
-        this.host.emit(AppChannels.CONVERSATIONS_CHANGED)
-      } catch (err) {
-        log.warn(`failed to store status line for ${threadId}: ${err}`)
+    const now = Date.now()
+    let statusStored = false
+    // One commit per turn instead of one per row: a turn with many tool calls
+    // wrote a WAL commit for each.
+    const write = () => {
+      for (const [messageId, { text, startedAt, endedAt }] of byThought ?? []) {
+        if (!text.trim()) continue
+        try {
+          saveReasoningMessageIfAbsent({
+            id: messageId,
+            conversationId: threadId,
+            content: text,
+            timestamp: startedAt,
+            durationMs: Math.max(0, (endedAt ?? now) - startedAt),
+          })
+        } catch (err) {
+          log.warn(`failed to mirror reasoning ${messageId} for ${threadId}: ${err}`)
+        }
+      }
+      if (turnCompleted && statusLine) {
+        try {
+          setConversationStatusLine(threadId, statusLine)
+          statusStored = true
+        } catch (err) {
+          log.warn(`failed to store status line for ${threadId}: ${err}`)
+        }
+      }
+      for (const [messageId, { text, at }] of byMessage ?? []) {
+        if (!text.trim()) continue
+        try {
+          saveMessageIfAbsent(messageId, threadId, 'assistant', text, undefined, undefined, at)
+        } catch (err) {
+          log.warn(`failed to mirror assistant message ${messageId} for ${threadId}: ${err}`)
+        }
+      }
+      for (const { call, at } of byTool?.values() ?? []) {
+        try {
+          saveActivityMessageIfAbsent({
+            id: toolRowId(threadId, call.id),
+            conversationId: threadId,
+            timestamp: at,
+            toolCalls: [call],
+          })
+        } catch (err) {
+          log.warn(`failed to mirror tool call ${call.id} for ${threadId}: ${err}`)
+        }
       }
     }
-    for (const [messageId, { text, at }] of byMessage ?? []) {
-      if (!text.trim()) continue
-      try {
-        saveMessageIfAbsent(messageId, threadId, 'assistant', text, undefined, undefined, at)
-      } catch (err) {
-        log.warn(`failed to mirror assistant message ${messageId} for ${threadId}: ${err}`)
-      }
+    try {
+      this.mirrorTransaction(write)
+    } catch (err) {
+      statusStored = false
+      log.warn(`failed to commit the turn mirror for ${threadId}: ${err}`)
     }
-    const byTool = this.pendingToolCalls.get(threadId)
-    this.pendingToolCalls.delete(threadId)
-    for (const { call, at } of byTool?.values() ?? []) {
-      try {
-        saveActivityMessageIfAbsent({
-          id: toolRowId(threadId, call.id),
-          conversationId: threadId,
-          timestamp: at,
-          toolCalls: [call],
-        })
-      } catch (err) {
-        log.warn(`failed to mirror tool call ${call.id} for ${threadId}: ${err}`)
-      }
-    }
+    // Lists that are not showing this chat live re-read the stored line.
+    if (statusStored) this.host.emit(AppChannels.CONVERSATIONS_CHANGED)
   }
 
   /**
@@ -4757,6 +4897,7 @@ export class ProviderRegistry implements PeerToolHost {
    * later, with the thread's next event.
    */
   private publish(event: RuntimeEvent): void {
+    if (event.type === 'prompt.suggestion') return this.publishSuggestion(event)
     const { events, masked } = this.secretRedaction.apply(event)
     for (const next of events) this.publishEvent(next)
     if (masked) this.noteSecretMasked(event.threadId, masked)
@@ -4766,6 +4907,18 @@ export class ProviderRegistry implements PeerToolHost {
         (event.type === 'status' && (event.status === 'stopped' || event.status === 'error')))
     )
       this.maskedTurns.delete(resolveRootThreadId(event.threadId))
+  }
+
+  /**
+   * A suggested next prompt goes out only while Settings > Chat > Suggest next
+   * prompt is on (read per event, so the switch applies at once), and never
+   * with a saved secret in it: a masked guess is no use to type.
+   */
+  private publishSuggestion(event: RuntimePromptSuggestionEvent): void {
+    if (!promptSuggestionsEnabled()) return
+    const { event: next, masked } = this.secretRedaction.mask(event)
+    if (masked) return
+    this.bus.publish(next)
   }
 
   private readonly secretRedaction = new RuntimeEventRedaction(secretRedactor, secretScope)
@@ -4879,10 +5032,17 @@ export class ProviderRegistry implements PeerToolHost {
     const statusChanged = event.type === 'status' && this.sessionStatus.get(event.threadId) !== event.status
     if (event.type === 'status') this.sessionStatus.set(event.threadId, event.status)
     if (event.type === 'status' && event.compacting !== undefined) {
-      if (event.compacting) this.steerBlocked.add(event.threadId)
-      else this.steerBlocked.delete(event.threadId)
-    } else if ((event.type === 'status' && event.status !== 'running') || event.type === 'turn.completed')
+      if (event.compacting) {
+        this.steerBlocked.add(event.threadId)
+        this.compactingThreads.add(event.threadId)
+      } else {
+        this.steerBlocked.delete(event.threadId)
+        this.compactingThreads.delete(event.threadId)
+      }
+    } else if ((event.type === 'status' && event.status !== 'running') || event.type === 'turn.completed') {
       this.steerBlocked.delete(event.threadId)
+      this.compactingThreads.delete(event.threadId)
+    }
     if (event.type === 'session.provider') this.sessionIdentity.set(event.threadId, event)
     // Open cards a reconnecting or reloaded client can recover - see
     // `getPendingRequests`. `request.opened` / `question.asked` block the
@@ -5013,6 +5173,7 @@ export class ProviderRegistry implements PeerToolHost {
     )
       this.onChildTurnBoundary(event.threadId)
     this.hubSubagents.observe(event)
+    if (event.type === 'subagent.tasks') this.subagentTasks.set(event.threadId, event.tasks)
     this.onChildEvent(event, statusChanged)
     if (event.type === 'turn.completed') this.hubReaper.onTurnEnded(event.threadId)
     if (event.type === 'tool.started' && /report_to_hub$/.test(event.toolName))
@@ -5037,6 +5198,7 @@ export class ProviderRegistry implements PeerToolHost {
       (event.type === 'status' && (event.status === 'stopped' || event.status === 'error'))
     )
       this.hubWakes.onTurnEnded(event.threadId)
+    if (event.type === 'turn.completed') this.wakeStartChatCaller(event.threadId, !!event.limit)
     if (event.type === 'turn.completed' || (event.type === 'status' && event.status === 'idle'))
       this.hubWakes.onIdleChance(event.threadId)
     if ((event.type === 'status' ? statusChanged : HUB_VIEW_EVENTS.has(event.type)) && this.hubChildrenOn()) {
@@ -5407,6 +5569,26 @@ export class ProviderRegistry implements PeerToolHost {
     log.info('owner turn to open child', { childId })
   }
 
+  /** True while any session of `provider` is live (not stopped), so its CLI must not be replaced. */
+  hasLiveSessionOf(provider: ProviderKind): boolean {
+    for (const session of this.sessionDescriptors.values()) {
+      if (session.provider === provider && session.status !== 'stopped') return true
+    }
+    return false
+  }
+
+  /** The config folder the chat's Claude or Codex account runs under, as its session resolved it. */
+  private sessionAccountHome(threadId: string): string | null {
+    const provider = this.sessionDescriptors.get(threadId)?.provider
+    const credentials = this.sessionCredentials.get(threadId)
+    if (!credentials || (provider !== 'claude' && provider !== 'codex')) return null
+    return resolvedCredentialHome(
+      provider === 'claude' ? 'claude-code' : 'codex',
+      credentials.resolvedOauthDir,
+      credentials.resolvedEnv,
+    )
+  }
+
   private threadCwd(threadId: string): string | undefined {
     return this.sessionCwd.get(threadId) ?? this.sessionDescriptors.get(threadId)?.cwd
   }
@@ -5536,10 +5718,14 @@ export class ProviderRegistry implements PeerToolHost {
             speaksAcp(adapter.provider) &&
             sessionSteers &&
             this.hasOpenApprovalOrQuestion(threadId, adapter)
+          const midTurn = this.hasRunningTurn(threadId)
+          const isCompact = turn.providerText.trim() === COMPACT_COMMAND && !input.images?.length
           const delivery =
             acpCardOpen || (input.delivery === 'steer' && steerFallback && this.bridgeSteerBlocked(threadId))
               ? 'queue'
-              : input.delivery
+              : userTurnDelivery(input.delivery, midTurn, this.compactingThreads.has(threadId), isCompact)
+          // A `/compact` that starts now compacts at once: hold steers from here, not from the agent's first status.
+          if (isCompact && !midTurn) this.compactingThreads.add(threadId)
           // Here, past every check that can still refuse the turn, so an agent
           // is never told of a message that then does not arrive. A message
           // queued on purpose where a steer was possible waits for the card.
@@ -5576,11 +5762,19 @@ export class ProviderRegistry implements PeerToolHost {
           const providerText = wakes ? wakes.apply(withMergeBack) : withMergeBack
           try {
             await this.dispatchToAdapter(adapter, threadId, providerText, senderLine, (text) =>
-              adapter.sendTurn(threadId, text, input.runtimeMode, providerImages, delivery, turnMessageId),
+              adapter.sendTurn(
+                threadId,
+                withSavedImages(text, input.images),
+                input.runtimeMode,
+                providerImages,
+                delivery,
+                turnMessageId,
+              ),
             )
           } catch (error) {
             mergeBack?.release()
             wakes?.release()
+            if (isCompact && !midTurn) this.compactingThreads.delete(threadId)
             if (startsNewProviderTurn) this.finishOutstandingTurn(threadId)
             if (isDefiniteAdapterPreconditionFailure(error, threadId)) {
               throw new TurnNotAcceptedError(errorMessage(error), { cause: error })
@@ -5862,6 +6056,7 @@ export class ProviderRegistry implements PeerToolHost {
       this.sessionCwd.delete(threadId)
       this.sessionStatus.delete(threadId)
       this.steerBlocked.delete(threadId)
+      this.compactingThreads.delete(threadId)
       this.turnErrored.delete(threadId)
       this.turnInterrupted.delete(threadId)
       this.sessionIdentity.delete(threadId)
@@ -6195,6 +6390,8 @@ export class ProviderRegistry implements PeerToolHost {
           await assertCwdReadable(opts.cwd)
 
           const agentType = toAgentProvider(opts.provider)
+          // The auto-updater may be replacing this agent's CLI: start on the new one.
+          await waitForCliUpdate(agentType)
           // A desktop-routed remote session carries the local profile id plus a
           // sanitized remote config-dir basename. Do not replace that identity
           // with the remote DB's default row merely because the ids differ.
@@ -6719,7 +6916,8 @@ export class ProviderRegistry implements PeerToolHost {
                 threadId,
                 message,
                 senderLineForTurn(message, this.threadCwd(threadId)),
-                (text) => adapter.sendTurn(threadId, text, runtimeMode, providerImages),
+                (text) =>
+                  adapter.sendTurn(threadId, withSavedImages(text, acceptedImages), runtimeMode, providerImages),
               )
             } catch (error) {
               if (startsNewProviderTurn) this.finishOutstandingTurn(threadId)
@@ -6863,6 +7061,20 @@ export class ProviderRegistry implements PeerToolHost {
       }
     })
 
+    this.host.handle(ProviderChannels.READ_SKILL, async (threadId: string, name: string) => {
+      const adapter = this.sessionAdapters.get(threadId)
+      const skills = (await adapter?.listSkills?.(threadId)) ?? []
+      const skill = skills.find((s) => s.name.toLowerCase() === String(name).toLowerCase())
+      if (!skill) throw new Error(`This chat's agent does not list a skill named "${name}".`)
+      return skillBody(
+        await readSkillFile(skill.name, {
+          cwd: this.threadCwd(threadId),
+          reportedPath: skill.path,
+          accountHome: this.sessionAccountHome(threadId),
+        }),
+      )
+    })
+
     this.host.handle(
       ProviderChannels.LIST_CATALOG,
       async (req: {
@@ -6941,6 +7153,10 @@ export class ProviderRegistry implements PeerToolHost {
     this.host.handle(ProviderChannels.LIST_QUEUED_TURNS, (threadId: string) => this.listQueuedTurns(threadId))
     this.host.handle(ProviderChannels.RESUME_QUEUED_TURNS, (threadId: string) => this.resumeQueuedTurns(threadId))
     this.host.handle(ProviderChannels.HUB_LIST_CHILDREN, (threadId: string) => this.hubView(threadId))
+    this.host.handle(ProviderChannels.SUBAGENT_TREE, (threadId: string) => {
+      if (typeof threadId !== 'string' || threadId.length === 0) throw new Error('subagent-tree: threadId required')
+      return this.subagentTree(threadId)
+    })
     // Stop all, or one child, from any client: routed by the parent's machine.
     this.host.handle(ProviderChannels.HUB_STOP_CHILDREN, async (parentId: string, childId?: string) => {
       if (typeof parentId !== 'string' || !this.hubChildrenOn()) return

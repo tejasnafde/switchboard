@@ -13,6 +13,8 @@
     "e2e/electron-runtime.mjs",
     "videos/capture-tour.mjs",
     "tests/unit/**/*.test.ts",
+    // Run by hand with vitest.bench.config.ts (see the file header).
+    "tests/bench/*.test.ts",
     "tests/setup/*.ts",
     "resources/sb-bridge/extension.js",
     "resources/sb-bridge/protocol.js"
@@ -47,6 +49,7 @@
     "codex",
     "eas",
     "unset",
+    "taskkill.exe",
     "tmutil",
     "pmset"
   ]

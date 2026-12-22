@@ -8,14 +8,16 @@
  * Enter handler.
  */
 export type PickerKeyAction =
-  | { menu: 'send-to'; op: 'move'; delta: 1 | -1 }
-  | { menu: 'send-to'; op: 'dismiss' }
+  | { menu: 'send-to' | 'skill'; op: 'move'; delta: 1 | -1 }
+  | { menu: 'send-to' | 'skill'; op: 'dismiss' }
   | { menu: 'at' | 'slash'; op: 'next' | 'prev' | 'dismiss' }
-  | { menu: 'send-to' | 'at' | 'slash'; op: 'pick'; stopPropagation: true }
+  | { menu: 'send-to' | 'skill' | 'at' | 'slash'; op: 'pick'; stopPropagation: true }
 
 export interface PickerKeyState {
   /** Match count when the send-to picker is open, else null. */
   sendToMatches: number | null
+  /** Match count when the `:` skill picker is open, else null. Like send-to, it claims keys only with matches. */
+  skillMatches?: number | null
   atMatches: number | null
   slashMatches: number | null
 }
@@ -34,6 +36,13 @@ export function resolvePickerKeydown(
     // also reached its Enter handler and sent the half-typed `/send-to`.
     if (isPick) return { menu: 'send-to', op: 'pick', stopPropagation: true }
     if (e.key === 'Escape') return { menu: 'send-to', op: 'dismiss' }
+  }
+
+  if (state.skillMatches != null && state.skillMatches > 0) {
+    if (e.key === 'ArrowDown') return { menu: 'skill', op: 'move', delta: 1 }
+    if (e.key === 'ArrowUp') return { menu: 'skill', op: 'move', delta: -1 }
+    if (isPick) return { menu: 'skill', op: 'pick', stopPropagation: true }
+    if (e.key === 'Escape') return { menu: 'skill', op: 'dismiss' }
   }
 
   // @-mention branch takes precedence over the slash menu when open.

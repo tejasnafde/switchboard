@@ -51,6 +51,20 @@ class NewSessionDecisionsTest {
     }
 
     @Test
+    fun `an agent the new-chat list leaves out still has its profiles`() {
+        val rows = listOf(
+            instance("claude-code-default", "claude-code", "Default"),
+            instance("antigravity-default", "antigravity", "Default"),
+        )
+
+        assertEquals(
+            listOf("antigravity-default"),
+            NewSessionDecisions.profiles(rows, ProviderKind.Antigravity).map { it.id },
+        )
+        ProviderKind.entries.forEach { NewSessionDecisions.profiles(rows, it) }
+    }
+
+    @Test
     fun `backend defaults are authoritative and unknown model stays selectable`() {
         val selected = NewSessionDecisions.resolveDefaults(
             provider = ProviderKind.Codex,

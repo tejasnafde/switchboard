@@ -43,6 +43,44 @@ class ThreadStoreReducerTest {
     }
 
     @Test
+    fun `turn completed keeps the last turn's token counts and a turn without them clears them`() {
+        var state = reduce(ThreadStoreState(), ThreadAction.Activate("mac-a", 1))
+        state = ingest(state, "mac-a", 1, 1, event("turn.completed", "costUsd" to n("1.25"), "inputTokens" to n(12_300), "outputTokens" to n(1_200)))
+        val counted = state.thread("mac-a", "thread-1")!!
+        assertEquals(12_300L, counted.inputTokens)
+        assertEquals(1_200L, counted.outputTokens)
+
+        state = ingest(state, "mac-a", 1, 2, event("turn.completed", "costUsd" to n("1.5")))
+        val old = state.thread("mac-a", "thread-1")!!
+        assertNull(old.inputTokens)
+        assertNull(old.outputTokens)
+        assertEquals(1.5, old.costUsd!!, 0.0)
+    }
+
+    @Test
+    fun `a prompt suggestion stays until the next turn starts`() {
+        fun suggested(state: ThreadStoreState) = state.thread("mac-a", "thread-1")!!.promptSuggestion
+        var state = reduce(ThreadStoreState(), ThreadAction.Activate("mac-a", 1))
+        state = ingest(state, "mac-a", 1, 1, event("turn.completed"))
+        state = ingest(state, "mac-a", 1, 2, event("prompt.suggestion", "text" to s(" Run the tests ")))
+        assertEquals("Run the tests", suggested(state))
+
+        // Each of these starts the next turn.
+        assertNull(suggested(ingest(state, "mac-a", 1, 3, event("status", "status" to s("running")))))
+        assertNull(suggested(ingest(state, "mac-a", 1, 3, event("user.message", "text" to s("go"), "origin" to s("o"), "at" to n(5)))))
+        assertNull(suggested(ingest(state, "mac-a", 1, 3, event("turn.queued", "messageId" to s("remote_q")))))
+        assertEquals("Run the tests", suggested(ingest(state, "mac-a", 1, 3, event("status", "status" to s("idle")))))
+
+        // Taken or typed over on this phone.
+        assertNull(suggested(reduce(state, ThreadAction.ClearPromptSuggestion("mac-a", "thread-1"))))
+
+        // An empty one clears, and one that lands while a turn runs is dropped.
+        assertNull(suggested(ingest(state, "mac-a", 1, 3, event("prompt.suggestion", "text" to s(" ")))))
+        state = ingest(state, "mac-a", 1, 3, event("status", "status" to s("running")))
+        assertNull(suggested(ingest(state, "mac-a", 1, 4, event("prompt.suggestion", "text" to s("late")))))
+    }
+
+    @Test
     fun `a replayed echo over a live row and its history copy leaves one row with one id`() {
         var state = reduce(ThreadStoreState(), ThreadAction.Activate("mac-a", 1))
         // What an older window merged before: the history copy and the live row of one message.
@@ -367,6 +405,9 @@ class ThreadStoreReducerTest {
         assertNull(thread.instanceId)
         assertEquals(50L, thread.usedTokens)
         assertEquals(100L, thread.maxTokens)
+        assertEquals(40L, thread.inputTokens)
+        assertEquals(10L, thread.outputTokens)
+        assertEquals("Ship it", thread.promptSuggestion)
         assertEquals("gpt-5.6-luna", thread.resolvedModel)
         assertEquals(listOf("low", "high"), thread.availableVariants)
         assertEquals("high", thread.currentVariant)
@@ -768,7 +809,8 @@ class ThreadStoreReducerTest {
         event("peer.message", "direction" to s("received"), "initiator" to s("agent"), "messageId" to s("peer"), "peerThreadId" to s("other"), "peerLabel" to s("Other"), "text" to s("hello"), "at" to n(4)),
         event("todo.updated", "todoId" to s("todo"), "items" to arr(obj("text" to s("Ship"), "status" to s("completed")))),
         event("task.notification", "messageId" to s("task_u1"), "taskId" to s("t1"), "status" to s("failed"), "summary" to s("Build failed"), "at" to n(5)),
-        event("turn.completed", "turnId" to s("turn"), "costUsd" to n("0.6"), "usedTokens" to n(50), "maxTokens" to n(100), "numTurns" to n(1), "durationMs" to n(1200)),
+        event("turn.completed", "turnId" to s("turn"), "costUsd" to n("0.6"), "usedTokens" to n(50), "maxTokens" to n(100), "numTurns" to n(1), "durationMs" to n(1200), "inputTokens" to n(40), "outputTokens" to n(10)),
+        event("prompt.suggestion", "text" to s("Ship it")),
     )
 
     private fun question() = obj(

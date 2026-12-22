@@ -335,6 +335,7 @@ data class RuntimeEventPayload(
             "turn.queued",
             "turn.dequeued",
             "turn.queue-held",
+            "prompt.suggestion",
         )
 
         fun parse(raw: JsonObject): RuntimeEventPayload? {

@@ -36,6 +36,7 @@ import { SETTING_DEFAULT_RUNTIME_MODE } from './session-defaults'
 import { RUNTIME_MODES } from './provider-events'
 import { PEER_LINK_DURATION_CHOICES, PEER_LINK_DURATION_SETTING } from './peer-links'
 import { IDLE_COMPACTION_DEFAULT_SETTING, IDLE_COMPACTION_MODES } from './compaction-offer'
+import { PROMPT_SUGGESTIONS_SETTING } from './prompt-suggestion'
 import { GENERATE_TITLES_SETTING, TITLE_MODEL_AUTO, TITLE_MODEL_CHOICES, TITLE_MODEL_SETTING } from './chat-titles'
 import {
   SCOPABLE_SETTINGS,
@@ -160,6 +161,7 @@ export const FILE_SETTINGS: readonly FileSetting[] = [
   ),
   flagSetting(GENERATE_TITLES_SETTING, 'Generate chat titles', 'true'),
   choiceSetting(TITLE_MODEL_SETTING, 'Model that writes titles', TITLE_MODEL_AUTO, TITLE_MODEL_CHOICES),
+  flagSetting(PROMPT_SUGGESTIONS_SETTING, 'Suggest the next prompt after each turn', 'false'),
   flagSetting(
     SETTING_KEEP_FILE_DIFFS,
     'Keep the two file versions behind each diff card',

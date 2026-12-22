@@ -104,7 +104,7 @@ signed AAB (`bundleRelease`), and checks it with
 refuses the AAB unless the package is `app.tn07.switchboard`, the versionName
 matches Gradle, the versions are above the native floor, the sole signer has
 SHA-256 fingerprint
-`BC:81:1E:37:12:C2:D5:7F:2B:6E:BD:A5:43:92:E6:2E:BD:2A:77:34:53:E5:0F:B3:75:E1:10:2D:B9:01:A8:F6`,
+`E4:94:6C:72:7E:33:D5:1A:D4:4A:8F:CF:1E:88:95:5F:7F:97:FB:5C:F4:FF:C1:8F:F7:90:8B:ED:A1:DB:32:16`,
 and the manifest does not request `REQUEST_INSTALL_PACKAGES`. The log lists
 every permission of the AAB. The AAB is kept as a workflow artifact for 90
 days, then uploaded to Play. Play refuses a `versionCode` it has already seen,

@@ -3,7 +3,7 @@
  * first, and always "connected"; remotes follow in sortOrder, each tagged with
  * its live connection status (default offline).
  */
-import type { Machine } from '@shared/machines'
+import type { Machine, MachineTransportKind } from '@shared/machines'
 
 export type MachineStatus = 'connected' | 'connecting' | 'offline' | 'error'
 
@@ -14,6 +14,8 @@ export interface MachineNode {
   status: MachineStatus
   sshUser?: string | null
   sshHost?: string
+  /** How a remote is reached: ssh, gcloud-iap or a paired laptop (peer). */
+  transportKind?: MachineTransportKind
 }
 
 export function buildMachineList(
@@ -29,6 +31,7 @@ export function buildMachineList(
     status: opts.connections[m.id] ?? 'offline',
     sshUser: m.sshUser,
     sshHost: m.sshHost,
+    transportKind: m.transportKind,
   }))
   return [local, ...remoteNodes]
 }

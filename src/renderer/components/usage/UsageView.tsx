@@ -110,6 +110,7 @@ function UsageBody({
         name: i.displayName,
         isDefault: i.id === defaultInstanceId(i.agentType),
         usage: usages[i.id],
+        lastPlan: i.lastPlan ?? null,
       })),
     [enabled, usages],
   )

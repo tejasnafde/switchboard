@@ -23,6 +23,7 @@ const KEEPS_STREAM: ReadonlySet<RuntimeEvent['type']> = new Set([
   'file.edited',
   'todo.updated',
   'task.notification',
+  'subagent.tasks',
   'approval.result',
   'context_window',
   'session',

@@ -37,6 +37,7 @@ import { useChatSearch } from './useChatSearch'
 import { SlashHelpOverlay } from './SlashHelpOverlay'
 import { ChatInput, type ChatSendResult } from './ChatInput'
 import { chatIdentity } from './chat-identity'
+import { useSignInNotice } from './useSignInNotice'
 import { useRemoteAuthNotice, invalidateRemoteAuthCache } from './RemoteAuthBanner'
 import { ForkLineageBanner } from './ForkLineageBanner'
 import { CHAT_MOVE_CHANGED_EVENT, MovedChatBanner, useChatMoveField } from './MovedChatBanner'
@@ -66,7 +67,9 @@ import { detailsCwd } from './chat-details-model'
 import { shortcutLabel } from '@shared/shortcuts'
 import { useElementWidth } from '../../hooks/useElementWidth'
 import { summaryPlacement } from '../../services/context-panel'
-import { PanelBottomIcon, PanelRightIcon } from '../context/panel-icons'
+import { PanelBottomIcon, PanelRightIcon, TreeIcon } from '../context/panel-icons'
+import { useSubagentTree } from '../../stores/subagent-tree-store'
+import { runningSubagentCount } from '@shared/subagent-tree'
 import { expireIfRefused } from './expired-request'
 import {
   interruptFoundNoTurn,
@@ -238,6 +241,7 @@ export function ChatPanel({
   const resumeSessionId = activeSession?.resumeSessionId
   const chatTitle = opening?.title ?? activeSession?.title ?? 'New conversation'
   const hub = useHubView(activeSession?.draft ? null : sessionId)
+  const subagents = useSubagentTree(activeSession?.draft ? null : sessionId)
   const statusNotices = useChatStatusNotices({
     sessionId,
     primary: workspace,
@@ -327,6 +331,8 @@ export function ChatPanel({
   const accountBeforeSwitchRef = useRef(new Map<string, string>())
   const handleAgentTypeChange = useCallback(
     async (t: AgentType): Promise<boolean> => {
+      // The tab of the agent already in use: a switch would stop the running turn and reset the account.
+      if (t === agentType) return false
       if (opening || (sessionId && useChatWaitStore.getState().waits[sessionId]?.pending)) return false
       const prevType = agentType
       setAgentType(t)
@@ -1327,6 +1333,7 @@ export function ChatPanel({
     agentType,
     instanceId,
   })
+  const signIn = useSignInNotice(sessionId, instanceId ?? defaultInstanceId(agentType), activeSession?.machineId)
   const switchNotice = useSwitchNotice({
     messages,
     agentType,
@@ -1342,6 +1349,7 @@ export function ChatPanel({
   })
   const notices: ComposerNotice[] = [...statusNotices]
   if (remoteAuthNotice) notices.push(remoteAuthNotice)
+  if (signIn.notice) notices.push(signIn.notice)
   if (switchNotice) notices.push(switchNotice)
   if (sessionId && queuedSwitch)
     notices.push({
@@ -1381,6 +1389,7 @@ export function ChatPanel({
     })
   const composer = (
     <>
+      {signIn.dialog}
       <ChatInput
         sessionId={sessionId}
         notices={notices}
@@ -1455,6 +1464,14 @@ export function ChatPanel({
         }}
         onShowSlashHelp={() => setSlashHelpOpen(true)}
         onMergeBack={() => setMergeBackFor(sessionId ?? null)}
+        onCompact={() => {
+          // Between turns: a mid-turn `/compact` is queued (the backend queues it either way).
+          void handleSend('/compact', status === 'running' || status === 'thinking' ? 'queue' : undefined).then(
+            (result) => {
+              if (!result.accepted) log.warn('compact was not sent', result.error)
+            },
+          )
+        }}
         leadingControl={landing?.composerLead}
       />
     </>
@@ -1588,6 +1605,9 @@ export function ChatPanel({
                 >
                   <PanelBottomIcon />
                 </button>
+                {subagents.nodes.length > 0 && (
+                  <HubHeaderButton sessionId={activeSession.id} running={runningSubagentCount(subagents.nodes)} />
+                )}
                 <button
                   type="button"
                   className="chat-header-icon"
@@ -1659,5 +1679,31 @@ export function ChatPanel({
       )}
       {slashHelpOpen && <SlashHelpOverlay onClose={() => setSlashHelpOpen(false)} />}
     </div>
+  )
+}
+
+/** Opens the Context Panel on Hub; shown while the chat has handed off work. */
+function HubHeaderButton({ sessionId, running }: { sessionId: string; running: number }) {
+  const onHub = useLayoutStore((s) => {
+    const panel = focusedPanelOf(s, sessionId)
+    return panel.open && panel.tab === 'hub'
+  })
+  return (
+    <button
+      type="button"
+      className="chat-header-icon gap-[3px]"
+      style={running > 0 ? { width: 'auto', paddingInline: 4 } : undefined}
+      aria-label={running > 0 ? `Hub, ${running} running` : 'Hub'}
+      aria-pressed={onHub}
+      title="Child chats and subagents"
+      onClick={() => {
+        const layout = useLayoutStore.getState()
+        if (onHub) layout.closeContextPanel(sessionId)
+        else layout.openContextTab('hub', sessionId)
+      }}
+    >
+      <TreeIcon />
+      {running > 0 && <span className="text-[11px] tabular-nums">{running}</span>}
+    </button>
   )
 }

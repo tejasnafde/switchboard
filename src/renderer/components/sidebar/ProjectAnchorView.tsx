@@ -34,6 +34,8 @@ import {
   type QuietMachineState,
 } from '@shared/project-anchor'
 import { localMachineLabel } from '@shared/local-os'
+import { machineShown } from './machine-filter'
+import { useSidebarMachineFilter } from './MachineFilterChip'
 import { useMachineStore } from '../../stores/machine-store'
 import { useVisibleMachineProjects } from '../../services/chat-move'
 import { useLayoutStore } from '../../stores/layout-store'
@@ -258,7 +260,16 @@ export function ProjectAnchorView({
     }
   }, [localProjects, localName, remotes, connections, machineProjects, snapshots])
 
-  const grouped = useMemo(() => groupAnchoredProjects(machines, memberInputs, links), [machines, memberInputs, links])
+  const machineFilter = useSidebarMachineFilter()
+  const grouped = useMemo(
+    () =>
+      groupAnchoredProjects(
+        machines,
+        memberInputs.filter((m) => machineShown(machineFilter, m.machineId)),
+        links,
+      ),
+    [machines, memberInputs, links, machineFilter],
+  )
   const activeHiddenMachineIds = useMemo(() => {
     const known = new Set(machines.map((m) => m.machineId))
     return hiddenMachineIds.filter((id) => known.has(id))

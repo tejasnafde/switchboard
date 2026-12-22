@@ -38,6 +38,7 @@ import {
 import {
   deletePendingHubWakes,
   getDb,
+  getConversationTitle,
   getHubChild,
   getHubParent,
   insertHubWake,
@@ -127,14 +128,20 @@ export interface HubWakeClaim {
 function describe(wakes: readonly HubWakeRow[]): { body: string; rows: HubUpdateRowEntry[]; children: number } {
   const titles = new Map<string, string>()
   const titleOf = (childId: string) => {
-    if (!titles.has(childId)) titles.set(childId, getHubChild(childId)?.title ?? 'Child chat')
+    // A chat started with start_chat is no child: its own title, and no read_child pointer.
+    if (!titles.has(childId)) {
+      const child = getHubChild(childId)
+      titles.set(childId, child?.title ?? (child ? 'Child chat' : (getConversationTitle(childId) ?? 'Started chat')))
+      if (!child) notChildren.add(childId)
+    }
     return titles.get(childId)!
   }
+  const notChildren = new Set<string>()
   const entries: HubUpdateEntry[] = wakes.map((w) => ({
     title: titleOf(w.childId),
     state: wakeChildState(w.kind),
     summary: w.summary,
-    pointer: w.pointer ?? { childId: w.childId, at: w.createdAt },
+    pointer: w.pointer ?? (notChildren.has(w.childId) ? null : { childId: w.childId, at: w.createdAt }),
   }))
   const rows = wakes.map((w) => ({ childId: w.childId, title: titleOf(w.childId), kind: w.kind, summary: w.summary }))
   return { body: hubUpdateTurn(entries), rows, children: titles.size }

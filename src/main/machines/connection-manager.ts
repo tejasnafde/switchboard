@@ -89,10 +89,14 @@ interface Conn {
   attempts: number
   intentional: boolean
   epoch: number
+  /** An automatic retry is scheduled on a timer. */
+  retryPending: boolean
 }
 
 export class ConnectionManager {
   private readonly conns = new Map<string, Conn>()
+  /** Machines that were up, dialling or waiting to retry when the computer slept. */
+  private readonly beforeSleep = new Set<string>()
 
   constructor(private readonly deps: ConnectionManagerDeps) {}
 
@@ -142,23 +146,41 @@ export class ConnectionManager {
     const conn = this.conns.get(machineId)
     if (!conn) return
     conn.intentional = true
+    conn.retryPending = false
     conn.epoch++ // invalidate any in-flight attempt + pending reconnect
     conn.proc?.kill()
     this.transition(machineId, 'disconnect')
   }
 
+  /** The computer is going to sleep: remember which tunnels the user wants up. */
+  noteSuspend(): void {
+    this.beforeSleep.clear()
+    for (const [id, conn] of this.conns) {
+      if (conn.intentional) continue
+      if (conn.status === 'connected' || conn.status === 'connecting' || conn.retryPending) this.beforeSleep.add(id)
+    }
+  }
+
   /**
    * After the computer wakes: probe each connected tunnel before replacing
    * it. A tunnel that still answers is kept (its sessions and subscriptions
-   * with it); a dead one is torn down and redialled with a fresh budget.
+   * with it); a dead one is torn down and redialled with a fresh budget. A
+   * tunnel that was up before sleep but dropped while asleep is redialled
+   * through the same backoff path. One the user disconnected stays down.
    */
   async checkAfterResume(machines: readonly Machine[]): Promise<void> {
+    const slept = new Set(this.beforeSleep)
+    this.beforeSleep.clear()
     const probe = this.deps.probeLive
-    if (!probe) return
     await Promise.all(
       machines.map(async (machine) => {
         const conn = this.conns.get(machine.id)
-        if (!conn || conn.intentional || conn.status !== 'connected') return
+        if (!conn || conn.intentional) return
+        if (conn.status !== 'connected') {
+          if (slept.has(machine.id) && conn.status !== 'connecting') this.redialAfterWake(machine, conn)
+          return
+        }
+        if (!probe) return
         const epoch = conn.epoch
         const alive = await probe(conn.url, conn.token ?? undefined)
         if (alive || conn.epoch !== epoch || conn.status !== 'connected') return
@@ -167,6 +189,18 @@ export class ConnectionManager {
         this.onFailure(machine, epoch, 'no answer after wake')
       }),
     )
+  }
+
+  /** A tunnel that dropped during sleep: a fresh budget, then the usual backoff retry. */
+  private redialAfterWake(machine: Machine, conn: Conn): void {
+    this.deps.onLog?.(`${machine.name} dropped while asleep, reconnecting`)
+    conn.attempts = 0
+    const wasError = conn.status === 'error'
+    this.onFailure(machine, conn.epoch, 'reconnecting after wake')
+    // No retry budget at all: dial once now rather than leave it down.
+    if (!conn.retryPending) return void this.attempt(machine)
+    // From 'error' the fail transition changes nothing, so tell the UI a retry is coming.
+    if (wasError) this.deps.onStatus(machine.id, 'error', null, 'reconnecting after wake', true, null)
   }
 
   /** Kill every tracked tunnel (app quit) so ssh doesn't reparent to launchd. */
@@ -192,6 +226,7 @@ export class ConnectionManager {
       attempts: prev?.attempts ?? 0,
       intentional: false,
       epoch,
+      retryPending: false,
     })
     this.transition(machine.id, 'connect')
 
@@ -284,6 +319,7 @@ export class ConnectionManager {
     const max = this.deps.maxReconnects ?? 0
     if (conn.attempts < max) {
       conn.attempts++
+      conn.retryPending = true
       this.transition(machine.id, 'fail', reason, true)
       const delay = (
         this.deps.reconnectDelayMs ?? ((n) => reconnectDelay(n, { baseMs: 1000, capMs: 30_000, jitter: 0.25 }))
@@ -294,10 +330,12 @@ export class ConnectionManager {
       ;(this.deps.setTimer ?? ((fn, ms) => setTimeout(fn, ms)))(() => {
         const current = this.conns.get(machine.id)
         if (!current || current.epoch !== scheduledEpoch) return
+        current.retryPending = false
         if (current.status === 'connecting' || current.status === 'connected') return
         return this.attempt(machine)
       }, delay)
     } else {
+      conn.retryPending = false
       this.transition(machine.id, 'fail', reason)
     }
   }

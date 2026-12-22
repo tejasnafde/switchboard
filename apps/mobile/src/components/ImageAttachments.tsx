@@ -1,5 +1,5 @@
 /**
- * Composer attachments: the attach button (Photos or Files) and the image
+ * Composer attachments: the attach button (Photos, Camera or Files) and the image
  * thumbnail strip. Image rules in lib/images.ts, file rules in lib/file-attachments.ts.
  */
 import React, { memo, useCallback, useRef, useState } from 'react'
@@ -146,14 +146,8 @@ export const AttachButton = memo(function AttachButton({
   const [sheetOpen, setSheetOpen] = useState(false)
   const chosen = useRef<AttachSource | null>(null)
 
-  const pickPhotos = useCallback(async () => {
-    try {
-      // The OS picker needs no permission grant on either platform.
-      const result = await ImagePicker.launchImageLibraryAsync({
-        mediaTypes: ['images'],
-        allowsMultipleSelection: true,
-        selectionLimit: 0,
-      })
+  const attachPicked = useCallback(
+    async (result: ImagePicker.ImagePickerResult) => {
       if (result.canceled) return
       const { added, rejected } = await shrinkAll(
         existing,
@@ -171,11 +165,42 @@ export const AttachButton = memo(function AttachButton({
       if (rejected.length > 0) log.warn('rejected attachments', rejected)
       onRefused(rejected)
       if (added.length > 0) onAdd(added)
+    },
+    [existing, onAdd, onRefused],
+  )
+
+  const pickPhotos = useCallback(async () => {
+    try {
+      // The OS picker needs no permission grant on either platform.
+      await attachPicked(
+        await ImagePicker.launchImageLibraryAsync({
+          mediaTypes: ['images'],
+          allowsMultipleSelection: true,
+          selectionLimit: 0,
+        }),
+      )
     } catch (err) {
       log.warn('image pick failed', err)
       Alert.alert('Could not open your photos', err instanceof Error ? err.message : String(err))
     }
-  }, [existing, onAdd, onRefused])
+  }, [attachPicked])
+
+  const takePhoto = useCallback(async () => {
+    try {
+      const permission = await ImagePicker.requestCameraPermissionsAsync()
+      if (!permission.granted) {
+        Alert.alert(
+          'Camera access is off',
+          'To take a photo for a message, allow Switchboard to use the camera in Settings > Privacy & Security > Camera.',
+        )
+        return
+      }
+      await attachPicked(await ImagePicker.launchCameraAsync({ mediaTypes: ['images'] }))
+    } catch (err) {
+      log.warn('camera failed', err)
+      Alert.alert('Could not open the camera', err instanceof Error ? err.message : String(err))
+    }
+  }, [attachPicked])
 
   const pickFiles = useCallback(async () => {
     try {
@@ -214,8 +239,9 @@ export const AttachButton = memo(function AttachButton({
     const source = chosen.current
     chosen.current = null
     if (source === 'photos') void pickPhotos()
+    else if (source === 'camera') void takePhoto()
     else if (source === 'files') void pickFiles()
-  }, [pickPhotos, pickFiles])
+  }, [pickPhotos, takePhoto, pickFiles])
 
   return (
     <>

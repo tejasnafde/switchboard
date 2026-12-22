@@ -167,6 +167,8 @@ fun ThreadSessionScreen(
             (commandDispatcher ?: ProcessThreadCommandDispatcher).dispatch { coordinator.stopAllHubChildren() }
         },
         onOpenHubChat = onOpenHubChat,
+        subagents = session.subagents,
+        onRefreshSubagents = coordinator::refreshSubagents,
         onOpenResultChat = onOpenResultChat,
         snoozeLine = snoozeLine,
         details = details,

@@ -1,0 +1,55 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "cli-auto-update",
+  "summary": "Opt-in daily update of the Claude Code, Codex and OpenCode CLIs on each backend (desktop and headless server). Settings > Accounts has a per-agent checkbox, off by default, and shows the last result. The backend reads how the CLI was installed from its real path and runs claude update (brew upgrade --cask claude-code for Homebrew), brew upgrade codex or npm install -g @openai/codex@latest, or opencode upgrade <newest release in the installed major> (Homebrew OpenCode is left alone). It runs only while no session of that agent is live, at most once a day, with execFile and argument arrays, and logs and stores each result.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/settings/AccountsPanel.tsx",
+        "src/main/index.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The CLIs run on the computer or server, and the switch makes that backend run an installer, so it is admin-only (ADMIN_ONLY_SETTING_KEYS) and a phone neither shows nor writes it."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "Same as iOS: the settings are admin-only and the phone has no Accounts CLI section."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/cli-auto-update.ts",
+        "src/shared/device-auth.ts",
+        "src/main/provider/cli-updater.ts",
+        "src/main/provider/provider-registry.ts",
+        "src/server/index.ts",
+        "tests/unit/cli-updater.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Two new keys per agent in the existing settings table (cliAutoUpdate.<agent> and cliAutoUpdate.last.<agent>); a missing key means off, so no migration, and an older build ignores them."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "CHANGELOG.md"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/cli-updater.test.ts: install method from Homebrew, npm, ~/.local and other paths; the command per agent and method; OpenCode pinned to the newest release of its installed major and never a 2.x; nothing runs while off; a busy agent waits; at most one run a day; a failure and a skip are stored."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "No real update was run on this Mac: the commands were checked as argument arrays against fakes only.",
+      "brew upgrade --cask claude-code assumes Claude Code came from the cask; a Homebrew formula install would need brew upgrade claude-code.",
+      "A session started while an update runs is not blocked."
+    ]
+  }
+}

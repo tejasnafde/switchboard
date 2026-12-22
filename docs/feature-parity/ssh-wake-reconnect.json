@@ -1,0 +1,48 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "ssh-wake-reconnect",
+  "summary": "When the computer wakes, redial every SSH or IAP tunnel that was connected, connecting or waiting to retry when it went to sleep, through the existing backoff path with a fresh budget. Tunnels the user disconnected stay down; live tunnels are still probed before they are replaced.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/machines/connection-manager.ts",
+        "src/main/machines/wake-watch.ts",
+        "src/main/ipc/machines.ts",
+        "src/main/index.ts",
+        "tests/unit/machine-wake-reconnect.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The phone never holds an SSH tunnel: it reaches a remote machine through the desktop or the machine's own endpoint, and its sockets already re-dial on a foreground return (WsTransport.resume)."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "The Android app never holds an SSH tunnel, and its sockets already re-dial on a foreground return (AuthenticatedWsCoordinator.resume)."
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "No channel or payload changes: the redial reuses machines:status with the existing willRetry flag."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "The sleep snapshot is in memory only; nothing is stored."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "Desktop main process only, shipped with the next desktop release; no remote server or phone update is needed."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/machine-wake-reconnect.test.ts drives a fake power monitor into a real ConnectionManager with fake ssh: a tunnel dropped while asleep is redialled, a retry frozen by sleep is replaced through the backoff timer, a user-disconnected tunnel stays down, a machine already down before sleep is not dialled, a dead connected tunnel is probed and replaced, and resume plus unlock-screen close together run one wake.",
+      "tests/unit/connection-manager.test.ts still passes unchanged."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Not run against a real sleeping Mac and a real VM; Electron's suspend, resume and unlock-screen ordering is taken from its docs."
+    ]
+  }
+}

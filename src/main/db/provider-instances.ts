@@ -119,6 +119,10 @@ export interface ProviderInstanceWire {
    *                  "unknown" rather than a directory that may be wrong.
    */
   effectiveOauthDirSource: EffectiveOauthDirSource
+  /** The plan the last usage reading named ("max", "pro"), or null when none
+   *  has. Cleared when the account's credentials change. Optional on the wire:
+   *  an older backend does not send it. */
+  lastPlan?: string | null
   enabled: boolean
   createdAt: number
   updatedAt: number
@@ -134,6 +138,7 @@ interface DbRow {
   env_keys: string | null
   oauth_dir: string | null
   config_json: string | null
+  last_plan?: string | null
   enabled: number
   created_at: number
   updated_at: number
@@ -463,6 +468,7 @@ function rowToWire(r: DbRow): ProviderInstanceWire {
     oauthDir: r.oauth_dir, // wire keeps the literal so the user sees what they typed
     effectiveOauthDir,
     effectiveOauthDirSource,
+    lastPlan: r.last_plan ?? null,
     enabled: r.enabled === 1,
     createdAt: r.created_at,
     updatedAt: r.updated_at,
@@ -497,6 +503,19 @@ export function resolveEffectiveOauthDir(id: string): {
     effectiveOauthDir: resolvedCredentialHome(agent, null, overlay),
     effectiveOauthDirSource: fromOverlay ? 'env' : 'default',
   }
+}
+
+/**
+ * Keep the plan a usage reading named for this account. `updated_at` is left
+ * alone: a reading is not an edit. Returns whether the stored plan changed.
+ */
+export function recordInstancePlan(id: string, plan: string): boolean {
+  const trimmed = plan.trim()
+  if (!trimmed) return false
+  const result = getDb()
+    .prepare('UPDATE provider_instances SET last_plan = ? WHERE id = ? AND last_plan IS NOT ?')
+    .run(trimmed, id, trimmed)
+  return result.changes > 0
 }
 
 export function listProviderInstances(): ProviderInstanceWire[] {
@@ -695,13 +714,28 @@ export function upsertProviderInstance(input: ProviderInstanceUpsertInput): Prov
           ? null
           : JSON.stringify(input.configJson)
     const newEnabled = input.enabled === undefined ? existing.enabled : input.enabled ? 1 : 0
+    // Other credentials may be another plan: the next usage reading names it.
+    const credentialsChanged = !envUntouched || newOauthDir !== existing.oauth_dir || newAuth !== existing.auth_mode
+    const newLastPlan = credentialsChanged ? null : (existing.last_plan ?? null)
     db.prepare(
       `UPDATE provider_instances
           SET display_name = ?, accent_color = ?, auth_mode = ?,
               env_encrypted = ?, env_keys = ?, oauth_dir = ?, config_json = ?,
-              enabled = ?, updated_at = ?
+              enabled = ?, last_plan = ?, updated_at = ?
         WHERE id = ?`,
-    ).run(newName, newAccent, newAuth, newEnv, newEnvKeys, newOauthDir, newConfig, newEnabled, now, existing.id)
+    ).run(
+      newName,
+      newAccent,
+      newAuth,
+      newEnv,
+      newEnvKeys,
+      newOauthDir,
+      newConfig,
+      newEnabled,
+      newLastPlan,
+      now,
+      existing.id,
+    )
     clearDecryptedEnvCache()
     return rowToWire(db.prepare('SELECT * FROM provider_instances WHERE id = ?').get(existing.id) as DbRow)
   }

@@ -7,10 +7,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { parseFollowUpDefault } from '@shared/turn-delivery'
 import { PEER_LINK_DURATION_SETTING, peerLinkDurationChoice } from '@shared/peer-links'
+import { PROMPT_SUGGESTIONS_SETTING, promptSuggestionsChoice } from '@shared/prompt-suggestion'
 import { SETTING_DEFAULT_RUNTIME_MODE, isRuntimeMode } from '@shared/session-defaults'
 import { AUTO_RESUME_AFTER_LIMIT_SETTING, LIMIT_AUTO_RESUME_LABS_SETTING } from '@shared/limit-resume'
 import { IDLE_COMPACTION_DEFAULT_SETTING, parseIdleCompactionMode } from '@shared/compaction-offer'
 import { HUB_RECONNECT_ON_LAUNCH_SETTING } from '@shared/hub'
+import {
+  MACHINE_CPU_ALERT_ENABLED_SETTING,
+  MACHINE_CPU_ALERT_THRESHOLD_SETTING,
+  cpuAlertEnabled,
+  parseCpuThreshold,
+} from '@shared/machine-cpu-alert'
 import { LABS_FLAGS } from '@shared/labs'
 import { MACHINE_ALWAYS_ON_OVERRIDE_SETTING, parseAlwaysOnOverride } from '@shared/project-anchor'
 import { BRIDGE_CHATS_AT_ONCE_DEFAULT, BRIDGE_CHATS_AT_ONCE_SETTING } from '@shared/bridge'
@@ -108,6 +115,10 @@ const BINDINGS: Record<string, Binding> = {
     read: async () => String(generateTitlesChoice(await window.api.settings.get(GENERATE_TITLES_SETTING))),
     write: (v) => window.api.settings.set(GENERATE_TITLES_SETTING, v),
   },
+  [SETTING_ROW.promptSuggestions.id]: {
+    read: async () => String(promptSuggestionsChoice(await window.api.settings.get(PROMPT_SUGGESTIONS_SETTING))),
+    write: (v) => window.api.settings.set(PROMPT_SUGGESTIONS_SETTING, v),
+  },
   [SETTING_ROW.titleModel.id]: {
     read: async () => (await window.api.settings.get(TITLE_MODEL_SETTING)) || TITLE_MODEL_AUTO,
     write: (v) => window.api.settings.set(TITLE_MODEL_SETTING, v),
@@ -157,6 +168,14 @@ const BINDINGS: Record<string, Binding> = {
   [SETTING_ROW.tourAutoplay.id]: {
     read: async () => flag((await window.api.settings.get('tour.autoplay')) !== 'false'),
     write: (v) => window.api.settings.set('tour.autoplay', v),
+  },
+  [SETTING_ROW.cpuAlert.id]: {
+    read: async () => flag(cpuAlertEnabled(await window.api.settings.get(MACHINE_CPU_ALERT_ENABLED_SETTING))),
+    write: (v) => window.api.settings.set(MACHINE_CPU_ALERT_ENABLED_SETTING, v),
+  },
+  [SETTING_ROW.cpuAlertThreshold.id]: {
+    read: async () => String(parseCpuThreshold(await window.api.settings.get(MACHINE_CPU_ALERT_THRESHOLD_SETTING))),
+    write: (v) => window.api.settings.set(MACHINE_CPU_ALERT_THRESHOLD_SETTING, String(parseCpuThreshold(v))),
   },
   [SETTING_ROW.machineAlwaysOn.id]: {
     read: async () => parseAlwaysOnOverride(await window.api.settings.get(MACHINE_ALWAYS_ON_OVERRIDE_SETTING)),

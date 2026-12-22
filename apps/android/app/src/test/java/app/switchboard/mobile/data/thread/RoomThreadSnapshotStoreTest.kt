@@ -99,6 +99,8 @@ class RoomThreadSnapshotStoreTest {
             usedTokens = 12,
             maxTokens = 100,
             costUsd = 0.25,
+            inputTokens = 12_300,
+            outputTokens = 1_200,
             resolvedModel = "gpt-5.6",
             availableVariants = listOf("high", "fast"),
             currentVariant = "high",

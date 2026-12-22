@@ -17,6 +17,8 @@ data class UsageAccountInput(
     val isDefault: Boolean,
     /** Null until the reading arrives. */
     val usage: ProviderUsage?,
+    /** The plan the backend kept from an earlier reading, shown until this one names it. */
+    val lastPlan: String? = null,
 )
 
 sealed interface UsageCell {
@@ -238,7 +240,7 @@ object UsageView {
             UsageAccountRow(
                 instanceId = a.instanceId,
                 name = a.name,
-                plan = planLabel(a.usage?.plan),
+                plan = if (state == UsageAccountState.SignedOut) null else planLabel(a.usage?.plan?.takeIf { it.isNotEmpty() } ?: a.lastPlan),
                 email = a.usage?.account,
                 isDefault = a.isDefault,
                 state = state,

@@ -56,6 +56,23 @@ class WsCoordinatorTest {
     }
 
     @Test
+    fun `a callback that throws does not reach the socket reader`() {
+        val fixture = Fixture()
+        val call = fixture.connectReady()
+        val submission = fixture.coordinator.invoke("provider-instances:list", JsonArray(emptyList())) {
+            throw NoSuchElementException("no match")
+        } as RequestSubmission.Accepted
+
+        call.listener.onText(
+            WsProtocol.encode(WsFrame.Response.Success(submission.requestId, JsonObject(linkedMapOf()))),
+        )
+
+        assertFalse(call.socket.closed)
+        assertEquals(ConnectionPhase.Ready, fixture.coordinator.phase)
+        assertEquals(0, fixture.coordinator.pendingRequestCount)
+    }
+
+    @Test
     fun socketOpenAuthenticatesButApplicationRequestsWaitForReady() {
         val fixture = Fixture()
         fixture.coordinator.connect(fixture.target())

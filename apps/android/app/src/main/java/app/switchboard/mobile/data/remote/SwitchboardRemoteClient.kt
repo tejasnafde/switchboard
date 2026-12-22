@@ -63,6 +63,8 @@ import app.switchboard.mobile.domain.thread.MergeBackPreview
 import app.switchboard.mobile.domain.thread.PrLink
 import app.switchboard.mobile.domain.thread.PrLinkRef
 import app.switchboard.mobile.domain.thread.PrLinkUnlinkResult
+import app.switchboard.mobile.domain.thread.SubagentTree
+import app.switchboard.mobile.domain.thread.SubagentTrees
 import app.switchboard.mobile.platform.protocol.Cancelable
 import app.switchboard.mobile.platform.protocol.RequestSubmission
 import app.switchboard.mobile.platform.protocol.RpcOutcome
@@ -172,6 +174,8 @@ object BackendChannels {
     /** Child chats (src/shared/hub.ts); gated behind `hub_children_v1`. */
     const val HubListChildren = "provider:hub-list-children"
     const val HubStopChildren = "provider:hub-stop-children"
+    /** The chat's subagent tree (src/shared/subagent-tree.ts); gated behind `subagent_tree_v1`. */
+    const val SubagentTree = "provider:subagent-tree"
     /** Inline live pages (src/shared/html-live.ts); gated behind `html_live_images_v1`. */
     const val HtmlLiveLoad = "html-live:load"
     const val HtmlLiveOpenOnDesktop = "html-live:open-on-desktop"
@@ -985,6 +989,15 @@ class SwitchboardRemoteClient(
     /** A chat's parent and children. */
     fun hubListChildren(threadId: String, callback: (RemoteResponse<HubChatView>) -> Unit) =
         call(BackendChannels.HubListChildren, array(JsonString(threadId)), HubChildren::decode, callback)
+
+    /** The chat's subagent tree. Only call this when the backend advertises `subagent_tree_v1`. */
+    fun subagentTree(threadId: String, callback: (RemoteResponse<SubagentTree>) -> Unit) =
+        call(
+            BackendChannels.SubagentTree,
+            array(JsonString(threadId)),
+            { SubagentTrees.parse(it) ?: throw IllegalStateException("Malformed subagent tree") },
+            callback,
+        )
 
     /** Stop all: stops every open child of [parentId]. */
     fun hubStopChildren(parentId: String, callback: (RemoteResponse<CommandBody>) -> Unit) =

@@ -32,6 +32,11 @@ import app.switchboard.mobile.domain.thread.LIMIT_AUTO_RESUME_CAPABILITY
 import app.switchboard.mobile.domain.thread.LimitResumeNowResult
 import app.switchboard.mobile.domain.thread.ChildState
 import app.switchboard.mobile.domain.thread.HUB_CHILDREN_CAPABILITY
+import app.switchboard.mobile.domain.thread.SUBAGENT_TREE_CAPABILITY
+import app.switchboard.mobile.domain.thread.SubagentNodeKind
+import app.switchboard.mobile.domain.thread.SubagentNodeStatus
+import app.switchboard.mobile.domain.thread.SubagentTree
+import app.switchboard.mobile.domain.thread.SubagentTreeNode
 import app.switchboard.mobile.domain.thread.HUB_REMOTE_CHILDREN_CAPABILITY
 import app.switchboard.mobile.domain.thread.HubChatRef
 import app.switchboard.mobile.domain.thread.HubChatView
@@ -1091,6 +1096,38 @@ class ThreadSessionCoordinatorTest {
     }
 
     @Test
+    fun `a suggested prompt shows only on a backend that advertises it and typing dismisses it`() {
+        fun shown(coordinator: ThreadSessionCoordinator) = coordinator.state.value.toComposerPresentation().promptSuggestion
+        val suggestion = event("prompt.suggestion", "thread-1", "text" to JsonString("Run the tests"))
+
+        val old = FakeThreadSessionRemote(scope)
+        val oldCoordinator = coordinator(old, capabilities = emptySet())
+        oldCoordinator.start()
+        old.completeLoad(success("load", loadedSession()))
+        old.emit(scope, suggestion)
+        assertNull(shown(oldCoordinator))
+
+        val remote = FakeThreadSessionRemote(scope)
+        val coordinator = coordinator(remote, capabilities = setOf("prompt_suggestion_v1"))
+        coordinator.start()
+        remote.completeLoad(success("load", loadedSession()))
+        remote.emit(scope, suggestion)
+        assertEquals("Run the tests", shown(coordinator))
+
+        // Taking it fills the draft and the chip goes, also once the draft is cleared again.
+        coordinator.updateDraft("Run the tests")
+        assertEquals("Run the tests", coordinator.state.value.composer.draft)
+        assertNull(shown(coordinator))
+        coordinator.updateDraft("")
+        assertNull(shown(coordinator))
+
+        remote.emit(scope, event("prompt.suggestion", "thread-1", "text" to JsonString("Commit it")))
+        assertEquals("Commit it", shown(coordinator))
+        remote.emit(scope, event("status", "thread-1", "status" to JsonString("running")))
+        assertNull(shown(coordinator))
+    }
+
+    @Test
     fun `held messages are listed after load and Cancel puts the text back in the composer`() {
         val remote = FakeThreadSessionRemote(scope)
         val coordinator = coordinator(remote, capabilities = setOf("turn_queue_v1", "turn_queue_controls_v1"))
@@ -2038,6 +2075,32 @@ class ThreadSessionCoordinatorTest {
         assertNull(coordinator.state.value.hub.note)
     }
 
+    @Test
+    fun `the subagent tree is read only on its capability, on open, on a status change and on refresh`() {
+        val without = FakeThreadSessionRemote(scope)
+        coordinator(without).start()
+        assertTrue(without.subagentReads.isEmpty())
+
+        val remote = FakeThreadSessionRemote(scope)
+        val coordinator = coordinator(remote, capabilities = setOf(SUBAGENT_TREE_CAPABILITY))
+        coordinator.start()
+        assertEquals(listOf("thread-1"), remote.subagentReads)
+        val node = SubagentTreeNode("task:thread-1:t1", SubagentNodeKind.ClaudeTask, "Look", "Explore", SubagentNodeStatus.Running, 1, null, null)
+        remote.subagentCallbacks.removeAt(0)(success("tree", SubagentTree("thread-1", listOf(node))))
+        assertEquals(listOf(node), coordinator.state.value.subagents.tree?.nodes)
+
+        remote.emit(scope, event("turn.completed", "thread-1"))
+        assertEquals(2, remote.subagentReads.size)
+        remote.emit(scope, event("turn.completed", "other-thread"))
+        assertEquals(2, remote.subagentReads.size)
+        coordinator.refreshSubagents()
+        assertEquals(3, remote.subagentReads.size)
+        remote.subagentCallbacks.removeAt(0)(failure("tree", "stale"))
+        remote.subagentCallbacks.removeAt(0)(failure("tree", "backend busy"))
+        assertEquals("backend busy", coordinator.state.value.subagents.readError)
+        assertEquals(listOf(node), coordinator.state.value.subagents.tree?.nodes)
+    }
+
     private fun hubView(vararg children: HubChildView) = HubChatView(
         self = HubChatRef("root-1", listOf("root-1", "thread-1"), "Hub", "claude-code", "/repo", 1),
         parent = null,
@@ -2697,6 +2760,14 @@ private class FakeThreadSessionRemote(
     override fun hubStopChildren(parentId: String, callback: (RemoteResponse<CommandBody>) -> Unit) {
         hubStops += parentId
         hubStopCallbacks += callback
+    }
+
+    val subagentReads = mutableListOf<String>()
+    val subagentCallbacks = mutableListOf<(RemoteResponse<SubagentTree>) -> Unit>()
+
+    override fun subagentTree(threadId: String, callback: (RemoteResponse<SubagentTree>) -> Unit) {
+        subagentReads += threadId
+        subagentCallbacks += callback
     }
 
     fun <T> RemoteResponse<T>.withScope(scope: ThreadEventScope) = copy(

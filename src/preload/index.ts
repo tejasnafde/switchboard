@@ -63,6 +63,7 @@ import type { HtmlLiveState, HtmlLiveTheme } from '@shared/html-live'
 import type { VisualPreviewRequest, VisualPreviewResult } from '@shared/visual-preview'
 import type { ReasoningEffort } from '@shared/models'
 import type { Machine, MachineInput, SshHost, MachineSnapshot } from '@shared/machines'
+import type { MachineCpuHighEvent } from '@shared/machine-cpu-alert'
 import type {
   JoinLaptopInput,
   JoinLaptopResult,
@@ -677,6 +678,9 @@ const api = {
         (machineId, status, url, reason, willRetry, idePort) =>
           callback(machineId, status, url ?? null, reason, willRetry, idePort),
       ),
+    /** A machine's CPU stayed high: from this desktop ('local') or any connected machine. */
+    onCpuHigh: (callback: (machineId: string, event: MachineCpuHighEvent) => void): (() => void) =>
+      router.onWithSource<[MachineCpuHighEvent]>(MachineChannels.CPU_HIGH, callback),
   },
 
   // ─── Project anchor links ───────────────────────────────────────
@@ -1059,6 +1063,9 @@ const api = {
     /** Auto-resume after a usage limit: whether the flag is on, a chat's Limited row, Cancel, Resume now. */
     hubListChildren: (threadId: string): Promise<import('@shared/hub').HubChatView> =>
       transport.invoke(ProviderChannels.HUB_LIST_CHILDREN, threadId),
+    /** A chat's subagent tree: hub children, start_chat chats and Claude tasks, read-only. */
+    subagentTree: (threadId: string): Promise<import('@shared/subagent-tree').SubagentTree> =>
+      transport.invoke(ProviderChannels.SUBAGENT_TREE, threadId),
     /** An open child's card has waited past the alert threshold: the desktop notifies the owner. */
     onHubChildWaiting: (callback: (alert: import('@shared/hub').HubChildWaitingAlert) => void) =>
       transport.on<[import('@shared/hub').HubChildWaitingAlert]>(ProviderChannels.HUB_CHILD_WAITING, (alert) =>
@@ -1138,6 +1145,9 @@ const api = {
      */
     listSkills: (threadId: string): Promise<import('@shared/types').ProviderSkill[]> =>
       transport.invoke(ProviderChannels.LIST_SKILLS, threadId),
+    /** A listed skill's SKILL.md body (front matter dropped), for the `:` composer picker. */
+    readSkill: (threadId: string, name: string): Promise<string> =>
+      transport.invoke(ProviderChannels.READ_SKILL, threadId, name),
 
     answerQuestion: (threadId: string, requestId: string, answers: string[][]) =>
       transport.invoke(ProviderChannels.ANSWER_QUESTION, threadId, requestId, answers),

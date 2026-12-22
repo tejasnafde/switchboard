@@ -6,6 +6,7 @@
  * passphrase), SWITCHBOARD_TOKEN (WS connection auth - required when binding
  * beyond loopback, e.g. HOST=0.0.0.0 for LAN/tailnet mobile clients).
  */
+import { startBackendCliAutoUpdater } from '../main/provider/cli-updater'
 import { homedir, hostname, networkInterfaces } from 'node:os'
 import { randomBytes } from 'node:crypto'
 import { join, dirname } from 'node:path'
@@ -22,7 +23,8 @@ import { MultiHost } from '../main/backend/multi-host'
 import { RemotePhoneEndpoint, registerRemotePhoneHandlers } from '../main/backend/remote-phone-endpoint'
 import { WebEndpoint, registerWebAccessHandlers } from '../main/backend/web-endpoint'
 import { registerPushHandlers } from '../main/ipc/push'
-import { attachPushNotifier, pushToThread } from '../main/push/registry'
+import { attachPushNotifier, pushToAllDevices, pushToThread } from '../main/push/registry'
+import { startMachineCpuAlerts } from '../main/machines/cpu-alert-monitor'
 import { startChatSnoozer } from '../main/conversations/chat-snooze'
 import { wokePush } from '@shared/push-policy'
 import { registerAppHandlers } from '../main/ipc/app'
@@ -209,6 +211,7 @@ const registry = new ProviderRegistry(host)
 // This backend runs on an SSH machine, so a saved secret's result names it.
 registry.setMachineLabel(hostname())
 registry.setBackendVersion(__SERVER_VERSION__)
+startBackendCliAutoUpdater(registry)
 const worktreeCreationRuntime = createDefaultWorktreeCreationRuntime(host, () => registry)
 configureHubWorktrees(worktreeCreationRuntime)
 setFlagCapabilities(() => labsFlagCapabilities(process.env, getSetting, { headless: true }))
@@ -237,6 +240,13 @@ registerTriageHandlers(host, { env: process.env, machineKind: 'headless' })
 attachChatMove(host, registry, { label: () => hostname(), targets: () => [], dial: () => null })
 // Notify paired phones about approvals, questions, finished turns and errors.
 attachPushNotifier(registry.bus)
+// Watch this host's CPU: a push to its phones, and `machines:cpu-high` for a desktop to name it.
+startMachineCpuAlerts({
+  getSetting,
+  emit: (channel, payload) => host.emit(channel, payload),
+  push: pushToAllDevices,
+  machineName: () => hostname(),
+})
 attachPullRequestAutoLink(registry.bus, host, {
   busy: (id) => registry.isBusy(id),
   needsUser: (id) => registry.needsUser(id),

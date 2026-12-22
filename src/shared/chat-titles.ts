@@ -8,6 +8,8 @@
  * is a name a person or an agent asked for, and nothing replaces it.
  */
 
+import type { UsageStatus } from './provider-usage'
+
 /** The name a chat has before anything names it (`generateTitle`, and the column default). */
 export const NEW_CONVERSATION_TITLE = 'New conversation'
 
@@ -61,6 +63,38 @@ export function pickTitleAccount(accounts: readonly TitleAccountRoom[]): string 
     .sort((a, b) => (a.usedPercent ?? 0) - (b.usedPercent ?? 0))
   if (measured.length > 0) return measured[0].instanceId
   return accounts.find((a) => a.usedPercent === null)?.instanceId ?? null
+}
+
+/** One enabled account of the agent asked for a title, as the title picker sees it. */
+export interface TitleAccountCandidate {
+  instanceId: string
+  /** Its latest usage reading, or null when none is at hand. */
+  usage: { status: UsageStatus; sessionUsedPercent: number | null } | null
+}
+
+/**
+ * The accounts a title may run on, with their 5-hour room for
+ * `pickTitleAccount`.
+ *
+ * - A reading that says signed out (`unauthenticated`) rules the account out:
+ *   the call would fail on every try.
+ * - Any account without a usable reading (none, an error, `unsupported` on a
+ *   CLI or headless backend that cannot read usage, a slow probe) stays, as a
+ *   last resort: the call itself is the test. That includes the seeded Default
+ *   row, which is the user's own `~/.claude` or `~/.codex` login and often the
+ *   only account there is.
+ */
+export function titleAccountRooms(candidates: readonly TitleAccountCandidate[]): TitleAccountRoom[] {
+  const rooms: TitleAccountRoom[] = []
+  for (const candidate of candidates) {
+    const status = candidate.usage?.status ?? null
+    if (status === 'unauthenticated') continue
+    rooms.push({
+      instanceId: candidate.instanceId,
+      usedPercent: status === 'ok' ? (candidate.usage?.sessionUsedPercent ?? null) : null,
+    })
+  }
+  return rooms
 }
 
 /** How much of the chat a regeneration reads. */

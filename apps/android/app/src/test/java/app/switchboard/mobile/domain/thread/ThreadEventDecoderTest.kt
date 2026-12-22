@@ -8,6 +8,7 @@ import app.switchboard.mobile.protocol.JsonObject
 import app.switchboard.mobile.protocol.JsonString
 import app.switchboard.mobile.protocol.JsonValue
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -84,6 +85,7 @@ class ThreadEventDecoderTest {
             event("todo.updated", "todoId" to s("todo-1"), "items" to arr(obj("text" to s("Ship"), "status" to s("in_progress")))) to ThreadEventKind.TodoUpdated,
             event("turn.queued", "messageId" to s("remote_q"), "text" to s("later"), "queuedAt" to n(5)) to ThreadEventKind.TurnQueued,
             event("turn.dequeued", "messageId" to s("remote_q"), "reason" to s("cancelled")) to ThreadEventKind.TurnDequeued,
+            event("prompt.suggestion", "text" to s("Run the tests")) to ThreadEventKind.PromptSuggestion,
         )
 
         fixtures.forEach { (raw, kind) ->
@@ -91,6 +93,41 @@ class ThreadEventDecoderTest {
             assertEquals(kind, decoded.kind)
             assertEquals(s("kept"), decoded.raw.values["future"])
         }
+    }
+
+    @Test
+    fun `turn completed reads input and output tokens and older backends send none`() {
+        fun payload(vararg extra: Pair<String, JsonValue>) =
+            (ThreadEventDecoder.decode(event("turn.completed", "costUsd" to n("1.25"), *extra)) as ThreadRuntimeEvent.Known)
+                .payload as ThreadEventPayload.TurnCompleted
+
+        val counted = payload("inputTokens" to n(12_300), "outputTokens" to n(1_200))
+        assertEquals(12_300L, counted.inputTokens)
+        assertEquals(1_200L, counted.outputTokens)
+        assertEquals(1.25, counted.costUsd!!, 0.0)
+
+        val old = payload()
+        assertNull(old.inputTokens)
+        assertNull(old.outputTokens)
+
+        // A count of an unexpected shape reads as absent; the turn still completes.
+        val odd = payload("inputTokens" to s("many"), "outputTokens" to n("7.0"))
+        assertNull(odd.inputTokens)
+        assertEquals(7L, odd.outputTokens)
+    }
+
+    @Test
+    fun `prompt suggestion is trimmed and an empty or overlong one reads as none`() {
+        fun text(value: JsonValue?) = ((ThreadEventDecoder.decode(
+            if (value == null) event("prompt.suggestion") else event("prompt.suggestion", "text" to value),
+        ) as ThreadRuntimeEvent.Known).payload as ThreadEventPayload.PromptSuggestion).text
+
+        assertEquals("Run the tests", text(s("  Run the tests \n")))
+        assertNull(text(s("   ")))
+        assertNull(text(s("x".repeat(501))))
+        assertEquals("x".repeat(500), text(s("x".repeat(500))))
+        assertNull(text(n(3)))
+        assertNull(text(null))
     }
 
     @Test

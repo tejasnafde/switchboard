@@ -36,6 +36,7 @@ enum class ThreadEventKind {
     TurnQueued,
     TurnDequeued,
     TurnQueueHeld,
+    PromptSuggestion,
     Extension,
     Malformed,
 }
@@ -150,6 +151,9 @@ sealed interface ThreadEventPayload {
         val maxTokens: Long?,
         val numTurns: Long?,
         val durationMs: Long?,
+        /** This turn's input tokens (cached input included) and output tokens; absent from older backends. */
+        val inputTokens: Long? = null,
+        val outputTokens: Long? = null,
     ) : ThreadEventPayload
     data class TurnRetrying(val turnId: String, val message: String) : ThreadEventPayload
     /** [usageLimitRow] is set when the backend parsed a usage limit's reset from [message]. */
@@ -225,6 +229,8 @@ sealed interface ThreadEventPayload {
     data class TurnQueued(val messageId: String, val held: Boolean = false) : ThreadEventPayload
     /** The queue waits for Resume (`held`) or started again. */
     data class TurnQueueHeld(val held: Boolean) : ThreadEventPayload
+    /** The agent's guess at the next message, already cleaned; null when it was empty or too long. */
+    data class PromptSuggestion(val text: String?) : ThreadEventPayload
     /** It left the queue: started, promoted, cancelled or dropped. */
     data class TurnDequeued(val messageId: String, val reason: String, val error: String? = null) : ThreadEventPayload
 }

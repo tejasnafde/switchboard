@@ -1,9 +1,11 @@
 /**
  * The registry shrinks every image to MAX_IMAGE_LONG_SIDE before the adapter
- * gets it, on the typed submit and on the legacy send, whatever the client.
+ * gets it, on the typed submit and on the legacy send, whatever the client,
+ * and names a saved file copy of each image in the text the agent gets.
  */
 import { tmpdir } from 'node:os'
-import { describe, expect, it, vi } from 'vitest'
+import { readFileSync, rmSync } from 'node:fs'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import './helpers/registry-session-mocks'
 import { PNG } from 'pngjs'
 
@@ -47,6 +49,7 @@ vi.mock('../../src/main/db/database', () => ({
   getDb: () => ({}),
 }))
 
+import { attachmentsDir } from '../../src/main/attachments'
 import { ProviderRegistry } from '../../src/main/provider/provider-registry'
 import { ProviderChannels } from '../../src/shared/ipc-channels'
 import type { BackendHost } from '../../src/main/backend/host'
@@ -69,6 +72,7 @@ class FakeHost implements BackendHost {
 class ImageAdapter implements ProviderAdapter {
   readonly provider = 'claude' as const
   sent: Array<Array<{ url: string }> | undefined> = []
+  texts: string[] = []
   async startSession(opts: SessionStartOpts): Promise<ProviderSession> {
     return {
       threadId: opts.threadId,
@@ -79,8 +83,9 @@ class ImageAdapter implements ProviderAdapter {
       createdAt: 0,
     }
   }
-  async sendTurn(_threadId: string, _message: string, _mode?: unknown, images?: Array<{ url: string }>): Promise<void> {
+  async sendTurn(_threadId: string, message: string, _mode?: unknown, images?: Array<{ url: string }>): Promise<void> {
     this.sent.push(images)
+    this.texts.push(message)
   }
   async setRuntimeMode(): Promise<void> {}
   async respondToRequest(): Promise<void> {}
@@ -122,7 +127,41 @@ async function setup() {
   return { host, adapter }
 }
 
+afterEach(() => rmSync(attachmentsDir(), { recursive: true, force: true }))
+
+const savedPath = (text: string, name: string) =>
+  new RegExp(`\\[Attached image "${name}" is saved at: "(.+)"\\]$`).exec(text)?.[1]
+
 describe('provider image limit in the registry', () => {
+  it('saves a phone image as a file and names it in the turn, once across a retry', async () => {
+    const t = await setup()
+    const url = widePng()
+    const turn = (origin: string) =>
+      t.host.invoke(ProviderChannels.SUBMIT_USER_TURN, {
+        version: 1,
+        threadId: 't1',
+        origin,
+        providerText: 'look',
+        images: [{ url, mimeType: 'image/png', name: 'photo.png' }],
+      })
+    await turn('phone-a')
+    await turn('phone-b')
+    const [first, second] = t.adapter.texts.map((text) => savedPath(text, 'photo.png'))
+    expect(t.adapter.texts[0]).toContain('look\n\n[Attached image')
+    expect(first?.startsWith(attachmentsDir())).toBe(true)
+    expect(second).toBe(first)
+    // The file holds the image as sent, not the copy shrunk for the provider.
+    expect(readFileSync(first!).toString('base64')).toBe(url.split(',')[1])
+  })
+
+  it('names a saved image on the legacy send too', async () => {
+    const t = await setup()
+    await t.host.invoke(ProviderChannels.SEND_TURN, 't1', 'look', undefined, [
+      { url: widePng(), mimeType: 'image/png' },
+    ])
+    expect(savedPath(t.adapter.texts[0], 'image-1.png')).toBeTruthy()
+  })
+
   it('shrinks a 2048 px image on the typed submit (phones, desktop)', async () => {
     const t = await setup()
     await t.host.invoke(ProviderChannels.SUBMIT_USER_TURN, {

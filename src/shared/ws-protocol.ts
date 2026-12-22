@@ -110,6 +110,9 @@ export const BACKEND_CAPABILITIES = [
   /** `provider:limit-resume-outlook`: the line under a chat's limit row, will it
    *  resume by itself or why not (`LIMIT_OUTLOOK_CAPABILITY` in shared/limit-resume). */
   'limit_outlook_v1',
+  /** `prompt.suggestion` events: the suggested next prompt, shown as a chip above
+   *  the phone composer (`PROMPT_SUGGESTION_CAPABILITY` in shared/prompt-suggestion). */
+  'prompt_suggestion_v1',
   /** A device the desktop granted `pr-write` may reply, resolve, comment and
    *  review on a pull request, each write carrying the digest of the sheet it
    *  showed (`PR_WRITE_SCOPE_CAPABILITY` in shared/pull-request-phone-writes). */
@@ -138,6 +141,9 @@ export const BACKEND_CAPABILITIES = [
   'details_sheet_v1',
   /** The phones' Settle and its Undo (`CHAT_SETTLE_CAPABILITY` in shared/chat-settle). */
   'chat_settle_v1',
+  /** `provider:subagent-tree` answers a chat's subagent tree, read-only
+   *  (`SUBAGENT_TREE_CAPABILITY` in shared/subagent-tree). */
+  'subagent_tree_v1',
 ] as const
 
 export function isReplayableEventChannel(channel: string): boolean {

@@ -77,7 +77,7 @@ import { usePushStore } from '../stores/push'
 import { HistoryPageStatus } from '../components/HistoryPageStatus'
 import { ProfilePicker } from '../components/ProfilePicker'
 import { SlashMenu } from '../components/SlashMenu'
-import { allCommands, detectSlash, filterCommands, type SlashCommand } from '../lib/slash'
+import { allCommands, compacts, detectSlash, filterCommands, type SlashCommand } from '../lib/slash'
 import { canSwitchFrom, profilesFor } from '../lib/profiles'
 import { rotateWithinAgent } from '../lib/profile-rotation'
 import { buildTurn, enqueueTurn, modeToRestore } from '../lib/turn-submit'
@@ -95,6 +95,8 @@ import { settingsChipLabel, usageAccessibilityLabel, usageLine } from '../lib/th
 import { LimitResumeRow } from '../components/LimitResumeRow'
 import { LimitOutlookLine } from '../components/LimitOutlookLine'
 import { HubChildrenRow } from '../components/HubChildrenRow'
+import { SubagentTreeRow } from '../components/SubagentTreeRow'
+import { SUBAGENT_TREE_CAPABILITY } from '@shared/subagent-tree'
 import { hubChatRoute } from '../lib/hub-children'
 import { SnoozeLine } from '../components/SnoozeLine'
 import { markWokeSeen, useRecentsStore, wakeChat } from '../stores/recents'
@@ -107,6 +109,9 @@ import {
   type MovedSend,
 } from '../lib/chat-move'
 import { ReviewPillChip } from '../components/ReviewPillChip'
+import { PromptSuggestionChip } from '../components/PromptSuggestionChip'
+import { shownPromptSuggestion } from '../lib/prompt-suggestion'
+import { PROMPT_SUGGESTION_CAPABILITY } from '@shared/prompt-suggestion'
 import { unlinkPrLink } from '../lib/pr-link-unlink'
 import type { PrLink } from '@shared/pull-request-links'
 import { VoiceNoteBar } from '../components/MicButton'
@@ -1413,6 +1418,7 @@ export default function ThreadScreen({ route, navigation }: Props) {
   // Child chats (`hub_children_v1`, advertised only while the flag is on).
   const hubClient = currentClient?.supportsCapability(HUB_CHILDREN_CAPABILITY) === true ? currentClient : null
   const hubRemoteOn = currentClient?.supportsCapability(HUB_REMOTE_CHILDREN_CAPABILITY) === true
+  const subagentClient = currentClient?.supportsCapability(SUBAGENT_TREE_CAPABILITY) === true ? currentClient : null
   const openHubChat = useCallback(
     (chat: HubChatRef) => navigation.push('Thread', hubChatRoute(connectionId, chat)),
     [connectionId, navigation],
@@ -1694,8 +1700,8 @@ export default function ThreadScreen({ route, navigation }: Props) {
 
   const slashQuery = detectSlash(draft)
   const slashMatches = useMemo(
-    () => (slashQuery === null ? [] : filterCommands(allCommands(skills), slashQuery)),
-    [slashQuery, skills],
+    () => (slashQuery === null ? [] : filterCommands(allCommands(skills, compacts(provider, skills)), slashQuery)),
+    [slashQuery, skills, provider],
   )
 
   const runSlash = useCallback(
@@ -1716,13 +1722,16 @@ export default function ThreadScreen({ route, navigation }: Props) {
         case 'stop':
           stop()
           break
+        case 'compact':
+          send('/compact')
+          break
         case 'attach':
         case 'insert':
           composerRef.current?.focus()
           break
       }
     },
-    [key, setMode, stop],
+    [key, setMode, stop, send],
   )
 
   const isRunning = thread.status === 'running'
@@ -1741,6 +1750,19 @@ export default function ThreadScreen({ route, navigation }: Props) {
   })
 
   const usage = usageLine(thread)
+  const suggestion = shownPromptSuggestion({
+    suggestion: thread.promptSuggestion,
+    draft,
+    supported: currentClient?.supportsCapability(PROMPT_SUGGESTION_CAPABILITY) === true,
+  })
+  // Typing anything (or taking the suggestion) answers it, so it does not come back.
+  useEffect(() => {
+    if (draft.trim()) useChatStore.getState().dismissPromptSuggestion(key)
+  }, [draft, key])
+  const takeSuggestion = useCallback((text: string) => {
+    setDraft(text)
+    composerRef.current?.focus()
+  }, [])
   const footerShown = composerFocused || isRunning
   const showsQueueSegment = isRunning && canSteer(thread.provider ?? provider, thread.canSteer)
   const openPicker = (which: 'model' | 'profile') =>
@@ -1881,6 +1903,14 @@ export default function ThreadScreen({ route, navigation }: Props) {
           client={hubClient}
           threadId={threadId}
           remoteOn={hubRemoteOn}
+          onOpenChat={openHubChat}
+        />
+      )}
+      {subagentClient && (
+        <SubagentTreeRow
+          key={`subagents:${threadId}:${staleGeneration}`}
+          client={subagentClient}
+          threadId={threadId}
           onOpenChat={openHubChat}
         />
       )}
@@ -2058,6 +2088,7 @@ export default function ThreadScreen({ route, navigation }: Props) {
             />
           )}
           <FileChips files={composerFiles.files} onRemove={composerFiles.remove} />
+          {suggestion && <PromptSuggestionChip text={suggestion} onTake={() => takeSuggestion(suggestion)} />}
           <View style={styles.inputCard}>
             <View style={styles.inputRow}>
               {/* Attach sits left of the input, the primary button right of it. */}

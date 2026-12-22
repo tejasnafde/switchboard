@@ -10,6 +10,7 @@ import { fileDiffRowId, toolInputText, toolRowId } from '@shared/turn-activity'
 import { defaultModelSettingKey } from '@shared/session-defaults'
 import { followSuggestionView } from '@shared/follow-suggestions'
 import type { AgentStatus, ChatMessage } from '@shared/types'
+import { setSignedOut } from '../../stores/signed-out-store'
 import { useAgentStore } from '../../stores/agent-store'
 import { useLayoutStore } from '../../stores/layout-store'
 import { useSpendBlockStore } from '../../stores/spend-block-store'
@@ -109,6 +110,7 @@ export function reduceProviderEvent(event: RuntimeEvent, ctx: ProviderEventConte
     // user turn as sent. Mobile outboxes may already have a pending bubble;
     // the shared origin id collapses their accepted echo onto it.
     case 'user.message': {
+      useAgentStore.getState().setPromptSuggestion(tid, null)
       if (event.handoffMarker) {
         appendMessage(tid, {
           id: event.handoffMarker.id,
@@ -417,6 +419,11 @@ export function reduceProviderEvent(event: RuntimeEvent, ctx: ProviderEventConte
       closeOpenReasoning(tid, Date.now())
       // Claude and Codex report the session's cumulative cost here, as OpenCode does on context_window.
       if (typeof event.costUsd === 'number') useAgentStore.getState().setCostUsd(tid, event.costUsd)
+      // Shown next to the cost; an older backend sends neither.
+      if (typeof event.inputTokens === 'number' && typeof event.outputTokens === 'number')
+        useAgentStore
+          .getState()
+          .setLastTurnTokens(tid, { inputTokens: event.inputTokens, outputTokens: event.outputTokens })
       // Token usage comes from context_window events only - this event's
       // usedTokens is input_tokens sans cache reads, misleadingly tiny.
       // Stamp wall-clock duration on the last assistant message so the
@@ -658,6 +665,7 @@ export function reduceProviderEvent(event: RuntimeEvent, ctx: ProviderEventConte
       break
     }
     case 'error': {
+      if (event.signedOut) setSignedOut(tid, true)
       clearProviderRetry(tid)
       closeOpenReasoning(tid, Date.now())
       const errMsg: ChatMessage = {
@@ -678,6 +686,17 @@ export function reduceProviderEvent(event: RuntimeEvent, ctx: ProviderEventConte
     case 'status': {
       updateStatus(tid, event.status as AgentStatus)
       if (event.status !== 'running') clearProviderRetry(tid)
+      else {
+        setSignedOut(tid, false)
+        // A new turn makes the last suggestion stale.
+        useAgentStore.getState().setPromptSuggestion(tid, null)
+      }
+      break
+    }
+    case 'prompt.suggestion': {
+      // A queued message may already have started the next turn.
+      const status = useAgentStore.getState().sessions.find((s) => s.id === tid)?.status
+      if (status !== 'running' && status !== 'thinking') useAgentStore.getState().setPromptSuggestion(tid, event.text)
       break
     }
   }

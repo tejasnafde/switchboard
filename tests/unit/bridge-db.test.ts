@@ -11,6 +11,7 @@ import {
   getDb,
   cancelInterruptedBridgeCheckRuns,
   cancelRunningBridgeCheckRuns,
+  claimBridgeCallerWake,
   claimBridgeCheckRun,
   finishBridgeCheckRun,
   flagBridgeCheckDefinitionsChanged,
@@ -23,6 +24,7 @@ import {
   listBridgeProjectPolicies,
   migrate,
   readBridgeStopGeneration,
+  listBridgeChildren,
   recordBridgeOrigin,
   recordThreadSession,
   recoverBridgeCalls,
@@ -256,6 +258,36 @@ describe('bridge origins', () => {
     expect(second).toEqual(first)
   })
 
+  it('links a chat to the chat whose agent started it, under both root ids', () => {
+    recordThreadSession('claude-parent', 'agent_parent')
+    const base = { projectId: 'p1', machineId: 'mac-work', policyRevision: 1, source: 'local' as const }
+    recordBridgeOrigin({ ...base, conversationId: 'agent_b', callId: 'bcall_b', callerChatId: 'claude-parent' })
+    recordBridgeOrigin({ ...base, conversationId: 'agent_a', callId: 'bcall_a', callerChatId: 'agent_parent' })
+    // The owner's relay starts have no parent, and a chat is never its own parent.
+    recordBridgeOrigin({ ...base, conversationId: 'agent_c', callId: 'bcall_c', source: 'relay' })
+    recordBridgeOrigin({
+      ...base,
+      conversationId: 'agent_parent',
+      callId: 'bcall_p',
+      callerChatId: 'agent_parent',
+    })
+    expect(
+      listBridgeChildren('claude-parent')
+        .map((c) => c.conversationId)
+        .sort(),
+    ).toEqual(['agent_a', 'agent_b'])
+    expect(listBridgeChildren('agent_parent')).toHaveLength(2)
+    expect(listBridgeChildren('agent_c')).toEqual([])
+  })
+
+  it('keeps the first parent when a later call reaches the same chat', () => {
+    const base = { projectId: 'p1', machineId: 'mac-work', policyRevision: 1, source: 'local' as const }
+    recordBridgeOrigin({ ...base, conversationId: 'agent_x', callId: 'bcall_1', callerChatId: 'agent_p1' })
+    recordBridgeOrigin({ ...base, conversationId: 'agent_x', callId: 'bcall_2', callerChatId: 'agent_p2' })
+    expect(listBridgeChildren('agent_p1').map((c) => c.conversationId)).toEqual(['agent_x'])
+    expect(listBridgeChildren('agent_p2')).toEqual([])
+  })
+
   it('stamps the stop generation current at the start', () => {
     writeBridgeStopRecord({ generation: 2, killed: false, killPending: false })
     const origin = recordBridgeOrigin({
@@ -267,6 +299,29 @@ describe('bridge origins', () => {
       source: 'local',
     })
     expect(origin.stopGeneration).toBe(2)
+  })
+
+  it('hands the start_chat caller to exactly one claim, by any id of the started chat', () => {
+    recordThreadSession('caller-uuid', 'agent_caller')
+    const start = (conversationId: string, callerChatId?: string) =>
+      recordBridgeOrigin({
+        conversationId,
+        callId: `bcall_${conversationId}`,
+        projectId: 'p1',
+        machineId: 'mac-work',
+        policyRevision: 1,
+        source: 'local',
+        ...(callerChatId ? { callerChatId } : {}),
+      })
+    start('agent_started', 'caller-uuid')
+    recordThreadSession('started-uuid', 'agent_started')
+    // A later send_to_chat into the same chat leaves the caller as it was.
+    start('agent_started')
+    expect(claimBridgeCallerWake('started-uuid')).toBe('agent_caller')
+    expect(claimBridgeCallerWake('agent_started')).toBeNull()
+    start('agent_owner_started')
+    expect(claimBridgeCallerWake('agent_owner_started')).toBeNull()
+    expect(claimBridgeCallerWake('agent_never_started')).toBeNull()
   })
 })
 

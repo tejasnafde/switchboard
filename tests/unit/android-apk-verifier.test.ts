@@ -51,7 +51,7 @@ describe('Android APK release verifier', () => {
   test('normalizes the single signer SHA-256 reported by apksigner', () => {
     const signers = parseApkSignerOutput(
       'Signer #1 certificate DN: \n' +
-        'Signer #1 certificate SHA-256 digest: bc811e3712c2d57f2b6ebda54392e62ebd2a773453e50fb375e1102db901a8f6\n',
+        'Signer #1 certificate SHA-256 digest: e4946c727e33d51ad44a8fcf1e88955f7f97fb5cf4ffc18ff7908beda1db3216\n',
     )
 
     expect(signers).toEqual([CANONICAL_SIGNER_SHA256])

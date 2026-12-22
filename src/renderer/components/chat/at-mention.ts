@@ -27,14 +27,14 @@ export interface AtTrigger {
   rangeEnd: number
 }
 
-export function detectAtTrigger(text: string, cursorInput: number): AtTrigger | null {
+export function detectAtTrigger(text: string, cursorInput: number, triggerChar = '@'): AtTrigger | null {
   const cursor = Math.max(0, Math.min(cursorInput, text.length))
   if (cursor === 0) return null
 
   let atIdx = -1
   for (let i = cursor - 1; i >= 0; i--) {
     const ch = text[i]
-    if (ch === '@') {
+    if (ch === triggerChar) {
       atIdx = i
       break
     }
@@ -66,4 +66,13 @@ export function filterAtMatches(query: string, files: string[]): string[] {
   }
   scored.sort((a, b) => b.score - a.score)
   return scored.slice(0, 50).map((s) => s.path)
+}
+
+/**
+ * `:` skill trigger: the same word-boundary rule as `@`, with the query held
+ * to skill-name characters, so `:)` or `:/path` never opens the picker.
+ */
+export function detectSkillTrigger(text: string, cursor: number): AtTrigger | null {
+  const trigger = detectAtTrigger(text, cursor, ':')
+  return trigger && /^[\w.-]*$/.test(trigger.query) ? trigger : null
 }

@@ -68,6 +68,20 @@ class ThreadChromePolicyTest {
     }
 
     @Test
+    fun `usage line shows the last turn's tokens after the cost and says them in full`() {
+        val metadata = metadata(costLabel = "$1.25", durationLabel = "1.3s").copy(
+            tokensLabel = "12.3k in · 1.2k out",
+            tokensSpokenLabel = "12.3k input tokens, 1.2k output tokens",
+        )
+        assertEquals("$1.25 · 12.3k in · 1.2k out · last turn 1.3s", ThreadChromePolicy.usageLine(metadata))
+        assertEquals(
+            "$1.25 · 12.3k input tokens, 1.2k output tokens · last turn 1.3s",
+            ThreadChromePolicy.usageSpokenLine(metadata),
+        )
+        assertEquals("$0.42", ThreadChromePolicy.usageSpokenLine(metadata(costLabel = "$0.42")))
+    }
+
+    @Test
     fun `turn duration shows from 30 seconds`() {
         assertFalse(ThreadChromePolicy.showsTurnDuration(null))
         assertFalse(ThreadChromePolicy.showsTurnDuration(1_300))

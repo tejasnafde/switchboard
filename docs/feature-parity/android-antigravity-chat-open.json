@@ -1,0 +1,45 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "android-antigravity-chat-open",
+  "summary": "An Antigravity (or other generic agent) chat opens on Android: its account lookup covers agents the new-chat list leaves out, and an error while the app handles an answer no longer closes the connection.",
+  "surfaces": {
+    "desktop": {
+      "status": "not_applicable",
+      "reason": "The desktop has its own account picker and no such lookup; it opened these chats."
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The React Native app has its own code for profiles, with no lookup that throws; nothing changes there."
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/remote/NewSessionDecisions.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/platform/protocol/AuthenticatedWsCoordinator.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "No channel, frame or answer changes; the backend already sent the right answer."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Nothing stored changes."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "Ships in the normal Android release; no flag, permission, signing or package identity change."
+    }
+  },
+  "verification": {
+    "automated": [
+      "NewSessionDecisionsTest: every agent kind returns its profiles, Antigravity included.",
+      "WsCoordinatorTest: a callback that throws leaves the socket open and ready."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "The cause was read from a phone's app log (the same exception on every open of one Antigravity chat); the fixed build has not been installed on that phone yet."
+    ]
+  }
+}

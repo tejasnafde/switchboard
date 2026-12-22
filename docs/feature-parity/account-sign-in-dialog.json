@@ -1,0 +1,54 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "account-sign-in-dialog",
+  "summary": "Settings > Accounts shows a signed-out Claude account as Signed out with a Sign in button, runs the login in a terminal inside a dialog, and reads the sign-in test as plain text instead of the CLI's JSON.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/settings/SignInDialog.tsx",
+        "src/renderer/components/settings/AccountsPanel.tsx"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The iOS app has no account settings page. Its Usage view already renders the unauthenticated status through the shared usage rules."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "Android has no account settings page. Its Usage view already renders the unauthenticated status."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/usage/claude-usage.ts",
+        "src/main/provider/run-probe.ts",
+        "src/main/ipc/provider-instances.ts",
+        "src/shared/provider-auth-format.ts"
+      ],
+      "reason": "No channel or payload changes. provider-instances:usage answers unauthenticated, an existing status, for a Claude account the CLI reports signed out."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No table, setting or credential format changes; the CLI stores its own login."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No package identity, signing or update-channel change. An older backend keeps answering not-applicable and the button stays hidden there."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/claude-usage-parse.test.ts: no limits reads as signed out only when the CLI says so.",
+      "tests/unit/claude-auth-status-text.test.ts: the status text and the login command that exits only after a login that worked."
+    ],
+    "hardware": [
+      "macOS: the sign-out check read two signed-out accounts as unauthenticated and a signed-in one as not."
+    ],
+    "notExercised": [
+      "A complete browser login through the dialog.",
+      "The dialog on Windows."
+    ]
+  }
+}

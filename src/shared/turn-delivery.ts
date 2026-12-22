@@ -56,6 +56,22 @@ export function peerDelivery(
   return requested === 'steer' && canSteer(provider, sessionCanSteer) && !steerBlocked ? 'steer' : 'queue'
 }
 
+/**
+ * How the user's own mid-turn message goes in. While the turn compacts a
+ * steer would land inside the summary, and a `/compact` steered into a
+ * running turn is plain text, not a command, so both wait for the turn to
+ * end. Idle, or already queued: unchanged.
+ */
+export function userTurnDelivery(
+  requested: TurnDelivery | undefined,
+  midTurn: boolean,
+  compacting: boolean,
+  isCompactCommand: boolean,
+): TurnDelivery | undefined {
+  if (!midTurn || requested === 'queue') return requested
+  return compacting || isCompactCommand ? 'queue' : requested
+}
+
 /** Settings key for what a plain Enter does while the agent works. */
 export const FOLLOW_UP_DEFAULT_KEY = 'chat.followUpDefault'
 
@@ -219,6 +235,21 @@ export function takeQueuedBatch<T extends QueuedTurnLike>(queue: T[]): { turn: T
     },
     joined,
   }
+}
+
+/** What one turn was given, kept so a turn its signed-out account refused can be sent again. */
+export interface TurnInput {
+  message: string
+  images?: Array<{ url: string; mimeType?: string }>
+}
+
+/** `kept` with `next` behind it, as one message; null when `next` must go alone (a slash command). */
+export function joinTurnInput(kept: TurnInput, next: TurnInput): TurnInput | null {
+  const batch = takeQueuedBatch<TurnInput>([
+    { message: kept.message, images: kept.images },
+    { message: next.message, images: next.images },
+  ])
+  return batch && batch.joined.length > 0 ? batch.turn : null
 }
 
 /** Why a queued message cannot be sent now, or null when it can. */

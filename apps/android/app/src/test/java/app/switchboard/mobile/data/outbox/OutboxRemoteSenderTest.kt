@@ -242,7 +242,7 @@ class OutboxRemoteSenderTest {
         sender(rpc, envelope, noImages).send(turn(attachments = listOf(staged)), {})
 
         val body = rpc.lastArgs.values.single() as JsonObject
-        assertEquals(JsonString("hello\n\n[Attached file \"spec.pdf\" is saved at: /att/1/spec.pdf]"), body.values["providerText"])
+        assertEquals(JsonString("hello\n\n[Attached file \"spec.pdf\" is saved at: \"/att/1/spec.pdf\"]"), body.values["providerText"])
         assertEquals(JsonString("hello\n\n[[pill:${file.pillId}]]"), body.values["displayBody"])
         val meta = (body.values["pillsMeta"] as JsonObject).values[file.pillId] as JsonObject
         assertEquals(JsonString("spec.pdf (2 pages)"), meta.values["label"])

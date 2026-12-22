@@ -36,17 +36,12 @@ import {
   toggleScope,
   type JoinForm,
 } from './laptop-pairing-model'
+import { ipcErrorMessage as message } from '../../services/ipc-error'
 
 const log = createRendererLogger('settings:laptop-pairing')
 
 const DIALOG_CLASS =
   'sb-floating-surface inset-x-0 top-[10vh] z-[1100] mx-auto flex max-h-[80vh] w-[min(440px,92vw)] flex-col gap-3 overflow-y-auto rounded-[10px] border border-border p-4 text-[12px] text-foreground'
-
-function message(err: unknown): string {
-  const text = err instanceof Error ? err.message : String(err)
-  // Electron prefixes a rejected invoke with where it came from.
-  return text.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
-}
 
 /**
  * Whether the other laptop could reach this one, read when a dialog opens.
