@@ -59,12 +59,10 @@ function saveMessageStmts(db: Database.Database) {
     const convExists = db.prepare('SELECT 1 FROM conversations WHERE id = ?')
     const cols = '(id, conversation_id, role, content, tool_calls, images, timestamp, display_body, pills_meta)'
     const values = 'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
-    // Explicit DELETE + INSERT instead of INSERT OR REPLACE: with
-    // recursive_triggers off, REPLACE's implicit delete skips the FTS delete
-    // trigger and leaves stale postings (fatal for an external-content FTS5
-    // index). Columns not passed still become NULL, as with REPLACE.
+    // The explicit DELETE runs the search index's delete trigger, which
+    // REPLACE skips (recursive_triggers is off). Columns not passed become NULL.
     const deleteExisting = db.prepare('DELETE FROM messages WHERE id = ?')
-    const insert = db.prepare(`INSERT INTO messages ${cols} ${values}`)
+    const insert = db.prepare(`INSERT OR REPLACE INTO messages ${cols} ${values}`)
     const insertIfAbsent = db.prepare(`INSERT OR IGNORE INTO messages ${cols} ${values}`)
     const touch = db.prepare('UPDATE conversations SET updated_at = ? WHERE id = ?')
     const run = (stmt: Database.Statement, args: SaveMessageArgs): Database.RunResult => {

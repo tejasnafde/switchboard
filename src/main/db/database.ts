@@ -181,6 +181,31 @@ function notifyDbReset(backupPath: string): void {
   }
 }
 
+/**
+ * Puts a new message in the search index. Older versions saved a message again
+ * with `INSERT OR REPLACE`, which skips the delete trigger and leaves a search
+ * row without a message. A new message can get that rowid, so the old row goes
+ * first: without this the insert fails and the message is not stored.
+ */
+function replaceSearchInsertTrigger(db: Database.Database): void {
+  const sql = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'messages_fts_insert'")
+    .pluck()
+    .get() as string | undefined
+  if (sql?.includes('DELETE FROM messages_fts')) return
+  db.transaction(() => {
+    db.exec(`
+      DROP TRIGGER IF EXISTS messages_fts_insert;
+      CREATE TRIGGER messages_fts_insert AFTER INSERT ON messages
+      BEGIN
+        DELETE FROM messages_fts WHERE rowid = NEW.rowid;
+        INSERT INTO messages_fts(rowid, content, conversation_id, role)
+          SELECT NEW.rowid, NEW.content, NEW.conversation_id, NEW.role WHERE NEW.content != '';
+      END;
+    `)
+  })()
+}
+
 /** Exported for tests; `getDb()` runs it. */
 export function migrate(db: Database.Database): void {
   const span = perfSpan('db.migrate')
@@ -236,14 +261,7 @@ export function migrate(db: Database.Database): void {
       tokenize='unicode61'
     );
 
-    -- Auto-sync FTS on insert/delete
-    CREATE TRIGGER IF NOT EXISTS messages_fts_insert AFTER INSERT ON messages
-    WHEN NEW.content != ''
-    BEGIN
-      INSERT INTO messages_fts(rowid, content, conversation_id, role)
-        VALUES (NEW.rowid, NEW.content, NEW.conversation_id, NEW.role);
-    END;
-
+    -- Auto-sync FTS on insert/delete (the insert trigger: replaceSearchInsertTrigger)
     CREATE TRIGGER IF NOT EXISTS messages_fts_delete AFTER DELETE ON messages
     BEGIN
       DELETE FROM messages_fts WHERE rowid = OLD.rowid;
@@ -284,6 +302,7 @@ export function migrate(db: Database.Database): void {
         ON CONFLICT(conversation_id) DO UPDATE SET revision = revision + 1;
     END;
   `)
+  replaceSearchInsertTrigger(db)
 
   // Migration: add `images` column to messages if missing
   try {
