@@ -1,0 +1,64 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "database-first-chat-open",
+  "summary": "Opening an idle chat on desktop requests its newest 200-row window with preferDatabase: true, reading directly from SQLite via the (conversation_id, timestamp) index without waiting for provider transcript files or prefix hashing, then reconciling with the canonical indexed disk+DB window in the background. When SQLite holds zero rows, app:load-session-by-id falls back to the disk+DB window loader in the same request so disk-only chats never open blank. Single-row tool-call and image lookups also fall back to SQLite so clicks on provisional database ids work before reconciliation lands. Early prefetch starts a single database-first fetch after 150 ms of mouse pointer rest on a sidebar row, immediately on pointer down, or on Ctrl+Tab highlight, cancels on leave, retains a finished result for 1 s after leave, reuses running fetches on click, and holds all state outside React and Zustand so sidebar rows never re-render when prefetches settle.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/services/history-loader.ts",
+        "src/renderer/services/chat-prefetch.ts",
+        "src/renderer/App.tsx",
+        "src/renderer/components/sidebar/Sidebar.tsx",
+        "src/renderer/components/sidebar/RecentSessionsSection.tsx",
+        "src/renderer/components/sidebar/MachineLayer.tsx",
+        "src/renderer/components/sidebar/ProjectAnchorView.tsx",
+        "tests/unit/history-reconcile.test.ts",
+        "tests/unit/chat-prefetch.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The Expo app does not pass preferDatabase and keeps its existing history_window_v1 response shape unchanged. Pointer hover prefetch is desktop mouse/keyboard only."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "The Android app does not pass preferDatabase and keeps its existing history_window_v1 response shape unchanged. Pointer hover prefetch is desktop mouse/keyboard only."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/phone-history-window.ts",
+        "src/shared/perf-chat.ts",
+        "src/shared/perf-timing.ts",
+        "src/main/db/messages.ts",
+        "src/main/conversations/history.ts",
+        "src/main/conversations/history-database.ts",
+        "src/main/ipc/app.ts",
+        "tests/unit/history-database-first.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No database schema, stored format, or migration changes; reads reuse the existing idx_messages_conversation index on getReadDb()."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "Optional preferDatabase request field and optional reconcile response field are backward-compatible with older backends and older clients; no packaging or rollout changes."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/history-database-first.test.ts: DB-first newest window uses idx_messages_conversation without temp B-tree sort, reads zero disk bytes, collapses repeated task notices across multi-family threads, masks live secrets, falls back to disk+DB when SQLite has zero rows, sets reconcile=false for pure ACP chats, and serves app:load-tool-call / app:load-history-image for provisional DB ids.",
+      "tests/unit/history-reconcile.test.ts: planHistoryReconciliation replaces differing rows, no-ops when unchanged, preserves pending approval/question/plan cards and resolved fileDiff statuses, skips live turns and live-appended sends, and gates loadOlderHistory, ensureFullHistory and trimHistoryToBudget until reconciliation finishes.",
+      "tests/unit/chat-prefetch.test.ts: zero fetches on fast pointer sweeps, 150 ms mouse-only rest delay, immediate pointerDown and Ctrl+Tab prefetch, 1 s retention after leave, strictly one fetch at a time, and in-flight promise reuse on click.",
+      "Like-for-like benchmark on read-only copy of real 1.95 GB switchboard-copy.db and real transcripts (8 chats, newest 200 rows, toolPreviews + imageRefs + capWindowBytes): largest 723 MB / 8-copy chat dropped from 9,658 ms cold miss (310 ms restart hit, 83.5 ms warm) to 27.0 ms cold / 8.9 ms warm / 0.14 ms hover hit; 694 MB chat dropped from 10,442 ms cold miss to 13.7 ms cold / 3.1 ms warm; 130.9k-row DB chat dropped from 686 ms warm to 2.7 ms warm; 40-row pointer pass-over fired 0 fetches."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Not run in a packaged desktop app or against live Electron UI (running app left untouched per benchmark isolation rules).",
+      "No mobile device runs; mobile clients do not send preferDatabase."
+    ]
+  }
+}

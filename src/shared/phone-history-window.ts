@@ -14,6 +14,9 @@ export interface HistoryLoadOptions extends HistoryWindowRequest {
   toolPreviews?: boolean
   /** Keep the agent's thinking rows (`history_reasoning_v1`); without it they are left out. */
   reasoning?: boolean
+  /** Serve the newest window from SQLite without reading transcript files when stored rows exist.
+   *  The response marks `reconcile: true` when disk transcripts may hold changes not yet merged. */
+  preferDatabase?: boolean
 }
 
 /** Rows per window: the requested count, 1 to 200, 200 when absent or invalid. */

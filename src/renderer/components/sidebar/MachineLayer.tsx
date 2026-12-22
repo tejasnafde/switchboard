@@ -20,6 +20,7 @@ import { useSidebarMachineFilter } from './MachineFilterChip'
 import { syncedAgoLabel, cachedProjects } from './machine-snapshot'
 import { RelativeTimeLabel } from './RelativeTimeLabel'
 import { SessionAgentMark } from './SessionAgentMark'
+import { sidebarPrefetchProps } from '../../services/chat-prefetch'
 import { UnreadBadge, GroupUnreadBadge } from './UnreadBadge'
 import { ProjectFavicon } from './ProjectFavicon'
 import { cloneKey, useProjectCloneStore } from '../../services/project-clone'
@@ -177,6 +178,7 @@ function RemoteProject({
                   type="button"
                   className="sidebar-thread-main"
                   aria-current={isActive ? 'page' : undefined}
+                  {...sidebarPrefetchProps(s, machineId)}
                   onClick={() => onOpen?.(s)}
                 >
                   <SessionAgentMark session={s} />
@@ -402,6 +404,7 @@ export function MachineLayer({
                     data-openable={openable || undefined}
                     title={openable ? undefined : 'Connect to this machine to open'}
                     disabled={!openable}
+                    {...sidebarPrefetchProps(summary, node.id, openable)}
                     onClick={openable ? () => onOpenRemoteSession!(node.id, p.path, summary) : undefined}
                     onContextMenu={
                       // Menu actions route to the machine - connected only.

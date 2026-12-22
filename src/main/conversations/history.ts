@@ -291,6 +291,8 @@ export interface ConversationHistoryWindow extends Omit<MergedWindow, 'rowsRead'
   diskMessageCount: number
   databaseMessageCount: number
   timing: ChatLoadTiming
+  /** True when served from SQLite alone and disk transcripts may hold newer or richer rows. */
+  reconcile?: boolean
 }
 
 /**
