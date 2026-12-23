@@ -1,8 +1,13 @@
 /** The limit notice read from the server inside `opencode acp` 1.x. The statuses are what 1.19.6 sent live. */
 import { createServer, type Server, type ServerResponse } from 'node:http'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import type { AcpLimitNotice } from '../../src/main/provider/adapters/acp/launch-config'
-import { limitInV1Status, v1StatusServer, watchV1Status } from '../../src/main/provider/adapters/opencode/v1-status'
+import type { AcpCompactionNotice, AcpLimitNotice } from '../../src/main/provider/adapters/acp/launch-config'
+import {
+  compactionInV1Message,
+  limitInV1Status,
+  v1StatusServer,
+  watchV1Status,
+} from '../../src/main/provider/adapters/opencode/v1-status'
 import { listenForFetch } from './helpers/listen-for-fetch'
 
 const NOW = 1_797_945_681_000
@@ -33,6 +38,26 @@ describe('limitInV1Status', () => {
     ['nothing', undefined],
   ])('ignores %s', (_name, status) => {
     expect(limitInV1Status(status, NOW)).toBeNull()
+  })
+})
+
+describe('compactionInV1Message', () => {
+  const summary = { id: 'm1', sessionID: 's', role: 'assistant', summary: true, time: { created: 1 } }
+  const notice = { sessionId: 's', messageId: 'm1' }
+
+  it.each([
+    ['the start', summary, notice],
+    ['the end', { ...summary, time: { created: 1, completed: 2 } }, { ...notice, end: { result: 'success' } }],
+    [
+      'a failure',
+      { ...summary, time: { created: 1, completed: 2 }, error: { name: 'APIError', data: { message: 'no credit' } } },
+      { ...notice, end: { result: 'failed', error: 'no credit' } },
+    ],
+    ['an ordinary reply', { ...summary, summary: undefined }, null],
+    ['a user message with its diff summary', { ...summary, role: 'user', summary: { diffs: [] } }, null],
+    ['nothing', undefined, null],
+  ])('reads %s', (_name, info, expected) => {
+    expect(compactionInV1Message(info)).toEqual(expected)
   })
 })
 
@@ -70,9 +95,16 @@ describe('watchV1Status', () => {
     })
     const port = await listenForFetch(server)
     const notices: AcpLimitNotice[] = []
+    const compactions: AcpCompactionNotice[] = []
     const base = `http://127.0.0.1:${port}`
-    stop = watchV1Status(base, 'pw', '/a folder', (n) => notices.push(n))
-    return { notices, seen }
+    stop = watchV1Status(
+      base,
+      'pw',
+      '/a folder',
+      (n) => notices.push(n),
+      (n) => compactions.push(n),
+    )
+    return { notices, compactions, seen }
   }
   const far = () => ({ ...freeLimit, next: Date.now() + 5_400_000 })
   const line = (status: object) =>
@@ -86,6 +118,14 @@ describe('watchV1Status', () => {
     })
     await vi.waitFor(() => expect(notices).toHaveLength(1))
     expect(seen).toContain('/event?directory=%2Fa%20folder')
+  })
+
+  it('reports a compaction from the stream', async () => {
+    const info = { id: 'm1', sessionID: 's', role: 'assistant', summary: true, time: { created: 1 } }
+    const { compactions } = await serve((res) =>
+      res.write(`data: ${JSON.stringify({ type: 'message.updated', properties: { sessionID: 's', info } })}\n\n`),
+    )
+    await vi.waitFor(() => expect(compactions).toEqual([{ sessionId: 's', messageId: 'm1' }]))
   })
 
   it('reads the current status when it connects, and connects again after the stream ends', async () => {

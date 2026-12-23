@@ -90,7 +90,7 @@ const config: AcpLaunchConfig = {
   buildEnv: (overlay) => overlay,
   preflight: async () => ({
     env: { OPENCODE_SERVER_PASSWORD: 'pw' },
-    watchLimit: (onLimit) => {
+    watchStatus: (onLimit) => {
       notify = onLimit
       return stopWatch
     },

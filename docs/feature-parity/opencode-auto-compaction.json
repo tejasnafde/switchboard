@@ -1,0 +1,50 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "opencode-auto-compaction",
+  "summary": "OpenCode 1.x compacts by itself in the middle of a turn and streams the summary as an ordinary reply. The backend reads from OpenCode's own event stream which message is the summary, shows the one compaction row instead and drops the summary.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/adapters/acp/acp-adapter.ts",
+        "src/main/provider/adapters/opencode/v1-status.ts",
+        "tests/unit/opencode-acp-adapter.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The app already draws the compaction row and status the backend sends for /compact; no client change."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "The app already draws the compaction row and status the backend sends for /compact; no client change."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/adapters/acp/acp-adapter.ts",
+        "src/main/provider/adapters/opencode/v1-status.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No stored format change. Summaries stored before this stay as replies."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No packaging, dependency or rollout change."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/opencode-acp-adapter.test.ts: one row, the summary dropped, the turn goes on, also when the end is missed or the turn is stopped.",
+      "tests/unit/opencode-v1-status.test.ts: which messages count as a compaction, read from the stream.",
+      "One run of the adapter against the real OpenCode 1.19.6 with a local fake model that fills the context: one row and the turn went on; without the change the same run showed the summary as a reply."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "A phone, and OpenCode 2.x over ACP, which has no status stream here."
+    ]
+  }
+}

@@ -70,6 +70,7 @@ import {
   acpInitializeRequest,
   type AcpExpectedCapability,
   type AcpLaunchConfig,
+  type AcpCompactionNotice,
   type AcpLimitNotice,
   type AcpProviderKind,
   type AcpSessionPrep,
@@ -254,8 +255,10 @@ interface ActiveSession extends VisibleHistoryState {
   livePromptSeqs: Set<number>
   /** True while the agent is mid-reply (chunks arriving before `usage_update` ends the reply). */
   replyOpen: boolean
-  /** The status row id of a `/compact` turn in flight (`compactCommand` agents). */
+  /** The status row id of a compaction in flight: a `/compact` turn (`compactCommand` agents) or the agent's own. */
   compactingId?: string
+  /** The message the agent's own last compaction writes its summary in. Its chunks can arrive after the end. */
+  summaryMessageId?: string
   /** Mid-turn steers held until `usage_update` ends the streaming reply, oldest first. */
   heldSteers: HeldSteer[]
   /** Counter for fallback ids when a steer caller did not pass a chat row id. */
@@ -264,8 +267,8 @@ interface ActiveSession extends VisibleHistoryState {
   steerEpoch: number
   /** Message ids closed before a steer boundary so reused ids never merge across a steer. */
   closedMessageIds: Set<string>
-  /** Ends the limit watcher (`AcpPreflight.watchLimit`). */
-  stopLimitWatch?: () => void
+  /** Ends the status watcher (`AcpPreflight.watchStatus`). */
+  stopStatusWatch?: () => void
   /** The usage limit the running turn hit: its end is reported as that limit. */
   limitNotice?: AcpLimitNotice
   /** The agent was killed because a Stop got no answer; the next message starts it again. */
@@ -819,7 +822,7 @@ export class AcpAdapter implements ProviderAdapter {
     child.on('close', (code) => {
       stderrLines.end()
       log.info(`${this.provider} acp exited: code=${code} threadId=${opts.threadId}`)
-      active.stopLimitWatch?.()
+      active.stopStatusWatch?.()
       // `endStuckTurn` already ended the turn and keeps the queue for the next process.
       if (active.parked) return
       const wasActive = active.child !== null
@@ -965,7 +968,10 @@ export class AcpAdapter implements ProviderAdapter {
       const startsIn = config.modes.kind === 'fixed' ? config.modes.other : active.currentModeId
       if (acpMode && acpMode !== startsIn) await this.applyMode(active, acpMode)
 
-      active.stopLimitWatch = preflight?.watchLimit?.((notice) => this.onLimitNotice(opts.threadId, active, notice))
+      active.stopStatusWatch = preflight?.watchStatus?.(
+        (notice) => this.onLimitNotice(opts.threadId, active, notice),
+        (notice) => this.onCompactionNotice(opts.threadId, active, notice),
+      )
       active.session.status = 'idle'
       onEvent({ type: 'status', threadId: opts.threadId, status: 'idle' })
     } catch (err) {
@@ -1327,6 +1333,21 @@ export class AcpAdapter implements ProviderAdapter {
     })
   }
 
+  /** The agent compacts by itself, in the middle of a turn: the same row as a `/compact`, and the turn goes on. */
+  private onCompactionNotice(threadId: string, active: ActiveSession, notice: AcpCompactionNotice): void {
+    if (notice.sessionId !== active.sessionId || !active.inFlightPrompt) return
+    if (notice.end) {
+      if (active.compactingId === compactingStatusId(notice.messageId))
+        this.showCompaction(threadId, active, notice.end)
+      return
+    }
+    // A `/compact` has its row already, and the server repeats the event while the summary is written.
+    if (active.compactingId || active.summaryMessageId === notice.messageId) return
+    active.summaryMessageId = notice.messageId
+    active.compactingId = compactingStatusId(notice.messageId)
+    this.showCompaction(threadId, active, {})
+  }
+
   private dispatchPrompt(
     threadId: string,
     active: ActiveSession,
@@ -1681,7 +1702,7 @@ export class AcpAdapter implements ProviderAdapter {
     active.turnFailed = true
     active.child = null
     active.connection = null
-    active.stopLimitWatch?.()
+    active.stopStatusWatch?.()
     if (child) killAgent(child)
     for (const [requestId, pending] of active.pendingPermissions) {
       pending.resolve({ outcome: { outcome: 'cancelled' } })
@@ -1795,7 +1816,7 @@ export class AcpAdapter implements ProviderAdapter {
   async stopSession(threadId: string): Promise<void> {
     const active = this.sessions.get(threadId)
     if (!active) return
-    active.stopLimitWatch?.()
+    active.stopStatusWatch?.()
     active.parked = false
     if (active.child) {
       try {
@@ -2080,6 +2101,13 @@ export class AcpAdapter implements ProviderAdapter {
         if (params.update.sessionUpdate === 'config_option_update' && active.modelConfigId) {
           const configModels = modelsFromConfigOptions(params.update.configOptions)
           if (configModels) active.availableModels = configModels.models
+        }
+
+        if (params.update.sessionUpdate === 'agent_message_chunk' && params.update.messageId) {
+          if (params.update.messageId === active.summaryMessageId) return
+          // The next reply began, so the agent's own compaction is over even if its end was missed.
+          if (active.summaryMessageId && active.compactingId === compactingStatusId(active.summaryMessageId))
+            adapter.showCompaction(threadId, active, { result: 'success' })
         }
 
         // A compaction's summary streams as a reply, and its usage is the old context: the row stands for both.
