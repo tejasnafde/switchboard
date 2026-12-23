@@ -1,0 +1,47 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "claude-rebuild-recent-turns",
+  "summary": "A Claude session rebuilt from Switchboard's history carries tool ids the Claude API accepts and only the newest turns that fit the context window.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/claude-transcript-rebuild.ts",
+        "tests/unit/claude-transcript-rebuild.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "Backend only: a chat opened from the phone gets it from the computer that runs it."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "Backend only: a chat opened from the phone gets it from the computer that runs it."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/claude-transcript-rebuild.ts",
+        "tests/unit/claude-transcript-rebuild.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Stored messages are read, not changed. A session file rebuilt by an older version stays as it is."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No packaging, dependency or rollout change."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/claude-transcript-rebuild.test.ts: refused and repeated ids become valid and unique with their results, the newest turns stay within the limit, the last turn always stays, and no turn shows twice."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "A resume of a rebuilt session by the real Claude Code."
+    ]
+  }
+}
