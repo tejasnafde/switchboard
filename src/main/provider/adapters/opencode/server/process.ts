@@ -20,6 +20,11 @@ const START_TIMEOUT_MS = 60_000
 const CLOSE_TIMEOUT_MS = 2_000
 export const REQUEST_TIMEOUT_MS = 10_000
 
+/** Ports `fetch` refuses (the Fetch standard's bad ports) that a system can hand out for port 0. */
+export const FETCH_BLOCKED_PORTS = new Set([
+  1719, 1720, 1723, 2049, 3659, 4045, 4190, 5060, 5061, 6000, 6566, 6665, 6666, 6667, 6668, 6669, 6679, 6697, 10080,
+])
+
 export class OpencodeApiError extends Error {
   constructor(
     readonly status: number,
@@ -47,6 +52,12 @@ export class OpencodeServer {
 
   /** The `data` of the reply, or the reply itself when it has none. */
   async request<T>(method: string, path: string, body?: unknown, timeoutMs = REQUEST_TIMEOUT_MS): Promise<T> {
+    const reply = await this.reply<T | { data: T } | null>(method, path, body, timeoutMs)
+    return (reply && typeof reply === 'object' && 'data' in reply ? reply.data : reply) as T
+  }
+
+  /** The whole reply: a list keeps its cursor beside `data`. */
+  async reply<T>(method: string, path: string, body?: unknown, timeoutMs = REQUEST_TIMEOUT_MS): Promise<T> {
     const res = await fetch(this.url + path, {
       method,
       headers: { authorization: this.authorization, 'content-type': 'application/json' },
@@ -55,8 +66,7 @@ export class OpencodeServer {
     })
     const text = await res.text()
     if (!res.ok) throw new OpencodeApiError(res.status, errorMessage(text) ?? `OpenCode answered HTTP ${res.status}`)
-    const reply = text ? JSON.parse(text) : null
-    return reply && typeof reply === 'object' && 'data' in reply ? reply.data : reply
+    return (text ? JSON.parse(text) : null) as T
   }
 
   /** Reads an event stream until it ends or `signal` stops it. `onChunk` runs for heartbeats too. */
@@ -141,9 +151,13 @@ export async function startOpencodeServer(input: {
   try {
     const address = await withTimeout(url, START_TIMEOUT_MS, 'OpenCode start')
     log.info(`started opencode serve pid=${child.pid}`)
-    return new OpencodeServer(child, address, opencodeServerAuth(password), exited)
+    const server = new OpencodeServer(child, address, opencodeServerAuth(password), exited)
+    if (!FETCH_BLOCKED_PORTS.has(Number(new URL(address).port))) return server
+    log.warn('opencode serve got a port that fetch refuses, starting it again', { address })
+    await server.close()
   } catch (err) {
     killAgent(child)
     throw err
   }
+  return startOpencodeServer(input)
 }

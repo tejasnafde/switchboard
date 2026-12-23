@@ -3,6 +3,8 @@ import {
   findCodexForkTurn,
   isUnsupportedMethodError,
   NativeForkUnsupportedError,
+  NativeForkPointError,
+  opencodeForkPoint,
   pickOpencodeForkSession,
 } from '../../src/main/conversations/native-fork'
 
@@ -116,6 +118,36 @@ describe('isUnsupportedMethodError', () => {
   })
 })
 
+describe('opencodeForkPoint', () => {
+  const said = (id: string, ...types: string[]) => ({ id, type: 'assistant', content: types.map((type) => ({ type })) })
+  // Newest first, as OpenCode lists them.
+  const session = [
+    { id: 'msg_i2', type: 'idle' },
+    said('msg_a3', 'reasoning', 'text'),
+    { id: 'msg_u2', type: 'user' },
+    { id: 'msg_i1', type: 'idle' },
+    said('msg_a2', 'text', 'tool', 'text'),
+    said('msg_a1', 'text', 'tool'),
+    { id: 'msg_u1', type: 'user' },
+  ]
+
+  it('cuts before the message behind the reply', () => {
+    expect(opencodeForkPoint(session, 'msg_a2:1')).toEqual({ found: true, before: 'msg_u2' })
+  })
+
+  it('cuts nothing when the reply is the last one', () => {
+    expect(opencodeForkPoint(session, 'msg_a3:0')).toEqual({ found: true })
+  })
+
+  it.each(['msg_a1:0', 'msg_a2:0'])('refuses a reply the agent went on from (%s)', (id) => {
+    expect(() => opencodeForkPoint(session, id)).toThrow(NativeForkPointError)
+  })
+
+  it.each(['msg_a9:0', 'msg_a3:0:thought', 'fork-1:message:3', 'msg_u1'])('does not know %s', (id) => {
+    expect(opencodeForkPoint(session, id)).toEqual({ found: false })
+  })
+})
+
 describe('pickOpencodeForkSession', () => {
   const segment = { provider: 'opencode', provider_session_id: 'ses_1', provider_instance_id: 'oc', created_at: 1_000 }
   const latest = { role: 'assistant', canonicalIndex: 3, canonicalMessageCount: 4 }
@@ -135,6 +167,18 @@ describe('pickOpencodeForkSession', () => {
         anchor: { ...latest, canonicalIndex: 1 },
       }),
     ).toMatchObject({ ok: false, code: 'native-anchor-not-latest' })
+  })
+
+  it('takes an earlier reply when OpenCode can cut the session there', () => {
+    expect(
+      pickOpencodeForkSession({
+        segments: [segment],
+        instanceId: 'oc',
+        firstMessageAt: 2_000,
+        anchor: { ...latest, canonicalIndex: 1 },
+        anywhere: true,
+      }),
+    ).toEqual({ ok: true, sessionId: 'ses_1' })
   })
 
   it('keeps the handoff when one session does not hold the whole chat', () => {

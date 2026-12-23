@@ -9,7 +9,6 @@
  */
 import { describe, it, expect, afterEach } from 'vitest'
 import { generateKeyPairSync, sign as cryptoSign } from 'node:crypto'
-import type { AddressInfo } from 'node:net'
 import {
   challengeSigningPayload,
   machineEnrollSigningPayload,
@@ -19,6 +18,7 @@ import {
 import { JtiReplayCache, computeJwkThumbprint, verifyWebTicket } from '../../src/main/backend/web-ticket'
 import { createBrokerServer } from '../../services/broker/src/app'
 import { MemoryBrokerStore } from '../../services/broker/src/store'
+import { listenForFetch } from './helpers/listen-for-fetch'
 
 const cleanups: Array<() => Promise<void> | void> = []
 afterEach(async () => {
@@ -63,8 +63,7 @@ async function startTestBroker(opts?: {
       name: 'Owner',
     }),
   })
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', () => resolve()))
-  const port = (server.address() as AddressInfo).port
+  const port = await listenForFetch(server)
   const baseUrl = `http://127.0.0.1:${port}`
   cleanups.push(() => new Promise<void>((resolve) => server.close(() => resolve())))
   return { baseUrl, store, signingKey }

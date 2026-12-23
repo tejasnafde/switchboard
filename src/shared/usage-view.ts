@@ -19,12 +19,12 @@ import {
 } from './usage-left'
 
 /** The agents that report plan limits, in the order the Usage view lists them. */
-export const USAGE_AGENT_TYPES: readonly AgentType[] = ['claude-code', 'codex', 'antigravity']
+export const USAGE_AGENT_TYPES: readonly AgentType[] = ['claude-code', 'codex', 'antigravity', 'opencode']
 
-/** False for an agent with no plan limits, or an account whose reading says none apply (an API key). */
+/** False for an agent with no plan limits, or an account whose reading says none apply (an API key). OpenCode has them only on its own plan. */
 export function reportsUsageLimits(agentType: AgentType, usage?: ProviderUsage): boolean {
   if (!USAGE_AGENT_TYPES.includes(agentType)) return false
-  return usage?.status !== 'not-applicable'
+  return usage ? usage.status !== 'not-applicable' : agentType !== 'opencode'
 }
 
 export interface UsageAccountInput {

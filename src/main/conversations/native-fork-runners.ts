@@ -10,17 +10,31 @@ import { scanCodexSessionCopies } from '../projects/session-scanner'
 import { findCodexPath } from '../provider/adapters/codex-adapter'
 import { buildOpencodeEnv, findOpencodePath } from '../provider/adapters/opencode/env'
 import { assertSupportedOpencode, opencodeV2ServerEnabled } from '../provider/adapters/opencode/version'
+import { opencodeV2Env } from '../provider/adapters/opencode/server/database'
+import { startOpencodeServer } from '../provider/adapters/opencode/server/process'
 import { opencodeAcpArgs } from '../provider/adapters/opencode/cli-args'
 import { ACP_PROTOCOL_VERSION, AcpConnection, advertisesFork } from '../provider/adapters/acp/connection'
 import { resolveInstanceEnv } from '../provider/instance-env'
 import { CodexProbeSession } from '../provider/usage/codex-usage'
-import { NativeForkUnsupportedError } from './native-fork'
+import {
+  NativeForkPointError,
+  NativeForkUnsupportedError,
+  opencodeForkPoint,
+  type OpencodeMessage,
+} from './native-fork'
 
 const log = createMainLogger('conversations:native-fork')
 
 const RPC_TIMEOUT_MS = 30_000
 const SIGKILL_GRACE_MS = 1500
 const CLIENT_INFO = { name: 'switchboard', title: 'Switchboard', version: '0.1.0' }
+
+interface OpencodeForkParams {
+  sessionId: string
+  cwd: string
+  /** The reply to fork through. */
+  anchor: { messageId: string; latest: boolean }
+}
 
 export interface NativeForkRunners {
   /** The thread's rollout under the instance's own CODEX_HOME, or null. */
@@ -29,7 +43,9 @@ export interface NativeForkRunners {
     instanceId: string,
     params: { threadId: string; lastTurnId: string; cwd: string },
   ): Promise<{ threadId: string; path: string | null }>
-  forkOpencodeSession(instanceId: string, params: { sessionId: string; cwd: string }): Promise<string>
+  /** Whether OpenCode can fork behind any reply, not only the latest. */
+  forksOpencodeAnywhere(instanceId: string, cwd: string): Promise<boolean>
+  forkOpencodeSession(instanceId: string, params: OpencodeForkParams): Promise<string>
 }
 
 export interface NativeForkBinaries {
@@ -60,6 +76,44 @@ function terminate(child: ChildProcess): void {
   }, SIGKILL_GRACE_MS)
   timer.unref?.()
   child.once('close', () => clearTimeout(timer))
+}
+
+interface OpencodeMessagePage {
+  data: OpencodeMessage[]
+  cursor?: { next?: string | null }
+}
+
+/** OpenCode's largest page. */
+const MESSAGE_PAGE = 200
+
+/** Forks on a server of its own, which runs no turn. The fork's rules are set when its chat starts. */
+async function forkOnOpencodeServer(
+  bin: string,
+  env: Record<string, string>,
+  { sessionId, cwd, anchor }: OpencodeForkParams,
+): Promise<string> {
+  const server = await startOpencodeServer({ bin, cwd, env })
+  try {
+    const path = `/api/session/${sessionId}`
+    const messages: OpencodeMessage[] = []
+    let point: ReturnType<typeof opencodeForkPoint> = { found: false }
+    for (let page: string | undefined = 'order=desc'; page && !point.found;) {
+      const { data, cursor }: OpencodeMessagePage = await server.reply(
+        'GET',
+        `${path}/message?limit=${MESSAGE_PAGE}&${page}`,
+      )
+      messages.push(...data)
+      point = opencodeForkPoint(messages, anchor.messageId)
+      page = cursor?.next && data.length > 0 ? `cursor=${encodeURIComponent(cursor.next)}` : undefined
+    }
+    // A reply from before 2.x has another id. The whole session ends with the latest one all the same.
+    if (!point.found && !anchor.latest)
+      throw new NativeForkPointError('OpenCode does not have the selected reply under its id.')
+    const before = point.found ? point.before : undefined
+    return (await server.request<{ id: string }>('POST', `${path}/fork`, before ? { before } : {})).id
+  } finally {
+    await server.close()
+  }
 }
 
 function codexHomeOf(env: Record<string, string>): string {
@@ -107,13 +161,19 @@ export function createNativeForkRunners(
       }
     },
 
+    async forksOpencodeAnywhere(instanceId, cwd) {
+      const bin = binaries.opencode()
+      if (!bin || !opencodeV2ServerEnabled()) return false
+      return (await assertSupportedOpencode(bin, opencodeEnvOf(instanceId), cwd)) === 2
+    },
+
     async forkOpencodeSession(instanceId, params) {
       const bin = binaries.opencode()
       if (!bin) throw new Error('OpenCode CLI not found')
       const env = opencodeEnvOf(instanceId)
       const generation = await assertSupportedOpencode(bin, env, params.cwd)
       if (generation === 2 && opencodeV2ServerEnabled())
-        throw new NativeForkUnsupportedError('OpenCode 2 chats are forked with their visible conversation')
+        return forkOnOpencodeServer(bin, await opencodeV2Env(bin, env), params)
       const child = spawn(
         ...crossLaunch(bin, opencodeAcpArgs(params.cwd, generation), {
           cwd: params.cwd,

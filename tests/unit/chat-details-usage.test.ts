@@ -54,6 +54,11 @@ describe('chat Details usage rows', () => {
     expect(bars.map((b) => b.label)).toEqual(['Context'])
   })
 
+  it('shows the limits of an OpenCode plan once a reading has them', () => {
+    const bars = usageBars('opencode', { ...reading, agentType: 'opencode' }, false, null, NOW)
+    expect(bars.map((b) => b.label)).toEqual(['5-hour', 'Weekly'])
+  })
+
   it('hides limit rows for an account that reports none (an API key)', () => {
     const bars = usageBars(
       'claude-code',

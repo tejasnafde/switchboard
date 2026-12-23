@@ -1081,6 +1081,9 @@ export class BridgeDeliveryService {
     result: CallResult = {},
   ): Promise<{ ok: true } | { ok: false; error: BridgeError }> {
     const ref = { machine_id: this.host.machineId(), chat_id: resolveRootThreadId(turn.threadId) }
+    // OpenCode runs the shell lines of a `/name` command unasked, so only the user may start one.
+    if (this.host.provider(turn.threadId) === 'opencode' && turn.providerText.trimStart().startsWith('/'))
+      turn = { ...turn, providerText: `From another session:\n\n${turn.providerText}` }
     // The planned delivery is stored first, so a replay after a crash still reports it.
     updateBridgeCallState(callId, 'dispatching', { result })
     let outcome: UserTurnSubmissionResult

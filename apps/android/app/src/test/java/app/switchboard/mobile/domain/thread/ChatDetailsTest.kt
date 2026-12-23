@@ -131,6 +131,14 @@ class ChatDetailsTest {
     }
 
     @Test
+    fun `an OpenCode chat shows its plan's limits once a reading has them`() {
+        val window = UsageWindow("go_rolling", "5-hour session", "session", 40.0, NOW + 3_600_000, 300)
+        val usage = ProviderUsage("opencode-default", "opencode", UsageStatus.Ok, windows = listOf(window))
+        val bars = ChatDetails.usageBars(usage, reading = false, contextUsed = null, nowMs = NOW, provider = "opencode")
+        assertEquals(listOf(60, null), bars.map { it.left })
+    }
+
+    @Test
     fun `a chat with no profile reads its agent's seed account`() {
         assertEquals("claude-code-default", ChatDetails.defaultInstanceId("claude"))
         assertEquals("claude-code-default", ChatDetails.defaultInstanceId(null))

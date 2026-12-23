@@ -13,7 +13,7 @@ import { parentStateLabel } from '@shared/hub'
 import { shortcutLabel } from '@shared/shortcuts'
 import type { LeftTone } from '@shared/usage-left'
 import type { AgentType } from '@shared/types'
-import { chatAccountLabel, limitValueText, reportsUsageLimits } from '@shared/usage-view'
+import { chatAccountLabel, limitValueText, reportsUsageLimits, USAGE_AGENT_TYPES } from '@shared/usage-view'
 import { UsageBar as UsageBarFill } from '../usage/UsageBar'
 import { openUsage } from '../usage/open-usage'
 import { useShowUsedStore } from '../usage/show-used'
@@ -242,8 +242,8 @@ function DetailsBody({
   // only past it, so the card and Usage show the same reading. It used to read
   // once and keep that reading for as long as the app ran.
   useEffect(() => {
-    // An agent with no plan limits (OpenCode, most ACP agents) has nothing to read.
-    if (!reportsUsageLimits(agentType)) return
+    // An agent with no plan limits (most ACP agents) has nothing to read.
+    if (!USAGE_AGENT_TYPES.includes(agentType)) return
     useShowUsedStore.getState().load()
     const store = useProviderInstanceStore.getState()
     if (accountsFor(store, machineId).instances.length === 0) void store.refresh(machineId)

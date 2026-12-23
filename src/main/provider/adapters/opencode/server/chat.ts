@@ -4,18 +4,22 @@
  */
 import { formatOpencodeModelLabel, inferModelTier, type ModelOption } from '@shared/models'
 import type { TurnLimit } from '@shared/limit-resume'
+import type { ProviderSkill } from '@shared/types'
 import { NO_TOKENS, turnTokenCounts } from '@shared/spend'
 import { stripSenderLine } from '@shared/sender-line'
 import { joinTurnInput, takeQueuedBatch, type TurnDelivery, type TurnInput } from '@shared/turn-delivery'
 import { createMainLogger } from '../../../../logger'
 import { TurnNotAcceptedError } from '../../../durable-turn-acceptance'
 import { takeTurnDuration } from '../../../turn-duration'
-import type { ProviderSession, RuntimeEvent, RuntimeMode, SessionStartOpts } from '../../../types'
+import type { ApprovalDecision, ProviderSession, RuntimeEvent, RuntimeMode, SessionStartOpts } from '../../../types'
 import { withVisibleHistory, type VisibleHistoryState } from '../../../visible-history'
 import { splitConfigModelId } from '../../acp/session-config'
 import { followOpencodeEvents, type OpencodeEvent } from './event-stream'
 import { LIMIT_WAIT_MS, limitOfError, OpencodeEventMapper, type OpencodeError } from './events'
-import { REQUEST_TIMEOUT_MS, type OpencodeServer } from './process'
+import { OpencodeGate, ownServerName } from './gate'
+import { OpencodeApiError, REQUEST_TIMEOUT_MS, type OpencodeServer } from './process'
+import { OpencodeQuestions } from './questions'
+import { OpencodeSubagents } from './subagents'
 
 const log = createMainLogger('provider:opencode:chat')
 
@@ -25,8 +29,14 @@ export const STOP_DEADLINE_MS = 3_000
 /** OpenCode lists its models a moment after the first request for a folder. */
 const MODELS_TIMEOUT_MS = 5_000
 const MODELS_POLL_MS = 250
+/** A command's template can run shell lines before its prompt goes out. */
+const COMMAND_TIMEOUT_MS = 120_000
 
-/** No tool can run until Switchboard answers OpenCode's permission questions. */
+const STOPPED = 'Stopped.'
+const PLAN_COMMAND_MESSAGE =
+  'OpenCode commands can run shell lines of their own, so they do not run in plan mode. Switch the mode, then send it again.'
+
+/** A session's rules until its gate has set those of the chat's mode. */
 const DENY_ALL_TOOLS = [{ action: '*', resource: '*', effect: 'deny' }]
 
 interface OpencodeModel {
@@ -48,19 +58,30 @@ interface RunningTurn {
   /** OpenCode began it by itself. */
   own?: true
   ended?: true
+  /** It ended before OpenCode was done with it. */
+  cut?: true
   stopping?: true
   /** The usage limit it sleeps on: its end is reported as that limit. */
   limit?: { message: string; limit: TurnLimit }
 }
 
 interface TurnEnd {
+  /** OpenCode ended it by itself, and goes on with what it has not read. */
+  finished?: true
   error?: string
   limit?: TurnLimit | null
   signedOut?: true
 }
 
+/** OpenCode, or the chat's mode, will not run this command: sending it again would not help. */
+class CommandRefusedError extends TurnNotAcceptedError {}
+
 export interface OpencodeChatDeps {
   start(): Promise<OpencodeServer>
+  /** The file of the user's own that `OPENCODE_CONFIG` names, as the last start found it. */
+  namedConfig?(): string | null
+  /** What the user runs in a terminal to sign in for these chats. */
+  signInCommand(): string
   /** The first message of a session went out. */
   onFirstPrompt(input: { sessionId: string; message: string; session: ProviderSession }): Promise<void>
 }
@@ -73,6 +94,11 @@ export class OpencodeChat implements VisibleHistoryState {
   turnStartedAt: number | null = null
 
   private server: OpencodeServer | null = null
+  private gate: OpencodeGate | null = null
+  private questions: OpencodeQuestions | null = null
+  private subagents: OpencodeSubagents | null = null
+  private commands: ProviderSkill[] = []
+  private skills: Array<ProviderSkill & { id: string }> = []
   private stopEvents: () => void = () => {}
   private connecting: Promise<void> | null = null
   private closed = false
@@ -82,13 +108,20 @@ export class OpencodeChat implements VisibleHistoryState {
   private readonly mapper: OpencodeEventMapper
   private models: OpencodeModel[] = []
   private turn: RunningTurn | null = null
-  /** A message is on its way to OpenCode. */
-  private starting = false
+  /** The turn whose message is on its way to OpenCode. */
+  private starting: RunningTurn | null = null
   private queue: QueuedTurn[] = []
   private queueHeld = false
   private turnInput?: TurnInput
-  /** The turn a signed-out account refused: sent on resume, or with the next message. */
-  private signedOut?: TurnInput
+  /** Taken by OpenCode mid-turn and not read yet, by inbox id. */
+  private readonly steers = new Map<string, TurnInput>()
+  /** Read before OpenCode answered the send. */
+  private readonly read = new Set<string>()
+  private clearing: Promise<unknown> = Promise.resolve()
+  /** What the agent never read (a signed-out account, a Stop): sent on resume, or before the next message. */
+  private kept: TurnInput[] = []
+  /** The user asked for all of `kept`: the next one goes when this turn ends. */
+  private resending = false
   private prompted = false
 
   constructor(
@@ -109,7 +142,7 @@ export class OpencodeChat implements VisibleHistoryState {
       cwd: opts.cwd,
       createdAt: Date.now(),
       instanceId: opts.instanceId,
-      canSteer: false,
+      canSteer: true,
     }
   }
 
@@ -118,7 +151,7 @@ export class OpencodeChat implements VisibleHistoryState {
   }
 
   private get busy(): boolean {
-    return this.turn !== null || this.starting
+    return this.turn !== null || this.starting !== null
   }
 
   // ─── The server and its session ──────────────────────────────
@@ -131,7 +164,8 @@ export class OpencodeChat implements VisibleHistoryState {
 
   /** The running server, started again first when the last one ended. */
   private async live(): Promise<{ server: OpencodeServer; sessionId: string }> {
-    if (!this.server) await this.connect()
+    // While it connects, its permission rules are not proven yet.
+    if (this.connecting || !this.server) await this.connect()
     if (!this.server || !this.sessionId) throw new Error(`${LABEL} session was closed`)
     return { server: this.server, sessionId: this.sessionId }
   }
@@ -149,9 +183,15 @@ export class OpencodeChat implements VisibleHistoryState {
       this.server = server
       this.sessionId = sessionId
       this.session.sessionId = sessionId
+      const gate = this.openGate(server, sessionId)
+      this.gate = gate
+      this.mapper.ownServer = ownServerName(sessionId)
+      this.questions = new OpencodeQuestions(server, this.threadId, this.emit)
+      this.subagents = new OpencodeSubagents(this.threadId, sessionId)
+      await gate.open()
       await this.follow(server)
     } catch (err) {
-      this.release()
+      this.release(`${LABEL} could not start.`)
       void server.close()
       throw err
     }
@@ -159,6 +199,22 @@ export class OpencodeChat implements VisibleHistoryState {
       if (this.server === server && !server.closing) this.lost(server, `${LABEL} stopped unexpectedly.`)
     })
     this.publishVariants()
+    void this.loadCommands(server)
+  }
+
+  private openGate(server: OpencodeServer, sessionId: string): OpencodeGate {
+    return new OpencodeGate(server, sessionId, {
+      threadId: this.threadId,
+      cwd: this.opts.cwd,
+      mcp: this.opts.switchboardMcp,
+      mode: () => this.session.runtimeMode,
+      stopping: () => this.turn?.stopping ?? false,
+      namedConfig: this.deps.namedConfig,
+      emit: this.emit,
+      onBroken: (reason) => {
+        if (this.server === server) this.lost(server, reason)
+      },
+    })
   }
 
   private async openSession(server: OpencodeServer): Promise<string> {
@@ -213,6 +269,7 @@ export class OpencodeChat implements VisibleHistoryState {
 
   /** Applies what the session logged while no stream was open. */
   private async catchUp(server: OpencodeServer): Promise<void> {
+    await Promise.all([this.gate?.catchUp(), this.questions?.catchUp(this.opts.cwd)])
     const since = this.lastSeq
     if (since === null && !this.turn) return
     const from = this.turnStartedAt ?? 0
@@ -229,16 +286,22 @@ export class OpencodeChat implements VisibleHistoryState {
   }
 
   /** Lets go of the server: the next message starts another one on the same session. */
-  private release(): OpencodeServer | null {
+  private release(reason: string): OpencodeServer | null {
     const server = this.server
     this.server = null
+    this.gate?.close(reason)
+    this.gate = null
+    this.questions?.expire(reason)
+    this.questions = null
+    this.subagents?.stopAll().forEach(this.emit)
+    this.subagents = null
     this.stopEvents()
     return server
   }
 
   private lost(server: OpencodeServer, reason: string): void {
     log.warn(`${reason} ${this.threadId}`)
-    this.release()
+    this.release(reason)
     server.kill()
     if (this.turn) this.endTurn({ error: `${reason} Send a message to continue.` })
   }
@@ -247,7 +310,7 @@ export class OpencodeChat implements VisibleHistoryState {
     this.closed = true
     this.turn = null
     for (const turn of this.queue.splice(0)) this.dequeued(turn, 'dropped')
-    await this.release()?.close()
+    await this.release('The session ended.')?.close()
   }
 
   // ─── Models ──────────────────────────────────────────────────
@@ -312,56 +375,245 @@ export class OpencodeChat implements VisibleHistoryState {
     this.publishVariants()
   }
 
+  // ─── Permissions ─────────────────────────────────────────────
+
+  async setRuntimeMode(mode: RuntimeMode): Promise<void> {
+    if (mode === this.session.runtimeMode) return
+    this.session.runtimeMode = mode
+    try {
+      await this.gate?.applyMode()
+    } catch (err) {
+      // Each ask is still answered by the new mode.
+      log.warn('could not give OpenCode the rules of the new mode', err)
+    }
+  }
+
+  async respond(requestId: string, decision: ApprovalDecision, reason?: string): Promise<void> {
+    await this.gate?.respond(requestId, decision, reason)
+  }
+
+  hasPendingRequest(): boolean {
+    return (this.gate?.hasCard ?? false) || (this.questions?.waiting ?? false)
+  }
+
+  async answerQuestion(requestId: string, answers: string[][]): Promise<void> {
+    await this.questions?.answer(requestId, answers)
+  }
+
+  // ─── Commands and skills ─────────────────────────────────────
+
+  private async loadCommands(server: OpencodeServer): Promise<void> {
+    const query = `?location[directory]=${encodeURIComponent(this.opts.cwd)}`
+    try {
+      const [commands, skills] = await Promise.all([
+        server.request<Array<{ name: string; description?: string }>>('GET', `/api/command${query}`),
+        server.request<Array<{ id: string; description?: string }>>('GET', `/api/skill${query}`),
+      ])
+      const source = 'opencode' as const
+      this.commands = commands.map(({ name, description }) => ({ name, description, source }))
+      this.skills = skills.map(({ id, description }) => ({ id, name: id, description, source }))
+    } catch (err) {
+      log.warn('could not read the commands and skills', err)
+    }
+  }
+
+  listSkills(): ProviderSkill[] {
+    const compact: ProviderSkill = { name: 'compact', description: 'Summarize the conversation', source: 'opencode' }
+    return [compact, ...this.commands, ...this.skills.map(({ id: _, ...skill }) => skill)]
+  }
+
   // ─── Turns ───────────────────────────────────────────────────
 
   async send(turn: QueuedTurn, delivery: TurnDelivery | undefined): Promise<void> {
-    if (!this.busy) return this.begin(turn)
-    if (delivery !== 'queue') throw new TurnNotAcceptedError(`${LABEL} is mid-turn and cannot take another message yet`)
+    if (!this.busy) {
+      try {
+        return await this.beginAfterKept(turn)
+      } catch (err) {
+        // What was queued behind it would wait with no word.
+        this.holdQueue(err instanceof Error ? err.message : String(err))
+        throw err
+      }
+    }
+    if (delivery !== 'queue') return this.steer(turn)
     // A message joining an empty queue starts a new one, not held.
     if (this.queue.length === 0) this.queueHeld = false
     this.queue.push(turn)
     if (turn.id) this.emit({ type: 'turn.queued', threadId: this.threadId, messageId: turn.id })
   }
 
-  private async begin(turn: QueuedTurn): Promise<void> {
-    this.starting = true
+  /** Starts a turn for `turn`, or for the oldest kept message with the others and then `turn` behind it, a turn each. */
+  private async beginAfterKept(turn: QueuedTurn): Promise<void> {
+    for (;;) {
+      const { kept } = this
+      const last = kept.at(-1)
+      // Its mode applies now, and must not be set again when its own turn comes.
+      const input: TurnInput = { message: turn.message, images: turn.images }
+      const joined = last && joinTurnInput(last, input)
+      const [first, ...rest] = joined ? [...kept.slice(0, -1), joined] : [...kept, input]
+      try {
+        return await this.begin({ ...turn, message: first.message, images: first.images }, rest)
+      } catch (err) {
+        if (!(err instanceof CommandRefusedError) || kept.length === 0) throw err
+        this.dropRefused(this.kept.shift()!, err)
+      }
+    }
+  }
+
+  /** It would hold up every message behind it. */
+  private dropRefused(input: TurnInput, err: CommandRefusedError): void {
+    const message = `Not sent: ${stripSenderLine(input.message)}\n\n${err.message}`
+    this.emit({ type: 'error', threadId: this.threadId, message })
+  }
+
+  /** `rest` is what stays kept, to be sent after this turn. */
+  private async begin(turn: QueuedTurn, rest: TurnInput[]): Promise<void> {
     const running: RunningTurn = { delivered: false }
-    // The message a sign-out kept goes first, in the same turn.
-    const kept = this.signedOut
-    const joined = kept && joinTurnInput(kept, turn)
+    this.starting = running
+    const before = this.kept
+    let took = false
     try {
       const { server, sessionId } = await this.live()
-      const input: TurnInput = joined || { message: turn.message, images: turn.images }
-      const text = await withVisibleHistory(this, this.threadId, input.message)
-      if (turn.runtimeMode) this.session.runtimeMode = turn.runtimeMode
+      const input: TurnInput = { message: turn.message, images: turn.images }
+      if (turn.runtimeMode) await this.setRuntimeMode(turn.runtimeMode)
+      await this.clearing
+      if (running.stopping) throw new TurnNotAcceptedError(STOPPED)
       this.turnInput = input
       this.turnStartedAt = Date.now()
-      if (joined) this.signedOut = undefined
+      this.kept = rest
+      this.resending = rest.length > 0
+      took = true
       this.turn = running
       this.setStatus('running')
-      const files = (input.images ?? []).map((image, i) => ({ uri: image.url, name: `image-${i + 1}` }))
-      await server.request('POST', `/api/session/${sessionId}/prompt`, { text, ...(files.length > 0 ? { files } : {}) })
+      await this.deliver(server, sessionId, input, running)
       // A Stop that came before OpenCode had the message found nothing to stop.
       if (running.stopping && this.turn === running) void this.stopTurn(running)
       this.firstPrompt(sessionId, input.message)
     } catch (err) {
       // The server went away with the message: that already ended the turn.
       if (running.ended) return
-      if (joined) this.signedOut = kept
+      if (took) this.kept = before
+      this.resending = false
       this.turn = null
       this.turnStartedAt = null
       if (!this.closed) this.setStatus('idle')
+      this.takeBackSteers()
+      if (err instanceof TurnNotAcceptedError) throw err
       // It may have the message after all; a new server drops it unread.
-      const server = this.release()
+      const server = this.release('The message could not be sent.')
       server?.kill()
       throw new TurnNotAcceptedError(err instanceof Error ? err.message : `${LABEL} refused the message`, {
         cause: err,
       })
     } finally {
-      this.starting = false
+      this.starting = null
     }
     // It ended before OpenCode answered the send.
     if (!this.turn) this.drain()
+  }
+
+  /** Sends one message as what it is: a compaction, a command, a skill or plain text. Returns its inbox id, if it has one. */
+  private async deliver(
+    server: OpencodeServer,
+    sessionId: string,
+    input: TurnInput,
+    running: RunningTurn,
+    steer = false,
+  ): Promise<string | undefined> {
+    if (running.stopping) throw new TurnNotAcceptedError(STOPPED)
+    const path = `/api/session/${sessionId}`
+    const files = (input.images ?? []).map((image, i) => ({ uri: image.url, name: `image-${i + 1}` }))
+    const body = { ...(files.length > 0 ? { files } : {}), ...(steer ? { delivery: 'steer' } : {}) }
+    const [, name, args = ''] = /^\/(\S+)(?:\s+([\s\S]*))?$/.exec(input.message.trim()) ?? []
+    if (name === 'compact') return (await server.request<{ id: string }>('POST', `${path}/compact`, {})).id
+    if (this.commands.some((command) => command.name === name)) {
+      if (this.session.runtimeMode === 'plan') throw new CommandRefusedError(PLAN_COMMAND_MESSAGE)
+      try {
+        await server.request('POST', `${path}/command`, { name, text: args, ...body }, COMMAND_TIMEOUT_MS)
+      } catch (err) {
+        // The command's own answer, such as "No goal is set." The server is fine.
+        if (err instanceof OpencodeApiError) throw new CommandRefusedError(err.message, { cause: err })
+        throw err
+      }
+      if (!steer) await this.endIfIdle(server, sessionId, running)
+      return undefined
+    }
+    const skill = this.skills.find((s) => s.name === name)
+    const { needsVisibleHistory } = this
+    const text = await withVisibleHistory(this, this.threadId, skill ? args : input.message)
+    if (running.stopping) {
+      this.needsVisibleHistory = needsVisibleHistory
+      throw new TurnNotAcceptedError(STOPPED)
+    }
+    const skills = skill ? { skills: [{ id: skill.id }] } : {}
+    return (await server.request<{ id: string }>('POST', `${path}/prompt`, { text, ...body, ...skills })).id
+  }
+
+  /** A command may start nothing, such as one that only changes a setting. */
+  private async endIfIdle(server: OpencodeServer, sessionId: string, running: RunningTurn): Promise<void> {
+    const [active, inbox] = await Promise.all([
+      server.request<Record<string, unknown>>('GET', '/api/session/active'),
+      server.request<unknown[]>('GET', `/api/session/${sessionId}/inbox`),
+    ])
+    if (this.turn !== running || running.delivered || sessionId in active || inbox.length > 0) return
+    this.endTurn({ finished: true })
+  }
+
+  /** Hands a message to the running turn, which reads it before its next step. */
+  private async steer(turn: QueuedTurn): Promise<void> {
+    const { turn: running, server, sessionId } = this
+    if (!running || running.stopping || !server || !sessionId || this.mapper.compacting)
+      throw new TurnNotAcceptedError(`${LABEL} cannot take another message right now`)
+    if (turn.runtimeMode) await this.setRuntimeMode(turn.runtimeMode)
+    const input = { message: turn.message, images: turn.images }
+    let id: string | undefined
+    try {
+      id = await this.deliver(server, sessionId, input, running, true)
+    } catch (err) {
+      if (err instanceof TurnNotAcceptedError) throw err
+      throw new TurnNotAcceptedError(`${LABEL} refused the message`, { cause: err })
+    }
+    if (!id || this.read.delete(id)) return
+    this.steers.set(id, input)
+    // The turn was stopped while this was on its way.
+    if (running.cut) this.takeBackSteers()
+  }
+
+  async promote(id: string): Promise<boolean> {
+    const index = this.queue.findIndex((turn) => turn.id === id)
+    const running = this.turn
+    if (index < 0 || !running) return false
+    const [turn] = this.queue.splice(index, 1)
+    try {
+      await this.steer(turn)
+    } catch (err) {
+      this.queue.splice(index, 0, turn)
+      // The turn ended or was stopped without it.
+      if (running.stopping || running.ended) this.holdQueue(err instanceof Error ? err.message : String(err))
+      throw err
+    }
+    this.dequeued(turn, 'promoted')
+    return true
+  }
+
+  /** Behind what is kept, and joined to it only when both are plain text: a command would take the rest as its arguments. */
+  private keep(input: TurnInput): void {
+    const last = this.kept.at(-1)
+    const joined = last && joinTurnInput(last, input)
+    if (joined) this.kept.pop()
+    this.kept.push(joined || input)
+  }
+
+  /** What OpenCode has not read when a turn is cut short waits here, and goes before the next message. */
+  private takeBackSteers(): void {
+    const { server, sessionId } = this
+    const ids = [...this.steers.keys()]
+    this.steers.forEach((steer) => this.keep(steer))
+    this.steers.clear()
+    // A server that is gone drops its inbox at the next start.
+    if (server)
+      this.clearing = Promise.all(
+        ids.map((id) => server.request('DELETE', `/api/session/${sessionId}/inbox/${id}`)),
+      ).catch((err: unknown) => log.warn('a message sent mid-turn may arrive twice', err))
   }
 
   private firstPrompt(sessionId: string, message: string): void {
@@ -374,6 +626,15 @@ export class OpencodeChat implements VisibleHistoryState {
 
   private onEvent(event: OpencodeEvent): void {
     if (event.type === 'model.updated') return this.refreshModels()
+    if (event.type === 'command.updated' || event.type === 'skill.updated') {
+      if (this.server) void this.loadCommands(this.server)
+      return
+    }
+    this.gate?.onEvent(event)
+    this.questions?.onEvent(event)
+    this.subagents?.map(event).forEach(this.emit)
+    const parentToolCallId = this.subagents?.callOf(event.data?.sessionID)
+    if (parentToolCallId) return this.onSubagentEvent(event, parentToolCallId)
     if (event.data?.sessionID !== this.sessionId) return
     if (event.durable) {
       if (this.lastSeq !== null && event.durable.seq <= this.lastSeq) return
@@ -391,10 +652,11 @@ export class OpencodeChat implements VisibleHistoryState {
         return
       case 'session.inbox.delivered':
         if (this.turn) this.turn.delivered = true
+        if (!this.steers.delete(String(event.data.inboxID))) this.read.add(String(event.data.inboxID))
         return
       case 'session.execution.succeeded':
         // The end of an earlier run; ours is still to start.
-        if (this.turn?.delivered) this.endTurn({})
+        if (this.turn?.delivered) this.endTurn({ finished: true })
         return
       case 'session.execution.interrupted':
         if (this.turn) this.endTurn({})
@@ -404,7 +666,7 @@ export class OpencodeChat implements VisibleHistoryState {
           this.endTurn({
             error: error?.message ?? `${LABEL} could not finish the turn.`,
             limit: limitOfError(error, event.created ?? Date.now()),
-            ...(error?.type === 'provider.auth' ? { signedOut: true as const } : {}),
+            ...(this.lacksSignIn(error) ? { signedOut: true as const } : {}),
           })
         return
       case 'session.retry.scheduled': {
@@ -422,6 +684,13 @@ export class OpencodeChat implements VisibleHistoryState {
     for (const out of this.mapper.map(event, (id) => this.modelOf(id)?.limit?.context)) this.emit(out)
   }
 
+  /** Its steps show under its call. Its words come back in the agent's own report. */
+  private onSubagentEvent(event: OpencodeEvent, parentToolCallId: string): void {
+    if (!event.type.startsWith('session.tool.')) return
+    for (const out of this.mapper.map(event, () => undefined))
+      if (out.type === 'tool.started' || out.type === 'tool.completed') this.emit({ ...out, parentToolCallId })
+  }
+
   private refreshModels(): void {
     const server = this.server
     if (!server) return
@@ -432,21 +701,37 @@ export class OpencodeChat implements VisibleHistoryState {
     )
   }
 
+  /** Without a sign-in for its provider OpenCode does not list a model, and says only that it is unavailable. */
+  private lacksSignIn(error: OpencodeError | undefined): boolean {
+    if (error?.type === 'provider.auth') return true
+    return error?.type === 'provider.no-route' && !this.modelOf(this.session.model ?? '')
+  }
+
   private endTurn(end: TurnEnd): void {
     const turn = this.turn
     if (!turn) return
     this.turn = null
     turn.ended = true
+    if (!end.finished) turn.cut = true
     const { threadId } = this
     const message = turn.limit?.message ?? end.error
     const limit = turn.limit?.limit ?? end.limit ?? null
-    if (end.signedOut && !turn.own) this.signedOut = this.turnInput
+    this.mapper.endCompaction().forEach(this.emit)
+    // Ahead of what was to follow it.
+    if (end.signedOut && !turn.own && this.turnInput) this.kept = [this.turnInput, ...this.kept]
+    if (!end.finished) {
+      this.resending = false
+      this.takeBackSteers()
+    }
+    this.read.clear()
     if (message) {
       const resetAt = limit?.resetAt ?? null
       this.emit({
         type: 'error',
         threadId,
-        message: end.signedOut ? `${message} Run \`opencode auth login\` in a terminal, then try again.` : message,
+        message: end.signedOut
+          ? `${message.replace(/\.?$/, '.')} OpenCode 2 chats in Switchboard need their own sign-in. Run this in a terminal, then send a message: \`${this.deps.signInCommand()}\``
+          : message,
         ...(resetAt !== null ? { usageLimitRow: { agent: LABEL, resetAt } } : {}),
         ...(end.signedOut ? { signedOut: true as const } : {}),
       })
@@ -464,14 +749,38 @@ export class OpencodeChat implements VisibleHistoryState {
     })
     this.setStatus(message ? 'error' : 'idle')
     // A running server keeps the sign-ins it started with.
-    if (end.signedOut) void this.release()?.close()
+    if (end.signedOut) void this.release('OpenCode is signed out.')?.close()
     this.drain()
   }
 
   async interrupt(): Promise<void> {
     // Stop means stop: queued messages wait for Resume or Cancel.
-    this.holdQueue('Stopped.')
+    this.holdQueue(STOPPED)
     if (this.turn) await this.stopTurn(this.turn)
+    // Its server is still starting, so there is nothing to stop but the send.
+    else if (this.starting) this.starting.stopping = true
+  }
+
+  /** See `ProviderAdapter.idleHolds`. */
+  async idleHolds(): Promise<string[]> {
+    const { server, sessionId } = this
+    const jobs = server
+      ? await server.request<Array<{ status: string }>>(
+          'GET',
+          `/api/experimental/job?sessionID=${sessionId}&descendants=true`,
+        )
+      : []
+    const holds: Array<[boolean, string]> = [
+      [!this.server, 'no_process'],
+      [!this.sessionId, 'no_resume'],
+      [this.busy || this.connecting !== null, 'turn'],
+      [this.queue.length > 0, 'queued'],
+      [this.kept.length > 0, 'kept_message'],
+      [this.hasPendingRequest(), 'card'],
+      [this.mapper.compacting, 'compacting'],
+      [jobs.some((job) => job.status === 'running'), 'background_command'],
+    ]
+    return holds.filter(([held]) => held).map(([, why]) => why)
   }
 
   /** Asks OpenCode to stop, and ends the turn here when it does not. */
@@ -479,10 +788,12 @@ export class OpencodeChat implements VisibleHistoryState {
     turn.stopping = true
     const server = this.server
     if (!server) return
+    this.gate?.refuseAll(STOPPED)
+    this.questions?.expire(STOPPED)
     setTimeout(() => {
       if (this.turn !== turn || this.server !== server) return
       log.warn(`${LABEL} did not end its turn ${STOP_DEADLINE_MS} ms after Stop; killing it: ${this.threadId}`)
-      this.release()
+      this.release(STOPPED)
       server.kill()
       this.endTurn({})
     }, STOP_DEADLINE_MS).unref()
@@ -497,11 +808,20 @@ export class OpencodeChat implements VisibleHistoryState {
 
   /** Starts the oldest held message, with the ones behind it that can join it. */
   private drain(): void {
-    const batch = this.queueHeld || this.closed || this.starting ? null : takeQueuedBatch(this.queue)
+    if (this.queueHeld || this.closed || this.starting) return
+    if (this.resending)
+      return void this.sendKept().catch((err: unknown) =>
+        this.emit({
+          type: 'error',
+          threadId: this.threadId,
+          message: `A message could not be sent: ${err instanceof Error ? err.message : String(err)}`,
+        }),
+      )
+    const batch = takeQueuedBatch(this.queue)
     if (!batch) return
     const { turn, joined } = batch
     this.dequeued(turn, 'started')
-    this.begin(turn).then(
+    this.beginAfterKept(turn).then(
       () => joined.forEach((t) => this.dequeued(t, 'promoted')),
       (err: unknown) => {
         if (this.closed) return
@@ -542,27 +862,32 @@ export class OpencodeChat implements VisibleHistoryState {
   }
 
   async resumeQueue(): Promise<boolean> {
-    if (this.busy || (!this.queueHeld && !this.signedOut)) return false
+    if (this.busy || (!this.queueHeld && this.kept.length === 0)) return false
     if (this.queueHeld) {
       this.queueHeld = false
       this.emit({ type: 'turn.queue-held', threadId: this.threadId, held: false })
     }
-    const kept = this.signedOut
-    if (!kept) {
-      this.drain()
-      return true
-    }
-    this.signedOut = undefined
+    if (this.kept.length === 0) this.drain()
+    else await this.sendKept()
+    return true
+  }
+
+  /** Sends the oldest kept message. The others follow, a turn each, before the queue. */
+  private async sendKept(): Promise<void> {
+    const [first, ...rest] = this.kept
     this.setStatus('running', true)
     try {
-      await this.begin(kept)
+      await this.begin(first, rest)
     } catch (err) {
-      this.signedOut = kept
       this.emit({ type: 'turn.completed', threadId: this.threadId })
+      if (err instanceof CommandRefusedError) {
+        this.dropRefused(this.kept.shift()!, err)
+        this.resending = this.kept.length > 0
+        return this.drain()
+      }
       this.holdQueue('Your message could not be sent.')
       throw err
     }
-    return true
   }
 
   cancelQueued(id: string): boolean {
