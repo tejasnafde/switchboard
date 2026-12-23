@@ -255,12 +255,12 @@ export function attachToContainer(id: string, container: HTMLDivElement): void {
     inst.terminal.open(container)
     inst.opened = true
     inst.container = container
-    requestAnimationFrame(() => inst.fitAddon.fit())
+    requestAnimationFrame(() => fitTerminal(id))
   } else if (inst.container !== container) {
-    // Re-attach to a different container (shouldn't happen in normal flow)
+    // The terminals moved between the drawer and the panel: the element keeps its screen and scrollback.
     container.appendChild(inst.terminal.element!)
     inst.container = container
-    requestAnimationFrame(() => inst.fitAddon.fit())
+    requestAnimationFrame(() => fitTerminal(id))
   }
 }
 
@@ -311,10 +311,12 @@ export function writeMachineNotice(machineId: string, text: string): void {
   }
 }
 
-export function focusTerminal(id: string): void {
+/** False while the pane cannot take focus: not mounted yet, or hidden. */
+export function focusTerminal(id: string): boolean {
   const inst = registry.get(id)
-  if (!inst || !inst.opened) return
+  if (!inst || !inst.opened) return false
   inst.terminal.focus()
+  return inst.terminal.textarea === document.activeElement
 }
 
 const SEARCH_OPTS = {

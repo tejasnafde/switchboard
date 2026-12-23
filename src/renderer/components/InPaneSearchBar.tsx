@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { matchesShortcut } from '@shared/shortcuts'
 import { cn } from '../lib/utils'
+import { ChevronIcon, CloseIcon } from './context/panel-icons'
 
 /**
  * Small floating search bar used by both `TerminalPane` and `ChatPanel`
@@ -8,8 +9,8 @@ import { cn } from '../lib/utils'
  * search algorithm and just hands us callbacks.
  *
  * Behavior:
- *  - Mounts focused. ⌘F again is a no-op (parent decides whether to
- *    re-focus the input or no-op).
+ *  - Mounts focused. ⌘F again (a new `focusStamp`) focuses the input and
+ *    selects its text.
  *  - Enter → onNext, Shift+Enter → onPrev, Escape → onClose.
  *  - Input is debounced via React state - every change calls onQuery
  *    so the parent can run the search (terminal: searchAddon.findNext;
@@ -30,6 +31,8 @@ export interface InPaneSearchBarProps {
   placeholder?: string
   /** Text the bar opens with (the parent has already searched for it). */
   initialValue?: string
+  /** Changes on each ⌘F, to focus the input and select its text again. */
+  focusStamp?: number
 }
 
 export function InPaneSearchBar({
@@ -40,6 +43,7 @@ export function InPaneSearchBar({
   matches,
   placeholder = 'Find',
   initialValue = '',
+  focusStamp,
 }: InPaneSearchBarProps) {
   const inputRef = useRef<HTMLInputElement>(null)
   const [value, setValue] = useState(initialValue)
@@ -47,7 +51,7 @@ export function InPaneSearchBar({
   useEffect(() => {
     inputRef.current?.focus()
     inputRef.current?.select()
-  }, [])
+  }, [focusStamp])
 
   return (
     <div
@@ -67,7 +71,7 @@ export function InPaneSearchBar({
         // default would defocus the input; instead we keep the caret in
         // the search box so typing keeps working.
         const target = e.target as HTMLElement
-        if (target.tagName !== 'INPUT' && target.tagName !== 'BUTTON') {
+        if (target.tagName !== 'INPUT' && !target.closest('button')) {
           e.preventDefault()
           requestAnimationFrame(() => inputRef.current?.focus())
         }
@@ -95,10 +99,9 @@ export function InPaneSearchBar({
           run()
         }
       }}
-      // Hardcoded opaque background - `var(--bg-secondary)` is alpha-blended
-      // in the glass theme and the bar has to read clearly over terminal /
-      // chat content, so we don't honor that variable here.
-      className="absolute top-[8px] right-[12px] z-[20] flex items-center gap-[6px] rounded-[6px] border border-[#3a3f4a] bg-[#1a1d24] px-[8px] py-[6px] text-[12px] text-[var(--text-primary)] shadow-[0_10px_32px_rgba(0,0,0,0.55),0_2px_6px_rgba(0,0,0,0.4)]"
+      // The floating surface is opaque in every theme, so the bar reads over
+      // terminal and chat content.
+      className="sb-floating-surface absolute top-[8px] right-[12px] z-[20] flex items-center gap-[6px] rounded-[6px] border border-[var(--border)] px-[8px] py-[6px] text-[12px] text-[var(--text-primary)]"
     >
       <input
         ref={inputRef}
@@ -108,8 +111,9 @@ export function InPaneSearchBar({
           onQuery(e.target.value)
         }}
         placeholder={placeholder}
+        aria-label={placeholder}
         spellCheck={false}
-        className="w-[200px] rounded-[4px] border border-[#2f343d] bg-[#0e0f12] px-[8px] py-[4px] text-[12px] text-[#e6e8ec] [font-family:inherit] outline-none"
+        className="w-[200px] rounded-[4px] border border-[var(--border)] bg-transparent px-[8px] py-[4px] text-[12px] text-[var(--text-primary)] [font-family:inherit] outline-none"
       />
       {matches && (
         <span
@@ -130,10 +134,11 @@ export function InPaneSearchBar({
           onPrev()
           inputRef.current?.focus()
         }}
-        title="Previous match (Shift+Enter / ↑)"
+        aria-label="Previous match"
+        title="Previous match (Shift+Enter)"
         className={ICON_BUTTON}
       >
-        ↑
+        <ChevronIcon up />
       </button>
       <button
         type="button"
@@ -142,23 +147,25 @@ export function InPaneSearchBar({
           onNext()
           inputRef.current?.focus()
         }}
-        title="Next match (Enter / ↓)"
+        aria-label="Next match"
+        title="Next match (Enter)"
         className={ICON_BUTTON}
       >
-        ↓
+        <ChevronIcon />
       </button>
       <button
         type="button"
         onMouseDown={(e) => e.preventDefault()}
         onClick={onClose}
+        aria-label="Close find"
         title="Close (Esc)"
         className={ICON_BUTTON}
       >
-        ×
+        <CloseIcon />
       </button>
     </div>
   )
 }
 
 const ICON_BUTTON =
-  'cursor-pointer rounded-[3px] border border-transparent bg-transparent px-[6px] py-[2px] text-[12px] leading-[1] text-[var(--text-secondary)] [font-family:inherit]'
+  'flex size-[22px] cursor-pointer items-center justify-center rounded-[4px] border-0 bg-transparent text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'

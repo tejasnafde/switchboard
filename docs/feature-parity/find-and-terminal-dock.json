@@ -1,0 +1,67 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "find-and-terminal-dock",
+  "summary": "Desktop fixes to the terminal dock and to find. Only the dock in use renders the terminal strip, so a pane's xterm element keeps its screen, scrollback and size when it moves between the drawer and the Context Panel. Opening, closing, moving and adding terminals go through one service that also places keyboard focus. A docked terminal gives the panel back to the tab it covered, per chat. Find in chat starts at what is on screen, keeps its place by message id while a reply streams, paints hits with the CSS Custom Highlight API and claims Cmd+F only while the chat is on screen. A full history load no longer serialises the whole reply for a perf log. The terminals have one 28 px header per window with no title row; the strip's controls end the top right window's header and move into the overflow menu when it is narrow.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/services/terminal-dock.ts",
+        "src/renderer/services/context-panel.ts",
+        "src/renderer/components/terminal/TerminalBar.tsx",
+        "src/renderer/components/terminal/TerminalWindow.tsx",
+        "src/renderer/services/chat-find.ts",
+        "src/renderer/components/chat/useChatSearch.ts",
+        "src/renderer/components/chat/useFindHighlights.ts",
+        "src/renderer/components/InPaneSearchBar.tsx",
+        "src/renderer/components/SearchModal.tsx",
+        "src/main/ipc/app.ts",
+        "tests/unit/terminal-dock.test.ts",
+        "tests/unit/chat-search-hook.test.ts",
+        "e2e/find-and-terminal-dock.e2e.mjs"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The Expo app has no terminal drawer, Context Panel or in-chat find bar, and it reads history in windows, which this change does not touch."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "Native Android has no terminal drawer, Context Panel or in-chat find bar, and it reads history in windows, which this change does not touch."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/ipc/app.ts",
+        "tests/unit/chat-load-payload-bytes.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Nothing stored changes. The tab a docked terminal covers is kept in memory only; the saved dock, tab and maximized settings keep their keys and values."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "CHANGELOG.md",
+        "docs/features.md"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/context-panel-layout.test.ts: show and hide the terminals in both docks, the maximized panel, and the tab each chat goes back to.",
+      "tests/unit/terminal-dock.test.ts: the first terminal, saved terminals still loading, Reviews, and where focus lands on open, move and close.",
+      "tests/unit/chat-find.test.ts and tests/unit/chat-search-hook.test.ts: where find starts and steps, streaming, hits in a row, who claims Cmd+F, and the message search dialog.",
+      "tests/unit/chat-load-payload-bytes.test.ts: a full load too long for one string still answers."
+    ],
+    "hardware": [
+      "e2e/find-and-terminal-dock.e2e.mjs against the built app on macOS with the demo adapter and an isolated profile."
+    ],
+    "notExercised": [
+      "Windows and Linux keys and focus.",
+      "A docked terminal on a remote machine."
+    ]
+  }
+}

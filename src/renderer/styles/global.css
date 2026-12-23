@@ -3154,6 +3154,12 @@ html, body, #root {
   background-color: transparent;
 }
 
+/* The terminal window paints --terminal-bg behind its header and its screen.
+   xterm's own copy on top would tint the screen twice in translucent. */
+.xterm .xterm-scrollable-element {
+  background-color: transparent !important;
+}
+
 
 /* ═══════════════════════════════════════════════════════════════════
    Selection & Markdown
@@ -3715,19 +3721,13 @@ html, body, #root {
   100% { background: transparent; }
 }
 
-/* In-chat search match - wraps the matched phrase only (not the
- * whole bubble). Active match gets the brighter accent treatment. */
-mark.sb-search-mark {
-  background: rgba(255, 200, 80, 0.28);
-  color: inherit;
-  padding: 0 1px;
-  border-radius: 2px;
-  box-shadow: 0 0 0 1px rgba(255, 200, 80, 0.45);
+/* Find in chat (useFindHighlights): every hit, and the current one stronger. */
+::highlight(sb-find) {
+  background-color: rgba(255, 200, 80, 0.35);
 }
-mark.sb-search-mark.active {
-  background: rgba(255, 200, 80, 0.7);
+::highlight(sb-find-current) {
+  background-color: #ffc850;
   color: #1a1a1a;
-  box-shadow: 0 0 0 1px rgba(255, 200, 80, 1);
 }
 
 /* ─── Motion ────────────────────────────────────────────────────── */

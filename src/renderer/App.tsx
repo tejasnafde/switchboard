@@ -64,8 +64,16 @@ import {
   captureSelection,
   formatIdeSelection,
 } from './services/context-bridge'
-import { focusTerminal, destroyTerminal } from './services/terminal-registry'
-import { sessionExecutionRootPath } from './services/execution-root'
+import {
+  closeTerminalPane,
+  closeTerminalWindow,
+  focusActiveTerminal,
+  newTerminalTab,
+  newTerminalWindow,
+  openTerminals,
+  returningFocus,
+  toggleTerminals,
+} from './services/terminal-dock'
 import { emitSessionCreated, onProviderEvent, onSessionRename } from './services/session-events'
 import { initSharedReadState } from './services/read-state'
 import { newChatDefaultsFor } from './services/effective-settings'
@@ -263,12 +271,9 @@ export function App() {
   useEffect(
     () =>
       window.api.ide.onTerminalRequest(() => {
-        useLayoutStore.getState().revealTerminals()
-        // Pull focus out of the workbench webview into the terminal so app-level
+        // Pulls focus out of the workbench webview into the terminal, so app-level
         // keys (cmd+b toggles the Switchboard sidebar) work again.
-        const sid = useLayoutStore.getState().companionSessionId()
-        const pid = sid ? useTerminalStore.getState().getActivePaneId(sid) : null
-        if (pid) setTimeout(() => focusTerminal(pid), 40)
+        openTerminals()
       }),
     [],
   )
@@ -682,7 +687,6 @@ export function App() {
         if (isShortcutCaptureActive()) return
         // Route ⌘W by focus context.
         const focus = classifyCloseFocus(document.activeElement as unknown as ClosestEl | null)
-        const layoutState = useLayoutStore.getState()
 
         // IDE pane → the workbench webview owns its own tab lifecycle; a ⌘W
         // here should not close the app window out from under it.
@@ -697,18 +701,10 @@ export function App() {
             const wid = layout.activeWindowId
             const win = wid ? layout.windows[wid] : null
             if (win) {
-              if (opts.shift) {
-                // ⌘⇧W - close the whole window and its tabs
-                for (const pid of win.paneIds) destroyTerminal(pid)
-                useTerminalStore.getState().removeWindow(sid, wid!)
-              } else {
-                // ⌘W - close just the active tab (window closes itself if last tab)
-                const activePaneId = win.activePaneId
-                if (activePaneId) {
-                  destroyTerminal(activePaneId)
-                  useTerminalStore.getState().removePane(sid, activePaneId)
-                }
-              }
+              // ⌘⇧W - close the whole window and its tabs
+              if (opts.shift) closeTerminalWindow(sid, win.id)
+              // ⌘W - close just the active tab (window closes itself if last tab)
+              else closeTerminalPane(sid, win.activePaneId)
               return
             }
           }
@@ -1597,25 +1593,13 @@ export function App() {
           e.preventDefault()
           useLayoutStore.getState().toggleContextMaximized()
           break
-        case 'toggle-terminal': {
+        case 'toggle-terminal':
           e.preventDefault()
-          const layout = useLayoutStore.getState()
-          layout.toggleTerminalDrawer()
-          // Opening the terminals: focus the active pane, so typing goes there.
-          const after = useLayoutStore.getState()
-          const panel = after.contextPanel()
-          const shown =
-            after.terminalDock === 'drawer' ? after.terminalDrawerOpen : panel.open && panel.tab === 'terminal'
-          if (shown) {
-            const sid = after.companionSessionId()
-            const pid = sid ? useTerminalStore.getState().getActivePaneId(sid) : null
-            if (pid) setTimeout(() => focusTerminal(pid), 40)
-          }
+          toggleTerminals()
           break
-        }
         case 'toggle-right-pane':
           e.preventDefault()
-          useLayoutStore.getState().toggleContextPanel()
+          returningFocus(() => useLayoutStore.getState().toggleContextPanel())
           break
         case 'new-chat':
           e.preventDefault()
@@ -1644,27 +1628,10 @@ export function App() {
           setUsageTarget(null)
           setUsageOpen((prev) => !prev)
           break
-        // On the landing screen the companion is its draft, so the terminal
-        // opens in the project its chip shows.
-        case 'new-terminal-window': {
+        case 'new-terminal-window':
           e.preventDefault()
-          const sid = useLayoutStore.getState().companionSessionId()
-          if (!sid) {
-            log.warn('⌘T: no session available - add a project first')
-            return
-          }
-          const st = useTerminalStore.getState()
-          const ids = st.getAllWindowIds(sid)
-          const label = `Terminal ${ids.length + 1}`
-          const cwd = sessionExecutionRootPath(sid)
-          const ref =
-            ids.length === 0
-              ? st.addWindow(sid, { label, cwd })
-              : st.splitActiveWindow(sid, action.direction, { label, cwd })
-          useLayoutStore.getState().revealTerminals()
-          if (ref) setTimeout(() => focusTerminal(ref.paneId), 80)
+          newTerminalWindow(action.direction)
           break
-        }
         // xterm's helper textarea counts as text input so ⌘+Delete keeps its
         // line-kill behavior.
         case 'interrupt': {
@@ -1709,26 +1676,18 @@ export function App() {
           e.preventDefault()
           setQuickPromptOpen(true)
           break
-        case 'new-terminal-tab': {
-          const sid = useLayoutStore.getState().companionSessionId()
-          if (sid) {
+        case 'new-terminal-tab':
+          if (useLayoutStore.getState().companionSessionId()) {
             e.preventDefault()
-            const st = useTerminalStore.getState()
-            const ids = st.getAllPaneIds(sid)
-            const cwd = sessionExecutionRootPath(sid)
-            const pid = st.addPaneToActiveWindow(sid, { label: `Terminal ${ids.length + 1}`, cwd })
-            useLayoutStore.getState().revealTerminals()
-            if (pid) setTimeout(() => focusTerminal(pid), 80)
+            newTerminalTab()
           }
           break
-        }
         case 'cycle-tab': {
           const sid = useLayoutStore.getState().companionSessionId()
           if (sid) {
             e.preventDefault()
             useTerminalStore.getState().cyclePane(sid, action.direction)
-            const pid = useTerminalStore.getState().getActivePaneId(sid)
-            if (pid) setTimeout(() => focusTerminal(pid), 40)
+            focusActiveTerminal()
           }
           break
         }
@@ -1737,8 +1696,7 @@ export function App() {
           if (!sid) return
           e.preventDefault()
           useTerminalStore.getState().focusDirection(sid, action.direction)
-          const pid = useTerminalStore.getState().getActivePaneId(sid)
-          if (pid) setTimeout(() => focusTerminal(pid), 40)
+          focusActiveTerminal()
           break
         }
         case 'focus-window': {
@@ -1748,8 +1706,7 @@ export function App() {
             if (action.index < ids.length) {
               e.preventDefault()
               useTerminalStore.getState().focusWindowByIndex(sid, action.index)
-              const pid = useTerminalStore.getState().getActivePaneId(sid)
-              if (pid) setTimeout(() => focusTerminal(pid), 50)
+              focusActiveTerminal()
             }
           }
           break

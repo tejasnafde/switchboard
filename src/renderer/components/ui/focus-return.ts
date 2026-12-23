@@ -1,3 +1,11 @@
+/**
+ * `onCloseAutoFocus` for a menu whose items can move focus (a new terminal, a
+ * closed drawer): the trigger takes focus back only when nothing else has it.
+ */
+export function keepMovedFocus(event: Event): void {
+  if (document.activeElement && document.activeElement !== document.body) event.preventDefault()
+}
+
 export const COMPOSER_SELECTOR = '[data-chat-panel] [contenteditable="true"]'
 
 /**

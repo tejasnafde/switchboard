@@ -1,7 +1,7 @@
 /**
  * Per-chat launch-config selector.
  *
- * Renders a small chip in the terminal strip header - current launch config
+ * Renders a small chip before the terminal controls - current launch config
  * name on the left, dropdown arrow on the right. Clicking opens a menu
  * of named configs from this project's `launch-config.yaml`. Selecting
  * one tears down the current panes and rehydrates from the chosen
@@ -29,6 +29,9 @@ import {
   saveCurrentLayoutAsLaunchConfig,
 } from '../../hooks/useTerminalLifecycle'
 import { sortLaunchConfigsByRecency } from '../../services/launch-config-usage'
+import { ChipCaret } from '../ui/chip'
+import { keepMovedFocus } from '../ui/focus-return'
+import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
 
 /** Outline star - fills only when "active" (currently-pinned). */
 function StarIcon({ filled }: { filled: boolean }) {
@@ -45,17 +48,26 @@ function StarIcon({ filled }: { filled: boolean }) {
   )
 }
 
-export function LaunchConfigPicker() {
+export interface LaunchConfigs {
+  sessionId: string
+  projectPath: string
+  names: string[]
+  currentName: string | null
+  setNames: (names: string[]) => void
+  /** A config is being applied or saved. */
+  busy: boolean
+  setBusy: (busy: boolean) => void
+}
+
+/** The active chat's launch configs, or null when there is nothing to pick (see the file comment). */
+export function useLaunchConfigs(): LaunchConfigs | null {
   const activeSessionId = useTerminalStore((s) => s.activeSessionId)
   const session = useAgentStore((s) => (activeSessionId ? s.sessions.find((x) => x.id === activeSessionId) : undefined))
   const projectPath = session?.projectPath
   const currentName = useTerminalStore((s) => (activeSessionId ? (s.launchConfigNames[activeSessionId] ?? null) : null))
 
   const [launchConfigNames, setLaunchConfigNames] = useState<string[]>([])
-  const [open, setOpen] = useState(false)
   const [busy, setBusy] = useState(false)
-  const [savingName, setSavingName] = useState<string | null>(null)
-  const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
 
   // Refresh the launch config list whenever the active project changes or
   // launch-config.yaml is hot-reloaded. The picker is a passive read on
@@ -92,6 +104,58 @@ export function LaunchConfigPicker() {
     }
   }, [projectPath])
 
+  if (!activeSessionId || !projectPath) return null
+  // We DO want to show the picker even with one launch config - it gates the
+  // "Save current layout" affordance. Only hide when the project has
+  // literally zero configs (launch-config.yaml absent / empty).
+  if (launchConfigNames.length === 0) return null
+
+  return {
+    sessionId: activeSessionId,
+    projectPath,
+    names: launchConfigNames,
+    currentName,
+    setNames: setLaunchConfigNames,
+    busy,
+    setBusy,
+  }
+}
+
+export function LaunchConfigPicker({ configs }: { configs: LaunchConfigs }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <PopoverTrigger asChild>
+        <button
+          type="button"
+          title="Switch launch config for this chat"
+          className="mr-[4px] flex h-[20px] max-w-[180px] cursor-pointer items-center gap-[4px] rounded-[4px] border-0 bg-transparent px-[6px] font-[family-name:var(--font-mono)] text-[10.5px] text-[var(--text-secondary)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-primary)]"
+        >
+          <span className="text-[var(--text-muted)]">config:</span>
+          {configs.currentName && <StarIcon filled />}
+          <span className="truncate">{configs.currentName ?? 'default'}</span>
+          <ChipCaret />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent
+        align="end"
+        aria-label="Launch config"
+        onCloseAutoFocus={keepMovedFocus}
+        onEscapeKeyDown={(e) => e.stopPropagation()}
+        className="sb-floating-surface z-[1200] w-[240px] rounded-[8px] border border-[var(--border)] py-[4px]"
+      >
+        <LaunchConfigMenu configs={configs} close={() => setOpen(false)} />
+      </PopoverContent>
+    </Popover>
+  )
+}
+
+/** The configs, "Clear pin" and "Save current layout": the picker's popover and its page in the "..." menu. */
+export function LaunchConfigMenu({ configs, close }: { configs: LaunchConfigs; close: () => void }) {
+  const { sessionId: activeSessionId, projectPath, names, currentName, setNames, busy, setBusy } = configs
+  const [savingName, setSavingName] = useState<string | null>(null)
+  const [feedback, setFeedback] = useState<{ kind: 'ok' | 'err'; text: string } | null>(null)
+
   // Auto-clear feedback toasts inside the dropdown so the dropdown
   // doesn't carry stale "Saved" text into the next open.
   useEffect(() => {
@@ -100,17 +164,10 @@ export function LaunchConfigPicker() {
     return () => clearTimeout(t)
   }, [feedback])
 
-  if (!activeSessionId || !projectPath) return null
-  // We DO want to show the picker even with one launch config - it gates the
-  // "Save current layout" affordance. Only hide when the project has
-  // literally zero configs (launch-config.yaml absent / empty).
-  if (launchConfigNames.length === 0) return null
-
-  const display = currentName ?? 'default'
-  const sortedNames = sortLaunchConfigsByRecency(launchConfigNames, projectPath)
+  const sortedNames = sortLaunchConfigsByRecency(names, projectPath)
 
   const onPick = async (name: string) => {
-    setOpen(false)
+    close()
     if (name === currentName || busy) return
     setBusy(true)
     try {
@@ -138,7 +195,7 @@ export function LaunchConfigPicker() {
         const yaml = await window.api.app.getLaunchConfig(projectPath)
         if (yaml) {
           const config = parseLaunchConfigFile(yaml)
-          setLaunchConfigNames(Object.keys(config.configs ?? {}))
+          setNames(Object.keys(config.configs ?? {}))
         }
       } else {
         setFeedback({ kind: 'err', text: result.error })
@@ -151,226 +208,180 @@ export function LaunchConfigPicker() {
   }
 
   return (
-    <div style={{ position: 'relative', display: 'inline-flex' }}>
-      <button
-        onClick={() => setOpen((v) => !v)}
-        title="Switch launch config for this chat"
-        style={{
-          background: 'var(--bg-tertiary)',
-          color: 'var(--text-secondary)',
-          border: '1px solid var(--border)',
-          borderRadius: '4px',
-          padding: '2px 6px',
-          fontSize: '10.5px',
-          fontFamily: 'var(--font-mono)',
-          cursor: busy ? 'wait' : 'pointer',
-          outline: 'none',
-          display: 'flex',
-          alignItems: 'center',
-          gap: '4px',
-          opacity: busy ? 0.6 : 1,
-        }}
-      >
-        <span style={{ color: 'var(--text-muted)' }}>config:</span>
-        {currentName && <StarIcon filled />}
-        <span>{display}</span>
-        <span style={{ color: 'var(--text-muted)', fontSize: '8px' }}>▾</span>
-      </button>
-      {open && (
-        <div
-          className="sb-floating-surface"
-          onMouseLeave={() => {
-            if (!savingName) setOpen(false)
-          }}
+    <>
+      {sortedNames.map((name) => {
+        const isPinned = name === currentName
+        const isImplicit = currentName == null && name === 'default'
+        return (
+          <button
+            key={name}
+            onClick={() => onPick(name)}
+            style={{
+              display: 'flex',
+              alignItems: 'center',
+              gap: 6,
+              width: '100%',
+              padding: '4px 10px',
+              background: 'transparent',
+              border: 'none',
+              color: 'var(--text-primary)',
+              fontSize: '11.5px',
+              fontFamily: 'var(--font-mono)',
+              cursor: 'pointer',
+              textAlign: 'left',
+            }}
+            onMouseEnter={(e) => {
+              ;(e.currentTarget as HTMLElement).style.background = 'var(--bg-hover)'
+            }}
+            onMouseLeave={(e) => {
+              ;(e.currentTarget as HTMLElement).style.background = 'transparent'
+            }}
+          >
+            <span style={{ width: 12, display: 'inline-flex', justifyContent: 'center' }}>
+              {isPinned ? <StarIcon filled /> : null}
+            </span>
+            <span style={{ flex: 1 }}>{name}</span>
+            {isImplicit && <span style={{ color: 'var(--text-muted)', fontSize: '9.5px' }}>implicit</span>}
+          </button>
+        )
+      })}
+
+      <div style={{ borderTop: '1px solid var(--border)', margin: '4px 0' }} />
+
+      {currentName && (
+        <button
+          onClick={onClearPin}
           style={{
-            position: 'absolute',
-            top: '100%',
-            left: 0,
-            marginTop: 4,
-            background: 'var(--bg-secondary)',
-            border: '1px solid var(--border)',
-            borderRadius: '4px',
-            boxShadow: '0 6px 24px rgba(0, 0, 0, 0.32)',
-            zIndex: 50,
-            minWidth: 200,
-            padding: '4px 0',
+            display: 'block',
+            width: '100%',
+            padding: '4px 10px',
+            background: 'transparent',
+            border: 'none',
+            color: 'var(--text-secondary)',
+            fontSize: '11px',
+            fontFamily: 'var(--font-mono)',
+            cursor: 'pointer',
+            textAlign: 'left',
+          }}
+          onMouseEnter={(e) => {
+            ;(e.currentTarget as HTMLElement).style.background = 'var(--bg-hover)'
+          }}
+          onMouseLeave={(e) => {
+            ;(e.currentTarget as HTMLElement).style.background = 'transparent'
           }}
         >
-          {sortedNames.map((name) => {
-            const isPinned = name === currentName
-            const isImplicit = currentName == null && name === 'default'
-            return (
-              <button
-                key={name}
-                onClick={() => onPick(name)}
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: 6,
-                  width: '100%',
-                  padding: '4px 10px',
-                  background: 'transparent',
-                  border: 'none',
-                  color: 'var(--text-primary)',
-                  fontSize: '11.5px',
-                  fontFamily: 'var(--font-mono)',
-                  cursor: 'pointer',
-                  textAlign: 'left',
-                }}
-                onMouseEnter={(e) => {
-                  ;(e.currentTarget as HTMLElement).style.background = 'var(--bg-hover)'
-                }}
-                onMouseLeave={(e) => {
-                  ;(e.currentTarget as HTMLElement).style.background = 'transparent'
-                }}
-              >
-                <span style={{ width: 12, display: 'inline-flex', justifyContent: 'center' }}>
-                  {isPinned ? <StarIcon filled /> : null}
-                </span>
-                <span style={{ flex: 1 }}>{name}</span>
-                {isImplicit && <span style={{ color: 'var(--text-muted)', fontSize: '9.5px' }}>implicit</span>}
-              </button>
-            )
-          })}
+          Clear pin
+        </button>
+      )}
 
-          <div style={{ borderTop: '1px solid var(--border)', margin: '4px 0' }} />
-
-          {currentName && (
+      {savingName === null ? (
+        <button
+          onClick={() => {
+            setSavingName('')
+            setFeedback(null)
+          }}
+          style={{
+            display: 'block',
+            width: '100%',
+            padding: '4px 10px',
+            background: 'transparent',
+            border: 'none',
+            color: 'var(--text-secondary)',
+            fontSize: '11px',
+            fontFamily: 'var(--font-mono)',
+            cursor: 'pointer',
+            textAlign: 'left',
+          }}
+          onMouseEnter={(e) => {
+            ;(e.currentTarget as HTMLElement).style.background = 'var(--bg-hover)'
+          }}
+          onMouseLeave={(e) => {
+            ;(e.currentTarget as HTMLElement).style.background = 'transparent'
+          }}
+        >
+          + Save current layout…
+        </button>
+      ) : (
+        <div style={{ padding: '6px 10px', display: 'flex', flexDirection: 'column', gap: 4 }}>
+          <input
+            autoFocus
+            value={savingName}
+            placeholder="launch config name"
+            onChange={(e) => setSavingName(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter') {
+                e.preventDefault()
+                void onSubmitSave()
+              }
+              if (e.key === 'Escape') {
+                setSavingName(null)
+              }
+            }}
+            style={{
+              fontSize: '11.5px',
+              fontFamily: 'var(--font-mono)',
+              padding: '3px 6px',
+              background: 'var(--bg-primary)',
+              color: 'var(--text-primary)',
+              border: '1px solid var(--accent)',
+              borderRadius: 3,
+              outline: 'none',
+            }}
+          />
+          <div style={{ display: 'flex', gap: 4 }}>
             <button
-              onClick={onClearPin}
+              onClick={() => void onSubmitSave()}
+              disabled={busy || !savingName.trim()}
               style={{
-                display: 'block',
-                width: '100%',
-                padding: '4px 10px',
-                background: 'transparent',
-                border: 'none',
-                color: 'var(--text-secondary)',
-                fontSize: '11px',
-                fontFamily: 'var(--font-mono)',
-                cursor: 'pointer',
-                textAlign: 'left',
-              }}
-              onMouseEnter={(e) => {
-                ;(e.currentTarget as HTMLElement).style.background = 'var(--bg-hover)'
-              }}
-              onMouseLeave={(e) => {
-                ;(e.currentTarget as HTMLElement).style.background = 'transparent'
-              }}
-            >
-              Clear pin
-            </button>
-          )}
-
-          {savingName === null ? (
-            <button
-              onClick={() => {
-                setSavingName('')
-                setFeedback(null)
-              }}
-              style={{
-                display: 'block',
-                width: '100%',
-                padding: '4px 10px',
-                background: 'transparent',
-                border: 'none',
-                color: 'var(--text-secondary)',
-                fontSize: '11px',
-                fontFamily: 'var(--font-mono)',
-                cursor: 'pointer',
-                textAlign: 'left',
-              }}
-              onMouseEnter={(e) => {
-                ;(e.currentTarget as HTMLElement).style.background = 'var(--bg-hover)'
-              }}
-              onMouseLeave={(e) => {
-                ;(e.currentTarget as HTMLElement).style.background = 'transparent'
-              }}
-            >
-              + Save current layout…
-            </button>
-          ) : (
-            <div style={{ padding: '6px 10px', display: 'flex', flexDirection: 'column', gap: 4 }}>
-              <input
-                autoFocus
-                value={savingName}
-                placeholder="launch config name"
-                onChange={(e) => setSavingName(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Enter') {
-                    e.preventDefault()
-                    void onSubmitSave()
-                  }
-                  if (e.key === 'Escape') {
-                    setSavingName(null)
-                  }
-                }}
-                style={{
-                  fontSize: '11.5px',
-                  fontFamily: 'var(--font-mono)',
-                  padding: '3px 6px',
-                  background: 'var(--bg-primary)',
-                  color: 'var(--text-primary)',
-                  border: '1px solid var(--accent)',
-                  borderRadius: 3,
-                  outline: 'none',
-                }}
-              />
-              <div style={{ display: 'flex', gap: 4 }}>
-                <button
-                  onClick={() => void onSubmitSave()}
-                  disabled={busy || !savingName.trim()}
-                  style={{
-                    fontSize: '10.5px',
-                    fontFamily: 'var(--font-mono)',
-                    padding: '2px 8px',
-                    background: 'var(--accent)',
-                    color: 'var(--bg-primary)',
-                    border: 'none',
-                    borderRadius: 3,
-                    cursor: busy ? 'wait' : 'pointer',
-                    opacity: busy || !savingName.trim() ? 0.5 : 1,
-                  }}
-                >
-                  Save
-                </button>
-                <button
-                  onClick={() => setSavingName(null)}
-                  style={{
-                    fontSize: '10.5px',
-                    fontFamily: 'var(--font-mono)',
-                    padding: '2px 8px',
-                    background: 'transparent',
-                    color: 'var(--text-secondary)',
-                    border: '1px solid var(--border)',
-                    borderRadius: 3,
-                    cursor: 'pointer',
-                  }}
-                >
-                  Cancel
-                </button>
-              </div>
-              <div style={{ fontSize: '9.5px', color: 'var(--text-muted)', lineHeight: 1.3 }}>
-                Captures pane layout + cwd + label. Startup commands (<code>on_start</code>) need to be added by hand.
-              </div>
-            </div>
-          )}
-
-          {feedback && (
-            <div
-              style={{
-                padding: '4px 10px',
                 fontSize: '10.5px',
-                color: feedback.kind === 'err' ? 'var(--error)' : 'var(--success)',
                 fontFamily: 'var(--font-mono)',
-                borderTop: '1px solid var(--border)',
-                marginTop: 4,
+                padding: '2px 8px',
+                background: 'var(--accent)',
+                color: 'var(--bg-primary)',
+                border: 'none',
+                borderRadius: 3,
+                cursor: busy ? 'wait' : 'pointer',
+                opacity: busy || !savingName.trim() ? 0.5 : 1,
               }}
             >
-              {feedback.text}
-            </div>
-          )}
+              Save
+            </button>
+            <button
+              onClick={() => setSavingName(null)}
+              style={{
+                fontSize: '10.5px',
+                fontFamily: 'var(--font-mono)',
+                padding: '2px 8px',
+                background: 'transparent',
+                color: 'var(--text-secondary)',
+                border: '1px solid var(--border)',
+                borderRadius: 3,
+                cursor: 'pointer',
+              }}
+            >
+              Cancel
+            </button>
+          </div>
+          <div style={{ fontSize: '9.5px', color: 'var(--text-muted)', lineHeight: 1.3 }}>
+            Captures pane layout + cwd + label. Startup commands (<code>on_start</code>) need to be added by hand.
+          </div>
         </div>
       )}
-    </div>
+
+      {feedback && (
+        <div
+          style={{
+            padding: '4px 10px',
+            fontSize: '10.5px',
+            color: feedback.kind === 'err' ? 'var(--error)' : 'var(--success)',
+            fontFamily: 'var(--font-mono)',
+            borderTop: '1px solid var(--border)',
+            marginTop: 4,
+          }}
+        >
+          {feedback.text}
+        </div>
+      )}
+    </>
   )
 }

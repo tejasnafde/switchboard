@@ -1,6 +1,6 @@
 /**
- * The Context Panel and the terminal drawer: per-chat tab state, Cmd+J and
- * Cmd+Shift+J, moving the terminal between the drawer and the panel, and the
+ * The Context Panel and the terminal drawer: per-chat tab state, showing and
+ * hiding the terminals, Cmd+Shift+J, moving the terminal between the drawer and the panel, and the
  * layouts older builds saved (a right pane in 'terminal' or 'files' mode, data
  * scientist mode) loading into a sensible state.
  */
@@ -9,16 +9,18 @@ import {
   DEFAULT_CONTEXT_LAYOUT,
   closePanel,
   dockTerminal,
+  hideTerminal,
   openTab,
   panelFor,
   renamePanelSession,
   restoreContextLayout,
   revealTerminal,
   summaryPlacement,
+  terminalShown,
   toggleMaximized,
   togglePanel,
-  toggleTerminal,
   visibleTabs,
+  type ContextLayout,
   type SavedLayoutSettings,
 } from '../../src/renderer/services/context-panel'
 import { hydrateSidebarCollapse, useLayoutStore } from '../../src/renderer/stores/layout-store'
@@ -55,26 +57,56 @@ describe('context panel state', () => {
     expect(closePanel(max, 'a').maximized).toBe(false)
   })
 
-  it('Cmd+J toggles the drawer while terminals live there', () => {
-    const open = toggleTerminal(DEFAULT_CONTEXT_LAYOUT, 'a')
+  it('opens and closes the drawer while terminals live there', () => {
+    const open = revealTerminal(DEFAULT_CONTEXT_LAYOUT, 'a')
     expect(open.drawerOpen).toBe(true)
-    expect(toggleTerminal(open, 'a').drawerOpen).toBe(false)
-    expect(revealTerminal(DEFAULT_CONTEXT_LAYOUT, 'a').drawerOpen).toBe(true)
+    expect(terminalShown(open, 'a')).toBe(true)
+    expect(hideTerminal(open, 'a').drawerOpen).toBe(false)
+  })
+
+  it('opening the drawer puts a maximized panel back beside the chat', () => {
+    // A chat with no panel of its own is covered by a maximized panel too.
+    for (const max of [toggleMaximized(DEFAULT_CONTEXT_LAYOUT, 'a'), { ...DEFAULT_CONTEXT_LAYOUT, maximized: true }]) {
+      const hidden = { ...max, drawerOpen: true }
+      expect(terminalShown(hidden, 'a')).toBe(false)
+      const shown = revealTerminal(hidden, 'a')
+      expect(shown.maximized).toBe(false)
+      expect(shown.drawerOpen).toBe(true)
+      expect(panelFor(shown, 'a').open).toBe(true)
+    }
   })
 
   it('moves the terminal into the panel and back', () => {
-    const drawer = toggleTerminal(DEFAULT_CONTEXT_LAYOUT, 'a')
-    const docked = dockTerminal(drawer, 'a', 'panel')
+    const docked = dockTerminal(revealTerminal(DEFAULT_CONTEXT_LAYOUT, 'a'), 'a', 'panel')
     expect(docked.terminalDock).toBe('panel')
     expect(docked.drawerOpen).toBe(false)
-    expect(panelFor(docked, 'a')).toEqual({ open: true, tab: 'terminal' })
+    expect(panelFor(docked, 'a')).toMatchObject({ open: true, tab: 'terminal' })
     expect(visibleTabs('panel')).toContain('terminal')
     expect(visibleTabs('drawer')).not.toContain('terminal')
-    // Cmd+J now toggles the Terminal tab.
-    expect(panelFor(toggleTerminal(docked, 'a'), 'a').open).toBe(false)
+    // The panel opened only for the terminals, so it closes with them, either way.
+    expect(panelFor(hideTerminal(docked, 'a'), 'a')).toEqual({ open: false, tab: 'diff' })
     const back = dockTerminal(docked, 'a', 'drawer')
     expect(back.drawerOpen).toBe(true)
-    expect(panelFor(back, 'a').tab).toBe('diff')
+    expect(panelFor(back, 'a')).toEqual({ open: false, tab: 'diff' })
+  })
+
+  it('a panel already open goes back to its own tab, in each chat', () => {
+    const docked: ContextLayout = { ...DEFAULT_CONTEXT_LAYOUT, terminalDock: 'panel' }
+    const both = revealTerminal(openTab(openTab(docked, 'a', 'files'), 'b', 'hub'), 'a')
+    const shown = revealTerminal(both, 'b')
+    const closed = hideTerminal(shown, 'a')
+    expect(panelFor(closed, 'a')).toEqual({ open: true, tab: 'files' })
+    expect(panelFor(closed, 'b').tab).toBe('terminal')
+    const moved = dockTerminal(shown, 'b', 'drawer')
+    expect(panelFor(moved, 'a')).toEqual({ open: true, tab: 'files' })
+    expect(panelFor(moved, 'b')).toEqual({ open: true, tab: 'hub' })
+  })
+
+  it('a panel closed on Terminal and opened again stays open without the terminals', () => {
+    const docked = dockTerminal(DEFAULT_CONTEXT_LAYOUT, 'a', 'panel')
+    const reopened = togglePanel(closePanel(docked, 'a'), 'a')
+    expect(panelFor(reopened, 'a')).toMatchObject({ open: true, tab: 'terminal' })
+    expect(panelFor(hideTerminal(reopened, 'a'), 'a')).toEqual({ open: true, tab: 'diff' })
   })
 
   it('a rotated chat id keeps its panel', () => {
@@ -156,8 +188,10 @@ describe('layout store hydration', () => {
     const store = useLayoutStore.getState()
     store.openContextTab('hub', 'chat-a')
     expect(useLayoutStore.getState().contextPanel('chat-a')).toEqual({ open: true, tab: 'hub' })
-    store.toggleTerminalDrawer()
-    expect(useLayoutStore.getState().terminalDrawerOpen).toBe(true)
+    store.revealTerminals()
+    expect(useLayoutStore.getState().terminalsShown()).toBe(true)
+    store.hideTerminals()
+    expect(useLayoutStore.getState().terminalDrawerOpen).toBe(false)
     store.openInViewer('src/x.ts', null, 'chat-a')
     expect(useLayoutStore.getState().contextPanel('chat-a')).toEqual({ open: true, tab: 'files' })
     store.openPaneVisual({ kind: 'mermaid', source: 'graph TD' }, 'chat-a')

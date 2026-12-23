@@ -19,6 +19,7 @@ import { useSnoozeStore } from '../stores/snooze-store'
 import { snoozePresets } from '../stores/snooze-presets-store'
 import { useHubStore } from '../stores/hub-store'
 import { isDraftSessionId } from '@shared/new-chat-draft'
+import { toggleTerminals } from '../services/terminal-dock'
 import { useTriageEnabled } from '../services/start-triage'
 
 const log = createRendererLogger('command-palette')
@@ -171,8 +172,9 @@ function buildCommands(opts: {
       label: 'Toggle Terminal',
       shortcut: shortcutLabel('app.toggle-terminal'),
       run: () => {
-        layout().toggleTerminalDrawer()
+        // Close first: the dialog holds focus until it is gone.
         onClose()
+        toggleTerminals()
       },
     },
     {

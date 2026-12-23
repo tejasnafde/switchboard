@@ -17,6 +17,7 @@ import { recordLaunchConfigUsage } from '../services/launch-config-usage'
 import { getRecentOutputPaneLabels } from '../services/terminal-registry'
 import { launchConfigListReducer } from '../services/launch-config-list-reducer'
 import { useLayoutStore } from '../stores/layout-store'
+import { trackTerminalLoad } from '../services/terminal-dock'
 import { executionRootForSession } from '../services/execution-root'
 import { createRendererLogger } from '../logger'
 import { confirm } from '../components/ui/confirm'
@@ -74,7 +75,7 @@ export function useTerminalLifecycle() {
       hydratedSessionsRef.current.add(sessionId)
       const session = useAgentStore.getState().sessions.find((candidate) => candidate.id === sessionId)
       if (!session) continue
-      spawnTerminalsForSession(sessionId, executionRootForSession(session)?.path)
+      trackTerminalLoad(sessionId, spawnTerminalsForSession(sessionId, executionRootForSession(session)?.path))
     }
   }, [primarySessionId])
 

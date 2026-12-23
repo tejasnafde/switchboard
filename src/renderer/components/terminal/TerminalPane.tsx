@@ -38,6 +38,7 @@ interface TerminalPaneProps {
 export const TerminalPane = memo(function TerminalPane(props: TerminalPaneProps) {
   const { stale, label, status, isActive, onClose, onFocus, hideHeader, id } = props
   const [searchOpen, setSearchOpen] = useState(false)
+  const [focusStamp, setFocusStamp] = useState(0)
   const queryRef = useRef('')
   const [matches, setMatches] = useState<{ current: number; total: number } | null>(null)
   const wrapperRef = useRef<HTMLDivElement>(null)
@@ -72,6 +73,7 @@ export const TerminalPane = memo(function TerminalPane(props: TerminalPaneProps)
       e.preventDefault()
       e.stopPropagation()
       setSearchOpen(true)
+      setFocusStamp((n) => n + 1)
     }
     document.addEventListener('keydown', onKey, true)
     return () => document.removeEventListener('keydown', onKey, true)
@@ -118,7 +120,6 @@ export const TerminalPane = memo(function TerminalPane(props: TerminalPaneProps)
         flexDirection: 'column',
         flex: '1 1 0%',
         minHeight: 0,
-        borderRadius: 'var(--radius)',
         overflow: 'hidden',
         height: '100%',
       }}
@@ -139,6 +140,7 @@ export const TerminalPane = memo(function TerminalPane(props: TerminalPaneProps)
             onPrev={handlePrev}
             onClose={handleClose}
             matches={matches}
+            focusStamp={focusStamp}
             placeholder="Find in terminal"
           />
         )}
@@ -157,7 +159,6 @@ function LivePane({ id, sessionId, cwd, command, wait_for, onFocus }: TerminalPa
         position: 'absolute',
         inset: 0,
         padding: '4px',
-        background: 'var(--terminal-bg)',
       }}
     />
   )
@@ -187,7 +188,6 @@ function StalePaneOverlay({
       style={{
         position: 'absolute',
         inset: 0,
-        background: 'var(--terminal-bg)',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',

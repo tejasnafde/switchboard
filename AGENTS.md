@@ -140,6 +140,7 @@ there**. Add new area detail to the nearest one, not to this file.
 - `Pane` = a single xterm instance (tab inside a window)
 - `⌘T` new window in row · `⌘⇧T` new window in new row · `⌘\` new tab in window · `⌘⇧]`/`⌘⇧[` cycle tabs · `⌘1-9` focus window · `⌘⌥+arrows` navigate
 - Panes default `cwd` to the active session's execution root (`worktreePath` when set, else `projectPath`)
+- `services/terminal-dock.ts` - every shortcut and button that opens, closes, moves or adds terminals calls it, so focus lands the same way; do not call the layout store's `revealTerminals`/`hideTerminals` from a component
 - `terminal-registry.ts` - module-level `Map<id, TerminalInstance>` outside React; panes survive re-renders / panel toggles / StrictMode double-mount
 - `PaneResizeHandle.tsx` / `ResizeHandle.tsx` - pointer-capture + rAF drag handles, callbacks in refs to avoid tearing down mid-drag
 

@@ -12,6 +12,7 @@ import { shortcutLabel } from '@shared/shortcuts'
 import { useHubView } from '../../stores/hub-store'
 import { focusedPanelOf, selectCompanionSessionId, useLayoutStore } from '../../stores/layout-store'
 import { visibleTabs, type ContextTab } from '../../services/context-panel'
+import { returningFocus } from '../../services/terminal-dock'
 import { cn } from '../../lib/utils'
 import { IdePane } from '../ide/IdePane'
 import { HtmlPreviewPane } from '../preview/HtmlPreviewPane'
@@ -21,9 +22,8 @@ import { SubagentRows } from '../hub/SubagentRows'
 import { splitHubNodes } from '@shared/subagent-tree'
 import { useSubagentTree } from '../../stores/subagent-tree-store'
 import { TerminalStrip } from '../terminal/TerminalStrip'
-import { dockButtonClass, dockIconClass } from '../terminal/TerminalDrawer'
 import { ContextDiffTab } from './ContextDiffTab'
-import { CloseIcon, MaximizeIcon } from './panel-icons'
+import { dockIconClass, CloseIcon, MaximizeIcon } from './panel-icons'
 
 const TAB_LABEL: Record<ContextTab, string> = {
   diff: 'Diff',
@@ -154,7 +154,9 @@ export function ContextPanel() {
           type="button"
           className={dockIconClass}
           aria-label="Close panel"
-          onClick={() => layout().closeContextPanel(sessionId)}
+          // Focus stays in a docked terminal until the panel closes, so it can go back to the composer.
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => returningFocus(() => layout().closeContextPanel(sessionId))}
         >
           <CloseIcon />
         </button>
@@ -181,13 +183,7 @@ export function ContextPanel() {
         </Pane>
         {dock === 'panel' && (
           <Pane tab="terminal" shown={shown('terminal')}>
-            <TerminalStrip
-              trailing={
-                <button type="button" className={dockButtonClass} onClick={() => layout().setTerminalDock('drawer')}>
-                  Move to drawer
-                </button>
-              }
-            />
+            <TerminalStrip dock="panel" />
           </Pane>
         )}
       </div>

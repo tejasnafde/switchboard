@@ -47,7 +47,8 @@ import {
   trimHistoryToBudget,
 } from '../../services/history-loader'
 import { keepViewOnRowResize } from '../../services/row-resize-scroll'
-import { messageSearchTerms } from '@shared/message-search'
+import { findRanges, type ChatFind } from '../../services/chat-find'
+import { useFindHighlights } from './useFindHighlights'
 import { isQuietFileDiff } from '@shared/file-diff-storage'
 import { cn } from '../../lib/utils'
 import { useRenderCount } from '../../services/render-counter'
@@ -76,6 +77,8 @@ interface MessageListProps {
   /** Older history exists past the loaded window; it loads near the top. */
   hasOlderHistory?: boolean
   agentType?: AgentType
+  /** The open find bar's matches, or null. */
+  find?: ChatFind | null
   // Promise-returning so the cards downstream can re-enable themselves when
   // the underlying IPC rejects.
   onApproval?: (
@@ -469,6 +472,7 @@ export const MessageList = memo(function MessageList({
   busy = false,
   hasOlderHistory = false,
   agentType = 'claude-code',
+  find = null,
   onApproval,
   onAnswerQuestion,
   onPlanAction,
@@ -489,6 +493,8 @@ export const MessageList = memo(function MessageList({
   const contentRef = useRef<HTMLDivElement>(null)
   const busyRef = useRef(busy)
   busyRef.current = busy
+  const findRef = useRef(find)
+  findRef.current = find
   const isScrollLockedRef = useRef(false)
   const programmaticScrollRef = useRef(false)
   const prevSessionIdRef = useRef<string | null | undefined>(sessionId)
@@ -864,7 +870,8 @@ export const MessageList = memo(function MessageList({
 
   const scrollToLatestIfFollowing = useCallback(() => {
     const turnCount = turnsLengthRef.current
-    if (isScrollLockedRef.current || turnCount === 0) return
+    // While find shows a match, a growing reply does not take the view off it.
+    if (isScrollLockedRef.current || turnCount === 0 || findRef.current?.current) return
     const pending = useAgentStore.getState().pendingScrollToMessage
     if (pending && pending.sessionId === sessionId) return
     virtualizer.scrollToIndex(turnCount - 1, { align: 'end', behavior: 'auto' })
@@ -1063,38 +1070,39 @@ export const MessageList = memo(function MessageList({
         virtualizer.scrollToIndex(turnIdx, { align: 'center' })
         // Highlight pulse once the row is mounted by the virtualizer.
         setTimeout(() => {
-          // Clean up any prior in-chat search marks (across all bubbles in
-          // this list). Only the active match should look like the active
-          // match.
-          clearSearchMarks(containerRef.current)
-          const el = containerRef.current?.querySelector<HTMLElement>(
-            `[data-message-id="${CSS.escape(targetMessageId)}"]`,
-          )
-          if (el) {
-            if (query && query.trim()) {
-              // Wrap the matched substring with <mark> instead of flashing
-              // the whole bubble - much easier to spot the actual match.
-              const wrapped = wrapSearchMatches(el, query)
-              if (wrapped) {
-                // Center the active mark so the user sees the phrase, not
-                // just the bubble.
-                wrapped.scrollIntoView({ block: 'center', behavior: 'auto' })
-              } else {
-                // No text-node match (rare - substring may be in markdown
-                // syntax that React already split). Fall back to bubble
-                // pulse.
-                flashMessage(el)
-              }
-            } else {
-              // Cross-chat ⌘⇧F (no query passed) keeps the old pulse.
-              flashMessage(el)
-            }
+          const container = containerRef.current
+          const el = container?.querySelector<HTMLElement>(`[data-message-id="${CSS.escape(targetMessageId)}"]`)
+          if (!container || !el) return
+          const hit = query ? findRanges(el, query)[0] : undefined
+          // No query (a jump to a message), or its text is not on screen as
+          // typed (inside a chip or a folded part): pulse the whole message.
+          if (!hit) {
+            flashMessage(el)
+            return
           }
+          // The hit may sit in a scrolled code block: bring that around first,
+          // then center the hit itself, not just the message.
+          hit.startContainer.parentElement?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+          const at = hit.getBoundingClientRect()
+          const view = container.getBoundingClientRect()
+          container.scrollTop += (at.top + at.bottom) / 2 - (view.top + view.bottom) / 2
         }, 80)
       })
     })
     clearScroll()
   }, [pendingScroll, sessionId, turns.length, showFileDiffCards, expandedFileGroups, hiddenTargets])
+
+  // A hidden message's hits show in the row that stands for it.
+  const shownFind = useMemo<ChatFind | null>(() => {
+    if (!find) return null
+    const shownId = (id: string) => hiddenTargets.get(id) ?? id
+    return {
+      query: find.query,
+      matches: new Set([...find.matches].map(shownId)),
+      current: find.current && shownId(find.current),
+    }
+  }, [find, hiddenTargets])
+  useFindHighlights(containerRef, shownFind, turns.length > 0)
 
   // Expanding a collapsed "Changed N files" button removes it from the DOM,
   // which drops keyboard focus if it was the focused element. Land focus on
@@ -1219,17 +1227,6 @@ function ViewDiffLink({ messages, sessionId }: { messages: ChatMessage[]; sessio
   )
 }
 
-// ─── In-chat search highlight helpers ──────────────────────────────
-// Walk the message bubble's text nodes and wrap the first occurrence
-// of `query` (case-insensitive) with <mark class="sb-search-mark active">.
-// A message can match on its words alone (`textMatchesSearch`), so when the
-// query as typed is not in the text, the first of its words that is gets
-// the mark. Returns the wrapping <mark> so the caller can scroll it into view.
-//
-// We deliberately wrap only the FIRST match per bubble - the in-pane
-// search bar steps through one match at a time (each step scrolls to
-// a different message), so wrapping every occurrence would be visually
-// noisy and steal focus from the active one.
 /** The jump-to-message pulse; a steady tint instead of the fade under reduced motion. */
 const MESSAGE_FLASH_CLASSES = [
   'rounded-[var(--radius)]',
@@ -1242,64 +1239,4 @@ const MESSAGE_FLASH_MS = 1000
 function flashMessage(el: HTMLElement): void {
   el.classList.add(...MESSAGE_FLASH_CLASSES)
   setTimeout(() => el.classList.remove(...MESSAGE_FLASH_CLASSES), MESSAGE_FLASH_MS)
-}
-
-function wrapSearchMatches(bubble: HTMLElement, query: string): HTMLElement | null {
-  const q = query.trim()
-  if (!q) return null
-  const needles = [q, ...messageSearchTerms(q)]
-  for (const needle of needles) {
-    const mark = wrapFirstOccurrence(bubble, needle)
-    if (mark) return mark
-  }
-  return null
-}
-
-function wrapFirstOccurrence(bubble: HTMLElement, needle: string): HTMLElement | null {
-  // Use a TreeWalker rooted at the bubble. Skip <script>, <style>, and
-  // anything inside an existing mark (don't double-wrap on consecutive
-  // searches before clearSearchMarks runs).
-  const walker = document.createTreeWalker(bubble, NodeFilter.SHOW_TEXT, {
-    acceptNode(node) {
-      const parent = node.parentElement
-      if (!parent) return NodeFilter.FILTER_REJECT
-      const tag = parent.tagName
-      if (tag === 'SCRIPT' || tag === 'STYLE') return NodeFilter.FILTER_REJECT
-      if (parent.closest('mark.sb-search-mark')) return NodeFilter.FILTER_REJECT
-      return NodeFilter.FILTER_ACCEPT
-    },
-  })
-  const lower = needle.toLowerCase()
-  let textNode: Text | null = null
-  let idx = -1
-  while ((textNode = walker.nextNode() as Text | null)) {
-    const value = textNode.nodeValue ?? ''
-    idx = value.toLowerCase().indexOf(lower)
-    if (idx >= 0) break
-  }
-  if (!textNode || idx < 0) return null
-  const before = textNode.nodeValue!.slice(0, idx)
-  const match = textNode.nodeValue!.slice(idx, idx + needle.length)
-  const after = textNode.nodeValue!.slice(idx + needle.length)
-  const mark = document.createElement('mark')
-  mark.className = 'sb-search-mark active'
-  mark.textContent = match
-  const parent = textNode.parentNode!
-  if (before) parent.insertBefore(document.createTextNode(before), textNode)
-  parent.insertBefore(mark, textNode)
-  if (after) parent.insertBefore(document.createTextNode(after), textNode)
-  parent.removeChild(textNode)
-  return mark
-}
-
-function clearSearchMarks(root: HTMLElement | null): void {
-  if (!root) root = document.body
-  const marks = root.querySelectorAll('mark.sb-search-mark')
-  marks.forEach((m) => {
-    const parent = m.parentNode
-    if (!parent) return
-    while (m.firstChild) parent.insertBefore(m.firstChild, m)
-    parent.removeChild(m)
-    parent.normalize()
-  })
 }

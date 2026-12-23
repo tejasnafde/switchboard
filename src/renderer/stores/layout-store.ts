@@ -17,15 +17,16 @@ import {
   DEFAULT_CONTEXT_LAYOUT,
   closePanel,
   dockTerminal,
+  hideTerminal,
   openTab,
   panelFor,
   persistableTab,
   renamePanelSession,
   restoreContextLayout,
   revealTerminal,
+  terminalShown,
   toggleMaximized,
   togglePanel,
-  toggleTerminal,
   type ChatPanelState,
   type ContextLayout,
   type ContextTab,
@@ -116,10 +117,12 @@ interface LayoutStore {
   toggleContextPanel: (sessionId?: string | null) => void
   /** Cmd+Shift+J: the panel fills the chat column, or goes back beside it. */
   toggleContextMaximized: (sessionId?: string | null) => void
-  /** Cmd+J: the drawer, or the panel's Terminal tab while the terminal is docked there. */
-  toggleTerminalDrawer: () => void
-  /** Makes the terminals visible wherever they are docked. */
+  /** The focused chat's terminals are on screen, in the drawer or as the panel's Terminal tab. */
+  terminalsShown: () => boolean
+  // Layout only. Shortcuts and buttons go through services/terminal-dock.ts,
+  // which also moves keyboard focus.
   revealTerminals: () => void
+  hideTerminals: () => void
   setTerminalDock: (dock: TerminalDock) => void
   setContextPanelWidth: (width: number) => void
   setTerminalDrawerHeight: (height: number) => void
@@ -365,7 +368,8 @@ export const useLayoutStore = create<LayoutStore>((set, get) => ({
   closeContextPanel: (sessionId) => applyContextLayout((l) => closePanel(l, focusedChatId(sessionId))),
   toggleContextPanel: (sessionId) => applyContextLayout((l) => togglePanel(l, focusedChatId(sessionId))),
   toggleContextMaximized: (sessionId) => applyContextLayout((l) => toggleMaximized(l, focusedChatId(sessionId))),
-  toggleTerminalDrawer: () => applyContextLayout((l) => toggleTerminal(l, focusedChatId(null))),
+  terminalsShown: () => terminalShown(currentContextLayout(), focusedChatId(null)),
+  hideTerminals: () => applyContextLayout((l) => hideTerminal(l, focusedChatId(null))),
   revealTerminals: () => applyContextLayout((l) => revealTerminal(l, focusedChatId(null))),
   setTerminalDock: (dock) => applyContextLayout((l) => dockTerminal(l, focusedChatId(null), dock)),
   setContextPanelWidth: (width) => {
