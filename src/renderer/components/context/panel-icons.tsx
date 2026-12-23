@@ -11,6 +11,10 @@ const common = {
   'aria-hidden': true,
 }
 
+/** The button around one of these icons. */
+export const dockIconClass =
+  'flex size-[20px] cursor-pointer items-center justify-center rounded-[4px] border-0 bg-transparent text-[var(--text-muted)] hover:bg-[var(--bg-tertiary)] hover:text-[var(--text-primary)]'
+
 export function PanelBottomIcon() {
   return (
     <svg {...common}>
@@ -25,6 +29,33 @@ export function PanelRightIcon() {
     <svg {...common}>
       <rect x="3" y="4" width="18" height="16" rx="2" />
       <path d="M14 4v16" />
+    </svg>
+  )
+}
+
+export function PlusIcon() {
+  return (
+    <svg {...common}>
+      <path d="M12 5v14M5 12h14" />
+    </svg>
+  )
+}
+
+/** Two halves side by side; the panel icons are off center. */
+export function SplitRightIcon() {
+  return (
+    <svg {...common}>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M12 4v16" />
+    </svg>
+  )
+}
+
+export function SplitBelowIcon() {
+  return (
+    <svg {...common}>
+      <rect x="3" y="4" width="18" height="16" rx="2" />
+      <path d="M3 12h18" />
     </svg>
   )
 }

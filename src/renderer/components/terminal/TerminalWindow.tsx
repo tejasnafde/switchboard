@@ -1,4 +1,6 @@
-import { useState, useCallback, useRef, useEffect } from 'react'
+import { useState, useCallback, type ReactNode } from 'react'
+import { shortcutLabel } from '@shared/shortcuts'
+import { cn } from '../../lib/utils'
 import { useTerminalStore } from '../../stores/terminal-store'
 import { useShallow } from 'zustand/react/shallow'
 import { TerminalPane } from './TerminalPane'
@@ -10,20 +12,45 @@ import {
 } from '../../services/terminal-dock'
 import type { WindowState, PaneState } from '../../stores/terminal-store'
 import { useRenderCount } from '../../services/render-counter'
+import { CloseIcon, PlusIcon } from '../context/panel-icons'
+import { ChipCaret } from '../ui/chip'
+import { keepMovedFocus } from '../ui/focus-return'
+import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
+import { useContainerTier } from '../ui/toolbar'
+import { TerminalBar, terminalIconClass, type StripControls } from './TerminalBar'
 
 interface TerminalWindowProps {
   sessionId: string
   window: WindowState
   panes: Record<string, PaneState>
   isActiveWindow: boolean
+  /** Another window has the keyboard, so this one steps back. */
+  dimmed: boolean
+  /** Set on the top right window: its header ends with the strip's controls. */
+  controls?: StripControls
   onFocusWindow: () => void
 }
 
+/** The header's space for names: a tab needs this much, and the two icons after the names keep theirs. */
+const TAB_MIN = 72
+const NAME_ICONS = 46
+
+/** How many tabs fit by name. An element not laid out yet measures 0 and counts as wide. */
+const tabsThatFit = (width: number) => (width > 0 ? Math.floor((width - NAME_ICONS) / TAB_MIN) : Infinity)
+
 /**
- * A spatial window slot. Renders its tab bar (if >1 pane) + the active pane's xterm.
+ * A spatial window slot: one header with its tabs, then the active pane's xterm.
  * Other panes in the stack stay alive in the terminal-registry.
  */
-export function TerminalWindow({ sessionId, window, panes, isActiveWindow, onFocusWindow }: TerminalWindowProps) {
+export function TerminalWindow({
+  sessionId,
+  window,
+  panes,
+  isActiveWindow,
+  dimmed,
+  controls,
+  onFocusWindow,
+}: TerminalWindowProps) {
   useRenderCount('TerminalWindow')
   const activePaneId = window.activePaneId
   const activePane = panes[activePaneId]
@@ -34,31 +61,14 @@ export function TerminalWindow({ sessionId, window, panes, isActiveWindow, onFoc
     })),
   )
 
-  const [tabsOpen, setTabsOpen] = useState(false)
-  const [renaming, setRenaming] = useState(false)
-  const [renameValue, setRenameValue] = useState('')
-  const tabsBtnRef = useRef<HTMLButtonElement>(null)
-  const popoverRef = useRef<HTMLDivElement>(null)
-
-  // Close popover on outside click
-  useEffect(() => {
-    if (!tabsOpen) return
-    const onClick = (e: MouseEvent) => {
-      const target = e.target as Node
-      if (popoverRef.current?.contains(target)) return
-      if (tabsBtnRef.current?.contains(target)) return
-      setTabsOpen(false)
-    }
-    document.addEventListener('mousedown', onClick)
-    return () => document.removeEventListener('mousedown', onClick)
-  }, [tabsOpen])
+  const [renaming, setRenaming] = useState<string | null>(null)
+  const [namesRef, fit] = useContainerTier(tabsThatFit)
 
   const handleClosePane = useCallback((paneId: string) => closeTerminalPane(sessionId, paneId), [sessionId])
 
   const handleSwitchPane = useCallback(
     (paneId: string) => {
       setActivePane(sessionId, paneId)
-      setTabsOpen(false)
       focusActiveTerminal()
     },
     [sessionId, setActivePane],
@@ -67,282 +77,130 @@ export function TerminalWindow({ sessionId, window, panes, isActiveWindow, onFoc
   if (!activePane) return null
 
   const paneCount = window.paneIds.length
-  const tabIndicator = paneCount > 1 ? `${window.paneIds.indexOf(activePaneId) + 1}/${paneCount}` : null
+  const allTabs = paneCount > 1 && paneCount <= fit
+
+  const name = (paneId: string, tab: boolean): ReactNode => {
+    const pane = panes[paneId]
+    if (!pane) return null
+    if (renaming === paneId) {
+      return (
+        <RenameField
+          key={paneId}
+          label={pane.label}
+          onDone={(label) => {
+            if (label && label !== pane.label) updatePaneLabel(sessionId, paneId, label)
+            setRenaming(null)
+          }}
+        />
+      )
+    }
+    const active = paneId === activePaneId
+    const shared = {
+      title: `${pane.label} (double-click to rename)`,
+      onDoubleClick: () => {
+        cancelPendingFocus()
+        setRenaming(paneId)
+      },
+    }
+    const content = (
+      <>
+        {pane.status === 'error' && <FailedDot />}
+        <span className="truncate">{pane.label}</span>
+      </>
+    )
+    if (!tab) {
+      return (
+        <span
+          {...shared}
+          className={cn(
+            'flex min-w-0 cursor-text items-center gap-[5px]',
+            dimmed ? 'text-[var(--text-muted)]' : 'text-[var(--text-primary)]',
+          )}
+        >
+          {content}
+        </span>
+      )
+    }
+    return (
+      <button
+        key={paneId}
+        type="button"
+        role="tab"
+        aria-selected={active}
+        {...shared}
+        onClick={(e) => {
+          e.stopPropagation()
+          handleSwitchPane(paneId)
+        }}
+        className={cn(
+          'flex h-[20px] max-w-[160px] min-w-0 cursor-pointer items-center gap-[5px] rounded-[4px] border-0 bg-transparent px-[7px] [font:inherit]',
+          active && 'bg-[var(--bg-tertiary)]',
+          active && !dimmed
+            ? 'text-[var(--text-primary)]'
+            : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]',
+        )}
+      >
+        {content}
+      </button>
+    )
+  }
 
   return (
     <div
       onClick={onFocusWindow}
-      style={{
-        display: 'flex',
-        flexDirection: 'column',
-        flex: '1 1 0%',
-        minWidth: 0,
-        minHeight: 0,
-        overflow: 'hidden',
-        borderRadius: 'var(--radius)',
-      }}
+      data-dimmed={dimmed || undefined}
+      className={cn(
+        'group/window flex min-h-0 min-w-0 flex-[1_1_0%] flex-col overflow-hidden bg-[var(--terminal-bg)]',
+        dimmed && '[&_.xterm]:opacity-75',
+      )}
     >
-      {/* Header */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: '6px',
-          padding: '3px 8px',
-          background: isActiveWindow ? 'var(--bg-tertiary)' : 'var(--bg-secondary)',
-          borderBottom: '1px solid var(--border)',
-          cursor: 'pointer',
-          userSelect: 'none',
-          fontSize: '11px',
-          flexShrink: 0,
-          position: 'relative',
-        }}
-      >
-        {/* Status / focus dot. Green only on the focused window - that's
-            the visual cue for "this is the pane keystrokes go to". Errors
-            still surface red regardless of focus. Inactive windows get
-            a muted dim dot so the slot is still discoverable. */}
-        <span
-          className="sb-tr-quick"
-          style={{
-            width: '5px',
-            height: '5px',
-            borderRadius: '50%',
-            background:
-              activePane.status === 'error' ? 'var(--error)' : isActiveWindow ? 'var(--success)' : 'var(--text-muted)',
-            opacity: isActiveWindow || activePane.status === 'error' ? 1 : 0.45,
-            flexShrink: 0,
-          }}
-        />
-
-        {renaming ? (
-          <input
-            autoFocus
-            value={renameValue}
-            onClick={(e) => e.stopPropagation()}
-            onChange={(e) => setRenameValue(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter') {
-                const trimmed = renameValue.trim()
-                if (trimmed && trimmed !== activePane.label) {
-                  updatePaneLabel(sessionId, activePaneId, trimmed)
-                }
-                setRenaming(false)
-              } else if (e.key === 'Escape') {
-                setRenaming(false)
-              }
-            }}
-            onBlur={() => {
-              const trimmed = renameValue.trim()
-              if (trimmed && trimmed !== activePane.label) {
-                updatePaneLabel(sessionId, activePaneId, trimmed)
-              }
-              setRenaming(false)
-            }}
-            style={{
-              flex: 1,
-              minWidth: 0,
-              padding: '1px 4px',
-              fontSize: '11px',
-              fontFamily: 'inherit',
-              color: 'var(--text-primary)',
-              background: 'var(--bg-primary)',
-              border: '1px solid var(--accent)',
-              borderRadius: '3px',
-              outline: 'none',
-            }}
-          />
-        ) : (
-          <span
-            onDoubleClick={(e) => {
-              e.stopPropagation()
-              cancelPendingFocus()
-              setRenameValue(activePane.label)
-              setRenaming(true)
-            }}
-            title="Double-click to rename"
-            style={{
-              flex: 1,
-              color: isActiveWindow ? 'var(--text-primary)' : 'var(--text-secondary)',
-              overflow: 'hidden',
-              textOverflow: 'ellipsis',
-              whiteSpace: 'nowrap',
-              cursor: 'text',
-            }}
-          >
-            {activePane.label}
-          </span>
-        )}
-
-        {/* Tab count + dropdown */}
-        {tabIndicator && (
-          <button
-            ref={tabsBtnRef}
-            onClick={(e) => {
-              e.stopPropagation()
-              setTabsOpen(!tabsOpen)
-            }}
-            title="Show tabs"
-            style={{
-              display: 'flex',
-              alignItems: 'center',
-              gap: '2px',
-              padding: '1px 5px',
-              borderRadius: '3px',
-              border: '1px solid var(--border)',
-              background: 'var(--bg-primary)',
-              color: 'var(--text-secondary)',
-              fontSize: '10px',
-              fontFamily: 'var(--font-mono)',
-              cursor: 'pointer',
-            }}
-          >
-            {tabIndicator} <span style={{ fontSize: '8px' }}>{tabsOpen ? '\u25B4' : '\u25BE'}</span>
-          </button>
-        )}
-
-        {/* New pane (tab) */}
-        <button
-          onClick={(e) => {
-            e.stopPropagation()
-            newTerminalTab(window.id)
-          }}
-          title={'New tab (\u2318\\)'}
-          style={{
-            background: 'none',
-            border: 'none',
-            color: 'var(--text-muted)',
-            cursor: 'pointer',
-            padding: '0 3px',
-            fontSize: '13px',
-            lineHeight: 1,
-          }}
-        >
-          +
-        </button>
-
-        {/* Close active pane (or window if last) */}
-        <button
-          onClick={(e) => {
-            e.stopPropagation()
-            handleClosePane(activePaneId)
-          }}
-          title={paneCount > 1 ? 'Close tab (\u2318W)' : 'Close window (\u2318W)'}
-          style={{
-            background: 'none',
-            border: 'none',
-            color: 'var(--text-muted)',
-            cursor: 'pointer',
-            padding: '0 3px',
-            fontSize: '14px',
-            lineHeight: 1,
-          }}
-        >
-          &times;
-        </button>
-
-        {/* Tabs popover */}
-        {tabsOpen && (
-          <div
-            ref={popoverRef}
-            className="sb-floating-surface"
-            style={{
-              position: 'absolute',
-              top: '100%',
-              right: '8px',
-              marginTop: '2px',
-              minWidth: '180px',
-              border: '1px solid var(--border)',
-              borderRadius: 'var(--radius)',
-              zIndex: 100,
-              overflow: 'hidden',
-              padding: '4px 0',
-            }}
-          >
-            {window.paneIds.map((pid, idx) => {
-              const p = panes[pid]
-              if (!p) return null
-              const active = pid === activePaneId
-              return (
-                <div
-                  key={pid}
-                  onClick={(e) => {
-                    e.stopPropagation()
-                    handleSwitchPane(pid)
-                  }}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: '6px',
-                    padding: '5px 10px',
-                    background: active ? 'var(--bg-active)' : 'transparent',
-                    color: active ? 'var(--accent)' : 'var(--text-primary)',
-                    cursor: 'pointer',
-                    fontSize: '11.5px',
-                  }}
-                  onMouseEnter={(e) => {
-                    if (!active) (e.currentTarget as HTMLElement).style.background = 'var(--bg-hover)'
-                  }}
-                  onMouseLeave={(e) => {
-                    if (!active) (e.currentTarget as HTMLElement).style.background = 'transparent'
-                  }}
-                >
-                  <span
-                    style={{
-                      fontFamily: 'var(--font-mono)',
-                      fontSize: '9.5px',
-                      color: 'var(--text-muted)',
-                      width: '14px',
-                      flexShrink: 0,
-                    }}
-                  >
-                    {idx + 1}
-                  </span>
-                  <span
-                    style={{
-                      flex: 1,
-                      overflow: 'hidden',
-                      textOverflow: 'ellipsis',
-                      whiteSpace: 'nowrap',
-                    }}
-                  >
-                    {p.label}
-                  </span>
-                  <button
-                    onClick={(e) => {
-                      e.stopPropagation()
-                      handleClosePane(pid)
-                    }}
-                    style={{
-                      background: 'none',
-                      border: 'none',
-                      color: 'var(--text-muted)',
-                      cursor: 'pointer',
-                      padding: '0 3px',
-                      fontSize: '11px',
-                      lineHeight: 1,
-                    }}
-                    title="Close tab"
-                  >
-                    &times;
-                  </button>
-                </div>
-              )
-            })}
-            <div
-              style={{
-                borderTop: '1px solid var(--border)',
-                padding: '4px 10px',
-                fontSize: '10px',
-                color: 'var(--text-muted)',
-                fontFamily: 'var(--font-mono)',
+      <TerminalBar controls={controls}>
+        <div ref={namesRef} className="flex min-w-0 flex-1 items-center gap-[2px]">
+          {allTabs ? (
+            <div role="tablist" aria-label="Terminal tabs" className="-ml-[4px] flex min-w-0 items-center gap-[2px]">
+              {window.paneIds.map((pid) => name(pid, true))}
+            </div>
+          ) : (
+            name(activePaneId, false)
+          )}
+          {paneCount > 1 && !allTabs && (
+            <TabsMenu
+              paneIds={window.paneIds}
+              panes={panes}
+              activePaneId={activePaneId}
+              onPick={handleSwitchPane}
+              onClose={handleClosePane}
+            />
+          )}
+          {/* No room for them in a very narrow window; the shortcuts and the menus still work there. */}
+          <div className="flex shrink-0 items-center opacity-0 group-hover/window:opacity-100 has-[:focus-visible]:opacity-100 @max-[160px]/toolbar:hidden [@media(hover:none)]:opacity-100">
+            <button
+              type="button"
+              className={terminalIconClass}
+              aria-label={`New tab beside ${activePane.label}`}
+              title={`New tab (${shortcutLabel('terminal.new-tab')})`}
+              onClick={(e) => {
+                e.stopPropagation()
+                newTerminalTab(window.id)
               }}
             >
-              {'\u2318\u21E7]/[' + ' to cycle \u00b7 \u2318\\ new \u00b7 \u2318W close'}
-            </div>
+              <PlusIcon />
+            </button>
+            <button
+              type="button"
+              className={terminalIconClass}
+              aria-label={`Close ${activePane.label}`}
+              title={`Close terminal (${shortcutLabel('terminal.close-tab')})`}
+              onClick={(e) => {
+                e.stopPropagation()
+                handleClosePane(activePaneId)
+              }}
+            >
+              <CloseIcon />
+            </button>
           </div>
-        )}
-      </div>
+        </div>
+      </TerminalBar>
 
       {/* Active pane's xterm - all panes live in the registry; only active one mounts DOM */}
       <div style={{ flex: '1 1 0%', position: 'relative', minHeight: 0 }}>
@@ -379,5 +237,115 @@ export function TerminalWindow({ sessionId, window, panes, isActiveWindow, onFoc
         })}
       </div>
     </div>
+  )
+}
+
+function FailedDot() {
+  return (
+    <span
+      role="img"
+      aria-label="Failed"
+      title="The program in this terminal failed"
+      className="size-[6px] shrink-0 rounded-full bg-[var(--error)]"
+    />
+  )
+}
+
+/** Enter and leaving the field save, Escape does not; `onDone` gets the new name or null. */
+function RenameField({ label, onDone }: { label: string; onDone: (label: string | null) => void }) {
+  const [value, setValue] = useState(label)
+  return (
+    <input
+      autoFocus
+      aria-label="Terminal name"
+      value={value}
+      onClick={(e) => e.stopPropagation()}
+      onChange={(e) => setValue(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === 'Enter') onDone(value.trim())
+        else if (e.key === 'Escape') onDone(null)
+      }}
+      onBlur={() => onDone(value.trim())}
+      className="h-[20px] w-[160px] min-w-0 rounded-[4px] border border-[var(--accent)] bg-[var(--bg-primary)] px-[4px] text-[var(--text-primary)] outline-none [font:inherit]"
+    />
+  )
+}
+
+/** "1/3": every tab of a window too narrow to show them by name. */
+function TabsMenu({
+  paneIds,
+  panes,
+  activePaneId,
+  onPick,
+  onClose,
+}: {
+  paneIds: string[]
+  panes: Record<string, PaneState>
+  activePaneId: string
+  onPick: (paneId: string) => void
+  onClose: (paneId: string) => void
+}) {
+  const [open, setOpen] = useState(false)
+  return (
+    // The menu is portalled, but its clicks still bubble to the window through React.
+    <span className="contents" onClick={(e) => e.stopPropagation()}>
+      <Popover open={open} onOpenChange={setOpen}>
+        <PopoverTrigger asChild>
+          <button
+            type="button"
+            aria-label={`Show all ${paneIds.length} tabs`}
+            title="Show tabs"
+            className="ml-[4px] flex h-[20px] shrink-0 cursor-pointer items-center gap-[3px] rounded-[4px] border-0 bg-[var(--bg-tertiary)] px-[5px] font-[family-name:var(--font-mono)] text-[10px] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+          >
+            {paneIds.indexOf(activePaneId) + 1}/{paneIds.length}
+            <ChipCaret />
+          </button>
+        </PopoverTrigger>
+        <PopoverContent
+          align="start"
+          aria-label="Terminal tabs"
+          onCloseAutoFocus={keepMovedFocus}
+          onEscapeKeyDown={(e) => e.stopPropagation()}
+          className="sb-floating-surface z-[1200] max-w-[320px] min-w-[180px] rounded-[8px] border border-[var(--border)] p-[4px]"
+        >
+          {paneIds.map((pid) => {
+            const pane = panes[pid]
+            if (!pane) return null
+            const active = pid === activePaneId
+            return (
+              <div key={pid} className="flex items-center rounded-[5px] hover:bg-[var(--bg-hover)]">
+                <button
+                  type="button"
+                  aria-current={active || undefined}
+                  onClick={() => {
+                    setOpen(false)
+                    onPick(pid)
+                  }}
+                  className={cn(
+                    'flex h-[26px] min-w-0 flex-1 cursor-pointer items-center gap-[6px] border-0 bg-transparent px-[8px] text-left text-[11.5px]',
+                    active ? 'text-[var(--accent)]' : 'text-[var(--text-primary)]',
+                  )}
+                >
+                  {pane.status === 'error' && <FailedDot />}
+                  <span className="truncate">{pane.label}</span>
+                </button>
+                <button
+                  type="button"
+                  className={terminalIconClass}
+                  aria-label={`Close ${pane.label}`}
+                  title={active ? `Close terminal (${shortcutLabel('terminal.close-tab')})` : 'Close terminal'}
+                  onClick={() => onClose(pid)}
+                >
+                  <CloseIcon />
+                </button>
+              </div>
+            )
+          })}
+          <div className="mt-[4px] border-t border-[var(--border)] px-[8px] pt-[5px] pb-[2px] text-[10.5px] text-[var(--text-muted)]">
+            {shortcutLabel('terminal.prev-tab')} and {shortcutLabel('terminal.next-tab')} switch tabs
+          </div>
+        </PopoverContent>
+      </Popover>
+    </span>
   )
 }

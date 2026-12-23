@@ -9,6 +9,8 @@
  * chip shows the model only, below 600 the runtime mode moves into "...",
  * below 480 the checkout, below 400 the effort.
  * In the chat header, below 480 the Hub chip moves into "...".
+ * In a terminal header, below 480 the launch config moves into "...", below
+ * 400 New tab and the splits, below 160 the dock move; Close always stays.
  * In the sidebar (140 px at its narrowest), below 160 the machine chip moves
  * into "...".
  *

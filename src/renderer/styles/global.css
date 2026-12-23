@@ -3154,6 +3154,12 @@ html, body, #root {
   background-color: transparent;
 }
 
+/* The terminal window paints --terminal-bg behind its header and its screen.
+   xterm's own copy on top would tint the screen twice in translucent. */
+.xterm .xterm-scrollable-element {
+  background-color: transparent !important;
+}
+
 
 /* ═══════════════════════════════════════════════════════════════════
    Selection & Markdown

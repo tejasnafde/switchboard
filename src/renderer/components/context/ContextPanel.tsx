@@ -12,7 +12,7 @@ import { shortcutLabel } from '@shared/shortcuts'
 import { useHubView } from '../../stores/hub-store'
 import { focusedPanelOf, selectCompanionSessionId, useLayoutStore } from '../../stores/layout-store'
 import { visibleTabs, type ContextTab } from '../../services/context-panel'
-import { moveTerminals, returningFocus } from '../../services/terminal-dock'
+import { returningFocus } from '../../services/terminal-dock'
 import { cn } from '../../lib/utils'
 import { IdePane } from '../ide/IdePane'
 import { HtmlPreviewPane } from '../preview/HtmlPreviewPane'
@@ -22,9 +22,8 @@ import { SubagentRows } from '../hub/SubagentRows'
 import { splitHubNodes } from '@shared/subagent-tree'
 import { useSubagentTree } from '../../stores/subagent-tree-store'
 import { TerminalStrip } from '../terminal/TerminalStrip'
-import { dockButtonClass, dockIconClass } from '../terminal/TerminalDrawer'
 import { ContextDiffTab } from './ContextDiffTab'
-import { CloseIcon, MaximizeIcon } from './panel-icons'
+import { dockIconClass, CloseIcon, MaximizeIcon } from './panel-icons'
 
 const TAB_LABEL: Record<ContextTab, string> = {
   diff: 'Diff',
@@ -184,13 +183,7 @@ export function ContextPanel() {
         </Pane>
         {dock === 'panel' && (
           <Pane tab="terminal" shown={shown('terminal')}>
-            <TerminalStrip
-              trailing={
-                <button type="button" className={dockButtonClass} onClick={() => moveTerminals('drawer')}>
-                  Move to drawer
-                </button>
-              }
-            />
+            <TerminalStrip dock="panel" />
           </Pane>
         )}
       </div>

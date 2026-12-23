@@ -1,18 +1,20 @@
-import { Fragment, useCallback, useRef, type ReactNode } from 'react'
+import { Fragment, useCallback, useRef } from 'react'
 import { useTerminalStore } from '../../stores/terminal-store'
 import { TerminalWindow } from './TerminalWindow'
 import { PaneResizeHandle } from './PaneResizeHandle'
-import { focusActiveTerminal, newTerminalTab, newTerminalWindow } from '../../services/terminal-dock'
-import { LaunchConfigPicker } from './LaunchConfigPicker'
-import { terminalCountLabel } from '@shared/format'
+import { focusActiveTerminal } from '../../services/terminal-dock'
+import type { TerminalDock } from '../../services/context-panel'
+import { useLaunchConfigs } from './LaunchConfigPicker'
+import { TerminalBar } from './TerminalBar'
 import { useRenderCount } from '../../services/render-counter'
 import { shortcutLabel } from '@shared/shortcuts'
 
 /**
  * TerminalGrid - rows of windows. Each window holds stacked panes (tabs).
- * `trailing` ends the toolbar: the drawer's or the panel tab's dock controls.
+ * There is no title row: the controls for the whole strip end the top right
+ * window's header, or a header of their own when the chat has no terminal.
  */
-export function TerminalStrip({ trailing }: { trailing?: ReactNode } = {}) {
+export function TerminalStrip({ dock }: { dock: TerminalDock }) {
   useRenderCount('TerminalStrip')
   const activeSessionId = useTerminalStore((s) => s.activeSessionId)
   const layout = useTerminalStore((s) => (s.activeSessionId ? s.getLayout(s.activeSessionId) : null))
@@ -95,10 +97,9 @@ export function TerminalStrip({ trailing }: { trailing?: ReactNode } = {}) {
   const panes = layout?.panes ?? {}
   const activeWindowId = layout?.activeWindowId ?? null
   const hasAny = rows.length > 0
-  const paneCount = rows.reduce(
-    (n, row) => n + row.windowIds.reduce((m, wid) => m + (windows[wid]?.paneIds.length ?? 0), 0),
-    0,
-  )
+  const manyWindows = Object.keys(windows).length > 1
+  const controls = { dock, configs: useLaunchConfigs() }
+  const controlsWindowId = rows[0]?.windowIds.at(-1)
 
   return (
     <div
@@ -106,68 +107,16 @@ export function TerminalStrip({ trailing }: { trailing?: ReactNode } = {}) {
       data-session-id={activeSessionId ?? undefined}
       className="flex h-full w-full flex-col overflow-hidden bg-[var(--bg-primary)]"
     >
-      {/* Toolbar */}
-      <div className="flex shrink-0 items-center gap-[4px] border-b border-[var(--border)] bg-[var(--bg-secondary)] px-[8px] py-[3px]">
-        <span className="text-[11px] font-[600] text-[var(--text-muted)]">TERMINAL</span>
-        <LaunchConfigPicker />
-        <div className="flex-1" />
-        {paneCount > 0 && (
-          <span title="Terminal panes in this chat" className="mr-[4px] text-[11px] text-[var(--text-muted)]">
-            {terminalCountLabel(paneCount)}
-          </span>
-        )}
-        {activeSessionId && (
-          <>
-            <button
-              onClick={() => newTerminalWindow('row')}
-              title={`New window (${shortcutLabel('terminal.new-window-right')})`}
-              className={toolbarBtn}
-            >
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <rect x="3" y="3" width="18" height="18" rx="2" />
-                <line x1="12" y1="3" x2="12" y2="21" />
-              </svg>
-            </button>
-            <button
-              onClick={() => newTerminalWindow('column')}
-              title={`New window below (${shortcutLabel('terminal.new-window-below')})`}
-              className={toolbarBtn}
-            >
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2">
-                <rect x="3" y="3" width="18" height="18" rx="2" />
-                <line x1="3" y1="12" x2="21" y2="12" />
-              </svg>
-            </button>
-            <button
-              onClick={() => newTerminalTab()}
-              title={`New tab in active window (${shortcutLabel('terminal.new-tab')})`}
-              className={toolbarBtn}
-            >
-              <svg
-                width="12"
-                height="12"
-                viewBox="0 0 24 24"
-                fill="none"
-                stroke="currentColor"
-                strokeWidth="2"
-                strokeLinecap="round"
-              >
-                <line x1="12" y1="5" x2="12" y2="19" />
-                <line x1="5" y1="12" x2="19" y2="12" />
-              </svg>
-            </button>
-          </>
-        )}
-        {trailing}
-      </div>
-
       {/* Grid area */}
       <div className="flex min-h-0 flex-[1_1_0%] flex-col overflow-hidden">
         {!hasAny && (
-          <div className="flex flex-1 items-center justify-center text-[12px] text-[var(--text-muted)]">
-            {activeSessionId
-              ? `No terminals open. Press ${shortcutLabel('terminal.new-window-right')} to create a window.`
-              : 'Select a chat to open terminals.'}
+          <div className="flex flex-1 flex-col bg-[var(--terminal-bg)]">
+            <TerminalBar controls={controls} />
+            <div className="flex flex-1 items-center justify-center text-[12px] text-[var(--text-muted)]">
+              {activeSessionId
+                ? `No terminals open. Press ${shortcutLabel('terminal.new-window-right')} to create a window.`
+                : 'Select a chat to open terminals.'}
+            </div>
           </div>
         )}
 
@@ -208,6 +157,8 @@ export function TerminalStrip({ trailing }: { trailing?: ReactNode } = {}) {
                         window={win}
                         panes={panes}
                         isActiveWindow={wid === activeWindowId}
+                        dimmed={manyWindows && wid !== activeWindowId}
+                        controls={wid === controlsWindowId ? controls : undefined}
                         onFocusWindow={() => handleFocusWindow(wid)}
                       />
                     </div>
@@ -221,6 +172,3 @@ export function TerminalStrip({ trailing }: { trailing?: ReactNode } = {}) {
     </div>
   )
 }
-
-const toolbarBtn =
-  'flex cursor-pointer items-center border-0 bg-transparent px-[4px] py-[2px] leading-none text-[var(--text-muted)]'

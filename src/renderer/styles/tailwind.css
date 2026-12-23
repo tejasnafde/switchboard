@@ -27,14 +27,12 @@
 @source '../components/chat/DraftWorkspaceChips.tsx';
 @source '../components/chat/ChatInput.tsx';
 @source '../components/chat/ChatPanel.tsx';
-@source '../components/terminal/TerminalStrip.tsx';
-@source '../components/terminal/TerminalHeader.tsx';
+@source '../components/terminal';
 @source '../components/chat/ChatLanding.tsx';
 @source '../components/chat/ChatPanel.tsx';
 @source '../components/chat/BranchPicker.tsx';
 @source '../components/chat/ContextSummaryCard.tsx';
 @source '../components/context';
-@source '../components/terminal/TerminalDrawer.tsx';
 @source '../components/chat/HostWriteApprovalCard.tsx';
 @source '../components/chat/HostWriteReviewParts.tsx';
 @source '../components/chat/TableCopyMenu.tsx';

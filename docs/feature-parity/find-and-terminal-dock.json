@@ -2,13 +2,15 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "find-and-terminal-dock",
-  "summary": "Desktop fixes to the terminal dock and to find. Only the dock in use renders the terminal strip, so a pane's xterm element keeps its screen, scrollback and size when it moves between the drawer and the Context Panel. Opening, closing, moving and adding terminals go through one service that also places keyboard focus. A docked terminal gives the panel back to the tab it covered, per chat. Find in chat starts at what is on screen, keeps its place by message id while a reply streams, paints hits with the CSS Custom Highlight API and claims Cmd+F only while the chat is on screen. A full history load no longer serialises the whole reply for a perf log.",
+  "summary": "Desktop fixes to the terminal dock and to find. Only the dock in use renders the terminal strip, so a pane's xterm element keeps its screen, scrollback and size when it moves between the drawer and the Context Panel. Opening, closing, moving and adding terminals go through one service that also places keyboard focus. A docked terminal gives the panel back to the tab it covered, per chat. Find in chat starts at what is on screen, keeps its place by message id while a reply streams, paints hits with the CSS Custom Highlight API and claims Cmd+F only while the chat is on screen. A full history load no longer serialises the whole reply for a perf log. The terminals have one 28 px header per window with no title row; the strip's controls end the top right window's header and move into the overflow menu when it is narrow.",
   "surfaces": {
     "desktop": {
       "status": "implemented",
       "evidence": [
         "src/renderer/services/terminal-dock.ts",
         "src/renderer/services/context-panel.ts",
+        "src/renderer/components/terminal/TerminalBar.tsx",
+        "src/renderer/components/terminal/TerminalWindow.tsx",
         "src/renderer/services/chat-find.ts",
         "src/renderer/components/chat/useChatSearch.ts",
         "src/renderer/components/chat/useFindHighlights.ts",

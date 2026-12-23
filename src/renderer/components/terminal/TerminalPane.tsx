@@ -120,7 +120,6 @@ export const TerminalPane = memo(function TerminalPane(props: TerminalPaneProps)
         flexDirection: 'column',
         flex: '1 1 0%',
         minHeight: 0,
-        borderRadius: 'var(--radius)',
         overflow: 'hidden',
         height: '100%',
       }}
@@ -160,7 +159,6 @@ function LivePane({ id, sessionId, cwd, command, wait_for, onFocus }: TerminalPa
         position: 'absolute',
         inset: 0,
         padding: '4px',
-        background: 'var(--terminal-bg)',
       }}
     />
   )
@@ -190,7 +188,6 @@ function StalePaneOverlay({
       style={{
         position: 'absolute',
         inset: 0,
-        background: 'var(--terminal-bg)',
         display: 'flex',
         flexDirection: 'column',
         alignItems: 'center',

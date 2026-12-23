@@ -10,6 +10,7 @@ import {
 } from 'react'
 import { cn } from '../../lib/utils'
 import { chipClass, DotsIcon, optionMenuClass } from './chip'
+import { keepMovedFocus } from './focus-return'
 import { Popover, PopoverContent, PopoverTrigger } from './popover'
 import type { ToolbarStep } from './toolbar-steps'
 
@@ -127,12 +128,15 @@ export function ToolbarOverflow({
   showBelow,
   side = 'top',
   align = 'start',
+  triggerClassName,
 }: {
   entries: ToolbarOverflowEntry[]
   showBelow: ToolbarStep
   /** Where the menu opens: above a footer, below a header. */
   side?: 'top' | 'bottom'
   align?: 'start' | 'end'
+  /** For a row whose buttons are not chips. */
+  triggerClassName?: string
 }) {
   const [open, setOpen] = useState(false)
   const [view, setView] = useState<string | null>(null)
@@ -167,7 +171,7 @@ export function ToolbarOverflow({
           aria-label="More options"
           title="More options"
           data-toolbar-overflow
-          className={cn(chipClass, 'hidden w-[24px] justify-center px-0', SHOW_BELOW[showBelow])}
+          className={cn(chipClass, 'hidden w-[24px] justify-center px-0', SHOW_BELOW[showBelow], triggerClassName)}
         >
           <DotsIcon />
         </button>
@@ -177,6 +181,7 @@ export function ToolbarOverflow({
         align={align}
         aria-label="More options"
         onOpenAutoFocus={(e) => e.preventDefault()}
+        onCloseAutoFocus={keepMovedFocus}
         onEscapeKeyDown={(e) => {
           e.stopPropagation()
           if (!active) return
