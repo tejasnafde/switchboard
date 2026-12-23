@@ -41,8 +41,9 @@ class DurableComposerRuntimeUploadTest {
     private val outboxStore = FakeOutboxStore()
     private val uploader = DeferredUploader()
     private val draftStore = MemoryDraftStore()
+    private val images = FakeImages()
     private val runtime = DurableComposerRuntime(
-        coordinator = ComposerDraftCoordinator(draftStore, NoImages),
+        coordinator = ComposerDraftCoordinator(draftStore, images),
         outbox = OutboxRuntime(
             store = outboxStore,
             attachmentStager = PassThroughStager,
@@ -153,6 +154,55 @@ class DurableComposerRuntimeUploadTest {
         assertEquals("pasted-text-1.txt was not attached: It could not be saved.", runtime.errors.value[key])
     }
 
+    private fun photo(name: String, size: Long? = null) = ComposerImageSource("content://$name", "image/jpeg", name, sizeBytes = size)
+
+    @Test
+    fun `picked photos are listed at once and attach one by one with a fair share`() {
+        val waiting = mutableListOf<Int>()
+        images.onStage = { waiting += runtime.uploads.value[key].orEmpty().size }
+        val gate = CountDownLatch(1)
+        worker.execute { gate.await() }
+        runtime.addAttachments(key, listOf(photo("a"), photo("b"), photo("c")), uploader)
+        assertEquals(listOf("a", "b", "c"), runtime.uploads.value[key])
+        gate.countDown()
+        drain()
+
+        assertEquals(listOf(3, 2, 1), waiting)
+        assertEquals(listOf("a" to 3, "b" to 2, "c" to 1), images.calls)
+        assertEquals(listOf("a", "b", "c"), runtime.drafts.value[key]?.attachments?.map { it.displayName })
+        assertFalse(runtime.uploading(key))
+    }
+
+    @Test
+    fun `a photo that does not fit in the message goes as a file`() {
+        runtime.addAttachments(key, listOf(photo("big.jpg"), photo("b")), uploader)
+        drain()
+        assertTrue(runtime.uploading(key))
+        uploader.finish(0, "/saved/big.jpg")
+        drain()
+
+        assertEquals(listOf("b", "big.jpg"), runtime.drafts.value[key]?.attachments?.map { it.displayName })
+        assertNull(runtime.errors.value[key])
+        assertFalse(runtime.uploading(key))
+    }
+
+    @Test
+    fun `a refusal stays while the user types and goes with the next pick`() {
+        runtime.addAttachments(key, listOf(photo("big.jpg")), uploader = null)
+        drain()
+        runtime.saveText(ComposerDraft(key, text = "typing"))
+        drain()
+        assertEquals("big.jpg did not fit", runtime.errors.value[key])
+
+        runtime.addAttachments(key, listOf(photo("small.jpg")), uploader = null)
+        drain()
+        assertNull(runtime.errors.value[key])
+
+        runtime.addAttachments(key, listOf(photo("big.jpg", size = 11L * 1024 * 1024)), uploader)
+        drain()
+        assertEquals("big.jpg was not attached: 11 MB is over the 10 MB file limit.", runtime.errors.value[key])
+    }
+
     @Test
     fun `a queued edit waits while a file uploads`() {
         runtime.addAttachments(key, listOf(ComposerImageSource("content://spec", "application/pdf", "spec.pdf")), uploader)
@@ -166,7 +216,7 @@ class DurableComposerRuntimeUploadTest {
 
     /** Runs every task queued so far, including the ones those tasks queue. */
     private fun drain() {
-        repeat(3) { worker.submit {}.get() }
+        repeat(8) { worker.submit {}.get() }
     }
 
     private class DeferredUploader : ComposerFileUploader {
@@ -197,9 +247,25 @@ class DurableComposerRuntimeUploadTest {
         override fun delete(key: ComposerDraftKey) = ComposerDraftStorageResult.Success
     }
 
-    private object NoImages : ComposerAttachmentStager {
-        override fun stage(sources: List<ComposerImageSource>, existing: List<ComposerAttachment>) =
-            ComposerAttachmentStageResult.Failure("no images in this test")
+    /** Attaches every image but one named `big`, which only fits as a file. */
+    private class FakeImages : ComposerAttachmentStager {
+        val calls = mutableListOf<Pair<String, Int>>()
+        var onStage: () -> Unit = {}
+
+        override fun stage(
+            sources: List<ComposerImageSource>,
+            existing: List<ComposerAttachment>,
+            imagesLeft: Int,
+        ): ComposerAttachmentStageResult {
+            onStage()
+            val name = sources.single().displayName
+            calls += name to imagesLeft
+            return if (name.startsWith("big")) {
+                ComposerAttachmentStageResult.Success(emptyList(), listOf("$name did not fit"), sources)
+            } else {
+                ComposerAttachmentStageResult.Success(listOf(ComposerAttachment(name, "/draft/$name", "image/jpeg", name)))
+            }
+        }
 
         override fun discard(attachments: List<ComposerAttachment>) = Unit
     }

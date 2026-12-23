@@ -212,6 +212,7 @@ private class FakeStager(
     override fun stage(
         sources: List<ComposerImageSource>,
         existing: List<ComposerAttachment>,
+        imagesLeft: Int,
     ): ComposerAttachmentStageResult {
         sources.forEach { log += "stage:${it.privateSourcePath ?: it.contentUri}" }
         val (refused, accepted) = sources.partition { it.contentUri.contains("refused") }

@@ -27,7 +27,7 @@ class ImageResizePlanTest {
 
     @Test
     fun `steps match the shared rules`() {
-        assertEquals(listOf(2000 to 85, 1600 to 85, 1280 to 75), ImageResizePlan.JPEG_STEPS.map { it.maxSide to it.quality })
+        assertEquals(listOf(2000 to 85, 1600 to 85, 1280 to 75, 1024 to 70), ImageResizePlan.JPEG_STEPS.map { it.maxSide to it.quality })
         assertEquals(Format.PNG, ImageResizePlan.attempts("image/png")!!.first().format)
         assertEquals(ImageResizePlan.JPEG_STEPS, ImageResizePlan.attempts("image/webp"))
         assertNull(ImageResizePlan.attempts("image/gif"))
@@ -49,6 +49,20 @@ class ImageResizePlanTest {
         }
         assertEquals(Outcome.Fitted("JPEG@1600", ImageResizePlan.JPEG_STEPS[1]), outcome)
         assertEquals(listOf("PNG@2000", "JPEG@2000", "JPEG@1600"), tried)
+    }
+
+    @Test
+    fun `ten large photos picked together all fit`() {
+        // What a detailed 12 MP photo costs at each step, on the wire.
+        val cost = mapOf(2000 to 1_900_000L, 1600 to 1_200_000L, 1280 to 560_000L, 1024 to 300_000L)
+        var remaining = ImageResizePlan.MESSAGE_WIRE_BUDGET
+        repeat(10) { index ->
+            val outcome = ImageResizePlan.shrink(ImageResizePlan.JPEG_STEPS, remaining, ImageResizePlan.share(remaining, 10 - index)) {
+                it.maxSide to cost.getValue(it.maxSide)
+            }
+            remaining -= cost.getValue((outcome as Outcome.Fitted).result)
+        }
+        assertTrue(remaining >= 0)
     }
 
     @Test
@@ -84,7 +98,7 @@ class ImageResizePlanTest {
     @Test
     fun `refusal copy names the image like the other clients`() {
         assertEquals(
-            "IMG_1.jpg is still over 3 MB after shrinking it to 1280 px",
+            "IMG_1.jpg is still over 3 MB after shrinking it to 1024 px",
             ImageResizePlan.refusalMessage("IMG_1.jpg", Refusal.TOO_LARGE),
         )
     }

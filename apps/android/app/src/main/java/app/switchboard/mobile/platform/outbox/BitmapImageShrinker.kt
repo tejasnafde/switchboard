@@ -18,7 +18,7 @@ import java.io.InputStream
  * re-encodes without EXIF. Runs on the composer runtime's worker thread.
  */
 class BitmapImageShrinker : ComposerImageShrinker {
-    override fun shrink(open: () -> InputStream, remainingWireBytes: Long): ShrinkResult {
+    override fun shrink(open: () -> InputStream, remainingWireBytes: Long, shareWireBytes: Long): ShrinkResult {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         open().use { BitmapFactory.decodeStream(it, null, bounds) }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
@@ -35,7 +35,7 @@ class BitmapImageShrinker : ComposerImageShrinker {
         val decoded = open().use { BitmapFactory.decodeStream(it, null, decodeOptions) }
             ?: return ShrinkResult.Refused(ImageResizePlan.Refusal.UNREADABLE)
         try {
-            val outcome = ImageResizePlan.shrink(attempts, remainingWireBytes) { attempt ->
+            val outcome = ImageResizePlan.shrink(attempts, remainingWireBytes, shareWireBytes) { attempt ->
                 val bytes = encode(decoded, orientation, attempt)
                 bytes to ImageResizePlan.dataUrlWireBytes(attempt.format.mimeType, bytes.size.toLong())
             }

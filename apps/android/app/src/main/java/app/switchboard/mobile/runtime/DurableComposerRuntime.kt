@@ -18,6 +18,7 @@ import app.switchboard.mobile.domain.outbox.QueuedTurn
 import app.switchboard.mobile.domain.outbox.StagedAttachment
 import java.io.Closeable
 import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -42,6 +43,9 @@ class DurableComposerRuntime(
     val uploads = mutableUploads.asStateFlow()
     private val pending = MutableStateFlow<Map<ComposerDraftKey, Int>>(emptyMap())
 
+    /** Drafts whose error says what was not attached: it stays while the user types. */
+    private val refusals = ConcurrentHashMap.newKeySet<ComposerDraftKey>()
+
     // Worker only.
     private val waitingUploads = ArrayDeque<() -> Unit>()
     private var uploadRunning = false
@@ -50,52 +54,64 @@ class DurableComposerRuntime(
         worker.execute { coordinator.hydrate() }
     }
 
-    fun save(draft: ComposerDraft) = mutate(draft.key) { coordinator.save(draft) }
+    fun save(draft: ComposerDraft) = edit(draft.key) { coordinator.save(draft) }
 
     fun saveText(draft: ComposerDraft, added: List<ComposerAttachment> = emptyList()) =
-        mutate(draft.key) { coordinator.saveText(draft, added) }
-
-    fun addImages(key: ComposerDraftKey, sources: List<ComposerImageSource>) =
-        mutate(key) { coordinator.addImages(key, sources) }
+        edit(draft.key) { coordinator.saveText(draft, added) }
 
     /**
-     * Attaches picked files: images are shrunk into draft storage, other files
-     * are uploaded when [uploader] is set (the backend has
-     * `attachment_upload_v1`) and refused otherwise. Each refusal is one line
-     * in the composer's error area.
+     * Attaches picked files: images are shrunk into draft storage one at a
+     * time, other files are uploaded when [uploader] is set (the backend has
+     * `attachment_upload_v1`) and refused otherwise. An image that cannot go
+     * inside the message is uploaded as a file too. Every picked name is in
+     * [uploads] from the tap on. Each refusal is one line in the composer's
+     * error area.
      */
     fun addAttachments(key: ComposerDraftKey, sources: List<ComposerImageSource>, uploader: ComposerFileUploader?) {
         holdSend(key)
+        val intake = ComposerFiles.sort(sources, uploads = uploader != null)
+        intake.images.forEach { listUpload(key, it.displayName) }
         worker.execute {
-            try {
-                val intake = ComposerFiles.sort(sources, uploads = uploader != null)
-                addIntake(key, intake)
-                if (uploader != null) intake.files.forEach { source ->
-                    trackUpload(key, source.displayName, { done -> uploader.upload(source, done) }) { result ->
-                        when (result) {
-                            is ComposerUploadResult.Refused -> appendError(key, result.line)
-                            is ComposerUploadResult.Uploaded -> saveUploaded(key, result)?.let { appendError(key, it) }
-                        }
-                    }
-                }
-            } finally {
-                releaseSend(key)
+            clearError(key)
+            intake.refused.forEach { refuse(key, it) }
+            if (uploader != null) intake.files.forEach { uploadFile(key, it, uploader) }
+        }
+        addNextImage(key, intake.images, 0, uploader)
+    }
+
+    /** One image per worker task, so typing and removing are saved between two images. */
+    private fun addNextImage(
+        key: ComposerDraftKey,
+        images: List<ComposerImageSource>,
+        index: Int,
+        uploader: ComposerFileUploader?,
+    ): Unit = worker.execute {
+        val source = images.getOrNull(index) ?: return@execute releaseSend(key)
+        try {
+            when (val added = coordinator.addImages(key, listOf(source), imagesLeft = images.size - index)) {
+                ComposerDraftMutation.Success -> Unit
+                is ComposerDraftMutation.Failure -> refuse(key, added.reason)
+                is ComposerDraftMutation.PartlyAdded ->
+                    if (uploader != null && added.tooBig.isNotEmpty()) uploadFile(key, source, uploader) else refuse(key, added.reason)
             }
+        } finally {
+            unlistUpload(key, source.displayName)
+            addNextImage(key, images, index + 1, uploader)
         }
     }
 
-    private fun addIntake(key: ComposerDraftKey, intake: ComposerFiles.Intake) {
-        val images = if (intake.images.isEmpty()) {
-            ComposerDraftMutation.Success
-        } else {
-            coordinator.addImages(key, intake.images)
+    /** Worker only. */
+    private fun uploadFile(key: ComposerDraftKey, source: ComposerImageSource, uploader: ComposerFileUploader) {
+        val size = source.sizeBytes
+        if (size != null && size > ComposerFiles.MAX_UPLOAD_BYTES) {
+            return refuse(key, ComposerFiles.tooLarge(source.displayName, size))
         }
-        val lines = intake.refused + when (images) {
-            ComposerDraftMutation.Success -> emptyList()
-            is ComposerDraftMutation.Failure -> listOf(images.reason)
-            is ComposerDraftMutation.PartlyAdded -> listOf(images.reason)
+        trackUpload(key, source.displayName, { done -> uploader.upload(source, done) }) { result ->
+            when (result) {
+                is ComposerUploadResult.Refused -> refuse(key, result.line)
+                is ComposerUploadResult.Uploaded -> saveUploaded(key, result)?.let { refuse(key, it) }
+            }
         }
-        if (lines.isEmpty()) mutableErrors.value = mutableErrors.value - key else recordError(key, lines.joinToString("\n"))
     }
 
     /**
@@ -155,8 +171,18 @@ class DurableComposerRuntime(
     }
 
     /** Keeps the refusals of the same pick: each file is one line. */
-    private fun appendError(key: ComposerDraftKey, line: String) =
+    private fun refuse(key: ComposerDraftKey, line: String) {
         recordError(key, listOfNotNull(errors.value[key], line).joinToString("\n"))
+        refusals += key
+    }
+
+    private fun listUpload(key: ComposerDraftKey, name: String) =
+        mutableUploads.update { it + (key to it[key].orEmpty() + name) }
+
+    private fun unlistUpload(key: ComposerDraftKey, name: String) = mutableUploads.update {
+        val left = it[key].orEmpty() - name
+        if (left.isEmpty()) it - key else it + (key to left)
+    }
 
     /**
      * Lists [name] in [uploads] until [handle] has run on the worker, so a send
@@ -170,16 +196,13 @@ class DurableComposerRuntime(
         upload: ((ComposerUploadResult) -> Unit) -> Unit,
         handle: (ComposerUploadResult) -> Unit,
     ) {
-        mutableUploads.update { it + (key to it[key].orEmpty() + name) }
+        listUpload(key, name)
         val done = { result: ComposerUploadResult ->
             worker.execute {
                 try {
                     handle(result)
                 } finally {
-                    mutableUploads.update {
-                        val left = it[key].orEmpty() - name
-                        if (left.isEmpty()) it - key else it + (key to left)
-                    }
+                    unlistUpload(key, name)
                     uploadRunning = false
                     startNextUpload()
                 }
@@ -283,7 +306,7 @@ class DurableComposerRuntime(
             when (val result = outbox.enqueue(outgoing)) {
                 is EnqueueResult.AttachmentFailure -> recordError(key, result.reason)
                 is EnqueueResult.StorageFailure -> recordError(key, result.reason)
-                is EnqueueResult.Durable -> mutableErrors.value = mutableErrors.value - key
+                is EnqueueResult.Durable -> clearError(key)
             }
         }
     }
@@ -333,6 +356,14 @@ class DurableComposerRuntime(
         worker.execute { recordResult(key, operation()) }
     }
 
+    /** A text or mode edit: it leaves a refusal the user has not read yet. */
+    private fun edit(key: ComposerDraftKey, operation: () -> ComposerDraftMutation) {
+        worker.execute {
+            val result = operation()
+            if (result != ComposerDraftMutation.Success || key !in refusals) recordResult(key, result)
+        }
+    }
+
     private fun enqueue(draft: ComposerDraft): EnqueueResult {
         val outgoing = OutgoingTurnDraft(
             connectionId = draft.key.connectionId,
@@ -353,13 +384,19 @@ class DurableComposerRuntime(
 
     private fun recordResult(key: ComposerDraftKey, result: ComposerDraftMutation) {
         when (result) {
-            ComposerDraftMutation.Success -> mutableErrors.value = mutableErrors.value - key
+            ComposerDraftMutation.Success -> clearError(key)
             is ComposerDraftMutation.Failure -> recordError(key, result.reason)
             is ComposerDraftMutation.PartlyAdded -> recordError(key, result.reason)
         }
     }
 
+    private fun clearError(key: ComposerDraftKey) {
+        refusals -= key
+        mutableErrors.value = mutableErrors.value - key
+    }
+
     private fun recordError(key: ComposerDraftKey, message: String) {
+        refusals -= key
         mutableErrors.value = mutableErrors.value + (key to message)
     }
 }

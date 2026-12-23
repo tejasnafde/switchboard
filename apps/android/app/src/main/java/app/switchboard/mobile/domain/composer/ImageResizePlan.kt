@@ -20,7 +20,15 @@ object ImageResizePlan {
         Attempt(MAX_IMAGE_LONG_SIDE, 85, Format.JPEG),
         Attempt(1600, 85, Format.JPEG),
         Attempt(1280, 75, Format.JPEG),
+        Attempt(1024, 70, Format.JPEG),
     )
+
+    /**
+     * What one image may use of the [remaining] budget when [imagesLeft]
+     * images, itself included, are still to come. Without it the first photos
+     * of a pick take it all and the later ones are refused.
+     */
+    fun share(remaining: Long, imagesLeft: Int): Long = remaining / maxOf(1, imagesLeft)
 
     /** Null for a GIF: re-encoding would drop its animation, so it is sent as is or refused. */
     fun attempts(sourceMimeType: String): List<Attempt>? = when (sourceMimeType) {
@@ -61,19 +69,37 @@ object ImageResizePlan {
         return wireBytes <= ceiling
     }
 
-    enum class Refusal { TOO_LARGE, OVER_MESSAGE_BUDGET, GIF_TOO_LARGE, GIF_TOO_WIDE, UNREADABLE, UNSUPPORTED_TYPE }
+    /** [tooBig]: the image is fine, but cannot go inside the message; it can still go as a file. */
+    enum class Refusal(val tooBig: Boolean) {
+        TOO_LARGE(true),
+        OVER_MESSAGE_BUDGET(true),
+        GIF_TOO_LARGE(true),
+        GIF_TOO_WIDE(true),
+        UNREADABLE(false),
+        UNSUPPORTED_TYPE(false),
+    }
 
     sealed interface Outcome<out T> {
         data class Fitted<T>(val result: T, val attempt: Attempt) : Outcome<T>
         data class Refused(val reason: Refusal) : Outcome<Nothing>
     }
 
-    /** Try each attempt until one fits [remaining]; [encode] returns the result and its wire bytes. */
-    fun <T> shrink(attempts: List<Attempt>, remaining: Long, encode: (Attempt) -> Pair<T, Long>): Outcome<T> {
+    /**
+     * Try each attempt until one fits this image's [share]; the last, smallest
+     * one may use all that is [remaining]. [encode] returns the result and its
+     * wire bytes.
+     */
+    fun <T> shrink(
+        attempts: List<Attempt>,
+        remaining: Long,
+        share: Long = remaining,
+        encode: (Attempt) -> Pair<T, Long>,
+    ): Outcome<T> {
         var smallest = Long.MAX_VALUE
-        for (attempt in attempts) {
+        attempts.forEachIndexed { index, attempt ->
             val (result, wireBytes) = encode(attempt)
-            if (attemptFits(attempt, wireBytes, remaining)) return Outcome.Fitted(result, attempt)
+            val ceiling = if (index == attempts.lastIndex) remaining else share
+            if (attemptFits(attempt, wireBytes, ceiling)) return Outcome.Fitted(result, attempt)
             if (attempt.format == Format.JPEG) smallest = minOf(smallest, wireBytes)
         }
         return Outcome.Refused(

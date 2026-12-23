@@ -33,7 +33,17 @@ export const JPEG_STEPS: readonly ResizeAttempt[] = [
   { maxSide: MAX_IMAGE_LONG_SIDE, quality: 0.85, format: 'jpeg' },
   { maxSide: 1600, quality: 0.85, format: 'jpeg' },
   { maxSide: 1280, quality: 0.75, format: 'jpeg' },
+  { maxSide: 1024, quality: 0.7, format: 'jpeg' },
 ]
+
+/**
+ * What one image may use of the `remaining` budget when `imagesLeft` images,
+ * itself included, are still to come. Without it the first photos of a pick
+ * take it all and the later ones are refused.
+ */
+export function imageShare(remaining: number, imagesLeft: number): number {
+  return Math.floor(remaining / Math.max(1, imagesLeft))
+}
 
 /**
  * The encodings to try for a source type, or null for a GIF: re-encoding
@@ -83,7 +93,8 @@ export type ResizeOutcome<T> =
   | { ok: false; reason: 'too-large' | 'over-message-budget' }
 
 /**
- * Try each attempt until one fits the `remaining` budget of this message.
+ * Try each attempt until one fits this image's `share`; the last, smallest one
+ * may use all that is `remaining` of the message's budget.
  * `too-large` means the image does not fit even alone; `over-message-budget`
  * means it would have fit an empty message but not what is left of this one.
  */
@@ -91,11 +102,13 @@ export async function shrinkToBudget<T>(
   attempts: readonly ResizeAttempt[],
   remaining: number,
   encode: (attempt: ResizeAttempt) => Promise<{ result: T; wireBytes: number }>,
+  share = remaining,
 ): Promise<ResizeOutcome<T>> {
   let smallest = Infinity
-  for (const attempt of attempts) {
+  for (const [i, attempt] of attempts.entries()) {
     const { result, wireBytes } = await encode(attempt)
-    if (attemptFits(attempt, wireBytes, remaining)) return { ok: true, result, attempt }
+    if (attemptFits(attempt, wireBytes, i === attempts.length - 1 ? remaining : share))
+      return { ok: true, result, attempt }
     if (attempt.format === 'jpeg') smallest = Math.min(smallest, wireBytes)
   }
   return { ok: false, reason: smallest <= MESSAGE_IMAGE_WIRE_BUDGET ? 'over-message-budget' : 'too-large' }

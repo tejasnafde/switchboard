@@ -1,0 +1,57 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "multi-image-attach",
+  "summary": "Images of one message share its 3 MiB limit fairly on every client. On Android each picked file shows a loading tile at once, images attach one by one, an image that does not fit goes as a file, and a refusal stays while the user types.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/services/image-downscale.ts",
+        "src/renderer/components/chat/ChatPanel.tsx",
+        "tests/unit/provider-image-limits.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/components/ImageAttachments.tsx"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/runtime/DurableComposerRuntime.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/composer/ImageResizePlan.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadScreen.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/runtime/DurableComposerRuntimeUploadTest.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/ui/thread/ComposerAttachmentTilesTest.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/image-resize.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No stored format change."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No packaging, dependency or rollout change. Android and iOS get it with their next build."
+    }
+  },
+  "verification": {
+    "automated": [
+      "DurableComposerRuntimeUploadTest: tiles at once, one image at a time with its share, an image sent as a file, a refusal that stays.",
+      "ImageResizePlanTest and tests/unit/provider-image-limits.test.ts: ten large photos fit.",
+      "ComposerAttachmentTilesTest: the loading tiles and the remove button."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "A real multi-photo pick on an Android phone or an iPhone, and photos that come from a cloud library."
+    ]
+  }
+}

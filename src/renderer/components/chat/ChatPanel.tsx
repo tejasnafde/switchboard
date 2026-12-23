@@ -93,7 +93,7 @@ import {
   type DesktopTurnSubmissionDependencies,
 } from '../../services/desktop-turn-submission'
 import { fitImageToBudget } from '../../services/image-downscale'
-import { imageRefusalMessage, MESSAGE_IMAGE_WIRE_BUDGET } from '@shared/image-resize'
+import { imageRefusalMessage, imageShare, MESSAGE_IMAGE_WIRE_BUDGET } from '@shared/image-resize'
 import { InPaneSearchBar } from '../InPaneSearchBar'
 import { defaultInstanceId, agentLabel, type AgentProvider, type AgentType, type ChatMessage } from '@shared/types'
 import { defaultInstanceSettingKey } from '@shared/session-defaults'
@@ -1040,10 +1040,10 @@ export function ChatPanel({
         const prepared: import('@shared/types').MessageImage[] = []
         let remaining = MESSAGE_IMAGE_WIRE_BUDGET
         try {
-          for (const img of images) {
+          for (const [i, img] of images.entries()) {
             let fitted: Awaited<ReturnType<typeof fitImageToBudget>>
             try {
-              fitted = await fitImageToBudget(img.file, remaining)
+              fitted = await fitImageToBudget(img.file, remaining, imageShare(remaining, images.length - i))
             } catch (err) {
               log.warn('image resize failed', { name: img.file.name, err })
               fitted = { ok: false, reason: 'unreadable' }
