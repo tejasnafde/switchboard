@@ -9,7 +9,8 @@
 #              Codex history
 #   userdata/  SB_USER_DATA, holding nothing but the cleaned database
 #   project/   an empty git project. Every chat points here
-#   offline    runs a program with no network except this machine
+#   offline    runs a program with no network except this machine, and no
+#              writes outside the new folder and the system's temp folder
 #   rows.sh    prints one line per table, to compare before and after
 #
 # All chats, messages and stored turns are kept, byte for byte, since those are
@@ -28,7 +29,7 @@ fail() { echo "prepare-reclaim-test: $1" >&2; exit 1; }
 
 [[ $dest = /* ]] || fail "give the new folder as a full path"
 [[ ! -e $dest ]] || fail "$dest exists already, pick a new folder"
-[[ "$src$dest" != *[\'%?#]* ]] || fail "a path holds a character this script cannot quote"
+[[ "$src$dest" != *[\'\"\\%?#]* ]] || fail "a path holds a character this script cannot quote"
 [[ -f $src ]] || fail "the source database is missing"
 command -v lsof >/dev/null || fail "lsof is missing"
 
@@ -107,14 +108,18 @@ SQL
 [[ $(sql "$app" "PRAGMA integrity_check(5);") = ok ]] || fail "the copy is damaged"
 
 # No network except loopback. Name lookups go through a unix socket, so that one
-# is refused too. Every program it starts inherits this.
-cat >"$dest/loopback.sb" <<'SB'
+# is refused too. No writes outside the folder: old diff cards still name real
+# project files, which Revert or Reject would change. Every program it starts
+# inherits this.
+cat >"$dest/loopback.sb" <<SB
 (version 1)
 (allow default)
 (deny network-outbound)
 (allow network-outbound (remote ip "localhost:*"))
 (allow network-outbound (remote unix-socket))
 (deny network-outbound (literal "/private/var/run/mDNSResponder"))
+(deny file-write*)
+(allow file-write* (subpath "$dest") (subpath "/dev") (subpath "/private/var/folders"))
 SB
 printf '#!/bin/bash\nexec /usr/bin/sandbox-exec -f %q "$@"\n' "$dest/loopback.sb" >"$dest/offline"
 

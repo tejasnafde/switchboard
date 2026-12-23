@@ -12,7 +12,7 @@ The owner said yes to a copy of his database for this test. An agent runs it. Th
 | Sending a chat to a real provider | `SB_DEMO_ADAPTER=1` makes every agent the scripted demo adapter, `offline` refuses every connection that is not to this machine, and its HOME has no login |
 | Saved machines, phones, push, the web client | their tables and all settings are emptied, then switched off; no ssh key in HOME; port 8765 is never opened |
 | Saved keys | account env, folders and settings are deleted. Another app name means another keychain entry, and `--use-mock-keychain` |
-| Changing a real project | every chat points at one empty scratch project, in plan mode |
+| Changing a real project | every chat points at one empty scratch project, in plan mode. Old diff cards still name real files, so `offline` refuses every write outside `$T/run` and the system's temp folder |
 | Updating itself or the real app | built with `publish: null` |
 
 One effect stays: the test app may become the handler of `code-oss://` links until the real app starts again.
@@ -21,21 +21,22 @@ One effect stays: the test app may become the handler of `code-oss://` links unt
 
 Free disk: about 0.6 GB for the build, 2 GB for the copy and 3.3 GB for the reclaim. With a reserve of 9 GB that is 15 GB free before step 2. The script refuses below that (`KEEP_FREE_MB` changes the reserve).
 
-1. **Build**, under the heavy lock, with real `node_modules` in the worktree (`own_dependencies`; a linked folder packs an app that cannot start). `$T/builder.yml`:
-
-   ```yaml
-   extends: <worktree>/electron-builder.yml
-   appId: com.tejasnafde.switchboard.reclaimtest
-   productName: Switchboard Reclaim Test
-   extraMetadata: { name: switchboard-reclaim-test }
-   publish: null
-   protocols: null
-   npmRebuild: false
-   directories: { output: <T>/release }
-   mac: { target: dir }
-   ```
+1. **Build**, under the heavy lock, with real `node_modules` in the worktree (`own_dependencies`; a linked folder packs an app that cannot start). `$T/builder.yml` is the whole `electron-builder.yml` without its `protocols` block (electron-builder refuses `protocols: null`), with the test app's own values:
 
    ```sh
+   T=$T node -e '
+     const { load, dump } = require("js-yaml"), fs = require("fs"), T = process.env.T
+     const { protocols, ...config } = load(fs.readFileSync("electron-builder.yml", "utf8"))
+     fs.writeFileSync(`${T}/builder.yml`, dump({
+       ...config,
+       appId: "com.tejasnafde.switchboard.reclaimtest",
+       productName: "Switchboard Reclaim Test",
+       extraMetadata: { name: "switchboard-reclaim-test" },
+       publish: null,
+       npmRebuild: false,
+       directories: { ...config.directories, output: `${T}/release` },
+       mac: { ...config.mac, target: "dir" },
+     }))'
    npm run build:fast
    CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --mac dir --arm64 --config $T/builder.yml --publish never
    ```
@@ -47,6 +48,8 @@ Free disk: about 0.6 GB for the build, 2 GB for the copy and 3.3 GB for the recl
    ```sh
    scripts/prepare-reclaim-test.sh "$HOME/Library/Application Support/switchboard/data/switchboard.db" $T/run
    ```
+
+   A script stopped with `kill -9` cannot clean up: `$T/run` then holds a private copy, so delete it by hand.
 
    Read the row counts. Only these tables may be listed: `conversation_segments`, `conversations`, `db_markers`, `message_revisions`, `messages`, `mobile_turn_acceptances`, `projects` (1), `provider_instances`, `settings` (10), `thread_sessions`. Then `$T/run/rows.sh $T/run/userdata/data/switchboard.db > $T/before.txt`.
 
@@ -63,9 +66,9 @@ Free disk: about 0.6 GB for the build, 2 GB for the copy and 3.3 GB for the recl
 
 5. **Before the reclaim:** open one old chat with tool cards, a diff and an image. Note the chat, and how many results a search for `error` gives. Send "hello" in a new chat: the demo agent answers.
 
-6. **Reclaim.** Settings > Storage & data > Database > Reclaim space, then Restart and reclaim. Expect a progress window for one to two minutes and "The database went from ... to ...". Then:
+6. **Reclaim.** Settings > Storage & data > Database > Reclaim space, then Restart and reclaim. Expect a progress window for one to two minutes and "The database went from ... to ...". The app has restarted itself, so repeat step 4 on its new process ids. Then:
    1. The chat of step 5 shows the same tool cards, diff and image. The search gives the same number.
-   2. Send a message, fork a chat, accept a diff.
+   2. Send a message, fork a chat, and on an old diff card choose Keep all. Never Revert or Reject: the card names a real project file.
    3. Quit the app. `rows.sh` on `switchboard.db.backup-*` gives the rows of `before.txt` plus step 5. `rows.sh` on `switchboard.db` gives those plus point 2, and `ok` as the last line on both.
 
 7. **Go back.** Start, send "between", then Go back to it. The new message is gone from the chat. The card says that newer messages are only in the kept file, and that it stays until deleted. The delete dialog says it too. Cancel that dialog.
