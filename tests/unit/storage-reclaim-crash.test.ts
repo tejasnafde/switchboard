@@ -1,5 +1,5 @@
 /** A real process is killed at every step; what is left must be one whole database and no half file. */
-import { spawn, spawnSync } from 'node:child_process'
+import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -18,6 +18,7 @@ import { CHAT, CHAT_ROWS, dump, filesIn, makeDatabase, type Fixture } from './he
 const TIMEOUT = 60_000
 let driverDir: string
 let made: Fixture[] = []
+let runner: ChildProcess | null = null
 
 beforeAll(() => {
   driverDir = mkdtempSync(join(tmpdir(), 'sb-reclaim-driver-'))
@@ -33,6 +34,9 @@ beforeAll(() => {
 })
 afterAll(() => rmSync(driverDir, { recursive: true, force: true }))
 afterEach(() => {
+  // A test that failed or timed out leaves it stopped, and nothing else would end it.
+  runner?.kill('SIGKILL')
+  runner = null
   closeDb()
   for (const { dir } of made) rmSync(dir, { recursive: true, force: true })
   made = []
@@ -165,11 +169,12 @@ describe.skipIf(process.platform === 'win32')('a run in another process that sti
       const fixture = database()
       const { dir, dbPath } = fixture
       const env = { ...process.env, NODE_PATH: resolve('node_modules'), SWITCHBOARD_DATA_DIR: dir }
-      const runner = spawn(process.execPath, [join(driverDir, 'driver.cjs'), dbPath, 'reclaim', step, 'SIGSTOP'], {
+      const child = spawn(process.execPath, [join(driverDir, 'driver.cjs'), dbPath, 'reclaim', step, 'SIGSTOP'], {
         env,
       })
-      const ended = new Promise((done) => runner.once('exit', done))
-      const state = () => spawnSync('ps', ['-o', 'stat=', '-p', String(runner.pid)], { encoding: 'utf8' }).stdout.trim()
+      runner = child
+      const ended = new Promise((done) => child.once('exit', done))
+      const state = () => spawnSync('ps', ['-o', 'stat=', '-p', String(child.pid)], { encoding: 'utf8' }).stdout.trim()
       while (!state().startsWith('T')) await new Promise((r) => setTimeout(r, 50))
       const look = () =>
         readdirSync(join(dir, 'data')).map((n) => [
@@ -189,7 +194,7 @@ describe.skipIf(process.platform === 'win32')('a run in another process that sti
       }
       expect(look()).toEqual(before)
 
-      runner.kill('SIGCONT')
+      child.kill('SIGCONT')
       await ended
       expect(readState(dbPath)).toMatchObject({ phase: 'idle', result: { ok: true } })
       expect(chat()).toHaveLength(CHAT_ROWS)
