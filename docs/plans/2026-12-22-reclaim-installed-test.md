@@ -17,6 +17,18 @@ The owner said yes to a copy of his database for this test. An agent runs it. Th
 
 One effect stays: the test app may become the handler of `code-oss://` links until the real app starts again.
 
+## Result (2026-12-23, build of 1c66cc68c, macOS arm64)
+
+Passed on a copy with 409,066 messages in 2,096 chats. The copy is deleted.
+
+- 1,992 MB became 1,248 MB in about 4 minutes. Free disk fell by about 2.5 GB at most.
+- A separate script that shares no code with the reclaim compared every row of every table: 134,405 packed values and 11,306 slimmed turns unpack to the old ones, nothing else differs. Six searches give the same rows in the same order.
+- The app returned the same content for all 2,095 old chats before and after (by hash), with 127,109 tool calls, 17,856 diffs and 3,987 images. One chat with 130,877 messages cannot load in full in either file (`Invalid string length`), which is not from this change.
+- A new message, a fork and accepting a packed diff work. A fork leaves out tool cards with or without a reclaim.
+- Going back, forward and back again took 26 to 92 seconds each, and the later message was there or gone as the card says.
+- `kill -9` at 30% of "Compressing tool results": the next start was on the old database, with "It stopped before it finished", no work files, and every original message unchanged.
+- No connection except loopback before and after the app restarted itself.
+
 ## Steps
 
 Free disk: about 0.6 GB for the build, 2 GB for the copy and 3.3 GB for the reclaim. With a reserve of 9 GB that is 15 GB free before step 2. The script refuses below that (`KEEP_FREE_MB` changes the reserve).
