@@ -57,7 +57,7 @@ export function ComposerWorkingIndicator({
           title="Stop the current turn (⌘⌫)"
           className="h-[24px] gap-[5px] rounded-[6px] px-[8px] text-[11px] font-[400] text-[var(--text-primary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]"
         >
-          <span aria-hidden className="inline-block h-[7px] w-[7px] rounded-[1px] bg-current" />
+          <span aria-hidden className="inline-block size-[8px] rounded-[1px] bg-current" />
           Stop
         </Button>
       )}

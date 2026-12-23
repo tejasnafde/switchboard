@@ -40,7 +40,7 @@ export function ComposerSendButton({
       aria-label={stop ? 'Stop' : label}
       title={stop ? 'Stop the current turn (⌘⌫)' : tooltip}
     >
-      {stop ? <span aria-hidden className="size-[9px] rounded-[1px] bg-current" /> : <ArrowUpIcon />}
+      {stop ? <span aria-hidden className="size-[10px] rounded-[1px] bg-current" /> : <ArrowUpIcon />}
     </Button>
   )
 }
