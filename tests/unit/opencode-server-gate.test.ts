@@ -418,11 +418,12 @@ describe('answering OpenCode', () => {
   })
 
   it('denies shell in plan mode, by rule and by answer', async () => {
-    const { fake, of, replied } = await setup('plan')
+    const { fake, of, until } = await setup('plan')
     expect(fake.calls.find((c) => c.path.endsWith('/ses_1/agent'))?.body).toEqual({ agent: 'plan' })
     expect(rulesSent(fake).at(-1)).not.toContainEqual({ action: 'shell', resource: '*', effect: 'ask' })
     fake.ask({ action: 'shell' })
-    await replied()
+    // The event follows the server's reply to the answer.
+    await until('tool.denied')
     expect(fake.replies()).toMatchObject([['per_1', { decision: 'reject' }]])
     expect(of('tool.denied')).toMatchObject([{ toolName: 'shell', mode: 'plan' }])
   })

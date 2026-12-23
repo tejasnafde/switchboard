@@ -21,7 +21,8 @@ it('names a private file that makes every tool ask and ignores a saved "always a
   const env = withGateConfig({ PATH: '/bin' }, '/p')
   expect(env.PATH).toBe('/bin')
   expect(read(env)).toEqual({ policies: [deny('experimental.tool.auto'), deny('experimental.permission.save')] })
-  expect(statSync(env.OPENCODE_CONFIG).mode & 0o777).toBe(0o600)
+  // Windows has no file mode: the user's own data folder keeps it private.
+  if (process.platform !== 'win32') expect(statSync(env.OPENCODE_CONFIG).mode & 0o777).toBe(0o600)
 })
 
 it("carries the user's own file, relative to the chat's folder, and leaves it unchanged", () => {
@@ -113,6 +114,8 @@ describe("the project's instruction files", () => {
     put('p/AGENTS.md', 'x'.repeat(512 * 1024 + 1))
     const next = put('p/CLAUDE.md')
     expect(instructions('p')).toEqual([next])
+    // Windows allows no colon in a file name.
+    if (process.platform === 'win32') return
     put('{env:HOME}/AGENTS.md')
     expect(instructions('{env:HOME}')).toEqual([])
   })
