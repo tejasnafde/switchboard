@@ -91,12 +91,21 @@ export function opensWithDefaultApp(path: string): boolean {
   return !!ext && DOCUMENTS.has(ext.toLowerCase())
 }
 
+const TEXT = new Set('txt md markdown csv tsv json log'.split(' '))
+
+/** A document an editor is no use for (an image, a PDF, a video): Open means the OS viewer. */
+export function opensInViewer(path: string): boolean {
+  return opensWithDefaultApp(path) && !TEXT.has(path.slice(path.lastIndexOf('.') + 1).toLowerCase())
+}
+
 /** `base` is the chat's folder; named so the transport router never routes by it. */
 export interface OpenLocalFileRequest {
   path: string
   base?: string
+  /** Show the file in the file manager, whatever its type. */
+  reveal?: boolean
 }
 
 export type OpenLocalFileResult =
   | { ok: true; action: 'opened' | 'revealed' }
-  | { ok: false; reason: 'missing' | 'failed' }
+  | { ok: false; reason: 'missing' | 'ambiguous' | 'failed' }

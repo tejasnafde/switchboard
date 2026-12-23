@@ -117,6 +117,35 @@ describe('openLocalFile', () => {
     expect(shell.showItemInFolder).toHaveBeenCalled()
   })
 
+  it('shows any file in the file manager when asked, under the same checks', async () => {
+    expect(await openLocalFile({ path: 'demo.pdf', base: chat, reveal: true }, shell)).toEqual({
+      ok: true,
+      action: 'revealed',
+    })
+    expect(shell.showItemInFolder).toHaveBeenCalledWith(join(chat, 'demo.pdf'))
+    expect(shell.openPath).not.toHaveBeenCalled()
+    expect(await openLocalFile({ path: '../secret.pdf', base: chat, reveal: true }, shell)).toEqual({
+      ok: false,
+      reason: 'missing',
+    })
+  })
+
+  it('finds a file named without its folder when only one fits', async () => {
+    mkdirSync(join(chat, 'out', 'a'), { recursive: true })
+    mkdirSync(join(chat, 'out', 'b'))
+    mkdirSync(join(chat, 'node_modules'))
+    writeFileSync(join(chat, 'out', 'a', 'cover.png'), 'png')
+    writeFileSync(join(chat, 'node_modules', 'cover.png'), 'skipped')
+    expect(await openLocalFile({ path: 'cover.png', base: chat }, shell)).toEqual({ ok: true, action: 'opened' })
+    expect(shell.openPath).toHaveBeenCalledWith(join(chat, 'out', 'a', 'cover.png'))
+    // Part of a name is another file.
+    expect(await openLocalFile({ path: 'over.png', base: chat }, shell)).toEqual({ ok: false, reason: 'missing' })
+
+    writeFileSync(join(chat, 'out', 'b', 'cover.png'), 'png')
+    expect(await openLocalFile({ path: 'cover.png', base: chat }, shell)).toEqual({ ok: false, reason: 'ambiguous' })
+    expect(await openLocalFile({ path: 'b/cover.png', base: chat }, shell)).toEqual({ ok: true, action: 'opened' })
+  })
+
   it('rejects a malformed request', async () => {
     expect(await openLocalFile({ path: 42 } as never, shell)).toEqual({ ok: false, reason: 'missing' })
   })

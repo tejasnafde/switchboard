@@ -4,6 +4,7 @@ import { SortableContext, useSortable, verticalListSortingStrategy, arrayMove } 
 import { CSS } from '@dnd-kit/utilities'
 import { showArchiveRefusal } from '../hub/hub-actions'
 import { restrictToVerticalAxis } from '@dnd-kit/modifiers'
+import { openLocalPath, showInFolderLabel } from '../../services/chat-file-link'
 import { useAgentStore } from '../../stores/agent-store'
 import { holdsWholeHistory } from '../../services/history-window'
 import { hasUnreconciledHistory } from '../../services/history-loader'
@@ -286,6 +287,7 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
   const [openOnMachine, setOpenOnMachine] = useState<OpenOnMachineTarget | null>(null)
   const [moveChat, setMoveChat] = useState<MoveChatTarget | null>(null)
   const localMoveOn = useChatMoveEnabled('local')
+  const showInFolder = showInFolderLabel()
   const [projectMenu, setProjectMenu] = useState<{
     x: number
     y: number
@@ -2008,6 +2010,17 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
                 setProjectMenu(null)
               },
             },
+            ...(showInFolder
+              ? [
+                  {
+                    label: showInFolder,
+                    onClick: () => {
+                      void openLocalPath(projectMenu.project.path, undefined, true)
+                      setProjectMenu(null)
+                    },
+                  },
+                ]
+              : []),
             {
               label: 'Open on another machine…',
               onClick: () => {

@@ -3,6 +3,9 @@ import { Popover, PopoverAnchor, PopoverContent } from '../ui/popover'
 import { useLayoutStore } from '../../stores/layout-store'
 import { createRendererLogger } from '../../logger'
 import type { FileMention } from '@shared/tool-results'
+import { isHtmlPreviewPath } from '@shared/html-preview'
+import { opensInViewer } from '@shared/local-file-link'
+import { chatFilesAreLocal, openChatFile, openLocalPath, showInFolderLabel } from '../../services/chat-file-link'
 import { resolveMentionPath } from './file-mention'
 
 const log = createRendererLogger('chat:file-mention')
@@ -12,6 +15,8 @@ interface FileMentionMenuProps {
   /** Finds the chip now: a streaming commit replaces the node the menu opened from. */
   findAnchor: () => HTMLElement | null
   cwd?: string
+  /** The chat of an agent's reply, whose files may open outside the editor. */
+  sessionId?: string
   onClose: () => void
 }
 
@@ -20,8 +25,8 @@ interface MenuItem {
   run: () => void
 }
 
-/** Open and Copy path for a file chip in chat prose. */
-export function FileMentionMenu({ mention, findAnchor, cwd, onClose }: FileMentionMenuProps) {
+/** What to do with a file chip, or a right-clicked file link, in chat prose. */
+export function FileMentionMenu({ mention, findAnchor, cwd, sessionId, onClose }: FileMentionMenuProps) {
   const interactedOutsideRef = useRef(false)
   const anchorRef = useMemo(
     () => ({
@@ -35,16 +40,23 @@ export function FileMentionMenu({ mention, findAnchor, cwd, onClose }: FileMenti
   const items = useMemo<MenuItem[]>(() => {
     if (!mention) return []
     const path = resolveMentionPath(mention.path, cwd)
-    const list: MenuItem[] = [
-      {
-        label: 'Open',
-        run: () => {
-          const range =
-            mention.line !== undefined ? { start: mention.line, end: mention.endLine ?? mention.line } : null
-          useLayoutStore.getState().openInViewer(path, range)
-        },
+    const showInFolder = showInFolderLabel()
+    const local = showInFolder !== null && sessionId !== undefined && chatFilesAreLocal(sessionId)
+    const list: MenuItem[] = []
+    // The path as written: only then may a bare name be looked up below the chat's folder.
+    if (local && (opensInViewer(path) || isHtmlPreviewPath(path))) {
+      list.push({ label: 'Open', run: () => void openChatFile(mention.path, sessionId, cwd) })
+    }
+    list.push({
+      label: 'Open in editor',
+      run: () => {
+        const range = mention.line !== undefined ? { start: mention.line, end: mention.endLine ?? mention.line } : null
+        useLayoutStore.getState().openInViewer(path, range)
       },
-    ]
+    })
+    if (local) {
+      list.push({ label: showInFolder, run: () => void openLocalPath(mention.path, cwd, true) })
+    }
     if (typeof navigator.clipboard?.writeText === 'function') {
       list.push({
         label: 'Copy path',
@@ -54,7 +66,7 @@ export function FileMentionMenu({ mention, findAnchor, cwd, onClose }: FileMenti
       })
     }
     return list
-  }, [mention, cwd])
+  }, [mention, cwd, sessionId])
 
   return (
     <Popover

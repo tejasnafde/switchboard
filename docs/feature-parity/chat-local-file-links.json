@@ -2,7 +2,7 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "chat-local-file-links",
-  "summary": "A link in an agent's chat reply to a file it produced (an absolute path, a path inside the chat folder, a file:// URL or sandbox:/path) opens the file with the OS default app on the desktop when it is a plain document type, and reveals anything else (apps, scripts, macro documents, folders) in the file manager. Network paths are never touched, review and pull request markdown never opens files, a chat on another machine says where the file is, and both phones say the file is on the computer. Web links are unchanged.",
+  "summary": "A link in an agent's chat reply to a file it produced (an absolute path, a path inside the chat folder, a file:// URL or sandbox:/path) opens the file with the OS default app on the desktop when it is a plain document type, and reveals anything else (apps, scripts, macro documents, folders) in the file manager. Network paths are never touched, review and pull request markdown never opens files, a chat on another machine says where the file is, and both phones say the file is on the computer. Web links are unchanged. On the desktop a file chip and a right-clicked file link have a menu: Open (an image, PDF, office or media file in the OS app, an .html file in the preview pane), Open in editor, Show in Finder and Copy path. A file named without its folder is found below the chat folder when exactly one fits. The HTML preview menu and a local project's menu also have Show in Finder.",
   "surfaces": {
     "desktop": {
       "status": "implemented",
@@ -15,7 +15,11 @@
         "src/preload/index.ts",
         "tests/unit/open-local-file.test.ts",
         "tests/unit/markdown-file-links.test.ts",
-        "src/renderer/components/chat/MessageBubble.tsx"
+        "src/renderer/components/chat/MessageBubble.tsx",
+        "src/renderer/components/chat/FileMentionMenu.tsx",
+        "src/renderer/components/preview/HtmlPreviewPane.tsx",
+        "src/renderer/components/sidebar/Sidebar.tsx",
+        "e2e/file-actions.e2e.mjs"
       ]
     },
     "reactNativeIos": {
@@ -55,7 +59,8 @@
       "tests/unit/open-local-file.test.ts: relative links that climb out of the chat folder (.., a subfolder, a symlink) are refused; missing files and fifos refused before realpath, and a symlink to a fifo refused; scripts, app bundles, folders, SVG, executable files and a document-named symlink to an app are revealed; network paths never reach the file system; the handler accepts only the main window's top frame; logs carry file names and the code open-failed, never folders or the OS error text.",
       "tests/unit/diagnostics-open-logs.test.ts: a logs folder the OS cannot open logs only open-failed.",
       "tests/unit/markdown-file-links.test.ts: file and sandbox hrefs render as links only with the agent-reply opt-in (not in review markdown); javascript:, data:, vbscript: and file://host stay text; images never load from file URLs.",
-      "LocalFileLinksTest.kt mirrors the shared href and network-path cases for Android."
+      "LocalFileLinksTest.kt mirrors the shared href and network-path cases for Android.",
+      "e2e/file-actions.e2e.mjs, built app with the OS calls recorded: the menu of an image chip, a text chip and a file link, Open and Show in Finder on an image named without its folder, and Show in Finder on a project."
     ],
     "hardware": [],
     "notExercised": [
