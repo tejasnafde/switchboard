@@ -1,9 +1,9 @@
 /** The limit notice read from the server inside `opencode acp` 1.x. The statuses are what 1.19.6 sent live. */
 import { createServer, type Server, type ServerResponse } from 'node:http'
-import type { AddressInfo } from 'node:net'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { AcpLimitNotice } from '../../src/main/provider/adapters/acp/launch-config'
 import { limitInV1Status, v1StatusServer, watchV1Status } from '../../src/main/provider/adapters/opencode/v1-status'
+import { listenForFetch } from './helpers/listen-for-fetch'
 
 const NOW = 1_797_945_681_000
 const freeLimit = {
@@ -68,9 +68,9 @@ describe('watchV1Status', () => {
       res.flushHeaders()
       onEvent(res, ++streams)
     })
-    await new Promise<void>((resolve) => server!.listen(0, '127.0.0.1', resolve))
+    const port = await listenForFetch(server)
     const notices: AcpLimitNotice[] = []
-    const base = `http://127.0.0.1:${(server.address() as AddressInfo).port}`
+    const base = `http://127.0.0.1:${port}`
     stop = watchV1Status(base, 'pw', '/a folder', (n) => notices.push(n))
     return { notices, seen }
   }

@@ -1,9 +1,9 @@
 import { createServer, type ServerResponse } from 'node:http'
 import { EventEmitter } from 'node:events'
-import type { AddressInfo } from 'node:net'
 import type { ChildProcess } from 'node:child_process'
 import type { OpencodeEvent } from '../../../src/main/provider/adapters/opencode/server/event-stream'
-import { FETCH_BLOCKED_PORTS, OpencodeServer } from '../../../src/main/provider/adapters/opencode/server/process'
+import { OpencodeServer } from '../../../src/main/provider/adapters/opencode/server/process'
+import { listenForFetch } from './listen-for-fetch'
 import { writeGatePlugin } from '../../../src/main/provider/adapters/opencode/server/gate-config'
 import { GATE_PLUGIN_ID, gatePluginDir } from '../../../src/main/provider/adapters/opencode/server/gate-plugin'
 
@@ -131,12 +131,7 @@ export async function fakeOpencodeServer() {
       reply({})
     })
   })
-  const listen = () => new Promise<void>((listening) => http.listen(0, '127.0.0.1', listening))
-  await listen()
-  while (FETCH_BLOCKED_PORTS.has((http.address() as AddressInfo).port)) {
-    await new Promise((closed) => http.close(closed))
-    await listen()
-  }
+  const port = await listenForFetch(http)
 
   const child = Object.assign(new EventEmitter(), {
     signals: [] as string[],
@@ -154,7 +149,6 @@ export async function fakeOpencodeServer() {
     http.closeAllConnections()
     http.close()
   })
-  const { port } = http.address() as AddressInfo
   const server = new OpencodeServer(child as unknown as ChildProcess, `http://127.0.0.1:${port}`, 'Basic x', exited)
 
   return {
