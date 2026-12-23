@@ -23,19 +23,26 @@ The test for slices 3 and 4 of [the plan](2026-12-22-opencode2-server.md). It ne
 
 One effect stays: at start the test app may become the handler of `code-oss://` links (the return from a sign-in inside the IDE). The real app takes it back at its next start. Do not sign in to an IDE extension during the test.
 
+## Result (2026-12-23, build of a425f1f58, OpenCode 2.6.7)
+
+All 12 checks of step 6 passed on the copy, and no process of the test app had a connection to anything but this machine. The owner's OpenCode database had the same hash before and after. The copy is deleted.
+
+- Stop ended a 60 s command in 0.1 s and killed its process. A quit during a turn left no process, and the next start sent nothing by itself.
+- `execute` follows the same rules: a shell command inside it showed a card in accept-edits, and it had no write tool in Plan.
+- Small: after a turn that fails before the model answers, the next message carries the failed text again, so the model reads it twice.
+
 ## Steps
 
 `T` is a new folder outside every repository, for example `/private/tmp/oc2-installed-<date>`.
 
-1. **Build.** `node_modules` in this worktree is a link to the main checkout and packaging rebuilds native modules, so call `own_dependencies` first (about 1.5 GB). Put this in `$T/builder.yml`, with the full paths:
+1. **Build.** `node_modules` in this worktree is a link to the main checkout and packaging rebuilds native modules, so call `own_dependencies` first (about 1.5 GB). Copy the whole `electron-builder.yml` to `$T/builder.yml` without its `protocols` block (electron-builder refuses `protocols: null`), then set these, with the full paths:
 
    ```yaml
-   extends: <worktree>/electron-builder.yml
    appId: com.tejasnafde.switchboard.oc2test
    productName: Switchboard OC2 Test
    extraMetadata: { name: switchboard-oc2-test }
    publish: null
-   protocols: null
+   npmRebuild: false
    directories: { output: <T>/release }
    mac: { target: dir }
    ```
