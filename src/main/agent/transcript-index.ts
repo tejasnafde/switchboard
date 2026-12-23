@@ -33,7 +33,7 @@ import type { ChatLoadTiming } from '@shared/perf-chat'
 import type { ChatMessage } from '@shared/types'
 import { createMainLogger } from '../logger'
 import { userDataDir } from '../runtime'
-import { guardOf, hashRange, sameState, statOrNull, type FileState } from './jsonl-cache'
+import { guardOf, hashRange, onlyGrew, sameState, statOrNull, type FileState } from './jsonl-cache'
 import { JsonlParser, type JsonlSource } from './jsonl-parser'
 
 const log = createMainLogger('agent:transcript-index')
@@ -302,7 +302,7 @@ async function openUnlocked(
     if (!scan) return null
     const guard = await guardOf(path, scan.end)
     const after = await statOrNull(path)
-    if (guard === null || !after || !sameState(st, after)) {
+    if (guard === null || !after || (!sameState(st, after) && (retry || !onlyGrew(st, after)))) {
       log.warn('session jsonl changed during index read', { path, retry })
       return retry ? openUnlocked(key, path, source, timing, prefixSizes, false) : null
     }

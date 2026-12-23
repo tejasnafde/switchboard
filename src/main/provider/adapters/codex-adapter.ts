@@ -5,6 +5,7 @@
  * via JSON-RPC 2.0 over newline-delimited JSON on stdio.
  */
 
+import { approvalDetail } from '../approval-detail'
 import { codexTurnTokens, NO_TOKENS, turnTokenCounts, type CodexTokenBreakdown, type TurnUsage } from '@shared/spend'
 import { cleanPromptSuggestion } from '@shared/prompt-suggestion'
 import { joinTurnInput, takeQueuedBatch, type TurnDelivery, type TurnInput } from '@shared/turn-delivery'
@@ -1994,7 +1995,7 @@ export class CodexAdapter implements ProviderAdapter {
         toolName,
         ...(permissions?.ok
           ? { detail: permissions.detail, permissions: permissions.view }
-          : { detail: JSON.stringify(request.params ?? {}, null, 2).slice(0, 500) }),
+          : { detail: approvalDetail(request.params ?? {}) }),
       })
       return
     }

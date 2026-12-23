@@ -16,6 +16,7 @@
  * client app (stable ACP v1) around the child's stdio.
  */
 
+import { approvalDetail } from '../../approval-detail'
 import { joinTurnInput, takeQueuedBatch, type TurnDelivery, type TurnInput } from '@shared/turn-delivery'
 import { costDelta, NO_TOKENS, turnTokenCounts, type TurnUsage } from '@shared/spend'
 import { takeTurnDuration } from '../../turn-duration'
@@ -614,9 +615,7 @@ export function withSeenToolCall(
 /** The approval card's detail: the tool input, or the call itself when it has none. */
 export function permissionDetail(toolCall: RequestPermissionRequest['toolCall']): string {
   const { rawInput, title, kind } = toolCall
-  if (typeof rawInput === 'string') return rawInput.slice(0, 2000)
-  const shown = rawInput !== undefined && rawInput !== null ? rawInput : { title, kind }
-  return JSON.stringify(shown, null, 2).slice(0, 2000)
+  return approvalDetail(rawInput ?? { title, kind })
 }
 
 /** Derive a stable tool name string from the agent's permission request. */

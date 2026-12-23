@@ -1,0 +1,50 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "approval-card-full-command",
+  "summary": "An approval card shows a tool's input whole up to 4,000 characters, says when it was cut, and never takes a command out of free text.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/chat/approval-command.ts",
+        "src/renderer/components/chat/ApprovalCard.tsx"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The app draws the text the backend sends and picks nothing out of it. It still shows at most 24 lines."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "The app draws the text the backend sends, all of it, and picks nothing out of it."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/approval-detail.ts",
+        "src/main/provider/adapters/claude-adapter.ts",
+        "src/main/provider/adapters/codex-adapter.ts",
+        "src/main/provider/adapters/acp/acp-adapter.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Nothing stored changes."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "Ships in the normal desktop release. An older backend still sends a cut text, which the desktop shows as text."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/approval-command.test.ts: text that only contains a command is never shown as one.",
+      "tests/unit/approval-detail.test.ts: a long command arrives whole, and a cut says how much is missing."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "The card with a long command in a running app or on a phone."
+    ]
+  }
+}

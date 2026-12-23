@@ -7,7 +7,16 @@
  * Diagrams render only once scrolled into view, and each result is cached by
  * theme and source, so re-renders and streaming never redraw one.
  */
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent, type RefObject } from 'react'
+import {
+  memo,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type MouseEvent,
+  type RefObject,
+} from 'react'
 import { CHART_SERIES_COLORS } from '@shared/chart-colors'
 import { chartDataText, parseChartSpec, renderChart, type ChartPalette, type VisualKind } from '@shared/chat-visuals'
 import { createRendererLogger } from '../../../logger'
@@ -79,7 +88,14 @@ type Drawn =
   | { status: 'ok'; markup: string; copyText: string }
   | { status: 'error'; error: string }
 
-function useDrawn(kind: VisualKind, source: string, visible: boolean): Drawn {
+const MERMAID_SCROLL_SETTLE_MS = 150
+
+function useDrawn(
+  kind: VisualKind,
+  source: string,
+  visible: boolean,
+  hostRef: RefObject<HTMLDivElement | null>,
+): Drawn {
   const themeKey = useThemeClass()
   const chart = useMemo((): Drawn | null => {
     if (kind !== 'chart') return null
@@ -94,26 +110,46 @@ function useDrawn(kind: VisualKind, source: string, visible: boolean): Drawn {
   useEffect(() => {
     if (kind !== 'mermaid' || !visible) return
     let current = true
-    cachedDiagram(source, themeKey).then(
-      (result) => {
-        if (!current) return
-        if (!result.ok) log.debug('diagram did not draw', { bytes: new TextEncoder().encode(source).length })
-        setDiagram({
-          key,
-          drawn: result.ok
-            ? { status: 'ok', markup: result.svg, copyText: result.svg }
-            : { status: 'error', error: result.error },
-        })
-      },
-      (error: unknown) => {
-        log.warn('diagram render failed', error)
-        if (current) setDiagram({ key, drawn: { status: 'error', error: 'The diagram could not be drawn.' } })
-      },
-    )
+    const run = () => {
+      cachedDiagram(source, themeKey).then(
+        (result) => {
+          if (!current) return
+          if (!result.ok) log.debug('diagram did not draw', { bytes: new TextEncoder().encode(source).length })
+          setDiagram({
+            key,
+            drawn: result.ok
+              ? { status: 'ok', markup: result.svg, copyText: result.svg }
+              : { status: 'error', error: result.error },
+          })
+        },
+        (error: unknown) => {
+          log.warn('diagram render failed', error)
+          if (current) setDiagram({ key, drawn: { status: 'error', error: 'The diagram could not be drawn.' } })
+        },
+      )
+    }
+    // Cached diagrams resolve immediately; an uncached diagram waits until
+    // scrolling settles so fast scrolling past mermaid blocks does not block
+    // frames on synchronous SVG layout.
+    if (diagramCache.has(key)) {
+      run()
+      return () => {
+        current = false
+      }
+    }
+    const scroller = hostRef.current?.closest('[data-message-list-scroll]') ?? null
+    let timer = window.setTimeout(run, MERMAID_SCROLL_SETTLE_MS)
+    const onScroll = () => {
+      window.clearTimeout(timer)
+      timer = window.setTimeout(run, MERMAID_SCROLL_SETTLE_MS)
+    }
+    scroller?.addEventListener('scroll', onScroll, { passive: true })
     return () => {
       current = false
+      window.clearTimeout(timer)
+      scroller?.removeEventListener('scroll', onScroll)
     }
-  }, [kind, source, themeKey, visible, key])
+  }, [kind, source, themeKey, visible, key, hostRef])
 
   if (chart) return chart
   return diagram?.key === key ? diagram.drawn : { status: 'pending' }
@@ -126,7 +162,7 @@ function blockNavigation(event: MouseEvent): void {
 
 const headerButton = cn(chipClass, 'hover:text-[var(--text-primary)]')
 
-export function ChatVisual({
+export const ChatVisual = memo(function ChatVisual({
   kind,
   source,
   variant = 'inline',
@@ -137,7 +173,7 @@ export function ChatVisual({
 }) {
   const pane = variant === 'pane'
   const [ref, visible] = useInView(!pane)
-  const drawn = useDrawn(kind, source, visible)
+  const drawn = useDrawn(kind, source, visible, ref)
   const [showSource, setShowSource] = useState(false)
   // A count, not a flag: each copy restarts the timer.
   const [copied, setCopied] = useState(0)
@@ -281,4 +317,4 @@ export function ChatVisual({
       )}
     </div>
   )
-}
+})

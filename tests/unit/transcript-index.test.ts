@@ -20,6 +20,7 @@ vi.mock('../../src/main/perf', () => ({ perfSpan: () => ({ end: () => {} }) }))
 const { clearJsonlCache, loadJsonlCached } = await import('../../src/main/agent/jsonl-cache')
 const { clearTranscriptIndexMemory, handOverTranscriptIndex, openIndexedCopies, StaleTranscriptIndexError } =
   await import('../../src/main/agent/transcript-index')
+const { JsonlParser } = await import('../../src/main/agent/jsonl-parser')
 const { mergeHistoryWindow } = await import('../../src/main/conversations/history-window')
 
 const dir = mkdtempSync(join(tmpdir(), 'sb-transcript-index-'))
@@ -187,6 +188,28 @@ describe('transcript index', () => {
     expect(pages(disk, 7)).toEqual(pages(await full(path), 7))
     const late = disk.materialize([disk.metas.findIndex((message) => message.id === 'late-call')])[0]
     expect(late.toolCalls?.[0]).toMatchObject({ isError: true, output: 'done' })
+  })
+
+  it('opens a transcript that grows during both reads, and indexes the new bytes on the next open', async () => {
+    const path = transcript('growing', 10)
+    const original = JsonlParser.prototype.line
+    let turn = 10
+    // Each read appends a turn when it reaches the last reply.
+    const parse = vi.spyOn(JsonlParser.prototype, 'line').mockImplementation(function (
+      this: InstanceType<typeof JsonlParser>,
+      text: string,
+    ) {
+      original.call(this, text)
+      if (text.includes(`"uuid":"a${turn - 1}"`)) appendFileSync(path, turnLines(turn++, 0).join('\n') + '\n')
+    })
+    try {
+      const disk = await indexed([path])
+      expect(disk.metas.some((message) => message.id === 'a9')).toBe(true)
+    } finally {
+      parse.mockRestore()
+    }
+    expect(turn).toBe(12)
+    expect(pages(await indexed([path]), 7)).toEqual(pages(await full(path), 7))
   })
 
   it('parses a last line with no line break on each open, and indexes it once complete', async () => {

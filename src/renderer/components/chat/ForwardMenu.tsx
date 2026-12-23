@@ -1,35 +1,74 @@
-import { useState } from 'react'
+import { memo, useState } from 'react'
 import { agentShortLabel } from '@shared/types'
 import { useAgentStore } from '../../stores/agent-store'
 import { useDraftStore } from '../../stores/draft-store'
 import { useLayoutStore } from '../../stores/layout-store'
 import { buildForwardedContext, forwardingSource, forwardingTargets } from '../../services/chat-forwarding'
 import { focusComposer } from '../../services/composer-registry'
+import { useRenderCount } from '../../services/render-counter'
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
 
+const triggerButtonStyle = {
+  display: 'flex',
+  alignItems: 'center',
+  gap: '4px',
+  padding: '3px 6px',
+  borderRadius: '3px',
+  border: '1px solid var(--border)',
+  background: 'var(--bg-tertiary)',
+  color: 'var(--text-muted)',
+  cursor: 'pointer',
+  fontSize: '11px',
+  lineHeight: 1,
+} as const
+
+function ForwardTriggerButton({ onClick }: { onClick?: () => void }) {
+  return (
+    <button
+      type="button"
+      title="Forward to another agent"
+      aria-haspopup="dialog"
+      aria-expanded={false}
+      onClick={onClick}
+      style={triggerButtonStyle}
+    >
+      <svg
+        width="10"
+        height="10"
+        viewBox="0 0 24 24"
+        fill="none"
+        stroke="currentColor"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      >
+        <polyline points="15 17 20 12 15 7" />
+        <path d="M4 18v-2a4 4 0 0 1 4-4h12" />
+      </svg>
+      Forward
+    </button>
+  )
+}
+
 /**
- * Forward-to-another-agent menu.
- *
- * Lists eligible receiving sessions in a small popover. Clicking one appends
- * source-attributed context to that session's draft, opens that chat and
- * focuses its registered composer.
- *
- * Radix places the popover against the button and keeps it on screen: it
- * flips above the button near the bottom of the window, and its width and
- * height are capped, so a long chat title cannot stretch it across the
- * sidebar.
+ * Mounts Radix Popover + store subscriptions only after the user clicks the
+ * Forward button. Every visible bubble renders ForwardMenu, so avoiding Radix
+ * context/refs and 3 Zustand hooks per unclicked bubble cuts mount cost sharply.
  */
-export function ForwardMenu({ content, sourceSessionId }: { content: string; sourceSessionId: string }) {
-  const [open, setOpen] = useState(false)
-  // Only subscribe to the sessions array while the menu is open. Every visible
-  // bubble mounts a ForwardMenu; subscribing unconditionally re-rendered them
-  // all (and recomputed `others`) on every streamed token.
+function ActiveForwardPopover({
+  content,
+  sourceSessionId,
+  open,
+  onOpenChange,
+}: {
+  content: string
+  sourceSessionId: string
+  open: boolean
+  onOpenChange: (open: boolean) => void
+}) {
   const sessions = useAgentStore((s) => (open ? s.sessions : null))
   const appendDraft = useDraftStore((s) => s.appendDraft)
   const selectChatSession = useLayoutStore((s) => s.selectChatSession)
-
-  // The button shows even with no targets, so the feature stays
-  // discoverable; the popover then shows an empty state.
   const others = forwardingTargets(sessions ?? [], sourceSessionId)
 
   const handleForward = (targetId: string) => {
@@ -38,29 +77,13 @@ export function ForwardMenu({ content, sourceSessionId }: { content: string; sou
     appendDraft(targetId, buildForwardedContext(content, forwardingSource(source)))
     selectChatSession(targetId)
     requestAnimationFrame(() => focusComposer(targetId))
-    setOpen(false)
+    onOpenChange(false)
   }
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover open={open} onOpenChange={onOpenChange}>
       <PopoverTrigger asChild>
-        <button
-          type="button"
-          title="Forward to another agent"
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '4px',
-            padding: '3px 6px',
-            borderRadius: '3px',
-            border: '1px solid var(--border)',
-            background: 'var(--bg-tertiary)',
-            color: 'var(--text-muted)',
-            cursor: 'pointer',
-            fontSize: '11px',
-            lineHeight: 1,
-          }}
-        >
+        <button type="button" title="Forward to another agent" style={triggerButtonStyle}>
           <svg
             width="10"
             height="10"
@@ -149,3 +172,35 @@ export function ForwardMenu({ content, sourceSessionId }: { content: string; sou
     </Popover>
   )
 }
+
+/**
+ * Forward-to-another-agent menu.
+ *
+ * Lists eligible receiving sessions in a small popover. Clicking one appends
+ * source-attributed context to that session's draft, opens that chat and
+ * focuses its registered composer.
+ */
+export const ForwardMenu = memo(function ForwardMenu({
+  content,
+  sourceSessionId,
+}: {
+  content: string
+  sourceSessionId: string
+}) {
+  useRenderCount('ForwardMenu')
+  const [activated, setActivated] = useState(false)
+  const [open, setOpen] = useState(false)
+
+  if (!activated) {
+    return (
+      <ForwardTriggerButton
+        onClick={() => {
+          setActivated(true)
+          setOpen(true)
+        }}
+      />
+    )
+  }
+
+  return <ActiveForwardPopover content={content} sourceSessionId={sourceSessionId} open={open} onOpenChange={setOpen} />
+})

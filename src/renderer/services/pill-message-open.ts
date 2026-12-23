@@ -5,6 +5,7 @@
  * the rules are testable without a renderer.
  */
 import type { PillChipTarget } from './pill-chip-model'
+import { shownMessageId } from './history-loader'
 
 type MessageTarget = Extract<PillChipTarget, { type: 'message' }>
 
@@ -36,6 +37,8 @@ export interface PillMessageDeps {
   ensureFullHistory: (sessionId: string) => Promise<boolean>
   /** False once a newer chip open has started. */
   isCurrent: () => boolean
+  /** Map a stored canonical message id to the row key currently rendered in `sessionId`. */
+  shownMessageId?: (sessionId: string, messageId: string) => string
 }
 
 /** The newest loaded message of `role` whose text holds `quote`. */
@@ -79,7 +82,11 @@ export async function resolvePillMessage(
   const find = (): string | null => {
     const messages = deps.sessionMessages(sessionId)
     const id = target.source?.messageId
-    if (id && messages?.some((m) => m.id === id)) return id
+    if (id && messages) {
+      const mapped = (deps.shownMessageId ?? shownMessageId)(sessionId, id)
+      if (messages.some((m) => m.id === mapped)) return mapped
+      if (mapped !== id && messages.some((m) => m.id === id)) return id
+    }
     return messageIdByQuote(messages, target.role, target.quote)
   }
 

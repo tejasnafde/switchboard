@@ -8,7 +8,7 @@
  * chat-details-model.ts.
  */
 import { hostCan } from '../../services/host-capabilities'
-import { Fragment, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { Fragment, memo, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { parentStateLabel } from '@shared/hub'
 import { shortcutLabel } from '@shared/shortcuts'
 import type { LeftTone } from '@shared/usage-left'
@@ -370,7 +370,7 @@ function openEditorTab(sessionId: string) {
 }
 
 /** The card inline beside the messages of a wide chat. */
-export function ContextSummaryInline(props: ChatDetailsProps) {
+export const ContextSummaryInline = memo(function ContextSummaryInline(props: ChatDetailsProps) {
   return (
     <aside
       aria-label="Chat details"
@@ -386,7 +386,7 @@ export function ContextSummaryInline(props: ChatDetailsProps) {
       />
     </aside>
   )
-}
+})
 
 export function ChatDetailsPopover(props: ChatDetailsProps) {
   const [open, setOpen] = useState(false)

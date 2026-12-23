@@ -23,6 +23,7 @@ import { createMainLogger } from '../logger'
 import { mergeConversationMessages } from '../agent/dedupe-messages'
 import { enrichMessagesWithDisplayBody } from '../ipc/enrich-display-body'
 import {
+  aliasesForMessages,
   mergeHistoryWindow,
   windowDiskOf,
   type MergedWindow,
@@ -45,6 +46,7 @@ export interface ConversationHistory {
   familyIds: string[]
   diskMessageCount: number
   databaseMessageCount: number
+  idAliases?: Record<string, string>
   timing: ChatLoadTiming
 }
 
@@ -218,7 +220,9 @@ export async function loadConversationHistory(
   const enrichments = displayBodyEnrichments(familyIds)
   timing.dbMs += performance.now() - dbStart
   const mergeStart = performance.now()
-  const merged = mergeConversationMessages(diskMessages, databaseMessages)
+  const mergedInto = new Map<string, string>()
+  const merged = mergeConversationMessages(diskMessages, databaseMessages, mergedInto)
+  const idAliases = aliasesForMessages(mergedInto, merged)
   timing.mergeMs = performance.now() - mergeStart
   const enrichStart = performance.now()
   const messages = enrichMessagesWithDisplayBody(merged, enrichments, storedContentOf(conversationId))
@@ -234,6 +238,7 @@ export async function loadConversationHistory(
     familyIds,
     diskMessageCount: diskMessages.length,
     databaseMessageCount: databaseMessages.length,
+    ...(idAliases ? { idAliases } : {}),
   }
   rememberMergedHistory(conversationId, key, history)
   return maskedHistory(conversationId, { ...history, timing })
@@ -291,6 +296,8 @@ export interface ConversationHistoryWindow extends Omit<MergedWindow, 'rowsRead'
   diskMessageCount: number
   databaseMessageCount: number
   timing: ChatLoadTiming
+  /** True when served from SQLite alone and disk transcripts may hold newer or richer rows. */
+  reconcile?: boolean
 }
 
 /**

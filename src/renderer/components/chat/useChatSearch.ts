@@ -6,14 +6,16 @@ import { matchesShortcut } from '@shared/shortcuts'
 import { textMatchesSearch } from '@shared/message-search'
 import { stripDigest } from '@shared/agent-digest'
 
+const EMPTY_MESSAGES: readonly ChatMessage[] = []
+
 interface ChatSearchOptions {
-  messages: ChatMessage[]
   sessionId: string | null | undefined
+  opening?: boolean
   sessionIdOverride: string | null | undefined
   workspace: boolean
 }
 
-export function useChatSearch({ messages, sessionId, sessionIdOverride, workspace }: ChatSearchOptions) {
+export function useChatSearch({ sessionId, opening = false, sessionIdOverride, workspace }: ChatSearchOptions) {
   // ── In-pane ⌘F search ────────────────────────────────────────────
   // Filters this panel's messages by substring and steps through them.
   // Reuses `requestScrollToMessage` (the same plumbing ⌘⇧F uses) so
@@ -21,6 +23,13 @@ export function useChatSearch({ messages, sessionId, sessionIdOverride, workspac
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
   const [searchIdx, setSearchIdx] = useState(0)
+  // Subscribe to the session's messages only while search is open so streaming
+  // tokens never trigger ChatPanel re-renders when in-pane find is closed.
+  const messages = useAgentStore((s) =>
+    !searchOpen || opening || !sessionId
+      ? EMPTY_MESSAGES
+      : (s.sessions.find((sess) => sess.id === sessionId)?.messages ?? EMPTY_MESSAGES),
+  )
   const requestScrollToMessage = useAgentStore((s) => s.requestScrollToMessage)
   const pendingChatFind = useAgentStore((s) => s.pendingChatFind)
   const clearChatFind = useAgentStore((s) => s.clearChatFind)

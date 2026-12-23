@@ -12,6 +12,7 @@ import type { ChatMessage } from '../../shared/types'
 import { useAgentStore } from '../stores/agent-store'
 import { useLayoutStore } from '../stores/layout-store'
 import { createRendererLogger } from '../logger'
+import { canonicalMessageId } from './history-loader'
 
 const log = createRendererLogger('service:fork-session')
 
@@ -19,6 +20,8 @@ interface DurableForkIntent {
   requestId: string
   sourceConversationId: string
   messageId: string
+  /** Canonical transcript id sent in the fork request when known at intent creation. */
+  anchorMessageId?: string
   checkoutKind: ForkConversationRequest['checkout']['kind']
   requestedAt: number
 }
@@ -114,23 +117,27 @@ export async function forkAndOpenSession(
     }
   }
   const checkoutKind = withWorktree ? 'new-worktree' : 'shared-checkout'
+  const canonicalId = canonicalMessageId(sourceConversationId, message.id)
   const key = durableForkKey(sourceConversationId, message.id, checkoutKind)
   loadForks()
   const intent = pendingForks.get(key) ?? {
     requestId: crypto.randomUUID(),
     sourceConversationId,
     messageId: message.id,
+    anchorMessageId: canonicalId,
     checkoutKind,
     requestedAt: Date.now(),
   }
   pendingForks.set(key, intent)
   saveForks()
 
+  const requestMessageId = intent.anchorMessageId ?? canonicalId
+  const requestMessage = requestMessageId === message.id ? message : { ...message, id: requestMessageId }
   const request = buildForkConversationRequest({
     requestId: intent.requestId,
     sourceConversationId,
     machineId: source.machineId,
-    message,
+    message: requestMessage,
     contentDigest: await sha256(canonicalizeForkMessage(message)),
     withWorktree,
     dirtySourceConfirmed,

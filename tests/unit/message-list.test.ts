@@ -1,7 +1,12 @@
 import { readFileSync } from 'node:fs'
 import { describe, it, expect } from 'vitest'
 import type { ChatMessage } from '../../src/shared/types'
-import { followUpTarget, groupIntoTurns, roleLabel } from '../../src/renderer/components/chat/MessageList'
+import {
+  followUpTarget,
+  groupIntoTurns,
+  onlyContentChanged,
+  roleLabel,
+} from '../../src/renderer/components/chat/MessageList'
 import {
   changedFilesLabel,
   findCollapsedFilesGroupKey,
@@ -532,5 +537,17 @@ describe('followUpTarget', () => {
   })
   it('shows nothing once the user has written after the reply', () => {
     expect(followUpTarget([m('a', 'assistant'), m('u', 'user')])).toBeUndefined()
+  })
+})
+
+describe('onlyContentChanged (the streaming fast path)', () => {
+  const before: ChatMessage = { id: 'a', role: 'assistant', content: 'one', timestamp: 1 }
+  it('holds while the text grows', () => {
+    expect(onlyContentChanged(before, { ...before, content: 'one two' })).toBe(true)
+  })
+  it('fails when the row gains anything else, such as an agent call', () => {
+    const toolCalls = [{ id: 't', name: 'Task', input: '{}' }]
+    expect(onlyContentChanged(before, { ...before, content: 'one two', toolCalls })).toBe(false)
+    expect(onlyContentChanged({ ...before, toolCalls }, before)).toBe(false)
   })
 })

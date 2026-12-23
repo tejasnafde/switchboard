@@ -9,6 +9,8 @@ import { blockingDecision, type ComposerNotice } from '../../services/composer-n
 import { ChatSkeleton } from '../ui/chat-skeleton'
 import { perfSpan } from '../../perf'
 import { useState, useCallback, useRef, useEffect, useMemo, type ReactNode } from 'react'
+import { useShallow } from 'zustand/react/shallow'
+import { useRenderCount } from '../../services/render-counter'
 import type { HostWriteResponse } from '@shared/agent-host-writes'
 import type { ReasoningEffort } from '@shared/models'
 import { useAgentStore, adoptStartedRuntimeMode, runtimeModeToSend, type RuntimeMode } from '../../stores/agent-store'
@@ -126,6 +128,118 @@ interface ChatPanelProps {
   emptyPlaceholder?: string
 }
 
+const EMPTY_MESSAGES: ChatMessage[] = []
+
+function lastUserDeliveryState(messages: readonly ChatMessage[]) {
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const m = messages[i]
+    if (m.role === 'user' && !isSyntheticOnlyMessage(m)) return m.deliveryState
+  }
+  return undefined
+}
+
+function blockingFlags(messages: readonly ChatMessage[]): { approvalHoldsTurn: boolean; turnBlocked: boolean } {
+  let approvalHoldsTurn = false
+  let turnBlocked = false
+  // Pending approvals/questions sit near the end of a conversation; scan backwards.
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const decision = blockingDecision(messages[i])
+    if (decision !== null) {
+      turnBlocked = true
+      if (decision === 'approval') {
+        approvalHoldsTurn = true
+        break
+      }
+    }
+  }
+  return { approvalHoldsTurn, turnBlocked }
+}
+
+/** Subscribes to the active chat's messages directly so streaming chunks do not re-render ChatPanel. */
+function SessionMessageList({
+  sessionId,
+  visible,
+  busy,
+  hasOlderHistory,
+  agentType,
+  onApproval,
+  onAnswerQuestion,
+  onPlanAction,
+  onFileDiffResolve,
+}: {
+  sessionId: string | null
+  visible: boolean
+  busy: boolean
+  hasOlderHistory: boolean
+  agentType: AgentType
+  onApproval: (
+    requestId: string,
+    decision: 'approve' | 'deny',
+    note?: string,
+    response?: HostWriteResponse,
+  ) => void | Promise<void>
+  onAnswerQuestion: (requestId: string, answers: string[][]) => void | Promise<void>
+  onPlanAction: (planId: string, action: 'implement' | 'iterate') => void
+  onFileDiffResolve: (
+    messageId: string,
+    status: 'accepted' | 'rejected' | 'partial',
+    contentToWrite: string | null,
+  ) => void | Promise<void>
+}) {
+  const messages = useAgentStore((s) =>
+    sessionId ? (s.sessions.find((sess) => sess.id === sessionId)?.messages ?? EMPTY_MESSAGES) : EMPTY_MESSAGES,
+  )
+  return (
+    <MessageList
+      messages={messages}
+      sessionId={sessionId}
+      visible={visible}
+      busy={busy}
+      hasOlderHistory={hasOlderHistory}
+      agentType={agentType}
+      onApproval={onApproval}
+      onAnswerQuestion={onAnswerQuestion}
+      onPlanAction={onPlanAction}
+      onFileDiffResolve={onFileDiffResolve}
+    />
+  )
+}
+
+/** Subscribes only to messages with an open blocking decision, staying quiet during streaming. */
+function SessionActionTray({
+  sessionId,
+  opening,
+  onApproval,
+  onAnswerQuestion,
+}: {
+  sessionId: string | null
+  opening: boolean
+  onApproval: (
+    requestId: string,
+    decision: 'approve' | 'deny',
+    note?: string,
+    response?: HostWriteResponse,
+  ) => void | Promise<void>
+  onAnswerQuestion: (requestId: string, answers: string[][]) => void | Promise<void>
+}) {
+  const blocking = useAgentStore(
+    useShallow((s) => {
+      if (opening || !sessionId) return EMPTY_MESSAGES
+      const msgs = s.sessions.find((sess) => sess.id === sessionId)?.messages
+      if (!msgs || msgs.length === 0) return EMPTY_MESSAGES
+      let list: ChatMessage[] | null = null
+      for (let i = 0; i < msgs.length; i++) {
+        if (blockingDecision(msgs[i]) !== null) {
+          if (!list) list = []
+          list.push(msgs[i])
+        }
+      }
+      return list ?? EMPTY_MESSAGES
+    }),
+  )
+  return <ComposerActionTray messages={blocking} onApproval={onApproval} onAnswerQuestion={onAnswerQuestion} />
+}
+
 export function ChatPanel({
   sessionIdOverride,
   workspace = false,
@@ -133,20 +247,53 @@ export function ChatPanel({
   landing,
   emptyPlaceholder,
 }: ChatPanelProps = {}) {
+  useRenderCount('ChatPanel')
   const [editingTitle, setEditingTitle] = useState(false)
   const [editTitleValue, setEditTitleValue] = useState('')
   const titleInputRef = useRef<HTMLInputElement>(null)
 
   const workspaceSessionId = useLayoutStore((state) => (workspace ? state.primarySessionId : null))
   const opening = useChatWaitStore((s) => (workspace && !landing ? s.opening : undefined))
-  const activeSession = useAgentStore((s) => {
-    // The landing screen names its draft itself, and null there means none:
-    // the draft in the slot may be for a project no longer listed.
-    const resolvedId =
-      opening?.id ??
-      (landing ? sessionIdOverride : (sessionIdOverride ?? (workspace ? workspaceSessionId : s.activeSessionId)))
-    return s.sessions.find((sess) => sess.id === resolvedId)
-  })
+  // Select session metadata + scalar message summaries via useShallow instead of
+  // the raw session object, so streaming text chunks into the newest message do
+  // not re-render ChatPanel, ChatInput, Toolbar, or ContextSummaryInline.
+  const activeSession = useAgentStore(
+    useShallow((s) => {
+      const resolvedId =
+        opening?.id ??
+        (landing ? sessionIdOverride : (sessionIdOverride ?? (workspace ? workspaceSessionId : s.activeSessionId)))
+      const sess = s.sessions.find((candidate) => candidate.id === resolvedId)
+      if (!sess) return undefined
+      const msgs = opening ? EMPTY_MESSAGES : sess.messages
+      const { approvalHoldsTurn, turnBlocked } = blockingFlags(msgs)
+      return {
+        id: sess.id,
+        type: sess.type,
+        title: sess.title,
+        status: sess.status,
+        olderHistoryCursor: sess.olderHistoryCursor,
+        projectPath: sess.projectPath,
+        forkMetadata: sess.forkMetadata,
+        machineId: sess.machineId,
+        worktreePath: sess.worktreePath,
+        worktreeBranch: sess.worktreeBranch,
+        resumeSessionId: sess.resumeSessionId,
+        runtimeMode: sess.runtimeMode,
+        model: sess.model,
+        resolvedModel: sess.resolvedModel,
+        reasoningEffort: sess.reasoningEffort,
+        instanceId: sess.instanceId,
+        tokenUsage: sess.tokenUsage,
+        draft: sess.draft,
+        canSteer: sess.canSteer,
+        messageCount: msgs.length,
+        lastMessageAt: msgs.length ? msgs[msgs.length - 1].timestamp : undefined,
+        pendingDeliveryState: lastUserDeliveryState(msgs),
+        approvalHoldsTurn,
+        turnBlocked,
+      }
+    }),
+  )
   // From the session on mount: the landing hands a new chat's first send to a
   // freshly mounted panel, which must not start it as a default agent.
   const [agentType, setAgentType] = useState<AgentType>(() => activeSession?.type ?? 'claude-code')
@@ -169,7 +316,7 @@ export function ChatPanel({
   // The fork the merge-back dialog was opened for; a session change closes it.
   const [mergeBackFor, setMergeBackFor] = useState<string | null>(null)
 
-  const messages = opening ? [] : (activeSession?.messages ?? [])
+  const messageCount = opening ? 0 : (activeSession?.messageCount ?? 0)
   const status = activeSession?.status ?? 'idle'
 
   // Compaction nudge. A one-minute tick is what lets the banner appear on a
@@ -201,7 +348,7 @@ export function ChatPanel({
   }, [policySessionId])
   // Keep holds for this idle period: a new message brings the chip back later.
   const [compactionKept, setCompactionKept] = useState<string | null>(null)
-  const lastMessageAt = messages.length ? messages[messages.length - 1].timestamp : undefined
+  const lastMessageAt = opening ? undefined : activeSession?.lastMessageAt
   const compactionKey = compactionOfferKey(activeSession?.id ?? '', lastMessageAt)
   // Not until the policy is read, so a chat set to Never never flashes the chip.
   const offerCompaction =
@@ -215,21 +362,12 @@ export function ChatPanel({
       now,
       policy: compactionPolicy?.policy,
     })
-  const pendingDeliveryState = useMemo(() => {
-    for (let index = messages.length - 1; index >= 0; index--) {
-      const message = messages[index]
-      // A task notice landing mid-send is not the send.
-      if (message.role === 'user' && !isSyntheticOnlyMessage(message)) return message.deliveryState
-    }
-    return undefined
-  }, [messages])
+  const pendingDeliveryState = opening ? undefined : activeSession?.pendingDeliveryState
   // A send denies an approval the turn waits on (the backend does it). The
   // agent's own cards (host writes, child batches, peer sends) do not hold the
   // turn and are left open.
-  const approvalHoldsTurn = useMemo(
-    () => messages.some((message) => blockingDecision(message) === 'approval'),
-    [messages],
-  )
+  const approvalHoldsTurn = opening ? false : Boolean(activeSession?.approvalHoldsTurn)
+  const turnBlocked = opening ? false : Boolean(activeSession?.turnBlocked)
   const hasSession = activeSession !== undefined || opening !== undefined
   const sessionId = opening?.id ?? activeSession?.id ?? null
   useEffect(() => {
@@ -282,10 +420,13 @@ export function ChatPanel({
   const reasoningEffort = activeSession?.reasoningEffort
   const instanceId = activeSession?.instanceId
   // Hidden until the first context_window event: the char estimate read "0" for every fresh chat.
-  const contextUsage =
-    hasSession && activeSession?.tokenUsage
-      ? { usedTokens: activeSession.tokenUsage.usedTokens, maxTokens: activeSession.tokenUsage.maxTokens ?? null }
-      : undefined
+  const contextUsage = useMemo(
+    () =>
+      hasSession && activeSession?.tokenUsage
+        ? { usedTokens: activeSession.tokenUsage.usedTokens, maxTokens: activeSession.tokenUsage.maxTokens ?? null }
+        : undefined,
+    [hasSession, activeSession?.tokenUsage],
+  )
 
   const handleRuntimeModeChange = useCallback(
     (mode: RuntimeMode) => {
@@ -346,7 +487,7 @@ export function ChatPanel({
         // different providers. The backend commits the switch marker and the
         // pending context handoff in the same transaction; an older one answers
         // without `pendingHandoffFrom` and the two are written below instead.
-        const hasPriorMessages = (activeSession?.messages?.length ?? 0) > 0
+        const hasPriorMessages = messageCount > 0
         const markerId = `agentswap_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`
         let restored: Awaited<ReturnType<typeof window.api.app.setConversationProviderSelection>>
         try {
@@ -427,7 +568,7 @@ export function ChatPanel({
         switchSpan.end()
       }
     },
-    [opening, sessionId, agentType, instanceId, activeSession?.messages?.length, appendMessage],
+    [opening, sessionId, agentType, instanceId, messageCount, appendMessage],
   )
 
   // Existing sessions rotate atomically on the backend: it owns stop/start,
@@ -533,7 +674,7 @@ export function ChatPanel({
         // Record a rotation marker in the chat stream - only when there's
         // actually a prior conversation to attribute (skip on freshly-opened
         // sessions where the picker is just being set up).
-        const hasPriorMessages = (activeSession?.messages?.length ?? 0) > 0
+        const hasPriorMessages = messageCount > 0
         if (hasPriorMessages && prevInstanceId !== nextInstanceId) {
           const instances = machineInstances
           const fromName =
@@ -565,7 +706,7 @@ export function ChatPanel({
         switchSpan.end()
       }
     },
-    [opening, sessionId, storeSetInstanceId, instanceId, activeSession?.messages?.length, appendMessage, agentType],
+    [opening, sessionId, storeSetInstanceId, instanceId, messageCount, appendMessage, agentType],
   )
 
   // ── Provider event listener (new SDK bridge) ──────────────────
@@ -1217,7 +1358,7 @@ export function ChatPanel({
       runtimeMode,
       appendMessage,
       updateMessage,
-      messages.length,
+      messageCount,
       resumeSessionId,
       setTitle,
       instanceId,
@@ -1267,7 +1408,7 @@ export function ChatPanel({
     handleChatSearchNext,
     handleChatSearchPrev,
     handleChatSearchClose,
-  } = useChatSearch({ messages, sessionId, sessionIdOverride, workspace })
+  } = useChatSearch({ sessionId, opening: Boolean(opening), sessionIdOverride, workspace })
   const chatWidth = useElementWidth(panelRef)
 
   const interruptTurn = async () => {
@@ -1335,7 +1476,8 @@ export function ChatPanel({
   })
   const signIn = useSignInNotice(sessionId, instanceId ?? defaultInstanceId(agentType), activeSession?.machineId)
   const switchNotice = useSwitchNotice({
-    messages,
+    sessionId,
+    opening: Boolean(opening),
     agentType,
     machineId: activeSession?.machineId,
     instanceId,
@@ -1393,9 +1535,14 @@ export function ChatPanel({
       <ChatInput
         sessionId={sessionId}
         notices={notices}
-        turnBlocked={messages.some((message) => blockingDecision(message) !== null)}
+        turnBlocked={turnBlocked}
         actionTray={
-          <ComposerActionTray messages={messages} onApproval={handleApproval} onAnswerQuestion={handleAnswerQuestion} />
+          <SessionActionTray
+            sessionId={sessionId}
+            opening={Boolean(opening)}
+            onApproval={handleApproval}
+            onAnswerQuestion={handleAnswerQuestion}
+          />
         }
         onSend={handleSend}
         disabled={!hasSession || status === 'exited'}
@@ -1477,20 +1624,36 @@ export function ChatPanel({
     </>
   )
 
-  const detailsProps = activeSession
-    ? {
-        sessionId: activeSession.id,
-        machineId: activeSession.machineId,
-        machineName: remoteMachineName,
-        machineTransport: remoteMachine?.transportKind,
-        cwd: detailsCwd(activeSession, hub.self?.worktreePath, projectPath),
-        agentType: activeSession.type,
-        instanceId: instanceId ?? defaultInstanceId(activeSession.type),
-        contextUsage,
-        forkParentTitle: activeSession.forkMetadata?.parentTitle,
-        forkAnchorTimestamp: activeSession.forkMetadata?.anchor.timestamp,
-      }
-    : null
+  const detailsCwdPath = activeSession ? detailsCwd(activeSession, hub.self?.worktreePath, projectPath) : null
+  const detailsProps = useMemo(
+    () =>
+      activeSession
+        ? {
+            sessionId: activeSession.id,
+            machineId: activeSession.machineId,
+            machineName: remoteMachineName,
+            machineTransport: remoteMachine?.transportKind,
+            cwd: detailsCwdPath,
+            agentType: activeSession.type,
+            instanceId: instanceId ?? defaultInstanceId(activeSession.type),
+            contextUsage,
+            forkParentTitle: activeSession.forkMetadata?.parentTitle,
+            forkAnchorTimestamp: activeSession.forkMetadata?.anchor.timestamp,
+          }
+        : null,
+    [
+      activeSession?.id,
+      activeSession?.machineId,
+      remoteMachineName,
+      remoteMachine?.transportKind,
+      detailsCwdPath,
+      activeSession?.type,
+      instanceId,
+      contextUsage,
+      activeSession?.forkMetadata?.parentTitle,
+      activeSession?.forkMetadata?.anchor.timestamp,
+    ],
+  )
   const summaryInline = detailsProps !== null && !landing && summaryPlacement(chatWidth, contextPanelOpen) === 'inline'
 
   return (
@@ -1648,8 +1811,7 @@ export function ChatPanel({
             {opening ? (
               <ChatSkeleton label="Loading conversation..." />
             ) : (
-              <MessageList
-                messages={messages}
+              <SessionMessageList
                 sessionId={sessionId}
                 visible={visible}
                 busy={status === 'running' || status === 'thinking'}

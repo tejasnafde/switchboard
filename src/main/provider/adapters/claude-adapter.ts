@@ -8,6 +8,7 @@
  * Promise until the user decides.
  */
 
+import { approvalDetail } from '../approval-detail'
 import { costDelta, NO_TOKENS, turnTokenCounts, type TurnUsage } from '@shared/spend'
 import { cleanPromptSuggestion } from '@shared/prompt-suggestion'
 import type { TurnDelivery } from '@shared/turn-delivery'
@@ -1248,8 +1249,7 @@ export class ClaudeAdapter implements ProviderAdapter {
       // 'prompt' - fall through to approval request flow below
 
       const requestId = `req_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`
-      const detail =
-        typeof toolInput === 'object' ? JSON.stringify(toolInput, null, 2).slice(0, 500) : String(toolInput)
+      const detail = approvalDetail(toolInput)
       const askReason = claudeApprovalReason(currentMode, options)
 
       active.onEvent({
