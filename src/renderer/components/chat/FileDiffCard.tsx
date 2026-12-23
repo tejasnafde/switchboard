@@ -9,15 +9,33 @@
  * is a plain unified-diff view themed with our CSS variables (no shadow DOM)
  * so dark / light / translucent all flow through `theme-store`.
  */
-import { useMemo, useState } from 'react'
+import { memo, useMemo, useState } from 'react'
 import type { FileDiffAttachment } from '@shared/types'
 import type { FileDiffOmission } from '@shared/provider-events'
 import { FILE_DIFF_OMITTED_NOTICE, fileDiffOmittedCounts } from '@shared/file-diff-storage'
 import { createRendererLogger } from '../../logger'
+import { useRenderCount } from '../../services/render-counter'
 import { buildFileDiff, hunkRows, applyHunkDecision, resolvedContent } from './file-diff-resolve'
 import { fileDiffNoRevertMessage } from '@shared/file-diff-revert'
 
 const log = createRendererLogger('chat:file-diff-card')
+
+type BuiltFileDiff = ReturnType<typeof buildFileDiff>
+/** Built diffs by attachment: a card scrolled back into view reuses one, and it goes when the message does. */
+const builtDiffs = new WeakMap<FileDiffAttachment, BuiltFileDiff | null>()
+
+function cachedFileDiff(fileDiff: FileDiffAttachment): BuiltFileDiff | null {
+  const hit = builtDiffs.get(fileDiff)
+  if (hit !== undefined) return hit
+  let built: BuiltFileDiff | null = null
+  try {
+    built = buildFileDiff(fileDiff.relPath, fileDiff.oldContent, fileDiff.newContent)
+  } catch (err) {
+    log.warn('failed to build file diff', { relPath: fileDiff.relPath, err })
+  }
+  builtDiffs.set(fileDiff, built)
+  return built
+}
 
 export type FileDiffResolveStatus = 'accepted' | 'rejected' | 'partial'
 
@@ -41,14 +59,15 @@ const KIND_LABEL: Record<FileDiffAttachment['changeKind'], string> = {
  * A card the user can review, or, when "Keep file diffs" was off at the time
  * of the edit, the counted card that says why there is nothing to review.
  */
-export function FileDiffCard(props: Props): React.ReactElement {
+export const FileDiffCard = memo(function FileDiffCard(props: Props): React.ReactElement {
+  useRenderCount('FileDiffCard')
   const omitted = props.fileDiff.diffOmitted
   return omitted ? (
     <OmittedFileDiffCard fileDiff={props.fileDiff} omission={omitted} />
   ) : (
     <FullFileDiffCard {...props} />
   )
-}
+})
 
 /** Path, change kind and line counts: all that was kept of this edit. */
 function OmittedFileDiffCard({
@@ -96,17 +115,6 @@ function OmittedFileDiffCard({
 function FullFileDiffCard({ fileDiff, onResolve }: Props): React.ReactElement {
   const { relPath, oldContent, newContent, changeKind, status, noRevert } = fileDiff
 
-  // Build diff metadata once per (old,new). Guard against the degenerate
-  // equal-content case (shouldn't happen - checkpoints only report changes).
-  const metadata = useMemo(() => {
-    try {
-      return buildFileDiff(relPath, oldContent, newContent)
-    } catch (err) {
-      log.warn('failed to build file diff', { relPath, err })
-      return null
-    }
-  }, [relPath, oldContent, newContent])
-
   // Per-hunk decision over ORIGINAL hunk indices. Default = keep the change.
   const [reverted, setReverted] = useState<Record<number, boolean>>({})
   const resolved = status !== 'pending'
@@ -114,6 +122,18 @@ function FullFileDiffCard({ fileDiff, onResolve }: Props): React.ReactElement {
   // Resolved cards start collapsed - decision is made, they're just history.
   // Pending cards start expanded so the user sees what needs reviewing.
   const [collapsed, setCollapsed] = useState(resolved)
+  // Defer building diff metadata and mounting hunk rows until the card has
+  // been expanded at least once; resolved cards scrolling past stay lightweight.
+  const [hasOpened, setHasOpened] = useState(!resolved)
+  const toggleCollapsed = () => {
+    setCollapsed((c) => {
+      if (c) setHasOpened(true)
+      return !c
+    })
+  }
+
+  const metadata = useMemo(() => (hasOpened ? cachedFileDiff(fileDiff) : null), [hasOpened, fileDiff])
+
   // The code block's Wrap control: off scrolls long lines sideways, on wraps them.
   const [wrap, setWrap] = useState(false)
   const [writing, setWriting] = useState<'keep' | 'reject' | 'apply' | null>(null)
@@ -180,9 +200,9 @@ function FullFileDiffCard({ fileDiff, onResolve }: Props): React.ReactElement {
         role="button"
         tabIndex={0}
         className="sb-tr-quick"
-        onClick={() => setCollapsed((c) => !c)}
+        onClick={toggleCollapsed}
         onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') setCollapsed((c) => !c)
+          if (e.key === 'Enter' || e.key === ' ') toggleCollapsed()
         }}
         style={{
           display: 'flex',
@@ -279,34 +299,36 @@ function FullFileDiffCard({ fileDiff, onResolve }: Props): React.ReactElement {
       )}
 
       {/* Collapsible body - grid trick animates height without knowing it */}
-      <div
-        className="sb-tr-reveal"
-        style={{
-          display: 'grid',
-          gridTemplateColumns: 'minmax(0, 1fr)',
-          gridTemplateRows: collapsed ? '0fr' : '1fr',
-        }}
-      >
-        <div style={{ overflow: 'hidden' }}>
-          {/* Hunks - bounded height with scroll so a large diff stays usable */}
-          {metadata == null ? (
-            <div style={{ padding: 10, opacity: 0.6 }}>Unable to render diff for this file.</div>
-          ) : (
-            <div style={{ maxHeight: 460, overflowY: 'auto' }}>
-              {metadata.hunks.map((_, hunkIndex) => (
-                <HunkBlock
-                  key={hunkIndex}
-                  rows={hunkRows(metadata, hunkIndex)}
-                  reverted={!!reverted[hunkIndex]}
-                  wrap={wrap}
-                  disabled={resolved || noRevert !== undefined}
-                  onToggle={() => toggleHunk(hunkIndex)}
-                />
-              ))}
-            </div>
-          )}
+      {hasOpened && (
+        <div
+          className="sb-tr-reveal"
+          style={{
+            display: 'grid',
+            gridTemplateColumns: 'minmax(0, 1fr)',
+            gridTemplateRows: collapsed ? '0fr' : '1fr',
+          }}
+        >
+          <div style={{ overflow: 'hidden' }}>
+            {/* Hunks - bounded height with scroll so a large diff stays usable */}
+            {metadata == null ? (
+              <div style={{ padding: 10, opacity: 0.6 }}>Unable to render diff for this file.</div>
+            ) : (
+              <div style={{ maxHeight: 460, overflowY: 'auto' }}>
+                {metadata.hunks.map((_, hunkIndex) => (
+                  <HunkBlock
+                    key={hunkIndex}
+                    rows={hunkRows(metadata, hunkIndex)}
+                    reverted={!!reverted[hunkIndex]}
+                    wrap={wrap}
+                    disabled={resolved || noRevert !== undefined}
+                    onToggle={() => toggleHunk(hunkIndex)}
+                  />
+                ))}
+              </div>
+            )}
+          </div>
         </div>
-      </div>
+      )}
     </div>
   )
 }

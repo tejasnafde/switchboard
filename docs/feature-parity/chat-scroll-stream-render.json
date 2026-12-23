@@ -1,0 +1,56 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "chat-scroll-stream-render",
+  "summary": "The desktop message list memoises each turn, keeps unchanged turn groups by identity, remembers measured turn heights by width and content and estimates unmeasured ones, and patches only the last turn while its text streams (any other change to that message runs the full grouping). A streaming reply is split on the markdown parser's own block boundaries so finished blocks keep their DOM; a reply with link reference definitions stays whole. ChatPanel selects session fields instead of the session object. Uncached diagrams draw once scrolling settles. The look of every row is unchanged.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/chat/MessageList.tsx",
+        "src/renderer/components/chat/ChatPanel.tsx",
+        "src/renderer/components/chat/MarkdownWithCopyControls.tsx",
+        "src/renderer/components/chat/markdown-blocks.ts",
+        "src/renderer/services/turn-height-cache.ts",
+        "e2e/chat-scroll-bench.e2e.mjs",
+        "tests/unit/markdown-stream-split.test.ts",
+        "tests/unit/markdown-blocks.test.ts",
+        "tests/unit/turn-height-cache.test.ts",
+        "tests/unit/message-list.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The Expo app has its own native message list and markdown renderer; only a no-op shortcut in the shared digest helper is common, with the same results."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "The Android app draws messages with its own Compose list and markdown renderer."
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "Renderer only. No channel, event or response changes."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Measured heights and parsed blocks live in memory only."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No packaging, dependency or rollout change."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/markdown-stream-split.test.ts: the split render equals the whole render after every character, for lists, fences inside lists, reference links, raw HTML, tables, quotes and rules.",
+      "tests/unit/message-list.test.ts, turn-height-cache.test.ts, markdown-blocks.test.ts and the other tests of the changed modules.",
+      "e2e/chat-scroll-bench.e2e.mjs with SB_BENCH_ASSERT_RENDERS=1 on a built app with a made-up 650-row chat: no blank frames and no long animation frames.",
+      "e2e/history-prepend.e2e.mjs (0 of 727 samples moved), table-copy-controls.e2e.mjs and follow-ups.e2e.mjs on the same build."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Find in chat and a screen reader by hand.",
+      "A packaged build, and a 120 Hz display."
+    ]
+  }
+}

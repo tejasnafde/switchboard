@@ -1,6 +1,7 @@
 import {
   Component,
   forwardRef,
+  memo,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -12,12 +13,13 @@ import {
   type MouseEvent,
   type RefObject,
 } from 'react'
-import { Marked, marked, Renderer, type Token, type Tokens } from 'marked'
+import { marked, Renderer, type Token, type Tokens } from 'marked'
 import { createRendererLogger } from '../../logger'
+import { useRenderCount } from '../../services/render-counter'
+import { chatMarked, getCachedMarkdown, setCachedMarkdown, splitStreamingMarkdown } from './markdown-blocks'
 import { tableClipboardPayload, tableToCsv, tableToMarkdown, type CopyTableSource } from './table-copy'
 import { TableCopyMenu, type TableCopyFormat } from './TableCopyMenu'
 import { selectInlineCodeOnDoubleClick } from './inline-code-selection'
-import { codexDirectiveExtensions } from './codex-directive-markdown'
 import { fileMentionOf, type FileMention } from '@shared/tool-results'
 import { escapeHtml, findFileMention, renderFileMentionChip, splitPath } from './file-mention'
 import { FileMentionMenu } from './FileMentionMenu'
@@ -27,12 +29,15 @@ import { fileLinkAt, openChatFileLink } from '../../services/chat-file-link'
 const log = createRendererLogger('chat:markdown-copy')
 
 /** Chat markdown: `marked` plus Codex's text directives, drawn as chips and rows. */
-const chatMarked = new Marked({ extensions: codexDirectiveExtensions })
 
 interface RenderMarkdownOptions {
   mutable?: boolean
   /** Render file: and sandbox: links too. Only agent replies in a chat opt in. */
   fileLinks?: boolean
+  /** Starting index for code block copy/wrap controls when rendering a split block. */
+  codeBlockOffset?: number
+  /** Starting index for table copy controls when rendering a split block. */
+  tableOffset?: number
 }
 
 interface MarkdownWithCopyControlsProps {
@@ -339,6 +344,8 @@ export interface RenderedMarkdown {
   html: string
   /** Copy sources for each rendered table, indexed by data-table-copy-index. */
   tables: CopyTableSource[]
+  /** Number of fenced code blocks rendered in this fragment. */
+  codeBlockCount: number
 }
 
 export function wrapRenderedTable(defaultTable: string, state: 'provisional' | 'settled', index: number): string {
@@ -394,8 +401,12 @@ function fileLinkChip(token: Tokens.Link): string | null {
 
 export function renderMarkdownDocument(
   markdown: string,
-  { mutable = false, fileLinks = false }: RenderMarkdownOptions = {},
+  { mutable = false, fileLinks = false, codeBlockOffset = 0, tableOffset = 0 }: RenderMarkdownOptions = {},
 ): RenderedMarkdown {
+  if (!mutable) {
+    const cached = getCachedMarkdown(markdown, fileLinks, codeBlockOffset, tableOffset)
+    if (cached) return cached
+  }
   const renderer = new Renderer()
   const renderCode = renderer.code.bind(renderer)
   const renderCodespan = renderer.codespan.bind(renderer)
@@ -406,7 +417,7 @@ export function renderMarkdownDocument(
   const provisionalTables = mutable ? trailingTables(tokens) : new Set<Token>()
   const authorAlign = new WeakMap<Token, Tokens.Table['align']>()
   const tables: CopyTableSource[] = []
-  let blockIndex = 0
+  let blockIndex = codeBlockOffset
 
   marked.walkTokens(tokens, (token) => {
     if (token.type !== 'table') return
@@ -415,7 +426,7 @@ export function renderMarkdownDocument(
   })
 
   renderer.table = (token: Tokens.Table) => {
-    const index = tables.length
+    const index = tableOffset + tables.length
     tables.push({ header: token.header, rows: token.rows, align: authorAlign.get(token) ?? token.align })
     return wrapRenderedTable(renderTable(token), provisionalTables.has(token) ? 'provisional' : 'settled', index)
   }
@@ -454,7 +465,15 @@ export function renderMarkdownDocument(
     return rendered.replace(/^<img src="[^"]*"/, `<img src="${escapeHtml(token.href)}"`)
   }
 
-  return { html: chatMarked.parser(tokens, { ...chatMarked.defaults, async: false, renderer }), tables }
+  const result: RenderedMarkdown = {
+    html: chatMarked.parser(tokens, { ...chatMarked.defaults, async: false, renderer }),
+    tables,
+    codeBlockCount: blockIndex - codeBlockOffset,
+  }
+  if (!mutable) {
+    setCachedMarkdown(markdown, fileLinks, result, codeBlockOffset, tableOffset)
+  }
+  return result
 }
 
 interface AtomicMarkdownRootProps {
@@ -521,11 +540,22 @@ class AtomicMarkdownRoot extends Component<AtomicMarkdownRootProps> {
   }
 }
 
-export const MarkdownWithCopyControls = forwardRef<HTMLDivElement, MarkdownWithCopyControlsProps>(
-  function MarkdownWithCopyControls(
+/**
+ * One completed top-level block inside a streaming message. Keeps a stable
+ * innerHTML object identity so React never rewrites its DOM while subsequent
+ * chunks stream into the trailing block.
+ */
+const StaticMarkdownBlock = memo(function StaticMarkdownBlock({ html }: { html: string }) {
+  const innerHtml = useMemo(() => ({ __html: html }), [html])
+  return <div className="contents" dangerouslySetInnerHTML={innerHtml} />
+})
+
+export const MarkdownWithCopyControls = memo(
+  forwardRef<HTMLDivElement, MarkdownWithCopyControlsProps>(function MarkdownWithCopyControls(
     { markdown, mutable = false, className = 'markdown-content', style, cwd, fileLinkSessionId, onOpenImage },
     ref,
   ) {
+    useRenderCount('MarkdownWithCopyControls')
     const [copiedBlockIndex, setCopiedBlockIndex] = useState<number | null>(null)
     // Code blocks the user switched to wrapped lines. Kept here because a
     // streaming commit replaces the rendered nodes.
@@ -538,14 +568,65 @@ export const MarkdownWithCopyControls = forwardRef<HTMLDivElement, MarkdownWithC
     const [menuOpen, setMenuOpen] = useState(false)
     const cancelTableFeedbackRef = useRef<(() => void) | null>(null)
     const previousTableFeedbackIndexRef = useRef<number | null>(null)
+    const previousWrappedSizeRef = useRef(0)
     const rootRef = useRef<HTMLDivElement>(null)
+    const tailRef = useRef<HTMLDivElement>(null)
     const cancelFeedbackRef = useRef<(() => void) | null>(null)
     const previousFeedbackIndexRef = useRef<number | null>(null)
     const mountedRef = useRef(false)
-    const { html: rendered, tables } = useMemo(
-      () => renderMarkdownDocument(markdown, { mutable, fileLinks: !!fileLinkSessionId }),
-      [markdown, mutable, fileLinkSessionId],
-    )
+    const allowFileLinks = !!fileLinkSessionId
+
+    // When actively streaming, split completed top-level blocks from the live
+    // tail so finished code blocks and tables are parsed and mounted once.
+    const renderedModel = useMemo(() => {
+      if (mutable) {
+        const split = splitStreamingMarkdown(markdown)
+        if (split.stableBlocks.length > 0) {
+          let codeOffset = 0
+          let tableOffset = 0
+          const allTables: CopyTableSource[] = []
+          const stableHtml: string[] = []
+          for (const block of split.stableBlocks) {
+            const doc = renderMarkdownDocument(block, {
+              mutable: false,
+              fileLinks: allowFileLinks,
+              codeBlockOffset: codeOffset,
+              tableOffset,
+            })
+            stableHtml.push(doc.html)
+            codeOffset += doc.codeBlockCount
+            tableOffset += doc.tables.length
+            for (const t of doc.tables) allTables.push(t)
+          }
+          const tailDoc = split.tail
+            ? renderMarkdownDocument(split.tail, {
+                mutable: true,
+                fileLinks: allowFileLinks,
+                codeBlockOffset: codeOffset,
+                tableOffset,
+              })
+            : { html: '', tables: [], codeBlockCount: 0 }
+          for (const t of tailDoc.tables) allTables.push(t)
+          return {
+            split: true as const,
+            stableHtml,
+            tailHtml: tailDoc.html,
+            renderKey: `${stableHtml.length}:${tailDoc.html}`,
+            tables: allTables,
+          }
+        }
+      }
+      const doc = renderMarkdownDocument(markdown, { mutable, fileLinks: allowFileLinks })
+      return {
+        split: false as const,
+        html: doc.html,
+        renderKey: doc.html,
+        tables: doc.tables,
+      }
+    }, [markdown, mutable, allowFileLinks])
+
+    const tables = renderedModel.tables
+    const renderKey = renderedModel.renderKey
     const tablesRef = useRef(tables)
     tablesRef.current = tables
 
@@ -561,6 +642,7 @@ export const MarkdownWithCopyControls = forwardRef<HTMLDivElement, MarkdownWithC
     }, [])
 
     useLayoutEffect(() => {
+      if (previousFeedbackIndexRef.current === null && copiedBlockIndex === null) return
       const root = rootRef.current
       if (!root) return
       const indices = new Set([previousFeedbackIndexRef.current, copiedBlockIndex])
@@ -570,9 +652,10 @@ export const MarkdownWithCopyControls = forwardRef<HTMLDivElement, MarkdownWithC
         if (button) applyCopyButtonFeedback(button, index, index === copiedBlockIndex)
       }
       previousFeedbackIndexRef.current = copiedBlockIndex
-    }, [copiedBlockIndex, rendered])
+    }, [copiedBlockIndex, renderKey])
 
     useLayoutEffect(() => {
+      if (previousTableFeedbackIndexRef.current === null && copiedTableIndex === null && !menuOpen) return
       const root = rootRef.current
       if (!root) return
       const indices = new Set([previousTableFeedbackIndexRef.current, copiedTableIndex])
@@ -585,9 +668,11 @@ export const MarkdownWithCopyControls = forwardRef<HTMLDivElement, MarkdownWithC
       if (menuOpen && menuTableIndex !== null) {
         root.querySelector(`[data-table-menu-index="${menuTableIndex}"]`)?.setAttribute('aria-expanded', 'true')
       }
-    }, [copiedTableIndex, menuOpen, menuTableIndex, rendered])
+    }, [copiedTableIndex, menuOpen, menuTableIndex, renderKey])
 
     useLayoutEffect(() => {
+      if (wrappedBlocks.size === 0 && previousWrappedSizeRef.current === 0) return
+      previousWrappedSizeRef.current = wrappedBlocks.size
       const root = rootRef.current
       if (!root) return
       for (const button of root.querySelectorAll<HTMLButtonElement>('[data-code-wrap-index]')) {
@@ -595,7 +680,7 @@ export const MarkdownWithCopyControls = forwardRef<HTMLDivElement, MarkdownWithC
         button.setAttribute('aria-pressed', String(wrapped))
         button.closest('pre')?.setAttribute('data-wrap', String(wrapped))
       }
-    }, [wrappedBlocks, rendered])
+    }, [wrappedBlocks, renderKey])
 
     // The chip a menu opened from, found by its position among the chips.
     const findMentionAnchor = useCallback(
@@ -740,13 +825,35 @@ export const MarkdownWithCopyControls = forwardRef<HTMLDivElement, MarkdownWithC
 
     return (
       <>
-        <AtomicMarkdownRoot
-          html={rendered}
-          className={className}
-          style={style}
-          rootRef={rootRef}
-          onClick={handleClick}
-        />
+        {renderedModel.split ? (
+          <div
+            ref={rootRef}
+            className={className}
+            style={style}
+            onClick={handleClick}
+            onDoubleClick={handleDoubleClick}
+          >
+            {renderedModel.stableHtml.map((html, idx) => (
+              <StaticMarkdownBlock key={idx} html={html} />
+            ))}
+            {renderedModel.tailHtml && (
+              <AtomicMarkdownRoot
+                html={renderedModel.tailHtml}
+                className="contents"
+                rootRef={tailRef}
+                onClick={NOOP_CLICK}
+              />
+            )}
+          </div>
+        ) : (
+          <AtomicMarkdownRoot
+            html={renderedModel.html}
+            className={className}
+            style={style}
+            rootRef={rootRef}
+            onClick={handleClick}
+          />
+        )}
         {mention !== null && (
           <FileMentionMenu
             mention={mention.mention}
@@ -768,5 +875,7 @@ export const MarkdownWithCopyControls = forwardRef<HTMLDivElement, MarkdownWithC
         )}
       </>
     )
-  },
+  }),
 )
+
+function NOOP_CLICK(): void {}

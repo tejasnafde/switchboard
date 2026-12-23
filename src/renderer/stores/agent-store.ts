@@ -595,16 +595,27 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
     })),
 
   updateMessage: (sessionId, messageId, updates) =>
-    set((state) => ({
-      sessions: state.sessions.map((s) =>
-        s.id === sessionId
-          ? {
-              ...s,
-              messages: s.messages.map((m) => (m.id === messageId ? { ...m, ...updates } : m)),
-            }
-          : s,
-      ),
-    })),
+    set((state) => {
+      let changed = false
+      const sessions = state.sessions.map((s) => {
+        if (s.id !== sessionId) return s
+        // Streaming updates hit the newest message, so scan from the end and
+        // shallow-copy instead of mapping every row in a long history.
+        let idx = -1
+        for (let i = s.messages.length - 1; i >= 0; i--) {
+          if (s.messages[i].id === messageId) {
+            idx = i
+            break
+          }
+        }
+        if (idx < 0) return s
+        changed = true
+        const nextMessages = s.messages.slice()
+        nextMessages[idx] = { ...nextMessages[idx], ...updates }
+        return { ...s, messages: nextMessages }
+      })
+      return changed ? { sessions } : state
+    }),
 
   removeMessage: (sessionId, messageId) =>
     set((state) => ({

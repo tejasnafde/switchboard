@@ -59,8 +59,10 @@ import { blockingDecision } from '../../services/composer-notices'
 import { Button } from '../ui/button'
 import { LinkContextMenu, type LinkMenuState } from './LinkContextMenu'
 import { externalLinkAt } from '../../services/external-link'
+import { useRenderCount } from '../../services/render-counter'
 
 const log = createRendererLogger('chat:message-bubble')
+const MARKDOWN_CONTENT_STYLE = { overflowX: 'clip', display: 'flow-root' } as const
 
 interface MessageBubbleProps {
   message: ChatMessage
@@ -106,6 +108,8 @@ interface MessageBubbleProps {
   typedText?: string
   /** The newest reply: its Codex follow-up suggestions show under it. */
   showFollowUps?: boolean
+  /** Queued user message waiting for the running turn to finish. */
+  isQueued?: boolean
 }
 
 export function resolveBubbleProjectPath(
@@ -158,7 +162,9 @@ export const MessageBubble = memo(function MessageBubble({
   liveTurn = false,
   typedText,
   showFollowUps = false,
+  isQueued = false,
 }: MessageBubbleProps) {
+  useRenderCount('MessageBubble')
   // A reply's follow-up suggestions never show as text: the newest reply draws them as chips.
   const reply = useMemo(
     () => (message.role === 'assistant' ? extractFollowUps(message.content) : { text: message.content, followUps: [] }),
@@ -180,15 +186,14 @@ export const MessageBubble = memo(function MessageBubble({
     const stripped = stripDigest(reply.text, { streaming: isMutable })
     // Escape lone tildes used as "approximately" (e.g. ~34) so they don't
     // pair up into ~~strikethrough~~ in GFM markdown.
-    const escaped = stripped.replace(/~(\d)/g, '\\~$1')
-    return escaped
+    return stripped.includes('~') ? stripped.replace(/~(\d)/g, '\\~$1') : stripped
   }, [reply.text, isMutable])
 
   const [copied, setCopied] = useState(false)
   // A chat never changes machine, so a read without a subscription keeps the bubble off every store change.
   const bookmarkMachineId = useAgentStore.getState().sessions.find((x) => x.id === sessionId)?.machineId ?? 'local'
-  const isBookmarked = useBookmarkStore((s) => s.isBookmarked(sessionId ?? '', message.timestamp, bookmarkMachineId))
   const bookmarkId = useBookmarkStore((s) => s.idFor(sessionId ?? '', message.timestamp, bookmarkMachineId))
+  const isBookmarked = bookmarkId !== undefined
   const [previewImage, setPreviewImage] = useState<string | null>(null)
   const markdownRef = useRef<HTMLDivElement>(null)
   // Right-click → Fork popover. Anchored at the click coordinates;
@@ -211,7 +216,7 @@ export const MessageBubble = memo(function MessageBubble({
   // Debounced like the copy-button effect above: the TreeWalker pass plus
   // per-path resolve IPC used to fire on every streaming commit.
   useEffect(() => {
-    if (isMutable) return
+    if (isMutable || !markdownContent || !markdownContent.includes('`')) return
     const timer = setTimeout(() => {
       const root = markdownRef.current
       if (!root) return
@@ -297,14 +302,9 @@ export const MessageBubble = memo(function MessageBubble({
     }
   }, [markdownContent, sessionId])
 
-  // Queued messages stay in the composer until the backend delivers them.
-  // The provider of the session holding it, or null when it is not held.
-  const queuedProvider = useAgentStore((st) => {
-    if (message.role !== 'user' || sessionId === undefined) return null
-    const session = st.sessions.find((x) => x.id === sessionId)
-    return session?.queuedTurns?.[message.id] ? session.type : null
-  })
-  const queued = queuedProvider !== null
+  // Queued status is computed once per session in MessageList and passed in as
+  // a boolean prop so bubbles do not each subscribe to useAgentStore.
+  const queued = message.role === 'user' && isQueued
 
   const isUser = message.role === 'user'
   const isSystem = message.role === 'system'
@@ -424,6 +424,7 @@ export const MessageBubble = memo(function MessageBubble({
           onPlanAction={onPlanAction}
           onFileDiffResolve={onFileDiffResolve}
           hideTurnDuration={hideTurnDuration}
+          isQueued={isQueued}
         />
       </>
     )
@@ -639,7 +640,7 @@ export const MessageBubble = memo(function MessageBubble({
               className="markdown-content markdown-opens-images"
               // Clip sideways only: a table's copy controls float just above
               // it, over the bubble's padding when the table comes first.
-              style={{ overflowX: 'clip', display: 'flow-root' }}
+              style={MARKDOWN_CONTENT_STYLE}
             />
           ))}
 
