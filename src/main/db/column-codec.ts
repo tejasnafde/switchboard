@@ -18,6 +18,8 @@ export type StoredColumnValue = string | Buffer | null | undefined
 
 /** The `db_markers` row a reclaim leaves in the file it writes. */
 export const COMPACT_MARKER = 'compact_v1'
+/** The `auto_vacuum` mode a reclaim gives the file it writes. */
+export const INCREMENTAL_VACUUM = 2
 /** Below this a frame rarely pays for itself. */
 export const MIN_PACK_BYTES = 256
 
@@ -59,12 +61,30 @@ export function decodeStoredText(value: StoredColumnValue): string | null {
 
 const compactByDb = new WeakMap<Database.Database, boolean>()
 
+/**
+ * Damage in this one table must not cost the whole database. The file header
+ * answers instead: only a reclaim turns incremental vacuum on.
+ */
+function hasCompactMarker(db: Database.Database): boolean {
+  try {
+    return Boolean(db.prepare('SELECT 1 FROM db_markers WHERE name = ?').get(COMPACT_MARKER))
+  } catch (err) {
+    if (!String((err as { code?: unknown }).code).startsWith('SQLITE_CORRUPT')) throw err
+    const compact = db.pragma('auto_vacuum', { simple: true }) === INCREMENTAL_VACUUM
+    log.error('db_markers is damaged, reading from the file header whether a reclaim wrote this database', {
+      compact,
+      err: String(err),
+    })
+    return compact
+  }
+}
+
 /** True when a reclaim wrote this file. Read once per connection: only a closed database gets the marker. */
 export function isCompactDatabase(db: Database.Database): boolean {
   let compact = compactByDb.get(db)
   if (compact === undefined) {
     const hasMarkers = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'db_markers'").get()
-    compact = Boolean(hasMarkers && db.prepare('SELECT 1 FROM db_markers WHERE name = ?').get(COMPACT_MARKER))
+    compact = Boolean(hasMarkers) && hasCompactMarker(db)
     compactByDb.set(db, compact)
   }
   return compact

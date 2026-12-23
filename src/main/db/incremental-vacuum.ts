@@ -4,10 +4,10 @@
  */
 import type Database from 'better-sqlite3'
 import { createMainLogger } from '../logger'
+import { INCREMENTAL_VACUUM } from './column-codec'
 
 const log = createMainLogger('db:vacuum')
 
-const INCREMENTAL = 2
 /** Start above 16 MB free and stop at 4 MB, so ordinary churn reuses pages instead of moving them. */
 const START_ABOVE_PAGES = 4096
 const KEEP_PAGES = 1024
@@ -53,7 +53,7 @@ export function startIncrementalVacuum(getDb: () => Database.Database, onCheck?:
     try {
       const db = getDb()
       if (!freeing) onCheck?.()
-      if (Number(db.pragma('auto_vacuum', { simple: true })) === INCREMENTAL) {
+      if (Number(db.pragma('auto_vacuum', { simple: true })) === INCREMENTAL_VACUUM) {
         const free = Number(db.pragma('freelist_count', { simple: true }))
         if (freeing || free > START_ABOVE_PAGES) {
           if (!freeing) log.info('returning freed pages to the disk', { pages: free })
