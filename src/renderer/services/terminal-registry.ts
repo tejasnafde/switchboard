@@ -319,29 +319,33 @@ export function focusTerminal(id: string): boolean {
   return inst.terminal.textarea === document.activeElement
 }
 
-const SEARCH_OPTS = {
-  regex: false,
-  caseSensitive: false,
-  decorations: {
-    matchBackground: 'rgba(255, 200, 80, 0.35)',
-    matchBorder: 'rgba(255, 200, 80, 0.8)',
-    matchOverviewRuler: '#ffc850',
-    activeMatchBackground: 'rgba(255, 200, 80, 0.7)',
-    activeMatchBorder: '#ffc850',
-    activeMatchColorOverviewRuler: '#ffc850',
-  },
-} as const
+/** xterm paints a match background solid and drops alpha, so each theme needs one its own text reads on. */
+function searchOptions() {
+  const isLight = document.documentElement.className.includes('theme-light')
+  return {
+    regex: false,
+    caseSensitive: false,
+    decorations: {
+      matchBackground: isLight ? '#ffe3a1' : '#5c4a1e',
+      matchBorder: isLight ? '#d9a62e' : '#a5832f',
+      matchOverviewRuler: '#ffc850',
+      activeMatchBackground: isLight ? '#ffc850' : '#8a6a1f',
+      activeMatchBorder: isLight ? '#8a6a1f' : '#ffc850',
+      activeMatchColorOverviewRuler: '#ffc850',
+    },
+  }
+}
 
 export function searchTerminalNext(id: string, query: string): boolean {
   const inst = registry.get(id)
   if (!inst) return false
-  return inst.searchAddon.findNext(query, SEARCH_OPTS)
+  return inst.searchAddon.findNext(query, searchOptions())
 }
 
 export function searchTerminalPrev(id: string, query: string): boolean {
   const inst = registry.get(id)
   if (!inst) return false
-  return inst.searchAddon.findPrevious(query, SEARCH_OPTS)
+  return inst.searchAddon.findPrevious(query, searchOptions())
 }
 
 export function clearTerminalSearch(id: string): void {
