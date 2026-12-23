@@ -89,13 +89,37 @@ describe('reduceProviderEvent (desktop)', () => {
     expect(messages()).toEqual([])
   })
 
-  it('content with streaming off buffers until turn.completed flushes it', () => {
+  it('content with streaming off is held while it grows', () => {
     const off = { streamingEnabled: false, coalescer: null }
     reduce({ type: 'content', messageId: 'm1', text: 'Hel', append: true }, off)
     reduce({ type: 'content', messageId: 'm1', text: 'lo', append: true }, off)
     expect(messages()).toEqual([])
     reduce({ type: 'turn.completed' }, off)
     expect(messages()).toMatchObject([{ id: 'm1', role: 'assistant', content: 'Hello' }])
+  })
+
+  it('with streaming off shows each message whole once the agent goes on, in order', () => {
+    const off = { streamingEnabled: false, coalescer: null }
+    const say = (messageId: string, text: string) =>
+      reduce({ type: 'content', messageId, text, append: true, streamKind: 'assistant' }, off)
+    const shown = () => messages().map((m) => m.content || (m.reasoning ? 'thinking' : 'tool'))
+    say('m1', 'On')
+    say('m1', 'e')
+    expect(shown()).toEqual([])
+    reduce({ type: 'tool.started', toolId: 't1', toolName: 'Read', input: null }, off)
+    expect(shown()).toEqual(['One', 'tool'])
+    say('m2', 'Two')
+    reduce({ type: 'tool.completed', toolId: 't1' }, off)
+    expect(shown()).toEqual(['One', 'tool'])
+    reduce({ type: 'content', messageId: 'r1', text: 'thinking', append: true, streamKind: 'reasoning' }, off)
+    expect(shown()).toEqual(['One', 'tool', 'Two', 'thinking'])
+    say('m3', 'Three')
+    say('m4', 'Four')
+    expect(shown()).toEqual(['One', 'tool', 'Two', 'thinking', 'Three'])
+    say('m3', ' more')
+    expect(shown().at(-1)).toBe('Three more')
+    reduce({ type: 'turn.completed' }, off)
+    expect(shown()).toEqual(['One', 'tool', 'Two', 'thinking', 'Three more', 'Four'])
   })
 
   it('upsertAssistantContent appends then extends', () => {
