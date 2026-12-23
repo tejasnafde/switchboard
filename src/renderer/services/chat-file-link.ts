@@ -40,8 +40,22 @@ export function chatFilesAreLocal(sessionId: string): boolean {
 
 const FAILED_TITLE = {
   missing: 'File not found',
-  ambiguous: 'More than one file has this name',
+  ambiguous: 'More than one file has this name. Right-click the link to choose one.',
   failed: 'Could not open the file',
+}
+
+export function fileNotFound(path: string): void {
+  notice(FAILED_TITLE.missing, path)
+}
+
+/** Where a file named in a local chat is: none, one, or several to choose from. */
+export async function findChatFile(path: string, base: string | undefined): Promise<string[]> {
+  try {
+    return await window.api.localFile.find({ path, base })
+  } catch (err) {
+    log.warn('find file failed', err)
+    return []
+  }
 }
 
 export async function openLocalPath(path: string, base?: string, reveal = false): Promise<void> {

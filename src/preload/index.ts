@@ -1309,6 +1309,7 @@ const api = {
   localFile: {
     open: (request: OpenLocalFileRequest): Promise<OpenLocalFileResult> =>
       transport.invoke(LocalFileChannels.OPEN, request),
+    find: (request: OpenLocalFileRequest): Promise<string[]> => transport.invoke(LocalFileChannels.FIND, request),
   },
 
   // ─── HTML preview (desktop only) ──────────────────────────────

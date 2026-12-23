@@ -879,6 +879,7 @@ export const MarkdownWithCopyControls = memo(
         )}
         {mention !== null && (
           <FileMentionMenu
+            key={mention.index}
             mention={mention.mention}
             findAnchor={findMentionAnchor}
             cwd={cwd}

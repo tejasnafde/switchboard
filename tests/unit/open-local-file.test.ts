@@ -23,7 +23,8 @@ vi.mock('fs/promises', async (original) => {
   return { ...fs, realpath: realpathSpy }
 })
 
-const { openLocalFile, isAllowedLocalPath, isMainFrameSender } = await import('../../src/main/files/open-local-file')
+const { openLocalFile, findLocalFile, isAllowedLocalPath, isMainFrameSender } =
+  await import('../../src/main/files/open-local-file')
 
 const dir = realpathSync(mkdtempSync(join(tmpdir(), 'sb-open-local-')))
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
@@ -144,6 +145,41 @@ describe('openLocalFile', () => {
     writeFileSync(join(chat, 'out', 'b', 'cover.png'), 'png')
     expect(await openLocalFile({ path: 'cover.png', base: chat }, shell)).toEqual({ ok: false, reason: 'ambiguous' })
     expect(await openLocalFile({ path: 'b/cover.png', base: chat }, shell)).toEqual({ ok: true, action: 'opened' })
+  })
+
+  it('finds a file outside the chat folder: by the OS index, else in the other projects', async () => {
+    const other = join(dir, 'other-project')
+    mkdirSync(join(other, 'art'), { recursive: true })
+    const poster = join(other, 'art', 'poster.png')
+    writeFileSync(poster, 'png')
+    const none = { projects: () => [] }
+    expect(await findLocalFile({ path: 'poster.png', base: chat }, none)).toEqual([])
+    expect(await findLocalFile({ path: 'poster.png', base: chat }, { projects: () => [chat, other] })).toEqual([poster])
+    expect(await findLocalFile({ path: '../other-project/art/poster.png', base: chat }, none)).toEqual([poster])
+
+    const byName = vi.fn(async () => [
+      poster,
+      join(dir, 'my-poster.png'),
+      '/net/evil/poster.png',
+      join(dir, 'node_modules', 'poster.png'),
+    ])
+    expect(await findLocalFile({ path: 'art/poster.png', base: chat }, { projects: () => [], byName })).toEqual([
+      poster,
+    ])
+    expect(byName).toHaveBeenCalledWith('poster.png')
+    // A file in the chat folder wins without asking the rest of the computer.
+    byName.mockClear()
+    expect(await findLocalFile({ path: 'demo.pdf', base: chat }, { projects: () => [other], byName })).toEqual([
+      join(chat, 'demo.pdf'),
+    ])
+    expect(byName).not.toHaveBeenCalled()
+    // A full path is one place: nothing else stands in for it.
+    expect(await findLocalFile({ path: join(chat, 'poster.png') }, { projects: () => [other], byName })).toEqual([])
+    expect(await openLocalFile({ path: 'poster.png', base: chat }, shell, { projects: () => [other] })).toEqual({
+      ok: true,
+      action: 'opened',
+    })
+    expect(shell.openPath).toHaveBeenCalledWith(poster)
   })
 
   it('rejects a malformed request', async () => {

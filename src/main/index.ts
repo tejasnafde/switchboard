@@ -1132,7 +1132,10 @@ app.whenReady().then(async () => {
   registerSttHandlers(backendHost)
   registerIdeHandlers(backendHost)
   registerHtmlPreviewHandlers(() => mainWindow)
-  registerOpenLocalFileHandler(() => mainWindow)
+  registerOpenLocalFileHandler(
+    () => mainWindow,
+    () => getProjects({ includeHidden: true }).map((project) => project.path),
+  )
   registerWorktreeManagerHandlers(backendHost)
   registerStorageHandlers(backendHost)
   registerDatabaseStorageHandlers({ runningTurns: () => providerRegistry?.runningTurnCount() ?? 0 })
