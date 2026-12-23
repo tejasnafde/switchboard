@@ -25,6 +25,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.ExperimentalComposeUiApi
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.input.pointer.pointerInteropFilter
 import androidx.compose.ui.platform.LocalDensity
@@ -127,7 +128,7 @@ fun ThreadVoicePrimaryControl(
         gesture = gesture,
     )
 
-    Box(modifier = modifier) {
+    Box(modifier = if (enabled) modifier else modifier.alpha(0.4f)) {
         hint?.let {
             Popup(
                 alignment = Alignment.TopEnd,

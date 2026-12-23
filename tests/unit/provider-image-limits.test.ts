@@ -6,8 +6,29 @@
 import { describe, expect, it } from 'vitest'
 import { decode as decodeJpeg, encode as encodeJpeg } from 'jpeg-js'
 import { PNG } from 'pngjs'
-import { JPEG_STEPS, MAX_IMAGE_LONG_SIDE, imageTypeOf, resizeAttempts, sendAsIs } from '../../src/shared/image-resize'
+import {
+  JPEG_STEPS,
+  MAX_IMAGE_LONG_SIDE,
+  MESSAGE_IMAGE_WIRE_BUDGET,
+  imageShare,
+  imageTypeOf,
+  resizeAttempts,
+  sendAsIs,
+  shrinkToBudget,
+} from '../../src/shared/image-resize'
 import { fitImagesToProviderLimit, imageDimensions } from '../../src/main/provider/image-limits'
+
+it('fits ten large photos of one message, which each took all that was left before', async () => {
+  const cost: Record<number, number> = { 2000: 1_900_000, 1600: 1_200_000, 1280: 560_000, 1024: 300_000 }
+  const encode = async ({ maxSide }: { maxSide: number }) => ({ result: maxSide, wireBytes: cost[maxSide] })
+  let remaining = MESSAGE_IMAGE_WIRE_BUDGET
+  for (let i = 0; i < 10; i++) {
+    const fitted = await shrinkToBudget(JPEG_STEPS, remaining, encode, imageShare(remaining, 10 - i))
+    if (!fitted.ok) throw new Error(`photo ${i + 1} was refused`)
+    remaining -= cost[fitted.result]
+  }
+  expect(remaining).toBeGreaterThanOrEqual(0)
+})
 
 function png(width: number, height: number): Buffer {
   const image = new PNG({ width, height })

@@ -21,7 +21,8 @@ class AndroidComposerAttachmentStager(context: Context) : ComposerAttachmentStag
     override fun stage(
         sources: List<ComposerImageSource>,
         existing: List<ComposerAttachment>,
-    ): ComposerAttachmentStageResult = delegate.stage(sources, existing)
+        imagesLeft: Int,
+    ): ComposerAttachmentStageResult = delegate.stage(sources, existing, imagesLeft)
 
     override fun discard(attachments: List<ComposerAttachment>) = delegate.discard(attachments)
 

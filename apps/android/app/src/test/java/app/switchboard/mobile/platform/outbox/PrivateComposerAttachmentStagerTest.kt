@@ -23,7 +23,7 @@ class PrivateComposerAttachmentStagerTest {
             val stager = PrivateComposerAttachmentStager(
                 rootDirectory = root,
                 contentUris = ContentUriSource { ByteArrayInputStream(byteArrayOf(1, 2, 3)) },
-                shrinker = { open, _ -> ShrinkResult.Shrunk(open().readBytes().reversedArray(), "image/jpeg") },
+                shrinker = { open, _, _ -> ShrinkResult.Shrunk(open().readBytes().reversedArray(), "image/jpeg") },
                 fileNames = AttachmentFileNameSource { "draft-image" },
             )
 
@@ -49,7 +49,7 @@ class PrivateComposerAttachmentStagerTest {
             val stager = PrivateComposerAttachmentStager(
                 rootDirectory = root,
                 contentUris = ContentUriSource { null },
-                shrinker = { _, _ -> error("not called") },
+                shrinker = { _, _, _ -> error("not called") },
             )
 
             stager.discard(
@@ -76,7 +76,7 @@ class PrivateComposerAttachmentStagerTest {
             val stager = PrivateComposerAttachmentStager(
                 rootDirectory = draftRoot,
                 contentUris = ContentUriSource { null },
-                shrinker = { _, _ -> error("an owned source is never shrunk again") },
+                shrinker = { _, _, _ -> error("an owned source is never shrunk again") },
                 fileNames = AttachmentFileNameSource { "editable-copy" },
                 ownedSourceRootDirectory = outboxRoot,
             )
@@ -107,12 +107,14 @@ class PrivateComposerAttachmentStagerTest {
         try {
             val existing = File(root, "existing").apply { writeBytes(ByteArray(300)) }
             val budgets = mutableListOf<Long>()
+            val shares = mutableListOf<Long>()
             var next = 0
             val stager = PrivateComposerAttachmentStager(
                 rootDirectory = root,
                 contentUris = ContentUriSource { ByteArrayInputStream(byteArrayOf(1)) },
-                shrinker = { _, remaining ->
+                shrinker = { _, remaining, share ->
                     budgets += remaining
+                    shares += share
                     if (budgets.size == 1) {
                         ShrinkResult.Shrunk(ByteArray(30), "image/jpeg")
                     } else {
@@ -135,6 +137,8 @@ class PrivateComposerAttachmentStagerTest {
                 listOf(afterExisting, afterExisting - ImageResizePlan.dataUrlWireBytes("image/jpeg", 30)),
                 budgets,
             )
+            assertEquals(listOf(budgets[0] / 2, budgets[1]), shares)
+            assertEquals(listOf("b.jpg"), result.tooBig.map { it.displayName })
             assertEquals(1, result.attachments.size)
             assertEquals(
                 listOf("b.jpg did not fit: the images in one message can total at most 3 MB"),
@@ -152,7 +156,7 @@ class PrivateComposerAttachmentStagerTest {
             val stager = PrivateComposerAttachmentStager(
                 rootDirectory = root,
                 contentUris = ContentUriSource { error("an uploaded file is never read on the phone") },
-                shrinker = { _, _ -> error("an uploaded file is never shrunk") },
+                shrinker = { _, _, _ -> error("an uploaded file is never shrunk") },
                 fileNames = AttachmentFileNameSource { "chip" },
             )
             val file = UploadedFile("log.txt", "/att/1/log.txt", "log.txt (40 lines)")

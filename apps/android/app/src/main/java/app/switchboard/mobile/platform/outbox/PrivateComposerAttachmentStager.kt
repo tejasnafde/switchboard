@@ -18,9 +18,9 @@ sealed interface ShrinkResult {
     data class Refused(val reason: ImageResizePlan.Refusal) : ShrinkResult
 }
 
-/** Scales and re-encodes one picked image to fit [remainingWireBytes] of the message. */
+/** Scales and re-encodes one picked image to [shareWireBytes], or at its smallest to [remainingWireBytes], of the message. */
 fun interface ComposerImageShrinker {
-    fun shrink(open: () -> InputStream, remainingWireBytes: Long): ShrinkResult
+    fun shrink(open: () -> InputStream, remainingWireBytes: Long, shareWireBytes: Long): ShrinkResult
 }
 
 class PrivateComposerAttachmentStager(
@@ -38,21 +38,23 @@ class PrivateComposerAttachmentStager(
     override fun stage(
         sources: List<ComposerImageSource>,
         existing: List<ComposerAttachment>,
+        imagesLeft: Int,
     ): ComposerAttachmentStageResult {
         if (sources.isEmpty()) return ComposerAttachmentStageResult.Success(emptyList())
         val staged = mutableListOf<ComposerAttachment>()
         val refused = mutableListOf<String>()
+        val tooBig = mutableListOf<ComposerImageSource>()
         val temporaryFiles = mutableListOf<File>()
         var remaining = ImageResizePlan.MESSAGE_WIRE_BUDGET - existing.sumOf(::wireBytesOf)
         return try {
             require((root.isDirectory || root.mkdirs()) && root.isDirectory) {
                 "draft attachment directory is unavailable"
             }
-            sources.forEach { source ->
+            sources.forEachIndexed { index, source ->
                 val uploaded = source.privateSourcePath?.let { ComposerFiles.uploaded(it, source.mimeType) }
                 if (uploaded != null) {
                     staged += ComposerFiles.attachment(fileNames.nextName(), uploaded)
-                    return@forEach
+                    return@forEachIndexed
                 }
                 // A queued message's own images were shrunk when they were picked.
                 val shrunk = if (source.privateSourcePath != null) {
@@ -61,11 +63,12 @@ class PrivateComposerAttachmentStager(
                     require(source.contentUri.startsWith("content://")) {
                         "draft attachment source must be a content URI"
                     }
-                    shrinkPicked(source, remaining)
+                    shrinkPicked(source, remaining, ImageResizePlan.share(remaining, imagesLeft - index))
                 }
                 if (shrunk is ShrinkResult.Refused) {
                     refused += ImageResizePlan.refusalMessage(source.displayName, shrunk.reason)
-                    return@forEach
+                    if (shrunk.reason.tooBig) tooBig += source
+                    return@forEachIndexed
                 }
                 shrunk as ShrinkResult.Shrunk
                 val name = fileNames.nextName()
@@ -88,7 +91,7 @@ class PrivateComposerAttachmentStager(
                     displayName = source.displayName,
                 )
             }
-            ComposerAttachmentStageResult.Success(staged, refused)
+            ComposerAttachmentStageResult.Success(staged, refused, tooBig)
         } catch (exception: Exception) {
             temporaryFiles.forEach(File::delete)
             discard(staged)
@@ -98,10 +101,11 @@ class PrivateComposerAttachmentStager(
         }
     }
 
-    private fun shrinkPicked(source: ComposerImageSource, remaining: Long): ShrinkResult = try {
+    private fun shrinkPicked(source: ComposerImageSource, remaining: Long, share: Long): ShrinkResult = try {
         shrinker.shrink(
             open = { contentUris.open(source.contentUri) ?: error("content URI could not be opened") },
             remainingWireBytes = remaining,
+            shareWireBytes = share,
         )
     } catch (exception: Exception) {
         Log.w(TAG, "image resize failed for ${source.displayName}", exception)

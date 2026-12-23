@@ -100,13 +100,14 @@ export async function downscaleImage(
 
 /**
  * Shrink a chat attachment to fit `remaining` bytes of the message's 3 MiB
- * image budget, with the same steps the phones use (`@shared/image-resize`).
+ * image budget, at its `share` of it when more images follow, with the same steps the phones use (`@shared/image-resize`).
  * Chromium applies EXIF orientation when it decodes, and the canvas output
  * carries no EXIF.
  */
 export async function fitImageToBudget(
   file: File,
   remaining: number,
+  share: number,
 ): Promise<{ ok: true; dataUrl: string } | { ok: false; reason: ImageRefusal }> {
   const sourceUrl = await readAsDataUrl(file)
   const attempts = resizeAttempts(imageTypeOf(file))
@@ -115,23 +116,28 @@ export async function fitImageToBudget(
     const fit = sendAsIs(sourceUrl.length, remaining, Math.max(img.naturalWidth, img.naturalHeight))
     return fit === 'ok' ? { ok: true, dataUrl: sourceUrl } : { ok: false, reason: fit }
   }
-  const outcome = await shrinkToBudget(attempts, remaining, async (attempt) => {
-    const size = fitWithin(img.naturalWidth, img.naturalHeight, attempt.maxSide)
-    const canvas = document.createElement('canvas')
-    canvas.width = size.width
-    canvas.height = size.height
-    const ctx = canvas.getContext('2d')
-    if (!ctx) throw new Error('canvas 2d context unavailable')
-    if (attempt.format === 'jpeg') {
-      // JPEG has no alpha: a transparent pixel would otherwise turn black.
-      ctx.fillStyle = '#fff'
-      ctx.fillRect(0, 0, size.width, size.height)
-    }
-    ctx.imageSmoothingEnabled = true
-    ctx.imageSmoothingQuality = 'high'
-    ctx.drawImage(img, 0, 0, size.width, size.height)
-    const dataUrl = canvas.toDataURL(mimeTypeOf(attempt.format), attempt.quality)
-    return { result: dataUrl, wireBytes: dataUrl.length }
-  })
+  const outcome = await shrinkToBudget(
+    attempts,
+    remaining,
+    async (attempt) => {
+      const size = fitWithin(img.naturalWidth, img.naturalHeight, attempt.maxSide)
+      const canvas = document.createElement('canvas')
+      canvas.width = size.width
+      canvas.height = size.height
+      const ctx = canvas.getContext('2d')
+      if (!ctx) throw new Error('canvas 2d context unavailable')
+      if (attempt.format === 'jpeg') {
+        // JPEG has no alpha: a transparent pixel would otherwise turn black.
+        ctx.fillStyle = '#fff'
+        ctx.fillRect(0, 0, size.width, size.height)
+      }
+      ctx.imageSmoothingEnabled = true
+      ctx.imageSmoothingQuality = 'high'
+      ctx.drawImage(img, 0, 0, size.width, size.height)
+      const dataUrl = canvas.toDataURL(mimeTypeOf(attempt.format), attempt.quality)
+      return { result: dataUrl, wireBytes: dataUrl.length }
+    },
+    share,
+  )
   return outcome.ok ? { ok: true, dataUrl: outcome.result } : outcome
 }

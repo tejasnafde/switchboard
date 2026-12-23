@@ -17,6 +17,7 @@ import {
   mimeTypeOf,
   resizeAttempts,
   sendAsIs,
+  imageShare,
   shrinkToBudget,
   type ImageRefusal,
 } from '@shared/image-resize'
@@ -51,7 +52,7 @@ function pixelSize(uri: string): Promise<{ width: number; height: number }> {
  * Scale and re-encode one picked image to fit `remaining` bytes. The decoder
  * applies EXIF orientation, and the re-encoded file carries no EXIF.
  */
-async function shrinkAsset(asset: ImageSource, sourceType: string, remaining: number): Promise<Shrunk> {
+async function shrinkAsset(asset: ImageSource, sourceType: string, remaining: number, share: number): Promise<Shrunk> {
   const attempts = resizeAttempts(sourceType)
   if (!attempts) {
     // A GIF goes as is: re-encoding would drop its animation.
@@ -68,23 +69,28 @@ async function shrinkAsset(asset: ImageSource, sourceType: string, remaining: nu
   }
   const source = await ImageManipulator.manipulate(asset.uri).renderAsync()
   try {
-    const outcome = await shrinkToBudget(attempts, remaining, async (attempt) => {
-      const size = fitWithin(source.width, source.height, attempt.maxSide)
-      const image = size.scaled
-        ? await ImageManipulator.manipulate(source).resize({ width: size.width, height: size.height }).renderAsync()
-        : source
-      try {
-        const saved = await image.saveAsync({
-          base64: true,
-          compress: attempt.quality,
-          format: attempt.format === 'png' ? SaveFormat.PNG : SaveFormat.JPEG,
-        })
-        const url = `data:${mimeTypeOf(attempt.format)};base64,${saved.base64 ?? ''}`
-        return { result: url, wireBytes: url.length }
-      } finally {
-        if (image !== source) image.release()
-      }
-    })
+    const outcome = await shrinkToBudget(
+      attempts,
+      remaining,
+      async (attempt) => {
+        const size = fitWithin(source.width, source.height, attempt.maxSide)
+        const image = size.scaled
+          ? await ImageManipulator.manipulate(source).resize({ width: size.width, height: size.height }).renderAsync()
+          : source
+        try {
+          const saved = await image.saveAsync({
+            base64: true,
+            compress: attempt.quality,
+            format: attempt.format === 'png' ? SaveFormat.PNG : SaveFormat.JPEG,
+          })
+          const url = `data:${mimeTypeOf(attempt.format)};base64,${saved.base64 ?? ''}`
+          return { result: url, wireBytes: url.length }
+        } finally {
+          if (image !== source) image.release()
+        }
+      },
+      share,
+    )
     if (!outcome.ok) return outcome
     return { ok: true, payload: { url: outcome.result, mimeType: mimeTypeOf(outcome.attempt.format) } }
   } finally {
@@ -98,7 +104,7 @@ interface PickedImage extends ImageSource {
   sourceType: string | null
 }
 
-/** Each image is shrunk to fit what is left of the message's budget. */
+/** Each image is shrunk to its share of what is left of the message's budget. */
 async function shrinkAll(
   existing: Attachment[],
   images: PickedImage[],
@@ -106,11 +112,11 @@ async function shrinkAll(
   let remaining = MAX_TURN_WIRE_BYTES - totalWireBytes(existing)
   const added: Attachment[] = []
   const rejected: string[] = []
-  for (const image of images) {
+  for (const [i, image] of images.entries()) {
     let shrunk: Shrunk
     try {
       shrunk = image.sourceType
-        ? await shrinkAsset(image, image.sourceType, remaining)
+        ? await shrinkAsset(image, image.sourceType, remaining, imageShare(remaining, images.length - i))
         : { ok: false, reason: 'unsupported-type' }
     } catch (err) {
       log.warn('image resize failed', { name: image.name, err })

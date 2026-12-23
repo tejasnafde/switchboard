@@ -25,17 +25,25 @@ interface ComposerDraftStore {
 }
 
 sealed interface ComposerAttachmentStageResult {
-    /** [refused] names each picked image that was not attached, and why. */
+    /** [refused] names each picked image that was not attached, and why; [tooBig] are those that can still go as files. */
     data class Success(
         val attachments: List<ComposerAttachment>,
         val refused: List<String> = emptyList(),
+        val tooBig: List<ComposerImageSource> = emptyList(),
     ) : ComposerAttachmentStageResult
     data class Failure(val reason: String) : ComposerAttachmentStageResult
 }
 
 interface ComposerAttachmentStager {
-    /** [existing] are the draft's attachments, which count against the message's image budget. */
-    fun stage(sources: List<ComposerImageSource>, existing: List<ComposerAttachment>): ComposerAttachmentStageResult
+    /**
+     * [existing] are the draft's attachments, which count against the message's
+     * image budget; [imagesLeft] images, [sources] included, share what is left.
+     */
+    fun stage(
+        sources: List<ComposerImageSource>,
+        existing: List<ComposerAttachment>,
+        imagesLeft: Int = sources.size,
+    ): ComposerAttachmentStageResult
     fun discard(attachments: List<ComposerAttachment>)
 }
 
@@ -58,7 +66,7 @@ sealed interface ComposerDraftMutation {
     data class Failure(val reason: String) : ComposerDraftMutation
 
     /** The draft changed, but some picked images were not attached. */
-    data class PartlyAdded(val reason: String) : ComposerDraftMutation
+    data class PartlyAdded(val reason: String, val tooBig: List<ComposerImageSource> = emptyList()) : ComposerDraftMutation
 }
 
 class ComposerDraftCoordinator(
@@ -101,10 +109,11 @@ class ComposerDraftCoordinator(
     fun addImages(
         key: ComposerDraftKey,
         sources: List<ComposerImageSource>,
+        imagesLeft: Int = sources.size,
     ): ComposerDraftMutation {
         val current = mutableDrafts.value[key] ?: ComposerDraft(key)
         if (sources.isEmpty()) return ComposerDraftMutation.Success
-        val result = when (val stagedResult = stager.stage(sources, current.attachments)) {
+        val result = when (val stagedResult = stager.stage(sources, current.attachments, imagesLeft)) {
             is ComposerAttachmentStageResult.Failure -> return ComposerDraftMutation.Failure(stagedResult.reason)
             is ComposerAttachmentStageResult.Success -> stagedResult
         }
@@ -112,7 +121,7 @@ class ComposerDraftCoordinator(
         val refused = if (result.refused.isEmpty()) {
             ComposerDraftMutation.Success
         } else {
-            ComposerDraftMutation.PartlyAdded(result.refused.joinToString("\n"))
+            ComposerDraftMutation.PartlyAdded(result.refused.joinToString("\n"), result.tooBig)
         }
         if (staged.isEmpty()) return refused
         val next = current.copy(attachments = current.attachments + staged)

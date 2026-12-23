@@ -1233,26 +1233,24 @@ private fun ThreadComposer(
     fun attachUris(uris: List<Uri>) {
         onImagesSelected(
             uris.map { uri ->
-                val displayName = runCatching {
+                val (name, size) = runCatching {
                     context.contentResolver.query(
                         uri,
-                        arrayOf(OpenableColumns.DISPLAY_NAME),
+                        arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
                         null,
                         null,
                         null,
                     )?.use { cursor ->
-                        if (cursor.moveToFirst()) cursor.getString(0) else null
+                        if (!cursor.moveToFirst()) return@use null
+                        val sizeColumn = cursor.getColumnIndex(OpenableColumns.SIZE)
+                        cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 }?.let(cursor::getString) to
+                            sizeColumn.takeIf { it >= 0 && !cursor.isNull(it) }?.let(cursor::getLong)
                     }
-                }.getOrNull() ?: uri.lastPathSegment ?: "file"
-                val size = runCatching {
-                    context.contentResolver.query(uri, arrayOf(OpenableColumns.SIZE), null, null, null)?.use { cursor ->
-                        if (cursor.moveToFirst() && !cursor.isNull(0)) cursor.getLong(0) else null
-                    }
-                }.getOrNull()
+                }.getOrNull() ?: (null to null)
                 ComposerImageSource(
                     contentUri = uri.toString(),
                     mimeType = context.contentResolver.getType(uri),
-                    displayName = displayName,
+                    displayName = name ?: uri.lastPathSegment ?: "file",
                     sizeBytes = size,
                 )
             },
@@ -1335,7 +1333,7 @@ private fun ThreadComposer(
         }
         if (state.sendWaits) {
             val files = if (state.uploading == 1) "1 file" else "${state.uploading} files"
-            Text("Uploading $files. Send waits until it is done.", color = TextDim, style = MaterialTheme.typography.bodySmall)
+            Text("Adding $files. Send waits until ${if (state.uploading == 1) "it is" else "they are"} ready.", color = TextDim, style = MaterialTheme.typography.bodySmall)
         }
         if (slashQuery != null && slashCommands.isNotEmpty()) {
             ThreadSlashMenu(slashCommands, ::runSlash)
@@ -1343,7 +1341,7 @@ private fun ThreadComposer(
         state.reviewPillLabel?.let { label ->
             ComposerReviewPill(label = label, enabled = !state.submitting, onRemove = onRemoveReviewPill)
         }
-        if (state.attachments.isNotEmpty()) {
+        if (state.attachments.isNotEmpty() || state.uploading > 0) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -1356,6 +1354,7 @@ private fun ThreadComposer(
                         onRemove = { onRemoveImage(attachment.id) },
                     )
                 }
+                repeat(state.uploading) { ComposerLoadingTile() }
             }
         }
         Surface(
@@ -1927,7 +1926,7 @@ private fun ComposerReviewPill(label: String, enabled: Boolean, onRemove: () -> 
 }
 
 @Composable
-private fun ComposerAttachmentPreview(
+internal fun ComposerAttachmentPreview(
     attachment: ComposerAttachment,
     onRemove: () -> Unit,
 ) {
@@ -1942,7 +1941,7 @@ private fun ComposerAttachmentPreview(
     }
     Box(
         modifier = Modifier
-            .size(64.dp)
+            .size(COMPOSER_TILE)
             .clip(RoundedCornerShape(8.dp))
             .background(SurfaceRaised),
     ) {
@@ -1950,6 +1949,7 @@ private fun ComposerAttachmentPreview(
             Image(
                 bitmap = it,
                 contentDescription = attachment.displayName,
+                contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize(),
             )
         } ?: Text(
@@ -1965,11 +1965,35 @@ private fun ComposerAttachmentPreview(
                 .align(Alignment.TopEnd)
                 .size(SwitchboardDimensions.minimumTouchTarget),
         ) {
-            Icon(
-                imageVector = Icons.Filled.Close,
-                contentDescription = "Remove ${attachment.displayName}",
-            )
+            // A small disc in the corner, so it reads on any photo and leaves the photo visible.
+            Box(Modifier.fillMaxSize().padding(4.dp), contentAlignment = Alignment.TopEnd) {
+                Icon(
+                    imageVector = Icons.Filled.Close,
+                    contentDescription = "Remove ${attachment.displayName}",
+                    tint = Color.White,
+                    modifier = Modifier
+                        .size(22.dp)
+                        .background(Color.Black.copy(alpha = 0.6f), CircleShape)
+                        .padding(4.dp),
+                )
+            }
         }
+    }
+}
+
+private val COMPOSER_TILE = 80.dp
+
+/** A picked file that is still being shrunk or uploaded. */
+@Composable
+internal fun ComposerLoadingTile() {
+    Box(
+        modifier = Modifier
+            .size(COMPOSER_TILE)
+            .clip(RoundedCornerShape(8.dp))
+            .background(SurfaceRaised),
+        contentAlignment = Alignment.Center,
+    ) {
+        CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
     }
 }
 
@@ -1978,7 +2002,7 @@ private fun ComposerAttachmentPreview(
 private fun ComposerFileChip(label: String, onRemove: () -> Unit) {
     Row(
         modifier = Modifier
-            .height(64.dp)
+            .height(COMPOSER_TILE)
             .widthIn(max = 220.dp)
             .clip(RoundedCornerShape(8.dp))
             .background(SurfaceRaised)
