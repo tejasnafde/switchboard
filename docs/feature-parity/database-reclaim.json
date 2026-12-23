@@ -70,7 +70,7 @@
       "tests/unit/storage-reclaim-busy.test.ts: reclaim and restore refuse while an agent works on a turn.",
       "tests/unit/storage-reclaim-old-node.test.ts: a build that cannot read packed columns refuses the smaller database and leaves the file alone.",
       "tests/unit/database-recovery.test.ts, on real files: a damaged database is moved aside with its log, any other failure leaves it in place.",
-      "e2e/database-reclaim.e2e.mjs passed 17 of 17 on the development build and on an unsigned packaged arm64 app with its own data folder: reclaim, restore, delete backup, SIGKILL and Quit in the middle.",
+      "e2e/database-reclaim.e2e.mjs passed 18 of 18 on the final development build, and 17 of 17 before the review fixes on an unsigned packaged arm64 app with its own data folder: reclaim, restore, delete backup, SIGKILL and Quit in the middle.",
       "On clones of a real 1.95 GB database, outside the repository: three full reclaims to 1.24 GB in 82 to 97 s, each table compared; history, search, fork and message text of 2,079 chats gave the same answers as v0.13.1 on the old file; SIGKILL at each reclaim step and each restore step up to the sync after the rename; restore by hand and by command, byte-identical. After the review fixes, once more: 1.24 GB in 86 s, 0 differences, SIGKILL at each step that changed."
     ],
     "hardware": [],

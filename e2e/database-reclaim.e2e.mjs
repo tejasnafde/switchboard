@@ -140,6 +140,21 @@ async function openCard(win) {
   await card.scrollIntoViewIfNeeded()
   return card
 }
+/** The card in both themes, and with `button` the question it asks. */
+async function shotCard(win, name, button, confirmLabel, dialogName) {
+  for (const theme of ['light', 'dark']) {
+    await win.evaluate((t) => window.api.settings.set('theme', t), theme)
+    await win.reload()
+    await win.waitForFunction(() => !!window.api?.settings)
+    await openCard(win)
+    await win.getByText('Go back to it').waitFor()
+    await shot(win, `${name}-${theme}`)
+    await win.getByRole('button', { name: button }).click()
+    await win.getByRole('button', { name: confirmLabel, exact: true }).waitFor()
+    await shot(win, `${dialogName}-${theme}`)
+    await win.getByRole('button', { name: 'Cancel' }).click()
+  }
+}
 /** Clicks, confirms, and waits for the app to go away. */
 async function restartWith(win, button, confirmLabel, shotName) {
   const pid = appPid()
@@ -195,9 +210,7 @@ check('the progress window shows while the database is closed', progressShown)
 win = await appWindow()
 await win.getByText(/The database went from/).waitFor({ timeout: 30_000 })
 check('the app opens again and says how it ended', true)
-await openCard(win)
-await win.getByText('Go back to it').waitFor()
-await shot(win, 'done-dark')
+await shotCard(win, 'done', 'Go back to it', 'Restart and go back', 'restore')
 check('the file is smaller', statSync(db).size < fullSize / 2, `${fullSize} to ${statSync(db).size}`)
 check('every row is there', q(COUNTS) === counts)
 check('freed pages will return by themselves', q('PRAGMA auto_vacuum') === '2')
@@ -209,12 +222,14 @@ const shown = await win.evaluate(async () => (await window.api.storage.database.
 check('the card names the backup file', shown === firstBackup)
 
 // ── Go back to it ──
-await restartWith(win, win.getByRole('button', { name: 'Go back to it' }), 'Restart and go back', 'restore-dark')
+await restartWith(win, win.getByRole('button', { name: 'Go back to it' }), 'Restart and go back')
 win = await appWindow()
 await win.getByText('You are back on the backup.').waitFor({ timeout: 30_000 })
 checkOld('the backup is in use again')
 check('the reclaimed database is the backup now', state().backup.kind === 'before-restore' && !existsSync(firstBackup))
-await openCard(win)
+const only = await win.evaluate(async () => (await window.api.storage.database.status()).backup?.deletesAfter)
+check('it never goes by itself', only === null)
+await shotCard(win, 'restored', 'Delete backup now', 'Delete backup', 'delete')
 await win.getByRole('button', { name: 'Delete backup now' }).click()
 await win.getByRole('button', { name: 'Delete backup', exact: true }).click()
 await until('the backup to go', () => !readdirSync(data).some((name) => name.includes('.backup-')))
