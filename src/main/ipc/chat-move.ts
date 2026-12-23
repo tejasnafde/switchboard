@@ -26,7 +26,8 @@ import { loadConversationHistory } from '../conversations/history'
 import { getProjects, getSetting, listOpenHubChildren } from '../db/database'
 import { listProviderInstances } from '../db/provider-instances'
 import { maskStoredValue } from '../db/secret-mask'
-import { resolveRootThreadId } from '../db/conversations'
+import { resolveRootThreadId, threadFamilyIds } from '../db/conversations'
+import { assertStoredMessagesReadable } from '../db/messages'
 import { hubInstallId } from '../db/hubs'
 import { readProjectIdentity } from '../projects/project-identity'
 import { knownModels } from '../provider/catalog-probe'
@@ -187,8 +188,9 @@ export function registerChatMoveHandlers(host: BackendHost, opts: ChatMoveHostOp
     userDataDir: () => userDataDir(),
     maxMoveMode: () => readMoveMaxMode(getSetting(CHAT_MOVE_MAX_MODE_SETTING)),
     newConversationId: () => `agent_${Date.now()}_${randomBytes(4).toString('hex')}`,
-    history: async (id) =>
-      (await loadConversationHistory(id, '')).messages.map((m) => ({
+    history: async (id) => {
+      assertStoredMessagesReadable(threadFamilyIds(id))
+      return (await loadConversationHistory(id, '')).messages.map((m) => ({
         id: m.id,
         role: m.role,
         content: m.content,
@@ -197,7 +199,8 @@ export function registerChatMoveHandlers(host: BackendHost, opts: ChatMoveHostOp
         images: m.images,
         displayBody: m.displayBody,
         pillsMeta: m.pillsMeta,
-      })),
+      }))
+    },
     mask: (id, value) => maskStoredValue(id, value),
     turnRunning: (id) => opts.turnRunning(id),
     hubBlocker,

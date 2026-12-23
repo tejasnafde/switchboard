@@ -4,7 +4,7 @@
 {
   "$schema": "https://unpkg.com/knip@6/schema.json",
   "entry": [
-    "src/server/index.ts",
+    "src/server/entry.ts",
     // Bundled by scripts/build-visual-host.mjs into the phones' visual page.
     "src/visual-host/index.ts",
     "scripts/*.mjs",
@@ -13,6 +13,8 @@
     "e2e/electron-runtime.mjs",
     "videos/capture-tour.mjs",
     "tests/unit/**/*.test.ts",
+    // Bundled and started by storage-reclaim-crash.test.ts.
+    "tests/unit/helpers/reclaim-driver.ts",
     // Run by hand with vitest.bench.config.ts (see the file header).
     "tests/bench/*.test.ts",
     "tests/setup/*.ts",
@@ -51,6 +53,7 @@
     "unset",
     "taskkill.exe",
     "tmutil",
-    "pmset"
+    "pmset",
+    "pkill"
   ]
 }

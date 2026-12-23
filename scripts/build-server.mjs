@@ -1,5 +1,5 @@
 /**
- * Bundle the headless backend (src/server/index.ts → out/server/index.cjs).
+ * Bundle the headless backend (src/server/entry.ts → out/server/index.cjs).
  * Everything is bundled EXCEPT the native modules (which ship a .node binary
  * that can't be bundled), electron (never loaded headless - the runtime shim
  * keeps it out of the graph), and the Claude Agent SDK. The SDK self-locates
@@ -18,7 +18,7 @@ export const REMOTE_NPM_DEPS = ['@anthropic-ai/claude-agent-sdk']
 const pkg = JSON.parse(readFileSync(resolve('package.json'), 'utf8'))
 
 await build({
-  entryPoints: ['src/server/index.ts'],
+  entryPoints: ['src/server/entry.ts'],
   outfile: 'out/server/index.cjs',
   bundle: true,
   platform: 'node',

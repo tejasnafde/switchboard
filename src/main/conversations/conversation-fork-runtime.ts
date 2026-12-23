@@ -5,7 +5,9 @@ import {
   getDb,
   getSessionLayout,
   listConversationSegments,
+  threadFamilyIds,
 } from '../db/database'
+import { assertStoredMessagesReadable } from '../db/messages'
 import { SqliteConversationForkStore } from '../db/conversation-fork'
 import { ConversationForkCoordinator, type ConversationForkWorktreePort } from './conversation-fork-coordinator'
 import { DefaultProviderForkArtifacts } from './fork-provider-artifacts'
@@ -36,6 +38,7 @@ export function getConversationForkCoordinator(): ConversationForkCoordinator {
         },
         { machineId: request.machineId ?? 'local' },
       )
+      assertStoredMessagesReadable(threadFamilyIds(row.id))
       const history = await loadConversationHistory(row.id, row.project_path)
       return { source, history: history.forkMessages }
     },

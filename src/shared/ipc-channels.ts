@@ -319,6 +319,22 @@ export const StorageChannels = {
   REMOVE_FEATURE: 'storage:remove-feature',
 } as const
 
+/** The database card of the same page. Served by the desktop's own window only (`storage-reclaim/desktop.ts`). */
+export const DatabaseStorageChannels = {
+  /** () -> DatabaseStorageStatus. */
+  STATUS: 'storage:database-status',
+  /** () -> number | null. Roughly what a reclaim frees; reads the whole message table, in a process of its own. */
+  FREEABLE: 'storage:database-freeable',
+  /** () -> ReclaimActionResult. Restarts the app and rewrites the database before it opens. */
+  RECLAIM: 'storage:database-reclaim',
+  /** () -> ReclaimActionResult. Restarts the app on the backup, and keeps the current database. */
+  RESTORE: 'storage:database-restore',
+  /** () -> ReclaimActionResult. */
+  DELETE_BACKUP: 'storage:database-delete-backup',
+  /** () -> void. */
+  DISMISS_RESULT: 'storage:database-dismiss-result',
+} as const
+
 /**
  * Settings > Archive & data > Worktrees. Rules in `shared/worktree-manager.ts`; the backend re-checks every
  * removal against fresh git state.

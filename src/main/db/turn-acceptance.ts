@@ -2,6 +2,11 @@ import type Database from 'better-sqlite3'
 import { STORED_TASK_NOTICE_PREFIX } from '@shared/synthetic-message'
 import { maskStoredText } from './secret-mask'
 import { CLEAR_INBOX_FOR_TURN_SQL } from './conversations'
+import { isCompactDatabase } from './column-codec'
+import { slimEnvelope, type EnvelopeTwin } from './envelope-slim'
+import { createMainLogger } from '../logger'
+
+const log = createMainLogger('db:turn-acceptance')
 
 export type TurnAcceptanceState = 'reserved' | 'dispatching' | 'completed' | 'abandoned'
 
@@ -386,8 +391,29 @@ export class SqliteTurnAcceptanceStore implements TurnAcceptanceStore {
         key.threadId,
       )
       turn.commitInTransaction?.(db, turn.acceptedAt)
+      if (isCompactDatabase(db)) this.slimCompleted(db, key)
       return { completed: true, ...(conversationTitle ? { conversationTitle } : {}) }
     })()
+  }
+
+  /** Drops what the message row just stored too. Only saves space, so a failure must not fail the turn. */
+  private slimCompleted(db: Database.Database, key: TurnAcceptanceKey): void {
+    try {
+      const where = 'client_scope = ? AND thread_id = ? AND origin = ?'
+      const keys = [key.clientScope, key.threadId, key.origin]
+      const row = db
+        .prepare(`
+        SELECT a.envelope_json AS envelope, m.content, m.images, m.display_body AS displayBody, m.pills_meta AS pillsMeta
+          FROM mobile_turn_acceptances a
+          JOIN messages m ON m.id = a.message_id AND m.conversation_id = a.thread_id
+         WHERE ${where} AND a.envelope_json IS NOT NULL
+      `)
+        .get(...keys) as (Omit<EnvelopeTwin, 'threadId' | 'origin'> & { envelope: string }) | undefined
+      const slim = row && slimEnvelope(row.envelope, { ...row, threadId: key.threadId, origin: key.origin })
+      if (slim) db.prepare(`UPDATE mobile_turn_acceptances SET envelope_json = ? WHERE ${where}`).run(slim, ...keys)
+    } catch (err) {
+      log.warn(`could not slim the stored turn of ${key.threadId}`, err)
+    }
   }
 
   readCanonicalUserTurn(key: TurnAcceptanceKey): CanonicalUserTurnRow | null {

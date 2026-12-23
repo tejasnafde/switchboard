@@ -12,6 +12,7 @@ import {
   AnalyticsChannels,
   SettingsFileChannels,
   PreviewChannels,
+  DatabaseStorageChannels,
 } from '@shared/ipc-channels'
 
 const LOCAL_CHANNELS = new Set<string>([
@@ -38,6 +39,8 @@ const LOCAL_CHANNELS = new Set<string>([
   'app:shortcut-capture',
   // settings.json is beside this desktop's DB; the row is disabled while remote, so this is a backstop.
   ...Object.values(SettingsFileChannels),
+  // This desktop's own database file.
+  ...Object.values(DatabaseStorageChannels),
   // The HTML preview session lives in this Electron process.
   ...Object.values(PreviewChannels),
   // The machine registry is this laptop's list of remotes, not the VM's.

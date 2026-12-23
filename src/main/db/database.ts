@@ -1,7 +1,7 @@
 import Database from 'better-sqlite3'
 import { userDataDir } from '../runtime'
 import { join } from 'path'
-import { existsSync, mkdirSync, renameSync } from 'fs'
+import { copyFileSync, existsSync, mkdirSync, renameSync } from 'fs'
 import { createMainLogger as createLogger } from '../logger'
 import { AGENT_TYPES, defaultInstanceId } from '@shared/types'
 import { ACP_COMMAND_AGENT } from '@shared/acp-agents'
@@ -27,6 +27,11 @@ import { ensureLimitResumesSchema } from './limit-resumes'
 import { ensureBridgeSchema } from './bridge'
 import { ensureProjectLinksSchema } from './project-links'
 import { ensureChatMoveSchema } from './chat-moves'
+import { startIncrementalVacuum, stopIncrementalVacuum } from './incremental-vacuum'
+import { recoverReclaim } from '../storage-reclaim/swap'
+import { dropExpiredBackup, noteGoodStart, noteOpenTime } from '../storage-reclaim/backup'
+import { DatabaseHeldError, lockDatabaseFile } from '../storage-reclaim/lock'
+import { canPackColumns, isCompactDatabase } from './column-codec'
 import { perfSpan } from '../perf'
 
 const log = createLogger('db')
@@ -52,8 +57,20 @@ let readDb: Database.Database | null = null
 let readDbUnavailable = false
 /** Set by the quit path: a write after it must fail, not reopen the file. */
 let closedForQuit = false
+/** Set while a reclaim rewrites the closed file (`storage-reclaim/`): nothing may open it. */
+let heldClosed = false
 
-function getDbPath(): string {
+/** Keeps the database closed until `releaseDb`. Refuses when it is already open. */
+export function holdDbClosed(): void {
+  if (db) throw new Error('the database is already open')
+  heldClosed = true
+}
+
+export function releaseDb(): void {
+  heldClosed = false
+}
+
+export function getDbPath(): string {
   const dbDir = join(userDataDir(), 'data')
   mkdirSync(dbDir, { recursive: true })
   return join(dbDir, 'switchboard.db')
@@ -62,12 +79,15 @@ function getDbPath(): string {
 export function getDb(): Database.Database {
   if (db) return db
   if (closedForQuit) throw new Error('database is closed - the app is quitting')
+  if (heldClosed) throw new Error('database is closed - its file is being rewritten')
 
   const dbPath = getDbPath()
-  log.info(`opening database: ${dbPath}`)
-
+  const unlock = lockForOpening(dbPath)
+  const backup = `${dbPath}.corrupt-${Date.now()}`
   try {
-    db = openAndMigrate(dbPath)
+    recoverReclaim(dbPath)
+    log.info(`opening database: ${dbPath}`)
+    db = openAndMigrate(dbPath, backup, unlock)
   } catch (err) {
     // A native binding that will not load says NOTHING about the database file.
     // Moving it aside here destroyed a perfectly good DB whenever
@@ -84,7 +104,7 @@ export function getDb(): Database.Database {
           'run it under Electron as node (`npm run server`) or rebuild for plain node.',
       )
     }
-    if (code !== 'SQLITE_CORRUPT' && code !== 'SQLITE_NOTADB') {
+    if (!isDamage(err)) {
       log.error(`database initialization failed - NOT touching ${dbPath}`, err)
       throw err
     }
@@ -93,7 +113,6 @@ export function getDb(): Database.Database {
     // place so a corrected build can retry without turning an app bug into
     // apparent data loss.
     log.error(`database open failed, moving aside and recreating: ${dbPath}`, err)
-    const backup = `${dbPath}.corrupt-${Date.now()}`
     for (const suffix of ['', '-wal', '-shm']) {
       try {
         if (existsSync(dbPath + suffix)) renameSync(dbPath + suffix, backup + suffix)
@@ -103,18 +122,69 @@ export function getDb(): Database.Database {
     }
     // If even a fresh DB fails (disk full, dir unwritable) this throws -
     // genuinely fatal, surfaced by the caller.
-    db = openAndMigrate(dbPath)
+    db = openAndMigrate(dbPath, backup)
     notifyDbReset(backup)
+  } finally {
+    unlock()
   }
   return db
 }
 
-function openAndMigrate(dbPath: string): Database.Database {
+function isDamage(err: unknown): boolean {
+  const code = (err as NodeJS.ErrnoException | undefined)?.code
+  return code === 'SQLITE_CORRUPT' || code === 'SQLITE_NOTADB'
+}
+
+/**
+ * Throws while another process rewrites or swaps the file. Any other failure
+ * of the lock only gets logged: it must not keep the app from opening.
+ */
+function lockForOpening(dbPath: string): () => void {
+  try {
+    return lockDatabaseFile(dbPath)
+  } catch (err) {
+    if (err instanceof DatabaseHeldError) throw err
+    log.warn('opening the database without its lock', err)
+    return () => {}
+  }
+}
+
+/**
+ * Closing a damaged file writes its log into it and deletes the log, so it stays
+ * open while it is moved aside as it is. Windows cannot rename an open file:
+ * there the log is copied aside first, and then the file is closed.
+ */
+function leaveDamaged(d: Database.Database, dbPath: string, backup: string): void {
+  if (process.platform !== 'win32') return
+  for (const suffix of ['-wal', '-shm']) {
+    try {
+      if (existsSync(dbPath + suffix)) copyFileSync(dbPath + suffix, backup + suffix)
+    } catch (err) {
+      log.warn(`could not copy aside ${dbPath}${suffix}`, err)
+    }
+  }
+  d.close()
+}
+
+/** `onOpen` runs once other processes can see that this one has the file open. */
+function openAndMigrate(dbPath: string, backup: string, onOpen: () => void = () => {}): Database.Database {
   const d = new Database(dbPath)
-  d.pragma('journal_mode = WAL')
-  d.pragma('foreign_keys = ON')
-  migrate(d)
-  return d
+  try {
+    d.pragma('journal_mode = WAL')
+    d.pragma('foreign_keys = ON')
+    // The first read makes the -shm file, which a swap looks for.
+    const compact = isCompactDatabase(d)
+    if (compact && !canPackColumns()) {
+      throw new Error('This database was made smaller with Reclaim space. Reading it needs Node 22.15 or newer.')
+    }
+    onOpen()
+    migrate(d)
+    return d
+  } catch (err) {
+    if (isDamage(err)) leaveDamaged(d, dbPath, backup)
+    else d.close()
+    throw err
+  }
 }
 
 /**
@@ -162,6 +232,30 @@ function notifyDbReset(backupPath: string): void {
   } catch (dialogErr) {
     log.warn('could not show DB-reset dialog', dialogErr)
   }
+}
+
+/**
+ * Puts a new message in the search index. Older versions saved a message again
+ * with `INSERT OR REPLACE`, which skips the delete trigger and leaves a search
+ * row without a message. A new message can get that rowid, so the old row goes
+ * first: without this the insert fails and the message is not stored.
+ */
+function replaceSearchInsertTrigger(db: Database.Database): void {
+  const trigger = db
+    .prepare("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'messages_fts_insert'")
+    .get() as { sql?: string } | undefined
+  if (trigger?.sql?.includes('DELETE FROM messages_fts')) return
+  db.transaction(() => {
+    db.exec(`
+      DROP TRIGGER IF EXISTS messages_fts_insert;
+      CREATE TRIGGER messages_fts_insert AFTER INSERT ON messages
+      BEGIN
+        DELETE FROM messages_fts WHERE rowid = NEW.rowid;
+        INSERT INTO messages_fts(rowid, content, conversation_id, role)
+          SELECT NEW.rowid, NEW.content, NEW.conversation_id, NEW.role WHERE NEW.content != '';
+      END;
+    `)
+  })()
 }
 
 /** Exported for tests; `getDb()` runs it. */
@@ -219,14 +313,7 @@ export function migrate(db: Database.Database): void {
       tokenize='unicode61'
     );
 
-    -- Auto-sync FTS on insert/delete
-    CREATE TRIGGER IF NOT EXISTS messages_fts_insert AFTER INSERT ON messages
-    WHEN NEW.content != ''
-    BEGIN
-      INSERT INTO messages_fts(rowid, content, conversation_id, role)
-        VALUES (NEW.rowid, NEW.content, NEW.conversation_id, NEW.role);
-    END;
-
+    -- Auto-sync FTS on insert/delete (the insert trigger: replaceSearchInsertTrigger)
     CREATE TRIGGER IF NOT EXISTS messages_fts_delete AFTER DELETE ON messages
     BEGIN
       DELETE FROM messages_fts WHERE rowid = OLD.rowid;
@@ -267,6 +354,7 @@ export function migrate(db: Database.Database): void {
         ON CONFLICT(conversation_id) DO UPDATE SET revision = revision + 1;
     END;
   `)
+  replaceSearchInsertTrigger(db)
 
   // Migration: add `images` column to messages if missing
   try {
@@ -895,6 +983,29 @@ function runSlowMigrationsOn(db: Database.Database): void {
   span.end()
 }
 
+/**
+ * The host has started well: counts that towards deleting a reclaim's backup,
+ * and from now on gives freed pages back to the disk. `checkInUse` reads the
+ * whole database in a process of its own, and throws unless it is sound.
+ */
+export function startStorageUpkeep(checkInUse: (dbPath: string) => Promise<void>): void {
+  const dbPath = getDbPath()
+  noteGoodStart(dbPath)
+  let seen = performance.now()
+  let checked = false
+  startIncrementalVacuum(getDb, () => {
+    const now = performance.now()
+    noteOpenTime(dbPath, now - seen)
+    seen = now
+    // One full read per start is enough, also when it failed.
+    if (checked) return
+    checked = true
+    void dropExpiredBackup(dbPath, checkInUse).then((due) => {
+      checked = due
+    })
+  })
+}
+
 /** The quit did not happen after all (an update that never started): allow reopening. */
 export function reopenDbAfterAbortedQuit(): void {
   closedForQuit = false
@@ -906,6 +1017,7 @@ export function reopenDbAfterAbortedQuit(): void {
  * the process is being torn down.
  */
 export function closeDb(opts: { forQuit?: boolean } = {}): void {
+  stopIncrementalVacuum()
   if (opts.forQuit) closedForQuit = true
   readDbUnavailable = false
   if (readDb) {

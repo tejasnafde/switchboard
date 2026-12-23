@@ -85,6 +85,7 @@
 @source '../components/sidebar/WorkspaceManager.tsx';
 @source '../components/SettingsPage.tsx';
 @source '../components/settings';
+@source '../components/DatabaseResultToast.tsx';
 @source '../components/usage';
 @source '../components/chat/ContextWindowMeter.tsx';
 @source '../components/reviews';
