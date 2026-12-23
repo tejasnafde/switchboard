@@ -55,6 +55,12 @@ function drive({ dir, dbPath }: Fixture, action: string, killAt = '') {
   })
 }
 
+function expectKilled(run: ReturnType<typeof drive>, step: string) {
+  expect(run.stdout.trimEnd().endsWith(`killed at ${step}`), run.stderr).toBe(true)
+  if (process.platform === 'win32') expect(run.status).not.toBe(0)
+  else expect(run.signal).toBe('SIGKILL')
+}
+
 /** What the app shows of the chat, through its own readers. */
 function chat() {
   return getMessagesForConversation(CHAT)
@@ -82,7 +88,7 @@ describe('a reclaim killed at each step', () => {
   it.each(BEFORE_SWAP)('%s: the old database stays in use, byte for byte', { timeout: TIMEOUT }, (step) => {
     const fixture = database()
     const before = hash(fixture.dbPath)
-    expect(drive(fixture, 'reclaim', step).signal).toBe('SIGKILL')
+    expectKilled(drive(fixture, 'reclaim', step), step)
     expect(hash(fixture.dbPath)).toBe(before)
 
     const rows = chat()
@@ -103,7 +109,7 @@ describe('a reclaim killed at each step', () => {
     const rows = chat()
     closeDb()
     const before = hash(fixture.dbPath)
-    expect(drive(fixture, 'reclaim', step).signal).toBe('SIGKILL')
+    expectKilled(drive(fixture, 'reclaim', step), step)
     expect(chat()).toEqual(rows)
     expect(isCompactDatabase(getDb())).toBe(true)
     expect(readState(fixture.dbPath)).toMatchObject({ phase: 'idle', result: { ok: true } })
@@ -134,7 +140,7 @@ describe('a restore killed at each step', () => {
     { timeout: TIMEOUT },
     (step) => {
       const { fixture } = reclaimed()
-      expect(drive(fixture, 'restore', step).signal).toBe('SIGKILL')
+      expectKilled(drive(fixture, 'restore', step), step)
       expect(title()).toBe('After the reclaim')
       expect(backupInfo(fixture.dbPath)).toMatchObject({ kind: 'before-reclaim' })
       closeDb()

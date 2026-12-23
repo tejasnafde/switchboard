@@ -25,7 +25,7 @@ import {
   searchMessages,
   setFileDiffStatus,
 } from '../../src/main/db/database'
-import { decodeStoredText, isCompactDatabase, packBytes } from '../../src/main/db/column-codec'
+import { decodeStoredText, isCompactDatabase, packBytes, unpackBytes } from '../../src/main/db/column-codec'
 import {
   assertStoredMessagesReadable,
   getMessageByIdInFamily,
@@ -561,6 +561,15 @@ describe('an unreadable packed value', () => {
     getDb().prepare("UPDATE messages SET tool_calls = ? WHERE id = 'm7'").run(packed)
     expect(() => assertStoredMessagesReadable([CHAT])).not.toThrow()
   })
+})
+
+it.each([300, 70_000, 3_000_000])('a frame of %d bytes reads back whole, and a cut one is refused', (size) => {
+  const raw = Buffer.from(Array.from({ length: size }, (_, i) => 97 + ((i * i) % 23)))
+  const packed = packBytes(raw)!
+  expect(unpackBytes(packed).equals(raw)).toBe(true)
+  for (const kept of [5, packed.length >> 1, packed.length - 1]) {
+    expect(() => unpackBytes(packed.subarray(0, kept))).toThrow()
+  }
 })
 
 describe('the server command', () => {

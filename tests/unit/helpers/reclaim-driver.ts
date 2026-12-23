@@ -4,13 +4,17 @@
  * argv: database path, action, step ('' for none), signal ('SIGSTOP' freezes
  * it there, alive).
  */
+import { writeSync } from 'node:fs'
 import { checkBackup, rewriteDatabase } from '../../../src/main/storage-reclaim/rewrite'
 import { requestReclaim, runPendingReclaim } from '../../../src/main/storage-reclaim/run'
 import type { ReclaimAction } from '../../../src/shared/storage-reclaim'
 
 const [dbPath, action, killAt, signal = 'SIGKILL'] = process.argv.slice(2)
 const step = (name: string) => {
-  if (name === killAt) process.kill(process.pid, signal)
+  if (name !== killAt) return
+  // Windows reports no signal for a killed process, so the test looks for this line.
+  writeSync(1, `killed at ${name}\n`)
+  process.kill(process.pid, signal)
 }
 
 const requested = requestReclaim(dbPath, action as ReclaimAction, 'dark')

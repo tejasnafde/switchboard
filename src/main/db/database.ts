@@ -1,7 +1,7 @@
 import Database from 'better-sqlite3'
 import { userDataDir } from '../runtime'
 import { join } from 'path'
-import { existsSync, mkdirSync, renameSync } from 'fs'
+import { copyFileSync, existsSync, mkdirSync, renameSync } from 'fs'
 import { createMainLogger as createLogger } from '../logger'
 import { AGENT_TYPES, defaultInstanceId } from '@shared/types'
 import { ACP_COMMAND_AGENT } from '@shared/acp-agents'
@@ -83,10 +83,11 @@ export function getDb(): Database.Database {
 
   const dbPath = getDbPath()
   const unlock = lockForOpening(dbPath)
+  const backup = `${dbPath}.corrupt-${Date.now()}`
   try {
     recoverReclaim(dbPath)
     log.info(`opening database: ${dbPath}`)
-    db = openAndMigrate(dbPath, unlock)
+    db = openAndMigrate(dbPath, backup, unlock)
   } catch (err) {
     // A native binding that will not load says NOTHING about the database file.
     // Moving it aside here destroyed a perfectly good DB whenever
@@ -112,7 +113,6 @@ export function getDb(): Database.Database {
     // place so a corrected build can retry without turning an app bug into
     // apparent data loss.
     log.error(`database open failed, moving aside and recreating: ${dbPath}`, err)
-    const backup = `${dbPath}.corrupt-${Date.now()}`
     for (const suffix of ['', '-wal', '-shm']) {
       try {
         if (existsSync(dbPath + suffix)) renameSync(dbPath + suffix, backup + suffix)
@@ -122,7 +122,7 @@ export function getDb(): Database.Database {
     }
     // If even a fresh DB fails (disk full, dir unwritable) this throws -
     // genuinely fatal, surfaced by the caller.
-    db = openAndMigrate(dbPath)
+    db = openAndMigrate(dbPath, backup)
     notifyDbReset(backup)
   } finally {
     unlock()
@@ -149,8 +149,25 @@ function lockForOpening(dbPath: string): () => void {
   }
 }
 
+/**
+ * Closing a damaged file writes its log into it and deletes the log, so it stays
+ * open while it is moved aside as it is. Windows cannot rename an open file:
+ * there the log is copied aside first, and then the file is closed.
+ */
+function leaveDamaged(d: Database.Database, dbPath: string, backup: string): void {
+  if (process.platform !== 'win32') return
+  for (const suffix of ['-wal', '-shm']) {
+    try {
+      if (existsSync(dbPath + suffix)) copyFileSync(dbPath + suffix, backup + suffix)
+    } catch (err) {
+      log.warn(`could not copy aside ${dbPath}${suffix}`, err)
+    }
+  }
+  d.close()
+}
+
 /** `onOpen` runs once other processes can see that this one has the file open. */
-function openAndMigrate(dbPath: string, onOpen: () => void = () => {}): Database.Database {
+function openAndMigrate(dbPath: string, backup: string, onOpen: () => void = () => {}): Database.Database {
   const d = new Database(dbPath)
   try {
     d.pragma('journal_mode = WAL')
@@ -160,14 +177,14 @@ function openAndMigrate(dbPath: string, onOpen: () => void = () => {}): Database
     if (compact && !canPackColumns()) {
       throw new Error('This database was made smaller with Reclaim space. Reading it needs Node 22.15 or newer.')
     }
+    onOpen()
+    migrate(d)
+    return d
   } catch (err) {
-    // Closing a damaged file writes its log into it and deletes the log. It is moved aside as it is.
-    if (!isDamage(err)) d.close()
+    if (isDamage(err)) leaveDamaged(d, dbPath, backup)
+    else d.close()
     throw err
   }
-  onOpen()
-  migrate(d)
-  return d
 }
 
 /**

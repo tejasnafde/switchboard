@@ -38,10 +38,27 @@ export function packBytes(raw: Buffer): Buffer | null {
   return packed.length < raw.length ? packed : null
 }
 
+/** The unpacked size a zstd frame states in its header, or null when it states none (RFC 8878, 3.1.1.1). */
+function statedSize(frame: Buffer): number | null {
+  const descriptor = frame.length > 4 ? frame[4] : 0
+  const sizeFlag = descriptor >> 6
+  const singleSegment = (descriptor >> 5) & 1
+  const at = 5 + (singleSegment ? 0 : 1) + [0, 1, 2, 4][descriptor & 3]
+  if (sizeFlag === 0 || frame.length < at + 2 ** sizeFlag) return null
+  if (sizeFlag === 1) return frame.readUInt16LE(at) + 256
+  return sizeFlag === 2 ? frame.readUInt32LE(at) : Number(frame.readBigUInt64LE(at))
+}
+
 /** The bytes `packBytes` was given. Throws on anything that is not a whole zstd frame. */
 export function unpackBytes(packed: Buffer): Buffer {
   if (!packed.subarray(0, 4).equals(ZSTD_MAGIC)) throw new Error('stored value is not a zstd frame')
-  return zstdDecompressSync(packed)
+  const raw = zstdDecompressSync(packed)
+  // Node 22 returns what it could read of a cut frame, even nothing, and does not throw.
+  const stated = statedSize(packed)
+  if (stated === null ? raw.length < MIN_PACK_BYTES : raw.length !== stated) {
+    throw new Error('stored value is not a whole zstd frame')
+  }
+  return raw
 }
 
 /**
