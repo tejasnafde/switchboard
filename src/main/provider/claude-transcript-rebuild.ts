@@ -63,8 +63,11 @@ function toolInput(raw: string): Record<string, unknown> {
   return { input: raw }
 }
 
-/** About 100,000 tokens: half of the smallest Claude context window. */
-const MAX_REBUILT_CHARS = 400_000
+/**
+ * About 100,000 tokens, half of the smallest Claude context window: a real
+ * chat of prose, code and tool output measured 2 characters per token.
+ */
+const MAX_REBUILT_CHARS = 200_000
 
 const LEFT_OUT_NOTE =
   '[Switchboard: the earlier part of this conversation is not included, because it does not fit. Ask the user for anything you need from it.]'

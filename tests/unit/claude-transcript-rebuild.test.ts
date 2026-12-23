@@ -212,9 +212,9 @@ describe('buildClaudeTranscript', () => {
     ]).flat()
     const content = buildClaudeTranscript(long, { sessionId: SESSION, cwd: CWD })
     const parsed = lines(content)
-    expect(content.length).toBeLessThan(450_000)
+    expect(content.length).toBeLessThan(250_000)
     expect(parsed[0]).toMatchObject({ type: 'user', isMeta: true, parentUuid: null })
-    expect(parsed[1]).toMatchObject({ message: { content: 'Question 13' }, parentUuid: parsed[0].uuid })
+    expect(parsed[1]).toMatchObject({ message: { content: 'Question 17' }, parentUuid: parsed[0].uuid })
     expect(content).toContain('Answer 19')
   })
 

@@ -37,11 +37,12 @@
   },
   "verification": {
     "automated": [
-      "tests/unit/claude-transcript-rebuild.test.ts: refused and repeated ids become valid and unique with their results, the newest turns stay within the limit, the last turn always stays, and no turn shows twice."
+      "tests/unit/claude-transcript-rebuild.test.ts: refused and repeated ids become valid and unique with their results, the newest turns stay within the limit, the last turn always stays, and no turn shows twice.",
+      "The real Claude Code resumed a session rebuilt this way from a chat of several months and answered (about 111,000 tokens of context)."
     ],
     "hardware": [],
     "notExercised": [
-      "A resume of a rebuilt session by the real Claude Code."
+      "The rebuild started from the app itself in a packaged build."
     ]
   }
 }
