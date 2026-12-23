@@ -3,7 +3,7 @@ import { EventEmitter } from 'node:events'
 import type { AddressInfo } from 'node:net'
 import type { ChildProcess } from 'node:child_process'
 import type { OpencodeEvent } from '../../../src/main/provider/adapters/opencode/server/event-stream'
-import { OpencodeServer } from '../../../src/main/provider/adapters/opencode/server/process'
+import { FETCH_BLOCKED_PORTS, OpencodeServer } from '../../../src/main/provider/adapters/opencode/server/process'
 import { writeGatePlugin } from '../../../src/main/provider/adapters/opencode/server/gate-config'
 import { GATE_PLUGIN_ID, gatePluginDir } from '../../../src/main/provider/adapters/opencode/server/gate-plugin'
 
@@ -131,7 +131,12 @@ export async function fakeOpencodeServer() {
       reply({})
     })
   })
-  await new Promise<void>((listening) => http.listen(0, '127.0.0.1', listening))
+  const listen = () => new Promise<void>((listening) => http.listen(0, '127.0.0.1', listening))
+  await listen()
+  while (FETCH_BLOCKED_PORTS.has((http.address() as AddressInfo).port)) {
+    await new Promise((closed) => http.close(closed))
+    await listen()
+  }
 
   const child = Object.assign(new EventEmitter(), {
     signals: [] as string[],
