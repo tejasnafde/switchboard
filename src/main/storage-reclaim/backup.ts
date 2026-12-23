@@ -23,7 +23,7 @@ import {
   writeState,
   type BackupRecord,
 } from './files'
-import { DatabaseHeldError, lockDatabaseFile } from './lock'
+import { isLockError, lockDatabaseFile } from './lock'
 
 const log = createMainLogger('storage:backup')
 
@@ -138,7 +138,7 @@ export function deleteBackup(dbPath: string): ReclaimActionResult {
     return { ok: true }
   } catch (err) {
     log.warn('the backup could not be deleted', err)
-    if (err instanceof DatabaseHeldError) return { ok: false, error: err.message }
+    if (isLockError(err)) return { ok: false, error: err.message }
     return { ok: false, error: 'The backup could not be deleted. Try again.' }
   } finally {
     unlock?.()

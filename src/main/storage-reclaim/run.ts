@@ -8,7 +8,7 @@ import { createMainLogger } from '../logger'
 import { findBackup } from './backup'
 import { DatabasesDifferError } from './compare'
 import { readState, siblingPath, workPaths, writeState } from './files'
-import { DatabaseHeldError, lockDatabaseFile } from './lock'
+import { isLockError, lockDatabaseFile } from './lock'
 import type { RewriteReport } from './rewrite'
 import {
   DAMAGED,
@@ -119,7 +119,7 @@ async function runLocked(
 }
 
 export function reclaimErrorText(err: unknown): string {
-  if (err instanceof ReclaimRefusedError || err instanceof DatabaseHeldError) return err.message
+  if (err instanceof ReclaimRefusedError || isLockError(err)) return err.message
   const unchanged = 'Your database is unchanged.'
   if (err instanceof DatabasesDifferError) return `The new copy did not match, so it was deleted. ${unchanged}`
   const code = (err as { code?: unknown } | null)?.code

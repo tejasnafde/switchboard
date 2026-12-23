@@ -3,6 +3,7 @@ import {
   closeSync,
   existsSync,
   linkSync,
+  mkdirSync,
   openSync,
   renameSync,
   rmSync,
@@ -11,7 +12,7 @@ import {
   writeFileSync,
   writeSync,
 } from 'node:fs'
-import { join } from 'node:path'
+import { dirname, join } from 'node:path'
 import Database from 'better-sqlite3'
 import { afterEach, describe, expect, it } from 'vitest'
 import {
@@ -50,7 +51,12 @@ import {
   estimateFreeable,
   rewriteDatabase,
 } from '../../src/main/storage-reclaim/rewrite'
-import { requestReclaim, runPendingReclaim, type ReclaimWorker } from '../../src/main/storage-reclaim/run'
+import {
+  reclaimErrorText,
+  requestReclaim,
+  runPendingReclaim,
+  type ReclaimWorker,
+} from '../../src/main/storage-reclaim/run'
 import { settleClosedDatabase } from '../../src/main/storage-reclaim/swap'
 import { BACKUP_KEEP_MS } from '../../src/shared/storage-reclaim'
 import { CHAT, CHAT_ROWS, dump, filesIn, IMAGE, makeDatabase, toolCalls, type Fixture } from './helpers/reclaim-fixture'
@@ -91,6 +97,35 @@ const envelopes = (dbPath: string) =>
       row.envelope_json,
     ]),
   )
+
+describe('a lock file that cannot be used', () => {
+  const thrown = (run: () => unknown) => {
+    try {
+      run()
+    } catch (err) {
+      return reclaimErrorText(err)
+    }
+  }
+
+  it.each(['garbage', 'a folder'])('%s: says so, and does not call the database damaged', async (kind) => {
+    const { dbPath } = database()
+    const rows = dump(dbPath)
+    const lock = join(dirname(dbPath), 'storage-reclaim.lock')
+    rmSync(lock, { force: true })
+    if (kind === 'garbage') writeFileSync(lock, 'not a lock '.repeat(1000))
+    else mkdirSync(lock)
+
+    const text = 'Switchboard could not lock the database, so nothing was changed.'
+    expect(thrown(() => requestReclaim(dbPath, 'reclaim', 'dark'))).toContain(text)
+    expect(deleteBackup(dbPath)).toMatchObject({ ok: false, error: expect.stringContaining(text) })
+    const lines: string[] = []
+    expect(await runDatabaseCommand(databaseCommand(['--reclaim-space'])!, dbPath, null, (l) => lines.push(l))).toBe(1)
+    expect(lines).toEqual([expect.stringContaining(text)])
+    expect(dump(dbPath)).toEqual(rows)
+    // It must not keep the app from opening.
+    expect(() => getDb()).not.toThrow()
+  })
+})
 
 describe('a reclaim', () => {
   it('keeps every value of every table, and only stores some of them smaller', async () => {

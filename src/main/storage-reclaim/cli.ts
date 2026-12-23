@@ -12,7 +12,7 @@ import { promisify } from 'node:util'
 import type { ReclaimAction } from '@shared/storage-reclaim'
 import { backupInfo, deleteBackup } from './backup'
 import { bytesOf, readState } from './files'
-import { DatabaseHeldError, lockDatabaseFile } from './lock'
+import { isLockError, lockDatabaseFile } from './lock'
 import { checkBackup, checkInUse, estimateFreeable, rewriteDatabase } from './rewrite'
 import { requestReclaim, runPendingReclaim } from './run'
 import { recoverReclaim } from './swap'
@@ -42,7 +42,7 @@ export async function runDatabaseCommand(
   try {
     return await runUnguarded(command, dbPath, serverPid, print)
   } catch (err) {
-    if (!(err instanceof DatabaseHeldError)) throw err
+    if (!isLockError(err)) throw err
     print(err.message)
     return 1
   }

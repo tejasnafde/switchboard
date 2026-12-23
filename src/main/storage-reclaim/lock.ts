@@ -11,6 +11,7 @@ import { dirname, join } from 'node:path'
 import Database from 'better-sqlite3'
 
 const WAIT_MS = 2000
+const LOCK_FILE = 'storage-reclaim.lock'
 
 /** Another process works on the database file now. */
 export class DatabaseHeldError extends Error {
@@ -19,17 +20,37 @@ export class DatabaseHeldError extends Error {
   }
 }
 
-/** Takes the lock and returns how to give it back. Throws `DatabaseHeldError` when another holder keeps it. */
+/** The lock file itself cannot be used. Says nothing about the database. */
+export class LockFailedError extends Error {
+  constructor(cause: unknown) {
+    super(
+      `Switchboard could not lock the database, so nothing was changed. Quit Switchboard, delete ${LOCK_FILE} next to the database, then try again.`,
+      { cause },
+    )
+  }
+}
+
+/** Both have a text for the user. */
+export function isLockError(err: unknown): err is DatabaseHeldError | LockFailedError {
+  return err instanceof DatabaseHeldError || err instanceof LockFailedError
+}
+
+/**
+ * Takes the lock and returns how to give it back. Throws `DatabaseHeldError`
+ * when another holder keeps it, `LockFailedError` when it cannot be taken.
+ */
 export function lockDatabaseFile(dbPath: string, waitMs = WAIT_MS): () => void {
-  const lock = new Database(join(dirname(dbPath), 'storage-reclaim.lock'), { timeout: waitMs })
+  let lock: Database.Database | null = null
   try {
+    lock = new Database(join(dirname(dbPath), LOCK_FILE), { timeout: waitMs })
     lock.exec('BEGIN EXCLUSIVE')
   } catch (err) {
-    lock.close()
+    lock?.close()
     if (String((err as { code?: unknown }).code).startsWith('SQLITE_BUSY')) throw new DatabaseHeldError()
-    throw err
+    throw new LockFailedError(err)
   }
+  const held = lock
   return () => {
-    lock.close()
+    held.close()
   }
 }
