@@ -365,6 +365,8 @@ export const FilesChannels = {
 /** A file an agent linked in a chat, opened with the OS default app (desktop only, main/files/open-local-file.ts). */
 export const LocalFileChannels = {
   OPEN: 'local-file:open',
+  /** Where a file named in a chat is; several paths when the name fits several files. */
+  FIND: 'local-file:find',
 } as const
 
 /**

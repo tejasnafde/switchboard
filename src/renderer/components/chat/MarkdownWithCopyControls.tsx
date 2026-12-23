@@ -482,7 +482,11 @@ interface AtomicMarkdownRootProps {
   style?: CSSProperties
   rootRef: RefObject<HTMLDivElement | null>
   onClick: (event: MouseEvent<HTMLDivElement>) => void
+  onContextMenu?: (event: MouseEvent<HTMLDivElement>) => void
 }
+
+/** What the file menu can open from. */
+const FILE_ANCHORS = '[data-file-mention], a[href]'
 
 function handleDoubleClick(event: MouseEvent<HTMLDivElement>): void {
   // Shift extends the selection; the browser handles it.
@@ -533,6 +537,7 @@ class AtomicMarkdownRoot extends Component<AtomicMarkdownRootProps> {
         className={this.props.className}
         style={this.props.style}
         onClick={this.props.onClick}
+        onContextMenu={this.props.onContextMenu}
         onDoubleClick={handleDoubleClick}
         dangerouslySetInnerHTML={this.innerHtml}
       />
@@ -685,9 +690,7 @@ export const MarkdownWithCopyControls = memo(
     // The chip a menu opened from, found by its position among the chips.
     const findMentionAnchor = useCallback(
       () =>
-        mention === null
-          ? null
-          : (rootRef.current?.querySelectorAll<HTMLElement>('[data-file-mention]')[mention.index] ?? null),
+        mention === null ? null : (rootRef.current?.querySelectorAll<HTMLElement>(FILE_ANCHORS)[mention.index] ?? null),
       [mention],
     )
 
@@ -748,6 +751,25 @@ export const MarkdownWithCopyControls = memo(
       setMenuOpen(false)
     }, [menuTableIndex])
 
+    const fileAnchorIndex = (element: Element): number =>
+      [...(rootRef.current?.querySelectorAll(FILE_ANCHORS) ?? [])].indexOf(element)
+
+    // A left click on a file link opens the file, so its menu is on the right click. A chip has one menu for both.
+    const handleContextMenu = useCallback(
+      (event: MouseEvent<HTMLDivElement>) => {
+        const chip = findFileMention(event.target)
+        const link = fileLinkSessionId ? fileLinkAt(event.target) : null
+        const path = chip ? null : link && localFileLinkPath(link)
+        const element = chip ? chip.element : path ? (event.target as Element).closest('a[href]') : null
+        if (!element) return
+        event.preventDefault()
+        event.stopPropagation()
+        const { element: _element, ...picked } = chip ?? { element, path: path! }
+        setMention({ mention: picked, index: fileAnchorIndex(element as Element) })
+      },
+      [fileLinkSessionId],
+    )
+
     const handleClick = useCallback(
       (event: MouseEvent<HTMLDivElement>) => {
         const imageSrc = onOpenImage ? findOpenableImage(event.target) : null
@@ -778,9 +800,8 @@ export const MarkdownWithCopyControls = memo(
         if (found) {
           event.preventDefault()
           event.stopPropagation()
-          const chips = rootRef.current ? [...rootRef.current.querySelectorAll('[data-file-mention]')] : []
-          const index = chips.indexOf(found.element as Element)
-          const { element: _element, ...picked } = found
+          const { element, ...picked } = found
+          const index = fileAnchorIndex(element as Element)
           setMention((open) => (open?.index === index ? null : { mention: picked, index }))
           return
         }
@@ -831,6 +852,7 @@ export const MarkdownWithCopyControls = memo(
             className={className}
             style={style}
             onClick={handleClick}
+            onContextMenu={handleContextMenu}
             onDoubleClick={handleDoubleClick}
           >
             {renderedModel.stableHtml.map((html, idx) => (
@@ -852,13 +874,16 @@ export const MarkdownWithCopyControls = memo(
             style={style}
             rootRef={rootRef}
             onClick={handleClick}
+            onContextMenu={handleContextMenu}
           />
         )}
         {mention !== null && (
           <FileMentionMenu
+            key={mention.index}
             mention={mention.mention}
             findAnchor={findMentionAnchor}
             cwd={cwd}
+            sessionId={fileLinkSessionId}
             onClose={closeMentionMenu}
           />
         )}

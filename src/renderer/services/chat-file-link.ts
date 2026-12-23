@@ -25,22 +25,61 @@ export function fileLinkAt(target: EventTarget | null): string | null {
   return href && localFileLinkPath(href) ? href : null
 }
 
+/** "Show in Finder" as this computer calls it, or null in a browser, which has no file manager to open. */
+export function showInFolderLabel(): string | null {
+  if (!navigator.userAgent.includes('Electron/')) return null
+  if (/mac/i.test(navigator.platform)) return 'Show in Finder'
+  return /win/i.test(navigator.platform) ? 'Show in File Explorer' : 'Show in folder'
+}
+
+/** Whether the chat's files are on this computer. A chat this window does not know is not taken to be. */
+export function chatFilesAreLocal(sessionId: string): boolean {
+  const session = useAgentStore.getState().sessions.find((s) => s.id === sessionId)
+  return !!session && (!session.machineId || session.machineId === 'local')
+}
+
+const FAILED_TITLE = {
+  missing: 'File not found',
+  ambiguous: 'More than one file has this name. Right-click the link to choose one.',
+  failed: 'Could not open the file',
+}
+
+export function fileNotFound(path: string): void {
+  notice(FAILED_TITLE.missing, path)
+}
+
+/** Where a file named in a local chat is: none, one, or several to choose from. */
+export async function findChatFile(path: string, base: string | undefined): Promise<string[]> {
+  try {
+    return await window.api.localFile.find({ path, base })
+  } catch (err) {
+    log.warn('find file failed', err)
+    return []
+  }
+}
+
+export async function openLocalPath(path: string, base?: string, reveal = false): Promise<void> {
+  try {
+    const result = await window.api.localFile.open({ path, base, reveal })
+    if (!result.ok) notice(FAILED_TITLE[result.reason], path)
+  } catch (err) {
+    log.warn('open file failed', err)
+    notice(FAILED_TITLE.failed, path)
+  }
+}
+
 export async function openChatFileLink(href: string, sessionId: string, cwd: string | undefined): Promise<void> {
   const path = localFileLinkPath(href)
-  if (!path) return
-  const session = useAgentStore.getState().sessions.find((s) => s.id === sessionId)
-  // A chat this window does not know is not taken to be local.
-  if (!session || (session.machineId && session.machineId !== 'local')) {
+  if (path) await openChatFile(path, sessionId, cwd)
+}
+
+export async function openChatFile(path: string, sessionId: string, cwd: string | undefined): Promise<void> {
+  if (!chatFilesAreLocal(sessionId)) {
+    const session = useAgentStore.getState().sessions.find((s) => s.id === sessionId)
     const name = session && useMachineStore.getState().remotes.find((m) => m.id === session.machineId)?.name
     notice(`This file is on ${name ?? 'another machine'}`, path)
     return
   }
   if (isHtmlPreviewPath(path) && openHtmlPreviewFromChat(path, sessionId)) return
-  try {
-    const result = await window.api.localFile.open({ path, base: cwd })
-    if (!result.ok) notice(result.reason === 'missing' ? 'File not found' : 'Could not open the file', path)
-  } catch (err) {
-    log.warn('open file link failed', err)
-    notice('Could not open the file', path)
-  }
+  await openLocalPath(path, cwd)
 }

@@ -19,6 +19,7 @@ import {
   type PreviewOpenResult,
   type PreviewTheme,
 } from '@shared/html-preview'
+import { openLocalPath, showInFolderLabel } from '../../services/chat-file-link'
 import { selectContextTabShown, useLayoutStore, type HtmlPreviewTarget } from '../../stores/layout-store'
 import { useThemeStore } from '../../stores/theme-store'
 import { useDraftStore } from '../../stores/draft-store'
@@ -320,6 +321,7 @@ export function HtmlPreviewPane(): React.ReactElement {
       .openExternal(htmlPreviewAbsolutePath(target))
       .catch((err: unknown) => log.warn('preview open in browser failed', err))
   }
+  const showInFolder = showInFolderLabel()
   const openInEditor = () => {
     if (target) useLayoutStore.getState().openInViewer(target.path, null, target.sessionId)
   }
@@ -490,6 +492,16 @@ export function HtmlPreviewPane(): React.ReactElement {
                   >
                     Open in editor
                   </MenuItem>
+                  {target && !target.machineId && showInFolder && (
+                    <MenuItem
+                      onClick={() => {
+                        void openLocalPath(htmlPreviewAbsolutePath(target), undefined, true)
+                        setMenuOpen(false)
+                      }}
+                    >
+                      {showInFolder}
+                    </MenuItem>
+                  )}
                   <MenuItem
                     onClick={() => {
                       copyPath()
