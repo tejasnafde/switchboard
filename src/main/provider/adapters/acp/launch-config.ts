@@ -38,15 +38,28 @@ export interface AcpLimitNotice {
   limit: TurnLimit
 }
 
+/** A compaction the agent started by itself, as its own server reports it. */
+export interface AcpCompactionNotice {
+  sessionId: string
+  /** The message its summary streams in. */
+  messageId: string
+  /** Set when the summary ended. */
+  end?: { result: 'success' } | { result: 'failed'; error: string }
+}
+
 /** What `preflight` learned about the binary it checked. */
 export interface AcpPreflight {
   /** Added to this spawn's env. */
   env?: Record<string, string>
   /**
-   * Reports a usage limit ACP itself does not carry (OpenCode 1.x). Started
-   * with the session, for the process's life; returns its stop.
+   * Reports what ACP itself does not carry (OpenCode 1.x): a usage limit, and a
+   * compaction of its own. Started with the session, for the process's life;
+   * returns its stop.
    */
-  watchLimit?(onLimit: (notice: AcpLimitNotice) => void): () => void
+  watchStatus?(
+    onLimit: (notice: AcpLimitNotice) => void,
+    onCompaction: (notice: AcpCompactionNotice) => void,
+  ): () => void
   /** Replaces `args(cwd)` for this spawn. */
   args?: string[]
   /**

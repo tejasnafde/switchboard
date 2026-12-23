@@ -774,6 +774,60 @@ describe('OpenCode queued turns', () => {
     expect(prompt.mock.calls[1][0].prompt).toEqual([{ type: 'text', text: 'next question' }])
   })
 
+  describe("OpenCode's own compaction in the middle of a turn", () => {
+    async function running() {
+      const adapter = new OpencodeAcpAdapter()
+      const active = { ...fakeSession({ prompt: vi.fn(() => new Promise(() => {})) }), closedMessageIds: new Set() }
+      ;(Reflect.get(adapter, 'sessions') as Map<string, unknown>).set(tid, active)
+      await adapter.sendTurn(tid, 'work')
+      const client = (Reflect.get(adapter, 'makeClient') as (id: string) => never).call(adapter, tid) as {
+        sessionUpdate(p: unknown): Promise<void>
+      }
+      const chunk = (messageId: string, text: string, kind = 'agent_message_chunk') =>
+        client.sessionUpdate({
+          sessionId: 'native-session',
+          update: { sessionUpdate: kind, messageId, content: { type: 'text', text } },
+        })
+      const notice = (end?: object, sessionId = 'native-session') =>
+        (Reflect.get(adapter, 'onCompactionNotice') as (...a: unknown[]) => void).call(adapter, tid, active, {
+          sessionId,
+          messageId: 'msg_sum',
+          ...(end ? { end } : {}),
+        })
+      const texts = () => active.onEvent.mock.calls.flatMap(([e]) => (e.type === 'content' ? [e.text] : []))
+      return { chunk, notice, texts }
+    }
+
+    it('shows one row, hides the summary and its thinking, and the turn goes on', async () => {
+      const { chunk, notice, texts } = await running()
+      await chunk('msg_1', 'before')
+      notice()
+      notice()
+      await chunk('prt_1', 'let me digest', 'agent_thought_chunk')
+      await chunk('msg_sum', '## Objective')
+      notice({ result: 'success' })
+      await chunk('msg_sum', 'late piece')
+      await chunk('msg_2', 'after')
+      expect(texts()).toEqual(['before', 'Compacting context window...', 'Context compacted', 'after'])
+    })
+
+    it('ends the row at the next reply when the end was missed', async () => {
+      const { chunk, notice, texts } = await running()
+      notice()
+      await chunk('msg_2', 'after')
+      expect(texts()).toEqual(['Compacting context window...', 'Context compacted', 'after'])
+    })
+
+    it('says why it failed, and ignores a subagent that compacts', async () => {
+      const { notice, texts } = await running()
+      notice(undefined, 'child-session')
+      expect(texts()).toEqual([])
+      notice()
+      notice({ result: 'failed', error: 'no credit' })
+      expect(texts()).toEqual(['Compacting context window...', 'Compaction failed: no credit'])
+    })
+  })
+
   it('refuses a plain send while a prompt runs, so the message is not stored as sent', async () => {
     const adapter = new OpencodeAcpAdapter()
     const prompt = vi.fn(() => new Promise(() => {}))
