@@ -11,18 +11,30 @@ const INCREMENTAL = 2
 /** Start above 16 MB free and stop at 4 MB, so ordinary churn reuses pages instead of moving them. */
 const START_ABOVE_PAGES = 4096
 const KEEP_PAGES = 1024
-/** Each page moved off the end of the file is a read and a write: 256 took 12 ms on a 1.2 GB file, 37 at worst. */
-const SLICE_PAGES = 256
+/**
+ * A slice stops by time, not by pages: with many free pages SQLite searches
+ * their whole list for each page it moves, so the same pages can take long.
+ * On a 1.2 GB file a slice took 8 ms, and 44 at worst (147,000 free pages).
+ */
+const SLICE_MS = 8
+const STEP_PAGES = 4
 const BETWEEN_SLICES_MS = 50
 const CHECK_EVERY_MS = 10 * 60_000
 
-/** Frees at most `SLICE_PAGES`. Returns whether more is left to free. */
+/** Frees pages for about `SLICE_MS`. Returns whether more is left to free. */
 export function vacuumSlice(db: Database.Database, keepPages = KEEP_PAGES): boolean {
-  const before = Number(db.pragma('freelist_count', { simple: true }))
-  if (before <= keepPages) return false
-  db.pragma(`incremental_vacuum(${Math.min(SLICE_PAGES, before - keepPages)})`)
-  const after = Number(db.pragma('freelist_count', { simple: true }))
-  return after < before && after > keepPages
+  const freePages = () => Number(db.pragma('freelist_count', { simple: true }))
+  const end = performance.now() + SLICE_MS
+  let free = freePages()
+  while (free > keepPages) {
+    db.pragma(`incremental_vacuum(${Math.min(STEP_PAGES, free - keepPages)})`)
+    const left = freePages()
+    // Nothing moved: another connection reads the file, or the pages cannot go.
+    if (left >= free) return false
+    free = left
+    if (performance.now() >= end) break
+  }
+  return free > keepPages
 }
 
 let timer: ReturnType<typeof setTimeout> | null = null
