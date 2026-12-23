@@ -48,7 +48,10 @@
         "src/main/db/incremental-vacuum.ts",
         "tests/unit/storage-reclaim.test.ts",
         "tests/unit/storage-reclaim-crash.test.ts",
-        "tests/unit/storage-reclaim-busy.test.ts"
+        "tests/unit/storage-reclaim-busy.test.ts",
+        "tests/unit/storage-reclaim-old-node.test.ts",
+        "tests/unit/message-orphan-index.test.ts",
+        "tests/unit/database-recovery.test.ts"
       ]
     },
     "updateRelease": {
@@ -65,11 +68,14 @@
       "tests/unit/storage-reclaim-crash.test.ts kills a real process at every step of a reclaim and of a restore: before the rename the old database is byte for byte the same, after it the new one is in use with the old one kept.",
       "tests/unit/storage-reclaim.test.ts spoils the new file in twelve ways and each is refused; it also covers the backup's age rule, restore by hand and the column and envelope codecs.",
       "tests/unit/storage-reclaim-busy.test.ts: reclaim and restore refuse while an agent works on a turn.",
+      "tests/unit/storage-reclaim-old-node.test.ts: a build that cannot read packed columns refuses the smaller database and leaves the file alone.",
+      "tests/unit/database-recovery.test.ts, on real files: a damaged database is moved aside with its log, any other failure leaves it in place.",
       "e2e/database-reclaim.e2e.mjs passed 17 of 17 on the development build and on an unsigned packaged arm64 app with its own data folder: reclaim, restore, delete backup, SIGKILL and Quit in the middle.",
-      "On clones of a real 1.95 GB database, outside the repository: three full reclaims to 1.24 GB in 82 to 97 s, each table compared; history, search, fork and message text of 2,079 chats gave the same answers as v0.13.1 on the old file; SIGKILL at each reclaim step and each restore step up to the sync after the rename; restore by hand and by command, byte-identical."
+      "On clones of a real 1.95 GB database, outside the repository: three full reclaims to 1.24 GB in 82 to 97 s, each table compared; history, search, fork and message text of 2,079 chats gave the same answers as v0.13.1 on the old file; SIGKILL at each reclaim step and each restore step up to the sync after the rename; restore by hand and by command, byte-identical. After the review fixes, once more: 1.24 GB in 86 s, 0 differences, SIGKILL at each step that changed."
     ],
     "hardware": [],
     "notExercised": [
+      "scripts/prepare-reclaim-test.sh on real data: it ran on a small made-up database only.",
       "The owner's installed app with its real data folder, which the root AGENTS.md requires before a merge.",
       "A signed and notarized build, and an update from the released version.",
       "Windows and Linux, and a disk that cannot clone files (a full copy is made there).",
