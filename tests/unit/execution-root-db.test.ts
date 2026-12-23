@@ -14,11 +14,11 @@
  *    all. CLAUDE.md records this trap being hit twice; `setConversationWorktree`
  *    is a third instance that was already live before this change.
  *
- * A stateful fake stands in for SQLite, driven by the real SQL our functions
- * issue, because the prebuilt better-sqlite3 targets Electron's ABI and will
- * not load under vitest. Same approach as conversation-rotation-fallback.test.ts.
+ * Runs the real SQL on a migrated in-memory database (`helpers/test-db.ts`).
  */
-import { describe, it, expect, beforeEach, vi } from 'vitest'
+import { describe, it, expect, beforeEach } from 'vitest'
+import { createMigratedDb } from './helpers/test-db'
+import { conversationRows, threadSessions } from './helpers/db-rows'
 
 interface Row {
   worktree_path?: string | null
@@ -27,82 +27,13 @@ interface Row {
   project_path?: string
 }
 
-const threadSessions = new Map<string, string>()
-const conversations = new Map<string, Row>()
-
-vi.mock('better-sqlite3', () => {
-  class FakeDb {
-    pragma() {}
-    exec() {}
-    transaction(fn: (...args: unknown[]) => unknown) {
-      return (...args: unknown[]) => fn(...args)
-    }
-    prepare(rawSql: string) {
-      // Our SQL is written multi-line for readability; collapse it so the
-      // fake matches the STATEMENT rather than its formatting.
-      const sql = rawSql.replace(/\s+/g, ' ').trim()
-      return {
-        get: (...args: unknown[]) => {
-          if (/SELECT thread_id FROM thread_sessions WHERE claude_session_id = \?/.test(sql)) {
-            const threadId = threadSessions.get(args[0] as string)
-            return threadId !== undefined ? { thread_id: threadId } : undefined
-          }
-          if (
-            /SELECT worktree_path, worktree_branch, execution_root_revision, project_path FROM conversations WHERE id = \?/.test(
-              sql,
-            )
-          ) {
-            const row = conversations.get(args[0] as string)
-            return row
-              ? {
-                  worktree_path: row.worktree_path ?? null,
-                  worktree_branch: row.worktree_branch ?? null,
-                  execution_root_revision: row.execution_root_revision ?? null,
-                  project_path: row.project_path ?? null,
-                }
-              : undefined
-          }
-          return undefined
-        },
-        run: (...args: unknown[]) => {
-          if (
-            /UPDATE conversations SET worktree_path = \?, worktree_branch = \?, execution_root_revision =/.test(sql)
-          ) {
-            const [path, branch, , id] = args as [string | null, string | null, number, string]
-            const row = conversations.get(id)
-            if (!row) return { changes: 0 }
-            row.worktree_path = path
-            row.worktree_branch = branch
-            row.execution_root_revision = (row.execution_root_revision ?? 0) + 1
-            return { changes: 1 }
-          }
-          if (
-            /UPDATE conversations SET worktree_path = \?, worktree_branch = \?, updated_at = \? WHERE id = \?/.test(sql)
-          ) {
-            const [path, branch, , id] = args as [string | null, string | null, number, string]
-            const row = conversations.get(id)
-            if (!row) return { changes: 0 }
-            row.worktree_path = path
-            row.worktree_branch = branch
-            return { changes: 1 }
-          }
-          return { changes: 0 }
-        },
-        all: () => [],
-      }
-    }
-  }
-  return { default: FakeDb }
-})
-
-vi.mock('electron', () => ({ app: { getPath: () => '/tmp/sb-execution-root-db-test' } }))
+const conversations = conversationRows<Row>()
 
 const { getConversationExecutionRoot, commitConversationExecutionRoot, setConversationWorktree, recordThreadSession } =
   await import('../../src/main/db/database')
 
 beforeEach(() => {
-  threadSessions.clear()
-  conversations.clear()
+  createMigratedDb()
 })
 
 describe('getConversationExecutionRoot', () => {
