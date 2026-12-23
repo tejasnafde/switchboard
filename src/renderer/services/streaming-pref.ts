@@ -1,8 +1,8 @@
 /**
  * Per-user "Stream assistant messages" preference. When enabled
  * (default), the renderer applies content events token-by-token to the
- * message bubble. When disabled, ChatPanel buffers content events and
- * flushes once on turn.completed (see streaming-buffer.ts).
+ * message bubble. When disabled, each message shows whole once
+ * the agent has finished it (see streaming-buffer.ts).
  *
  * Same persistence + cache pattern as `notifications.ts` and
  * `session-env-mode.ts` - one read on first access, one write to flip;
@@ -26,6 +26,12 @@ export async function isAssistantStreamingEnabled(): Promise<boolean> {
     cached = DEFAULT_ENABLED
   }
   return cached
+}
+
+/** The setting as last read. While it is unread it asks for a read and answers the default. */
+export function assistantStreamingNow(): boolean {
+  if (cached === null) void isAssistantStreamingEnabled()
+  return cached ?? DEFAULT_ENABLED
 }
 
 export async function setAssistantStreamingEnabled(enabled: boolean): Promise<void> {

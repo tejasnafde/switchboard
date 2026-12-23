@@ -41,8 +41,8 @@ const streamingBuffer = createStreamingBuffer()
 
 /**
  * Update a streamed assistant message if it exists, else append a fresh bubble.
- * Shared by the streaming-ON coalescer commit and the streaming-OFF drainTurn
- * flush so the two paths cannot drift.
+ * Shared by the streaming-ON coalescer commit and the streaming-OFF release
+ * so the two paths cannot drift.
  */
 export function upsertAssistantContent(threadId: string, messageId: string, chunk: ContentChunk): void {
   const store = useAgentStore.getState()
@@ -104,8 +104,24 @@ function closeReasoningBeforeReply(threadId: string, now: number): void {
   if (last?.reasoning && last.reasoning.durationMs === undefined) closeOpenReasoning(threadId, now)
 }
 
+/** With streaming off, a held message is whole once the agent does one of these. */
+const ENDS_HELD_MESSAGE: ReadonlySet<RuntimeEvent['type']> = new Set([
+  'user.message',
+  'tool.started',
+  'tool.denied',
+  'request.opened',
+  'turn.completed',
+])
+
+function releaseHeldMessages(threadId: string): void {
+  for (const { messageId, text } of drainTurn(streamingBuffer, threadId)) {
+    // The buffer already folded every chunk, so this is the whole body.
+    upsertAssistantContent(threadId, messageId, { text })
+  }
+}
+
 export interface ProviderEventContext {
-  /** When false, content accumulates in the window-wide buffer until turn.completed. */
+  /** When false, a message is held in the window-wide buffer until it is whole: see `releaseHeldMessages`. */
   streamingEnabled: boolean
   coalescer: ContentCoalescer | null
 }
@@ -114,6 +130,7 @@ export interface ProviderEventContext {
 export function reduceProviderEvent(event: RuntimeEvent, ctx: ProviderEventContext): void {
   const tid = event.threadId
   const { appendMessage, updateMessage, updateStatus, setTitle } = useAgentStore.getState()
+  if (ENDS_HELD_MESSAGE.has(event.type)) releaseHeldMessages(tid)
   switch (event.type) {
     // This canonical event is the only point where Desktop presents the
     // user turn as sent. Mobile outboxes may already have a pending bubble;
@@ -188,6 +205,7 @@ export function reduceProviderEvent(event: RuntimeEvent, ctx: ProviderEventConte
       if (event.streamKind === 'reasoning' && !isReasoningNoticeId(event.messageId)) {
         if (!hasMessage(tid, event.messageId)) {
           ctx.coalescer?.flushThread(tid)
+          releaseHeldMessages(tid)
           const now = Date.now()
           closeOpenReasoning(tid, now)
           appendMessage(tid, { id: event.messageId, role: 'assistant', content: '', reasoning: {}, timestamp: now })
@@ -198,6 +216,12 @@ export function reduceProviderEvent(event: RuntimeEvent, ctx: ProviderEventConte
       }
       closeReasoningBeforeReply(tid, Date.now())
       if (!ctx.streamingEnabled) {
+        // More text for a message already shown extends it in place.
+        if (hasMessage(tid, event.messageId)) {
+          upsertAssistantContent(tid, event.messageId, chunk)
+          break
+        }
+        if (!streamingBuffer.get(tid)?.has(event.messageId)) releaseHeldMessages(tid)
         bufferContent(streamingBuffer, tid, event.messageId, chunk)
         break
       }
@@ -416,15 +440,6 @@ export function reduceProviderEvent(event: RuntimeEvent, ctx: ProviderEventConte
       break
     case 'turn.completed': {
       clearProviderRetry(tid)
-      // Flush buffered content if streaming was off this turn.
-      if (!ctx.streamingEnabled) {
-        const drained = drainTurn(streamingBuffer, tid)
-        for (const entry of drained) {
-          // The buffer already folded every chunk, so this is the whole
-          // body and replaces rather than extends.
-          upsertAssistantContent(tid, entry.messageId, { text: entry.text })
-        }
-      }
       closeOpenReasoning(tid, Date.now())
       // Claude and Codex report the session's cumulative cost here, as OpenCode does on context_window.
       if (typeof event.costUsd === 'number') useAgentStore.getState().setCostUsd(tid, event.costUsd)

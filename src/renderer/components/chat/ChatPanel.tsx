@@ -53,7 +53,7 @@ import { canSteer, runningPlaceholder } from '@shared/turn-delivery'
 import { firstSendAgentReady, firstSendDraft, materializeDraft, takeFirstSend } from '../../services/draft-chat'
 import { ContextWindowMeter } from './ContextWindowMeter'
 import { onSessionRename, emitSessionRename, onReducedProviderEvent } from '../../services/session-events'
-import { isAssistantStreamingEnabled } from '../../services/streaming-pref'
+import { assistantStreamingNow, isAssistantStreamingEnabled } from '../../services/streaming-pref'
 import { createRendererLogger } from '../../logger'
 
 const log = createRendererLogger('chat:panel')
@@ -711,15 +711,8 @@ export function ChatPanel({
 
   // ── Provider event listener (new SDK bridge) ──────────────────
 
-  // Streaming preference + per-panel buffer. Read once on mount; toggle
-  // changes take effect on the next session switch. When OFF, content
-  // events accumulate in the buffer and flush on turn.completed.
-  const streamingEnabledRef = useRef<boolean>(true)
-  useEffect(() => {
-    isAssistantStreamingEnabled().then((v) => {
-      streamingEnabledRef.current = v
-    })
-  }, [])
+  // Read ahead, so the first event already knows the setting.
+  useEffect(() => void isAssistantStreamingEnabled(), [])
 
   // Streaming-ON path: coalesce cumulative content snapshots to ~30fps
   // before they hit the store (per-token commits re-rendered the streaming
@@ -746,7 +739,7 @@ export function ChatPanel({
       )
 
       reduceProviderEvent(event, {
-        streamingEnabled: streamingEnabledRef.current,
+        streamingEnabled: assistantStreamingNow(),
         coalescer: contentCoalescerRef.current,
       })
       finishRuntimeEventLifecycle(event, messageLifecycle)

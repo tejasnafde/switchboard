@@ -1,0 +1,46 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "whole-messages-midturn",
+  "summary": "With Stream replies off, the desktop shows each agent message whole once the agent goes on to a tool, a card, thinking or its next message, or the turn ends. Before, all text was held to the end of the turn. The setting is read on each event, so a change applies at once.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/chat/provider-event-reducer.ts",
+        "src/renderer/services/streaming-buffer.ts",
+        "src/renderer/services/streaming-pref.ts",
+        "tests/unit/provider-event-reducer.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The Expo app has no Stream replies setting: it always shows text as it arrives."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "The Android app has no Stream replies setting: it always shows text as it arrives."
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "Renderer only. The backend already sends the text as the agent writes it."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "The stored setting keeps its key and values."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No packaging, dependency or rollout change."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/provider-event-reducer.test.ts: each message appears whole and in order around tools, thinking and other messages, and late text extends it in place."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "A long turn in a packaged build."
+    ]
+  }
+}

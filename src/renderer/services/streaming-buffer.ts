@@ -5,10 +5,10 @@
  * event through `bufferContent` instead of dispatching to the agent
  * store. The buffer accumulates each `(threadId, messageId)` pair with
  * `applyContentText`, so an increment extends what is held and a full
- * snapshot replaces it. On
- * `turn.completed`, ChatPanel calls `drainTurn(threadId)` to flush
- * everything for that thread as a single batch. It is buffered delivery,
- * done renderer-side because no server-side layer gates it.
+ * snapshot replaces it. When the agent goes on to something else (a tool, a
+ * card, thinking, its next message) or the turn ends, the reducer calls
+ * `drainTurn(threadId)`, so each message shows whole and as soon as it is
+ * finished. Done renderer-side because no server-side layer gates it.
  *
  * The map insertion-order property of JS Maps is load-bearing: drainTurn
  * returns entries in the order their messageId first appeared, so a
