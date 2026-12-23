@@ -496,7 +496,7 @@ function UnifiedPickerPopover(props: PopoverProps) {
                   {refreshingModels ? (
                     <Spinner className="border-[var(--text-muted)] border-r-transparent" />
                   ) : (
-                    <svg viewBox="0 0 16 16" width="11" height="11" aria-hidden="true" fill="none">
+                    <svg viewBox="0 0 16 16" width="12" height="12" aria-hidden="true" fill="none">
                       <path
                         d="M13 8a5 5 0 1 1-1.6-3.7M13 2.5V5.5H10"
                         stroke="currentColor"

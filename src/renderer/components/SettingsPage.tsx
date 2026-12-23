@@ -1488,8 +1488,8 @@ function ResetIconButton({ label, title, onClick }: { label: string; title: stri
       className="inline-flex size-[18px] shrink-0 cursor-pointer items-center justify-center rounded-[4px] border-0 bg-transparent p-0 text-[var(--text-muted)] outline-none hover:text-[var(--text-primary)] focus-visible:ring-2 focus-visible:ring-ring"
     >
       <svg
-        width="13"
-        height="13"
+        width="14"
+        height="14"
         viewBox="0 0 16 16"
         fill="none"
         stroke="currentColor"

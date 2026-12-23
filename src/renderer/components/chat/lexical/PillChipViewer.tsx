@@ -43,7 +43,7 @@ const ICON = {
   strokeLinecap: 'round',
   strokeLinejoin: 'round',
   'aria-hidden': true,
-  className: 'h-[13px] w-[13px] shrink-0',
+  className: 'size-[14px] shrink-0',
 } as const
 
 /** The note shown when there is no source to go to. */

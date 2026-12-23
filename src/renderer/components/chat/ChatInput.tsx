@@ -239,8 +239,8 @@ function copyImageToClipboard(url: string): void {
 
 // Attach/Send sit inside the input box at its bottom-right, inset so they are
 // centred on a one-line draft and stay pinned to the corner as it grows.
-// The size is Button's `icon-round` (size-7), which is rem-based.
-const COMPOSER_ACTION_SIZE = '1.75rem'
+// The size is Button's `icon-round`.
+const COMPOSER_ACTION_SIZE = '24px'
 const COMPOSER_ACTION_INSET = `calc((${RICH_TEXTAREA_MIN_HEIGHT}px - ${COMPOSER_ACTION_SIZE}) / 2)`
 const COMPOSER_ACTION_GAP = 6
 const COMPOSER_TEXT_GAP = 8

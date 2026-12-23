@@ -120,7 +120,7 @@ function ReviewerMenu({ name, disabled, onRemove }: { name: string; disabled: bo
           aria-label={`Actions for ${name}`}
           aria-haspopup="menu"
           disabled={disabled}
-          className="-my-1 h-6 px-1 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
+          className="-my-1 size-[20px] p-0 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 data-[state=open]:opacity-100"
         >
           <Icon name="more" size={12} />
         </Button>

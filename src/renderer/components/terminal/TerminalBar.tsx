@@ -23,7 +23,7 @@ import { Toolbar, ToolbarItem, ToolbarOverflow, useContainerTier, type ToolbarOv
 import { overflowedItems, toolbarTier, type ToolbarStep } from '../ui/toolbar-steps'
 import { LaunchConfigMenu, LaunchConfigPicker, type LaunchConfigs } from './LaunchConfigPicker'
 
-export const terminalIconClass = cn(dockIconClass, 'size-[22px] shrink-0 p-0 [&>svg]:size-[13px]')
+export const terminalIconClass = cn(dockIconClass, 'size-[22px] shrink-0 p-0 [&>svg]:size-[14px]')
 
 /** What the controls for the whole strip need. */
 export interface StripControls {

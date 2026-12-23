@@ -27,7 +27,7 @@ export function PreviewIcon({ name, className }: { name: PreviewIconName; classN
     <svg
       aria-hidden="true"
       viewBox="0 0 16 16"
-      className={`shrink-0 fill-none stroke-current stroke-[1.6] [stroke-linecap:round] [stroke-linejoin:round] ${className ?? 'size-[13px]'}`}
+      className={`shrink-0 fill-none stroke-current stroke-[1.6] [stroke-linecap:round] [stroke-linejoin:round] ${className ?? 'size-[14px]'}`}
     >
       {name === 'dots' ? (
         <>

@@ -21,11 +21,13 @@ export const buttonVariants = cva(
         default: 'h-9 px-4 text-[13px]',
         sm: 'h-7 px-2.5 text-[12px]',
         lg: 'h-10 px-5 text-[14px]',
-        icon: 'size-9',
-        /** 28px round icon button, for compact toolbars like the composer. */
-        'icon-round': 'size-7 rounded-full p-0',
-        /** 22px square icon button, for inline row actions. */
-        'icon-xs': 'size-5.5 p-0',
+        // The spacing scale is rem on a 13px root, so `size-7` is 22.75px. Icon
+        // buttons use whole even pixels, or their icon cannot sit in the centre.
+        icon: 'size-[30px]',
+        /** 24px round icon button, for compact toolbars like the composer. */
+        'icon-round': 'size-[24px] rounded-full p-0',
+        /** 18px square icon button, for inline row actions. */
+        'icon-xs': 'size-[18px] p-0',
       },
     },
     defaultVariants: { variant: 'default', size: 'default' },

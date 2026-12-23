@@ -898,7 +898,7 @@ function Glyph({
     <svg
       viewBox="0 0 16 16"
       aria-hidden
-      className={cn('size-3.5 shrink-0', className)}
+      className={cn('size-[12px] shrink-0', className)}
       fill="none"
       stroke="currentColor"
       strokeWidth="1.6"

@@ -1206,8 +1206,8 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
                             title="Archive"
                           >
                             <svg
-                              width="11"
-                              height="11"
+                              width="12"
+                              height="12"
                               viewBox="0 0 24 24"
                               fill="none"
                               stroke="currentColor"
@@ -1300,8 +1300,8 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
               >
                 <svg
                   aria-hidden="true"
-                  width="13"
-                  height="13"
+                  width="14"
+                  height="14"
                   viewBox="0 0 24 24"
                   fill="none"
                   stroke="currentColor"
@@ -1526,7 +1526,7 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
                                   })
                                 }}
                               >
-                                <svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="currentColor">
+                                <svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="currentColor">
                                   <circle cx="5" cy="12" r="1.6" />
                                   <circle cx="12" cy="12" r="1.6" />
                                   <circle cx="19" cy="12" r="1.6" />
@@ -1727,8 +1727,8 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
           >
             <svg
               aria-hidden="true"
-              width="13"
-              height="13"
+              width="14"
+              height="14"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
@@ -1751,8 +1751,8 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
           >
             <svg
               aria-hidden="true"
-              width="13"
-              height="13"
+              width="14"
+              height="14"
               viewBox="0 0 24 24"
               fill="none"
               stroke="currentColor"
