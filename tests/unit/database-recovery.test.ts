@@ -1,96 +1,89 @@
-import { readFileSync } from 'node:fs'
+/** Real files: only damage may move a database aside. Any other failure leaves it where it is. */
+import {
+  closeSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+  writeSync,
+} from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import Database from 'better-sqlite3'
+import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { addProject, closeDb, getDb, getProjects } from '../../src/main/db/database'
 
-const state = vi.hoisted(() => ({
-  attempts: 0,
-  firstErrorCode: 'SQLITE_ERROR',
-  renames: [] as Array<[string, string]>,
-}))
-
-vi.mock('better-sqlite3', () => ({
-  default: class FakeDatabase {
-    private readonly attempt: number
-
-    constructor() {
-      this.attempt = ++state.attempts
-    }
-
-    pragma() {}
-
-    exec() {
-      if (this.attempt === 1) {
-        const error = new Error('migration exploded') as Error & { code: string }
-        error.code = state.firstErrorCode
-        throw error
-      }
-    }
-
-    prepare() {
-      return {
-        all: () => [],
-        get: () => undefined,
-        run: () => ({ changes: 0 }),
-      }
-    }
-
-    transaction(fn: () => void) {
-      return fn
-    }
-    close() {}
-  },
-}))
-
-vi.mock('../../src/main/runtime', () => ({
-  userDataDir: () => '/tmp/switchboard-db-recovery-test',
-}))
-
-vi.mock('node:fs', async (importOriginal) => {
-  const original = await importOriginal<typeof import('node:fs')>()
-  return {
-    ...original,
-    existsSync: () => true,
-    mkdirSync: () => undefined,
-    renameSync: (from: string, to: string) => {
-      state.renames.push([from, to])
-    },
-  }
-})
-
-vi.mock('../../src/main/logger', () => ({
-  createMainLogger: () => ({
-    debug: () => undefined,
-    info: () => undefined,
-    warn: () => undefined,
-    error: () => undefined,
-  }),
-}))
+let dir: string
+let dbPath: string
+const dataDirBefore = process.env.SWITCHBOARD_DATA_DIR
+const files = () => readdirSync(join(dir, 'data')).filter((name) => name !== 'storage-reclaim.lock')
+const movedAside = () => files().filter((name) => /^switchboard\.db\.corrupt-\d+$/.test(name))
 
 beforeEach(() => {
-  state.attempts = 0
-  state.firstErrorCode = 'SQLITE_ERROR'
-  state.renames = []
-  vi.resetModules()
+  closeDb()
+  dir = mkdtempSync(join(tmpdir(), 'sb-recovery-'))
+  process.env.SWITCHBOARD_DATA_DIR = dir
+  mkdirSync(join(dir, 'data'))
+  dbPath = join(dir, 'data', 'switchboard.db')
+})
+afterEach(() => {
+  closeDb()
+  process.env.SWITCHBOARD_DATA_DIR = dataDirBefore
+  rmSync(dir, { recursive: true, force: true })
 })
 
 describe('database reset safety', () => {
-  it('surfaces a migration error without moving the database', async () => {
-    const { getDb } = await import('../../src/main/db/database')
+  it('surfaces a migration error without moving the database', () => {
+    const db = new Database(dbPath)
+    db.exec("CREATE TABLE precious (words TEXT); INSERT INTO precious VALUES ('kept')")
+    // The schema's indexes cannot be made on a view.
+    db.exec('CREATE VIEW messages AS SELECT words AS content FROM precious')
+    db.close()
 
-    expect(() => getDb()).toThrow('migration exploded')
-    expect(state.renames).toEqual([])
+    for (let start = 0; start < 2; start++) {
+      expect(() => getDb()).toThrow('views may not be indexed')
+      expect(movedAside()).toEqual([])
+    }
+    const after = new Database(dbPath, { readonly: true })
+    expect(after.prepare('SELECT words FROM precious').pluck().all()).toEqual(['kept'])
+    after.close()
   })
 
-  it('moves aside a genuinely corrupt database before opening a fresh one', async () => {
-    state.firstErrorCode = 'SQLITE_CORRUPT'
-    const { getDb } = await import('../../src/main/db/database')
+  it('moves aside a file that is not a database before opening a fresh one', () => {
+    writeFileSync(dbPath, 'not a database '.repeat(1000))
+    const before = readFileSync(dbPath)
+    expect(getProjects()).toEqual([])
+    expect(movedAside()).toHaveLength(1)
+    expect(readFileSync(join(dir, 'data', movedAside()[0])).equals(before)).toBe(true)
+    addProject('/p', 'p')
+    expect(getProjects()).toHaveLength(1)
+  })
 
-    expect(() => getDb()).not.toThrow()
-    expect(state.renames.map(([from]) => from)).toEqual([
-      join('/tmp/switchboard-db-recovery-test', 'data', 'switchboard.db'),
-      join('/tmp/switchboard-db-recovery-test', 'data', 'switchboard.db-wal'),
-      join('/tmp/switchboard-db-recovery-test', 'data', 'switchboard.db-shm'),
-    ])
+  it('moves aside a genuinely corrupt database with its log before opening a fresh one', () => {
+    getDb()
+    closeDb()
+    // The schema page keeps its file header and loses the rest.
+    const fd = openSync(dbPath, 'r+')
+    writeSync(fd, Buffer.alloc(3900, 0xff), 0, 3900, 100)
+    closeSync(fd)
+    writeFileSync(`${dbPath}-wal`, 'leftover log '.repeat(1000))
+    writeFileSync(`${dbPath}-shm`, 'leftover index '.repeat(3000))
+    expect(getProjects()).toEqual([])
+    expect(movedAside()).toHaveLength(1)
+    const [aside] = movedAside()
+    expect(
+      files()
+        .filter((name) => name.startsWith(aside))
+        .sort(),
+    ).toEqual([aside, `${aside}-shm`, `${aside}-wal`])
+    expect(existsSync(dbPath)).toBe(true)
+    closeDb()
+    expect(getProjects()).toEqual([])
+    expect(movedAside()).toHaveLength(1)
   })
 })
 

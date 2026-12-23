@@ -88,7 +88,6 @@ export function getDb(): Database.Database {
     log.info(`opening database: ${dbPath}`)
     db = openAndMigrate(dbPath, unlock)
   } catch (err) {
-    unlock()
     // A native binding that will not load says NOTHING about the database file.
     // Moving it aside here destroyed a perfectly good DB whenever
     // better-sqlite3 was built for a different ABI than the running runtime -
@@ -104,7 +103,7 @@ export function getDb(): Database.Database {
           'run it under Electron as node (`npm run server`) or rebuild for plain node.',
       )
     }
-    if (code !== 'SQLITE_CORRUPT' && code !== 'SQLITE_NOTADB') {
+    if (!isDamage(err)) {
       log.error(`database initialization failed - NOT touching ${dbPath}`, err)
       throw err
     }
@@ -125,8 +124,15 @@ export function getDb(): Database.Database {
     // genuinely fatal, surfaced by the caller.
     db = openAndMigrate(dbPath)
     notifyDbReset(backup)
+  } finally {
+    unlock()
   }
   return db
+}
+
+function isDamage(err: unknown): boolean {
+  const code = (err as NodeJS.ErrnoException | undefined)?.code
+  return code === 'SQLITE_CORRUPT' || code === 'SQLITE_NOTADB'
 }
 
 /**
@@ -155,7 +161,8 @@ function openAndMigrate(dbPath: string, onOpen: () => void = () => {}): Database
       throw new Error('This database was made smaller with Reclaim space. Reading it needs Node 22.15 or newer.')
     }
   } catch (err) {
-    d.close()
+    // Closing a damaged file writes its log into it and deletes the log. It is moved aside as it is.
+    if (!isDamage(err)) d.close()
     throw err
   }
   onOpen()
@@ -217,11 +224,10 @@ function notifyDbReset(backupPath: string): void {
  * first: without this the insert fails and the message is not stored.
  */
 function replaceSearchInsertTrigger(db: Database.Database): void {
-  const sql = db
+  const trigger = db
     .prepare("SELECT sql FROM sqlite_master WHERE type = 'trigger' AND name = 'messages_fts_insert'")
-    .pluck()
-    .get() as string | undefined
-  if (sql?.includes('DELETE FROM messages_fts')) return
+    .get() as { sql?: string } | undefined
+  if (trigger?.sql?.includes('DELETE FROM messages_fts')) return
   db.transaction(() => {
     db.exec(`
       DROP TRIGGER IF EXISTS messages_fts_insert;
