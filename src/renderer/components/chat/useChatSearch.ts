@@ -2,11 +2,31 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ChatMessage } from '@shared/types'
 import { useAgentStore } from '../../stores/agent-store'
 import { ensureFullHistory, holdFullHistory } from '../../services/history-loader'
+import { focusComposer } from '../../services/composer-registry'
+import { startMatch, stepMatch, type ChatFind } from '../../services/chat-find'
 import { matchesShortcut } from '@shared/shortcuts'
 import { textMatchesSearch } from '@shared/message-search'
 import { stripDigest } from '@shared/agent-digest'
 
 const EMPTY_MESSAGES: readonly ChatMessage[] = []
+
+/** False in Reviews, under a maximized panel, and behind a modal dialog such as Settings, which takes pointer events from the page. */
+function isOnScreen(panel: HTMLElement): boolean {
+  return panel.checkVisibility() && getComputedStyle(panel).pointerEvents !== 'none'
+}
+
+/** The messages in view, top first. */
+function messageIdsOnScreen(panel: HTMLElement | null): string[] {
+  const list = panel?.querySelector('[data-message-list-scroll]')
+  if (!list) return []
+  const view = list.getBoundingClientRect()
+  return [...list.querySelectorAll<HTMLElement>('[data-message-id]')]
+    .filter((row) => {
+      const box = row.getBoundingClientRect()
+      return box.bottom > view.top && box.top < view.bottom
+    })
+    .map((row) => row.dataset.messageId ?? '')
+}
 
 interface ChatSearchOptions {
   sessionId: string | null | undefined
@@ -17,12 +37,20 @@ interface ChatSearchOptions {
 
 export function useChatSearch({ sessionId, opening = false, sessionIdOverride, workspace }: ChatSearchOptions) {
   // ── In-pane ⌘F search ────────────────────────────────────────────
-  // Filters this panel's messages by substring and steps through them.
-  // Reuses `requestScrollToMessage` (the same plumbing ⌘⇧F uses) so
-  // the virtualizer can land on the right row + flash-highlight it.
+  // Steps through the messages that match. `requestScrollToMessage` (the
+  // plumbing ⌘⇧F uses) brings the current one into view, and MessageList
+  // paints the hits from `chatFind`.
+  const panelRef = useRef<HTMLDivElement>(null)
   const [searchOpen, setSearchOpen] = useState(false)
   const [searchQuery, setSearchQuery] = useState('')
-  const [searchIdx, setSearchIdx] = useState(0)
+  // The match the cursor is on, by message id: older history and new replies
+  // change every index but not this.
+  const [cursorId, setCursorId] = useState<string | null>(null)
+  // Where a changed query looks from: the match it had before.
+  const originRef = useRef<string | null>(null)
+  // Bumped by each ⌘F, so the bar takes focus again, and by each step.
+  const [focusStamp, setFocusStamp] = useState(0)
+  const [stepStamp, setStepStamp] = useState(0)
   // Subscribe to the session's messages only while search is open so streaming
   // tokens never trigger ChatPanel re-renders when in-pane find is closed.
   const messages = useAgentStore((s) =>
@@ -46,7 +74,7 @@ export function useChatSearch({ sessionId, opening = false, sessionIdOverride, w
     setFindPrefill({ query: pendingChatFind.query, stamp: pendingChatFind.stamp })
     setSearchOpen(true)
     setSearchQuery(pendingChatFind.query)
-    setSearchIdx(0)
+    setCursorId(null)
   }, [pendingChatFind, sessionId, clearChatFind])
 
   // Bumped when the full history fails to load, so the cursor stops waiting
@@ -72,28 +100,57 @@ export function useChatSearch({ sessionId, opening = false, sessionIdOverride, w
   }, [searchOpen, sessionId])
 
   // ── In-pane search: matching message ids (the text, or every word of it) ──
+  // A streamed token makes a new message list: messages it did not touch keep
+  // their verdict, and the same matches keep the same array.
+  const verdicts = useMemo(() => new WeakMap<ChatMessage, boolean>(), [searchQuery])
+  const lastMatchesRef = useRef<string[]>([])
   const searchMatches = useMemo(() => {
-    if (!searchQuery.trim()) return [] as string[]
-    // Search the user-visible text content. Tool calls / images aren't
-    // included; the global ⌘⇧F covers FTS over the full DB.
-    return messages
-      .filter(
-        (m) =>
-          typeof m.content === 'string' && textMatchesSearch(stripDigest(m.content, { streaming: false }), searchQuery),
-      )
-      .map((m) => m.id)
-  }, [searchQuery, messages])
+    const next: string[] = []
+    if (searchQuery.trim()) {
+      // Search the user-visible text content. Tool calls / images aren't
+      // included; the global ⌘⇧F covers FTS over the full DB.
+      for (const m of messages) {
+        let matches = verdicts.get(m)
+        if (matches === undefined) {
+          matches =
+            typeof m.content === 'string' &&
+            textMatchesSearch(stripDigest(m.content, { streaming: false }), searchQuery)
+          verdicts.set(m, matches)
+        }
+        if (matches) next.push(m.id)
+      }
+    }
+    const last = lastMatchesRef.current
+    if (next.length !== last.length || next.some((id, i) => id !== last[i])) lastMatchesRef.current = next
+    return lastMatchesRef.current
+  }, [searchQuery, messages, verdicts])
+  const matchIndex = cursorId === null ? -1 : searchMatches.indexOf(cursorId)
+  const currentId = matchIndex < 0 ? null : cursorId
 
-  // Whenever the query or message list changes, clamp the cursor and
-  // ask MessageList to jump to the current match.
+  /** The match a browser would start on: at or after the last one, else at or after what is on screen. */
+  const startFrom = useCallback(
+    (origin: string | null) => {
+      const session = useAgentStore.getState().sessions.find((s) => s.id === sessionId)
+      const order = (session?.messages ?? EMPTY_MESSAGES).map((m) => m.id)
+      const known = new Set(order)
+      const from =
+        origin !== null && known.has(origin)
+          ? origin
+          : (messageIdsOnScreen(panelRef.current).find((id) => known.has(id)) ?? null)
+      return startMatch(order, searchMatches, from)
+    },
+    [sessionId, searchMatches],
+  )
+
+  // Puts the cursor on a match when it is on none: a new query, or a match
+  // that is gone. New messages leave a cursor that still matches alone.
   useEffect(() => {
     if (!searchOpen) return
     // The panel moved to another chat: that anchor names a message it lacks.
     if (anchorRef.current && anchorRef.current.sessionId !== sessionId) anchorRef.current = null
     const anchor = anchorRef.current
     if (anchor && sessionId) {
-      const at = searchMatches.indexOf(anchor.messageId)
-      if (at < 0) {
+      if (!searchMatches.includes(anchor.messageId)) {
         // Not loaded yet (the full history is still coming) or not a match
         // here: show the message itself, once, and wait for the list.
         if (!anchor.scrolled) {
@@ -103,49 +160,56 @@ export function useChatSearch({ sessionId, opening = false, sessionIdOverride, w
         return
       }
       anchorRef.current = null
-      if (at !== searchIdx) {
-        setSearchIdx(at)
-        return
-      }
-    }
-    if (searchMatches.length === 0) return
-    const safe = ((searchIdx % searchMatches.length) + searchMatches.length) % searchMatches.length
-    if (safe !== searchIdx) {
-      setSearchIdx(safe)
+      setCursorId(anchor.messageId)
       return
     }
-    if (sessionId) requestScrollToMessage(sessionId, searchMatches[safe], searchQuery)
-  }, [searchOpen, searchMatches, searchIdx, sessionId, searchQuery, requestScrollToMessage, anchorLost])
+    if (currentId === null && searchMatches.length > 0) setCursorId(startFrom(originRef.current))
+  }, [searchOpen, searchMatches, currentId, sessionId, searchQuery, requestScrollToMessage, startFrom, anchorLost])
 
-  const handleChatSearchQuery = useCallback((q: string) => {
-    anchorRef.current = null
-    setSearchQuery(q)
-    setSearchIdx(0)
-  }, [])
-  const handleChatSearchNext = useCallback(() => {
-    anchorRef.current = null
-    setSearchIdx((i) => i + 1)
-  }, [])
-  const handleChatSearchPrev = useCallback(() => {
-    anchorRef.current = null
-    setSearchIdx((i) => i - 1)
-  }, [])
+  // The view moves for a new query, a new current match or a step, never for a new token.
+  useEffect(() => {
+    if (searchOpen && sessionId && currentId) requestScrollToMessage(sessionId, currentId, searchQuery)
+  }, [searchOpen, sessionId, currentId, searchQuery, stepStamp, requestScrollToMessage])
+
+  const handleChatSearchQuery = useCallback(
+    (q: string) => {
+      anchorRef.current = null
+      if (currentId) originRef.current = currentId
+      setSearchQuery(q)
+    },
+    [currentId],
+  )
+  const step = useCallback(
+    (direction: 1 | -1) => {
+      // On no match yet (a search hit that is not one here): step from that message.
+      const anchorId = anchorRef.current?.messageId ?? null
+      anchorRef.current = null
+      const start = currentId ?? startFrom(anchorId)
+      if (!start) return
+      setCursorId(currentId || direction < 0 ? stepMatch(searchMatches, start, direction) : start)
+      setStepStamp((n) => n + 1)
+    },
+    [currentId, searchMatches, startFrom],
+  )
+  const handleChatSearchNext = useCallback(() => step(1), [step])
+  const handleChatSearchPrev = useCallback(() => step(-1), [step])
   const handleChatSearchClose = useCallback(() => {
     anchorRef.current = null
+    originRef.current = null
     setFindPrefill(null)
     setSearchOpen(false)
     setSearchQuery('')
-    setSearchIdx(0)
-    // Strip any <mark class="sb-search-mark"> we injected so the chat
-    // returns to its normal rendering.
-    document.querySelectorAll('mark.sb-search-mark').forEach((m) => {
-      const parent = m.parentNode
-      if (!parent) return
-      while (m.firstChild) parent.insertBefore(m.firstChild, m)
-      parent.removeChild(m)
-      parent.normalize()
-    })
-  }, [])
+    setCursorId(null)
+    if (sessionId) focusComposer(sessionId)
+  }, [sessionId])
+
+  const chatFind = useMemo<ChatFind | null>(
+    () =>
+      searchOpen && searchMatches.length > 0
+        ? { query: searchQuery, matches: new Set(searchMatches), current: currentId }
+        : null,
+    [searchOpen, searchQuery, searchMatches, currentId],
+  )
 
   // ⌘F intercept - uses a document-level capture listener instead of an
   // onKeyDownCapture on the wrapper, because the wrapper is only on the
@@ -154,13 +218,12 @@ export function useChatSearch({ sessionId, opening = false, sessionIdOverride, w
   // active element falls back to <body> and a wrapper-attached handler
   // never fires. Document-level lets us scope via a ref check + a
   // "default panel" fallback (matches activeSessionId).
-  const panelRef = useRef<HTMLDivElement>(null)
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       // ⌘F on macOS, Ctrl+F on Windows/Linux.
       if (!matchesShortcut(e, 'pane.find')) return
       const el = panelRef.current
-      if (!el) return
+      if (!el || !isOnScreen(el)) return
       const active = document.activeElement as Element | null
       const inThisPanel = !!active && el.contains(active)
       // If focus is inside ANOTHER chat panel, don't steal - that
@@ -188,25 +251,20 @@ export function useChatSearch({ sessionId, opening = false, sessionIdOverride, w
       e.preventDefault()
       e.stopPropagation()
       setSearchOpen(true)
+      setFocusStamp((n) => n + 1)
     }
     document.addEventListener('keydown', onKey, true)
     return () => document.removeEventListener('keydown', onKey, true)
   }, [sessionIdOverride, workspace])
 
-  const chatSearchMatchInfo = searchOpen
-    ? {
-        current:
-          searchMatches.length === 0
-            ? 0
-            : (((searchIdx % searchMatches.length) + searchMatches.length) % searchMatches.length) + 1,
-        total: searchMatches.length,
-      }
-    : null
+  const chatSearchMatchInfo = searchOpen ? { current: matchIndex + 1, total: searchMatches.length } : null
 
   return {
     panelRef,
     searchOpen,
     findPrefill,
+    focusStamp,
+    chatFind,
     chatSearchMatchInfo,
     handleChatSearchQuery,
     handleChatSearchNext,

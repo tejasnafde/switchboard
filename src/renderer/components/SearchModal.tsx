@@ -51,6 +51,8 @@ export function SearchModal({ open, onClose, onOpenChat }: SearchModalProps) {
   const [query, setQuery] = useState('')
   const [results, setResults] = useState<MachineSearchHit[]>([])
   const [searching, setSearching] = useState(false)
+  /** The text the shown results answer. */
+  const [searched, setSearched] = useState('')
   const [activeIdx, setActiveIdx] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
   const listRef = useRef<HTMLDivElement>(null)
@@ -67,6 +69,7 @@ export function SearchModal({ open, onClose, onOpenChat }: SearchModalProps) {
       setQuery('')
       setResults([])
       setSearching(false)
+      setSearched('')
       setActiveIdx(0)
     }
   }, [open])
@@ -98,6 +101,7 @@ export function SearchModal({ open, onClose, onOpenChat }: SearchModalProps) {
       const hits = await searchMessagesOnMachines(q.trim(), searchTargets())
       if (ticket !== ticketRef.current) return
       setResults(hits)
+      setSearched(q.trim())
       setActiveIdx(0)
       setSearching(false)
     }, 200)
@@ -186,7 +190,7 @@ export function SearchModal({ open, onClose, onOpenChat }: SearchModalProps) {
 
         {/* Results */}
         <div ref={listRef} className="flex-1 overflow-y-auto p-[4px]">
-          {results.length === 0 && query.trim().length >= 2 && !searching && (
+          {results.length === 0 && searched !== '' && searched === query.trim() && (
             <div className="p-[24px] text-center text-[13px] text-[var(--text-muted)]">No results found</div>
           )}
 

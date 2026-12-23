@@ -36,6 +36,8 @@ import {
   instanceForAgent,
 } from './chat-session-settings'
 import { useChatSearch } from './useChatSearch'
+import type { ChatFind } from '../../services/chat-find'
+import { toggleTerminals } from '../../services/terminal-dock'
 import { SlashHelpOverlay } from './SlashHelpOverlay'
 import { ChatInput, type ChatSendResult } from './ChatInput'
 import { chatIdentity } from './chat-identity'
@@ -162,6 +164,7 @@ function SessionMessageList({
   busy,
   hasOlderHistory,
   agentType,
+  find,
   onApproval,
   onAnswerQuestion,
   onPlanAction,
@@ -172,6 +175,7 @@ function SessionMessageList({
   busy: boolean
   hasOlderHistory: boolean
   agentType: AgentType
+  find: ChatFind | null
   onApproval: (
     requestId: string,
     decision: 'approve' | 'deny',
@@ -197,6 +201,7 @@ function SessionMessageList({
       busy={busy}
       hasOlderHistory={hasOlderHistory}
       agentType={agentType}
+      find={find}
       onApproval={onApproval}
       onAnswerQuestion={onAnswerQuestion}
       onPlanAction={onPlanAction}
@@ -1403,6 +1408,8 @@ export function ChatPanel({
     panelRef,
     searchOpen,
     findPrefill,
+    focusStamp,
+    chatFind,
     chatSearchMatchInfo,
     handleChatSearchQuery,
     handleChatSearchNext,
@@ -1668,6 +1675,7 @@ export function ChatPanel({
         <InPaneSearchBar
           key={findPrefill?.stamp ?? 'find'}
           initialValue={findPrefill?.query}
+          focusStamp={focusStamp}
           onQuery={handleChatSearchQuery}
           onNext={handleChatSearchNext}
           onPrev={handleChatSearchPrev}
@@ -1764,7 +1772,9 @@ export function ChatPanel({
                   aria-label="Terminal"
                   aria-pressed={terminalShown}
                   title={`Terminal (${shortcutLabel('app.toggle-terminal')})`}
-                  onClick={() => useLayoutStore.getState().toggleTerminalDrawer()}
+                  // Keeps focus in the terminals until they close, so it can go back to the composer.
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={toggleTerminals}
                 >
                   <PanelBottomIcon />
                 </button>
@@ -1817,6 +1827,7 @@ export function ChatPanel({
                 busy={status === 'running' || status === 'thinking'}
                 hasOlderHistory={Boolean(activeSession?.olderHistoryCursor)}
                 agentType={activeSession?.type ?? agentType}
+                find={chatFind}
                 onApproval={handleApproval}
                 onAnswerQuestion={handleAnswerQuestion}
                 onPlanAction={handlePlanAction}

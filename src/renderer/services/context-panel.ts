@@ -18,6 +18,8 @@ export type TerminalDock = 'drawer' | 'panel'
 export interface ChatPanelState {
   open: boolean
   tab: ContextTab
+  /** While the Terminal tab shows: what the panel goes back to when the terminals close or move out. */
+  beforeTerminal?: { open: boolean; tab: ContextTab }
 }
 
 export interface ContextLayout {
@@ -62,8 +64,20 @@ function withPanel(layout: ContextLayout, sessionId: string | null, next: ChatPa
 
 /** Opens this chat's panel on `tab`. */
 export function openTab(layout: ContextLayout, sessionId: string | null, tab: ContextTab): ContextLayout {
-  const next = withPanel(layout, sessionId, { open: true, tab })
-  return tab === 'terminal' ? next : { ...next, lastTab: tab }
+  if (tab !== 'terminal') return { ...withPanel(layout, sessionId, { open: true, tab }), lastTab: tab }
+  const current = panelFor(layout, sessionId)
+  const beforeTerminal =
+    current.tab !== 'terminal'
+      ? { open: current.open, tab: current.tab }
+      : ((current.open ? current.beforeTerminal : undefined) ?? { open: current.open, tab: layout.lastTab })
+  return withPanel(layout, sessionId, { open: true, tab, beforeTerminal })
+}
+
+/** The panel once the terminals leave it: back to the tab before them, closed when it opened only for them. */
+function withoutTerminal(panel: ChatPanelState, lastTab: ContextTab): ChatPanelState {
+  if (panel.tab !== 'terminal') return panel
+  const before = panel.beforeTerminal ?? { open: true, tab: lastTab }
+  return { open: panel.open && before.open, tab: before.tab }
 }
 
 /** Closes this chat's panel. A maximized panel is restored, so the next open is side by side. */
@@ -74,7 +88,14 @@ export function closePanel(layout: ContextLayout, sessionId: string | null): Con
 
 export function togglePanel(layout: ContextLayout, sessionId: string | null): ContextLayout {
   const current = panelFor(layout, sessionId)
-  return current.open ? closePanel(layout, sessionId) : openTab(layout, sessionId, current.tab)
+  if (current.open) return closePanel(layout, sessionId)
+  if (current.tab !== 'terminal') return openTab(layout, sessionId, current.tab)
+  // Opened as the panel, not for the terminals: closing those leaves it open.
+  return withPanel(layout, sessionId, {
+    open: true,
+    tab: 'terminal',
+    beforeTerminal: { open: true, tab: layout.lastTab },
+  })
 }
 
 /** Cmd+Shift+J: maximize the panel (opening it first) or put it back beside the chat. */
@@ -84,31 +105,43 @@ export function toggleMaximized(layout: ContextLayout, sessionId: string | null)
   return { ...openTab(layout, sessionId, current.tab), maximized: true }
 }
 
-/** Cmd+J: the drawer, or the panel's Terminal tab while the terminal is docked there. */
-export function toggleTerminal(layout: ContextLayout, sessionId: string | null): ContextLayout {
-  if (layout.terminalDock === 'drawer') return { ...layout, drawerOpen: !layout.drawerOpen }
+/** Whether this chat's terminals are on screen. A maximized panel covers the drawer. */
+export function terminalShown(layout: ContextLayout, sessionId: string | null): boolean {
   const current = panelFor(layout, sessionId)
+  if (layout.terminalDock === 'drawer') return layout.drawerOpen && !(layout.maximized && current.open)
   return current.open && current.tab === 'terminal'
-    ? closePanel(layout, sessionId)
-    : openTab(layout, sessionId, 'terminal')
+}
+
+/** Closes the drawer, or puts the panel back to what it showed before the Terminal tab. */
+export function hideTerminal(layout: ContextLayout, sessionId: string | null): ContextLayout {
+  if (!terminalShown(layout, sessionId)) return layout
+  if (layout.terminalDock === 'drawer') return { ...layout, drawerOpen: false }
+  const next = withoutTerminal(panelFor(layout, sessionId), layout.lastTab)
+  return { ...withPanel(layout, sessionId, next), maximized: layout.maximized && next.open }
 }
 
 /** Shows the terminals wherever they are docked (a new terminal, a terminal chip, the IDE's terminal key). */
 export function revealTerminal(layout: ContextLayout, sessionId: string | null): ContextLayout {
-  if (layout.terminalDock === 'drawer') return layout.drawerOpen ? layout : { ...layout, drawerOpen: true }
-  const current = panelFor(layout, sessionId)
-  return current.open && current.tab === 'terminal' ? layout : openTab(layout, sessionId, 'terminal')
+  if (terminalShown(layout, sessionId)) return layout
+  if (layout.terminalDock === 'panel') return openTab(layout, sessionId, 'terminal')
+  return openDrawer(layout, sessionId)
+}
+
+/** The drawer sits under the chat, so a panel maximized over the chat goes back beside it. */
+function openDrawer(layout: ContextLayout, sessionId: string | null): ContextLayout {
+  const beside = layout.maximized ? withPanel(layout, sessionId, panelFor(layout, sessionId)) : layout
+  return { ...beside, maximized: false, drawerOpen: true }
 }
 
 /** Moves the terminals between the drawer and the panel's Terminal tab, showing them in the new place. */
 export function dockTerminal(layout: ContextLayout, sessionId: string | null, dock: TerminalDock): ContextLayout {
   if (dock === 'panel') return { ...openTab(layout, sessionId, 'terminal'), terminalDock: 'panel', drawerOpen: false }
-  // Every chat left on the Terminal tab falls back to the last other tab.
+  // No chat's panel can stay on the Terminal tab.
   const panels: Record<string, ChatPanelState> = {}
   for (const [id, panel] of Object.entries(layout.panels)) {
-    panels[id] = panel.tab === 'terminal' ? { ...panel, tab: layout.lastTab } : panel
+    panels[id] = withoutTerminal(panel, layout.lastTab)
   }
-  return { ...layout, panels, terminalDock: 'drawer', drawerOpen: true }
+  return openDrawer({ ...layout, panels, terminalDock: 'drawer' }, sessionId)
 }
 
 /** A chat id rotated (a draft id became the agent's session id): its panel follows. */

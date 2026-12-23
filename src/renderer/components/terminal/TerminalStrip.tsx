@@ -1,21 +1,12 @@
 import { Fragment, useCallback, useRef, type ReactNode } from 'react'
 import { useTerminalStore } from '../../stores/terminal-store'
-import { useShallow } from 'zustand/react/shallow'
-import { useAgentStore } from '../../stores/agent-store'
 import { TerminalWindow } from './TerminalWindow'
 import { PaneResizeHandle } from './PaneResizeHandle'
-import { focusTerminal } from '../../services/terminal-registry'
+import { focusActiveTerminal, newTerminalTab, newTerminalWindow } from '../../services/terminal-dock'
 import { LaunchConfigPicker } from './LaunchConfigPicker'
-import { sessionExecutionRootPath } from '../../services/execution-root'
 import { terminalCountLabel } from '@shared/format'
 import { useRenderCount } from '../../services/render-counter'
 import { shortcutLabel } from '@shared/shortcuts'
-
-/** Where a new pane opens. The session's CURRENT root, so a followed
- *  worktree is picked up instead of the parent checkout. */
-function getSessionCwd(sessionId: string | null): string | undefined {
-  return sessionExecutionRootPath(sessionId)
-}
 
 /**
  * TerminalGrid - rows of windows. Each window holds stacked panes (tabs).
@@ -25,14 +16,7 @@ export function TerminalStrip({ trailing }: { trailing?: ReactNode } = {}) {
   useRenderCount('TerminalStrip')
   const activeSessionId = useTerminalStore((s) => s.activeSessionId)
   const layout = useTerminalStore((s) => (s.activeSessionId ? s.getLayout(s.activeSessionId) : null))
-  const { addWindow, splitActiveWindow, addPaneToActiveWindow, setActiveWindow } = useTerminalStore(
-    useShallow((s) => ({
-      addWindow: s.addWindow,
-      splitActiveWindow: s.splitActiveWindow,
-      addPaneToActiveWindow: s.addPaneToActiveWindow,
-      setActiveWindow: s.setActiveWindow,
-    })),
-  )
+  const setActiveWindow = useTerminalStore((s) => s.setActiveWindow)
 
   // Flex ratios for rows (row resizing)
   const rowRatiosRef = useRef<Map<string, number>>(new Map())
@@ -51,36 +35,11 @@ export function TerminalStrip({ trailing }: { trailing?: ReactNode } = {}) {
     else windowElementsRef.current.delete(id)
   }, [])
 
-  const newWindowInRow = useCallback(() => {
-    if (!activeSessionId) return
-    const ids = useTerminalStore.getState().getAllWindowIds(activeSessionId)
-    const cwd = getSessionCwd(activeSessionId)
-    const ref = splitActiveWindow(activeSessionId, 'row', { label: `Terminal ${ids.length + 1}`, cwd })
-    if (ref) setTimeout(() => focusTerminal(ref.paneId), 80)
-  }, [activeSessionId, splitActiveWindow])
-
-  const newWindowInColumn = useCallback(() => {
-    if (!activeSessionId) return
-    const ids = useTerminalStore.getState().getAllWindowIds(activeSessionId)
-    const cwd = getSessionCwd(activeSessionId)
-    const ref = splitActiveWindow(activeSessionId, 'column', { label: `Terminal ${ids.length + 1}`, cwd })
-    if (ref) setTimeout(() => focusTerminal(ref.paneId), 80)
-  }, [activeSessionId, splitActiveWindow])
-
-  const newPaneInActiveWindow = useCallback(() => {
-    if (!activeSessionId) return
-    const ids = useTerminalStore.getState().getAllPaneIds(activeSessionId)
-    const cwd = getSessionCwd(activeSessionId)
-    const pid = addPaneToActiveWindow(activeSessionId, { label: `Terminal ${ids.length + 1}`, cwd })
-    if (pid) setTimeout(() => focusTerminal(pid), 80)
-  }, [activeSessionId, addPaneToActiveWindow])
-
   const handleFocusWindow = useCallback(
     (windowId: string) => {
       if (!activeSessionId) return
       setActiveWindow(activeSessionId, windowId)
-      const pid = useTerminalStore.getState().getLayout(activeSessionId).windows[windowId]?.activePaneId
-      if (pid) focusTerminal(pid)
+      focusActiveTerminal()
     },
     [activeSessionId, setActiveWindow],
   )
@@ -160,16 +119,7 @@ export function TerminalStrip({ trailing }: { trailing?: ReactNode } = {}) {
         {activeSessionId && (
           <>
             <button
-              onClick={
-                hasAny
-                  ? newWindowInRow
-                  : () => {
-                      const ids = useTerminalStore.getState().getAllWindowIds(activeSessionId)
-                      const cwd = getSessionCwd(activeSessionId)
-                      const r = addWindow(activeSessionId, { label: `Terminal ${ids.length + 1}`, cwd })
-                      setTimeout(() => focusTerminal(r.paneId), 80)
-                    }
-              }
+              onClick={() => newTerminalWindow('row')}
               title={`New window (${shortcutLabel('terminal.new-window-right')})`}
               className={toolbarBtn}
             >
@@ -179,7 +129,7 @@ export function TerminalStrip({ trailing }: { trailing?: ReactNode } = {}) {
               </svg>
             </button>
             <button
-              onClick={newWindowInColumn}
+              onClick={() => newTerminalWindow('column')}
               title={`New window below (${shortcutLabel('terminal.new-window-below')})`}
               className={toolbarBtn}
             >
@@ -189,7 +139,7 @@ export function TerminalStrip({ trailing }: { trailing?: ReactNode } = {}) {
               </svg>
             </button>
             <button
-              onClick={newPaneInActiveWindow}
+              onClick={() => newTerminalTab()}
               title={`New tab in active window (${shortcutLabel('terminal.new-tab')})`}
               className={toolbarBtn}
             >

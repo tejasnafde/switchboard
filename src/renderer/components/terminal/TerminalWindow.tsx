@@ -1,10 +1,13 @@
 import { useState, useCallback, useRef, useEffect } from 'react'
 import { useTerminalStore } from '../../stores/terminal-store'
 import { useShallow } from 'zustand/react/shallow'
-import { useAgentStore } from '../../stores/agent-store'
 import { TerminalPane } from './TerminalPane'
-import { destroyTerminal, focusTerminal } from '../../services/terminal-registry'
-import { sessionExecutionRootPath } from '../../services/execution-root'
+import {
+  cancelPendingFocus,
+  closeTerminalPane,
+  focusActiveTerminal,
+  newTerminalTab,
+} from '../../services/terminal-dock'
 import type { WindowState, PaneState } from '../../stores/terminal-store'
 import { useRenderCount } from '../../services/render-counter'
 
@@ -24,12 +27,9 @@ export function TerminalWindow({ sessionId, window, panes, isActiveWindow, onFoc
   useRenderCount('TerminalWindow')
   const activePaneId = window.activePaneId
   const activePane = panes[activePaneId]
-  const { setActivePane, removePane, removeWindow, addPaneToWindow, updatePaneLabel } = useTerminalStore(
+  const { setActivePane, updatePaneLabel } = useTerminalStore(
     useShallow((s) => ({
       setActivePane: s.setActivePane,
-      removePane: s.removePane,
-      removeWindow: s.removeWindow,
-      addPaneToWindow: s.addPaneToWindow,
       updatePaneLabel: s.updatePaneLabel,
     })),
   )
@@ -53,35 +53,16 @@ export function TerminalWindow({ sessionId, window, panes, isActiveWindow, onFoc
     return () => document.removeEventListener('mousedown', onClick)
   }, [tabsOpen])
 
-  const handleClosePane = useCallback(
-    (paneId: string) => {
-      destroyTerminal(paneId)
-      removePane(sessionId, paneId)
-    },
-    [sessionId, removePane],
-  )
+  const handleClosePane = useCallback((paneId: string) => closeTerminalPane(sessionId, paneId), [sessionId])
 
   const handleSwitchPane = useCallback(
     (paneId: string) => {
       setActivePane(sessionId, paneId)
       setTabsOpen(false)
-      setTimeout(() => focusTerminal(paneId), 20)
+      focusActiveTerminal()
     },
     [sessionId, setActivePane],
   )
-
-  const handleNewPane = useCallback(() => {
-    const count = window.paneIds.length + 1
-    const cwd = sessionExecutionRootPath(sessionId)
-    const newId = addPaneToWindow(sessionId, window.id, { label: `Terminal ${count}`, cwd })
-    if (newId) setTimeout(() => focusTerminal(newId), 80)
-  }, [sessionId, window.id, window.paneIds.length, addPaneToWindow])
-
-  const handleCloseWindow = useCallback(() => {
-    // Destroy all PTYs in this window
-    for (const pid of window.paneIds) destroyTerminal(pid)
-    removeWindow(sessionId, window.id)
-  }, [sessionId, window.id, window.paneIds, removeWindow])
 
   if (!activePane) return null
 
@@ -175,6 +156,7 @@ export function TerminalWindow({ sessionId, window, panes, isActiveWindow, onFoc
           <span
             onDoubleClick={(e) => {
               e.stopPropagation()
+              cancelPendingFocus()
               setRenameValue(activePane.label)
               setRenaming(true)
             }}
@@ -223,7 +205,7 @@ export function TerminalWindow({ sessionId, window, panes, isActiveWindow, onFoc
         <button
           onClick={(e) => {
             e.stopPropagation()
-            handleNewPane()
+            newTerminalTab(window.id)
           }}
           title={'New tab (\u2318\\)'}
           style={{

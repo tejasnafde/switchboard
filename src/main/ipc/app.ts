@@ -835,8 +835,10 @@ export function registerAppHandlers(host: BackendHost, deps: AppHandlerDependenc
           messages: history.messages.length,
           diskMessages: history.diskMessageCount,
           dbMessages: history.databaseMessageCount,
-          // What the wire carries, so long-chat paging work can be measured.
-          payloadBytes: Buffer.byteLength(JSON.stringify(response)),
+          // What the wire carries, so long-chat paging work can be measured. A
+          // window only: a full history as one string can pass V8's longest
+          // string, and the throw would turn a loaded chat into an empty one.
+          ...(opts?.window ? { payloadBytes: Buffer.byteLength(JSON.stringify(response)) } : {}),
         })
         return response
       } catch (err) {

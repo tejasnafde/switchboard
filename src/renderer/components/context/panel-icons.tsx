@@ -60,3 +60,11 @@ export function CloseIcon() {
     </svg>
   )
 }
+
+export function ChevronIcon({ up = false }: { up?: boolean }) {
+  return (
+    <svg {...common}>
+      <path d={up ? 'M6 15l6-6 6 6' : 'M6 9l6 6 6-6'} />
+    </svg>
+  )
+}

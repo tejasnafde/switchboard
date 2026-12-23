@@ -11,7 +11,7 @@ import { useTerminalStore } from '../stores/terminal-store'
 import { useAgentStore } from '../stores/agent-store'
 import { useReviewStore } from '../stores/review-store'
 import { prKey } from '@shared/pull-requests'
-import { focusTerminal } from './terminal-registry'
+import { revealTerminalPane } from './terminal-dock'
 import { ensureFullHistory } from './history-loader'
 import { resolvePillMessage, PILL_OPEN_SUPERSEDED } from './pill-message-open'
 import { createRendererLogger } from '../logger'
@@ -147,8 +147,7 @@ export async function openPillTarget(target: PillChipTarget, sessionId: string |
     log.debug('chip terminal pane not found')
     return false
   }
-  useLayoutStore.getState().revealTerminals()
   useTerminalStore.getState().setActivePane(found.sessionId, found.paneId)
-  requestAnimationFrame(() => focusTerminal(found.paneId))
+  revealTerminalPane(found.paneId)
   return true
 }
