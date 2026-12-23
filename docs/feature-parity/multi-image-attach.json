@@ -7,7 +7,6 @@
     "desktop": {
       "status": "implemented",
       "evidence": [
-        "src/shared/image-resize.ts",
         "src/renderer/services/image-downscale.ts",
         "src/renderer/components/chat/ChatPanel.tsx",
         "tests/unit/provider-image-limits.test.ts"
@@ -16,8 +15,7 @@
     "reactNativeIos": {
       "status": "implemented",
       "evidence": [
-        "apps/mobile/src/components/ImageAttachments.tsx",
-        "src/shared/image-resize.ts"
+        "apps/mobile/src/components/ImageAttachments.tsx"
       ]
     },
     "nativeAndroid": {
@@ -31,8 +29,10 @@
       ]
     },
     "sharedBackendApi": {
-      "status": "not_applicable",
-      "reason": "The 3 MiB message limit and app:upload-attachment are unchanged."
+      "status": "implemented",
+      "evidence": [
+        "src/shared/image-resize.ts"
+      ]
     },
     "storageDataMigration": {
       "status": "not_applicable",

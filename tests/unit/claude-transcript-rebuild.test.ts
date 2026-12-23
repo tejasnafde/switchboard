@@ -177,6 +177,58 @@ describe('buildClaudeTranscript', () => {
     ])
   })
 
+  it("gives another agent's tool calls ids the Claude API takes, each one once", () => {
+    const call = { id: 'step-9f2c:0', name: 'run_command', input: '{}', output: 'ok' }
+    const mixed: ChatMessage[] = [
+      history[0],
+      { id: 'row-a', role: 'assistant', content: 'First.', timestamp: T0 + 1_000, toolCalls: [call] },
+      { id: 'row-b', role: 'assistant', content: 'Second.', timestamp: T0 + 2_000, toolCalls: [call] },
+    ]
+    const content = buildClaudeTranscript(mixed, { sessionId: SESSION, cwd: CWD })
+    const blocks = lines(content).flatMap((line) => (Array.isArray(line.message.content) ? line.message.content : []))
+    const uses = blocks.filter((b) => b.type === 'tool_use').map((b) => b.id)
+    expect(uses).toEqual(['step-9f2c_0', 'step-9f2c_0_2'])
+    expect(blocks.filter((b) => b.type === 'tool_result').map((b) => b.tool_use_id)).toEqual(uses)
+
+    const parsed: ChatMessage[] = []
+    const parser = new JsonlParser((message) => parsed.push(message), 'claude-code')
+    parser.feed(content)
+    parser.flush()
+    const merged = mergeConversationMessages(parsed, mixed)
+    expect(merged.filter((m) => m.content === 'First.')).toHaveLength(1)
+    expect(merged.find((m) => m.content === 'First.')?.toolCalls).toHaveLength(1)
+  })
+
+  it('keeps only the newest turns that fit, and tells the model so', () => {
+    const long: ChatMessage[] = Array.from({ length: 20 }, (_, i) => [
+      { id: `u${i}`, role: 'user' as const, content: `Question ${i}`, timestamp: T0 + i * 2_000 },
+      {
+        id: `a${i}`,
+        role: 'assistant' as const,
+        content: `Answer ${i}`,
+        timestamp: T0 + i * 2_000 + 1_000,
+        toolCalls: [{ id: `t${i}`, name: 'Bash', input: '{}', output: 'x'.repeat(50_000) }],
+      },
+    ]).flat()
+    const content = buildClaudeTranscript(long, { sessionId: SESSION, cwd: CWD })
+    const parsed = lines(content)
+    expect(content.length).toBeLessThan(450_000)
+    expect(parsed[0]).toMatchObject({ type: 'user', isMeta: true, parentUuid: null })
+    expect(parsed[1]).toMatchObject({ message: { content: 'Question 13' }, parentUuid: parsed[0].uuid })
+    expect(content).toContain('Answer 19')
+  })
+
+  it('keeps the last turn also when it is too large on its own', () => {
+    const huge: ChatMessage[] = [
+      ...history,
+      { id: 'u9', role: 'user', content: 'Read it all.', timestamp: T0 + 9_000 },
+      { id: 'a9', role: 'assistant', content: 'y'.repeat(500_000), timestamp: T0 + 9_500 },
+    ]
+    const parsed = lines(buildClaudeTranscript(huge, { sessionId: SESSION, cwd: CWD }))
+    expect(parsed.map((line) => line.type)).toEqual(['user', 'user', 'assistant'])
+    expect(parsed[1].message.content).toBe('Read it all.')
+  })
+
   it('writes nothing for a history with no replayable turn', () => {
     expect(buildClaudeTranscript([history[3]], { sessionId: SESSION, cwd: CWD })).toBe('')
   })
