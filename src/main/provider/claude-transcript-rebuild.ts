@@ -16,6 +16,9 @@
  *   the API requires cannot come apart. A subagent's own steps are left
  *   out: its Agent call's result already holds them. Images are left out: base64 in a
  *   transcript is megabytes, and the row that holds them still shows them.
+ * - Only the recent turns go in (`recentTurns`). All of a chat that ran for
+ *   months, or that another agent continued, does not fit the context window,
+ *   and then every request fails, the compaction too.
  */
 import { randomUUID } from 'crypto'
 import { mkdirSync, writeFileSync } from 'fs'
@@ -58,6 +61,54 @@ function toolInput(raw: string): Record<string, unknown> {
     // Not JSON. The call still has to carry something the model can read.
   }
   return { input: raw }
+}
+
+/** About 100,000 tokens: half of the smallest Claude context window. */
+const MAX_REBUILT_CHARS = 400_000
+
+const LEFT_OUT_NOTE =
+  '[Switchboard: the earlier part of this conversation is not included, because it does not fit. Ask the user for anything you need from it.]'
+
+function replaySize(message: ChatMessage): number {
+  if (message.parentToolCallId) return 0
+  const calls = (message.toolCalls ?? []).filter((call) => !call.parentToolCallId)
+  return calls.reduce((n, call) => n + call.input.length + (call.output?.length ?? 0), message.content.length)
+}
+
+/**
+ * The newest turns that fit, from a user message on. The last turn always
+ * stays, also when it is larger on its own: the CLI can still compact it.
+ */
+function recentTurns(messages: ReadonlyArray<ChatMessage>): ReadonlyArray<ChatMessage> {
+  let start = 0
+  let size = 0
+  let found = false
+  for (let i = messages.length - 1; i >= 0; i--) {
+    const message = messages[i]
+    if (message.role !== 'user' && message.role !== 'assistant') continue
+    size += replaySize(message)
+    if (found && size > MAX_REBUILT_CHARS) return messages.slice(start)
+    if (message.role === 'user' && message.content) {
+      start = i
+      found = true
+    }
+  }
+  return messages
+}
+
+/**
+ * Another agent's call id can hold characters the Claude API refuses, and can
+ * come twice in one chat; either fails every request of the session.
+ */
+function toolIdMaker(): (id: string) => string {
+  const used = new Set<string>()
+  return (id) => {
+    const base = id.replace(/[^a-zA-Z0-9_-]/g, '_') || 'call'
+    let unique = base
+    for (let n = 2; used.has(unique); n++) unique = `${base}_${n}`
+    used.add(unique)
+    return unique
+  }
 }
 
 function toolResultBlock(call: ToolCall): Record<string, unknown> {
@@ -109,7 +160,19 @@ export function buildClaudeTranscript(
     parentUuid = uuid
   }
 
-  for (const message of messages) {
+  const kept = recentTurns(messages)
+  const toolId = toolIdMaker()
+  if (kept.length < messages.length) {
+    // `isMeta`: the model reads it, and no client shows it.
+    push(randomUUID(), {
+      type: 'user',
+      isMeta: true,
+      message: { role: 'user', content: LEFT_OUT_NOTE },
+      timestamp: new Date(kept[0].timestamp).toISOString(),
+    })
+  }
+
+  for (const message of kept) {
     if (message.role !== 'user' && message.role !== 'assistant') continue
     const timestamp = new Date(message.timestamp).toISOString()
     if (message.role === 'user') {
@@ -123,7 +186,9 @@ export function buildClaudeTranscript(
     // result already carries what it found; as parent lines they would be
     // calls the parent never made.
     if (!started || message.parentToolCallId) continue
-    const calls = (message.toolCalls ?? []).filter((call) => !call.parentToolCallId)
+    const calls = (message.toolCalls ?? [])
+      .filter((call) => !call.parentToolCallId)
+      .map((call) => ({ ...call, id: toolId(call.id) }))
     const content: Array<Record<string, unknown>> = []
     if (message.content) content.push({ type: 'text', text: message.content })
     for (const call of calls) {
