@@ -104,7 +104,7 @@ function MergeSplitButton({ pr, detail }: { pr: PrSummary; detail: PrDetail | nu
       <div className="flex" data-merge-button>
         <Button
           size="sm"
-          className="min-w-[92px] rounded-r-none"
+          className="h-[22px] min-w-[92px] rounded-r-none"
           disabled={blocked || !strategy || write.pending}
           aria-busy={write.pending || undefined}
           title={title}
@@ -117,7 +117,7 @@ function MergeSplitButton({ pr, detail }: { pr: PrSummary; detail: PrDetail | nu
           <PopoverTrigger asChild>
             <Button
               size="sm"
-              className="rounded-l-none border-l border-l-[color-mix(in_srgb,var(--bg-primary)_45%,transparent)] px-[6px]"
+              className="h-[22px] rounded-l-none border-l border-l-[color-mix(in_srgb,var(--bg-primary)_45%,transparent)] px-[6px]"
               disabled={blocked || allowed.length === 0 || write.pending}
               aria-label="Merge strategy"
               aria-haspopup="menu"
@@ -164,14 +164,14 @@ function ReviewSplitButton({ pr, detail }: { pr: PrSummary; detail: PrDetail | n
       onOpenChange={(open) => setView(open ? 'form' : 'closed')}
     >
       <div className="flex" data-review-button>
-        <Button size="sm" className="rounded-r-none" disabled={!detail} onClick={() => setView('form')}>
+        <Button size="sm" className="h-[22px] rounded-r-none" disabled={!detail} onClick={() => setView('form')}>
           Review
         </Button>
         <Popover open={view === 'menu'} onOpenChange={(open) => setView(open ? 'menu' : 'closed')}>
           <PopoverTrigger asChild>
             <Button
               size="sm"
-              className="rounded-l-none border-l border-l-[color-mix(in_srgb,var(--bg-primary)_45%,transparent)] px-[6px]"
+              className="h-[22px] rounded-l-none border-l border-l-[color-mix(in_srgb,var(--bg-primary)_45%,transparent)] px-[6px]"
               disabled={!detail}
               aria-label="Review type"
               aria-haspopup="menu"
@@ -258,7 +258,7 @@ function PrMoreMenu({ pr, detail }: { pr: PrSummary; detail: PrDetail | null }) 
           <Button
             variant="ghost"
             size="sm"
-            className="px-[6px]"
+            className="h-[22px] px-[6px]"
             aria-label="More actions"
             aria-haspopup="menu"
             disabled={write.pending}

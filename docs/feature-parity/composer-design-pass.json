@@ -55,7 +55,7 @@
       "npm run typecheck and the full vitest suite pass through the repository pre-commit gate on every commit of this branch.",
       "Unit tests pin the paste collapse thresholds, the first-line pick, the Cmd+Z expand, the sent-bubble alignment, the elapsed-time formatter and tracking, the queued chip row, the status band priority and the long message rule.",
       "Screenshot baselines in e2e/snapshots cover the new composer states in Dark, Light and Translucent.",
-      "The Stop square measured in Chromium at 100, 125, 150, 175 and 200% display scale: equal space on all four sides with the 10 px square, 1 to 2 device pixels off with the 9 px one it replaces."
+      "The Stop square measured in screenshots of the built desktop app (24 px button, 10 px square): equal space on all four sides at 100 and 125% display scale, one device pixel apart at 150%."
     ],
     "hardware": [],
     "notExercised": [
