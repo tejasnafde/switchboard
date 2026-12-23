@@ -24,6 +24,8 @@ export interface TerminalInstance {
   terminal: Terminal
   fitAddon: FitAddon
   searchAddon: SearchAddon
+  /** What the open find bar looks for, to paint it again in a new theme. */
+  findQuery?: string
   container: HTMLDivElement | null
   ptyId: string
   opened: boolean
@@ -293,6 +295,11 @@ export function updateAllTerminalThemes(): void {
   for (const [, inst] of registry) {
     inst.terminal.options.allowTransparency = true
     inst.terminal.options.theme = theme
+    if (inst.findQuery) {
+      // Painted matches keep the colours they were made with. `incremental` stays on the current one.
+      inst.searchAddon.clearDecorations()
+      inst.searchAddon.findPrevious(inst.findQuery, { ...searchOptions(), incremental: true })
+    }
     // Force canvas re-render for transparency changes
     inst.terminal.refresh(0, inst.terminal.rows - 1)
   }
@@ -339,18 +346,21 @@ function searchOptions() {
 export function searchTerminalNext(id: string, query: string): boolean {
   const inst = registry.get(id)
   if (!inst) return false
+  inst.findQuery = query
   return inst.searchAddon.findNext(query, searchOptions())
 }
 
 export function searchTerminalPrev(id: string, query: string): boolean {
   const inst = registry.get(id)
   if (!inst) return false
+  inst.findQuery = query
   return inst.searchAddon.findPrevious(query, searchOptions())
 }
 
 export function clearTerminalSearch(id: string): void {
   const inst = registry.get(id)
   if (!inst) return
+  inst.findQuery = undefined
   inst.searchAddon.clearDecorations()
 }
 
