@@ -25,9 +25,11 @@ export function fmtDuration(ms: number): string {
   return `${h}h ${m}m`
 }
 
-/** Compact token counts: 850 → "850", 4500 → "4.5k", 1_500_000 → "1.5M". */
+/** Compact token counts: 850 → "850", 4500 → "4.5k", 1_500_000 → "1.5M", 2_357_400_000 → "2.36B". */
 export function formatTokens(tokens: number | null): string {
   if (tokens === null) return '?'
+  // From where the M line would round up to "1000.0M".
+  if (tokens >= 999_950_000) return `${(tokens / 1_000_000_000).toFixed(2)}B`
   if (tokens >= 1_000_000) return `${(tokens / 1_000_000).toFixed(1)}M`
   if (tokens >= 1_000) return `${(tokens / 1_000).toFixed(1)}k`
   return String(tokens)
