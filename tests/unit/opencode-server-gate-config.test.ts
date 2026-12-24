@@ -68,7 +68,7 @@ it('turns off what could run tools another way, whatever the user turned on', ()
 
 describe("the project's instruction files", () => {
   const put = (file: string, text = 'x') => {
-    const path = join(realpathSync(state.dir), file)
+    const path = join(realpathSync.native(state.dir), file)
     mkdirSync(dirname(path), { recursive: true })
     writeFileSync(path, text)
     return path

@@ -26,7 +26,7 @@ vi.mock('fs/promises', async (original) => {
 const { openLocalFile, findLocalFile, isAllowedLocalPath, isMainFrameSender } =
   await import('../../src/main/files/open-local-file')
 
-const dir = realpathSync(mkdtempSync(join(tmpdir(), 'sb-open-local-')))
+const dir = realpathSync.native(mkdtempSync(join(tmpdir(), 'sb-open-local-')))
 afterAll(() => rmSync(dir, { recursive: true, force: true }))
 const chat = join(dir, 'chat')
 mkdirSync(chat)
