@@ -5,7 +5,7 @@ on:
     branches: [main]
   pull_request:
     branches: [main]
-    # `labeled` so adding `full-ci` or `visual` starts a run with those jobs.
+    # `labeled` so adding `visual` starts a run with those jobs.
     types: [opened, synchronize, reopened, labeled]
   workflow_dispatch:
   # Called by release.yml so a release cannot publish a tree that has not
@@ -74,13 +74,10 @@ jobs:
   # job reports one unexpanded "Test (${{ matrix.os }})" check, so the three
   # required "Test (<os>)" checks would never arrive.
   #
-  # `full`, `run_visual` and `matrix` choose the platforms and visual jobs.
-  # While the repository is private, macOS minutes count 10x and Windows 2x, so
-  # pull requests and pushes to main run Linux only unless a PR has `full-ci`.
-  # Windows and macOS tests run for releases (workflow_call from release.yml),
-  # direct CI workflow_dispatch, or PRs with `full-ci`. Visual regression jobs
-  # run only on direct CI workflow_dispatch or PRs with the `visual` label.
-  # Relax this when the repository is public again.
+  # `run_visual` and `matrix` choose the visual jobs and the platforms: all
+  # three OSes on every event except a release-os workflow_call. Visual
+  # regression jobs run only on direct CI workflow_dispatch or PRs with the
+  # `visual` label.
   scope:
     name: Change scope
     runs-on: ubuntu-latest
@@ -89,7 +86,6 @@ jobs:
       code: ${{ steps.scope.outputs.code }}
       visual: ${{ steps.scope.outputs.visual }}
       server_archive: ${{ steps.scope.outputs.server_archive }}
-      full: ${{ steps.platforms.outputs.full }}
       run_visual: ${{ steps.platforms.outputs.visual }}
       matrix: ${{ steps.platforms.outputs.matrix }}
     steps:
@@ -156,8 +152,7 @@ jobs:
     #
     # The unit suite is split across runners with `vitest --shard`. It set the
     # clock: 3 min 09 s of the Windows leg's 5 min 35 s on 2026-11-08. The
-    # rows and shard counts live in scripts/ci-scope.mjs (TEST_ROWS); a pull
-    # request without the full-ci label gets only the ubuntu rows.
+    # rows and shard counts live in scripts/ci-scope.mjs (TEST_ROWS).
     #
     # Everything that is not the unit suite (formatting, knip, the mobile
     # suite, typecheck, the build and the quit smoke) runs on shard 1 only, so
@@ -337,10 +332,8 @@ jobs:
   #
   # `needs.test.result` is the whole matrix, so one failed shard fails all
   # three names. That is on purpose: it cannot report green for an OS whose
-  # shard failed, and the failed shard itself says which one it was. On pull
-  # requests (without full-ci) and pushes to main, the macOS and Windows names
-  # have no shards and pass with the Linux result; these jobs themselves always
-  # run on ubuntu. Skipped on release-os workflow_call (not branch-protected).
+  # shard failed, and the failed shard itself says which one it was. These
+  # jobs themselves always run on ubuntu. Skipped on release-os workflow_call (not branch-protected).
   test-required:
     name: Test (${{ matrix.os }})
     needs: [scope, test]
@@ -354,13 +347,8 @@ jobs:
       - name: Require every shard
         env:
           RESULT: ${{ needs.test.result }}
-          FULL: ${{ needs.scope.outputs.full }}
-          OS: ${{ matrix.os }}
         run: |
           set -euo pipefail
-          if [ "$FULL" != true ] && [ "$OS" != ubuntu-latest ]; then
-            echo "$OS: not run for this event (runs on releases, workflow_dispatch, or PRs with the full-ci label)"
-          fi
           # A skipped matrix (scope said this change needs no code job) counts
           # as passed, exactly as the single job it replaced did.
           case "$RESULT" in
