@@ -469,7 +469,7 @@ team still satisfies the requirement.
 macOS ships as a `.zip` (not `.dmg`), as configured in `electron-builder.yml`.
 CI and the macOS release build run on `macos-15` (PR #492). The screenshot job
 hides the Dock so the capture window fits; native glass checks still run locally.
-While the repository is private, pull requests and pushes to `main` run only the Linux test rows and no screenshot jobs. Windows and macOS test rows run in the release gate (`release.yml`), on a manual CI `workflow_dispatch`, or on a pull request with the `full-ci` label (create it once with `gh label create full-ci`). Visual regression jobs run only on a manual CI `workflow_dispatch` or on a pull request with the `visual` label (create it once with `gh label create visual`), and are not required by the release gate. Relax this when the repository is public again, since public repositories get free minutes.
+Pull requests, pushes to `main` and a manual CI `workflow_dispatch` run the test rows on all three systems; the release gate (`release.yml`) runs Windows and macOS again. Visual regression jobs run only on a manual CI `workflow_dispatch` or on a pull request with the `visual` label (create it once with `gh label create visual`), and are not required by the release gate.
 Users drag `Switchboard.app` from the zip to `/Applications` on first install.
 Auto-update uses the zip directly and works without the DMG.
 

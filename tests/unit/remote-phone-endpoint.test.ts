@@ -102,8 +102,7 @@ beforeEach(async () => {
   cleanups.push(() => endpoint.close())
 
   // The backend's loopback listener, which the desktop reaches over ssh -L.
-  tunnelPort = await freePort()
-  const wss = new WebSocketServer(wsServerOptions(tunnelPort, '127.0.0.1'))
+  const wss = new WebSocketServer(wsServerOptions(0, '127.0.0.1'))
   cleanups.push(() => new Promise<void>((done) => wss.close(() => done())))
   const tunnelHost = createHeadlessWsHost(wss, { desktopToken: DESKTOP_TOKEN })
   cleanups.push(() => tunnelHost.dispose())
@@ -112,6 +111,7 @@ beforeEach(async () => {
   host.handle('echo', (v: unknown) => v)
   registerRemotePhoneHandlers(host, endpoint, 'vm-host-name')
   await new Promise<void>((done) => wss.on('listening', () => done()))
+  tunnelPort = (wss.address() as AddressInfo).port
 })
 
 async function desktop(): Promise<Client> {
