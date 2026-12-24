@@ -11,7 +11,7 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
 import { EventEmitter } from 'node:events'
 import { mkdtempSync, rmSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { homedir, tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { IdeChannels } from '@shared/ipc-channels'
 
@@ -158,6 +158,13 @@ describe('startBridgeHost', () => {
       path: resolve(FOLDER, 'src/a.ts'),
       line: 12,
     })
+  })
+
+  it('opens a path under the home folder (~/x), not a folder named ~ in the project', async () => {
+    const { ctx, connectAndHello } = start()
+    const socket = connectAndHello()
+    await ctx.handlers.get(IdeChannels.OPEN)!({ folder: FOLDER, path: '~/Desktop/a.sql' })
+    expect(JSON.parse(socket.sent.at(-1)!)).toEqual({ type: 'open', path: join(homedir(), 'Desktop/a.sql') })
   })
 
   it('queues an open for a workbench that has not connected yet, and flushes it on hello', async () => {
