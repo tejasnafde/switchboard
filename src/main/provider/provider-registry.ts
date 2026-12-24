@@ -2221,7 +2221,7 @@ export class ProviderRegistry implements PeerToolHost {
     const requester = this.deviceRequester()
     const devices = deviceService()
     if (!requester || !devices) return events
-    return Promise.all(
+    const worded = await Promise.all(
       events.map(async (event) => {
         if (event.type !== 'request.opened') return event
         const plan = this.agentApprovals.devicePlan(event.requestId)
@@ -2235,6 +2235,8 @@ export class ProviderRegistry implements PeerToolHost {
         }
       }),
     )
+    // Masked again: the words are rebuilt from the plan, which keeps the real values.
+    return maskStoredValue(resolveRootThreadId(threadId), worded)
   }
 
   /** A system row stored in a chat and shown live by every client. */

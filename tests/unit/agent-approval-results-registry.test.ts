@@ -44,6 +44,8 @@ const DEFAULT_ON_LABS = new Set([
 const onLabs = new Set<string>()
 let deviceSessions: string | null = null
 vi.mock('../../src/main/db/database', () => ({
+  // No chat here has a parent, which is all the secret scope asks.
+  getDb: () => ({ prepare: () => ({ get: () => undefined }) }),
   recordThreadSession: () => {},
   updateConversationSessionId: () => {},
   resolveRootThreadId: (id: string) => id,
@@ -75,6 +77,7 @@ import { createPeerToolHandlers } from '../../src/main/provider/peer-tools'
 import type { AgentApprovalBroker, AgentWritePlan } from '../../src/main/mcp/agent-approvals'
 import type { BackendHost } from '../../src/main/backend/host'
 import { withBackendRequestContext } from '../../src/main/backend/request-context'
+import { secretRedactor } from '../../src/main/secrets/secret-redactor'
 import { setDeviceService } from '../../src/main/mcp/device-tools'
 import { isChannelAllowed } from '../../src/shared/device-auth'
 import { PHONE, fakeDevices } from './helpers/fake-devices'
@@ -641,6 +644,31 @@ describe('a device card answered from a paired phone', () => {
     // The chat was never allowed to use the device, so the approved card still runs nothing.
     expect(fake.events).toEqual([])
     expect(await consent()).toBe('needed')
+  })
+
+  it('hides a secret saved after the card opened from a paired phone', async () => {
+    const s = setup()
+    await s.start('hub')
+    const token = 'demo-token-1234567890'
+    deviceCard(s.broker, {
+      kind: 'device-app',
+      deviceId: PHONE,
+      deviceName: 'Acme',
+      computer: 'demo-mac',
+      command: 'open',
+      args: [`https://a.example/?t=${token}`],
+    })
+    const read = () => s.host.invoke<Array<{ detail: string }>>(ProviderChannels.GET_PENDING_REQUESTS, 'hub')
+    const other = pairedPhone('Other Phone', '192.0.2.9')
+    expect((await withBackendRequestContext(other, read))[0].detail).toContain(token)
+    secretRedactor.add('hub', 'secret-1', 'DEMO', Buffer.from(token))
+    try {
+      const [card] = await withBackendRequestContext(other, read)
+      expect(card.detail).toContain('Open the URL https://a.example/?t=')
+      expect(JSON.stringify(card)).not.toContain(token)
+    } finally {
+      secretRedactor.clear()
+    }
   })
 
   it("the end of the agent's turn gives a taken-over device back", async () => {
