@@ -84,12 +84,13 @@ internal fun SharePickerScreen(
                 NewChatRow(machine, named = machines.rows.size > 1, onClick = { onNewChat(machine) })
                 HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
             }
-            if (recents.items.isEmpty() && query.isEmpty()) return@LazyColumn
+            if (recents.items.isEmpty() && recents.snoozed.isEmpty() && query.isEmpty()) return@LazyColumn
             item { HomeSectionHeader("RECENTS") }
             item { BrowseSearchField(value = query, onValueChange = onQuery, label = "Search chats", inset = 0.dp) }
             recentRows(recents, childrenOpen, onRecent, onSnooze = null, onShowMore = onShowMore)
             if (recents.items.isEmpty()) {
-                item { Text("No chats match", color = TextDim, modifier = Modifier.padding(vertical = 14.dp)) }
+                val line = if (query.isBlank()) "Your chats are snoozed. Search to find one." else "No chats match"
+                item { Text(line, color = TextDim, modifier = Modifier.padding(vertical = 14.dp)) }
             }
         }
     }

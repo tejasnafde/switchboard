@@ -76,7 +76,10 @@ class ShareInbox(
         return true
     }
 
-    /** The waiting share, once. Its copies stay for the composer to read. */
+    /**
+     * Hands the waiting share out and forgets it, so call it once its text is
+     * in a draft. Its copies stay for the composer to read.
+     */
     @Synchronized
     fun take(): SharedContent? = pending.value?.takeUnless { it.loading }?.also {
         manifest.delete()
@@ -111,9 +114,9 @@ class ShareInbox(
         val (text, uris) = try {
             textOf(intent) to urisOf(intent)
         } catch (error: RuntimeException) {
-            return SbLog.w(SCOPE, "a share could not be read: ${error.javaClass.simpleName}")
+            SbLog.w(SCOPE, "a share could not be read: ${error.javaClass.simpleName}")
+            null to emptyList()
         }
-        if (text == null && uris.isEmpty()) return SbLog.w(SCOPE, "a share had no content")
         val id = UUID.randomUUID().toString()
         synchronized(this) {
             discard()
@@ -134,7 +137,7 @@ class ShareInbox(
         }
     }
 
-    private fun copy(id: String, text: String?, uris: List<Uri>): SharedContent {
+    private fun copy(id: String, text: String?, uris: List<Uri?>): SharedContent {
         val directory = File(root, id).apply { mkdirs() }
         val items = mutableListOf<SharedItem>()
         val refused = mutableListOf<String>()
@@ -171,7 +174,7 @@ class ShareInbox(
             add(ComposerImageSource("", "text/plain", LONG_TEXT_NAME, sizeBytes = bytes.size.toLong())) { bytes.inputStream() }
         }
         uris.take(MAX_ITEMS).forEach { uri ->
-            if (isForeignContent(uri)) {
+            if (uri != null && isForeignContent(uri)) {
                 val source = try {
                     context.contentResolver.composerSource(uri)
                 } catch (error: RuntimeException) {
@@ -184,6 +187,7 @@ class ShareInbox(
             }
         }
         if (uris.size > MAX_ITEMS) refused += "Only the first $MAX_ITEMS items were taken."
+        if (text == null && uris.isEmpty()) refused += NOTHING_SHARED
         return SharedContent(id, text.takeIf { bytes == null }, items, refused.distinct())
     }
 
@@ -220,6 +224,7 @@ class ShareInbox(
     companion object {
         /** Under filesDir, and a path of the FileProvider (`res/xml/file_paths.xml`). */
         const val DIR = "incoming-share"
+        const val NOTHING_SHARED = "The other app sent nothing that can be added to a chat."
         const val LONG_TEXT_NAME = "shared-text.txt"
         const val MAX_ITEMS = 100
 
@@ -231,15 +236,29 @@ class ShareInbox(
         private const val UNNAMED = "A shared item"
         private const val SCOPE = "share:inbox"
 
-        private fun textOf(intent: Intent): String? =
-            intent.getCharSequenceExtra(Intent.EXTRA_TEXT)?.toString()?.takeIf(String::isNotBlank)
+        /** Several items can carry their texts as a list; the sender's element types are not checked by Android. */
+        private fun textOf(intent: Intent): String? {
+            val texts: List<*>? = if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
+                intent.getCharSequenceArrayListExtra(Intent.EXTRA_TEXT)
+            } else {
+                null
+            }
+            return (texts?.filterIsInstance<CharSequence>() ?: listOfNotNull(intent.getCharSequenceExtra(Intent.EXTRA_TEXT)))
+                .map(CharSequence::toString)
+                .filter(String::isNotBlank)
+                .joinToString("\n\n")
+                .ifEmpty { null }
+        }
 
-        private fun urisOf(intent: Intent): List<Uri> =
-            if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
-                IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty().filterNotNull()
+        /** Null for an entry that is not a uri: older Android versions do not check the list's types. */
+        private fun urisOf(intent: Intent): List<Uri?> {
+            val streams: List<*> = if (intent.action == Intent.ACTION_SEND_MULTIPLE) {
+                IntentCompat.getParcelableArrayListExtra(intent, Intent.EXTRA_STREAM, Uri::class.java).orEmpty()
             } else {
                 listOfNotNull(IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java))
-            }.distinct()
+            }
+            return streams.map { it as? Uri }.distinct()
+        }
 
         private fun shownName(name: String): String =
             name.substringAfterLast('/').filterNot(Char::isISOControl).take(120).ifBlank { UNNAMED }

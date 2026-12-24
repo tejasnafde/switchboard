@@ -163,6 +163,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 
 private const val SHARE_NEW_CHAT_NOTICE = "What you shared goes in the message box when the chat opens."
+private const val SHARE_NOT_SAVED_NOTICE = "The text could not be saved in that chat. Try again."
 private val NoShare = MutableStateFlow<SharedContent?>(null)
 private val NoPhoneDemo = MutableStateFlow<PhoneDemoNavigationRuntime?>(null)
 private val EmptyRuntimeStatuses = MutableStateFlow<Map<String, ConnectionRuntimeState>>(emptyMap())
@@ -343,6 +344,8 @@ private fun SwitchboardNavigationHost(
         }
         val lease = runtime?.lease(route.connectionId)
         val waiting = shareInbox.pending.value
+        // A new share is still being copied: its picker is up, or comes up next.
+        if (waiting?.loading == true) return
         // Files go to the computer when they are attached, so they wait for it. A chat just created is never held back.
         if (!replace && lease == null && waiting != null &&
             ComposerFiles.sort(shareInbox.sources(waiting), uploads = false).refused.isNotEmpty()
@@ -351,9 +354,14 @@ private fun SwitchboardNavigationHost(
             runtime?.retry(route.connectionId)
             return
         }
+        val key = ComposerDraftKey(route.connectionId, route.threadId)
+        // The share is given up only once its text is saved.
+        if (waiting?.text != null && runtime?.appendComposerTextBlocking(key, waiting.text) != true) {
+            shareNotice = SHARE_NOT_SAVED_NOTICE
+            navigationState = NavigationState.root().push(AppRoute.Share)
+            return
+        }
         shareInbox.take()?.let { taken ->
-            val key = ComposerDraftKey(route.connectionId, route.threadId)
-            taken.text?.let { runtime?.appendComposerTextBlocking(key, it) }
             if (taken.items.isNotEmpty()) {
                 runtime?.addComposerImages(key, shareInbox.sources(taken), lease?.let { composerUploader(it, shareContext) })
             }

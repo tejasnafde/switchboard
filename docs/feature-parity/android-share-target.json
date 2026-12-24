@@ -39,12 +39,13 @@
   "verification": {
     "automated": [
       "The whole Android app unit suite (:app:testDebugUnitTest) passes.",
-      "apps/android/app/src/test/java/app/switchboard/mobile/platform/share/ShareInboxTest.kt: text, one image with a caption, several files in order, file: and own-provider uris refused, no content, too large, unreadable and unsupported items named while the rest go through, sender file names never used as paths, a waiting share read back by a new process and handed out once, a restored or relaunched intent not taken again, cancel.",
-      "apps/android/app/src/test/java/app/switchboard/mobile/ui/home/ShareFlowTest.kt: through the real navigation, a picked chat gets the text below its draft and one image, still one after the screen is recreated, with nothing sent; search, cancel, New chat to the new session form, an unpaired phone, and files held back while the computer is offline.",
+      "apps/android/app/src/test/java/app/switchboard/mobile/platform/share/ShareInboxTest.kt: text, several texts in order, one image with a caption, several files in order, file: and own-provider uris refused, a share with nothing in it says so, too large, unreadable and unsupported items named while the rest go through, sender file names never used as paths, a waiting share read back by a new process and handed out once, startup cleanup that keeps the copies of a waiting share, a restored or relaunched intent not taken again, cancel.",
+      "apps/android/app/src/test/java/app/switchboard/mobile/ui/home/ShareFlowTest.kt: through the real navigation, a picked chat gets the text below its draft and one image, still one after the screen is recreated, with nothing sent; search, cancel, New chat to the new session form, an unpaired phone, and files held back while the computer is offline, no pick while the files are still being copied, a share kept when its text could not be saved, and the search when every chat is snoozed.",
       "apps/android/app/src/test/java/app/switchboard/mobile/runtime/DurableComposerRuntimeUploadTest.kt: shared text is appended to the stored draft and its attachments stay."
     ],
     "hardware": [],
     "notExercised": [
+      "Known limit: a share is lost when Android ends the app while its files are still being copied.",
       "No phone or emulator was used: the system share sheet entry, a real sender's read grant, and a cold start from a share are not tested on a device.",
       "A new chat was followed to the new session form, not through a started chat on a real computer.",
       "Uploading a shared file to a real computer."

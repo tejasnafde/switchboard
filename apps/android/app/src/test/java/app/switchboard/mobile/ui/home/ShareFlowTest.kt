@@ -42,11 +42,13 @@ import app.switchboard.mobile.platform.outbox.AndroidComposerAttachmentStager
 import app.switchboard.mobile.platform.protocol.Cancelable
 import app.switchboard.mobile.platform.protocol.TransportScheduler
 import app.switchboard.mobile.platform.share.ShareInbox
+import app.switchboard.mobile.platform.share.SharedContent
 import app.switchboard.mobile.platform.share.clearFileProviderCache
 import app.switchboard.mobile.runtime.DurableComposerRuntime
 import app.switchboard.mobile.runtime.DurableComposerRuntimeUploadTest
 import app.switchboard.mobile.ui.SwitchboardApp
 import app.switchboard.mobile.ui.connections.ConnectionsLoadState
+import app.switchboard.mobile.ui.connections.ConnectionsPresenter
 import app.switchboard.mobile.ui.navigation.PhoneDemoController
 import app.switchboard.mobile.ui.navigation.PhoneDemoNavigationRuntime
 import app.switchboard.mobile.ui.navigation.RootNavigationRuntime
@@ -93,7 +95,9 @@ class ShareFlowTest {
     }
 
     private val outDir = System.getenv("SB_UI_SHOTS_DIR")?.takeIf(String::isNotBlank)
-    private val inbox by lazy { ShareInbox(compose.activity, copyOn = { it() }) }
+    private val inbox by lazy { ShareInbox(compose.activity, copyOn = { copyOn(it) }) }
+    private var copyOn: (() -> Unit) -> Unit = { it() }
+    private val drafts = DurableComposerRuntimeUploadTest.MemoryDraftStore()
     private val runtime by lazy {
         TestRuntime(
             demo = PhoneDemoController(
@@ -103,7 +107,7 @@ class ShareFlowTest {
             ).start()!!,
             composer = DurableComposerRuntime(
                 coordinator = ComposerDraftCoordinator(
-                    DurableComposerRuntimeUploadTest.MemoryDraftStore(),
+                    drafts,
                     AndroidComposerAttachmentStager(compose.activity),
                 ),
                 outbox = OutboxRuntime(
@@ -280,6 +284,69 @@ class ShareFlowTest {
         settle()
         assertEquals("only text", draft()?.text)
         assertNull(inbox.pending.value)
+    }
+
+    @Test
+    fun `no chat can be picked until the files are copied`() {
+        var copy: (() -> Unit)? = null
+        copyOn = { copy = it }
+        setApp()
+        waitFor("the demo chats") { shows(CHAT) }
+        share("a note", "design.jpg" to photo())
+        waitFor("the copy") { shows("Reading the shared items") }
+        assertTrue(!shows("New chat"))
+        assertTrue(!shows(CHAT))
+
+        copy!!()
+        waitFor("the chats") { shows("New chat") && shows(CHAT) }
+        compose.onNodeWithText(CHAT).performClick()
+        waitFor("the image in the draft") { draft()?.attachments?.size == 1 }
+        assertEquals("a note", draft()?.text)
+    }
+
+    @Test
+    fun `a share whose text could not be saved stays in the picker`() {
+        setApp()
+        share("a note", "design.jpg" to photo())
+        waitFor("the picker") { shows(CHAT) }
+        drafts.failSave = true
+        compose.onNodeWithText(CHAT).performClick()
+        settle()
+        assertTrue(shows("Add to a chat"))
+        assertTrue(shows("The text could not be saved in that chat. Try again."))
+        assertEquals("a note", inbox.pending.value?.text)
+        assertEquals("a note", ShareInbox(compose.activity).pending.value?.text)
+        assertNull(draft())
+
+        drafts.failSave = false
+        compose.onNodeWithText(CHAT).performClick()
+        waitFor("the image in the draft") { draft()?.attachments?.size == 1 }
+        assertEquals("a note", draft()?.text)
+        assertNull(inbox.pending.value)
+    }
+
+    @Test
+    fun `search finds a chat when every chat is snoozed`() {
+        val row = HomeRecentRow(
+            connectionId = "demo", connectionLabel = "Demo", threadId = "t", title = "Sleeping chat", projectPath = "/p",
+            projectName = "p", provider = "codex", worktreePath = null, worktreeBranch = null, startedAt = 1, status = null, unread = 0,
+        )
+        val machines = ConnectionsPresenter.present(runtime.demo.connections, requireEncryption = false)
+        var typed = ""
+        compose.setContent {
+            SwitchboardTheme {
+                SharePickerScreen(
+                    shared = SharedContent("id", text = "a note"),
+                    recents = HomeRecentsPage(emptyList(), 0, snoozed = listOf(row)),
+                    machines = machines, query = "", onQuery = { typed = it }, notice = null,
+                    onNewChat = {}, onRecent = {}, onShowMore = {}, onAddMachine = {}, onRetryMachines = {}, onCancel = {},
+                )
+            }
+        }
+        settle()
+        assertTrue(shows("Your chats are snoozed. Search to find one."))
+        compose.onNodeWithContentDescription("Search chats").performTextInput("sleep")
+        assertEquals("sleep", typed)
     }
 
     private fun threadIdOf(title: String): String =

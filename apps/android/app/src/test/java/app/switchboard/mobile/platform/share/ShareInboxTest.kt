@@ -7,6 +7,8 @@ import android.content.Intent
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
+import android.os.Bundle
+import android.os.Parcelable
 import android.provider.OpenableColumns
 import androidx.test.core.app.ApplicationProvider
 import app.switchboard.mobile.domain.composer.ComposerFiles
@@ -105,10 +107,53 @@ class ShareInboxTest {
     }
 
     @Test
-    fun `a share with no content is dropped`() {
-        assertNull(receive(send("text/plain")))
-        assertNull(receive(send("text/plain", text = "  ")))
-        assertNull(receive(Intent(Intent.ACTION_SEND_MULTIPLE).setType("image/*")))
+    fun `a share with no content says so`() {
+        val empty = listOf(
+            send("text/plain"),
+            send("text/plain", text = "  "),
+            Intent(Intent.ACTION_SEND_MULTIPLE).setType("image/*"),
+        )
+        empty.forEach { intent ->
+            val shared = receive(intent)!!
+            assertTrue(shared.isEmpty)
+            assertEquals(listOf(ShareInbox.NOTHING_SHARED), shared.refused)
+        }
+    }
+
+    @Test
+    fun `several texts are kept in order, and one plain text still works`() {
+        val list = Intent(Intent.ACTION_SEND_MULTIPLE).setType("text/plain")
+            .putCharSequenceArrayListExtra(Intent.EXTRA_TEXT, arrayListOf<CharSequence>("first", " ", "second"))
+        assertEquals("first\n\nsecond", receive(list)!!.text)
+
+        val single = sendMultiple(shared("a.txt")).putExtra(Intent.EXTRA_TEXT, "caption")
+        val shared = receive(single)!!
+        assertEquals("caption", shared.text)
+        assertEquals(listOf("a.txt"), shared.items.map { it.name })
+    }
+
+    @Test
+    @Config(sdk = [30])
+    fun `a stream entry that is not a uri says so and the rest go through`() {
+        val intent = Intent(Intent.ACTION_SEND_MULTIPLE).setType("*/*")
+            .putParcelableArrayListExtra(Intent.EXTRA_STREAM, arrayListOf<Parcelable>(Bundle(), shared("ok.txt")))
+        val shared = receive(intent)!!
+        assertEquals(listOf("ok.txt"), shared.items.map { it.name })
+        assertEquals(listOf("A shared item was not attached: It could not be read."), shared.refused)
+    }
+
+    @Test
+    fun `startup deletes left over copies but never those of a share that still waits`() {
+        val shared = receive(send("image/png", uri = shared("cat.png")))!!
+        val waiting = File(root, shared.id)
+        waiting.setLastModified(0)
+        val left = File(root, "taken-earlier").apply { mkdirs() }
+
+        val next = ShareInbox(context)
+        assertEquals(shared, next.pending.value)
+        assertEquals(listOf("0"), waiting.list()!!.toList())
+        assertEquals("cat.png", read(shared, 0).decodeToString())
+        assertFalse(left.exists())
     }
 
     @Test
