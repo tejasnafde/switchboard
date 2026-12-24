@@ -56,11 +56,8 @@ describe('testPlatforms', () => {
     expect(summary('workflow_dispatch', null)).toEqual({ visual: true, oses: all })
   })
 
-  it('leaves Linux out of a release-os call, and visual out of every call', () => {
-    expect(summary('workflow_dispatch', null, 'release-os')).toEqual({
-      visual: false,
-      oses: ['macos-15', 'windows-latest'],
-    })
+  it('runs all three OSes and no visual job when the release calls it', () => {
+    expect(summary('workflow_dispatch', null, 'all')).toEqual({ visual: false, oses: all })
     expect(summary('push', null, 'all')).toEqual({ visual: false, oses: all })
   })
 })
