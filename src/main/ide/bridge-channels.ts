@@ -10,7 +10,8 @@
  *
  * Electron-free: this is bundled into out/server/index.cjs.
  */
-import { isAbsolute, resolve } from 'node:path'
+import { homedir } from 'node:os'
+import { isAbsolute, join, resolve } from 'node:path'
 import { IdeChannels } from '@shared/ipc-channels'
 import type { BackendHost } from '../backend/host'
 import type { BridgeCallbacks, BridgeServer } from './bridge-server'
@@ -42,7 +43,9 @@ export function wireBridgeChannels(host: BackendHost, deps: BridgeChannelDeps): 
   host.handle<[{ folder: string; path: string; line?: number; endLine?: number }]>(
     IdeChannels.OPEN,
     async ({ folder, path, line, endLine }) => {
-      const absPath = isAbsolute(path) ? path : resolve(folder, path)
+      // Agents write `~/x`; expanded here, on the machine that holds the file.
+      const full = /^~[\\/]/.test(path) ? join(homedir(), path.slice(2)) : path
+      const absPath = isAbsolute(full) ? full : resolve(folder, full)
       const routed = getBridge()?.openFile(folder, absPath, line, endLine) ?? false
       if (!routed) {
         // Workbench cold or booting: remember the intent, flush on hello.

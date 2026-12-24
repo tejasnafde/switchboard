@@ -44,6 +44,7 @@ async function handleOpen(msg) {
     }
   } catch (err) {
     console.error(`[sb-bridge] open failed for ${msg.path}: ${err && err.message}`)
+    void vscode.window.showErrorMessage(`Could not open ${msg.path}. ${(err && err.message) || ''}`.trim())
   }
 }
 
