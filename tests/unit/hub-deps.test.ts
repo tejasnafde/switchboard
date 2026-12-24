@@ -185,7 +185,7 @@ describe('a child worktree with linked node_modules', () => {
   const lockText = JSON.stringify({ packages: { '': {}, 'node_modules/a': { version: '1.0.0' } } })
 
   beforeEach(() => {
-    main = realpathSync(mkdtempSync(join(tmpdir(), 'sb-hub-deps-')))
+    main = realpathSync.native(mkdtempSync(join(tmpdir(), 'sb-hub-deps-')))
     git(main, 'init', '-q', '-b', 'main')
     git(main, 'config', 'user.email', 't@example.com')
     git(main, 'config', 'user.name', 'T')
