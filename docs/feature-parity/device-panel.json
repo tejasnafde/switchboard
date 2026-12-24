@@ -2,12 +2,12 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "device-panel",
-  "summary": "The engine of a Device panel: list the Android phones, Android emulators and iOS simulators of this computer, download two pinned helper tools on request, stream one screen as H.264 to the app window, send touch, keys, text and buttons, rotate, and take a screenshot. With a second flag agents get device_list, device_open, device_screenshot, device_control and device_close on the Switchboard MCP server. Each device needs the owner's consent (for one chat, or always for a virtual device; a real phone is never allowed always), plan mode never gives control, app installs, launches and URLs follow the chat's permission mode, a Stop cuts agents off at once, and the owner can take a device over from an agent and hand it back. Android phones can be paired over Wi-Fi with a QR code or an address and code. The panel UI is not built yet.",
+  "summary": "A Device tab in the desktop side panel and its engine: list the Android phones, Android emulators and iOS simulators of this computer, download two pinned helper tools on request, stream one screen as H.264 to the app window, send touch, keys, text and buttons, rotate, and take a screenshot. With a second flag agents get device_list, device_open, device_screenshot, device_control and device_close on the Switchboard MCP server. Each device needs the owner's consent (for one chat, or always for a virtual device; a real phone is never allowed always), plan mode never gives control, app installs, launches and URLs follow the chat's permission mode, a Stop cuts agents off at once, and the owner can take a device over from an agent and hand it back. Android phones can be paired over Wi-Fi with a QR code or an address and code. The tab shows setup, the device list, Wi-Fi pairing, the live screen and who drives it; the chat shows the consent card and the agent's device steps, and Settings lists and removes what was allowed.",
   "surfaces": {
     "desktop": {
       "status": "staged",
       "flag": "device_panel",
-      "followUpRelease": "The desktop release that adds the Device tab, after its design is approved and a real Android phone was tested with the owner",
+      "followUpRelease": "The first desktop release after a real Android phone was tested with the owner on a packaged build",
       "evidence": [
         "src/main/devices/device-service.ts",
         "src/main/devices/ipc.ts",
@@ -18,21 +18,41 @@
         "src/preload/index.ts",
         "tests/unit/device-service.test.ts",
         "tests/unit/device-hub.test.ts",
-        "tests/unit/device-wireless.test.ts"
+        "tests/unit/device-wireless.test.ts",
+        "src/renderer/components/device/DevicePane.tsx",
+        "src/renderer/components/device/AttachedDevice.tsx",
+        "src/renderer/components/chat/DeviceAccessCard.tsx",
+        "src/renderer/components/settings/DeviceGrantsPanel.tsx",
+        "src/renderer/services/device-view.ts",
+        "tests/unit/device-view.test.ts",
+        "tests/unit/device-steps.test.ts",
+        "e2e/device-panel.e2e.mjs"
       ]
     },
     "reactNativeIos": {
-      "status": "not_applicable",
-      "reason": "The panel shows devices plugged into or running on the desktop, in the desktop window, and streaming to phones is out of scope. The consent card reaches a phone as an ordinary approval, so today's app can allow a device for that one chat or deny it without an update. The backend stores nothing from it and refuses app commands with 'Answer this on your computer.' The backend also takes 'provider:stop-device-access' from a phone; no phone app has a button for it yet, and the chat's own Stop ends the running command."
+      "status": "staged",
+      "flag": "device_agents_phone_cards",
+      "followUpRelease": "The iOS app release that follows the desktop Device tab",
+      "evidence": [
+        "src/main/mcp/agent-approvals.ts",
+        "src/main/devices/agent-access.ts",
+        "tests/unit/agent-approval-results-registry.test.ts"
+      ]
     },
     "nativeAndroid": {
-      "status": "not_applicable",
-      "reason": "The panel shows devices plugged into or running on the desktop, in the desktop window, and streaming to phones is out of scope. The consent card reaches a phone as an ordinary approval, so today's app can allow a device for that one chat or deny it without an update. The backend stores nothing from it and refuses app commands with 'Answer this on your computer.' The backend also takes 'provider:stop-device-access' from a phone; no phone app has a button for it yet, and the chat's own Stop ends the running command."
+      "status": "staged",
+      "flag": "device_agents_phone_cards",
+      "followUpRelease": "The Android app release that follows the desktop Device tab",
+      "evidence": [
+        "src/main/mcp/agent-approvals.ts",
+        "src/main/devices/agent-access.ts",
+        "tests/unit/agent-approval-results-registry.test.ts"
+      ]
     },
     "sharedBackendApi": {
       "status": "staged",
       "flag": "device_panel",
-      "followUpRelease": "The desktop release that adds the Device tab, after its design is approved and a real Android phone was tested with the owner",
+      "followUpRelease": "The first desktop release after a real Android phone was tested with the owner on a packaged build",
       "evidence": [
         "src/shared/device-panel.ts",
         "src/shared/ipc-channels.ts",
@@ -55,7 +75,7 @@
     "updateRelease": {
       "status": "staged",
       "flag": "device_panel",
-      "followUpRelease": "The desktop release that adds the Device tab, after its design is approved and a real Android phone was tested with the owner",
+      "followUpRelease": "The first desktop release after a real Android phone was tested with the owner on a packaged build",
       "evidence": [
         "src/shared/labs.ts",
         "tests/unit/labs-graduation.test.ts",
@@ -69,12 +89,16 @@
       "tests/unit/device-service.test.ts: states, consent storage, helpers start only when a device is shown and stop when it is hidden, detached, unplugged or the flag goes off; a failed download and a wrong hash leave nothing installed; adb is found where installers put it and noticed when it appears; a hanging Xcode does not hold up Android; a phone on USB and Wi-Fi is one device.",
       "tests/unit/device-wireless.test.ts: addresses, ports and codes are validated before adb runs, the code goes only to stdin and into no log, setting or state, each failure has its own error, and a known phone is connected again on a new port or forgotten.",
       "tests/unit/agent-approval-results-registry.test.ts: a phone's answer and its stop go through the real registry with a remote request context.",
-      "tests/unit/device-hub.test.ts: helper arguments (loopback, token), token file removal, reaping a leftover helper, and H.264 parsing from recorded bytes."
+      "tests/unit/device-hub.test.ts: helper arguments (loopback, token), token file removal, reaping a leftover helper, and H.264 parsing from recorded bytes.",
+      "tests/unit/device-view.test.ts: which view each engine state gives, what opens by itself, the band and status line, who may drive, the low-memory question and the pairing fields.",
+      "tests/unit/device-steps.test.ts: the wording of an agent's device steps, and no wording for another tool.",
+      "e2e/device-panel.e2e.mjs: the built app over a fake device service: no tab and no engine call with the switch off, nothing starts from the tab alone, setup is never sent by itself, a click and keys reach the device, nothing is sent while an agent drives, the video stops while the tab is hidden, a real phone has no Always allow, and Settings removes and stops."
     ],
     "hardware": [
       "On an Apple silicon Mac the real helper tools were downloaded, hash-checked and run by this code against a stand-in adb: both listen on 127.0.0.1 only and refuse a missing or wrong token; no phone, emulator or simulator was used."
     ],
     "notExercised": [
+      "The device_agents_phone_cards work: neither phone app draws a device card, a Stop button for device access or device steps of its own. Today's apps show the consent as an ordinary approval with the device and computer named first, and can allow it for that one chat or deny it; app commands are answered on the computer.",
       "No real Android phone, emulator or iOS simulator: live video, input, rotate, screenshot, lock detection, agent control and taking over on a device are tested only with fakes.",
       "Pairing over Wi-Fi with a real adb: the code on stdin, the replies and the network search are from its documented behaviour, not from a phone.",
       "The consent card on a real phone app.",

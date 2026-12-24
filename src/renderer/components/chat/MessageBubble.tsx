@@ -5,6 +5,9 @@ import type { ChatMessage } from '@shared/types'
 import { fmtDuration } from '@shared/format'
 import { HistoryToolCall } from './HistoryToolCall'
 import { ApprovalCard } from './ApprovalCard'
+import { isDeviceRow } from '@shared/device-panel'
+import { DeviceAccessCard } from './DeviceAccessCard'
+import { TimelineDividerRow } from './TimelineRows'
 import { HostWriteApprovalCard } from './HostWriteApprovalCard'
 import type { HostWriteResponse } from '@shared/agent-host-writes'
 import { PlanCard } from './PlanCard'
@@ -323,6 +326,10 @@ export const MessageBubble = memo(function MessageBubble({
     )
   const mergeBack = isSystem ? parseMergeBackMarker(message.content) : null
   if (mergeBack) return <MergeBackRow row={mergeBack} messageId={message.id} sessionId={sessionId} />
+  if (isSystem && isDeviceRow(message.id, message.content)) {
+    const [title, ...rest] = message.content.split(' · ')
+    return <TimelineDividerRow title={title} summary={rest.join(' · ') || undefined} messageId={message.id} />
+  }
   const hubUpdate = isSystem ? parseHubUpdateMarker(message.content) : null
   if (hubUpdate) return <HubUpdateRow entries={hubUpdate} messageId={message.id} sessionId={sessionId} />
 
@@ -682,6 +689,8 @@ export const MessageBubble = memo(function MessageBubble({
           onApproval &&
           (message.approval.hostWrite ? (
             <HostWriteApprovalCard message={message} sessionId={sessionId} onDecide={onApproval} />
+          ) : message.approval.deviceAccess ? (
+            <DeviceAccessCard message={message} onDecide={onApproval} />
           ) : (
             <ApprovalCard message={message} onDecide={onApproval} />
           ))}

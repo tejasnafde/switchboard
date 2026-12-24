@@ -232,6 +232,7 @@ export function openDeviceStream(
       emit({ type: 'status', status: 'lost', message: reason })
       return
     }
+    if (retries === 1) emit({ type: 'status', status: 'connecting' })
     retryTimer = setTimeout(connect, RETRY_MS)
   }
 

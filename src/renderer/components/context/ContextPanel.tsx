@@ -1,8 +1,8 @@
 /**
  * The per-chat Context Panel on the right of the chat: Diff, Files (the
  * embedded IDE), Preview (an HTML file or live page), Visual (a diagram or
- * chart at full size), Hub (child chats) and, once moved out of the drawer,
- * Terminal. Every pane stays mounted while hidden (the IDE webview, the
+ * chart at full size), Hub (child chats), Device (Labs) and, once moved out of
+ * the drawer, Terminal. Every pane stays mounted while hidden (the IDE webview, the
  * preview and the xterm instances keep their state); the tab bar only decides
  * which one shows. Tab state per chat lives in services/context-panel.ts.
  */
@@ -11,10 +11,13 @@ import { useShallow } from 'zustand/react/shallow'
 import { shortcutLabel } from '@shared/shortcuts'
 import { useHubView } from '../../stores/hub-store'
 import { focusedPanelOf, selectCompanionSessionId, useLayoutStore } from '../../stores/layout-store'
+import { agentDeviceInChat } from '../../services/device-view'
+import { useDevicePanelOn, useDeviceStore } from '../../stores/device-store'
 import { visibleTabs, type ContextTab } from '../../services/context-panel'
 import { returningFocus } from '../../services/terminal-dock'
 import { cn } from '../../lib/utils'
 import { IdePane } from '../ide/IdePane'
+import { DevicePane } from '../device/DevicePane'
 import { HtmlPreviewPane } from '../preview/HtmlPreviewPane'
 import { ChatVisual } from '../chat/visuals/ChatVisual'
 import { HubChildrenList } from '../hub/HubChildrenList'
@@ -31,6 +34,7 @@ const TAB_LABEL: Record<ContextTab, string> = {
   preview: 'Preview',
   visual: 'Visual',
   hub: 'Hub',
+  device: 'Device',
   terminal: 'Terminal',
 }
 
@@ -81,12 +85,12 @@ function HubTab({ sessionId }: { sessionId: string | null }) {
 
 export function ContextPanel() {
   const sessionId = useLayoutStore(selectCompanionSessionId)
-  const { open, tab, maximized, dock, visual } = useLayoutStore(
+  const { open, storedTab, maximized, dock, visual } = useLayoutStore(
     useShallow((s) => {
       const panel = focusedPanelOf(s)
       return {
         open: panel.open,
-        tab: panel.tab,
+        storedTab: panel.tab,
         maximized: s.contextMaximized,
         dock: s.terminalDock,
         visual: s.paneVisual,
@@ -94,10 +98,13 @@ export function ContextPanel() {
     }),
   )
   const hubCount = useHubView(sessionId).children.length + splitHubNodes(useSubagentTree(sessionId).nodes).rest.length
-  const tabs = visibleTabs(dock)
+  const deviceOn = useDevicePanelOn()
+  const agentOnDevice = useDeviceStore((s) => s.sessionId === sessionId && agentDeviceInChat(s.state) !== null)
+  const tabs = visibleTabs(dock, deviceOn)
+  // The Labs switch can go off while a chat's panel is on that tab.
+  const tab = storedTab === 'device' && !deviceOn ? 'diff' : storedTab
   const tabRefs = useRef(new Map<ContextTab, HTMLButtonElement>())
   const layout = () => useLayoutStore.getState()
-
   const onTabKey = (e: KeyboardEvent<HTMLButtonElement>) => {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
     e.preventDefault()
@@ -136,6 +143,12 @@ export function ContextPanel() {
               {TAB_LABEL[t]}
               {t === 'hub' && hubCount > 0 && (
                 <span className="text-[11px] tabular-nums text-[var(--text-muted)]">{hubCount}</span>
+              )}
+              {t === 'device' && agentOnDevice && (
+                <>
+                  <span aria-hidden className="size-[6px] rounded-full bg-[var(--accent)]" />
+                  <span className="sr-only">, an agent is using a device</span>
+                </>
               )}
             </button>
           ))}
@@ -181,6 +194,11 @@ export function ContextPanel() {
         <Pane tab="hub" shown={shown('hub')}>
           {shown('hub') && <HubTab sessionId={sessionId} />}
         </Pane>
+        {deviceOn && (
+          <Pane tab="device" shown={shown('device')}>
+            <DevicePane sessionId={sessionId} shown={shown('device')} />
+          </Pane>
+        )}
         {dock === 'panel' && (
           <Pane tab="terminal" shown={shown('terminal')}>
             <TerminalStrip dock="panel" />

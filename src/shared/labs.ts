@@ -201,7 +201,7 @@ export const LABS_FLAGS: readonly LabsFlag[] = [
     id: 'device_agents',
     setting: 'labs.device_agents',
     defaultOn: false,
-    page: 'labs',
+    page: 'chat',
     applies: 'new_chats',
     needs: 'device_panel',
     desktopOnly: true,

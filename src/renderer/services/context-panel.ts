@@ -10,7 +10,7 @@
  * Pane layout per chat wherever it is shown.
  */
 
-export const CONTEXT_TABS = ['diff', 'files', 'preview', 'visual', 'hub', 'terminal'] as const
+export const CONTEXT_TABS = ['diff', 'files', 'preview', 'visual', 'hub', 'device', 'terminal'] as const
 export type ContextTab = (typeof CONTEXT_TABS)[number]
 
 export type TerminalDock = 'drawer' | 'panel'
@@ -52,9 +52,9 @@ export function panelFor(layout: ContextLayout, sessionId: string | null): ChatP
   return entry ?? { open: layout.maximized, tab: layout.lastTab }
 }
 
-/** The tabs the panel's tab bar lists: Terminal only while a terminal is docked there. */
-export function visibleTabs(dock: TerminalDock): ContextTab[] {
-  return CONTEXT_TABS.filter((tab) => tab !== 'terminal' || dock === 'panel')
+/** The tabs the panel's tab bar lists: Terminal only while a terminal is docked there, Device only with its Labs switch. */
+export function visibleTabs(dock: TerminalDock, deviceOn = false): ContextTab[] {
+  return CONTEXT_TABS.filter((tab) => (tab !== 'terminal' || dock === 'panel') && (tab !== 'device' || deviceOn))
 }
 
 function withPanel(layout: ContextLayout, sessionId: string | null, next: ChatPanelState): ContextLayout {

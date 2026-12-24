@@ -56,7 +56,7 @@ import { startSnoozePresetsSync } from './stores/snooze-presets-store'
 import { SnoozeCustomHost } from './components/sidebar/SnoozeCustomDialog'
 import { loadKeyboardOverrides, reloadKeyboardOverrides } from './services/keyboard-overrides'
 import { attachSettingsFileSync } from './services/settings-file-sync'
-import { isShortcutCaptureActive } from '@shared/shortcuts'
+import { currentPlatform, isShortcutCaptureActive } from '@shared/shortcuts'
 import { TOUR_VERSION, type TryItAction } from './components/onboarding/feature-registry'
 import {
   appendIdeSelectionToDraft,
@@ -118,6 +118,7 @@ import {
   shouldRetrySessionLoadAfterCreate,
 } from './utils/session-eviction'
 import { createRendererLogger } from './logger'
+import { isDeviceKey } from './services/device-view'
 import { focusComposer } from './services/composer-registry'
 import { useDraftStore } from './stores/draft-store'
 import { shouldEvictReplacedSession } from './services/chat-workspace'
@@ -1552,6 +1553,8 @@ export function App() {
     const handleKeyDown = (e: KeyboardEvent) => {
       // Keys typed into an agent's secret request belong to that card only.
       if (isSecretCardKeyTarget(e.target)) return
+      // The owner types on the device shown in the Device tab.
+      if (isDeviceKey(e, currentPlatform() === 'mac')) return
       const lastUndo = useAgentStore.getState().lastUndo
       if (lastUndo && isUndoKeydown(e, document.activeElement)) {
         e.preventDefault()

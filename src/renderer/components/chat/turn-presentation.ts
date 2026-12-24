@@ -1,7 +1,8 @@
-import type { ChatMessage } from '@shared/types'
+import type { ChatMessage, ToolCall } from '@shared/types'
 import { isDigestOnly } from '@shared/agent-digest'
 import { isReasoningMessage, thoughtLabel } from '@shared/reasoning'
 import { stepDurationLabel, workSummary } from '@shared/work-log'
+import { deviceSummary, deviceToolOf } from './device-steps'
 import { subagentCallsOf } from './subagent-messages'
 import { isSyntheticOnlyMessage } from './SyntheticUserRow'
 
@@ -77,6 +78,20 @@ function measuredSpan(messages: ChatMessage[]): number | undefined {
   return end >= start ? end - start : undefined
 }
 
+/** Device steps read as one use of the device, after whatever else the group did. */
+function withDevice(
+  text: string,
+  calls: ToolCall[],
+  opts: { live: boolean; deviceNames?: ReadonlyMap<string, string> },
+): string {
+  const device = deviceSummary(calls, opts.live, opts.deviceNames)
+  if (!device) return text
+  const others = calls.filter((c) => !deviceToolOf(c))
+  if (others.length === 0) return device
+  if (opts.live) return deviceToolOf(calls[calls.length - 1]) ? device : text
+  return `${workSummary(others).text}, ${device[0].toLowerCase()}${device.slice(1)}`
+}
+
 /**
  * What a work group's collapsed line says. `turnDurationMs` is passed only
  * for a turn's sole work group, whose span it then is when nothing was timed
@@ -84,7 +99,7 @@ function measuredSpan(messages: ChatMessage[]): number | undefined {
  */
 export function workGroupView(
   messages: ChatMessage[],
-  opts: { live: boolean; turnDurationMs?: number },
+  opts: { live: boolean; turnDurationMs?: number; deviceNames?: ReadonlyMap<string, string> },
 ): WorkGroupView {
   const thoughts = messages.filter(isReasoningMessage)
   const calls = messages.flatMap((message) => message.toolCalls ?? [])
@@ -105,7 +120,14 @@ export function workGroupView(
     }
   }
   const { text, failed, retried } = workSummary(calls)
-  return { summary: text, failed, retried, durationLabel: stepDurationLabel(span), thoughtOnly, live: opts.live }
+  return {
+    summary: withDevice(text, calls, opts),
+    failed,
+    retried,
+    durationLabel: stepDurationLabel(span),
+    thoughtOnly,
+    live: opts.live,
+  }
 }
 
 function isToolOnly(message: ChatMessage): boolean {

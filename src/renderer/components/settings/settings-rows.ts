@@ -357,6 +357,20 @@ const ROWS = {
     'Let an agent render a chart, diagram or page and check it before posting.',
     ['Desktop only. Five renders per turn, 20 seconds each.'],
   ),
+  deviceAgents: {
+    ...flagRow(
+      'device_agents',
+      'chat',
+      'What agents can do',
+      'Agents can use devices',
+      "Agents ask first. Screenshots go to the chat's model provider.",
+      [
+        'Off: agents have no device tools. A real phone is asked again in every chat.',
+        'An emulator or simulator can be always allowed and is then listed here.',
+      ],
+    ),
+    requiresFlag: 'device_panel',
+  },
   linkDuration: {
     id: 'chat.linkDuration',
     page: 'chat',
@@ -645,6 +659,14 @@ const ROWS = {
       'Approved browsers get chats only, never terminals or admin. Revoke a browser from Settings > Devices.',
       'Desktop and headless servers. Listens on this computer only and needs Tailscale HTTPS.',
     ],
+  ),
+  labsDevicePanel: flagRow(
+    'device_panel',
+    'labs',
+    'Labs',
+    'Device tab',
+    'A live phone, emulator or simulator screen beside the chat.',
+    ['You control the device. Agents stay out unless you turn on Agents can use devices on the Chat page.'],
   ),
   updates: {
     id: 'updates.check',

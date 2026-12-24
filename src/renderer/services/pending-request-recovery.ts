@@ -69,6 +69,7 @@ export function pendingRequestToChatMessage(event: PendingBlockingEvent, timesta
           ...(event.hubBatch ? { hubBatch: event.hubBatch } : {}),
           ...(event.hubSettle ? { hubSettle: event.hubSettle } : {}),
           ...(event.secretRequest ? { secretRequest: event.secretRequest } : {}),
+          ...(event.deviceAccess ? { deviceAccess: event.deviceAccess } : {}),
         },
       }
     case 'question.asked':

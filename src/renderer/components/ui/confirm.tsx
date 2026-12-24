@@ -20,6 +20,8 @@ export interface ConfirmOptions {
   notice?: boolean
   /** What the answer acts on, one row each, under the body. */
   items?: ReadonlyArray<{ label: string; detail?: string }>
+  /** A thin bar under the body, such as the memory in use. `share` is 0 to 1. */
+  meter?: { label: string; detail: string; share: number }
 }
 
 interface PendingConfirm extends ConfirmOptions {
@@ -150,6 +152,20 @@ export function ConfirmHost() {
                 </li>
               ))}
             </ul>
+          )}
+          {request.meter && (
+            <div className="mt-3 text-[12px] text-[var(--text-secondary)]">
+              <div className="flex justify-between gap-3">
+                <span>{request.meter.label}</span>
+                <span className="tabular-nums">{request.meter.detail}</span>
+              </div>
+              <div aria-hidden className="mt-1.5 h-[4px] overflow-hidden rounded-full bg-[var(--bg-tertiary)]">
+                <div
+                  className="h-full rounded-full bg-[var(--warning)]"
+                  style={{ width: `${Math.round(Math.min(1, Math.max(0, request.meter.share)) * 100)}%` }}
+                />
+              </div>
+            </div>
           )}
           <div className="mt-5 flex justify-end gap-2">
             {!request.notice && (

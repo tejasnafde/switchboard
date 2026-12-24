@@ -416,6 +416,7 @@ export function reduceProviderEvent(event: RuntimeEvent, ctx: ProviderEventConte
           ...(event.hubBatch ? { hubBatch: event.hubBatch } : {}),
           ...(event.hubSettle ? { hubSettle: event.hubSettle } : {}),
           ...(event.secretRequest ? { secretRequest: event.secretRequest } : {}),
+          ...(event.deviceAccess ? { deviceAccess: event.deviceAccess } : {}),
         },
         timestamp: Date.now(),
       })

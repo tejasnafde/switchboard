@@ -1,10 +1,14 @@
-import { memo, useEffect, useState } from 'react'
-import type { ChatMessage } from '@shared/types'
+import { memo, useEffect, useMemo, useState } from 'react'
+import type { ChatMessage, ToolCall } from '@shared/types'
 import { isReasoningMessage, thoughtLabel } from '@shared/reasoning'
 import { stepDurationLabel } from '@shared/work-log'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger, useCollapsibleOpen } from '../ui/collapsible'
 import { cn } from '../../lib/utils'
 import { useRenderCount } from '../../services/render-counter'
+import { useDeviceStore, watchDevice } from '../../stores/device-store'
+import { focusedPanelOf, selectCompanionSessionId, useLayoutStore } from '../../stores/layout-store'
+import { Button } from '../ui/button'
+import { deviceNames, deviceStepLabel, deviceToolOf } from './device-steps'
 import { HistoryToolCall } from './HistoryToolCall'
 import { workGroupView } from './turn-presentation'
 
@@ -119,13 +123,43 @@ function ThoughtStep({ message, live }: { message: ChatMessage; live: boolean })
   )
 }
 
-function Steps({ messages, live, sessionId }: { messages: ChatMessage[]; live: boolean; sessionId?: string }) {
+/** Device names the engine knows, as one stable string: "id\tname" lines. */
+function useKnownDevices(needed: boolean): ReadonlyMap<string, string> {
+  const text = useDeviceStore((s) =>
+    needed ? (s.state?.devices ?? []).map((d) => `${d.id}\t${d.name}`).join('\n') : '',
+  )
+  return useMemo(() => new Map(text ? text.split('\n').map((l) => l.split('\t') as [string, string]) : []), [text])
+}
+
+function Steps({
+  messages,
+  live,
+  sessionId,
+  calls,
+  names,
+}: {
+  messages: ChatMessage[]
+  live: boolean
+  sessionId?: string
+  /** Every call of the group: a tap is named after what an earlier step read. */
+  calls: ToolCall[]
+  names: ReadonlyMap<string, string>
+}) {
   return messages.map((message) =>
     isReasoningMessage(message) ? (
       <ThoughtStep key={message.id} message={message} live={live} />
     ) : (
       (message.toolCalls ?? []).map((call) => (
-        <HistoryToolCall key={call.id} toolCall={call} sessionId={sessionId} messageId={message.id} liveTurn={live} />
+        <HistoryToolCall
+          key={call.id}
+          toolCall={call}
+          sessionId={sessionId}
+          messageId={message.id}
+          liveTurn={live}
+          deviceLabel={
+            deviceToolOf(call) ? deviceStepLabel(call, names, calls.slice(0, calls.indexOf(call)), live) : undefined
+          }
+        />
       ))
     ),
   )
@@ -150,7 +184,15 @@ export const WorkGroup = memo(function WorkGroup({
   sessionId?: string
 }) {
   useRenderCount('WorkGroup')
-  const view = workGroupView(messages, { live, turnDurationMs })
+  const calls = messages.flatMap((m) => m.toolCalls ?? [])
+  const usesDevice = calls.some((c) => deviceToolOf(c))
+  const known = useKnownDevices(usesDevice)
+  const watching = useLayoutStore((s) => {
+    if (!usesDevice || !sessionId || selectCompanionSessionId(s) !== sessionId) return true
+    const panel = focusedPanelOf(s)
+    return panel.open && panel.tab === 'device'
+  })
+  const view = workGroupView(messages, { live, turnDurationMs, deviceNames: known })
   const [showEarlier, setShowEarlier] = useState(false)
   const [userOpen, setUserOpen] = useState<boolean | null>(null)
   if (view.thoughtOnly) return <ThoughtRow thoughts={messages} live={live} />
@@ -159,26 +201,35 @@ export const WorkGroup = memo(function WorkGroup({
   const hidden = live && !showEarlier && userOpen === null ? Math.max(0, messages.length - LIVE_VISIBLE_STEPS) : 0
   return (
     <Collapsible className="sb-work-group" open={open} onOpenChange={setUserOpen} data-live={live || undefined}>
-      <CollapsibleTrigger className="sb-work-row sb-work-summary">
-        <Chevron />
-        <span data-work-summary className="min-w-0 flex-1 truncate text-left text-[var(--text-secondary)]">
-          {view.summary}
-        </span>
-        {view.failed > 0 && (
-          <span className="inline-flex shrink-0 items-center gap-[5px] text-[var(--text-error)]">
-            <span aria-hidden className="h-[6px] w-[6px] rounded-full bg-[var(--error)]" />
-            {view.failed} failed
+      <div className="flex items-center gap-[6px]">
+        <CollapsibleTrigger className="sb-work-row sb-work-summary min-w-0 flex-1">
+          <Chevron />
+          <span data-work-summary className="min-w-0 flex-1 truncate text-left text-[var(--text-secondary)]">
+            {view.summary}
           </span>
+          {view.failed > 0 && (
+            <span className="inline-flex shrink-0 items-center gap-[5px] text-[var(--text-error)]">
+              <span aria-hidden className="h-[6px] w-[6px] rounded-full bg-[var(--error)]" />
+              {view.failed} failed
+            </span>
+          )}
+          {view.failed === 0 && view.retried && (
+            <span data-work-retried className="shrink-0 text-[var(--text-muted)]">
+              {view.retried}
+            </span>
+          )}
+          {view.durationLabel && (
+            <span className="w-[40px] shrink-0 text-right [font-variant-numeric:tabular-nums]">
+              {view.durationLabel}
+            </span>
+          )}
+        </CollapsibleTrigger>
+        {live && usesDevice && !watching && sessionId && (
+          <Button size="sm" variant="ghost" onClick={() => watchDevice(sessionId)}>
+            Watch
+          </Button>
         )}
-        {view.failed === 0 && view.retried && (
-          <span data-work-retried className="shrink-0 text-[var(--text-muted)]">
-            {view.retried}
-          </span>
-        )}
-        {view.durationLabel && (
-          <span className="w-[40px] shrink-0 text-right [font-variant-numeric:tabular-nums]">{view.durationLabel}</span>
-        )}
-      </CollapsibleTrigger>
+      </div>
       <CollapsibleContent className="sb-work-steps">
         {hidden > 0 && (
           <button type="button" className="sb-work-row sb-work-step" onClick={() => setShowEarlier(true)}>
@@ -186,7 +237,13 @@ export const WorkGroup = memo(function WorkGroup({
             {hidden} earlier {hidden === 1 ? 'step' : 'steps'}
           </button>
         )}
-        <Steps messages={messages.slice(hidden)} live={live} sessionId={sessionId} />
+        <Steps
+          messages={messages.slice(hidden)}
+          live={live}
+          sessionId={sessionId}
+          calls={calls}
+          names={usesDevice ? new Map([...known, ...deviceNames(calls)]) : known}
+        />
       </CollapsibleContent>
     </Collapsible>
   )
