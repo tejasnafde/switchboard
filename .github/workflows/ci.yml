@@ -18,7 +18,7 @@ on:
         required: false
         default: ''
       platforms:
-        description: Platform set to run (all, or release-os for macOS and Windows only).
+        description: Set by release.yml, which has no pull request to scope from. Always all.
         type: string
         required: false
         default: all
@@ -47,7 +47,6 @@ permissions:
 jobs:
   feature-parity:
     name: Cross-surface feature policy
-    if: ${{ inputs.platforms != 'release-os' }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -75,7 +74,7 @@ jobs:
   # required "Test (<os>)" checks would never arrive.
   #
   # `run_visual` and `matrix` choose the visual jobs and the platforms: all
-  # three OSes on every event except a release-os workflow_call. Visual
+  # three OSes on every event. Visual
   # regression jobs run only on direct CI workflow_dispatch or PRs with the
   # `visual` label.
   scope:
@@ -111,7 +110,6 @@ jobs:
       - id: scope
         env:
           CI_CALL_PLATFORMS: ${{ inputs.platforms }}
-          PUSH_BEFORE: ${{ github.event.before }}
         run: |
           if [ -n "$CI_CALL_PLATFORMS" ]; then
             printf 'code=true\nvisual=true\nserver_archive=true\n' >> "$GITHUB_OUTPUT"
@@ -127,19 +125,9 @@ jobs:
               printf '%s\n' "$changed" | node scripts/ci-scope.mjs >> "$GITHUB_OUTPUT" \
                 || printf 'code=true\nvisual=true\nserver_archive=true\n' >> "$GITHUB_OUTPUT"
             fi
-          elif [ "${{ github.event_name }}" = push ]; then
-            if [ -n "$PUSH_BEFORE" ] && [ "$PUSH_BEFORE" != "0000000000000000000000000000000000000000" ] && git cat-file -e "$PUSH_BEFORE^{commit}" 2>/dev/null; then
-              changed=$(git diff --name-only "$PUSH_BEFORE" HEAD)
-              if printf '%s\n' "$changed" | grep -qxE 'scripts/ci-scope\.mjs|\.github/workflows/ci\.yml'; then
-                printf 'code=true\nvisual=true\nserver_archive=true\n' >> "$GITHUB_OUTPUT"
-              else
-                printf '%s\n' "$changed" | node scripts/ci-scope.mjs >> "$GITHUB_OUTPUT" \
-                  || printf 'code=true\nvisual=true\nserver_archive=true\n' >> "$GITHUB_OUTPUT"
-              fi
-            else
-              printf 'code=true\nvisual=true\nserver_archive=true\n' >> "$GITHUB_OUTPUT"
-            fi
           else
+            # A push to main always tests everything: a release publishes on
+            # this result, so a docs change must not leave it untested.
             printf 'code=true\nvisual=true\nserver_archive=true\n' >> "$GITHUB_OUTPUT"
           fi
 
@@ -333,11 +321,11 @@ jobs:
   # `needs.test.result` is the whole matrix, so one failed shard fails all
   # three names. That is on purpose: it cannot report green for an OS whose
   # shard failed, and the failed shard itself says which one it was. These
-  # jobs themselves always run on ubuntu. Skipped on release-os workflow_call (not branch-protected).
+  # jobs themselves always run on ubuntu.
   test-required:
     name: Test (${{ matrix.os }})
     needs: [scope, test]
-    if: ${{ !cancelled() && inputs.platforms != 'release-os' }}
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     strategy:
@@ -494,7 +482,7 @@ jobs:
       - run: npm run build:server
       - run: node scripts/build-server-archive.mjs --os win32 --arch x64 --out release/server
       # Only the Windows smoke below needs the archive (about 375 MB).
-      - if: ${{ inputs.platforms != '' || github.event_name == 'workflow_dispatch' }}
+      - if: ${{ github.event_name != 'pull_request' }}
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: server-archive-win32-x64
@@ -504,11 +492,11 @@ jobs:
 
   # Runs the archive on Windows the way a remote does: unpack with the system
   # tar, native modules, both CLIs, server:version, stop on its stop file.
-  # Release gate and manual runs only, to keep Windows minutes down.
+  # Every run except a pull request: a release publishes on main's result.
   server-archive-win-smoke:
     name: Server archive smoke (windows-latest)
     needs: server-archive-win
-    if: ${{ !cancelled() && needs.server-archive-win.result == 'success' && (inputs.platforms != '' || github.event_name == 'workflow_dispatch') }}
+    if: ${{ !cancelled() && needs.server-archive-win.result == 'success' && github.event_name != 'pull_request' }}
     runs-on: windows-latest
     timeout-minutes: 15
     steps:

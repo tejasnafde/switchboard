@@ -266,26 +266,28 @@ function SpendTab({
       className="px-[14px] py-[8px] text-right text-[var(--text-secondary)]"
       title={who ? `${who} does not report ${what}.` : `No agent reported ${what} in this period.`}
     >
-      {span === 4 ? 'Tokens and cost not reported' : span === 3 ? 'Tokens not reported' : 'Not reported'}
+      {span === 5 ? 'Tokens and cost not reported' : span === 4 ? 'Tokens not reported' : 'Not reported'}
     </td>
   )
   const cells = (r: Omit<SpendRow, 'agentType' | 'instanceId'>, who: string | null) => {
     const noTokens = (r.tokenTurns ?? r.turns) === 0
+    const cached = r.cacheReadTokens + r.cacheWriteTokens
     return (
       <>
         <td className="px-[14px] py-[8px] text-right">{r.turns}</td>
         {noTokens && r.costUsd === null ? (
-          notReported(4, 'tokens or cost', who)
+          notReported(5, 'tokens or cost', who)
         ) : (
           <>
             {noTokens ? (
-              notReported(3, 'tokens', who)
+              notReported(4, 'tokens', who)
             ) : (
               <>
                 <td className="px-[14px] py-[8px] text-right">{formatTokens(r.inputTokens)}</td>
+                <td className="px-[14px] py-[8px] text-right">{formatTokens(cached)}</td>
                 <td className="px-[14px] py-[8px] text-right">{formatTokens(r.outputTokens)}</td>
                 <td className="px-[14px] py-[8px] text-right">
-                  {formatTokens(r.cacheReadTokens + r.cacheWriteTokens)}
+                  {formatTokens(r.inputTokens + cached + r.outputTokens)}
                 </td>
               </>
             )}
@@ -337,9 +339,22 @@ function SpendTab({
                 <th className="px-[14px] py-[8px] font-[500]">Agent</th>
                 <th className="px-[14px] py-[8px] font-[500]">Account</th>
                 <th className="px-[14px] py-[8px] text-right font-[500]">Turns</th>
-                <th className="px-[14px] py-[8px] text-right font-[500]">Input</th>
+                <th
+                  className="px-[14px] py-[8px] text-right font-[500]"
+                  title="Input that did not use the prompt cache."
+                >
+                  Input
+                </th>
+                <th
+                  className="px-[14px] py-[8px] text-right font-[500]"
+                  title="Input read from or saved to the prompt cache."
+                >
+                  Cached input
+                </th>
                 <th className="px-[14px] py-[8px] text-right font-[500]">Output</th>
-                <th className="px-[14px] py-[8px] text-right font-[500]">Cache</th>
+                <th className="px-[14px] py-[8px] text-right font-[500]" title="Input, cached input and output.">
+                  Total tokens
+                </th>
                 <th className="px-[14px] py-[8px] text-right font-[500]">Cost</th>
               </tr>
             </thead>

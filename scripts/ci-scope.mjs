@@ -111,16 +111,13 @@ export const VISUAL_LABEL = 'visual'
  *   three OSes (the repository is public, so runner minutes are free).
  * - Visual regression jobs run only on a direct CI `workflow_dispatch` or a PR
  *   with the `visual` label (never on push to main or in the release gate).
- * - `workflow_call` from release.yml passes `callPlatforms`: `release-os` runs
- *   macOS + Windows (when Linux push CI already ran or is being waited on), and
- *   `all` runs all three OSes (when no push CI ran on that commit).
+ * - `workflow_call` from release.yml passes `callPlatforms` (`all`), for a
+ *   commit no push CI ran on: three OSes, never the visual jobs.
  */
 export function testPlatforms({ event, labels, callPlatforms = '' }) {
-  if (callPlatforms) {
-    const rows = callPlatforms === 'release-os' ? TEST_ROWS.filter((r) => r.os !== 'ubuntu-latest') : TEST_ROWS
-    return { visual: false, matrix: { include: rows } }
-  }
-  const visual = event === 'workflow_dispatch' || (event === 'pull_request' && (labels ?? []).includes(VISUAL_LABEL))
+  const visual =
+    !callPlatforms &&
+    (event === 'workflow_dispatch' || (event === 'pull_request' && (labels ?? []).includes(VISUAL_LABEL)))
   return { visual, matrix: { include: TEST_ROWS } }
 }
 

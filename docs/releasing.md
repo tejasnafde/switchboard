@@ -274,10 +274,9 @@ all carry the tag's version while `main` keeps whatever it had.
 **Releases run on request.** `release.yml` does not start on pushes to `main`.
 Dispatch it manually (`workflow_dispatch`) when you want to cut a patch, minor
 or major release (or push a `v*` tag for recovery). Leave `version` empty to
-take the next free patch version, or pass an explicit `X.Y.Z`. Because pushes
-to `main` run Linux CI only, the release pipeline requires Linux main CI on the
-exact commit AND runs the Windows and macOS unit tests (`gate`) before creating
-the draft release and packaging both platforms.
+take the next free patch version, or pass an explicit `X.Y.Z`. The
+pipeline requires main CI (Linux, macOS and Windows) on the exact commit before
+it creates the draft release and packages both platforms.
 
 What that means day to day:
 
@@ -295,8 +294,8 @@ What that means day to day:
 
 Run **Release** in GitHub Actions (`release.yml`), choose the workflow ref
 `main`, enter the version as `X.Y.Z` without `v` (or leave it empty for the
-next patch), and leave `dry_run` enabled first. The dry run runs the release
-gate and packages both platforms with that version, without creating a tag,
+next patch), and leave `dry_run` enabled first. The dry run checks
+that main CI passed and packages both platforms with that version, without creating a tag,
 draft release, assets or update feed.
 
 ```sh
@@ -311,11 +310,11 @@ It never follows a newer merge
 partway through a release. Tag creation is atomic, and all desktop release runs are
 serialized without cancelling an active release. GitHub can replace a pending run when another is queued; check the run conclusion. No version-bump PR is needed.
 
-You can dispatch right after a merge lands while Linux main CI is still running:
-`ci_wait` watches Linux push CI in parallel with `gate` (Windows and macOS
-tests), and packaging starts only once both pass on that exact commit. A commit
-whose Linux main CI has already failed, or that no CI run ever saw, still fails
-the dispatch.
+Main CI tests every push on Linux, macOS and Windows, and the release reuses
+that result instead of testing again. You can dispatch right after a merge
+lands while main CI is still running: `ci_wait` watches it, and packaging starts
+only once it passes on that exact commit. A commit whose main CI has already
+failed, or that no CI run ever saw, still fails the dispatch.
 
 A branch dry run reports both the workflow revision and the packaged main SHA.
 Repeat it on main after merge before using that SHA for a real release.
@@ -340,12 +339,12 @@ green run means it was checked:
 
 | Job | Enforces |
 |---|---|
-| `ci_status` | For a dispatch: resolves and pins main, picks the next free patch when `version` is empty, rejects an existing tag, collects CHANGELOG entries since the last tag, and requires Linux main push CI to have passed or to be running on that SHA. Tag pushes look up CI on the tagged commit. |
-| `gate` | Calls `ci.yml` on the pinned SHA to run Windows and macOS unit tests (+ build and quit smoke) without visual regressions (`platforms: release-os` when Linux push CI already passed or is being watched by `ci_wait`, or `platforms: all` for a tag pushed on a commit push CI never saw). |
-| `ci_wait` | Watches Linux main push CI in parallel with `gate`, and fails if it does not pass. Both `prepare_release` and `publish` require it (unless Linux push CI was already green or `gate` covered all platforms). A main push run is never cancelled by the next merge (`ci.yml` concurrency), so the record for the released commit survives. |
-| `prepare_release` | After `gate` and Linux CI pass: creates one hidden draft for both builds to upload into, pinned to the verified SHA. Dry runs create none. |
+| `ci_status` | For a dispatch: resolves and pins main, picks the next free patch when `version` is empty, rejects an existing tag, collects CHANGELOG entries since the last tag, and requires main push CI to have passed or to be running on that SHA. Tag pushes look up CI on the tagged commit. |
+| `gate` | Skipped when main push CI passed or is still running on the pinned SHA. Otherwise (a tag pushed on a commit push CI never passed) calls `ci.yml` on it to run the tests on all three systems, without visual regressions. |
+| `ci_wait` | Runs only when main push CI is still going on that SHA: watches it, and fails if it does not pass. `prepare_release` and `publish` require one of: main push CI already green, `ci_wait` passed, or `gate` passed. A main push run is never cancelled by the next merge (`ci.yml` concurrency), so the record for the released commit survives. |
+| `prepare_release` | After the tests are proven on the commit: creates one hidden draft for both builds to upload into, pinned to the verified SHA. Dry runs create none. |
 | `build_mac`, `build_win` | `release-build.yml` once per OS, in parallel. Each sets the chosen dispatch or tag version, runs `build:ci` (build plus the packaged-app smoke test; typecheck and tests already passed on this commit) and publishes into the draft only for a real release. Dry runs retain Actions artifacts. |
-| `publish` | Once BOTH builds end and both `gate` and Linux CI have passed on the commit: asserts the macOS assets and `latest-mac.yml`, then the Windows assets and `latest.yml` (`scripts/verify-release-assets.sh`), creates the tag on that SHA, then publishes the release and marks it Latest. |
+| `publish` | Once BOTH builds end and the tests are proven on the commit: asserts the macOS assets and `latest-mac.yml`, then the Windows assets and `latest.yml` (`scripts/verify-release-assets.sh`), creates the tag on that SHA, then publishes the release and marks it Latest. |
 
 The only judgment left to a human is the version: **a patch bump for iterative
 work including feature batches**; reserve a minor bump for headline surface
@@ -545,11 +544,10 @@ listed here as rationale, not as steps to perform.
   from the tag on the runner (`npm version <tag> --no-git-tag-version`), so the
   two cannot differ and `main` needs no bump commit.
 - **Linux, Windows and macOS CI must pass the released tree.** `ci_status` finds
-  a successful Linux push `ci.yml` run on the exact commit or `ci_wait` waits
-  for one still running, while `gate` runs the Windows and macOS unit tests (+
-  build and quit smoke) via `ci.yml` (`platforms: release-os`, or `platforms: all`
-  for a tag push on a commit push CI never saw). Packaging starts only after
-  both pass.
+  a successful push `ci.yml` run on the exact commit or `ci_wait` waits for one
+  still running; `gate` runs the same tests only when there is neither. Pushes
+  to `main` never skip tests, not even for a docs change, because the release
+  trusts this result. Packaging starts only after it passes.
 - **Visual regressions are on-demand.** `ci.yml`'s `visual` job compares the
   screen fixtures across the supported themes with committed baselines when run
   via CI `workflow_dispatch` or on a pull request labeled `visual` (it is not

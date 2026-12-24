@@ -78,9 +78,9 @@ describe('Desktop release compatibility gate', () => {
   })
 
   // Publish requires the Windows archive, so CI builds it before a release can
-  // need it: on a change that can break it, and always in the release gate,
-  // where windows-latest also runs it (only there, to keep Windows minutes down).
-  it('builds the Windows server archive in CI and smokes it on Windows in the release gate', () => {
+  // need it: on a change that can break it, and always on main, where
+  // windows-latest also runs it because the release reuses that result.
+  it('builds the Windows server archive in CI and smokes it on Windows outside pull requests', () => {
     const ci = readFileSync(resolve('.github/workflows/ci.yml'), 'utf8')
     const build = ci.slice(ci.indexOf('\n  server-archive-win:'), ci.indexOf('\n  server-archive-win-smoke:'))
     expect(build).toContain("needs.scope.outputs.server_archive != 'false'")
@@ -88,14 +88,13 @@ describe('Desktop release compatibility gate', () => {
     expect(build).toContain('--os win32 --arch x64')
     const smoke = ci.slice(ci.indexOf('\n  server-archive-win-smoke:'))
     expect(smoke).toContain('runs-on: windows-latest')
-    expect(smoke).toContain("inputs.platforms != '' || github.event_name == 'workflow_dispatch'")
+    expect(smoke).toContain("github.event_name != 'pull_request'")
     expect(smoke).toContain('scripts/smoke-server-archive.ps1')
     // Every fallback that runs everything also builds the archive.
     expect(ci).not.toContain("printf 'code=true\\nvisual=true\\n'")
   })
 
-  // A release is a deliberate act: main push CI runs Linux only, so packaging
-  // on every merge would also pay for Windows and macOS tests on every merge.
+  // A release is a deliberate act, never a side effect of a merge.
   it('releases only on a manual dispatch or a v* tag push, never on push to main', () => {
     const workflow = readFileSync(resolve('.github/workflows/release.yml'), 'utf8')
     const on = workflow.slice(workflow.indexOf('\non:\n'), workflow.indexOf('\nconcurrency:'))
@@ -124,26 +123,26 @@ describe('Desktop release compatibility gate', () => {
     expect(workflow).toMatch(/concurrency:\n  group: release-desktop\n  cancel-in-progress: false/)
   })
 
-  // Main push CI is Linux only, so the release itself must run the Windows and
-  // macOS tests, on the exact commit it packages, and never skip them.
-  it('always runs the Windows and macOS test gate on the exact release SHA', () => {
+  // Main push CI tests every OS, so the release tests again only a commit that
+  // no push CI run passed or is still testing.
+  it('runs the test gate on the exact release SHA only when main CI has no result for it', () => {
     const workflow = readFileSync(resolve('.github/workflows/release.yml'), 'utf8')
     const gate = workflow.slice(workflow.indexOf('\n  gate:'), workflow.indexOf('\n  ci_wait:'))
     expect(gate).toContain('needs: ci_status')
-    expect(gate).not.toContain('if:')
+    expect(gate).toContain("if: needs.ci_status.outputs.green != 'true' && needs.ci_status.outputs.ci_run_id == ''")
     expect(gate).toContain('uses: ./.github/workflows/ci.yml')
     expect(gate).toContain('ref: ${{ needs.ci_status.outputs.sha }}')
-    // Linux too when no push CI ever ran on the commit (a tag on an untested commit).
-    expect(gate).toContain(
-      "platforms: ${{ (needs.ci_status.outputs.green == 'true' || needs.ci_status.outputs.ci_run_id != '') && 'release-os' || 'all' }}",
-    )
+    expect(gate).toContain('platforms: all')
     const ci = readFileSync(resolve('.github/workflows/ci.yml'), 'utf8')
     expect(ci).toMatch(/workflow_call:\n    inputs:\n      ref:/)
     expect(ci).toMatch(/      platforms:\n(?:.*\n){1,4}?        default: all/)
-    // Packaging starts only after the gate has passed.
+    // A push to main is never narrowed by the change scope: a docs commit that
+    // skipped its tests would otherwise count as tested here.
+    expect(ci).not.toContain('github.event.before')
+    // Packaging starts only after one of the three proofs.
     const prepare = workflow.slice(workflow.indexOf('\n  prepare_release:'), workflow.indexOf('\n  build_mac:'))
     expect(prepare).toContain('needs: [ci_status, gate, ci_wait]')
-    expect(prepare).toContain("&& needs.gate.result == 'success'")
+    expect(prepare).toContain("|| needs.gate.result == 'success')")
   })
 
   // The builds start while main CI is still running, so the tag - the only
@@ -163,7 +162,7 @@ describe('Desktop release compatibility gate', () => {
     )
   })
 
-  it('publishes only with the gate and a Linux main CI pass on the same commit', () => {
+  it('publishes only with a full test pass on the same commit', () => {
     const workflow = readFileSync(resolve('.github/workflows/release.yml'), 'utf8')
     const publishJob = workflow.slice(workflow.indexOf('\n  publish:'))
     // event=push: the proof is the suite main runs on a merge, not a pull
@@ -171,14 +170,14 @@ describe('Desktop release compatibility gate', () => {
     expect(workflow).toContain('actions/workflows/ci.yml/runs?head_sha=$SHA&status=success&event=push')
     // The wait runs only when the commit's push CI is still going.
     expect(workflow).toContain("if: needs.ci_status.outputs.green != 'true' && needs.ci_status.outputs.ci_run_id != ''")
-    // Skipped is not passed: the gate must succeed, never merely be skipped.
-    expect(publishJob).toContain("&& needs.gate.result == 'success'")
+    // Skipped is not passed: no proof is ever accepted for being skipped.
     expect(workflow).not.toContain("needs.gate.result == 'skipped'")
-    // Linux proof: green from the start, the wait finishing, or (no push CI
-    // ever ran) the gate itself running every platform.
+    // Proof: green from the start, the wait finishing, or (no push CI ran) the
+    // gate itself.
     expect(publishJob).toContain("(needs.ci_status.outputs.green == 'true'")
     expect(publishJob).toContain("|| needs.ci_wait.result == 'success'")
-    expect(publishJob).toContain("|| needs.ci_status.outputs.ci_run_id == '')")
+    expect(publishJob).toContain("|| needs.gate.result == 'success')")
+    expect(publishJob).not.toContain('ci_run_id')
     expect(publishJob).toContain("&& needs.build_mac.result == 'success'")
     expect(publishJob).toContain("&& needs.build_win.result == 'success'")
   })
