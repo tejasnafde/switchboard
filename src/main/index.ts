@@ -154,6 +154,7 @@ import {
 } from './preview/preview-session'
 import { PREVIEW_SCHEME } from '@shared/html-preview'
 import { registerOpenLocalFileHandler } from './files/open-local-file'
+import { deviceSettingChanged, registerDeviceHandlers, stopDevices } from './devices/ipc'
 import { createMainLogger } from './logger'
 import { warmShellEnv } from './shell-env'
 import { attachRendererCrashRecovery, CRASH_RELOAD_URL, isCrashPage } from './renderer-crash-recovery'
@@ -252,6 +253,7 @@ const quitCoordinator = new QuitCoordinator(
           },
         },
         { name: 'switchboard-mcp', run: stopSwitchboardMcpServer },
+        { name: 'devices', run: stopDevices, timeoutMs: 6_000 },
         { name: 'ide', run: shutdownIde },
         { name: 'usage-probes', run: disposeUsageProbes },
         { name: 'machines', run: stopAllMachineConnections },
@@ -464,6 +466,7 @@ function onSettingChanged(key: string): void {
   if (key === HUB_REMOTE_CHILDREN_LABS_SETTING || key === HUB_CHILDREN_LABS_SETTING) hubRemoteSettingChanged()
   if (key === INSTINCT_BRIDGE_LABS_SETTING) bridgeDeviceLink().reconcile()
   if (key === 'labs.web_client' || key.startsWith('webBroker.')) webEndpoint?.apply()
+  deviceSettingChanged(key)
 }
 
 // Custom protocol for onboarding tour videos. Must be registered as
@@ -1132,6 +1135,7 @@ app.whenReady().then(async () => {
   registerSttHandlers(backendHost)
   registerIdeHandlers(backendHost)
   registerHtmlPreviewHandlers(() => mainWindow)
+  registerDeviceHandlers(() => mainWindow)
   registerOpenLocalFileHandler(
     () => mainWindow,
     () => getProjects({ includeHidden: true }).map((project) => project.path),

@@ -236,6 +236,15 @@ import {
   TITLE_MODEL_SETTING,
 } from '@shared/chat-titles'
 import { HubSettler, isHubSettlePlan, remoteSettleRefusal, type HubSettleHost } from '../hub/hub-settle'
+import {
+  DEVICE_INSTRUCTIONS,
+  buildDeviceTools,
+  devicePlanSummary,
+  deviceService,
+  runDevicePlan,
+} from '../mcp/device-tools'
+import { isDevicePlan } from '../devices/agent-access'
+import { deviceAgentsEnabled } from '@shared/device-panel'
 import { buildVisualPreviewTool, VisualPreviewTurnCounter, visualPreviewRenderer } from '../mcp/visual-preview-tool'
 import { agentVisualPreviewEnabled, VISUAL_PREVIEW_INSTRUCTIONS } from '@shared/visual-preview'
 import { HubStarter, hubWorktreeCreator, isHubBatchPlan, type HubBatchPlan } from '../hub/hub-start'
@@ -855,6 +864,16 @@ export class ProviderRegistry implements PeerToolHost {
     } catch (err) {
       log.warn('could not read the agent_secret_request flag; it counts as off', err)
       return false
+    }
+  }
+
+  /** The Device panel's service while agents may use it (flag `device_agents`), on a desktop backend. */
+  private agentDevices() {
+    try {
+      return deviceAgentsEnabled(process.env, getSetting) ? deviceService() : null
+    } catch (err) {
+      log.warn('could not read the device_agents flag; it counts as off', err)
+      return null
     }
   }
 
@@ -4197,7 +4216,9 @@ export class ProviderRegistry implements PeerToolHost {
         ? `the ${plan.view.rows.length} child chats`
         : isHubSettlePlan(plan)
           ? 'the settle of the child chats'
-          : `the message to session ${plan.sessionId}`
+          : isDevicePlan(plan)
+            ? devicePlanSummary(plan)
+            : `the message to session ${plan.sessionId}`
     if (isHubBatchPlan(plan) && close.kind !== 'approve')
       this.hubStarter.closed(plan.batchId, close.kind === 'withdrawn' ? 'withdrawn' : 'denied')
     let outcome: ApprovalResultOutcome
@@ -4240,7 +4261,9 @@ export class ProviderRegistry implements PeerToolHost {
           ? HUB_START_RESULT_TITLE
           : isHubSettlePlan(plan)
             ? 'Settle child chats'
-            : 'Message another session',
+            : isDevicePlan(plan)
+              ? `Use ${plan.deviceName}`
+              : 'Message another session',
       outcome,
       delivery,
       // The agent's text went to it above; the row gets the user's words.
@@ -4343,6 +4366,12 @@ export class ProviderRegistry implements PeerToolHost {
       archiveConversation(plan.parentId)
       this.publishHubChange(plan.parentId, true)
       return toolText(settled.text)
+    }
+    if (isDevicePlan(plan)) {
+      const devices = this.agentDevices()
+      if (!devices) return toolText('Agents may not use devices any more, so nothing ran.', true)
+      const deps = { threadId, chatId: () => card.chatId, runtimeMode, publish, devices }
+      return runDevicePlan(deps, plan, response.deviceScope)
     }
     // Saved only through answerAgentSecret, which reports its own result.
     if (isSecretRequestPlan(plan)) return toolText('A secret is not saved by an approval.', true)
@@ -4485,6 +4514,7 @@ export class ProviderRegistry implements PeerToolHost {
 
   /** The user's Stop on a chat: its own turn. On an open child it stops the child itself. */
   private async interruptChat(threadId: string): Promise<{ live: boolean }> {
+    deviceService()?.interruptChat(resolveRootThreadId(threadId))
     if (!this.hubChildrenOn()) return this.interruptOwnTurn(threadId)
     if (this.hubStarter.isOpenChild(threadId)) {
       if (
@@ -4530,6 +4560,9 @@ export class ProviderRegistry implements PeerToolHost {
    */
   closeAgentCards(threadId: string, opts: { archived?: boolean } = {}): void {
     const root = resolveRootThreadId(threadId)
+    deviceService()
+      ?.closeChat(root)
+      .catch((err: unknown) => log.warn(`could not close the devices of ${root}`, err))
     try {
       this.agentApprovals.closeChat(root, { secrets: opts.archived })
     } finally {
@@ -4812,11 +4845,13 @@ export class ProviderRegistry implements PeerToolHost {
     // An open child chat is not where the user is looking, so it gets neither the tool nor the instructions.
     const secretsOn = this.secretRequestOn() && !openChild
     const previewRender = this.visualPreviewRender()
+    const devices = this.agentDevices()
     const instructions = [
       parentTools ? HUB_INSTRUCTIONS : '',
       hubClients ? LIST_MACHINES_INSTRUCTIONS : '',
       secretsOn ? SECRET_INSTRUCTIONS : '',
       previewRender ? VISUAL_PREVIEW_INSTRUCTIONS : '',
+      devices ? DEVICE_INSTRUCTIONS : '',
     ]
       .filter(Boolean)
       .join(' ')
@@ -4971,6 +5006,9 @@ export class ProviderRegistry implements PeerToolHost {
             : []),
           ...(previewRender
             ? [buildVisualPreviewTool({ threadId, chatId, render: previewRender, counter: this.visualPreviews })]
+            : []),
+          ...(devices
+            ? buildDeviceTools({ threadId, chatId, runtimeMode, publish, devices, approvals: this.agentApprovals })
             : []),
           // The bridge's rename_chat names any allowed chat; this chat's own
           // rename_chat (above) holds the name here, and a second tool with it

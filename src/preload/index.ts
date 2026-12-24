@@ -29,6 +29,7 @@ import {
   LocalFileChannels,
   HtmlLiveChannels,
   VisualPreviewChannels,
+  DeviceChannels,
   MachineChannels,
   PeerLinkChannels,
   PeerPairingChannels,
@@ -127,6 +128,7 @@ import type { LiveSessionSummary } from '@shared/live-sessions'
 import type { GoogleClientStatus } from '../main/google/client-config'
 import type { UpdateStatus } from '@shared/update-status'
 import type { DiagnosticsSnapshot } from '@shared/diagnostics-report'
+import type { DeviceConsent, DeviceInput, DevicePanelState, DeviceStreamMessage } from '@shared/device-panel'
 import type { TriageAgentChoice, TriagePrepared } from '@shared/triage'
 import { createRendererLogger } from '../renderer/logger'
 import { createWorktreeCreationApi } from './worktree-creation-api'
@@ -1338,6 +1340,33 @@ const api = {
       transport.on<[string]>(VisualPreviewChannels.CANCEL, (id) => callback(id)),
     answerVisualPreview: (id: string, result: VisualPreviewResult): Promise<void> =>
       transport.invoke(VisualPreviewChannels.RESULT, id, result),
+  },
+
+  // ─── Device panel (desktop only) ──────────────────────────────
+  devices: {
+    state: (): Promise<DevicePanelState> => transport.invoke(DeviceChannels.STATE),
+    installTools: (): Promise<void> => transport.invoke(DeviceChannels.INSTALL_TOOLS),
+    attach: (id: string): Promise<void> => transport.invoke(DeviceChannels.ATTACH, id),
+    detach: (id: string): Promise<void> => transport.invoke(DeviceChannels.DETACH, id),
+    /** Shows one device, or none (null: the tab is hidden). `viewId` comes back on every stream message. */
+    view: (id: string | null, viewId: string): Promise<void> => transport.invoke(DeviceChannels.VIEW, id, viewId),
+    input: (input: DeviceInput): Promise<void> => transport.invoke(DeviceChannels.INPUT, input),
+    rotate: (id: string): Promise<void> => transport.invoke(DeviceChannels.ROTATE, id),
+    /** Puts a picture of the screen on the clipboard. */
+    screenshot: (id: string): Promise<void> => transport.invoke(DeviceChannels.SCREENSHOT, id),
+    memory: (): Promise<{ availableBytes: number; low: boolean }> => transport.invoke(DeviceChannels.MEMORY),
+    /** Starts an emulator or simulator. Ask first when `memory()` says low. */
+    start: (id: string): Promise<void> => transport.invoke(DeviceChannels.START, id),
+    shutDown: (id: string): Promise<void> => transport.invoke(DeviceChannels.SHUT_DOWN, id),
+    consents: (): Promise<DeviceConsent[]> => transport.invoke(DeviceChannels.CONSENTS),
+    revoke: (id: string): Promise<void> => transport.invoke(DeviceChannels.REVOKE, id),
+    /** Cuts every agent off this device now. */
+    stopAgents: (id: string): Promise<void> => transport.invoke(DeviceChannels.STOP_AGENTS, id),
+    onStream: (callback: (viewId: string, message: DeviceStreamMessage) => void) =>
+      transport.on<[string, DeviceStreamMessage]>(DeviceChannels.STREAM, (viewId, message) =>
+        callback(viewId, message),
+      ),
+    onChanged: (callback: () => void) => transport.on<[]>(DeviceChannels.CHANGED, () => callback()),
   },
 
   // ─── Inline live pages: still images and Save as file, on the chat's machine ──

@@ -415,6 +415,31 @@ export const VisualPreviewChannels = {
 } as const
 
 /**
+ * The Device panel (desktop only, `main/devices/ipc.ts`). Only the app's own
+ * window may call these. STREAM pushes `(viewId, DeviceStreamMessage)`, CHANGED
+ * (no payload) that STATE would answer something new. STOP_AGENTS `(deviceId)`
+ * cuts every agent off that device at once.
+ */
+export const DeviceChannels = {
+  STATE: 'devices:state',
+  INSTALL_TOOLS: 'devices:install-tools',
+  ATTACH: 'devices:attach',
+  DETACH: 'devices:detach',
+  VIEW: 'devices:view',
+  INPUT: 'devices:input',
+  ROTATE: 'devices:rotate',
+  SCREENSHOT: 'devices:screenshot',
+  MEMORY: 'devices:memory',
+  START: 'devices:start',
+  SHUT_DOWN: 'devices:shut-down',
+  CONSENTS: 'devices:consents',
+  REVOKE: 'devices:revoke',
+  STREAM: 'devices:stream',
+  STOP_AGENTS: 'devices:stop-agents',
+  CHANGED: 'devices:changed',
+} as const
+
+/**
  * Per-thread branch picker. `LIST_REFS` returns local + remote branches
  * annotated with which one is `current` and the absolute path of the
  * worktree (if any) each branch is checked out in. `SWITCH_REF` runs

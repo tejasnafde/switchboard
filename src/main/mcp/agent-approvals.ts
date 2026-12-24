@@ -35,6 +35,7 @@ import type { PrWritePlan } from './pr-tools'
 import type { PeerSendPlan } from './peer-mcp-tools'
 import type { HubBatchPlan } from '../hub/hub-start'
 import type { HubSettlePlan } from '../hub/hub-settle'
+import { isDevicePlan, type DevicePlan } from '../devices/agent-access'
 import {
   SECRET_CARD_ID_PREFIX,
   SECRET_REQUEST_DETAIL,
@@ -48,7 +49,7 @@ import { createMainLogger } from '../logger'
 const log = createMainLogger('mcp:approvals')
 
 /** The write an approval runs, as data, so it survives a restart. */
-export type AgentWritePlan = PrWritePlan | PeerSendPlan | HubBatchPlan | HubSettlePlan | SecretRequestPlan
+export type AgentWritePlan = PrWritePlan | PeerSendPlan | HubBatchPlan | HubSettlePlan | SecretRequestPlan | DevicePlan
 
 export type AgentApprovalCard = StoredApprovalCard<AgentWritePlan>
 
@@ -177,6 +178,11 @@ export class AgentApprovalBroker {
     // A secret is saved only through `saveSecret`, never by an approval: this path may carry free-form arguments.
     if (decision === 'approve' && isSecretRequestPlan(card.plan))
       return { ok: false, message: 'Answer this on your computer.' }
+    // Only the person at this computer sees the device.
+    if (decision === 'approve' && isDevicePlan(card.plan) && approver.mustProveShown) {
+      log.warn(`refused a device approval from ${approver.label}: ${requestId}`)
+      return { ok: false, message: 'Answer this on your computer.' }
+    }
     // Opened before its chat saved the secret: the user saw it masked, the plan would send it in full.
     if (decision === 'approve' && this.holdsSecret(card.chatId, card)) {
       log.warn(`refused to approve card ${requestId}, which holds a live secret value`)

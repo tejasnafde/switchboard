@@ -208,6 +208,7 @@ export const ADMIN_ONLY_SETTING_FAMILIES: readonly string[] = [
   'google.clientSecret',
   'bridge.', // bridge/device-key.ts: the Instinct bridge device key (keychain encrypted)
   'webBroker.', // web-endpoint.ts / web-broker-client.ts: broker enrollment, JWKS, approval toggle
+  'devices.', // device-panel.ts: which phones and simulators agents may use
   'machine.peerSessions', // machines/peer-credentials.ts: session tokens on paired laptops (keychain encrypted)
 ]
 

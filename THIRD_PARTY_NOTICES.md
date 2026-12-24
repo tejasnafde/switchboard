@@ -15,6 +15,9 @@ and are not listed here.
   - `src/main/projects/favicon-resolver.ts`: the list of favicon paths to probe and their order.
   - `src/main/projects/favicon-html-scan.ts`: the list of HTML and root files to scan for an icon link.
   - `src/renderer/components/chat/ContextWindowMeter.tsx`: the SVG ring geometry of the context meter (24 unit view box, radius 9.75, stroke width 3, dash offset).
+  - `src/main/devices/hub.ts`, `src/main/devices/stream-codec.ts`: how the device video helper is started and its streams and input messages are read and written.
+  - `src/main/devices/platform.ts`: how Android phones, emulators and iOS simulators are found and named.
+  - `src/main/devices/agent-control.ts`, `src/main/mcp/device-tools.ts`, `src/shared/device-panel.ts`: how the control tool is called and which commands an agent may send.
 
 ```
 MIT License

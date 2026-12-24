@@ -88,6 +88,8 @@ describe('the Labs page', () => {
         'laptop_discovery',
         'multi_device_move',
         'web_client',
+        'device_panel',
+        'device_agents',
       ].sort(),
     )
   })
