@@ -1,4 +1,6 @@
+import { formatTokens } from '../../src/shared/format'
 import { describe, expect, it } from 'vitest'
+import { formatTokens } from '../../src/shared/format'
 import { offeredAccounts } from '../../src/renderer/services/acp-agent-availability'
 import { buildWindow, type ProviderUsage, type UsageWindow } from '@shared/provider-usage'
 import {
@@ -408,5 +410,14 @@ describe('the last known plan', () => {
     expect(row({ ...claudePersonal, lastPlan: 'pro' }).plan).toBe('Max')
     const signedOut = usage('claude-code-default', 'claude-code', { status: 'unauthenticated' })
     expect(row({ ...claudePersonal, usage: signedOut, lastPlan: 'pro' }).plan).toBeNull()
+  })
+})
+
+describe('formatTokens', () => {
+  it('moves to billions before the millions round up to 1000.0M', () => {
+    expect(formatTokens(721_900_000)).toBe('721.9M')
+    expect(formatTokens(999_949_999)).toBe('999.9M')
+    expect(formatTokens(999_950_000)).toBe('1.00B')
+    expect(formatTokens(2_357_400_000)).toBe('2.36B')
   })
 })
