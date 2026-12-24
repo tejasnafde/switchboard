@@ -5,7 +5,7 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## Unreleased
 
 ### Changed
-- **Large token counts read in billions (desktop).** Usage > Spend & tokens shows 2.36B instead of 2357.4M.
+- **Large token counts read in billions (desktop).** Usage > Spend & tokens shows 2.36B instead of 2357.4M. The Cache column is now Cached input, and a Total tokens column adds input, cached input and output.
 - **Packages with known security problems are updated.** `ws` (the connection from phones, browsers and other computers), `cross-spawn` (starts agents on Windows), `dompurify` (diagrams, also in the page the phones show them with), `es-toolkit`, `parse5` and the build tools' `tar`. On Windows an agent argument that holds a line break is now refused instead of run.
 - **Icons sit in the centre of their buttons (desktop and web).** The shared icon buttons had fractional sizes (the composer buttons were 22.75 px wide) and some icons had an odd size in an even button, so an icon could sit a pixel or two to one side, most visible on Windows. Icon buttons and their icons in the composer, sidebar, terminals, model picker, Reviews and Settings now use whole even sizes.
 - **Several photos in one message all go through (Android; the size rule on every client).** The first photos of a pick used most of the 3 MB a message can carry, and the later ones were refused. Now each photo gets a fair share, so ten large photos fit. On Android, one that still does not fit is sent as a file the agent can open. Every picked file shows a loading tile at once and becomes a photo when it is ready, Send is dim until all are, a line that says why a file was not attached stays while you type, and the photo tile is larger with a small cross in its corner.
