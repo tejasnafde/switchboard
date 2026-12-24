@@ -1,0 +1,53 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "android-share-target",
+  "summary": "Switchboard is in Android's share sheet. Text, links, images and files shared from another app open a picker (New chat first, then Recents with a search); the chosen chat opens with the text below its draft and the files attached through the composer's own path. Nothing is sent until the user presses Send. The shared content is copied into private storage at once and waits there, across a process death, until a chat takes it or the user cancels.",
+  "surfaces": {
+    "desktop": {
+      "status": "not_applicable",
+      "reason": "The share sheet is a phone feature. The desktop already takes files by drop, paste and the attach button, and nothing there changes."
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "iOS lists an app in its share sheet only through a native share extension: a second signed target with its own bundle id and an app group, which needs a new store build and cannot ship over the air. It is not part of this change, and the iOS app behaves as before."
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/AndroidManifest.xml",
+        "apps/android/app/src/main/java/app/switchboard/mobile/platform/share/ShareInbox.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/home/SharePickerScreen.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/navigation/SwitchboardNavigation.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/platform/share/ShareInboxTest.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/ui/home/ShareFlowTest.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "Shared images go in the turn and shared files go over app:upload-attachment (attachment_upload_v1), as picked ones do. No new channel, payload or capability."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No table or stored setting changes. A waiting share is a file under filesDir/incoming-share that is deleted once a chat takes it or the user cancels; its copies are deleted by the next share after an hour, or at the next app start."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "Ships in the next normal Android release. One intent filter and one FileProvider path are added; package identity, signing, deep links, permissions and the version stay the same."
+    }
+  },
+  "verification": {
+    "automated": [
+      "The whole Android app unit suite (:app:testDebugUnitTest) passes.",
+      "apps/android/app/src/test/java/app/switchboard/mobile/platform/share/ShareInboxTest.kt: text, one image with a caption, several files in order, file: and own-provider uris refused, no content, too large, unreadable and unsupported items named while the rest go through, sender file names never used as paths, a waiting share read back by a new process and handed out once, a restored or relaunched intent not taken again, cancel.",
+      "apps/android/app/src/test/java/app/switchboard/mobile/ui/home/ShareFlowTest.kt: through the real navigation, a picked chat gets the text below its draft and one image, still one after the screen is recreated, with nothing sent; search, cancel, New chat to the new session form, an unpaired phone, and files held back while the computer is offline.",
+      "apps/android/app/src/test/java/app/switchboard/mobile/runtime/DurableComposerRuntimeUploadTest.kt: shared text is appended to the stored draft and its attachments stay."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "No phone or emulator was used: the system share sheet entry, a real sender's read grant, and a cold start from a share are not tested on a device.",
+      "A new chat was followed to the new session form, not through a started chat on a real computer.",
+      "Uploading a shared file to a real computer."
+    ]
+  }
+}
