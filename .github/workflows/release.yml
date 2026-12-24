@@ -1,11 +1,11 @@
 # Release pipeline.
 #
 # Trigger: deliberate manual dispatch or a `v*` tag push (never on push to
-# main). Main push CI runs Linux only, so every release runs the Windows and
-# macOS test gate (`gate`) in parallel with waiting for the exact commit's
-# Linux push CI (`ci_wait`, when still running) before creating the draft and
-# packaging macOS arm64 + Windows x64. Verification publishes once both
-# platforms' assets pass and all required CI gates are green.
+# main). Main push CI tests every commit on Linux, macOS and Windows, so a
+# release reuses that result (`ci_wait` waits for it when still running) and
+# tests nothing twice. Only a commit no push CI saw is tested here (`gate`).
+# Then it creates the draft and packages macOS arm64 + Windows x64, and
+# verification publishes once both platforms' assets pass.
 #
 # A complete credential set produces signed artifacts (and a notarized macOS
 # app). No credentials preserves the supported unsigned contributor path.
@@ -50,8 +50,7 @@ jobs:
   # The gate that used to be a line in docs/releasing.md ("make sure main is
   # green on CI"). A tag can be pushed at any moment, including from a branch
   # whose CI never ran, so the ordering has to be a property of the pipeline
-  # rather than of whoever cut the release. It also re-covers the ubuntu leg
-  # that the build matrix (macos + windows) does not.
+  # rather than of whoever cut the release.
   ci_status:
     name: Main CI on this commit
     runs-on: ubuntu-latest
@@ -88,7 +87,7 @@ jobs:
           path: ${{ runner.temp }}/release-notes.md
           if-no-files-found: ignore
           retention-days: 3
-      # Two facts about Linux main CI on this exact commit: has it already
+      # Two facts about main CI on this exact commit: has it already
       # passed, and is a run of it still going.
       - id: check
         env:
@@ -106,23 +105,22 @@ jobs:
           echo "ci_run_id=$id" >> "$GITHUB_OUTPUT"
           echo "unfinished ci.yml run on $SHA: ${id:-none}"
 
-  # Push to main runs Linux only, so every release runs the Windows and macOS
-  # unit tests (+ build and quit smoke) on the exact release commit here. When
-  # no push CI ran on the commit (e.g. a tag push from an untested commit),
-  # `platforms: all` covers Linux too. Visual regressions are not part of the
-  # release gate.
+  # Only for a commit no push CI ran on (a `[skip ci]` merge, or a tag on an
+  # untested commit): every OS is tested here. Visual regressions are not part
+  # of the release gate.
   gate:
     name: Gate
     needs: ci_status
+    if: needs.ci_status.outputs.green != 'true' && needs.ci_status.outputs.ci_run_id == ''
     permissions:
       contents: read
     uses: ./.github/workflows/ci.yml
     with:
       ref: ${{ needs.ci_status.outputs.sha }}
-      platforms: ${{ (needs.ci_status.outputs.green == 'true' || needs.ci_status.outputs.ci_run_id != '') && 'release-os' || 'all' }}
+      platforms: all
 
-  # Waits for the Linux main CI run on this exact commit in parallel with
-  # `gate` (Windows and macOS tests). Both must pass before packaging starts.
+  # Waits for a main CI run still going on this exact commit. It must pass
+  # before packaging starts.
   ci_wait:
     name: Main CI must pass before publish
     needs: ci_status
@@ -175,10 +173,9 @@ jobs:
     if: >-
       always()
       && needs.ci_status.result == 'success'
-      && needs.gate.result == 'success'
       && (needs.ci_status.outputs.green == 'true'
           || needs.ci_wait.result == 'success'
-          || needs.ci_status.outputs.ci_run_id == '')
+          || needs.gate.result == 'success')
     runs-on: ubuntu-latest
     # Reads whether the signing secrets are set, to word the release notes.
     environment: release
@@ -337,20 +334,18 @@ jobs:
     name: Verify both platforms and publish
     needs: [ci_status, gate, ci_wait, build_server, build_mac, build_win]
     # Dry runs package without publishing, so there are no release assets to
-    # check. Everything a user can see is behind this job, so both the Windows
-    # and macOS release gate (`gate`) AND Linux CI (`green` from the start,
-    # `ci_wait` finishing, or `gate` running all platforms when no push CI
-    # existed) must have succeeded on the exact commit.
+    # check. Everything a user can see is behind this job, so the tests must
+    # have passed on the exact commit: main CI (`green` from the start, or
+    # `ci_wait`), or `gate` when no push CI existed.
     if: >-
       always()
       && needs.ci_status.outputs.publish == 'true'
       && needs.build_server.result == 'success'
       && needs.build_mac.result == 'success'
       && needs.build_win.result == 'success'
-      && needs.gate.result == 'success'
       && (needs.ci_status.outputs.green == 'true'
           || needs.ci_wait.result == 'success'
-          || needs.ci_status.outputs.ci_run_id == '')
+          || needs.gate.result == 'success')
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
