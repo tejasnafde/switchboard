@@ -3,6 +3,7 @@
  * service behind the agent tools. The channels are on `ipcMain`, not on the
  * backend host, so no phone, browser or paired computer can reach them.
  */
+import { hostname } from 'node:os'
 import { join } from 'node:path'
 import { clipboard, ipcMain, nativeImage, type BrowserWindow } from 'electron'
 import { DeviceChannels } from '@shared/ipc-channels'
@@ -56,6 +57,7 @@ export function registerDeviceHandlers(getWindow: () => BrowserWindow | null): v
     panelOn: () => devicePanelEnabled(process.env, getSetting),
     agentsOn: () => deviceAgentsEnabled(process.env, getSetting),
     shrink,
+    computer: hostname().replace(/\.local$/, ''),
     onChanged: () => push(DeviceChannels.CHANGED),
   })
   service = devices
@@ -80,7 +82,10 @@ export function registerDeviceHandlers(getWindow: () => BrowserWindow | null): v
     const contents = getWindow()?.webContents
     if (!contents || watched.has(contents)) return
     watched.add(contents)
-    const end = (): void => void devices.show(null, () => {})
+    const end = (): void => {
+      devices.watch(false)
+      void devices.show(null, () => {})
+    }
     contents.on('did-navigate', end)
     contents.on('render-process-gone', end)
     contents.on('destroyed', end)
@@ -101,8 +106,9 @@ export function registerDeviceHandlers(getWindow: () => BrowserWindow | null): v
   })
   handle(DeviceChannels.INPUT, (raw) => {
     const input = parseDeviceInput(raw)
-    if (input) devices.input(input)
-    else log.warn('dropped a device input that is not one')
+    if (input) return devices.input(input)
+    log.warn('dropped a device input that is not one')
+    return false
   })
   handle(DeviceChannels.ROTATE, (id) => devices.rotate(text(id)))
   handle(DeviceChannels.SCREENSHOT, async (id) => {
@@ -113,5 +119,16 @@ export function registerDeviceHandlers(getWindow: () => BrowserWindow | null): v
   handle(DeviceChannels.SHUT_DOWN, (id) => devices.shutDown(text(id)))
   handle(DeviceChannels.CONSENTS, () => devices.consents())
   handle(DeviceChannels.REVOKE, (id) => devices.revoke(text(id)))
+  handle(DeviceChannels.WATCH, (on) => {
+    endViewWithWindow()
+    devices.watch(on === true)
+  })
+  handle(DeviceChannels.TAKE_OVER, (id) => devices.takeOver(text(id)))
+  handle(DeviceChannels.HAND_BACK, (id) => devices.handBack(text(id)))
+  handle(DeviceChannels.PAIR_QR, () => devices.pairQr())
+  handle(DeviceChannels.PAIR_CODE, (address, code) => devices.pairCode(address, code))
+  handle(DeviceChannels.PAIR_CANCEL, () => devices.pairCancel())
+  handle(DeviceChannels.CONNECT, (address) => devices.connectPhone(address))
+  handle(DeviceChannels.FORGET, (key) => devices.forgetPhone(text(key)))
   handle(DeviceChannels.STOP_AGENTS, (id) => devices.stopAgents(text(id)))
 }

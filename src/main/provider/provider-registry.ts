@@ -4371,7 +4371,7 @@ export class ProviderRegistry implements PeerToolHost {
       const devices = this.agentDevices()
       if (!devices) return toolText('Agents may not use devices any more, so nothing ran.', true)
       const deps = { threadId, chatId: () => card.chatId, runtimeMode, publish, devices }
-      return runDevicePlan(deps, plan, response.deviceScope)
+      return runDevicePlan(deps, plan, response.deviceScope, () => this.turnInFlight(card.chatId))
     }
     // Saved only through answerAgentSecret, which reports its own result.
     if (isSecretRequestPlan(plan)) return toolText('A secret is not saved by an approval.', true)
@@ -5418,8 +5418,10 @@ export class ProviderRegistry implements PeerToolHost {
     if (
       event.type === 'turn.completed' ||
       (event.type === 'status' && (event.status === 'stopped' || event.status === 'error'))
-    )
+    ) {
       this.hubWakes.onTurnEnded(event.threadId)
+      deviceService()?.turnEnded(resolveRootThreadId(event.threadId))
+    }
     if (event.type === 'turn.completed') this.wakeStartChatCaller(event.threadId, !!event.limit)
     if (event.type === 'turn.completed' || (event.type === 'status' && event.status === 'idle'))
       this.hubWakes.onIdleChance(event.threadId)
@@ -7300,6 +7302,7 @@ export class ProviderRegistry implements PeerToolHost {
             {
               mayApproveHostWrite: remoteDeviceHasScope('chat'),
               mustProveShown: !mayEdit,
+              remote: currentBackendRequestContext()?.transport === 'remote',
               label: describeRequestClient(),
             },
           )
@@ -7430,6 +7433,11 @@ export class ProviderRegistry implements PeerToolHost {
       if (typeof childId !== 'string' || this.hubStarter.parentOfOpenChild(childId) !== resolveRootThreadId(parentId))
         throw new Error('That is not an open child of this chat.')
       await this.stopHubChild(childId, 'user')
+    })
+    this.host.handle(ProviderChannels.STOP_DEVICE_ACCESS, async (threadId: string) => {
+      if (typeof threadId !== 'string') return
+      log.info(`device access of ${threadId} stopped by ${describeRequestClient()}`)
+      await deviceService()?.stopChat(resolveRootThreadId(threadId))
     })
     this.host.handle(ProviderChannels.HUB_RESUME_CHILD, async (parentId: string, childId: string) => {
       if (typeof parentId !== 'string' || typeof childId !== 'string' || !this.hubChildrenOn())

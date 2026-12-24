@@ -43,7 +43,17 @@ export function deviceService(): DeviceService | null {
 
 export type AgentDevices = Pick<
   DeviceService,
-  'facts' | 'grant' | 'listForAgent' | 'openForAgent' | 'screenshotForAgent' | 'runForAgent' | 'closeForAgent'
+  | 'computer'
+  | 'facts'
+  | 'grant'
+  | 'letGo'
+  | 'mark'
+  | 'turnEnded'
+  | 'listForAgent'
+  | 'openForAgent'
+  | 'screenshotForAgent'
+  | 'runForAgent'
+  | 'closeForAgent'
 >
 
 export interface DeviceToolDeps {
@@ -57,6 +67,8 @@ export interface DeviceToolDeps {
 
 type DevicePlanDeps = Omit<DeviceToolDeps, 'approvals'>
 
+const STOPPED = 'The user stopped this before it ran.'
+
 type Gate = { ok: true; device: FoundDevice } | { ok: false; result: McpToolResult }
 
 async function pass(
@@ -67,7 +79,10 @@ async function pass(
   approved: boolean,
   ask: (about: 'device' | 'app', device: FoundDevice) => McpToolResult,
 ): Promise<Gate> {
+  const mark = deps.devices.mark(deps.chatId(), !approved)
   const facts = await deps.devices.facts(deps.chatId(), deps.runtimeMode(), id)
+  // The turn ended or the owner stopped the chat meanwhile: going on would take the device from them.
+  if (deps.devices.mark(deps.chatId(), !approved) !== mark) return { ok: false, result: toolText(STOPPED, true) }
   // The mode again: reading the facts took a moment, and the user may have changed it.
   const mode = deps.runtimeMode()
   const verdict = authorizeDeviceCall(action, { ...facts, mode }, approved)
@@ -99,6 +114,8 @@ export async function runDevicePlan(
   deps: DevicePlanDeps,
   plan: DevicePlan,
   scope: 'once' | 'always' = 'once',
+  /** The chat has a turn, whose end gives the device back. */
+  turnRunning: () => boolean = () => false,
 ): Promise<McpToolResult> {
   const askedTwice = (): McpToolResult => toolText('That needs another approval. Ask again.', true)
   if (plan.kind === 'device-consent') {
@@ -106,6 +123,7 @@ export async function runDevicePlan(
     if (!gate.ok) return gate.result
     deps.devices.grant(gate.device, deps.chatId(), scope)
     deps.devices.openForAgent(gate.device, deps.chatId())
+    deps.devices.letGo(deps.chatId())
     return toolText(openedText(gate.device))
   }
   const parsed = parseDeviceControl(plan.command, plan.args)
@@ -113,11 +131,17 @@ export async function runDevicePlan(
   const gate = await pass(deps, DEVICE_CONTROL_TOOL, parsed.control.class, plan.deviceId, true, askedTwice)
   if (!gate.ok) return gate.result
   const done = await deps.devices.runForAgent(gate.device, deps.chatId(), parsed.control)
+  if (turnRunning()) deps.devices.letGo(deps.chatId())
+  else deps.devices.turnEnded(deps.chatId())
   return toolText(done.text, !done.ok)
 }
 
 function openedText(device: FoundDevice): string {
   return `${device.name} is open (id ${device.id}). Use device_control with "snapshot" and args ["-i"] to read the screen.`
+}
+
+function appCardText(device: FoundDevice, computer: string): string {
+  return `On ${device.name}, attached to ${computer}. Approve this on that computer, not on a phone.`
 }
 
 const DEVICE_ARG = { type: 'string', description: 'A device id from device_list.' }
@@ -172,7 +196,7 @@ export function buildDeviceTools(deps: DeviceToolDeps): McpTool[] {
       annotations: { title: 'Open a device', readOnlyHint: false, openWorldHint: false },
       async call(args) {
         const gate = await pass(deps, DEVICE_OPEN_TOOL, 'open', idOf(args), false, (_about, device) =>
-          openCard(DEVICE_OPEN_TOOL, consentCardText(device), {
+          openCard(DEVICE_OPEN_TOOL, consentCardText(device, deps.devices.computer), {
             kind: 'device-consent',
             deviceId: device.id,
             deviceName: device.name,
@@ -227,13 +251,17 @@ export function buildDeviceTools(deps: DeviceToolDeps): McpTool[] {
         if (!parsed.ok) return toolText(parsed.error, true)
         const { control } = parsed
         const gate = await pass(deps, DEVICE_CONTROL_TOOL, control.class, idOf(args), false, (_about, device) =>
-          openCard(DEVICE_CONTROL_TOOL, `On ${device.name}:\n\n${deviceControlLine(control)}`, {
-            kind: 'device-app',
-            deviceId: device.id,
-            deviceName: device.name,
-            command: control.command,
-            args: control.args,
-          }),
+          openCard(
+            DEVICE_CONTROL_TOOL,
+            `${appCardText(device, deps.devices.computer)}\n\n${deviceControlLine(control)}`,
+            {
+              kind: 'device-app',
+              deviceId: device.id,
+              deviceName: device.name,
+              command: control.command,
+              args: control.args,
+            },
+          ),
         )
         if (!gate.ok) return gate.result
         const done = await deps.devices.runForAgent(gate.device, deps.chatId(), control, ctx.signal)

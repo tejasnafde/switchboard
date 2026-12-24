@@ -9,7 +9,7 @@
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { afterAll, afterEach, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { drain, until } from './helpers/wait'
 import './helpers/registry-session-mocks'
 
@@ -40,6 +40,8 @@ const DEFAULT_ON_LABS = new Set([
   'labs.agent_secret_request',
   'labs.agent_visual_preview',
 ])
+/** Labs flags a test turned on. */
+const onLabs = new Set<string>()
 vi.mock('../../src/main/db/database', () => ({
   recordThreadSession: () => {},
   updateConversationSessionId: () => {},
@@ -59,7 +61,7 @@ vi.mock('../../src/main/db/database', () => ({
   getConversationProviderInstanceId: () => null,
   // Written before these features were on by default: keep them off, as an
   // owner who turned them off would, so a profile switch runs on its own.
-  getSetting: (key: string) => (DEFAULT_ON_LABS.has(key) ? 'false' : null),
+  getSetting: (key: string) => (onLabs.has(key) ? 'true' : DEFAULT_ON_LABS.has(key) ? 'false' : null),
   getConversationById: (id: string) => ({ id }),
   recordConversationSegment: () => {},
   commitConversationProviderSwitch: () => {},
@@ -70,6 +72,10 @@ import { ProviderRegistry } from '../../src/main/provider/provider-registry'
 import { createPeerToolHandlers } from '../../src/main/provider/peer-tools'
 import type { AgentApprovalBroker, AgentWritePlan } from '../../src/main/mcp/agent-approvals'
 import type { BackendHost } from '../../src/main/backend/host'
+import { withBackendRequestContext } from '../../src/main/backend/request-context'
+import { setDeviceService } from '../../src/main/mcp/device-tools'
+import { isChannelAllowed } from '../../src/shared/device-auth'
+import { PHONE, fakeDevices } from './helpers/fake-devices'
 import { ProviderChannels } from '../../src/shared/ipc-channels'
 import {
   AGENT_CARD_MAX_AGE_MS,
@@ -489,5 +495,69 @@ describe('a card answered while the session is changing profiles', () => {
     expect(heldDuring).toBe(0)
     expect(result).toMatchObject({ ok: false, rolledBack: true })
     expect(results).toHaveLength(1)
+  })
+})
+
+describe('a device card answered from a paired phone', () => {
+  const phone = { clientScope: 'phone', transport: 'remote' as const, deviceScopes: ['chat' as const] }
+  let fake: ReturnType<typeof fakeDevices>
+  beforeEach(async () => {
+    for (const flag of ['labs.device_panel', 'labs.device_agents']) onLabs.add(flag)
+    fake = fakeDevices()
+    setDeviceService(fake.service)
+    await fake.service.state()
+  })
+  afterEach(() => {
+    setDeviceService(null)
+    fake.dispose()
+    onLabs.clear()
+  })
+  const deviceCard = (broker: AgentApprovalBroker, plan: AgentWritePlan) => {
+    const opened = broker.open({ threadId: 'hub', chatId: 'hub', toolName: 'device', detail: 'd', plan })
+    if (!opened.ok) throw new Error(opened.message)
+    return opened.requestId
+  }
+  const consent = async () => (await fake.service.state()).devices.find((d) => d.id === PHONE)?.consent
+
+  it('allows this chat only, and the phone can stop it again', async () => {
+    const s = setup()
+    await s.start('hub')
+    const id = deviceCard(s.broker, { kind: 'device-consent', deviceId: PHONE, deviceName: 'Acme' })
+    await withBackendRequestContext(phone, () => s.answer('hub', id, 'approve', { deviceScope: 'always' }))
+    await resultPublished(s.host, id)
+    expect(await consent()).toBe('once')
+    expect([...fake.settings.keys()]).toEqual([])
+
+    expect(isChannelAllowed(['chat'], ProviderChannels.STOP_DEVICE_ACCESS)).toBe(true)
+    await withBackendRequestContext(phone, () => s.host.invoke(ProviderChannels.STOP_DEVICE_ACCESS, 'hub'))
+    expect((await fake.service.state()).devices[0]).toMatchObject({ consent: 'needed', agentsStopped: true })
+  })
+
+  it('refuses an app command, and leaves the card open for the computer', async () => {
+    const s = setup()
+    await s.start('hub')
+    const id = deviceCard(s.broker, {
+      kind: 'device-app',
+      deviceId: PHONE,
+      deviceName: 'Acme',
+      command: 'open',
+      args: ['com.example.app'],
+    })
+    await expect(withBackendRequestContext(phone, () => s.answer('hub', id, 'approve'))).rejects.toThrow(
+      'on your computer',
+    )
+    expect(fake.events).toEqual([])
+    expect(await s.host.invoke(ProviderChannels.GET_PENDING_REQUESTS, 'hub')).toMatchObject([{ requestId: id }])
+  })
+
+  it("the end of the agent's turn gives a taken-over device back", async () => {
+    const s = setup()
+    await s.start('hub')
+    const { device } = await fake.service.facts('hub', 'sandbox', PHONE)
+    fake.service.grant(device!, 'hub', 'once')
+    fake.service.openForAgent(device!, 'hub')
+    await fake.service.takeOver(PHONE)
+    await s.host.invoke(ProviderChannels.SEND_TURN, 'hub', 'go on')
+    await until(async () => expect((await fake.service.state()).devices[0].takenOver).toBe(false))
   })
 })

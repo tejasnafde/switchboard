@@ -4,9 +4,15 @@
  * The tools, the gate, the service and the approval broker are the real ones;
  * only the processes behind them are fakes.
  */
+import { readFileSync, readdirSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RuntimeMode } from '../../src/shared/provider-events'
-import { DEVICE_CONSENT_SETTING, parseDeviceConsents, parseDeviceControl } from '../../src/shared/device-panel'
+import {
+  DEVICE_CONSENT_SETTING,
+  DEVICE_WIRELESS_SETTING,
+  parseDeviceConsents,
+  parseDeviceControl,
+} from '../../src/shared/device-panel'
 import { labsFlagOn } from '../../src/shared/labs'
 import { isSettingReadAllowed, isSettingWriteAllowed } from '../../src/shared/device-auth'
 import { parseHostWriteResponse } from '../../src/shared/agent-host-writes'
@@ -22,10 +28,13 @@ let results: Array<{ text: string; isError: boolean }>
 let broker: AgentApprovalBroker
 let cards: Array<{ requestId: string; detail: string }>
 
+const VIRTUAL = { address: 'emulator-5554', hardware: 'E', model: 'sdk', avd: 'Pixel_9' }
+const REAL = { address: 'HW1', hardware: 'HW1', model: 'Demo Phone' }
 const DESKTOP = { mayApproveHostWrite: true, label: 'desktop' }
 
 beforeEach(async () => {
   fake = fakeDevices()
+  fake.phones = [VIRTUAL]
   mode = 'sandbox'
   denied = []
   results = []
@@ -62,7 +71,7 @@ async function call(name: string, args: Record<string, unknown> = {}, chat = 'ch
   return { isError: result.isError === true, text: first.type === 'text' ? first.text : first.type }
 }
 const control = (command: string, args: string[] = [], chat = 'chat-a') =>
-  call('device_control', { device: PHONE, command, args }, chat)
+  call('device_control', { device: EMULATOR, command, args }, chat)
 
 async function approve(response: Record<string, unknown> = {}, chat = 'chat-a') {
   const card = cards.at(-1)!
@@ -71,7 +80,7 @@ async function approve(response: Record<string, unknown> = {}, chat = 'chat-a') 
   return answer
 }
 async function allow(scope: 'once' | 'always', chat = 'chat-a') {
-  await call('device_open', { device: PHONE }, chat)
+  await call('device_open', { device: EMULATOR }, chat)
   await approve({ deviceScope: scope }, chat)
   fake.events.length = 0
 }
@@ -100,7 +109,7 @@ describe('the switches', () => {
       await allow('always')
       fake.agentsOn = false
       fake.adb.length = 0
-      expect((await call(name, { device: PHONE, command: 'home' })).isError).toBe(true)
+      expect((await call(name, { device: EMULATOR, command: 'home' })).isError).toBe(true)
       expect(fake.adb).toEqual([])
       expect(touched()).toEqual([])
     },
@@ -109,9 +118,9 @@ describe('the switches', () => {
   it('nothing runs before the owner opened the Device tab', async () => {
     fake.dispose()
     fake = fakeDevices()
-    fake.settings.set(DEVICE_CONSENT_SETTING, JSON.stringify([{ id: PHONE, name: 'x', state: 'always', at: 1 }]))
+    fake.settings.set(DEVICE_CONSENT_SETTING, JSON.stringify([{ id: EMULATOR, name: 'x', state: 'always', at: 1 }]))
     expect((await call('device_list')).text).toContain('open the Device tab')
-    expect((await call('device_open', { device: PHONE })).isError).toBe(true)
+    expect((await call('device_open', { device: EMULATOR })).isError).toBe(true)
     expect(fake.adb).toEqual([])
   })
 })
@@ -121,7 +130,7 @@ describe('consent', () => {
     for (mode of ['sandbox', 'accept-edits', 'auto', 'full-access'] as const) {
       expect((await control('snapshot')).isError).toBe(true)
       expect((await control('open', ['com.example.app'])).isError).toBe(true)
-      expect((await call('device_screenshot', { device: PHONE })).isError).toBe(true)
+      expect((await call('device_screenshot', { device: EMULATOR })).isError).toBe(true)
     }
     expect(cards).toHaveLength(0)
     expect(touched()).toEqual([])
@@ -129,8 +138,8 @@ describe('consent', () => {
 
   it('full access still asks, and a deny leaves it closed', async () => {
     mode = 'full-access'
-    expect((await call('device_open', { device: PHONE })).text).toContain('Queued')
-    expect(cards[0].detail).toContain('Let agents use Acme Demo Phone')
+    expect((await call('device_open', { device: EMULATOR })).text).toContain('Queued')
+    expect(cards[0].detail).toContain('use Pixel 9 (')
     broker.respond('chat-a', cards[0].requestId, 'deny', {}, DESKTOP)
     await settle()
     expect((await control('snapshot')).isError).toBe(true)
@@ -141,17 +150,17 @@ describe('consent', () => {
     await allow('once')
     expect((await control('snapshot')).text).toBe('done')
     expect(fake.settings.has(DEVICE_CONSENT_SETTING)).toBe(false)
-    await call('device_open', { device: PHONE }, 'chat-b')
+    await call('device_open', { device: EMULATOR }, 'chat-b')
     expect(cards).toHaveLength(2)
     expect((await control('snapshot', [], 'chat-b')).isError).toBe(true)
-    await call('device_close', { device: PHONE })
+    await call('device_close', { device: EMULATOR })
     expect((await control('snapshot')).isError).toBe(true)
-    await call('device_open', { device: PHONE })
+    await call('device_open', { device: EMULATOR })
     expect(cards).toHaveLength(3)
   })
 
   it('an approval that names no scope is the narrow one', async () => {
-    await call('device_open', { device: PHONE })
+    await call('device_open', { device: EMULATOR })
     await approve()
     expect((await fake.service.state()).devices[0].consent).toBe('once')
   })
@@ -159,42 +168,31 @@ describe('consent', () => {
   it('always is stored, holds for every chat, and a revoke cuts it', async () => {
     await allow('always')
     expect(parseDeviceConsents(fake.settings.get(DEVICE_CONSENT_SETTING)!)).toMatchObject([
-      { id: PHONE, state: 'always' },
+      { id: EMULATOR, state: 'always' },
     ])
-    await call('device_open', { device: PHONE }, 'chat-b')
+    await call('device_open', { device: EMULATOR }, 'chat-b')
     expect(cards).toHaveLength(1)
     expect((await control('home', [], 'chat-b')).text).toBe('done')
-    await fake.service.revoke(PHONE)
+    await fake.service.revoke(EMULATOR)
     fake.events.length = 0
     expect((await control('home', [], 'chat-b')).isError).toBe(true)
     expect(touched()).toEqual([])
     expect((await fake.service.state()).devices[0].consent).toBe('revoked')
-    await call('device_open', { device: PHONE }, 'chat-b')
+    await call('device_open', { device: EMULATOR }, 'chat-b')
     expect(cards).toHaveLength(2)
   })
 
-  it('belongs to the phone, not to its address', async () => {
+  it('belongs to the device, not to its address', async () => {
     await allow('always')
-    fake.phones = [{ address: '192.0.2.4:5555', hardware: 'OTHER', model: 'Other' }]
+    fake.phones = [{ ...VIRTUAL, avd: 'Other' }]
     fake.adb.length = 0
     expect((await control('home')).isError).toBe(true)
-    expect((await call('device_screenshot', { device: PHONE })).isError).toBe(true)
+    expect((await call('device_screenshot', { device: EMULATOR })).isError).toBe(true)
     expect(touched()).toEqual([])
   })
 
-  it('cannot be given from a phone', async () => {
-    await call('device_open', { device: PHONE })
-    const phone = { mayApproveHostWrite: true, mustProveShown: true, label: 'phone' }
-    expect(broker.respond('chat-a', cards[0].requestId, 'approve', { deviceScope: 'always' }, phone)).toEqual({
-      ok: false,
-      message: 'Answer this on your computer.',
-    })
-    await settle()
-    expect((await fake.service.state()).devices[0].consent).toBe('needed')
-  })
-
   it('given after the switch went off opens nothing', async () => {
-    await call('device_open', { device: PHONE })
+    await call('device_open', { device: EMULATOR })
     fake.agentsOn = false
     await approve({ deviceScope: 'always' })
     expect(results[0].isError).toBe(true)
@@ -208,11 +206,11 @@ describe('plan mode', () => {
     mode = 'plan'
     for (const command of ['snapshot', 'press', 'open'])
       expect((await control(command, command === 'snapshot' ? [] : ['x'])).isError).toBe(true)
-    expect((await call('device_open', { device: PHONE })).isError).toBe(true)
-    expect((await call('device_close', { device: PHONE })).isError).toBe(true)
+    expect((await call('device_open', { device: EMULATOR })).isError).toBe(true)
+    expect((await call('device_close', { device: EMULATOR })).isError).toBe(true)
     expect(fake.events).toEqual([])
     expect(denied).toContain('tool.denied')
-    expect((await call('device_screenshot', { device: PHONE })).text).toBe('image')
+    expect((await call('device_screenshot', { device: EMULATOR })).text).toBe('image')
   })
 
   it('entered while a card waits stops the approved action', async () => {
@@ -238,7 +236,7 @@ describe('apps follow the chat mode like a shell command', () => {
     expect(fake.events).toEqual([])
     expect(cards.at(-1)!.detail).toContain('install /tmp/app.apk')
     await approve()
-    expect(fake.events).toEqual(['control chat-a 192.0.2.4:5555 install /tmp/app.apk'])
+    expect(fake.events).toEqual(['control chat-a emulator-5554 install /tmp/app.apk'])
   })
 
   it('full access runs them', async () => {
@@ -250,7 +248,7 @@ describe('apps follow the chat mode like a shell command', () => {
   it('an approval after a revoke runs nothing', async () => {
     await allow('always')
     await control('open', ['com.example.app'])
-    await fake.service.revoke(PHONE)
+    await fake.service.revoke(EMULATOR)
     fake.events.length = 0
     await approve()
     expect(results.at(-1)?.isError).toBe(true)
@@ -265,25 +263,25 @@ describe('the owner stops an agent', () => {
     const running = control('swipe', ['1', '2', '3', '4'])
     await settle()
     expect((await fake.service.state()).devices[0].driver).toMatchObject({ who: 'agent', chatId: 'chat-a', busy: true })
-    await fake.service.stopAgents(PHONE)
+    await fake.service.stopAgents(EMULATOR)
     expect(await running).toEqual({ isError: true, text: 'Stopped before it finished.' })
     expect(fake.events).toContain('control stop')
     fake.events.length = 0
-    expect((await control('home')).text).toContain('The user stopped agents')
+    expect((await control('home')).text).toContain('Device access was taken back by the owner')
     expect(fake.events).toEqual([])
     const [phone] = (await fake.service.state()).devices
     expect(phone).toMatchObject({ agentsStopped: true, driver: null, agentChats: [], consent: 'needed' })
     // `always` is still stored, and still asks.
     fake.control = async () => {}
-    expect((await call('device_open', { device: PHONE })).text).toContain('Queued')
+    expect((await call('device_open', { device: EMULATOR })).text).toContain('Queued')
     await approve({ deviceScope: 'once' })
     expect((await control('home')).text).toBe('done')
   })
 
   it('also catches a call that passed the gate just before', async () => {
     await allow('always')
-    const facts = await fake.service.facts('chat-a', 'sandbox', PHONE)
-    const stopping = fake.service.stopAgents(PHONE)
+    const facts = await fake.service.facts('chat-a', 'sandbox', EMULATOR)
+    const stopping = fake.service.stopAgents(EMULATOR)
     const parsed = parseDeviceControl('home', [])
     const late = await fake.service.runForAgent(facts.device!, 'chat-a', parsed.ok ? parsed.control : (null as never))
     await stopping
@@ -292,7 +290,6 @@ describe('the owner stops an agent', () => {
   })
 
   it('is refused while the owner shuts the device down', async () => {
-    fake.phones = [{ address: 'emulator-5554', hardware: 'E', model: 'sdk', avd: 'Pixel_9' }]
     const open = () => call('device_open', { device: EMULATOR })
     await open()
     await approve({ deviceScope: 'always' })
@@ -307,15 +304,15 @@ describe('the owner stops an agent', () => {
 
   it('keeps back a screenshot that was being taken', async () => {
     await allow('always')
-    const { device } = await fake.service.facts('chat-a', 'sandbox', PHONE)
+    const { device } = await fake.service.facts('chat-a', 'sandbox', EMULATOR)
     const shot = fake.service.screenshotForAgent(device!, 'chat-a')
-    void fake.service.stopAgents(PHONE)
+    void fake.service.stopAgents(EMULATOR)
     await expect(shot).rejects.toThrow('stopped')
   })
 
   it("Stop in the chat ends that chat's command only", async () => {
     await allow('always')
-    await call('device_open', { device: PHONE }, 'chat-b')
+    await call('device_open', { device: EMULATOR }, 'chat-b')
     let release = (): void => {}
     fake.control = () => new Promise((resolve) => (release = resolve))
     const a = control('wait', ['9000'])
@@ -328,8 +325,293 @@ describe('the owner stops an agent', () => {
   })
 })
 
+describe('a real phone is never allowed for good', () => {
+  const open = (chat = 'chat-a') => call('device_open', { device: PHONE }, chat)
+  beforeEach(() => {
+    fake.phones = [REAL]
+  })
+
+  it('an "always" answer holds for this chat only and is not stored', async () => {
+    await open()
+    await approve({ deviceScope: 'always' })
+    expect(fake.settings.has(DEVICE_CONSENT_SETTING)).toBe(false)
+    expect((await fake.service.state()).devices.find((d) => d.id === PHONE)?.consent).toBe('once')
+    expect((await open('chat-b')).text).toContain('Queued')
+    await call('device_close', { device: PHONE })
+    expect((await open()).text).toContain('Queued')
+  })
+
+  it('a stored "always" is ignored', async () => {
+    fake.settings.set(DEVICE_CONSENT_SETTING, JSON.stringify([{ id: PHONE, name: 'x', state: 'always', at: 1 }]))
+    mode = 'full-access'
+    expect((await open()).text).toContain('Queued')
+    expect((await call('device_control', { device: PHONE, command: 'home' })).isError).toBe(true)
+    expect(fake.service.consents()).toEqual([])
+    expect(touched()).toEqual([])
+  })
+})
+
+describe('an answer from another device', () => {
+  const PAIRED = { mayApproveHostWrite: true, mustProveShown: true, remote: true, label: 'phone' }
+  const BROWSER = { ...PAIRED, mustProveShown: false }
+  const answer = async (
+    response: Record<string, unknown>,
+    by: typeof PAIRED,
+    decision: 'approve' | 'deny' = 'approve',
+  ) => {
+    const result = broker.respond('chat-a', cards.at(-1)!.requestId, decision, parseHostWriteResponse(response), by)
+    await settle()
+    return result
+  }
+
+  it('allows the device for this chat, and the card names the device and the computer', async () => {
+    fake.phones = [REAL]
+    await call('device_open', { device: PHONE })
+    // An iPhone shows six lines.
+    const seen = cards[0].detail.split('\n').slice(0, 1).join('')
+    expect(seen).toContain('Acme Demo Phone')
+    expect(seen).toContain('demo-mac')
+    // Exactly what the phone apps send today: no scope and no digest.
+    expect(await answer({}, PAIRED)).toMatchObject({ ok: true })
+    expect((await call('device_control', { device: PHONE, command: 'home' })).text).toBe('done')
+  })
+
+  it.each([PAIRED, BROWSER])('never allows always, not even for a virtual device', async (by) => {
+    await call('device_open', { device: EMULATOR })
+    expect(await answer({ deviceScope: 'always' }, by)).toMatchObject({ ok: true })
+    expect(fake.settings.has(DEVICE_CONSENT_SETTING)).toBe(false)
+    expect((await call('device_open', { device: EMULATOR }, 'chat-b')).text).toContain('Queued')
+  })
+
+  it('may deny', async () => {
+    await call('device_open', { device: EMULATOR })
+    expect(await answer({}, PAIRED, 'deny')).toMatchObject({ ok: true })
+    expect((await control('home')).isError).toBe(true)
+    expect(touched()).toEqual([])
+  })
+
+  it('is refused without the chat scope', async () => {
+    await call('device_open', { device: EMULATOR })
+    expect(await answer({}, { ...PAIRED, mayApproveHostWrite: false })).toMatchObject({ ok: false })
+    expect((await control('home')).isError).toBe(true)
+  })
+
+  it.each([PAIRED, BROWSER])('never approves an app command', async (by) => {
+    await allow('once')
+    await control('open', ['com.example.app'])
+    expect(cards.at(-1)!.detail).toContain('demo-mac')
+    expect(await answer({}, by)).toEqual({ ok: false, message: 'Answer this on your computer.' })
+    expect(fake.events).toEqual([])
+  })
+
+  it('reaches no settings row, and no pairing, input or take-over channel', () => {
+    // Every scope a paired phone, browser or laptop can be given.
+    const scopes = ['chat', 'move', 'terminal', 'pr-write'] as const
+    for (const key of ['labs.device_panel', 'labs.device_agents', DEVICE_CONSENT_SETTING, DEVICE_WIRELESS_SETTING])
+      expect(isSettingWriteAllowed(scopes, key)).toBe(false)
+    expect(isSettingReadAllowed(scopes, DEVICE_WIRELESS_SETTING)).toBe(false)
+    // `devices:` channels are only on the window's own ipcMain.
+    const main = readdirSync('src/main', { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.ts'))
+    const users = main.filter((f) => readFileSync(`src/main/${f}`, 'utf8').includes('DeviceChannels.'))
+    expect(users.map((f) => f.replaceAll('\\', '/'))).toEqual(['devices/ipc.ts'])
+    expect(readFileSync('src/main/devices/ipc.ts', 'utf8')).toContain('ipcMain.handle(')
+  })
+
+  it('may stop what this chat uses, and nothing else', async () => {
+    await allow('once')
+    await call('device_open', { device: EMULATOR }, 'chat-b')
+    await fake.service.stopChat('chat-b')
+    expect((await control('home')).text).toBe('done')
+    await fake.service.stopChat('chat-a')
+    expect((await control('home')).text).toContain('taken back by the owner')
+    expect((await call('device_open', { device: EMULATOR })).text).toContain('Queued')
+  })
+})
+
+describe('a Stop holds', () => {
+  const PAIRED = { mayApproveHostWrite: true, mustProveShown: true, remote: true, label: 'phone' }
+
+  it('allowing one chat again from a phone does not bring a stored always back for the others', async () => {
+    await allow('always')
+    await fake.service.stopAgents(EMULATOR)
+    await call('device_open', { device: EMULATOR })
+    broker.respond('chat-a', cards.at(-1)!.requestId, 'approve', {}, PAIRED)
+    await settle()
+    expect((await control('home')).text).toBe('done')
+    expect((await call('device_open', { device: EMULATOR }, 'chat-b')).text).toContain('Queued')
+    expect((await call('device_control', { device: EMULATOR, command: 'home' }, 'chat-b')).isError).toBe(true)
+  })
+
+  it("a chat's stop counts for an always device that is closed", async () => {
+    await allow('always')
+    await call('device_close', { device: EMULATOR })
+    await fake.service.stopChat('chat-a')
+    expect((await call('device_open', { device: EMULATOR })).text).toContain('Queued')
+    expect((await call('device_open', { device: EMULATOR }, 'chat-b')).text).toContain('is open')
+  })
+
+  it('a stop while an approved card looks the device up wins', async () => {
+    await call('device_open', { device: EMULATOR })
+    broker.respond('chat-a', cards[0].requestId, 'approve', {}, PAIRED)
+    await fake.service.stopChat('chat-a')
+    await settle()
+    expect(results).toMatchObject([{ isError: true }])
+    expect((await control('home')).isError).toBe(true)
+  })
+
+  it.each(['device_open', 'device_control'])('%s that waited while its turn was stopped does nothing', async (name) => {
+    await allow('always')
+    fake.service.letGo('chat-a')
+    const late = call(name, { device: EMULATOR, command: 'home' })
+    fake.service.interruptChat('chat-a')
+    fake.service.turnEnded('chat-a')
+    expect((await late).isError).toBe(true)
+    expect(fake.events).toEqual([])
+    expect((await fake.service.state()).devices[0].driver).toBeNull()
+  })
+})
+
+describe('take over and hand back', () => {
+  const HELD = 'The owner is using the device. Wait until it is handed back.'
+  const info = async () => (await fake.service.state()).devices.find((d) => d.id === EMULATOR)!
+
+  it('ends the gesture in flight and refuses every device tool until hand back', async () => {
+    await allow('always')
+    fake.control = () => new Promise(() => {})
+    const running = control('swipe', ['1', '2', '3', '4'])
+    await settle()
+    await fake.service.takeOver(EMULATOR)
+    expect(await running).toEqual({ isError: true, text: HELD })
+    expect(await info()).toMatchObject({ takenOver: true, driver: { who: 'owner' }, agentChats: ['chat-a'] })
+    fake.events.length = 0
+    fake.adb.length = 0
+    mode = 'full-access'
+    for (const [name, args] of [
+      ['device_list', {}],
+      ['device_open', { device: EMULATOR }],
+      ['device_screenshot', { device: EMULATOR }],
+      ['device_control', { device: EMULATOR, command: 'home' }],
+      ['device_close', { device: EMULATOR }],
+    ] as const)
+      expect(await call(name, args)).toEqual({ isError: true, text: HELD })
+    // Another chat does not get around it.
+    expect((await call('device_screenshot', { device: EMULATOR }, 'chat-b')).text).toBe(HELD)
+    expect(touched()).toEqual([])
+    fake.control = async () => {}
+    fake.service.handBack(EMULATOR)
+    expect(await info()).toMatchObject({ takenOver: false, driver: { who: 'agent', chatId: 'chat-a' } })
+    expect((await control('home')).text).toBe('done')
+  })
+
+  it("lasts until the end of that agent's turn, not of another one", async () => {
+    await allow('always')
+    await control('home')
+    await fake.service.takeOver(EMULATOR)
+    fake.service.turnEnded('chat-b')
+    expect((await control('home')).text).toBe(HELD)
+    fake.service.turnEnded('chat-a')
+    expect((await info()).takenOver).toBe(false)
+    expect((await control('home')).text).toBe('done')
+  })
+
+  it('catches a call and a screenshot that passed the gate just before', async () => {
+    await allow('always')
+    await control('home')
+    const { device } = await fake.service.facts('chat-a', 'sandbox', EMULATOR)
+    const shot = fake.service.screenshotForAgent(device!, 'chat-a')
+    void fake.service.takeOver(EMULATOR)
+    fake.events.length = 0
+    await expect(shot).rejects.toThrow(HELD)
+    const parsed = parseDeviceControl('home', [])
+    if (!parsed.ok) throw new Error('unexpected')
+    expect(await fake.service.runForAgent(device!, 'chat-a', parsed.control)).toEqual({ ok: false, text: HELD })
+    expect(fake.events).toEqual([])
+  })
+
+  it('survives a detach, so an agent cannot open it again in the same turn', async () => {
+    await allow('always')
+    await control('home')
+    await fake.service.takeOver(EMULATOR)
+    await fake.service.detach(EMULATOR)
+    expect((await call('device_open', { device: EMULATOR })).text).toBe(HELD)
+  })
+
+  it('needs an agent that drives', async () => {
+    await expect(fake.service.takeOver(EMULATOR)).rejects.toThrow('No agent')
+  })
+
+  it("refuses the owner's input and rotation while an agent drives", async () => {
+    await allow('always')
+    fake.service.letGo('chat-a')
+    await fake.service.show(EMULATOR, () => {})
+    const tap = { type: 'touch', phase: 'begin', x: 0.5, y: 0.5 } as const
+    expect(fake.service.input(tap)).toBe(true)
+    fake.events.length = 0
+    await control('home')
+    // The finger the owner still had down is lifted first.
+    expect(fake.events).toEqual(['input touch end', 'control chat-a emulator-5554 home'])
+    fake.events.length = 0
+    expect(fake.service.input(tap)).toBe(false)
+    expect(fake.service.input({ type: 'text', text: 'x' })).toBe(false)
+    await expect(fake.service.rotate(EMULATOR)).rejects.toThrow('Take over first')
+    expect(fake.events).toEqual([])
+    await fake.service.takeOver(EMULATOR)
+    expect(fake.service.input(tap)).toBe(true)
+  })
+
+  it('of an approved command with no turn ends with that command', async () => {
+    await allow('always')
+    await control('open', ['com.example.app'])
+    fake.service.turnEnded('chat-a')
+    fake.control = () => new Promise(() => {})
+    await approve()
+    expect((await info()).driver).toMatchObject({ who: 'agent', busy: true })
+    await fake.service.takeOver(EMULATOR)
+    await settle()
+    expect(await info()).toMatchObject({ takenOver: false, driver: { who: 'owner' } })
+  })
+
+  it('works while another chat, whose turn ended, used the device last', async () => {
+    await allow('always')
+    await call('device_open', { device: EMULATOR }, 'chat-b')
+    fake.control = () => new Promise(() => {})
+    const running = control('wait', ['9000'])
+    await settle()
+    fake.control = async () => {}
+    await control('home', [], 'chat-b')
+    fake.service.turnEnded('chat-b')
+    expect((await info()).driver).toMatchObject({ who: 'agent', chatId: 'chat-a', busy: true })
+    await fake.service.takeOver(EMULATOR)
+    expect((await running).text).toBe(HELD)
+  })
+
+  it('a turn that ends while an approved command still runs gives the device back after it', async () => {
+    await allow('always')
+    let release = (): void => {}
+    fake.control = () => new Promise((resolve) => (release = resolve))
+    const running = control('wait', ['9000'])
+    await settle()
+    fake.service.turnEnded('chat-a')
+    expect((await info()).driver).toMatchObject({ who: 'agent', busy: true })
+    release()
+    await running
+    expect((await info()).driver).toBeNull()
+  })
+})
+
+it('agents have no pairing or connect tool', () => {
+  expect(buildDeviceTools(deps('chat-a')).map((t) => t.name)).toEqual([
+    'device_list',
+    'device_open',
+    'device_screenshot',
+    'device_control',
+    'device_close',
+  ])
+})
+
 describe('what an agent can name', () => {
   it('never starts an emulator', async () => {
+    fake.phones = []
     const opened = await call('device_open', { device: EMULATOR })
     expect(opened).toMatchObject({ isError: true })
     expect(opened.text).toContain('Only the user can start it')
@@ -359,7 +641,7 @@ describe('what an agent can name', () => {
   ])('%s %j is refused before the gate', async (command, args) => {
     await allow('always')
     mode = 'full-access'
-    expect((await call('device_control', { device: PHONE, command, args })).isError).toBe(true)
+    expect((await call('device_control', { device: EMULATOR, command, args })).isError).toBe(true)
     expect(fake.events).toEqual([])
   })
 

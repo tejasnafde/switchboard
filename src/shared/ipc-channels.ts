@@ -436,6 +436,14 @@ export const DeviceChannels = {
   REVOKE: 'devices:revoke',
   STREAM: 'devices:stream',
   STOP_AGENTS: 'devices:stop-agents',
+  WATCH: 'devices:watch',
+  TAKE_OVER: 'devices:take-over',
+  HAND_BACK: 'devices:hand-back',
+  PAIR_QR: 'devices:pair-qr',
+  PAIR_CODE: 'devices:pair-code',
+  PAIR_CANCEL: 'devices:pair-cancel',
+  CONNECT: 'devices:connect',
+  FORGET: 'devices:forget',
   CHANGED: 'devices:changed',
 } as const
 
@@ -680,6 +688,8 @@ export const ProviderChannels = {
   HUB_DELIVER_HELD_WAKES: 'provider:hub-deliver-held-wakes',
   /** Stop all of a parent's open children (holding its updates), or one child: `(parentId, childId?)`. */
   HUB_STOP_CHILDREN: 'provider:hub-stop-children',
+  /** `(threadId)`: cuts agents off every device this chat uses. Only takes power away, so a phone may call it. */
+  STOP_DEVICE_ACCESS: 'provider:stop-device-access',
   /** Resume one stopped open child: Switchboard's own turn, since a child hears no user message. */
   HUB_RESUME_CHILD: 'provider:hub-resume-child',
   /** Settle one child from its row: `(parentId, childId)` → `{ ok, message }`. The same rules as `settle_children`. */

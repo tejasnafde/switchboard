@@ -3,7 +3,7 @@
  * every approved card, passes `authorizeDeviceCall` before anything touches a
  * device. Pure: what it needs to know is read fresh by the caller.
  */
-import { DEVICE_KIND_LABEL, type DeviceControlClass } from '@shared/device-panel'
+import { DEVICE_KIND_LABEL, isRealPhone, type DeviceControlClass } from '@shared/device-panel'
 import type { RuntimeMode } from '@shared/provider-events'
 import { decidePermission } from '../provider/policy'
 import type { FoundDevice } from './platform'
@@ -39,6 +39,8 @@ export interface DeviceFacts {
   open: boolean
   /** The owner pressed Stop: a new card is needed, whatever was allowed before. */
   stopped: boolean
+  /** The owner took the device over. For a list: one this chat was using. */
+  takenOver: boolean
 }
 
 export type DeviceVerdict =
@@ -49,11 +51,14 @@ export type DeviceVerdict =
 
 const refuse = (message: string): DeviceVerdict => ({ decision: 'refuse', message })
 
+export const OWNER_HAS_DEVICE = 'The owner is using the device. Wait until it is handed back.'
+
 /** `approved`: the owner just approved the card for this very action. */
 export function authorizeDeviceCall(action: DeviceAction, facts: DeviceFacts, approved = false): DeviceVerdict {
   if (!facts.enabled) return refuse('Agents may not use devices: the owner turned that off in Settings > Labs.')
   if (!facts.ready)
     return refuse('Ask the user to open the Device tab beside the chat first. Nothing runs before they do.')
+  if (facts.takenOver) return refuse(OWNER_HAS_DEVICE)
   if (action === 'list') return { decision: 'allow' }
   // A screenshot only reads. Everything else changes the device or what is attached.
   if (action !== 'screenshot' && facts.mode === 'plan')
@@ -67,7 +72,7 @@ export function authorizeDeviceCall(action: DeviceAction, facts: DeviceFacts, ap
     return { decision: 'ask', about: 'device' }
   }
   if (facts.stopped)
-    return refuse('The user stopped agents on this device. Do not go on with it unless they ask you to.')
+    return refuse('Device access was taken back by the owner. Do not go on with it unless they ask you to.')
   if (!facts.consented) return refuse('The user has not let agents use this device. Call device_open to ask.')
   if (!facts.open) return refuse('That device is not open. Call device_open first.')
   if (action !== 'app' || approved) return { decision: 'allow' }
@@ -78,15 +83,26 @@ export function authorizeDeviceCall(action: DeviceAction, facts: DeviceFacts, ap
   return { decision: 'ask', about: 'app' }
 }
 
-export function consentCardText(device: FoundDevice): string {
+const LINK_TEXT = { usb: ', a real phone on USB', wifi: ', a real phone on Wi-Fi' }
+
+/**
+ * The card, as plain text. An iPhone shows only the first six lines, so the
+ * device, the computer and what it lets the agent do come first.
+ */
+export function consentCardText(device: FoundDevice, computer: string): string {
+  const real = isRealPhone(device.id)
+  const what = real ? LINK_TEXT[device.link ?? 'usb'] : ` (${DEVICE_KIND_LABEL[device.kind]})`
   const lines = [
-    `Let agents use ${device.name} (${DEVICE_KIND_LABEL[device.kind]}${device.version ? `, ${device.version}` : ''})?`,
+    `Let the agent of this chat use ${device.name}${what}, attached to ${computer}? ` +
+      'It sees the whole screen, taps, types and opens apps, and what it sees goes to its model provider.',
+    real
+      ? 'Use a test phone, or sign out of personal, banking and message apps first.'
+      : 'Do not sign in to personal or banking accounts on it.',
+    'Approve allows this chat only, until the device is closed or you stop it.',
     '',
-    'Agents in every chat could then see its screen, tap, type and read what is shown, including messages, codes and accounts that are open on it.',
-    "Tapping an app icon can open that app without another question. Installing an app, starting one by name and opening a URL follow each chat's permission mode.",
+    "Tapping an app icon can open that app without another question. Installing an app, starting one by name and opening a URL follow the chat's permission mode.",
   ]
   if (device.kind !== 'ios-simulator')
     lines.push('The first command puts a small helper app on the device that reads the screen for the agent.')
-  lines.push('', 'You can take this back in Settings.')
   return lines.join('\n')
 }

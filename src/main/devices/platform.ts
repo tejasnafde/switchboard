@@ -5,9 +5,9 @@
  */
 import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { existsSync, realpathSync } from 'node:fs'
+import { existsSync, readdirSync, realpathSync } from 'node:fs'
 import { freemem, homedir, totalmem } from 'node:os'
-import { delimiter, dirname, join } from 'node:path'
+import { delimiter, dirname, join, win32 } from 'node:path'
 import type { DeviceKind } from '@shared/device-panel'
 import { lookupOnPath } from '../provider/platform-exec'
 import { createMainLogger } from '../logger'
@@ -17,12 +17,20 @@ const log = createMainLogger('devices:platform')
 const COMMAND_TIMEOUT_MS = 15_000
 const MAX_OUTPUT_BYTES = 64 * 1024 * 1024
 
-/** Runs a program with an argument list, never a shell. Rejects on a non-zero exit. */
-export type Run = (file: string, args: string[], opts?: { timeoutMs?: number }) => Promise<Buffer>
+export interface RunOptions {
+  timeoutMs?: number
+  /** Written to the program's stdin, for what must not be in a process list. */
+  input?: string
+  /** Answer all it printed whatever its exit code, for a program that explains a failure in words. */
+  reply?: boolean
+}
+
+/** Runs a program with an argument list, never a shell. Rejects on a non-zero exit, unless `reply`. */
+export type Run = (file: string, args: string[], opts?: RunOptions) => Promise<Buffer>
 
 export const run: Run = (file, args, opts) =>
   new Promise((resolve, reject) => {
-    execFile(
+    const child = execFile(
       file,
       args,
       {
@@ -32,10 +40,15 @@ export const run: Run = (file, args, opts) =>
         windowsHide: true,
       },
       (err, stdout, stderr) => {
-        if (err) reject(new Error(stderr.toString('utf8').trim().slice(0, 500) || err.message))
+        if (opts?.reply && (!err || typeof err.code === 'number')) resolve(Buffer.concat([stdout, stderr]))
+        else if (err) reject(new Error(stderr.toString('utf8').trim().slice(0, 500) || err.message))
         else resolve(stdout)
       },
     )
+    if (opts?.input !== undefined && child.stdin) {
+      child.stdin.on('error', (err) => log.debug('a program did not read its input', err))
+      child.stdin.end(opts.input)
+    }
   })
 
 export interface PlatformTools {
@@ -48,7 +61,50 @@ export interface PlatformTools {
   simctl: boolean
 }
 
-/** An SDK with both tools wins, then one with adb (enough for a phone), then adb on the PATH. */
+/**
+ * Where package managers put adb. An app started from the desktop often has a
+ * short PATH, so these are looked at even though a terminal would find them.
+ */
+export function installPlaces(
+  tool: 'adb' | 'ffmpeg',
+  env: NodeJS.ProcessEnv,
+  platform: NodeJS.Platform,
+  list: (dir: string) => string[],
+): string[] {
+  if (platform === 'darwin') return ['/opt/homebrew/bin', '/usr/local/bin'].map((dir) => join(dir, tool))
+  if (platform !== 'win32')
+    return [
+      `/usr/bin/${tool}`,
+      `/usr/local/bin/${tool}`,
+      ...(tool === 'adb' ? ['/usr/lib/android-sdk/platform-tools/adb'] : []),
+    ]
+  const home = env.USERPROFILE ?? homedir()
+  const scoops = [env.SCOOP ?? win32.join(home, 'scoop'), env.SCOOP_GLOBAL ?? 'C:\\ProgramData\\scoop']
+  const choco = env.ChocolateyInstall ?? 'C:\\ProgramData\\chocolatey'
+  const winget = env.LOCALAPPDATA ? win32.join(env.LOCALAPPDATA, 'Microsoft', 'WinGet') : null
+  if (tool === 'ffmpeg')
+    return [
+      ...(winget ? [win32.join(winget, 'Links', 'ffmpeg.exe')] : []),
+      ...scoops.map((s) => win32.join(s, 'shims', 'ffmpeg.exe')),
+      win32.join(choco, 'bin', 'ffmpeg.exe'),
+    ]
+  const packages = winget ? win32.join(winget, 'Packages') : null
+  // The real file before a shim: the SDK folder is read from where it lies.
+  return [
+    ...(packages
+      ? list(packages)
+          .filter((name) => name.startsWith('Google.PlatformTools_'))
+          .map((name) => win32.join(packages, name, 'platform-tools', 'adb.exe'))
+      : []),
+    ...(winget ? [win32.join(winget, 'Links', 'adb.exe')] : []),
+    ...scoops.map((s) => win32.join(s, 'apps', 'adb', 'current', 'platform-tools', 'adb.exe')),
+    ...scoops.map((s) => win32.join(s, 'shims', 'adb.exe')),
+    win32.join(choco, 'lib', 'adb', 'tools', 'platform-tools', 'adb.exe'),
+    win32.join(choco, 'bin', 'adb.exe'),
+  ]
+}
+
+/** An SDK with both tools wins, then one with adb (enough for a phone), then an adb found anywhere else. */
 export function findAndroidTools(
   env: NodeJS.ProcessEnv,
   platform: NodeJS.Platform,
@@ -79,24 +135,36 @@ export function findAndroidTools(
 
 export async function findPlatformTools(exec: Run = run): Promise<PlatformTools> {
   const env = process.env
-  const onPath = lookupOnPath('adb', env)
-  let pathAdb = onPath
+  const locate = (tool: 'adb' | 'ffmpeg'): string | null =>
+    lookupOnPath(tool, env) ?? installPlaces(tool, env, process.platform, listDir).find((p) => existsSync(p)) ?? null
+  let adb = locate('adb')
   try {
-    if (onPath) pathAdb = realpathSync(onPath)
+    if (adb) adb = realpathSync(adb)
   } catch (err) {
-    log.debug('adb on the PATH does not resolve', err)
+    log.debug('the adb found does not resolve', err)
   }
-  const android = findAndroidTools(env, process.platform, existsSync, pathAdb)
-  let simctl = false
-  if (process.platform === 'darwin') {
-    try {
-      await exec('xcrun', ['--find', 'simctl'])
-      simctl = true
-    } catch (err) {
-      log.debug('simctl not found', err)
-    }
+  const android = findAndroidTools(env, process.platform, existsSync, adb)
+  return { ...android, ffmpeg: locate('ffmpeg'), simctl: process.platform === 'darwin' && (await hasSimctl(exec)) }
+}
+
+function listDir(dir: string): string[] {
+  try {
+    return readdirSync(dir)
+  } catch (err) {
+    log.debug('no such install folder', err)
+    return []
   }
-  return { ...android, ffmpeg: lookupOnPath('ffmpeg', env), simctl }
+}
+
+/** Never `xcrun` here: on a Mac without developer tools it opens an install dialog. */
+async function hasSimctl(exec: Run): Promise<boolean> {
+  try {
+    const dir = process.env.DEVELOPER_DIR || (await exec('xcode-select', ['-p'], { timeoutMs: 3_000 })).toString('utf8')
+    return existsSync(join(dir.trim(), 'usr/bin/simctl'))
+  } catch (err) {
+    log.debug('no Xcode', err)
+    return false
+  }
 }
 
 /** A device as the platform tools see it now. */
@@ -110,6 +178,10 @@ export interface FoundDevice {
   address: string | null
   /** The emulator's AVD name. */
   avd?: string
+  /** A phone's cable or Wi-Fi: how `address` reaches it. */
+  link?: 'usb' | 'wifi'
+  /** Every Wi-Fi address adb has for a phone, also while it is used over USB. */
+  wifi?: string[]
 }
 
 /** The id shown to windows and agents: it does not hold the serial number, and survives a new adb address. */
@@ -121,13 +193,25 @@ export function deviceId(kind: DeviceKind, identity: string): string {
 export function parseAdbDevices(output: string): { ready: string[]; unauthorized: number } {
   const ready: string[] = []
   let unauthorized = 0
-  for (const line of output.split(/\r?\n/).slice(1)) {
-    const [serial, state] = line.trim().split(/\s+/)
-    if (state === 'device') ready.push(serial)
-    else if (state === 'unauthorized') unauthorized++
+  for (const line of output.split(/\r?\n/)) {
+    // A Wi-Fi name can hold a space: "adb-X (2)._adb-tls-connect._tcp".
+    const m = /^(\S.*?)\s+(device|unauthorized)(\s|$)/.exec(line)
+    if (m?.[2] === 'device') ready.push(m[1])
+    else if (m) unauthorized++
   }
+  // The cable first: it is faster, and a phone on both is one device.
+  ready.sort((a, b) => Number(isWifi(a)) - Number(isWifi(b)))
   return { ready, unauthorized }
 }
+
+const isWifi = (serial: string): boolean => serial.includes(':') || serial.includes('._adb-tls-connect.')
+
+/** A name the device gives itself, for a card and a list: one short line. */
+const plainName = (name: string): string =>
+  name
+    .replace(/[\p{C}\p{Z}]+/gu, ' ')
+    .trim()
+    .slice(0, 60) || 'Android phone'
 
 export function parseGetprop(output: string): Map<string, string> {
   const props = new Map<string, string>()
@@ -160,11 +244,13 @@ export function androidDevice(serial: string, props: Map<string, string>, avd: s
   const model = props.get('ro.product.model') ?? 'Android phone'
   return {
     id: deviceId('android-phone', identity),
-    name: model.toLowerCase().startsWith(maker.toLowerCase()) ? model : `${maker} ${model}`,
+    name: plainName(model.toLowerCase().startsWith(maker.toLowerCase()) ? model : `${maker} ${model}`),
     kind: 'android-phone',
     version,
     running: true,
     address: serial,
+    link: isWifi(serial) ? 'wifi' : 'usb',
+    wifi: isWifi(serial) ? [serial] : [],
   }
 }
 
@@ -227,8 +313,10 @@ export async function listDevices(tools: PlatformTools, exec: Run = run): Promis
       for (const serial of found.ready)
         await attempt('An Android device did not answer', async () => {
           const device = await readAndroidDevice(adb, serial, exec)
-          // USB and wireless at once is one phone: the first address stays.
-          if (device && !devices.some((d) => d.id === device.id)) devices.push(device)
+          const same = devices.find((d) => d.id === device?.id)
+          // USB and Wi-Fi at once is one phone: the first address stays.
+          if (same) same.wifi?.push(...(device?.wifi ?? []))
+          else if (device) devices.push(device)
         })
     })
   if (emulator)

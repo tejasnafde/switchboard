@@ -9,6 +9,14 @@ import { labsFlagOn } from './labs'
 /** The devices the owner let agents use, as JSON. Admin-only (`device-auth.ts`), never in settings.json. */
 export const DEVICE_CONSENT_SETTING = 'devices.agentConsent'
 
+/** The phones paired over Wi-Fi, as JSON. Admin-only, like every `devices.` row. */
+export const DEVICE_WIRELESS_SETTING = 'devices.wireless'
+
+/** A person's own phone: its consent is never kept, whatever is stored or sent. */
+export function isRealPhone(deviceId: string): boolean {
+  return deviceId.startsWith('android-phone-')
+}
+
 export function devicePanelEnabled(env: NodeJS.ProcessEnv, getSetting: SettingReader): boolean {
   return labsFlagOn('device_panel', env, getSetting)
 }
@@ -26,7 +34,10 @@ export type DeviceConsentState = 'needed' | 'once' | 'always' | 'revoked'
 /** `paused`: attached, but nothing shows it, so nothing is captured. */
 export type DeviceViewState = 'off' | 'paused' | 'connecting' | 'streaming' | 'lost'
 
-/** Who acted on the device last. An agent is `busy` while its command runs. */
+/**
+ * Who has the device. An agent has it from its first command until its turn
+ * ends or the owner takes over; `busy` while a command runs. Null: the owner.
+ */
 export type DeviceDriver = { who: 'owner'; at: number } | { who: 'agent'; chatId: string; busy: boolean; at: number }
 
 export interface DeviceInfo {
@@ -47,6 +58,10 @@ export interface DeviceInfo {
   /** Root ids of the chats whose agent has it open. */
   agentChats: string[]
   driver: DeviceDriver | null
+  /** The owner took it over from an agent, which waits until `handBack` or the end of its turn. */
+  takenOver: boolean
+  /** How a phone is connected; null for a virtual device. */
+  link: 'usb' | 'wifi' | null
   /** The owner stopped agents here: they are refused until a new card is approved. */
   agentsStopped: boolean
 }
@@ -62,6 +77,8 @@ export interface DeviceSetupItem {
   id: 'adb' | 'emulator' | 'ffmpeg' | 'xcode'
   label: string
   ok: boolean
+  /** The devices it is for. A missing iOS item never holds up Android, and the other way round. */
+  for: 'android' | 'ios'
   /** What works without it, or how to get it. */
   detail: string
 }
@@ -82,6 +99,29 @@ export interface DevicePanelState {
   unauthorized: number
   /** Listing errors, in words for the user. */
   problems: string[]
+  pairing: DevicePairing
+  /** Phones paired over Wi-Fi from here. `id` is null until one was connected. */
+  paired: Array<{ key: string; id: string | null; name: string; at: number }>
+}
+
+/** `wrong-code`: wrong or expired, adb does not tell them apart. */
+export type DevicePairingError =
+  | 'invalid'
+  | 'wrong-code'
+  | 'not-found'
+  | 'paired-not-connected'
+  | 'no-adb'
+  | 'old-adb'
+  | 'failed'
+
+export interface DevicePairing {
+  /** `waiting`: a QR code is shown and no phone answered yet. */
+  step: 'idle' | 'waiting' | 'pairing' | 'connecting' | 'done' | 'failed'
+  error: DevicePairingError | null
+  /** The error in words for the user. */
+  message: string | null
+  /** The phone, when `done`. */
+  deviceId: string | null
 }
 
 /** A stored answer. A `once` answer is never stored. */

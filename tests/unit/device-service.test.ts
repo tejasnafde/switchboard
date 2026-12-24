@@ -1,8 +1,16 @@
 /** The Device panel's service: its states, and when helper processes start and stop. */
-import { afterEach, beforeEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseDeviceInput } from '../../src/shared/device-panel'
 import { setupItems } from '../../src/main/devices/device-service'
-import { androidDevice, findAndroidTools, parseAdbDevices, parseSimctlList } from '../../src/main/devices/platform'
+import {
+  androidDevice,
+  findAndroidTools,
+  findPlatformTools,
+  installPlaces,
+  parseAdbDevices,
+  parseSimctlList,
+  type Run,
+} from '../../src/main/devices/platform'
 import { EMULATOR, PHONE, fakeDevices, settle } from './helpers/fake-devices'
 
 let fake: ReturnType<typeof fakeDevices>
@@ -82,7 +90,8 @@ describe('states', () => {
   it('leaves out what this system cannot do', () => {
     const none = { sdk: null, adb: null, emulator: null, ffmpeg: null, simctl: false }
     expect(setupItems(none, 'win32').map((i) => i.id)).toEqual(['adb', 'emulator', 'ffmpeg'])
-    expect(setupItems(none, 'darwin').at(-1)).toMatchObject({ id: 'xcode', ok: false })
+    expect(setupItems(none, 'darwin').at(-1)).toMatchObject({ id: 'xcode', for: 'ios', ok: false })
+    expect(setupItems(none, 'darwin').filter((i) => i.for === 'android')).toHaveLength(3)
   })
 })
 
@@ -210,4 +219,115 @@ it('accepts only well-formed window input', () => {
     expect(parseDeviceInput(bad)).toBeNull()
   expect(parseDeviceInput({ type: 'button', button: 'constructor' })).toBeNull()
   expect(parseDeviceInput({ type: 'text', text: 'x'.repeat(10_001) })).toBeNull()
+})
+
+describe('while the tab is open', () => {
+  it('notices adb, a new phone and an unplugged one, and stops with the tab', async () => {
+    fake.dispose()
+    fake = fakeDevices({ watchMs: 5 })
+    fake.noAdb = true
+    const adb = async () => (await fake.service.state()).setup.find((i) => i.id === 'adb')!.ok
+    expect(await adb()).toBe(false)
+    fake.service.watch(true)
+    await settle()
+    const next = async (change: () => void) => {
+      const before = fake.changed
+      change()
+      await vi.waitFor(() => expect(fake.changed).toBeGreaterThan(before))
+    }
+    await next(() => (fake.noAdb = false))
+    expect(await adb()).toBe(true)
+    await next(() => (fake.phones = []))
+    fake.service.watch(false)
+    await settle()
+    fake.adb.length = 0
+    await settle()
+    expect(fake.adb).toEqual([])
+  })
+
+  it('does not watch with the panel off', async () => {
+    fake.panelOn = false
+    fake.service.watch(true)
+    await settle()
+    expect(fake.adb).toEqual([])
+  })
+})
+
+describe('Xcode', () => {
+  it('that always fails does not keep an unplugged phone attached', async () => {
+    fake.dispose()
+    let plugged = true
+    fake = fakeDevices({
+      findTools: async () => ({ sdk: null, adb: '/adb', emulator: null, ffmpeg: null, simctl: true }),
+      exec: async (file, args) => {
+        if (file === 'xcrun') throw new Error('license not accepted')
+        if (args[0] === 'devices') return Buffer.from(plugged ? 'HW1 device\n' : '')
+        return Buffer.from('[ro.serialno]: [HW1]\n')
+      },
+    })
+    await fake.service.state()
+    await fake.service.attach(PHONE)
+    plugged = false
+    expect((await fake.service.state()).problems).toHaveLength(1)
+    plugged = true
+    expect((await phone()).attached).toBe(false)
+  })
+
+  it('that hangs does not hold up Android, and its simulators come later', async () => {
+    fake.dispose()
+    let answer = (_: Buffer): void => {}
+    const phones: Run = async (_file, args) =>
+      Buffer.from(
+        args[0] === 'devices'
+          ? 'List of devices attached\nHW1 device\n'
+          : '[ro.serialno]: [HW1]\n[ro.product.model]: [Demo Phone]\n',
+      )
+    fake = fakeDevices({
+      simulatorWaitMs: 5,
+      findTools: async () => ({ sdk: null, adb: '/adb', emulator: null, ffmpeg: null, simctl: true }),
+      exec: (file, args) => (file === 'xcrun' ? new Promise((resolve) => (answer = resolve)) : phones(file, args)),
+    })
+    expect((await fake.service.state()).devices.map((d) => d.id)).toEqual([PHONE])
+    const sims = { 'com.apple.CoreSimulator.SimRuntime.iOS-26-1': [{ udid: 'U1', name: 'iPhone 17', state: 'Booted' }] }
+    const before = fake.changed
+    answer(Buffer.from(JSON.stringify({ devices: sims })))
+    await vi.waitFor(() => expect(fake.changed).toBe(before + 1))
+    expect((await fake.service.state()).devices).toHaveLength(2)
+  })
+
+  it('is looked for without running xcrun, which can open an install dialog', async () => {
+    const ran: string[] = []
+    await findPlatformTools(async (file) => {
+      ran.push(file)
+      throw new Error('missing')
+    })
+    expect(ran).not.toContain('xcrun')
+  })
+})
+
+it('adb is found where the usual installers put it', () => {
+  const at = (platform: NodeJS.Platform, env: Record<string, string>, list: (dir: string) => string[] = () => []) =>
+    installPlaces('adb', env, platform, list)
+  expect(at('darwin', {})).toEqual(expect.arrayContaining(['/opt/homebrew/bin/adb', '/usr/local/bin/adb']))
+  expect(at('linux', {})).toEqual(expect.arrayContaining(['/usr/bin/adb', '/usr/lib/android-sdk/platform-tools/adb']))
+  const windows = at(
+    'win32',
+    { USERPROFILE: 'C:\\Users\\dev', LOCALAPPDATA: 'C:\\Users\\dev\\AppData\\Local', ProgramData: 'C:\\ProgramData' },
+    () => ['Google.PlatformTools_x'],
+  ).join('\n')
+  for (const place of ['WinGet', 'scoop', 'chocolatey']) expect(windows.toLowerCase()).toContain(place.toLowerCase())
+})
+
+it('a phone on USB and Wi-Fi at once is one device, and a new address gets a new video helper', async () => {
+  const usb = { address: 'HW1', hardware: 'HW1', model: 'Demo Phone' }
+  const wifi = { ...usb, address: '192.0.2.4:5555' }
+  fake.phones = [wifi, usb]
+  const phones = async () => (await fake.service.state()).devices.filter((d) => d.kind === 'android-phone')
+  expect(await phones()).toMatchObject([{ id: PHONE, link: 'usb' }])
+  await fake.service.attach(PHONE)
+  await show(PHONE)
+  fake.phones = [wifi]
+  expect(await phones()).toMatchObject([{ id: PHONE, link: 'wifi', attached: true }])
+  await show(PHONE)
+  expect(fake.events.filter((e) => e.startsWith('hub start'))).toEqual(['hub start HW1', 'hub start 192.0.2.4:5555'])
 })

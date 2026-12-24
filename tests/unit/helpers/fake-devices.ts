@@ -40,6 +40,14 @@ export function fakeDevices(overrides: Partial<DeviceServiceDeps> = {}) {
     locked: false,
     /** `adb devices` fails. */
     failing: false,
+    /** adb is not installed. */
+    noAdb: false,
+    /** What `adb pair`, `adb connect` and `adb mdns services` answer. */
+    pairReply: '',
+    connectReply: (address: string) => `connected to ${address}`,
+    mdns: '',
+    /** The stdin of `adb pair`. */
+    typed: [] as string[],
     phones: [{ address: '192.0.2.4:5555', hardware: 'HW1', model: 'Demo Phone' }] as FakePhone[],
     unauthorized: 0,
     changed: 0,
@@ -79,7 +87,8 @@ export function fakeDevices(overrides: Partial<DeviceServiceDeps> = {}) {
     agentsOn: () => fake.panelOn && fake.agentsOn,
     shrink: (png) => ({ data: png, mimeType: 'image/png' }),
     onChanged: () => void fake.changed++,
-    findTools: async () => TOOLS,
+    findTools: async () => ({ ...TOOLS, adb: fake.noAdb ? null : TOOLS.adb }),
+    computer: 'demo-mac',
     tools,
     control,
     graceMs: 0,
@@ -95,12 +104,12 @@ export function fakeDevices(overrides: Partial<DeviceServiceDeps> = {}) {
       events.push(`stream open ${device.address}`)
       fake.emit = emit
       return {
-        input: (input) => void events.push(`input ${input.type}`),
+        input: (input) => void events.push(`input ${input.type}${'phase' in input ? ` ${input.phase}` : ''}`),
         rotate: () => true,
         close: () => void events.push('stream close'),
       }
     },
-    exec: async (file, args) => {
+    exec: async (file, args, opts) => {
       const line = args.join(' ')
       adb.push(line)
       if (file === '/sdk/emulator') return Buffer.from('Pixel_9\n')
@@ -113,6 +122,12 @@ export function fakeDevices(overrides: Partial<DeviceServiceDeps> = {}) {
             ...Array.from({ length: fake.unauthorized }, (_, i) => `U${i} unauthorized`),
           ].join('\n'),
         )
+      if (args[0] === 'pair') {
+        fake.typed.push(opts?.input ?? '')
+        return Buffer.from(fake.pairReply)
+      }
+      if (args[0] === 'connect') return Buffer.from(fake.connectReply(args[1]))
+      if (line === 'mdns services') return Buffer.from(`List of discovered mdns services\n${fake.mdns}`)
       const phone = fake.phones.find((p) => p.address === args[1])
       if (line.endsWith('shell getprop'))
         return Buffer.from(

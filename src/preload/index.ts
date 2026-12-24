@@ -128,7 +128,13 @@ import type { LiveSessionSummary } from '@shared/live-sessions'
 import type { GoogleClientStatus } from '../main/google/client-config'
 import type { UpdateStatus } from '@shared/update-status'
 import type { DiagnosticsSnapshot } from '@shared/diagnostics-report'
-import type { DeviceConsent, DeviceInput, DevicePanelState, DeviceStreamMessage } from '@shared/device-panel'
+import type {
+  DeviceConsent,
+  DeviceInput,
+  DevicePairing,
+  DevicePanelState,
+  DeviceStreamMessage,
+} from '@shared/device-panel'
 import type { TriageAgentChoice, TriagePrepared } from '@shared/triage'
 import { createRendererLogger } from '../renderer/logger'
 import { createWorktreeCreationApi } from './worktree-creation-api'
@@ -1350,7 +1356,8 @@ const api = {
     detach: (id: string): Promise<void> => transport.invoke(DeviceChannels.DETACH, id),
     /** Shows one device, or none (null: the tab is hidden). `viewId` comes back on every stream message. */
     view: (id: string | null, viewId: string): Promise<void> => transport.invoke(DeviceChannels.VIEW, id, viewId),
-    input: (input: DeviceInput): Promise<void> => transport.invoke(DeviceChannels.INPUT, input),
+    /** False when it was refused: an agent has the device. */
+    input: (input: DeviceInput): Promise<boolean> => transport.invoke(DeviceChannels.INPUT, input),
     rotate: (id: string): Promise<void> => transport.invoke(DeviceChannels.ROTATE, id),
     /** Puts a picture of the screen on the clipboard. */
     screenshot: (id: string): Promise<void> => transport.invoke(DeviceChannels.SCREENSHOT, id),
@@ -1360,6 +1367,18 @@ const api = {
     shutDown: (id: string): Promise<void> => transport.invoke(DeviceChannels.SHUT_DOWN, id),
     consents: (): Promise<DeviceConsent[]> => transport.invoke(DeviceChannels.CONSENTS),
     revoke: (id: string): Promise<void> => transport.invoke(DeviceChannels.REVOKE, id),
+    /** While the tab is open: finds adb and devices as they appear, and paired phones again. */
+    watch: (on: boolean): Promise<void> => transport.invoke(DeviceChannels.WATCH, on),
+    takeOver: (id: string): Promise<void> => transport.invoke(DeviceChannels.TAKE_OVER, id),
+    handBack: (id: string): Promise<void> => transport.invoke(DeviceChannels.HAND_BACK, id),
+    /** The text of the QR code; progress comes in `state().pairing`. */
+    pairQr: (): Promise<{ payload: string; expiresAt: number }> => transport.invoke(DeviceChannels.PAIR_QR),
+    pairCode: (address: string, code: string): Promise<DevicePairing> =>
+      transport.invoke(DeviceChannels.PAIR_CODE, address, code),
+    pairCancel: (): Promise<void> => transport.invoke(DeviceChannels.PAIR_CANCEL),
+    /** A paired phone, by the address on its Wireless debugging screen. */
+    connect: (address: string): Promise<DevicePairing> => transport.invoke(DeviceChannels.CONNECT, address),
+    forget: (key: string): Promise<void> => transport.invoke(DeviceChannels.FORGET, key),
     /** Cuts every agent off this device now. */
     stopAgents: (id: string): Promise<void> => transport.invoke(DeviceChannels.STOP_AGENTS, id),
     onStream: (callback: (viewId: string, message: DeviceStreamMessage) => void) =>

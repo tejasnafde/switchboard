@@ -160,7 +160,8 @@ export class AgentApprovalBroker {
    * for a device that cannot edit (a phone): its approval must carry the
    * digest of the draft it showed in full (`response.shown`), so an app that
    * showed a shortened card cannot approve it. `approver.label` names the
-   * client in the log line an approved host write leaves. `response.quiet`
+   * client in the log line an approved host write leaves. `approver.remote`:
+   * the answer did not come from this computer's own window. `response.quiet`
    * approves or denies without waking the agent.
    */
   respond(
@@ -168,7 +169,7 @@ export class AgentApprovalBroker {
     requestId: string,
     decision: ApprovalDecision,
     response: HostWriteResponse,
-    approver: { mayApproveHostWrite: boolean; mustProveShown?: boolean; label: string },
+    approver: { mayApproveHostWrite: boolean; mustProveShown?: boolean; remote?: boolean; label: string },
   ): AgentApprovalAnswer {
     this.expireOld()
     const card = this.book.get(requestId)
@@ -178,10 +179,16 @@ export class AgentApprovalBroker {
     // A secret is saved only through `saveSecret`, never by an approval: this path may carry free-form arguments.
     if (decision === 'approve' && isSecretRequestPlan(card.plan))
       return { ok: false, message: 'Answer this on your computer.' }
-    // Only the person at this computer sees the device.
-    if (decision === 'approve' && isDevicePlan(card.plan) && approver.mustProveShown) {
-      log.warn(`refused a device approval from ${approver.label}: ${requestId}`)
-      return { ok: false, message: 'Answer this on your computer.' }
+    if (decision === 'approve' && isDevicePlan(card.plan)) {
+      // From another device: only this chat's use of the device, never an app command and never for good.
+      if (approver.remote) {
+        if (card.plan.kind !== 'device-consent' || !approver.mayApproveHostWrite) {
+          log.warn(`refused a device approval from ${approver.label}: ${requestId}`)
+          return { ok: false, message: 'Answer this on your computer.' }
+        }
+        response = { ...response, deviceScope: 'once' }
+      }
+      log.info(`device use approved by ${approver.label}: ${requestId}`)
     }
     // Opened before its chat saved the secret: the user saw it masked, the plan would send it in full.
     if (decision === 'approve' && this.holdsSecret(card.chatId, card)) {

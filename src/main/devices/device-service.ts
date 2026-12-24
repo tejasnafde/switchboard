@@ -9,6 +9,7 @@
  */
 import {
   DEVICE_CONSENT_SETTING,
+  isRealPhone,
   parseDeviceConsents,
   type DeviceConsent,
   type DeviceConsentState,
@@ -16,6 +17,7 @@ import {
   type DeviceDriver,
   type DeviceInfo,
   type DeviceInput,
+  type DevicePairing,
   type DevicePanelState,
   type DeviceSetupItem,
   type DeviceStreamMessage,
@@ -23,29 +25,36 @@ import {
 } from '@shared/device-panel'
 import type { RuntimeMode } from '@shared/provider-events'
 import { createMainLogger } from '../logger'
-import type { DeviceFacts } from './agent-access'
+import { OWNER_HAS_DEVICE, type DeviceFacts } from './agent-access'
 import { AgentControl, type ControlResult } from './agent-control'
 import { HubProcess, openDeviceStream, type DeviceStream } from './hub'
 import {
   findPlatformTools,
   helperEnv,
   listDevices,
+  parseAdbDevices,
   readLocked,
   readMemory,
   run,
   shutDownVirtualDevice,
   startVirtualDevice,
   takeScreenshot,
+  type DeviceListing,
   type FoundDevice,
   type PlatformTools,
   type Run,
 } from './platform'
 import { DEVICE_TOOLS_DOWNLOAD_BYTES, DeviceTools } from './tools'
+import { WirelessPhones } from './wireless'
 
 const log = createMainLogger('devices:service')
 
 /** Switching tabs and back keeps the helper; leaving the tab stops it. */
 const HUB_GRACE_MS = 5_000
+/** How often the open tab looks for adb, a device or a paired phone that appeared. */
+const WATCH_MS = 3_000
+/** Listing simulators can hang on a half-installed Xcode: Android is shown without them after this. */
+const SIMULATOR_WAIT_MS = 2_000
 
 export interface DeviceServiceDeps {
   /** `<userData>/devices`. */
@@ -67,6 +76,10 @@ export interface DeviceServiceDeps {
   openStream?: typeof openDeviceStream
   control?: Pick<AgentControl, 'run' | 'stop'>
   graceMs?: number
+  watchMs?: number
+  simulatorWaitMs?: number
+  /** This computer's name, for the cards. */
+  computer: string
 }
 
 interface View {
@@ -83,8 +96,10 @@ interface AgentUse {
   chats: Set<string>
   /** Chats the owner allowed once. */
   once: Set<string>
-  /** The owner pressed Stop. */
+  /** The owner pressed Stop: a stored `always` does not count until the owner gives it again. */
   stopped: boolean
+  /** The owner took it over from these chats. Null while agents may use it. */
+  takenFrom: Set<string> | null
   /** Commands on their way or running, by the chat that sent them. */
   running: Map<AbortController, string>
 }
@@ -94,7 +109,23 @@ export class DeviceService {
   private readonly hub: Pick<HubProcess, 'start' | 'stop'>
   private readonly control: Pick<AgentControl, 'run' | 'stop'>
   private readonly exec: Run
+  private readonly wireless: WirelessPhones
   private platform: PlatformTools | null = null
+  private simulators: DeviceListing = { devices: [], problems: [], unauthorized: 0 }
+  /** By platform, so an Xcode that fails does not keep an unplugged phone attached. */
+  private listingFailed = { android: false, ios: false }
+  private simulatorRead: Promise<void> | null = null
+  private watchTimer: ReturnType<typeof setInterval> | undefined
+  /** What the owner holds down on the screen, to let go of when an agent starts to drive. */
+  private touch: { x: number; y: number } | null = null
+  private readonly keys = new Map<string, string>()
+  /** Chats whose turn ended while their command still ran: they stop driving with it. */
+  private readonly leaving = new Set<string>()
+  /** Chats whose device access was stopped: each needs a new card, for any device. */
+  private readonly stoppedChats = new Set<string>()
+  /** How often a chat's turn ended, and its access was stopped: see `mark`. */
+  private readonly turns = new Map<string, number>()
+  private readonly stops = new Map<string, number>()
   /** The owner opened the Device tab in this run. */
   private opened = false
   /** Devices the owner attached. An agent's own are in `agents`. */
@@ -107,7 +138,11 @@ export class DeviceService {
   /** Devices the owner is shutting down: an agent command now could start one again. */
   private readonly closing = new Set<string>()
   /** The device the running video helper serves. */
-  private hubDevice: { id: string; endpoint: { port: number; token: string } } | null = null
+  private hubDevice: {
+    id: string
+    address: string | null
+    endpoint: { port: number; token: string }
+  } | null = null
   private graceTimer: ReturnType<typeof setTimeout> | undefined
   /** Hub starts and stops, one at a time. */
   private hubQueue: Promise<unknown> = Promise.resolve()
@@ -123,6 +158,18 @@ export class DeviceService {
     this.hub = deps.hub ?? new HubProcess(`${deps.root}/hub`)
     this.control = deps.control ?? new AgentControl(deps.root)
     this.exec = deps.exec ?? run
+    this.wireless = new WirelessPhones({
+      exec: this.exec,
+      adb: () => this.platform?.adb ?? null,
+      devices: async () => (await this.listAndroid()).devices,
+      getSetting: deps.getSetting,
+      setSetting: deps.setSetting,
+      onChanged: deps.onChanged,
+    })
+  }
+
+  get computer(): string {
+    return this.deps.computer
   }
 
   // ─── The panel ────────────────────────────────────────────────
@@ -132,9 +179,9 @@ export class DeviceService {
     this.requirePanel()
     this.opened = true
     const platform = await this.refreshPlatform()
-    const { devices, problems, unauthorized } = await listDevices(platform, this.exec)
-    // A listing that failed says nothing about what is still there.
-    if (problems.length === 0) this.dropGone(devices)
+    const { devices, problems, unauthorized } = await this.list()
+    this.dropGone(devices)
+    this.wireless.bind(devices)
     const infos: DeviceInfo[] = []
     for (const d of devices) {
       const attached = this.attached(d.id)
@@ -153,7 +200,9 @@ export class DeviceService {
         consent: this.consentState(d.id),
         agentChats: [...(use?.chats ?? [])],
         driver: this.drivers.get(d.id) ?? null,
-        agentsStopped: use?.stopped ?? false,
+        agentsStopped: !!use?.stopped && use.once.size === 0,
+        takenOver: !!use?.takenFrom,
+        link: d.link ?? null,
       })
     }
     return {
@@ -173,7 +222,148 @@ export class DeviceService {
       devices: infos,
       unauthorized,
       problems,
+      pairing: this.wireless.status(),
+      paired: this.wireless.list(),
     }
+  }
+
+  /** While the tab is open: adb, a device or a paired phone that appears moves the panel on by itself. */
+  watch(on: boolean): void {
+    clearInterval(this.watchTimer)
+    this.watchTimer = undefined
+    if (!on || !this.deps.panelOn()) return
+    let seen: string | null = null
+    let busy = false
+    let failed = false
+    const look = async (): Promise<void> => {
+      if (busy) return
+      busy = true
+      try {
+        // Found again when it was missing or stopped answering, for example because it was removed.
+        const adb = (failed ? null : this.platform?.adb) ?? (await this.refreshPlatform()).adb
+        failed = false
+        const now = adb ? (await this.exec(adb, ['devices', '-l'])).toString('utf8') : ''
+        if (this.watchTimer !== timer) return
+        if (seen !== null && now !== seen) this.deps.onChanged()
+        seen = now
+        if (adb) await this.wireless.reconnect(parseAdbDevices(now).ready)
+      } catch (err) {
+        if (!failed) log.warn('looking for devices failed', err)
+        failed = true
+      } finally {
+        busy = false
+      }
+    }
+    const timer = setInterval(() => void look(), this.deps.watchMs ?? WATCH_MS)
+    this.watchTimer = timer
+    timer.unref?.()
+    void look()
+  }
+
+  // ─── Wi-Fi pairing (the owner's window only, see `ipc.ts`) ────
+
+  async pairQr(): Promise<{ payload: string; expiresAt: number }> {
+    await this.findAdb()
+    return this.wireless.startQr()
+  }
+
+  async pairCode(address: unknown, code: unknown): Promise<DevicePairing> {
+    await this.findAdb()
+    return this.wireless.pairWithCode(address, code)
+  }
+
+  pairCancel(): void {
+    this.wireless.cancel()
+  }
+
+  async connectPhone(address: unknown): Promise<DevicePairing> {
+    await this.findAdb()
+    return this.wireless.connect(address)
+  }
+
+  async forgetPhone(key: string): Promise<void> {
+    await this.findAdb()
+    await this.wireless.forget(key)
+  }
+
+  private async findAdb(): Promise<void> {
+    this.requirePanel()
+    if (!this.platform?.adb) await this.refreshPlatform()
+  }
+
+  // ─── Who drives ───────────────────────────────────────────────
+
+  /**
+   * The owner takes the device from an agent. What the agent runs there ends,
+   * and every device tool is refused until `handBack` or the end of its turn,
+   * which itself goes on. The refusal is set before anything is awaited.
+   */
+  async takeOver(id: string): Promise<void> {
+    this.requirePanel()
+    const use = this.agents.get(id)
+    const driver = this.drivers.get(id)
+    // While anything runs there, an agent is the driver (`noLongerDrives`).
+    if (!use || driver?.who !== 'agent') throw new Error('No agent is using that device.')
+    use.takenFrom = new Set([driver.chatId, ...use.running.values()])
+    const running = use.running.size > 0
+    for (const command of use.running.keys()) command.abort()
+    log.info('the owner took a device over', { id })
+    this.drive(id, { who: 'owner', at: Date.now() })
+    if (running) await this.stopControl()
+  }
+
+  handBack(id: string): void {
+    this.requirePanel()
+    const use = this.agents.get(id)
+    if (!use?.takenFrom) return
+    const chatId = [...use.takenFrom].find((chat) => use.chats.has(chat))
+    use.takenFrom = null
+    log.info('the owner handed a device back', { id })
+    if (chatId) this.drive(id, { who: 'agent', chatId, busy: false, at: Date.now() })
+    this.deps.onChanged()
+  }
+
+  /**
+   * Differs after the chat was stopped, or, for a call of its turn, after that
+   * turn ended: what waited on adb meanwhile must not go on.
+   */
+  mark(chatId: string, ownTurn: boolean): number {
+    return (this.stops.get(chatId) ?? 0) + (ownTurn ? (this.turns.get(chatId) ?? 0) : 0)
+  }
+
+  /** The chat's turn ended: it drives nothing, and a take over from it is done. */
+  turnEnded(chatId: string): void {
+    this.turns.set(chatId, (this.turns.get(chatId) ?? 0) + 1)
+    this.letGo(chatId)
+    for (const use of this.agents.values()) {
+      if (!use.takenFrom?.delete(chatId) || use.takenFrom.size > 0) continue
+      use.takenFrom = null
+      this.deps.onChanged()
+    }
+  }
+
+  /** The chat stops driving, once the command it may still run has ended. */
+  letGo(chatId: string): void {
+    if ([...this.agents.values()].some((use) => [...use.running.values()].includes(chatId))) {
+      this.leaving.add(chatId)
+      return
+    }
+    this.leaving.delete(chatId)
+    for (const id of [...this.drivers.keys()]) this.noLongerDrives(id, chatId)
+  }
+
+  /** Another chat whose command still runs there drives now, or nobody. */
+  private noLongerDrives(id: string, chatId: string): void {
+    const driver = this.drivers.get(id)
+    if (driver?.who !== 'agent' || driver.chatId !== chatId) return
+    const next = [...(this.agents.get(id)?.running.values() ?? [])].find((chat) => chat !== chatId)
+    if (next) return this.drive(id, { who: 'agent', chatId: next, busy: true, at: Date.now() })
+    this.drivers.delete(id)
+    this.deps.onChanged()
+  }
+
+  private agentDrives(id: string): boolean {
+    return this.drivers.get(id)?.who === 'agent'
   }
 
   async installTools(): Promise<void> {
@@ -257,16 +447,35 @@ export class DeviceService {
     }
   }
 
-  input(input: DeviceInput): void {
+  /** The owner's input. False when it was not sent: nothing is shown, or an agent drives. */
+  input(input: DeviceInput): boolean {
     const view = this.view
-    if (!view?.stream) return
+    if (!view?.stream) return false
+    if (input.type !== 'keyframe') {
+      if (this.agentDrives(view.device.id)) return false
+      if (input.type === 'touch') this.touch = input.phase === 'end' ? null : { x: input.x, y: input.y }
+      if (input.type === 'key' && input.phase === 'down') this.keys.set(input.code, input.key)
+      if (input.type === 'key' && input.phase === 'up') this.keys.delete(input.code)
+      this.drive(view.device.id, { who: 'owner', at: Date.now() })
+    }
     view.stream.input(input)
-    if (input.type !== 'keyframe') this.drive(view.device.id, { who: 'owner', at: Date.now() })
+    return true
+  }
+
+  /** Lifts the owner's finger and keys: once an agent drives, their own release is refused. */
+  private liftInput(id: string): void {
+    if (this.view?.device.id !== id) return
+    const stream = this.view.stream
+    if (this.touch) stream?.input({ type: 'touch', phase: 'end', ...this.touch })
+    for (const [code, key] of this.keys) stream?.input({ type: 'key', phase: 'up', key, code })
+    this.touch = null
+    this.keys.clear()
   }
 
   async rotate(id: string): Promise<void> {
     this.requirePanel()
     const device = await this.connected(id)
+    if (this.agentDrives(id)) throw new Error('An agent is using that device. Take over first.')
     if (device.kind === 'ios-simulator') {
       if (this.view?.device.id !== id || !this.view.stream?.rotate()) throw new Error('Show the simulator first.')
       return
@@ -326,14 +535,18 @@ export class DeviceService {
   // ─── Consent ──────────────────────────────────────────────────
 
   consents(): DeviceConsent[] {
-    return parseDeviceConsents(this.deps.getSetting(DEVICE_CONSENT_SETTING))
+    // A real phone is never allowed for good, whatever is stored.
+    return parseDeviceConsents(this.deps.getSetting(DEVICE_CONSENT_SETTING)).filter(
+      (c) => c.state !== 'always' || !isRealPhone(c.id),
+    )
   }
 
   private consentState(id: string): DeviceConsentState {
-    if (this.agents.get(id)?.stopped) return 'needed'
+    const use = this.agents.get(id)
+    if (use?.stopped) return use.once.size ? 'once' : 'needed'
     const stored = this.consents().find((c) => c.id === id)?.state
     if (stored === 'always') return 'always'
-    if (this.agents.get(id)?.once.size) return 'once'
+    if (use?.once.size) return 'once'
     return stored ?? 'needed'
   }
 
@@ -342,12 +555,18 @@ export class DeviceService {
     this.deps.setSetting(DEVICE_CONSENT_SETTING, JSON.stringify(next))
   }
 
-  /** The owner approved a device card: for this chat until it closes the device, or for every chat. */
-  grant(device: FoundDevice, chatId: string, scope: 'once' | 'always'): void {
+  /**
+   * The owner approved a device card: for this chat until it closes the device,
+   * or, for a virtual device only, for every chat.
+   */
+  grant(device: FoundDevice, chatId: string, asked: 'once' | 'always'): void {
+    const scope = isRealPhone(device.id) ? 'once' : asked
     const use = this.use(device.id)
-    use.stopped = false
-    if (scope === 'always') this.store({ id: device.id, name: device.name, state: 'always', at: Date.now() })
-    else use.once.add(chatId)
+    this.stoppedChats.delete(chatId)
+    if (scope === 'always') {
+      use.stopped = false
+      this.store({ id: device.id, name: device.name, state: 'always', at: Date.now() })
+    } else use.once.add(chatId)
     log.info('the owner let agents use a device', { id: device.id, scope })
   }
 
@@ -371,6 +590,17 @@ export class DeviceService {
     await this.cutAgents(id)
   }
 
+  /**
+   * Stop for every device this chat uses or was allowed, and a new card for the
+   * chat on any other. A paired phone may ask for it.
+   */
+  async stopChat(chatId: string): Promise<void> {
+    this.stops.set(chatId, (this.stops.get(chatId) ?? 0) + 1)
+    this.stoppedChats.add(chatId)
+    const ids = [...this.agents].filter(([, use]) => use.chats.has(chatId) || use.once.has(chatId)).map(([id]) => id)
+    await Promise.all(ids.map((id) => this.stopAgents(id)))
+  }
+
   /** The agents' switch, or the panel's, went off. */
   async settingChanged(): Promise<void> {
     if (!this.deps.panelOn()) await this.stopAll()
@@ -384,6 +614,7 @@ export class DeviceService {
       use.running.clear()
       use.chats.clear()
       use.once.clear()
+      use.takenFrom = null
     }
     if (this.drivers.get(id)?.who === 'agent') this.drivers.delete(id)
     await this.stopControl()
@@ -407,11 +638,19 @@ export class DeviceService {
       device: device && this.closing.has(device.id) ? { ...device, running: false } : device,
       consented: !!id && this.allowed(id, chatId),
       open: use?.chats.has(chatId) ?? false,
-      stopped: use?.stopped ?? false,
+      stopped: this.isStopped(id, chatId),
+      takenOver: id ? !!use?.takenFrom : [...this.agents.values()].some((u) => u.takenFrom?.has(chatId)),
     }
   }
 
+  /** A chat allowed again after a Stop goes on; a stored `always` does not come back for the others. */
+  private isStopped(id: string | null, chatId: string): boolean {
+    const use = id ? this.agents.get(id) : undefined
+    return this.stoppedChats.has(chatId) || (!!use?.stopped && !use.once.has(chatId))
+  }
+
   private allowed(id: string, chatId: string): boolean {
+    if (this.isStopped(id, chatId)) return false
     return (
       this.consents().some((c) => c.id === id && c.state === 'always') ||
       (this.agents.get(id)?.once.has(chatId) ?? false)
@@ -419,17 +658,19 @@ export class DeviceService {
   }
 
   async listForAgent(chatId: string): Promise<Array<FoundDevice & { open: boolean; allowed: boolean }>> {
-    const { devices } = await listDevices(await this.refreshPlatform(), this.exec)
+    await this.refreshPlatform()
+    const { devices } = await this.list()
     return devices.map((d) => ({
       ...d,
       open: this.agents.get(d.id)?.chats.has(chatId) ?? false,
-      allowed: this.allowed(d.id, chatId) && !this.agents.get(d.id)?.stopped,
+      allowed: this.allowed(d.id, chatId),
     }))
   }
 
   openForAgent(device: FoundDevice, chatId: string): void {
-    this.use(device.id).chats.add(chatId)
-    this.drive(device.id, { who: 'agent', chatId, busy: false, at: Date.now() })
+    const use = this.use(device.id)
+    use.chats.add(chatId)
+    if (!use.takenFrom) this.drive(device.id, { who: 'agent', chatId, busy: false, at: Date.now() })
   }
 
   /** The chat is done with it, or ended. The device stays attached while the owner or another chat has it. */
@@ -438,13 +679,13 @@ export class DeviceService {
     if (!use) return
     use.chats.delete(chatId)
     use.once.delete(chatId)
-    const driver = this.drivers.get(id)
-    if (driver?.who === 'agent' && driver.chatId === chatId) this.drivers.delete(id)
+    this.noLongerDrives(id, chatId)
     await this.release(id)
   }
 
   /** The user pressed Stop in the chat: what it runs on a device ends, and it may go on in a later turn. */
   interruptChat(chatId: string): void {
+    this.turns.set(chatId, (this.turns.get(chatId) ?? 0) + 1)
     for (const use of this.agents.values())
       for (const [command, chat] of use.running) if (chat === chatId) command.abort()
   }
@@ -452,6 +693,7 @@ export class DeviceService {
   /** The chat ended or was archived. */
   async closeChat(chatId: string): Promise<void> {
     this.interruptChat(chatId)
+    this.turnEnded(chatId)
     for (const [id, use] of this.agents) {
       if (use.chats.has(chatId) || use.once.has(chatId)) await this.closeForAgent(id, chatId)
     }
@@ -460,15 +702,19 @@ export class DeviceService {
   async screenshotForAgent(device: FoundDevice, chatId: string): Promise<{ data: Buffer; mimeType: string }> {
     const png = await takeScreenshot(this.platform!, device, this.exec)
     // A Stop or a revoke while it was taken: the agent does not see it.
-    if (!this.mayUse(device.id, chatId)) throw new Error('The user stopped this.')
+    if (!this.mayUse(device.id, chatId)) throw new Error(this.whyNot(device.id))
     return this.deps.shrink(png)
+  }
+
+  private whyNot(id: string): string {
+    return this.agents.get(id)?.takenFrom ? OWNER_HAS_DEVICE : 'The user stopped this.'
   }
 
   private mayUse(id: string, chatId: string): boolean {
     const use = this.agents.get(id)
     return (
       !!use &&
-      !use.stopped &&
+      !use.takenFrom &&
       !this.closing.has(id) &&
       use.chats.has(chatId) &&
       this.allowed(id, chatId) &&
@@ -484,26 +730,31 @@ export class DeviceService {
   ): Promise<ControlResult> {
     const use = this.use(device.id)
     // The last word, in the same step as the start: a Stop, a revoke or a switch may have come since the gate.
-    if (!this.mayUse(device.id, chatId)) return { ok: false, text: 'The user stopped this before it ran.' }
+    if (!this.mayUse(device.id, chatId)) return { ok: false, text: this.whyNot(device.id) }
+    if (signal?.aborted) return { ok: false, text: 'Stopped before it ran.' }
     this.controlUsed = true
     const command = new AbortController()
     use.running.set(command, chatId)
     const cancel = (): void => command.abort()
     signal?.addEventListener('abort', cancel)
-    if (signal?.aborted) cancel()
     this.drive(device.id, { who: 'agent', chatId, busy: true, at: Date.now() })
     // The command only: its arguments can hold what is typed into a password field.
     log.info('agent device command', { command: control.command, id: device.id, chatId })
     try {
       const entry = this.tools.controlEntry()
       const done = await this.control.run(entry, helperEnv(this.platform!, {}), device, chatId, control, command.signal)
-      return command.signal.aborted ? { ok: false, text: 'Stopped before it finished.' } : done
+      if (!command.signal.aborted) return done
+      return { ok: false, text: use.takenFrom ? OWNER_HAS_DEVICE : 'Stopped before it finished.' }
     } finally {
       signal?.removeEventListener('abort', cancel)
       use.running.delete(command)
       const driver = this.drivers.get(device.id)
-      if (driver?.who === 'agent' && driver.chatId === chatId)
-        this.drive(device.id, { ...driver, busy: false, at: Date.now() })
+      if (driver?.who === 'agent' && driver.chatId === chatId) {
+        const running = [...use.running.values()]
+        if (running.length > 0 && !running.includes(chatId)) this.noLongerDrives(device.id, chatId)
+        else if (running.length === 0) this.drive(device.id, { ...driver, busy: false, at: Date.now() })
+      }
+      if (this.leaving.has(chatId)) this.letGo(chatId)
     }
   }
 
@@ -511,6 +762,8 @@ export class DeviceService {
 
   /** The panel was switched off, or the app quits. */
   async stopAll(): Promise<void> {
+    this.watch(false)
+    this.wireless.cancel()
     this.hide()
     for (const use of this.agents.values()) for (const command of use.running.keys()) command.abort()
     this.agents.clear()
@@ -534,7 +787,7 @@ export class DeviceService {
   private use(id: string): AgentUse {
     let use = this.agents.get(id)
     if (!use) {
-      use = { chats: new Set(), once: new Set(), stopped: false, running: new Map() }
+      use = { chats: new Set(), once: new Set(), stopped: false, takenFrom: null, running: new Map() }
       this.agents.set(id, use)
     }
     return use
@@ -543,6 +796,7 @@ export class DeviceService {
   /** Announced when who drives changes, not on every touch. */
   private drive(id: string, next: DeviceDriver): void {
     const before = this.drivers.get(id)
+    if (next.who === 'agent' && before?.who !== 'agent') this.liftInput(id)
     this.drivers.set(id, next)
     const key = (d?: DeviceDriver): string => (d?.who === 'agent' ? `${d.chatId}:${d.busy}` : (d?.who ?? ''))
     if (key(before) !== key(next)) this.deps.onChanged()
@@ -564,6 +818,7 @@ export class DeviceService {
     this.shows++
     const view = this.view
     if (!view) return
+    this.liftInput(view.device.id)
     this.view = null
     view.stream?.close()
     clearTimeout(this.graceTimer)
@@ -572,7 +827,8 @@ export class DeviceService {
 
   private startHub(device: FoundDevice): Promise<{ port: number; token: string }> {
     return this.inHubQueue(async () => {
-      if (this.hubDevice?.id === device.id) return this.hubDevice.endpoint
+      // Also by address: a phone that moved from the cable to Wi-Fi needs a helper for the new one.
+      if (this.hubDevice?.id === device.id && this.hubDevice.address === device.address) return this.hubDevice.endpoint
       this.hubDevice = null
       const env = helperEnv(this.platform!, {})
       const endpoint = await this.hub.start(this.tools.hubEntry(), device, env, () => {
@@ -583,7 +839,7 @@ export class DeviceService {
         view.stream = null
         view.emit({ type: 'status', status: 'lost', message: 'The video helper stopped.' })
       })
-      this.hubDevice = { id: device.id, endpoint }
+      this.hubDevice = { id: device.id, address: device.address, endpoint }
       return endpoint
     })
   }
@@ -620,8 +876,45 @@ export class DeviceService {
   }
 
   private async find(id: string): Promise<FoundDevice | undefined> {
-    const { devices } = await listDevices(this.platform ?? (await this.refreshPlatform()), this.exec)
+    const { devices } = await (id.startsWith('ios-') ? this.listSimulators() : this.listAndroid())
     return devices.find((d) => d.id === id)
+  }
+
+  private async listAndroid(): Promise<DeviceListing> {
+    const platform = this.platform ?? (await this.refreshPlatform())
+    return listDevices({ ...platform, simctl: false }, this.exec)
+  }
+
+  private async listSimulators(): Promise<DeviceListing> {
+    const platform = this.platform ?? (await this.refreshPlatform())
+    return listDevices({ ...platform, adb: null, emulator: null }, this.exec)
+  }
+
+  /** Every device. Simulators that take long are given as last read, and announced when they turn out different. */
+  private async list(): Promise<DeviceListing> {
+    let late = false
+    this.simulatorRead ??= this.listSimulators()
+      .then((found) => {
+        const changed = JSON.stringify(found) !== JSON.stringify(this.simulators)
+        this.simulators = found
+        if (late && changed) this.deps.onChanged()
+      })
+      .finally(() => {
+        this.simulatorRead = null
+      })
+    const waited = new Promise<void>((resolve) => {
+      setTimeout(() => {
+        late = true
+        resolve()
+      }, this.deps.simulatorWaitMs ?? SIMULATOR_WAIT_MS).unref?.()
+    })
+    const [android] = await Promise.all([this.listAndroid(), Promise.race([this.simulatorRead, waited])])
+    this.listingFailed = { android: android.problems.length > 0, ios: this.simulators.problems.length > 0 }
+    return {
+      devices: [...android.devices, ...this.simulators.devices],
+      problems: [...android.problems, ...this.simulators.problems],
+      unauthorized: android.unauthorized,
+    }
   }
 
   private async connected(id: string): Promise<FoundDevice> {
@@ -632,8 +925,11 @@ export class DeviceService {
 
   /** A device that was unplugged or shut down is no longer attached. */
   private dropGone(devices: FoundDevice[]): void {
+    const unsure = this.listingFailed
     for (const id of new Set([...this.owned, ...this.agents.keys()])) {
       if (devices.some((d) => d.id === id && d.running)) continue
+      // A listing that failed says nothing about what is still there.
+      if (id.startsWith('ios-') ? unsure.ios : unsure.android) continue
       this.turned.delete(id)
       void this.detach(id).catch((err: unknown) => log.warn('detaching a gone device failed', err))
     }
@@ -662,6 +958,7 @@ export function setupItems(tools: PlatformTools, platform: NodeJS.Platform = pro
   const items: DeviceSetupItem[] = [
     {
       id: 'adb',
+      for: 'android',
       label: 'Android platform tools (adb)',
       ok: tools.adb !== null,
       detail: tools.adb
@@ -670,12 +967,14 @@ export function setupItems(tools: PlatformTools, platform: NodeJS.Platform = pro
     },
     {
       id: 'emulator',
+      for: 'android',
       label: 'Android emulator',
       ok: tools.emulator !== null,
       detail: tools.emulator ? 'Your virtual devices are listed.' : 'Only for emulators. Add it in Android Studio.',
     },
     {
       id: 'ffmpeg',
+      for: 'android',
       label: 'ffmpeg',
       ok: tools.ffmpeg !== null,
       detail: tools.ffmpeg ? 'Emulator screens work.' : 'Only for the screen of an emulator. A phone does not need it.',
@@ -684,6 +983,7 @@ export function setupItems(tools: PlatformTools, platform: NodeJS.Platform = pro
   if (platform === 'darwin')
     items.push({
       id: 'xcode',
+      for: 'ios',
       label: 'Xcode',
       ok: tools.simctl,
       detail: tools.simctl ? 'iOS simulators are listed.' : 'Only for iOS simulators. Install it from the App Store.',
