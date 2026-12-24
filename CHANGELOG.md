@@ -183,7 +183,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 - **Credits in one place.** Code comments, docs, tests and older CHANGELOG entries now describe behaviour instead of naming the projects an idea came from. The README has an Acknowledgements section, and `THIRD_PARTY_NOTICES.md` keeps the MIT notice for the three files that hold material from another project.
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **A Codex chat recovers after its app-server dies.** When the codex app-server was killed or crashed, every later send in that chat failed with "not connected". Now the next send starts a new app-server, resumes the same Codex thread and sends the message. If the new app-server cannot start, that send shows the error and the next send tries again.
 - **The update prompt comes back until you restart.** After the first download the app stopped checking for updates, and "Later" hid that version for the rest of the session, so the prompt could stay away for a day. Checks now run every hour after a download too; each one shows the prompt again and fetches a newer version. When the window is in the background, a notification says "Switchboard vX.Y.Z is ready. Restart to update." and its click opens the prompt. After the restart the app says "Updated to vX.Y.Z" once, with a link to the release notes.
 - **A streaming chat no longer re-renders the rest of the window.** The other chat's composer and the closed command palette stop re-rendering on every token. A status or selection that does not change no longer counts as a change. A chat split drag, a kanban update, a terminal write in another chat or a theme change no longer re-renders the whole window. Sidebar times now update every minute instead of only when something else redraws the sidebar.
@@ -257,7 +256,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 - **Long chats reopen in a fraction of the time, and carry less over the wire.** The backend keeps the merged history of recent chats and reuses it until the transcript or the chat's stored rows change (SQLite triggers count every write), so a reopen, an older page or a full load skips the SQLite read and the merge. Pairing stored task notices with the transcript and parsing stored image metadata no longer repeat work per message. Codex rollout copies in several Codex homes are parsed once, like Claude profile copies. Long tool calls arrive as short previews on the desktop and load in full when you expand one. Phones and the desktop's remote connection get compressed frames when their socket offers it (Android does; iOS does not). On a copied 7,638-row chat a reopen went from 1.2 s to 0.26 s, the merge from 610 ms to 41 ms, the newest window from 336 KB to 207 KB, and a phone's window on the wire from 357 KB to 112 KB. See `docs/feature-parity/long-chat-data-layer.json`.
 - **Long chats open fast on the desktop.** A chat opens with its newest 200 rows and loads older rows as you scroll up, keeping your place. Images in history load when they scroll into view instead of riding inside the chat load. The backend parses one profile copy of a session instead of every copy (the others are proven byte prefixes of it by hash), and a growing transcript parses only its new lines. On a copied 98 MB transcript held in five profiles, a reopen measured about 0.45 s and the load payload 130 KB; before, that chat took 3.7 to 7 s to open with a 58 MB payload. Search, export, fork and the handoff preamble still read the whole chat; when that full read fails, the handoff send is refused and a jump to an unloaded row is not attempted. Older rows keep loading after the oldest shown row disappears from the backend's history, and images that miss at the same moment share one history read. See `docs/feature-parity/desktop-history-window.json`.
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Phones reconnect on their own after you switch away and come back.** Android destroys a frozen app's sockets, so a phone returning to Switchboard often held a dead connection that only an app restart cleared. On return the phone now checks its connection: a ready socket gets a 3 s ping and is replaced at once if it stays silent, and a connection waiting out a retry delay, waiting for a network callback, or stopped by a handshake timeout dials immediately. The open chat stays open and replays what it missed from its last event. Android also pings its socket every 15 s and checks it when the phone moves between Wi-Fi and cellular, and leased listeners (worktree progress, pull request links) keep receiving events after a reconnect. The desktop log now names the close code and age of each phone disconnect. See `docs/feature-parity/phone-foreground-reconnect.json`.
 - **Light theme muted text is readable.** Timestamps, project headers, the composer placeholder, tool lines and chip counts in the light theme use `#666e7b` in place of `#9ca3af`: 4.97:1 on the main background and 4.59:1 on the sidebar, up from 2.45:1 and 2.26:1. Dark and translucent are unchanged, and the phones have no light theme. A unit test keeps the light value at 4.5:1 or better. See `docs/feature-parity/light-text-muted-contrast.json`.
 - Removing a paired machine on iOS or Android unregisters its push token before disconnecting, with a two-second best-effort limit. Revoking a device on an upgraded backend also removes push tokens registered to its session.
@@ -283,18 +281,15 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 - **Pull request links say how they were made and keep up with the PR.** A chat's link records whether you, automatic linking, an agent, or an agent that opened the PR made it, and the chat header popover, the Reviews chat picker and both phone apps show it. Agents get `link_pull_request`, `unlink_pull_request` and `list_thread_pull_requests` (plan mode refuses the first two; the list also reports the last automatic linking failure). A chat whose branch has an open PR links it at session start and turn end, so a second chat opened to review a PR links it too. A project's other remotes and its fork parent count as its repositories. A merge or close, from Reviews or from `gh`/`bbpr` in a shell, shows in the chat header instead of a stale open state. Phones can unlink, show why an unlink failed, keep a long link list from covering the chat, and name the repository on each Unlink for screen readers. See `docs/feature-parity/pr-link-improvements.json`.
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Open beside lists only loaded chats.** The picker also offered the landing screen's empty "New chat" draft, first in the list, so the keyboard pick opened the draft instead of the chat you wanted.
 - **Switching a chat between Claude Code, Codex and OpenCode hands over the right context.** Switching back to an agent that already took part sends it only the turns it missed, not its own turns again. An agent that cannot resume its earlier session now gets the visible conversation instead of continuing with none. The handoff keeps the first message, includes tool calls and errors in short form, keeps the end of a very long last reply, and fits the model's context window where it is known. The switch and its handoff are saved together, a chat whose transcript did not load still gets the handoff when its messages are stored, and both phones show the handoff note. See `docs/feature-parity/provider-switch-handoff.json`.
 - **Stop stops the queue, steering no longer confuses it, and only PRs a chat works on link to it.** Stop now holds queued messages on Claude, Codex and OpenCode (Held, with Resume and Cancel) instead of running them. On Codex, the end of a stopped turn that arrives after your next message started no longer ends that new turn or starts a queued message on top of it. On Claude, a queued message that starts after a turn shows Stop (the chat said idle), and a steer that misses the running turn no longer marks the queued message started early or applies its permission mode to the steer's turn. A Claude query that crashes mid-turn, or a text-only steer that runs as its own turn, no longer leaves the chat counted wrongly as busy or idle. The desktop forks a chat whose last turn failed or whose session exited. Automatic PR linking now links a PR a shell command works on (`gh pr create`, `checkout`, `merge`, `comment`, `review` and the like, and bbpr), not one only mentioned in the agent's reply, a file it read or `gh pr view` output; the agent can still link one with `link_pull_request`. See `docs/feature-parity/queue-steer-correctness.json`.
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **The composer caret stays where you left it.** Closing Settings, the command palette, search or quick prompt put the caret at the start of the message. It now goes back where it was, and a selected range stays selected. If the text changed meanwhile and the old position is gone, the caret goes to the end. See `docs/feature-parity/composer-caret-restore.json`.
 - **The chat loading placeholder fills the pane.** It sat as two short groups at the top of an empty pane. It now anchors to the bottom, next to the composer where the chat appears, and fills the pane on any screen size or orientation.
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Stop, queues and approval cards recover from failures, and a chat keeps its model per provider.** Switching a chat back to a provider restores the model and reasoning effort it last used there, and an effort change reaches the running session. Stop while a session is still starting cancels the start, so the message is not sent. After a lost connection the desktop re-reads which chats are running and reloads the transcript of a chat on screen; Stop clears a "Working..." the backend no longer has a turn for, on desktop and both phones. After a failed or usage-limited turn the queued messages are held (Held, with Resume and Cancel) instead of running into the same failure, and a queued message that could not start stays marked Not sent until Cancel returns its text. An approval or question whose agent session ended becomes a notice with the reason on every client, and answering one shows an error instead of hanging on "Approving...". The chat-load timing now logs the response size. See `docs/feature-parity/p0-turn-and-model.json`.
 
 ### Changed
@@ -302,12 +297,10 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 - **Faster desktop releases.** A release is a tag on `main`; the build takes its version from the tag, so there is no version-bump pull request (which also spent CodeRabbit's hourly review). The release skips its test Gate when main CI already passed on that commit, does not run the test suite a third time inside the build, and publishes as soon as the macOS build is verified; Windows follows on its own. About 10 to 12 minutes from merge to a published release instead of about 30. `docs/releasing.md` describes the new flow and adds a note on pull request sizing.
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Diff cards no longer undo work that is not the agent's, and nothing you queued or sent is silently lost.** Reject is offered only for files this chat's own edit tools wrote; a file another chat or you changed during the turn shows "Changed outside this chat's edit tools" without Reject. A binary file, or a side git could not read, never offers Reject (it used to write mangled bytes, or an empty file). A session folder inside a repository gets working Reject (it failed with a false "changed on disk") and only its own files. A steer or queued message keeps the turn's diff baseline, a queued turn gets its own cards, and the baseline survives a restart mid-turn. OpenCode refuses a message sent while it is busy instead of showing it as sent. A queued message that never ran (stop, crash, restart) becomes an error row that keeps its text. A Claude chat whose resume fails sends your message to the new session instead of dropping it.
 - **The loading spinner moves, and a new chat keeps the profile you picked.** The "Loading conversation..." spinner was frozen because Tailwind's `animate-spin` had no animation defined (the app uses no default Tailwind theme); a test now fails for any `animate-*` utility without one. A profile chosen in a new chat's composer was dropped when the chat was created, because the picker tried to save it to a conversation that did not exist yet; a draft now keeps the choice until the chat is made.
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Phone chats load in pages and keep live messages visible.** Android and Expo clients use 200-row history windows and fetch older rows on scroll when the backend advertises `history_window_v1`. Clean replay resumes retain the live cache and refreshes leave messages on screen. A return after a short absence probes the connection; after 10 s or more it reconnects, as before. An IAP tunnel to a host without `heartbeat_v1` is handed to connect() instead of being probed. Older phones and desktops retain the existing load contract. Native Android needs an APK release; this change bumps it to 0.5.16 (versionCode 18). See `docs/feature-parity/phone-thread-load.json`.
 - **A reopened chat can no longer show an old copy of its transcript.** The chat history cache trusted file size and times, which miss a same-size rewrite that keeps the old modification time (the Windows release build caught it). A cache hit now also checks a hash of the file, which costs about 60 ms for an 80 MB transcript and still skips the parse.
 - **Stored pills are checked on reload, and an account edit refreshes the model list.** A user message's stored pill metadata now passes the same checks as a live send (valid ids, known kinds, labels of at most 120 characters) when a chat loads; before, the checker existed but nothing called it. Editing or deleting a provider account now clears the cached model list, so the picker no longer shows models from the old credentials until a restart.
@@ -395,7 +388,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 - **A tool call reads the same label on every client.** Desktop, mobile, and native Android each had their own tool-summary logic and disagreed: a shell call was "Bash" on desktop and Android but "Terminal" on mobile, a search was "Grep" or "Search" depending which client rendered it, and desktop's own path-shortener only collapsed macOS `/Users/...` paths while mobile's worked for any path. The rules now live in one place, `src/shared/tool-summary.ts` (moved from `apps/mobile/src/lib/toolSummary.ts`, same public API), and desktop's `ToolCallBlock.tsx` uses it for its collapsed-row label and detail; icons, colors and the expanded body stay desktop-only. Native Android has no TypeScript runtime, so `ThreadPresentation.kt`'s summarizer was hand-edited to match the same rules instead, and both are checked against one fixture file (`tests/fixtures/tool-summary-cases.json`) so they cannot silently drift apart again. Notable choices: mobile's generic, provider-neutral labels won over desktop's Claude-specific ones ("Terminal" not "Bash", "Search" not "Grep", "Find files" not "Glob", "Plan" not "Todos"); desktop's rename detection (an Edit with a `move_path` now shows "Rename" with an arrow) was folded in since neither mobile nor Android had it; Codex's real `update_plan`/`shell` tool names and OpenCode's ACP `search` tool-call kind are now recognized aliases. Native Android keeps three small, intentional divergences: MCP tool names stay humanized ("Notion · Search" instead of the raw `mcp__notion__search`), unknown tool names stay Title Cased, and every tool detail is capped at 140 characters where the shared rule caps a Task or Subagent detail at 80. All three were pre-existing and tested, so they were left alone rather than downgraded.
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Provider-internal records no longer show as your messages.** After a Claude `/compact`, a reloaded chat showed a raw `<command-name>/compact</command-name>...` bubble beside the `/compact` you sent, and the whole compaction summary as a message. A slash-command record now reads as the `/name args` you typed (with its output, such as `/model`'s "Set model to ...", as a note under it) and merges with your own send, so it shows once; command tags you paste ahead of your own text stay as you typed them; the summary is one "Conversation compacted" row that opens to the summary on desktop and on tap on the phones. Codex `<user_instructions>` and apps-page bootstraps are dropped like the rest of its injected context. Only blocks at the start of a message count, so a message that mentions one of these tags is shown as typed. Desktop, Expo and Android share one set of test vectors. See `docs/feature-parity/internal-row-leaks.json`.
 - **Answer a question on the phone in your own words.** Like the desktop, every question card on both phones now has a "None of the above - let me explain…" field: what you type is sent instead of the options you picked, and picking an option clears it. An answered card shows the typed answer. On the React Native app a card whose answer the backend refused no longer stays marked Answered; it reopens so you can send it again. The answer is built by one shared rule on all three clients. Android 0.5.15. See `docs/feature-parity/question-option-layout.json`.
 - **Question cards on Android keep each option readable.** An option with a long description showed its label one character per line, squeezed beside the description and overlapping it. Each option is now one row at least 48 dp tall with the label on its own line(s), the description under it, and a checkbox (pick several) or radio button (pick one) at the end; tap anywhere on the row. The React Native app already stacked them; its options get the same 48 pt minimum and are announced as a checkbox or radio button. Android 0.5.15. See `docs/feature-parity/question-option-layout.json`.
@@ -454,7 +446,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 - **One reconcile function for the composer and the adapters.** `reconcileSelectedModel`, the exact-match rule and Claude's alias rules moved to `src/shared/model-reconcile.ts`, so the warning and the fallback can never disagree. The Claude adapter now reconciles too, which the 0.8.53 notes already claimed and which only Codex did: when the live catalog arrives, and before each query starts, it switches a running session to the default with the SDK's `setModel(undefined)`.
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Cost reads the same everywhere.** The status bar showed 3 or 4 decimals, kanban and the phone 2, and the kanban cap had no `$`. One `formatCostUsd` keeps enough digits that a small cost still shows.
 - **The context percent uses one formula.** The desktop meter clamped both ends, the phone header rounded and clamped only the top, and the phone thread screen had a third copy. `contextPercent` in `shared/format` serves all three.
 - **Codex static tiers match what the live catalog infers.** `gpt-5.5` and `gpt-5.4` were listed as max but inferred as balanced, so their badge jumped when the live list arrived. A test now keeps every static Codex entry in line, as one already did for Claude.
@@ -463,7 +454,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## 0.8.62 - Audit cleanup: one model path, one vocabulary, no dead agent
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Renaming a chat after Claude rotated its session id did nothing.** `updateConversationTitle` matched the raw id, so the update touched no rows and no broadcast fired. It resolves through `resolveRootThreadId` like the other per-conversation setters now, with a rotation test.
 - **The Android tool-row Compose tests pass for the first time.** Five `ThreadScreenRegressionTest` cases failed from the day the Compose job was added (2026-09-03): the status and disclosure slots set `testTag` after `clearAndSetSemantics`, which drops every semantics modifier after it, so no node carried the tag. The tag comes first now; the slots still expose no semantics of their own.
 - **Crash paths reach the on-disk log.** Uncaught exceptions, unhandled rejections and a database that fails to open wrote only to stdout, so a packaged app kept no trace of them.
@@ -488,7 +478,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 - Draft text persists under a stable per-project id in the existing draft store, so a relaunch keeps it and a second new chat for the same project reopens the same draft instead of stacking empty ones.
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - If a new worktree cannot be created (for example the folder is not a git repository), the draft comes back with its text and the error, and no conversation row is left behind. The recovery card still offers Retry and Start in project.
 - The hand-off from draft to conversation is keyed by a conversation id the draft mints up front, not by project path. A path the backend canonicalises (a macOS `/var` symlink, for one) would otherwise have lost the first message.
 
@@ -507,13 +496,11 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 - **The context meter is hidden until the backend reports real usage.** It used to render a chars-divided-by-four estimate, which read "0" on every fresh chat.
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - Three hand-copied runtime-mode lists were found by review and would have silently coerced `auto` back to a default: `normalizeRuntimeMode` when reading kanban cards from the database, `VALID_MODES` in kanban card launch, and the `provider-types` test that asserted the wrong count. Each has a regression test now.
 
 ## 0.8.59 - Follow moves the agent, and Diagnostics folds away
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **"Follow" now relocates the conversation's real execution root, not just the branch chip.** It used to write `worktree_path` and update the store while the live provider kept running in the directory it was spawned in. The screen and the process then disagreed: the next tool call came from the old checkout, the drift watcher saw it, and the app offered to follow again, forever. Relocation is now a backend transaction with one commit boundary - a successful provider start at the target. Before it nothing durable changes; after it the provider, the registry, the database row, the drift baseline, the notebooks and every connected client move together. Verified live on both providers: after the move the agent's own shell reports the worktree as its `pwd`, writes land there and not in the checkout, and the native session id is byte-identical across the move, so the conversation is carried rather than restarted.
 - **New terminals opened in the parent checkout after following a worktree.** Five creation entry points read `session.projectPath` directly. All seven now resolve through one helper, guarded by a test that fails on a new entry point that forgets rather than on the five known ones.
 - **`setConversationWorktree` never resolved through `resolveRootThreadId`.** After Claude rotated a chat's session id mid-conversation and the sidebar handed that rotated id back, the UPDATE matched zero rows and the worktree pointer was silently not saved at all. This is the third instance of the trap `CLAUDE.md` records.
@@ -544,14 +531,12 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 - **The Archived tab has a search box and a pager**, 10 rows per page. It used to render every archived conversation in one unbounded list, so a long archive was a wall to scroll. Search matches the title and the project path, which are the two things the row shows; whitespace splits the query into terms that must all match, so "auth acme" finds an auth chat in acme-console, and a single term stays a plain substring test. The pager sits ABOVE the rows on purpose: a full page is taller than the modal, so underneath them it lands below the fold. Filtering and paging are pure in `settings/archived-list.ts`, because the interesting part is the clamping - the page count shrinks under the caller both when typing narrows the list and when unarchiving the last row of the last page removes that page, and either would otherwise render a valid page number as an empty list.
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Two silent catches in the Archived tab.** A failed `getArchivedConversations` call and a genuinely empty archive rendered identically, and a failed unarchive rolled back without a word. Both log now.
 - **The unarchive rollback put the row back in the wrong place.** It appended, so the row landed last in a list the backend orders by `updated_at DESC`. With paging it would also have reappeared on a different page than the one it was clicked on. It re-sorts on the same key instead.
 
 ## 0.8.57 - Re-record the tour's welcome slide
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **The tour's first slide read as a screenshot.** 0.8.56 bumped `TOUR_VERSION`, so the tour auto-opens once for every existing user, and step 1 was a clip that glided the cursor across a static window. It now sends a turn and drives a terminal at the same time, so the assistant reply streams while TAP output prints beside it, and all three regions of the window are visibly live. Tour clips are packaged through `extraResources`, so replacing one needs a release even when no code changes.
 
 ### Changed
@@ -567,7 +552,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 - **Anonymous usage counts, default on, one click off** (Settings > General > Privacy, and a one-time first-launch notice). Five events - `app_launched`, `session_started`, `tour_completed`, `tour_skipped`, `crash_reported` - with closed-list properties and a random install id; never a path, hostname, username or message. Posted to the existing `analytics.tn07.dev` Worker, which gained a `desktop` surface and a no-Origin path for desktop clients. Development builds never send.
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **A lone `/` in an empty composer did not open the slash menu.** `RichChatTextarea` reported the change before the caret, so `ChatInput`'s trigger detection ran with the caret from one keystroke earlier; after a click into an empty editor that was 0 and the menu appeared only on the second character. The caret now rides along with the change. Found because the tour recorder waited for the menu and timed out.
 - **The embedded IDE no longer shows code-server's own "vX has been released" toast.** Switchboard pins and downloads the binary itself, so the notice was noise the user could not act on; `--disable-update-check` is now part of the spawn args.
 - Five em dashes in Settings and sidebar copy replaced with hyphens.
@@ -575,7 +559,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## 0.8.55 - Isolate Codex and Claude credential homes deterministically
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Codex and Claude sessions, probes, and terminals can no longer resolve credentials from the wrong profile.** Credential-home resolution (`CODEX_HOME` and, symmetrically, `CLAUDE_CONFIG_DIR`) is now a single canonical seam shared by every consumer - session spawn, Settings Test, Usage, Terminal-tab Login, `oauth_dir`/env CRUD validation, and Settings display - so an ambient or leftover env value can never leak into a session, terminal, or probe, and Codex and Claude behave identically.
 - **A stale legacy profile stays repairable in Settings without forcing a relocation.** An unchanged, already-enabled legacy row sitting on the reserved default credential home is exempt from re-validation on a cosmetic edit or disable; moving a row onto the reserved directory, or creating a new one there, still fails. Because env values never cross IPC, a cosmetic save now carries the row's stored `CODEX_HOME`/`CLAUDE_CONFIG_DIR` forward when the incoming map omits the key, validates the home it will actually store rather than the one the caller sent, and refuses the save outright when the stored overlay can't be decrypted - a rename can no longer silently move a legacy profile onto the shared default account.
 - **Settings now shows a trustworthy credential home for every provider row**, keyed off where it actually resolves from (`oauth_dir`, a legacy env overlay, the shared canonical default with an explicit isolation warning, or "cannot verify" for an unresolved row) instead of the raw stored value.
@@ -596,7 +579,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## 0.8.53 - Repair remote reconnects, refresh managed tools, and stop dropping live models
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **A wedged remote server can no longer hold its port forever.** The pidfile that the remote bootstrap kills before relaunching is now claimed only once the backend is actually listening and released only while it still owns the file, closing the race that let a relaunch overwrite the real owner's pid, kill a corpse on retry, and leave the true holder running unbounded (one instance was observed surviving 41 hours at 99% CPU this way). Shutdown now terminates every open WebSocket and raw TCP client before closing the listeners, is bounded by a force-exit watchdog, and no longer double-runs on a repeated SIGTERM.
 - **A missing or outdated managed CLI on an already-provisioned ("ready") remote is now repaired instead of left alone.** Managed Claude/Codex tool health is decided from the probed executables and their installed versions, independent of the connect plan's ready/install verdict, so a dangling `claude` symlink or a Codex install stuck at an old pinned version gets relinked or reinstalled on the next connect rather than persisting indefinitely.
 - **The managed CLI bin directory now wins PATH resolution everywhere it matters** (spawn, `which`, and `PATH` construction agree), a dangling managed symlink falls through to a real binary instead of failing at spawn time, and the resolved binary is revalidated rather than cached forever - a CLI a remote repairs or upgrades after the backend has been running for days becomes visible without a process restart. This also fixes a Codex-specific bug where "CLI not found" latched permanently, so installing Codex after the backend started still required a restart.
@@ -616,7 +598,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## 0.8.52 - Stop Claude resume from losing or clobbering its session id
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Resuming a forked or aliased thread no longer misses its own history.** A thread id that is actually a rotated Claude UUID handed back by the renderer is now resolved to its root before looking up the typed resume segment and session family, so a sibling transcript recorded under the true root is found instead of silently ignored.
 - **`ProviderRegistry.startSession` no longer overwrites Claude's resolved resume id with the client's raw hint.** The resume id it retains is now seeded only by a synchronous session event fired during that call (Codex resume/fresh-thread confirmation); previously it started from the unvalidated `resumeSessionId` hint, which clobbered the adapter's DB-resolved id on every Claude session start.
 - **A missing transcript now tries a sibling session before giving up.** When the held resume id's transcript can't be found, Switchboard looks up a sibling id and retries placement through the existing cross-profile transcript migration; a sibling I/O error (a momentarily full disk, a lock) is retried for a few turns instead of being treated as a permanent loss, without ever adopting an unverified sibling id.
@@ -629,7 +610,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## Native Android 0.5.10 - Harden the WS coordinator and event feed
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **A loading state can no longer deadlock the connection.** `AuthenticatedWsCoordinator`'s `connect`/`setNetworkAvailable`/`probe`/`invoke`/`disconnect`/`destroy` entry points now run their locked state transition and then drain queued listener/callback deliveries unlocked, so app code invoked from a callback can no longer re-enter the coordinator while it still holds its own lock.
 - **A destroyed connection can no longer deliver events to a stale listener.** `destroy()` now clears channel event listeners in addition to runtime event listeners, and both listener lists are read under lock at delivery time rather than at registration time.
 - **Duplicate or dropped feed rows from unsequenced events are fixed.** Denial, error, and raw-notice feed items now carry a per-arrival id when the transport gives no sequence number, so repeated identical events (e.g. repeated plan-mode denials) land as distinct rows instead of colliding; sequenced transport events continue to upsert by sequence, and the runtime event's sequence number now actually reaches the thread reducer instead of being dropped as `null`.
@@ -643,7 +623,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## 0.8.51 - Make optimistic sends feel immediate
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Sending no longer leaves the same message in two places.** Desktop clears the composer as soon as an idle or active send begins while retaining the optimistic transcript bubble and working feedback.
 - **Failed sends roll back into the composer instead of becoming transcript debris.** Text, pills, images, and retry identity restore together with the concrete delivery error; the failed optimistic bubble is removed.
 - **Retries remain duplicate-safe.** An unchanged ambiguous message exposes `Retry safely` and reuses its original delivery ID. Editing it creates one new ID after a single warning and resolves the older uncertain delivery before submission.
@@ -657,7 +636,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## 0.8.50 - Repair rich chats and acknowledge idle sends
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Rich remote chats keep their rows separated as content changes.** Same-key turns now remeasure during the React commit, cache resets are separated from DOM measurement, and hidden tabs rebuild their row sizes when revealed. The bottom-follow guard no longer mistakes TanStack's own height corrections for a user scroll, which was the immediate cause of later messages rendering at stale 120px offsets and overlapping.
 - **Cold idle-chat sends acknowledge the click immediately.** Desktop shows a transient `Sending…` bubble before provider startup, reconciles it in place with the canonical accepted turn, removes it on definite rejection, retains `Delivery unconfirmed` while recovery is required, and marks an explicitly abandoned attempt `Delivery unresolved · not resent`. These rows remain renderer-only: SQLite persistence, title/activity updates, handoff cleanup, and provider admission still require the existing atomic backend acceptance.
 
@@ -669,7 +647,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## 0.8.49 - Stabilize Desktop quit and chat rendering
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Quitting on macOS is now one-way.** Once terminal, provider, mobile, and database teardown begins, Dock reopen events, deep links, and second launches can no longer recreate a window against closed services. The final quit retry is deferred to a fresh event-loop turn and scheduled only once, including when teardown rejects.
 - **The blue chat focus border now means two panes are actually visible.** A single chat no longer receives the dual-pane focus outline, while side-by-side chats retain it and tabbed narrow layouts use their existing selected-tab treatment.
 - **Tall remote-chat turns no longer render on top of each other.** Bottom-follow scrolling now keeps dynamic row measurement active while histories load and cards or streamed turns change height; scroll lock still leaves the transcript alone when you read older messages.
@@ -683,7 +660,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## 0.8.47 - Certify the v0.8.35 upgrade
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **A live v0.8.35 profile can upgrade without an intermediate install.** The published v0.8.35 SQLite shape now has a repeatable migration fixture covering projects, conversations, messages, images, display bodies, settings, integrity, foreign keys, and idempotent relaunch.
 - **Desktop updates cannot be hidden by a mobile release.** Native Android releases no longer become GitHub Latest, and a missing desktop update manifest is surfaced as a repairable error instead of “up to date.”
 - **Unconfirmed turns no longer disappear or wedge a thread forever.** The v0.8.35 positional client retains ambiguous responses; current Desktop, iOS, and Android clients can explicitly continue without resending, durably resolving the blocker while preserving the original origin as abandoned. Resolution is scoped to the authenticated client and cannot race an active provider dispatch.
@@ -704,7 +680,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## Native Android 0.5.9 - Resolve uncertain delivery safely
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **An ambiguous queued turn has an explicit exit.** Retry preserves the exact origin as before; Abandon asks the backend to durably resolve the uncertainty before deleting the local outbox record, so later messages can proceed without risking a duplicate provider call.
 - **Mobile releases cannot replace Desktop Latest.** The signed APK workflow publishes `mobile-v*` as a non-latest GitHub release while retaining package, signer, checksum, and monotonic version checks.
 
@@ -716,7 +691,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 - **Fork retries and recovery are first-class.** SQLite journals each request, worktree creation delegates to the shared transaction, provider artifacts publish behind a compensation seam, and retrying the same request returns the original result instead of creating another branch, transcript, or conversation.
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Worktree forks preserve project identity.** `projectPath` remains the owning project while `worktreePath` is the execution checkout; renderer state now preserves worktree, machine, provider profile, runtime mode, model, reasoning effort, and launch configuration across success, restart, search, and remote routing.
 - **Fork persistence is atomic and lossless.** Conversation lineage, resolved provenance, handoff state, and full structured messages—including image-only turns, tools, pills, display bodies, plans, questions, todos, and diffs—commit in one SQLite transaction, and returned message IDs match the stored rows.
 - **Provider resume claims now match reality.** Compatible Claude lineage resumes natively in the source conversation's committed profile. Codex and OpenCode use a durable exactly-once transcript handoff and no longer create fake rollout files in provider discovery directories.
@@ -746,7 +720,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 - **Prompts can be copied between chats without coupling their sends.** Text, pills, and attachments are cloned into an independent receiving draft, with confirmation when the destination crosses a machine or provider credential boundary.
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Right-panel actions no longer route through the left chat.** IDE and terminal binding, status, quick prompt, interrupt, composer focus, chat/terminal/IDE context capture, and explicit file, fork, forward, approval, plan, question, and diff actions resolve an authoritative owning session.
 - **Visible secondary chats no longer behave like hidden background work.** Both displayed chats avoid local unread badges and redundant native notifications while the window is visible; notification clicks focus an existing slot, and backend read/viewing state follows the documented visible-versus-focused policy.
 - **Forwarding can no longer duplicate or misidentify sessions.** Send to other panel uses the message's source session, preserves the source slot, excludes self-targets, populates rather than sends the receiving draft, and focuses the registered receiving composer.
@@ -762,7 +735,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 - **The Google IAP add flow now discovers SSH-config VMs through every connected Switchboard backend.** Available targets appear above the existing manual form; selecting one fills its name, project, zone, and instance while preserving the required backend-token and Google-account checks.
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Already-saved IAP targets no longer clutter discovery.** Results are normalized across backends, merged once, and filtered against connections already stored on the phone. Partial backend failures leave successful results usable, and the empty state distinguishes “all added” from “nothing discovered.”
 
 ### Notes
@@ -771,7 +743,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## 0.8.44 - Keep machine discovery fresh
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Desktop rereads `~/.ssh/config` every time Add machine opens.** Newly added aliases appear without restarting Switchboard; the primary list now contains only actionable hosts, while saved hosts remain available in a separate collapsed “Already added” disclosure.
 - **React Native/iOS refreshes IAP discovery whenever its add flow opens.** Results from ready backends are merged by normalized VM identity and filtered against machines already saved on the phone, with distinct all-added and no-discovery states.
 
@@ -782,7 +753,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## Native Android 0.5.6 - Compact agent activity
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Agent tool calls no longer consume the thread as a stack of oversized cards.** Each call now uses a compact accessible activity row with a stable status slot, a humanized provider-agnostic label, and the useful bounded command, path, query, URL, or task summary visible immediately.
 - **Output disclosure now reflects whether output actually exists.** Completed tools with nonblank output expand in place, while running and blank-output tools expose no false action. Large output is rendered in bounded newline-aware lazy pages and retains a one-tap full-copy action.
 - **Tool accessibility now exposes coherent state and actions.** Rows merge decorative descendants, reserve the 48 dp minimum target, announce running/completed and expanded/collapsed state, and provide explicit Expand/Collapse semantics only when actionable.
@@ -799,7 +769,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 - **Repositories can define an explicit worktree setup hook.** `.switchboard/launch-config.yaml` supports an additive worktree setup command, default setup policy, and startup ordering. Switchboard never guesses a package-manager command, and optional sparse checkout is restricted to validated cone-mode repository-relative directories.
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **An explicit worktree request can no longer silently start in the parent checkout.** Desktop, React Native/iOS, and native Android retain the same creation identity across reconnects and process restarts, show recoverable backend state, and require a separate explicit parent-checkout action.
 - **Partial Git, database, terminal, and provider failures no longer leave unowned or duplicate resources.** Pre-command failures reconcile branch-only and worktree-only states before compensation; once setup or startup may have mutated the tree it is retained for explicit recovery. Git/link mutations serialize per repository while unrelated repositories and long-running setup continue concurrently.
 - **Stale cleanup can no longer mistake a live session or fork worktree for an orphaned Kanban tree.** Cleanup consults the canonical catalog, active creation reservations, and every compatibility projection, and refuses path-only deletion when immutable ownership cannot be proven.
@@ -813,7 +782,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## 0.8.42 - Ship the stable code-copy release
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **A remote-provisioning process-runner test used Unix commands on the Windows release gate.** The same real child-process behavior is now exercised with the current Node executable on every runner, covering captured output, non-zero exit codes, timeouts, and normal completion without relying on `sh` or `sleep`.
 
 ### Notes
@@ -822,7 +790,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## 0.8.41 - Publish stable code-copy controls on every desktop
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **The unsigned macOS release lane could pass every application gate and then fail before packaging.** Release packaging now branches explicitly between signed and unsigned electron-builder commands instead of expanding an empty Bash array, which is invalid under the macOS runner's Bash 3.2 with `set -u`.
 
 ### Notes
@@ -831,7 +798,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## 0.8.40 - Keep Cursor recovery portable
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **The Cursor workspace regression suite still contained one macOS-only URI.** Every file URI fixture now comes from a native path, so Windows exercises the same exact-match and percent-decoding behavior without an expected decode warning.
 
 ### Notes
@@ -840,7 +806,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## 0.8.39 - Keep code copy controls steady while agents stream
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Markdown code-block Copy buttons could flash, disappear, or differ by provider timing.** Each code block now renders its complete `<pre>/<code>/button` structure atomically, while transient mutability is tracked per assistant message. Coalesced content flushes before completion, error, interruption, or shutdown settles the touched message, so late status and tool events cannot race the control out of the DOM.
 - **A finished block could become unstable while later prose or another turn streamed.** Closed earlier fences remain settled, historical and remounted messages start settled, and every tagged or untagged block receives exactly one React-owned delegated control. Plan cards use the same renderer instead of maintaining a second imperative decorator.
 - **The hover-only affordance looked missing and was incomplete for keyboard and touch users.** Settled controls now have a quiet visible resting state, `:focus-visible` treatment, coarse-pointer visibility, exact-code clipboard extraction, stable copied feedback, and handled/logged clipboard failures. Focus on a settled control survives later content commits without being stolen after the user moves elsewhere.
@@ -857,7 +822,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 - **Desktop release signing is production-ready.** Complete platform credentials select forced signing, hardened runtime and notarization on macOS or Authenticode on Windows. Missing credentials retain the documented unsigned path; partial credential sets fail before packaging, and signed output is verified in the builder hook.
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **The roadmap still reported shipped behavior as missing.** Launch-config hot reload and `wait_for` startup orchestration, cross-provider bounded handoffs, and same-provider OAuth transcript migration are now recorded against their implementations and regression suites.
 - **Re-importing Cursor could have risked replacing continued work.** Snapshots refresh idempotently only before a provider continuation exists; once a native segment is recorded, the managed history is left untouched.
 
@@ -871,7 +835,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## 0.8.37 - Never show a turn the provider never received
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **A Desktop turn with several images could appear in the transcript and survive a restart without ever reaching the provider.** The backend now owns one typed, atomic submission envelope containing the provider text, visible body, pills, validated images, runtime mode, stable origin, and handoff metadata. The user row, title, activity, and handoff state commit only after that exact payload crosses the provider acceptance boundary.
 - **Retrying an uncertain send could either duplicate provider work or let a later message skip ahead.** Exact origins and payload hashes now reconcile against durable reserved, dispatching, ambiguous, and completed states. Completed duplicates replay the canonical user event without a second dispatch; changed payloads conflict; true post-boundary uncertainty blocks later origins until durable state proves the outcome.
 - **Definite rejection could leave a sent-looking bubble while discarding editable input.** Startup and pre-dispatch failures release their reservation, restore idle state, keep text, pills, and attachments recoverable, and suppress title/activity changes. React Native/iOS and native Android outboxes preserve their stable origins and attachment files under the same classification.
@@ -888,7 +851,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 - **Transcript conflicts have an explicit recovery path.** Equal and prefix-related copies reconcile automatically; divergent, ambiguous, changing, or unreadable histories leave the source profile active and offer a deliberate start-fresh continuation instead of guessing which file wins.
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **A partial profile switch could leave the database, visible picker, and live provider process disagreeing.** Target events remain fenced until provider startup and the database transition commit together; failed preparation, startup, or persistence rolls back to the source profile.
 - **Mobile retries could redispatch an already accepted turn or lose a degraded context handoff.** Provider acceptance and cleanup are now classified separately, handoff metadata commits with the profile transition, and the outbox injects the bounded history preamble at delivery time.
 
@@ -902,7 +864,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 - **Saved messages now have a dedicated sidebar view.** A bookmark action beside New Thread opens the full-width list, keeps the view open while jumping to a message, and returns to Recents, machines, workspaces, and projects through a clear Back action. The empty view remains reachable before the first bookmark.
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Machine disclosure reset on every launch.** Expanded and collapsed top-level machines are now persisted by machine ID, restored after a full quit, and pruned when a machine no longer exists. Newly added machines still begin expanded.
 
 ### Notes
@@ -912,7 +873,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## 0.8.34 - Page through Recents without flooding the sidebar
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Show more could render hundreds of conversations at once.** Recents now reveals five additional rows per click, labels the final partial page accurately, and keeps Show less available after the first expansion so the configured 4/6/8/12-row baseline is always one click away.
 
 ### Notes
@@ -922,7 +882,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## 0.8.33 - Unstick Codex turns and keep conversation identity intact
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Codex could wait forever after an MCP server requested structured input.** Standard MCP form elicitations now render through Switchboard's question UI and return schema-shaped values; unsupported elicitation modes are cancelled instead of leaving the app-server blocked.
 - **Stop sent an invalid Codex request and left the composer on Working.** Interrupts now include the required native turn ID, have a bounded deadline, restore idle state immediately, and terminate the wedged provider session if interruption fails.
 - **A stale Codex turn ID could create a second concurrent turn.** Switchboard now adopts the live turn ID reported by app-server and retries steering once instead of falling through to `turn/start`.
@@ -936,7 +895,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## 0.8.32 - Make conversation recovery usable and complete
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **The recovery inventory rendered as an unscrollable sidebar section.** It is now a bounded application modal with an independently scrollable list, title/provider/role/ID search, result counts, backdrop/Escape/close dismissal, and trapped/restored keyboard focus.
 - **The reported `v0` transcript was hidden under its first prompt and sorted last.** Recovery candidates prefer Switchboard's durable conversation title, so the archived mixed-provider chat appears as `v0` and is directly searchable.
 - **Duplicate Claude profiles could select a stale, truncated transcript copy.** Recovery now compares copies by completeness and freshness, choosing the full transcript regardless of provider-profile order while statting indexed candidates concurrently.
@@ -951,7 +909,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## 0.8.31 - Never mistake a migration failure for corruption
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **The 0.8.30 sidebar-role migration reset healthy databases at startup.** Its JavaScript template literal collapsed a SQLite `ESCAPE` clause into an empty string, so the migration failed with `ESCAPE expression must be a single character`. The prefix match now uses `GLOB`, which needs no escaping.
 - **Any database initialization error could trigger destructive recovery.** Switchboard now moves a database aside only for SQLite's explicit `SQLITE_CORRUPT` and `SQLITE_NOTADB` codes. Migration, permission, I/O, and configuration failures leave every database file untouched and surface the real error.
 
@@ -965,7 +922,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 - **Native Claude and Codex transcripts now have an explicit Import/Recovery surface.** Provider files no longer manufacture sidebar chats just because they share a project path. Foreground transcripts can be imported, while delegated and utility runs can be deliberately promoted to independent conversations without mutating their parent lineage.
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Codex subagents could split one logical chat into dozens of sidebar rows.** The normal sidebar, remote client list, archive list, and search navigation now project only app-owned managed roots from SQLite; raw provider sessions remain intact as recovery inventory.
 - **A Codex child thread could replace its parent's resume cursor or stream worker output into the parent chat.** Foreground identity now comes only from correlated start/resume responses, and notifications carrying another native thread ID are isolated from the parent.
 - **Legacy scanner rows could survive merely because they had been clicked once.** The additive migration uses durable ownership evidence and treats pane-layout state as non-authoritative, preserving ambiguous rows and all messages without showing them as conversations.
@@ -978,7 +934,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## 0.8.29 - Long conversations survive provider and transcript rotation
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **A Claude conversation continued in Codex could reopen at the end of its Claude history.** Switchboard now records typed provider segments and assembles one chronological history from every Claude and Codex transcript copy plus the SQLite mirror.
 - **Rotated, pruned, truncated, or relocated JSONL files could hide messages.** History loading unions all known native session IDs across configured provider homes and worktree CWDs, retains SQLite-only prefixes and completions, and uses stable Codex message identities.
 - **Legacy mixed-provider conversations could resume the wrong native UUID.** Untyped Claude and Codex candidates are now verified against the corresponding provider's on-disk transcript, while the legacy `conversations.session_id` bridge recovers chats created before typed segments existed.
@@ -996,7 +951,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 - **The sidebar creation flow is unified.** One restrained Create menu replaces the separate project, workspace, and machine actions, while workspace rows expose contextual organization controls only on hover or focus.
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Projects could shuffle within their workspaces after launch.** Project position now lives in the database beside workspace position, with a one-time migration from the legacy setting and deterministic ordering across desktop, remote machines, mobile, and full app relaunches.
 - **Workspace edits could refresh through a second, differently sorted project path.** All organizer mutations now return through the canonical project loader, so the sidebar cannot briefly or permanently disagree with the persisted order.
 
@@ -1007,7 +961,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## 0.8.27 - Make remote sends wait for their session
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **A message with an image could race remote provider startup and fail with `No session: agent_*`.** Concurrent starts and sends now share the same in-flight startup promise, so a quick attachment send waits for the adapter to exist instead of leaving the composer stuck in Working.
 - **Finder-launched builds could not find `gcloud` even though it worked in the terminal.** Provisioning and long-lived tunnels now inherit the login shell's PATH while preserving the packaged app's remaining environment, so Homebrew and Google Cloud SDK installations resolve normally.
 
@@ -1022,7 +975,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 - **Recents now carries useful activity.** Approval, Input, Working, Failed, and unread Done states use restrained semantic icons and labels instead of generic blinking dots; ordinary conversations retain their relative timestamp.
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Translucent mode could still render over an opaque black native window.** Every macOS window is now created transparency-capable, so switching from Dark or Light can activate native vibrancy without a relaunch. Dark and Light continue to paint solid renderer surfaces.
 - **The translucent palette buried native glass under charcoal layers.** The workspace, sidebar, and titlebar now expose the macOS material directly, while headers, the composer, terminals, and controls use only restrained local tints.
 - **The fullscreen fallback targeted a descendant theme class that does not exist.** Solid fallback variables and panel backgrounds now match the theme class on `<html>` when macOS disables transparency in fullscreen.
@@ -1037,7 +989,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## 0.8.25 - Restore translucency and finish updater recovery
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **The 0.8.24 translucent theme was effectively opaque.** The renderer root is transparent again so native macOS vibrancy remains visible, while restrained local tints keep the sidebar, header, composer, input, terminal, and diff surfaces readable.
 - **Dark-theme metadata was too dim, and Full Access glowed amber.** Meaningful muted text now clears a 4.5:1 contrast floor, and the runtime-mode selector uses the same neutral surface as every other mode.
 - **A completed update could stay stuck on “downloading.”** Updater state is now process-owned, broadcasts to every live window, and can be queried when Settings mounts after the terminal event.
@@ -1050,7 +1001,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## 0.8.24 - Codex retries and diffs render like first-class UI
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Recoverable Codex reconnects filled the transcript with permanent red errors even when the turn ultimately succeeded.** Retry notifications now update one temporary status card in place, disappear when the turn succeeds or stops, and persist only a final failure.
 - **Codex file edits rendered as raw JSON instead of the same readable diff cards used by Claude.** File-change hunks now become structured Edit cards, live patch updates refresh the existing card, rename-only changes remain visible, and the aggregate raw turn diff is suppressed instead of appearing as a duplicate.
 - **The translucent theme lost contrast against bright wallpaper.** The renderer now applies one charcoal material tint rather than stacking translucent backgrounds across the document, with stable panel, composer, terminal, and border contrast.
@@ -1064,7 +1014,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## 0.8.23 - Codex recovers when its native thread disappears
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **A Codex send could fail with `thread not found` and leave the composer stuck on “Working”.** Missing native threads now trigger one safe retry on a fresh Codex thread. Any final start failure rejects normally and restores the session to idle, so registry turn state and the composer cannot remain active forever.
 
 ### Notes
@@ -1079,7 +1028,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 - **GCP IAP as a first-class machine transport.** A saved machine whose SSH alias contains a gcloud IAP `ProxyCommand` is upgraded automatically and connected through `gcloud compute ssh --tunnel-through-iap`. Gcloud owns OS Login identity and key resolution; Switchboard still runs the backend, terminals, and agents as the configured runtime user through `sudo -H`.
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **The production VM failed with `Permission denied (publickey)` even though the shell alias worked.** Switchboard bypassed the alias's gcloud/IAP launcher and called plain `ssh` with a stale user/key tuple. Probe, provisioning, uploads, and the long-lived tunnel now share the resolved transport.
 - **Switching providers could reopen a Claude chat with a Codex model, or vice versa.** Provider kind, credential profile, model pin, and native resume id are now changed in one database statement, and the picker rolls back if that write fails.
 - **Codex's live models existed behind an adapter method the renderer never called.** The active-session model fetch now covers both Claude and Codex.
@@ -1092,7 +1040,6 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## 0.8.20 - A Codex checklist is a checklist, not a plan to approve
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Codex's own todo list rendered as an approval-gated plan.** `update_plan` is the model's progress checklist and arrives repeatedly through a turn, but both handling sites emitted `plan.proposed`, so the UI drew a PROPOSED PLAN card with Implement and Iterate buttons under a list that asks nothing, and redrew it on every update. A genuine Codex plan proposal is the `exit_plan_mode` tool, intercepted separately, so neither site was ever one. Checklists now render as a plain list with per-step state and a done count, replaced in place so updates fold onto one bubble.
 
 ### Notes
@@ -1116,7 +1063,6 @@ The value is the agent deciding to hand context over, so that is what this adds.
 - Agent-initiated sends read "The agent messaged X" in the sender's transcript, distinct from a send you made.
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **The target picker was unreadable.** It reused the at-mention menu wholesale, so it was headed FILES and listed bare titles: two chats called "Issue 172", two called "v0", nothing to tell them apart. Rows are now `<title> · <project>` under a Chats heading, with a short id suffix when both collide, and picking inserts an id rather than a title.
 - **A received peer message showed its own plumbing.** `MessageBubble` only honoured `displayBody` when `pillsMeta` was also set, so the bubble rendered the whole wire body including the "cannot approve or deny anything" paragraph.
 
@@ -1128,7 +1074,6 @@ The value is the agent deciding to hand context over, so that is what this adds.
 ## 0.8.18 - /send-to tells you who you can send to
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **`/send-to` was unusable without knowing a chat's exact title.** Typing `/send-to ` now lists the open chats and arrow keys plus Enter commit one with its colon, reusing the at-mention menu's keyboard model. Nothing showed the titles before, so the command asked for something the user had no way to recall.
 - **Its failure message blamed the name.** With only one chat open, any target answered `No open session matches "..."`, which reads like a typo when the real problem is that there is no second chat. Empty-candidate cases now say what to do: open another chat, or that the others run on a different backend.
 - **The delivery handler was silent.** It logged nothing on success or refusal, so a failed attempt left no trace to diagnose. Both paths log now.
@@ -1136,7 +1081,6 @@ The value is the agent deciding to hand context over, so that is what this adds.
 ## 0.8.17 - A slow update check was reported as a failed one
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **"Couldn't check: Update check timed out" on a healthy connection.** The check was not failing, it was finishing late: on a network whose connect to `release-assets.githubusercontent.com` stalls (measured 30s to 45s, on BOTH address families, so it is a middlebox rather than the usual IPv6 fallback), a successful check completes at ~77s. The 30s deadline turned that into a red error, and the retry it invited inherited the same in-flight request through electron-updater's dedupe. The deadline is now a 120s backstop against a check that never returns, and a slow one reports itself as still running.
 - **The status row contradicted itself.** A timed-out check rendered as `Couldn't check: Still checking...` in the error colour. Slow checks now have their own status: message verbatim, ordinary colour, check button kept busy while the request is in flight.
 
@@ -1146,7 +1090,6 @@ The value is the agent deciding to hand context over, so that is what this adds.
 ## 0.8.16 - Five bugs the phone found
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **The first message you sent from the phone rendered twice.** `NewSessionScreen` appended the optimistic bubble with no id and called `sendTurn` with no `origin`, so the backend's `user.message` echo could not collapse onto it. It was also the only send in the app bypassing the outbox, contradicting that module's own docblock. All three send sites now build their turn through one helper, so origin and bubble id cannot be minted apart. Two adjacent bugs fell out: `implementPlan` appended its bubble twice unconditionally, and a history seed landing mid-send wiped the in-flight bubble and let the echo put a fresh one back.
 - **The keyboard covered the composer while typing the first message.** The screen in question had no keyboard avoidance at all, and the rest of the app had three different policies. There is now one tested policy across four screens. The Android half was wrong wherever it existed: `keyboardVerticalOffset={headerHeight}` double-counts a header the measured frame already excludes, and `behavior: undefined` waits for a window resize that unconditional edge-to-edge never performs. `SafeAreaProvider` was a dependency that was never imported, so the composer now pads for the gesture bar instead of a hardcoded 12dp.
 - **A chat started on the phone looked idle on the desktop while it streamed.** The backend does broadcast every event to every client, but the desktop's reducers are `sessions.map(...)` over a list with no row for a thread that window did not start, so the events were dropped silently. `provider:list-sessions` plus adoption on boot. Re-attaching to a live session also reported a hardcoded `idle` regardless of a turn in flight.
@@ -1181,7 +1124,6 @@ The value is the agent deciding to hand context over, so that is what this adds.
 - **Backend-corrected voice notes.** The phone keeps native STT as the instant draft, persists the raw 16 kHz WAV while recognizing, and ships it to the backend over the existing transport. The backend downloads whisper-server plus a ggml model to userData on first use (same lifecycle as code-server), spawns it on loopback, and biases transcription with an initial prompt built from the project's file list - which is exactly where native STT failed (file paths, identifiers). The draft is replaced only when untouched since recording stopped. JS-only on mobile: ships over the OTA lane. macOS backends without a prebuilt server binary fall back to PATH (`brew install whisper-cpp`).
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Composer footer overflowed on a narrow pane.** The provider/model/branch/mode row now measures itself, wraps, drops the decorative hint below 560px, shortens the runtime-mode labels, and never squeezes the context meter under the pane edge.
 - **Updates section blasted every OS's first-run instructions at everyone.** Now one line plus a platform-specific tooltip (Gatekeeper/xattr on macOS, SmartScreen on Windows, nothing on Linux).
 
@@ -1199,7 +1141,6 @@ The reply looked like it was never sent. It was in the transcript the whole
 time, and only reappeared after a restart.
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Replies could vanish from a running chat.** `handleSessionSelect` matched sidebar clicks to store sessions by exact id, so clicking a chat under its rotated UUID created a twin holding a snapshot instead of attaching to the live thread. `load-session-by-id` now returns `rootThreadId` and the renderer resolves through it (`resolveSessionSelectTarget`). The same twin was reachable from search hits; `SearchModal` resolves too.
 - **Live assistant text never reached SQLite.** It existed only in the provider's own transcript, which Claude Code prunes and rotates, so a lost reply had no second home. The provider registry now folds `content` deltas per turn and mirrors them on `turn.completed`, and on a mid-turn stop where no `turn.completed` is coming. It lives in the registry, not `ChatPanel`, so a phone on a headless server with no window attached is covered.
 - **Archiving a rotated chat left it listed.** `archiveConversation`/`unarchiveConversation` wrote one row, so the chat stayed visible under its other id. Both now cover every id of the thread via a new `threadFamilyIds` helper.
@@ -1214,7 +1155,6 @@ time, and only reappeared after a restart.
 ## 0.8.12 - One stalled request wedged the updater until restart
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **"Check for updates" could stick on "Checking..." forever.** `autoUpdater.checkForUpdates()` runs an HTTP request with no deadline, and electron-updater dedups concurrent checks by returning the same cached in-flight promise - so one stalled request (seen 2026-08-07: a check that never resolved, then "already in progress" on every retry click) pinned the Settings row until app restart. All three check call sites (manual button, launch-time, stale-download retry) are now bounded by a 30s timeout; a timeout surfaces as an error naming the restart escape hatch instead of silence. Healthy checks resolve in ~2s.
 - **A hung launch-time check also left the row stuck** - its failure path only logged. It now broadcasts the error status too.
 
@@ -1230,7 +1170,6 @@ session id. A third, the pinned model, had no persistence at all and reset
 every time, not just some of the time.
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Provider instance and runtime mode reset to default after a chat's first turn.** Claude assigns a chat its own session UUID once it produces a turn, and the sidebar then surfaces that UUID as the chat's id instead of the synthetic `agent_<ts>` id it was created under. `getConversationProviderInstanceId`/`getConversationRuntimeMode` queried `conversations WHERE id = ?` with that UUID directly, found no row, and fell back to the default - even though `thread_sessions` already mapped the rotated id back to the original for title/worktree inheritance. Both getters and setters now resolve through the existing `resolveRootThreadId` first.
 - **The model picker's pin was never persisted at all.** Unlike runtime mode and provider instance, the chosen model lived only on the in-memory session object, so it reset on every sidebar or kanban reopen after a chat's first turn. Added a `conversations.model` column and a matching getter/setter (with the `resolveRootThreadId` fix built in from the start), wired into the chat header's model picker and restored on reopen from both the sidebar and kanban card launch.
 
@@ -1244,7 +1183,6 @@ every time, not just some of the time.
 Every `saveMessage` call site was in `src/renderer`. `apps/mobile/src` had none, and neither did the registry. So the durable record of a conversation existed only if a desktop window happened to be attached.
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **A turn sent from the phone persisted nothing.** Two of three `mob-*` chats here have zero rows in `messages`, one of them against a 189-line transcript. That turn could never be found by `⌘⇧F`, and if Claude pruned the JSONL the DB-recovery fallback rendered the chat empty. `SEND_TURN` persists the user's turn now, whichever client sent it.
 - **A phone-driven chat never rose in the phone's own list.** `updated_at` is only touched by `saveMessage`, and the phone sorts on it, so an hour of phone work left the thread buried. Persisting the turn moves it.
 - **An error card survived a reload only on the desktop.** `ChatPanel` was the sole writer, so a headless `npm run server` driving a paired phone showed a 529 once and lost it - the JSONL parser deliberately drops API-error records. `publish()` persists error events now, and the renderer's duplicate write is gone.
@@ -1260,7 +1198,6 @@ Every `saveMessage` call site was in `src/renderer`. `apps/mobile/src` had none,
 The phone did not have a sync bug so much as its own idea of which chats exist. Event fan-out was always correct: one `ProviderRegistry`, one bus behind a `MultiHost`, and `WsHost.emit` broadcasting to every authed socket. What diverged was identity.
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **The phone listed chats the Mac had archived.** `GET_CONVERSATIONS` was a raw `SELECT * FROM conversations WHERE project_path = ?` - no archive filter, no rotation dedupe. `grep -rn archived apps/mobile/src` returns nothing; the phone has no concept of archiving. On this install it listed 169 chats for one project where the desktop showed 32, 120 of them archived. Its own project screen used the filtered count, so it printed "32 sessions" and then listed 169.
 - **The two clients addressed the same chat by different ids, which is why messages did not appear.** A chat routinely exists as two rows: an `agent_<ms>` row and a Claude UUID row sharing one `session_id` (83 such pairs live here). The desktop list picks the UUID and suppresses the twin; the phone showed both. Runtime events are keyed on `threadId` and `appendMessage` drops anything whose id does not match the open session, so a phone driving `agent_1785917479430` while the Mac had `a3717923-…` open had every `content` and `user.message` event discarded. Not a missing broadcast - a mismatched key. The phone's list is now built from the same `visibleSessionsForProject` the sidebar renders, so the id it opens is the id the desktop uses.
 - **A chat archived on the Mac could still be listed on the phone.** Archiving flags only one of the twin rows: "Add skills" was `agent_1781436825014` (archived=0) beside `146a4711-…` (archived=1). Both are hidden now, on both clients.
@@ -1277,7 +1214,6 @@ The phone did not have a sync bug so much as its own idea of which chats exist. 
 ## 0.8.8 - A 529 looked exactly like nothing happening
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **API errors other than rate limits were dropped in silence.** The CLI writes an API error as a synthetic assistant message, and the live handler discarded any assistant message carrying `error` (`claude-adapter.ts`, 2026-07-10). The rationale was that `rate_limit_event` already emits a card, so rendering both duplicates it - true for a rate limit, false for everything else. Live capture: "yo" ran 3.4 minutes, the CLI wrote `API Error: 529 Overloaded`, and the user got a spinner, no reply and no error. `load-by-id` reported 1 message for a thread that had 2. That machine logged 6 rate limits and 4 overloads the same day. Non-rate-limit API errors now surface with the CLI's own text.
 - **Sidechain API errors stay out of the main chat.** A subagent's transient 529 is not the parent turn's failure and the parent usually recovers from it, so a message with `parent_tool_use_id` is not surfaced.
 
@@ -1289,7 +1225,6 @@ The phone did not have a sync bug so much as its own idea of which chats exist. 
 ## 0.8.7 - Changing the model did nothing until you switched profile
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **The model picker never reached a live Claude session.** `ProviderAdapter.setModel` is optional and the Claude adapter never implemented it, so `provider-registry`'s `if (adapter.setModel)` was always false. The picker updated the UI and nothing else. Live capture: a turn was rejected on Fable (org spend block), the user picked Opus and resent, and the log shows the retry still running as `model=claude-fable-5`. Only switching provider profile fixed it, because that is a `stopSession` + `startSession` and the new session re-reads the model. The adapter now implements `setModel`: it records the model for the next query and applies it to the running one.
 - **A rejection right after a model switch blamed the wrong model.** `lastKnownModel` was only written by the post-turn context poll, so the rate-limit message and the `spend.blocked` guard both named the model the user had just moved away from - and the composer then warned about the wrong one. `setModel` retargets it.
 - **The phone could silently retarget the desktop's model.** `ThreadScreen` pushes its remembered per-thread model on OPEN. That was inert for Claude while `setModel` did nothing; with it implemented, opening a thread on the phone would change the model of a session the desktop is driving, mid-conversation. The restore is now local to the phone's picker, and the live model still arrives on `context_window`.
@@ -1303,7 +1238,6 @@ The phone did not have a sync bug so much as its own idea of which chats exist. 
 An audit of one bug's family. A transcript's path is a function of `(profile, cwd)` at WRITE time - `<CLAUDE_CONFIG_DIR>/projects/<encode(cwd)>/<id>.jsonl` - and every reader was reconstructing it from `(~/.claude, project_path)` at READ time. Both halves drift: the profile changes when you switch instance, the cwd changes when a chat enters a worktree. 0.8.2 fixed resume. These are the rest.
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Re-entering a chat replaced live history with a frozen snapshot.** `LOAD_SESSION_BY_ID` scanned every profile but only the `encode(project_path)` directory, so a chat running in a worktree loaded whatever stale copy sat under the project dir. Measured on a real thread: it returned the same 540 messages for 17 hours while the live transcript grew past 1599 lines, and every reload overwrote the in-memory history with it. Every log line said `across 1 fragment(s)`, which was the tell. Now unions every copy under every project dir of every profile, then dedupes by uuid as before. On the affected chat the handler went from reading 5.19 MB to 13.64 MB.
 - **Fork could not find 98% of transcripts.** `fork.ts` hardcoded `homedir()/.claude` in three places. That is not even the default profile's directory here - `claude-code-default` resolves to `~/.claude-tech-team` - so it missed 355 of 361 locatable transcripts. It then fell back to the sqlite mirror, which holds only the handful of messages Switchboard streamed itself, and the range guard threw `upToIndex out of range` into the UI. Forking "29 Jul Bugfixes" past message 12 of its 401 was impossible. Fragments now resolve by session id across all profiles and project dirs, newest copy wins. On this database, forkable conversations go from **6 to 327**.
 - **Fork wrote to the wrong profile.** The truncated JSONL landed in `~/.claude` while the new session ran under the resolved default instance. It only worked because 0.8.2's per-query pre-flight found it there and re-filed it. Now written where the new session will read it.
@@ -1321,7 +1255,6 @@ An audit of one bug's family. A transcript's path is a function of `(profile, cw
 ## 0.8.5 - A git process per frame
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **BranchPicker spawned `git` on every render while a turn streamed.** Its refresh effect depended on the `onCwdMissing` callback, which depended on a `{ path, branch }` object rebuilt on every agent-store commit. Streaming commits at up to 30fps, so the effect re-ran that often, each pass spawning `git rev-parse` and re-registering the HEAD watcher. The memo returns strings now, so the callback is stable while the worktree is.
 - **"Worktree X no longer exists" appeared twice.** `refresh()` calls `onCwdMissing` after an await, so both of StrictMode's mount-effect invocations were in flight before either healed. `appendMessage` already dedupes by id and its comment names this exact class of duplicate; only `wt_orphan_${Date.now()}` defeated it. The id is derived from the worktree path now, which also covers the same session shown in two panes.
 
@@ -1332,7 +1265,6 @@ An audit of one bug's family. A transcript's path is a function of `(profile, cw
 ## 0.8.4 - A chat could exist in the database and render nowhere
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **A chat started on the phone was in SQLite, unarchived, and in neither list the sidebar renders.** Its transcript was written under a non-default Claude profile dir, and `claudeCandidateDirs()` scans every profile - so the scanner found it, `thread_sessions` had it as a rotation child, and `childSet` dropped the scanned entry. `synthesizeDbOnlySessions` was then handed every scanned id and dropped the database row as a duplicate of the entry that had just been dropped. Both halves cancelled and the chat vanished. The two reasons a transcript can be hidden are now distinguished: hidden as a rotation child keeps the row, hidden by archiving suppresses it.
 - The same defect existed a second time in `SCAN_SESSIONS`.
 
@@ -1342,7 +1274,6 @@ An audit of one bug's family. A transcript's path is a function of `(profile, cw
 ## 0.8.3 - A chat started on the phone showed up on the desktop
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **A conversation created on the mobile app was invisible on the desktop until the window was reloaded.** The sidebar learned about new chats from `onSessionCreated`, a renderer-local bus fired by the desktop's own ChatPanel, so nothing told a running window that another client had written to the database. The backend now emits `app:conversations-changed` on create and rename, and the sidebar refetches on it.
 - **A new chat appeared at the bottom of its project.** `GET_PROJECTS` returned `[...scanned, ...dbOnly]`, and a chat with no transcript yet is db-only, so it sorted below sessions from months ago. The merged list is sorted newest-first.
 - **A sidebar refresh undid a project drag.** `projectOrder` was applied only in the mount effect, so any later refetch reinstated the database's `added_at` order - and the next drag persisted that reset order.
@@ -1351,7 +1282,6 @@ An audit of one bug's family. A transcript's path is a function of `(profile, cw
 ## 0.8.2 - Resume blamed the profile when the directory had moved
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **A chat that changed directory lost its Claude context, and the error blamed the wrong thing.** The SDK resumes from exactly `<CLAUDE_CONFIG_DIR>/projects/<encode(cwd)>/<sessionId>.jsonl`, so the cwd keys that path as much as the profile does. Only the profile half was handled. Live capture: a 214-message chat resumed with cwd set to a worktree while its transcript stayed filed under the repo, under the correct profile, and was told "This conversation was started under a different profile - switch back". There was nothing to switch back to.
 - **The pre-flight check could not see the case it existed for.** `claudeSessionExistsIn` scans every project subdirectory, so it answered "already present" for a transcript filed under any cwd and skipped the copy. Existence and resumability are separate functions now, and only the exact-path one gates the copy.
 - **Rotating profiles A to B and back resumed a transcript frozen at the first switch.** The copy is one-directional, so B's file kept growing while A's did not. Placement ranks by mtime, takes the newest, and never overwrites a newer destination.
@@ -1368,7 +1298,6 @@ An audit of one bug's family. A transcript's path is a function of `(profile, cw
 ## 0.8.1 - Models the picker actually has
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Model lists were stale on both agents.** Claude offered Haiku 4.5, Sonnet
   4.5, Opus 4.5 and Opus 4.7, missing Opus 5, Opus 4.8, Sonnet 5, Sonnet 4.6
   and Fable 5. Codex was worse: four of its eight entries (the `-codex` slugs)
@@ -1423,7 +1352,6 @@ mobile-only release.
   the phone's send queue, and the transport gained the jitter it lacked.
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Events emitted while a client was disconnected are no longer lost.** `evt`
   frames carry a sequence, the host keeps a bounded replay buffer, and a
   reconnecting client is replayed exactly what it missed. When that is not
@@ -1459,7 +1387,6 @@ mobile-only release.
 ## 2026-08-01 - Chats that switched profiles showed every old message N times
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **A chat that had rotated provider profiles rendered its older messages once per profile.** Rotating instance copies the session JSONL into the new `oauth_dir` so resume survives the credential switch, and `load-by-id` therefore unions that session id from EVERY profile dir, deduping by message id. The id came from `msg_${Date.now()}_${++counter}`, so the same line read out of two directories produced two different ids and nothing ever collapsed. The dedupe was inert from the day it was written: across every log on this machine, all 232 loads reported "0 dupes removed" and not one reported more. Ids now come from the JSONL line's own `uuid`.
 - Measured on a real four-profile chat before the fix: 236 messages concatenated against 120 unique, a 1.97x inflation. 27 messages appeared four times, 16 three times and 3 twice, which accounts for the 116 duplicates the same load now removes. Older messages duplicated the most, because each rotation copied them into one more directory.
 
@@ -1476,7 +1403,6 @@ mobile-only release.
 ## 2026-08-01 - A rate-limit error that sent you the wrong way, and the model it never named
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **The rate-limit error blamed the profile when the cause was the model.** A rejection printed "Switch to another provider or instance", which for an `org_level_disabled_*` reason cannot work: the spend cap is org-wide, so every profile in that org is refused identically. A user rotated Default to Jordan and hit the same wall, which is exactly what the copy told them to do. The message now branches on scope. Org-wide says rotation will not help and to change the model; account-scoped still offers another profile, because there it genuinely helps.
 - **The reset time dropped the date.** `toLocaleTimeString` alone rendered "Resets 05:30 AM" for a reset 6.2 hours away on the NEXT day, and an extra-usage cap resets monthly, so the same line could present a reset weeks out as "later today". Reset times reuse `fmtResetsIn` + `fmtResetsAt` and always carry the absolute date.
 - **The model behind the failure was unnameable in the UI.** The picker rendered "Default" whenever nothing was pinned, while the session had resolved to `claude-fable-5`. `context_window` now carries the resolved model and the picker labels it, so the model is visible before a send rather than inferred after a failure. It is stored separately from the user's pin and never written back to it.
@@ -1492,7 +1418,6 @@ mobile-only release.
 ## 2026-07-30 - Quit stops crashing, and slow buttons admit they are working
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **"Restart and install" had no idempotency guard of any kind.** No disabled state, no spinner, no label change, and `app:quit-and-install` is a fire-and-forget `send` with no return value, so every click re-fired it. The button now latches on a ref (StrictMode cannot double-send), disables, shows a spinner and reads "Restarting…". Main drops repeat fires independently and broadcasts a new `installing` status, so closing and reopening Settings mid-install still shows the pending state instead of offering a button whose clicks are dropped.
 - **The app aborted with SIGABRT on quit, again.** `before-quit` killed the PTYs synchronously, but `pty.kill()` returns before node-pty delivers its exit callback through a napi ThreadSafeFunction, and a callback that lands once `node::FreeEnvironment` is under way throws into a dying environment and `abort()`s the process. This is the 0.7.19 crash restored by a fix that only looked synchronous. Quit now prevents itself once, awaits an exit drain capped at 1.5s, then re-requests the quit.
 - **The install path must not have its quit prevented.** `autoUpdater.quitAndInstall()` triggers its own quit to run the install, so the drain runs ahead of it via `prepare()` and that quit passes straight through. Draining inside `before-quit` instead would cancel the install. If the process is somehow still alive 15s later the install never started, so the latch releases with an actionable message rather than a dead button.
@@ -1510,7 +1435,6 @@ mobile-only release.
 ## 2026-07-29 - Remote workbench: keybindings inside it reach Switchboard again
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **`cmd+shift+E` inside a remote workbench toggled the IDE pane on but never back off.** On an SSH-backed machine the VM's code-server had no sb-bridge extension at all: the provisioner only ever seeded it for the LOCAL workbench, and the remote code-server was started by a raw `nohup` line in the ssh bootstrap with no `SB_BRIDGE_PORT`/`SB_BRIDGE_TOKEN` and no bridge listening on the VM. `extension.js` stays idle without those, so every key pressed inside the remote workbench died in the guest. Toggling *on* worked only because focus was still in Switchboard's own document, where the app's document listener sees the chord. `cmd+l`, `cmd+k`, `cmd+shift+J` and the Charcoal theme were dead on remote for the same reason.
 - The extension is now provisioned onto the VM, the ssh bootstrap mints one `SB_BRIDGE_TOKEN` in the single shell that starts both remote processes (so they agree without the token ever reaching this machine's logs), and the headless backend runs the bridge. Intents ride `WsHost.emit` over the backend socket the desktop already holds - no extra tunnel, no extra forward.
 - **`ide:open` and `ide:set-theme` now carry `machineId`.** `folder` is not a routing key, so a pill click in a remote session was resolving to the local backend and silently queueing there.
@@ -1526,7 +1450,6 @@ mobile-only release.
 ## 2026-07-29 - Usage limits: say why the request failed
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **A failed usage request now names its cause.** undici reports every transport failure as the bare string `fetch failed` and puts the real reason on `.cause`, which was discarded - so a DNS or socket problem rendered as "Could not reach the usage endpoint: fetch failed" with nothing to act on. The cause code is now included, happy-eyeballs `AggregateError`s are unwrapped to their per-address codes, and a resolution failure additionally names the macOS DNS flush.
 - **One retry on a transient transport failure.** undici keeps a process-lifetime connection pool, so after the machine sleeps the first request through a stale keep-alive socket fails even though the network is fine. Switchboard's main process runs for days, which makes that the common case. Timeouts are not retried - they already consumed the full budget.
 
@@ -1547,14 +1470,12 @@ mobile-only release.
 ## 2026-07-17 - Embedded IDE: open on the file explorer, not a Bitbucket sign-in
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Missing project folder no longer masquerades as a broken Claude install.** Starting or resuming a session whose cwd was deleted (e.g. a cleaned-up worktree) made node's spawn fail with ENOENT on the command, which the agent SDK surfaced as "Claude Code native binary not found at /opt/homebrew/bin/claude". The `assertCwdReadable` pre-flight now checks every cwd (not just TCC-protected ones) and throws `MissingCwdError` with a message that names the real cause and the fix.
 - **⌘⇧E now lands on the file explorer** instead of whatever viewlet a third-party extension grabbed. Extensions like Atlassian/Bitbucket auto-focus their own view (and pop a "Get started" walkthrough) on activation, and VS Code then restores that as the last-active viewlet. Two fixes: `workbench.welcomePage.walkthroughs.openOnInstall: false` in the seeded settings suppresses the walkthrough popup, and the bridge now sends a `focusExplorer` frame on each fresh workbench `hello` (no queued file), revealing the Explorer via `workbench.view.explorer`.
 
 ## 2026-07-15 - Embedded IDE: extension OAuth login + reliable folder switching
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Extension OAuth logins (Bitbucket / Atlassian atlascode, etc.) now work.** code-server's opener calls `window.open`, which Electron silently blocks in a `<webview>` unless `allowpopups` is honored - and React 19 was setting `allowpopups` as a property, not the attribute Electron reads, so the login never opened. Two fixes: `IdePane` sets `allowpopups` as a real DOM attribute via a callback ref, and the main process overrides `window.open` inside the guest and routes the URL to the system browser. The token exchange completes via the extension's own `127.0.0.1` loopback server.
 - **Switching chats now re-points the embedded IDE to the new project.** The `<webview>` only navigated via its React `src` attribute, which Electron ignores for same-origin `?folder=` changes after first load, so the workbench stayed pinned to the first folder. Navigation is now driven by `webview.loadURL()` on a `dom-ready`-guarded effect. (Shipped in 0.7.15.)
 
@@ -1573,13 +1494,11 @@ mobile-only release.
 - Extension OAuth (e.g. Bitbucket) that failed to "take" was most likely a stale extension host - left over from a previous folder/workbench - squatting the extension's localhost callback port, so the callback updated an invisible host. The TTL + recycle above clear those, so doing the sign-in in a freshly-opened IDE within a single chat now completes.
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Keeping the IDE pane (⌘⇧E) open while hopping across chats no longer thrashes CPU/RAM.** The webview's `?folder=` was re-pointed on every `activeSessionId` change, and each change fully reloads the workbench (a fresh extension host per folder). `IdePane` now debounces the navigated folder (500ms) and only advances it while the pane is visible, so fast chat-hopping collapses into a single navigation and hopping with the IDE hidden doesn't churn at all. (Deliberately visiting many distinct worktrees over a session can still accumulate extension hosts inside code-server - that reaping is code-server-side.)
 
 ## 2026-07-14 - Worktree drift detects the EnterWorktree tool
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **The "Agent is working in <branch> - Follow?" banner now fires when an agent calls Claude Code's `EnterWorktree` tool**, instead of only noticing a few commands later once the agent happened to *write* into the new worktree. `worktree-drift.ts` recognizes `EnterWorktree`, stashes its `name`, and resolves it against `git worktree list` (by branch or directory basename) on the next event. The detection is still deferred one event (Claude emits no `tool.completed`, and the worktree may have just been created), so a long agent pause can still delay the banner by the think time between tools - but reads now trigger it too, not just writes.
 
 ## 2026-07-14 - Unbounded pane resize + stuck-divider fix
@@ -1588,7 +1507,6 @@ mobile-only release.
 - **Removed the max-width cap on the sidebar and right (terminal/IDE) panes.** The old hard caps (500px sidebar, 800px terminal) are gone. A pane can now be stretched as far as you like - the only bound is viewport-relative (`window.innerWidth - the other pane - a 240px chat minimum`) so the chat and the opposite pane's own resize handle always stay on screen. ⌘B / ⌘J still hide the panes entirely. `layout-store` exports `paneMaxWidth()` as the single source of truth; App.tsx recomputes it on window resize.
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Resize dividers could get stuck in "resize mode."** If the pointer crossed into the code-server `<webview>` (the embedded IDE) or the xterm canvas mid-drag, pointer capture was lost, the terminating `pointerup` never arrived, and the `col-resize` cursor + `user-select: none` + `pointerEvents` overrides stayed frozen until reload. Fixes, applied to all three handles (main `ResizeHandle`, terminal `PaneResizeHandle`, dual-chat `ChatSplitHandle`):
   - A full-viewport shield overlay (`src/renderer/services/drag-overlay.ts`) is raised for the duration of a drag, so the pointer can't reach a child frame and capture is never lost in the first place.
   - A `lostpointercapture` listener ends the drag cleanly as a fallback if capture is yanked anyway.
@@ -1607,7 +1525,6 @@ mobile-only release.
 ## 2026-07-14 - Fix rename flows dead in Electron (window.prompt)
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Rename project now works.** It was built on `window.prompt`, which Electron renderers don't implement (it returns `null` and opens no dialog), so the rename silently did nothing. Replaced with the same inline edit the session rename uses. The same dead-`prompt` bug is fixed in three more places: **rename workspace** (Manage workspaces modal, now inline), **new workspace from a project** (now defaults the name to the project's folder name), and **rename remote chat** (now a small in-app prompt modal).
 - Guard test (`no-window-prompt.test.ts`) fails the build if `window.prompt` reappears in the renderer.
 
@@ -1619,7 +1536,6 @@ mobile-only release.
 ## 2026-07-11 - Remote chats survive reconnects; auth preflight; day-2 SSH batch (v0.6.3)
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Remote chat history no longer vanishes.** Two independent causes: (1) the remote server scanned only `~/.claude` for JSONLs while sessions run under forwarded per-instance dirs like `~/.claude-tech-team`, so history loads returned empty and reconnect re-syncs overwrote snapshots without those chats; (2) a disconnect wiped session-id routing bindings and reconnect never restored them, silently routing open chats to the local backend. Scans now cover every config dir on the VM (by `.claude*` name or the `projects/` marker, so free-text oauth_dir names work too), and reconnect re-binds every open session.
 - **WsTransport double-execute:** a queued invoke that timed out during a tunnel blip was still flushed after the re-dial, running non-idempotent calls remotely after the caller saw them fail. Timed-out frames are purged from the outbox.
 - **Permanent transport wedge:** the transport self-closed after a 60s reconnect budget even when the connection manager still (correctly) reported connected - nothing ever replaced it. It now re-dials indefinitely at the capped interval; only the manager closes it.
@@ -1640,7 +1556,6 @@ mobile-only release.
 ## 2026-07-05 - Remote session fixes (v0.5.5)
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Chat stuck on "Working..." when a session failed to start.** ChatPanel set an optimistic `running` status before `startSession`, but the failure path (e.g. the remote per-device-login guard refusing an unauthenticated VM) never cleared it, and Stop was a no-op because the registry silently ignores interrupts for threads with no live adapter session. Status now resets to idle on start/send failure, and Stop clears the local status directly when no provider session exists.
 
 ### Changed
@@ -1649,14 +1564,12 @@ mobile-only release.
 ## 2026-07-05 - v0.5.3 startup OOM fix
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **v0.5.3 crashed on startup with a JS heap OOM** for anyone with a sizeable Codex history. The previous "Performance audit" entry parallelized `GET_PROJECTS` to scan every project concurrently, but `scanCodexDir`'s Codex-rollout-head cache only de-duplicated *sequential* reads (`Map.get`/`Map.set` with an `await` in between) - it did nothing to stop N concurrent scans from all cold-missing the same file and reading it in parallel. With 35 projects racing over the same `~/.codex/sessions` tree, a handful of large rollout files (10-20MB+) got fully read into memory up to 35 times simultaneously, blowing the heap. Fixed by caching the in-flight `Promise` itself (single-flight), so concurrent scans share one read instead of stampeding.
 - **Sidebar/kanban/settings project refresh was slow.** Root cause of the above bug's severity: `scanCodexDir` used `readFile(path, 'utf-8')` to load each *entire* rollout file into memory just to check the first 2000 characters for a path match. Rollout files can run into the tens of MB; a Codex history of ~160MB across ~60 files meant every refresh re-read all of it from disk. Switched to a bounded partial read (`open` + `read` for the first 2000 bytes) so only the bytes actually needed are read.
 
 ## 2026-07-05 - Performance audit
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **App tree re-rendered on every streamed token.** `App`, `ChatPanel`, `FileTreePane`, and the sidebar unread badge subscribed to the whole agent store, so each streamed token re-rendered large subtrees (and in dual-chat, each panel re-rendered on the other's tokens). Switched to per-action / primitive Zustand selectors; the forward-menu now subscribes to `sessions` only while open, and the context-usage estimate is memoized.
 - **`GET_PROJECTS` re-scanned the whole session filesystem serially per project.** Now scans projects concurrently, mtime-caches Codex rollout heads, and targets the exact Claude project dir instead of listing the whole folder - removing the repeated full-tree walk on every sidebar/settings/kanban refresh.
 - **Memory: LSP servers, Codex accumulators, and in-flight RPCs leaked.** Language servers are now disposed on quit; the Codex adapter clears per-turn maps on `turn/completed` and rejects pending RPCs when the process exits.
@@ -1664,13 +1577,11 @@ mobile-only release.
 ## 2026-07-04 - Provisioning upload OOM fix
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Remote provisioning OOM'd (heap grew to ~2GB) during "upload server bundle"** for a ~985KB bundle. `execProc` accumulated child stdout/stderr into unbounded strings and wrote the whole bundle to stdin as one buffered string. Captured output is now capped at 1MB, and the bundle is streamed from disk into stdin via `createReadStream().pipe()`. A read error kills the child so a truncated upload fails loudly instead of falsely reporting success.
 
 ## 2026-06-26 — Editor focus sweep
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **`⌘W` could kill a terminal (and its SSH session) from ambiguous focus.** Modals focus their input on open but never restore focus on close, so focus fell to `<body>` and `⌘W` closed a terminal. `⌘W` now closes a terminal only when one is genuinely focused; ambiguous focus is a no-op.
 - **Opening a file (`⌘P` / file tree / chat pill) now focuses the editor**, so `⌘W` closes the editor tab and `F12` works without an extra click.
 - **Back-nav after Go to Definition/References returns to the exact spot you invoked it** (records the source location before jumping, VS Code-style) instead of a stale history entry.
@@ -1687,13 +1598,11 @@ mobile-only release.
 - **Go to References (`⇧F12`)** — finds all call sites of the symbol under the cursor via the LSP references IPC. 0 → no-op; 1 → auto-jump; 2+ → an inline, VS Code-style block-widget peek under the cursor line (`path:line` + one-line preview; `↑↓` select, `Enter`/click open, `Esc` close).
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Search result snippets never closed their `<mark>` tags** — the highlighter turned every `**` delimiter into an opening tag and the follow-up replace was a no-op, so the accent styling bled to the end of each snippet. Now emits balanced `<mark>…</mark>` and HTML-escapes the snippet (it's rendered via `dangerouslySetInnerHTML`).
 
 ## 2026-06-24 — Focus-scoped keybindings + editor shortcuts
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **`⌘W` no longer kills a terminal (or its SSH session) from the editor.** It was a single global handler that always closed a terminal pane. It's now routed by focus: editor → close the active editor tab and stop; chat panel (dual) → close that panel; else terminal tab → app window.
 - **Back/forward navigation (`Ctrl±`) was flaky** — the focus guard failed after a jump. The editor now takes focus after navigating, so editor-scoped keys keep working without an extra click.
 - **Diff-card color cutoff** — the +/- row background now spans the full horizontal scroll (`width:max-content; min-width:100%`) instead of clipping at the visible width.
@@ -1711,7 +1620,6 @@ mobile-only release.
 ## 2026-06-24 — File-editor bug sweep, jump-to-definition UX, SSH plan
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Symlink path-traversal in the files IPC** — `resolveWithinRepo` was lexical only; a symlink inside the repo could read/write/delete outside it. Now resolves the realpath of the nearest existing ancestor and re-checks containment.
 - **UTF-8 read boundary** — `readFileCapped` sliced mid-codepoint at the 2 MB cap, emitting `U+FFFD`. Uses `StringDecoder` to drop the partial trailing codepoint instead.
 - **gitignore annotation** — added `**` cross-segment matching and case-insensitive matching (mirrors `core.ignorecase` on macOS/Windows).
@@ -1741,7 +1649,6 @@ mobile-only release.
 ## 2026-06-10 — Fix leaked `claude` subprocesses on session stop
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Claude sessions leaked a live `claude` CLI subprocess every time they were stopped.** Each `sdk.query()` spawns a child `claude` process; `stopSession` closed the prompt queue and aborted the `AbortController` but never called `query.close()`, so the SDK kept its spawned child alive. Closing a tab, archiving a chat, or rotating a provider instance abandoned the subprocess instead of reaping it — they accumulated as children of the Switchboard app (observed: ~15 orphaned `claude` processes parented to one multi-day app session). `stopSession` now calls `active.query.close()` (the SDK's documented "terminate the underlying process … including the CLI subprocess") inside a try/catch with `log.warn`, before clearing session state. `stopAll` (app quit) inherits the fix since it loops `stopSession`.
 - **Downstream symptom:** the abandoned subprocesses could each grab `~/.claude/.update.lock` during a background version check and then never release it, wedging `claude update` behind a stale lock.
 - **In practice the leak fired on archive.** Switchboard has no "close tab" flow — `stopSession` runs on archive, auth/agent rotation, and app quit. Archiving a conversation reaped its UI state but left the subprocess alive, so archived chats accumulated live processes.
@@ -1758,7 +1665,6 @@ mobile-only release.
 - 30 new unit tests (checkpoint primitives incl. a real-git integration test, the turn tracker, the resolve/row helpers, the message keeper-list, and `deleteFileSafe`).
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **File viewer loaded the first-opened file blank**, then re-selecting its tab did nothing and showed a phantom unsaved dot. Two compounding `EditorHost` lifecycle bugs: the view-recreate cleanup didn't reset the mounted-buffer marker (so a remount skipped loading the buffer into the fresh empty view), and the buffer-swap set that marker *after* dispatching — so the view's round-trip wrote the new file's content back over the *previous* buffer, corrupting it and flagging it dirty. Marker is now cleared on teardown and set before the swap dispatch.
 - **CodeMirror search panel (⌘F) was unstyled** under the translucent/light/dark themes — raw browser buttons, checkboxes, and an orange focus ring. Now themed via CSS variables, laid out with flex (stable two-row layout that doesn't reflow awkwardly on pane resize, pinned close button, checkbox-label spacing), and Escape reliably closes it.
 - **gitignore annotation** mishandled patterns containing a mid-slash (`foo/bar` matched at any depth instead of anchoring to root).
@@ -1772,7 +1678,6 @@ mobile-only release.
 ## 2026-05-04 — Sidebar archive button: anchor instead of overlap-with-time
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - **Clicking the sidebar archive icon did nothing**, though right-click → "Archive" from the context menu worked. The icon was inserted into the row's flex flow with `margin-left: -18px` so it overlapped the adjacent `.sidebar-thread-time` element; on hover the time element collapsed via `width: 0` while the icon's margin snapped to 0. Because `.sidebar-thread-time` kept `overflow: visible` (so its text could keep painting during the opacity fade) the click target flickered across the layout transition and a click on the visible icon often landed on residual time-text rendering before the button's hit area resolved. Right-click bubbled to the row's `onContextMenu` regardless and was unaffected. Fix: anchor the archive button with `position: absolute; right: 8px` so it has a single, stable hit area; add `pointer-events: none` to `.sidebar-thread-time` on hover (it's just text — never a click target — and `none` while collapsed keeps it from intercepting clicks meant for the button); add `pointer-events: none` to the SVG so clicks on the icon's hollow centre don't fall through `pointer-events: visiblePainted`. `z-index: 1` on the button is belt-and-braces.
 
 ---
@@ -1901,7 +1806,6 @@ The ACP adapter has been default for a release with no fallback complaints. Live
 - `src/renderer/components/chat/ChatPanel.tsx` — dropped legacy `--print` agent fallback; all traffic goes through the provider bridge.
 
 ### Fixed
-- **An answered question card pages through all its questions.** Back and Next stay under the card, so the answers to the second and later questions stay readable.
 - Multiple real bugs surfaced by enabling the gated build (typecheck + test + build):
   - `CommandPalette.tsx` was calling `addPane` / `addRow` — both removed in the terminal refactor. Palette items "New Terminal Pane" and "New Terminal Row" had been silently broken since. Now wired to `addPaneToActiveWindow` + `addWindow`/`splitActiveWindow` with `cwd`.
   - `claude-adapter.ts` could call `CUSTOM_UI_TOOLS.has(undefined)` when `block.name` was absent. Added null guard.
