@@ -441,8 +441,3 @@ export function parseDeviceControl(command: unknown, args: unknown): ParsedDevic
   }
   return { ok: true, control: { command, args: strings, class: CONTROL_COMMANDS[command] } }
 }
-
-/** What a card and a log line call an app command. */
-export function deviceControlLine(control: Pick<DeviceControl, 'command' | 'args'>): string {
-  return [control.command, ...control.args].join(' ')
-}

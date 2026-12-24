@@ -36,7 +36,13 @@ import type { PeerSendPlan } from './peer-mcp-tools'
 import type { HubBatchPlan } from '../hub/hub-start'
 import type { HubSettlePlan } from '../hub/hub-settle'
 import type { SameDevice } from '@shared/device-panel'
-import { SAME_PHONE_REFUSAL, isDevicePlan, type DevicePlan } from '../devices/agent-access'
+import {
+  SAME_PHONE_REFUSAL,
+  TOO_LONG_FOR_PHONE,
+  isDevicePlan,
+  phoneShowsAll,
+  type DevicePlan,
+} from '../devices/agent-access'
 import {
   SECRET_CARD_ID_PREFIX,
   SECRET_REQUEST_DETAIL,
@@ -108,10 +114,10 @@ export class AgentApprovalBroker {
     return this.book.forChat(chatId).filter((c) => isSecretRequestPlan(c.plan)).length
   }
 
-  /** The device a consent card asks for, to compare it with the phone that answers. Null for any other card. */
-  consentDevice(requestId: string): string | null {
+  /** What a device card asks for, to compare its device with the phone that answers. Null for any other card. */
+  devicePlan(requestId: string): DevicePlan | null {
     const plan = this.book.get(requestId)?.plan
-    return plan?.kind === 'device-consent' ? plan.deviceId : null
+    return plan && isDevicePlan(plan) ? plan : null
   }
 
   /** Why the chat may not open another card (the cap), or null. Asked before the write budget is charged. */
@@ -181,7 +187,7 @@ export class AgentApprovalBroker {
       mustProveShown?: boolean
       remote?: boolean
       label: string
-      /** For a `device-consent` card: whether the answer comes from that very phone. */
+      /** For a device card: whether the answer comes from that very phone. */
       sameDevice?: SameDevice
     },
   ): AgentApprovalAnswer {
@@ -194,9 +200,9 @@ export class AgentApprovalBroker {
     if (decision === 'approve' && isSecretRequestPlan(card.plan))
       return { ok: false, message: 'Answer this on your computer.' }
     if (decision === 'approve' && isDevicePlan(card.plan)) {
-      // From another device: only this chat's use of the device, never an app command and never for good.
+      // From another device: this chat's use of the device, or one app command it could show in full. Never for good.
       if (approver.remote) {
-        if (card.plan.kind !== 'device-consent' || !approver.mayApproveHostWrite) {
+        if (!approver.mayApproveHostWrite) {
           log.warn(`refused a device approval from ${approver.label}: ${requestId}`)
           return { ok: false, message: 'Answer this on your computer.' }
         }
@@ -204,6 +210,10 @@ export class AgentApprovalBroker {
         if (approver.sameDevice === 'yes') {
           log.warn(`refused a device approval from the device itself: ${requestId}`)
           return { ok: false, message: `This is the phone in your hand. ${SAME_PHONE_REFUSAL}` }
+        }
+        if (card.plan.kind === 'device-app' && !phoneShowsAll(card.plan)) {
+          log.warn(`refused a device approval from ${approver.label}, which cannot show all of it: ${requestId}`)
+          return { ok: false, message: TOO_LONG_FOR_PHONE }
         }
         response = { ...response, deviceScope: 'once' }
       }

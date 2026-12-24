@@ -18,7 +18,7 @@ import { labsFlagOn } from '../../src/shared/labs'
 import { isSettingReadAllowed, isSettingWriteAllowed } from '../../src/shared/device-auth'
 import { parseHostWriteResponse } from '../../src/shared/agent-host-writes'
 import { sameDevice } from '../../src/main/devices/same-phone'
-import { consentCardText, isDevicePlan } from '../../src/main/devices/agent-access'
+import { appCardText, consentCardText, isDevicePlan } from '../../src/main/devices/agent-access'
 import { AgentApprovalBroker } from '../../src/main/mcp/agent-approvals'
 import { buildDeviceTools, runDevicePlan } from '../../src/main/mcp/device-tools'
 import { EMULATOR, PHONE, fakeDevices, settle } from './helpers/fake-devices'
@@ -237,7 +237,7 @@ describe('apps follow the chat mode like a shell command', () => {
     ] as const)
       expect((await control(command, [...args])).text).toContain('Queued')
     expect(fake.events).toEqual([])
-    expect(cards.at(-1)!.detail).toContain('install /tmp/app.apk')
+    expect(cards.at(-1)!.detail).toContain('Install the app /tmp/app.apk')
     await approve()
     expect(fake.events).toEqual(['control chat-a emulator-5554 install /tmp/app.apk'])
   })
@@ -399,12 +399,87 @@ describe('an answer from another device', () => {
     expect((await control('home')).isError).toBe(true)
   })
 
-  it.each([PAIRED, BROWSER])('never approves an app command', async (by) => {
-    await allow('once')
-    await control('open', ['com.example.app'])
-    expect(cards.at(-1)!.detail).toContain('demo-mac')
-    expect(await answer({}, by)).toEqual({ ok: false, message: 'Answer this on your computer.' })
-    expect(fake.events).toEqual([])
+  describe('an app command', () => {
+    const APP: Array<[string, string[], string]> = [
+      ['open', ['com.example.app'], 'Open the app com.example.app'],
+      ['open', ['https://example.com/a?b=c'], 'Open the URL https://example.com/a?b=c'],
+      ['open', ['com.example.app', 'demo://x'], 'Open com.example.app demo://x'],
+      ['install', ['/tmp/demo app.apk'], 'Install the app "/tmp/demo app.apk"'],
+      ['reinstall', ['com.example.app', '/tmp/a.apk'], 'Reinstall the app com.example.app /tmp/a.apk'],
+    ]
+    beforeEach(() => allow('once'))
+
+    it.each(APP)('%s %j may be approved, and the card names all of it', async (command, args, action) => {
+      await control(command, args)
+      const [first, second] = cards.at(-1)!.detail.split('\n')
+      expect(first).toBe(action)
+      expect(second).toMatch(/^Once, on .+ through demo-mac\.$/)
+      expect(fake.events).toEqual([])
+      expect(await answer({}, PAIRED)).toEqual({ ok: true })
+      expect(results).toMatchObject([{ isError: false }, { isError: false }])
+      expect(fake.events).toHaveLength(1)
+    })
+
+    it.each([PAIRED, BROWSER])('is approved once: the same command asks again, and nothing is stored', async (by) => {
+      await control('open', ['com.example.app'])
+      expect(await answer({ deviceScope: 'always' }, by)).toEqual({ ok: true })
+      expect(fake.settings.has(DEVICE_CONSENT_SETTING)).toBe(false)
+      fake.events.length = 0
+      expect((await control('open', ['com.example.app'])).text).toContain('Queued')
+      expect((await control('open', ['com.example.other'])).text).toContain('Queued')
+      expect((await call('device_open', { device: EMULATOR }, 'chat-b')).text).toContain('Queued')
+      expect(fake.events).toEqual([])
+    })
+
+    it('may be denied', async () => {
+      await control('open', ['com.example.app'])
+      expect(await answer({}, PAIRED, 'deny')).toEqual({ ok: true })
+      expect(fake.events).toEqual([])
+    })
+
+    it('can only be denied on the phone it is about', async () => {
+      const itself = { ...PAIRED, sameDevice: 'yes' as const }
+      await control('open', ['com.example.app'])
+      expect(await answer({}, itself)).toMatchObject({ ok: false, message: expect.stringContaining('in your hand') })
+      expect(fake.events).toEqual([])
+      expect(await answer({}, itself, 'deny')).toEqual({ ok: true })
+      expect(fake.events).toEqual([])
+    })
+
+    it('is refused without the chat scope', async () => {
+      await control('open', ['com.example.app'])
+      expect(await answer({}, { ...PAIRED, mayApproveHostWrite: false })).toMatchObject({ ok: false })
+      expect(fake.events).toEqual([])
+    })
+
+    it('that a phone cannot show in full is left to the computer', async () => {
+      await control('open', [`https://example.com/${'a'.repeat(200)}`])
+      expect(cards.at(-1)!.detail).toContain('Too long to show in full on a phone')
+      expect(await answer({}, PAIRED)).toMatchObject({ ok: false, message: expect.stringContaining('Too long') })
+      expect(fake.events).toEqual([])
+      expect(await approve()).toEqual({ ok: true })
+      expect(fake.events).toHaveLength(1)
+    })
+
+    it('approved after access was taken back or in plan mode does not run', async () => {
+      await control('open', ['com.example.app'])
+      mode = 'plan'
+      expect(await answer({}, PAIRED)).toEqual({ ok: true })
+      expect(results.at(-1)).toMatchObject({ isError: true })
+      mode = 'sandbox'
+      await control('open', ['com.example.app'])
+      await fake.service.stopAgents(EMULATOR)
+      fake.events.length = 0
+      await answer({}, PAIRED)
+      expect(results.at(-1)).toMatchObject({ isError: true })
+      expect(fake.events).toEqual([])
+    })
+
+    it('cannot hide part of itself', () => {
+      const plan = { kind: 'device-app' as const, deviceId: PHONE, deviceName: 'Acme', computer: 'demo-mac' }
+      const text = appCardText({ ...plan, command: 'open', args: ['https://a.example/\u202Egpj\nOnce, on Other'] })
+      expect(text.split('\n')[0]).toBe('Open the URL "https://a.example/\\u{202e}gpj\\nOnce, on Other"')
+    })
   })
 
   it('reaches no settings row, and no pairing, input or take-over channel', () => {

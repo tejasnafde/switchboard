@@ -6,7 +6,7 @@
  * a switch turned off, a consent taken back or a move to plan mode in between
  * still stops it.
  */
-import { DEVICE_CONTROL_COMMANDS, DEVICE_KIND_LABEL, deviceControlLine, parseDeviceControl } from '@shared/device-panel'
+import { DEVICE_CONTROL_COMMANDS, DEVICE_KIND_LABEL, parseDeviceControl } from '@shared/device-panel'
 import type { DeviceAccessCard } from '@shared/device-panel'
 import type { RuntimeEvent, RuntimeMode } from '@shared/provider-events'
 import {
@@ -15,6 +15,7 @@ import {
   DEVICE_LIST_TOOL,
   DEVICE_OPEN_TOOL,
   DEVICE_SCREENSHOT_TOOL,
+  appCardText,
   authorizeDeviceCall,
   consentCardText,
   type DeviceAction,
@@ -157,10 +158,6 @@ function accessCard(deps: DeviceToolDeps, device: FoundDevice): DeviceAccessCard
   }
 }
 
-function appCardText(device: FoundDevice, computer: string): string {
-  return `On ${device.name}, attached to ${computer}. Approve this on that computer, not on a phone.`
-}
-
 const DEVICE_ARG = { type: 'string', description: 'A device id from device_list.' }
 
 export function buildDeviceTools(deps: DeviceToolDeps): McpTool[] {
@@ -269,19 +266,17 @@ export function buildDeviceTools(deps: DeviceToolDeps): McpTool[] {
         const parsed = parseDeviceControl(args.command, args.args)
         if (!parsed.ok) return toolText(parsed.error, true)
         const { control } = parsed
-        const gate = await pass(deps, DEVICE_CONTROL_TOOL, control.class, idOf(args), false, (_about, device) =>
-          openCard(
-            DEVICE_CONTROL_TOOL,
-            `${appCardText(device, deps.devices.computer)}\n\n${deviceControlLine(control)}`,
-            {
-              kind: 'device-app',
-              deviceId: device.id,
-              deviceName: device.name,
-              command: control.command,
-              args: control.args,
-            },
-          ),
-        )
+        const gate = await pass(deps, DEVICE_CONTROL_TOOL, control.class, idOf(args), false, (_about, device) => {
+          const plan = {
+            kind: 'device-app' as const,
+            deviceId: device.id,
+            deviceName: device.name,
+            computer: deps.devices.computer,
+            command: control.command,
+            args: control.args,
+          }
+          return openCard(DEVICE_CONTROL_TOOL, appCardText(plan), plan)
+        })
         if (!gate.ok) return gate.result
         const done = await deps.devices.runForAgent(gate.device, deps.chatId(), control, ctx.signal)
         return toolText(done.text, !done.ok)

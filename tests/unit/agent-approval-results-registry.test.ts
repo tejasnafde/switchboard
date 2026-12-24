@@ -613,21 +613,34 @@ describe('a device card answered from a paired phone', () => {
     expect((await fake.service.facts('hub', 'sandbox', PHONE)).denied).toBe(false)
   })
 
-  it('refuses an app command, and leaves the card open for the computer', async () => {
+  it('an app command is approved from another phone, and only denied on the phone itself', async () => {
     const s = setup()
     await s.start('hub')
     const id = deviceCard(s.broker, {
       kind: 'device-app',
       deviceId: PHONE,
       deviceName: 'Acme',
+      computer: 'demo-mac',
       command: 'open',
       args: ['com.example.app'],
     })
-    await expect(withBackendRequestContext(phone, () => s.answer('hub', id, 'approve'))).rejects.toThrow(
-      'on your computer',
+    const shown = async (as: ReturnType<typeof pairedPhone>) => {
+      const read = () => s.host.invoke<Array<{ detail: string }>>(ProviderChannels.GET_PENDING_REQUESTS, 'hub')
+      return (await withBackendRequestContext(as, read))[0].detail.split('\n')
+    }
+    const same = pairedPhone('Demo Phone', '192.0.2.4')
+    expect((await shown(same))[0]).toBe('This is the phone in your hand.')
+    await expect(withBackendRequestContext(same, () => s.answer('hub', id, 'approve'))).rejects.toThrow(
+      'phone in your hand',
     )
-    expect(fake.events).toEqual([])
     expect(await s.host.invoke(ProviderChannels.GET_PENDING_REQUESTS, 'hub')).toMatchObject([{ requestId: id }])
+    const other = pairedPhone('Other Phone', '192.0.2.9')
+    expect(await shown(other)).toEqual(['Open the app com.example.app', 'Once, on Acme through demo-mac.'])
+    await withBackendRequestContext(other, () => s.answer('hub', id, 'approve'))
+    await resultPublished(s.host, id)
+    // The chat was never allowed to use the device, so the approved card still runs nothing.
+    expect(fake.events).toEqual([])
+    expect(await consent()).toBe('needed')
   })
 
   it("the end of the agent's turn gives a taken-over device back", async () => {

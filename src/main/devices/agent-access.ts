@@ -25,7 +25,7 @@ export type DeviceAction = 'list' | 'open' | 'screenshot' | 'close' | DeviceCont
 /** What an approval card runs, as data. */
 export type DevicePlan =
   | { kind: 'device-consent'; deviceId: string; deviceName: string; access: DeviceAccessCard }
-  | { kind: 'device-app'; deviceId: string; deviceName: string; command: string; args: string[] }
+  | { kind: 'device-app'; deviceId: string; deviceName: string; computer: string; command: string; args: string[] }
 
 export function isDevicePlan(plan: { kind: string }): plan is DevicePlan {
   return plan.kind === 'device-consent' || plan.kind === 'device-app'
@@ -129,3 +129,41 @@ export function consentCardText(access: DeviceAccessCard, same: SameDevice = 'un
 }
 
 export const SAME_PHONE_REFUSAL = 'Answer from the computer or another phone instead.'
+
+/** `HAND_LINE` in one line, to leave the room to the URL. */
+const APP_HAND_LINE = 'On a phone: check it is another one.'
+
+type AppPlan = Extract<DevicePlan, { kind: 'device-app' }>
+
+/** A line break, or a character that hides or reorders text, would make the card name something else than what runs. */
+const visible = (text: string): string =>
+  text.replace(/[\p{C}\p{Zl}\p{Zp}]/gu, (c) => `\\u{${c.codePointAt(0)!.toString(16)}}`)
+
+/** The one action, with every argument in full. */
+function appAction({ command, args }: AppPlan): string {
+  const what = args.map((a) => visible(/\s/.test(a) ? JSON.stringify(a) : a)).join(' ')
+  if (command !== 'open') return `${command === 'install' ? 'Install' : 'Reinstall'} the app ${what}`
+  if (args.length > 1) return `Open ${what}`
+  return `Open the ${/^[a-z][a-z\d+.-]*:/i.test(args[0]) ? 'URL' : 'app'} ${what}`
+}
+
+const appLines = (plan: AppPlan): string[] => [
+  appAction(plan),
+  `Once, on ${visible(plan.deviceName)} through ${plan.computer}.`,
+]
+
+/** The card for an app command, as plain text. The action comes first, so a client that cuts the text cuts it last. */
+export function appCardText(plan: AppPlan, same: SameDevice = 'unknown'): string {
+  const lines = appLines(plan)
+  if (same === 'yes') return ['This is the phone in your hand.', ...lines, SAME_PHONE_REFUSAL].join('\n')
+  if (same === 'unknown' && isRealPhone(plan.deviceId)) lines.push(APP_HAND_LINE)
+  if (!phoneShowsAll(plan)) lines.push(TOO_LONG_FOR_PHONE)
+  return lines.join('\n')
+}
+
+export const TOO_LONG_FOR_PHONE = 'Too long to show in full on a phone. Approve this on your computer.'
+
+/** An iPhone shows six lines of a card and cuts the rest without a word; 36 characters fit on a narrow one. */
+export function phoneShowsAll(plan: AppPlan): boolean {
+  return [...appLines(plan), APP_HAND_LINE].reduce((sum, line) => sum + Math.ceil(line.length / 36), 0) <= 6
+}

@@ -243,7 +243,7 @@ import {
   deviceService,
   runDevicePlan,
 } from '../mcp/device-tools'
-import { SAME_PHONE_REFUSAL, consentCardText, isDevicePlan } from '../devices/agent-access'
+import { SAME_PHONE_REFUSAL, appCardText, consentCardText, isDevicePlan } from '../devices/agent-access'
 import type { Requester } from '../devices/same-phone'
 import { listSessions } from '../backend/device-sessions'
 import { deviceRow } from '@shared/device-panel'
@@ -2223,12 +2223,15 @@ export class ProviderRegistry implements PeerToolHost {
     if (!requester || !devices) return events
     return Promise.all(
       events.map(async (event) => {
-        if (event.type !== 'request.opened' || !event.deviceAccess) return event
-        const same = await devices.sameAs(event.deviceAccess.deviceId, requester)
+        if (event.type !== 'request.opened') return event
+        const plan = this.agentApprovals.devicePlan(event.requestId)
+        if (!plan) return event
+        const same = await devices.sameAs(plan.deviceId, requester)
+        if (plan.kind === 'device-app') return { ...event, detail: appCardText(plan, same) }
         return {
           ...event,
-          detail: consentCardText(event.deviceAccess, same),
-          deviceAccess: { ...event.deviceAccess, sameAsRequester: same },
+          detail: consentCardText(plan.access, same),
+          deviceAccess: { ...plan.access, sameAsRequester: same },
         }
       }),
     )
@@ -7376,7 +7379,7 @@ export class ProviderRegistry implements PeerToolHost {
       async (threadId: string, requestId: string, decision: ApprovalDecision, response?: unknown) => {
         await this.refuseAgentsPhone(decision)
         if (AgentApprovalBroker.owns(requestId)) {
-          const asked = this.agentApprovals.consentDevice(requestId)
+          const asked = this.agentApprovals.devicePlan(requestId)?.deviceId
           const requester = asked && decision !== 'deny' ? this.deviceRequester() : null
           const sameDevice = asked && requester ? await deviceService()?.sameAs(asked, requester) : undefined
           // A device that may send the agent turns (the chat scope, which a
