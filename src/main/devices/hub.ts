@@ -13,7 +13,7 @@ import { createServer } from 'node:net'
 import { join } from 'node:path'
 import { promisify } from 'node:util'
 import { WebSocket } from 'ws'
-import type { DeviceInput, DeviceStreamMessage } from '@shared/device-panel'
+import type { DeviceInput, DeviceStreamMessage, DeviceStreamShape } from '@shared/device-panel'
 import { createMainLogger } from '../logger'
 import type { FoundDevice } from './platform'
 import { AvccDemuxer, androidInput, avcCodec, iosInput, parseScreenPacket, scanAccessUnit } from './stream-codec'
@@ -21,23 +21,18 @@ import { AvccDemuxer, androidInput, avcCodec, iosInput, parseScreenPacket, scanA
 const log = createMainLogger('devices:hub')
 const execFileP = promisify(execFile)
 
-/** Low on purpose: the picture is a panel wide and the Mac may have 8 GB. */
-export const STREAM_MAX_DIMENSION = 1024
-export const STREAM_FPS = 24
-export const STREAM_BITRATE = 2_000_000
-
 const START_TIMEOUT_MS = 30_000
 const STOP_GRACE_MS = 3_000
 const FIRST_FRAME_TIMEOUT_MS = 15_000
 const RETRY_MS = 1_000
-const MAX_RETRIES = 5
+const MAX_RETRIES = 3
 
 export interface HubEndpoint {
   port: number
   token: string
 }
 
-export function hubArgs(entry: string, port: number, device: FoundDevice): string[] {
+export function hubArgs(entry: string, port: number, device: FoundDevice, shape: DeviceStreamShape): string[] {
   return [
     entry,
     '--port',
@@ -54,11 +49,11 @@ export function hubArgs(entry: string, port: number, device: FoundDevice): strin
     '--transport',
     'h264',
     '--max-dimension',
-    String(STREAM_MAX_DIMENSION),
+    String(shape.maxSide),
     '--video-fps',
-    String(STREAM_FPS),
+    String(shape.fps),
     '--video-bitrate',
-    String(STREAM_BITRATE),
+    String(shape.bitrate),
     // A phone's own encoder. An emulator keeps the helper's default, which needs ffmpeg.
     ...(device.kind === 'android-phone' ? ['--stream-source', 'scrcpy'] : []),
   ]
@@ -90,14 +85,20 @@ export class HubProcess {
   }
 
   /** Starts the helper and answers once it takes requests. `onExit` runs when it ends by itself. */
-  async start(entry: string, device: FoundDevice, env: NodeJS.ProcessEnv, onExit: () => void): Promise<HubEndpoint> {
+  async start(
+    entry: string,
+    device: FoundDevice,
+    env: NodeJS.ProcessEnv,
+    shape: DeviceStreamShape,
+    onExit: () => void,
+  ): Promise<HubEndpoint> {
     await this.stop()
     const stops = this.stops
     await mkdir(this.stateDir, { recursive: true, mode: 0o700 })
     await this.reapLeftover()
     const port = await freeLoopbackPort()
     if (this.stops !== stops) throw new Error('The video helper was stopped before it started.')
-    const child = spawn(process.execPath, hubArgs(entry, port, device), {
+    const child = spawn(process.execPath, hubArgs(entry, port, device, shape), {
       cwd: this.stateDir,
       env: { ...env, EXPO_DEVICE_HUB_STATE_DIR: this.stateDir },
       stdio: ['ignore', 'pipe', 'pipe'],
@@ -189,6 +190,8 @@ export interface DeviceStream {
   close(): void
 }
 
+/** A simulator's frames carry no time. The decoder only needs one that grows. */
+const IOS_TIMESTAMP_FPS = 30
 const IOS_ORIENTATIONS = ['portrait', 'landscape_left', 'portrait_upside_down', 'landscape_right']
 
 /** One device's video and input over the running helper, as messages for the window. */
@@ -290,7 +293,7 @@ export function openDeviceStream(
             waitingForKey = true
             emit({ type: 'config', codec: avcCodec(chunk.payload), description: chunk.payload })
           } else {
-            packet(chunk.type === 'key', (timestamp += 1_000_000 / STREAM_FPS), chunk.payload)
+            packet(chunk.type === 'key', (timestamp += 1_000_000 / IOS_TIMESTAMP_FPS), chunk.payload)
           }
         }
       }

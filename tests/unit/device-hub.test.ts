@@ -7,12 +7,14 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { WebSocketServer } from 'ws'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { DeviceStreamMessage } from '../../src/shared/device-panel'
+import { deviceStreamShape, type DeviceStreamMessage } from '../../src/shared/device-panel'
 import { controlArgs, descendants } from '../../src/main/devices/agent-control'
 import { HubProcess, hubArgs, openDeviceStream } from '../../src/main/devices/hub'
 import { helperEnv, type FoundDevice } from '../../src/main/devices/platform'
 import { AvccDemuxer, androidInput, iosInput, scanAccessUnit } from '../../src/main/devices/stream-codec'
 import { DEVICE_TOOL_PINS, DeviceTools, matchesIntegrity, type PinnedFile } from '../../src/main/devices/tools'
+
+const SHAPE = deviceStreamShape('auto')
 
 let dir: string
 beforeEach(() => {
@@ -44,7 +46,7 @@ describe('the helper process', () => {
     writeFileSync(entry, STAND_IN)
     const state = join(dir, 'state')
     const hub = new HubProcess(state)
-    const { token, port } = await hub.start(entry, PHONE, { PATH: process.env.PATH }, () => {})
+    const { token, port } = await hub.start(entry, PHONE, { PATH: process.env.PATH }, SHAPE, () => {})
     expect(token).toBe('tok-1')
     expect(existsSync(join(state, `server-${port}.json`))).toBe(false)
     expect(
@@ -62,11 +64,11 @@ describe('the helper process', () => {
     writeFileSync(entry, 'setInterval(() => {}, 1000)')
     const state = join(dir, 'state')
     const hub = new HubProcess(state)
-    const early = hub.start(entry, PHONE, {}, () => {}).catch((err: Error) => err.message)
+    const early = hub.start(entry, PHONE, {}, SHAPE, () => {}).catch((err: Error) => err.message)
     await new Promise((resolve) => setImmediate(resolve))
     await hub.stop()
     expect(await early).toMatch(/stopped/)
-    const late = hub.start(entry, PHONE, {}, () => {}).catch((err: Error) => err.message)
+    const late = hub.start(entry, PHONE, {}, SHAPE, () => {}).catch((err: Error) => err.message)
     await vi.waitFor(() => expect(hub.pid).not.toBeNull())
     const pid = hub.pid!
     expect(readFileSync(join(state, 'hub-process.json'), 'utf8')).toContain(String(pid))
@@ -79,26 +81,28 @@ describe('the helper process', () => {
   it('reports one that ends at start', async () => {
     const entry = join(dir, 'hub.cjs')
     writeFileSync(entry, 'process.exit(1)')
-    await expect(new HubProcess(dir).start(entry, PHONE, {}, () => {})).rejects.toThrow('stopped while it started')
+    await expect(new HubProcess(dir).start(entry, PHONE, {}, SHAPE, () => {})).rejects.toThrow(
+      'stopped while it started',
+    )
   })
 
   it.skipIf(process.platform === 'win32')('stops the one a crash left behind', async () => {
     const entry = join(dir, 'hub.cjs')
     writeFileSync(entry, STAND_IN)
     const left = new HubProcess(dir)
-    await left.start(entry, PHONE, {}, () => {})
+    await left.start(entry, PHONE, {}, SHAPE, () => {})
     const pid = left.pid!
     const next = new HubProcess(dir)
-    await next.start(entry, PHONE, {}, () => {})
+    await next.start(entry, PHONE, {}, SHAPE, () => {})
     await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow())
     await next.stop()
   })
 
   it('listens on loopback with a token, for one device, with the low caps', () => {
-    const args = hubArgs('/hub', 5, PHONE).join(' ')
+    const args = hubArgs('/hub', 5, PHONE, SHAPE).join(' ')
     expect(args).toContain('--host 127.0.0.1 --require-token')
     expect(args).toContain('--single-device A1')
-    expect(args).toContain('--max-dimension 1024 --video-fps 24')
+    expect(args).toContain('--max-dimension 1024 --video-fps 30')
     expect(args).not.toContain('webrtc')
   })
 
@@ -263,4 +267,25 @@ describe('the download', () => {
     }
     expect(matchesIntegrity(Buffer.from('x'), 'md5-xx')).toBe(false)
   })
+})
+
+it('a cancelled download leaves nothing behind', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'sb-tools-'))
+  const cancel = new AbortController()
+  const pin = { url: 'https://example.com/a', integrity: 'sha256-x', bytes: 4, target: 'a' }
+  const slow = new DeviceTools(
+    root,
+    async (_url, signal, onBytes) => {
+      onBytes(2)
+      cancel.abort()
+      signal.throwIfAborted()
+      return Buffer.from('')
+    },
+    [pin],
+  )
+  const progress: number[] = []
+  await expect(slow.install((n) => progress.push(n), cancel.signal)).rejects.toThrow()
+  expect(progress).toEqual([2])
+  expect(readdirSync(root)).toEqual([])
+  rmSync(root, { recursive: true, force: true })
 })

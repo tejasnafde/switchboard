@@ -35,7 +35,8 @@ import type { PrWritePlan } from './pr-tools'
 import type { PeerSendPlan } from './peer-mcp-tools'
 import type { HubBatchPlan } from '../hub/hub-start'
 import type { HubSettlePlan } from '../hub/hub-settle'
-import { isDevicePlan, type DevicePlan } from '../devices/agent-access'
+import type { SameDevice } from '@shared/device-panel'
+import { SAME_PHONE_REFUSAL, isDevicePlan, type DevicePlan } from '../devices/agent-access'
 import {
   SECRET_CARD_ID_PREFIX,
   SECRET_REQUEST_DETAIL,
@@ -107,6 +108,12 @@ export class AgentApprovalBroker {
     return this.book.forChat(chatId).filter((c) => isSecretRequestPlan(c.plan)).length
   }
 
+  /** The device a consent card asks for, to compare it with the phone that answers. Null for any other card. */
+  consentDevice(requestId: string): string | null {
+    const plan = this.book.get(requestId)?.plan
+    return plan?.kind === 'device-consent' ? plan.deviceId : null
+  }
+
   /** Why the chat may not open another card (the cap), or null. Asked before the write budget is charged. */
   openProblem(chatId: string): string | null {
     return this.book.openProblem(chatId)
@@ -169,7 +176,14 @@ export class AgentApprovalBroker {
     requestId: string,
     decision: ApprovalDecision,
     response: HostWriteResponse,
-    approver: { mayApproveHostWrite: boolean; mustProveShown?: boolean; remote?: boolean; label: string },
+    approver: {
+      mayApproveHostWrite: boolean
+      mustProveShown?: boolean
+      remote?: boolean
+      label: string
+      /** For a `device-consent` card: whether the answer comes from that very phone. */
+      sameDevice?: SameDevice
+    },
   ): AgentApprovalAnswer {
     this.expireOld()
     const card = this.book.get(requestId)
@@ -185,6 +199,11 @@ export class AgentApprovalBroker {
         if (card.plan.kind !== 'device-consent' || !approver.mayApproveHostWrite) {
           log.warn(`refused a device approval from ${approver.label}: ${requestId}`)
           return { ok: false, message: 'Answer this on your computer.' }
+        }
+        // The agent could tap its own next cards there.
+        if (approver.sameDevice === 'yes') {
+          log.warn(`refused a device approval from the device itself: ${requestId}`)
+          return { ok: false, message: `This is the phone in your hand. ${SAME_PHONE_REFUSAL}` }
         }
         response = { ...response, deviceScope: 'once' }
       }
@@ -325,5 +344,6 @@ function openedEvent(card: AgentApprovalCard): RuntimeRequestOpenedEvent {
     ...(card.plan.kind === 'hub-batch' ? { hubBatch: card.plan.view } : {}),
     ...(card.plan.kind === 'hub-settle' ? { hubSettle: card.plan.view } : {}),
     ...(card.plan.kind === 'secret-request' ? { secretRequest: card.plan.card } : {}),
+    ...(card.plan.kind === 'device-consent' ? { deviceAccess: card.plan.access } : {}),
   }
 }

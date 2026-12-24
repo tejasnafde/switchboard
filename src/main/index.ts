@@ -1135,7 +1135,10 @@ app.whenReady().then(async () => {
   registerSttHandlers(backendHost)
   registerIdeHandlers(backendHost)
   registerHtmlPreviewHandlers(() => mainWindow)
-  registerDeviceHandlers(() => mainWindow)
+  registerDeviceHandlers(() => mainWindow, {
+    chat: (chatId) => providerRegistry?.deviceChat(chatId) ?? { title: null, agent: 'The agent' },
+    note: (chatId, text) => providerRegistry?.postDeviceRow(chatId, text),
+  })
   registerOpenLocalFileHandler(
     () => mainWindow,
     () => getProjects({ includeHidden: true }).map((project) => project.path),

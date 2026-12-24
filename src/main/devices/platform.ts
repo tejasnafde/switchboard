@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, realpathSync } from 'node:fs'
 import { freemem, homedir, totalmem } from 'node:os'
 import { delimiter, dirname, join, win32 } from 'node:path'
-import type { DeviceKind } from '@shared/device-panel'
+import type { DeviceKind, DeviceMemory } from '@shared/device-panel'
 import { lookupOnPath } from '../provider/platform-exec'
 import { createMainLogger } from '../logger'
 
@@ -173,6 +173,8 @@ export interface FoundDevice {
   name: string
   kind: DeviceKind
   version: string
+  /** The model Android reports (`ro.product.model`). */
+  model?: string
   running: boolean
   /** What a command addresses: an adb serial or a simulator udid. Null for an emulator that is not running. */
   address: string | null
@@ -232,6 +234,7 @@ export function androidDevice(serial: string, props: Map<string, string>, avd: s
       name: avd.replaceAll('_', ' '),
       kind: 'android-emulator',
       version,
+      model: props.get('ro.product.model'),
       running: true,
       address: serial,
       avd,
@@ -247,6 +250,7 @@ export function androidDevice(serial: string, props: Map<string, string>, avd: s
     name: plainName(model.toLowerCase().startsWith(maker.toLowerCase()) ? model : `${maker} ${model}`),
     kind: 'android-phone',
     version,
+    model: props.get('ro.product.model'),
     running: true,
     address: serial,
     link: isWifi(serial) ? 'wifi' : 'usb',
@@ -337,16 +341,71 @@ export async function listDevices(tools: PlatformTools, exec: Run = run): Promis
   return { devices, problems, unauthorized }
 }
 
-/** Whether an Android screen is locked, from the window manager's own report. Null when it does not say. */
-export async function readLocked(tools: PlatformTools, device: FoundDevice, exec: Run = run): Promise<boolean | null> {
-  if (device.kind === 'ios-simulator' || !tools.adb || !device.address) return null
+export interface ScreenState {
+  locked: boolean | null
+  on: boolean | null
+}
+
+/** Whether an Android screen is locked and on, from the window manager's own report. Null when it does not say. */
+export async function readScreen(tools: PlatformTools, device: FoundDevice, exec: Run = run): Promise<ScreenState> {
+  if (device.kind === 'ios-simulator' || !tools.adb || !device.address) return { locked: null, on: null }
   try {
     const out = (await exec(tools.adb, ['-s', device.address, 'shell', 'dumpsys', 'window', 'policy'])).toString('utf8')
     const showing = /KeyguardServiceDelegate[\s\S]*?\bshowing=(true|false)/.exec(out)
-    return showing ? showing[1] === 'true' : null
+    const awake = /\binteractiveState=INTERACTIVE_STATE_(\w+)/.exec(out)
+    return {
+      locked: showing ? showing[1] === 'true' : null,
+      on: awake ? awake[1] === 'AWAKE' || awake[1] === 'WAKING' : null,
+    }
   } catch (err) {
     log.debug('could not read whether the screen is locked', err)
+    return { locked: null, on: null }
+  }
+}
+
+/** The addresses a phone has now, to tell whether a paired phone that asks is this one. */
+export async function readPhoneAddresses(
+  tools: PlatformTools,
+  device: FoundDevice,
+  exec: Run = run,
+): Promise<string[]> {
+  if (!tools.adb || !device.address) return []
+  try {
+    const out = await exec(tools.adb, ['-s', device.address, 'shell', 'ip', '-o', 'addr', 'show'])
+    return [...out.toString('utf8').matchAll(/\binet6?\s+([0-9a-fA-F.:]+)\//g)]
+      .map((m) => m[1])
+      .filter((address) => address !== '127.0.0.1' && address !== '::1')
+  } catch (err) {
+    log.debug('could not read the addresses of a phone', err)
+    return []
+  }
+}
+
+/** The screen in the units a tap uses, upright. Null when the device does not say. */
+export async function readScreenSize(
+  tools: PlatformTools,
+  device: FoundDevice,
+  exec: Run = run,
+): Promise<{ width: number; height: number } | null> {
+  if (device.kind === 'ios-simulator' || !tools.adb || !device.address) return null
+  try {
+    const out = (await exec(tools.adb, ['-s', device.address, 'shell', 'wm', 'size'])).toString('utf8')
+    const m = /Override size: (\d+)x(\d+)/.exec(out) ?? /Physical size: (\d+)x(\d+)/.exec(out)
+    return m ? { width: Number(m[1]), height: Number(m[2]) } : null
+  } catch (err) {
+    log.debug('could not read the screen size', err)
     return null
+  }
+}
+
+/** The version adb prints, or '' when it does not answer. */
+export async function readAdbVersion(adb: string, exec: Run = run): Promise<string> {
+  try {
+    const out = (await exec(adb, ['version'])).toString('utf8')
+    return /^Version ([\w.]+)/m.exec(out)?.[1] ?? /version ([\d.]+)/.exec(out)?.[1] ?? ''
+  } catch (err) {
+    log.debug('adb did not print its version', err)
+    return ''
   }
 }
 
@@ -359,19 +418,25 @@ export async function takeScreenshot(tools: PlatformTools, device: FoundDevice, 
   return png
 }
 
-/** Starts a virtual device. Only the owner's Start button reaches this. */
-export async function startVirtualDevice(tools: PlatformTools, device: FoundDevice, exec: Run = run): Promise<void> {
+/** Starts a virtual device. Only the owner's Start button reaches this. `onExit`: an emulator ended. */
+export async function startVirtualDevice(
+  tools: PlatformTools,
+  device: FoundDevice,
+  exec: Run = run,
+  onExit: () => void = () => {},
+): Promise<void> {
   if (device.kind === 'ios-simulator') {
     await exec('xcrun', ['simctl', 'boot', device.address!], { timeoutMs: 120_000 })
     return
   }
   if (device.kind !== 'android-emulator' || !device.avd || !tools.emulator) throw new Error('Nothing to start.')
-  // Its own process with its own window: it keeps running when Switchboard quits.
+  // Its own process with its own window, so a crash of Switchboard does not take it along.
   const child = spawn(tools.emulator, ['-avd', device.avd], { detached: true, stdio: 'ignore' })
   await new Promise<void>((resolve, reject) => {
     child.once('error', reject)
     child.once('spawn', resolve)
   })
+  child.once('exit', onExit)
   child.unref()
 }
 
@@ -385,7 +450,7 @@ export async function shutDownVirtualDevice(tools: PlatformTools, device: FoundD
 const LOW_MEMORY_BYTES = 4 * 1024 ** 3
 
 /** macOS counts reclaimable memory apart from free memory, so `os.freemem` reads far too low there. */
-export async function readMemory(exec: Run = run): Promise<{ availableBytes: number; low: boolean }> {
+export async function readMemory(exec: Run = run): Promise<DeviceMemory> {
   let availableBytes = freemem()
   if (process.platform === 'darwin') {
     try {
@@ -396,7 +461,7 @@ export async function readMemory(exec: Run = run): Promise<{ availableBytes: num
       log.warn('could not read the memory pressure', err)
     }
   }
-  return { availableBytes, low: availableBytes < LOW_MEMORY_BYTES }
+  return { availableBytes, totalBytes: totalmem(), low: availableBytes < LOW_MEMORY_BYTES }
 }
 
 const PASSED_ENV = [

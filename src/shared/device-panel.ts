@@ -12,6 +12,9 @@ export const DEVICE_CONSENT_SETTING = 'devices.agentConsent'
 /** The phones paired over Wi-Fi, as JSON. Admin-only, like every `devices.` row. */
 export const DEVICE_WIRELESS_SETTING = 'devices.wireless'
 
+/** The picture quality the owner chose, by device id, as JSON. */
+export const DEVICE_QUALITY_SETTING = 'devices.quality'
+
 /** A person's own phone: its consent is never kept, whatever is stored or sent. */
 export function isRealPhone(deviceId: string): boolean {
   return deviceId.startsWith('android-phone-')
@@ -40,6 +43,28 @@ export type DeviceViewState = 'off' | 'paused' | 'connecting' | 'streaming' | 'l
  */
 export type DeviceDriver = { who: 'owner'; at: number } | { who: 'agent'; chatId: string; busy: boolean; at: number }
 
+/** `auto` fits the panel. */
+export type DeviceQuality = 'auto' | 'sharp' | 'light'
+export const DEVICE_QUALITIES: readonly DeviceQuality[] = ['auto', 'sharp', 'light']
+
+/** How the video helper encodes. `maxSide` 0 is the device's own size. */
+export interface DeviceStreamShape {
+  maxSide: number
+  fps: number
+  bitrate: number
+}
+
+const AUTO_SIDES = [720, 1024, 1440]
+
+/** `panelSide`: the longest side the panel can show, in physical pixels. Steps, so a drag of the edge restarts little. */
+export function deviceStreamShape(quality: DeviceQuality, panelSide = 0): DeviceStreamShape {
+  if (quality === 'sharp') return { maxSide: 0, fps: 60, bitrate: 8_000_000 }
+  if (quality === 'light') return { maxSide: 720, fps: 15, bitrate: 1_000_000 }
+  const wanted = panelSide > 0 ? panelSide : 1024
+  const maxSide = AUTO_SIDES.find((side) => side >= wanted) ?? AUTO_SIDES[AUTO_SIDES.length - 1]
+  return { maxSide, fps: 30, bitrate: maxSide > 1024 ? 4_000_000 : 2_000_000 }
+}
+
 export interface DeviceInfo {
   /** Stable across reconnects: a hash of the device's own identity, never the adb address. */
   id: string
@@ -54,10 +79,19 @@ export interface DeviceInfo {
   viewMessage: string | null
   /** The screen is locked. Null when the device does not say. */
   locked: boolean | null
+  /** Null when the device does not say. */
+  screenOn: boolean | null
+  /** Root ids of the chats the owner attached it in. */
+  ownerChats: string[]
+  /** Switchboard started this virtual device, and stops it when it quits. */
+  startedByUs: boolean
+  quality: DeviceQuality
   consent: DeviceConsentState
   /** Root ids of the chats whose agent has it open. */
   agentChats: string[]
   driver: DeviceDriver | null
+  /** The chat behind an agent that drives, or that the owner took it from. */
+  driverChat: { id: string; title: string | null; agent: string } | null
   /** The owner took it over from an agent, which waits until `handBack` or the end of its turn. */
   takenOver: boolean
   /** How a phone is connected; null for a virtual device. */
@@ -101,7 +135,91 @@ export interface DevicePanelState {
   problems: string[]
   pairing: DevicePairing
   /** Phones paired over Wi-Fi from here. `id` is null until one was connected. */
-  paired: Array<{ key: string; id: string | null; name: string; at: number }>
+  paired: Array<{ key: string; id: string | null; name: string; at: number; connecting: boolean }>
+  os: 'mac' | 'windows' | 'linux'
+  adb: { path: string; version: string } | null
+  /** Xcode's simulators work here. */
+  simulators: boolean
+  agentsOn: boolean
+  /** The root id of the chat that asked. */
+  chatId: string | null
+}
+
+/** One line of the device list in Settings: a virtual device allowed for good, or a device chats use now. */
+export interface DeviceGrant {
+  id: string
+  name: string
+  kind: DeviceKind
+  always: boolean
+  chats: number
+}
+
+export interface DeviceMemory {
+  availableBytes: number
+  totalBytes: number
+  low: boolean
+}
+
+export interface DeviceCapture {
+  png: Uint8Array
+  width: number
+  height: number
+}
+
+/** What a consent card shows, as data. `detail` of the card says the same for a client that does not draw it. */
+export interface DeviceAccessCard {
+  deviceId: string
+  device: string
+  kind: DeviceKind
+  link: 'usb' | 'wifi' | null
+  computer: string
+  agent: string
+  /** Who gets the screenshots. */
+  provider: string
+  /** Only for a paired phone that asks: whether the device is that phone. */
+  sameAsRequester?: SameDevice
+}
+
+/** Whether the device is the phone that shows the card. */
+export type SameDevice = 'yes' | 'no' | 'unknown'
+
+/** The newest screenshot an agent took in a chat, for a client that cannot show the live screen. In memory only. */
+export interface DeviceShot {
+  device: string
+  /** Base64. */
+  data: string
+  mimeType: string
+  /** Epoch ms. */
+  at: number
+  /** How many this chat took. */
+  count: number
+}
+
+export const DEVICE_KIND_ARTICLE: Record<DeviceKind, string> = {
+  'android-phone': 'a real phone',
+  'android-emulator': 'an Android emulator',
+  'ios-simulator': 'an iOS simulator',
+}
+
+// ─── Timeline rows ──────────────────────────────────────────────
+
+/** Plain text on purpose: every client can show it. The desktop draws a row that matches as a divider. */
+export const deviceRow = {
+  allowed: (device: string, scope: 'once' | 'always') =>
+    `Device access allowed · ${device}, ${scope === 'always' ? 'always' : 'this chat'}`,
+  denied: (device: string) => `Device access denied · ${device}`,
+  stopped: (device: string) => `Device access stopped · ${device}`,
+  stoppedFrom: (client: string) => `Device access stopped · by you, from ${client}`,
+  tookOver: (device: string) => `You took over ${device}`,
+  handedBack: (device: string) => `You handed back ${device}`,
+}
+
+export function isDeviceRow(messageId: string, content: string): boolean {
+  return (
+    /^(device_|apr_)/.test(messageId) &&
+    content.length < 200 &&
+    /^(Device access (allowed|denied|stopped) · |You (took over|handed back) )[^\n]+$/.test(content)
+  )
 }
 
 /** `wrong-code`: wrong or expired, adb does not tell them apart. */
@@ -159,6 +277,8 @@ export type DeviceStreamMessage =
   | { type: 'status'; status: 'connecting' | 'streaming' | 'lost'; message?: string }
   | { type: 'config'; codec: string; description?: Uint8Array }
   | { type: 'packet'; key: boolean; timestamp: number; data: Uint8Array }
+  /** An agent tapped at `x`, `y` on a screen of `width` by `height`, in the device's own units. */
+  | { type: 'tap'; x: number; y: number; width: number; height: number }
 
 // ─── Input, window to main ──────────────────────────────────────
 

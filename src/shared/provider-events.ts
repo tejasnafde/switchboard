@@ -10,6 +10,7 @@
  * stay in `src/main/provider/types.ts`; only the wire events are shared.
  */
 
+import type { DeviceAccessCard } from './device-panel'
 import type { HostWriteCard } from './agent-host-writes'
 import type { CodexPermissionView } from './codex-permission-request'
 import type { HubBatchView, HubSettleView } from './hub'
@@ -743,6 +744,8 @@ export interface RuntimeRequestOpenedEvent {
   hubSettle?: HubSettleView
   /** An agent asks the user for a secret (`request_secret`). `detail` says to answer on the computer, without the title. */
   secretRequest?: SecretRequestCard
+  /** An agent asks to use a phone, emulator or simulator (`device_open`). `detail` says the same in plain text. */
+  deviceAccess?: DeviceAccessCard
 }
 
 export interface RuntimeRequestClosedEvent {

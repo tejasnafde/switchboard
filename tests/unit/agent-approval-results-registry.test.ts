@@ -42,6 +42,7 @@ const DEFAULT_ON_LABS = new Set([
 ])
 /** Labs flags a test turned on. */
 const onLabs = new Set<string>()
+let deviceSessions: string | null = null
 vi.mock('../../src/main/db/database', () => ({
   recordThreadSession: () => {},
   updateConversationSessionId: () => {},
@@ -61,7 +62,8 @@ vi.mock('../../src/main/db/database', () => ({
   getConversationProviderInstanceId: () => null,
   // Written before these features were on by default: keep them off, as an
   // owner who turned them off would, so a profile switch runs on its own.
-  getSetting: (key: string) => (onLabs.has(key) ? 'true' : DEFAULT_ON_LABS.has(key) ? 'false' : null),
+  getSetting: (key: string) =>
+    key === 'deviceSessions' ? deviceSessions : onLabs.has(key) ? 'true' : DEFAULT_ON_LABS.has(key) ? 'false' : null,
   getConversationById: (id: string) => ({ id }),
   recordConversationSegment: () => {},
   commitConversationProviderSwitch: () => {},
@@ -511,18 +513,47 @@ describe('a device card answered from a paired phone', () => {
     setDeviceService(null)
     fake.dispose()
     onLabs.clear()
+    deviceSessions = null
   })
   const deviceCard = (broker: AgentApprovalBroker, plan: AgentWritePlan) => {
     const opened = broker.open({ threadId: 'hub', chatId: 'hub', toolName: 'device', detail: 'd', plan })
     if (!opened.ok) throw new Error(opened.message)
     return opened.requestId
   }
+  const consentPlan: AgentWritePlan = {
+    kind: 'device-consent',
+    deviceId: PHONE,
+    deviceName: 'Acme',
+    access: {
+      deviceId: PHONE,
+      device: 'Acme',
+      kind: 'android-phone',
+      link: 'wifi',
+      computer: 'demo-mac',
+      agent: 'Claude Code',
+      provider: 'Anthropic',
+    },
+  }
+  /** A paired phone session with this model and address, as `deviceSessions` stores it. */
+  const pairedPhone = (model: string, address: string) => {
+    deviceSessions = JSON.stringify([
+      {
+        id: 'phone-1',
+        tokenHash: 'x',
+        label: 'Phone',
+        scopes: ['chat'],
+        lastAddress: address,
+        identity: { installId: 'install-0001', name: 'My phone', model, platform: 'android' },
+      },
+    ])
+    return { ...phone, deviceSessionId: 'phone-1' }
+  }
   const consent = async () => (await fake.service.state()).devices.find((d) => d.id === PHONE)?.consent
 
   it('allows this chat only, and the phone can stop it again', async () => {
     const s = setup()
     await s.start('hub')
-    const id = deviceCard(s.broker, { kind: 'device-consent', deviceId: PHONE, deviceName: 'Acme' })
+    const id = deviceCard(s.broker, consentPlan)
     await withBackendRequestContext(phone, () => s.answer('hub', id, 'approve', { deviceScope: 'always' }))
     await resultPublished(s.host, id)
     expect(await consent()).toBe('once')
@@ -531,6 +562,55 @@ describe('a device card answered from a paired phone', () => {
     expect(isChannelAllowed(['chat'], ProviderChannels.STOP_DEVICE_ACCESS)).toBe(true)
     await withBackendRequestContext(phone, () => s.host.invoke(ProviderChannels.STOP_DEVICE_ACCESS, 'hub'))
     expect((await fake.service.state()).devices[0]).toMatchObject({ consent: 'needed', agentsStopped: true })
+  })
+
+  it('from the very phone it is about can only be a no', async () => {
+    const s = setup()
+    await s.start('hub')
+    const id = deviceCard(s.broker, consentPlan)
+    const same = pairedPhone('Demo Phone', '192.0.2.4')
+    const [card] = await withBackendRequestContext(same, () =>
+      s.host.invoke<Array<{ detail: string; deviceAccess: { sameAsRequester: string } }>>(
+        ProviderChannels.GET_PENDING_REQUESTS,
+        'hub',
+      ),
+    )
+    expect(card.deviceAccess.sameAsRequester).toBe('yes')
+    expect(card.detail).toContain('This is the phone in your hand.')
+    await expect(withBackendRequestContext(same, () => s.answer('hub', id, 'approve'))).rejects.toThrow(
+      'phone in your hand',
+    )
+    expect(await consent()).toBe('needed')
+    const other = pairedPhone('Other Phone', '192.0.2.9')
+    await withBackendRequestContext(other, () => s.answer('hub', id, 'approve'))
+    await resultPublished(s.host, id)
+    expect(await consent()).toBe('once')
+  })
+
+  it('a phone an agent holds approves nothing, and may still say no', async () => {
+    const s = setup()
+    await s.start('hub')
+    const { device } = await fake.service.facts('hub', 'sandbox', PHONE)
+    fake.service.grant(device!, 'hub', 'once')
+    fake.service.openForAgent(device!, 'hub')
+    const held = pairedPhone('Demo Phone', '192.0.2.4')
+    const id = deviceCard(s.broker, { kind: 'peer-send', sessionId: 'nobody', message: 'm' })
+    await expect(withBackendRequestContext(held, () => s.answer('hub', id, 'approve'))).rejects.toThrow(
+      'An agent is using this phone',
+    )
+    await withBackendRequestContext(held, () => s.answer('hub', id, 'deny'))
+    await resultPublished(s.host, id)
+  })
+
+  it('leaves one plain row, and a no is not asked again in that turn', async () => {
+    const s = setup()
+    await s.start('hub')
+    saved.length = 0
+    await s.answer('hub', deviceCard(s.broker, consentPlan), 'deny', { quiet: true })
+    await until(() => expect(saved.map((m) => m.content)).toEqual(['Device access denied · Acme']))
+    expect((await fake.service.facts('hub', 'sandbox', PHONE)).denied).toBe(true)
+    fake.service.turnEnded('hub')
+    expect((await fake.service.facts('hub', 'sandbox', PHONE)).denied).toBe(false)
   })
 
   it('refuses an app command, and leaves the card open for the computer', async () => {

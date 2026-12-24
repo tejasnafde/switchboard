@@ -10,13 +10,15 @@ import type { RuntimeMode } from '../../src/shared/provider-events'
 import {
   DEVICE_CONSENT_SETTING,
   DEVICE_WIRELESS_SETTING,
+  isDeviceRow,
   parseDeviceConsents,
   parseDeviceControl,
 } from '../../src/shared/device-panel'
 import { labsFlagOn } from '../../src/shared/labs'
 import { isSettingReadAllowed, isSettingWriteAllowed } from '../../src/shared/device-auth'
 import { parseHostWriteResponse } from '../../src/shared/agent-host-writes'
-import { isDevicePlan } from '../../src/main/devices/agent-access'
+import { sameDevice } from '../../src/main/devices/same-phone'
+import { consentCardText, isDevicePlan } from '../../src/main/devices/agent-access'
 import { AgentApprovalBroker } from '../../src/main/mcp/agent-approvals'
 import { buildDeviceTools, runDevicePlan } from '../../src/main/mcp/device-tools'
 import { EMULATOR, PHONE, fakeDevices, settle } from './helpers/fake-devices'
@@ -62,6 +64,7 @@ const deps = (chat: string) => ({
   publish: (event: { type: string }) => void denied.push(event.type),
   devices: fake.service,
   approvals: broker,
+  agent: () => ({ label: 'Claude Code', provider: 'Anthropic' }),
 })
 
 async function call(name: string, args: Record<string, unknown> = {}, chat = 'chat-a', signal?: AbortSignal) {
@@ -139,7 +142,7 @@ describe('consent', () => {
   it('full access still asks, and a deny leaves it closed', async () => {
     mode = 'full-access'
     expect((await call('device_open', { device: EMULATOR })).text).toContain('Queued')
-    expect(cards[0].detail).toContain('use Pixel 9 (')
+    expect(cards[0].detail).toContain('Claude Code wants to use Pixel 9, an Android emulator on demo-mac.')
     broker.respond('chat-a', cards[0].requestId, 'deny', {}, DESKTOP)
     await settle()
     expect((await control('snapshot')).isError).toBe(true)
@@ -654,4 +657,118 @@ describe('what an agent can name', () => {
     ] as const)
       expect(parseDeviceControl(command, args)).toMatchObject({ ok: true })
   })
+})
+
+describe('what the owner sees', () => {
+  const rows = () => fake.notes.map(([, text]) => text)
+
+  it('a row for each change of who may use the device', async () => {
+    await allow('always')
+    await call('device_open', { device: EMULATOR }, 'chat-b')
+    await fake.service.takeOver(EMULATOR)
+    fake.service.handBack(EMULATOR)
+    await fake.service.stopAgents(EMULATOR)
+    expect(fake.notes).toEqual([
+      ['chat-b', 'Device access allowed · Pixel 9, always'],
+      ['chat-b', 'You took over Pixel 9'],
+      ['chat-b', 'You handed back Pixel 9'],
+      ['chat-a', 'Device access stopped · Pixel 9'],
+      ['chat-b', 'Device access stopped · Pixel 9'],
+    ])
+    for (const row of rows()) expect(isDeviceRow('device_1_2', row)).toBe(true)
+    expect(isDeviceRow('user_1', rows()[0])).toBe(false)
+  })
+
+  it('names the phone that stopped it', async () => {
+    await allow('once')
+    await fake.service.stopChat('chat-a', 'My phone')
+    expect(rows()).toEqual(['Device access stopped · by you, from My phone'])
+    expect((await control('home')).isError).toBe(true)
+  })
+
+  it('the grants, with the chats that use each', async () => {
+    fake.phones = [VIRTUAL, REAL]
+    await allow('always')
+    await call('device_open', { device: PHONE }, 'chat-b')
+    await approve({}, 'chat-b')
+    expect(fake.service.grants()).toMatchObject([
+      { id: EMULATOR, always: true, chats: 1 },
+      { id: PHONE, always: false, chats: 1, kind: 'android-phone' },
+    ])
+  })
+
+  it('the latest screenshot of the chat only, until the chat is archived', async () => {
+    await allow('always')
+    await call('device_screenshot', { device: EMULATOR })
+    await call('device_screenshot', { device: EMULATOR })
+    expect(fake.service.latestShot('chat-a')).toMatchObject({ device: 'Pixel 9', count: 2 })
+    expect(fake.service.latestShot('chat-b')).toBeNull()
+    await fake.service.closeChat('chat-a', true)
+    expect(fake.service.latestShot('chat-a')).toBeNull()
+  })
+
+  it('where the agent tapped', async () => {
+    await allow('always')
+    await fake.service.show(EMULATOR, (m) => fake.messages.push(m))
+    fake.says = 'Tapped @e5 (540, 1200)\nmore'
+    await control('press', ['@e5'])
+    await settle()
+    expect(fake.messages.at(-1)).toEqual({ type: 'tap', x: 540, y: 1200, width: 1080, height: 2400 })
+  })
+})
+
+it('a locked real phone takes no input, but can be looked at', async () => {
+  fake.phones = [REAL]
+  await call('device_open', { device: PHONE })
+  await approve()
+  fake.locked = true
+  fake.events.length = 0
+  const on = (command: string) => call('device_control', { device: PHONE, command, args: ['x'] })
+  expect((await on('press')).text).toContain('is locked')
+  expect((await on('open')).text).toContain('is locked')
+  expect(fake.events).toEqual([])
+  expect((await on('snapshot')).text).toBe('done')
+})
+
+describe('the same phone', () => {
+  const real = { id: PHONE, kind: 'android-phone' as const, name: 'Acme Demo', model: 'Demo' }
+  const addresses = ['192.0.2.4']
+  it.each([
+    ['both match', { platform: 'android', model: 'Demo', address: '192.0.2.4' }, 'yes'],
+    ['neither', { platform: 'android', model: 'Other', address: '192.0.2.9' }, 'no'],
+    ['only the model', { platform: 'android', model: 'demo', address: '192.0.2.9' }, 'unknown'],
+    ['only the address', { platform: 'android', model: 'Other', address: '192.0.2.4' }, 'unknown'],
+    ['no address, a tunnel', { platform: 'android', model: 'Demo', fromHere: true }, 'unknown'],
+    ['an older app that says nothing', {}, 'unknown'],
+    ['a browser', { platform: 'web', address: '192.0.2.4' }, 'unknown'],
+    ['an iPhone', { platform: 'ios', model: 'Demo', address: '192.0.2.4' }, 'no'],
+  ] as const)('%s', (_name, requester, expected) => {
+    expect(sameDevice(real, addresses, requester)).toBe(expected)
+  })
+  it('a virtual device that runs the app is itself too', () => {
+    const emulator = { id: EMULATOR, kind: 'android-emulator' as const, name: 'Pixel 9', model: 'sdk_gphone64' }
+    expect(sameDevice(emulator, [], { platform: 'android', model: 'sdk_gphone64', fromHere: true })).toBe('yes')
+    expect(sameDevice(emulator, [], { platform: 'android', model: 'Demo' })).toBe('no')
+  })
+})
+
+it('the card says what matters in the six lines an iPhone shows', () => {
+  const access = {
+    deviceId: PHONE,
+    device: 'Acme Demo',
+    kind: 'android-phone' as const,
+    link: 'usb' as const,
+    computer: 'demo-mac',
+    agent: 'Claude Code',
+    provider: 'Anthropic',
+  }
+  expect(consentCardText(access).split('\n').slice(0, 6)).toEqual([
+    'Claude Code wants to use Acme Demo, a real phone attached to demo-mac.',
+    'It sees the screen, taps and types.',
+    'Screenshots go to Anthropic, notifications included.',
+    'Real phone: sign out of personal accounts first.',
+    'Check that this is not the phone in your hand.',
+    'Approve allows this chat only.',
+  ])
+  expect(consentCardText(access, 'no')).not.toContain('in your hand')
 })

@@ -85,12 +85,17 @@ export function matchesIntegrity(data: Buffer, integrity: string): boolean {
   return createHash(algorithm).update(data).digest('base64') === integrity.slice(dash + 1)
 }
 
-export type Download = (url: string, signal: AbortSignal) => Promise<Buffer>
+export type Download = (url: string, signal: AbortSignal, onBytes: (bytes: number) => void) => Promise<Buffer>
 
-const download: Download = async (url, signal) => {
+const download: Download = async (url, signal, onBytes) => {
   const response = await fetch(url, { signal })
-  if (!response.ok) throw new Error(`${new URL(url).host} answered ${response.status}.`)
-  return Buffer.from(await response.arrayBuffer())
+  if (!response.ok || !response.body) throw new Error(`${new URL(url).host} answered ${response.status}.`)
+  const parts: Uint8Array[] = []
+  for await (const part of response.body as unknown as AsyncIterable<Uint8Array>) {
+    parts.push(part)
+    onBytes(part.length)
+  }
+  return Buffer.concat(parts)
 }
 
 export class DeviceTools {
@@ -121,14 +126,19 @@ export class DeviceTools {
   }
 
   /** Download, check and unpack everything beside the final folder, then move it in place in one step. */
-  async install(onProgress: (doneBytes: number) => void = () => {}): Promise<void> {
+  async install(onProgress: (doneBytes: number) => void = () => {}, signal?: AbortSignal): Promise<void> {
     if (this.installed()) return
     const staging = `${this.dir}.partial`
     await rm(staging, { recursive: true, force: true })
     let done = 0
     try {
       for (const pin of this.pins) {
-        const data = await this.fetchFile(pin.url, AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS))
+        const timeout = AbortSignal.timeout(DOWNLOAD_TIMEOUT_MS)
+        let part = 0
+        const data = await this.fetchFile(pin.url, signal ? AbortSignal.any([signal, timeout]) : timeout, (bytes) =>
+          onProgress(done + (part += bytes)),
+        )
+        signal?.throwIfAborted()
         if (!matchesIntegrity(data, pin.integrity))
           throw new Error(`${pin.url} does not match its pinned hash, so nothing was installed.`)
         onProgress((done += pin.bytes))

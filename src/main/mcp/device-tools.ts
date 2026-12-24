@@ -7,6 +7,7 @@
  * still stops it.
  */
 import { DEVICE_CONTROL_COMMANDS, DEVICE_KIND_LABEL, deviceControlLine, parseDeviceControl } from '@shared/device-panel'
+import type { DeviceAccessCard } from '@shared/device-panel'
 import type { RuntimeEvent, RuntimeMode } from '@shared/provider-events'
 import {
   DEVICE_CLOSE_TOOL,
@@ -63,9 +64,11 @@ export interface DeviceToolDeps {
   publish: (event: RuntimeEvent) => void
   devices: AgentDevices
   approvals: Pick<AgentApprovalBroker, 'open'>
+  /** Who asks, and who gets the screenshots, for the card. */
+  agent: () => { label: string; provider: string }
 }
 
-type DevicePlanDeps = Omit<DeviceToolDeps, 'approvals'>
+type DevicePlanDeps = Omit<DeviceToolDeps, 'approvals' | 'agent'>
 
 const STOPPED = 'The user stopped this before it ran.'
 
@@ -80,7 +83,7 @@ async function pass(
   ask: (about: 'device' | 'app', device: FoundDevice) => McpToolResult,
 ): Promise<Gate> {
   const mark = deps.devices.mark(deps.chatId(), !approved)
-  const facts = await deps.devices.facts(deps.chatId(), deps.runtimeMode(), id)
+  const facts = await deps.devices.facts(deps.chatId(), deps.runtimeMode(), id, action === 'input' || action === 'app')
   // The turn ended or the owner stopped the chat meanwhile: going on would take the device from them.
   if (deps.devices.mark(deps.chatId(), !approved) !== mark) return { ok: false, result: toolText(STOPPED, true) }
   // The mode again: reading the facts took a moment, and the user may have changed it.
@@ -140,6 +143,20 @@ function openedText(device: FoundDevice): string {
   return `${device.name} is open (id ${device.id}). Use device_control with "snapshot" and args ["-i"] to read the screen.`
 }
 
+/** Set for the consent card, plain text and data alike. */
+function accessCard(deps: DeviceToolDeps, device: FoundDevice): DeviceAccessCard {
+  const agent = deps.agent()
+  return {
+    deviceId: device.id,
+    device: device.name,
+    kind: device.kind,
+    link: device.link ?? null,
+    computer: deps.devices.computer,
+    agent: agent.label,
+    provider: agent.provider,
+  }
+}
+
 function appCardText(device: FoundDevice, computer: string): string {
   return `On ${device.name}, attached to ${computer}. Approve this on that computer, not on a phone.`
 }
@@ -195,13 +212,15 @@ export function buildDeviceTools(deps: DeviceToolDeps): McpTool[] {
       },
       annotations: { title: 'Open a device', readOnlyHint: false, openWorldHint: false },
       async call(args) {
-        const gate = await pass(deps, DEVICE_OPEN_TOOL, 'open', idOf(args), false, (_about, device) =>
-          openCard(DEVICE_OPEN_TOOL, consentCardText(device, deps.devices.computer), {
+        const gate = await pass(deps, DEVICE_OPEN_TOOL, 'open', idOf(args), false, (_about, device) => {
+          const access = accessCard(deps, device)
+          return openCard(DEVICE_OPEN_TOOL, consentCardText(access), {
             kind: 'device-consent',
             deviceId: device.id,
             deviceName: device.name,
-          }),
-        )
+            access,
+          })
+        })
         if (!gate.ok) return gate.result
         deps.devices.openForAgent(gate.device, deps.chatId())
         return toolText(openedText(gate.device))

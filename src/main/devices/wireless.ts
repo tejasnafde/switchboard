@@ -15,7 +15,7 @@ import type { FoundDevice, Run } from './platform'
 
 const log = createMainLogger('devices:wireless')
 
-const QR_WAIT_MS = 120_000
+const QR_WAIT_MS = 30_000
 const CONNECT_WAIT_MS = 15_000
 const POLL_MS = 1_000
 /** A phone that refused is asked again after this, or at once when its address changes. */
@@ -122,6 +122,8 @@ export class WirelessPhones {
   /** Where a phone was paired in this run, to know it when the owner types its address. */
   private readonly hosts = new Map<string, string>()
   private readonly tried = new Map<string, { address: string; at: number }>()
+  /** Paired phones being connected now, by adb's name. */
+  private readonly connecting = new Set<string>()
   private readonly now: () => number
   private readonly wait: (ms: number) => Promise<void>
 
@@ -139,8 +141,32 @@ export class WirelessPhones {
   }
 
   /** For the window: a key instead of the name adb uses. */
-  list(): Array<{ key: string; id: string | null; name: string; at: number }> {
-    return this.known().map(({ guid, id, name, at }) => ({ key: keyOf(guid), id, name, at }))
+  list(): Array<{ key: string; id: string | null; name: string; at: number; connecting: boolean }> {
+    return this.known().map(({ guid, id, name, at }) => ({
+      key: keyOf(guid),
+      id,
+      name,
+      at,
+      connecting: this.connecting.has(guid),
+    }))
+  }
+
+  /** The address of a phone that shows its pairing code now, to fill the field in. Null when none or several do. */
+  async pairingAddress(): Promise<string | null> {
+    const found = (await this.services()).filter((s) => s.type === 'pairing' && !s.name.startsWith('switchboard-'))
+    return found.length === 1 ? found[0].address : null
+  }
+
+  /** The owner's Connect on a paired phone: false when it is not on the network or did not answer. */
+  async connectKnown(key: string): Promise<boolean> {
+    const phone = this.known().find((p) => keyOf(p.guid) === key)
+    if (!phone) return false
+    this.tried.delete(phone.guid)
+    const listed = (await this.deps.devices()).flatMap((d) => d.wifi ?? [])
+    await this.reconnect(listed)
+    const devices = await this.deps.devices()
+    this.bind(devices)
+    return devices.some((d) => this.is(phone, d))
   }
 
   /** The text of the QR code to show. The phone answers in `status()`. */
@@ -222,7 +248,14 @@ export class WirelessPhones {
       if (phone.id && (await this.deps.devices()).some((d) => d.id === phone.id && d.running)) continue
       // Forgotten while this looked.
       if (!this.known().some((p) => p.guid === phone.guid)) continue
-      await this.connectTo(found.address)
+      this.connecting.add(phone.guid)
+      this.deps.onChanged()
+      try {
+        await this.connectTo(found.address)
+      } finally {
+        this.connecting.delete(phone.guid)
+        this.deps.onChanged()
+      }
     }
   }
 
@@ -277,7 +310,7 @@ export class WirelessPhones {
   private async connectTo(address: string): Promise<boolean> {
     const adb = this.deps.adb()
     if (!adb) return false
-    const reply = await this.deps.exec(adb, ['connect', address], { reply: true })
+    const reply = await this.deps.exec(adb, ['connect', address], { reply: true, timeoutMs: 20_000 })
     return /^(already )?connected to /m.test(reply.toString('utf8'))
   }
 

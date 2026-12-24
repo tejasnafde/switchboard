@@ -331,3 +331,52 @@ it('a phone on USB and Wi-Fi at once is one device, and a new address gets a new
   await show(PHONE)
   expect(fake.events.filter((e) => e.startsWith('hub start'))).toEqual(['hub start HW1', 'hub start 192.0.2.4:5555'])
 })
+
+describe('one device per chat', () => {
+  it('another device replaces it, and detaching in one chat keeps it in the other', async () => {
+    fake.phones.push({ address: 'emulator-5554', hardware: 'E', model: 'sdk', avd: 'Pixel_9' })
+    await fake.service.state()
+    await fake.service.attach(PHONE, 'a')
+    await fake.service.attach(PHONE, 'b')
+    await fake.service.attach(EMULATOR, 'a')
+    const chats = async () => {
+      const state = await fake.service.state('a')
+      return [PHONE, EMULATOR].map((id) => state.devices.find((d) => d.id === id)!.ownerChats)
+    }
+    expect(await chats()).toEqual([['b'], ['a']])
+    await fake.service.detach(PHONE, 'b')
+    expect(await chats()).toEqual([[], ['a']])
+    await fake.service.closeChat('a')
+    expect(await chats()).toEqual([[], ['a']])
+    await fake.service.closeChat('a', true)
+    expect(await chats()).toEqual([[], []])
+  })
+})
+
+describe('the picture', () => {
+  it('fits the panel in steps, and a stored choice wins', async () => {
+    await fake.service.state()
+    await fake.service.attach(PHONE)
+    const side = async (panel: number) => {
+      await fake.service.show(PHONE, () => {}, panel)
+      return (fake.shapes.at(-1) as { maxSide: number; fps: number }).maxSide
+    }
+    expect([await side(700), await side(900), await side(1300), await side(4000)]).toEqual([720, 1024, 1440, 1440])
+    const starts = fake.shapes.length
+    await side(1200)
+    expect(fake.shapes).toHaveLength(starts)
+    fake.service.setQuality(PHONE, 'light')
+    await side(4000)
+    expect(fake.shapes.at(-1)).toMatchObject({ maxSide: 720, fps: 15 })
+    expect((await phone()).quality).toBe('light')
+    expect(() => fake.service.setQuality(PHONE, 'ultra' as never)).toThrow()
+  })
+})
+
+it('says which computer tools it found, and that a screen is off', async () => {
+  fake.screenOn = false
+  await fake.service.state()
+  await fake.service.attach(PHONE)
+  expect(await fake.service.state('a')).toMatchObject({ adb: { path: '/sdk/adb', version: '37.0.3' }, chatId: 'a' })
+  expect((await phone()).screenOn).toBe(false)
+})

@@ -3,21 +3,23 @@
  * service behind the agent tools. The channels are on `ipcMain`, not on the
  * backend host, so no phone, browser or paired computer can reach them.
  */
+import { writeFile } from 'node:fs/promises'
 import { hostname } from 'node:os'
 import { join } from 'node:path'
-import { clipboard, ipcMain, nativeImage, type BrowserWindow } from 'electron'
+import { clipboard, dialog, ipcMain, nativeImage, type BrowserWindow } from 'electron'
 import { DeviceChannels } from '@shared/ipc-channels'
 import {
   deviceAgentsEnabled,
   devicePanelEnabled,
   parseDeviceInput,
+  type DeviceQuality,
   type DeviceStreamMessage,
 } from '@shared/device-panel'
-import { getSetting, setSetting } from '../db/database'
+import { getSetting, resolveRootThreadId, setSetting } from '../db/database'
 import { setDeviceService } from '../mcp/device-tools'
 import { userDataDir } from '../runtime'
 import { createMainLogger } from '../logger'
-import { DeviceService } from './device-service'
+import { DeviceService, type DeviceServiceDeps } from './device-service'
 
 const log = createMainLogger('devices:ipc')
 
@@ -45,7 +47,10 @@ export function deviceSettingChanged(key: string): void {
   service?.settingChanged().catch((err: unknown) => log.warn('stopping devices after a settings change failed', err))
 }
 
-export function registerDeviceHandlers(getWindow: () => BrowserWindow | null): void {
+export function registerDeviceHandlers(
+  getWindow: () => BrowserWindow | null,
+  chats: Pick<DeviceServiceDeps, 'chat' | 'note'>,
+): void {
   const push = (channel: string, ...args: unknown[]): void => {
     const win = getWindow()
     if (win && !win.isDestroyed()) win.webContents.send(channel, ...args)
@@ -58,7 +63,9 @@ export function registerDeviceHandlers(getWindow: () => BrowserWindow | null): v
     agentsOn: () => deviceAgentsEnabled(process.env, getSetting),
     shrink,
     computer: hostname().replace(/\.local$/, ''),
-    onChanged: () => push(DeviceChannels.CHANGED),
+    // With whether the tab was opened in this run: reading the state counts as opening it.
+    onChanged: () => push(DeviceChannels.CHANGED, devices.isOpen),
+    ...chats,
   })
   service = devices
   setDeviceService(devices)
@@ -76,6 +83,8 @@ export function registerDeviceHandlers(getWindow: () => BrowserWindow | null): v
     if (typeof value !== 'string' || value.length > 200) throw new Error('Not a device id.')
     return value
   }
+  /** The chat beside the panel, by its root id, as the agent tools know it. */
+  const chat = (value: unknown): string => resolveRootThreadId(text(value))
   /** A reload of the window ends the view it had: nothing would close it otherwise. */
   const watched = new WeakSet<Electron.WebContents>()
   const endViewWithWindow = (): void => {
@@ -91,18 +100,19 @@ export function registerDeviceHandlers(getWindow: () => BrowserWindow | null): v
     contents.on('destroyed', end)
   }
 
-  handle(DeviceChannels.STATE, () => devices.state())
+  handle(DeviceChannels.STATE, (chatId) => devices.state(typeof chatId === 'string' ? chat(chatId) : null))
   handle(DeviceChannels.INSTALL_TOOLS, () => devices.installTools())
-  handle(DeviceChannels.ATTACH, (id) => devices.attach(text(id)))
-  handle(DeviceChannels.DETACH, (id) => devices.detach(text(id)))
-  handle(DeviceChannels.VIEW, (id, viewId) => {
+  handle(DeviceChannels.INSTALL_CANCEL, () => devices.cancelInstall())
+  handle(DeviceChannels.ATTACH, (id, chatId) => devices.attach(text(id), chat(chatId)))
+  handle(DeviceChannels.DETACH, (id, chatId) => devices.detach(text(id), chat(chatId)))
+  handle(DeviceChannels.VIEW, (id, viewId, panelSide) => {
     endViewWithWindow()
     const emit = (message: DeviceStreamMessage): void => {
       // Copied: a slice would carry the whole network buffer behind it to the window.
       const own = message.type === 'packet' ? { ...message, data: new Uint8Array(message.data) } : message
       push(DeviceChannels.STREAM, viewId, own)
     }
-    return devices.show(id === null ? null : text(id), emit)
+    return devices.show(id === null ? null : text(id), emit, typeof panelSide === 'number' ? panelSide : 0)
   })
   handle(DeviceChannels.INPUT, (raw) => {
     const input = parseDeviceInput(raw)
@@ -114,10 +124,19 @@ export function registerDeviceHandlers(getWindow: () => BrowserWindow | null): v
   handle(DeviceChannels.SCREENSHOT, async (id) => {
     clipboard.writeImage(nativeImage.createFromBuffer(await devices.screenshot(text(id))))
   })
+  handle(DeviceChannels.CAPTURE, (id) => devices.capture(text(id)))
+  handle(DeviceChannels.SAVE_SCREENSHOT, async (id) => {
+    const png = await devices.screenshot(text(id))
+    const win = getWindow()
+    if (!win) return
+    const { canceled, filePath } = await dialog.showSaveDialog(win, { defaultPath: 'device-screen.png' })
+    if (!canceled && filePath) await writeFile(filePath, png)
+  })
+  handle(DeviceChannels.QUALITY, (id, quality) => devices.setQuality(text(id), quality as DeviceQuality))
   handle(DeviceChannels.MEMORY, () => devices.memory())
   handle(DeviceChannels.START, (id) => devices.start(text(id)))
   handle(DeviceChannels.SHUT_DOWN, (id) => devices.shutDown(text(id)))
-  handle(DeviceChannels.CONSENTS, () => devices.consents())
+  handle(DeviceChannels.GRANTS, () => devices.grants())
   handle(DeviceChannels.REVOKE, (id) => devices.revoke(text(id)))
   handle(DeviceChannels.WATCH, (on) => {
     endViewWithWindow()
@@ -129,6 +148,8 @@ export function registerDeviceHandlers(getWindow: () => BrowserWindow | null): v
   handle(DeviceChannels.PAIR_CODE, (address, code) => devices.pairCode(address, code))
   handle(DeviceChannels.PAIR_CANCEL, () => devices.pairCancel())
   handle(DeviceChannels.CONNECT, (address) => devices.connectPhone(address))
+  handle(DeviceChannels.CONNECT_KNOWN, (key) => devices.connectKnown(text(key)))
+  handle(DeviceChannels.PAIRING_ADDRESS, () => devices.pairingAddress())
   handle(DeviceChannels.FORGET, (key) => devices.forgetPhone(text(key)))
   handle(DeviceChannels.STOP_AGENTS, (id) => devices.stopAgents(text(id)))
 }

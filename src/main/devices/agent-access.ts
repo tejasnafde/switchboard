@@ -3,7 +3,13 @@
  * every approved card, passes `authorizeDeviceCall` before anything touches a
  * device. Pure: what it needs to know is read fresh by the caller.
  */
-import { DEVICE_KIND_LABEL, isRealPhone, type DeviceControlClass } from '@shared/device-panel'
+import {
+  DEVICE_KIND_ARTICLE,
+  isRealPhone,
+  type DeviceAccessCard,
+  type DeviceControlClass,
+  type SameDevice,
+} from '@shared/device-panel'
 import type { RuntimeMode } from '@shared/provider-events'
 import { decidePermission } from '../provider/policy'
 import type { FoundDevice } from './platform'
@@ -18,7 +24,7 @@ export type DeviceAction = 'list' | 'open' | 'screenshot' | 'close' | DeviceCont
 
 /** What an approval card runs, as data. */
 export type DevicePlan =
-  | { kind: 'device-consent'; deviceId: string; deviceName: string }
+  | { kind: 'device-consent'; deviceId: string; deviceName: string; access: DeviceAccessCard }
   | { kind: 'device-app'; deviceId: string; deviceName: string; command: string; args: string[] }
 
 export function isDevicePlan(plan: { kind: string }): plan is DevicePlan {
@@ -39,6 +45,10 @@ export interface DeviceFacts {
   open: boolean
   /** The owner pressed Stop: a new card is needed, whatever was allowed before. */
   stopped: boolean
+  /** A real phone whose screen is locked. Read only for a call that acts on the screen. */
+  locked: boolean
+  /** The owner said no to this device in this turn. */
+  denied: boolean
   /** The owner took the device over. For a list: one this chat was using. */
   takenOver: boolean
 }
@@ -55,7 +65,7 @@ export const OWNER_HAS_DEVICE = 'The owner is using the device. Wait until it is
 
 /** `approved`: the owner just approved the card for this very action. */
 export function authorizeDeviceCall(action: DeviceAction, facts: DeviceFacts, approved = false): DeviceVerdict {
-  if (!facts.enabled) return refuse('Agents may not use devices: the owner turned that off in Settings > Labs.')
+  if (!facts.enabled) return refuse('Agents may not use devices: the owner turned that off in Settings > Chat.')
   if (!facts.ready)
     return refuse('Ask the user to open the Device tab beside the chat first. Nothing runs before they do.')
   if (facts.takenOver) return refuse(OWNER_HAS_DEVICE)
@@ -69,12 +79,15 @@ export function authorizeDeviceCall(action: DeviceAction, facts: DeviceFacts, ap
     return refuse(`${facts.device.name} is not running. Only the user can start it, from the Device tab.`)
   if (action === 'open') {
     if ((facts.consented && !facts.stopped) || approved) return { decision: 'allow' }
+    if (facts.denied) return refuse(`The user said no to ${facts.device.name}. Do not ask again.`)
     return { decision: 'ask', about: 'device' }
   }
   if (facts.stopped)
     return refuse('Device access was taken back by the owner. Do not go on with it unless they ask you to.')
   if (!facts.consented) return refuse('The user has not let agents use this device. Call device_open to ask.')
   if (!facts.open) return refuse('That device is not open. Call device_open first.')
+  if (action !== 'screenshot' && action !== 'observe' && facts.locked)
+    return refuse(`${facts.device.name} is locked. Wait until the user unlocks it.`)
   if (action !== 'app' || approved) return { decision: 'allow' }
   // Installing, launching and opening a URL follow the chat's mode like a shell command.
   const permission = decidePermission(facts.mode, 'Bash')
@@ -83,26 +96,36 @@ export function authorizeDeviceCall(action: DeviceAction, facts: DeviceFacts, ap
   return { decision: 'ask', about: 'app' }
 }
 
-const LINK_TEXT = { usb: ', a real phone on USB', wifi: ', a real phone on Wi-Fi' }
+const HAND_LINE = 'Check that this is not the phone in your hand.'
 
 /**
- * The card, as plain text. An iPhone shows only the first six lines, so the
- * device, the computer and what it lets the agent do come first.
+ * The card, as plain text, for a client that does not draw `DeviceAccessCard`.
+ * An iPhone shows only the first six lines, so what the owner must know comes
+ * first. `same`: whether the client that asks for it is the device.
  */
-export function consentCardText(device: FoundDevice, computer: string): string {
-  const real = isRealPhone(device.id)
-  const what = real ? LINK_TEXT[device.link ?? 'usb'] : ` (${DEVICE_KIND_LABEL[device.kind]})`
+export function consentCardText(access: DeviceAccessCard, same: SameDevice = 'unknown'): string {
+  const { agent, device, computer, provider, kind } = access
+  if (same === 'yes')
+    return [
+      'This is the phone in your hand.',
+      `${agent} wants to control this phone (${device}), through ${computer}.`,
+      'It would see and tap everything here, this chat included, while you hold it.',
+      SAME_PHONE_REFUSAL,
+    ].join('\n')
+  const real = isRealPhone(access.deviceId)
   const lines = [
-    `Let the agent of this chat use ${device.name}${what}, attached to ${computer}? ` +
-      'It sees the whole screen, taps, types and opens apps, and what it sees goes to its model provider.',
-    real
-      ? 'Use a test phone, or sign out of personal, banking and message apps first.'
-      : 'Do not sign in to personal or banking accounts on it.',
-    'Approve allows this chat only, until the device is closed or you stop it.',
+    `${agent} wants to use ${device}, ${DEVICE_KIND_ARTICLE[kind]} ${real ? 'attached to' : 'on'} ${computer}.`,
+    'It sees the screen, taps and types.',
+    `Screenshots go to ${provider}${real ? ', notifications included' : ''}.`,
+    real ? 'Real phone: sign out of personal accounts first.' : 'Use test accounts only.',
+    ...(real && same === 'unknown' ? [HAND_LINE] : []),
+    'Approve allows this chat only.',
     '',
     "Tapping an app icon can open that app without another question. Installing an app, starting one by name and opening a URL follow the chat's permission mode.",
   ]
-  if (device.kind !== 'ios-simulator')
+  if (kind !== 'ios-simulator')
     lines.push('The first command puts a small helper app on the device that reads the screen for the agent.')
   return lines.join('\n')
 }
+
+export const SAME_PHONE_REFUSAL = 'Answer from the computer or another phone instead.'

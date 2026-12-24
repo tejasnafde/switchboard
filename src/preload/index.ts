@@ -129,7 +129,10 @@ import type { GoogleClientStatus } from '../main/google/client-config'
 import type { UpdateStatus } from '@shared/update-status'
 import type { DiagnosticsSnapshot } from '@shared/diagnostics-report'
 import type {
-  DeviceConsent,
+  DeviceCapture,
+  DeviceGrant,
+  DeviceMemory,
+  DeviceQuality,
   DeviceInput,
   DevicePairing,
   DevicePanelState,
@@ -1350,22 +1353,29 @@ const api = {
 
   // ─── Device panel (desktop only) ──────────────────────────────
   devices: {
-    state: (): Promise<DevicePanelState> => transport.invoke(DeviceChannels.STATE),
+    /** Counts as opening the Device tab: only the tab calls it first. */
+    state: (chatId: string | null): Promise<DevicePanelState> => transport.invoke(DeviceChannels.STATE, chatId),
     installTools: (): Promise<void> => transport.invoke(DeviceChannels.INSTALL_TOOLS),
-    attach: (id: string): Promise<void> => transport.invoke(DeviceChannels.ATTACH, id),
-    detach: (id: string): Promise<void> => transport.invoke(DeviceChannels.DETACH, id),
+    cancelInstall: (): Promise<void> => transport.invoke(DeviceChannels.INSTALL_CANCEL),
+    attach: (id: string, chatId: string): Promise<void> => transport.invoke(DeviceChannels.ATTACH, id, chatId),
+    detach: (id: string, chatId: string): Promise<void> => transport.invoke(DeviceChannels.DETACH, id, chatId),
     /** Shows one device, or none (null: the tab is hidden). `viewId` comes back on every stream message. */
-    view: (id: string | null, viewId: string): Promise<void> => transport.invoke(DeviceChannels.VIEW, id, viewId),
+    view: (id: string | null, viewId: string, panelSide = 0): Promise<void> =>
+      transport.invoke(DeviceChannels.VIEW, id, viewId, panelSide),
     /** False when it was refused: an agent has the device. */
     input: (input: DeviceInput): Promise<boolean> => transport.invoke(DeviceChannels.INPUT, input),
     rotate: (id: string): Promise<void> => transport.invoke(DeviceChannels.ROTATE, id),
     /** Puts a picture of the screen on the clipboard. */
     screenshot: (id: string): Promise<void> => transport.invoke(DeviceChannels.SCREENSHOT, id),
-    memory: (): Promise<{ availableBytes: number; low: boolean }> => transport.invoke(DeviceChannels.MEMORY),
+    capture: (id: string): Promise<DeviceCapture> => transport.invoke(DeviceChannels.CAPTURE, id),
+    saveScreenshot: (id: string): Promise<void> => transport.invoke(DeviceChannels.SAVE_SCREENSHOT, id),
+    setQuality: (id: string, quality: DeviceQuality): Promise<void> =>
+      transport.invoke(DeviceChannels.QUALITY, id, quality),
+    memory: (): Promise<DeviceMemory> => transport.invoke(DeviceChannels.MEMORY),
     /** Starts an emulator or simulator. Ask first when `memory()` says low. */
     start: (id: string): Promise<void> => transport.invoke(DeviceChannels.START, id),
     shutDown: (id: string): Promise<void> => transport.invoke(DeviceChannels.SHUT_DOWN, id),
-    consents: (): Promise<DeviceConsent[]> => transport.invoke(DeviceChannels.CONSENTS),
+    grants: (): Promise<DeviceGrant[]> => transport.invoke(DeviceChannels.GRANTS),
     revoke: (id: string): Promise<void> => transport.invoke(DeviceChannels.REVOKE, id),
     /** While the tab is open: finds adb and devices as they appear, and paired phones again. */
     watch: (on: boolean): Promise<void> => transport.invoke(DeviceChannels.WATCH, on),
@@ -1378,6 +1388,8 @@ const api = {
     pairCancel: (): Promise<void> => transport.invoke(DeviceChannels.PAIR_CANCEL),
     /** A paired phone, by the address on its Wireless debugging screen. */
     connect: (address: string): Promise<DevicePairing> => transport.invoke(DeviceChannels.CONNECT, address),
+    connectKnown: (key: string): Promise<boolean> => transport.invoke(DeviceChannels.CONNECT_KNOWN, key),
+    pairingAddress: (): Promise<string | null> => transport.invoke(DeviceChannels.PAIRING_ADDRESS),
     forget: (key: string): Promise<void> => transport.invoke(DeviceChannels.FORGET, key),
     /** Cuts every agent off this device now. */
     stopAgents: (id: string): Promise<void> => transport.invoke(DeviceChannels.STOP_AGENTS, id),
@@ -1385,7 +1397,8 @@ const api = {
       transport.on<[string, DeviceStreamMessage]>(DeviceChannels.STREAM, (viewId, message) =>
         callback(viewId, message),
       ),
-    onChanged: (callback: () => void) => transport.on<[]>(DeviceChannels.CHANGED, () => callback()),
+    onChanged: (callback: (opened: boolean) => void) =>
+      transport.on<[boolean]>(DeviceChannels.CHANGED, (opened) => callback(opened)),
   },
 
   // ─── Inline live pages: still images and Save as file, on the chat's machine ──

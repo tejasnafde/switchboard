@@ -423,16 +423,20 @@ export const VisualPreviewChannels = {
 export const DeviceChannels = {
   STATE: 'devices:state',
   INSTALL_TOOLS: 'devices:install-tools',
+  INSTALL_CANCEL: 'devices:install-cancel',
   ATTACH: 'devices:attach',
   DETACH: 'devices:detach',
   VIEW: 'devices:view',
   INPUT: 'devices:input',
   ROTATE: 'devices:rotate',
   SCREENSHOT: 'devices:screenshot',
+  CAPTURE: 'devices:capture',
+  SAVE_SCREENSHOT: 'devices:save-screenshot',
+  QUALITY: 'devices:quality',
   MEMORY: 'devices:memory',
   START: 'devices:start',
   SHUT_DOWN: 'devices:shut-down',
-  CONSENTS: 'devices:consents',
+  GRANTS: 'devices:grants',
   REVOKE: 'devices:revoke',
   STREAM: 'devices:stream',
   STOP_AGENTS: 'devices:stop-agents',
@@ -443,6 +447,8 @@ export const DeviceChannels = {
   PAIR_CODE: 'devices:pair-code',
   PAIR_CANCEL: 'devices:pair-cancel',
   CONNECT: 'devices:connect',
+  CONNECT_KNOWN: 'devices:connect-known',
+  PAIRING_ADDRESS: 'devices:pairing-address',
   FORGET: 'devices:forget',
   CHANGED: 'devices:changed',
 } as const
@@ -690,6 +696,8 @@ export const ProviderChannels = {
   HUB_STOP_CHILDREN: 'provider:hub-stop-children',
   /** `(threadId)`: cuts agents off every device this chat uses. Only takes power away, so a phone may call it. */
   STOP_DEVICE_ACCESS: 'provider:stop-device-access',
+  /** `(threadId)` → the newest `DeviceShot` an agent took in this chat, or null. In memory only. */
+  LATEST_DEVICE_SHOT: 'provider:latest-device-shot',
   /** Resume one stopped open child: Switchboard's own turn, since a child hears no user message. */
   HUB_RESUME_CHILD: 'provider:hub-resume-child',
   /** Settle one child from its row: `(parentId, childId)` → `{ ok, message }`. The same rules as `settle_children`. */

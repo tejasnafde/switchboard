@@ -315,6 +315,8 @@ export interface ChatMessage {
     hubSettle?: import('./hub').HubSettleView
     /** An agent asks for a secret (`request_secret`). Never holds the value. */
     secretRequest?: import('./agent-secret-request').SecretRequestCard
+    /** An agent asks to use a device. */
+    deviceAccess?: import('./device-panel').DeviceAccessCard
   }
   /** Plan proposal from agent exiting plan mode */
   plan?: PlanAttachment

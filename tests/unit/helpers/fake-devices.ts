@@ -38,6 +38,14 @@ export function fakeDevices(overrides: Partial<DeviceServiceDeps> = {}) {
     agentsOn: true,
     installed: true,
     locked: false,
+    screenOn: true,
+    /** What `ip addr` on a phone prints, one address each. */
+    addresses: ['192.0.2.4'],
+    /** Timeline rows, by chat. */
+    notes: [] as Array<[string, string]>,
+    /** What a control command prints. */
+    says: 'done',
+    shapes: [] as unknown[],
     /** `adb devices` fails. */
     failing: false,
     /** adb is not installed. */
@@ -75,7 +83,7 @@ export function fakeDevices(overrides: Partial<DeviceServiceDeps> = {}) {
         fake.control(),
         new Promise<void>((resolve) => signal?.addEventListener('abort', () => resolve())),
       ])
-      return { ok: true, text: 'done' }
+      return { ok: true, text: fake.says }
     },
     stop: async () => void events.push('control stop'),
   }
@@ -89,11 +97,14 @@ export function fakeDevices(overrides: Partial<DeviceServiceDeps> = {}) {
     onChanged: () => void fake.changed++,
     findTools: async () => ({ ...TOOLS, adb: fake.noAdb ? null : TOOLS.adb }),
     computer: 'demo-mac',
+    chat: (chatId) => ({ title: `Title of ${chatId}`, agent: 'Claude Code' }),
+    note: (chatId, text) => void fake.notes.push([chatId, text]),
     tools,
     control,
     graceMs: 0,
     hub: {
-      start: async (_entry, device, _env, onExit) => {
+      start: async (_entry, device, _env, shape, onExit) => {
+        fake.shapes.push(shape)
         events.push(`hub start ${device.address}`)
         fake.hubExit = onExit
         return { port: 1, token: 'secret-token' }
@@ -136,7 +147,13 @@ export function fakeDevices(overrides: Partial<DeviceServiceDeps> = {}) {
       if (line.endsWith('emu avd name')) return Buffer.from(`${phone?.avd}\nOK\n`)
       if (line.endsWith('emu kill')) await fake.kill()
       if (line.includes('dumpsys window policy'))
-        return Buffer.from(`  KeyguardServiceDelegate\n    showing=${fake.locked}\n`)
+        return Buffer.from(
+          `  KeyguardServiceDelegate\n    showing=${fake.locked}\n    interactiveState=INTERACTIVE_STATE_${fake.screenOn ? 'AWAKE' : 'SLEEP'}\n`,
+        )
+      if (line.endsWith('ip -o addr show'))
+        return Buffer.from(fake.addresses.map((a, i) => `${i}: wlan0    inet ${a}/24 scope global wlan0`).join('\n'))
+      if (line.endsWith('wm size')) return Buffer.from('Physical size: 1080x2400\n')
+      if (line === 'version') return Buffer.from('Android Debug Bridge version 1.0.41\nVersion 37.0.3-1\n')
       if (line.endsWith('accelerometer_rotation')) return Buffer.from('1\n')
       if (line.includes('screencap')) return PNG
       return Buffer.alloc(0)
