@@ -349,6 +349,8 @@ const TurnContent = memo(function TurnContent({
  * Exported for unit testing - the filter inside has regressed silently
  * (e.g. forgot to keep messages with only a `question` or `plan` attachment).
  */
+const SCROLL_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'])
+
 /** The reply that shows follow-up suggestions: the newest assistant message, unless the user has written since. */
 export function followUpTarget(messages: ChatMessage[]): string | undefined {
   for (let i = messages.length - 1; i >= 0; i--) {
@@ -497,6 +499,9 @@ export const MessageList = memo(function MessageList({
   findRef.current = find
   const isScrollLockedRef = useRef(false)
   const programmaticScrollRef = useRef(false)
+  // The user opened a step while the agent works: do not follow until they
+  // scroll or close it, however near the end the step is.
+  const readingStepRef = useRef(false)
   const prevSessionIdRef = useRef<string | null | undefined>(sessionId)
 
   // A subagent's rows render inside its agent's row, so they never open a turn.
@@ -776,7 +781,9 @@ export const MessageList = memo(function MessageList({
     maybeLoadOlder()
     const wasLocked = isScrollLockedRef.current
     const distanceFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight
-    if (programmaticScrollRef.current) {
+    if (readingStepRef.current) {
+      isScrollLockedRef.current = true
+    } else if (programmaticScrollRef.current) {
       if (distanceFromBottom <= 50) isScrollLockedRef.current = false
     } else {
       isScrollLockedRef.current = distanceFromBottom > 50
@@ -855,7 +862,7 @@ export const MessageList = memo(function MessageList({
 
   const finishProgrammaticFollow = useCallback(() => {
     const container = containerRef.current
-    if (container) {
+    if (container && !readingStepRef.current) {
       const distanceFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight
       if (distanceFromBottom <= 50) isScrollLockedRef.current = false
     }
@@ -884,6 +891,7 @@ export const MessageList = memo(function MessageList({
     const sessionChanged = prevSessionIdRef.current !== sessionId
     if (sessionChanged) {
       prevSessionIdRef.current = sessionId
+      readingStepRef.current = false
       const pending = useAgentStore.getState().pendingScrollToMessage
       const hasPendingForThis = pending && pending.sessionId === sessionId
       isScrollLockedRef.current = !!hasPendingForThis
@@ -1005,6 +1013,12 @@ export const MessageList = memo(function MessageList({
     sessionId,
     turns.length,
   ])
+
+  // An opened step holds the view for its own turn only.
+  useEffect(() => {
+    readingStepRef.current = false
+    finishProgrammaticFollow()
+  }, [busy, finishProgrammaticFollow])
 
   // The effect above follows new messages only. While a turn runs, a row can
   // grow after it was measured (a queued message's footer, streamed text, an
@@ -1148,9 +1162,23 @@ export const MessageList = memo(function MessageList({
       onScroll={handleScroll}
       onWheel={() => {
         programmaticScrollRef.current = false
+        readingStepRef.current = false
       }}
-      onPointerDown={() => {
+      onKeyDown={(event) => {
+        if (SCROLL_KEYS.has(event.key)) readingStepRef.current = false
+      }}
+      onPointerDown={(event) => {
         programmaticScrollRef.current = false
+        // The list itself is the target only on its scrollbar.
+        if (event.target === event.currentTarget) readingStepRef.current = false
+      }}
+      onClickCapture={(event) => {
+        const row = (event.target as Element).closest('.sb-work-row, .tool-call-trigger')
+        if (!row || !busyRef.current) return
+        readingStepRef.current = row.getAttribute('aria-expanded') === 'false'
+        if (readingStepRef.current) isScrollLockedRef.current = true
+        // Closed at the end of the chat: follow again.
+        else requestAnimationFrame(finishProgrammaticFollow)
       }}
       onPointerMove={(event) => {
         if (!hasOlderRef.current || loadingOlderRef.current || intentSpentAtRef.current === turnsLengthRef.current)

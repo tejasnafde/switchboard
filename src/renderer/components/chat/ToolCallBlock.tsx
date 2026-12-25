@@ -5,6 +5,7 @@ import { hubToolResultLine, type ResultLine } from '@shared/result-copy'
 import { toolResultMeta } from '@shared/tool-results'
 import { stepDurationLabel, toolCallStatus } from '@shared/work-log'
 import { createRendererLogger } from '../../logger'
+import { useStepOpen } from '../../services/step-open'
 import { cn } from '../../lib/utils'
 import { ChatLinkButtons } from './TimelineRows'
 import { ToolResultBody } from './tool-results/ToolResultBody'
@@ -13,6 +14,8 @@ const log = createRendererLogger('chat:tool-call')
 
 interface ToolCallBlockProps {
   toolCall: ToolCall
+  /** Where its open state is kept (`stepKey`). */
+  openKey: string
   /** A subagent's step: the quieter type of the agent row. */
   step?: boolean
   /** The step running now, or the one its agent failed on. */
@@ -377,7 +380,15 @@ function HubToolResultRow({ line, sessionId, duration }: { line: ResultLine; ses
   )
 }
 
-export function ToolCallBlock({ toolCall, step, emphasis, statusLabel, liveTurn, sessionId }: ToolCallBlockProps) {
+export function ToolCallBlock({
+  toolCall,
+  openKey,
+  step,
+  emphasis,
+  statusLabel,
+  liveTurn,
+  sessionId,
+}: ToolCallBlockProps) {
   const hubLine = useMemo(
     () => hubToolResultLine(toolCall.name, toolCall.output, toolCall.isError === true),
     [toolCall.name, toolCall.output, toolCall.isError],
@@ -385,7 +396,14 @@ export function ToolCallBlock({ toolCall, step, emphasis, statusLabel, liveTurn,
   if (hubLine)
     return <HubToolResultRow line={hubLine} sessionId={sessionId} duration={stepDurationLabel(toolCall.durationMs)} />
   return (
-    <ToolCallRow toolCall={toolCall} step={step} emphasis={emphasis} statusLabel={statusLabel} liveTurn={liveTurn} />
+    <ToolCallRow
+      toolCall={toolCall}
+      openKey={openKey}
+      step={step}
+      emphasis={emphasis}
+      statusLabel={statusLabel}
+      liveTurn={liveTurn}
+    />
   )
 }
 
@@ -396,12 +414,13 @@ export function ToolCallBlock({ toolCall, step, emphasis, statusLabel, liveTurn,
  */
 function ToolCallRow({
   toolCall,
+  openKey,
   step,
   emphasis,
   statusLabel,
   liveTurn = false,
 }: Omit<ToolCallBlockProps, 'sessionId'>) {
-  const [expanded, setExpanded] = useState(false)
+  const [expanded = false, setExpanded] = useStepOpen(openKey)
   const kind = classifyTool(toolCall.name)
   const summary = useMemo(() => summarizeTool(toolCall.name, toolCall.input), [toolCall.name, toolCall.input])
   // A subagent's current step is live while its agent runs.
