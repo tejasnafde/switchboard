@@ -21,6 +21,7 @@
     "prepare": "node scripts/install-hooks.mjs",
     "setup": "node scripts/install-native.mjs && npm run rebuild",
     "test": "vitest run",
+    "test:affected": "node scripts/test-affected.mjs",
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "node e2e/backend-host.e2e.mjs",
