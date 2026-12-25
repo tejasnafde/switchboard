@@ -491,6 +491,7 @@ function reduceEvent(t: ThreadState, event: RuntimeEvent, isActive: boolean): Pa
           (i) => ({
             ...(i as Extract<FeedItem, { kind: 'tool' }>),
             output: event.output,
+            ...(event.preview ? { preview: true as const } : {}),
             state: 'done' as const,
             ...(event.isError ? { isError: true } : {}),
           }),

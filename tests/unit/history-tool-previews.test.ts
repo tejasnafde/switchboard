@@ -97,6 +97,18 @@ describe('toolCallPreview', () => {
     expect(preview.output).toBe('ok')
   })
 
+  it('keeps a result shown without a click whole: its end holds the duration and the error', () => {
+    const long = `${'r'.repeat(5_000)}\n<usage>duration_ms: 9</usage>`
+    for (const call of [
+      { id: 'a', name: 'Agent', input: '{}', output: long },
+      { id: 's', name: 'Bash', input: '{}', output: long, isError: true, parentToolCallId: 'a' },
+      { id: 'c', name: 'mcp__switchboard__start_children', input: '{}', output: long },
+    ])
+      expect(toolCallPreview(call)).toBe(call)
+    const prompt = toolCallPreview({ id: 'a', name: 'Agent', input: 'p'.repeat(9_000), output: long })
+    expect(prompt).toMatchObject({ output: long, preview: true })
+  })
+
   it('cuts a long input that is not JSON', () => {
     const preview = toolCallPreview({ id: 't4', name: 'x', input: 'z'.repeat(10_000) })
     expect(preview.input.length).toBe(TOOL_INPUT_PREVIEW_CHARS + 1)

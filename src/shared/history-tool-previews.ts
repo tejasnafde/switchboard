@@ -1,3 +1,5 @@
+import { hubToolResultLine } from './result-copy'
+import { isSubagentToolName } from './subagent-steps'
 import type { ChatMessage, ToolCall } from './types'
 
 export const HISTORY_TOOL_PREVIEWS_CAPABILITY = 'history_tool_previews_v1'
@@ -37,15 +39,30 @@ function parseJson(text: string): unknown {
   }
 }
 
+/**
+ * Results a client shows without a click, so never cut: a subagent's report
+ * (its duration and step count are at the end), a subagent's failed step, and
+ * a child chat result.
+ */
+export function needsWholeOutput(
+  call: Pick<ToolCall, 'name' | 'output' | 'parentToolCallId'> & { isError?: boolean },
+): boolean {
+  return (
+    isSubagentToolName(call.name) ||
+    (call.isError === true && call.parentToolCallId !== undefined) ||
+    hubToolResultLine(call.name, call.output, call.isError) !== null
+  )
+}
+
 /** The call itself when it is small; else a short copy marked `preview`. */
 export function toolCallPreview(call: ToolCall): ToolCall {
   const longInput = call.input.length > TOOL_INPUT_PREVIEW_CHARS
-  const longOutput = (call.output?.length ?? 0) > TOOL_OUTPUT_PREVIEW_CHARS
+  const longOutput = (call.output?.length ?? 0) > TOOL_OUTPUT_PREVIEW_CHARS && !needsWholeOutput(call)
   if (!longInput && !longOutput) return call
   return {
     ...call,
     input: previewInput(call.input),
-    ...(call.output === undefined ? {} : { output: cut(call.output, TOOL_OUTPUT_PREVIEW_CHARS) }),
+    ...(longOutput ? { output: cut(call.output!, TOOL_OUTPUT_PREVIEW_CHARS) } : {}),
     preview: true,
   }
 }

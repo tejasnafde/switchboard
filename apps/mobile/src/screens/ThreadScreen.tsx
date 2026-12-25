@@ -143,6 +143,7 @@ import {
   ToolItem,
   UsageLimitItem,
   UserMessageText,
+  type LoadToolOutput,
 } from './ThreadFeedItems'
 import { MergeBackSheet, type MergeBackSheetApi, type MergeBackSheetMode } from '../components/MergeBackSheet'
 import { FORK_MERGE_BACK_CAPABILITY } from '@shared/merge-back'
@@ -156,7 +157,7 @@ import { blockedSendReason } from '../lib/composer'
 import { heldTurnActions, heldTurnFor, queueToggle } from '../lib/held-turns'
 import { collapseFileEdits } from '../lib/file-groups'
 import { FileEditItem, FileGroupItem } from './FileEditItem'
-import { collapseSubagents, type ThreadRow } from '../lib/subagent-rows'
+import { collapseSubagents, feedToolId, feedToolMessageId, type ThreadRow } from '../lib/subagent-rows'
 import { draftWithFollowUp, followUpMessageId } from '../lib/follow-ups'
 import { EventRowItem } from './EventRowItem'
 import { SubagentItem } from './SubagentItem'
@@ -1435,6 +1436,15 @@ export default function ThreadScreen({ route, navigation }: Props) {
       }),
     [connectionId, navigation, projectPath],
   )
+  const loadToolOutput = useCallback<LoadToolOutput>(
+    async (item) => {
+      const client = getClient(connectionId)
+      if (!client) return null
+      const call = await client.loadToolCall(threadId, feedToolMessageId(item), feedToolId(item))
+      return call?.output ?? null
+    },
+    [connectionId, threadId],
+  )
   const snoozeCapable = currentClient?.supportsCapability(CHAT_SNOOZE_CAPABILITY) === true
   const [mergeBackSheet, setMergeBackSheet] = useState<MergeBackSheetMode | null>(null)
   // The client is looked up per call: a reconnect replaces it while the sheet is open.
@@ -1545,9 +1555,9 @@ export default function ThreadScreen({ route, navigation }: Props) {
             />
           )
         case 'tool':
-          return <ToolItem item={item} onOpenChat={openResultChat} />
+          return <ToolItem item={item} onOpenChat={openResultChat} loadOutput={loadToolOutput} />
         case 'subagent':
-          return <SubagentItem row={item} />
+          return <SubagentItem row={item} loadOutput={loadToolOutput} />
         case 'denial':
           return (
             <View style={styles.denialPill}>
@@ -1649,6 +1659,7 @@ export default function ThreadScreen({ route, navigation }: Props) {
       followUpId,
       takeFollowUp,
       openResultChat,
+      loadToolOutput,
       decideApproval,
       phoneApprovesHostWrites,
       asyncApprovals,

@@ -6,7 +6,7 @@ import { backgroundTaskLabel, syntheticPartTone, type SyntheticTone } from '@sha
 import { chat, colors, radius, space, type } from '../theme'
 import { Markdown } from '../components/Markdown'
 import type { SubagentRow } from '../lib/subagent-rows'
-import { ToolItem } from './ThreadFeedItems'
+import { ToolItem, type LoadToolOutput } from './ThreadFeedItems'
 
 const TONE_COLOR: Record<SyntheticTone, string> = {
   ok: colors.success,
@@ -44,7 +44,13 @@ function Fold({ label, children }: { label: string; children: React.ReactNode })
  * One Agent/Task call: collapsed to a row with its status, expanded to its
  * steps (middle runs and consecutive notices folded) and its report.
  */
-export const SubagentItem = memo(function SubagentItem({ row }: { row: SubagentRow }) {
+export const SubagentItem = memo(function SubagentItem({
+  row,
+  loadOutput,
+}: {
+  row: SubagentRow
+  loadOutput?: LoadToolOutput
+}) {
   const [open, setOpen] = useState(false)
   const { view } = row
   const status = subagentStatusParts(view)
@@ -72,7 +78,7 @@ export const SubagentItem = memo(function SubagentItem({ row }: { row: SubagentR
     if (item?.kind !== 'tool') return null
     return (
       <View key={step.key}>
-        <ToolItem item={item} />
+        <ToolItem item={item} loadOutput={loadOutput} />
         {failed && step.output ? (
           <Text style={styles.failedOutput} selectable>
             {step.output}

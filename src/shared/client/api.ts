@@ -11,6 +11,7 @@ import type {
   SnoozeRequest,
   SnoozeResult,
 } from '../chat-snooze'
+import { LIVE_TOOL_PREVIEWS_CAPABILITY, PHONE_CLIENT_CAPABILITIES } from '../live-event-previews'
 import { WsTransport, type TransportSocket, type WsAuth } from '../ws-transport'
 import type { Transport } from '../transport'
 import {
@@ -61,6 +62,7 @@ import type {
   ProviderInstance,
   ProviderSkill,
   Workspace,
+  ToolCall,
 } from '../types'
 import type { SshIapTarget } from '../machines'
 import type { MessageSearchResult } from '../message-search'
@@ -180,7 +182,9 @@ export class SwitchboardClient {
     // rejecting a tokenless connection outright. It carries no secret.
     const query = auth ? 'auth=frame' : token ? `token=${encodeURIComponent(token)}` : ''
     const dialUrl = query ? `${url}${url.includes('?') ? '&' : '?'}${query}` : url
-    return new SwitchboardClient(new WsTransport(dialUrl, undefined, {}, auth ?? null, createSocket))
+    return new SwitchboardClient(
+      new WsTransport(dialUrl, undefined, {}, auth ?? null, createSocket, PHONE_CLIENT_CAPABILITIES),
+    )
   }
 
   // ── app ──
@@ -266,7 +270,23 @@ export class SwitchboardClient {
   }
 
   loadSessionWindow(conversationId: string, beforeId?: string): Promise<LoadedSession> {
-    return this.transport.invoke(AppChannels.LOAD_SESSION_BY_ID, conversationId, { window: true, limit: 200, beforeId })
+    return this.transport.invoke(AppChannels.LOAD_SESSION_BY_ID, conversationId, {
+      window: true,
+      limit: 200,
+      beforeId,
+      ...(this.supportsCapability(LIVE_TOOL_PREVIEWS_CAPABILITY) ? { toolPreviews: true } : {}),
+    })
+  }
+
+  /** The whole of a tool call shown as a preview. A live row has no message id yet: pass ''. */
+  async loadToolCall(conversationId: string, messageId: string, toolCallId: string): Promise<ToolCall | null> {
+    const loaded = await this.transport.invoke<{ toolCall: ToolCall | null }>(
+      AppChannels.LOAD_TOOL_CALL,
+      conversationId,
+      messageId,
+      toolCallId,
+    )
+    return loaded.toolCall
   }
 
   forkConversation(request: ForkConversationRequest): Promise<ForkConversationOutcome> {
