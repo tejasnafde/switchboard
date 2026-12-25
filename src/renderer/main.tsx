@@ -1,6 +1,7 @@
 import { StrictMode } from 'react'
 import { createRoot } from 'react-dom/client'
 import { App } from './App'
+import { installChipTextCopy } from './services/copy-chip-text'
 import './styles/tailwind.css'
 import './styles/global.css'
 
@@ -18,6 +19,8 @@ window.addEventListener('error', (e) => {
     e.preventDefault()
   }
 })
+
+installChipTextCopy()
 
 const root = document.getElementById('root')!
 createRoot(root).render(

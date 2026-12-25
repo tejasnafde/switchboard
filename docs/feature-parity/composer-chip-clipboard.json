@@ -1,0 +1,54 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "composer-chip-clipboard",
+  "summary": "Copy, cut, paste and mouse selection of composer text that holds chips. The clipboard carries readable text (each chip as its label) and, beside it, a private type with the chips themselves, so they paste into any chat of the desktop; each paste gets new pill ids. One chip selected with the arrow keys copies and cuts. A drag that starts on a chip selects, and a triple click takes the whole line. Text copied from messages has no line breaks around chips and file names.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/chat/lexical/PillClipboardPlugin.tsx",
+        "src/renderer/components/chat/lexical/RichChatTextarea.tsx",
+        "src/renderer/components/chat/ChatInput.tsx",
+        "src/renderer/services/pill-clipboard.ts",
+        "src/renderer/services/copy-chip-text.ts",
+        "tests/unit/pill-clipboard.test.ts",
+        "e2e/composer-clipboard.e2e.mjs"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The phone composer is a plain text field with no inline chips."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "The phone composer is a plain text field with no inline chips."
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "Renderer only: no channel or event changes."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Pasted chips are ordinary draft pills in the existing draft store."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "CHANGELOG.md"
+      ],
+      "reason": "Ships with the next desktop release. Text copied by an older build holds [[pill:id]] tokens only in memory of that build's clipboard, which pastes as text."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/pill-clipboard.test.ts: labels in plain text, new ids per paste, and refusal of data that is not ours.",
+      "e2e/composer-clipboard.e2e.mjs passed on the built app (macOS), 19 checks: cut, paste, undo, one selected chip, drags from and onto chips, triple click, a click still opening the viewer, a sent message's text, and a paste into another chat."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "The clipboard events in the e2e are synthetic, so the system clipboard round trip was not run by the script.",
+      "Windows and Linux."
+    ]
+  }
+}
