@@ -30,6 +30,17 @@ class ReadyClientRegistryTest {
     }
 
     @Test
+    fun aKeptClientFollowsTheCapabilitiesOfTheReconnect() {
+        var endpoint = endpoint("a", 1, setOf("one"))
+        val registry = ReadyClientRegistry(ReadyEndpointLookup { endpoint })
+        val client = requireNotNull(registry.lease("a")).client
+
+        endpoint = ConnectionFleetEndpoint(endpoint.scope, setOf("two"), endpoint.rpc)
+        assertSame(client, requireNotNull(registry.lease("a")).client)
+        assertEquals(setOf("two"), client.capabilities)
+    }
+
+    @Test
     fun scopeReplacementInvalidatesTheOldClientSynchronously() {
         var endpoint: ConnectionFleetEndpoint? = endpoint("a", 1)
         val registry = ReadyClientRegistry(ReadyEndpointLookup { endpoint })

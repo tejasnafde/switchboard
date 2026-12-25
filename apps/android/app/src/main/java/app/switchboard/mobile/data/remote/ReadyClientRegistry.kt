@@ -36,6 +36,7 @@ class ReadyClientRegistry(
         }
         val existing = leases[connectionId]
         if (existing?.lease?.scope == endpoint.scope && existing.rpc === endpoint.rpc) {
+            existing.lease.client.capabilities = endpoint.capabilities
             return existing.lease.copy(capabilities = endpoint.capabilities).also {
                 leases[connectionId] = CachedLease(endpoint.rpc, it)
             }

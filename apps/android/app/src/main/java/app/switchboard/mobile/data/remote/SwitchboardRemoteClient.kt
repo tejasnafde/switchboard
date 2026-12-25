@@ -206,7 +206,8 @@ data class UploadedAttachment(val path: String, val pages: Int?)
 class SwitchboardRemoteClient(
     val connectionId: String,
     private val rpc: RemoteRpc,
-    private val capabilities: Set<String> = emptySet(),
+    /** What the backend advertises now; the registry updates it when a reconnect keeps this client. */
+    @Volatile internal var capabilities: Set<String> = emptySet(),
 ) : MessageSearchRemote, GitContextRemote, HtmlLiveRemote, ChatDetailsRemote, ProjectLinksRemote {
     fun listIapTargets(callback: (RemoteResponse<List<IapDiscoveredTarget>>) -> Unit) =
         call(BackendChannels.ListIapTargets, decoder = RemoteDecoders::iapTargets, callback = callback)

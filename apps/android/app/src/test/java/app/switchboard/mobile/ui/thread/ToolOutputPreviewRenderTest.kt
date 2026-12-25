@@ -65,4 +65,11 @@ class ToolOutputPreviewRenderTest {
         compose.onNodeWithText("Copy output").assertIsDisplayed()
         assertEquals(2, asked.size)
     }
+
+    @Test
+    fun withNoMachineConnectedTheRowOffersNoLoad() {
+        compose.setContent { SwitchboardTheme { ToolRow(row("t-B"), initiallyExpanded = true) } }
+        compose.onNodeWithText("Only the start is shown").assertIsDisplayed()
+        compose.onNodeWithText("Load the rest").assertDoesNotExist()
+    }
 }

@@ -2910,7 +2910,7 @@ internal fun ToolRow(
                         modifier = Modifier.padding(top = 8.dp),
                     )
                 }
-                if (partial && !loading) {
+                if (partial && !loading && loadOutput != null) {
                     TextButton(onClick = { attempt++ }, modifier = Modifier.heightIn(min = 48.dp)) {
                         Text("Load the rest")
                     }

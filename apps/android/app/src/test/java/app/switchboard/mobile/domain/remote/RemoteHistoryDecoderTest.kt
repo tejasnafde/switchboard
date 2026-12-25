@@ -47,6 +47,7 @@ class RemoteHistoryDecoderTest {
                                         "output" to JsonString("Exit code 1"),
                                         "parentToolCallId" to JsonString("A"),
                                         "isError" to JsonBoolean(true),
+                                        "preview" to JsonBoolean(true),
                                     ),
                                 ),
                             ),
@@ -66,7 +67,7 @@ class RemoteHistoryDecoderTest {
         assertEquals(
             listOf(
                 MessageToolCall("t-1", "Bash", "pwd", "/repo"),
-                MessageToolCall("t-2", "Bash", "false", "Exit code 1", parentToolCallId = "A", isError = true),
+                MessageToolCall("t-2", "Bash", "false", "Exit code 1", parentToolCallId = "A", isError = true, preview = true),
             ),
             loaded.messages.single().toolCalls,
         )
