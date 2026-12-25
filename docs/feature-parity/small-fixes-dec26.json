@@ -1,0 +1,74 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "small-fixes-dec26",
+  "summary": "Five fixes. The first Cmd+L after launch adds its chip. Pairing QR codes have a white margin in every theme. The shipped OpenCode list loses four retired models, and OpenCode has no shipped default model: a new chat uses the saved pick while the live list has it, else OpenCode's own default. An ACP turn refused because its model was retired says so in plain words. Worktree cleanup says a project's folder is gone instead of blaming git.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/chat/lexical/RichChatTextarea.tsx",
+        "src/renderer/components/settings/QrImage.tsx",
+        "src/renderer/components/settings/AccountsPanel.tsx",
+        "src/renderer/components/settings/AddAgentDialog.tsx",
+        "src/renderer/components/settings/WorktreesPanel.tsx",
+        "tests/unit/rich-chat-textarea-first-pill.test.ts",
+        "tests/unit/qr-image.test.ts",
+        "e2e/composer-context.e2e.mjs"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/screens/NewSessionScreen.tsx"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/remote/NewSessionDecisions.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/domain/remote/NewSessionDecisionsTest.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/models.ts",
+        "tests/fixtures/model-catalog.json",
+        "src/main/provider/session-defaults.ts",
+        "src/main/provider/provider-registry.ts",
+        "src/main/provider/adapters/acp/acp-adapter.ts",
+        "src/main/hub/hub-start.ts",
+        "src/main/worktree-manager.ts",
+        "tests/unit/worktree-manager-git.test.ts",
+        "tests/unit/opencode-default-model.test.ts",
+        "tests/unit/acp-generic-adapter.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No stored data changes. A saved default model that the live list no longer has is ignored when a chat starts, not rewritten."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No packaging, channel or protocol change. The desktop and Android parts ship in their next builds, the iOS list in the next OTA."
+    }
+  },
+  "verification": {
+    "automated": [
+      "npx vitest run --maxWorkers=1 on the changed areas",
+      "npm run typecheck",
+      "./gradlew :app:testDebugUnitTest --tests '*NewSession*'",
+      "SB_E2E_BACKGROUND=1 node e2e/composer-context.e2e.mjs on the built app: the first-Cmd+L check fails before the fix and passes after it",
+      "The pairing QR code drawn by the built app in Dark and Light with a made-up address and code"
+    ],
+    "hardware": [],
+    "notExercised": [
+      "No phone scanned a code.",
+      "No live OpenCode turn was sent to a retired model; the test replays the error text a chat showed.",
+      "The iOS and Android apps were not run. Neither has the worktree manager.",
+      "The missing-folder check was run on macOS only; Windows and Linux run its tests in CI.",
+      "The QR codes for Google credentials, another computer and a remote machine's phones were not opened in the app; they use the same component."
+    ]
+  }
+}

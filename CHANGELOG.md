@@ -5,6 +5,7 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## Unreleased
 
 ### Changed
+- **Worktree cleanup says when a project folder is gone (desktop).** It blamed git ("spawn git ENOENT"). Deleted project folders are now one muted note, and a real git failure keeps its warning.
 - **A retired model says so in plain words.** An OpenCode turn on a model its provider has shut down showed a raw 410 error. It now says the model is no longer available and to pick another one in the model menu.
 - **OpenCode no longer offers or defaults to retired models.** Four NVIDIA models that are gone left the built-in list, which shows only when the list of OpenCode itself cannot be read. With no model picked, or when the saved one is gone from that list, a new chat uses the default of OpenCode. Settings > Accounts shows it as Agent default.
 - **Pairing QR codes have a full white margin in every theme (desktop).** In dark themes the dark background started almost at the code, which some cameras cannot read.

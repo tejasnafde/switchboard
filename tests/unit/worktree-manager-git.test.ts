@@ -12,6 +12,7 @@ import { join } from 'node:path'
 import type { WorktreeProtection } from '../../src/shared/worktree-manager'
 import { findStaleWorktrees, listWorktrees, pathKey, WORKTREE_DIR_REL } from '../../src/main/worktree'
 import { WorktreeSizeCache } from '../../src/main/worktree-inspect'
+import { missingFoldersNote } from '../../src/renderer/components/settings/worktree-list'
 import {
   buildWorktreeInventory,
   removeManagedWorktree,
@@ -362,6 +363,38 @@ describe('only configured projects', () => {
       { ok: true },
     )
     expect(existsSync(path)).toBe(false)
+  })
+
+  it('says a project folder is gone instead of blaming git, and still lists the others', async () => {
+    addWorktree('kept')
+    const gone = join(root, 'gone')
+    const gone2 = join(root, 'gone2')
+    const withGone = {
+      ...deps(),
+      listProjects: () => [
+        { path: gone, name: 'Old app' },
+        { path: gone2, name: 'gone2' },
+        { path: repo, name: 'repo' },
+      ],
+    }
+    const { rows, errors } = await buildWorktreeInventory(undefined, withGone)
+    expect(rows).toHaveLength(1)
+    expect(errors[0]).toEqual({
+      projectPath: gone,
+      message: `The folder of Old app no longer exists: ${gone}`,
+      missing: true,
+    })
+    expect(missingFoldersNote(errors.slice(0, 1))).toBe(errors[0].message)
+    expect(missingFoldersNote(errors)).toBe(`The folders of 2 projects no longer exist: ${gone}, ${gone2}`)
+  })
+
+  it('keeps the git error when git itself is missing and the folder exists', async () => {
+    const runner = async () => {
+      throw Object.assign(new Error('spawn git ENOENT'), { code: 'ENOENT' })
+    }
+    const { errors } = await buildWorktreeInventory(undefined, { ...deps(), runner })
+    expect(errors).toEqual([{ projectPath: repo, message: 'spawn git ENOENT' }])
+    expect(missingFoldersNote(errors)).toBeNull()
   })
 
   it('lists nothing for an unconfigured project, and says so', async () => {
