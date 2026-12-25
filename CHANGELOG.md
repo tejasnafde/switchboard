@@ -5,6 +5,7 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## Unreleased
 
 ### Changed
+- **OpenCode no longer offers or defaults to retired models.** Four NVIDIA models that are gone left the built-in list, which shows only when the list of OpenCode itself cannot be read. With no model picked, or when the saved one is gone from that list, a new chat uses the default of OpenCode. Settings > Accounts shows it as Agent default.
 - **Pairing QR codes have a full white margin in every theme (desktop).** In dark themes the dark background started almost at the code, which some cameras cannot read.
 - **The first Cmd+L after launch adds its chip (desktop).** Quoting text into a composer you had not clicked yet added nothing, and only the second press worked. The chip now goes at the end of the draft.
 - **Math in a reply reads as math.** LaTeX such as `$n$` or `$$...$$` showed as raw text. The desktop now draws it, and copying gives the LaTeX back. The phones show simple formulas as plain text (x², a/b, ≤) and keep the source for the rest. Prices and shell variables are left alone.

@@ -456,6 +456,7 @@ export function AddAgentDialog({
                     id="add-agent-model"
                     value={model || storedModel(agent) || defaultModelFor(agent)}
                     onValueChange={setModel}
+                    placeholder="Agent default"
                     options={models.map((m) => ({ value: m.id, label: m.label }))}
                     contentClassName="z-[1200]"
                     className="h-8 w-full"

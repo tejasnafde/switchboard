@@ -370,6 +370,9 @@ export function AccountsPanel({ Anchor }: { Anchor: ComponentType<{ def: Setting
  * catalog. It shows what the backend already knows; pointing at it asks the
  * agent for its live list.
  */
+/** No model picked: the agent starts on its own default. */
+const AGENT_DEFAULT = 'Agent default'
+
 function DefaultModelChip({
   instance,
   model,
@@ -394,12 +397,13 @@ function DefaultModelChip({
   // A saved model the agent no longer lists is kept and named, never swapped
   // behind the user's back; the menu is where they choose another.
   const offered = !catalog.live || !model || covering !== undefined
-  const label = `${covering?.label ?? model}${offered ? '' : ' (not offered now)'}`
+  const label = model ? `${covering?.label ?? model}${offered ? '' : ' (not offered now)'}` : AGENT_DEFAULT
+  if (!model && catalog.models.length === 0) return null
   const options = [
+    ...(defaultModelFor(instance.agentType) ? [] : [{ value: '', label: AGENT_DEFAULT }]),
     ...(covering || !model ? [] : [{ value: model, label }]),
     ...catalog.models.map((m) => ({ value: m.id, label: m.label })),
   ]
-  if (options.length === 0) return null
   return (
     <span
       className="flex items-center gap-[8px] text-[12px] text-[var(--text-secondary)]"

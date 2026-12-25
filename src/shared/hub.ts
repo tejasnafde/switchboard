@@ -769,7 +769,7 @@ export function hubModelWarning(input: {
   model: string
   /** The account's catalog as this machine last read it. */
   offered: boolean
-  /** Every id known for the agent: the account's catalog and the shipped list. */
+  /** The ids a newer model may come from: the account's catalog, plus the shipped list for Claude. */
   ids: readonly string[]
 }): string | null {
   const who = `${input.agent}${input.account ? ` account ${input.account}` : ''}`
