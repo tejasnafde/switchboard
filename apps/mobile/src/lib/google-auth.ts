@@ -233,7 +233,7 @@ export class TokenEndpointError extends Error {
   }
 }
 
-async function doRefresh(): Promise<string | null> {
+async function doRefresh(clearOnReject: boolean): Promise<string | null> {
   const config = readClientConfig()
   if (!config || !refreshTokenValue) return null
   const fields: Record<string, string> = {
@@ -261,7 +261,7 @@ async function doRefresh(): Promise<string | null> {
     // invalid_grant means the refresh token is dead (revoked, password change,
     // or the 7-day expiry an unpublished "Testing" OAuth app hands out). Wipe
     // it so the UI shows "signed out" instead of retrying forever.
-    if (err instanceof TokenEndpointError && err.code === 'invalid_grant') {
+    if (clearOnReject && err instanceof TokenEndpointError && err.code === 'invalid_grant') {
       log.warn('refresh token rejected, clearing stored credentials')
       await clearStoredCredentials()
       return null
@@ -277,9 +277,9 @@ async function doRefresh(): Promise<string | null> {
  * instead of stampeding the token endpoint - and, worse, racing each other to
  * write different tokens into SecureStore.
  */
-function refreshAccessToken(): Promise<string | null> {
+function refreshAccessToken(clearOnReject = true): Promise<string | null> {
   if (refreshInFlight) return refreshInFlight
-  const flight = doRefresh().finally(() => {
+  const flight = doRefresh(clearOnReject).finally(() => {
     if (refreshInFlight === flight) refreshInFlight = null
   })
   refreshInFlight = flight
@@ -377,7 +377,8 @@ export async function importCredentials(creds: ImportedCredentials): Promise<str
   refreshInFlight = null
 
   try {
-    const token = await refreshAccessToken()
+    // Rejecting the pasted credentials must not sign out the account that works.
+    const token = await refreshAccessToken(false)
     if (!token) throw new Error('Google rejected these credentials.')
   } catch (err) {
     storedClientId = previous.storedClientId

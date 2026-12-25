@@ -78,6 +78,7 @@ import {
 import { pinLinkTarget } from './link-command'
 import { fuzzyScore } from '../../services/fuzzy-score'
 import { AtMentionMenu } from './AtMentionMenu'
+import { useAtFiles } from './useAtFiles'
 import { ComposerFooter } from './ComposerFooter'
 import type { ComposerActivity } from './ComposerWorkingIndicator'
 import { QueuedFollowUps } from './QueuedFollowUps'
@@ -552,8 +553,6 @@ export function ChatInput({
   const sendToRangeRef = useRef<{ start: number; end: number } | null>(null)
   const sendToCommandRef = useRef<PeerPickCommand>('send-to')
   const sendToPickRef = useRef<{ sessionId: string; id: string; title: string; command: PeerPickCommand } | null>(null)
-  const [atFiles, setAtFiles] = useState<string[]>([])
-  const [atLoading, setAtLoading] = useState(false)
   // Read on demand, not subscribed: `sessions` changes identity on every
   // streamed token, so subscribing would re-render the composer per token.
   const sendToItems = useMemo(() => {
@@ -585,10 +584,6 @@ export function ChatInput({
   // menu's own memoized copy.
   const atMatches = useMemo(() => (atQuery !== null ? filterAtMatches(atQuery, atFiles) : []), [atQuery, atFiles])
   const atRangeRef = useRef<{ start: number; end: number } | null>(null)
-  // Per-instance file-list cache, mirroring QuickOpenModal's per-mount ref.
-  // Dies with ChatInput, so a closed-and-reopened chat picks up tree changes
-  // - and we never accumulate entries across visited projects.
-  const atFilesCacheRef = useRef<{ repoRoot: string; files: string[] } | null>(null)
 
   // Fetch the agent's slash commands/skills (Claude SDK init.commands,
   // Codex skills/list, OpenCode ACP available_commands_update) so the
@@ -1578,26 +1573,6 @@ export function ChatInput({
     )
   }
 
-  // Lazy-load the file list the first time the user opens `@`. Cached on
-  // a per-mount ref so reopening this chat refreshes the listing.
-  const ensureAtFiles = useCallback(async () => {
-    if (!repoRoot) return
-    const cached = atFilesCacheRef.current
-    if (cached && cached.repoRoot === repoRoot) {
-      setAtFiles(cached.files)
-      return
-    }
-    setAtLoading(true)
-    try {
-      const res = await window.api?.files?.listAll?.(repoRoot)
-      const list = res?.files ?? []
-      atFilesCacheRef.current = { repoRoot, files: list }
-      setAtFiles(list)
-    } finally {
-      setAtLoading(false)
-    }
-  }, [repoRoot])
-
   /** Commit a picked chat title as the `/send-to` (colon included) or `/link` target. */
   const runSendToPick = useCallback(
     (label: string) => {
@@ -1725,9 +1700,7 @@ export function ChatInput({
           setAtActiveIdx(0)
         }
         atRangeRef.current = { start: atTrigger.rangeStart, end: atTrigger.rangeEnd }
-        // Kick off file listing on first open. ensureAtFiles is a no-op if
-        // the cache is already warm.
-        void ensureAtFiles()
+        if (atQuery === null) void loadAtFiles()
       } else if (atQuery !== null) {
         dismissAt()
       }
@@ -1768,7 +1741,7 @@ export function ChatInput({
       fetchSkills,
       atQuery,
       dismissAt,
-      ensureAtFiles,
+      loadAtFiles,
       sendToQuery,
       skillQuery,
     ],

@@ -1,0 +1,51 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "audit-bugfixes-2026-12-b",
+  "summary": "iOS: dictation ends when the mic is let go before it started, a rejected Google login import keeps the login that works, and changing the agent of a chat keeps its worktree. Desktop: the @ file list is read again each time it opens.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/chat/useAtFiles.ts",
+        "src/renderer/components/chat/ChatInput.tsx"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/components/SendMicButton.tsx",
+        "apps/mobile/src/lib/google-auth.ts",
+        "apps/mobile/src/screens/ThreadScreen.tsx"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "The Android app has its own dictation, login import and chat code; its reattach already prefers the worktree of the loaded chat."
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "No channel or payload changes."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "The stored Google login keeps its keys and format; a rejected import no longer deletes them."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No package identity, signing or update-channel change."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/use-at-files.test.ts",
+      "apps/mobile/src/components/__tests__/SendMicButton.test.tsx",
+      "apps/mobile/src/lib/__tests__/google-auth-import.test.ts",
+      "apps/mobile/src/screens/__tests__/thread-stored-settings.test.tsx"
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Dictation and a Google login import on a real phone."
+    ]
+  }
+}

@@ -6,6 +6,8 @@
  * glyph or a missing label would live.
  */
 import React from 'react'
+import { PanResponder } from 'react-native'
+import { act } from 'react-test-renderer'
 import { SendMicButton } from '../SendMicButton'
 import type { Dictation } from '../../hooks/useDictation'
 import { renderComponent, type Node } from '../../test/render'
@@ -78,5 +80,68 @@ describe('SendMicButton', () => {
       const buttons = v.root.findAll((n: Node) => n.props?.accessibilityRole === 'button', { deep: false })
       expect(buttons).toHaveLength(1)
     }
+  })
+})
+
+describe('letting go before dictation has started', () => {
+  let gesture: Record<string, (event: unknown, drag: { dx: number; dy: number }) => void>
+  let started: (ok: boolean) => void
+  const at = (dx = 0, dy = 0) => [{}, { dx, dy }] as const
+
+  beforeEach(() => {
+    jest.useFakeTimers()
+    jest.spyOn(PanResponder, 'create').mockImplementation((config) => {
+      gesture = config as typeof gesture
+      return { panHandlers: {} } as ReturnType<typeof PanResponder.create>
+    })
+  })
+  afterEach(() => {
+    jest.restoreAllMocks()
+    jest.useRealTimers()
+  })
+
+  /** Hold past the threshold; `started` then answers the pending start. */
+  function hold(isRunning = false) {
+    const dict = dictation({ start: jest.fn(() => new Promise<boolean>((resolve) => (started = resolve))) })
+    const onStopTurn = jest.fn()
+    const v = view({ dictation: dict, isRunning, onStopTurn })
+    act(() => {
+      gesture.onPanResponderGrant(...at())
+      jest.advanceTimersByTime(300)
+    })
+    expect(dict.start).toHaveBeenCalledTimes(1)
+    return { dict, onStopTurn, v }
+  }
+  const answer = (ok: boolean) => act(async () => started(ok))
+
+  it('stops the dictation as soon as it starts, and leaves a running turn alone', async () => {
+    const { dict, onStopTurn } = hold(true)
+    act(() => gesture.onPanResponderRelease(...at()))
+    expect(dict.stop).not.toHaveBeenCalled()
+    await answer(true)
+    expect(dict.stop).toHaveBeenCalledTimes(1)
+    expect(onStopTurn).not.toHaveBeenCalled()
+  })
+
+  it('stops it too when the system takes the touch, as the permission dialog does', async () => {
+    const { dict } = hold()
+    act(() => gesture.onPanResponderTerminate(...at()))
+    await answer(true)
+    expect(dict.stop).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps it running hands-free after a slide up', async () => {
+    const { dict } = hold()
+    act(() => gesture.onPanResponderRelease(...at(0, -200)))
+    await answer(true)
+    expect(dict.stop).not.toHaveBeenCalled()
+  })
+
+  it('still dictates until the release when the finger stays down', async () => {
+    const { dict } = hold()
+    await answer(true)
+    expect(dict.stop).not.toHaveBeenCalled()
+    act(() => gesture.onPanResponderRelease(...at()))
+    expect(dict.stop).toHaveBeenCalledTimes(1)
   })
 })
