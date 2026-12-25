@@ -15,6 +15,7 @@ import app.switchboard.mobile.platform.notification.NotificationRouteInbox
 import app.switchboard.mobile.platform.push.AndroidRemotePushIntent
 import app.switchboard.mobile.platform.protocol.ProtocolEventHub
 import app.switchboard.mobile.platform.protocol.TransportScope
+import app.switchboard.mobile.platform.share.ShareInbox
 import app.switchboard.mobile.platform.startup.AndroidStartupRuntime
 import app.switchboard.mobile.platform.startup.GoogleStartupState
 import app.switchboard.mobile.platform.startup.StartupRuntimeState
@@ -57,6 +58,9 @@ class SwitchboardApplication : Application() {
         private set
     lateinit var threadSnapshotStore: RoomThreadSnapshotStore
         private set
+
+    /** What other apps shared, until a chat takes it. */
+    val shareInbox: ShareInbox by lazy { ShareInbox(this) }
 
     /** The offline demo. Memory only: the fixture asset is read when it starts. */
     val phoneDemo: PhoneDemoController by lazy {

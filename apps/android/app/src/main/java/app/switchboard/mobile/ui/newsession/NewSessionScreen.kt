@@ -91,6 +91,8 @@ fun NewSessionScreen(
     onStartInProject: () -> Unit,
     onCancelWorktree: () -> Unit,
     modifier: Modifier = Modifier,
+    /** A line above the settings, for example where shared content goes. */
+    notice: String? = null,
 ) {
     val demo = LocalPhoneDemo.current
     // The demo asks for no microphone, and it cannot start a chat anyway.
@@ -138,6 +140,14 @@ fun NewSessionScreen(
         ) {
             val selectorsEnabled = !state.submitting && !state.launchLocked
             val worktreePresentation = NewSessionWorktreePresentationPolicy.present(state)
+            notice?.let {
+                Text(
+                    text = it,
+                    color = TextDim,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(top = 12.dp),
+                )
+            }
             state.workOnPr?.let { pr ->
                 WorkOnPrBanner(
                     title = "Work on #${pr.number}",
