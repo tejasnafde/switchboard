@@ -1,0 +1,57 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "chat-latex-math",
+  "summary": "LaTeX math in an agent reply no longer shows as raw text. The desktop draws $...$, \\(...\\), $$...$$ and \\[...\\] with KaTeX, loaded with the first message that holds math; the phones show simple formulas as Unicode text. The detection rules are the same on every client and leave prices, shell variables, escaped dollars, code and links alone. LaTeX that a client cannot show stays as its source.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/math-text.ts",
+        "src/renderer/components/chat/math-markdown.ts",
+        "src/renderer/components/chat/markdown-blocks.ts",
+        "src/renderer/components/chat/MarkdownWithCopyControls.tsx",
+        "src/renderer/services/copy-chip-text.ts",
+        "src/renderer/services/chat-find.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/math-text.ts",
+        "apps/mobile/src/lib/markdown.ts"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/thread/MathText.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadRichText.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "Rendering only; messages and the wire format are unchanged."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No stored data changes; stored messages draw their math when they are opened."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "Ships in the normal desktop and phone builds. KaTeX was already installed through mermaid; the desktop bundle gains its stylesheet and fonts."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/fixtures/math-cases.json runs on the desktop parser and the Expo parser (tests/unit/math-text.test.ts) and on Android (MathTextFixturesTest).",
+      "tests/unit/math-markdown.test.ts covers refused and broken LaTeX, size limits, HTML escaping, the streaming split, table copy and Find in chat."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "A physical iPhone or Android phone.",
+      "Windows and Linux desktops.",
+      "The web client in a browser."
+    ]
+  }
+}

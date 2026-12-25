@@ -3559,6 +3559,29 @@ html, body, #root {
   padding-left: 2.5em;
 }
 
+/* LaTeX math (math-markdown.ts). Untrusted LaTeX can hold a negative space, so
+ * each piece paints only in its own box. A wide block scrolls by itself. */
+.sb-math .katex {
+  font-size: 1.1em;
+}
+.sb-math .katex .base {
+  clip-path: inset(-0.3em);
+}
+.sb-math-block {
+  white-space: pre-wrap;
+}
+.sb-math-display {
+  display: block;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.sb-math-display .katex-display {
+  margin: 4px 0;
+}
+.sb-math-source {
+  display: none;
+}
+
 .markdown-content .markdown-table {
   position: relative;
   width: fit-content;
@@ -4254,6 +4277,13 @@ html, body, #root {
 .sb-copying :is([data-pill-chip], .file-chip),
 .sb-copying [data-pill-chip] span {
   display: inline !important;
+}
+/* A formula copies as its LaTeX. */
+.sb-copying .sb-math > :not(.sb-math-source) {
+  display: none !important;
+}
+.sb-copying .sb-math-source {
+  display: inline;
 }
 .sb-copying [data-pill-chip] :is(svg, button, [data-pill-copy-skip]) {
   display: none !important;

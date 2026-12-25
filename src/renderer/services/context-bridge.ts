@@ -30,6 +30,7 @@ import {
   textWithPillLabels,
 } from './context-formatters'
 import { useLayoutStore } from '../stores/layout-store'
+import { selectedText } from './copy-chip-text'
 import { focusComposer } from './composer-registry'
 import { materializeDraft } from './draft-chat'
 import { isDraftSessionId } from '@shared/new-chat-draft'
@@ -225,9 +226,7 @@ export function sessionIdForContextElement(el: ContextElement | null): string | 
  * after trim).
  */
 function getDomSelectionText(): string {
-  const sel = typeof window !== 'undefined' ? window.getSelection?.() : null
-  const text = sel?.toString() ?? ''
-  return text
+  return typeof window !== 'undefined' ? selectedText() : ''
 }
 
 /**

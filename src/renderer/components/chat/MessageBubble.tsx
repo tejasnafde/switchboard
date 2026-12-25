@@ -59,6 +59,7 @@ import { blockingDecision } from '../../services/composer-notices'
 import { Button } from '../ui/button'
 import { LinkContextMenu, type LinkMenuState } from './LinkContextMenu'
 import { externalLinkAt } from '../../services/external-link'
+import { selectedText } from '../../services/copy-chip-text'
 import { useRenderCount } from '../../services/render-counter'
 
 const log = createRendererLogger('chat:message-bubble')
@@ -545,7 +546,7 @@ export const MessageBubble = memo(function MessageBubble({
         const href = externalLinkAt(e.target)
         if (href) {
           e.preventDefault()
-          setLinkMenu({ x: e.clientX, y: e.clientY, href, selection: window.getSelection()?.toString() ?? '' })
+          setLinkMenu({ x: e.clientX, y: e.clientY, href, selection: selectedText() })
           return
         }
         // Skip the menu for system / error messages - they aren't fork
