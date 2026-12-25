@@ -10,6 +10,7 @@ import { fmtDuration } from '@shared/format'
 import { isDigestOnly, stripDigest } from '@shared/agent-digest'
 import { extractFollowUps } from '@shared/codex-directives'
 import { summarizeTool, toolIcon } from '@shared/tool-summary'
+import { TOOL_OUTPUT_PREVIEW_CHARS } from '@shared/history-tool-previews'
 import { hubToolResultLine, type ResultLink } from '@shared/result-copy'
 import { colors } from '../theme'
 import { Markdown } from '../components/Markdown'
@@ -171,7 +172,8 @@ export const ToolItem = memo(function ToolItem({
   // The rest of a preview, read when the row opens. Kept while the row is mounted.
   const [rest, setRest] = useState<{ state: 'loading' | 'failed' } | { state: 'loaded'; output: string } | null>(null)
   const output = rest?.state === 'loaded' ? rest.output : (item.output ?? '')
-  const partial = item.preview === true && rest?.state !== 'loaded'
+  // `preview` is also set when only a long input was cut; that output is whole.
+  const partial = item.preview === true && rest?.state !== 'loaded' && output.length > TOOL_OUTPUT_PREVIEW_CHARS
   const hasOutput = item.state === 'done' && output.length > 0 && resultLine === null
   const lineCount = hasOutput ? output.split('\n').length : 0
   const [copied, setCopied] = useState(false)
@@ -281,7 +283,7 @@ export const ToolItem = memo(function ToolItem({
             </Text>
             {!partial ? (
               <Pressable onPress={copyOutput} hitSlop={12} accessibilityRole="button">
-                <Text style={styles.toolCopyText}>{copied ? 'Copied' : 'Copy full output'}</Text>
+                <Text style={styles.toolCopyText}>{copied ? 'Copied' : 'Copy output'}</Text>
               </Pressable>
             ) : (
               rest?.state !== 'loading' && (
