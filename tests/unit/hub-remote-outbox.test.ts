@@ -15,6 +15,12 @@ vi.mock('../../src/main/logger', () => ({
   createMainLogger: () => ({ info: () => {}, warn: () => {}, error: () => {}, debug: () => {} }),
 }))
 
+// The machine's description asks for each agent's models, which starts every agent CLI installed here.
+vi.mock('../../src/main/provider/catalog-probe', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../src/main/provider/catalog-probe')>()
+  return { ...actual, accountModels: actual.knownModels }
+})
+
 const db = await import('../../src/main/db/database')
 const { WsHost } = await import('../../src/main/backend/ws-host')
 const { RemoteHubClients } = await import('../../src/main/hub/remote-hub-clients')

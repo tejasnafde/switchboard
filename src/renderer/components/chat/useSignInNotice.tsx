@@ -18,15 +18,15 @@ import { endSignIn, startSignIn } from '../../stores/sign-in-store'
 
 const log = createRendererLogger('chat:sign-in')
 const RECHECK_MS = 15_000
-/** Each check runs `agy`, which unpacks a large bundle. */
-const ANTIGRAVITY_RECHECK_MS = 60_000
+/** Test only looks for these agents' binary; their usage reading knows the login. Each one starts a large CLI. */
+const READS_LOGIN_FROM_USAGE: readonly AgentType[] = ['antigravity', 'copilot']
+const USAGE_RECHECK_MS = 60_000
 
 /** Null: the check could not tell. */
 async function isSignedIn(accountId: string, agentType: AgentType): Promise<boolean | null> {
-  if (agentType !== 'antigravity') return (await window.api.providerInstances.test(accountId)).ok
-  // Test only looks for the agy binary; its usage reading knows the login.
+  if (!READS_LOGIN_FROM_USAGE.includes(agentType)) return (await window.api.providerInstances.test(accountId)).ok
   const { status } = await window.api.providerInstances.usage(accountId, { force: true })
-  return status === 'ok' ? true : status === 'unauthenticated' ? false : null
+  return status === 'ok' || status === 'not-applicable' ? true : status === 'unauthenticated' ? false : null
 }
 
 export function useSignInNotice(
@@ -88,7 +88,10 @@ export function useSignInNotice(
       }
     }
     void check()
-    const timer = setInterval(() => void check(), agentType === 'antigravity' ? ANTIGRAVITY_RECHECK_MS : RECHECK_MS)
+    const timer = setInterval(
+      () => void check(),
+      READS_LOGIN_FROM_USAGE.includes(agentType) ? USAGE_RECHECK_MS : RECHECK_MS,
+    )
     window.addEventListener('focus', check)
     return () => {
       stopped = true

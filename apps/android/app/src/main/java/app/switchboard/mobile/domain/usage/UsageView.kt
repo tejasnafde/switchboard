@@ -92,7 +92,7 @@ data class TightestLimit(
 
 object UsageView {
     /** The agents that report plan limits, in the order the Usage view lists them. */
-    val USAGE_AGENT_TYPES = listOf("claude-code", "codex", "antigravity", "opencode")
+    val USAGE_AGENT_TYPES = listOf("claude-code", "codex", "antigravity", "copilot", "opencode")
 
     /** At or below this much left, a limit is listed as running low. */
     private const val RUNNING_LOW_LEFT = USAGE_WARN_LEFT

@@ -145,6 +145,7 @@ describe('ACP agents', () => {
       turnStartedAt: null,
       queuedTurns: [],
       heldSteers: [],
+      sentSteers: [],
       pendingPermissions: new Map(),
       openToolCalls: new Set(),
       ...over,
@@ -158,5 +159,6 @@ describe('ACP agents', () => {
     expect(await acp({ openToolCalls: new Set(['c1']) })).toEqual(['background_command'])
     expect(await acp({ canResume: false })).toEqual(['no_resume'])
     expect(await acp({ queuedTurns: [{}] })).toEqual(['queued'])
+    expect(await acp({ sentSteers: [{}] })).toEqual(['queued'])
   })
 })
