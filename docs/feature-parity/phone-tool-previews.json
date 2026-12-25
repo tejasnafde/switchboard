@@ -8,7 +8,6 @@
       "status": "implemented",
       "evidence": [
         "src/renderer/components/settings/settings-rows.ts",
-        "src/shared/labs.ts",
         "tests/unit/labs-graduation.test.ts"
       ]
     },
@@ -48,7 +47,8 @@
   "verification": {
     "automated": [
       "tests/unit/live-event-previews.test.ts: only a client that asked gets the short copy, live, on a resume and through the IAP host; subagent, child chat and image events stay whole; everything is whole while the switch is off.",
-      "tests/unit/history-tool-previews.test.ts: a live call loads from the running turn, then from its stored row."
+      "tests/unit/history-tool-previews.test.ts: a live call loads from the running turn, then from its stored row.",
+      "tests/unit/provider-registry-pending-secret-canary.test.ts: a live output loaded after a secret was saved is masked."
     ],
     "hardware": [],
     "notExercised": [
