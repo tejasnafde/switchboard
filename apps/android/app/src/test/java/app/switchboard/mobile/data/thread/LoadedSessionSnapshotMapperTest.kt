@@ -141,7 +141,7 @@ class LoadedSessionSnapshotMapperTest {
                     "",
                     toolCalls = listOf(
                         MessageToolCall("A", "Agent", "{\"description\":\"d\"}", "ok"),
-                        MessageToolCall("B", "Bash", "{}", "Exit code 1", parentToolCallId = "A", isError = true),
+                        MessageToolCall("B", "Bash", "{}", "Exit code 1", parentToolCallId = "A", isError = true, preview = true),
                     ),
                 ),
                 message("b", "assistant", "sub text", parentToolCallId = "A"),
@@ -161,6 +161,7 @@ class LoadedSessionSnapshotMapperTest {
         val step = feed[1] as FeedItem.Tool
         assertEquals("A", step.parentToolCallId)
         assertEquals(true, step.isError)
+        assertEquals(listOf(false, true), listOf(agent.preview, step.preview))
         assertEquals("A", (feed[2] as FeedItem.Text).parentToolCallId)
     }
 

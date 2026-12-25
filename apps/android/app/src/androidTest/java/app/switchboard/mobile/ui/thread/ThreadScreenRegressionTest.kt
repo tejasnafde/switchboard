@@ -565,7 +565,7 @@ class ThreadScreenRegressionTest {
         compose.onNodeWithTag(ThreadTestTags.toolOutputList("large-output"))
             .performScrollToIndex(lastPage)
         compose.onNodeWithText("unique full-output end", substring = true).assertIsDisplayed()
-        compose.onNodeWithText("Copy full output").assertIsDisplayed()
+        compose.onNodeWithText("Copy output").assertIsDisplayed()
     }
 
     @Test

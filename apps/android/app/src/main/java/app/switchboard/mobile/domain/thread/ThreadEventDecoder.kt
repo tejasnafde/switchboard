@@ -62,6 +62,7 @@ object ThreadEventDecoder {
             "tool.completed" -> ThreadEventKind.ToolCompleted to ThreadEventPayload.ToolCompleted(
                 raw.requiredString("toolId"), raw.string("output"),
                 raw.boolean("isError") ?: false, raw.string("parentToolCallId"),
+                raw.boolean("preview") ?: false,
             )
             "tool.denied" -> ThreadEventKind.ToolDenied to ThreadEventPayload.ToolDenied(
                 raw.requiredString("toolName"), raw.requiredString("reason"), raw.requiredString("mode"),

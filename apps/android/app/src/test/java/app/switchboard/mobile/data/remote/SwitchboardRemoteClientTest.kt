@@ -1,5 +1,6 @@
 package app.switchboard.mobile.data.remote
 
+import app.switchboard.mobile.protocol.LIVE_TOOL_PREVIEWS_CAPABILITY
 import app.switchboard.mobile.domain.remote.AnswerQuestion
 import app.switchboard.mobile.domain.remote.ApprovalDecision
 import app.switchboard.mobile.domain.remote.ArchiveConversationResult
@@ -30,6 +31,7 @@ import app.switchboard.mobile.protocol.JsonValue
 import app.switchboard.mobile.protocol.RuntimeEventKind
 import app.switchboard.mobile.protocol.RuntimeEventPayload
 import app.switchboard.mobile.domain.thread.HostWriteResponse
+import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -643,6 +645,33 @@ class SwitchboardRemoteClientTest {
             listOf(conversation("old", 10), conversation("new", 20), conversation("same", 20)),
         )
         assertEquals(listOf("new", "same", "old"), sorted.map { it.id })
+    }
+
+    @Test
+    fun `history asks for tool previews only while the backend offers them`() {
+        fun options(capabilities: Set<String>): JsonObject {
+            val rpc = FakeRemoteRpc()
+            rpc.reply(loadedSessionJson())
+            SwitchboardRemoteClient("mac-a", rpc, capabilities).loadSessionWindow("thread-1", null) {}
+            return rpc.calls.single().args.values[1] as JsonObject
+        }
+
+        assertEquals(JsonBoolean(true), options(setOf(LIVE_TOOL_PREVIEWS_CAPABILITY)).values["toolPreviews"])
+        assertEquals(null, options(emptySet()).values["toolPreviews"])
+    }
+
+    @Test
+    fun `a cut tool output loads whole, and reads as missing when the machine no longer has it`() = runBlocking {
+        val rpc = FakeRemoteRpc()
+        val outputs = ToolOutputs("thread-1", SwitchboardRemoteClient("mac-a", rpc))
+        rpc.reply(obj("toolCall" to obj("id" to JsonString("t1"), "output" to JsonString("all of it"))))
+        rpc.reply(obj("toolCall" to JsonNull))
+
+        assertEquals("all of it", outputs.load(ToolOutputRef("", "t1")))
+        assertCall(rpc, "app:load-tool-call", JsonString("thread-1"), JsonString(""), JsonString("t1"))
+        assertEquals(null, outputs.load(ToolOutputRef("m1", "t1")))
+        rpc.scope = null
+        assertEquals(null, outputs.load(ToolOutputRef("m1", "t1")))
     }
 
     private fun assertCall(rpc: FakeRemoteRpc, channel: String, vararg args: JsonValue) {

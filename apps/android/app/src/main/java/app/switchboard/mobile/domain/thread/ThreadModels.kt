@@ -128,6 +128,8 @@ sealed interface ThreadEventPayload {
         /** The provider reported the result as an error. */
         val isError: Boolean = false,
         val parentToolCallId: String? = null,
+        /** [output] is only the start of the result. */
+        val preview: Boolean = false,
     ) : ThreadEventPayload
     data class ToolDenied(val toolName: String, val reason: String, val mode: String) : ThreadEventPayload
     data class RequestOpened(
@@ -315,6 +317,8 @@ sealed interface FeedItem {
         val isError: Boolean = false,
         /** When the call started, for a background agent's duration. */
         val startedAt: Long? = null,
+        /** Part of the call was left out; `app:load-tool-call` serves the whole. */
+        val preview: Boolean = false,
     ) : FeedItem
     data class Denial(override val id: String, val toolName: String, val reason: String, val mode: String) : FeedItem
     data class Approval(

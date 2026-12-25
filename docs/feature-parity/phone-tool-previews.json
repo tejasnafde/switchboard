@@ -25,9 +25,18 @@
       ]
     },
     "nativeAndroid": {
-      "status": "staged",
-      "flag": "phone_tool_previews",
-      "followUpRelease": "The next Android Play release does the same. Until then the app gets every output whole, as before."
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/protocol/WsProtocol.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/data/remote/ToolOutputs.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/data/remote/SwitchboardRemoteClient.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/data/thread/ThreadStoreReducer.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadPresentation.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadScreen.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/data/remote/SwitchboardRemoteClientTest.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/data/thread/ThreadStoreReducerTest.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/ui/thread/ToolOutputPreviewRenderTest.kt"
+      ]
     },
     "sharedBackendApi": {
       "status": "implemented",
@@ -60,11 +69,13 @@
       "tests/unit/history-tool-previews.test.ts: a live call loads from the running turn, then from its stored row.",
       "tests/unit/provider-registry-pending-secret-canary.test.ts: a live output loaded after a secret was saved is masked.",
       "apps/mobile feed-items.test.tsx: a preview row loads the rest on open, offers copy only for the whole, and retries after a failure.",
-      "apps/mobile api.test.ts: history asks for previews only while the backend advertises them."
+      "apps/mobile api.test.ts: history asks for previews only while the backend advertises them.",
+      "Android ToolOutputPreviewRenderTest: opening a cut row loads the rest, a failure offers it again, copy is offered only for the whole.",
+      "Android SwitchboardRemoteClientTest: history asks for previews only while the backend advertises them; a missing call reads as not loaded."
     ],
     "hardware": [],
     "notExercised": [
-      "Not run on a real iPhone or in a packaged desktop app."
+      "Not run on a real iPhone or Android phone, or in a packaged desktop app."
     ]
   }
 }

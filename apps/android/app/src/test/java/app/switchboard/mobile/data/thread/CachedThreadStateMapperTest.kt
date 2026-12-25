@@ -58,7 +58,7 @@ class CachedThreadStateMapperTest {
     @Test
     fun `subagent fields survive the cache and older rows restore without them`() {
         val feed = listOf(
-            FeedItem.Tool("t-B", "B", "Bash", null, "Exit code 1", "done", parentToolCallId = "A", isError = true, startedAt = 9),
+            FeedItem.Tool("t-B", "B", "Bash", null, "Exit code 1", "done", parentToolCallId = "A", isError = true, startedAt = 9, preview = true),
             FeedItem.Text("m-1", "m-1", "sub", "assistant", done = true, parentToolCallId = "A"),
         )
         val encoded = ThreadSnapshotCacheCodec.encode("mac", "thread-1", ThreadState(feed = feed))
@@ -76,6 +76,7 @@ class CachedThreadStateMapperTest {
         assertNull(legacy.parentToolCallId)
         assertEquals(false, legacy.isError)
         assertNull(legacy.startedAt)
+        assertEquals(false, legacy.preview)
     }
 
     @Test

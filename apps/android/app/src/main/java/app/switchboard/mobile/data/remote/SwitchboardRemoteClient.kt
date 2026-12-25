@@ -66,6 +66,7 @@ import app.switchboard.mobile.domain.thread.PrLinkUnlinkResult
 import app.switchboard.mobile.domain.thread.SubagentTree
 import app.switchboard.mobile.domain.thread.SubagentTrees
 import app.switchboard.mobile.platform.protocol.Cancelable
+import app.switchboard.mobile.domain.remote.ToolOutput
 import app.switchboard.mobile.platform.protocol.RequestSubmission
 import app.switchboard.mobile.platform.protocol.RpcOutcome
 import app.switchboard.mobile.platform.protocol.TransportScope
@@ -76,6 +77,7 @@ import app.switchboard.mobile.protocol.JsonNumber
 import app.switchboard.mobile.protocol.JsonObject
 import app.switchboard.mobile.protocol.JsonString
 import app.switchboard.mobile.protocol.JsonValue
+import app.switchboard.mobile.protocol.LIVE_TOOL_PREVIEWS_CAPABILITY
 import app.switchboard.mobile.protocol.RuntimeEventPayload
 
 object BackendChannels {
@@ -84,6 +86,7 @@ object BackendChannels {
     const val GetConversations = "app:get-conversations"
     const val ListWorkspaces = "app:workspace-list"
     const val LoadSession = "app:load-session-by-id"
+    const val LoadToolCall = "app:load-tool-call"
     const val SearchMessages = "app:search-messages"
     const val RenameConversation = "app:rename-conversation"
     const val ArchiveConversation = "app:archive-conversation"
@@ -203,6 +206,8 @@ data class UploadedAttachment(val path: String, val pages: Int?)
 class SwitchboardRemoteClient(
     val connectionId: String,
     private val rpc: RemoteRpc,
+    /** What the backend advertises now; the registry updates it when a reconnect keeps this client. */
+    @Volatile internal var capabilities: Set<String> = emptySet(),
 ) : MessageSearchRemote, GitContextRemote, HtmlLiveRemote, ChatDetailsRemote, ProjectLinksRemote {
     fun listIapTargets(callback: (RemoteResponse<List<IapDiscoveredTarget>>) -> Unit) =
         call(BackendChannels.ListIapTargets, decoder = RemoteDecoders::iapTargets, callback = callback)
@@ -270,8 +275,21 @@ class SwitchboardRemoteClient(
             "limit" to JsonNumber("200"),
         )
         beforeId?.let { options["beforeId"] = JsonString(it) }
+        if (LIVE_TOOL_PREVIEWS_CAPABILITY in capabilities) options["toolPreviews"] = JsonBoolean(true)
         return call(BackendChannels.LoadSession, array(JsonString(conversationId), JsonObject(options)), RemoteDecoders::loadedSession, callback)
     }
+
+    /** The whole output of a tool call shown as a preview. */
+    fun loadToolOutput(
+        conversationId: String,
+        ref: ToolOutputRef,
+        callback: (RemoteResponse<ToolOutput>) -> Unit,
+    ): RequestSubmission = call(
+        BackendChannels.LoadToolCall,
+        array(JsonString(conversationId), JsonString(ref.messageId), JsonString(ref.toolId)),
+        RemoteDecoders::toolOutput,
+        callback,
+    )
 
     fun renameConversation(
         conversationId: String,
