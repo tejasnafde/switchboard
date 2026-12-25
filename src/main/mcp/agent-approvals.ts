@@ -33,6 +33,8 @@ import {
 import { HOST_WRITE_SHOWN_REQUIRED, hostWriteApprovalProblem, hostWriteShownDigest } from '@shared/host-write-phone'
 import type { PrWritePlan } from './pr-tools'
 import type { PeerSendPlan } from './peer-mcp-tools'
+import type { AddProjectPlan } from './add-project-tool'
+import { ADD_PROJECT_PHONE_REFUSAL, addProjectFitsPhone } from '@shared/agent-add-project'
 import type { HubBatchPlan } from '../hub/hub-start'
 import type { HubSettlePlan } from '../hub/hub-settle'
 import {
@@ -48,7 +50,13 @@ import { createMainLogger } from '../logger'
 const log = createMainLogger('mcp:approvals')
 
 /** The write an approval runs, as data, so it survives a restart. */
-export type AgentWritePlan = PrWritePlan | PeerSendPlan | HubBatchPlan | HubSettlePlan | SecretRequestPlan
+export type AgentWritePlan =
+  | PrWritePlan
+  | PeerSendPlan
+  | HubBatchPlan
+  | HubSettlePlan
+  | SecretRequestPlan
+  | AddProjectPlan
 
 export type AgentApprovalCard = StoredApprovalCard<AgentWritePlan>
 
@@ -158,7 +166,8 @@ export class AgentApprovalBroker {
    * which is harmless, but not approve one. `approver.mustProveShown` is true
    * for a device that cannot edit (a phone): its approval must carry the
    * digest of the draft it showed in full (`response.shown`), so an app that
-   * showed a shortened card cannot approve it. `approver.label` names the
+   * showed a shortened card cannot approve it; a project whose path is too
+   * long for a phone card is refused there. `approver.label` names the
    * client in the log line an approved host write leaves. `response.quiet`
    * approves or denies without waking the agent.
    */
@@ -181,6 +190,16 @@ export class AgentApprovalBroker {
     if (decision === 'approve' && this.holdsSecret(card.chatId, card)) {
       log.warn(`refused to approve card ${requestId}, which holds a live secret value`)
       return { ok: false, message: SECRET_IN_CARD_APPROVAL_REFUSAL }
+    }
+    // A phone app cuts a long plain card and still offers Approve, so the check is here and covers old apps.
+    if (
+      decision === 'approve' &&
+      approver.mustProveShown &&
+      card.plan.kind === 'add-project' &&
+      !addProjectFitsPhone(card.plan.path, card.plan.name)
+    ) {
+      log.warn(`refused to add a project from ${approver.label}, which may not show the whole path: ${requestId}`)
+      return { ok: false, message: ADD_PROJECT_PHONE_REFUSAL }
     }
     if (decision === 'approve' && card.hostWrite) {
       if (!approver.mayApproveHostWrite) {

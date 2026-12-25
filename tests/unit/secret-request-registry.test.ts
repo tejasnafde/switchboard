@@ -5,7 +5,7 @@
  * never the value; a failed save keeps the card open; decline, Stop, archive,
  * and a phone-style approval on the generic channel.
  */
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -42,6 +42,7 @@ const settledChats = vi.hoisted(() => new Map<string, number | null>())
 const openChildren = vi.hoisted(() => ({ rows: [] as unknown[] }))
 /** Rotated session id to root id, as `thread_sessions` maps them. */
 const rotatedRoots = new Map<string, string>()
+const projects = vi.hoisted(() => [] as Array<{ path: string; name: string }>)
 const saved: Array<{ id: string; conversationId: string; role: string; content: string }> = []
 vi.mock('../../src/main/db/database', () => ({
   recordThreadSession: () => {},
@@ -70,6 +71,9 @@ vi.mock('../../src/main/db/database', () => ({
   setConversationSettled: (id: string, at: number | null) => (settledChats.set(id, at), true),
   getConversationSnooze: () => null,
   listHubChildren: () => openChildren.rows,
+  getProjects: () => projects,
+  addProject: (path: string, name: string) => void projects.push({ path, name }),
+  listBridgeProjectPolicies: () => [],
   threadFamilyIds: (id: string) => [id],
 }))
 
@@ -79,7 +83,7 @@ import type { BackendHost } from '../../src/main/backend/host'
 import type { SecretStore } from '../../src/main/secrets/secret-store'
 import type { McpTool } from '../../src/main/mcp/mcp-session'
 import type { SwitchboardMcpServer } from '../../src/main/mcp/switchboard-mcp-server'
-import { AgentSecretChannels, BridgeChannels, ProviderChannels } from '../../src/shared/ipc-channels'
+import { AgentSecretChannels, AppChannels, BridgeChannels, ProviderChannels } from '../../src/shared/ipc-channels'
 import {
   AGENT_CARD_MAX_AGE_MS,
   APPROVAL_RESULT_TAG,
@@ -95,12 +99,14 @@ const VALUE = 'sb-test-not-a-secret'
 
 class FakeHost implements BackendHost {
   readonly events: RuntimeEvent[] = []
+  readonly emitted: string[] = []
   private readonly handlers = new Map<string, (...args: unknown[]) => unknown>()
   handle(channel: string, fn: (...args: unknown[]) => unknown): void {
     this.handlers.set(channel, fn)
   }
   on(): void {}
   emit(channel: string, event: unknown): void {
+    this.emitted.push(channel)
     if (channel === ProviderChannels.EVENT) this.events.push(event as RuntimeEvent)
   }
   async invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
@@ -802,5 +808,41 @@ describe('settle_chat in the registry', () => {
     await s.ask()
     s.endTurn()
     expect(settledChats.size).toBe(0)
+  })
+})
+
+// The same registry harness: a folder the agent asks to add as a project.
+describe('add_project in the registry', () => {
+  const folder = realpathSync.native(PROJECT_DIR)
+  const ask = async (s: ReturnType<typeof setup>) => {
+    projects.length = 0
+    await s.start('chat', 'full-access')
+    const queued = await s.tool('add_project')!.call({ path: folder, name: 'Demo' })
+    const id = /card (sbmcp_\S+)\)/.exec(queued.content[0].text)![1]
+    s.host.emitted.length = 0
+    return id
+  }
+  const row = (id: string) => parseApprovalResultMarker(saved.find((m) => m.id === `apr_${id}`)!.content)
+
+  it('adds it on the approval, refreshes every client and tells the agent', async () => {
+    const s = setup()
+    const id = await ask(s)
+    expect(projects).toEqual([])
+    await s.host.invoke(ProviderChannels.RESPOND_TO_REQUEST, 'chat', id, 'approve')
+    await resultPublished(s.host, id)
+    expect(projects).toEqual([{ path: folder, name: 'Demo' }])
+    expect(s.host.emitted).toContain(AppChannels.CONVERSATIONS_CHANGED)
+    expect(s.resultTurns('chat').at(-1)?.message).toContain('Added the project "Demo"')
+    expect(row(id)).toMatchObject({ title: 'Add a project', outcome: 'done' })
+  })
+
+  it('adds nothing on a deny', async () => {
+    const s = setup()
+    const id = await ask(s)
+    await s.host.invoke(ProviderChannels.RESPOND_TO_REQUEST, 'chat', id, 'deny')
+    await resultPublished(s.host, id)
+    expect(projects).toEqual([])
+    expect(s.host.emitted).not.toContain(AppChannels.CONVERSATIONS_CHANGED)
+    expect(row(id)).toMatchObject({ outcome: 'declined', text: 'No project was added.' })
   })
 })
