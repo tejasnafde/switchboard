@@ -43,7 +43,7 @@
   "verification": {
     "automated": [
       "tests/unit/pill-clipboard.test.ts: labels in plain text, new ids per paste, and refusal of data that is not ours.",
-      "e2e/composer-clipboard.e2e.mjs passed on the built app (macOS), 17 checks: cut, paste, undo, one selected chip, drags from and onto chips, triple click, a click still opening the viewer, a sent message's text, and a paste into another chat."
+      "e2e/composer-clipboard.e2e.mjs passed on the built app (macOS), 19 checks: cut, paste, undo, one selected chip, drags from and onto chips, triple click, a click still opening the viewer, a sent message's text, and a paste into another chat."
     ],
     "hardware": [],
     "notExercised": [

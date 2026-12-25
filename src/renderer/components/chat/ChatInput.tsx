@@ -2154,7 +2154,7 @@ export function ChatInput({
               }}
               onPasteFiles={addAttachments}
               onPasteText={handlePasteText}
-              onPastePills={handlePastePills}
+              onPastePills={sessionId ? handlePastePills : undefined}
               pillsById={pillsById}
               placeholder={placeholder}
               disabled={disabled}

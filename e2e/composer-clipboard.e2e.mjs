@@ -147,6 +147,7 @@ const clip = (type, data = {}) =>
     [type, data],
   )
 const PILLS = 'application/x-switchboard-pills'
+let got
 const settle = () => win.waitForTimeout(150)
 
 try {
@@ -222,6 +223,34 @@ try {
   await settle()
   check('and pastes', (await chips.count()) === 1)
 
+  // The real keys on a selected chip. The copy event is real too, but its result
+  // is recorded and not prevented, so the browser writes nothing to the clipboard.
+  await win.evaluate(() => {
+    window.__copied = []
+    ClipboardEvent.prototype.preventDefault = function () {
+      if (this.type !== 'copy') return Event.prototype.preventDefault.call(this)
+      const { clipboardData } = this
+      const set = clipboardData.setData.bind(clipboardData)
+      clipboardData.setData = (type, value) => {
+        window.__copied.push([this.isTrusted, type])
+        set(type, value)
+      }
+    }
+  })
+  const pressed = async (key) => {
+    await win.keyboard.press(`ControlOrMeta+${key}`)
+    await settle()
+    return win.evaluate(() => window.__copied.splice(0))
+  }
+  await win.keyboard.press('ArrowLeft')
+  await settle()
+  const isPills = (got) => got.some(([trusted, type]) => trusted && type === PILLS)
+  got = await pressed('c')
+  check('the copy key copies a selected chip', isPills(got) && (await chips.count()) === 1, JSON.stringify(got))
+  got = await pressed('x')
+  check('the cut key cuts a selected chip', isPills(got) && (await chips.count()) === 0, JSON.stringify(got))
+  await win.evaluate(() => delete ClipboardEvent.prototype.preventDefault)
+
   // Mouse selections.
   await twoLines()
   const at = async (l) => l.boundingBox()
@@ -239,7 +268,7 @@ try {
   }
   const mid = (b) => [b.x + b.width / 2, b.y + b.height / 2]
   const end = [c1.x + c1.width + 80, c1.y + 9]
-  let got = await drag(mid(c0), end)
+  got = await drag(mid(c0), end)
   check(
     'a drag from a chip takes the chip and the text after it',
     got === '<chip> first line\n <chip> second',

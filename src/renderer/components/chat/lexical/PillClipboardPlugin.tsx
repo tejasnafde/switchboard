@@ -34,11 +34,31 @@ function clipboardOf(event: unknown): DataTransfer | null {
   return event instanceof ClipboardEvent ? event.clipboardData : null
 }
 
+/**
+ * With a chip selected on its own, Lexical stops the browser's copy and passes on
+ * only the key press, so this raises the copy event itself. The browser refuses
+ * a copy with no text selected unless `beforecopy` is prevented.
+ */
+function copyEventFromKey(write: (event: ClipboardEvent) => void): boolean {
+  let written = false
+  const allow = (event: Event): void => event.preventDefault()
+  const onCopy = (event: ClipboardEvent): void => {
+    event.stopImmediatePropagation()
+    write(event)
+    written = true
+  }
+  window.addEventListener('beforecopy', allow, true)
+  window.addEventListener('copy', onCopy, true)
+  document.execCommand('copy')
+  window.removeEventListener('beforecopy', allow, true)
+  window.removeEventListener('copy', onCopy, true)
+  return written
+}
+
 /** Puts the selection on the clipboard when it holds a chip. False leaves it to the plain-text default. */
 function $copyPills(event: unknown, pillOf: (id: string) => Partial<DraftPill> | undefined): boolean {
-  const clipboard = clipboardOf(event)
   const selection = $getSelection()
-  if (!clipboard || !selection) return false
+  if (!selection) return false
   const nodes = selection.getNodes().filter($isPillNode)
   if (nodes.length === 0 || ($isRangeSelection(selection) && selection.isCollapsed())) return false
   const body = selection.getTextContent()
@@ -50,9 +70,14 @@ function $copyPills(event: unknown, pillOf: (id: string) => Partial<DraftPill> |
       return { content: '', ...stored, id, label: node.getLabel(), kind: node.getKindValue() }
     })
   if (pills.length === 0) return false
-  ;(event as ClipboardEvent).preventDefault()
-  clipboard.setData('text/plain', readableBody(body, pills))
-  clipboard.setData(PILL_CLIPBOARD_TYPE, JSON.stringify({ body, pills } satisfies CopiedPills))
+  const write = (copy: ClipboardEvent): void => {
+    copy.preventDefault()
+    copy.clipboardData?.setData('text/plain', readableBody(body, pills))
+    copy.clipboardData?.setData(PILL_CLIPBOARD_TYPE, JSON.stringify({ body, pills } satisfies CopiedPills))
+  }
+  if (event instanceof KeyboardEvent) return copyEventFromKey(write)
+  if (!clipboardOf(event)) return false
+  write(event as ClipboardEvent)
   return true
 }
 
