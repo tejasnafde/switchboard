@@ -5,6 +5,7 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## Unreleased
 
 ### Changed
+- **Pairing QR codes have a full white margin in every theme (desktop).** In dark themes the dark background started almost at the code, which some cameras cannot read.
 - **The first Cmd+L after launch adds its chip (desktop).** Quoting text into a composer you had not clicked yet added nothing, and only the second press worked. The chip now goes at the end of the draft.
 - **Math in a reply reads as math.** LaTeX such as `$n$` or `$$...$$` showed as raw text. The desktop now draws it, and copying gives the LaTeX back. The phones show simple formulas as plain text (x², a/b, ≤) and keep the source for the rest. Prices and shell variables are left alone.
 - **An Antigravity (Neon) reply shows and is saved when it is finished, not one message late.** While the agent runs something in the background, Antigravity keeps its turn open. With Stream replies off, the finished reply then stayed hidden until you sent the next message, and a reopened chat did not have it at all. Newer Antigravity versions also number replies the same way in every chat, so a second chat's reply could be dropped instead of saved.
