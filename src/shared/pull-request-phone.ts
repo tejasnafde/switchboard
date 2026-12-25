@@ -164,22 +164,24 @@ export interface PhonePrHostError {
   host: PrHost
   title: string
   message: string
-  /** Other repositories of the host were read, so the list is short but not empty. */
+  /** Something on the host was read, so the list is short, not missing. */
   partial: boolean
 }
 
 /**
  * One card per host with a repository that failed. A repository the account
  * cannot see (`not_found`, `forbidden`) is the desktop's hide card, not this.
+ * `listedHosts`: the hosts of the listed pull requests, since a repository can
+ * give some and still fail.
  */
-export function phonePrHostErrors(sources: readonly PrSource[]): PhonePrHostError[] {
+export function phonePrHostErrors(sources: readonly PrSource[], listedHosts: readonly PrHost[]): PhonePrHostError[] {
   const out: PhonePrHostError[] = []
   for (const host of ['github', 'bitbucket'] as const) {
     const mine = sources.filter((s) => s.repo.host === host)
     const failed = mine.filter((s) => s.error && s.error.kind !== 'not_found' && s.error.kind !== 'forbidden')
-    const message = failed[0]?.error?.message
-    if (message === undefined) continue
-    const partial = failed.length < mine.length
+    if (failed.length === 0) continue
+    const message = [...new Set(failed.map((s) => s.error?.message))].join('\n')
+    const partial = listedHosts.includes(host) || mine.some((s) => !s.error)
     const { owner, name } = failed[0].repo
     const where = failed.length === 1 ? `${owner}/${name}` : `${failed.length} ${PR_HOST_LABEL[host]} repositories`
     const title = partial ? `Couldn't fully read ${where}` : `Couldn't read ${PR_HOST_LABEL[host]}`

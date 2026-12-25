@@ -137,7 +137,12 @@ export default function ReviewsScreen({ route, navigation }: Props) {
         .filter((s) => s.data.length > 0),
     [listed, filters.groupBy, now, mergedOnly, showMerged],
   )
-  const hostErrors = data ? phonePrHostErrors(data.sources) : []
+  const hostErrors = data
+    ? phonePrHostErrors(
+        data.sources,
+        data.prs.map((pr) => pr.ref.host),
+      )
+    : []
   const subtitle = data
     ? phonePrSubtitle(
         openCount,

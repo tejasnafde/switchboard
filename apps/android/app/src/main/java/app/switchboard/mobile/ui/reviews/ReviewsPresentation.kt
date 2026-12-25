@@ -56,7 +56,7 @@ object ReviewsPresenter {
                 filtersActive = PhonePullRequests.filtersActive(filters),
             )
         }
-        val hostErrors = PhonePullRequests.hostErrors(data.sources)
+        val hostErrors = PhonePullRequests.hostErrors(data.sources, data.prs.map { it.ref.host })
         val listedOpen = data.prs.count { pr ->
             val status = PhonePullRequests.rowStatus(pr, now)
             status != null && status.group != PrGroupId.Merged && pr.ref.key !in data.hidden

@@ -92,7 +92,7 @@ data class PhonePrHostError(
     val host: String,
     val title: String,
     val message: String,
-    /** Other repositories of the host were read, so the list is short but not empty. */
+    /** Something on the host was read, so the list is short, not missing. */
     val partial: Boolean = false,
 )
 
@@ -326,11 +326,12 @@ object PhonePullRequests {
     }
 
     /** One card per host with a repository that failed; one the account cannot see is the desktop's hide card. */
-    fun hostErrors(sources: List<PrSource>): List<PhonePrHostError> = listOf("github", "bitbucket").mapNotNull { host ->
+    fun hostErrors(sources: List<PrSource>, listedHosts: List<String>): List<PhonePrHostError> = listOf("github", "bitbucket").mapNotNull { host ->
         val mine = sources.filter { it.repo.host == host }
         val failed = mine.filter { it.error != null && it.error.kind != "not_found" && it.error.kind != "forbidden" }
-        val message = failed.firstOrNull()?.error?.message ?: return@mapNotNull null
-        val partial = failed.size < mine.size
+        if (failed.isEmpty()) return@mapNotNull null
+        val message = failed.mapNotNull { it.error?.message }.distinct().joinToString("\n")
+        val partial = host in listedHosts || mine.any { it.error == null }
         val where = failed.singleOrNull()?.repo?.let { "${it.owner}/${it.name}" }
             ?: "${failed.size} ${hostLabel(host)} repositories"
         val title = if (partial) "Couldn't fully read $where" else "Couldn't read ${hostLabel(host)}"
