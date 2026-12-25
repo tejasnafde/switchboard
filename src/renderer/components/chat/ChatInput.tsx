@@ -12,6 +12,7 @@ import {
   useDraftStore,
   type DraftPayload,
   type ImageAttachment,
+  type DraftPill,
 } from '../../stores/draft-store'
 import { coversFor, reconcileSelectedModel } from '@shared/model-reconcile'
 import { followUpDelivery, sendAction, waitsForIdle, type TurnDelivery } from '@shared/turn-delivery'
@@ -254,7 +255,7 @@ const COMPOSER_ACTIONS_COUNTER_INSET = `calc(${COMPOSER_ACTIONS_INSET} + ${COMPO
 // `pills` selector doesn't fabricate a new array when a session has
 // no pills yet. Without this, every render produced a fresh `[]` and
 // downstream memos invalidated.
-const EMPTY_PILLS: import('../../stores/draft-store').DraftPill[] = []
+const EMPTY_PILLS: DraftPill[] = []
 const EMPTY_IMAGES: import('../../stores/draft-store').ImageAttachment[] = []
 const EMPTY_VARIANTS: string[] = []
 
@@ -1102,6 +1103,17 @@ export function ChatInput({
       return true
     },
     [sessionId, foldLargePaste],
+  )
+
+  const handlePastePills = useCallback(
+    (pasted: DraftPill[]) => {
+      if (!sessionId) return
+      for (const pill of pasted) {
+        useDraftStore.getState().addPill(sessionId, pill)
+        insertedPillsRef.current.add(pill.id)
+      }
+    },
+    [sessionId],
   )
 
   // Long message with no inline chips: the whole typed text becomes one Pasted text chip.
@@ -2142,6 +2154,7 @@ export function ChatInput({
               }}
               onPasteFiles={addAttachments}
               onPasteText={handlePasteText}
+              onPastePills={handlePastePills}
               pillsById={pillsById}
               placeholder={placeholder}
               disabled={disabled}
