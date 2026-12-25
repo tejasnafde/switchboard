@@ -399,6 +399,7 @@ function applyKeyboardOverrides(): void {
 function desktopAppHandlerDeps(): AppHandlerDependencies {
   return {
     isTurnInFlight: (id) => providerRegistry?.isTurnInFlight(id) ?? false,
+    pendingToolCall: (threadId, toolId) => providerRegistry?.pendingToolCall(threadId, toolId) ?? null,
     onSettingChanged,
   }
 }

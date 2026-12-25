@@ -1,0 +1,58 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "phone-tool-previews",
+  "summary": "A phone that asks for it gets the first 2,000 characters of a long live tool output and loads the rest on tap. Images, subagent reports and child chat results are sent whole.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/settings/settings-rows.ts",
+        "src/shared/labs.ts",
+        "tests/unit/labs-graduation.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "staged",
+      "flag": "phone_tool_previews",
+      "followUpRelease": "The next iOS over-the-air update names live_tool_previews_v1, asks for toolPreviews in history and loads the whole output on tap. Until then the app gets every output whole, as before."
+    },
+    "nativeAndroid": {
+      "status": "staged",
+      "flag": "phone_tool_previews",
+      "followUpRelease": "The next Android Play release does the same. Until then the app gets every output whole, as before."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/live-event-previews.ts",
+        "src/main/backend/ws-host.ts",
+        "src/main/backend/tcp-host.ts",
+        "src/main/ipc/app.ts",
+        "src/main/provider/provider-registry.ts",
+        "src/shared/labs.ts",
+        "tests/unit/live-event-previews.test.ts",
+        "tests/unit/history-tool-previews.test.ts",
+        "tests/unit/assistant-mirror.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Stored rows are unchanged; the tap reads the tool row each turn already stores."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No package identity, signing, native module or update channel change."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/live-event-previews.test.ts: only a client that asked gets the short copy, live, on a resume and through the IAP host; subagent, child chat and image events stay whole; everything is whole while the switch is off.",
+      "tests/unit/history-tool-previews.test.ts: a live call loads from the running turn, then from its stored row."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "No phone asks for it yet. Not run in a packaged app."
+    ]
+  }
+}

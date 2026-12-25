@@ -12,7 +12,7 @@
  * would answer the client's hello first, with `gap: false`.
  */
 import { timeBackendHandler } from './perf-handler'
-import { readyCapabilities } from './flag-capabilities'
+import { readyCapabilities, takesLightEvents } from './flag-capabilities'
 import { currentMachineDescriptor } from './machine-descriptor'
 import { PROJECT_ANCHOR_CAPABILITY } from '@shared/project-anchor'
 import { CHAT_MOVE_CAPABILITY } from '@shared/chat-move'
@@ -20,6 +20,7 @@ import { randomUUID, timingSafeEqual } from 'node:crypto'
 import type { Server, Socket } from 'node:net'
 import { encodeFrame, decodeFrame, isReplayableEventChannel, type WsFrame } from '@shared/ws-protocol'
 import { clientAllowsEvent, eventCapability } from '@shared/client-capabilities'
+import { lightEventArgs } from '@shared/live-event-previews'
 import { EventReplayBuffer, resumeFrom, type ReplayResult } from '@shared/event-replay-buffer'
 import {
   isChannelAllowed,
@@ -57,6 +58,8 @@ interface Client {
   /** What this client said it reads, from its `hello`; empty until it says
    *  so (`shared/client-capabilities`). */
   capabilities: readonly string[]
+  /** Long tool outputs go to this client as previews: it asked, and the Labs switch was on at its `hello`. */
+  light: boolean
 }
 
 export class TcpHost implements BackendHost {
@@ -89,6 +92,7 @@ export class TcpHost implements BackendHost {
           ? hashClientScope('legacy-tcp-token', this.token)
           : hashClientScope('trusted-tcp', 'local-trust-boundary'),
         capabilities: [],
+        light: false,
       }
       this.clients.add(client)
       log.info(`client connected (${this.clients.size} total)`)
@@ -213,8 +217,13 @@ export class TcpHost implements BackendHost {
       this.write(client, { k: 'pong', t: frame.t })
     } else if (frame.k === 'hello') {
       client.capabilities = frame.capabilities ?? []
-      const result = resumeFrom(this.replay, this.epoch, frame, (_channel, gate) =>
-        clientAllowsEvent(client.capabilities, gate),
+      client.light = takesLightEvents(client.capabilities)
+      const result = resumeFrom(
+        this.replay,
+        this.epoch,
+        frame,
+        (_channel, gate) => clientAllowsEvent(client.capabilities, gate),
+        client.light,
       )
       if (result.frames.length > 0 || result.gap) {
         log.info(
@@ -269,13 +278,14 @@ export class TcpHost implements BackendHost {
     // Gated on what each client advertised, as on the WebSocket host: an event
     // an older phone cannot read must not reach it through the tunnel either.
     const gate = eventCapability(channel, args)
-    if (seq !== undefined) this.replay.push(seq, encoded, channel, gate)
-    const line = encoded + '\n'
+    const lightArgs = lightEventArgs(channel, args)
+    const light = lightArgs ? encodeFrame({ k: 'evt', ch: channel, args: lightArgs, seq }) : undefined
+    if (seq !== undefined) this.replay.push(seq, encoded, channel, gate, light)
     for (const client of this.clients) {
       // Unauthed sockets must never receive session events.
       if (!client.authed || client.socket.destroyed) continue
       if (!clientAllowsEvent(client.capabilities, gate)) continue
-      client.socket.write(line)
+      client.socket.write(((client.light && light) || encoded) + '\n')
     }
   }
 

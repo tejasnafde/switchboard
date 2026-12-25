@@ -4,6 +4,7 @@
  * The flag reader is set once the database is open, and read at each `ready`,
  * so a client learns a flag change on its next connect.
  */
+import { LIVE_TOOL_PREVIEWS_CAPABILITY } from '@shared/live-event-previews'
 import { BACKEND_CAPABILITIES } from '@shared/ws-protocol'
 import { createMainLogger } from '../logger'
 
@@ -22,4 +23,11 @@ export function readyCapabilities(): string[] {
     log.warn('could not read the flag capabilities; advertising the fixed set', err)
     return [...BACKEND_CAPABILITIES]
   }
+}
+
+/** Whether a client that sent `capabilities` gets long tool outputs as previews. */
+export function takesLightEvents(capabilities: readonly string[]): boolean {
+  return (
+    capabilities.includes(LIVE_TOOL_PREVIEWS_CAPABILITY) && readyCapabilities().includes(LIVE_TOOL_PREVIEWS_CAPABILITY)
+  )
 }

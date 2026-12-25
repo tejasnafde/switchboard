@@ -407,6 +407,24 @@ event carries no state of its own and a reader asks for the view after it, so
 the last one must always go out. `publishHubChange` still syncs lineage edges
 at once: they decide whether a child may message its parent at all.
 
+## Live tool previews (`live_tool_previews_v1`, Labs `phone_tool_previews`, on by default)
+
+A client that names `live_tool_previews_v1` in `hello` gets a `tool.completed`
+whose output is over 2,000 characters as its start with `preview: true`
+(`shared/live-event-previews.ts`, `lightEventArgs`), from `WsHost` and
+`TcpHost`, live and in the replay (the buffer keeps both copies). The switch is
+read at each `hello` (`takesLightEvents`). `ready` names the same capability
+while it is on, and a phone asks for `toolPreviews` in its history window only
+then. No shipped phone names it yet. It is not in `CLIENT_CAPABILITIES`: the
+desktop's own remote client sends that list and shows whole outputs. Images are
+never cut. Subagent reports and child chat results stay whole, since the phone
+builds the row from them, and so does a call the registry cannot name
+(`toolName`, stamped on long outputs only).
+The rest of a live output comes from `app:load-tool-call` with an empty message
+id: the running turn's buffer (`pendingToolCall`), else the stored
+`toolRowId` row. Both keep at most 32 KiB, head and tail
+(`STORED_TOOL_TEXT_MAX_CHARS`), so a longer output misses its middle.
+
 ## Flag capabilities (`hub_children_v1`, `hub_remote_children_v1`, `agent_secret_request_v1`)
 
 A `ready` frame carries `readyCapabilities()` (`flag-capabilities.ts`): the

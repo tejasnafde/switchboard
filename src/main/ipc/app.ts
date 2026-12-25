@@ -28,7 +28,7 @@ import { imagesByReference } from '@shared/history-image-refs'
 import { toolCallsByPreview } from '@shared/history-tool-previews'
 import { rememberHistoryImage, rememberedHistoryImage } from '../conversations/history-images'
 import { broadcastConversationTitle } from '../conversations/chat-title-broadcast'
-import { historyTail } from '@shared/turn-activity'
+import { historyTail, toolRowId } from '@shared/turn-activity'
 import { parseFollowSuggestionMode } from '@shared/follow-suggestions'
 import { createMainLogger as createLogger } from '../logger'
 import { trackAnalyticsEvent } from '../analytics'
@@ -253,6 +253,8 @@ export interface AppHandlerDependencies {
   conversationFork?: Pick<ConversationForkCoordinator, 'createOrGet' | 'get'>
   /** True while the thread's provider is mid-turn; see `ProviderRegistry.isTurnInFlight`. */
   isTurnInFlight?: (threadId: string) => boolean
+  /** A tool call of the running turn; see `ProviderRegistry.pendingToolCall`. */
+  pendingToolCall?: (threadId: string, toolId: string) => ToolCall | null
   /**
    * After a settings write, for values the main process applies live. A
    * project override passes `projectOverrideKey(<path as sent>, key)`.
@@ -878,13 +880,21 @@ export function registerAppHandlers(host: BackendHost, deps: AppHandlerDependenc
     },
   )
 
-  // One tool call a load with `toolPreviews` shortened, in full.
+  // One tool call a load with `toolPreviews` or a live preview shortened, in full.
+  // A live one has no message id yet, so the client sends '' and the call is read
+  // from the running turn, else from the row the turn's end stored.
   host.handle(
     AppChannels.LOAD_TOOL_CALL,
     async (conversationId: string, messageId: string, toolCallId: string): Promise<{ toolCall: ToolCall | null }> => {
       if (typeof messageId !== 'string' || typeof toolCallId !== 'string') return { toolCall: null }
       const row = getConversationById(conversationId)
       if (!row) return { toolCall: null }
+      if (messageId === '') {
+        const running = deps.pendingToolCall?.(conversationId, toolCallId)
+        if (running?.output !== undefined) return { toolCall: running }
+        const stored = loadDatabaseMessageById(conversationId, toolRowId(conversationId, toolCallId))
+        return { toolCall: stored?.toolCalls?.find((call) => call.id === toolCallId) ?? null }
+      }
       const find = (messages: ChatMessage[]) =>
         messages.find((message) => message.id === messageId)?.toolCalls?.find((call) => call.id === toolCallId) ?? null
       // The load that sent the preview left its history in the memo, and a

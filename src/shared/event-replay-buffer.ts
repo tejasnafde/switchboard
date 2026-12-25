@@ -31,6 +31,8 @@ interface Entry {
    *  gate `emit` does and a client that cannot read an event never gets it
    *  through a resume instead (`shared/client-capabilities`). */
   gate?: string
+  /** The shorter copy for a client that takes previews (`shared/live-event-previews`). */
+  light?: string
 }
 
 export class EventReplayBuffer {
@@ -56,9 +58,9 @@ export class EventReplayBuffer {
     return this.entries.length
   }
 
-  push(seq: number, encoded: string, channel: string, gate?: string): void {
-    const bytes = encoded.length
-    this.entries.push({ seq, encoded, bytes, channel, gate })
+  push(seq: number, encoded: string, channel: string, gate?: string, light?: string): void {
+    const bytes = encoded.length + (light?.length ?? 0)
+    this.entries.push({ seq, encoded, bytes, channel, gate, light })
     this.bytes += bytes
     // `length > 1` stops a frame larger than the whole budget from emptying the
     // buffer and still not fitting.
@@ -69,8 +71,8 @@ export class EventReplayBuffer {
     }
   }
 
-  /** Frames after `cursor` that `allow` accepts. */
-  since(cursor: number, allow: (channel: string, gate?: string) => boolean = () => true): ReplayResult {
+  /** Frames after `cursor` that `allow` accepts, in their short copy when `light`. */
+  since(cursor: number, allow: (channel: string, gate?: string) => boolean = () => true, light = false): ReplayResult {
     if (this.entries.length === 0) {
       return { frames: [], gap: false }
     }
@@ -79,7 +81,7 @@ export class EventReplayBuffer {
     const gap = cursor + 1 < this.oldestSeq
     const frames: string[] = []
     for (const entry of this.entries) {
-      if (entry.seq > cursor && allow(entry.channel, entry.gate)) frames.push(entry.encoded)
+      if (entry.seq > cursor && allow(entry.channel, entry.gate)) frames.push((light && entry.light) || entry.encoded)
     }
     return { frames, gap }
   }
@@ -106,9 +108,10 @@ export function resumeFrom(
   epoch: string,
   hello: { since?: number; epoch?: string },
   allow?: (channel: string, gate?: string) => boolean,
+  light = false,
 ): ReplayResult {
   const since = hello.since ?? 0
   if (hello.epoch !== epoch) return { frames: [], gap: since > 0 }
   if (since === 0) return { frames: [], gap: buffer.latestSeq > 0 }
-  return buffer.since(since, allow)
+  return buffer.since(since, allow, light)
 }

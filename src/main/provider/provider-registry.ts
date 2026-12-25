@@ -387,6 +387,7 @@ import {
   checkRemoteProviderAuth,
 } from './remote-gate'
 import type { AgentType, FileDiffAttachment, ToolCall } from '@shared/types'
+import { TOOL_OUTPUT_PREVIEW_CHARS } from '@shared/history-tool-previews'
 import { fileDiffRowId, storedToolText, toolInputText, toolRowId } from '@shared/turn-activity'
 import { isReasoningNoticeId } from '@shared/reasoning'
 import {
@@ -2984,6 +2985,11 @@ export class ProviderRegistry implements PeerToolHost {
    */
   private pendingToolCalls = new Map<string, Map<string, { call: ToolCall; at: number }>>()
 
+  /** A tool call of the running turn, which has no stored row until the turn ends. */
+  pendingToolCall(threadId: string, toolId: string): ToolCall | null {
+    return this.pendingToolCalls.get(threadId)?.get(toolId)?.call ?? null
+  }
+
   private bufferToolCall(event: RuntimeEvent): void {
     if (event.type === 'tool.started') {
       this.endPendingReasoning(event.threadId, Date.now())
@@ -5276,6 +5282,10 @@ export class ProviderRegistry implements PeerToolHost {
     }
     this.bufferAssistantText(event)
     this.bufferToolCall(event)
+    if (event.type === 'tool.completed' && (event.output?.length ?? 0) > TOOL_OUTPUT_PREVIEW_CHARS) {
+      const toolName = this.pendingToolCall(event.threadId, event.toolId)?.name
+      if (toolName) event = { ...event, toolName }
+    }
     // A steer is not counted, but one that lands after the turn's last tool
     // step runs as a turn of its own. Its tool calls mark the chat busy again
     // until that turn's own turn.completed. Only tool.started: it happens
