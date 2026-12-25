@@ -9,6 +9,7 @@ import {
   useMemo,
   useRef,
   useState,
+  useSyncExternalStore,
   type CSSProperties,
   type MouseEvent,
   type RefObject,
@@ -17,6 +18,7 @@ import { marked, Renderer, type Token, type Tokens } from 'marked'
 import { createRendererLogger } from '../../logger'
 import { useRenderCount } from '../../services/render-counter'
 import { chatMarked, getCachedMarkdown, setCachedMarkdown, splitStreamingMarkdown } from './markdown-blocks'
+import { isMathReady, isMathToken, loadMath, subscribeMathReady } from './math-markdown'
 import { tableClipboardPayload, tableToCsv, tableToMarkdown, type CopyTableSource } from './table-copy'
 import { TableCopyMenu, type TableCopyFormat } from './TableCopyMenu'
 import { selectInlineCodeOnDoubleClick } from './inline-code-selection'
@@ -346,6 +348,8 @@ export interface RenderedMarkdown {
   tables: CopyTableSource[]
   /** Number of fenced code blocks rendered in this fragment. */
   codeBlockCount: number
+  /** It holds math that shows as source until `loadMath` is done. */
+  pendingMath?: boolean
 }
 
 export function wrapRenderedTable(defaultTable: string, state: 'provisional' | 'settled', index: number): string {
@@ -419,7 +423,10 @@ export function renderMarkdownDocument(
   const tables: CopyTableSource[] = []
   let blockIndex = codeBlockOffset
 
+  let pendingMath = false
+
   marked.walkTokens(tokens, (token) => {
+    if (isMathToken(token)) pendingMath = !isMathReady()
     if (token.type !== 'table') return
     authorAlign.set(token, [...(token as Tokens.Table).align])
     alignNumericColumns(token as Tokens.Table)
@@ -469,8 +476,9 @@ export function renderMarkdownDocument(
     html: chatMarked.parser(tokens, { ...chatMarked.defaults, async: false, renderer }),
     tables,
     codeBlockCount: blockIndex - codeBlockOffset,
+    pendingMath,
   }
-  if (!mutable) {
+  if (!mutable && !pendingMath) {
     setCachedMarkdown(markdown, fileLinks, result, codeBlockOffset, tableOffset)
   }
   return result
@@ -580,6 +588,7 @@ export const MarkdownWithCopyControls = memo(
     const previousFeedbackIndexRef = useRef<number | null>(null)
     const mountedRef = useRef(false)
     const allowFileLinks = !!fileLinkSessionId
+    const mathReady = useSyncExternalStore(subscribeMathReady, isMathReady, isMathReady)
 
     // When actively streaming, split completed top-level blocks from the live
     // tail so finished code blocks and tables are parsed and mounted once.
@@ -591,6 +600,7 @@ export const MarkdownWithCopyControls = memo(
           let tableOffset = 0
           const allTables: CopyTableSource[] = []
           const stableHtml: string[] = []
+          let pendingMath = false
           for (const block of split.stableBlocks) {
             const doc = renderMarkdownDocument(block, {
               mutable: false,
@@ -599,6 +609,7 @@ export const MarkdownWithCopyControls = memo(
               tableOffset,
             })
             stableHtml.push(doc.html)
+            pendingMath ||= !!doc.pendingMath
             codeOffset += doc.codeBlockCount
             tableOffset += doc.tables.length
             for (const t of doc.tables) allTables.push(t)
@@ -610,7 +621,7 @@ export const MarkdownWithCopyControls = memo(
                 codeBlockOffset: codeOffset,
                 tableOffset,
               })
-            : { html: '', tables: [], codeBlockCount: 0 }
+            : { html: '', tables: [], codeBlockCount: 0, pendingMath: false }
           for (const t of tailDoc.tables) allTables.push(t)
           return {
             split: true as const,
@@ -618,6 +629,7 @@ export const MarkdownWithCopyControls = memo(
             tailHtml: tailDoc.html,
             renderKey: `${stableHtml.length}:${tailDoc.html}`,
             tables: allTables,
+            pendingMath: pendingMath || !!tailDoc.pendingMath,
           }
         }
       }
@@ -627,8 +639,14 @@ export const MarkdownWithCopyControls = memo(
         html: doc.html,
         renderKey: doc.html,
         tables: doc.tables,
+        pendingMath: !!doc.pendingMath,
       }
-    }, [markdown, mutable, allowFileLinks])
+      // mathReady is read inside the renderer: the source becomes the drawing.
+    }, [markdown, mutable, allowFileLinks, mathReady])
+
+    useEffect(() => {
+      if (renderedModel.pendingMath) void loadMath()
+    }, [renderedModel.pendingMath])
 
     const tables = renderedModel.tables
     const renderKey = renderedModel.renderKey

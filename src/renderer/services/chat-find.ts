@@ -59,11 +59,12 @@ export function occurrences(text: string, needle: string): Array<[number, number
 }
 
 /** Text in a message row that is not the message. */
-const NOT_MESSAGE_TEXT = 'script, style, svg, .message-actions'
+const NOT_MESSAGE_TEXT = 'script, style, svg, .message-actions, .sb-math .katex'
 
 /**
  * Every place the query shows in a message row. A message can match on its
  * words alone, so when the query as typed is nowhere, each word's places count.
+ * A hit in the LaTeX of a drawn formula is the whole formula.
  */
 export function findRanges(row: Element, query: string): Range[] {
   const typed = query.trim()
@@ -78,6 +79,11 @@ export function findRanges(row: Element, query: string): Range[] {
     texts.flatMap((text) =>
       occurrences(text.data, needle).map(([start, end]) => {
         const range = document.createRange()
+        const formula = text.parentElement?.closest('.sb-math-source')?.nextElementSibling
+        if (formula) {
+          range.selectNodeContents(formula)
+          return range
+        }
         range.setStart(text, start)
         range.setEnd(text, end)
         return range

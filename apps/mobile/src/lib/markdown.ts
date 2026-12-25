@@ -3,6 +3,7 @@
  * with plain Text/View. Not full CommonMark and no dependency - the input is
  * agent chat output. Anything unrecognised falls through as text.
  */
+import { mathToText, matchBlockMath, matchInlineMath } from '@shared/math-text'
 
 export type Inline =
   | { kind: 'text'; text: string }
@@ -27,12 +28,12 @@ export type Block =
 /** Precedence order. Code spans first, so `**` inside backticks stays literal. */
 const INLINE_PATTERNS: Array<{
   re: RegExp
-  build: (m: RegExpExecArray, recurse: (s: string) => Inline[]) => Inline
+  build: (m: RegExpExecArray, recurse: (s: string, math?: boolean) => Inline[]) => Inline
 }> = [
   { re: /^`+([^`]+?)`+/, build: (m) => ({ kind: 'code', text: m[1] }) },
   {
     re: /^\[([^\]]*)\]\(([^)\s]+)[^)]*\)/,
-    build: (m, recurse) => ({ kind: 'link', href: m[2], children: recurse(m[1]) }),
+    build: (m, recurse) => ({ kind: 'link', href: m[2], children: recurse(m[1], false) }),
   },
   // CommonMark's flanking rule: emphasis must begin and end on a non-space
   // char, or `2 * 3 * 4` parses as italics and the asterisks vanish.
@@ -66,7 +67,7 @@ function coalesce(inlines: Inline[]): Inline[] {
   return out
 }
 
-export function parseInline(src: string, depth = 0): Inline[] {
+export function parseInline(src: string, depth = 0, math = true): Inline[] {
   if (src.length === 0) return []
   // Emphasis can nest; a hard cap keeps a pathological input from recursing far.
   if (depth > 4) return [{ kind: 'text', text: src }]
@@ -80,12 +81,18 @@ export function parseInline(src: string, depth = 0): Inline[] {
     for (const { re, build } of INLINE_PATTERNS) {
       const m = re.exec(rest)
       if (m === null) continue
-      out.push(build(m, (s) => parseInline(s, depth + 1)))
+      out.push(build(m, (s, inner = math) => parseInline(s, depth + 1, inner)))
       rest = rest.slice(m[0].length)
       matched = true
       break
     }
     if (matched) continue
+    const formula = math && matchInlineMath(rest, src[src.length - rest.length - 1])
+    if (formula) {
+      out.push({ kind: 'text', text: mathToText(formula) })
+      rest = rest.slice(formula.raw.length)
+      continue
+    }
     // No match here: take one char as text. Slower than seeking, but never loops.
     out.push({ kind: 'text', text: rest[0] })
     rest = rest.slice(1)
@@ -169,6 +176,16 @@ export function parseMarkdown(src: string): Block[] {
     if (line.trim() === '') {
       flushParagraph()
       continue
+    }
+
+    if (/^\s*(?:\$\$|\\\[)/.test(line)) {
+      const formula = matchBlockMath(lines.slice(i).join('\n').trimStart())
+      if (formula) {
+        flushParagraph()
+        blocks.push({ kind: 'paragraph', inlines: [{ kind: 'text', text: mathToText(formula) }] })
+        i += formula.raw.replace(/\n$/, '').split('\n').length - 1
+        continue
+      }
     }
 
     // Before RULE: `|---|---|` matches a horizontal rule too. The delimiter

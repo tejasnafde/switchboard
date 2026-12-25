@@ -1,5 +1,8 @@
 package app.switchboard.mobile.ui.thread
 
+import app.switchboard.mobile.domain.thread.MathMatch
+import app.switchboard.mobile.domain.thread.MathText
+
 enum class RichTextAlignment {
     LEFT,
     CENTER,
@@ -67,6 +70,7 @@ object ThreadRichTextParser {
     private val bullet = Regex("^(\\s*)[-*+]\\s+(.*)$")
     private val ordered = Regex("^(\\s*)(\\d{1,9})[.)]\\s+(.*)$")
     private val quote = Regex("^\\s{0,3}>\\s?(.*)$")
+    private val mathOpener = Regex("^\\s*(?:\\$\\$|\\\\\\[)")
     private val inlineCode = Regex("`+([^`]+?)`+")
     private val inlineLink = Regex("\\[([^]]*)]\\(([^)\\s]+)[^)]*\\)")
     private val inlineStrong = Regex("\\*\\*(\\S|\\S[\\s\\S]*?\\S)\\*\\*")
@@ -105,6 +109,12 @@ object ThreadRichTextParser {
                 )
                 continue
             }
+            val formula = blockMath(lines, index)
+            if (formula != null) {
+                blocks += RichTextBlock.Paragraph(listOf(RichInline.Text(MathText.toText(formula))))
+                index += formula.raw.removeSuffix("\n").count { it == '\n' } + 1
+                continue
+            }
             val headingMatch = heading.matchEntire(line)
             if (headingMatch != null) {
                 blocks += RichTextBlock.Heading(
@@ -115,12 +125,12 @@ object ThreadRichTextParser {
                 continue
             }
             if (isTableStart(lines, index)) {
-                val headerCells = splitTableRow(line).map(::parseInline)
+                val headerCells = splitTableRow(line).map { parseInline(it) }
                 val alignments = splitTableRow(lines[index + 1]).map(::alignment)
                 val rows = mutableListOf<List<List<RichInline>>>()
                 index += 2
                 while (index < lines.size && lines[index].contains('|') && !startsBlock(lines[index])) {
-                    rows += splitTableRow(lines[index]).map(::parseInline)
+                    rows += splitTableRow(lines[index]).map { parseInline(it) }
                     index += 1
                 }
                 blocks += RichTextBlock.Table(headerCells, rows, alignments)
@@ -168,7 +178,7 @@ object ThreadRichTextParser {
             val paragraph = mutableListOf(line)
             index += 1
             while (index < lines.size && lines[index].isNotBlank() && !startsBlock(lines[index])) {
-                if (isTableStart(lines, index)) break
+                if (isTableStart(lines, index) || blockMath(lines, index) != null) break
                 paragraph += lines[index]
                 index += 1
             }
@@ -177,7 +187,7 @@ object ThreadRichTextParser {
         return blocks
     }
 
-    fun parseInline(source: String, depth: Int = 0): List<RichInline> {
+    fun parseInline(source: String, depth: Int = 0, math: Boolean = true): List<RichInline> {
         if (source.isEmpty()) return emptyList()
         if (depth > 4) return listOf(RichInline.Text(source))
         val output = mutableListOf<RichInline>()
@@ -190,8 +200,12 @@ object ThreadRichTextParser {
         }
         var index = 0
         while (index < source.length) {
-            val token = inlineToken(source, index, depth)
-            if (token == null) {
+            val token = inlineToken(source, index, depth, math)
+            val formula = if (token == null && math) MathText.matchInline(source, index) else null
+            if (formula != null) {
+                plain.append(MathText.toText(formula))
+                index += formula.raw.length
+            } else if (token == null) {
                 plain.append(source[index])
                 index += 1
             } else {
@@ -204,25 +218,25 @@ object ThreadRichTextParser {
         return output
     }
 
-    private fun inlineToken(source: String, index: Int, depth: Int): Pair<RichInline, Int>? {
+    private fun inlineToken(source: String, index: Int, depth: Int, math: Boolean): Pair<RichInline, Int>? {
         inlineCode.matchAt(source, index)?.let {
             return RichInline.Code(it.groupValues[1]) to it.value.length
         }
         inlineLink.matchAt(source, index)?.let {
-            return RichInline.Link(it.groupValues[2], parseInline(it.groupValues[1], depth + 1)) to
+            return RichInline.Link(it.groupValues[2], parseInline(it.groupValues[1], depth + 1, math = false)) to
                 it.value.length
         }
         inlineStrong.matchAt(source, index)?.let {
-            return RichInline.Strong(parseInline(it.groupValues[1], depth + 1)) to it.value.length
+            return RichInline.Strong(parseInline(it.groupValues[1], depth + 1, math)) to it.value.length
         }
         inlineStrike.matchAt(source, index)?.let {
-            return RichInline.Strike(parseInline(it.groupValues[1], depth + 1)) to it.value.length
+            return RichInline.Strike(parseInline(it.groupValues[1], depth + 1, math)) to it.value.length
         }
         inlineStarEmphasis.matchAt(source, index)?.let {
-            return RichInline.Emphasis(parseInline(it.groupValues[1], depth + 1)) to it.value.length
+            return RichInline.Emphasis(parseInline(it.groupValues[1], depth + 1, math)) to it.value.length
         }
         inlineUnderscoreEmphasis.matchAt(source, index)?.let {
-            return RichInline.Emphasis(parseInline(it.groupValues[1], depth + 1)) to it.value.length
+            return RichInline.Emphasis(parseInline(it.groupValues[1], depth + 1, math)) to it.value.length
         }
         inlineUrl.matchAt(source, index)?.let {
             return RichInline.Link(it.value, listOf(RichInline.Text(it.value))) to it.value.length
@@ -233,6 +247,11 @@ object ThreadRichTextParser {
     private fun startsBlock(line: String): Boolean =
         fence.matches(line) || heading.matches(line) || rule.matches(line) ||
             bullet.matches(line) || ordered.matches(line) || quote.matches(line)
+
+    private fun blockMath(lines: List<String>, index: Int): MathMatch? {
+        if (!mathOpener.containsMatchIn(lines[index])) return null
+        return MathText.matchBlock(lines.drop(index).takeWhile(String::isNotBlank).joinToString("\n").trimStart())
+    }
 
     private fun isTableStart(lines: List<String>, index: Int): Boolean {
         if (index + 1 >= lines.size || !lines[index].contains('|') || !lines[index + 1].contains('|')) {
