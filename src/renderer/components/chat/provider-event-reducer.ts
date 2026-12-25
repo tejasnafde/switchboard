@@ -448,8 +448,8 @@ export function reduceProviderEvent(event: RuntimeEvent, ctx: ProviderEventConte
         useAgentStore
           .getState()
           .setLastTurnTokens(tid, { inputTokens: event.inputTokens, outputTokens: event.outputTokens })
-      // Token usage comes from context_window events only - this event's
-      // usedTokens is input_tokens sans cache reads, misleadingly tiny.
+      // Token usage comes from context_window events only: a remote backend
+      // from before 2026-12-25 sends usedTokens here without cached tokens.
       // Stamp wall-clock duration on the last assistant message so the
       // bubble can render "Worked for X.Xs".
       if (event.durationMs !== undefined) {
