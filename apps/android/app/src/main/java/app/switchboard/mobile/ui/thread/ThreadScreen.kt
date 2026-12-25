@@ -3,7 +3,6 @@ package app.switchboard.mobile.ui.thread
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.net.Uri
-import android.provider.OpenableColumns
 import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.activity.compose.BackHandler
@@ -181,6 +180,7 @@ import app.switchboard.mobile.data.thread.ThreadModelState
 import app.switchboard.mobile.data.thread.ThreadProfileState
 import app.switchboard.mobile.data.thread.ThreadSessionCoordinator
 import app.switchboard.mobile.domain.usage.UsageMath
+import app.switchboard.mobile.platform.outbox.composerSource
 import app.switchboard.mobile.ui.theme.Accent
 import app.switchboard.mobile.ui.theme.StatusError
 import app.switchboard.mobile.ui.theme.StatusSuccess
@@ -1231,30 +1231,7 @@ private fun ThreadComposer(
         if (demo) binding.withStart { demoNotice = PhoneDemoCopy.NOT_IN_DEMO } else binding
     }
     fun attachUris(uris: List<Uri>) {
-        onImagesSelected(
-            uris.map { uri ->
-                val (name, size) = runCatching {
-                    context.contentResolver.query(
-                        uri,
-                        arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
-                        null,
-                        null,
-                        null,
-                    )?.use { cursor ->
-                        if (!cursor.moveToFirst()) return@use null
-                        val sizeColumn = cursor.getColumnIndex(OpenableColumns.SIZE)
-                        cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 }?.let(cursor::getString) to
-                            sizeColumn.takeIf { it >= 0 && !cursor.isNull(it) }?.let(cursor::getLong)
-                    }
-                }.getOrNull() ?: (null to null)
-                ComposerImageSource(
-                    contentUri = uri.toString(),
-                    mimeType = context.contentResolver.getType(uri),
-                    displayName = name ?: uri.lastPathSegment ?: "file",
-                    sizeBytes = size,
-                )
-            },
-        )
+        onImagesSelected(uris.map(context.contentResolver::composerSource))
     }
     val imagePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments(),

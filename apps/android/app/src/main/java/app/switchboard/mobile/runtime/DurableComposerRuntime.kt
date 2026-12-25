@@ -16,6 +16,7 @@ import app.switchboard.mobile.domain.outbox.EnqueueResult
 import app.switchboard.mobile.domain.outbox.OutgoingTurnDraft
 import app.switchboard.mobile.domain.outbox.QueuedTurn
 import app.switchboard.mobile.domain.outbox.StagedAttachment
+import app.switchboard.mobile.ui.thread.ThreadPresenter
 import java.io.Closeable
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -345,6 +346,19 @@ class DurableComposerRuntime(
         result is ComposerDraftMutation.Success
     } catch (exception: Exception) {
         recordError(key, exception.message ?: "Saved draft could not be cleared")
+        false
+    }
+
+    /** Adds [text] below what the draft holds. It is saved on return, so a chat opened next shows it. */
+    fun appendTextBlocking(key: ComposerDraftKey, text: String): Boolean = try {
+        val result = worker.submit<ComposerDraftMutation> {
+            val stored = drafts.value[key] ?: ComposerDraft(key)
+            coordinator.saveText(stored.copy(text = ThreadPresenter.draftWithFollowUp(stored.text, text)))
+        }.get()
+        recordResult(key, result)
+        result is ComposerDraftMutation.Success
+    } catch (exception: Exception) {
+        recordError(key, "The shared text could not be added")
         false
     }
 
