@@ -1,5 +1,5 @@
 /**
- * Which work-log rows the user opened or closed, by message or tool call id.
+ * Which work-log rows the user opened or closed, by message id, or `stepKey` for a tool call.
  * Kept outside the rows: a row unmounts when it folds into "N earlier steps",
  * when its group folds, and when the list scrolls it away.
  * ponytail: kept for the window's life, one boolean per row ever clicked.
@@ -18,7 +18,13 @@ export function useStepOpen(key: string): [boolean | undefined, (open: boolean) 
   return [useToggled((s) => s[key]), (open) => useToggled.setState({ [key]: open })]
 }
 
-const keysOf = (message: ChatMessage): string[] => [message.id, ...(message.toolCalls ?? []).map((call) => call.id)]
+/** An agent's tool call ids can repeat between chats; the message's do not. */
+export const stepKey = (messageId: string, callId: string): string => `${messageId}\0${callId}`
+
+const keysOf = (message: ChatMessage): string[] => [
+  message.id,
+  ...(message.toolCalls ?? []).map((call) => stepKey(message.id, call.id)),
+]
 
 /** The first message with a row the user toggled (it must not move away under them), and whether any is open. */
 export function toggledSteps(messages: ChatMessage[], toggled: Toggled): { first: number; anyOpen: boolean } {
