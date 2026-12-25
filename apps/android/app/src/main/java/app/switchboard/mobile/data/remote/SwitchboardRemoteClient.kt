@@ -66,6 +66,7 @@ import app.switchboard.mobile.domain.thread.PrLinkUnlinkResult
 import app.switchboard.mobile.domain.thread.SubagentTree
 import app.switchboard.mobile.domain.thread.SubagentTrees
 import app.switchboard.mobile.platform.protocol.Cancelable
+import app.switchboard.mobile.domain.remote.ToolOutput
 import app.switchboard.mobile.platform.protocol.RequestSubmission
 import app.switchboard.mobile.platform.protocol.RpcOutcome
 import app.switchboard.mobile.platform.protocol.TransportScope
