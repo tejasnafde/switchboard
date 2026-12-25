@@ -985,6 +985,11 @@ export interface RuntimeContextWindowEvent {
   usedTokens: number
   maxTokens: number | null
   /**
+   * The agent finished the messages it has sent so far, though its turn may
+   * stay open: Antigravity keeps a turn open while a background task runs.
+   */
+  replyEnded?: boolean
+  /**
    * Model the session RESOLVED to, e.g. `claude-fable-5`. Lets the UI name the
    * real model when the user pinned nothing.
    */

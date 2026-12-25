@@ -5,6 +5,7 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## Unreleased
 
 ### Changed
+- **An Antigravity (Neon) reply shows and is saved when it is finished, not one message late.** While the agent runs something in the background, Antigravity keeps its turn open. With Stream replies off, the finished reply then stayed hidden until you sent the next message, and a reopened chat did not have it at all. Newer Antigravity versions also number replies the same way in every chat, so a second chat's reply could be dropped instead of saved.
 - **Closing and reopening the window keeps running chats connected (macOS).** Reopening from the Dock used to start a second backend beside the first, so a chat that was still working lost its connection to the window and to phones. The window now rejoins the same backend. Terminals still end with the window.
 - **A message a signed-out Claude account held back is no longer lost.** It was dropped when the next message was a slash command, or when the chat moved to another Claude account. It now waits and goes with your next normal message.
 - **Reviews shows all of your pull requests and files.** On GitHub it looked only at the 30 most recently updated open pull requests of a repository, and on Bitbucket at the first 100, so yours could be missing from a busy one. A GitHub pull request also stopped at 300 files. The file limit is now GitHub's own 3,000, and the Files tab says when it shows fewer than the pull request has.

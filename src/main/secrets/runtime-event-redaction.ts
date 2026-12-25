@@ -7,8 +7,9 @@
  * own carry, so another message, a reasoning message, a subagent's text or a
  * tool call that arrives between two deltas does not release it. A held tail
  * goes out when a snapshot replaces its message, when the thread holds more
- * than `MAX_HELD_STREAMS` (the oldest), or when the turn stops (the turn end,
- * an error, a card that waits for the user). Events that carry no agent
+ * than `MAX_HELD_STREAMS` (the oldest), when the agent finished its reply
+ * (`replyEnded`), or when the turn stops (the turn end, an error, a card that
+ * waits for the user). Events that carry no agent
  * output pass without releasing it.
  */
 import type { RuntimeContentEvent, RuntimeEvent } from '@shared/provider-events'
@@ -35,6 +36,8 @@ const KEEPS_STREAM: ReadonlySet<RuntimeEvent['type']> = new Set([
 ])
 
 function keepsStream(event: RuntimeEvent): boolean {
+  // The reply is finished and is stored now, so its tail must be in it.
+  if (event.type === 'context_window' && event.replyEnded) return false
   return KEEPS_STREAM.has(event.type) || (event.type === 'status' && event.status === 'running')
 }
 

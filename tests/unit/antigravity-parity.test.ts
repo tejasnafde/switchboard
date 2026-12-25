@@ -316,6 +316,33 @@ describe('1. Antigravity 1.5+ prompt steering', () => {
     await adapter.stopSession('chat-1')
   })
 
+  it('marks a reply finished while a background task keeps the turn open, under an id no other chat has', async () => {
+    const events: RuntimeEvent[] = []
+    const { adapter } = await startSession('antigravity', events)
+    await adapter.sendTurn('chat-1', 'start it in the background')
+    await vi.waitFor(() => expect(fake.state!.prompts).toHaveLength(1))
+    const p1 = fake.state!.prompts[0]
+    const say = (text: string) =>
+      p1.emit({ sessionUpdate: 'agent_message_chunk', messageId: 'step-3', content: { type: 'text', text } })
+
+    await p1.emit({ sessionUpdate: 'usage_update', used: 0, size: 1_048_576 })
+    await say('Star')
+    await say('ted')
+    await p1.emit({ sessionUpdate: 'usage_update', used: 5000, size: 1_048_576 })
+
+    await vi.waitFor(() => expect(events.filter((e) => e.type === 'context_window')).toHaveLength(2))
+    const usage = events.filter((e) => e.type === 'context_window')
+    expect(usage[0]).not.toHaveProperty('replyEnded')
+    expect(usage[1]).toMatchObject({ replyEnded: true })
+    expect(events.some((e) => e.type === 'turn.completed')).toBe(false)
+    const ids = events.flatMap((e) => (e.type === 'content' ? [e.messageId] : []))
+    expect(new Set(ids).size).toBe(1)
+    expect(ids[0]).toMatch(/.+:step-3$/)
+
+    p1.resolve({ stopReason: 'end_turn' })
+    await adapter.stopSession('chat-1')
+  })
+
   it('steers immediately during an active tool call after usage_update without cancelling the tool', async () => {
     const events: RuntimeEvent[] = []
     const { adapter } = await startSession('antigravity', events)
