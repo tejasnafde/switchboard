@@ -1,0 +1,44 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "test-affected-command",
+  "summary": "A developer command, npm run test:affected, that runs only the unit tests a branch can affect. No product behavior changes.",
+  "surfaces": {
+    "desktop": {
+      "status": "not_applicable",
+      "reason": "Only a package.json script and a developer tool are added; Electron runtime and UI behavior are unchanged."
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "No React Native or iOS source, build configuration, or tests change."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "No Android source, build configuration, or tests change."
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "No backend, IPC, or wire contract changes."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No stored data, schema, migration, or upgrade logic changes."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No version, packaging, signing, channel, or rollout changes; CI and the build gate still run the full suite."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/test-affected.test.ts covers the selection rules.",
+      "Undid the source changes of four commits one at a time: test:affected caught all 173 failures of the full suite.",
+      "Full npm test in CI on Linux, macOS and Windows."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Running the command itself on Windows; CI there runs only its unit tests.",
+      "No app, simulator, device, or store verification: runtime and visual behavior are unchanged."
+    ]
+  }
+}
