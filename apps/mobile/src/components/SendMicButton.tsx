@@ -39,6 +39,9 @@ export const SendMicButton = memo(function SendMicButton({
   const holdTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const startedRef = useRef(false)
   const movedRef = useRef(false)
+  /** `start()` has not answered yet, and how the finger left meanwhile (null while it is down). */
+  const startingRef = useRef(false)
+  const releasedRef = useRef<GestureOutcome | null>(null)
   // The responder is built once, so live values it needs come through refs.
   const state = useRef({ canSend, isRunning, locked })
   state.current = { canSend, isRunning, locked }
@@ -60,15 +63,22 @@ export const SendMicButton = memo(function SendMicButton({
         onPanResponderGrant: () => {
           movedRef.current = false
           startedRef.current = false
+          releasedRef.current = null
           setOutcome('none')
           // A press with text to send, a live dictation to end, or a turn to
           // stop is a tap - only an empty composer arms the hold-to-dictate.
           if (state.current.canSend || state.current.locked) return
           setHolding(true)
           holdTimer.current = setTimeout(() => {
+            // Pressed again before the last start answered: that start serves this press.
+            if (startingRef.current) return
+            startingRef.current = true
             void dictation.start().then((ok) => {
-              startedRef.current = ok
+              startingRef.current = false
               if (!ok) setHolding(false)
+              else if (releasedRef.current === null) startedRef.current = true
+              else if (releasedRef.current === 'locked') setLocked(true)
+              else dictation.stop()
             })
           }, HOLD_MS)
         },
@@ -84,6 +94,8 @@ export const SendMicButton = memo(function SendMicButton({
           setHolding(false)
           const settled = gestureOutcome(g.dx, g.dy)
           setOutcome('none')
+          releasedRef.current = settled
+          if (startingRef.current) return
 
           // Dictation was running: the drag decides what release means.
           if (startedRef.current) {
@@ -115,6 +127,7 @@ export const SendMicButton = memo(function SendMicButton({
           clearHold()
           setHolding(false)
           setOutcome('none')
+          releasedRef.current = 'none'
           if (startedRef.current) {
             startedRef.current = false
             dictation.stop()
@@ -123,6 +136,11 @@ export const SendMicButton = memo(function SendMicButton({
       }),
     [dictation, onSend, onStopTurn],
   )
+
+  // A locked dictation can end by itself (silence, an error).
+  React.useEffect(() => {
+    if (!dictation.listening) setLocked(false)
+  }, [dictation.listening])
 
   // Breathing ring while dictating, so recording is unmistakable.
   const pulse = useRef(new Animated.Value(0)).current

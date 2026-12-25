@@ -792,7 +792,7 @@ export default function ThreadScreen({ route, navigation }: Props) {
             await client.startSession({
               threadId,
               provider: nextProvider,
-              cwd: worktreePath ?? projectPath,
+              cwd: chatCwd ?? undefined,
               resumeSessionId: threadId,
               instanceId: nextInstanceId,
             })
@@ -811,18 +811,7 @@ export default function ThreadScreen({ route, navigation }: Props) {
         }
       })()
     },
-    [
-      connectionId,
-      threadId,
-      projectPath,
-      worktreePath,
-      provider,
-      effectiveInstanceId,
-      reportError,
-      instances,
-      loadLabel,
-      returnHeld,
-    ],
+    [connectionId, threadId, chatCwd, provider, effectiveInstanceId, reportError, instances, loadLabel, returnHeld],
   )
 
   useEffect(() => {
