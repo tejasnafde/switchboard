@@ -3071,17 +3071,20 @@ export class ProviderRegistry implements PeerToolHost {
 
   /**
    * Mirror the turn's assistant messages and tool calls, then drop the
-   * buffers. Only a completed turn replaces the stored status line: a stop
-   * mid-turn would leave half a sentence as the chat's summary.
+   * buffers. A stop keeps the stored status line: mid-turn it would leave half
+   * a sentence as the chat's summary. `reply` is a finished reply in a turn
+   * that goes on: its tool calls stay buffered, since a stored row is never
+   * updated and one may still run.
    */
-  private flushTurnMirror(threadId: string, turnCompleted: boolean): void {
+  private flushTurnMirror(threadId: string, end: 'turn' | 'reply' | 'stop'): void {
     const byThought = this.pendingReasoning.get(threadId)
     this.pendingReasoning.delete(threadId)
     const byMessage = this.pendingAssistantText.get(threadId)
     this.pendingAssistantText.delete(threadId)
-    const byTool = this.pendingToolCalls.get(threadId)
-    this.pendingToolCalls.delete(threadId)
-    // The buffer holds exactly this turn's assistant messages, in order.
+    const byTool = end === 'reply' ? undefined : this.pendingToolCalls.get(threadId)
+    if (end !== 'reply') this.pendingToolCalls.delete(threadId)
+    if (!byThought && !byMessage && !byTool) return
+    // The buffer holds the messages since the last flush, in order.
     const statusLine = turnPreviewLine(
       [...(byMessage?.values() ?? [])].map(({ text }) => ({ text, isAssistant: true, isUser: false })),
     )
@@ -3104,7 +3107,7 @@ export class ProviderRegistry implements PeerToolHost {
           log.warn(`failed to mirror reasoning ${messageId} for ${threadId}: ${err}`)
         }
       }
-      if (turnCompleted && statusLine) {
+      if (end !== 'stop' && statusLine) {
         try {
           setConversationStatusLine(threadId, statusLine)
           statusStored = true
@@ -5453,11 +5456,13 @@ export class ProviderRegistry implements PeerToolHost {
       if (held && event.reason === 'started') this.announceRuntimeMode(held.threadId, held.mode)
     }
 
+    if (event.type === 'context_window' && event.replyEnded) this.flushTurnMirror(event.threadId, 'reply')
+
     // A turn just ended - diff the start-of-turn checkpoint against the
     // working tree and stream one file.edited event per changed file. Fire
     // and forget; the cards land right after the turn.completed marker.
     if (event.type === 'turn.completed') {
-      this.flushTurnMirror(event.threadId, true)
+      this.flushTurnMirror(event.threadId, 'turn')
       void this.emitFileEdits(event.threadId, Date.now())
       // After the mirror, so the title is written from a turn whose reply is
       // stored.
@@ -6310,7 +6315,7 @@ export class ProviderRegistry implements PeerToolHost {
       }
       this.sessionEpochs.delete(threadId)
       this.forgetAgentWork(threadId)
-      this.flushTurnMirror(threadId, false)
+      this.flushTurnMirror(threadId, 'stop')
       this.sessionAdapters.delete(threadId)
       this.sessionCwd.delete(threadId)
       this.sessionStatus.delete(threadId)

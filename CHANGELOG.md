@@ -5,6 +5,7 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## Unreleased
 
 ### Changed
+- **An Antigravity (Neon) reply shows and is saved when it is finished, not one message late.** While the agent runs something in the background, Antigravity keeps its turn open. With Stream replies off, the finished reply then stayed hidden until you sent the next message, and a reopened chat did not have it at all. Newer Antigravity versions also number replies the same way in every chat, so a second chat's reply could be dropped instead of saved.
 - **Closing and reopening the window keeps running chats connected (macOS).** Reopening from the Dock used to start a second backend beside the first, so a chat that was still working lost its connection to the window and to phones. The window now rejoins the same backend. Terminals still end with the window.
 - **A message a signed-out Claude account held back is no longer lost.** It was dropped when the next message was a slash command, or when the chat moved to another Claude account. It now waits and goes with your next normal message.
 - **Reviews shows all of your pull requests and files.** On GitHub it looked only at the 30 most recently updated open pull requests of a repository, and on Bitbucket at the first 100, so yours could be missing from a busy one. A GitHub pull request also stopped at 300 files. The file limit is now GitHub's own 3,000, and the Files tab says when it shows fewer than the pull request has.
@@ -87,6 +88,7 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 - **Photos through the Instinct bridge.** Your assistant cannot pass a photo as a tool argument, so it now asks the relay for an upload link (`request_photo_upload`) and gives it to you. The link opens a small page on your phone; you take or pick a photo, the page shrinks it to 1600 px and sends it, and it goes into the chat as your message, with the caption the assistant set. It goes through the same rules as a bridge message: the project must be allowed, the chat's mode must be within the project's Highest mode, and queue or steer work as for `send_to_chat`. The link works once, for 10 minutes. The relay holds the photo until this Mac fetches it, at most 10 minutes, and never logs it; there is no end-to-end encryption yet. This needs the matching relay release, and the Instinct bridge stays off by default.
 
 ### Fixed
+- **A Google login renews itself (Android).** Every normal answer from Google was refused as invalid, so an expired login could not be renewed, an import failed, and signing out could not confirm that Google had ended the login.
 - **Letting go of the mic early stops dictation (iOS).** Letting go in the moment before dictation had started left it running, and during a turn it could stop the agent instead.
 - **A rejected Google login no longer signs you out (iOS).** Importing a login that Google refuses deleted the one that worked.
 - **Changing the agent of a chat keeps its folder (iOS).** A chat in a worktree could restart in the main project folder.

@@ -165,10 +165,30 @@ describe('live assistant mirror', () => {
   it('keeps the stored status line when a stop flushes a half-finished turn', () => {
     const { publish, registry } = makeRegistry()
     publish(content('t1', 'm1', 'Halfway through the'))
-    ;(registry as unknown as { flushTurnMirror: (id: string, completed: boolean) => void }).flushTurnMirror('t1', false)
+    ;(registry as unknown as { flushTurnMirror: (id: string, end: 'stop') => void }).flushTurnMirror('t1', 'stop')
     expect(saved.map((m) => m.content)).toEqual(['Halfway through the'])
     expect(statusLines).toHaveLength(0)
     expect(emitted).not.toContain('app:conversations-changed')
+  })
+
+  it('stores a finished reply while its turn stays open, and its tool calls at the turn end', () => {
+    const { publish } = makeRegistry()
+    const usage = (replyEnded?: boolean) =>
+      ({ type: 'context_window', threadId: 't1', usedTokens: 5, maxTokens: 10, replyEnded }) as RuntimeEvent
+    publish({ type: 'tool.started', threadId: 't1', toolId: 'bg', toolName: 'run', input: null } as RuntimeEvent)
+    publish(content('t1', 'm1', 'Started it'))
+    publish(usage())
+    expect(saved).toHaveLength(0)
+
+    publish(usage(true))
+    expect(saved.map((m) => m.content)).toEqual(['Started it'])
+    expect(statusLines).toEqual([{ id: 't1', line: 'Started it' }])
+    expect(activity).toHaveLength(0)
+
+    publish({ type: 'tool.completed', threadId: 't1', toolId: 'bg', output: 'ok' } as RuntimeEvent)
+    publish(turnEnd('t1'))
+    expect(saved).toHaveLength(1)
+    expect(activity).toMatchObject([{ toolCalls: [{ id: 'bg', status: 'completed' }] }])
   })
 
   it('falls back to the plain-text preview when the turn has no digest', () => {

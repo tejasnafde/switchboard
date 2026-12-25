@@ -58,7 +58,7 @@ object GoogleRevokeHttpContract {
             return GoogleRemoteRevokeResult.Rejected
         }
         return if (statusCode in 200..299) {
-            GoogleRemoteRevokeResult.InvalidResponse
+            GoogleRemoteRevokeResult.Revoked
         } else {
             GoogleRemoteRevokeResult.HttpFailure(statusCode)
         }
@@ -95,7 +95,7 @@ class OkHttpGoogleRevokeTransport(
 
                 override fun onResponse(call: Call, response: Response) {
                     response.use {
-                        val body = runCatching { boundedBody(it) }.getOrNull()
+                        val body = runCatching { GoogleTokenHttpContract.boundedBody(it) }.getOrNull()
                         complete(
                             body?.let { value -> GoogleRevokeHttpContract.decode(it.code, value) }
                                 ?: GoogleRemoteRevokeResult.InvalidResponse,
@@ -104,17 +104,5 @@ class OkHttpGoogleRevokeTransport(
                 }
             },
         )
-    }
-
-    private fun boundedBody(response: Response): String? {
-        val body = response.body ?: return ""
-        if (body.contentLength() > MaxResponseBytes) return null
-        val source = body.source()
-        val value = source.readUtf8(MaxResponseBytes + 1)
-        return value.takeIf { source.exhausted() && it.toByteArray().size <= MaxResponseBytes }
-    }
-
-    private companion object {
-        const val MaxResponseBytes = 256L * 1024L
     }
 }

@@ -130,7 +130,8 @@ export interface ProviderEventContext {
 export function reduceProviderEvent(event: RuntimeEvent, ctx: ProviderEventContext): void {
   const tid = event.threadId
   const { appendMessage, updateMessage, updateStatus, setTitle } = useAgentStore.getState()
-  if (ENDS_HELD_MESSAGE.has(event.type)) releaseHeldMessages(tid)
+  if (ENDS_HELD_MESSAGE.has(event.type) || (event.type === 'context_window' && event.replyEnded))
+    releaseHeldMessages(tid)
   switch (event.type) {
     // This canonical event is the only point where Desktop presents the
     // user turn as sent. Mobile outboxes may already have a pending bubble;

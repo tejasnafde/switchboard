@@ -319,6 +319,18 @@ export function isCompactPrompt(prompt: ContentBlock[]): boolean {
   return prompt.length === 1 && prompt[0].type === 'text' && prompt[0].text.trim() === COMPACT_COMMAND
 }
 
+/**
+ * Antigravity (1.5.28+) numbers its messages per session (`step-3`), and a
+ * stored message id must be unique across chats: the second chat's `step-3`
+ * was dropped as already saved.
+ */
+function withUniqueMessageId(params: SessionNotification): SessionNotification {
+  const { update } = params
+  if (update.sessionUpdate !== 'agent_message_chunk' && update.sessionUpdate !== 'agent_thought_chunk') return params
+  if (!update.messageId || !/^step-\d+$/.test(update.messageId)) return params
+  return { ...params, update: { ...update, messageId: `${params.sessionId}:${update.messageId}` } }
+}
+
 const FALLBACK_REPLY_KEY = '__fallback_id:agent_message_chunk'
 const FALLBACK_THOUGHT_KEY = '__fallback_id:agent_thought_chunk'
 
@@ -2157,9 +2169,10 @@ export class AcpAdapter implements ProviderAdapter {
   private makeClient(threadId: string): AcpClientHandlers {
     const adapter = this
     return {
-      async sessionUpdate(params: SessionNotification): Promise<void> {
+      async sessionUpdate(notification: SessionNotification): Promise<void> {
         const active = adapter.sessions.get(threadId)
         if (!active) return
+        const params = withUniqueMessageId(notification)
 
         // available_commands_update never produces a RuntimeEvent - handled
         // adapter-side via the skills cache.
@@ -2236,13 +2249,13 @@ export class AcpAdapter implements ProviderAdapter {
         if (params.update.sessionUpdate === 'usage_update' && typeof params.update.cost?.amount === 'number') {
           active.costTotalUsd = params.update.cost.amount
         }
-        const events = mapSessionUpdate(threadId, mappedParams, active.assistantMessageText)
-        for (const ev of events) active.onEvent(ev)
-        if (
+        const replyEnded =
           active.canSteer &&
           params.update.sessionUpdate === 'usage_update' &&
           (params.update.used > 0 || active.replyOpen)
-        ) {
+        const events = mapSessionUpdate(threadId, mappedParams, active.assistantMessageText)
+        for (const ev of events) active.onEvent(replyEnded && ev.type === 'context_window' ? { ...ev, replyEnded } : ev)
+        if (replyEnded) {
           active.replyOpen = false
           adapter.closeAssistantMessages(active)
           if (!active.startingPrompt) adapter.flushNextHeldSteer(threadId, active)
