@@ -1,0 +1,60 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "audit-bugfixes-2026-12",
+  "summary": "One backend per desktop process across a closed and reopened window, signed-out Claude messages kept across a slash command or account switch, complete Reviews lists, a speech server that stops during boot, and no stale browser approval card.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/index.ts",
+        "src/main/backend/host.ts",
+        "src/main/stt/whisper-manager.ts",
+        "src/renderer/components/reviews/PrFiles.tsx",
+        "e2e/window-reopen.e2e.mjs"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "No phone code changes. The phone keeps its chats when the desktop window reopens and gets the fuller Reviews list from the backend."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "No phone code changes. The phone keeps its chats when the desktop window reopens and gets the fuller Reviews list from the backend."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/adapters/claude-adapter.ts",
+        "src/main/pull-requests/github.ts",
+        "src/main/pull-requests/bitbucket.ts",
+        "src/main/backend/web-browser-keys.ts"
+      ],
+      "reason": "No channel or payload shape changes."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Nothing new is stored. A second session row an old card already made stays until the user revokes it."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No package identity, signing or update-channel change."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/claude-signed-out-resend.test.ts",
+      "tests/unit/whisper-manager.test.ts",
+      "tests/unit/web-browser-keys.test.ts",
+      "tests/unit/pull-requests-github-reads.test.ts",
+      "tests/unit/pull-requests-bitbucket-map.test.ts",
+      "e2e/window-reopen.e2e.mjs: a demo chat survives closing and reopening the window and takes a turn from the new one."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "A real signed-out account.",
+      "A real repository with more than 30 open pull requests, or a pull request with more than 300 files.",
+      "Quitting a packaged app while the real speech server loads."
+    ]
+  }
+}

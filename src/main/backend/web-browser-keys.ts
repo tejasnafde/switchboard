@@ -104,6 +104,11 @@ export function createWebBrowserKeyStore(deps: WebBrowserKeyStoreDeps): WebBrows
     if (changed) deps.onPendingChanged?.([...pendingMap.values()])
   }
 
+  /** A key that got in another way: approving its old card would add a second session. */
+  const dropPending = (browserKeyId: string): void => {
+    if (pendingMap.delete(browserKeyId)) deps.onPendingChanged?.([...pendingMap.values()])
+  }
+
   const requireApproval = (): boolean => deps.getSetting(WEB_REQUIRE_APPROVAL_SETTING) !== 'false'
 
   const createApprovedSession = (
@@ -162,6 +167,7 @@ export function createWebBrowserKeyStore(deps: WebBrowserKeyStoreDeps): WebBrows
           ...(normalizedAddr ? { lastAddress: normalizedAddr } : {}),
         }
         writeSessions(sessions.map((s) => (s.id === active.id ? updated : s)))
+        dropPending(input.browserKeyId)
         return { status: 'approved', sessionId: updated.id, scopes }
       }
 
@@ -174,6 +180,7 @@ export function createWebBrowserKeyStore(deps: WebBrowserKeyStoreDeps): WebBrows
 
       if (!requireApproval()) {
         const created = createApprovedSession(input.browserKeyId, input.device, input.address, nowMs)
+        dropPending(input.browserKeyId)
         return { status: 'approved', sessionId: created.id, scopes: created.scopes }
       }
 

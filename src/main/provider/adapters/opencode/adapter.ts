@@ -20,7 +20,7 @@ import { OpencodeServerAdapter } from './server/adapter'
 import { assertSupportedOpencode, opencodeV2ServerEnabled } from './version'
 
 /** Every method is required here: one that is not passed on is lost without an error. OpenCode sets effort by model variant. */
-export class OpencodeAdapter implements Required<Omit<ProviderAdapter, 'setReasoningEffort'>> {
+export class OpencodeAdapter implements Required<Omit<ProviderAdapter, 'setReasoningEffort' | 'forgetKeptMessages'>> {
   readonly provider = 'opencode' as const
   private readonly acp: ProviderAdapter
   private readonly server: ProviderAdapter

@@ -60,6 +60,10 @@ export class WhisperServerManager {
   status: WhisperStatus = 'stopped'
   private child: ChildLike | null = null
   private port: number | null = null
+  /** Spawned and still loading its model; `child` only once it answers. */
+  private booting: ChildLike | null = null
+  /** Bumped by stop(), so a boot it interrupted neither spawns nor becomes ready. */
+  private stops = 0
   private starting: Promise<number> | null = null
   private idleTimer: ReturnType<typeof setTimeout> | null = null
 
@@ -76,10 +80,11 @@ export class WhisperServerManager {
     }
     if (this.starting) return this.starting
     this.status = 'starting'
-    this.starting = this.boot().finally(() => {
-      this.starting = null
+    const starting = this.boot().finally(() => {
+      if (this.starting === starting) this.starting = null
     })
-    return this.starting
+    this.starting = starting
+    return starting
   }
 
   /** Reset the idle-shutdown clock. Called after each transcription. */
@@ -96,23 +101,30 @@ export class WhisperServerManager {
       clearTimeout(this.idleTimer)
       this.idleTimer = null
     }
-    const child = this.child
+    const child = this.child ?? this.booting
     this.child = null
+    this.booting = null
     this.port = null
     this.status = 'stopped'
+    this.stops++
+    this.starting = null
     child?.kill()
   }
 
   private async boot(): Promise<number> {
+    const stops = this.stops
+    const stopped = () => this.stops !== stops
     let lastErr: Error = new Error('whisper-server failed to start')
     for (let attempt = 0; attempt < SPAWN_ATTEMPTS; attempt++) {
       const port = await this.deps.allocatePort()
+      if (stopped()) throw new Error('whisper-server was stopped during boot')
       let exited = false
       const child = this.deps.spawn(
         this.cfg.binaryPath,
         buildWhisperServerArgs({ port, modelPath: this.cfg.modelPath }),
         this.cfg.env,
       )
+      this.booting = child
       child.on('exit', () => {
         exited = true
         // Crash after ready: forget the process so the next call respawns.
@@ -128,13 +140,17 @@ export class WhisperServerManager {
         }
       })
       try {
-        await this.waitHealthy(port, () => exited)
+        await this.waitHealthy(port, () => exited || stopped())
+        this.booting = null
         this.child = child
         this.port = port
         this.status = 'ready'
         this.touch()
         return port
       } catch (err) {
+        // stop() already killed this child, and a newer boot may own the state now.
+        if (stopped()) throw err
+        this.booting = null
         lastErr = err as Error
         // Snapshot before kill(): kill itself fires 'exit' and would otherwise
         // masquerade as an early exit worth retrying.
