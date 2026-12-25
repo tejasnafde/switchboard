@@ -252,16 +252,16 @@ export class PullRequestService {
       const { repos, unsupportedProjects } = await this.detect()
       const hiddenKeys = this.hiddenRepoKeys()
       const hiddenRepos = [...repos.values()].filter((e) => hiddenKeys.has(repoKey(e.repo))).map((e) => e.repo)
-      const sources: PrSource[] = []
-      const prs: PrSummary[] = []
-      for (const host of ['github', 'bitbucket'] as const) {
+      const listHost = async (host: PrHost) => {
+        const sources: PrSource[] = []
+        const prs: PrSummary[] = []
         const entries = [...repos.values()].filter((e) => e.repo.host === host && !hiddenKeys.has(repoKey(e.repo)))
-        if (entries.length === 0) continue
+        if (entries.length === 0) return { sources, prs }
         const provider = this.provider(host)
         const blocked = this.accountError(host)
         if (!provider || blocked) {
           for (const e of entries) sources.push({ repo: e.repo, projectPaths: e.projectPaths, error: blocked })
-          continue
+          return { sources, prs }
         }
         try {
           const results = await provider.list(entries.map((e) => e.repo))
@@ -276,7 +276,11 @@ export class PullRequestService {
           log.warn('listing pull requests failed', { host, kind: error.kind, message: error.message })
           for (const e of entries) sources.push({ repo: e.repo, projectPaths: e.projectPaths, error })
         }
+        return { sources, prs }
       }
+      const hosts = await Promise.all([listHost('github'), listHost('bitbucket')])
+      const sources = hosts.flatMap((h) => h.sources)
+      const prs = hosts.flatMap((h) => h.prs)
       return { ok: true, data: { prs, sources, unsupportedProjects, fetchedAt: this.now(), hidden: [], hiddenRepos } }
     } catch (err) {
       log.error('listing pull requests failed', err)

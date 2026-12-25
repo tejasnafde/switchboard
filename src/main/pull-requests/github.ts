@@ -67,6 +67,7 @@ const MERGED_PER_REPO = 15
  * refresh for one user; a batch that still fails is split in half.
  */
 const REPOS_PER_QUERY = 4
+const LIST_CONCURRENCY = 4
 /** GitHub lists at most 3,000 files of a pull request, 100 per page. */
 const MAX_FILE_PAGES = 30
 /** Your own open pull requests read from one repository busier than OPEN_PER_REPO. */
@@ -309,11 +310,26 @@ export class GitHubProvider implements PullRequestProvider {
   }
 
   async list(repos: RepoRef[]): Promise<RepoListResult[]> {
-    const out: RepoListResult[] = []
+    const batches: RepoRef[][] = []
     for (let start = 0; start < repos.length; start += REPOS_PER_QUERY) {
-      out.push(...(await this.listBatch(repos.slice(start, start + REPOS_PER_QUERY))))
+      batches.push(repos.slice(start, start + REPOS_PER_QUERY))
     }
-    return out
+    const results: RepoListResult[][] = []
+    let next = 0
+    const slot = async (): Promise<void> => {
+      while (next < batches.length) {
+        const i = next++
+        try {
+          results[i] = await this.listBatch(batches[i])
+        } catch (err) {
+          // The whole host failed, so the batches not started yet would fail too.
+          next = batches.length
+          throw err
+        }
+      }
+    }
+    await Promise.all(Array.from({ length: LIST_CONCURRENCY }, slot))
+    return results.flat()
   }
 
   /**
@@ -403,6 +419,7 @@ export class GitHubProvider implements PullRequestProvider {
     }
   }
 
+  /** One half after the other, so a split never adds requests beyond its batch's slot. */
   private async listHalves(repos: RepoRef[]): Promise<RepoListResult[]> {
     const half = Math.ceil(repos.length / 2)
     return [...(await this.listBatch(repos.slice(0, half))), ...(await this.listBatch(repos.slice(half)))]
