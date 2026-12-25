@@ -35,6 +35,7 @@ vi.mock('../../src/main/provider/managed-bin', async (importOriginal) => ({
 
 import { ClaudeAdapter } from '../../src/main/provider/adapters/claude-adapter'
 import { buildHandoffPreamble } from '../../src/shared/handoff'
+import { withSenderLine } from '../../src/shared/sender-line'
 import type { RuntimeEvent } from '../../src/shared/provider-events'
 
 let dir: string
@@ -154,8 +155,30 @@ describe.skipIf(process.platform === 'win32')('a turn on a signed-out Claude acc
       { id: 'a1', role: 'assistant', content: 'the tests', timestamp: 2 },
     ] as never)
     expect(preamble).toBeTruthy()
-    await adapter.sendTurn('t1', `${preamble}\n\ngo on`, 'sandbox')
-    await vi.waitFor(() => expect(h.got).toEqual([`${preamble}\n\ngo on`]))
+    // As the registry sends it: a sender line, then the handoff.
+    const turn = withSenderLine(`${preamble}\n\ngo on`, '<switchboard-sender>From: desktop app.</switchboard-sender>')
+    await adapter.sendTurn('t1', turn, 'sandbox')
+    await vi.waitFor(() => expect(h.got).toEqual([turn]))
+  })
+
+  it('is forgotten once another agent answered, whatever the next turn looks like', async () => {
+    await refusedTurn()
+    await adapter.stopSession('t1')
+    adapter.forgetKeptMessages('t1')
+    setLogin(true)
+    await start()
+    expect(await adapter.resumeQueuedTurns('t1')).toBe(false)
+    await adapter.sendTurn('t1', 'a peer message', 'sandbox')
+    await vi.waitFor(() => expect(h.got).toEqual(['a peer message']))
+  })
+
+  it('does not paste a refused slash command into the next message', async () => {
+    await refusedTurn()
+    await adapter.sendTurn('t1', '/context', 'sandbox')
+    await vi.waitFor(() => expect(count('turn.completed')).toBe(2))
+    setLogin(true)
+    await adapter.sendTurn('t1', 'go on', 'sandbox')
+    await vi.waitFor(() => expect(h.got).toEqual(['whats next?|go on']))
   })
 
   it('does not check the stored login of an account with its own key', async () => {

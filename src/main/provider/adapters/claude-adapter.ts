@@ -482,6 +482,7 @@ import { listOauthDirsForAgent } from '../../db/provider-instances'
 import { accountCompaction, claudeCompactionSettings } from '../idle-compactor'
 import { promptSuggestionsEnabled } from '../prompt-suggestions'
 import { stripHandoffPreamble } from '@shared/handoff'
+import { stripSenderLine } from '@shared/sender-line'
 import { shapeQuestionAnswers } from './question-answers'
 import { ClaudeTaskBook } from './claude-task-book'
 import { TurnWatchdog, StderrTail, countToolBrackets } from '../turn-watchdog'
@@ -968,8 +969,7 @@ export class ClaudeAdapter implements ProviderAdapter {
 
     const kept = this.signedOutAtStop.get(opts.threadId)
     this.signedOutAtStop.delete(opts.threadId)
-    // The visible history handed to a new session already holds the message.
-    if (kept && !active.needsVisibleHistory) active.signedOut = { messages: kept, read: false }
+    if (kept) active.signedOut = { messages: kept, read: false }
 
     this.sessions.set(opts.threadId, active)
     this.ensureStallTimer()
@@ -1056,12 +1056,15 @@ export class ClaudeAdapter implements ProviderAdapter {
     const kept = active.signedOut
     const waits = kept && !kept.read && message.startsWith('/')
     if (!waits) active.signedOut = undefined
-    // After another agent's turns the handoff holds the kept message, already answered.
-    const replayed = stripHandoffPreamble(message) !== message
+    // A handoff in front of the turn already holds the kept message.
+    const body = stripSenderLine(message)
+    const replayed = stripHandoffPreamble(body) !== body
     if (kept && !kept.read && !waits && !replayed) {
-      content = [...kept.messages.map((m) => m.message.content), content as TextOrBlocks].flatMap(
-        asBlocks,
-      ) as ContentBlock[]
+      // A slash command does not run from inside another message.
+      const texts = kept.messages
+        .map((m) => m.message.content)
+        .filter((c) => typeof c !== 'string' || !c.startsWith('/'))
+      content = [...texts, content as TextOrBlocks].flatMap(asBlocks) as ContentBlock[]
     }
 
     // Push the message into the prompt queue - must match SDKUserMessage shape:
@@ -1873,6 +1876,10 @@ export class ClaudeAdapter implements ProviderAdapter {
         this.startQueuedTurn(active)
       }
     })().catch((err: unknown) => log.warn(`holding the queue on ${threadId} failed`, err))
+  }
+
+  forgetKeptMessages(threadId: string): void {
+    this.signedOutAtStop.delete(threadId)
   }
 
   private keepSignedOutMessages(active: ActiveSession, read: boolean): void {
