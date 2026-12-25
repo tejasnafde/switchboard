@@ -23,6 +23,7 @@ import app.switchboard.mobile.platform.deeplink.PendingAppDeepLink
 import app.switchboard.mobile.platform.google.GoogleAccountPresentation
 import app.switchboard.mobile.platform.google.GoogleCredentialImportResult
 import app.switchboard.mobile.platform.google.GoogleSignOutResult
+import app.switchboard.mobile.platform.share.ShareInbox
 import app.switchboard.mobile.ui.navigation.SwitchboardNavigation
 import app.switchboard.mobile.ui.pairing.PairingForm
 import app.switchboard.mobile.ui.pairing.PairingSaveIntent
@@ -54,6 +55,7 @@ fun SwitchboardApp(
     pendingAppDeepLink: PendingAppDeepLink? = null,
     onAppDeepLinkAccepted: (PendingAppDeepLink) -> Unit = {},
     phoneDemo: PhoneDemoController? = null,
+    shareInbox: ShareInbox? = null,
 ) {
     Scaffold(
         modifier = modifier
@@ -85,6 +87,7 @@ fun SwitchboardApp(
                 pendingAppDeepLink = pendingAppDeepLink,
                 onAppDeepLinkAccepted = onAppDeepLinkAccepted,
                 phoneDemo = phoneDemo,
+                shareInbox = shareInbox,
             )
 
         }

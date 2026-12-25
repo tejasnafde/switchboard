@@ -3,7 +3,9 @@
  *
  * The backend already seeds a title as it accepts that turn: the first words
  * of the message. This replaces the seed with a short title a cheap model
- * writes from the first message and the first reply, once that turn ends.
+ * writes from the first message and the first reply, once that turn ends or
+ * has run for `TITLE_LONG_TURN_MS`. A turn that fails or is stopped names the
+ * chat too: its message still says what the chat is about.
  *
  * Three rules hold it in place, and all three live in SQL (`db/conversations`):
  * only a chat still on its seed is asked about, only one call is out per chat
@@ -39,14 +41,8 @@ export const TITLE_RETRIES = 2
  */
 export const TITLE_AT_ONCE = 2
 
-/**
- * A turn end waits this long before the title is written. Claude can report an
- * error just after it ends a turn, and Stop ends one too; both arrive within
- * a tick or two, and neither names a chat.
- */
-export const TITLE_SETTLE_MS = 1500
-
-const ENDED_BEFORE_SEED_MAX = 64
+/** A first turn can run for an hour: past this, its title is written from what there is. */
+export const TITLE_LONG_TURN_MS = 20_000
 
 export interface ChatTitlerDeps {
   /** The chat row every id belongs to. A live event can carry a rotated session id. */
@@ -65,7 +61,7 @@ export interface ChatTitlerDeps {
   broadcast: (chatId: string) => void
   timeoutMs?: number
   retries?: number
-  settleMs?: number
+  longTurnMs?: number
   wait?: (ms: number) => Promise<void>
 }
 
@@ -76,21 +72,12 @@ interface TitleJob {
 }
 
 export class ChatTitler {
-  /** Chats this run seeded, so only a chat's own first turn starts a call. */
-  private readonly seeded = new Set<string>()
+  /** Chats this run seeded and has not named, each with its long-turn timer. */
+  private readonly seeded = new Map<string, ReturnType<typeof setTimeout>>()
   /** Calls in flight, so a second turn end cannot start a second call. */
   private readonly running = new Set<string>()
   /** Work waiting for a turn at the models, oldest first. */
   private readonly waiting: TitleJob[] = []
-  /** Chats whose turn has just ended, held in case an error follows it. */
-  private readonly settling = new Set<string>()
-  /**
-   * Chats whose turn ended before a seed was written. The turn is handed to
-   * the agent before its seed commits, so a fast first turn can end first.
-   */
-  private readonly endedBeforeSeed = new Set<string>()
-  /** Running calls whose first turn was lost after they started: their result is dropped. */
-  private readonly lost = new Set<string>()
   /** The app is closing: the database may be gone, so a late result writes nothing. */
   private stopped = false
 
@@ -99,59 +86,27 @@ export class ChatTitler {
   /** The backend has just written a chat's seed title: its first turn is this one. */
   onChatSeeded(id: string): void {
     const chatId = this.deps.rootId(id)
-    this.seeded.add(chatId)
-    if (this.endedBeforeSeed.delete(chatId)) this.onTurnEnded(chatId)
+    clearTimeout(this.seeded.get(chatId))
+    const timer = setTimeout(() => this.onTurnEnded(chatId), this.deps.longTurnMs ?? TITLE_LONG_TURN_MS)
+    timer.unref?.()
+    this.seeded.set(chatId, timer)
   }
 
-  /**
-   * The chat's first turn ended without finishing: it errored, or the session
-   * stopped. The chat keeps its seed. Naming it from a turn that failed, at
-   * some later turn days from now, would rename a chat under the user.
-   */
-  onFirstTurnLost(id: string): void {
-    const chatId = this.deps.rootId(id)
-    this.seeded.delete(chatId)
-    this.endedBeforeSeed.delete(chatId)
-    this.settling.delete(chatId)
-    if (this.running.has(chatId)) this.lost.add(chatId)
-    const queued = this.waiting.findIndex((job) => job.chatId === chatId)
-    if (queued >= 0) this.waiting.splice(queued, 1)
-  }
-
-  /** A turn ended. Names the chat when that turn was its first. */
+  /** A turn ended, however it ended. Names the chat when that turn was its first. */
   onTurnEnded(id: string): void {
     const chatId = this.deps.rootId(id)
-    if (!this.seeded.has(chatId)) {
-      this.rememberEndBeforeSeed(chatId)
-      return
-    }
+    const timer = this.seeded.get(chatId)
+    if (timer === undefined) return
+    clearTimeout(timer)
     this.seeded.delete(chatId)
-    if (this.running.has(chatId) || this.settling.has(chatId)) return
-    // A moment for an error or a Stop that follows this end to take it back.
-    this.settling.add(chatId)
-    const timer = setTimeout(() => {
-      if (!this.settling.delete(chatId)) return
-      this.enqueue({ chatId, run: () => this.name(chatId) })
-    }, this.deps.settleMs ?? TITLE_SETTLE_MS)
-    timer.unref?.()
-  }
-
-  // ponytail: old chats end turns too and are never seeded, so only the newest few are kept.
-  private rememberEndBeforeSeed(chatId: string): void {
-    this.endedBeforeSeed.delete(chatId)
-    this.endedBeforeSeed.add(chatId)
-    if (this.endedBeforeSeed.size > ENDED_BEFORE_SEED_MAX) {
-      const oldest = this.endedBeforeSeed.values().next().value
-      if (oldest !== undefined) this.endedBeforeSeed.delete(oldest)
-    }
+    if (!this.running.has(chatId)) this.enqueue({ chatId, run: () => this.name(chatId) })
   }
 
   /** The app is closing: nothing more is started, and nothing waits. */
   stop(): void {
     this.stopped = true
+    for (const timer of this.seeded.values()) clearTimeout(timer)
     this.seeded.clear()
-    this.endedBeforeSeed.clear()
-    this.settling.clear()
     this.waiting.length = 0
   }
 
@@ -174,7 +129,6 @@ export class ChatTitler {
         })
         .finally(() => {
           this.running.delete(job.chatId)
-          this.lost.delete(job.chatId)
           this.pump()
         })
     }
@@ -209,11 +163,10 @@ export class ChatTitler {
     if (!turn || turn.firstMessage.trim() === '') return
     const requestId = randomUUID()
     if (!beginAutoTitle(chatId, requestId)) return
-    await this.ask(chatId, titlePrompt(turn), requestId, true)
+    await this.ask(chatId, titlePrompt(turn), requestId)
   }
 
-  /** `fromFirstTurn`: an automatic title, dropped when that turn is lost. A regeneration is not. */
-  private async ask(chatId: string, prompt: string, requestId: string, fromFirstTurn = false): Promise<void> {
+  private async ask(chatId: string, prompt: string, requestId: string): Promise<void> {
     const settings = this.deps.settings()
     // The row reads as pending from here, so a client can show it as such.
     this.deps.broadcast(chatId)
@@ -234,11 +187,6 @@ export class ChatTitler {
       })
       // The claim is cleared at the next start (the migration), so nothing is written now.
       if (this.stopped) return
-      if (fromFirstTurn && this.lost.has(chatId)) {
-        cancelAutoTitle(chatId, requestId)
-        span.end({ outcome: 'lost' })
-        return
-      }
       if (result === null) {
         cancelAutoTitle(chatId, requestId)
         log.info(`no model named ${chatId}; it keeps the title it has`)
