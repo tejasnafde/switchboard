@@ -46,6 +46,7 @@ import { QuickPromptModal } from './components/QuickPromptModal'
 import { FeatureTourModal } from './components/onboarding/FeatureTourModal'
 import { UpdateToast } from './components/UpdateToast'
 import { DatabaseResultToast } from './components/DatabaseResultToast'
+import { SignInHost } from './components/settings/SignInDialog'
 import { hostCan } from './services/host-capabilities'
 import { LaptopPairPrompts } from './components/settings/LaptopPairPrompts'
 import { AnalyticsNotice } from './components/AnalyticsNotice'
@@ -2043,6 +2044,7 @@ export function App() {
       {hostCan('machineAdmin') && <LaptopPairPrompts />}
       {hostCan('desktopApp') && <AnalyticsNotice />}
       <ConfirmHost />
+      <SignInHost />
       {hostCan('machineAdmin') && <BrowserApprovalHost />}
       <SnoozeCustomHost />
       {hostCan('desktopApp') && <TriageAgentHost />}
