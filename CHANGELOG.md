@@ -5,6 +5,7 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## Unreleased
 
 ### Changed
+- **The Diff tab costs less while a reply streams (desktop).** Its line counts, and those of the View diff link, were worked out again for every changed file on each streaming update. Each version of a file is now counted once.
 - **The sign-in window can be minimized (desktop).** Minimize, Escape or a click outside puts it in a small pill at the bottom right and the login goes on, also when Settings closes or you open another chat. Open brings it back; only the close button and Cancel end it.
 - **Every new chat gets its title.** A chat whose first message failed (for example on a signed-out account) or was stopped kept the first words of that message for good, and one with a long first turn waited for the whole turn. It is now named when that turn ends in any way, or after 20 seconds.
 - **Reviews lists pull requests faster (every client).** GitHub repositories are read up to four batches at a time instead of one after another, and Bitbucket is read at the same time as GitHub.
