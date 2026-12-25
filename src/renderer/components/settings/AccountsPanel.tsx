@@ -63,7 +63,7 @@ import type { ProviderInstanceUpsertInput } from '../../../preload'
 import { credentialHomeDisplay } from '../../shared/provider-instance-display'
 import { AGENT_PROVIDERS } from '@shared/types'
 import { confirm } from '../ui/confirm'
-import { SignInDialog } from './SignInDialog'
+import { startSignIn } from '../../stores/sign-in-store'
 import { onEscapeFirst } from '../ui/escape-first'
 import { Button } from '../ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
@@ -449,7 +449,6 @@ function AccountRow({
   const consumeReset = (creditId: string | null) => consumeResetOn(instance.id, creditId, machineId)
   const [note, setNote] = useState<{ ok: boolean; message: string } | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
-  const [signInCommand, setSignInCommand] = useState<string | null>(null)
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
@@ -490,7 +489,7 @@ function AccountRow({
     // A remote machine's login would open a browser there, so its command is copied instead.
     if (login && isLocalMachine(machineId)) {
       setNote(null)
-      setSignInCommand(login)
+      startSignIn({ command: login, name: instance.displayName, caller: 'settings', onDone: signInEnded })
       return
     }
     const command =
@@ -502,8 +501,7 @@ function AccountRow({
     void copy(command, `Copied "${command}". Run it in a terminal, then test the sign-in.`)
   }
 
-  function endSignIn(finished: boolean) {
-    setSignInCommand(null)
+  function signInEnded(finished: boolean) {
     void loadUsage(instance.id, { force: true })
     if (finished) void handleTest()
   }
@@ -601,7 +599,6 @@ function AccountRow({
         </div>
       )}
       <CodexResetControls usage={usage} onConsume={consumeReset} />
-      {signInCommand && <SignInDialog name={instance.displayName} command={signInCommand} onClose={endSignIn} />}
     </div>
   )
 }

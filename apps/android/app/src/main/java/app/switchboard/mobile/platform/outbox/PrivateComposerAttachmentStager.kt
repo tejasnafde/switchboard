@@ -108,10 +108,10 @@ class PrivateComposerAttachmentStager(
             shareWireBytes = share,
         )
     } catch (exception: Exception) {
-        Log.w(TAG, "image resize failed for ${source.displayName}", exception)
+        Log.w(TAG, "image resize failed", exception)
         ShrinkResult.Refused(ImageResizePlan.Refusal.UNREADABLE)
     } catch (error: OutOfMemoryError) {
-        Log.w(TAG, "image resize ran out of memory for ${source.displayName}", error)
+        Log.w(TAG, "image resize ran out of memory", error)
         ShrinkResult.Refused(ImageResizePlan.Refusal.UNREADABLE)
     }
 
