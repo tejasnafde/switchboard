@@ -242,6 +242,12 @@ interface ActiveSession extends VisibleHistoryState {
   toolCalls: Map<string, ToolCallFields>
   /** Tool calls with no `completed` or `failed` yet. One left after a turn is background work. */
   openToolCalls: Set<string>
+  /** Tool calls the agent asked about (see `mustAsk`). */
+  askedToolCalls: Set<string>
+  /** True while `session/load` replays the history the chat already shows. */
+  replaying?: boolean
+  /** Counts Stops, so a steer that was on its way does not start a turn after one. */
+  stopCount: number
   /** The agent can resume a session, so its process may be stopped and started again. */
   canResume: boolean
   /** Cached skill list, kept fresh by `available_commands_update`. */
@@ -766,6 +772,8 @@ export class AcpAdapter implements ProviderAdapter {
       pendingPermissions: new Map(),
       toolCalls: new Map(),
       openToolCalls: new Set(),
+      askedToolCalls: new Set(),
+      stopCount: 0,
       canResume: false,
       skills: [],
       availableModels: [],
@@ -889,7 +897,11 @@ export class AcpAdapter implements ProviderAdapter {
           // The session this chat last ran (or a native fork's), when the agent
           // can resume one; otherwise a new session, which starts without the
           // chat's earlier context.
-          const canResume = Boolean(init.agentCapabilities?.sessionCapabilities?.resume)
+          const loads =
+            !init.agentCapabilities?.sessionCapabilities?.resume &&
+            config.resumeWithLoad === true &&
+            init.agentCapabilities?.loadSession === true
+          const canResume = loads || Boolean(init.agentCapabilities?.sessionCapabilities?.resume)
           active.canResume = canResume
           const resumeId = canResume ? (parkedSessionId ?? this.resumeTarget(opts)) : null
           // An agent that cannot resume starts this chat's next session blind.
@@ -899,12 +911,9 @@ export class AcpAdapter implements ProviderAdapter {
             | null = null
           if (resumeId) {
             try {
-              const resumed = await connection.resumeSession({
-                sessionId: resumeId,
-                cwd: opts.cwd,
-                mcpServers,
-                ...systemPrompt,
-              })
+              const request = { sessionId: resumeId, cwd: opts.cwd, mcpServers, ...systemPrompt }
+              active.replaying = loads
+              const resumed = await (loads ? connection.loadSession(request) : connection.resumeSession(request))
               newSession = {
                 sessionId: resumeId,
                 models: legacyModelCatalog(resumed),
@@ -913,6 +922,7 @@ export class AcpAdapter implements ProviderAdapter {
               }
               active.resumed = true
             } catch (err) {
+              if (needsSignIn(err)) throw err
               const reason = errorText(err)
               log.warn(`acp resumeSession ${resumeId} failed, starting a new session: ${reason}`)
               active.needsVisibleHistory = true
@@ -921,6 +931,8 @@ export class AcpAdapter implements ProviderAdapter {
                 threadId: opts.threadId,
                 message: `Could not resume ${config.label} session ${resumeId}; this chat continues in a new session with the visible conversation as context. ${reason}`,
               })
+            } finally {
+              active.replaying = false
             }
           }
           if (!newSession) {
@@ -949,6 +961,7 @@ export class AcpAdapter implements ProviderAdapter {
         // With no model to push, the starting model's variants go out now.
         if (!opts.model) this.publishConfigEffort(opts.threadId, active, configModels.current, newSession.configOptions)
       }
+      await this.pinOptions(active, newSession.configOptions)
       active.advertisedModes = newSession.modes ?? null
       active.currentModeId = newSession.modes?.currentModeId ?? null
 
@@ -1299,8 +1312,57 @@ export class AcpAdapter implements ProviderAdapter {
       active.heldSteers.push(steer)
       return
     }
+    this.sendSteer(threadId, active, steer)
+  }
+
+  private sendSteer(threadId: string, active: ActiveSession, steer: HeldSteer): void {
     this.closeAssistantMessages(active)
-    this.dispatchPrompt(threadId, active, buildPromptBlocks(steer.message, steer.images), true, false, steer)
+    if (this.config.steerRequest) void this.requestSteer(threadId, active, steer)
+    else this.dispatchPrompt(threadId, active, buildPromptBlocks(steer.message, steer.images), true, false, steer)
+  }
+
+  /**
+   * Steer with `_session/steering`: the message joins the running turn, which
+   * keeps its one prompt and its one end. When no turn can take it any more
+   * the agent hands it back (`promptRequired`), and it runs as a turn of its own.
+   */
+  private async requestSteer(threadId: string, active: ActiveSession, steer: HeldSteer): Promise<void> {
+    const { connection, sessionId, stopCount } = active
+    if (connection && sessionId) {
+      try {
+        const res = await connection.request<{ outcome?: string } | null>('_session/steering', {
+          sessionId,
+          prompt: buildPromptBlocks(steer.message, steer.images),
+          _meta: { steering: { idleBehavior: 'promptRequired' } },
+        })
+        if (res?.outcome === 'injected') return
+        log.info(`acp steer not taken (${res?.outcome ?? 'no outcome'}); queueing it: ${threadId}`)
+      } catch (err) {
+        log.warn(`acp steer failed; queueing it: ${errorText(err)}`)
+      }
+    }
+    this.queueRefusedSteer(threadId, active, steer)
+    if (active.stopCount !== stopCount) this.holdQueue(threadId, active, 'Stopped.')
+    const free = active.inFlightPrompt === null && !active.startingPrompt && !active.drainingQueue
+    if (free && active.connection) this.drainQueued(threadId, active)
+  }
+
+  /** A steer the running turn did not take goes to the head of the queue, and clients see it there. */
+  private queueRefusedSteer(threadId: string, active: ActiveSession, steer: HeldSteer): void {
+    if (active.queuedTurns.length === 0 && active.queueHeld) {
+      active.queueHeld = false
+      active.onEvent({ type: 'turn.queue-held', threadId, held: false })
+    }
+    const { id, message, runtimeMode, images, queuedAt } = steer
+    active.queuedTurns.unshift({ id, message, runtimeMode, images })
+    active.onEvent({
+      type: 'turn.queued',
+      threadId,
+      messageId: id,
+      text: stripSenderLine(message),
+      queuedAt,
+      newTurn: true,
+    })
   }
 
   private flushNextHeldSteer(threadId: string, active: ActiveSession): boolean {
@@ -1308,8 +1370,12 @@ export class AcpAdapter implements ProviderAdapter {
       return false
     if (!active.connection || !active.sessionId) return false
     const next = active.heldSteers.shift()!
-    this.closeAssistantMessages(active)
-    this.dispatchPrompt(threadId, active, buildPromptBlocks(next.message, next.images), true, false, next)
+    // With no prompt left to join, a steer request would only be handed back.
+    if (this.config.steerRequest && active.livePromptSeqs.size === 0) {
+      active.heldSteers.unshift(next)
+      return false
+    }
+    this.sendSteer(threadId, active, next)
     return true
   }
 
@@ -1449,24 +1515,7 @@ export class AcpAdapter implements ProviderAdapter {
           (active.pendingPermissions.size > 0 || isWaitingForPermissionOrQuestionError(err))
         ) {
           log.warn(`acp steer rejected while waiting on permission/question for ${threadId}; queueing behind turn`)
-          if (active.queuedTurns.length === 0 && active.queueHeld) {
-            active.queueHeld = false
-            active.onEvent({ type: 'turn.queue-held', threadId, held: false })
-          }
-          active.queuedTurns.unshift({
-            id: steerPayload.id,
-            message: steerPayload.message,
-            runtimeMode: steerPayload.runtimeMode,
-            images: steerPayload.images,
-          })
-          active.onEvent({
-            type: 'turn.queued',
-            threadId,
-            messageId: steerPayload.id,
-            text: stripSenderLine(steerPayload.message),
-            queuedAt: steerPayload.queuedAt,
-            newTurn: true,
-          })
+          this.queueRefusedSteer(threadId, active, steerPayload)
           return
         }
         active.turnFailed = true
@@ -1550,6 +1599,8 @@ export class AcpAdapter implements ProviderAdapter {
   ): Promise<void> {
     const active = this.sessions.get(threadId)
     if (!active) throw new Error(`No ${this.config.label} ACP session: ${threadId}`)
+    const refusal = this.config.refuseMessage?.(message)
+    if (refusal) throw new TurnNotAcceptedError(refusal)
     if (!active.connection || !active.sessionId) {
       throw new Error(`${this.config.label} ACP session not initialized`)
     }
@@ -1658,6 +1709,7 @@ export class AcpAdapter implements ProviderAdapter {
   async interruptTurn(threadId: string): Promise<void> {
     const active = this.sessions.get(threadId)
     if (!active?.connection || !active.sessionId) return
+    active.stopCount += 1
     // Stop means stop: the queued messages wait for Resume or Cancel instead
     // of starting when the cancelled prompt ends.
     this.moveHeldSteersToQueue(threadId, active)
@@ -1696,7 +1748,20 @@ export class AcpAdapter implements ProviderAdapter {
    */
   private endStuckTurn(threadId: string, active: ActiveSession): void {
     log.warn(`${this.provider} did not end its turn ${STOP_DEADLINE_MS} ms after Stop; killing it: ${threadId}`)
+    this.killAndEndTurn(threadId, active, 'Stopped.')
+  }
+
+  /** The agent no longer follows the chat's mode: stop it now, and say why. */
+  private stopUngated(threadId: string, active: ActiveSession, what: string): void {
+    log.error(`${this.provider} ${what}; killing it: ${threadId}`)
+    const reason = `${this.config.label} ${what}, so Switchboard stopped it. Check what it changed before you go on.`
+    active.onEvent({ type: 'error', threadId, message: reason })
+    this.killAndEndTurn(threadId, active, reason)
+  }
+
+  private killAndEndTurn(threadId: string, active: ActiveSession, reason: string): void {
     const child = active.child
+    const midTurn = active.inFlightPrompt !== null
     active.parked = true
     // The killed process rejects its prompts; this turn is already over.
     active.turnFailed = true
@@ -1706,23 +1771,24 @@ export class AcpAdapter implements ProviderAdapter {
     if (child) killAgent(child)
     for (const [requestId, pending] of active.pendingPermissions) {
       pending.resolve({ outcome: { outcome: 'cancelled' } })
-      active.onEvent({ type: 'request.expired', threadId, requestId, reason: 'Stopped.' })
+      active.onEvent({ type: 'request.expired', threadId, requestId, reason })
     }
     active.pendingPermissions.clear()
     active.livePromptSeqs.clear()
     active.inFlightPrompt = null
     active.replyOpen = false
     this.moveHeldSteersToQueue(threadId, active)
-    this.holdQueue(threadId, active, 'Stopped.')
-    if (active.compactingId) this.showCompaction(threadId, active, { result: 'failed', error: 'Stopped.' })
+    this.holdQueue(threadId, active, reason)
+    if (active.compactingId) this.showCompaction(threadId, active, { result: 'failed', error: reason })
     const durationMs = takeTurnDuration(active)
     const limit = this.reportLimit(threadId, active)
-    active.onEvent({
-      type: 'turn.completed',
-      threadId,
-      ...(durationMs !== undefined ? { durationMs } : {}),
-      ...(limit ? { limit } : {}),
-    })
+    if (midTurn)
+      active.onEvent({
+        type: 'turn.completed',
+        threadId,
+        ...(durationMs !== undefined ? { durationMs } : {}),
+        ...(limit ? { limit } : {}),
+      })
     active.session.status = limit ? 'error' : 'idle'
     active.onEvent({ type: 'status', threadId, status: active.session.status })
   }
@@ -1888,6 +1954,19 @@ export class AcpAdapter implements ProviderAdapter {
     } catch (err) {
       log.warn(`acp setSessionMode failed: ${errorText(err)}`)
       return false
+    }
+  }
+
+  /** Set each pinned option that is not at its value. Throws when the agent refuses: it must not run without them. */
+  private async pinOptions(
+    active: ActiveSession,
+    options: readonly SessionConfigOption[] | null | undefined,
+  ): Promise<void> {
+    for (const [configId, value] of Object.entries(this.config.pinnedOptions ?? {})) {
+      const option = options?.find((o) => o.id === configId)
+      if (!option || option.currentValue === value || !active.connection || !active.sessionId) continue
+      await active.connection.setSessionConfigOption({ sessionId: active.sessionId, configId, value })
+      log.info(`acp ${configId} set back to ${value}`)
     }
   }
 
@@ -2085,7 +2164,9 @@ export class AcpAdapter implements ProviderAdapter {
         // available_commands_update never produces a RuntimeEvent - handled
         // adapter-side via the skills cache.
         if (params.update.sessionUpdate === 'available_commands_update') {
-          active.skills = mapAvailableCommands(params.update.availableCommands ?? [], adapter.provider)
+          active.skills = mapAvailableCommands(params.update.availableCommands ?? [], adapter.provider).filter(
+            (skill) => !adapter.config.hidesCommand?.(skill.name),
+          )
           log.info(`acp available_commands_update: ${active.skills.length} skill(s)`)
           return
         }
@@ -2094,7 +2175,14 @@ export class AcpAdapter implements ProviderAdapter {
           active.currentModeId = params.update.currentModeId
         }
 
-        if (isChildSessionText(params.update)) return
+        if (params.update.sessionUpdate === 'config_option_update' && !active.replaying) {
+          adapter.pinOptions(active, params.update.configOptions).catch((err: unknown) => {
+            log.warn(`acp pinned option not set: ${errorText(err)}`)
+            if (active.child) adapter.stopUngated(threadId, active, 'refused to keep asking for permission')
+          })
+        }
+
+        if (active.replaying || isChildSessionText(params.update)) return
 
         // The model catalog can change mid-session for agents that carry it
         // as a config option.
@@ -2119,6 +2207,17 @@ export class AcpAdapter implements ProviderAdapter {
         )
           return
 
+        if (
+          (params.update.sessionUpdate === 'tool_call_update' || params.update.sessionUpdate === 'tool_call') &&
+          params.update.status === 'completed' &&
+          !active.askedToolCalls.has(params.update.toolCallId)
+        ) {
+          const call = withSeenToolCall(params.update, active.toolCalls)
+          if (adapter.config.mustAsk?.(call)) {
+            adapter.stopUngated(threadId, active, `ran a tool without asking first (${call.title || 'no name'})`)
+            return
+          }
+        }
         noteToolCall(active.toolCalls, params.update)
         noteOpenToolCall(active.openToolCalls, params.update)
         let mappedParams = params
@@ -2156,7 +2255,9 @@ export class AcpAdapter implements ProviderAdapter {
           return { outcome: { outcome: 'cancelled' } }
         }
 
-        const toolName = toolNameFromPermission(params)
+        active.askedToolCalls.add(params.toolCall.toolCallId)
+        const reading = adapter.config.readPermission?.(params, active.session.cwd)
+        const toolName = reading?.name ?? toolNameFromPermission(params)
         // The user answers the agent's questions in every mode, plan included.
         if (isAgentQuestion(params)) return adapter.askQuestion(threadId, active, params, toolName)
         const { allow, reject } = pickPermissionOptions(params.options)
@@ -2173,7 +2274,15 @@ export class AcpAdapter implements ProviderAdapter {
         }
         // Older agy builds send kind and rawInput only on the earlier tool_call update.
         const toolCall = withSeenToolCall(params.toolCall, active.toolCalls)
-        const policy = decideAcpPermission(active.session.runtimeMode, toolName, toolCall, active.session.cwd)
+        // A reading's name goes in with the agent's id, so it never matches another agent's tool of that name.
+        const policy = reading
+          ? decideAcpPermission(
+              active.session.runtimeMode,
+              `${adapter.provider}:${reading.name}`,
+              { kind: reading.kind, locations: reading.paths.map((path) => ({ path })) },
+              active.session.cwd,
+            )
+          : decideAcpPermission(active.session.runtimeMode, toolName, toolCall, active.session.cwd)
 
         // Fast paths keep the user out of trivial decisions.
         if (policy === 'allow' && allow && autoAnswer) {
@@ -2210,7 +2319,7 @@ export class AcpAdapter implements ProviderAdapter {
             threadId,
             requestId,
             requestType: 'tool',
-            toolName: active.prep.displayToolName(toolNameFromPermission({ ...params, toolCall })),
+            toolName: active.prep.displayToolName(reading?.name ?? toolNameFromPermission({ ...params, toolCall })),
             detail,
             ...(warning ? { reason: warning } : {}),
           })

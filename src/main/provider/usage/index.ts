@@ -17,6 +17,7 @@ import { fetchClaudeUsage } from './claude-usage'
 import { fetchCodexUsage } from './codex-usage'
 import { fetchOpencodeUsage } from './opencode-usage'
 import { fetchAntigravityUsage, forgetAntigravityUsage } from './antigravity-usage'
+import { fetchCopilotUsage } from './copilot-usage'
 import { opencodeV2ServerEnabled } from '../adapters/opencode/version'
 import { genericAcpLaunchConfig } from '../adapters/acp/agents'
 import { consumeCodexReset, ResetKeyBook } from './codex-reset'
@@ -46,7 +47,7 @@ const resetKeys = new ResetKeyBook()
 const consuming = new Map<string, Promise<CodexResetResult>>()
 
 /**
- * Codex, Antigravity and OpenCode probes spawn a large binary, so they run one at a
+ * Codex, Antigravity, Copilot and OpenCode probes spawn a large binary, so they run one at a
  * time no matter how fast the user clicks down a list of instances.
  */
 let codexQueue: Promise<unknown> = Promise.resolve()
@@ -80,7 +81,7 @@ export interface UsageRequestOptions {
 }
 
 /**
- * The instance a usage probe spawns with. Claude, Codex and Antigravity probes apply the
+ * The instance a usage probe spawns with. Claude, Codex, Antigravity and Copilot probes apply the
  * stored env overlay (an oauth_dir profile can carry one too, for example
  * ANTHROPIC_BASE_URL); `getProviderInstanceFull` decrypts it only when the
  * row's key list does not prove it empty, because each decrypt can be a
@@ -94,6 +95,7 @@ export function usageInstance(id: string): ProviderInstanceRow | null {
     meta.agentType === 'claude-code' ||
     meta.agentType === 'codex' ||
     meta.agentType === 'antigravity' ||
+    meta.agentType === 'copilot' ||
     (meta.agentType === 'opencode' && opencodeV2ServerEnabled())
   return spawnsWithEnv ? (getProviderInstanceFull(id) ?? meta) : meta
 }
@@ -128,6 +130,12 @@ async function probe(
     const bin = launch.findBinary(id)
     if (!bin) return flat(id, 'antigravity', 'error', launch.notFoundMessage)
     return runExclusive(() => fetchAntigravityUsage(id, bin, launch.buildEnv(env), opts))
+  }
+  if (instance.agentType === 'copilot') {
+    const launch = genericAcpLaunchConfig('copilot')
+    const bin = launch.findBinary(id)
+    if (!bin) return flat(id, 'copilot', 'error', launch.notFoundMessage)
+    return runExclusive(() => fetchCopilotUsage(id, bin, launch.buildEnv(env)))
   }
   if (isGenericAcpAgent(instance.agentType)) {
     return flat(

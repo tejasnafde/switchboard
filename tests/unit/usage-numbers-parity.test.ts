@@ -21,6 +21,7 @@ vi.mock('../../src/main/logger', () => ({
 
 const { claudeUsageFromSdk } = await import('../../src/main/provider/usage/claude-usage')
 const { parseAntigravityUsage } = await import('../../src/main/provider/usage/antigravity-usage')
+const { copilotUsageFrom } = await import('../../src/main/provider/usage/copilot-usage')
 const { usageBars } = await import('../../src/renderer/components/chat/chat-details-model')
 const { detailsLimits } = await import('../../apps/mobile/src/lib/chat-details')
 
@@ -32,6 +33,8 @@ const MIN = 60_000
 const FIVE_HOUR_RESET = NOW + (4 * 60 + 38) * MIN
 /** Sat 19 Dec 2026, 08:00 UTC. */
 const WEEKLY_RESET = Date.UTC(2026, 11, 19, 8, 0)
+/** Fri 1 Jan 2027, 00:00 UTC. */
+const MONTHLY_RESET = Date.UTC(2027, 0, 1)
 const iso = (ms: number) => new Date(ms).toISOString()
 const sec = (ms: number) => ms / 1000
 
@@ -99,6 +102,12 @@ function antigravityAgy(): ProviderUsage {
     overage: [],
     fetchedAtMs: NOW,
   }
+}
+
+function copilotCli(): ProviderUsage {
+  const quota = { entitlementRequests: 300, remainingPercentage: 71, resetDate: iso(MONTHLY_RESET) }
+  const answers = { 'account.getQuota': { result: { quotaSnapshots: { premium_interactions: quota } } } }
+  return { ...copilotUsageFrom('copilot-acme', answers), fetchedAtMs: NOW }
 }
 
 interface Row {
@@ -216,6 +225,11 @@ const CASES: { id: string; usage: () => ProviderUsage; rows: Row[] }[] = [
       { label: 'Gemini models · 5-hour', ...FIVE_HOUR },
       { label: 'Gemini models · Weekly', ...WEEKLY },
     ],
+  },
+  {
+    id: 'copilot-headless',
+    usage: copilotCli,
+    rows: [{ ...FIVE_HOUR, label: 'Premium requests', reset: 'resets Fri 1 Jan', paceLeft: 55 }],
   },
 ]
 

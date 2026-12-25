@@ -28,9 +28,10 @@ export type AcpExpectedCapability = 'loadSession' | 'resume' | 'fork' | 'image' 
  * - `advertised`: use the mode ids `session/new` returns. Plan goes to a
  *   mode with id `plan` when there is one; every other runtime mode goes
  *   back to the mode the session started in. Without a plan mode, plan is
- *   enforced by the permission policy alone.
+ *   enforced by the permission policy alone. `base` names the mode every
+ *   other runtime mode uses, for an agent that can start a session in another.
  */
-export type AcpModeStrategy = { kind: 'fixed'; plan: string; other: string } | { kind: 'advertised' }
+export type AcpModeStrategy = { kind: 'fixed'; plan: string; other: string } | { kind: 'advertised'; base?: string }
 
 /** A usage limit the agent waits out by itself instead of ending the turn. */
 export interface AcpLimitNotice {
@@ -84,6 +85,18 @@ export interface AcpSessionPrep {
   autoAllowSwitchboardTool(toolName: string, mode: RuntimeMode, request: RequestPermissionRequest): boolean
   /** How a tool name shows on an approval card. */
   displayToolName(toolName: string): string
+}
+
+/** A permission request as the launch config reads it, in place of what the agent calls it. */
+export interface AcpPermissionReading {
+  /** The agent's tool, or null when the request does not name one the config can trust. */
+  tool: string | null
+  /** Shown on the card. */
+  name: string
+  /** `read` and `edit` are the only kinds a mode may allow by itself. */
+  kind: 'read' | 'edit' | 'other'
+  /** The absolute paths an edit touches. */
+  paths: string[]
 }
 
 export interface AcpLaunchConfig {
@@ -145,6 +158,26 @@ export interface AcpLaunchConfig {
    * `session/prompt` mid-turn (gated on `initialize`'s `agentInfo.version`).
    */
   steersWithPrompt?(init: InitializeResponse): boolean
+  /**
+   * Steer with the `_session/steering` extension instead of a second
+   * `session/prompt`, which this agent takes as a cancel of the running one.
+   */
+  readonly steerRequest?: boolean
+  /** Resume with `session/load` when the agent has no `session/resume`; the history it replays is dropped. */
+  readonly resumeWithLoad?: boolean
+  /** Config options held at one value: set at the start (which fails when that is refused) and again when they change. */
+  readonly pinnedOptions?: Readonly<Record<string, string>>
+  /**
+   * True for a tool call the agent must have asked about. One that finished
+   * without asking stops the agent: it no longer follows the chat's mode.
+   */
+  mustAsk?(call: { title?: string | null; kind?: string | null; rawInput?: unknown }): boolean
+  /** Reads a permission request for the policy, for an agent whose tool kinds cannot be trusted. */
+  readPermission?(request: RequestPermissionRequest, cwd: string): AcpPermissionReading
+  /** Why this message may not be sent (a command that changes the agent's permissions), or null. */
+  refuseMessage?(message: string): string | null
+  /** True for an agent command left out of the slash menu. */
+  hidesCommand?(name: string): boolean
   /**
    * Send a steer while the agent's reply streams instead of holding it until
    * `usage_update` (OpenCode, which reads it at its next step).

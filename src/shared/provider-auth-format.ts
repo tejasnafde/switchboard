@@ -172,6 +172,8 @@ export function loginTerminalCommand(agentType: AgentType, oauthDir: string, she
   const exit = shell === 'powershell' ? '; if ($LASTEXITCODE -eq 0) { exit }' : ' && exit'
   // Every Antigravity account uses the user's own ~/.gemini.
   if (agentType === 'antigravity') return `agy acp --login${exit}`
+  // Copilot keeps its own login, shared by every account without a token of its own.
+  if (agentType === 'copilot') return `copilot login${exit}`
   const envName = oauthEnvName(agentType)
   const dir = oauthDir.trim()
   if (!envName || !dir) return ''

@@ -1133,5 +1133,17 @@ export function demoUsage(id: string, agentType: AgentType): ProviderUsage {
   }
   if (agentType === 'codex') return reading('ok', pair(18, 182, 9, 3 * 1440))
   if (agentType === 'antigravity') return reading('ok', pair(64, 211, 37, 4 * 1440 + 300))
+  if (agentType === 'copilot') {
+    const quota = (quotaId: string, label: string, percent: number) =>
+      buildWindow({
+        id: quotaId,
+        label,
+        kind: 'monthly',
+        percent,
+        resetsAtMs: now + 6 * 1440 * MINUTE,
+        windowMinutes: 43_200,
+      })
+    return reading('ok', [quota('premium_interactions', 'Premium requests', 38), quota('chat', 'Chat', 12)])
+  }
   return reading('ok', pair(42, 134, 81, 2 * 1440))
 }

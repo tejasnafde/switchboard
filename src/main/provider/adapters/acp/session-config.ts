@@ -14,10 +14,17 @@ export interface AcpModeIds {
   other: string | null
 }
 
+/** A mode's short name: some agents send a URL whose fragment is the name (Copilot: `...session-modes#plan`). */
+function modeName(id: string): string {
+  return id.slice(id.lastIndexOf('#') + 1).toLowerCase()
+}
+
 export function resolveAcpModeIds(strategy: AcpModeStrategy, modes: SessionModeState | null | undefined): AcpModeIds {
   if (strategy.kind === 'fixed') return { plan: strategy.plan, other: strategy.other }
   if (!modes) return { plan: null, other: null }
-  const plan = modes.availableModes.find((m) => m.id.toLowerCase() === 'plan')?.id ?? null
+  const named = (name: string) => modes.availableModes.find((m) => modeName(m.id) === name)?.id ?? null
+  const plan = named('plan')
+  if (strategy.base) return { plan, other: named(strategy.base) }
   // The mode the session starts in is the agent's own default. When it
   // started in plan (a restored session), there is no safe "other" to go to.
   const other = plan !== null && modes.currentModeId === plan ? null : modes.currentModeId

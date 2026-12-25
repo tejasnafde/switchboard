@@ -1,8 +1,9 @@
 /** What Switchboard adds to OpenCode's config so that no tool runs unasked: a policy file, our plugin and flags. */
-import { createHash, randomUUID } from 'node:crypto'
-import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from 'node:fs'
-import { dirname, join, resolve } from 'node:path'
+import { createHash } from 'node:crypto'
+import { readFileSync } from 'node:fs'
+import { join, resolve } from 'node:path'
 import { userDataDir } from '../../../../runtime'
+import { writeWhole } from '../../../write-whole'
 import { parseOpencodeConfigObject } from '../../opencode-acp-adapter'
 import { GATE_PLUGIN_FILES, gatePluginDir } from './gate-plugin'
 import { projectInstructions } from './instructions'
@@ -55,13 +56,4 @@ function withOurs(content: string | undefined, instructions: string[]): string {
 
 export function writeGatePlugin(): void {
   for (const [name, text] of Object.entries(GATE_PLUGIN_FILES)) writeWhole(join(gatePluginDir(), name), text)
-}
-
-/** Private, never half written (chats start side by side), and untouched when nothing changed. */
-function writeWhole(file: string, text: string): void {
-  if (existsSync(file) && readFileSync(file, 'utf8') === text) return
-  mkdirSync(dirname(file), { recursive: true, mode: 0o700 })
-  const partial = `${file}.${randomUUID()}`
-  writeFileSync(partial, text, { mode: 0o600 })
-  renameSync(partial, file)
 }

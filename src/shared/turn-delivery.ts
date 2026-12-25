@@ -3,8 +3,8 @@
  * running turn (the agent reads it at its next step) or queued until the turn
  * ends. Claude and Codex accept a steer natively: Claude's SDK reads a
  * mid-turn message at the next tool boundary, Codex takes `turn/steer`.
- * OpenCode 1.x and Antigravity 1.5+ take a second `session/prompt` mid-turn;
- * the session says so with `canSteer`. Any other ACP agent (Gemini CLI, ...)
+ * OpenCode 1.x and Antigravity 1.5+ take a second `session/prompt` mid-turn,
+ * GitHub Copilot a `_session/steering` request; the session says so with `canSteer`. Any other ACP agent (Gemini CLI, ...)
  * cannot take a mid-turn message, so everything it gets is queued.
  * Queueing is done by the backend: the client sends at once with
  * `delivery: 'queue'` and the adapter holds the message until the running

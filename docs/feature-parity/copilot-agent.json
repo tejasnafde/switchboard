@@ -1,0 +1,64 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "copilot-agent",
+  "summary": "GitHub Copilot over ACP as a tested agent: every tool goes through the chat's runtime mode (a gate plugin, a start refusal and a watchdog), sessions resume with session/load, messages steer the running turn, sign-in runs copilot login, and monthly limits show in Usage.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/settings/add-agent-model.ts",
+        "src/renderer/components/chat/useSignInNotice.tsx",
+        "src/shared/provider-auth-format.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/usage-view.ts",
+        "src/shared/turn-delivery.ts",
+        "tests/unit/usage-numbers-parity.test.ts"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/usage/UsageView.kt",
+        "tests/fixtures/usage-parity-cases.json"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/adapters/acp/copilot.ts",
+        "src/main/provider/adapters/acp/acp-adapter.ts",
+        "src/main/provider/adapters/acp/launch-config.ts",
+        "src/main/provider/adapters/acp/session-config.ts",
+        "src/main/provider/usage/copilot-usage.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No schema or stored format changes. The gate plugin is two small files under userData, written again at each start."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "Ships with the normal desktop and phone releases. No package identity, signing, update channel or feature flag changes; starting new Copilot chats on a phone stays behind mobile_generic_acp_agents and native_generic_acp_agents."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/copilot-launch.test.ts: the gate files, versions, env, repository settings and what each runtime mode answers.",
+      "tests/unit/copilot-acp-adapter.test.ts: load without replay, held options, the watchdog, refused commands and steering.",
+      "tests/unit/copilot-usage.test.ts and tests/unit/usage-numbers-parity.test.ts.",
+      "SB_LIVE_COPILOT=1 tests/unit/copilot-live.test.ts against Copilot CLI 1.0.129 with a Free account and approvals saved beforehand: all five runtime modes, Deny, images, resume after a restart, steering, Stop, the Switchboard MCP tool and usage."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "A paid Copilot plan: its model list, reasoning effort and a real usage-limit error.",
+      "The gate hook on Windows.",
+      "The Usage rows on a physical phone.",
+      "A packaged app upgraded over existing data, required by AGENTS.md for permission changes, with the owner's approval."
+    ]
+  }
+}
