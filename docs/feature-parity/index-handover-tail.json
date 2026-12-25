@@ -1,0 +1,47 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "index-handover-tail",
+  "summary": "After an account switch, the copied transcript's index also covers the lines the source had not indexed yet, so the first open does not hash both files.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/agent/transcript-index.ts",
+        "tests/unit/transcript-index.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "Backend only: phone history windows read through the same index on the computer that runs the chat."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "Backend only: phone history windows read through the same index on the computer that runs the chat."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/agent/transcript-index.ts",
+        "tests/unit/transcript-index.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "The index file format and version are unchanged, and older index files still load."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No packaging, dependency or rollout change."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/transcript-index.test.ts: a source with unindexed lines, a source that grew after the copy, a last line with no line break, a copy that already grew, tails that differ, and a copy that differs before the indexed end; the messages equal a full parse."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "An account switch in a packaged build."
+    ]
+  }
+}

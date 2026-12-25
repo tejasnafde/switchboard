@@ -421,4 +421,92 @@ describe('transcript index handover to a copy', () => {
     await indexed([copy])
     expect(await handOverTranscriptIndex(source, copy)).toBe(false)
   })
+
+  describe('when the source has lines its index does not hold', () => {
+    const line = (id: string, content: unknown, type = 'user') =>
+      JSON.stringify({ type, uuid: id, timestamp: iso(8000), message: { role: type, content } }) + '\n'
+    // The indexed part ends with an open call; its error arrives in the tail.
+    const call = line('open-call', [{ type: 'tool_use', id: 'open', name: 'Bash', input: {} }], 'assistant')
+    const result = line('open-result', [{ type: 'tool_result', tool_use_id: 'open', content: 'no', is_error: true }])
+    const tail = result + line('tail-1', 'x'.repeat(100_000)) + line('tail-2', 'second')
+
+    async function switchedWithTail(name: string, unindexed = tail) {
+      const source = transcript(`${name}-source`, 40)
+      appendFileSync(source, call)
+      await indexed([source])
+      appendFileSync(source, unindexed)
+      const copy = join(dir, `${name}-copy.jsonl`)
+      copyFileSync(source, copy)
+      return { source, copy }
+    }
+
+    async function expectFullParse(disk: Awaited<ReturnType<typeof indexed>>, copy: string) {
+      const expected = await full(copy)
+      expect(disk.materialize(disk.metas.map((_, at) => at))).toEqual(expected)
+      expect(pages(disk, 7)).toEqual(pages(expected, 7))
+    }
+
+    it('hands the tail over too, so the first open reads and hashes nothing', async () => {
+      const { source, copy } = await switchedWithTail('tail')
+      expect(await handOverTranscriptIndex(source, copy)).toBe(true)
+      await clearTranscriptIndexMemory()
+      const t = timing()
+      const disk = await indexed([copy, source], t)
+      expect(t).toMatchObject({ indexHits: 1, prefixSkips: 1, hashMs: 0, diskBytes: 0 })
+      await expectFullParse(disk, copy)
+    })
+
+    it('stops at the end of the copy when the source grew after it', async () => {
+      const { source, copy } = await switchedWithTail('source-grew')
+      appendFileSync(source, nextLine + '\n')
+      expect(await handOverTranscriptIndex(source, copy)).toBe(true)
+      const t = timing()
+      const disk = await indexed([copy], t)
+      expect(t).toMatchObject({ indexHits: 1, diskBytes: 0 })
+      await expectFullParse(disk, copy)
+      const both = await indexed([source, copy])
+      expect(both.metas.at(-1)?.id).toBe('after-switch')
+      await expectFullParse(both, source)
+    })
+
+    it('leaves a last line with no line break to the open', async () => {
+      const { source, copy } = await switchedWithTail('partial', tail + nextLine)
+      expect(await handOverTranscriptIndex(source, copy)).toBe(true)
+      const t = timing()
+      const disk = await indexed([copy, source], t)
+      expect(t.diskBytes).toBe(Buffer.byteLength(nextLine))
+      await expectFullParse(disk, copy)
+      appendFileSync(copy, '\n' + line('later', 'more'))
+      await expectFullParse(await indexed([copy, source]), copy)
+    })
+
+    it('takes only the lines of the source when the copy already grew', async () => {
+      const { source, copy } = await switchedWithTail('copy-grew')
+      appendFileSync(copy, nextLine + '\n')
+      expect(await handOverTranscriptIndex(source, copy)).toBe(true)
+      const t = timing()
+      const disk = await indexed([copy, source], t)
+      expect(t).toMatchObject({ prefixSkips: 1, hashMs: 0, diskBytes: Buffer.byteLength(nextLine) + 1 })
+      await expectFullParse(disk, copy)
+    })
+
+    it('hands over only the indexed part when the tails differ', async () => {
+      const { source, copy } = await switchedWithTail('tail-differs')
+      writeFileSync(copy, readFileSync(copy, 'utf8').replace('"second"', '"secund"'))
+      expect(await handOverTranscriptIndex(source, copy)).toBe(true)
+      const t = timing()
+      const copies = await openIndexedCopies([copy, source], 'claude-code', t)
+      // The source is not a prefix of the copy, so it is read on its own.
+      expect(copies).toHaveLength(2)
+      expect(t.prefixSkips).toBe(0)
+      await expectFullParse(await indexed([copy]), copy)
+    })
+
+    it('hands nothing over when the copy differs before the indexed end', async () => {
+      const { source, copy } = await switchedWithTail('indexed-differs')
+      writeFileSync(copy, readFileSync(copy, 'utf8').replace('reply 39', 'reply Z9'))
+      expect(await handOverTranscriptIndex(source, copy)).toBe(false)
+      await expectFullParse(await indexed([copy]), copy)
+    })
+  })
 })
