@@ -237,8 +237,8 @@ class Converter {
     this.at += name.length
     const spaced = /[A-Za-z]/.test(name) && /\s/.test(this.tex[this.at] ?? '')
     if (spaced) this.skipSpace()
-    if (name in SPACED) return ` ${SPACED[name]} `
-    if (name in SYMBOLS) {
+    if (Object.hasOwn(SPACED, name)) return ` ${SPACED[name]} `
+    if (Object.hasOwn(SYMBOLS, name)) {
       // `\left.` is an invisible bracket.
       if ((name === 'left' || name === 'right') && this.tex[this.at] === '.') this.at++
       // The space after a command only ends its name, except before an operator: `\alpha + 1`.
@@ -249,8 +249,8 @@ class Converter {
     if (GROUP_STYLES.has(name)) return this.argument().trim()
     if (TEXT_STYLES.has(name)) return this.literal()
     if (name === 'mathbb') {
-      const letter = BLACKBOARD[this.argument().trim()]
-      if (letter) return letter
+      const letter = this.argument().trim()
+      if (Object.hasOwn(BLACKBOARD, letter)) return BLACKBOARD[letter]
     }
     if (name === 'frac' || name === 'dfrac' || name === 'tfrac') {
       return ` ${bracketed(this.argument())}/${bracketed(this.argument())} `

@@ -350,6 +350,17 @@
     "text": "$$\n\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}\n$$"
   },
   {
+    "id": "object-member-name-shows-source",
+    "markdown": "so $\\constructor$ here",
+    "math": [
+      {
+        "tex": "\\constructor",
+        "display": false
+      }
+    ],
+    "text": "so $\\constructor$ here"
+  },
+  {
     "id": "broken-shows-source",
     "markdown": "so $\\frac{a}{b$ here",
     "math": [
