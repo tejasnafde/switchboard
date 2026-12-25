@@ -13,6 +13,7 @@ import {
   getOrCreateTerminal,
 } from '../../services/terminal-registry'
 import { endSignIn, minimizeSignIn, useSignInStore, type SignInJob } from '../../stores/sign-in-store'
+import { CloseIcon, MinimizeIcon } from '../context/panel-icons'
 import { Button } from '../ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog'
 
@@ -83,20 +84,34 @@ function SignInJobView({ job }: { job: SignInJob }) {
         className="sb-floating-surface inset-x-0 top-[12vh] z-[1100] mx-auto flex w-[min(720px,92vw)] flex-col gap-3 rounded-[10px] border border-border p-5 text-[13px] text-foreground"
         onOpenAutoFocus={(event) => event.preventDefault()}
       >
-        <DialogTitle className="m-0 text-[14px] font-[600]">Sign in to {name}</DialogTitle>
+        <div className="flex items-center gap-1">
+          <DialogTitle className="m-0 min-w-0 flex-1 truncate text-[14px] font-[600]">Sign in to {name}</DialogTitle>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-[26px] text-[var(--text-secondary)]"
+            aria-label="Minimize"
+            title="Minimize"
+            onClick={() => minimizeSignIn(command, true)}
+          >
+            <MinimizeIcon />
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="size-[26px] text-[var(--text-secondary)]"
+            aria-label="Cancel sign-in"
+            title="Cancel sign-in"
+            onClick={cancel}
+          >
+            <CloseIcon />
+          </Button>
+        </div>
         <DialogDescription className="m-0 text-[12.5px] text-[var(--text-secondary)]">
           Your browser opens the sign-in page. Choose the account you want for {name}. This window closes when you are
           signed in. You can minimize it and keep working.
         </DialogDescription>
         {terminalId && <LoginTerminal id={terminalId} />}
-        <div className="flex justify-end gap-2">
-          <Button variant="ghost" size="sm" onClick={cancel}>
-            Cancel
-          </Button>
-          <Button variant="outline" size="sm" onClick={() => minimizeSignIn(command, true)}>
-            Minimize
-          </Button>
-        </div>
       </DialogContent>
     </Dialog>
   )

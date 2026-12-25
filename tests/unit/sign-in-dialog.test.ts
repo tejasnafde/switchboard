@@ -25,7 +25,11 @@ const onDone = vi.fn()
 const start = (caller = 'settings', done = onDone) =>
   act(() => startSignIn({ command: 'login work', name: 'Work', caller, onDone: done }))
 const press = (label: string) =>
-  act(() => [...document.querySelectorAll('button')].find((b) => b.textContent === label)!.click())
+  act(() =>
+    [...document.querySelectorAll('button')]
+      .find((b) => (b.getAttribute('aria-label') ?? b.textContent) === label)!
+      .click(),
+  )
 const dialog = () => document.querySelector('[data-testid="sign-in-dialog"]')
 const exit = (code: number) => act(() => exits.forEach((fn) => fn(terminals.live[0], code)))
 

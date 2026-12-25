@@ -5,7 +5,7 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## Unreleased
 
 ### Changed
-- **The sign-in window can be minimized (desktop).** Minimize, Escape or a click outside puts it in a small pill at the bottom right and the login goes on, also when Settings closes or you open another chat. Open brings it back, and Cancel is the only thing that ends it.
+- **The sign-in window can be minimized (desktop).** Minimize, Escape or a click outside puts it in a small pill at the bottom right and the login goes on, also when Settings closes or you open another chat. Open brings it back; only the close button and Cancel end it.
 - **Every new chat gets its title.** A chat whose first message failed (for example on a signed-out account) or was stopped kept the first words of that message for good, and one with a long first turn waited for the whole turn. It is now named when that turn ends in any way, or after 20 seconds.
 - **Large token counts read in billions (desktop).** Usage > Spend & tokens shows 2.36B instead of 2357.4M. The Cache column is now Cached input, and a Total tokens column adds input, cached input and output.
 - **Packages with known security problems are updated.** `ws` (the connection from phones, browsers and other computers), `cross-spawn` (starts agents on Windows), `dompurify` (diagrams, also in the page the phones show them with), `es-toolkit`, `parse5` and the build tools' `tar`. On Windows an agent argument that holds a line break is now refused instead of run.
