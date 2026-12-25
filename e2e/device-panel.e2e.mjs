@@ -531,6 +531,24 @@ try {
   check('the panel is narrow', width < 400, `${width} px`)
   check(`the toolbar is one row at ${Math.round(width)} px`, !overflow)
   await shot('narrow')
+
+  // The strip scrolls to the selected tab, however it was selected, and nothing else moves.
+  const inStrip = (name) =>
+    win.getByRole('tab', { name }).evaluate((el) => {
+      const strip = el.parentElement
+      const [t, s] = [el.getBoundingClientRect(), strip.getBoundingClientRect()]
+      const whole = t.left >= s.left - 0.5 && t.right <= s.right + 0.5
+      return { whole, scrolls: strip.scrollWidth > strip.clientWidth, page: document.scrollingElement.scrollLeft }
+    })
+  const device = await inStrip(/^Device/)
+  check('the panel getting narrower keeps the selected tab whole', device.whole && device.scrolls, device)
+  await win.waitForTimeout(400)
+  if (shots) await win.screenshot({ path: join(shots, 'ad-device-narrow-selected-dark.png') })
+  await tab.focus()
+  await win.keyboard.press('ArrowRight')
+  check('keys to the first tab scroll back to it', (await inStrip('Diff')).whole)
+  await win.keyboard.press('ArrowLeft')
+  check('and to the last one', (await inStrip(/^Device/)).whole && (await inStrip(/^Device/)).page === 0)
 } catch (err) {
   check('the script ran to its end', false, err.stack)
   if (shots) await win.screenshot({ path: join(shots, 'ad-device-failure.png') })

@@ -14,6 +14,7 @@ import { focusedPanelOf, selectCompanionSessionId, useLayoutStore } from '../../
 import { agentDeviceInChat } from '../../services/device-view'
 import { useDevicePanelOn, useDeviceStore } from '../../stores/device-store'
 import { visibleTabs, type ContextTab } from '../../services/context-panel'
+import { useKeepInView } from '../../hooks/useKeepInView'
 import { returningFocus } from '../../services/terminal-dock'
 import { cn } from '../../lib/utils'
 import { IdePane } from '../ide/IdePane'
@@ -104,6 +105,8 @@ export function ContextPanel() {
   // The Labs switch can go off while a chat's panel is on that tab.
   const tab = storedTab === 'device' && !deviceOn ? 'diff' : storedTab
   const tabRefs = useRef(new Map<ContextTab, HTMLButtonElement>())
+  const strip = useRef<HTMLDivElement>(null)
+  useKeepInView(strip, '[aria-selected="true"]', `${tab} ${tabs.join()}`)
   const layout = () => useLayoutStore.getState()
   const onTabKey = (e: KeyboardEvent<HTMLButtonElement>) => {
     if (e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return
@@ -119,7 +122,12 @@ export function ContextPanel() {
   return (
     <div data-testid="context-panel" className="flex h-full w-full min-w-0 flex-col bg-[var(--bg-primary)]">
       <div className="flex h-[40px] shrink-0 items-center gap-[2px] border-b border-[var(--border)] px-[8px]">
-        <div role="tablist" aria-label="Context panel" className="flex min-w-0 items-center gap-[2px] overflow-x-auto">
+        <div
+          ref={strip}
+          role="tablist"
+          aria-label="Context panel"
+          className="flex min-w-0 items-center gap-[2px] overflow-x-auto"
+        >
           {tabs.map((t) => (
             <button
               key={t}
