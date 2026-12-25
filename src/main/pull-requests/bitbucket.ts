@@ -54,6 +54,9 @@ const log = createMainLogger('pull-requests:bitbucket')
 export const BITBUCKET_API = 'https://api.bitbucket.org/2.0'
 const REQUEST_TIMEOUT_MS = 20_000
 const MAX_PAGES = 5
+/** Pages of 50 read per repository before picking the viewer's: the filter runs here, not on Bitbucket. */
+const MAX_OPEN_PAGES = 20
+const MAX_MERGED_PAGES = 10
 const MERGED_WINDOW_DAYS = 7
 /** Running checks are re-read after this even when the PR has not changed. */
 const PENDING_CHECKS_MAX_AGE_MS = 4 * 60_000
@@ -414,13 +417,15 @@ export class BitbucketProvider implements PullRequestProvider {
           const [open, merged] = await Promise.all([
             this.client.paged<BbPullRequest>(
               `${repoPath(repo)}/pullrequests?state=OPEN&pagelen=50&fields=${LIST_FIELDS}`,
-              2,
+              MAX_OPEN_PAGES,
             ),
             this.client.paged<BbPullRequest>(
               `${repoPath(repo)}/pullrequests?state=MERGED&q=${mergedQuery}&pagelen=50&fields=${LIST_FIELDS}`,
-              1,
+              MAX_MERGED_PAGES,
             ),
           ])
+          if (open.length >= MAX_OPEN_PAGES * 50)
+            log.warn('repository has more open pull requests than Reviews reads', { repo: repoKey(repo) })
           const mine = [...open, ...merged].filter((pr) => this.involved(pr, viewer))
           const prs: PrSummary[] = await Promise.all(
             mine.map(async (pr) => {

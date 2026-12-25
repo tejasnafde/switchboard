@@ -98,6 +98,8 @@ import { ProviderRegistry } from '../../src/main/provider/provider-registry'
 import { ClaudeAdapter } from '../../src/main/provider/adapters/claude-adapter'
 import { ProviderChannels } from '../../src/shared/ipc-channels'
 import type { BackendHost } from '../../src/main/backend/host'
+import type { ProviderAdapter, SessionStartOpts } from '../../src/main/provider/types'
+import type { ProviderKind, RuntimeEvent } from '../../src/shared/provider-events'
 
 class FakeHost implements BackendHost {
   private readonly handlers = new Map<string, (...args: unknown[]) => unknown>()
@@ -141,5 +143,36 @@ describe('ProviderRegistry.startSession does not clobber a resolved Claude resum
     // pre-flight (sendTurn) must be the same resolved id, not the raw hint the
     // registry started with.
     expect(liveSession(claude, 't1').sessionId).toBe(STORED_ID)
+  })
+})
+
+describe('a message a signed-out Claude account kept', () => {
+  it('is forgotten when another agent answers in the chat', async () => {
+    const host = new FakeHost()
+    const claude = new ClaudeAdapter()
+    const forget = vi.spyOn(claude, 'forgetKeptMessages')
+    let emit!: (event: RuntimeEvent) => void
+    const codex = {
+      provider: 'codex',
+      isAvailable: async () => true,
+      startSession: async (opts: SessionStartOpts, onEvent: typeof emit) => {
+        emit = onEvent
+        return { threadId: opts.threadId, provider: 'codex', status: 'idle', runtimeMode: 'sandbox', createdAt: 0 }
+      },
+      stopSession: async () => {},
+    } as unknown as ProviderAdapter
+    const registry = new ProviderRegistry(
+      host,
+      new Map<ProviderKind, ProviderAdapter>([
+        ['claude', claude],
+        ['codex', codex],
+      ]),
+    )
+    registry.registerIpcHandlers()
+    await host.invoke(ProviderChannels.START_SESSION, { threadId: 't2', provider: 'codex', cwd: tmpdir() })
+    emit({ type: 'status', threadId: 't2', status: 'running' })
+    expect(forget).not.toHaveBeenCalled()
+    emit({ type: 'content', threadId: 't2', messageId: 'm1', text: 'done' } as RuntimeEvent)
+    expect(forget).toHaveBeenCalledWith('t2')
   })
 })
