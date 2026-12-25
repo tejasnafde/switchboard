@@ -784,6 +784,7 @@ export interface RuntimeTurnCompletedEvent {
   threadId: string
   turnId?: string
   costUsd?: number
+  /** Context size at the turn end, cached tokens included. */
   usedTokens?: number
   maxTokens?: number
   numTurns?: number

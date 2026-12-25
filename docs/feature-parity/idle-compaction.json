@@ -64,7 +64,8 @@
       "tests/unit/provider-registry-idle-compaction.test.ts: the policy RPC (default, then account), the /compact send through the registry, and OpenCode early compaction.",
       "tests/unit/codex-adapter.test.ts: /compact sends thread/compact/start; contextCompaction start and end emit compacting true and false and one status row.",
       "tests/unit/opencode-acp-adapter.test.ts: a /compact turn shows one row, queues a steer behind it and reports no context size.",
-      "tests/unit/claude-adapter-compaction-settings.test.ts: the query carries idleCompaction false, precomputeCompactionEnabled and autoCompactWindow from the account."
+      "tests/unit/claude-adapter-compaction-settings.test.ts: the query carries idleCompaction false, precomputeCompactionEnabled and autoCompactWindow from the account.",
+      "2026-12-25: a Claude turn end now carries the size of the last main-thread call with cached tokens, a later context_window arms the timer, and a compaction is not repeated until the next turn: idle-compactor.test.ts, provider-registry-idle-compaction.test.ts (317k chat, turn end says 6 tokens, still compacts) and turn-tokens-prompt-suggestion.test.ts."
     ],
     "hardware": [
       "Claude Code 2.1.351 on this Mac: /context with settings autoCompactWindow 150000 (argv) and 120000 (settingsDelivery initialize) reported a 150k and a 120k window."
@@ -73,7 +74,8 @@
       "No real Before the cache expires fire was waited out (55 minutes); covered by the fake-timer tests.",
       "Codex thread/compact/start was checked against the upstream app-server test suite, not run live here.",
       "OpenCode early compaction was not run live against a session near 109k tokens.",
-      "Expo and Android banners were not run on a device; the Expo jest test runs on the gate."
+      "Expo and Android banners were not run on a device; the Expo jest test runs on the gate.",
+      "2026-12-25: not watched on a live chat for the 55 minutes the timer takes."
     ]
   }
 }

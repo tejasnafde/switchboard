@@ -68,6 +68,44 @@ describe('IdleCompactor', () => {
     expect(sent).toEqual(['t'])
   })
 
+  it('a size that arrives after the turn end sets the timer, counted from the turn end', async () => {
+    const { h, sent } = host()
+    const c = new IdleCompactor(h)
+    c.onTurnEnded('t', 6)
+    await vi.advanceTimersByTimeAsync(60_000)
+    c.onUsage('t', 317_000, 1_000_000)
+    await vi.advanceTimersByTimeAsync(54 * 60_000 - 1)
+    expect(sent).toEqual([])
+    await vi.advanceTimersByTimeAsync(1)
+    expect(sent).toEqual(['t'])
+  })
+
+  it('a size that arrives while a turn runs sets nothing', async () => {
+    const { h, sent } = host()
+    const c = new IdleCompactor(h)
+    c.onTurnEnded('t', 6)
+    c.onTurnStarted('t')
+    c.onUsage('t', 317_000)
+    await vi.advanceTimersByTimeAsync(2 * HOUR)
+    expect(sent).toEqual([])
+  })
+
+  it('does not repeat a compaction that left the chat heavy, until the user has had a turn', async () => {
+    const { h, sent } = host()
+    const c = new IdleCompactor(h)
+    c.onTurnEnded('t', 317_000)
+    await vi.advanceTimersByTimeAsync(HOUR)
+    c.onTurnStarted('t')
+    c.onTurnEnded('t', 317_000)
+    c.onUsage('t', 317_000)
+    await vi.advanceTimersByTimeAsync(5 * HOUR)
+    expect(sent).toEqual(['t'])
+    c.onTurnStarted('t')
+    c.onTurnEnded('t', 317_000)
+    await vi.advanceTimersByTimeAsync(HOUR)
+    expect(sent).toEqual(['t', 't'])
+  })
+
   it('leaves a light chat, another mode, and an agent it cannot compact', async () => {
     const light = host()
     new IdleCompactor(light.h).onTurnEnded('t', 99_999)

@@ -86,7 +86,9 @@ import {
   type RangeSelection,
 } from 'lexical'
 import { $createPillNode, $isPillNode, PillDataContext, PillNode } from './PillNode'
+import { PillClipboardPlugin, PillMouseSelectPlugin } from './PillClipboardPlugin'
 import { parseBodyToSegments } from '../../../services/chat-input-body'
+import { PILL_CLIPBOARD_TYPE } from '../../../services/pill-clipboard'
 import {
   selectionToRestore,
   type ComposerSelection,
@@ -132,6 +134,8 @@ interface RichChatTextareaProps {
   onPasteFiles?: (files: File[], isFolder: (file: File) => boolean) => void
   /** Pasted text; return true to take it out of the editor (the host folds a large paste into a file). */
   onPasteText?: (text: string) => boolean
+  /** Chips in pasted composer text: store what they stand for; the editor inserts them. */
+  onPastePills?: (pills: DraftPill[]) => void
   pillsById: Record<string, ComposerPill>
   placeholder?: string
   disabled?: boolean
@@ -744,7 +748,7 @@ function PasteFilesPlugin({
 }: Pick<RichChatTextareaProps, 'onPasteFiles' | 'onPasteText'>): null {
   const [editor] = useLexicalComposerContext()
   // Refs, so the commands register once: a re-registration would move this
-  // handler behind PasteTextPlugin's for the same priority.
+  // handler behind PillClipboardPlugin's for the same priority.
   const filesRef = useRef(onPasteFiles)
   filesRef.current = onPasteFiles
   const textRef = useRef(onPasteText)
@@ -762,8 +766,8 @@ function PasteFilesPlugin({
           return true
         }
         const text = clipboard?.getData('text/plain') ?? ''
-        // Text with pill tokens is a copied draft: PasteTextPlugin rebuilds its chips.
-        if (!text || text.includes('[[pill:') || !textRef.current?.(text)) return false
+        // Copied composer text: PillClipboardPlugin rebuilds its chips.
+        if (!text || clipboard?.types.includes(PILL_CLIPBOARD_TYPE) || !textRef.current?.(text)) return false
         event.preventDefault()
         // The folded paste replaces the selection, as an inline paste would.
         editor.update(() => {
@@ -800,45 +804,14 @@ function PasteFilesPlugin({
   return null
 }
 
-/** Reconstruct PillNodes from `[[pill:<id>]]` tokens on paste so cut/copy round-trips chips. */
-function PasteTextPlugin({ pillsById }: { pillsById: RichChatTextareaProps['pillsById'] }): null {
-  const [editor] = useLexicalComposerContext()
-  useEffect(() => {
-    return editor.registerCommand(
-      PASTE_COMMAND,
-      (event) => {
-        const clipboard = pastedData(event)
-        // Files take precedence - handled by PasteFilesPlugin.
-        if ((clipboard?.files?.length ?? 0) > 0) return false
-        const text = clipboard?.getData('text/plain') ?? ''
-        if (!text.includes('[[pill:')) return false
-        event.preventDefault()
-        const segs = parseBodyToSegments(text)
-        editor.update(() => {
-          const sel = $getSelection()
-          if (!$isRangeSelection(sel)) return
-          const nodes: LexicalNode[] = []
-          for (const seg of segs) {
-            if (seg.type === 'text') {
-              if (seg.text.length === 0) continue
-              const lines = seg.text.split('\n')
-              for (let i = 0; i < lines.length; i++) {
-                if (i > 0) nodes.push($createLineBreakNode())
-                if (lines[i].length > 0) nodes.push($createTextNode(lines[i]))
-              }
-            } else {
-              const meta = pillsById[seg.id]
-              if (meta) nodes.push($createPillNode(meta.id, meta.label, meta.kind))
-            }
-          }
-          if (nodes.length > 0) $insertNodes(nodes)
-        })
-        return true
-      },
-      COMMAND_PRIORITY_LOW,
-    )
-  }, [editor, pillsById])
-  return null
+/** Selects the whole line the caret is on, a chip at its start included. */
+function $selectCaretLine(): void {
+  const at = $selectionOffsets()
+  if (!at) return
+  const body = $getRoot().getTextContent()
+  const start = body.lastIndexOf('\n', at.anchor - 1) + 1
+  const end = body.indexOf('\n', at.anchor)
+  $selectOffsets({ anchor: at.anchor === 0 ? 0 : start, focus: end < 0 ? body.length : end })
 }
 
 /**
@@ -924,6 +897,7 @@ export const RichChatTextarea = forwardRef<RichChatTextareaHandle, RichChatTexta
       onEnter,
       onPasteFiles,
       onPasteText,
+      onPastePills,
       pillsById,
       placeholder = 'Message the agent...',
       disabled = false,
@@ -1013,7 +987,8 @@ export const RichChatTextarea = forwardRef<RichChatTextareaHandle, RichChatTexta
           <EnterKeyPlugin onEnter={onEnter} />
           <SuggestionTabPlugin active={showSuggestion} isEmpty={isEmpty} onAccept={onAcceptSuggestion} />
           <PasteFilesPlugin onPasteFiles={onPasteFiles} onPasteText={onPasteText} />
-          <PasteTextPlugin pillsById={pillsById} />
+          <PillClipboardPlugin pillOf={pillData} onPastePills={onPastePills} />
+          <PillMouseSelectPlugin $selectLine={$selectCaretLine} />
           <PillInsertPlugin />
           <PillSelectPlugin />
           <SelectionMemoryPlugin />

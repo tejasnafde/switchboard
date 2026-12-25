@@ -7,8 +7,9 @@
  */
 import { accessSync, constants } from 'node:fs'
 import { spawnSync } from 'node:child_process'
+import { delimiter, dirname } from 'node:path'
 import { crossLaunch, lookupOnPath } from './platform-exec'
-import { executableIdentity, managedBinDir } from './managed-bin'
+import { executableIdentity, managedBinDir, withManagedPath } from './managed-bin'
 import { peekShellEnv } from '../shell-env'
 import { createMainLogger } from '../logger'
 
@@ -96,7 +97,10 @@ const versionCache = new Map<string, string | null>()
 export function cliVersion(path: string): string | null {
   const key = `${path}|${executableIdentity(path) ?? ''}`
   if (versionCache.has(key)) return versionCache.get(key)!
-  const out = spawnSync(...crossLaunch(path, ['--version'], { encoding: 'utf-8' as const, timeout: 5000 }))
+  // An npm copy is a `#!/usr/bin/env node` script: its node sits beside it (nvm) or on the
+  // login shell's PATH, and an app opened from the Finder has neither on its own PATH.
+  const env = withManagedPath({ ...process.env }, [dirname(path), ...(peekShellEnv()?.PATH ?? '').split(delimiter)])
+  const out = spawnSync(...crossLaunch(path, ['--version'], { encoding: 'utf-8' as const, timeout: 5000, env }))
   const version = out.error || out.status !== 0 ? null : parseCliVersion(String(out.stdout))
   if (version === null) log.warn(`${path} --version gave no version`, { status: out.status })
   versionCache.set(key, version)

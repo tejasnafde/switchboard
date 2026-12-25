@@ -5,12 +5,14 @@ import app.switchboard.mobile.domain.reviews.ChecksRollup
 import app.switchboard.mobile.domain.reviews.PhonePrShow
 import app.switchboard.mobile.domain.reviews.PhonePrTone
 import app.switchboard.mobile.domain.reviews.PrApprovals
+import app.switchboard.mobile.domain.reviews.PrError
 import app.switchboard.mobile.domain.reviews.PrGroupId
 import app.switchboard.mobile.domain.reviews.PrListData
 import app.switchboard.mobile.domain.reviews.PrPerson
 import app.switchboard.mobile.domain.reviews.PrRef
 import app.switchboard.mobile.domain.reviews.PrRowIcon
 import app.switchboard.mobile.domain.reviews.PrRowStatus
+import app.switchboard.mobile.domain.reviews.PrSource
 import app.switchboard.mobile.domain.reviews.PrSummary
 import app.switchboard.mobile.domain.reviews.PrViewer
 import app.switchboard.mobile.domain.reviews.PullRequestRefresh
@@ -46,6 +48,20 @@ class ReviewsPresenterTest {
         assertEquals("Last read from the desktop 4 min ago", presentation.staleNote)
         assertEquals("Mac · 1 open", presentation.subtitle)
         assertNull(ReviewsPresenter.present(state.copy(error = null), "Mac", now, false).staleNote)
+    }
+
+    @Test
+    fun oneFailedRepositoryShowsACardAndKeepsTheCount() {
+        val timedOut = PrError("unknown", "github", "The search timed out.")
+        val sources = listOf(
+            PrSource(RepoRef("github", "acme", "switchboard"), emptyList(), null),
+            PrSource(RepoRef("github", "acme", "support-bot"), emptyList(), timedOut),
+            PrSource(RepoRef("bitbucket", "acme", "bb-sync"), emptyList(), null),
+        )
+        val state = ReviewsState(data = data(open(1)).copy(sources = sources))
+        val presentation = ReviewsPresenter.present(state, "Mac", now, showMerged = false)
+        assertEquals(listOf("Couldn't fully read acme/support-bot"), presentation.hostErrors.map { it.title })
+        assertEquals("Mac · 1 open", presentation.subtitle)
     }
 
     @Test
