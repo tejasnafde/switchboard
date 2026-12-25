@@ -4513,8 +4513,6 @@ export class ProviderRegistry implements PeerToolHost {
     }
     const live = this.hasOutstandingTurn(threadId) || this.sessionStatus.get(threadId) === 'running'
     this.limitResumer?.disarm(threadId, 'stop')
-    // A stopped first turn names no chat; its end can arrive before the stopped status.
-    this.chatTitler.onFirstTurnLost(threadId)
     if (live) {
       this.steerBlocked.add(threadId)
       this.turnInterrupted.add(threadId)
@@ -5321,10 +5319,7 @@ export class ProviderRegistry implements PeerToolHost {
     if (event.type === 'error' && (followsTurnEnd || this.isTurnInFlight(event.threadId)))
       chatSnoozer()?.onEvent(event.threadId, { kind: 'error', at: Date.now() })
     // After the event itself, so clients see the turn end before its Limited row.
-    if (event.type === 'error') {
-      this.limitResumer?.onError(event.threadId)
-      this.chatTitler.onFirstTurnLost(event.threadId)
-    }
+    if (event.type === 'error') this.limitResumer?.onError(event.threadId)
     if (event.type === 'context_window') this.idleCompactor?.onUsage(event.threadId, event.usedTokens, event.maxTokens)
     if (event.type === 'status' && event.compacting === false) this.idleCompactor?.onCompacted(event.threadId)
     if (event.type === 'turn.completed') {
@@ -5334,8 +5329,6 @@ export class ProviderRegistry implements PeerToolHost {
     }
     if (event.type === 'status' && (event.status === 'stopped' || event.status === 'error')) {
       this.hubStarter.onTurnEnded(event.threadId)
-      // A first turn that never finished names no chat, now or later.
-      this.chatTitler.onFirstTurnLost(event.threadId)
     }
     // A session that stops running may free a run slot a limited child waits for.
     if (event.type === 'status' && statusChanged && event.status !== 'running') this.limitResumer?.slotFreed()
@@ -5403,8 +5396,7 @@ export class ProviderRegistry implements PeerToolHost {
       this.flushTurnMirror(event.threadId, true)
       void this.emitFileEdits(event.threadId, Date.now())
       // After the mirror, so the title is written from a turn whose reply is
-      // stored. Claude can report an error just after a turn end, and Stop
-      // ends one too, so the titler waits a moment for that to arrive.
+      // stored.
       this.chatTitler.onTurnEnded(event.threadId)
     }
 
