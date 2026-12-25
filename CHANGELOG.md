@@ -5,6 +5,11 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## Unreleased
 
 ### Changed
+- **Closing and reopening the window keeps running chats connected (macOS).** Reopening from the Dock used to start a second backend beside the first, so a chat that was still working lost its connection to the window and to phones. The window now rejoins the same backend. Terminals still end with the window.
+- **A message a signed-out Claude account held back is no longer lost.** It was dropped when the next message was a slash command, or when the chat moved to another Claude account. It now waits and goes with your next normal message.
+- **Reviews shows all of your pull requests and files.** On GitHub it looked only at the 30 most recently updated open pull requests of a repository, and on Bitbucket at the first 100, so yours could be missing from a busy one. A GitHub pull request also stopped at 300 files. The file limit is now GitHub's own 3,000, and the Files tab says when it shows fewer than the pull request has.
+- **Quitting while dictation starts stops its server.** The speech server kept running if you quit while it was still loading its model.
+- **An old browser approval card goes away once that browser is let in.** Approving it later added a second entry for the same browser in Settings > Devices.
 - **The Diff tab costs less while a reply streams (desktop).** Its line counts, and those of the View diff link, were worked out again for every changed file on each streaming update. Each version of a file is now counted once.
 - **The sign-in window can be minimized (desktop).** Minimize, Escape or a click outside puts it in a small pill at the bottom right and the login goes on, also when Settings closes or you open another chat. Open brings it back; only the close button and Cancel end it.
 - **Every new chat gets its title.** A chat whose first message failed (for example on a signed-out account) or was stopped kept the first words of that message for good, and one with a long first turn waited for the whole turn. It is now named when that turn ends in any way, or after 20 seconds.
