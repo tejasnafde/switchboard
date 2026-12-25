@@ -248,6 +248,7 @@ export class WsTransport implements Transport {
     reconnect: WsReconnectOptions = {},
     auth: WsAuth | null = null,
     private readonly createSocket: (url: string) => TransportSocket = (url) => new WebSocket(url),
+    private readonly clientCapabilities: readonly string[] = CLIENT_CAPABILITIES,
   ) {
     this.auth = auth
     this.reconnectBaseMs = reconnect.baseMs ?? RECONNECT_BASE_MS
@@ -714,7 +715,7 @@ export class WsTransport implements Transport {
         k: 'hello',
         since: this.lastSeq,
         epoch: this.epoch ?? undefined,
-        capabilities: [...CLIENT_CAPABILITIES],
+        capabilities: [...this.clientCapabilities],
       }),
     )
     for (const frame of this.outbox.splice(0)) {

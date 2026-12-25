@@ -12,9 +12,17 @@
       ]
     },
     "reactNativeIos": {
-      "status": "staged",
-      "flag": "phone_tool_previews",
-      "followUpRelease": "The next iOS over-the-air update names live_tool_previews_v1, asks for toolPreviews in history and loads the whole output on tap. Until then the app gets every output whole, as before."
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/screens/ThreadFeedItems.tsx",
+        "apps/mobile/src/screens/ThreadScreen.tsx",
+        "apps/mobile/src/screens/SubagentItem.tsx",
+        "apps/mobile/src/stores/chat.ts",
+        "apps/mobile/src/lib/iap-transport.ts",
+        "apps/mobile/src/lib/subagent-rows.ts",
+        "apps/mobile/src/screens/__tests__/feed-items.test.tsx",
+        "apps/mobile/src/lib/__tests__/api.test.ts"
+      ]
     },
     "nativeAndroid": {
       "status": "staged",
@@ -32,7 +40,9 @@
         "src/shared/labs.ts",
         "tests/unit/live-event-previews.test.ts",
         "tests/unit/history-tool-previews.test.ts",
-        "tests/unit/assistant-mirror.test.ts"
+        "tests/unit/assistant-mirror.test.ts",
+        "src/shared/history-tool-previews.ts",
+        "src/shared/client/api.ts"
       ]
     },
     "storageDataMigration": {
@@ -48,11 +58,13 @@
     "automated": [
       "tests/unit/live-event-previews.test.ts: only a client that asked gets the short copy, live, on a resume and through the IAP host; subagent, child chat and image events stay whole; everything is whole while the switch is off.",
       "tests/unit/history-tool-previews.test.ts: a live call loads from the running turn, then from its stored row.",
-      "tests/unit/provider-registry-pending-secret-canary.test.ts: a live output loaded after a secret was saved is masked."
+      "tests/unit/provider-registry-pending-secret-canary.test.ts: a live output loaded after a secret was saved is masked.",
+      "apps/mobile feed-items.test.tsx: a preview row loads the rest on open, offers copy only for the whole, and retries after a failure.",
+      "apps/mobile api.test.ts: history asks for previews only while the backend advertises them."
     ],
     "hardware": [],
     "notExercised": [
-      "No phone asks for it yet. Not run in a packaged app."
+      "Not run on a real iPhone or in a packaged desktop app."
     ]
   }
 }

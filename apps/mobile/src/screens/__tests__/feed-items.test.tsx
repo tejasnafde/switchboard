@@ -85,10 +85,43 @@ describe('ToolItem', () => {
     const v = renderComponent(<ToolItem item={tool({ output })} />)
     press(v.root, 'npm run typecheck')
     await act(async () => {
-      pressable(v.root, 'Copy full output').props.onPress()
+      pressable(v.root, 'Copy output').props.onPress()
     })
     expect(Clipboard.setStringAsync).toHaveBeenCalledWith(output)
     expect(v.texts()).toContain('Copied')
+  })
+
+  it('loads the rest of a preview when the row opens, and copies only the whole', async () => {
+    let answer: (output: string | null) => void = () => {}
+    const loadOutput = jest.fn(() => new Promise<string | null>((resolve) => (answer = resolve)))
+    const start = `${'x'.repeat(2_000)}…`
+    const item = tool({ output: start, preview: true })
+    const v = renderComponent(<ToolItem item={item} loadOutput={loadOutput} />)
+    expect(loadOutput).not.toHaveBeenCalled()
+    press(v.root, 'npm run typecheck')
+    expect(loadOutput).toHaveBeenCalledWith(item)
+    expect(v.texts()).toEqual(expect.arrayContaining([start, 'Loading the rest...']))
+    expect(v.texts()).not.toContain('Copy output')
+    await act(async () => answer('line one\nline two'))
+    expect(v.texts()).toEqual(expect.arrayContaining(['line one\nline two', 'Copy output']))
+  })
+
+  it('loads nothing when only the input was cut', () => {
+    const loadOutput = jest.fn()
+    const v = renderComponent(<ToolItem item={tool({ output: 'ok', preview: true })} loadOutput={loadOutput} />)
+    press(v.root, 'npm run typecheck')
+    expect(loadOutput).not.toHaveBeenCalled()
+    expect(v.texts()).toEqual(expect.arrayContaining(['ok', 'Copy output']))
+  })
+
+  it('says so when the rest does not load, and tries again on tap', async () => {
+    const loadOutput = jest.fn().mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce('all of it')
+    const start = `${'x'.repeat(2_000)}…`
+    const v = renderComponent(<ToolItem item={tool({ output: start, preview: true })} loadOutput={loadOutput} />)
+    await act(async () => pressable(v.root, 'npm run typecheck').props.onPress())
+    expect(v.texts()).toEqual(expect.arrayContaining([start, 'Only the start is shown']))
+    await act(async () => pressable(v.root, 'Load the rest').props.onPress())
+    expect(v.texts()).toContain('all of it')
   })
 
   it('shows one line for start_children, opens each child, and never the text the agent read', () => {

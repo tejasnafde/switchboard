@@ -91,8 +91,9 @@ more than 2,000 characters of input or output arrives shortened with
 each string cut to 200 characters, so the collapsed row reads the same), and
 `HistoryToolCall` loads the whole call through `app:load-tool-call` on the
 first click. A fork anchor digested over a preview matches too, and export
-reloads a chat that holds previews (`holdsWholeHistory`). Phones ask for
-neither, so they keep data URLs and whole tool calls; an older backend ignores
+reloads a chat that holds previews (`holdsWholeHistory`). Phones never ask
+for image references, so they keep data URLs; iOS asks for tool previews while
+`live_tool_previews_v1` is advertised, Android does not yet; an older backend ignores
 these options and answers in full.
 
 `loadConversationHistory` keeps the merged history of up to 8 chats (200,000
@@ -415,10 +416,12 @@ whose output is over 2,000 characters as its start with `preview: true`
 `TcpHost`, live and in the replay (the buffer keeps both copies). The switch is
 read at each `hello` (`takesLightEvents`). `ready` names the same capability
 while it is on, and a phone asks for `toolPreviews` in its history window only
-then. No shipped phone names it yet. It is not in `CLIENT_CAPABILITIES`: the
-desktop's own remote client sends that list and shows whole outputs. Images are
+then. The iOS app names it (`PHONE_CLIENT_CAPABILITIES`), Android not yet. It
+is not in `CLIENT_CAPABILITIES`: the desktop's own remote client sends that
+list and shows whole outputs. Images are
 never cut. Subagent reports, a subagent's failed step and child chat results
-stay whole, since the phone shows them without a tap, and so does a call the registry cannot name
+stay whole here and in history previews (`needsWholeOutput`), since clients show
+them without a tap, and so does a call the registry cannot name
 (`toolName`, stamped on long outputs only).
 The rest of a live output comes from `app:load-tool-call` with an empty message
 id: the running turn's buffer (`pendingToolCall`, masked again for a secret
