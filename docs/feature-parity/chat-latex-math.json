@@ -7,7 +7,6 @@
     "desktop": {
       "status": "implemented",
       "evidence": [
-        "src/shared/math-text.ts",
         "src/renderer/components/chat/math-markdown.ts",
         "src/renderer/components/chat/markdown-blocks.ts",
         "src/renderer/components/chat/MarkdownWithCopyControls.tsx",
@@ -18,7 +17,6 @@
     "reactNativeIos": {
       "status": "implemented",
       "evidence": [
-        "src/shared/math-text.ts",
         "apps/mobile/src/lib/markdown.ts"
       ]
     },
