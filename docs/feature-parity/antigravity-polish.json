@@ -2,7 +2,7 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "antigravity-polish",
-  "summary": "Antigravity: the catalog probe reads every model's thinking levels so the effort picker knows them before a model is picked, usage rows list Gemini first and 5-hour before weekly, a pressed usage refresh skips the 5-minute cache, and agy below 1.5 is refused with the update command.",
+  "summary": "Antigravity: the catalog probe reads every model's thinking levels so the effort picker knows them before a model is picked, usage rows list Gemini first and 5-hour before weekly, a pressed usage refresh skips the 5-minute cache, agy below 1.5 is refused with the update command, and a finished reply is shown and stored while a background task keeps its turn open.",
   "surfaces": {
     "desktop": {
       "status": "implemented",
