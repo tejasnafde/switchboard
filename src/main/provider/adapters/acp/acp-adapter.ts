@@ -693,6 +693,18 @@ function errorText(err: unknown): string {
 }
 
 /**
+ * Plain words for a turn refused because its model was retired: an HTTP 410
+ * whose text says end of life or no longer available. Null for anything else,
+ * a 410 about something other than a model included.
+ */
+export function retiredModelText(message: string): string | null {
+  if (!/"status"\s*:\s*410\b/.test(message)) return null
+  if (!/\bmodel\b/i.test(message) || !/reached its end of life|no longer available/i.test(message)) return null
+  const model = /\bmodel '([^'\s]+)'/i.exec(message)?.[1]
+  return `${model ? `The model ${model}` : 'This model'} is no longer available. Pick another one in the model menu.`
+}
+
+/**
  * OpenCode 2.x streams a subagent's (child session's) updates into the
  * parent's session, tagged `_meta["opencode/child-session"]`. Its text would
  * run into the parent's own message, so it is dropped; the subagent's answer
@@ -1612,6 +1624,7 @@ export class AcpAdapter implements ProviderAdapter {
         const msg = `${reason}${hint}`
         if (signedOut) active.signedOut = active.turnInput
         log.error(`acp prompt failed: ${msg}`)
+        const shown = retiredModelText(msg) ?? msg
         const notice = active.limitNotice
         active.limitNotice = undefined
         let limit: TurnLimit | null = notice?.limit ?? null
@@ -1637,13 +1650,13 @@ export class AcpAdapter implements ProviderAdapter {
         active.onEvent({
           type: 'error',
           threadId,
-          message: notice?.message ?? msg,
+          message: notice?.message ?? shown,
           ...(resetAt !== null ? { usageLimitRow: { agent: this.config.label, resetAt } } : {}),
           ...(signedOut ? { signedOut: true as const } : {}),
         })
         // The failed prompt still ends its turn, which the registry counts.
         // The queue behind it is held, not started.
-        this.holdQueue(threadId, active, msg)
+        this.holdQueue(threadId, active, shown)
         active.onEvent({ type: 'turn.completed', threadId, ...(limit ? { limit } : {}) })
         active.onEvent({ type: 'status', threadId, status: 'error' })
         this.drainQueued(threadId, active)
