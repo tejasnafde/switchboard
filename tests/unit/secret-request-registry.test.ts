@@ -38,6 +38,8 @@ vi.mock('../../src/main/analytics', () => ({
 }))
 
 const archived = new Set<string>()
+const settledChats = vi.hoisted(() => new Map<string, number | null>())
+const openChildren = vi.hoisted(() => ({ rows: [] as unknown[] }))
 /** Rotated session id to root id, as `thread_sessions` maps them. */
 const rotatedRoots = new Map<string, string>()
 const saved: Array<{ id: string; conversationId: string; role: string; content: string }> = []
@@ -65,6 +67,10 @@ vi.mock('../../src/main/db/database', () => ({
   commitConversationProviderSwitch: () => {},
   setConversationProviderInstanceId: () => {},
   isConversationArchived: (id: string) => archived.has(id),
+  setConversationSettled: (id: string, at: number | null) => (settledChats.set(id, at), true),
+  getConversationSnooze: () => null,
+  listHubChildren: () => openChildren.rows,
+  threadFamilyIds: (id: string) => [id],
 }))
 
 import { ProviderRegistry, notifyConversationArchived } from '../../src/main/provider/provider-registry'
@@ -133,6 +139,9 @@ class RecordingAdapter implements ProviderAdapter {
   ): Promise<void> {
     this.turns.push({ threadId, message, ...(delivery ? { delivery } : {}) })
     if (!this.hangTurn) this.emit.get(threadId)?.({ type: 'turn.completed', threadId })
+  }
+  push(threadId: string, event: RuntimeEvent): void {
+    this.emit.get(threadId)?.(event)
   }
   async respondToRequest(): Promise<void> {}
   async interruptTurn(): Promise<void> {}
@@ -265,8 +274,8 @@ function setup() {
   saved.length = 0
   archived.clear()
   rotatedRoots.clear()
-  const start = (threadId: string) =>
-    host.invoke(ProviderChannels.START_SESSION, { threadId, provider: 'claude', cwd: PROJECT_DIR })
+  const start = (threadId: string, runtimeMode?: string) =>
+    host.invoke(ProviderChannels.START_SESSION, { threadId, provider: 'claude', cwd: PROJECT_DIR, runtimeMode })
   const tool = (name: string) => tools().find((t) => t.name === name)
   const ask = async (threadId = 'chat') => {
     const result = await tool('request_secret')!.call({
@@ -707,5 +716,91 @@ describe('secret request usage counts', () => {
       { event: 'secret_request.refused', properties: { reason: 'invalid' } },
       { event: 'secret_request.refused', properties: { reason: 'cap' } },
     ])
+  })
+})
+
+// The same registry harness: the agent settles its own chat when the user asked it to.
+describe('settle_chat in the registry', () => {
+  beforeEach(() => {
+    settledChats.clear()
+    openChildren.rows = []
+  })
+  const running = async (mode?: string) => {
+    const s = setup()
+    s.adapter.hangTurn = true
+    await s.start('chat', mode)
+    const event = (e: Record<string, unknown>) => s.adapter.push('chat', { threadId: 'chat', ...e } as RuntimeEvent)
+    event({ type: 'status', status: 'running', newTurn: true })
+    const settle = () => s.tool('settle_chat')!.call({}, { signal: new AbortController().signal })
+    const endTurn = (extra = {}) => {
+      event({ type: 'turn.completed', ...extra })
+      event({ type: 'status', status: 'idle' })
+    }
+    return { ...s, event, settle, endTurn }
+  }
+
+  it('settles when the turn ends, not at the call', async () => {
+    const s = await running()
+    expect((await s.settle()).isError).toBeFalsy()
+    expect(settledChats.size).toBe(0)
+    s.endTurn()
+    expect(settledChats.get('chat')).toEqual(expect.any(Number))
+  })
+
+  it.each([
+    ['the user writes again', { type: 'user.message', text: 'one more', at: 1 }],
+    ['the agent fails', { type: 'status', status: 'error' }],
+    ['the turn reports an error', { type: 'error', message: 'overloaded' }],
+  ])('drops the request when %s', async (_why, e) => {
+    const s = await running()
+    await s.settle()
+    s.event(e)
+    s.endTurn()
+    expect(settledChats.size).toBe(0)
+  })
+
+  it('drops the request on a Stop and on a usage limit', async () => {
+    const stopped = await running()
+    await stopped.settle()
+    await stopped.host.invoke(ProviderChannels.INTERRUPT, 'chat')
+    stopped.endTurn()
+    const limited = await running()
+    await limited.settle()
+    limited.endTurn({ limit: { limitClass: 'five_hour', resetAt: null } })
+    expect(settledChats.size).toBe(0)
+  })
+
+  it('waits for a background subagent and the turn its report starts', async () => {
+    const s = await running()
+    s.event({ type: 'tool.started', toolId: 't1', toolName: 'Agent', input: {} })
+    await s.settle()
+    s.endTurn()
+    expect(settledChats.size).toBe(0)
+    s.event({ type: 'task.notification', toolUseId: 't1', status: 'completed' })
+    s.event({ type: 'status', status: 'running', newTurn: true })
+    s.endTurn()
+    expect(settledChats.has('chat')).toBe(true)
+  })
+
+  it('refuses with open child chats, with an open card and in plan mode', async () => {
+    const s = await running()
+    openChildren.rows = [{}]
+    expect((await s.settle()).content[0].text).toContain('child chats')
+    openChildren.rows = []
+    await s.ask()
+    expect((await s.settle()).content[0].text).toContain('waits for the user')
+    const plan = await running('plan')
+    expect((await plan.settle()).isError).toBe(true)
+    s.endTurn()
+    plan.endTurn()
+    expect(settledChats.size).toBe(0)
+  })
+
+  it('checks again at the turn end: a card opened after the call keeps the chat', async () => {
+    const s = await running()
+    await s.settle()
+    await s.ask()
+    s.endTurn()
+    expect(settledChats.size).toBe(0)
   })
 })

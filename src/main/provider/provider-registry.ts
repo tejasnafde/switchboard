@@ -211,6 +211,8 @@ import {
 } from '../mcp/pr-tools'
 import { buildPrLinkTools } from '../mcp/pr-link-tools'
 import { buildRenameChatTool, RENAME_CHAT_TOOL, type RenameOutcome } from '../mcp/rename-chat-tool'
+import { buildSettleChatTool, type SettleBlock } from '../mcp/settle-chat-tool'
+import { storeConversationSettled } from '../conversations/chat-settle'
 import { buildPeerMcpTools, runPeerSendPlan } from '../mcp/peer-mcp-tools'
 import { buildApprovalMcpTools } from '../mcp/approval-mcp-tools'
 import { toolText, type McpToolResult } from '../mcp/mcp-session'
@@ -932,6 +934,43 @@ export class ProviderRegistry implements PeerToolHost {
     this.host.emit(AppChannels.CONVERSATIONS_CHANGED)
     broadcastConversationTitle(this.host, chatId)
     return 'renamed'
+  }
+
+  /** Root chats whose agent called `settle_chat` in the turn that runs now. */
+  private readonly settleAfterTurn = new Set<string>()
+
+  private settleBlockedBy(chatId: string): SettleBlock {
+    if (listHubChildren(chatId).length > 0) return 'children'
+    return this.needsUser(chatId) ? 'needs_user' : null
+  }
+
+  /**
+   * Keeps or drops the agent's `settle_chat` request, and settles the chat at
+   * the end of its turn. A new user message means there is more to do; a turn
+   * that failed or hit a limit is news the user must see.
+   */
+  private settleOnRequest(event: RuntimeEvent): void {
+    if (this.settleAfterTurn.size === 0) return
+    const ended = event.type === 'turn.completed' || (event.type === 'status' && event.status === 'idle')
+    const dropped =
+      event.type === 'user.message' ||
+      event.type === 'error' ||
+      (event.type === 'turn.completed' && !!event.limit) ||
+      (event.type === 'status' && (event.status === 'stopped' || event.status === 'error'))
+    if (!ended && !dropped) return
+    const chatId = resolveRootThreadId(event.threadId)
+    if (!this.settleAfterTurn.has(chatId)) return
+    // A background subagent works on after the turn; its report starts another one, whose end settles.
+    if (!dropped && (this.isBusy(chatId) || this.hubSubagents.runningOf(event.threadId) > 0)) return
+    this.settleAfterTurn.delete(chatId)
+    if (dropped) return
+    try {
+      const blocked = this.settleBlockedBy(chatId)
+      if (blocked) log.info(`the agent's settle of ${chatId} was dropped at its turn end: ${blocked}`)
+      else storeConversationSettled(this.host, chatId, Date.now(), { byAgent: true })
+    } catch (err) {
+      log.warn(`settling ${chatId} for its agent failed`, err)
+    }
   }
 
   /** The bridge's typed services, for the relay's command dispatcher (the same ones the local tools call). */
@@ -4513,6 +4552,7 @@ export class ProviderRegistry implements PeerToolHost {
     }
     const live = this.hasOutstandingTurn(threadId) || this.sessionStatus.get(threadId) === 'running'
     this.limitResumer?.disarm(threadId, 'stop')
+    this.settleAfterTurn.delete(resolveRootThreadId(threadId))
     if (live) {
       this.steerBlocked.add(threadId)
       this.turnInterrupted.add(threadId)
@@ -4857,6 +4897,15 @@ export class ProviderRegistry implements PeerToolHost {
             publish,
             isOpenChild: () => this.hubChildrenOn() && this.hubStarter.isOpenChild(threadId),
             rename: (id, title) => this.renameChatForAgent(id, title),
+          }),
+          ...buildSettleChatTool({
+            threadId,
+            chatId,
+            runtimeMode,
+            publish,
+            isOpenChild: () => this.hubChildrenOn() && this.hubStarter.isOpenChild(threadId),
+            blockedBy: (id) => this.settleBlockedBy(id),
+            afterTurn: (id) => void this.settleAfterTurn.add(id),
           }),
           ...buildApprovalMcpTools({ chatId: chatId(), approvals: this.agentApprovals }),
           ...(secretsOn
@@ -5376,6 +5425,7 @@ export class ProviderRegistry implements PeerToolHost {
     )
       this.hubWakes.onTurnEnded(event.threadId)
     if (event.type === 'turn.completed') this.wakeStartChatCaller(event.threadId, !!event.limit)
+    this.settleOnRequest(event)
     if (event.type === 'turn.completed' || (event.type === 'status' && event.status === 'idle'))
       this.hubWakes.onIdleChance(event.threadId)
     if ((event.type === 'status' ? statusChanged : HUB_VIEW_EVENTS.has(event.type)) && this.hubChildrenOn()) {

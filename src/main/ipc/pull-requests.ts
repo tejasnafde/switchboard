@@ -170,8 +170,8 @@ let settleOnMergeRetries: SettleOnMerge | null = null
 
 /**
  * Stores a PR's state on its links and returns the chats whose link changed.
- * A change to merged settles each such chat that is idle, once per change
- * (a settle that throws is retried a few times, see `settle-on-merge.ts`).
+ * A change to merged settles each such chat, once per change: at once when it
+ * is idle, else when its turn ends (see `settle-on-merge.ts`).
  */
 function storeLinkState(ref: PrRef, state: PrState, observedAt = Date.now()): string[] {
   let changed: string[]
@@ -219,9 +219,10 @@ export function attachPullRequestAutoLink(
         hasChildren: listHubChildren(row.id, { includeSettled: true }).length > 0,
       }
     },
+    rootOf: resolveRootThreadId,
     busy: chats.busy,
     needsUser: chats.needsUser,
-    store: (id, settledAt, prNumber) => storeConversationSettled(host, id, settledAt, prNumber),
+    store: (id, settledAt, prNumber) => storeConversationSettled(host, id, settledAt, { prNumber }),
   })
   settleOnMergeRetries = settler
   settleOnMerge = settler.settle
@@ -258,8 +259,10 @@ export function attachPullRequestAutoLink(
   const stopLinker = bus.subscribe((event) => void linker.onEvent(event))
   // The demo adapter's fixture stays as seeded, for the visual harness.
   const stopSync = DEMO ? () => {} : bus.subscribe((event) => void sync.onEvent(event))
+  const stopSettler = bus.subscribe((event) => settler.onEvent(event))
   return () => {
     stopLinker()
+    stopSettler()
     stopSync()
     settler.cancel()
     if (settleOnMergeRetries === settler) {
