@@ -11,28 +11,27 @@ const listAll = vi.fn()
 let root: Root
 let list: ReturnType<typeof useAtFiles>
 
-function Probe({ repoRoot }: { repoRoot: string }) {
-  list = useAtFiles(repoRoot)
+function Probe() {
+  list = useAtFiles()
   return null
 }
-const show = (repoRoot: string) => act(() => root.render(createElement(Probe, { repoRoot })))
 
 beforeEach(() => {
   listAll.mockReset()
   ;(window as unknown as { api: unknown }).api = { files: { listAll } }
   root = createRoot(document.createElement('div'))
+  act(() => root.render(createElement(Probe)))
 })
 afterEach(() => act(() => root.unmount()))
 
 describe('the @ file list', () => {
   it('shows a file made since the last open', async () => {
-    show('/a')
     listAll.mockResolvedValueOnce({ ok: true, files: ['old.ts'] })
-    await act(() => list.load())
+    await act(() => list.load('/a'))
     listAll.mockResolvedValueOnce({ ok: true, files: ['old.ts', 'new.ts'] })
     let reading!: Promise<void>
     act(() => {
-      reading = list.load()
+      reading = list.load('/a')
     })
     expect(list).toMatchObject({ files: ['old.ts'], loading: false })
     await act(() => reading)
@@ -40,29 +39,26 @@ describe('the @ file list', () => {
   })
 
   it('keeps the last list when a read fails, and reads again next time', async () => {
-    show('/a')
     listAll.mockResolvedValueOnce({ ok: true, files: ['old.ts'] })
-    await act(() => list.load())
+    await act(() => list.load('/a'))
     listAll.mockResolvedValueOnce({ ok: false, error: 'EPERM', files: [] })
-    await act(() => list.load())
+    await act(() => list.load('/a'))
     expect(list).toMatchObject({ files: ['old.ts'], loading: false })
     listAll.mockRejectedValueOnce(new Error('gone'))
-    await act(() => list.load())
+    await act(() => list.load('/a'))
     expect(list).toMatchObject({ files: ['old.ts'], loading: false })
     expect(listAll).toHaveBeenCalledTimes(3)
   })
 
   it('never shows the files of the folder before', async () => {
-    show('/a')
     let answerA!: (res: unknown) => void
     listAll.mockReturnValueOnce(new Promise((resolve) => (answerA = resolve)))
     let readingA!: Promise<void>
     act(() => {
-      readingA = list.load()
+      readingA = list.load('/a')
     })
-    show('/b')
     listAll.mockResolvedValueOnce({ ok: true, files: ['b.ts'] })
-    await act(() => list.load())
+    await act(() => list.load('/b'))
     answerA({ ok: true, files: ['a.ts'] })
     await act(() => readingA)
     expect(list).toMatchObject({ files: ['b.ts'], loading: false })

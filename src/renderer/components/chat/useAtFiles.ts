@@ -4,14 +4,13 @@ import { createRendererLogger } from '../../logger'
 const log = createRendererLogger('chat:at-files')
 
 /** The `@` file list. Each `load` shows the last list of the folder at once and reads it again, so new files appear. */
-export function useAtFiles(repoRoot: string | null | undefined) {
+export function useAtFiles() {
   const [files, setFiles] = useState<string[]>([])
   const [loading, setLoading] = useState(false)
   const shown = useRef<{ repoRoot: string; loaded: boolean } | null>(null)
   const latest = useRef(0)
 
-  const load = useCallback(async () => {
-    if (!repoRoot) return
+  const load = useCallback(async (repoRoot: string) => {
     const request = ++latest.current
     if (shown.current?.repoRoot !== repoRoot) {
       shown.current = { repoRoot, loaded: false }
@@ -32,7 +31,7 @@ export function useAtFiles(repoRoot: string | null | undefined) {
     } finally {
       if (request === latest.current) setLoading(false)
     }
-  }, [repoRoot])
+  }, [])
 
   return { files, loading, load }
 }

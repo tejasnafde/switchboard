@@ -16,7 +16,7 @@ const answer = (status: number, body: unknown) => ({
 
 it('keeps the working login when Google rejects the pasted one', async () => {
   const fetchMock = jest.fn()
-  global.fetch = fetchMock
+  globalThis.fetch = fetchMock
   // Expires at once, so the next token read has to refresh with the stored login.
   fetchMock.mockResolvedValueOnce(answer(200, { access_token: 'first', expires_in: 1 }))
   await importCredentials({ clientId: 'good-client', refreshToken: 'good-refresh' })
@@ -34,7 +34,7 @@ it('keeps the working login when Google rejects the pasted one', async () => {
 
 it('still signs out when Google rejects the stored login itself', async () => {
   const fetchMock = jest.fn()
-  global.fetch = fetchMock
+  globalThis.fetch = fetchMock
   fetchMock.mockResolvedValueOnce(answer(200, { access_token: 'first', expires_in: 1 }))
   await importCredentials({ clientId: 'good-client', refreshToken: 'good-refresh' })
   fetchMock.mockResolvedValueOnce(answer(400, { error: 'invalid_grant' }))

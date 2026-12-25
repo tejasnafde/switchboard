@@ -553,6 +553,7 @@ export function ChatInput({
   const sendToRangeRef = useRef<{ start: number; end: number } | null>(null)
   const sendToCommandRef = useRef<PeerPickCommand>('send-to')
   const sendToPickRef = useRef<{ sessionId: string; id: string; title: string; command: PeerPickCommand } | null>(null)
+  const { files: atFiles, loading: atLoading, load: loadAtFiles } = useAtFiles()
   // Read on demand, not subscribed: `sessions` changes identity on every
   // streamed token, so subscribing would re-render the composer per token.
   const sendToItems = useMemo(() => {
@@ -1700,7 +1701,7 @@ export function ChatInput({
           setAtActiveIdx(0)
         }
         atRangeRef.current = { start: atTrigger.rangeStart, end: atTrigger.rangeEnd }
-        if (atQuery === null) void loadAtFiles()
+        if (atQuery === null && repoRoot) void loadAtFiles(repoRoot)
       } else if (atQuery !== null) {
         dismissAt()
       }
@@ -1742,6 +1743,7 @@ export function ChatInput({
       atQuery,
       dismissAt,
       loadAtFiles,
+      repoRoot,
       sendToQuery,
       skillQuery,
     ],
