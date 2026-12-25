@@ -24,10 +24,13 @@ const execFileP = promisify(execFile)
 const GIT_TIMEOUT_MS = 3_000
 const IDENTITY_PARALLEL = 8
 const MAX_ANCHOR_FILE_BYTES = 256
-const IDENTITY_CACHE_TTL_MS = 10_000
+const REMOTES_CACHE_TTL_MS = 5 * 60_000
+const UNVERIFIED_REMOTES_CACHE_TTL_MS = 10_000
 const O_NOFOLLOW = fsConstants.O_NOFOLLOW ?? 0
 
-const identityCache = new Map<string, { value: ProjectIdentity; expiresAt: number }>()
+type GitRemoteKeys = Pick<ProjectIdentity, 'canonicalKey' | 'originKey'>
+
+const remotesCache = new Map<string, { keys: GitRemoteKeys; configStamp: string | null; expiresAt: number }>()
 
 function isEnoent(err: unknown): boolean {
   return typeof err === 'object' && err !== null && (err as NodeJS.ErrnoException).code === 'ENOENT'
@@ -74,35 +77,42 @@ async function readGitRemotes(projectPath: string): Promise<string | null> {
   }
 }
 
+/** Null when `.git` is a file (linked worktree, submodule): its config lives elsewhere. */
+async function readGitConfigStamp(projectPath: string): Promise<string | null> {
+  try {
+    const { mtimeMs, size } = await stat(join(projectPath, '.git', 'config'))
+    return `${mtimeMs}:${size}`
+  } catch (err) {
+    log.debug('stat of git config failed', { projectPath, err })
+    return null
+  }
+}
+
+async function readCachedRemoteKeys(projectPath: string): Promise<GitRemoteKeys> {
+  const now = Date.now()
+  const configStamp = await readGitConfigStamp(projectPath)
+  const cached = remotesCache.get(projectPath)
+  if (cached && cached.configStamp === configStamp && cached.expiresAt > now) return cached.keys
+
+  const remoteOut = await readGitRemotes(projectPath)
+  const keys = parseGitRemotesForIdentity(remoteOut ?? '')
+  // The stamp cannot see global insteadOf rules or included configs, so even a verified entry expires.
+  const ttl = remoteOut !== null && configStamp !== null ? REMOTES_CACHE_TTL_MS : UNVERIFIED_REMOTES_CACHE_TTL_MS
+  remotesCache.set(projectPath, { keys, configStamp, expiresAt: now + ttl })
+  return keys
+}
+
 export async function readProjectIdentity(
   projectPath: string,
   opts: { useCache?: boolean } = {},
 ): Promise<ProjectIdentity> {
-  const now = Date.now()
-  if (opts.useCache) {
-    const cached = identityCache.get(projectPath)
-    if (cached && cached.expiresAt > now) return cached.value
+  if (!(await pathExists(join(projectPath, '.git')))) {
+    return { canonicalKey: null, originKey: null, anchorId: await readAnchorFile(projectPath), isGit: false }
   }
-
-  let result: ProjectIdentity
-  const hasGitEntry = await pathExists(join(projectPath, '.git'))
-  if (hasGitEntry) {
-    const remoteOut = await readGitRemotes(projectPath)
-    if (remoteOut !== null) {
-      const { canonicalKey, originKey } = parseGitRemotesForIdentity(remoteOut)
-      result = { canonicalKey, originKey, anchorId: null, isGit: true }
-    } else {
-      result = { canonicalKey: null, originKey: null, anchorId: null, isGit: true }
-    }
-  } else {
-    const anchorId = await readAnchorFile(projectPath)
-    result = { canonicalKey: null, originKey: null, anchorId, isGit: false }
-  }
-
-  if (opts.useCache) {
-    identityCache.set(projectPath, { value: result, expiresAt: now + IDENTITY_CACHE_TTL_MS })
-  }
-  return result
+  const { canonicalKey, originKey } = opts.useCache
+    ? await readCachedRemoteKeys(projectPath)
+    : parseGitRemotesForIdentity((await readGitRemotes(projectPath)) ?? '')
+  return { canonicalKey, originKey, anchorId: null, isGit: true }
 }
 
 export async function readProjectIdentities(paths: readonly string[]): Promise<Map<string, ProjectIdentity>> {
@@ -172,6 +182,5 @@ export async function writeProjectAnchorFile(projectPath: string, anchorId?: str
     throw err
   }
 
-  identityCache.delete(projectPath)
   return id
 }
