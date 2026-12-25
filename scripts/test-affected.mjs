@@ -22,7 +22,14 @@ const RUN_ALL = [
 ]
 const IMPORTABLE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|json)$/
 const LISTS_FOLDERS = /\b(readdirSync|readdir|globSync|glob)\(|git', \['ls-files|git', \['grep/
+// Module paths, which `related` already follows. Without this every test that
+// imports from src/ and lists its own temp folder would count as a scanner.
+const MODULE_PATHS = /\b(from|import|mock|doMock|importActual|importOriginal)\b[^'"`\n]*(['"`])[^'"`\n]*\2/g
 const NAMES_SOURCE = /['"`/](src|apps|scripts|docs|e2e|resources)['"`/]/
+
+function scansSource(text) {
+  return LISTS_FOLDERS.test(text) && NAMES_SOURCE.test(text.replace(MODULE_PATHS, ''))
+}
 
 /** `tests` is a list of `{ path, text }`. Returns `{ all: true }` or the files for `vitest related`. */
 export function selectTests(changed, tests, exists = existsSync) {
@@ -30,7 +37,7 @@ export function selectTests(changed, tests, exists = existsSync) {
   if (changed.length === 0) return { all: false, files: [] }
   const names = changed.map((f) => basename(f))
   const byText = tests
-    .filter(({ text }) => names.some((n) => text.includes(n)) || (LISTS_FOLDERS.test(text) && NAMES_SOURCE.test(text)))
+    .filter(({ text }) => names.some((n) => text.includes(n)) || scansSource(text))
     .map(({ path }) => path)
   const byImport = changed.filter((f) => IMPORTABLE.test(f) && exists(f))
   return { all: false, files: [...new Set([...byImport, ...byText])] }

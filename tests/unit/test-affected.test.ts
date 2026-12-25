@@ -6,7 +6,7 @@ const tests = [
   { path: 'tests/unit/a.test.ts', text: "import { a } from '../../src/main/a'" },
   { path: 'tests/unit/reads.test.ts', text: "readFileSync(join(root, 'src/main/window.ts'))" },
   { path: 'tests/unit/scans.test.ts', text: "readdirSync(join(root, 'src'))" },
-  { path: 'tests/unit/temp.test.ts', text: 'readdirSync(tmp)' },
+  { path: 'tests/unit/temp.test.ts', text: "import { b } from '../../src/main/b'\nreaddirSync(tmp)" },
 ]
 const select = (changed: string[], exists = () => true) => selectTests(changed, tests, exists)
 
