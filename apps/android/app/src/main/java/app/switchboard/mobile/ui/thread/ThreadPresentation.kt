@@ -1,5 +1,6 @@
 package app.switchboard.mobile.ui.thread
 
+import app.switchboard.mobile.data.remote.ToolOutputRef
 import app.switchboard.mobile.data.thread.ThreadState
 import app.switchboard.mobile.domain.remote.AcpAgents
 import app.switchboard.mobile.domain.thread.AgentDigest
@@ -183,6 +184,9 @@ enum class ToolActivityState {
     COMPLETED,
 }
 
+/** `TOOL_OUTPUT_PREVIEW_CHARS` in `src/shared/history-tool-previews.ts`. */
+private const val TOOL_OUTPUT_PREVIEW_CHARS = 2_000
+
 sealed interface ThreadRowPresentation {
     val key: String
     val kind: ThreadRowKind
@@ -213,6 +217,8 @@ sealed interface ThreadRowPresentation {
         val output: String?,
         /** start_children and settle_children: the user's one line in place of the raw output. */
         val resultLine: ResultLine? = null,
+        /** Set when [output] is only the start: where the rest is read from. */
+        val rest: ToolOutputRef? = null,
     ) : ThreadRowPresentation {
         override val kind = ThreadRowKind.TOOL
         val hasOutput: Boolean
@@ -687,6 +693,15 @@ object ThreadPresenter {
                 } else {
                     ResultCopy.hubToolResultLine(item.toolName, item.output, item.isError)
                 },
+                // `preview` is also set when only a long input was cut; that output is whole.
+                rest = ToolOutputRef(
+                    messageId = if (item.id.startsWith("t-")) {
+                        ""
+                    } else {
+                        item.id.removePrefix("h-").removeSuffix("-t-${item.toolId}")
+                    },
+                    toolId = item.toolId,
+                ).takeIf { item.preview && item.output.orEmpty().length > TOOL_OUTPUT_PREVIEW_CHARS },
             )
         }
 

@@ -56,6 +56,7 @@ import app.switchboard.mobile.data.remote.ChatTitleStore
 import app.switchboard.mobile.data.remote.ChatSnoozeStore
 import app.switchboard.mobile.data.remote.ProjectLinksSync
 import app.switchboard.mobile.data.remote.HtmlLiveImages
+import app.switchboard.mobile.data.remote.ToolOutputs
 import app.switchboard.mobile.data.remote.NewSessionClock
 import app.switchboard.mobile.data.remote.NewSessionCoordinator
 import app.switchboard.mobile.data.remote.NewSessionEnqueue
@@ -146,6 +147,7 @@ import app.switchboard.mobile.data.remote.GitContextCoordinator
 import app.switchboard.mobile.data.remote.ConversationForkWire
 import app.switchboard.mobile.ui.thread.ThreadLoadState
 import app.switchboard.mobile.ui.thread.LocalHtmlLive
+import app.switchboard.mobile.ui.thread.LocalToolOutputs
 import app.switchboard.mobile.ui.thread.LocalPhoneLiveRun
 import app.switchboard.mobile.ui.thread.ThreadScreen
 import app.switchboard.mobile.ui.thread.ThreadMoveBanner
@@ -1982,7 +1984,12 @@ private fun ConnectedThreadRoute(
     }
     val liveTitles by titleStore.state.collectAsState()
     val liveTitle = liveTitles[route.connectionId]?.get(route.threadId)
-    CompositionLocalProvider(LocalHtmlLive provides htmlLive, LocalPhoneLiveRun provides phoneLiveRun) {
+    val loadToolOutput = remember(route.threadId, lease.client) { ToolOutputs(route.threadId, lease.client)::load }
+    CompositionLocalProvider(
+        LocalHtmlLive provides htmlLive,
+        LocalPhoneLiveRun provides phoneLiveRun,
+        LocalToolOutputs provides loadToolOutput,
+    ) {
         ThreadSessionScreen(
             coordinator = coordinator,
             threadId = route.threadId,

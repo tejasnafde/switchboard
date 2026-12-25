@@ -43,7 +43,7 @@ class ReadyClientRegistry(
         return ReadyClientLease(
             scope = endpoint.scope,
             capabilities = endpoint.capabilities,
-            client = SwitchboardRemoteClient(connectionId, endpoint.rpc),
+            client = SwitchboardRemoteClient(connectionId, endpoint.rpc, endpoint.capabilities),
         ).also { leases[connectionId] = CachedLease(endpoint.rpc, it) }
     }
 

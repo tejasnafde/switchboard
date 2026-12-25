@@ -92,8 +92,8 @@ each string cut to 200 characters, so the collapsed row reads the same), and
 `HistoryToolCall` loads the whole call through `app:load-tool-call` on the
 first click. A fork anchor digested over a preview matches too, and export
 reloads a chat that holds previews (`holdsWholeHistory`). Phones never ask
-for image references, so they keep data URLs; iOS asks for tool previews while
-`live_tool_previews_v1` is advertised, Android does not yet; an older backend ignores
+for image references, so they keep data URLs; both ask for tool previews while
+`live_tool_previews_v1` is advertised; an older backend ignores
 these options and answers in full.
 
 `loadConversationHistory` keeps the merged history of up to 8 chats (200,000
@@ -416,7 +416,7 @@ whose output is over 2,000 characters as its start with `preview: true`
 `TcpHost`, live and in the replay (the buffer keeps both copies). The switch is
 read at each `hello` (`takesLightEvents`). `ready` names the same capability
 while it is on, and a phone asks for `toolPreviews` in its history window only
-then. The iOS app names it (`PHONE_CLIENT_CAPABILITIES`), Android not yet. It
+then. Both phone apps name it (`PHONE_CLIENT_CAPABILITIES`, `WsProtocol.kt`). It
 is not in `CLIENT_CAPABILITIES`: the desktop's own remote client sends that
 list and shows whole outputs. Images are
 never cut. Subagent reports, a subagent's failed step and child chat results

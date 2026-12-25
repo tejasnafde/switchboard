@@ -101,6 +101,8 @@ object RemoteDecoders {
             )
         }
 
+    fun toolOutput(value: JsonValue?) = ToolOutput((value.obj().values["toolCall"] as? JsonObject)?.string("output"))
+
     fun loadedSession(value: JsonValue?): LoadedSession {
         val raw = value.obj()
         return LoadedSession(
@@ -458,6 +460,7 @@ object RemoteDecoders {
                 output = tool.string("output"),
                 parentToolCallId = tool.string("parentToolCallId"),
                 isError = (tool.values["isError"] as? JsonBoolean)?.value == true,
+                preview = (tool.values["preview"] as? JsonBoolean)?.value == true,
             )
         },
         images = raw.optionalArray("images").map { value ->

@@ -375,6 +375,17 @@ class ThreadStoreReducerTest {
     }
 
     @Test
+    fun aCutToolOutputIsMarkedAsAPreview() {
+        var state = reduce(ThreadStoreState(), ThreadAction.Activate("mac-a", 1))
+        listOf(
+            event("tool.started", "toolId" to s("tool-1"), "toolName" to s("Bash"), "input" to obj()),
+            event("tool.completed", "toolId" to s("tool-1"), "output" to s("start"), "preview" to b(true)),
+        ).forEachIndexed { index, raw -> state = ingest(state, "mac-a", 1, index.toLong(), raw) }
+
+        assertTrue((state.thread("mac-a", "thread-1")!!.feed.single() as FeedItem.Tool).preview)
+    }
+
+    @Test
     fun toolCompletionWithoutItsStartDoesNotCreateAnUnknownToolCard() {
         var state = reduce(ThreadStoreState(), ThreadAction.Activate("mac-a", 1))
 

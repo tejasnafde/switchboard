@@ -113,6 +113,7 @@ object CachedThreadStateMapper {
                 parentToolCallId = value.string("parentToolCallId"),
                 isError = value.boolean("isError") ?: false,
                 startedAt = value.long("startedAt"),
+                preview = value.boolean("preview") ?: false,
             )
 
             "denial" -> FeedItem.Denial(
