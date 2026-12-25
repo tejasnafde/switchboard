@@ -224,6 +224,7 @@ setMachineDescriptor(() => ({
 }))
 registerAppHandlers(host, {
   isTurnInFlight: (id) => registry.isTurnInFlight(id),
+  pendingToolCall: (threadId, toolId) => registry.pendingToolCall(threadId, toolId),
   onSettingChanged: (key) => {
     if (key === 'labs.web_client' || key.startsWith('webBroker.')) webEndpoint.apply()
   },

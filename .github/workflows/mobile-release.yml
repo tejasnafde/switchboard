@@ -254,7 +254,7 @@ jobs:
           SWITCHBOARD_ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          ./gradlew --no-daemon testDebugUnitTest lintDebug bundleRelease compileDebugAndroidTestKotlin
+          ./gradlew --no-daemon --no-build-cache testDebugUnitTest lintDebug bundleRelease compileDebugAndroidTestKotlin
           RELEASE_AAB="switchboard-${{ steps.version.outputs.version }}.aab"
           cp app/build/outputs/bundle/release/app-release.aab "$RELEASE_AAB"
           echo "RELEASE_AAB=apps/android/$RELEASE_AAB" >> "$GITHUB_ENV"

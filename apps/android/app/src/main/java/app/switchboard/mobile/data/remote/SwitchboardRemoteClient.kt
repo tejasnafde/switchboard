@@ -150,7 +150,7 @@ object BackendChannels {
     const val DeviceScopes = "device-session:scopes"
     /** Payload `{ conversationId, created? }`; re-read the open thread's links rather than matching ids. */
     const val PullRequestLinksChanged = "pull-requests:links-changed"
-    /** Payload `{ conversationId, settledAt, title?, prNumber?, endedSnooze? }` (`src/shared/chat-settle.ts`); a chat was settled or unsettled. */
+    /** Payload `{ conversationId, settledAt, title?, prNumber?, byAgent?, endedSnooze? }` (`src/shared/chat-settle.ts`); a chat was settled or unsettled. */
     const val ConversationSettled = "app:conversation-settled"
     /** Payload `{ conversationId, title, source, pending }` (`src/shared/chat-titles.ts`); what a chat is called now. */
     const val ConversationTitled = "app:conversation-titled"

@@ -91,11 +91,13 @@ import { storedTaskNoticeId } from '../../src/shared/synthetic-message'
 
 /** Drives `publish` directly - the mirror is a property of the event stream. */
 const emitted: string[] = []
+const events: RuntimeEvent[] = []
 function makeRegistry(): { publish: (e: RuntimeEvent) => void; registry: ProviderRegistry } {
   const host = {
     handle: () => {},
-    emit: (channel: string) => {
+    emit: (channel: string, event: RuntimeEvent) => {
       emitted.push(channel)
+      events.push(event)
     },
     on: () => {},
   }
@@ -466,5 +468,19 @@ describe('reasoning mirror', () => {
     publish({ type: 'tool.completed', threadId: 't1', toolId: 'c1', output: '' } as RuntimeEvent)
     publish(turnEnd('t1'))
     expect(activity[0].toolCalls).toMatchObject([{ id: 'c1', status: 'completed', startedAt: 1_000, durationMs: 400 }])
+  })
+})
+
+describe('a long output of a running turn', () => {
+  it('is sent with its tool name, and can be read before the turn is stored', () => {
+    const { publish, registry } = makeRegistry()
+    const output = 'x'.repeat(5_000)
+    publish({ type: 'tool.started', threadId: 't1', toolId: 'live_1', toolName: 'Bash', input: { command: 'ls' } })
+    expect(registry.pendingToolCall('t1', 'live_1')).toMatchObject({ name: 'Bash', status: 'running' })
+    publish({ type: 'tool.completed', threadId: 't1', toolId: 'live_1', output })
+    expect(events.findLast((e) => e?.type === 'tool.completed')).toMatchObject({ toolName: 'Bash', output })
+    expect(registry.pendingToolCall('t1', 'live_1')).toMatchObject({ output, status: 'completed' })
+    publish({ type: 'turn.completed', threadId: 't1' } as RuntimeEvent)
+    expect(registry.pendingToolCall('t1', 'live_1')).toBeNull()
   })
 })

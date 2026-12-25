@@ -56,6 +56,7 @@ import androidx.compose.ui.semantics.liveRegion
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -661,10 +662,11 @@ private fun ConversationChildRow(
 }
 
 @Composable
-private fun BrowseSearchField(
+internal fun BrowseSearchField(
     value: String,
     onValueChange: (String) -> Unit,
     label: String,
+    inset: Dp = 16.dp,
 ) {
     TextField(
         value = value,
@@ -681,7 +683,7 @@ private fun BrowseSearchField(
         ),
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 8.dp)
+            .padding(horizontal = inset, vertical = 8.dp)
             .semantics { contentDescription = label },
     )
 }

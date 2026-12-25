@@ -481,6 +481,8 @@ import { resolvedCredentialHome } from '../credential-home'
 import { listOauthDirsForAgent } from '../../db/provider-instances'
 import { accountCompaction, claudeCompactionSettings } from '../idle-compactor'
 import { promptSuggestionsEnabled } from '../prompt-suggestions'
+import { stripHandoffPreamble } from '@shared/handoff'
+import { stripSenderLine } from '@shared/sender-line'
 import { shapeQuestionAnswers } from './question-answers'
 import { ClaudeTaskBook } from './claude-task-book'
 import { TurnWatchdog, StderrTail, countToolBrackets } from '../turn-watchdog'
@@ -716,6 +718,8 @@ interface ActiveSession {
   lastKnownModel: string | null
   /** The context limit the CLI last reported, so a compaction can move the meter at once. */
   contextMax?: number | null
+  /** Prompt size of the last main-thread model call, cached tokens included: the context at a turn end. */
+  contextTokens?: number
   /**
    * Slash commands the SDK exposes for this session - captured from the
    * `system/init` event's `slash_commands` field. Surfaced to the renderer
@@ -828,6 +832,8 @@ export class ClaudeAdapter implements ProviderAdapter {
 
   readonly provider = 'claude' as const
   private sessions = new Map<string, ActiveSession>()
+  /** Unread signed-out messages of a stopped session, for the one an account switch starts next. */
+  private signedOutAtStop = new Map<string, SDKUserMessage[]>()
 
   runtimeModeOf(threadId: string): RuntimeMode | undefined {
     return this.sessions.get(threadId)?.session.runtimeMode
@@ -963,6 +969,10 @@ export class ClaudeAdapter implements ProviderAdapter {
       ...(expiredTranscriptNotice ? { expiredTranscriptNotice } : {}),
     }
 
+    const kept = this.signedOutAtStop.get(opts.threadId)
+    this.signedOutAtStop.delete(opts.threadId)
+    if (kept) active.signedOut = { messages: kept, read: false }
+
     this.sessions.set(opts.threadId, active)
     this.ensureStallTimer()
     onEvent({ type: 'status', threadId: opts.threadId, status: 'idle' })
@@ -1044,12 +1054,19 @@ export class ClaudeAdapter implements ProviderAdapter {
     }
 
     // A message a missing login kept back goes with this one, or the agent never sees it.
+    // A slash command must stay alone in its message, so the kept one waits for the next.
     const kept = active.signedOut
-    active.signedOut = undefined
-    if (kept && !kept.read && !message.startsWith('/')) {
-      content = [...kept.messages.map((m) => m.message.content), content as TextOrBlocks].flatMap(
-        asBlocks,
-      ) as ContentBlock[]
+    const waits = kept && !kept.read && message.startsWith('/')
+    if (!waits) active.signedOut = undefined
+    // A handoff in front of the turn already holds the kept message.
+    const body = stripSenderLine(message)
+    const replayed = stripHandoffPreamble(body) !== body
+    if (kept && !kept.read && !waits && !replayed) {
+      // A slash command does not run from inside another message.
+      const texts = kept.messages
+        .map((m) => m.message.content)
+        .filter((c) => typeof c !== 'string' || !c.startsWith('/'))
+      content = [...texts, content as TextOrBlocks].flatMap(asBlocks) as ContentBlock[]
     }
 
     // Push the message into the prompt queue - must match SDKUserMessage shape:
@@ -1863,10 +1880,15 @@ export class ClaudeAdapter implements ProviderAdapter {
     })().catch((err: unknown) => log.warn(`holding the queue on ${threadId} failed`, err))
   }
 
+  forgetKeptMessages(threadId: string): void {
+    this.signedOutAtStop.delete(threadId)
+  }
+
   private keepSignedOutMessages(active: ActiveSession, read: boolean): void {
     const queued = new Set(active.queuedTurns.map((turn) => turn.sdkMessage))
-    const messages = active.prompt.pendingMessages().filter((message) => !queued.has(message))
-    active.signedOut = messages.length > 0 ? { messages, read } : undefined
+    const earlier = active.signedOut?.read === false ? active.signedOut.messages : []
+    const messages = [...earlier, ...active.prompt.pendingMessages().filter((message) => !queued.has(message))]
+    active.signedOut = messages.length > 0 ? { messages, read: read && earlier.length === 0 } : undefined
   }
 
   /** Sends the message a missing login kept back, as a turn the registry counts. */
@@ -2146,6 +2168,7 @@ export class ClaudeAdapter implements ProviderAdapter {
     }
     active.pendingQuestions.clear()
 
+    if (active.signedOut?.read === false) this.signedOutAtStop.set(threadId, active.signedOut.messages)
     this.sessions.delete(threadId)
     log.info(`session stopped: ${threadId}`)
   }
@@ -2298,6 +2321,7 @@ export class ClaudeAdapter implements ProviderAdapter {
             ...(meta?.pre_tokens !== undefined ? { preTokens: meta.pre_tokens } : {}),
             ...(meta?.post_tokens !== undefined ? { postTokens: meta.post_tokens } : {}),
           })
+          active.contextTokens = meta?.post_tokens
           // The size after compaction is known now; the CLI's own usage read can wait for the turn to end.
           if (meta?.post_tokens !== undefined && active.contextMax !== undefined) {
             active.onEvent({
@@ -2456,7 +2480,7 @@ export class ClaudeAdapter implements ProviderAdapter {
         const errMsg = msg as SDKMessage & {
           error?: string
           parent_tool_use_id?: string | null
-          message?: { model?: string; content?: ContentBlock[] }
+          message?: { model?: string; content?: ContentBlock[]; usage?: ClaudeUsage }
         }
         // The CLI writes API errors as a synthetic assistant message. Keyed on
         // the error CODE, not on whether we have already emitted a card: this
@@ -2494,6 +2518,8 @@ export class ClaudeAdapter implements ProviderAdapter {
           }
           break
         }
+        const callUsage = errMsg.message?.usage
+        if (callUsage && !errMsg.parent_tool_use_id) active.contextTokens = promptTokens(callUsage)
         const content = (msg as SDKMessage & { message?: { content?: ContentBlock[] } }).message?.content
         if (!content || !Array.isArray(content)) break
         const parentToolCallId = errMsg.parent_tool_use_id ?? undefined
@@ -2591,12 +2617,7 @@ export class ClaudeAdapter implements ProviderAdapter {
         type ResultMsg = SDKMessage & {
           total_cost_usd?: number
           num_turns?: number
-          usage?: {
-            input_tokens?: number
-            output_tokens?: number
-            cache_read_input_tokens?: number
-            cache_creation_input_tokens?: number
-          }
+          usage?: ClaudeUsage
           session_id?: string
         }
         const result = msg as ResultMsg
@@ -2639,7 +2660,8 @@ export class ClaudeAdapter implements ProviderAdapter {
             threadId,
             costUsd: result.total_cost_usd,
             numTurns: result.num_turns,
-            usedTokens: result.usage?.input_tokens,
+            // Not `result.usage`: that adds up every model call of the turn.
+            usedTokens: active.contextTokens,
             turnUsage,
             ...turnTokenCounts(turnUsage),
             ...(durationMs !== undefined ? { durationMs } : {}),
@@ -2823,6 +2845,18 @@ function classifyTool(toolName: string): 'command' | 'file' | 'tool' {
   return 'tool'
 }
 
+interface ClaudeUsage {
+  input_tokens?: number
+  output_tokens?: number
+  cache_read_input_tokens?: number
+  cache_creation_input_tokens?: number
+}
+
+/** `input_tokens` leaves out what came from or went to the cache, which in a long chat is nearly all of it. */
+function promptTokens(usage: ClaudeUsage): number {
+  return (usage.input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0)
+}
+
 /**
  * This turn's usage for Usage > Spend & tokens. `usage` is the main loop's
  * for this turn; the cost is the growth of the session's running total, so it
@@ -2832,14 +2866,7 @@ function classifyTool(toolName: string): 'command' | 'file' | 'tool' {
 function claudeTurnUsage(
   active: Pick<ActiveSession, 'costTotalUsd' | 'resumedNative' | 'lastKnownModel'>,
   totalCostUsd: number | undefined,
-  usage:
-    | {
-        input_tokens?: number
-        output_tokens?: number
-        cache_read_input_tokens?: number
-        cache_creation_input_tokens?: number
-      }
-    | undefined,
+  usage: ClaudeUsage | undefined,
 ): TurnUsage {
   const costUsd = costDelta(active.costTotalUsd ?? (active.resumedNative ? null : 0), totalCostUsd)
   if (typeof totalCostUsd === 'number' && totalCostUsd > 0) active.costTotalUsd = totalCostUsd

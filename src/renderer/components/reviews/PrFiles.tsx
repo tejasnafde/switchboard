@@ -60,6 +60,11 @@ function FilesBody({
           aria-label="Changed files"
           className="overflow-auto border-r border-[var(--border)] px-2 py-[10px] text-[12.5px]"
         >
+          {pr.changedFiles !== null && pr.changedFiles > files.length && (
+            <div className="px-2 pb-[4px] text-[11.5px] text-[var(--text-muted)]">
+              Showing {files.length} of {pr.changedFiles} files
+            </div>
+          )}
           {groupFilesByDir(files).map((group) => (
             <div key={group.dir}>
               <div className="truncate px-2 pt-[6px] pb-[2px] text-[11.5px] text-[var(--text-muted)]" title={group.dir}>

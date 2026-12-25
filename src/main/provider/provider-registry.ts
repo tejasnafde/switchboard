@@ -211,6 +211,8 @@ import {
 } from '../mcp/pr-tools'
 import { buildPrLinkTools } from '../mcp/pr-link-tools'
 import { buildRenameChatTool, RENAME_CHAT_TOOL, type RenameOutcome } from '../mcp/rename-chat-tool'
+import { buildSettleChatTool, type SettleBlock } from '../mcp/settle-chat-tool'
+import { storeConversationSettled } from '../conversations/chat-settle'
 import { buildPeerMcpTools, runPeerSendPlan } from '../mcp/peer-mcp-tools'
 import { buildApprovalMcpTools } from '../mcp/approval-mcp-tools'
 import { toolText, type McpToolResult } from '../mcp/mcp-session'
@@ -387,6 +389,7 @@ import {
   checkRemoteProviderAuth,
 } from './remote-gate'
 import type { AgentType, FileDiffAttachment, ToolCall } from '@shared/types'
+import { TOOL_OUTPUT_PREVIEW_CHARS } from '@shared/history-tool-previews'
 import { fileDiffRowId, storedToolText, toolInputText, toolRowId } from '@shared/turn-activity'
 import { isReasoningNoticeId } from '@shared/reasoning'
 import {
@@ -932,6 +935,43 @@ export class ProviderRegistry implements PeerToolHost {
     this.host.emit(AppChannels.CONVERSATIONS_CHANGED)
     broadcastConversationTitle(this.host, chatId)
     return 'renamed'
+  }
+
+  /** Root chats whose agent called `settle_chat` in the turn that runs now. */
+  private readonly settleAfterTurn = new Set<string>()
+
+  private settleBlockedBy(chatId: string): SettleBlock {
+    if (listHubChildren(chatId).length > 0) return 'children'
+    return this.needsUser(chatId) ? 'needs_user' : null
+  }
+
+  /**
+   * Keeps or drops the agent's `settle_chat` request, and settles the chat at
+   * the end of its turn. A new user message means there is more to do; a turn
+   * that failed or hit a limit is news the user must see.
+   */
+  private settleOnRequest(event: RuntimeEvent): void {
+    if (this.settleAfterTurn.size === 0) return
+    const ended = event.type === 'turn.completed' || (event.type === 'status' && event.status === 'idle')
+    const dropped =
+      event.type === 'user.message' ||
+      event.type === 'error' ||
+      (event.type === 'turn.completed' && !!event.limit) ||
+      (event.type === 'status' && (event.status === 'stopped' || event.status === 'error'))
+    if (!ended && !dropped) return
+    const chatId = resolveRootThreadId(event.threadId)
+    if (!this.settleAfterTurn.has(chatId)) return
+    // A background subagent works on after the turn; its report starts another one, whose end settles.
+    if (!dropped && (this.isBusy(chatId) || this.hubSubagents.runningOf(event.threadId) > 0)) return
+    this.settleAfterTurn.delete(chatId)
+    if (dropped) return
+    try {
+      const blocked = this.settleBlockedBy(chatId)
+      if (blocked) log.info(`the agent's settle of ${chatId} was dropped at its turn end: ${blocked}`)
+      else storeConversationSettled(this.host, chatId, Date.now(), { byAgent: true })
+    } catch (err) {
+      log.warn(`settling ${chatId} for its agent failed`, err)
+    }
   }
 
   /** The bridge's typed services, for the relay's command dispatcher (the same ones the local tools call). */
@@ -2984,6 +3024,15 @@ export class ProviderRegistry implements PeerToolHost {
    */
   private pendingToolCalls = new Map<string, Map<string, { call: ToolCall; at: number }>>()
 
+  /**
+   * A tool call of the running turn, which has no stored row until the turn
+   * ends. Masked again: a secret may have been saved after the call finished.
+   */
+  pendingToolCall(threadId: string, toolId: string): ToolCall | null {
+    const call = this.pendingToolCalls.get(threadId)?.get(toolId)?.call
+    return call ? maskStoredValue(threadId, call) : null
+  }
+
   private bufferToolCall(event: RuntimeEvent): void {
     if (event.type === 'tool.started') {
       this.endPendingReasoning(event.threadId, Date.now())
@@ -4513,8 +4562,7 @@ export class ProviderRegistry implements PeerToolHost {
     }
     const live = this.hasOutstandingTurn(threadId) || this.sessionStatus.get(threadId) === 'running'
     this.limitResumer?.disarm(threadId, 'stop')
-    // A stopped first turn names no chat; its end can arrive before the stopped status.
-    this.chatTitler.onFirstTurnLost(threadId)
+    this.settleAfterTurn.delete(resolveRootThreadId(threadId))
     if (live) {
       this.steerBlocked.add(threadId)
       this.turnInterrupted.add(threadId)
@@ -4859,6 +4907,15 @@ export class ProviderRegistry implements PeerToolHost {
             publish,
             isOpenChild: () => this.hubChildrenOn() && this.hubStarter.isOpenChild(threadId),
             rename: (id, title) => this.renameChatForAgent(id, title),
+          }),
+          ...buildSettleChatTool({
+            threadId,
+            chatId,
+            runtimeMode,
+            publish,
+            isOpenChild: () => this.hubChildrenOn() && this.hubStarter.isOpenChild(threadId),
+            blockedBy: (id) => this.settleBlockedBy(id),
+            afterTurn: (id) => void this.settleAfterTurn.add(id),
           }),
           ...buildApprovalMcpTools({ chatId: chatId(), approvals: this.agentApprovals }),
           ...(secretsOn
@@ -5278,6 +5335,10 @@ export class ProviderRegistry implements PeerToolHost {
     }
     this.bufferAssistantText(event)
     this.bufferToolCall(event)
+    if (event.type === 'tool.completed' && (event.output?.length ?? 0) > TOOL_OUTPUT_PREVIEW_CHARS) {
+      const toolName = this.pendingToolCalls.get(event.threadId)?.get(event.toolId)?.call.name
+      if (toolName) event = { ...event, toolName }
+    }
     // A steer is not counted, but one that lands after the turn's last tool
     // step runs as a turn of its own. Its tool calls mark the chat busy again
     // until that turn's own turn.completed. Only tool.started: it happens
@@ -5321,10 +5382,7 @@ export class ProviderRegistry implements PeerToolHost {
     if (event.type === 'error' && (followsTurnEnd || this.isTurnInFlight(event.threadId)))
       chatSnoozer()?.onEvent(event.threadId, { kind: 'error', at: Date.now() })
     // After the event itself, so clients see the turn end before its Limited row.
-    if (event.type === 'error') {
-      this.limitResumer?.onError(event.threadId)
-      this.chatTitler.onFirstTurnLost(event.threadId)
-    }
+    if (event.type === 'error') this.limitResumer?.onError(event.threadId)
     if (event.type === 'context_window') this.idleCompactor?.onUsage(event.threadId, event.usedTokens, event.maxTokens)
     if (event.type === 'status' && event.compacting === false) this.idleCompactor?.onCompacted(event.threadId)
     if (event.type === 'turn.completed') {
@@ -5334,8 +5392,6 @@ export class ProviderRegistry implements PeerToolHost {
     }
     if (event.type === 'status' && (event.status === 'stopped' || event.status === 'error')) {
       this.hubStarter.onTurnEnded(event.threadId)
-      // A first turn that never finished names no chat, now or later.
-      this.chatTitler.onFirstTurnLost(event.threadId)
     }
     // A session that stops running may free a run slot a limited child waits for.
     if (event.type === 'status' && statusChanged && event.status !== 'running') this.limitResumer?.slotFreed()
@@ -5383,6 +5439,7 @@ export class ProviderRegistry implements PeerToolHost {
     )
       this.hubWakes.onTurnEnded(event.threadId)
     if (event.type === 'turn.completed') this.wakeStartChatCaller(event.threadId, !!event.limit)
+    this.settleOnRequest(event)
     if (event.type === 'turn.completed' || (event.type === 'status' && event.status === 'idle'))
       this.hubWakes.onIdleChance(event.threadId)
     if ((event.type === 'status' ? statusChanged : HUB_VIEW_EVENTS.has(event.type)) && this.hubChildrenOn()) {
@@ -5403,8 +5460,7 @@ export class ProviderRegistry implements PeerToolHost {
       this.flushTurnMirror(event.threadId, true)
       void this.emitFileEdits(event.threadId, Date.now())
       // After the mirror, so the title is written from a turn whose reply is
-      // stored. Claude can report an error just after a turn end, and Stop
-      // ends one too, so the titler waits a moment for that to arrive.
+      // stored.
       this.chatTitler.onTurnEnded(event.threadId)
     }
 
@@ -5460,6 +5516,8 @@ export class ProviderRegistry implements PeerToolHost {
   }
 
   private publishAdapterEvent(event: RuntimeEvent, agentType: AgentType, providerInstanceId: string | null): void {
+    if (event.type === 'content' && agentType !== 'claude-code')
+      this.adapters.get('claude')?.forgetKeptMessages?.(event.threadId)
     if (event.type === 'content' || event.type === 'error' || event.type === 'turn.completed') {
       this.firstContentSpans.get(event.threadId)?.end({ outcome: event.type })
       this.firstContentSpans.delete(event.threadId)

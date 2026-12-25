@@ -699,7 +699,11 @@ export interface RuntimeToolCompletedEvent {
   type: 'tool.completed'
   threadId: string
   toolId: string
+  /** Set by the registry on a long output, so a host can tell which rows need it whole. */
+  toolName?: string
   output?: string
+  /** `output` is only its start (`shared/live-event-previews`); `app:load-tool-call` serves the rest. */
+  preview?: true
   /** The provider reported the result as an error. */
   isError?: boolean
   /** Set when a subagent made this call: the Agent/Task call it ran inside. */
@@ -780,6 +784,7 @@ export interface RuntimeTurnCompletedEvent {
   threadId: string
   turnId?: string
   costUsd?: number
+  /** Context size at the turn end, cached tokens included. */
   usedTokens?: number
   maxTokens?: number
   numTurns?: number

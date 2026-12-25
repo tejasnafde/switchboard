@@ -1474,7 +1474,7 @@ export function ChatPanel({
     agentType,
     instanceId,
   })
-  const signIn = useSignInNotice(sessionId, instanceId ?? defaultInstanceId(agentType), activeSession?.machineId)
+  const signInNotice = useSignInNotice(sessionId, instanceId ?? defaultInstanceId(agentType), activeSession?.machineId)
   const switchNotice = useSwitchNotice({
     sessionId,
     opening: Boolean(opening),
@@ -1491,7 +1491,7 @@ export function ChatPanel({
   })
   const notices: ComposerNotice[] = [...statusNotices]
   if (remoteAuthNotice) notices.push(remoteAuthNotice)
-  if (signIn.notice) notices.push(signIn.notice)
+  if (signInNotice) notices.push(signInNotice)
   if (switchNotice) notices.push(switchNotice)
   if (sessionId && queuedSwitch)
     notices.push({
@@ -1531,7 +1531,6 @@ export function ChatPanel({
     })
   const composer = (
     <>
-      {signIn.dialog}
       <ChatInput
         sessionId={sessionId}
         notices={notices}

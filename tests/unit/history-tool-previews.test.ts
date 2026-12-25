@@ -59,14 +59,20 @@ vi.mock('../../src/main/conversations/history', () => ({
   mergedHistoryMessages: () => memo.messages,
 }))
 
+const stored = vi.hoisted(() => ({ rows: {} as Record<string, ChatMessage> }))
+vi.mock('../../src/main/conversations/history-database', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/main/conversations/history-database')>()),
+  loadDatabaseMessageById: (_conversationId: string, messageId: string) => stored.rows[messageId],
+}))
+
 const { registerAppHandlers } = await import('../../src/main/ipc/app')
 const { AppChannels } = await import('../../src/shared/ipc-channels')
 
-function handlers() {
+function handlers(deps: Parameters<typeof registerAppHandlers>[1] = {}) {
   const map = new Map<string, (...args: unknown[]) => Promise<any>>()
   registerAppHandlers(
     { handle: (c: string, h: (...args: unknown[]) => Promise<any>) => map.set(c, h), emit: () => {} } as never,
-    {},
+    deps,
   )
   return map
 }
@@ -129,6 +135,20 @@ describe('load-session-by-id tool previews', () => {
     expect(memo.loads).toBe(before + 1)
     expect(await map.get(AppChannels.LOAD_TOOL_CALL)!('c1', 'a1', 'nope')).toEqual({ toolCall: null })
     expect(await map.get(AppChannels.LOAD_TOOL_CALL)!('gone', 'a1', 't1')).toEqual({ toolCall: null })
+  })
+})
+
+describe('load-tool-call for a live row (no message id yet)', () => {
+  it('reads the running turn, then the row its end stored', async () => {
+    let running: ToolCall | null = bash
+    const load = handlers({ pendingToolCall: (thread, id) => (thread === 'c1' && id === 't1' ? running : null) }).get(
+      AppChannels.LOAD_TOOL_CALL,
+    )!
+    expect(await load('c1', '', 't1')).toEqual({ toolCall: bash })
+    running = null
+    expect(await load('c1', '', 't1')).toEqual({ toolCall: null })
+    stored.rows['tool_c1:t1'] = { id: 'tool_c1:t1', role: 'assistant', content: '', timestamp: 1, toolCalls: [bash] }
+    expect(await load('c1', '', 't1')).toEqual({ toolCall: bash })
   })
 })
 
