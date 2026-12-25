@@ -191,6 +191,33 @@ const SOURCES: Array<{ id: string; sources: PrSource[] }> = [
       },
     ],
   },
+  {
+    id: 'one-repo-failed',
+    sources: [
+      { repo: { host: 'github', owner: 'acme', name: 'switchboard' }, projectPaths: [], error: null },
+      {
+        repo: { host: 'github', owner: 'acme', name: 'support-bot' },
+        projectPaths: [],
+        error: { kind: 'unknown', host: 'github', message: 'The search timed out.' },
+      },
+    ],
+  },
+  {
+    id: 'two-repos-failed-for-different-reasons',
+    sources: [
+      { repo: { host: 'github', owner: 'acme', name: 'switchboard' }, projectPaths: [], error: null },
+      {
+        repo: { host: 'github', owner: 'acme', name: 'support-bot' },
+        projectPaths: [],
+        error: { kind: 'unknown', host: 'github', message: 'The search timed out.' },
+      },
+      {
+        repo: { host: 'github', owner: 'acme', name: 'website' },
+        projectPaths: [],
+        error: { kind: 'rate_limited', host: 'github', message: 'Too many requests.' },
+      },
+    ],
+  },
 ]
 
 function detail(summary: PrSummary, checkList: PrCheck[]): PrDetail {
@@ -360,10 +387,22 @@ describe('phone pull request rules', () => {
 
   it('shows one card for a host-wide failure and none for a repository it cannot see', () => {
     expect(phonePrHostErrors(SOURCES[0].sources)).toEqual([
-      { host: 'github', title: "Couldn't read GitHub", message: "The desktop's gh is signed out." },
+      { host: 'github', title: "Couldn't read GitHub", message: "The desktop's gh is signed out.", partial: false },
     ])
     expect(phonePrHostErrors(SOURCES[1].sources)).toEqual([])
     expect(phonePrSubtitle(2, ['github'], ['github', 'bitbucket'])).toBe('showing Bitbucket only')
+  })
+
+  it('says which repositories failed when the rest of the host was read', () => {
+    expect(phonePrHostErrors(SOURCES[2].sources)).toEqual([
+      {
+        host: 'github',
+        title: "Couldn't fully read acme/support-bot",
+        message: 'The search timed out.',
+        partial: true,
+      },
+    ])
+    expect(phonePrHostErrors(SOURCES[3].sources)[0].title).toBe("Couldn't fully read 2 GitHub repositories")
   })
 
   it('keeps tests/fixtures/phone-pr-cases.json equal to the rules', () => {

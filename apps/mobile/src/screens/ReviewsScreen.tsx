@@ -141,7 +141,7 @@ export default function ReviewsScreen({ route, navigation }: Props) {
   const subtitle = data
     ? phonePrSubtitle(
         openCount,
-        hostErrors.map((e) => e.host),
+        hostErrors.filter((e) => !e.partial).map((e) => e.host),
         phonePrHosts(data.sources),
       )
     : 'reading pull requests'

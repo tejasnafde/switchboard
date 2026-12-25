@@ -75,7 +75,7 @@ object ReviewsPresenter {
         val listedKeys = data.prs.filter { PhonePullRequests.rowStatus(it, now) != null }.map { it.ref.key }.toSet()
         return ReviewsPresentation(
             subtitle = "$connectionLabel · ${
-                PhonePullRequests.subtitle(listedOpen, hostErrors.map { it.host }, PhonePullRequests.hosts(data.sources))
+                PhonePullRequests.subtitle(listedOpen, hostErrors.filterNot { it.partial }.map { it.host }, PhonePullRequests.hosts(data.sources))
             }",
             needsYou = PhonePullRequests.needsYouCount(data.prs, data.hidden, now),
             hostErrors = hostErrors,
