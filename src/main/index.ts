@@ -185,12 +185,8 @@ import {
 /** Unpackaged means a dev run, where a stale instance is the usual lock holder. */
 const isDev = !app.isPackaged
 
-/** Unsubscribe for the push notifier, so a reactivated window can re-attach. */
 let detachPush: (() => void) | null = null
-/** Where `machines:cpu-high` goes: the current window's host (a reopened window gets a new one). */
-let cpuAlertHost: BackendHost | null = null
 let stopCpuAlerts: (() => void) | null = null
-let detachChatMove: (() => void) | null = null
 const chatMoveHostOptions: Omit<ChatMoveHostOptions, 'turnRunning'> = {
   // The name other machines show ("Moved to <name>"), not "This Mac".
   label: () => localPeerLabel(),
@@ -388,19 +384,6 @@ function applyKeyboardOverrides(): void {
   buildAppMenu()
   // The window re-reads too, so a write from anywhere reaches both.
   if (mainWindow && !mainWindow.isDestroyed()) mainWindow.webContents.send('app:keyboard-overrides-changed')
-}
-
-/**
- * The app handlers' dependencies for every desktop registration: at startup
- * and again when a closed window is reopened, which re-registers the handlers
- * on a new host. One factory, so the reopened window cannot lose the menu
- * rebuild that a rebind relies on.
- */
-function desktopAppHandlerDeps(): AppHandlerDependencies {
-  return {
-    isTurnInFlight: (id) => providerRegistry?.isTurnInFlight(id) ?? false,
-    onSettingChanged,
-  }
 }
 
 /**
@@ -1085,7 +1068,7 @@ app.whenReady().then(async () => {
       }
     },
   })
-  const backendHost: BackendHost = new MultiHost(new ElectronIpcHost(mainWindow), mobileEndpoint, webEndpoint)
+  const backendHost: BackendHost = new MultiHost(new ElectronIpcHost(() => mainWindow), mobileEndpoint, webEndpoint)
   backendHost.handle(AppChannels.MOBILE_PAIRING_APPLY, () => mobileEndpoint!.apply())
   registerWebAccessHandlers(backendHost, webEndpoint)
   // These sit behind the `admin` scope (see device-auth): a paired phone must
@@ -1121,7 +1104,10 @@ app.whenReady().then(async () => {
   })
 
   registerTerminalHandlers(backendHost)
-  registerAppHandlers(backendHost, desktopAppHandlerDeps())
+  registerAppHandlers(backendHost, {
+    isTurnInFlight: (id) => providerRegistry?.isTurnInFlight(id) ?? false,
+    onSettingChanged,
+  })
   registerPushHandlers(backendHost)
   registerAppDesktopHandlers(mainWindow)
   // Once, not per window: the handlers live on ipcMain and read the current window.
@@ -1178,9 +1164,8 @@ app.whenReady().then(async () => {
   // Provider registry - new agent bridge (SDK-based)
   providerRegistry = new ProviderRegistry(backendHost)
   providerRegistry.setRemoteHubClients(remoteHubClients)
-  // The registry is replaced when the window reopens; read the current one.
   startBackendCliAutoUpdater({ hasLiveSessionOf: (kind) => providerRegistry?.hasLiveSessionOf(kind) ?? false })
-  detachChatMove = attachChatMove(backendHost, providerRegistry, chatMoveHostOptions)
+  attachChatMove(backendHost, providerRegistry, chatMoveHostOptions)
   void reconnectHubMachinesOnLaunch()
   startBridgeCommandDispatch(providerRegistry)
   bridgeDeviceLink().reconcile()
@@ -1199,10 +1184,9 @@ app.whenReady().then(async () => {
     idleMs: () => powerMonitor.getSystemIdleTime() * 1000,
   })
   detachAutoLink = attachPullRequestAutoLink(providerRegistry.bus, backendHost, linkedChatActivity)
-  cpuAlertHost = backendHost
   stopCpuAlerts ??= startMachineCpuAlerts({
     getSetting,
-    emit: (channel, payload) => cpuAlertHost?.emit(channel, payload),
+    emit: (channel, payload) => backendHost.emit(channel, payload),
     push: pushToAllDevices,
     machineName: () => hostname(),
   })
@@ -1246,52 +1230,12 @@ app.whenReady().then(async () => {
     if (quitCoordinator.isQuitting) return
     if (BrowserWindow.getAllWindows().length === 0) {
       mainWindow = createWindow()
-      // Re-point the renderer half at the new window; the mobile endpoint is
-      // already listening, so reuse it rather than binding the port again.
-      const reactivatedHost: BackendHost = new MultiHost(
-        new ElectronIpcHost(mainWindow),
-        ...(mobileEndpoint ? [mobileEndpoint] : []),
-        ...(webEndpoint ? [webEndpoint] : []),
-      )
-      if (webEndpoint) registerWebAccessHandlers(reactivatedHost, webEndpoint)
-      registerTerminalHandlers(reactivatedHost)
-      registerAppHandlers(reactivatedHost, desktopAppHandlerDeps())
-      registerPushHandlers(reactivatedHost)
+      // backendHost follows the current window, so the registry, its running
+      // chats and every handler carry on. Only what belongs to one window is
+      // set up again; terminals are, because the closed window's panes are gone.
       registerAppDesktopHandlers(mainWindow)
-      registerFilesHandlers(reactivatedHost)
-      registerProjectCloneHandlers(reactivatedHost)
-      registerGitHandlers(reactivatedHost)
-      registerSttHandlers(reactivatedHost)
-      registerIdeHandlers(reactivatedHost)
-      registerWorktreeManagerHandlers(reactivatedHost)
-      registerStorageHandlers(reactivatedHost)
-      worktreeCreationRuntime?.registerHost(reactivatedHost)
-      const reactivatedHubClients = registerMachineHandlers(reactivatedHost)
-      registerAnalyticsHandlers(reactivatedHost)
-      registerDiagnosticsHandlers(reactivatedHost, {
-        livePtys: () => livePtyCount(),
-        liveSessions: () => providerRegistry?.listSessions().length ?? null,
-      })
-      registerTriageHandlers(reactivatedHost, { env: process.env, machineKind: 'desktop' })
       registerAutoUpdater(mainWindow)
-
-      providerRegistry = new ProviderRegistry(reactivatedHost)
-      providerRegistry.setRemoteHubClients(reactivatedHubClients)
-      detachChatMove?.()
-      detachChatMove = attachChatMove(reactivatedHost, providerRegistry, chatMoveHostOptions)
-      // New registry means a new bus. Without re-attaching, notifications stop
-      // after the window has been closed and reopened once.
-      detachPush?.()
-      detachPush = attachPushNotifier(providerRegistry.bus, {
-        // OS-level idle, so it is true whatever window is in front. The headless
-        // server passes nothing and therefore never suppresses.
-        idleMs: () => powerMonitor.getSystemIdleTime() * 1000,
-      })
-      cpuAlertHost = reactivatedHost
-      detachAutoLink?.()
-      detachAutoLink = attachPullRequestAutoLink(providerRegistry.bus, reactivatedHost, linkedChatActivity)
-      startChatSnoozer(snoozeHost(reactivatedHost))
-      providerRegistry.registerIpcHandlers()
+      registerTerminalHandlers(backendHost)
     }
   })
 })

@@ -67,7 +67,10 @@ const MERGED_PER_REPO = 15
  * refresh for one user; a batch that still fails is split in half.
  */
 const REPOS_PER_QUERY = 4
-const MAX_FILE_PAGES = 3
+/** GitHub lists at most 3,000 files of a pull request, 100 per page. */
+const MAX_FILE_PAGES = 30
+/** Your own open pull requests read from one repository busier than OPEN_PER_REPO. */
+const OPEN_INVOLVED = 50
 /** Pause before the one retry of a read GitHub answered with a 5xx. */
 const READ_RETRY_DELAY_MS = 1_000
 
@@ -159,13 +162,21 @@ export function buildListQuery(repos: readonly RepoRef[]): string {
     .map(
       (r, i) => `
   r${i}: repository(owner: ${JSON.stringify(r.owner)}, name: ${JSON.stringify(r.name)}) {
-    open: pullRequests(states: OPEN, first: ${OPEN_PER_REPO}, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ...Pr } }
+    open: pullRequests(states: OPEN, first: ${OPEN_PER_REPO}, orderBy: { field: UPDATED_AT, direction: DESC }) { pageInfo { hasNextPage } nodes { ...Pr } }
     merged: pullRequests(states: MERGED, first: ${MERGED_PER_REPO}, orderBy: { field: UPDATED_AT, direction: DESC }) { nodes { ...MergedPr } }
   }`,
     )
     .join('')
   return `query {\n  viewer { login }${blocks}\n}\nfragment Pr on PullRequest {${PR_FIELDS}}\nfragment MergedPr on PullRequest {${MERGED_PR_FIELDS}}`
 }
+
+/** The open pull requests of one repository the viewer takes part in: `involves` leaves out reviewers. */
+const OPEN_INVOLVED_QUERY = `query($involved: String!, $requested: String!, $reviewed: String!) {
+  involved: search(query: $involved, type: ISSUE, first: ${OPEN_INVOLVED}) { nodes { ...Pr } }
+  requested: search(query: $requested, type: ISSUE, first: ${OPEN_INVOLVED}) { nodes { ...Pr } }
+  reviewed: search(query: $reviewed, type: ISSUE, first: ${OPEN_INVOLVED}) { nodes { ...Pr } }
+}
+fragment Pr on PullRequest {${PR_FIELDS}}`
 
 const DETAIL_QUERY = `query($owner: String!, $name: String!, $number: Int!) {
   viewer { login }
@@ -316,7 +327,10 @@ export class GitHubProvider implements PullRequestProvider {
     if (chunk.length === 0) return []
     const args = graphqlArgs(buildListQuery(chunk))
     const res = chunk.length > 1 ? await this.run(args) : await this.read(args)
-    type Row = { open: { nodes: GhPullRequest[] }; merged: { nodes: GhPullRequest[] } } | null
+    type Row = {
+      open: { nodes: GhPullRequest[]; pageInfo?: { hasNextPage: boolean } }
+      merged: { nodes: GhPullRequest[] }
+    } | null
     const answer = graphqlAnswer<{ viewer: { login: string } } & Record<string, Row>>(res)
     if ('error' in answer) {
       if (!answer.transient) throw new PrHostError(answer.error)
@@ -332,22 +346,24 @@ export class GitHubProvider implements PullRequestProvider {
     const out: RepoListResult[] = []
     // GitHub can also answer with partial data: a repository whose resolver timed out comes back null.
     const timedOut: RepoRef[] = []
-    chunk.forEach((repo, i) => {
+    for (const [i, repo] of chunk.entries()) {
       const row = body.data?.[`r${i}`] as Row | undefined
       if (row) {
+        const more = row.open.pageInfo?.hasNextPage ? await this.openInvolved(repo) : { nodes: [], error: null }
+        const open = new Map([...row.open.nodes, ...more.nodes].map((pr) => [pr.number, pr]))
         out.push({
           repo,
-          prs: [...row.open.nodes, ...row.merged.nodes].map((pr) => mapGhSummary(repo, pr, viewer)),
-          error: null,
+          prs: [...open.values(), ...row.merged.nodes].map((pr) => mapGhSummary(repo, pr, viewer)),
+          error: more.error,
         })
-        return
+        continue
       }
       const reason = body.errors?.find((e) => e.path?.[0] === `r${i}`)
       log.warn('repository missing from GitHub response', { repo: repoKey(repo), reason: reason?.message })
       if (reason && isTransientGhFailure({ code: 1, stderr: reason.message })) {
         if (chunk.length > 1) timedOut.push(repo)
         else out.push({ repo, prs: [], error: { kind: 'unknown', host: 'github', message: reason.message } })
-        return
+        continue
       }
       // FORBIDDEN is an organisation that refuses the token (SAML SSO, an IP allow list).
       const kind = reason?.type === 'FORBIDDEN' ? 'forbidden' : 'not_found'
@@ -356,11 +372,35 @@ export class GitHubProvider implements PullRequestProvider {
         prs: [],
         error: { kind, host: 'github', message: reason?.message ?? 'GitHub could not find this repository.' },
       })
-    })
+    }
     if (timedOut.length === 0) return out
     log.warn('GitHub timed out on part of a list batch, asking again', { repos: timedOut.length })
     const all = [...out, ...(await this.listHalves(timedOut))]
     return chunk.flatMap((repo) => all.filter((r) => r.repo === repo))
+  }
+
+  /** A repository with more open pull requests than one list read holds: ask for the viewer's own. A failure is the repository's error, never a shorter list. */
+  private async openInvolved(repo: RepoRef): Promise<{ nodes: GhPullRequest[]; error: PrError | null }> {
+    const scope = `repo:${repo.owner}/${repo.name} is:pr is:open`
+    try {
+      const body = await this.graphql<Record<string, { nodes: GhPullRequest[] } | null>>(OPEN_INVOLVED_QUERY, {
+        involved: `${scope} involves:@me`,
+        requested: `${scope} review-requested:@me`,
+        reviewed: `${scope} reviewed-by:@me`,
+      })
+      if (body.errors?.length) {
+        const message = body.errors.map((e) => e.message).join('; ')
+        throw new PrHostError({ kind: 'unknown', host: 'github', message })
+      }
+      return { nodes: Object.values(body.data ?? {}).flatMap((found) => found?.nodes ?? []), error: null }
+    } catch (err) {
+      if (!(err instanceof PrHostError)) throw err
+      log.warn('reading your open pull requests in a busy repository failed', {
+        repo: repoKey(repo),
+        kind: err.error.kind,
+      })
+      return { nodes: [], error: err.error }
+    }
   }
 
   private async listHalves(repos: RepoRef[]): Promise<RepoListResult[]> {

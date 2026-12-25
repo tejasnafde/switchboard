@@ -481,6 +481,7 @@ import { resolvedCredentialHome } from '../credential-home'
 import { listOauthDirsForAgent } from '../../db/provider-instances'
 import { accountCompaction, claudeCompactionSettings } from '../idle-compactor'
 import { promptSuggestionsEnabled } from '../prompt-suggestions'
+import { stripHandoffPreamble } from '@shared/handoff'
 import { shapeQuestionAnswers } from './question-answers'
 import { ClaudeTaskBook } from './claude-task-book'
 import { TurnWatchdog, StderrTail, countToolBrackets } from '../turn-watchdog'
@@ -828,6 +829,8 @@ export class ClaudeAdapter implements ProviderAdapter {
 
   readonly provider = 'claude' as const
   private sessions = new Map<string, ActiveSession>()
+  /** Unread signed-out messages of a stopped session, for the one an account switch starts next. */
+  private signedOutAtStop = new Map<string, SDKUserMessage[]>()
 
   runtimeModeOf(threadId: string): RuntimeMode | undefined {
     return this.sessions.get(threadId)?.session.runtimeMode
@@ -963,6 +966,11 @@ export class ClaudeAdapter implements ProviderAdapter {
       ...(expiredTranscriptNotice ? { expiredTranscriptNotice } : {}),
     }
 
+    const kept = this.signedOutAtStop.get(opts.threadId)
+    this.signedOutAtStop.delete(opts.threadId)
+    // The visible history handed to a new session already holds the message.
+    if (kept && !active.needsVisibleHistory) active.signedOut = { messages: kept, read: false }
+
     this.sessions.set(opts.threadId, active)
     this.ensureStallTimer()
     onEvent({ type: 'status', threadId: opts.threadId, status: 'idle' })
@@ -1044,9 +1052,13 @@ export class ClaudeAdapter implements ProviderAdapter {
     }
 
     // A message a missing login kept back goes with this one, or the agent never sees it.
+    // A slash command must stay alone in its message, so the kept one waits for the next.
     const kept = active.signedOut
-    active.signedOut = undefined
-    if (kept && !kept.read && !message.startsWith('/')) {
+    const waits = kept && !kept.read && message.startsWith('/')
+    if (!waits) active.signedOut = undefined
+    // After another agent's turns the handoff holds the kept message, already answered.
+    const replayed = stripHandoffPreamble(message) !== message
+    if (kept && !kept.read && !waits && !replayed) {
       content = [...kept.messages.map((m) => m.message.content), content as TextOrBlocks].flatMap(
         asBlocks,
       ) as ContentBlock[]
@@ -1865,8 +1877,9 @@ export class ClaudeAdapter implements ProviderAdapter {
 
   private keepSignedOutMessages(active: ActiveSession, read: boolean): void {
     const queued = new Set(active.queuedTurns.map((turn) => turn.sdkMessage))
-    const messages = active.prompt.pendingMessages().filter((message) => !queued.has(message))
-    active.signedOut = messages.length > 0 ? { messages, read } : undefined
+    const earlier = active.signedOut?.read === false ? active.signedOut.messages : []
+    const messages = [...earlier, ...active.prompt.pendingMessages().filter((message) => !queued.has(message))]
+    active.signedOut = messages.length > 0 ? { messages, read: read && earlier.length === 0 } : undefined
   }
 
   /** Sends the message a missing login kept back, as a turn the registry counts. */
@@ -2146,6 +2159,7 @@ export class ClaudeAdapter implements ProviderAdapter {
     }
     active.pendingQuestions.clear()
 
+    if (active.signedOut?.read === false) this.signedOutAtStop.set(threadId, active.signedOut.messages)
     this.sessions.delete(threadId)
     log.info(`session stopped: ${threadId}`)
   }

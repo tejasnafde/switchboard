@@ -5,6 +5,11 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## Unreleased
 
 ### Changed
+- **Closing and reopening the window keeps running chats connected (macOS).** Reopening from the Dock used to start a second backend beside the first, so a chat that was still working lost its connection to the window and to phones. The window now rejoins the same backend. Terminals still end with the window.
+- **A message a signed-out Claude account held back is no longer lost.** It was dropped when the next message was a slash command, or when the chat moved to another Claude account. It now waits and goes with your next normal message.
+- **Reviews shows all of your pull requests and files.** On GitHub it looked only at the 30 most recently updated open pull requests of a repository, and on Bitbucket at the first 100, so yours could be missing from a busy one. A GitHub pull request also stopped at 300 files. The file limit is now GitHub's own 3,000, and the Files tab says when it shows fewer than the pull request has.
+- **Quitting while dictation starts stops its server.** The speech server kept running if you quit while it was still loading its model.
+- **An old browser approval card goes away once that browser is let in.** Approving it later added a second entry for the same browser in Settings > Devices.
 - **Every new chat gets its title.** A chat whose first message failed (for example on a signed-out account) or was stopped kept the first words of that message for good, and one with a long first turn waited for the whole turn. It is now named when that turn ends in any way, or after 20 seconds.
 - **Large token counts read in billions (desktop).** Usage > Spend & tokens shows 2.36B instead of 2357.4M. The Cache column is now Cached input, and a Total tokens column adds input, cached input and output.
 - **Packages with known security problems are updated.** `ws` (the connection from phones, browsers and other computers), `cross-spawn` (starts agents on Windows), `dompurify` (diagrams, also in the page the phones show them with), `es-toolkit`, `parse5` and the build tools' `tar`. On Windows an agent argument that holds a line break is now refused instead of run.

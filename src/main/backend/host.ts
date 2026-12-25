@@ -21,9 +21,13 @@ export interface BackendHost {
   emit(channel: string, ...args: unknown[]): void
 }
 
-/** In-process host: serves handlers over Electron IPC, pushes to a window. */
+/**
+ * In-process host: serves handlers over Electron IPC, pushes to the current
+ * window. It reads the window on each push, so one host outlives a window
+ * closed and reopened on macOS.
+ */
 export class ElectronIpcHost implements BackendHost {
-  constructor(private readonly window: BrowserWindow | null) {}
+  constructor(private readonly getWindow: () => BrowserWindow | null) {}
 
   handle<A extends unknown[] = unknown[]>(channel: string, fn: (...args: A) => unknown): void {
     const timed = timeBackendHandler(channel, fn)
@@ -45,7 +49,8 @@ export class ElectronIpcHost implements BackendHost {
   }
 
   emit(channel: string, ...args: unknown[]): void {
-    if (this.window && !this.window.isDestroyed()) {
+    const window = this.getWindow()
+    if (window && !window.isDestroyed()) {
       const prepared = prepareIpcEmit(channel, args)
       if (!prepared.ok) {
         writeCrashBreadcrumb('backend:electron-ipc', {
@@ -73,7 +78,7 @@ export class ElectronIpcHost implements BackendHost {
           bytes: prepared.bytes,
         })
       }
-      this.window.webContents.send(channel, ...prepared.args)
+      window.webContents.send(channel, ...prepared.args)
     }
   }
 }
