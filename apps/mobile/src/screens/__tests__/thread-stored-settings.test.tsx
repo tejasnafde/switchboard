@@ -50,7 +50,15 @@ beforeEach(() => {
     }
     const result = answer.call(this, channel, args)
     if (channel !== AppChannels.LOAD_SESSION_BY_ID) return result
-    return { ...result, meta: { ...result.meta, runtimeMode: 'plan', providerInstanceId: 'claude-work' } }
+    return {
+      ...result,
+      meta: {
+        ...result.meta,
+        runtimeMode: 'plan',
+        providerInstanceId: 'claude-work',
+        worktreePath: '/demo/acme-console/worktree',
+      },
+    }
   })
   useConnectionsStore.getState().startDemo()
 })
@@ -89,5 +97,15 @@ describe('opening a chat with stored settings', () => {
       view.root.findByType(AgentSettingsSheet).props.onMode('auto')
     })
     expect(calls).toContainEqual({ channel: ProviderChannels.SET_RUNTIME_MODE, args: ['demo-done', 'auto'] })
+  })
+
+  it('restarts in the worktree of the chat when the agent changes', async () => {
+    const view = await openChat()
+    calls.length = 0
+    await act(async () => {
+      view.root.findByProps({ waitLabel: null, busy: false }).props.onPick('codex', 'codex-default')
+    })
+    const start = calls.find((c) => c.channel === ProviderChannels.START_SESSION)
+    expect(start?.args[0]).toMatchObject({ provider: 'codex', cwd: '/demo/acme-console/worktree' })
   })
 })

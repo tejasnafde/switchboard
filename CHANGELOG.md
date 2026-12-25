@@ -87,6 +87,10 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 
 ### Fixed
 - **A Google login renews itself (Android).** Every normal answer from Google was refused as invalid, so an expired login could not be renewed, an import failed, and signing out could not confirm that Google had ended the login.
+- **Letting go of the mic early stops dictation (iOS).** Letting go in the moment before dictation had started left it running, and during a turn it could stop the agent instead.
+- **A rejected Google login no longer signs you out (iOS).** Importing a login that Google refuses deleted the one that worked.
+- **Changing the agent of a chat keeps its folder (iOS).** A chat in a worktree could restart in the main project folder.
+- **New files show in the @ list (desktop).** The list was read once per open chat; it is now read again each time you type @.
 - **An opened step stays open and in place while the agent works (desktop).** Opening a tool call or a thought in a running turn closed it again once a few more steps followed, and the chat scrolled on to the newest one. It now stays open until you close it, also after the turn ends or it scrolls out of view, and the chat stops following the newest step until you go back to the end.
 - **Live thinking grows instead of being replaced (desktop).** The same two lines were filled again with every word. The text now appears as it is written and scrolls up at its newest line, and you can scroll back in it.
 - **A chat settles when its pull request merges while the agent works.** Such a chat was skipped for good; it now settles when the turn ends, unless you wrote to it after the merge.

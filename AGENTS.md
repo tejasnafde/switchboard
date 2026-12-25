@@ -26,6 +26,7 @@ Electron workspace that multiplexes terminals, agent chats (Claude Code + Codex 
 
 - `npm run dev` - launches Electron (auto-unsets `ELECTRON_RUN_AS_NODE`)
 - `npm test` - vitest
+- `npm run test:affected` - only the tests your branch can affect (compared with `origin/main`), two workers. Use it while you edit; the full `npm test` stays the gate before a merge
 - `npm run test:watch` - vitest in watch mode
 - `npm run typecheck` - main, renderer and web tsc. Each keeps a gitignored `*.tsbuildinfo` cache, so only the first run in a worktree is a full check
 - `npm run setup` - the one step after `npm ci`: runs the allowlisted dependency install scripts (`.npmrc` turns them off, see `docs/security.md`), downloads Electron, installs the git hook, then `npm run rebuild`
