@@ -4,7 +4,7 @@
  * login done anywhere else (a terminal, Settings) is noticed too. This
  * computer's accounts only: a remote machine's login needs a browser there.
  */
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { loginShellFor, loginTerminalCommand } from '@shared/provider-auth-format'
 import type { AgentType } from '@shared/types'
 import { createRendererLogger } from '../../logger'
@@ -14,7 +14,7 @@ import type { ComposerNotice } from '../../services/composer-notices'
 import { runQueuedTurnAction } from '../../services/queued-turn-actions'
 import { accountsFor, useProviderInstanceStore } from '../../stores/provider-instance-store'
 import { setSignedOut, useSignedOutStore } from '../../stores/signed-out-store'
-import { SignInDialog } from '../settings/SignInDialog'
+import { dropSignIn, startSignIn } from '../../stores/sign-in-store'
 
 const log = createRendererLogger('chat:sign-in')
 const RECHECK_MS = 15_000
@@ -33,10 +33,9 @@ export function useSignInNotice(
   sessionId: string | null,
   instanceId: string | undefined,
   machineId: string | undefined,
-): { notice: ComposerNotice | null; dialog: ReactNode } {
+): ComposerNotice | null {
   const signedOut = useSignedOutStore((s) => Boolean(sessionId && s.chats[sessionId]))
   const account = useProviderInstanceStore((s) => accountsFor(s, machineId).instances.find((i) => i.id === instanceId))
-  const [open, setOpen] = useState(false)
   const [problem, setProblem] = useState<string | null>(null)
   const sending = useRef(false)
   const accountId = account?.id
@@ -58,16 +57,16 @@ export function useSignInNotice(
   const send = useCallback(async () => {
     if (!sessionId || sending.current) return
     sending.current = true
-    setOpen(false)
     // An agent that could not start at all left the message in the composer.
     const failed = !resendFailedDraft(sessionId) && (await runQueuedTurnAction(sessionId, '', 'resume', false)) !== null
     sending.current = false
-    setProblem(failed ? 'Signed in. Send your message again.' : null)
+    // The login can end after the user moved to another chat, which this line must not talk to.
+    if (last.current.sessionId === sessionId) setProblem(failed ? 'Signed in. Send your message again.' : null)
+    else if (failed) setSignedOut(sessionId, false)
   }, [sessionId])
 
   useEffect(() => {
     setProblem(null)
-    setOpen(false)
     if (!shown || !accountId || !agentType) return
     // Only a change from signed out to signed in sends. A login the server
     // refuses can still read as signed in, and would be sent again and again.
@@ -81,6 +80,7 @@ export function useSignInNotice(
         if (!signedIn) wasOut = true
         else if (wasOut) {
           wasOut = false
+          dropSignIn(command)
           void send()
         }
       } catch (err) {
@@ -95,26 +95,20 @@ export function useSignInNotice(
       clearInterval(timer)
       window.removeEventListener('focus', check)
     }
-  }, [shown, accountId, agentType, send])
+  }, [shown, accountId, agentType, command, send])
 
-  if (!shown || !account) return { notice: null, dialog: null }
+  if (!shown || !account) return null
   return {
-    notice: {
-      id: 'signed-out',
-      priority: 5,
-      alert: true,
-      text: problem ?? `${account.displayName} is signed out. Your message is sent when you sign in.`,
-      actions: [{ label: 'Sign in', onClick: () => setOpen(true) }],
-    },
-    dialog: open && (
-      <SignInDialog
-        name={account.displayName}
-        command={command}
-        onClose={(finished) => {
-          setOpen(false)
-          if (finished) void send()
-        }}
-      />
-    ),
+    id: 'signed-out',
+    priority: 5,
+    alert: true,
+    text: problem ?? `${account.displayName} is signed out. Your message is sent when you sign in.`,
+    actions: [
+      {
+        label: 'Sign in',
+        onClick: () =>
+          startSignIn({ command, name: account.displayName, onDone: (finished) => finished && void send() }),
+      },
+    ],
   }
 }
