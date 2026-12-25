@@ -235,16 +235,20 @@ export class TokenEndpointError extends Error {
 
 async function doRefresh(clearOnReject: boolean): Promise<string | null> {
   const config = readClientConfig()
-  if (!config || !refreshTokenValue) return null
+  const refreshToken = refreshTokenValue
+  if (!config || !refreshToken) return null
+  // An import or sign-out changed the login while Google answered: the answer is about the old one.
+  const replaced = () => refreshTokenValue !== refreshToken
   const fields: Record<string, string> = {
     client_id: config.clientId,
-    refresh_token: refreshTokenValue,
+    refresh_token: refreshToken,
     grant_type: 'refresh_token',
   }
   if (config.clientSecret) fields.client_secret = config.clientSecret
 
   try {
     const body = await postToken(fields)
+    if (replaced()) return null
     if (!body.access_token || typeof body.expires_in !== 'number') {
       log.error('refresh response missing access_token/expires_in')
       return null
@@ -261,7 +265,7 @@ async function doRefresh(clearOnReject: boolean): Promise<string | null> {
     // invalid_grant means the refresh token is dead (revoked, password change,
     // or the 7-day expiry an unpublished "Testing" OAuth app hands out). Wipe
     // it so the UI shows "signed out" instead of retrying forever.
-    if (clearOnReject && err instanceof TokenEndpointError && err.code === 'invalid_grant') {
+    if (clearOnReject && !replaced() && err instanceof TokenEndpointError && err.code === 'invalid_grant') {
       log.warn('refresh token rejected, clearing stored credentials')
       await clearStoredCredentials()
       return null

@@ -135,6 +135,12 @@ describe('letting go before dictation has started', () => {
     act(() => gesture.onPanResponderRelease(...at(0, -200)))
     await answer(true)
     expect(dict.stop).not.toHaveBeenCalled()
+    // Locked: a tap ends it.
+    act(() => {
+      gesture.onPanResponderGrant(...at())
+      gesture.onPanResponderRelease(...at())
+    })
+    expect(dict.stop).toHaveBeenCalledTimes(1)
   })
 
   it('still dictates until the release when the finger stays down', async () => {

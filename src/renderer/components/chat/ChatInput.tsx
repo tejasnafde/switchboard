@@ -1490,6 +1490,10 @@ export function ChatInput({
 
   const draftOptions = useAgentStore((st) => st.sessions.find((x) => x.id === sessionId)?.draft)
   const repoRoot = repoFields.worktreePath ?? repoFields.projectPath ?? null
+  const atOpen = atQuery !== null
+  useEffect(() => {
+    if (atOpen && repoRoot) void loadAtFiles(repoRoot)
+  }, [atOpen, repoRoot, loadAtFiles])
   const driftSuggestion = repoFields.driftSuggestion ?? null
   // Only a WORKTREE pointer can be healed by falling back to the clone;
   // a missing projectPath has nowhere to fall back to. Strings, not an
@@ -1701,7 +1705,6 @@ export function ChatInput({
           setAtActiveIdx(0)
         }
         atRangeRef.current = { start: atTrigger.rangeStart, end: atTrigger.rangeEnd }
-        if (atQuery === null && repoRoot) void loadAtFiles(repoRoot)
       } else if (atQuery !== null) {
         dismissAt()
       }
@@ -1742,8 +1745,6 @@ export function ChatInput({
       fetchSkills,
       atQuery,
       dismissAt,
-      loadAtFiles,
-      repoRoot,
       sendToQuery,
       skillQuery,
     ],

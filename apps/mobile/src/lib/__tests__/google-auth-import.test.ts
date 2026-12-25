@@ -41,3 +41,20 @@ it('still signs out when Google rejects the stored login itself', async () => {
   expect(await getAccessToken()).toBeNull()
   expect(mockStore.size).toBe(0)
 })
+
+it('ignores a late answer about the login an import replaced', async () => {
+  const fetchMock = jest.fn()
+  globalThis.fetch = fetchMock
+  fetchMock.mockResolvedValueOnce(answer(200, { access_token: 'first', expires_in: 1 }))
+  await importCredentials({ clientId: 'old-client', refreshToken: 'old-refresh' })
+  let answerOld!: (res: unknown) => void
+  fetchMock.mockReturnValueOnce(new Promise((resolve) => (answerOld = resolve)))
+  const oldRefresh = getAccessToken()
+  await Promise.resolve()
+  fetchMock.mockResolvedValueOnce(answer(200, { access_token: 'new', expires_in: 3600 }))
+  await importCredentials({ clientId: 'new-client', refreshToken: 'new-refresh' })
+  answerOld(answer(400, { error: 'invalid_grant' }))
+  expect(await oldRefresh).toBeNull()
+  expect(await getAccessToken()).toBe('new')
+  expect([...mockStore.values()]).toContain('new-refresh')
+})

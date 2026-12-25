@@ -137,6 +137,11 @@ export const SendMicButton = memo(function SendMicButton({
     [dictation, onSend, onStopTurn],
   )
 
+  // A locked dictation can end by itself (silence, an error).
+  React.useEffect(() => {
+    if (!dictation.listening) setLocked(false)
+  }, [dictation.listening])
+
   // Breathing ring while dictating, so recording is unmistakable.
   const pulse = useRef(new Animated.Value(0)).current
   React.useEffect(() => {
