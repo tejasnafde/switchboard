@@ -56,9 +56,13 @@
       "tests/unit/settle-on-merge-retry.test.ts: a chat busy at the merge settles once at its turn end, a user message drops it, and the rule is read again.",
       "tests/fixtures/chat-settle-cases.json (byAgent) runs in chat-settle-phones.test.ts and Android's ChatSettleFixturesTest."
     ],
-    "hardware": [],
+    "hardware": [
+      "Packaged macOS arm64 app (separate app id) on an isolated copy of existing data, 2026-12-25, with the real Claude CLI 2.1.355 against a scripted Messages API on loopback: a new chat and a chat from the copied data settle at the turn end and not before, the notice offers Undo, a new message brings the chat back, plan mode refuses, and the old messages are kept."
+    ],
     "notExercised": [
-      "No packaged build yet: the tool is a new MCP tool, so it needs one on existing data before the merge.",
+      "Auto mode: Claude's own safety check decides there, and the scripted API does not answer it. The tool is refused when that check does not run.",
+      "The pull request that merges during a turn was tested with unit tests only.",
+      "Codex, OpenCode and the ACP agents were not run with the tool.",
       "No phone was used."
     ]
   }
