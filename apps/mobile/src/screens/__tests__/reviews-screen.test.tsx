@@ -124,6 +124,23 @@ describe('ReviewsScreen', () => {
     expect(view.root.findAllByProps({ testID: 'pr-row-605' }).length).toBeGreaterThan(0)
   })
 
+  it('says which repository was not fully read, and still counts the list', async () => {
+    const error = { kind: 'unknown' as const, host: 'github' as const, message: 'The search timed out.' }
+    const view = await renderScreen(
+      list({
+        prs: [cases.prs.askedBb],
+        sources: [
+          { repo: { host: 'github', owner: 'acme', name: 'switchboard' }, projectPaths: [], error: null },
+          { repo: { host: 'github', owner: 'acme', name: 'support-bot' }, projectPaths: [], error },
+          { repo: { host: 'bitbucket', owner: 'acme', name: 'bb-sync' }, projectPaths: [], error: null },
+        ],
+      }),
+    )
+    expect(view.texts()).toEqual(
+      expect.arrayContaining(["Couldn't fully read acme/support-bot", 'The search timed out.', 'MacBook Pro · 1 open']),
+    )
+  })
+
   it('says nothing involves you when no pull request is listed', async () => {
     const view = await renderScreen(list({ prs: [] }))
     expect(view.texts()).toContain('Nothing open that involves you')

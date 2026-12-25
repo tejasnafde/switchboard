@@ -43,6 +43,7 @@ import {
   rollupChecks,
   type PrCheck,
   type PrDetail,
+  type PrHost,
   type PrSource,
   type PrSummary,
 } from '../../src/shared/pull-requests'
@@ -163,7 +164,7 @@ const CHECKS = [
   check('docs', 'skipped', null),
 ]
 
-const SOURCES: Array<{ id: string; sources: PrSource[] }> = [
+const SOURCES: Array<{ id: string; sources: PrSource[]; listedHosts?: PrHost[] }> = [
   {
     id: 'github-signed-out',
     sources: [
@@ -184,6 +185,59 @@ const SOURCES: Array<{ id: string; sources: PrSource[] }> = [
     id: 'one-repo-not-found',
     sources: [
       { repo: { host: 'github', owner: 'acme', name: 'switchboard' }, projectPaths: [], error: null },
+      {
+        repo: { host: 'github', owner: 'acme', name: 'gone' },
+        projectPaths: [],
+        error: { kind: 'not_found', host: 'github', message: 'Not found' },
+      },
+    ],
+  },
+  {
+    id: 'one-repo-failed',
+    sources: [
+      { repo: { host: 'github', owner: 'acme', name: 'switchboard' }, projectPaths: [], error: null },
+      {
+        repo: { host: 'github', owner: 'acme', name: 'support-bot' },
+        projectPaths: [],
+        error: { kind: 'unknown', host: 'github', message: 'The search timed out.' },
+      },
+    ],
+  },
+  {
+    id: 'two-repos-failed-for-different-reasons',
+    sources: [
+      { repo: { host: 'github', owner: 'acme', name: 'switchboard' }, projectPaths: [], error: null },
+      {
+        repo: { host: 'github', owner: 'acme', name: 'support-bot' },
+        projectPaths: [],
+        error: { kind: 'unknown', host: 'github', message: 'The search timed out.' },
+      },
+      {
+        repo: { host: 'github', owner: 'acme', name: 'website' },
+        projectPaths: [],
+        error: { kind: 'rate_limited', host: 'github', message: 'Too many requests.' },
+      },
+    ],
+  },
+  {
+    id: 'only-repo-partly-read',
+    sources: [
+      {
+        repo: { host: 'github', owner: 'acme', name: 'switchboard' },
+        projectPaths: [],
+        error: { kind: 'unknown', host: 'github', message: 'The search timed out.' },
+      },
+    ],
+    listedHosts: ['github'],
+  },
+  {
+    id: 'one-failed-and-one-not-found',
+    sources: [
+      {
+        repo: { host: 'github', owner: 'acme', name: 'switchboard' },
+        projectPaths: [],
+        error: { kind: 'rate_limited', host: 'github', message: 'Too many requests.' },
+      },
       {
         repo: { host: 'github', owner: 'acme', name: 'gone' },
         projectPaths: [],
@@ -256,7 +310,12 @@ function cases() {
       checkout: workOnPrCheckout(p),
       command: prCheckoutCommand(p),
     })),
-    hostErrors: SOURCES.map((c) => ({ id: c.id, sources: c.sources, expected: phonePrHostErrors(c.sources) })),
+    hostErrors: SOURCES.map(({ id, sources, listedHosts = [] }) => ({
+      id,
+      sources,
+      listedHosts,
+      expected: phonePrHostErrors(sources, listedHosts),
+    })),
     pillTurns: [
       { text: '  fix the failures ', pill: { label: 'L', content: 'C' }, pillId: 'review-1' },
       { text: '', pill: { label: 'L', content: 'C' }, pillId: 'review-2' },
@@ -359,11 +418,32 @@ describe('phone pull request rules', () => {
   })
 
   it('shows one card for a host-wide failure and none for a repository it cannot see', () => {
-    expect(phonePrHostErrors(SOURCES[0].sources)).toEqual([
-      { host: 'github', title: "Couldn't read GitHub", message: "The desktop's gh is signed out." },
+    expect(phonePrHostErrors(SOURCES[0].sources, ['bitbucket'])).toEqual([
+      { host: 'github', title: "Couldn't read GitHub", message: "The desktop's gh is signed out.", partial: false },
     ])
-    expect(phonePrHostErrors(SOURCES[1].sources)).toEqual([])
+    expect(phonePrHostErrors(SOURCES[1].sources, [])).toEqual([])
     expect(phonePrSubtitle(2, ['github'], ['github', 'bitbucket'])).toBe('showing Bitbucket only')
+  })
+
+  it('says which repositories failed when the rest of the host was read', () => {
+    expect(phonePrHostErrors(SOURCES[2].sources, [])).toEqual([
+      {
+        host: 'github',
+        title: "Couldn't fully read acme/support-bot",
+        message: 'The search timed out.',
+        partial: true,
+      },
+    ])
+    expect(phonePrHostErrors(SOURCES[3].sources, [])).toMatchObject([
+      { title: "Couldn't fully read 2 GitHub repositories", message: 'The search timed out.\nToo many requests.' },
+    ])
+  })
+
+  it('calls a host partly read only when something on it was read', () => {
+    expect(phonePrHostErrors(SOURCES[4].sources, ['github'])).toMatchObject([
+      { title: "Couldn't fully read acme/switchboard", partial: true },
+    ])
+    expect(phonePrHostErrors(SOURCES[5].sources, [])).toMatchObject([{ title: "Couldn't read GitHub", partial: false }])
   })
 
   it('keeps tests/fixtures/phone-pr-cases.json equal to the rules', () => {

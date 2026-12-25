@@ -117,6 +117,9 @@ android {
 // there. The short form named only Preconditions.kt:26 for a Compose
 // precondition and hid which one failed.
 tasks.withType<Test>().configureEach {
+    // Tests read files Gradle does not track (tests/fixtures, SB_* variables), so a cached
+    // result could be a pass from before one of them changed. Compiled code is still reused.
+    outputs.cacheIf { false }
     testLogging {
         events("failed")
         exceptionFormat = TestExceptionFormat.FULL

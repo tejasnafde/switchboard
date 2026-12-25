@@ -718,6 +718,8 @@ interface ActiveSession {
   lastKnownModel: string | null
   /** The context limit the CLI last reported, so a compaction can move the meter at once. */
   contextMax?: number | null
+  /** Prompt size of the last main-thread model call, cached tokens included: the context at a turn end. */
+  contextTokens?: number
   /**
    * Slash commands the SDK exposes for this session - captured from the
    * `system/init` event's `slash_commands` field. Surfaced to the renderer
@@ -2319,6 +2321,7 @@ export class ClaudeAdapter implements ProviderAdapter {
             ...(meta?.pre_tokens !== undefined ? { preTokens: meta.pre_tokens } : {}),
             ...(meta?.post_tokens !== undefined ? { postTokens: meta.post_tokens } : {}),
           })
+          active.contextTokens = meta?.post_tokens
           // The size after compaction is known now; the CLI's own usage read can wait for the turn to end.
           if (meta?.post_tokens !== undefined && active.contextMax !== undefined) {
             active.onEvent({
@@ -2477,7 +2480,7 @@ export class ClaudeAdapter implements ProviderAdapter {
         const errMsg = msg as SDKMessage & {
           error?: string
           parent_tool_use_id?: string | null
-          message?: { model?: string; content?: ContentBlock[] }
+          message?: { model?: string; content?: ContentBlock[]; usage?: ClaudeUsage }
         }
         // The CLI writes API errors as a synthetic assistant message. Keyed on
         // the error CODE, not on whether we have already emitted a card: this
@@ -2515,6 +2518,8 @@ export class ClaudeAdapter implements ProviderAdapter {
           }
           break
         }
+        const callUsage = errMsg.message?.usage
+        if (callUsage && !errMsg.parent_tool_use_id) active.contextTokens = promptTokens(callUsage)
         const content = (msg as SDKMessage & { message?: { content?: ContentBlock[] } }).message?.content
         if (!content || !Array.isArray(content)) break
         const parentToolCallId = errMsg.parent_tool_use_id ?? undefined
@@ -2612,12 +2617,7 @@ export class ClaudeAdapter implements ProviderAdapter {
         type ResultMsg = SDKMessage & {
           total_cost_usd?: number
           num_turns?: number
-          usage?: {
-            input_tokens?: number
-            output_tokens?: number
-            cache_read_input_tokens?: number
-            cache_creation_input_tokens?: number
-          }
+          usage?: ClaudeUsage
           session_id?: string
         }
         const result = msg as ResultMsg
@@ -2660,7 +2660,8 @@ export class ClaudeAdapter implements ProviderAdapter {
             threadId,
             costUsd: result.total_cost_usd,
             numTurns: result.num_turns,
-            usedTokens: result.usage?.input_tokens,
+            // Not `result.usage`: that adds up every model call of the turn.
+            usedTokens: active.contextTokens,
             turnUsage,
             ...turnTokenCounts(turnUsage),
             ...(durationMs !== undefined ? { durationMs } : {}),
@@ -2844,6 +2845,18 @@ function classifyTool(toolName: string): 'command' | 'file' | 'tool' {
   return 'tool'
 }
 
+interface ClaudeUsage {
+  input_tokens?: number
+  output_tokens?: number
+  cache_read_input_tokens?: number
+  cache_creation_input_tokens?: number
+}
+
+/** `input_tokens` leaves out what came from or went to the cache, which in a long chat is nearly all of it. */
+function promptTokens(usage: ClaudeUsage): number {
+  return (usage.input_tokens ?? 0) + (usage.cache_read_input_tokens ?? 0) + (usage.cache_creation_input_tokens ?? 0)
+}
+
 /**
  * This turn's usage for Usage > Spend & tokens. `usage` is the main loop's
  * for this turn; the cost is the growth of the session's running total, so it
@@ -2853,14 +2866,7 @@ function classifyTool(toolName: string): 'command' | 'file' | 'tool' {
 function claudeTurnUsage(
   active: Pick<ActiveSession, 'costTotalUsd' | 'resumedNative' | 'lastKnownModel'>,
   totalCostUsd: number | undefined,
-  usage:
-    | {
-        input_tokens?: number
-        output_tokens?: number
-        cache_read_input_tokens?: number
-        cache_creation_input_tokens?: number
-      }
-    | undefined,
+  usage: ClaudeUsage | undefined,
 ): TurnUsage {
   const costUsd = costDelta(active.costTotalUsd ?? (active.resumedNative ? null : 0), totalCostUsd)
   if (typeof totalCostUsd === 'number' && totalCostUsd > 0) active.costTotalUsd = totalCostUsd

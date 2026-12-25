@@ -23,7 +23,8 @@
  * A transcript copied to another profile (an account switch) is a new inode,
  * so the append rule cannot reuse the source's index. `handOverTranscriptIndex`
  * gives the copy the source's index right after the copy, checked by the same
- * guard on both files, and records the source as a proven prefix of the copy.
+ * guard on both files, adds the lines the source had not indexed yet, and
+ * records the source as a proven prefix of the copy.
  */
 import { closeSync, createReadStream, openSync, readSync } from 'node:fs'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
@@ -145,15 +146,15 @@ export async function forgetTranscriptIndex(path: string, source: JsonlSource): 
 
 /**
  * Give a fresh copy of a transcript the index of the file it was copied from,
- * so its first open reads only the bytes after the source's indexed end and
- * hashes no copy. Call only for a byte copy (a clone), right after it is in
- * place: the guard checks below catch a wrong or changed file, not a copy
- * that differs only before the last 64 KiB. It does nothing when
- * the source has no index, or when either file fails the append rule against
- * it (inode and device of the source, both files at least as long as the
- * indexed end, the same 64 KiB guard before it): the copy is then indexed
- * from byte 0 on its first open, as before. A slice that later does not match
- * still throws `StaleTranscriptIndexError`.
+ * extended with the complete lines both files hold after its end, so its first
+ * open reads only newer bytes and hashes no copy. Call only for a byte copy (a
+ * clone), right after it is in place: the guard checks below catch a wrong or
+ * changed file, not a copy that differs only before the last 64 KiB. It does
+ * nothing when the source has no index, or when either file fails the append
+ * rule against it (inode and device of the source, both files at least as long
+ * as the indexed end, the same 64 KiB guard before it): the copy is then
+ * indexed from byte 0 on its first open, as before. A slice that later does not
+ * match still throws `StaleTranscriptIndexError`.
  */
 export async function handOverTranscriptIndex(
   from: string,
@@ -197,29 +198,69 @@ async function handOverUnlocked(
     log.info('transcript copy does not start with its indexed source, it will be indexed in full', { from, to })
     return false
   }
+  const tail = await scanCopiedTail(old, from, to, source, Math.min(fromSt.size, toSt.size))
+  const end = tail?.end ?? old.end
   // The copy holds the source's indexed bytes, so the source (when it ends
   // inside them) and every copy proven a prefix of it are prefixes of the copy.
   const prefixes = [
     ...old.prefixes.filter((proof) => proof.path !== to && proof.path !== from),
-    ...(fromSt.size <= old.end ? [{ path: from, state: fromSt }] : []),
+    ...(fromSt.size <= end ? [{ path: from, state: fromSt }] : []),
   ]
   const index: TranscriptIndex = {
     source,
     path: to,
-    state: { ...toSt, size: old.end },
-    end: old.end,
-    guard: old.guard,
-    messages: [...old.messages],
-    starts: [...old.starts],
-    ends: [...old.ends],
-    pending: [...old.pending],
-    results: { ...old.results },
+    state: { ...toSt, size: end },
+    end,
+    guard: tail?.guard ?? old.guard,
+    messages: [...old.messages, ...(tail?.messages ?? [])],
+    starts: [...old.starts, ...(tail?.starts ?? [])],
+    ends: [...old.ends, ...(tail?.ends ?? [])],
+    pending: [...(tail?.pending ?? old.pending)],
+    results: { ...old.results, ...tail?.results },
     prefixes,
   }
   remember(toKey, index)
   persist(toKey, index)
-  log.info('handed a transcript index to its copy', { from, to, end: old.end, messages: old.messages.length })
+  log.info('handed a transcript index to its copy', { from, to, end, messages: index.messages.length })
   return true
+}
+
+/**
+ * The lines both files hold after the source's indexed end, or null when there
+ * are none or the guards differ. Without them the source is not a proven
+ * prefix, and the first open hashes both files whole. `size` is the shorter
+ * file's: a source that grew after the copy has lines the copy does not.
+ */
+async function scanCopiedTail(
+  old: TranscriptIndex,
+  from: string,
+  to: string,
+  source: JsonlSource,
+  size: number,
+): Promise<(Scan & { guard: string }) | null> {
+  if (size === old.end) return null
+  // Background work: no chat load to count it in.
+  const timing: ChatLoadTiming = {
+    readMs: 0,
+    parseMs: 0,
+    diskMs: 0,
+    dbMs: 0,
+    mergeMs: 0,
+    enrichMs: 0,
+    diskBytes: 0,
+    diskLines: 0,
+    cacheHits: 0,
+    prefixSkips: 0,
+  }
+  try {
+    const scan = await scanLines(to, source, old, size, [], timing)
+    const guard = scan && (await guardOf(to, scan.end))
+    if (guard && (await guardOf(from, scan.end)) === guard) return { ...scan, guard }
+    log.warn('transcript copy differs after the indexed end, handing over the indexed part only', { from, to })
+  } catch (err) {
+    log.warn('could not index the tail of a transcript copy, handing over the indexed part only', { from, to, err })
+  }
+  return null
 }
 
 function remember(key: string, index: TranscriptIndex): void {
