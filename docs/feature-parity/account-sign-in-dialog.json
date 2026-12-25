@@ -2,12 +2,13 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "account-sign-in-dialog",
-  "summary": "Settings > Accounts shows a signed-out Claude account as Signed out with a Sign in button, runs the login in a terminal inside a dialog, and reads the sign-in test as plain text instead of the CLI's JSON.",
+  "summary": "Settings > Accounts shows a signed-out Claude account as Signed out with a Sign in button, runs the login in a terminal inside a dialog that can be minimized to a pill while the login goes on, and reads the sign-in test as plain text instead of the CLI's JSON.",
   "surfaces": {
     "desktop": {
       "status": "implemented",
       "evidence": [
         "src/renderer/components/settings/SignInDialog.tsx",
+        "src/renderer/stores/sign-in-store.ts",
         "src/renderer/components/settings/AccountsPanel.tsx"
       ]
     },
@@ -40,6 +41,7 @@
   },
   "verification": {
     "automated": [
+      "tests/unit/sign-in-dialog.test.ts: minimize keeps the terminal, a second Sign in shows the running one, and only Cancel or the login's end closes it.",
       "tests/unit/claude-usage-parse.test.ts: no limits reads as signed out only when the CLI says so.",
       "tests/unit/claude-auth-status-text.test.ts: the status text and the login command that exits only after a login that worked."
     ],
