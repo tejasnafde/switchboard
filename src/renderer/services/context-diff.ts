@@ -13,11 +13,18 @@ export interface ChatFileDiffRow {
   removed: number
 }
 
+/** Counts by attachment, which is replaced and never edited in place: a streaming reply recounts nothing. */
+const countedDiffs = new WeakMap<FileDiffAttachment, { added: number; removed: number }>()
+
 export function fileDiffCounts(fileDiff: FileDiffAttachment): { added: number; removed: number } {
   if (fileDiff.diffOmitted)
     return { added: fileDiff.diffOmitted.addedLines, removed: fileDiff.diffOmitted.removedLines }
+  const hit = countedDiffs.get(fileDiff)
+  if (hit) return hit
   const diff = compactFileDiff(fileDiff.oldContent, fileDiff.newContent)
-  return { added: diff.addedLines, removed: diff.removedLines }
+  const counts = { added: diff.addedLines, removed: diff.removedLines }
+  countedDiffs.set(fileDiff, counts)
+  return counts
 }
 
 export function chatFileDiffRows(messages: readonly ChatMessage[]): ChatFileDiffRow[] {

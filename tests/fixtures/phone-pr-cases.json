@@ -1396,11 +1396,13 @@
           "error": null
         }
       ],
+      "listedHosts": [],
       "expected": [
         {
           "host": "github",
           "title": "Couldn't read GitHub",
-          "message": "The desktop's gh is signed out."
+          "message": "The desktop's gh is signed out.",
+          "partial": false
         }
       ]
     },
@@ -1430,7 +1432,162 @@
           }
         }
       ],
+      "listedHosts": [],
       "expected": []
+    },
+    {
+      "id": "one-repo-failed",
+      "sources": [
+        {
+          "repo": {
+            "host": "github",
+            "owner": "acme",
+            "name": "switchboard"
+          },
+          "projectPaths": [],
+          "error": null
+        },
+        {
+          "repo": {
+            "host": "github",
+            "owner": "acme",
+            "name": "support-bot"
+          },
+          "projectPaths": [],
+          "error": {
+            "kind": "unknown",
+            "host": "github",
+            "message": "The search timed out."
+          }
+        }
+      ],
+      "listedHosts": [],
+      "expected": [
+        {
+          "host": "github",
+          "title": "Couldn't fully read acme/support-bot",
+          "message": "The search timed out.",
+          "partial": true
+        }
+      ]
+    },
+    {
+      "id": "two-repos-failed-for-different-reasons",
+      "sources": [
+        {
+          "repo": {
+            "host": "github",
+            "owner": "acme",
+            "name": "switchboard"
+          },
+          "projectPaths": [],
+          "error": null
+        },
+        {
+          "repo": {
+            "host": "github",
+            "owner": "acme",
+            "name": "support-bot"
+          },
+          "projectPaths": [],
+          "error": {
+            "kind": "unknown",
+            "host": "github",
+            "message": "The search timed out."
+          }
+        },
+        {
+          "repo": {
+            "host": "github",
+            "owner": "acme",
+            "name": "website"
+          },
+          "projectPaths": [],
+          "error": {
+            "kind": "rate_limited",
+            "host": "github",
+            "message": "Too many requests."
+          }
+        }
+      ],
+      "listedHosts": [],
+      "expected": [
+        {
+          "host": "github",
+          "title": "Couldn't fully read 2 GitHub repositories",
+          "message": "The search timed out.\nToo many requests.",
+          "partial": true
+        }
+      ]
+    },
+    {
+      "id": "only-repo-partly-read",
+      "sources": [
+        {
+          "repo": {
+            "host": "github",
+            "owner": "acme",
+            "name": "switchboard"
+          },
+          "projectPaths": [],
+          "error": {
+            "kind": "unknown",
+            "host": "github",
+            "message": "The search timed out."
+          }
+        }
+      ],
+      "listedHosts": [
+        "github"
+      ],
+      "expected": [
+        {
+          "host": "github",
+          "title": "Couldn't fully read acme/switchboard",
+          "message": "The search timed out.",
+          "partial": true
+        }
+      ]
+    },
+    {
+      "id": "one-failed-and-one-not-found",
+      "sources": [
+        {
+          "repo": {
+            "host": "github",
+            "owner": "acme",
+            "name": "switchboard"
+          },
+          "projectPaths": [],
+          "error": {
+            "kind": "rate_limited",
+            "host": "github",
+            "message": "Too many requests."
+          }
+        },
+        {
+          "repo": {
+            "host": "github",
+            "owner": "acme",
+            "name": "gone"
+          },
+          "projectPaths": [],
+          "error": {
+            "kind": "not_found",
+            "host": "github",
+            "message": "Not found"
+          }
+        }
+      ],
+      "listedHosts": [],
+      "expected": [
+        {
+          "host": "github",
+          "title": "Couldn't read GitHub",
+          "message": "Too many requests.",
+          "partial": false
+        }
+      ]
     }
   ],
   "pillTurns": [
