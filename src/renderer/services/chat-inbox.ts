@@ -402,10 +402,10 @@ export function noteChatOpened(id: string, machineId: string = 'local'): void {
 
 // ---------------------------------------------------------------- broadcasts
 
-/** A backend broadcast: patch the lists, and offer Undo when a merged PR settled the chat. */
+/** A backend broadcast: patch the lists, and offer Undo when a merged PR or the chat's agent settled it. */
 export function applySettledEvent(event: ConversationSettledEvent & { machineId?: string }): void {
   emitSettled(event.conversationId, event.settledAt)
-  if (event.settledAt === null || event.prNumber === undefined) return
+  if (event.settledAt === null || (event.prNumber === undefined && !event.byAgent)) return
   offerUndo({
     kind: 'settle',
     id: event.conversationId,
