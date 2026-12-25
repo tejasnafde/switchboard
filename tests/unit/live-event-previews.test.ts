@@ -31,6 +31,7 @@ describe('lightEventArgs', () => {
   it.each([
     ['a short output', done({ output: 'ok' })],
     ['a subagent report', done({ toolName: 'Task' })],
+    ['a failed subagent step', done({ isError: true, parentToolCallId: 'agent_1' })],
     ['a child chat result', done({ toolName: 'mcp__switchboard__start_children' })],
     ['a tool the backend cannot name', done({ toolName: undefined })],
     ['a message with images', { type: 'user.message', threadId: 't1', images: [{ url: long }] }],

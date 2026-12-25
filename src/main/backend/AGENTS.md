@@ -417,11 +417,12 @@ read at each `hello` (`takesLightEvents`). `ready` names the same capability
 while it is on, and a phone asks for `toolPreviews` in its history window only
 then. No shipped phone names it yet. It is not in `CLIENT_CAPABILITIES`: the
 desktop's own remote client sends that list and shows whole outputs. Images are
-never cut. Subagent reports and child chat results stay whole, since the phone
-builds the row from them, and so does a call the registry cannot name
+never cut. Subagent reports, a subagent's failed step and child chat results
+stay whole, since the phone shows them without a tap, and so does a call the registry cannot name
 (`toolName`, stamped on long outputs only).
 The rest of a live output comes from `app:load-tool-call` with an empty message
-id: the running turn's buffer (`pendingToolCall`), else the stored
+id: the running turn's buffer (`pendingToolCall`, masked again for a secret
+saved after the call), else the stored
 `toolRowId` row. Both keep at most 32 KiB, head and tail
 (`STORED_TOOL_TEXT_MAX_CHARS`), so a longer output misses its middle.
 

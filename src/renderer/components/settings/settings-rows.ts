@@ -654,6 +654,7 @@ const ROWS = {
     'Send phones the first 2,000 characters of a long tool output, and the rest when you tap it.',
     [
       'Uses less mobile data. Images and replies are always sent in full.',
+      'Past about 32,000 characters a tap loads the start and the end, without the middle.',
       'A phone picks up a change when it next connects. Needs a phone app that supports it.',
     ],
   ),

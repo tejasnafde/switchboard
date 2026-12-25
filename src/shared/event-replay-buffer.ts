@@ -59,7 +59,9 @@ export class EventReplayBuffer {
   }
 
   push(seq: number, encoded: string, channel: string, gate?: string, light?: string): void {
-    const bytes = encoded.length + (light?.length ?? 0)
+    // The short copy is not counted (it is always the smaller one), so the budget
+    // holds as many frames as it did before and no older client meets a gap sooner.
+    const bytes = encoded.length
     this.entries.push({ seq, encoded, bytes, channel, gate, light })
     this.bytes += bytes
     // `length > 1` stops a frame larger than the whole budget from emptying the

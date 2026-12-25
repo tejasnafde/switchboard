@@ -15,8 +15,8 @@ export const LIVE_TOOL_PREVIEWS_CAPABILITY = 'live_tool_previews_v1'
 
 /**
  * The event's arguments with a long tool output cut, or null when it travels
- * as it is. A subagent's report and a child chat result stay whole: the row
- * itself is built from them. So does a call whose tool the backend cannot name.
+ * as it is. A subagent's report, its failed step and a child chat result stay
+ * whole: the phone shows them without a tap. So does a call the backend cannot name.
  */
 export function lightEventArgs(channel: string, args: readonly unknown[]): unknown[] | null {
   if (channel !== ProviderChannels.EVENT) return null
@@ -24,6 +24,7 @@ export function lightEventArgs(channel: string, args: readonly unknown[]): unkno
   if (event?.type !== 'tool.completed') return null
   const { output, toolName } = event
   if (!output || output.length <= TOOL_OUTPUT_PREVIEW_CHARS || !toolName) return null
+  if (event.isError && event.parentToolCallId) return null
   if (isSubagentToolName(toolName) || hubToolResultLine(toolName, output, event.isError)) return null
   return [{ ...event, output: `${output.slice(0, TOOL_OUTPUT_PREVIEW_CHARS)}…`, preview: true }, ...args.slice(1)]
 }
