@@ -7,7 +7,8 @@ import java.util.concurrent.TimeUnit
 import okhttp3.OkHttpClient
 import okhttp3.Protocol
 import okhttp3.Response
-import okhttp3.ResponseBody.Companion.toResponseBody
+import okhttp3.ResponseBody.Companion.asResponseBody
+import okio.Buffer
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -21,7 +22,8 @@ class GoogleHttpResponseTest {
             .protocol(Protocol.HTTP_1_1)
             .code(200)
             .message("OK")
-            .body(body.toResponseBody())
+            // No length, as in a chunked answer.
+            .body(Buffer().writeUtf8(body).asResponseBody(null, -1L))
             .build()
     }.build()
 
@@ -50,9 +52,11 @@ class GoogleHttpResponseTest {
 
     @Test
     fun `an empty revoke answer counts as revoked`() {
-        val result = CompletableFuture<GoogleRemoteRevokeResult>()
-        OkHttpGoogleRevokeTransport(answering(""))
-            .revoke(GoogleRevokeHttpContract.request(credentials)!!) { result.complete(it) }
-        assertEquals(GoogleRemoteRevokeResult.Revoked, result.get(5, TimeUnit.SECONDS))
+        for (body in listOf("", "{}")) {
+            val result = CompletableFuture<GoogleRemoteRevokeResult>()
+            OkHttpGoogleRevokeTransport(answering(body))
+                .revoke(GoogleRevokeHttpContract.request(credentials)!!) { result.complete(it) }
+            assertEquals(GoogleRemoteRevokeResult.Revoked, result.get(5, TimeUnit.SECONDS))
+        }
     }
 }

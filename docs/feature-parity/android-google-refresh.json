@@ -2,7 +2,7 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "android-google-refresh",
-  "summary": "The Android app reads the answers of Google's token and revoke endpoints whatever their length, so a Google login can be renewed, imported and revoked.",
+  "summary": "The Android app reads the answers of Google's token and revoke endpoints up to the 256 KB limit, so a Google login can be renewed, imported and revoked.",
   "surfaces": {
     "desktop": {
       "status": "not_applicable",

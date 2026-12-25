@@ -58,7 +58,7 @@ object GoogleRevokeHttpContract {
             return GoogleRemoteRevokeResult.Rejected
         }
         return if (statusCode in 200..299) {
-            GoogleRemoteRevokeResult.InvalidResponse
+            GoogleRemoteRevokeResult.Revoked
         } else {
             GoogleRemoteRevokeResult.HttpFailure(statusCode)
         }
