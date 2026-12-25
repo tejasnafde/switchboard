@@ -299,7 +299,10 @@ export function PillChipVisual({
                 aria-hidden
                 className="h-[10px] w-px shrink-0 bg-[color-mix(in_srgb,var(--chip-tint)_32%,transparent)]"
               />
-              <span className="shrink-0 text-[11px] text-[color-mix(in_srgb,var(--chip-tint)_55%,var(--text-secondary))] [.theme-light_&]:text-[color-mix(in_srgb,var(--chip-tint)_75%,var(--text-primary))]">
+              <span
+                data-pill-copy-skip
+                className="shrink-0 text-[11px] text-[color-mix(in_srgb,var(--chip-tint)_55%,var(--text-secondary))] [.theme-light_&]:text-[color-mix(in_srgb,var(--chip-tint)_75%,var(--text-primary))]"
+              >
                 {model.count}
               </span>
             </>
@@ -313,6 +316,7 @@ export function PillChipVisual({
               {/* Never red, even for an error line: the chip is context, not an alert. */}
               <span
                 data-pill-excerpt="true"
+                data-pill-copy-skip
                 className="min-w-0 max-w-[180px] overflow-hidden text-ellipsis text-[11px] text-[var(--text-secondary)] [font-family:var(--font-mono)]"
               >
                 {excerpt}

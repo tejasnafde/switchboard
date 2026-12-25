@@ -28,16 +28,17 @@ object ChatSettle {
     /** The snooze a settle ended; its Undo snoozes again with these values and `expectRev`. */
     data class EndedSnooze(val until: Long?, val pr: String?, val rev: Long)
 
-    /** One `app:conversation-settled` broadcast; [prNumber] when a merged PR settled the chat. */
+    /** One `app:conversation-settled` broadcast; [prNumber] when a merged PR settled the chat, [byAgent] when its agent did. */
     data class Event(
         val conversationId: String,
         val settledAt: Long?,
         val title: String? = null,
         val prNumber: Int? = null,
         val endedSnooze: EndedSnooze? = null,
+        val byAgent: Boolean = false,
     )
 
-    /** A settle Home offers to undo: this phone's own, or a merged PR's from a broadcast. */
+    /** A settle Home offers to undo: this phone's own, or a merged PR's or the agent's from a broadcast. */
     data class Undo(
         val connectionId: String,
         val threadId: String,
@@ -49,13 +50,13 @@ object ChatSettle {
     fun noticeText(title: String, prNumber: Int? = null): String =
         if (prNumber == null) "Settled $title" else "Settled $title: PR #$prNumber merged"
 
-    /** Only a merged PR's settle gets a notice here: a client that settles by hand shows its own. */
-    fun broadcastNotice(settledAt: Long?, title: String?, prNumber: Int?): String? =
-        if (settledAt == null || prNumber == null) null else noticeText(title ?: "Untitled chat", prNumber)
+    /** Only a merged PR's settle or the agent's own gets a notice here: a client that settles by hand shows its own. */
+    fun broadcastNotice(settledAt: Long?, title: String?, prNumber: Int?, byAgent: Boolean = false): String? =
+        if (settledAt == null || (prNumber == null && !byAgent)) null else noticeText(title ?: "Untitled chat", prNumber)
 
     /** The Undo a broadcast offers, or null (also for one replayed after its window). */
     fun undoOf(connectionId: String, event: Event, now: Long): Undo? {
-        val text = broadcastNotice(event.settledAt, event.title, event.prNumber) ?: return null
+        val text = broadcastNotice(event.settledAt, event.title, event.prNumber, event.byAgent) ?: return null
         val settledAt = event.settledAt ?: return null
         if (!isUndoFresh(settledAt, now)) return null
         return Undo(connectionId, event.conversationId, settledAt, text, event.endedSnooze)
@@ -71,7 +72,8 @@ object ChatSettle {
         val ended = (raw.values["endedSnooze"] as? JsonObject)?.let { snooze ->
             snooze.long("rev")?.let { EndedSnooze(snooze.long("until"), snooze.string("pr"), it) }
         }
-        return Event(id, raw.long("settledAt"), raw.string("title"), raw.long("prNumber")?.toInt(), ended)
+        val byAgent = (raw.values["byAgent"] as? JsonBoolean)?.value == true
+        return Event(id, raw.long("settledAt"), raw.string("title"), raw.long("prNumber")?.toInt(), ended, byAgent)
     }
 
     /** `app:settle-conversation` and `app:unsettle-conversation` answer `{ ok }`. */

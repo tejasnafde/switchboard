@@ -61,12 +61,13 @@ export function shouldAutoSettle(input: {
   )
 }
 
-/** Broadcast after a chat is settled or unsettled; `prNumber` when a merged PR settled it. */
+/** Broadcast after a chat is settled or unsettled; `prNumber` when a merged PR settled it, `byAgent` when its agent did. */
 export interface ConversationSettledEvent {
   conversationId: string
   settledAt: number | null
   title?: string
   prNumber?: number
+  byAgent?: true
   /**
    * The snooze this settle ended. Its Undo snoozes again with these values and
    * `expectRev: rev`, a write that also unsettles; a PR that merged keeps only the time.
@@ -79,13 +80,14 @@ export function settledNoticeText(title: string, prNumber?: number): string {
 }
 
 /**
- * The notice a client shows for a settle broadcast it did not make: only a
- * merged PR's settle, since a client that settles by hand shows its own.
+ * The notice a client shows for a settle broadcast it did not make: a merged
+ * PR's settle or the agent's own (`settle_chat`), since a client that settles
+ * by hand shows its own.
  */
 export function settleBroadcastNotice(
-  event: Pick<ConversationSettledEvent, 'settledAt' | 'title' | 'prNumber'>,
+  event: Pick<ConversationSettledEvent, 'settledAt' | 'title' | 'prNumber' | 'byAgent'>,
 ): string | null {
-  if (event.settledAt === null || event.prNumber === undefined) return null
+  if (event.settledAt === null || (event.prNumber === undefined && !event.byAgent)) return null
   return settledNoticeText(event.title ?? 'Untitled chat', event.prNumber)
 }
 

@@ -4248,3 +4248,12 @@ html, body, #root {
 .sidebar-projects-toggle:disabled {
   cursor: default;
 }
+
+/* Only while the browser builds a copy (services/copy-chip-text.ts): a chip reads as inline text. */
+.sb-copying :is([data-pill-chip], .file-chip),
+.sb-copying [data-pill-chip] span {
+  display: inline !important;
+}
+.sb-copying [data-pill-chip] :is(svg, button, [data-pill-copy-skip]) {
+  display: none !important;
+}

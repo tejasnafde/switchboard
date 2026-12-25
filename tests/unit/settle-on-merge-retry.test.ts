@@ -63,13 +63,16 @@ function setup(activity = { busy: false, needsUser: false }) {
   const emit = vi.fn()
   const host = { handle: (channel: string, fn: unknown) => void map.set(channel, fn as never), on: vi.fn(), emit }
   registerPullRequestHandlers(host as never)
-  const detach = attachPullRequestAutoLink({ subscribe: () => () => {} } as never, host as never, {
+  const listeners = new Set<(event: unknown) => void>()
+  const bus = { subscribe: (fn: (event: unknown) => void) => (listeners.add(fn), () => listeners.delete(fn)) }
+  const event = (type: string) => listeners.forEach((fn) => fn({ type, threadId: 'chat-1' }))
+  const detach = attachPullRequestAutoLink(bus as never, host as never, {
     busy: () => activity.busy,
     needsUser: () => activity.needsUser,
   })
   const merge = () => map.get(PullRequestWriteChannels.MERGE)!(ref, {})
   const settled = () => emit.mock.calls.filter(([channel]) => channel === AppChannels.CONVERSATION_SETTLED)
-  return { merge, settled, detach, activity }
+  return { merge, settled, detach, activity, event }
 }
 
 beforeEach(() => {
@@ -127,13 +130,36 @@ describe('settle on merge retry', () => {
     detach()
   })
 
-  it('never settles a chat that is busy when the PR merges', async () => {
-    const { merge, settled, detach, activity } = setup()
+  it('settles a chat that is busy when the PR merges at the end of its turn, once', async () => {
+    const { merge, settled, detach, activity, event } = setup()
     activity.busy = true
     await merge()
+    event('turn.completed') // still busy: another turn is owed
+    expect(settled()).toHaveLength(0)
     activity.busy = false
-    await vi.advanceTimersByTimeAsync(600_000)
-    expect(db.writes).toBe(0)
+    event('turn.completed')
+    event('turn.completed')
+    expect(settled()).toHaveLength(1)
+    detach()
+  })
+
+  it('a user message after the merge keeps the busy chat', async () => {
+    const { merge, settled, detach, activity, event } = setup()
+    activity.busy = true
+    await merge()
+    event('user.message')
+    activity.busy = false
+    event('turn.completed')
+    expect(settled()).toHaveLength(0)
+    detach()
+  })
+
+  it('checks the rule again at the turn end', async () => {
+    const { merge, settled, detach, activity, event } = setup()
+    activity.busy = true
+    await merge()
+    Object.assign(activity, { busy: false, needsUser: true })
+    event('turn.completed')
     expect(settled()).toHaveLength(0)
     detach()
   })
