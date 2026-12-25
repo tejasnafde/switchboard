@@ -750,6 +750,7 @@ describe('settle_chat in the registry', () => {
   it.each([
     ['the user writes again', { type: 'user.message', text: 'one more', at: 1 }],
     ['the agent fails', { type: 'status', status: 'error' }],
+    ['the turn reports an error', { type: 'error', message: 'overloaded' }],
   ])('drops the request when %s', async (_why, e) => {
     const s = await running()
     await s.settle()
@@ -767,6 +768,18 @@ describe('settle_chat in the registry', () => {
     await limited.settle()
     limited.endTurn({ limit: { limitClass: 'five_hour', resetAt: null } })
     expect(settledChats.size).toBe(0)
+  })
+
+  it('waits for a background subagent and the turn its report starts', async () => {
+    const s = await running()
+    s.event({ type: 'tool.started', toolId: 't1', toolName: 'Agent', input: {} })
+    await s.settle()
+    s.endTurn()
+    expect(settledChats.size).toBe(0)
+    s.event({ type: 'task.notification', toolUseId: 't1', status: 'completed' })
+    s.event({ type: 'status', status: 'running', newTurn: true })
+    s.endTurn()
+    expect(settledChats.has('chat')).toBe(true)
   })
 
   it('refuses with open child chats, with an open card and in plan mode', async () => {

@@ -954,12 +954,14 @@ export class ProviderRegistry implements PeerToolHost {
     const ended = event.type === 'turn.completed' || (event.type === 'status' && event.status === 'idle')
     const dropped =
       event.type === 'user.message' ||
+      event.type === 'error' ||
       (event.type === 'turn.completed' && !!event.limit) ||
       (event.type === 'status' && (event.status === 'stopped' || event.status === 'error'))
     if (!ended && !dropped) return
     const chatId = resolveRootThreadId(event.threadId)
     if (!this.settleAfterTurn.has(chatId)) return
-    if (!dropped && this.isBusy(chatId)) return
+    // A background subagent works on after the turn; its report starts another one, whose end settles.
+    if (!dropped && (this.isBusy(chatId) || this.hubSubagents.runningOf(event.threadId) > 0)) return
     this.settleAfterTurn.delete(chatId)
     if (dropped) return
     try {
