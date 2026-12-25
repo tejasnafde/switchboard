@@ -9,22 +9,20 @@
       "evidence": [
         "src/renderer/components/settings/add-agent-model.ts",
         "src/renderer/components/chat/useSignInNotice.tsx",
-        "src/shared/provider-auth-format.ts"
+        "src/renderer/components/settings/AccountsPanel.tsx"
       ]
     },
     "reactNativeIos": {
       "status": "implemented",
       "evidence": [
-        "src/shared/usage-view.ts",
-        "src/shared/turn-delivery.ts",
-        "tests/unit/usage-numbers-parity.test.ts"
+        "apps/mobile/src/screens/UsageScreen.tsx",
+        "apps/mobile/src/components/ChatDetailsSheet.tsx"
       ]
     },
     "nativeAndroid": {
       "status": "implemented",
       "evidence": [
-        "apps/android/app/src/main/java/app/switchboard/mobile/domain/usage/UsageView.kt",
-        "tests/fixtures/usage-parity-cases.json"
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/usage/UsageView.kt"
       ]
     },
     "sharedBackendApi": {
@@ -34,7 +32,10 @@
         "src/main/provider/adapters/acp/acp-adapter.ts",
         "src/main/provider/adapters/acp/launch-config.ts",
         "src/main/provider/adapters/acp/session-config.ts",
-        "src/main/provider/usage/copilot-usage.ts"
+        "src/main/provider/usage/copilot-usage.ts",
+        "src/shared/provider-auth-format.ts",
+        "src/shared/usage-view.ts",
+        "src/shared/turn-delivery.ts"
       ]
     },
     "storageDataMigration": {
@@ -49,7 +50,8 @@
   "verification": {
     "automated": [
       "tests/unit/copilot-launch.test.ts: the gate files, versions, env, repository settings and what each runtime mode answers.",
-      "tests/unit/copilot-acp-adapter.test.ts: load without replay, held options, the watchdog, refused commands and steering.",
+      "tests/unit/copilot-acp-adapter.test.ts: load without replay, held options, the watchdog, refused commands, a refused token and steering.",
+      "tests/unit/copilot-steer-connection.test.ts: an open steer survives a killed or dead agent, over the real ACP connection.",
       "tests/unit/copilot-usage.test.ts and tests/unit/usage-numbers-parity.test.ts.",
       "SB_LIVE_COPILOT=1 tests/unit/copilot-live.test.ts against Copilot CLI 1.0.129 with a Free account and approvals saved beforehand: all five runtime modes, Deny, images, resume after a restart, steering, Stop, the Switchboard MCP tool and usage."
     ],

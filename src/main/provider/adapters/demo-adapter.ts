@@ -1141,7 +1141,7 @@ export function demoUsage(id: string, agentType: AgentType): ProviderUsage {
         kind: 'monthly',
         percent,
         resetsAtMs: now + 6 * 1440 * MINUTE,
-        windowMinutes: 43_200,
+        windowMinutes: 44_640,
       })
     return reading('ok', [quota('premium_interactions', 'Premium requests', 38), quota('chat', 'Chat', 12)])
   }

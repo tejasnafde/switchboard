@@ -33,6 +33,7 @@ import { shownPercent } from '@shared/usage-left'
 import { planLabel, reportsUsageLimits, tightestForUsage } from '@shared/usage-view'
 import {
   loginShellFor,
+  accountTokenKey,
   loginTerminalCommand,
   oauthCreateDirCommand,
   oauthLoginCommand,
@@ -522,6 +523,8 @@ function AccountRow({
   const home = credentialHomeDisplay(instance.effectiveOauthDir, instance.effectiveOauthDirSource)
   const limited = reportsUsageLimits(instance.agentType, usage)
   const signedOut = usage?.status === 'unauthenticated'
+  // A refused token of the account's own is replaced here: a login would not repair it.
+  const refusedToken = signedOut && accountTokenKey(instance.agentType, instance.envKeys) !== null
   const failed = needsAttention(usage) && !signedOut
   // The plan of this reading, else the last one the backend kept, so the
   // badge shows before any reading. A signed-out account shows none.
@@ -529,7 +532,12 @@ function AccountRow({
   const identity = usage?.account ?? ''
 
   let detail: ReactNode
-  if (signedOut) detail = <span className="text-[var(--text-error)]">Signed out</span>
+  if (signedOut)
+    detail = (
+      <span className="text-[var(--text-error)]">
+        {refusedToken ? 'GitHub did not accept its token' : 'Signed out'}
+      </span>
+    )
   else if (failed)
     detail = <span className="text-[var(--text-error)]">{usage?.message ?? 'Usage could not be read'}</span>
   else if (!limited) detail = 'Reports no usage limits'
@@ -566,8 +574,8 @@ function AccountRow({
         </div>
         <div className="flex justify-end">
           {signedOut ? (
-            <Button variant="outline" size="sm" onClick={signIn}>
-              Sign in
+            <Button variant="outline" size="sm" onClick={refusedToken ? onEdit : signIn}>
+              {refusedToken ? 'Edit token' : 'Sign in'}
             </Button>
           ) : limited && !failed ? (
             <QuotaLink instance={instance} usage={usage} refreshing={refreshing} />

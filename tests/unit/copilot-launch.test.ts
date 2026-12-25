@@ -19,6 +19,7 @@ import {
   isOwnShellRead,
   isSwitchboardCopilotTool,
   readCopilotPermission,
+  turnsHooksOff,
 } from '../../src/main/provider/adapters/acp/copilot'
 import { decideAcpPermission } from '../../src/main/provider/adapters/acp/acp-permission'
 import type { RuntimeMode } from '../../src/shared/provider-events'
@@ -49,11 +50,16 @@ describe('the gate plugin', () => {
     expect(hooks.preToolUse).toHaveLength(1)
     // A matcher would let the tools it does not name through.
     expect(hooks.preToolUse[0]).not.toHaveProperty('matcher')
-    expect(JSON.parse(execFileSync('/bin/sh', ['-c', hooks.preToolUse[0].bash], { encoding: 'utf8' }))).toEqual({
+    const { bash, powershell } = hooks.preToolUse[0]
+    const [shell, args] =
+      process.platform === 'win32'
+        ? ['powershell.exe', ['-NoProfile', '-EncodedCommand', Buffer.from(powershell, 'utf16le').toString('base64')]]
+        : ['/bin/sh', ['-c', bash]]
+    expect(JSON.parse(execFileSync(shell, args, { encoding: 'utf8' }))).toEqual({
       permissionDecision: 'ask',
       permissionDecisionReason: COPILOT_GATE_REASON,
     })
-  })
+  }, 30_000)
 
   it('finds a repository setting that would turn it off, up to the top of the repository', () => {
     mkdirSync(join(cwd, '.git'))
@@ -65,6 +71,31 @@ describe('the gate plugin', () => {
     expect(copilotHooksOffFile(join(cwd, 'packages/app'))).toBe(file)
     writeFileSync(file, '{ "disableAllHooks": false }')
     expect(copilotHooksOffFile(cwd)).toBeNull()
+  })
+
+  it('reads the setting as Copilot does, comments and escapes included', () => {
+    for (const text of [
+      '{"disableAllHooks": /* why */ true}',
+      '{"disableAllHooks" // why\n : true,}',
+      '{"disable\\u0041llHooks": true}',
+      '\uFEFF{"a": "// not a comment", "disableAllHooks": true}',
+      '{"a": "\\" /*", "disableAllHooks": true, "b": "*/"}',
+      '{"disableAllHooks": "true"}',
+      // Cannot be read: naming the setting is enough.
+      '{"disableAllHooks": true',
+      '{"disable\\u0041llHooks": true',
+    ])
+      expect(turnsHooksOff(text), text).toBe(true)
+    for (const text of [
+      '{\n // "disableAllHooks": true\n}',
+      '{ /* "disableAllHooks": true */ "a": [1,], }',
+      '{"a": "\\"disableAllHooks\\": true"}',
+      '{"disableAllHooks": false}',
+      '{"a": ',
+      '',
+      'null',
+    ])
+      expect(turnsHooksOff(text), text).toBe(false)
   })
 
   it('drops the env that approves everything, from an account too', () => {
@@ -134,6 +165,27 @@ describe('what a Copilot request may do in each mode', () => {
     ])
       expect(decide('accept-edits', 'create', { path: file })).toBe('prompt')
     expect(decide('accept-edits', 'create', { path: '.github/workflows/ci.yml' })).toBe('allow')
+  })
+
+  it('also when the chat is opened in that folder, but not for a checkout under .claude/worktrees', () => {
+    const root = cwd
+    const inFolder = (dir: string, file: string) => {
+      cwd = join(root, dir)
+      mkdirSync(cwd, { recursive: true })
+      return decide('accept-edits', 'create', { path: file })
+    }
+    expect(inFolder('.claude', 'settings.json')).toBe('prompt')
+    expect(inFolder('.github', 'hooks/x.json')).toBe('prompt')
+    expect(inFolder('.github', 'copilot/settings.json')).toBe('prompt')
+    expect(inFolder('.github/hooks', 'x.json')).toBe('prompt')
+    expect(inFolder('.copilot', 'config.json')).toBe('prompt')
+    expect(inFolder('.github', 'workflows/ci.yml')).toBe('allow')
+    expect(inFolder('.claude/worktrees/one', 'src/a.ts')).toBe('allow')
+    expect(inFolder('.claude/worktrees/one', '.claude/settings.json')).toBe('prompt')
+    expect(inFolder('.claude/worktrees/one', '.github/hooks/x.json')).toBe('prompt')
+    expect(inFolder('.', '.claude/worktrees/one/src/a.ts')).toBe('allow')
+    expect(inFolder('.', '.claude/worktrees/x.json')).toBe('prompt')
+    cwd = root
   })
 })
 

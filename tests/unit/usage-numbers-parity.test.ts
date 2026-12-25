@@ -229,7 +229,7 @@ const CASES: { id: string; usage: () => ProviderUsage; rows: Row[] }[] = [
   {
     id: 'copilot-headless',
     usage: copilotCli,
-    rows: [{ ...FIVE_HOUR, label: 'Premium requests', reset: 'resets Fri 1 Jan', paceLeft: 55 }],
+    rows: [{ ...FIVE_HOUR, label: 'Premium requests', reset: 'resets Fri 1 Jan', paceLeft: 53 }],
   },
 ]
 

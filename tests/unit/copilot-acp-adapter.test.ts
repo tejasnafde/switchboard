@@ -5,6 +5,7 @@
  */
 import { EventEmitter } from 'node:events'
 import { PassThrough } from 'node:stream'
+import { RequestError } from '@agentclientprotocol/sdk'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RuntimeEvent } from '../../src/main/provider/types'
 import type { AcpLaunchConfig } from '../../src/main/provider/adapters/acp/launch-config'
@@ -82,7 +83,9 @@ vi.mock('../../src/main/provider/adapters/acp/connection', async (importOriginal
   return { ...actual, AcpConnection: FakeConnection }
 })
 
-const { AcpAdapter } = await import('../../src/main/provider/adapters/acp/acp-adapter')
+const { AcpAdapter, STEER_DEADLINE_MS } = await import('../../src/main/provider/adapters/acp/acp-adapter')
+
+const { COPILOT_LAUNCH } = await import('../../src/main/provider/adapters/acp/copilot')
 
 const config: AcpLaunchConfig = {
   provider: 'copilot',
@@ -188,6 +191,15 @@ describe('a tool that finished without asking', () => {
     expect(fake.children[0].kill).toHaveBeenCalled()
   })
 
+  it('stops a command at its first output, so one that later fails is caught too', async () => {
+    const adapter = await start('sandbox')
+    await adapter.sendTurn('t', 'hi')
+    await update({ sessionUpdate: 'tool_call', status: 'pending', ...call('make') })
+    const output = [{ type: 'content', content: { type: 'text', text: 'building' } }]
+    await update({ sessionUpdate: 'tool_call_update', toolCallId: 'x', content: output })
+    expect(fake.children[0].kill).toHaveBeenCalled()
+  })
+
   it('leaves one that asked, one that failed and one that need not ask alone', async () => {
     const adapter = await start('auto')
     await adapter.sendTurn('t', 'hi')
@@ -201,6 +213,37 @@ describe('a tool that finished without asking', () => {
     await update({ sessionUpdate: 'tool_call', status: 'completed', ...call('harmless'), toolCallId: 'z' })
     expect(fake.children[0].kill).not.toHaveBeenCalled()
     expect(of('error')).toEqual([])
+  })
+})
+
+describe('a refused sign-in', () => {
+  const refuse = async (resolvedEnv: Record<string, string>) => {
+    const adapter = new AcpAdapter({
+      ...config,
+      signInHint: 'Run `copilot login`.',
+      ownKeyHint: COPILOT_LAUNCH.ownKeyHint,
+    })
+    const opts = {
+      threadId: 't',
+      provider: 'copilot' as const,
+      cwd: '/tmp/p',
+      runtimeMode: 'auto' as const,
+      resolvedEnv,
+    }
+    await adapter.startSession(opts, (e) => events.push(e))
+    await adapter.sendTurn('t', 'hi')
+    fake.prompts[0](Promise.reject(new RequestError(-32000, 'Authentication required')))
+    await flush()
+    return of('error').at(-1)!
+  }
+
+  it('offers the login, unless the account runs on a token of its own', async () => {
+    expect(await refuse({})).toMatchObject({ signedOut: true, message: expect.stringContaining('copilot login') })
+    fake.prompts.length = 0
+    const refused = await refuse({ COPILOT_GITHUB_TOKEN: 'x' })
+    expect(refused).not.toHaveProperty('signedOut')
+    expect(refused.message).toContain('Replace or remove it on this account')
+    expect(refused.message).not.toContain('copilot login')
   })
 })
 
@@ -250,5 +293,102 @@ describe('messages', () => {
     await flush()
     expect(fake.calls).not.toContain('prompt:two')
     expect(of('turn.queue-held').at(-1)).toMatchObject({ held: true })
+  })
+
+  describe('while a steer is on its way', () => {
+    let answers: Array<(value: unknown) => void>
+    const prompts = () => fake.calls.filter((c) => c.startsWith('prompt:')).map((c) => c.slice('prompt:'.length))
+    beforeEach(() => {
+      answers = []
+      fake.steer = () => new Promise((resolve) => answers.push(resolve))
+    })
+    async function startWithSteer(...steers: string[]) {
+      const adapter = await start()
+      await adapter.sendTurn('t', 'one')
+      for (const text of steers) await adapter.sendTurn('t', text, undefined, undefined, 'steer', `id-${text}`)
+      return adapter
+    }
+    const settle = async (index: number, outcome: string) => {
+      answers[index]({ outcome })
+      await flush()
+    }
+    const endTurn = async (index: number) => {
+      fake.prompts[index]({ stopReason: 'end_turn' })
+      await flush()
+    }
+
+    it('does not start the queue, so one handed back runs before a message queued after it', async () => {
+      const adapter = await startWithSteer('A')
+      await adapter.sendTurn('t', 'B', undefined, undefined, 'queue', 'id-B')
+      await endTurn(0)
+      expect(prompts()).toEqual(['one'])
+      await settle(0, 'promptRequired')
+      const sent = prompts().join()
+      expect(sent.indexOf('A')).toBeGreaterThan(0)
+      // Both can go as one turn; A comes first in it.
+      if (sent.includes('B')) expect(sent.indexOf('A')).toBeLessThan(sent.indexOf('B'))
+      else expect(of('turn.dequeued').map((e) => e.messageId)).toEqual(['id-A'])
+    })
+
+    it('starts the queue once the turn took it after all', async () => {
+      const adapter = await startWithSteer('A')
+      await adapter.sendTurn('t', 'B', undefined, undefined, 'queue', 'id-B')
+      await endTurn(0)
+      await settle(0, 'injected')
+      expect(prompts()).toEqual(['one', 'B'])
+    })
+
+    it('keeps the order of two that come back the other way round', async () => {
+      await startWithSteer('A', 'B')
+      await endTurn(0)
+      await settle(1, 'promptRequired')
+      expect(prompts()).toEqual(['one'])
+      await settle(0, 'promptRequired')
+      expect(of('turn.queued').map((e) => e.text)).toEqual(['A', 'B'])
+    })
+
+    it('puts a message sent after the turn behind it', async () => {
+      const adapter = await startWithSteer('A')
+      await endTurn(0)
+      await adapter.sendTurn('t', 'C')
+      expect(prompts()).toEqual(['one'])
+      await settle(0, 'promptRequired')
+      expect(prompts()[1]).toMatch(/^A/)
+    })
+
+    it('holds one handed back after the turn failed', async () => {
+      await startWithSteer('A')
+      fake.prompts[0](Promise.reject(new Error('boom')))
+      await flush()
+      await settle(0, 'promptRequired')
+      expect(prompts()).toEqual(['one'])
+      expect(of('turn.queued').map((e) => e.text)).toEqual(['A'])
+      expect(of('turn.queue-held').at(-1)).toMatchObject({ held: true, reason: 'boom' })
+    })
+
+    it('queues one the agent never settles, and ignores its late answer', async () => {
+      vi.useFakeTimers()
+      try {
+        const adapter = await startWithSteer('A')
+        await adapter.sendTurn('t', 'B', undefined, undefined, 'queue', 'id-B')
+        fake.prompts[0]({ stopReason: 'end_turn' })
+        await vi.advanceTimersByTimeAsync(STEER_DEADLINE_MS - 1)
+        expect(prompts()).toEqual(['one'])
+        await vi.advanceTimersByTimeAsync(1)
+        expect(prompts()[1]).toMatch(/^A/)
+        answers[0]({ outcome: 'promptRequired' })
+        await vi.advanceTimersByTimeAsync(0)
+        expect(of('turn.queued').filter((e) => e.messageId === 'id-A')).toHaveLength(1)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('reports it as not sent when the process exits', async () => {
+      await startWithSteer('A')
+      ;(fake.children[0] as unknown as EventEmitter).emit('close', 1)
+      expect(of('turn.dequeued')).toEqual([expect.objectContaining({ messageId: 'id-A', reason: 'dropped' })])
+      expect(of('error').at(-1)!.message).toContain('not sent')
+    })
   })
 })

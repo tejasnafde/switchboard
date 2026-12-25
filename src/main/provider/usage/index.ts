@@ -17,6 +17,7 @@ import { fetchClaudeUsage } from './claude-usage'
 import { fetchCodexUsage } from './codex-usage'
 import { fetchOpencodeUsage } from './opencode-usage'
 import { fetchAntigravityUsage, forgetAntigravityUsage } from './antigravity-usage'
+import { accountTokenKey } from '@shared/provider-auth-format'
 import { fetchCopilotUsage } from './copilot-usage'
 import { opencodeV2ServerEnabled } from '../adapters/opencode/version'
 import { genericAcpLaunchConfig } from '../adapters/acp/agents'
@@ -135,7 +136,9 @@ async function probe(
     const launch = genericAcpLaunchConfig('copilot')
     const bin = launch.findBinary(id)
     if (!bin) return flat(id, 'copilot', 'error', launch.notFoundMessage)
-    return runExclusive(() => fetchCopilotUsage(id, bin, launch.buildEnv(env)))
+    return runExclusive(() =>
+      fetchCopilotUsage(id, bin, launch.buildEnv(env), accountTokenKey('copilot', Object.keys(env))),
+    )
   }
   if (isGenericAcpAgent(instance.agentType)) {
     return flat(

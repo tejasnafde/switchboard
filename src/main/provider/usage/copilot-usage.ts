@@ -8,6 +8,7 @@
 import { homedir } from 'node:os'
 import type { ChildProcess } from 'node:child_process'
 import spawn from 'cross-spawn'
+import { refusedTokenText } from '@shared/provider-auth-format'
 import { buildWindow, isoToMs, type ProviderUsage, type UsageWindow } from '@shared/provider-usage'
 import { createMainLogger } from '../../logger'
 import { killAgent } from '../kill-agent'
@@ -16,7 +17,6 @@ const log = createMainLogger('provider:usage:copilot')
 
 const TIMEOUT_MS = 20_000
 const MAX_STDOUT = 512 * 1024
-const MONTH_MINUTES = 30 * 24 * 60
 
 /** The quotas a chat spends, in display order. Inline completions belong to the editor. */
 const QUOTAS = [
@@ -56,15 +56,27 @@ export function parseCopilotQuota(answer: unknown): UsageWindow[] {
     const quota = snapshots?.[id]
     if (!quota || quota.isUnlimitedEntitlement === true || !quota.entitlementRequests) return []
     const left = quota.remainingPercentage
+    const resetsAtMs = isoToMs(quota.resetDate)
     return buildWindow({
       id,
       label,
       kind: 'monthly',
       percent: typeof left === 'number' ? 100 - left : null,
-      resetsAtMs: isoToMs(quota.resetDate),
-      windowMinutes: MONTH_MINUTES,
+      resetsAtMs,
+      windowMinutes: monthMinutesBefore(resetsAtMs),
     })
   })
+}
+
+/** The minutes in the calendar month (UTC) that ends at a reset, 28 to 31 days. */
+export function monthMinutesBefore(resetsAtMs: number | null): number | null {
+  if (resetsAtMs === null) return null
+  const start = new Date(resetsAtMs)
+  const day = start.getUTCDate()
+  start.setUTCMonth(start.getUTCMonth() - 1)
+  // No such day in the month before: its last day.
+  if (start.getUTCDate() !== day) start.setUTCDate(0)
+  return (resetsAtMs - start.getTime()) / 60_000
 }
 
 /** Splits `Content-Length` framed JSON-RPC out of a stream of chunks. */
@@ -120,6 +132,7 @@ function askCopilot(bin: string, env: Record<string, string>): Promise<Answers> 
       try {
         read(chunk)
       } catch (err) {
+        // Logged by `fetchCopilotUsage`, which this rejects.
         finish(err instanceof Error ? err : new Error(String(err)))
       }
     })
@@ -133,8 +146,14 @@ function askCopilot(bin: string, env: Record<string, string>): Promise<Answers> 
   })
 }
 
-export function copilotUsageFrom(instanceId: string, answers: Answers): ProviderUsage {
-  const auth = answers['auth.getStatus']?.result as { isAuthenticated?: unknown; login?: unknown } | undefined
+/** `tokenKey` names the account's own token, when it has one. */
+export function copilotUsageFrom(instanceId: string, answers: Answers, tokenKey: string | null = null): ProviderUsage {
+  const auth = answers['auth.getStatus']?.result as
+    | { isAuthenticated?: unknown; authType?: unknown; login?: unknown }
+    | undefined
+  // With a refused token Copilot reports the limits of another login, or none.
+  if (tokenKey && auth && auth.authType !== 'env')
+    return result(instanceId, 'unauthenticated', { message: refusedTokenText(tokenKey) })
   if (auth?.isAuthenticated === false)
     return result(instanceId, 'unauthenticated', {
       message: 'Sign in to GitHub Copilot in a terminal.',
@@ -153,9 +172,10 @@ export async function fetchCopilotUsage(
   instanceId: string,
   bin: string,
   env: Record<string, string>,
+  tokenKey: string | null = null,
 ): Promise<ProviderUsage> {
   try {
-    return copilotUsageFrom(instanceId, await askCopilot(bin, env))
+    return copilotUsageFrom(instanceId, await askCopilot(bin, env), tokenKey)
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err)
     log.warn(`copilot usage failed: ${message}`)

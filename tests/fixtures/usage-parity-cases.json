@@ -218,7 +218,7 @@
             "kind": "monthly",
             "usedPercent": 29,
             "resetsAtMs": 1798761600000,
-            "windowMinutes": 43200,
+            "windowMinutes": 44640,
             "severity": "ok"
           }
         ],
@@ -231,7 +231,7 @@
           "leftText": "71% left",
           "usedText": "29% used",
           "reset": "resets Fri 1 Jan",
-          "paceLeft": 55,
+          "paceLeft": 53,
           "label": "Premium requests"
         }
       ]

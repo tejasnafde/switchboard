@@ -17,6 +17,7 @@ import { execFile } from 'node:child_process'
 import { existsSync, readFileSync } from 'node:fs'
 import path from 'node:path'
 import type { InitializeResponse, RequestPermissionRequest } from '@agentclientprotocol/sdk'
+import { accountTokenKey, refusedTokenText } from '@shared/provider-auth-format'
 import { userDataDir } from '../../../runtime'
 import { createMainLogger } from '../../../logger'
 import { SWITCHBOARD_MCP_SERVER_NAME } from '../../../mcp/switchboard-mcp-server'
@@ -96,14 +97,38 @@ const REPO_SETTINGS = ['.github/copilot', '.claude'].flatMap((dir) => [
   `${dir}/settings.local.json`,
 ])
 
-/** The settings file between `cwd` and the top of its repository that turns hooks off, or null. */
+/** JSON with comments and trailing commas, as plain JSON. A string keeps its text. */
+function withoutComments(text: string): string {
+  return text
+    .replace(/^\uFEFF/, '')
+    .replace(/("(?:[^"\\]|\\[^])*")|\/\/[^\r\n]*|\/\*[^]*?\*\//g, (_all, string) => string ?? ' ')
+    .replace(/("(?:[^"\\]|\\[^])*")|,(?=\s*[}\]])/g, (_all, string) => string ?? '')
+}
+
+/** Whether a settings file turns hooks off. Text that cannot be read as JSON counts when it names the setting at all. */
+export function turnsHooksOff(text: string): boolean {
+  try {
+    const value = (JSON.parse(withoutComments(text)) as { disableAllHooks?: unknown } | null)?.disableAllHooks
+    return value !== undefined && value !== null && value !== false
+  } catch {
+    const unescaped = text.replace(/\\u([0-9a-f]{4})/gi, (_all, hex) => String.fromCharCode(parseInt(hex, 16)))
+    const named = /disableAllHooks/i.test(unescaped)
+    log.warn(`copilot settings are not valid JSON (${named ? 'they name disableAllHooks' : 'no disableAllHooks'})`)
+    return named
+  }
+}
+
+/**
+ * The settings file between `cwd` and the top of its repository that turns
+ * hooks off, or null. Checked live on 1.0.129: a linked worktree does not read
+ * the main checkout's files, and a running session does not read them again.
+ */
 export function copilotHooksOffFile(cwd: string): string | null {
   for (let dir = path.resolve(cwd); ; dir = path.dirname(dir)) {
     for (const name of REPO_SETTINGS) {
       const file = path.join(dir, name)
       if (!existsSync(file)) continue
-      // Copilot also takes comments in these files, so the text is searched, not parsed.
-      if (/"disableAllHooks"\s*:\s*true/.test(readFileSync(file, 'utf8'))) return file
+      if (turnsHooksOff(readFileSync(file, 'utf8'))) return file
     }
     if (existsSync(path.join(dir, '.git')) || path.dirname(dir) === dir) return null
   }
@@ -124,7 +149,7 @@ async function copilotPreflight(binPath: string, env: Record<string, string>, cw
   const hooksOff = copilotHooksOffFile(cwd)
   if (hooksOff)
     throw new Error(
-      `${hooksOff} sets disableAllHooks, which turns off the check that makes GitHub Copilot ask before it acts. Remove that line, then try again.`,
+      `${hooksOff} sets disableAllHooks, which turns off the check that makes GitHub Copilot ask before it acts. Remove that setting, then try again.`,
     )
   return { args: ['--acp', '--plugin-dir', writeGatePlugin()], effortConfigId: 'reasoning_effort' }
 }
@@ -144,9 +169,19 @@ const READ_TOOLS = new Set([
 ])
 const EDIT_TOOLS = new Set(['create', 'edit', 'apply_patch'])
 
-/** Files in a repository that make Copilot run or allow something, so an edit of one is not a plain edit. */
+/** Files that make Copilot run or allow something, so an edit of one is not a plain edit. */
 const COPILOT_CONFIG =
-  /(^|\/)(\.git|\.claude|\.github\/(hooks|copilot|agents|extensions|plugins?)|\.vscode)(\/|$)|(^|\/)(\.mcp|\.github\/(lsp|mcp))\.json$/i
+  /(^|\/)(\.git|\.claude|\.copilot|\.github\/(hooks|copilot|agents|extensions|plugins?)|\.vscode)(\/|$)|(^|\/)(\.mcp|\.github\/(lsp|mcp))\.json$/i
+
+/**
+ * Matched on the whole path, since the chat's folder can be `.claude` or
+ * `.github` itself. Only a checkout under `.claude/worktrees` is left out of
+ * the match: Copilot loads nothing from the folders that lead to it.
+ */
+function isCopilotConfig(file: string): boolean {
+  const full = realish(file).replaceAll('\\', '/')
+  return COPILOT_CONFIG.test(full.replace(/\/\.claude\/worktrees\/[^/]+(?=\/)/gi, ''))
+}
 
 /** Copilot keeps its todo list in a database of the session: one plain statement on it changes nothing else. */
 function isTodoQuery(input: unknown): boolean {
@@ -187,9 +222,7 @@ export function readCopilotPermission(req: RequestPermissionRequest, cwd: string
   if (!EDIT_TOOLS.has(tool)) return reading('other')
   const paths = editPaths(tool, rawInput, cwd)
   if (!paths) return reading('other')
-  const isConfig = (file: string) =>
-    COPILOT_CONFIG.test(path.relative(realish(cwd), realish(file)).replaceAll('\\', '/'))
-  return paths.some(isConfig) ? reading('other') : reading('edit', paths)
+  return paths.some(isCopilotConfig) ? reading('other') : reading('edit', paths)
 }
 
 /**
@@ -240,6 +273,10 @@ export function copilotSteers(init: InitializeResponse): boolean {
 
 export const COPILOT_LAUNCH: Partial<AcpLaunchConfig> = {
   buildEnv: copilotEnv,
+  ownKeyHint: (envKeys) => {
+    const key = accountTokenKey('copilot', envKeys)
+    return key && refusedTokenText(key)
+  },
   modes: { kind: 'advertised', base: 'agent' },
   expectedCapabilities: ['loadSession', 'image'],
   preflight: copilotPreflight,

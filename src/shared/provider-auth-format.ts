@@ -163,6 +163,23 @@ export function oauthCreateDirCommand(oauthDir: string, shell: LoginShell = 'pos
   return `mkdir -p ${shellQuotePath(dir)}`
 }
 
+/** The env keys GitHub Copilot takes a token from, in its order. */
+const COPILOT_TOKEN_KEYS = ['COPILOT_GITHUB_TOKEN', 'GH_TOKEN', 'GITHUB_TOKEN']
+
+/**
+ * The key an account keeps its own GitHub token in, or null. Copilot drops a
+ * token GitHub refuses and goes on with any other login it finds, so a new
+ * login would run that account as somebody else: the token must be replaced.
+ */
+export function accountTokenKey(agentType: AgentType, envKeys: readonly string[]): string | null {
+  if (agentType !== 'copilot') return null
+  return COPILOT_TOKEN_KEYS.find((key) => envKeys.includes(key)) ?? null
+}
+
+export function refusedTokenText(key: string): string {
+  return `GitHub did not accept the token in ${key}. Replace or remove it on this account in Settings > Accounts.`
+}
+
 /**
  * The login command for a terminal Switchboard opens: the shell exits only
  * when the login worked, so its exit says the sign-in finished and a failed

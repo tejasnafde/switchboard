@@ -4,7 +4,12 @@ vi.mock('../../src/main/logger', () => ({
   createMainLogger: () => ({ debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() }),
 }))
 
-import { copilotUsageFrom, frameReader, parseCopilotQuota } from '../../src/main/provider/usage/copilot-usage'
+import {
+  copilotUsageFrom,
+  frameReader,
+  monthMinutesBefore,
+  parseCopilotQuota,
+} from '../../src/main/provider/usage/copilot-usage'
 
 const RESET = '2027-01-01T00:00:00.000Z'
 const quota = (entitlementRequests: number, remainingPercentage: number, extra = {}) => ({
@@ -44,6 +49,28 @@ describe('Copilot limits', () => {
     expect(copilotUsageFrom('c', { 'auth.getStatus': signedIn, 'account.getQuota': { error: {} } }).status).toBe(
       'error',
     )
+  })
+
+  it("reports an account's own token as refused when Copilot runs on another login", () => {
+    const answers = (authType: string) => ({
+      'auth.getStatus': { result: { isAuthenticated: true, login: 'octo-dev', authType } },
+      'account.getQuota': { result: { quotaSnapshots: { chat: quota(200, 90) } } },
+    })
+    const refused = copilotUsageFrom('c', answers('gh-cli'), 'COPILOT_GITHUB_TOKEN')
+    expect(refused).toMatchObject({ status: 'unauthenticated', windows: [], account: null })
+    expect(refused.message).toContain('Replace or remove it')
+    expect(refused).not.toHaveProperty('command')
+    expect(copilotUsageFrom('c', answers('env'), 'COPILOT_GITHUB_TOKEN').status).toBe('ok')
+    expect(copilotUsageFrom('c', answers('gh-cli')).status).toBe('ok')
+  })
+
+  it('measures the window by the calendar month that ends at the reset', () => {
+    const days = (iso: string) => monthMinutesBefore(Date.parse(iso))! / 1440
+    expect(days('2027-01-01T00:00:00Z')).toBe(31)
+    expect(days('2027-03-01T00:00:00Z')).toBe(28)
+    expect(days('2027-05-01T00:00:00Z')).toBe(30)
+    expect(days('2027-03-31T00:00:00Z')).toBe(31)
+    expect(monthMinutesBefore(null)).toBeNull()
   })
 
   it('reads frames split at any byte, several in one chunk', () => {

@@ -107,6 +107,8 @@ export interface AcpLaunchConfig {
   readonly notFoundMessage: string
   /** Added to an error the agent answers with "authentication required". */
   readonly signInHint: string
+  /** What to say instead when the refused credential is the account's own (`envKeys`), which no login repairs. */
+  ownKeyHint?(envKeys: string[]): string | null
   readonly modes: AcpModeStrategy
   /** Logged as a warning when `initialize` does not advertise one of them. */
   readonly expectedCapabilities: readonly AcpExpectedCapability[]
