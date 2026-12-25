@@ -14,7 +14,7 @@ import type { ComposerNotice } from '../../services/composer-notices'
 import { runQueuedTurnAction } from '../../services/queued-turn-actions'
 import { accountsFor, useProviderInstanceStore } from '../../stores/provider-instance-store'
 import { setSignedOut, useSignedOutStore } from '../../stores/signed-out-store'
-import { dropSignIn, startSignIn } from '../../stores/sign-in-store'
+import { endSignIn, startSignIn } from '../../stores/sign-in-store'
 
 const log = createRendererLogger('chat:sign-in')
 const RECHECK_MS = 15_000
@@ -80,7 +80,7 @@ export function useSignInNotice(
         if (!signedIn) wasOut = true
         else if (wasOut) {
           wasOut = false
-          dropSignIn(command)
+          endSignIn(command, true)
           void send()
         }
       } catch (err) {
@@ -107,7 +107,12 @@ export function useSignInNotice(
       {
         label: 'Sign in',
         onClick: () =>
-          startSignIn({ command, name: account.displayName, onDone: (finished) => finished && void send() }),
+          startSignIn({
+            command,
+            name: account.displayName,
+            caller: `chat:${sessionId}`,
+            onDone: (finished) => finished && void send(),
+          }),
       },
     ],
   }

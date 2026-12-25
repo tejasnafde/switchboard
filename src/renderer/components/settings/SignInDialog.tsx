@@ -12,7 +12,7 @@ import {
   focusTerminal,
   getOrCreateTerminal,
 } from '../../services/terminal-registry'
-import { dropSignIn, minimizeSignIn, useSignInStore, type SignInJob } from '../../stores/sign-in-store'
+import { endSignIn, minimizeSignIn, useSignInStore, type SignInJob } from '../../stores/sign-in-store'
 import { Button } from '../ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog'
 
@@ -38,9 +38,6 @@ function LoginTerminal({ id }: { id: string }) {
 function SignInJobView({ job }: { job: SignInJob }) {
   const { command, name, minimized } = job
   const [terminalId, setTerminalId] = useState<string | null>(null)
-  const [done, setDone] = useState(false)
-  const latest = useRef(job)
-  latest.current = job
 
   useEffect(() => {
     // A new id per mount: StrictMode mounts twice, and the first terminal's
@@ -49,11 +46,7 @@ function SignInJobView({ job }: { job: SignInJob }) {
     getOrCreateTerminal(id, undefined, command)
     setTerminalId(id)
     const removeExit = window.api.terminal.onExit((ptyId, exitCode) => {
-      if (ptyId !== id) return
-      const finished = exitCode === 0
-      if (finished && latest.current.minimized) setDone(true)
-      else dropSignIn(command)
-      latest.current.onDone(finished)
+      if (ptyId === id) endSignIn(command, exitCode === 0)
     })
     return () => {
       removeExit()
@@ -61,23 +54,8 @@ function SignInJobView({ job }: { job: SignInJob }) {
     }
   }, [command])
 
-  useEffect(() => {
-    if (!done) return
-    const timer = setTimeout(() => dropSignIn(command), DONE_MS)
-    return () => clearTimeout(timer)
-  }, [done, command])
+  const cancel = () => endSignIn(command, false)
 
-  const cancel = () => {
-    dropSignIn(command)
-    job.onDone(false)
-  }
-
-  if (done)
-    return (
-      <div className="sb-glass-toast rounded-[12px] px-3.5 py-2.5 text-[12.5px]" role="status">
-        Signed in to {name}
-      </div>
-    )
   if (minimized)
     return (
       <div
@@ -126,7 +104,12 @@ function SignInJobView({ job }: { job: SignInJob }) {
 
 /** Mounted once in App. */
 export function SignInHost() {
-  const jobs = useSignInStore((s) => s.jobs)
+  const { jobs, signedIn } = useSignInStore()
+  useEffect(() => {
+    if (!signedIn) return
+    const timer = setTimeout(() => useSignInStore.setState({ signedIn: null }), DONE_MS)
+    return () => clearTimeout(timer)
+  }, [signedIn])
   return (
     <div
       data-sign-in-pills
@@ -135,6 +118,11 @@ export function SignInHost() {
       {jobs.map((job) => (
         <SignInJobView key={job.command} job={job} />
       ))}
+      {signedIn && (
+        <div className="sb-glass-toast rounded-[12px] px-3.5 py-2.5 text-[12.5px]" role="status">
+          Signed in to {signedIn}
+        </div>
+      )}
     </div>
   )
 }

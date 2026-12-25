@@ -489,7 +489,7 @@ function AccountRow({
     // A remote machine's login would open a browser there, so its command is copied instead.
     if (login && isLocalMachine(machineId)) {
       setNote(null)
-      startSignIn({ command: login, name: instance.displayName, onDone: endSignIn })
+      startSignIn({ command: login, name: instance.displayName, caller: 'settings', onDone: signInEnded })
       return
     }
     const command =
@@ -501,7 +501,7 @@ function AccountRow({
     void copy(command, `Copied "${command}". Run it in a terminal, then test the sign-in.`)
   }
 
-  function endSignIn(finished: boolean) {
+  function signInEnded(finished: boolean) {
     void loadUsage(instance.id, { force: true })
     if (finished) void handleTest()
   }
