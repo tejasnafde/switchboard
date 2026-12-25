@@ -1,0 +1,39 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "project-identity-cache",
+  "summary": "With multi_device_projects on, a cached project identity read checks .git and the anchor file every time and runs git remote -v only when .git/config changed (mtime or size) or after 5 minutes. A failed read, or a project whose .git is a file, keeps its remotes for 10 seconds as before.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": ["src/main/projects/project-identity.ts", "tests/unit/project-identity-cache.test.ts"]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The iOS app receives Project.identity from the backend; its values and shape are unchanged."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "The Android app receives Project.identity from the backend; its values and shape are unchanged."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": ["src/main/projects/project-identity.ts", "tests/unit/project-identity-cache.test.ts"]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "The cache lives in memory only."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No package identity, signing, native module or update channel change."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/project-identity-cache.test.ts: unchanged config spawns no git until the 5 minute limit; an added or removed remote, git init and a new anchor file show on the next read; a failed read and a .git file are read again after 10 seconds."
+    ],
+    "hardware": [],
+    "notExercised": ["Not run in a packaged app."]
+  }
+}
