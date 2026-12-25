@@ -19,10 +19,9 @@
     "reactNativeIos": {
       "status": "implemented",
       "evidence": [
-        "src/shared/chat-settle.ts",
-        "apps/mobile/src/stores/recents.ts",
-        "tests/unit/chat-settle-phones.test.ts"
-      ]
+        "apps/mobile/src/stores/recents.ts"
+      ],
+      "reason": "It calls the shared settleBroadcastNotice, which now answers for byAgent."
     },
     "nativeAndroid": {
       "status": "implemented",
