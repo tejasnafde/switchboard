@@ -47,7 +47,7 @@ import { startMachineCpuAlerts } from './machines/cpu-alert-monitor'
 import { hostname } from 'node:os'
 import { chatSnoozer, startChatSnoozer, type ChatSnoozeHost } from './conversations/chat-snooze'
 import { wokePush } from '@shared/push-policy'
-import { registerAppHandlers, type AppHandlerDependencies } from './ipc/app'
+import { registerAppHandlers } from './ipc/app'
 import { isMenuCaptureActive, setMenuCapture, unlessCapturing } from './menu-capture'
 import { pruneAttachments } from './attachments'
 import { applyMacWindowTheme, registerAppDesktopHandlers, restoreMacWindowGlass } from './ipc/app-desktop'
@@ -1106,6 +1106,7 @@ app.whenReady().then(async () => {
   registerTerminalHandlers(backendHost)
   registerAppHandlers(backendHost, {
     isTurnInFlight: (id) => providerRegistry?.isTurnInFlight(id) ?? false,
+    pendingToolCall: (threadId, toolId) => providerRegistry?.pendingToolCall(threadId, toolId) ?? null,
     onSettingChanged,
   })
   registerPushHandlers(backendHost)

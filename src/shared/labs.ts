@@ -14,6 +14,7 @@
  * so a phone credential cannot turn on a tool that reads the user's files.
  */
 import type { SettingReader } from './limit-resume'
+import { LIVE_TOOL_PREVIEWS_CAPABILITY } from './live-event-previews'
 
 export type LabsFlagId =
   | 'agent_secret_request'
@@ -30,6 +31,7 @@ export type LabsFlagId =
   | 'laptop_discovery'
   | 'multi_device_move'
   | 'web_client'
+  | 'phone_tool_previews'
 
 /** When a change takes effect. None is read once at start. */
 export type LabsApplies = 'new_chats' | 'at_once'
@@ -184,6 +186,16 @@ export const LABS_FLAGS: readonly LabsFlag[] = [
     page: 'labs',
     applies: 'at_once',
     capability: 'web_client_v1',
+  },
+  {
+    // Off sends phones every tool output whole again, from their next connect.
+    id: 'phone_tool_previews',
+    setting: 'labs.phone_tool_previews',
+    envVar: 'SB_PHONE_TOOL_PREVIEWS',
+    defaultOn: true,
+    page: 'labs',
+    applies: 'at_once',
+    capability: LIVE_TOOL_PREVIEWS_CAPABILITY,
   },
 ]
 
