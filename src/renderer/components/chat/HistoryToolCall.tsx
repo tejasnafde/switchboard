@@ -1,7 +1,8 @@
-import { useRef, useState, type ComponentProps } from 'react'
+import { useEffect, useRef, useState, type ComponentProps } from 'react'
 import type { ToolCall } from '@shared/types'
 import { createRendererLogger } from '../../logger'
 import { perfSpan } from '../../perf'
+import { isStepOpen } from '../../services/step-open'
 import { ToolCallBlock } from './ToolCallBlock'
 
 const log = createRendererLogger('chat:history-tool-call')
@@ -61,6 +62,11 @@ export function HistoryToolCall({
         log.warn('history tool call load failed', { sessionId, messageId, err })
       })
   }
+
+  // A row that comes back open had its click before it unmounted.
+  useEffect(() => {
+    if (isStepOpen(toolCall.id)) load()
+  }, [toolCall.id])
 
   return (
     <div className="contents" onClickCapture={load}>

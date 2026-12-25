@@ -5,6 +5,7 @@ import { hubToolResultLine, type ResultLine } from '@shared/result-copy'
 import { toolResultMeta } from '@shared/tool-results'
 import { stepDurationLabel, toolCallStatus } from '@shared/work-log'
 import { createRendererLogger } from '../../logger'
+import { useStepOpen } from '../../services/step-open'
 import { cn } from '../../lib/utils'
 import { ChatLinkButtons } from './TimelineRows'
 import { ToolResultBody } from './tool-results/ToolResultBody'
@@ -401,7 +402,7 @@ function ToolCallRow({
   statusLabel,
   liveTurn = false,
 }: Omit<ToolCallBlockProps, 'sessionId'>) {
-  const [expanded, setExpanded] = useState(false)
+  const [expanded = false, setExpanded] = useStepOpen(toolCall.id)
   const kind = classifyTool(toolCall.name)
   const summary = useMemo(() => summarizeTool(toolCall.name, toolCall.input), [toolCall.name, toolCall.input])
   // A subagent's current step is live while its agent runs.

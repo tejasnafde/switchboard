@@ -1,9 +1,10 @@
-import { memo, useEffect, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import type { ChatMessage } from '@shared/types'
 import { isReasoningMessage, thoughtLabel } from '@shared/reasoning'
 import { stepDurationLabel } from '@shared/work-log'
 import { Collapsible, CollapsibleContent, CollapsibleTrigger, useCollapsibleOpen } from '../ui/collapsible'
 import { cn } from '../../lib/utils'
+import { useStepOpen, useToggledSteps } from '../../services/step-open'
 import { useRenderCount } from '../../services/render-counter'
 import { HistoryToolCall } from './HistoryToolCall'
 import { workGroupView } from './turn-presentation'
@@ -59,18 +60,23 @@ function elapsedLabel(ms: number): string {
   return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
 }
 
-/** The thinking text, muted, in a bounded scroll box. */
-function ReasoningTrace({ text }: { text: string }) {
+/** The thinking text, muted, in a bounded scroll box. While it streams the box stays at the newest line. */
+function ReasoningTrace({ text, live }: { text: string; live: boolean }) {
   return (
-    <div className="ml-[24px] mb-[6px] max-h-[240px] overflow-y-auto whitespace-pre-wrap border-l border-[var(--border)] pl-[10px] text-[12px] leading-[1.55] text-[var(--text-muted)] [overflow-wrap:anywhere]">
-      {text.trim() || 'No thinking text was shared.'}
+    <div
+      className={cn(
+        'ml-[24px] mb-[6px] max-h-[240px] overflow-y-auto whitespace-pre-wrap border-l border-[var(--border)] pl-[10px] text-[12px] leading-[1.55] text-[var(--text-muted)] [overflow-wrap:anywhere]',
+        live && 'flex flex-col-reverse',
+      )}
+    >
+      <div>{text.trim() || 'No thinking text was shared.'}</div>
     </div>
   )
 }
 
 /**
- * Thinking on its own. While it runs: "Thinking" with a timer and the last
- * lines of the thought; after: "Thought for 6s", which opens the full text.
+ * Thinking on its own. While it runs: "Thinking" with a timer and the thought
+ * as it is written, scrolling at its newest line; after: "Thought for 6s", which opens the full text.
  */
 export function ThoughtRow({ thoughts, live }: { thoughts: ChatMessage[]; live: boolean }) {
   const open = thoughts.some((m) => m.reasoning?.durationMs === undefined)
@@ -81,17 +87,22 @@ export function ThoughtRow({ thoughts, live }: { thoughts: ChatMessage[]; live: 
     .filter(Boolean)
     .join('\n\n')
   const label = workGroupView(thoughts, { live }).summary
+  const [expanded = false, setExpanded] = useStepOpen(thoughts[0]?.id ?? '')
   return (
-    <Collapsible className="sb-work-group" data-live={running || undefined}>
+    <Collapsible className="sb-work-group" open={expanded} onOpenChange={setExpanded} data-live={running || undefined}>
       <CollapsibleTrigger className="sb-work-row" aria-label={running ? 'Thinking, show the thought' : label}>
         <ThinkingGlyph live={running} />
         <span className={cn('shrink-0', running && 'sb-work-shine')}>{label}</span>
         <span className="flex-1" />
         {running && <span className="shrink-0 [font-variant-numeric:tabular-nums]">{elapsedLabel(elapsed)}</span>}
       </CollapsibleTrigger>
-      {running && text && <div className="sb-thought-preview">{text.slice(-600)}</div>}
+      {running && text && !expanded && (
+        <div className="sb-thought-preview">
+          <div>{text}</div>
+        </div>
+      )}
       <CollapsibleContent>
-        <ReasoningTrace text={text} />
+        <ReasoningTrace text={text} live={running} />
       </CollapsibleContent>
     </Collapsible>
   )
@@ -100,8 +111,9 @@ export function ThoughtRow({ thoughts, live }: { thoughts: ChatMessage[]; live: 
 /** One thinking step inside a tool group: "Thought  8s", opening its text. */
 function ThoughtStep({ message, live }: { message: ChatMessage; live: boolean }) {
   const running = live && message.reasoning?.durationMs === undefined
+  const [expanded = false, setExpanded] = useStepOpen(message.id)
   return (
-    <Collapsible>
+    <Collapsible open={expanded} onOpenChange={setExpanded}>
       <CollapsibleTrigger className="sb-work-row sb-work-step">
         <ThinkingGlyph live={running} />
         <span className={cn('shrink-0 text-[var(--text-secondary)]', running && 'sb-work-shine')}>
@@ -113,7 +125,7 @@ function ThoughtStep({ message, live }: { message: ChatMessage; live: boolean })
         </span>
       </CollapsibleTrigger>
       <CollapsibleContent>
-        <ReasoningTrace text={message.content} />
+        <ReasoningTrace text={message.content} live={running} />
       </CollapsibleContent>
     </Collapsible>
   )
@@ -135,7 +147,8 @@ function Steps({ messages, live, sessionId }: { messages: ChatMessage[]; live: b
  * A run of the agent's work. Finished, it is one line ("Read 2 files, ran 1
  * command", a failure count, how long it took) that opens to every step.
  * While it runs, its newest steps show live under that line, the older ones
- * folded into "N earlier steps".
+ * folded into "N earlier steps". A step the user opened never folds away,
+ * and it keeps its group open after the group ends.
  */
 export const WorkGroup = memo(function WorkGroup({
   messages,
@@ -152,11 +165,17 @@ export const WorkGroup = memo(function WorkGroup({
   useRenderCount('WorkGroup')
   const view = workGroupView(messages, { live, turnDurationMs })
   const [showEarlier, setShowEarlier] = useState(false)
-  const [userOpen, setUserOpen] = useState<boolean | null>(null)
+  const [userOpen, setUserOpen] = useStepOpen(`group:${messages[0].id}`)
+  const toggled = useToggledSteps(messages)
+  const open = userOpen ?? (live || toggled.anyOpen)
+  // Once the user toggled a step, no more fold or unfold above it: that would move it.
+  const foldedRef = useRef(Infinity)
+  const folds = !showEarlier && userOpen === undefined && open
+  const older = folds ? Math.max(0, messages.length - LIVE_VISIBLE_STEPS) : 0
+  if (toggled.first < 0) foldedRef.current = older
+  const hidden = toggled.first < 0 ? older : Math.min(older, foldedRef.current, toggled.first)
   if (view.thoughtOnly) return <ThoughtRow thoughts={messages} live={live} />
 
-  const open = userOpen ?? live
-  const hidden = live && !showEarlier && userOpen === null ? Math.max(0, messages.length - LIVE_VISIBLE_STEPS) : 0
   return (
     <Collapsible className="sb-work-group" open={open} onOpenChange={setUserOpen} data-live={live || undefined}>
       <CollapsibleTrigger className="sb-work-row sb-work-summary">
