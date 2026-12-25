@@ -6,7 +6,10 @@ const tests = [
   { path: 'tests/unit/a.test.ts', text: "import { a } from '../../src/main/a'" },
   { path: 'tests/unit/reads.test.ts', text: "readFileSync(join(root, 'src/main/window.ts'))" },
   { path: 'tests/unit/scans.test.ts', text: "readdirSync(join(root, 'src'))" },
-  { path: 'tests/unit/temp.test.ts', text: "import { b } from '../../src/main/b'\nreaddirSync(tmp)" },
+  {
+    path: 'tests/unit/temp.test.ts',
+    text: "import { b } from '../../src/main/b'\nreaddirSync(tmp)\nalias: { '@shared': resolve('src/shared') }",
+  },
 ]
 const select = (changed: string[], exists = () => true) => selectTests(changed, tests, exists)
 
@@ -20,6 +23,11 @@ describe('selectTests', () => {
       'tests/unit/reads.test.ts',
       'tests/unit/scans.test.ts',
     ])
+  })
+
+  it('adds a test that imports a repo script, which may scan the sources itself', () => {
+    const script = { path: 'tests/unit/asset.test.ts', text: "import { hash } from '../../scripts/build.mjs'" }
+    expect(selectTests(['src/main/a.ts'], [script], () => true).files).toContain(script.path)
   })
 
   it('does not pass files vitest cannot import', () => {

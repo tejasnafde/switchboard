@@ -22,12 +22,17 @@ const RUN_ALL = [
 ]
 const IMPORTABLE = /\.(ts|tsx|mts|cts|js|jsx|mjs|cjs|json)$/
 const LISTS_FOLDERS = /\b(readdirSync|readdir|globSync|glob)\(|git', \['ls-files|git', \['grep/
-// Module paths, which `related` already follows. Without this every test that
-// imports from src/ and lists its own temp folder would count as a scanner.
-const MODULE_PATHS = /\b(from|import|mock|doMock|importActual|importOriginal)\b[^'"`\n]*(['"`])[^'"`\n]*\2/g
+// Module paths and bundler aliases, which are imports and so `related`'s job.
+// Without this every test that imports from src/ and lists its own temp folder
+// would count as a scanner.
+const MODULE_PATHS =
+  /\b(from|import|mock|doMock|importActual|importOriginal)\b[^'"`\n]*(['"`])[^'"`\n]*\2|\balias: \{[^}]*\}/g
+// A repo script may scan the sources itself (build-visual-host.mjs does); these tests are few and quick.
+const IMPORTS_SCRIPT = /from ['"]\.\.\/\.\.\/scripts\//
 const NAMES_SOURCE = /['"`/](src|apps|scripts|docs|e2e|resources)['"`/]/
 
 function scansSource(text) {
+  if (IMPORTS_SCRIPT.test(text)) return true
   return LISTS_FOLDERS.test(text) && NAMES_SOURCE.test(text.replace(MODULE_PATHS, ''))
 }
 
