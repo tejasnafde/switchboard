@@ -3,9 +3,10 @@
  *
  * The backend already seeds a title as it accepts that turn: the first words
  * of the message. This replaces the seed with a short title a cheap model
- * writes from the first message and the first reply, once that turn ends or
- * has run for `TITLE_LONG_TURN_MS`. A turn that fails or is stopped names the
- * chat too: its message still says what the chat is about.
+ * writes, straight away when the message says what the chat is about. A short
+ * opener ("hi", a bare link) names nothing, so that chat waits for the first
+ * reply: until its turn ends, however it ends, or has run for
+ * `TITLE_LONG_TURN_MS`.
  *
  * Three rules hold it in place, and all three live in SQL (`db/conversations`):
  * only a chat still on its seed is asked about, only one call is out per chat
@@ -41,8 +42,15 @@ export const TITLE_RETRIES = 2
  */
 export const TITLE_AT_ONCE = 2
 
-/** A first turn can run for an hour: past this, its title is written from what there is. */
+/** How long a short opener waits for a reply; a first turn can run for an hour. */
 export const TITLE_LONG_TURN_MS = 20_000
+
+/** Whether a first message can name its chat without the reply. */
+function namesChat(message: string): boolean {
+  const text = message.replace(/https?:\/\/\S+/gi, ' ').trim()
+  // The length covers a language written without spaces.
+  return text.split(/\s+/).length >= 4 || text.length >= 20
+}
 
 export interface ChatTitlerDeps {
   /** The chat row every id belongs to. A live event can carry a rotated session id. */
@@ -90,6 +98,12 @@ export class ChatTitler {
     const timer = setTimeout(() => this.onTurnEnded(chatId), this.deps.longTurnMs ?? TITLE_LONG_TURN_MS)
     timer.unref?.()
     this.seeded.set(chatId, timer)
+    try {
+      if (namesChat(this.deps.firstTurn(chatId)?.firstMessage ?? '')) this.onTurnEnded(chatId)
+    } catch (err) {
+      // The turn was accepted; its title can still come when it ends.
+      log.warn(`could not read the first message of ${chatId}`, err)
+    }
   }
 
   /** A turn ended, however it ended. Names the chat when that turn was its first. */
