@@ -172,6 +172,19 @@ describe('Linux folders', () => {
     expect(await look(root, '/')).toMatchObject({ kind: 'refused' })
   })
 
+  it('refuses what holds the real home and data folder when those are links', async () => {
+    const linked = fakeFolders({
+      platform: 'linux',
+      home: '/storage/users/dev',
+      dirs: ['/storage/users/dev/app', '/big/apps/switchboard', '/home'],
+      links: { '/home/dev': '/storage/users/dev', '/data': '/big/apps/switchboard' },
+    })
+    const host = { ...linked, homes: ['/home/dev'], dataDir: '/data' }
+    for (const path of ['/storage/users', '/storage', '/big/apps', '/big'])
+      expect(await look(host, path)).toMatchObject({ kind: 'refused' })
+    expect(await look(host, '/storage/users/dev/app')).toEqual({ kind: 'new', path: '/storage/users/dev/app' })
+  })
+
   it('refuses a folder of keys, one it cannot read, and a name that hides characters', async () => {
     expect(await look(host(), '/home/dev/.ssh')).toMatchObject({
       kind: 'refused',

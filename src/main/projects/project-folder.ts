@@ -116,16 +116,16 @@ interface Refusal {
 
 const TOO_BROAD = 'which is too broad for a project'
 
-function refusals(host: ProjectFolderHost): Refusal[] {
+function refusals(host: ProjectFolderHost, homes: string[], dataDirs: string[]): Refusal[] {
   const { join } = host.platform === 'win32' ? win32 : posix
   const parentsOf = (paths: string[]): string[] => paths.flatMap((p) => withParents(p, host.platform).slice(1))
   const common: Refusal[] = [
-    { folders: host.homes, reach: 'exact', why: `is your home folder, ${TOO_BROAD}` },
-    { folders: parentsOf(host.homes), reach: 'exact', why: `holds your home folder, ${TOO_BROAD}` },
-    { folders: [host.dataDir], reach: 'inside', why: `is Switchboard's own data, ${TOO_BROAD}` },
-    { folders: parentsOf([host.dataDir]), reach: 'exact', why: `holds Switchboard's own data, ${TOO_BROAD}` },
+    { folders: homes, reach: 'exact', why: `is your home folder, ${TOO_BROAD}` },
+    { folders: parentsOf(homes), reach: 'exact', why: `holds your home folder, ${TOO_BROAD}` },
+    { folders: dataDirs, reach: 'inside', why: `is Switchboard's own data, ${TOO_BROAD}` },
+    { folders: parentsOf(dataDirs), reach: 'exact', why: `holds Switchboard's own data, ${TOO_BROAD}` },
     {
-      folders: host.homes.flatMap((home) => ['.ssh', '.gnupg', '.aws'].map((dir) => join(home, dir))),
+      folders: homes.flatMap((home) => ['.ssh', '.gnupg', '.aws'].map((dir) => join(home, dir))),
       reach: 'inside',
       why: 'holds keys, which a project would show on every connected device',
     },
@@ -169,7 +169,11 @@ async function refusalOf(host: ProjectFolderHost, path: string): Promise<string 
   // A Windows drive as WSL mounts it.
   if (host.platform === 'linux' && /^\/mnt\/[a-z]$/.test(path)) return `is a whole disk, ${TOO_BROAD}`
   const chain = await Promise.all(parents.map((p) => folderId(host, p)))
-  for (const { folders, reach, why } of refusals(host)) {
+  // The home or the data folder can be a link: what holds the real one is refused too.
+  const real = async (p: string): Promise<string> => (await folderId(host, p)).path
+  const homes = [...host.homes, ...(await Promise.all(host.homes.map(real)))]
+  const dataDirs = [host.dataDir, await real(host.dataDir)]
+  for (const { folders, reach, why } of refusals(host, homes, dataDirs)) {
     const checked = reach === 'exact' ? chain.slice(0, 1) : reach === 'children' ? chain.slice(0, 2) : chain
     for (const folder of new Set(folders)) {
       const id = await folderId(host, folder)
