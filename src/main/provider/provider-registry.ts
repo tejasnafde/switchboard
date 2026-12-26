@@ -212,6 +212,7 @@ import {
 import { buildPrLinkTools } from '../mcp/pr-link-tools'
 import { buildRenameChatTool, RENAME_CHAT_TOOL, type RenameOutcome } from '../mcp/rename-chat-tool'
 import { buildSettleChatTool, type SettleBlock } from '../mcp/settle-chat-tool'
+import { addProjectClosedText, buildAddProjectTool, isAddProjectPlan, runAddProjectPlan } from '../mcp/add-project-tool'
 import { storeConversationSettled } from '../conversations/chat-settle'
 import { buildPeerMcpTools, runPeerSendPlan } from '../mcp/peer-mcp-tools'
 import { buildApprovalMcpTools } from '../mcp/approval-mcp-tools'
@@ -4249,7 +4250,9 @@ export class ProviderRegistry implements PeerToolHost {
         ? `the ${plan.view.rows.length} child chats`
         : isHubSettlePlan(plan)
           ? 'the settle of the child chats'
-          : `the message to session ${plan.sessionId}`
+          : isAddProjectPlan(plan)
+            ? 'the add of the project'
+            : `the message to session ${plan.sessionId}`
     if (isHubBatchPlan(plan) && close.kind !== 'approve')
       this.hubStarter.closed(plan.batchId, close.kind === 'withdrawn' ? 'withdrawn' : 'denied')
     let outcome: ApprovalResultOutcome
@@ -4265,6 +4268,9 @@ export class ProviderRegistry implements PeerToolHost {
         outcome = 'failed'
         text = `Switchboard could not run ${what}: ${errorMessage(err)} It may or may not have been sent; tell the user rather than asking again.`
       }
+    } else if (isAddProjectPlan(plan)) {
+      outcome = close.kind === 'deny' ? (close.wake ? 'declined' : 'dismissed') : close.kind
+      text = addProjectClosedText(plan, close.kind)
     } else if (close.kind === 'deny') {
       outcome = close.wake ? 'declined' : 'dismissed'
       text = declinedResultText(what)
@@ -4292,11 +4298,15 @@ export class ProviderRegistry implements PeerToolHost {
           ? HUB_START_RESULT_TITLE
           : isHubSettlePlan(plan)
             ? 'Settle child chats'
-            : 'Message another session',
+            : isAddProjectPlan(plan)
+              ? 'Add a project'
+              : 'Message another session',
       outcome,
       delivery,
       // The agent's text went to it above; the row gets the user's words.
-      ...agentResultUserCopy(outcome, text, isHubBatchPlan(plan)),
+      ...(isAddProjectPlan(plan) && close.kind !== 'approve'
+        ? { text: 'No project was added.' }
+        : agentResultUserCopy(outcome, text, isHubBatchPlan(plan))),
     })
     try {
       saveMessageIfAbsent(messageId, card.chatId, 'system', content)
@@ -4398,6 +4408,10 @@ export class ProviderRegistry implements PeerToolHost {
     }
     // Saved only through answerAgentSecret, which reports its own result.
     if (isSecretRequestPlan(plan)) return toolText('A secret is not saved by an approval.', true)
+    if (isAddProjectPlan(plan)) {
+      const changed = (): void => this.host.emit(AppChannels.CONVERSATIONS_CHANGED)
+      return runAddProjectPlan({ threadId, runtimeMode, publish, changed }, plan)
+    }
     return runPeerSendPlan({ threadId, runtimeMode, publish, peers: this }, plan)
   }
 
@@ -4919,6 +4933,13 @@ export class ProviderRegistry implements PeerToolHost {
             isOpenChild: () => this.hubChildrenOn() && this.hubStarter.isOpenChild(threadId),
             blockedBy: (id) => this.settleBlockedBy(id),
             afterTurn: (id) => void this.settleAfterTurn.add(id),
+          }),
+          ...buildAddProjectTool({
+            threadId,
+            chatId: chatId(),
+            runtimeMode,
+            publish,
+            approvals: this.agentApprovals,
           }),
           ...buildApprovalMcpTools({ chatId: chatId(), approvals: this.agentApprovals }),
           ...(secretsOn

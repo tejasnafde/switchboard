@@ -5,7 +5,6 @@ import { registerBridgeHandlers } from './bridge'
 import { currentBackendRequestContext } from '../backend/request-context'
 import { FULL_SCOPES } from '@shared/device-auth'
 import type { BackendHost } from '../backend/host'
-import { stat } from 'fs/promises'
 import {
   notifyWorktreeSwap,
   publishRuntimeEvent,
@@ -14,6 +13,7 @@ import {
 } from '../provider/provider-registry'
 import { AppChannels, BookmarkChannels, ProjectLinkChannels } from '@shared/ipc-channels'
 import { currentMachineDescriptor } from '../backend/machine-descriptor'
+import { addProjectFolder } from '../projects/project-folder'
 import { readProjectIdentities, writeProjectAnchorFile } from '../projects/project-identity'
 import {
   listProjectLinks,
@@ -39,9 +39,8 @@ import { scanAllSessions } from '../projects/session-scanner'
 import { projectManagedRootSessions, sessionSummaryToConversationRow } from './terminal-sessions'
 import { homedir, networkInterfaces } from 'os'
 import { randomUUID } from 'crypto'
-import { basename, join as joinPath, resolve as resolvePath } from 'path'
+import { join as joinPath, resolve as resolvePath } from 'path'
 import {
-  addProject,
   removeProject,
   renameProject,
   getProjects,
@@ -555,23 +554,12 @@ export function registerAppHandlers(host: BackendHost, deps: AppHandlerDependenc
     AppChannels.ADD_PROJECT_PATH,
     async (dirPath: string): Promise<Project | { ok: false; error: string }> => {
       log.info(`add-project-path: ${dirPath}`)
-      let stats
-      try {
-        stats = await stat(dirPath)
-      } catch (err) {
-        log.warn('add-project-path stat failed', { dirPath, err: err instanceof Error ? err.message : String(err) })
-        return { ok: false, error: err instanceof Error ? err.message : 'Path not found' }
-      }
-      if (!stats.isDirectory()) {
-        return { ok: false, error: 'Not a directory' }
-      }
-
-      const name = basename(dirPath)
-      addProject(dirPath, name)
+      const added = await addProjectFolder(dirPath)
+      if (!added.ok) return added
 
       const sessions = projectManagedRootSessions(getManagedRootConversationsForProject(dirPath))
 
-      return { path: dirPath, name, sessions, workspaceId: null }
+      return { path: dirPath, name: added.name, sessions, workspaceId: null }
     },
   )
 

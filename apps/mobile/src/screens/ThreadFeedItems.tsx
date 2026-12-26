@@ -23,6 +23,7 @@ import { hostWriteTitle, type HostWriteResponse } from '@shared/agent-host-write
 import { PR_HOST_LABEL } from '@shared/pull-requests'
 import { peerUndeliveredHeading } from '@shared/peer-links'
 import { AGENT_CARD_LIFETIME_TEXT } from '@shared/agent-approval-cards'
+import { ADD_PROJECT_CARD_TOOL } from '@shared/agent-add-project'
 import { SECRET_CARD_HEADER, secretAnswerOnMachineText, secretInstructionParts } from '@shared/agent-secret-request'
 import { peerUndeliveredReasonText } from '@shared/system-markers'
 import { mergeBackRowDetails, mergeBackRowTitle } from '@shared/merge-back'
@@ -375,7 +376,11 @@ export const ApprovalItem = memo(function ApprovalItem({
           ))}
         </View>
       ) : (
-        <Text style={styles.toolOutput} numberOfLines={card ? 24 : 6}>
+        // An added project's folder is never cut: approving adds what is read here.
+        <Text
+          style={styles.toolOutput}
+          numberOfLines={item.toolName === ADD_PROJECT_CARD_TOOL ? undefined : card ? 24 : 6}
+        >
           {item.detail}
         </Text>
       )}

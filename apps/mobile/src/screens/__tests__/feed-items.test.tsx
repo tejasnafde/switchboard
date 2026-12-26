@@ -290,6 +290,18 @@ describe('ApprovalItem', () => {
     expect(text).toContain('Deny')
   })
 
+  it('never cuts the folder an agent asks to add as a project', () => {
+    const detail = `Folder: /Users/dev/${'nested/'.repeat(40)}app\nName: app`
+    const lines = (toolName: string) => {
+      const v = renderComponent(
+        <ApprovalItem item={approval({ toolName, detail })} backendTakesPhoneApproval onDecide={() => {}} />,
+      )
+      return v.root.findAll((n) => n.props.children === detail)[0].props.numberOfLines
+    }
+    expect(lines('mcp__switchboard__add_project')).toBeUndefined()
+    expect(lines('mcp__switchboard__send_agent_message')).toBe(6)
+  })
+
   it('says why the provider asked', () => {
     const text = renderComponent(
       <ApprovalItem
