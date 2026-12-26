@@ -919,7 +919,7 @@ export class ClaudeAdapter implements ProviderAdapter {
     const stderrTail = new StderrTail(STDERR_TAIL_CHARS)
     const watchdog = new TurnWatchdog(TURN_STALL_MS, (idleMs) => {
       const idleMin = Math.round(idleMs / 60_000)
-      const tail = stderrTail.tail().trim()
+      const tail = stderrTail.tailSince(Date.now() - idleMs).trim()
       log.warn(`turn stalled: ${opts.threadId} no SDK events for ${Math.round(idleMs / 1000)}s`)
       onEvent({
         type: 'error',
