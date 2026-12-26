@@ -14,10 +14,10 @@ vi.mock('../../src/main/db/conversations', () => ({
 import { ChatTitler, TITLE_LONG_TURN_MS } from '../../src/main/conversations/chat-titler'
 
 const prompts: string[] = []
-const titler = () =>
+const titler = (firstMessage = 'hi') =>
   new ChatTitler({
     rootId: (id) => id,
-    firstTurn: () => ({ firstMessage: 'Fix the login page' }),
+    firstTurn: () => ({ firstMessage }),
     chatRows: () => [],
     currentTitle: () => null,
     runners: async () => [
@@ -41,6 +41,26 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('naming a new chat', () => {
+  it('names it at once when the first message says what it is about', async () => {
+    const t = titler('Fix the login page')
+    t.onChatSeeded('a')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(titles.get('a')).toBe('Fix the login page bug')
+    t.onTurnEnded('a')
+    await vi.advanceTimersByTimeAsync(TITLE_LONG_TURN_MS)
+    expect(prompts).toHaveLength(1)
+  })
+
+  it.each(['hi', '?', 'see https://example.com/a/very/long/link'])('waits for the reply after "%s"', async (opener) => {
+    const t = titler(opener)
+    t.onChatSeeded('a')
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(prompts).toHaveLength(0)
+    t.onTurnEnded('a')
+    await vi.advanceTimersByTimeAsync(0)
+    expect(prompts).toHaveLength(1)
+  })
+
   it('names it once when its first turn ends, with or without a reply', async () => {
     const t = titler()
     t.onChatSeeded('a')
@@ -52,7 +72,7 @@ describe('naming a new chat', () => {
     expect(prompts).toHaveLength(1)
   })
 
-  it('does not wait for a long first turn', async () => {
+  it('does not wait for a long first turn after a short opener', async () => {
     const t = titler()
     t.onChatSeeded('a')
     await vi.advanceTimersByTimeAsync(TITLE_LONG_TURN_MS - 1)

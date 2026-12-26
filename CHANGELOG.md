@@ -5,6 +5,7 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## Unreleased
 
 ### Changed
+- **A new chat gets its title in a few seconds.** The title waited for the first turn to end, or for 20 seconds. It is now written as soon as you send the first message, and only a very short opener such as "hi" waits for the reply.
 - **A chat opens with its whole history again (desktop).** If a message arrived in a chat you had left, such as the note that its context was compacted, opening it showed only the new messages until you clicked away and back. The same happened to a chat that was already working when the app started.
 - **Opening another chat always lands at its newest message (desktop).** Moving between a chat that was working and an idle one could leave you far up in the history, since 0.13.4.
 - **A sleeping computer no longer reads as a stuck Claude.** After a nap, every working chat said "No response from Claude for 18 minutes". Time asleep is no longer counted, and the notice quotes the agent's error output only when it was written after its last reply.

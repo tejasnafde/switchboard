@@ -274,7 +274,7 @@ const ROWS = {
     page: 'chat',
     section: 'All projects',
     label: 'Generate chat titles',
-    description: 'Names a chat after its first reply. A title you set is kept.',
+    description: 'Names a chat from its first message. A title you set is kept.',
     defaultValue: 'true',
   },
   promptSuggestions: {
