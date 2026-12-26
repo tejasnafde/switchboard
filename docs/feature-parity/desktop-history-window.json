@@ -12,7 +12,11 @@
         "src/renderer/components/chat/MessageList.tsx",
         "src/renderer/components/chat/MessageImages.tsx",
         "src/renderer/stores/agent-store.ts",
-        "src/renderer/App.tsx"
+        "src/renderer/App.tsx",
+        "src/renderer/utils/session-eviction.ts",
+        "src/renderer/components/chat/provider-event-reducer.ts",
+        "tests/unit/history-reconcile.test.ts",
+        "e2e/chat-switch-scroll.e2e.mjs"
       ]
     },
     "reactNativeIos": {

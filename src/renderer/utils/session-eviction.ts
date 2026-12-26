@@ -7,8 +7,8 @@ export function shouldEvictMessages(session: { status: AgentStatus; messages: Ch
 }
 
 /** Returns true when a session is in the store but needs messages loaded from disk. */
-export function needsMessageReload(session: { messages: ChatMessage[] }): boolean {
-  return session.messages.length === 0
+export function needsMessageReload(session: { messages: ChatMessage[]; historyUnloaded?: boolean }): boolean {
+  return session.messages.length === 0 || session.historyUnloaded === true
 }
 
 /**

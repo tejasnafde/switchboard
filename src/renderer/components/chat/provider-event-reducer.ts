@@ -298,14 +298,14 @@ export function reduceProviderEvent(event: RuntimeEvent, ctx: ProviderEventConte
       if (!messages) break
       const rest = messages.filter((m) => m.id !== event.messageId)
       if (event.content === null) {
-        if (rest.length !== messages.length) useAgentStore.getState().setMessages(tid, rest)
+        if (rest.length !== messages.length) useAgentStore.getState().replaceRows(tid, rest)
         break
       }
       const row = { id: event.messageId, role: 'system' as const, content: event.content, timestamp: event.at }
       const at = rest.findIndex((m) => m.timestamp > event.at)
       useAgentStore
         .getState()
-        .setMessages(tid, at === -1 ? [...rest, row] : [...rest.slice(0, at), row, ...rest.slice(at)])
+        .replaceRows(tid, at === -1 ? [...rest, row] : [...rest.slice(0, at), row, ...rest.slice(at)])
       break
     }
     case 'task.notification': {

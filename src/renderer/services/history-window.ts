@@ -72,8 +72,13 @@ export function turnIndexHolding(turns: ChatMessage[][], messageId: string): num
 }
 
 /** Whether the store holds every row with its image bytes and whole tool calls, as an export needs. */
-export function holdsWholeHistory(session: { messages: ChatMessage[]; olderHistoryCursor?: string | null }): boolean {
+export function holdsWholeHistory(session: {
+  messages: ChatMessage[]
+  olderHistoryCursor?: string | null
+  historyUnloaded?: boolean
+}): boolean {
   return (
+    !session.historyUnloaded &&
     !session.olderHistoryCursor &&
     !session.messages.some(
       (message) => message.images?.some((image) => image.ref) || message.toolCalls?.some((call) => call.preview),
