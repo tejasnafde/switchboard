@@ -860,14 +860,17 @@ export const MessageList = memo(function MessageList({
     programmaticScrollRef.current = true
   }, [])
 
-  const finishProgrammaticFollow = useCallback(() => {
+  const followIfAtEnd = useCallback(() => {
     const container = containerRef.current
-    if (container && !readingStepRef.current) {
-      const distanceFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight
-      if (distanceFromBottom <= 50) isScrollLockedRef.current = false
-    }
-    programmaticScrollRef.current = false
+    if (!container || readingStepRef.current) return
+    const distanceFromBottom = container.scrollHeight - container.scrollTop - container.clientHeight
+    if (distanceFromBottom <= 50) isScrollLockedRef.current = false
   }, [])
+
+  const finishProgrammaticFollow = useCallback(() => {
+    followIfAtEnd()
+    programmaticScrollRef.current = false
+  }, [followIfAtEnd])
 
   const measureMountedTurns = useCallback(() => {
     containerRef.current
@@ -1014,11 +1017,19 @@ export const MessageList = memo(function MessageList({
     turns.length,
   ])
 
-  // An opened step holds the view for its own turn only.
+  // An opened step holds the view for its own turn only. Opening another chat
+  // can change `busy` too: leave the scroll to its newest message, which the
+  // effects above just started, alone. Ending it here made the next layout
+  // shift read as the user scrolling up, and the chat stayed where it was.
+  const busySessionRef = useRef(sessionId)
   useEffect(() => {
+    if (busySessionRef.current !== sessionId) {
+      busySessionRef.current = sessionId
+      return
+    }
     readingStepRef.current = false
-    finishProgrammaticFollow()
-  }, [busy, finishProgrammaticFollow])
+    followIfAtEnd()
+  }, [busy, sessionId, followIfAtEnd])
 
   // The effect above follows new messages only. While a turn runs, a row can
   // grow after it was measured (a queued message's footer, streamed text, an
