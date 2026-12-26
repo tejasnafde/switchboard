@@ -47,7 +47,7 @@ export const TITLE_LONG_TURN_MS = 20_000
 
 /** Whether a first message can name its chat without the reply. */
 function namesChat(message: string): boolean {
-  const text = message.replace(/https?:\/\/\S+/g, ' ').trim()
+  const text = message.replace(/https?:\/\/\S+/gi, ' ').trim()
   // The length covers a language written without spaces.
   return text.split(/\s+/).length >= 4 || text.length >= 20
 }

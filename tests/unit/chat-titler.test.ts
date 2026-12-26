@@ -51,7 +51,7 @@ describe('naming a new chat', () => {
     expect(prompts).toHaveLength(1)
   })
 
-  it.each(['hi', '?', 'see https://example.com/a/very/long/link'])('waits for the reply after "%s"', async (opener) => {
+  it.each(['hi', '?', 'see HTTPS://example.com/a/very/long/link'])('waits for the reply after "%s"', async (opener) => {
     const t = titler(opener)
     t.onChatSeeded('a')
     await vi.advanceTimersByTimeAsync(1_000)
