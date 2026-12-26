@@ -365,14 +365,14 @@ export function AccountsPanel({ Anchor }: { Anchor: ComponentType<{ def: Setting
   )
 }
 
+/** No model picked: the agent starts on its own default. */
+const AGENT_DEFAULT = 'Agent default'
+
 /**
  * The agent's default model for new chats, read from the default account's
  * catalog. It shows what the backend already knows; pointing at it asks the
  * agent for its live list.
  */
-/** No model picked: the agent starts on its own default. */
-const AGENT_DEFAULT = 'Agent default'
-
 function DefaultModelChip({
   instance,
   model,
