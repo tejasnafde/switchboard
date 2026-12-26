@@ -37,12 +37,13 @@ describe('TurnWatchdog across sleep', () => {
   })
 })
 
-describe('StderrTail.tailSince', () => {
-  it('leaves out what was written before the silence began', () => {
+describe('StderrTail', () => {
+  it('forgets what was written before the agent last answered', () => {
     const tail = new StderrTail(100)
-    tail.push('startup notice', 1000)
-    expect(tail.tailSince(2000)).toBe('')
-    tail.push(' retrying', 3000)
-    expect(tail.tailSince(2000)).toBe('startup notice retrying')
+    tail.push('startup notice')
+    tail.clear()
+    expect(tail.tail()).toBe('')
+    tail.push('retrying')
+    expect(tail.tail()).toBe('retrying')
   })
 })

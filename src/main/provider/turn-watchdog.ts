@@ -93,12 +93,10 @@ export function countToolBrackets(msg: unknown, watchdog: TurnWatchdog, nowMs: n
 /** Rolling tail of a subprocess's stderr, capped at `maxChars`. */
 export class StderrTail {
   private buffer = ''
-  private lastPushAt = 0
 
   constructor(private readonly maxChars: number) {}
 
-  push(data: string, nowMs: number = Date.now()): void {
-    this.lastPushAt = nowMs
+  push(data: string): void {
     this.buffer = (this.buffer + data).slice(-this.maxChars)
   }
 
@@ -106,8 +104,8 @@ export class StderrTail {
     return this.buffer
   }
 
-  /** The tail when something was written at or after `sinceMs`, else empty: old startup notices explain no stall. */
-  tailSince(sinceMs: number): string {
-    return this.lastPushAt >= sinceMs ? this.buffer : ''
+  /** The agent answered: what it wrote before explains no later silence. */
+  clear(): void {
+    this.buffer = ''
   }
 }
