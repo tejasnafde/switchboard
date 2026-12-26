@@ -12,6 +12,7 @@
         "src/renderer/services/step-open.ts",
         "tests/unit/step-open.test.ts",
         "e2e/open-step-stays.e2e.mjs",
+        "e2e/chat-switch-scroll.e2e.mjs",
         "src/renderer/components/chat/turn-presentation.ts",
         "src/renderer/components/chat/ToolCallBlock.tsx",
         "src/renderer/components/chat/tool-results/ToolResultBody.tsx",
@@ -88,7 +89,8 @@
       "npx --yes knip@6.40.0 --include files,dependencies,unlisted,binaries,unresolved reported nothing but configuration hints.",
       "Reducer tests pin: thinking becomes its own row, gets its duration when the next step starts or the turn ends, shows live with streaming off, keeps its order after pending reply text, and sys_ notices on the reasoning stream stay notices; tool calls record running, then completed or error with a duration even for empty output.",
       "Registry mirror tests pin that thinking is stored as its own row with its duration and never as the reply or the status line, and that stored tool calls carry status, start time and duration.",
-      "History tests pin that a Claude thinking-only transcript line is a thinking row (redacted or empty thinking is skipped), that the stored and transcript copies merge by text and keep the stored duration, that thinking never pairs with a reply of the same text, and that the handoff preamble leaves thinking out."
+      "History tests pin that a Claude thinking-only transcript line is a thinking row (redacted or empty thinking is skipped), that the stored and transcript copies merge by text and keep the stored duration, that thinking never pairs with a reply of the same text, and that the handoff preamble leaves thinking out.",
+      "e2e/chat-switch-scroll.e2e.mjs on a built app: opening another chat lands at its newest message, also between a working and an idle chat left scrolled up. 3 of 47 checks failed before the fix; two runs passed all 47 after it. e2e/open-step-stays.e2e.mjs still passes."
     ],
     "hardware": [],
     "notExercised": [
