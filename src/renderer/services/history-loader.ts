@@ -87,7 +87,7 @@ function cursorOf(sessionId: string): string | null {
 /** The store holds every row of the chat: it is there and has no older window left. */
 function holdsAllRows(sessionId: string): boolean {
   const session = useAgentStore.getState().sessions.find((s) => s.id === sessionId)
-  return Boolean(session) && !session?.olderHistoryCursor
+  return Boolean(session) && !session?.olderHistoryCursor && !session?.historyUnloaded
 }
 
 function once<T>(key: string, run: () => Promise<T>): Promise<T> {
@@ -683,6 +683,35 @@ export function scheduleHistoryReconcile(sessionId: string, _provisionalMessages
     pendingReconciles.set(sessionId, createPendingReconcile())
   }
   return runHistoryReconcile(sessionId)
+}
+
+/**
+ * Put a loaded newest window into a chat that is already in the store. Rows
+ * that arrived live while its history was not loaded stay, after the rows
+ * they follow, and a running reply keeps its own copy.
+ */
+export function applyReloadedHistory(sessionId: string, resp: HistoryResponse): void {
+  const store = useAgentStore.getState()
+  const session = store.sessions.find((s) => s.id === sessionId)
+  if (!session || !resp.messages?.length) return
+  const isLive = session.status === 'running' || session.status === 'thinking'
+  const cursor = resp.nextBeforeId ?? null
+  const hadRows = session.messages.length > 0
+  clearReconcileState(sessionId)
+  const plan = planHistoryReconciliation(session.messages, resp.messages, {
+    isLive: false,
+    currentCursor: session.olderHistoryCursor ?? null,
+    nextCursor: cursor,
+    idAliases: resp.idAliases,
+    liveIds: liveAppendedIds(sessionId),
+    preserveLiveContent: isLive,
+  })
+  if (plan.kind === 'skip') store.setMessages(sessionId, resp.messages, cursor)
+  else {
+    recordKeyMap(sessionId, plan.keyMap)
+    store.setMessages(sessionId, plan.kind === 'replace' ? plan.messages : session.messages, cursor)
+  }
+  if (resp.reconcile || (isLive && hadRows)) void scheduleHistoryReconcile(sessionId)
 }
 
 /** Trigger a deferred reconciliation once a running/thinking chat becomes idle. */

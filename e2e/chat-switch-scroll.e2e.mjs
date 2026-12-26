@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 /**
  * Opening another chat lands at its newest message, also between a working and
- * an idle chat, and after the chat was left scrolled up. Built app
+ * an idle chat, and after the chat was left scrolled up. A row that arrives in a
+ * chat you left does not stop its history from loading. Built app
  * (npm run build:fast first), demo adapter, isolated profile. Temp dirs are
  * removed on exit.
  */
@@ -111,6 +112,29 @@ try {
 
   for (const title of [WORKING, IDLE, OTHER]) await lands(`first open: ${title}`, title)
   for (const title of [WORKING, IDLE, OTHER]) await lands(`idle to idle: ${title}`, title)
+
+  // A row arrives in a chat that was left, and so emptied, before it opens again.
+  for (let i = 0; i < 3; i++) {
+    await open(OTHER)
+    await app.evaluate(
+      ({ BrowserWindow }, n) =>
+        BrowserWindow.getAllWindows()[0].webContents.send('provider:event', {
+          threadId: 'promo-parallel',
+          type: 'limit-resume.changed',
+          state: null,
+          row: { messageId: `late-${n}`, content: `Late row ${n}`, at: Date.now() },
+        }),
+      i,
+    )
+    await win.waitForTimeout(300)
+    await lands(`a row arrived while away ${i}`, IDLE)
+    const late = await list.getByText(`Late row ${i}`).count()
+    const last = await list.getByText('Question 69', { exact: true }).count()
+    check(`whole history beside the late row ${i}`, late === 1 && last === 1, `late ${late}, stored ${last}`)
+    await scrollUp(200_000)
+    const height = await list.evaluate((el) => el.scrollHeight)
+    check(`older turns are there ${i}`, height > 5000, `${height} px of history`)
+  }
 
   await app.evaluate(({ BrowserWindow }) =>
     BrowserWindow.getAllWindows()[0].webContents.send('provider:event', {

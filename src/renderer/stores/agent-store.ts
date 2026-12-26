@@ -143,6 +143,12 @@ interface AgentSession {
   messages: ChatMessage[]
   /** `beforeId` of the next older history window; null or absent = all loaded. */
   olderHistoryCursor?: string | null
+  /**
+   * The stored history is not in `messages`: it was evicted, or the chat was
+   * adopted while it ran. Rows that arrive live do not change that, so opening
+   * the chat still loads it. `setMessages` clears it.
+   */
+  historyUnloaded?: boolean
   conversationId?: string
   projectPath?: string
   forkMetadata?: ForkLineageMetadata
@@ -354,7 +360,11 @@ interface AgentStore {
   ) => boolean
   /** Drop the oldest `count` rows; the new first row becomes the older-window cursor. */
   dropOldestMessages: (sessionId: string, count: number) => boolean
+  /** Replace rows of the shown history, keeping what is known about the rest of it. */
+  replaceRows: (sessionId: string, messages: ChatMessage[]) => void
   clearMessages: (sessionId: string) => void
+  /** Free a chat's rows; opening it loads them again. */
+  evictMessages: (sessionId: string) => void
   setConversationId: (sessionId: string, conversationId: string) => void
   setPendingRequests: (sessionId: string, pending: readonly PendingBlockingEvent[]) => void
   /** A `limit-resume.changed` for this chat: keep what the list needs of it. */
@@ -559,6 +569,7 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
           type: toAgentType(s.provider),
           status: toAgentStatus(s.status),
           messages: [],
+          historyUnloaded: true,
           // History is loaded lazily when the user opens the chat. Seeding it
           // here would fetch every running thread's transcript on connect.
           projectPath: s.cwd,
@@ -628,7 +639,14 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
 
   setMessages: (sessionId, messages, olderHistoryCursor = null) =>
     set((state) => ({
-      sessions: state.sessions.map((s) => (s.id === sessionId ? { ...s, messages, olderHistoryCursor } : s)),
+      sessions: state.sessions.map((s) =>
+        s.id === sessionId ? { ...s, messages, olderHistoryCursor, historyUnloaded: false } : s,
+      ),
+    })),
+
+  replaceRows: (sessionId, messages) =>
+    set((state) => ({
+      sessions: state.sessions.map((s) => (s.id === sessionId ? { ...s, messages } : s)),
     })),
 
   prependOlderMessages: (sessionId, expectedCursor, older, nextCursor) => {
@@ -672,7 +690,16 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
 
   clearMessages: (sessionId) =>
     set((state) => ({
-      sessions: state.sessions.map((s) => (s.id === sessionId ? { ...s, messages: [], olderHistoryCursor: null } : s)),
+      sessions: state.sessions.map((s) =>
+        s.id === sessionId ? { ...s, messages: [], olderHistoryCursor: null, historyUnloaded: false } : s,
+      ),
+    })),
+
+  evictMessages: (sessionId) =>
+    set((state) => ({
+      sessions: state.sessions.map((s) =>
+        s.id === sessionId ? { ...s, messages: [], olderHistoryCursor: null, historyUnloaded: true } : s,
+      ),
     })),
 
   setConversationId: (sessionId, conversationId) =>

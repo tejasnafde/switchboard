@@ -7,6 +7,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useAgentStore } from '../../src/renderer/stores/agent-store'
 import {
+  applyReloadedHistory,
   clearReconcileState,
   ensureFullHistory,
   hasUnreconciledHistory,
@@ -15,6 +16,7 @@ import {
   scheduleHistoryReconcile,
   trimHistoryToBudget,
 } from '../../src/renderer/services/history-loader'
+import { needsMessageReload } from '../../src/renderer/utils/session-eviction'
 import type { HistoryLoadOptions } from '../../src/shared/phone-history-window'
 import type { ChatMessage } from '../../src/shared/types'
 
@@ -317,5 +319,67 @@ describe('scheduleHistoryReconcile coordination', () => {
     expect(hasUnreconciledHistory('s')).toBe(false)
     expect(session().messages.map((m) => m.id)).toEqual(['db-2', 'disk-3'])
     expect(session().olderHistoryCursor).toBe('disk-2')
+  })
+})
+
+describe('a chat whose history is not in the store', () => {
+  const stored = [msg('u1', 'user', 'hi', 1_000), msg('a1', 'assistant', 'hello', 2_000)]
+  const live = msg('c1', 'system', 'Context compacted', 90_000)
+
+  beforeEach(() => {
+    loadMock.mockReset()
+    loadMock.mockResolvedValue({ messages: stored, nextBeforeId: 'u1' })
+  })
+
+  it('still loads after a row arrives in an evicted chat, and keeps that row last', () => {
+    seedSession(stored, null)
+    useAgentStore.getState().evictMessages('s')
+    useAgentStore.getState().appendMessage('s', live)
+    expect(needsMessageReload(session())).toBe(true)
+
+    applyReloadedHistory('s', { messages: stored, nextBeforeId: 'u1' })
+    expect(session().messages.map((m) => m.id)).toEqual(['u1', 'a1', 'c1'])
+    expect(session().olderHistoryCursor).toBe('u1')
+    expect(needsMessageReload(session())).toBe(false)
+  })
+
+  it('does not repeat a live row the backend already stored', () => {
+    seedSession(stored, null)
+    useAgentStore.getState().evictMessages('s')
+    useAgentStore.getState().appendMessage('s', live)
+    applyReloadedHistory('s', { messages: [...stored, live], nextBeforeId: null })
+    expect(session().messages.map((m) => m.id)).toEqual(['u1', 'a1', 'c1'])
+  })
+
+  it('still loads a chat adopted while it ran, and keeps the reply it streams', () => {
+    clearReconcileState('s')
+    useAgentStore.setState({ sessions: [], activeSessionId: null })
+    useAgentStore
+      .getState()
+      .adoptLiveSessions([{ threadId: 's', provider: 'claude', status: 'running' } as never], undefined)
+    useAgentStore.getState().appendMessage('s', msg('r1', 'assistant', 'streaming text', 95_000))
+    expect(needsMessageReload(session())).toBe(true)
+    applyReloadedHistory('s', { messages: [...stored, msg('r1', 'assistant', 'stream', 95_000)], nextBeforeId: null })
+    expect(session().messages.map((m) => m.content)).toEqual(['hi', 'hello', 'streaming text'])
+  })
+
+  it('is not a whole history for a reader that needs every row', async () => {
+    seedSession(stored, null)
+    useAgentStore.getState().evictMessages('s')
+    useAgentStore.getState().appendMessage('s', live)
+    expect(await ensureFullHistory('s')).toBe(false)
+  })
+
+  it('a chat cleared by the user is not marked for a reload', () => {
+    seedSession(stored, null)
+    useAgentStore.getState().clearMessages('s')
+    useAgentStore.getState().appendMessage('s', live)
+    expect(needsMessageReload(session())).toBe(false)
+  })
+
+  it('replacing rows keeps the older-history cursor', () => {
+    seedSession(stored, 'u1')
+    useAgentStore.getState().replaceRows('s', [...stored, live])
+    expect(session().olderHistoryCursor).toBe('u1')
   })
 })
