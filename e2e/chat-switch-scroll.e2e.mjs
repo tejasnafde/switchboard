@@ -120,9 +120,11 @@ try {
       ({ BrowserWindow }, n) =>
         BrowserWindow.getAllWindows()[0].webContents.send('provider:event', {
           threadId: 'promo-parallel',
-          type: 'limit-resume.changed',
-          state: null,
-          row: { messageId: `late-${n}`, content: `Late row ${n}`, at: Date.now() },
+          type: 'approval.result',
+          requestId: `late-${n}`,
+          messageId: `late-row-${n}`,
+          content: `Late row ${n}`,
+          at: Date.now(),
         }),
       i,
     )
