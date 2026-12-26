@@ -1,3 +1,6 @@
+/** Checks run every 20 s, so a gap this long means the computer slept. */
+const SLEEP_GAP_MS = 60_000
+
 /**
  * Stall detection for agent turns.
  *
@@ -12,6 +15,7 @@ export class TurnWatchdog {
   private lastActivityAt = 0
   private reportedForActivityAt: number | null = null
   private suspensions = 0
+  private lastCheckAt: number | null = null
 
   constructor(
     private readonly stallMs: number,
@@ -49,8 +53,19 @@ export class TurnWatchdog {
     this.reportedForActivityAt = null
   }
 
-  /** Called from an interval. Reports at most once per silent stretch. */
+  /**
+   * Called from an interval. Reports at most once per silent stretch. A long
+   * gap since the last check means the computer slept: the agent slept too, so
+   * that time is not silence.
+   */
   check(nowMs: number): void {
+    const gap = this.lastCheckAt === null ? 0 : nowMs - this.lastCheckAt
+    this.lastCheckAt = nowMs
+    if (gap > SLEEP_GAP_MS) {
+      const alreadyReported = this.reportedForActivityAt === this.lastActivityAt
+      this.lastActivityAt = Math.min(nowMs, this.lastActivityAt + gap)
+      if (alreadyReported) this.reportedForActivityAt = this.lastActivityAt
+    }
     if (!this.inTurn || this.suspensions > 0) return
     if (this.reportedForActivityAt === this.lastActivityAt) return
     const idleMs = nowMs - this.lastActivityAt
@@ -87,5 +102,10 @@ export class StderrTail {
 
   tail(): string {
     return this.buffer
+  }
+
+  /** The agent answered: what it wrote before explains no later silence. */
+  clear(): void {
+    this.buffer = ''
   }
 }

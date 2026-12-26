@@ -2224,6 +2224,7 @@ export class ClaudeAdapter implements ProviderAdapter {
   private handleSDKMessage(threadId: string, active: ActiveSession, msg: SDKMessage): void {
     // Any message counts as life, including types this switch ignores.
     active.watchdog.activity(Date.now())
+    active.stderrTail.clear()
     // Auto-approved tools never hit the pendingApprovals path, so this is
     // the only place their (legitimately silent) run gets bracketed.
     countToolBrackets(msg, active.watchdog, Date.now())
