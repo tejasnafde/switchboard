@@ -119,30 +119,6 @@
   ],
   "opencode": [
     {
-      "id": "nvidia-nim/z-ai/glm-5.1",
-      "label": "GLM 5.1 (NVIDIA, free)",
-      "tier": "max",
-      "short": "GLM 5.1 (NVIDIA, free)"
-    },
-    {
-      "id": "nvidia-nim/moonshotai/kimi-k2.5",
-      "label": "Kimi K2.5 (NVIDIA, free)",
-      "tier": "max",
-      "short": "Kimi K2.5 (NVIDIA, free)"
-    },
-    {
-      "id": "nvidia-nim/minimaxai/minimax-m2.7",
-      "label": "MiniMax M2.7 (NVIDIA, free)",
-      "tier": "balanced",
-      "short": "MiniMax M2.7 (NVIDIA, free)"
-    },
-    {
-      "id": "nvidia-nim/deepseek-ai/deepseek-v3_2",
-      "label": "DeepSeek V3.2 (NVIDIA, free)",
-      "tier": "balanced",
-      "short": "DeepSeek V3.2 (NVIDIA, free)"
-    },
-    {
       "id": "google/gemini-4-argon",
       "label": "Gemini 4 Argon",
       "tier": "balanced",

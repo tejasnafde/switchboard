@@ -20,6 +20,7 @@ import { confirm } from '../ui/confirm'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog'
 import { Switch } from '../ui/switch'
 import { relativeTime } from './device-list'
+import { QrImage } from './QrImage'
 import { TAILSCALE_ONLY, extraInterfaceOptions, listenerSummary, statusErrorCopy } from './remote-phones-model'
 
 const log = createRendererLogger('settings:remote-phones')
@@ -242,9 +243,9 @@ function PairDialog({
           />
         )}
         {qr ? (
-          <img src={qr} alt="Pairing QR code" width={200} height={200} className="rounded-[4px] bg-white" />
+          <QrImage src={qr} alt="Pairing QR code" size={200} />
         ) : (
-          <div className="flex h-[200px] w-[200px] items-center justify-center text-[11px] text-[var(--text-muted)]">
+          <div className="flex h-[232px] w-[232px] items-center justify-center text-[11px] text-[var(--text-muted)]">
             {error ?? 'Making a code'}
           </div>
         )}

@@ -30,7 +30,7 @@ class NewSessionDecisionsTest {
             NewSessionDecisions.models(ProviderKind.Claude).map { it.id },
         )
         assertEquals("gpt-6.1-sol", NewSessionDecisions.models(ProviderKind.Codex).first().id)
-        assertEquals("nvidia-nim/z-ai/glm-5.1", NewSessionDecisions.models(ProviderKind.OpenCode).first().id)
+        assertEquals("google/gemini-4-argon", NewSessionDecisions.models(ProviderKind.OpenCode).first().id)
     }
 
     @Test

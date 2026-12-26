@@ -6615,6 +6615,7 @@ export class ProviderRegistry implements PeerToolHost {
               reasoningEffort: opts.reasoningEffort,
             },
             opts.cwd,
+            (instanceId) => peekCatalog(toAgentProvider(opts.provider), instanceId, opts.remoteConfigDir),
           )
           opts = { ...opts, ...defaults }
 

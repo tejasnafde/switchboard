@@ -60,19 +60,14 @@ export const CODEX_MODELS: ModelOption[] = [
 ]
 
 /**
- * OpenCode models - popular NVIDIA NIM free-tier models + common
- * OpenCode-compatible providers. Users can type any model ID supported by
- * their opencode provider config (e.g. "nvidia-nim/deepseek-ai/deepseek-r1").
+ * OpenCode models, shown only while the live list (`opencode models`) cannot
+ * be read; never merged into a live one. Users can type any model ID supported
+ * by their opencode provider config (e.g. "openrouter/deepseek/deepseek-r1").
  *
  * Model IDs use OpenCode's `provider/model` format matching the provider
  * block in ~/.config/opencode/opencode.json.
  */
 export const OPENCODE_MODELS: ModelOption[] = [
-  // NVIDIA NIM free tier
-  { id: 'nvidia-nim/z-ai/glm-5.1', label: 'GLM 5.1 (NVIDIA, free)', tier: 'max' },
-  { id: 'nvidia-nim/moonshotai/kimi-k2.5', label: 'Kimi K2.5 (NVIDIA, free)', tier: 'max' },
-  { id: 'nvidia-nim/minimaxai/minimax-m2.7', label: 'MiniMax M2.7 (NVIDIA, free)', tier: 'balanced' },
-  { id: 'nvidia-nim/deepseek-ai/deepseek-v3_2', label: 'DeepSeek V3.2 (NVIDIA, free)', tier: 'balanced' },
   // Google Gemini (requires GEMINI_API_KEY in Settings → Providers).
   // From `opencode models` on 2026-11-08.
   { id: 'google/gemini-4-argon', label: 'Gemini 4 Argon', tier: 'balanced' },
@@ -115,11 +110,11 @@ export function modelsForAgent(agent: AgentType): ModelOption[] {
   return CLAUDE_MODELS
 }
 
+/** The model Settings shows while the user has picked none. Empty means the agent's own default. */
 export function defaultModelFor(agent: AgentType): string {
   if (agent === 'codex') return CODEX_MODELS[0].id
-  if (agent === 'opencode') return OPENCODE_MODELS[0].id // GLM 5.1
-  // Empty means the agent's own default.
-  if (isGenericAcpAgent(agent)) return ''
+  // OpenCode's models depend on the user's logins, so no shipped id is safe to name.
+  if (agent === 'opencode' || isGenericAcpAgent(agent)) return ''
   // Named, not positional: reordering the list used to change the default.
   return 'claude-sonnet-5-5'
 }

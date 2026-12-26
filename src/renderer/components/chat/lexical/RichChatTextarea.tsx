@@ -488,6 +488,9 @@ function PillInsertPlugin(): null {
         const unfocused = !!root && document.activeElement !== root
         editor.update(
           () => {
+            // An editor never focused since it mounted has no selection, and
+            // the insert would do nothing: the chip goes at the end.
+            if ($getSelection() === null) $getRoot().selectEnd()
             $insertPillAtSelection(pill)
           },
           { tag: unfocused ? [PILL_INSERT_TAG, SKIP_DOM_SELECTION_TAG] : PILL_INSERT_TAG },
