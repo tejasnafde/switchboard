@@ -646,7 +646,14 @@ export const useAgentStore = create<AgentStore>((set, get) => ({
 
   replaceRows: (sessionId, messages) =>
     set((state) => ({
-      sessions: state.sessions.map((s) => (s.id === sessionId ? { ...s, messages } : s)),
+      sessions: state.sessions.map((s) => {
+        if (s.id !== sessionId) return s
+        const known = new Set(s.messages.map((m) => m.id))
+        let ids = appendedIds.get(sessionId)
+        if (!ids) appendedIds.set(sessionId, (ids = new Set()))
+        for (const message of messages) if (!known.has(message.id)) ids.add(message.id)
+        return { ...s, messages }
+      }),
     })),
 
   prependOlderMessages: (sessionId, expectedCursor, older, nextCursor) => {

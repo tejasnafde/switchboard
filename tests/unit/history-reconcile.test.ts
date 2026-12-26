@@ -377,6 +377,28 @@ describe('a chat whose history is not in the store', () => {
     expect(needsMessageReload(session())).toBe(false)
   })
 
+  it('keeps a row put in by replaceRows when the loaded window lacks it', () => {
+    seedSession(stored, null)
+    useAgentStore.getState().evictMessages('s')
+    useAgentStore.getState().replaceRows('s', [live])
+    applyReloadedHistory('s', { messages: stored, nextBeforeId: null })
+    expect(session().messages.map((m) => m.id)).toEqual(['u1', 'a1', 'c1'])
+  })
+
+  it('still reconciles when it reopens while an earlier reconcile is reading', async () => {
+    const canonical = [...stored, msg('a2', 'assistant', 'only in the transcript', 3_000)]
+    let release: (value: unknown) => void = () => {}
+    loadMock.mockReturnValueOnce(new Promise((resolve) => (release = resolve)))
+    seedSession(stored, null)
+    void scheduleHistoryReconcile('s')
+    useAgentStore.getState().evictMessages('s')
+    applyReloadedHistory('s', { messages: stored, nextBeforeId: null, reconcile: true })
+    loadMock.mockResolvedValue({ messages: canonical, nextBeforeId: null })
+    release({ messages: canonical, nextBeforeId: null })
+    await vi.waitFor(() => expect(session().messages.map((m) => m.id)).toEqual(['u1', 'a1', 'a2']))
+    expect(hasUnreconciledHistory('s')).toBe(false)
+  })
+
   it('replacing rows keeps the older-history cursor', () => {
     seedSession(stored, 'u1')
     useAgentStore.getState().replaceRows('s', [...stored, live])

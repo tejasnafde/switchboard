@@ -681,6 +681,9 @@ function runHistoryReconcile(sessionId: string): Promise<void> {
 export function scheduleHistoryReconcile(sessionId: string, _provisionalMessages?: ChatMessage[]): Promise<void> {
   if (!pendingReconciles.has(sessionId)) {
     pendingReconciles.set(sessionId, createPendingReconcile())
+    // A run from before the chat was evicted ends without settling this entry.
+    const earlier = inFlight.get(`reconcile:${sessionId}`)
+    if (earlier) return earlier.then(() => retryPendingReconcile(sessionId) ?? undefined)
   }
   return runHistoryReconcile(sessionId)
 }
@@ -696,7 +699,7 @@ export function applyReloadedHistory(sessionId: string, resp: HistoryResponse): 
   if (!session || !resp.messages?.length) return
   const isLive = session.status === 'running' || session.status === 'thinking'
   const cursor = resp.nextBeforeId ?? null
-  const hadRows = session.messages.length > 0
+  const reconcile = Boolean(resp.reconcile) || (isLive && session.messages.length > 0)
   clearReconcileState(sessionId)
   const plan = planHistoryReconciliation(session.messages, resp.messages, {
     isLive: false,
@@ -711,7 +714,7 @@ export function applyReloadedHistory(sessionId: string, resp: HistoryResponse): 
     recordKeyMap(sessionId, plan.keyMap)
     store.setMessages(sessionId, plan.kind === 'replace' ? plan.messages : session.messages, cursor)
   }
-  if (resp.reconcile || (isLive && hadRows)) void scheduleHistoryReconcile(sessionId)
+  if (reconcile) void scheduleHistoryReconcile(sessionId)
 }
 
 /** Trigger a deferred reconciliation once a running/thinking chat becomes idle. */
