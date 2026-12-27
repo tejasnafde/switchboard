@@ -365,7 +365,7 @@ export async function cloneProjectAndWait(url: string, branch: string, dest: str
 
 let recovered: { journal: CloneJournal; done: Promise<void> } | null = null
 
-/** Once per process: handlers are registered again when the desktop window reopens. */
+/** Once per process, however often the handlers are registered. */
 function cloneJournal(): { journal: CloneJournal; done: Promise<void> } {
   if (!recovered) {
     const journal = new CloneJournal(join(userDataDir(), 'project-clones.json'))

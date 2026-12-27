@@ -202,6 +202,39 @@
           "paceLeft": 56
         }
       ]
+    },
+    {
+      "id": "copilot-headless",
+      "usage": {
+        "instanceId": "copilot-acme",
+        "agentType": "copilot",
+        "status": "ok",
+        "plan": null,
+        "account": null,
+        "windows": [
+          {
+            "id": "premium_interactions",
+            "label": "Premium requests",
+            "kind": "monthly",
+            "usedPercent": 29,
+            "resetsAtMs": 1798761600000,
+            "windowMinutes": 44640,
+            "severity": "ok"
+          }
+        ],
+        "overage": [],
+        "fetchedAtMs": 1797328800000
+      },
+      "rows": [
+        {
+          "left": 71,
+          "leftText": "71% left",
+          "usedText": "29% used",
+          "reset": "resets Fri 1 Jan",
+          "paceLeft": 53,
+          "label": "Premium requests"
+        }
+      ]
     }
   ]
 }

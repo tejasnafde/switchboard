@@ -417,6 +417,13 @@ describe('HubStarter', () => {
       expect(out).not.toContain('task 3')
     })
 
+    it('takes the newer model it names from the live list, not from the shipped one', async () => {
+      const h = harness({ catalog: ['gpt-5.6-sol'] })
+      const res = await h.starter.propose(parent('auto'), [task('A', { agent: 'codex', model: 'gpt-5.6-sol' })])
+      expect(res.isError).toBeFalsy()
+      expect(text(res)).not.toContain('WARNING')
+    })
+
     it("defaults a child on the parent's agent and account to the parent's model, and no other child", async () => {
       const h = harness()
       await h.starter.propose({ ...parent('auto'), model: 'claude-opus-5-5' }, [

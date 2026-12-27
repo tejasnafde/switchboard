@@ -10,8 +10,14 @@ package app.switchboard.mobile.protocol
  * `hub_children_events_v1`: this build consumes `hub.children-changed` and
  * does not draw it in the chat. 0.5.25 did draw it, one unbounded card per
  * event, which killed the app in a hub parent with open children.
+ *
+ * `live_tool_previews_v1`: a long tool output may arrive as its first 2,000
+ * characters with `preview: true`, and the row reads the rest when it opens.
  */
-val CLIENT_CAPABILITIES = listOf("hub_children_events_v1")
+val CLIENT_CAPABILITIES = listOf("hub_children_events_v1", LIVE_TOOL_PREVIEWS_CAPABILITY)
+
+/** Also in `ready`, while the desktop has short tool outputs switched on. */
+const val LIVE_TOOL_PREVIEWS_CAPABILITY = "live_tool_previews_v1"
 
 data class ResumeCursor(
     val epoch: String?,

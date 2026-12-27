@@ -37,6 +37,8 @@ export type FeedItem =
       toolName: string
       input: unknown
       output?: string
+      /** Part of the call was left out; `loadToolCall` serves the whole. */
+      preview?: true
       state: 'running' | 'done'
       parentToolCallId?: string
       isError?: boolean

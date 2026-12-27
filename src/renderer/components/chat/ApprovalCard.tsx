@@ -4,6 +4,7 @@ import type { ChatMessage } from '@shared/types'
 import { createRendererLogger } from '../../logger'
 import { matchesShortcut } from '@shared/shortcuts'
 import { isAgentApprovalCardId } from '@shared/agent-approval-cards'
+import { ADD_PROJECT_CARD_TOOL } from '@shared/agent-add-project'
 import type { HostWriteResponse } from '@shared/agent-host-writes'
 import type { CodexPermissionView } from '@shared/codex-permission-request'
 import { HubBatchRows } from '../hub/HubBatchRows'
@@ -139,7 +140,7 @@ export function ApprovalCard({ message, onDecide }: ApprovalCardProps) {
       ) : message.approval.permissions ? (
         <PermissionList view={message.approval.permissions} />
       ) : (
-        <ApprovalBody detail={message.approval.detail} />
+        <ApprovalBody detail={message.approval.detail} whole={message.approval.toolName === ADD_PROJECT_CARD_TOOL} />
       )}
 
       {/* Action bar */}
@@ -405,11 +406,12 @@ const COMMAND_LINES = 6
 
 /**
  * The command an approval runs, whole and wrapped, above the buttons: up to
- * six lines, then "Show all". A detail with no command keeps the summary view.
+ * six lines, then "Show all". A detail with no command keeps the summary view,
+ * unless the card must show all of it (`whole`).
  */
-function ApprovalBody({ detail }: { detail: string }) {
+function ApprovalBody({ detail, whole }: { detail: string; whole: boolean }) {
   const command = approvalCommand(detail)
-  return command === null ? <ApprovalDetail detail={detail} /> : <ApprovalCommand command={command} />
+  return command === null ? <ApprovalDetail detail={detail} whole={whole} /> : <ApprovalCommand command={command} />
 }
 
 function ApprovalCommand({ command }: { command: string }) {
@@ -453,12 +455,12 @@ function ApprovalCommand({ command }: { command: string }) {
  * without clicking into it. Now shows a one-line summary by default with
  * an expand toggle. Uses native <details> for zero-dep accessibility.
  */
-function ApprovalDetail({ detail }: { detail: string }) {
+function ApprovalDetail({ detail, whole }: { detail: string; whole: boolean }) {
   const summary = extractSummary(detail)
 
   const isLong = detail.length > summary.length + 20 || detail.includes('\n')
 
-  if (!isLong) {
+  if (whole || !isLong) {
     return (
       <div
         style={{

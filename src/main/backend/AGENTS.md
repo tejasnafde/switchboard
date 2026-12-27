@@ -81,7 +81,7 @@ bottom, and when no list shows the chat; it waits while any list is scrolled up,
 a load or a jump to a row is in flight, or cmd+F holds the chat
 (`holdFullHistory`), and never drops a rendered row, the last 8 turns or a
 pending card. The new first row is never one appended live (`liveAppendedIds`):
-its id, such as a sent message's `remote_` id, may be missing from a full read. Full readers call `ensureFullHistory`, which reloads what a trim dropped. It also asks `imageRefs: true`: base64
+its id, such as a sent message's `remote_` id, may be missing from a full read. Full readers call `ensureFullHistory`, which reloads what a trim dropped. An idle chat you leave is emptied (`evictMessages`) and a chat adopted while it runs starts empty: both set `historyUnloaded`, which rows that arrive live do not clear, so opening the chat still loads its history (`needsMessageReload`, `applyReloadedHistory`). Never judge that by an empty `messages`. It also asks `imageRefs: true`: base64
 images come back as `MessageImage.ref` (message id, index, byte size, with
 `mimeType`) and `app:load-history-image` serves the bytes when a thumbnail
 scrolls into view. A fork anchor digested over a referenced image still
@@ -91,8 +91,9 @@ more than 2,000 characters of input or output arrives shortened with
 each string cut to 200 characters, so the collapsed row reads the same), and
 `HistoryToolCall` loads the whole call through `app:load-tool-call` on the
 first click. A fork anchor digested over a preview matches too, and export
-reloads a chat that holds previews (`holdsWholeHistory`). Phones ask for
-neither, so they keep data URLs and whole tool calls; an older backend ignores
+reloads a chat that holds previews (`holdsWholeHistory`). Phones never ask
+for image references, so they keep data URLs; both ask for tool previews while
+`live_tool_previews_v1` is advertised; an older backend ignores
 these options and answers in full.
 
 `loadConversationHistory` keeps the merged history of up to 8 chats (200,000
@@ -406,6 +407,27 @@ and every client re-reads the parent's view for each one. Trailing, because the
 event carries no state of its own and a reader asks for the view after it, so
 the last one must always go out. `publishHubChange` still syncs lineage edges
 at once: they decide whether a child may message its parent at all.
+
+## Live tool previews (`live_tool_previews_v1`, Labs `phone_tool_previews`, on by default)
+
+A client that names `live_tool_previews_v1` in `hello` gets a `tool.completed`
+whose output is over 2,000 characters as its start with `preview: true`
+(`shared/live-event-previews.ts`, `lightEventArgs`), from `WsHost` and
+`TcpHost`, live and in the replay (the buffer keeps both copies). The switch is
+read at each `hello` (`takesLightEvents`). `ready` names the same capability
+while it is on, and a phone asks for `toolPreviews` in its history window only
+then. Both phone apps name it (`PHONE_CLIENT_CAPABILITIES`, `WsProtocol.kt`). It
+is not in `CLIENT_CAPABILITIES`: the desktop's own remote client sends that
+list and shows whole outputs. Images are
+never cut. Subagent reports, a subagent's failed step and child chat results
+stay whole here and in history previews (`needsWholeOutput`), since clients show
+them without a tap, and so does a call the registry cannot name
+(`toolName`, stamped on long outputs only).
+The rest of a live output comes from `app:load-tool-call` with an empty message
+id: the running turn's buffer (`pendingToolCall`, masked again for a secret
+saved after the call), else the stored
+`toolRowId` row. Both keep at most 32 KiB, head and tail
+(`STORED_TOOL_TEXT_MAX_CHARS`), so a longer output misses its middle.
 
 ## Flag capabilities (`hub_children_v1`, `hub_remote_children_v1`, `agent_secret_request_v1`)
 

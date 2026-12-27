@@ -643,7 +643,7 @@ export class HubStarter {
     return toolText(withWarnings(this.startApproved(batchId, ctx.mode, view.mainCheckout), warnings))
   }
 
-  /** `hubModelWarning` against the account's last read catalog and the shipped list. */
+  /** `hubModelWarning` against the account's last read catalog (the shipped list when there is none). */
   private modelWarning(task: number, agent: AgentProvider, instanceId: string | null, model: string): string | null {
     if (!this.host.modelCatalog) return null
     const catalog = this.host.modelCatalog(agent, instanceId)
@@ -654,7 +654,8 @@ export class HubStarter {
       account: instanceId,
       model,
       offered: catalog.length === 0 || catalog.some((row) => covers(row, model)),
-      ids: [...catalog.map((m) => m.id), ...modelsForAgent(agent).map((m) => m.id)],
+      // A Claude catalog lists aliases, which carry no version to compare, so the shipped ids join it.
+      ids: [...catalog, ...(agent === 'claude-code' ? modelsForAgent(agent) : [])].map((m) => m.id),
     })
   }
 

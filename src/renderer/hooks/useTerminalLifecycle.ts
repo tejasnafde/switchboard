@@ -1,4 +1,4 @@
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 import { useAgentStore } from '../stores/agent-store'
 import { useTerminalStore } from '../stores/terminal-store'
 import {
@@ -17,28 +17,87 @@ import { recordLaunchConfigUsage } from '../services/launch-config-usage'
 import { getRecentOutputPaneLabels } from '../services/terminal-registry'
 import { launchConfigListReducer } from '../services/launch-config-list-reducer'
 import { useLayoutStore } from '../stores/layout-store'
-import { trackTerminalLoad } from '../services/terminal-dock'
+import { pendingTerminalLoad, setTerminalLoader, trackTerminalLoad } from '../services/terminal-dock'
+import { INBOX_UNDO_MS, onSettledChange } from '../services/chat-inbox'
+import { onSessionActivity } from '../services/session-events'
 import { executionRootForSession } from '../services/execution-root'
 import { createRendererLogger } from '../logger'
 import { confirm } from '../components/ui/confirm'
 
 const log = createRendererLogger('hooks:terminal-lifecycle')
 
-export function terminalHydrationTargets(
-  displayedSessionIds: readonly string[],
-  hydratedSessionIds: Set<string>,
-  hasRestoredLayout: (sessionId: string) => boolean,
-): string[] {
-  const targets: string[] = []
-  for (const sessionId of displayedSessionIds) {
-    if (hydratedSessionIds.has(sessionId)) continue
-    if (hasRestoredLayout(sessionId)) {
-      hydratedSessionIds.add(sessionId)
-      continue
-    }
-    targets.push(sessionId)
+/** Chats whose terminals were loaded, and not ended since. */
+const loadedSessions = new Set<string>()
+const endingSessions = new Set<string>()
+
+/** Loads the open chat's terminals, once. A draft on the landing screen has none saved. */
+function loadTerminals(sessionId: string): void {
+  // Shown again while its terminals still end: load them once their layout is saved.
+  if (endingSessions.has(sessionId)) {
+    void pendingTerminalLoad(sessionId)?.then(() => loadTerminals(sessionId))
+    return
   }
-  return targets
+  if (loadedSessions.has(sessionId) || useLayoutStore.getState().primarySessionId !== sessionId) return
+  const session = useAgentStore.getState().sessions.find((candidate) => candidate.id === sessionId)
+  if (!session) return
+  loadedSessions.add(sessionId)
+  if (useTerminalStore.getState().getLayout(sessionId).rows.length > 0) return
+  trackTerminalLoad(sessionId, spawnTerminalsForSession(sessionId, executionRootForSession(session)?.path))
+}
+
+/** Ends a chat's shells and keeps their layout: opened again, each pane offers Start. */
+export function endTerminals(sessionId: string): Promise<void> {
+  if (endingSessions.has(sessionId)) return pendingTerminalLoad(sessionId) ?? Promise.resolve()
+  endingSessions.add(sessionId)
+  const ending = endLoaded(sessionId, pendingTerminalLoad(sessionId)).finally(() => {
+    loadedSessions.delete(sessionId)
+    endingSessions.delete(sessionId)
+  })
+  trackTerminalLoad(sessionId, ending)
+  return ending
+}
+
+/** A load still running would bring the terminals back, so it ends first. */
+async function endLoaded(sessionId: string, load: Promise<void> | undefined): Promise<void> {
+  await load
+  const store = useTerminalStore.getState()
+  if (store.getLayout(sessionId).rows.length > 0) {
+    const layoutJson = snapshotLayoutJson(sessionId)
+    const configName = store.getSessionLaunchConfigName(sessionId)
+    store.clearSessionLayout(sessionId)
+    await window.api.app.saveSessionLayout(sessionId, layoutJson, configName).catch((err) => {
+      log.warn(`saveSessionLayout failed for ${sessionId} while ending its terminals`, err)
+    })
+  }
+}
+
+/**
+ * Ends the terminals of each settled chat once Undo is over. Undo, a new
+ * message, or the chat's terminals being on screen at that time keeps them.
+ */
+export function endTerminalsOnSettle(): () => void {
+  const timers = new Map<string, ReturnType<typeof setTimeout>>()
+  const cancel = (sessionId: string): void => {
+    clearTimeout(timers.get(sessionId))
+    timers.delete(sessionId)
+  }
+  const offSettled = onSettledChange((sessionId, settledAt) => {
+    cancel(sessionId)
+    if (settledAt === null) return
+    const end = (): void => {
+      timers.delete(sessionId)
+      const layout = useLayoutStore.getState()
+      if (layout.companionSessionId() === sessionId && layout.terminalsShown()) return
+      void endTerminals(sessionId)
+    }
+    timers.set(sessionId, setTimeout(end, INBOX_UNDO_MS))
+  })
+  const offActivity = onSessionActivity(cancel)
+  return () => {
+    offSettled()
+    offActivity()
+    for (const sessionId of [...timers.keys()]) cancel(sessionId)
+  }
 }
 
 /**
@@ -47,10 +106,11 @@ export function terminalHydrationTargets(
  * Model: Session → Rows → Windows (columns) → Panes (tabs inside a window).
  *
  * - No terminals on cold start (empty state)
- * - When a session is activated the FIRST time: load layout from SQLite →
- *   launch-config.yaml → default (single window with one pane)
+ * - The FIRST time a chat's terminals are shown: load layout from SQLite →
+ *   launch-config.yaml → default (single window with one pane). Opening a chat
+ *   with the terminals closed starts nothing.
  * - When switching sessions: PTYs STAY ALIVE - we just show/hide based on active session
- * - PTYs only killed when: user closes a pane or session is deleted
+ * - PTYs only killed when: user closes a pane, or the chat is settled or archived
  *
  * launch-config.yaml mapping (v0.1.20+):
  *   - Launch configs live under `configs: { default: { ... }, backend: { ... } }`
@@ -61,23 +121,16 @@ export function terminalHydrationTargets(
  *     know what's active.
  */
 export function useTerminalLifecycle() {
-  const hydratedSessionsRef = useRef<Set<string>>(new Set())
   const primarySessionId = useLayoutStore((s) => s.primarySessionId)
 
+  // Reviews keeps the drawer's state, so terminals behind it do not count as shown.
+  const shown = useLayoutStore((s) => s.appView === 'chats' && s.terminalsShown())
+
+  useEffect(() => setTerminalLoader(loadTerminals), [])
   useEffect(() => {
-    const displayed = primarySessionId ? [primarySessionId] : []
-    const targets = terminalHydrationTargets(
-      displayed,
-      hydratedSessionsRef.current,
-      (sessionId) => useTerminalStore.getState().getLayout(sessionId).rows.length > 0,
-    )
-    for (const sessionId of targets) {
-      hydratedSessionsRef.current.add(sessionId)
-      const session = useAgentStore.getState().sessions.find((candidate) => candidate.id === sessionId)
-      if (!session) continue
-      trackTerminalLoad(sessionId, spawnTerminalsForSession(sessionId, executionRootForSession(session)?.path))
-    }
-  }, [primarySessionId])
+    if (shown && primarySessionId) loadTerminals(primarySessionId)
+  }, [primarySessionId, shown])
+  useEffect(() => endTerminalsOnSettle(), [])
 
   // Watch for launch-config.yaml changes to hot-reload
   useEffect(() => {
@@ -86,7 +139,7 @@ export function useTerminalLifecycle() {
       const displayedIds = useLayoutStore.getState().displayedChatSessionIds()
       for (const sessionId of displayedIds) {
         const session = useAgentStore.getState().sessions.find((candidate) => candidate.id === sessionId)
-        if (!session || session.projectPath !== projectPath) continue
+        if (!session || session.projectPath !== projectPath || !loadedSessions.has(sessionId)) continue
         // Capture the session's current launch config name BEFORE clearing
         // so the respawn can ask for the same one - the resolver will
         // fall back to default if the user just deleted it from YAML.

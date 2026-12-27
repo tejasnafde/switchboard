@@ -130,7 +130,8 @@ export interface ProviderEventContext {
 export function reduceProviderEvent(event: RuntimeEvent, ctx: ProviderEventContext): void {
   const tid = event.threadId
   const { appendMessage, updateMessage, updateStatus, setTitle } = useAgentStore.getState()
-  if (ENDS_HELD_MESSAGE.has(event.type)) releaseHeldMessages(tid)
+  if (ENDS_HELD_MESSAGE.has(event.type) || (event.type === 'context_window' && event.replyEnded))
+    releaseHeldMessages(tid)
   switch (event.type) {
     // This canonical event is the only point where Desktop presents the
     // user turn as sent. Mobile outboxes may already have a pending bubble;
@@ -297,14 +298,14 @@ export function reduceProviderEvent(event: RuntimeEvent, ctx: ProviderEventConte
       if (!messages) break
       const rest = messages.filter((m) => m.id !== event.messageId)
       if (event.content === null) {
-        if (rest.length !== messages.length) useAgentStore.getState().setMessages(tid, rest)
+        if (rest.length !== messages.length) useAgentStore.getState().replaceRows(tid, rest)
         break
       }
       const row = { id: event.messageId, role: 'system' as const, content: event.content, timestamp: event.at }
       const at = rest.findIndex((m) => m.timestamp > event.at)
       useAgentStore
         .getState()
-        .setMessages(tid, at === -1 ? [...rest, row] : [...rest.slice(0, at), row, ...rest.slice(at)])
+        .replaceRows(tid, at === -1 ? [...rest, row] : [...rest.slice(0, at), row, ...rest.slice(at)])
       break
     }
     case 'task.notification': {
@@ -449,8 +450,8 @@ export function reduceProviderEvent(event: RuntimeEvent, ctx: ProviderEventConte
         useAgentStore
           .getState()
           .setLastTurnTokens(tid, { inputTokens: event.inputTokens, outputTokens: event.outputTokens })
-      // Token usage comes from context_window events only - this event's
-      // usedTokens is input_tokens sans cache reads, misleadingly tiny.
+      // Token usage comes from context_window events only: a remote backend
+      // from before 2026-12-25 sends usedTokens here without cached tokens.
       // Stamp wall-clock duration on the last assistant message so the
       // bubble can render "Worked for X.Xs".
       if (event.durationMs !== undefined) {

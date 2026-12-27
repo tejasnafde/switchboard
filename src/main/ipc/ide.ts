@@ -92,7 +92,7 @@ interface IdeRuntime {
 /** Renderer-facing status: manager states plus the one-time download. */
 export type IdePublicStatus = IdeStatus | 'downloading'
 
-/** One stop per registration: a reopened window registers again. */
+/** One stop per registration. */
 const ideStops = new Set<() => void>()
 /** The same stop, but it also tells the window. Not used on the way out. */
 const ideStopsWithNotice = new Set<(forget: boolean) => Promise<void>>()

@@ -368,6 +368,7 @@ object ThreadStoreReducer {
                                 state = "done",
                                 isError = event.isError,
                                 parentToolCallId = existing.parentToolCallId ?: event.parentToolCallId,
+                                preview = event.preview,
                             ),
                         ),
                     )

@@ -49,13 +49,14 @@ class ChatSettleFixturesTest {
     }
 
     @Test
-    fun onlyAMergedPrsSettleBroadcastGetsANotice() {
+    fun onlyAMergedPrsOrTheAgentsSettleBroadcastGetsANotice() {
         section("broadcastNotice").forEach { case ->
             val event = case.values.getValue("event") as JsonObject
             val notice = ChatSettle.broadcastNotice(
                 settledAt = (event.values["settledAt"] as? JsonNumber)?.source?.toLong(),
                 title = (event.values["title"] as? JsonString)?.value,
                 prNumber = (event.values["prNumber"] as? JsonNumber)?.source?.toInt(),
+                byAgent = (event.values["byAgent"] as? JsonBoolean)?.value == true,
             )
             assertEquals(case.str("name"), (case.values["expect"] as? JsonString)?.value, notice)
         }

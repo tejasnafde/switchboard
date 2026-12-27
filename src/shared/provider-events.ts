@@ -700,7 +700,11 @@ export interface RuntimeToolCompletedEvent {
   type: 'tool.completed'
   threadId: string
   toolId: string
+  /** Set by the registry on a long output, so a host can tell which rows need it whole. */
+  toolName?: string
   output?: string
+  /** `output` is only its start (`shared/live-event-previews`); `app:load-tool-call` serves the rest. */
+  preview?: true
   /** The provider reported the result as an error. */
   isError?: boolean
   /** Set when a subagent made this call: the Agent/Task call it ran inside. */
@@ -783,6 +787,7 @@ export interface RuntimeTurnCompletedEvent {
   threadId: string
   turnId?: string
   costUsd?: number
+  /** Context size at the turn end, cached tokens included. */
   usedTokens?: number
   maxTokens?: number
   numTurns?: number
@@ -982,6 +987,11 @@ export interface RuntimeContextWindowEvent {
   threadId: string
   usedTokens: number
   maxTokens: number | null
+  /**
+   * The agent finished the messages it has sent so far, though its turn may
+   * stay open: Antigravity keeps a turn open while a background task runs.
+   */
+  replyEnded?: boolean
   /**
    * Model the session RESOLVED to, e.g. `claude-fable-5`. Lets the UI name the
    * real model when the user pinned nothing.

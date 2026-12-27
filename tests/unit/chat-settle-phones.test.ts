@@ -48,7 +48,7 @@ describe('shared settle fixture', () => {
   it.each(
     cases.broadcastNotice as {
       name: string
-      event: { settledAt: number | null; title?: string; prNumber?: number }
+      event: { settledAt: number | null; title?: string; prNumber?: number; byAgent?: true }
       expect: string | null
     }[],
   )('broadcast notice: $name', (c) => {

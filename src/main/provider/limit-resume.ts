@@ -380,13 +380,14 @@ export class LimitResumer {
 
   /**
    * The chat runs on another account now (the user switched profile, or
-   * `move_child` moved it). The old account's limit says nothing about this
-   * one, so the row goes and clients are told.
+   * `move_child` moved it), or an OpenCode chat on a model of another provider.
+   * The old account's limit says nothing about this one, so the row goes and
+   * clients are told.
    */
-  accountChanged(threadId: string): void {
+  accountChanged(threadId: string, reason: 'moved' | 'model_changed' = 'moved'): void {
     const id = resolveRootThreadId(threadId)
     this.clearLimited(id)
-    this.disarm(id, 'moved')
+    this.disarm(id, reason)
     // Disarm moves an armed row only; one that gave up is cleared the way a
     // turn that ends without a limit clears it.
     if (getLimitResume(id)?.state === 'gave_up') {

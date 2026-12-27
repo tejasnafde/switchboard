@@ -1,0 +1,49 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "failed-send-keeps-text",
+  "summary": "Text the desktop composer clears and restores at once after a failed send stays in the editor, with its error.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/chat/lexical/RichChatTextarea.tsx",
+        "tests/unit/rich-chat-textarea-host-write.test.ts",
+        "e2e/send-to-pick.e2e.mjs"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The Expo composer is a native text input, not this editor."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "The Android composer is a native text field, not this editor."
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "Only the desktop editor's sync with its host changed."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Drafts are stored as before."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "CHANGELOG.md"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/rich-chat-textarea-host-write.test.ts: text cleared and restored before the editor commits stays, and the host is not told of the empty state."
+    ],
+    "hardware": [
+      "e2e/send-to-pick.e2e.mjs against the built app on macOS: eleven failed sends in a row keep the text; the older code lost it within three."
+    ],
+    "notExercised": [
+      "Windows was not run by hand; the same renderer code runs there."
+    ]
+  }
+}

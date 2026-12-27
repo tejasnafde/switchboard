@@ -34,6 +34,8 @@ vi.mock('../../src/main/provider/managed-bin', async (importOriginal) => ({
 }))
 
 import { ClaudeAdapter } from '../../src/main/provider/adapters/claude-adapter'
+import { buildHandoffPreamble } from '../../src/shared/handoff'
+import { withSenderLine } from '../../src/shared/sender-line'
 import type { RuntimeEvent } from '../../src/shared/provider-events'
 
 let dir: string
@@ -49,7 +51,16 @@ const count = (type: RuntimeEvent['type']) => events.filter((e) => e.type === ty
 
 async function start(resolvedEnv: Record<string, string> = {}): Promise<void> {
   await adapter.startSession(
-    { threadId: 't1', provider: 'claude', cwd: tmpdir(), runtimeMode: 'sandbox', resolvedEnv, resolvedOauthDir: dir },
+    {
+      threadId: 't1',
+      provider: 'claude',
+      cwd: tmpdir(),
+      runtimeMode: 'sandbox',
+      resolvedEnv,
+      resolvedOauthDir: dir,
+      // The registry passes it on every start; only an unresumable session reads it.
+      portableHistory: async () => null,
+    },
     (e) => events.push(e),
   )
 }
@@ -104,6 +115,70 @@ describe.skipIf(process.platform === 'win32')('a turn on a signed-out Claude acc
     await adapter.sendTurn('t1', '?', 'sandbox')
     await vi.waitFor(() => expect(count('turn.completed')).toBe(2))
     expect(h.got).toEqual(['whats next?|?'])
+  })
+
+  it('is still kept after a slash command, and goes with the next message', async () => {
+    await refusedTurn()
+    setLogin(true)
+    await adapter.sendTurn('t1', '/context', 'sandbox')
+    await vi.waitFor(() => expect(count('turn.completed')).toBe(2))
+    await adapter.sendTurn('t1', 'go on', 'sandbox')
+    await vi.waitFor(() => expect(count('turn.completed')).toBe(3))
+    expect(h.got).toEqual(['/context', 'whats next?|go on'])
+  })
+
+  it('is kept with a slash command the signed-out account refused too', async () => {
+    await refusedTurn()
+    await adapter.sendTurn('t1', '/context', 'sandbox')
+    await vi.waitFor(() => expect(count('turn.completed')).toBe(2))
+    setLogin(true)
+    await adapter.resumeQueuedTurns('t1')
+    await vi.waitFor(() => expect(h.got).toEqual(['whats next?', '/context']))
+  })
+
+  it('goes with the next message after a switch to another account', async () => {
+    await refusedTurn()
+    await adapter.stopSession('t1')
+    setLogin(true)
+    await start()
+    await adapter.sendTurn('t1', 'go on', 'sandbox')
+    await vi.waitFor(() => expect(h.got).toEqual(['whats next?|go on']))
+  })
+
+  it('is not sent again when another agent answered it meanwhile', async () => {
+    await refusedTurn()
+    await adapter.stopSession('t1')
+    setLogin(true)
+    await start()
+    const preamble = buildHandoffPreamble([
+      { id: 'u1', role: 'user', content: 'whats next?', timestamp: 1 },
+      { id: 'a1', role: 'assistant', content: 'the tests', timestamp: 2 },
+    ] as never)
+    expect(preamble).toBeTruthy()
+    // As the registry sends it: a sender line, then the handoff.
+    const turn = withSenderLine(`${preamble}\n\ngo on`, '<switchboard-sender>From: desktop app.</switchboard-sender>')
+    await adapter.sendTurn('t1', turn, 'sandbox')
+    await vi.waitFor(() => expect(h.got).toEqual([turn]))
+  })
+
+  it('is forgotten once another agent answered, whatever the next turn looks like', async () => {
+    await refusedTurn()
+    await adapter.stopSession('t1')
+    adapter.forgetKeptMessages('t1')
+    setLogin(true)
+    await start()
+    expect(await adapter.resumeQueuedTurns('t1')).toBe(false)
+    await adapter.sendTurn('t1', 'a peer message', 'sandbox')
+    await vi.waitFor(() => expect(h.got).toEqual(['a peer message']))
+  })
+
+  it('does not paste a refused slash command into the next message', async () => {
+    await refusedTurn()
+    await adapter.sendTurn('t1', '/context', 'sandbox')
+    await vi.waitFor(() => expect(count('turn.completed')).toBe(2))
+    setLogin(true)
+    await adapter.sendTurn('t1', 'go on', 'sandbox')
+    await vi.waitFor(() => expect(h.got).toEqual(['whats next?|go on']))
   })
 
   it('does not check the stored login of an account with its own key', async () => {

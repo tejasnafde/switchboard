@@ -9,6 +9,12 @@ import java.io.Serializable
 sealed interface AppRoute : Serializable {
     data object Connections : AppRoute
 
+    /**
+     * Picks the chat for what another app shared ([app.switchboard.mobile.platform.share.ShareInbox]).
+     * While it is in the stack, the next chat opened gets the shared content.
+     */
+    data object Share : AppRoute
+
     data object ManageConnections : AppRoute
 
     data object Settings : AppRoute

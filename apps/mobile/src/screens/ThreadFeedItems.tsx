@@ -10,6 +10,7 @@ import { fmtDuration } from '@shared/format'
 import { isDigestOnly, stripDigest } from '@shared/agent-digest'
 import { extractFollowUps } from '@shared/codex-directives'
 import { summarizeTool, toolIcon } from '@shared/tool-summary'
+import { TOOL_OUTPUT_PREVIEW_CHARS } from '@shared/history-tool-previews'
 import { hubToolResultLine, type ResultLink } from '@shared/result-copy'
 import { colors } from '../theme'
 import { Markdown } from '../components/Markdown'
@@ -22,6 +23,7 @@ import { hostWriteTitle, type HostWriteResponse } from '@shared/agent-host-write
 import { PR_HOST_LABEL } from '@shared/pull-requests'
 import { peerUndeliveredHeading } from '@shared/peer-links'
 import { AGENT_CARD_LIFETIME_TEXT } from '@shared/agent-approval-cards'
+import { ADD_PROJECT_CARD_TOOL } from '@shared/agent-add-project'
 import { SECRET_CARD_HEADER, secretAnswerOnMachineText, secretInstructionParts } from '@shared/agent-secret-request'
 import { peerUndeliveredReasonText } from '@shared/system-markers'
 import { mergeBackRowDetails, mergeBackRowTitle } from '@shared/merge-back'
@@ -147,11 +149,16 @@ export const TextItem = memo(function TextItem({
   )
 })
 
+/** Reads the whole output of a row that arrived as a preview; null when the machine no longer has it. */
+export type LoadToolOutput = (item: Extract<FeedItem, { kind: 'tool' }>) => Promise<string | null>
+
 export const ToolItem = memo(function ToolItem({
   item,
   onOpenChat,
+  loadOutput,
 }: {
   item: Extract<FeedItem, { kind: 'tool' }>
+  loadOutput?: LoadToolOutput
   /** Opens a chat a result names (a started child) on this connection. */
   onOpenChat?: (link: ResultLink) => void
 }) {
@@ -163,7 +170,11 @@ export const ToolItem = memo(function ToolItem({
     () => (item.state === 'done' ? hubToolResultLine(item.toolName, item.output, item.isError === true) : null),
     [item.state, item.toolName, item.output, item.isError],
   )
-  const output = item.output ?? ''
+  // The rest of a preview, read when the row opens. Kept while the row is mounted.
+  const [rest, setRest] = useState<{ state: 'loading' | 'failed' } | { state: 'loaded'; output: string } | null>(null)
+  const output = rest?.state === 'loaded' ? rest.output : (item.output ?? '')
+  // `preview` is also set when only a long input was cut; that output is whole.
+  const partial = item.preview === true && rest?.state !== 'loaded' && output.length > TOOL_OUTPUT_PREVIEW_CHARS
   const hasOutput = item.state === 'done' && output.length > 0 && resultLine === null
   const lineCount = hasOutput ? output.split('\n').length : 0
   const [copied, setCopied] = useState(false)
@@ -173,6 +184,24 @@ export const ToolItem = memo(function ToolItem({
     const timer = setTimeout(() => setCopied(false), 1500)
     return () => clearTimeout(timer)
   }, [copied])
+
+  const loadRest = (): void => {
+    if (!partial || !loadOutput || rest?.state === 'loading') return
+    setRest({ state: 'loading' })
+    loadOutput(item).then(
+      (whole) => setRest(whole === null ? { state: 'failed' } : { state: 'loaded', output: whole }),
+      (error: unknown) => {
+        log.warn('tool output load failed', error)
+        setRest({ state: 'failed' })
+      },
+    )
+  }
+
+  const toggle = (): void => {
+    if (!hasOutput) return
+    if (!expanded) loadRest()
+    setExpanded(!expanded)
+  }
 
   const copyOutput = (): void => {
     Clipboard.setStringAsync(output).then(
@@ -186,7 +215,7 @@ export const ToolItem = memo(function ToolItem({
   return (
     <View style={styles.itemBlock}>
       <Pressable
-        onPress={() => hasOutput && setExpanded((v) => !v)}
+        onPress={toggle}
         style={({ pressed }) => [styles.toolRow, pressed && hasOutput && styles.pressed]}
         accessibilityRole={hasOutput ? 'button' : undefined}
         accessibilityLabel={`${summary.title} ${summary.detail}`}
@@ -247,11 +276,23 @@ export const ToolItem = memo(function ToolItem({
           </ScrollView>
           <View style={styles.toolOutputFooter}>
             <Text style={styles.toolMeta}>
-              {lineCount} {lineCount === 1 ? 'line' : 'lines'}
+              {partial
+                ? rest?.state === 'loading'
+                  ? 'Loading the rest...'
+                  : 'Only the start is shown'
+                : `${lineCount} ${lineCount === 1 ? 'line' : 'lines'}`}
             </Text>
-            <Pressable onPress={copyOutput} hitSlop={12} accessibilityRole="button">
-              <Text style={styles.toolCopyText}>{copied ? 'Copied' : 'Copy full output'}</Text>
-            </Pressable>
+            {!partial ? (
+              <Pressable onPress={copyOutput} hitSlop={12} accessibilityRole="button">
+                <Text style={styles.toolCopyText}>{copied ? 'Copied' : 'Copy output'}</Text>
+              </Pressable>
+            ) : (
+              rest?.state !== 'loading' && (
+                <Pressable onPress={loadRest} hitSlop={12} accessibilityRole="button">
+                  <Text style={styles.toolCopyText}>Load the rest</Text>
+                </Pressable>
+              )
+            )}
           </View>
         </View>
       )}
@@ -335,7 +376,11 @@ export const ApprovalItem = memo(function ApprovalItem({
           ))}
         </View>
       ) : (
-        <Text style={styles.toolOutput} numberOfLines={card ? 24 : 6}>
+        // An added project's folder is never cut: approving adds what is read here.
+        <Text
+          style={styles.toolOutput}
+          numberOfLines={item.toolName === ADD_PROJECT_CARD_TOOL ? undefined : card ? 24 : 6}
+        >
           {item.detail}
         </Text>
       )}

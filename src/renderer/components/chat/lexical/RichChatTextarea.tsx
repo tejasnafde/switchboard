@@ -86,7 +86,9 @@ import {
   type RangeSelection,
 } from 'lexical'
 import { $createPillNode, $isPillNode, PillDataContext, PillNode } from './PillNode'
+import { PillClipboardPlugin, PillMouseSelectPlugin } from './PillClipboardPlugin'
 import { parseBodyToSegments } from '../../../services/chat-input-body'
+import { PILL_CLIPBOARD_TYPE } from '../../../services/pill-clipboard'
 import {
   selectionToRestore,
   type ComposerSelection,
@@ -132,6 +134,8 @@ interface RichChatTextareaProps {
   onPasteFiles?: (files: File[], isFolder: (file: File) => boolean) => void
   /** Pasted text; return true to take it out of the editor (the host folds a large paste into a file). */
   onPasteText?: (text: string) => boolean
+  /** Chips in pasted composer text: store what they stand for; the editor inserts them. */
+  onPastePills?: (pills: DraftPill[]) => void
   pillsById: Record<string, ComposerPill>
   placeholder?: string
   disabled?: boolean
@@ -484,6 +488,9 @@ function PillInsertPlugin(): null {
         const unfocused = !!root && document.activeElement !== root
         editor.update(
           () => {
+            // An editor never focused since it mounted has no selection, and
+            // the insert would do nothing: the chip goes at the end.
+            if ($getSelection() === null) $getRoot().selectEnd()
             $insertPillAtSelection(pill)
           },
           { tag: unfocused ? [PILL_INSERT_TAG, SKIP_DOM_SELECTION_TAG] : PILL_INSERT_TAG },
@@ -502,15 +509,22 @@ function PillInsertPlugin(): null {
  * is currently showing). We compare to the editor's serialized body to
  * detect external writes - a typing-only update will already match.
  */
-function HydrationPlugin({ value, pillsById }: { value: string; pillsById: RichChatTextareaProps['pillsById'] }): null {
+function HydrationPlugin({
+  value,
+  pillsById,
+  uncommittedRef,
+}: {
+  value: string
+  pillsById: RichChatTextareaProps['pillsById']
+  uncommittedRef: React.MutableRefObject<string | null>
+}): null {
   const [editor] = useLexicalComposerContext()
   const lastValueRef = useRef<string | null>(null)
 
   // First mount populate.
   useEffect(() => {
-    editor.update(() => {
-      $populateFromBody(value, pillsById)
-    })
+    uncommittedRef.current = value
+    editor.update(() => $populateFromBody(value, pillsById), { onUpdate: () => (uncommittedRef.current = null) })
     lastValueRef.current = value
     // intentionally only on mount - subsequent syncs handled below
   }, [])
@@ -530,14 +544,18 @@ function HydrationPlugin({ value, pillsById }: { value: string; pillsById: RichC
   // the empty editor's offset 0 put it before `/send-to`.
   useEffect(() => {
     if (value === lastValueRef.current) return
-    const current = serializeEditorToBody(editor)
+    const current = uncommittedRef.current ?? serializeEditorToBody(editor)
     lastValueRef.current = value
     if (value === current) return
+    uncommittedRef.current = value
     const priorCaret = caretOffsetFromSelection(editor)
-    editor.update(() => {
-      $populateFromBody(value, pillsById)
-      if (priorCaret !== null) $selectAtOffset(current === '' ? value.length : priorCaret)
-    })
+    editor.update(
+      () => {
+        $populateFromBody(value, pillsById)
+        if (priorCaret !== null) $selectAtOffset(current === '' ? value.length : priorCaret)
+      },
+      { onUpdate: () => (uncommittedRef.current = null) },
+    )
   }, [value, pillsById, editor])
 
   return null
@@ -744,7 +762,7 @@ function PasteFilesPlugin({
 }: Pick<RichChatTextareaProps, 'onPasteFiles' | 'onPasteText'>): null {
   const [editor] = useLexicalComposerContext()
   // Refs, so the commands register once: a re-registration would move this
-  // handler behind PasteTextPlugin's for the same priority.
+  // handler behind PillClipboardPlugin's for the same priority.
   const filesRef = useRef(onPasteFiles)
   filesRef.current = onPasteFiles
   const textRef = useRef(onPasteText)
@@ -762,8 +780,8 @@ function PasteFilesPlugin({
           return true
         }
         const text = clipboard?.getData('text/plain') ?? ''
-        // Text with pill tokens is a copied draft: PasteTextPlugin rebuilds its chips.
-        if (!text || text.includes('[[pill:') || !textRef.current?.(text)) return false
+        // Copied composer text: PillClipboardPlugin rebuilds its chips.
+        if (!text || clipboard?.types.includes(PILL_CLIPBOARD_TYPE) || !textRef.current?.(text)) return false
         event.preventDefault()
         // The folded paste replaces the selection, as an inline paste would.
         editor.update(() => {
@@ -800,45 +818,14 @@ function PasteFilesPlugin({
   return null
 }
 
-/** Reconstruct PillNodes from `[[pill:<id>]]` tokens on paste so cut/copy round-trips chips. */
-function PasteTextPlugin({ pillsById }: { pillsById: RichChatTextareaProps['pillsById'] }): null {
-  const [editor] = useLexicalComposerContext()
-  useEffect(() => {
-    return editor.registerCommand(
-      PASTE_COMMAND,
-      (event) => {
-        const clipboard = pastedData(event)
-        // Files take precedence - handled by PasteFilesPlugin.
-        if ((clipboard?.files?.length ?? 0) > 0) return false
-        const text = clipboard?.getData('text/plain') ?? ''
-        if (!text.includes('[[pill:')) return false
-        event.preventDefault()
-        const segs = parseBodyToSegments(text)
-        editor.update(() => {
-          const sel = $getSelection()
-          if (!$isRangeSelection(sel)) return
-          const nodes: LexicalNode[] = []
-          for (const seg of segs) {
-            if (seg.type === 'text') {
-              if (seg.text.length === 0) continue
-              const lines = seg.text.split('\n')
-              for (let i = 0; i < lines.length; i++) {
-                if (i > 0) nodes.push($createLineBreakNode())
-                if (lines[i].length > 0) nodes.push($createTextNode(lines[i]))
-              }
-            } else {
-              const meta = pillsById[seg.id]
-              if (meta) nodes.push($createPillNode(meta.id, meta.label, meta.kind))
-            }
-          }
-          if (nodes.length > 0) $insertNodes(nodes)
-        })
-        return true
-      },
-      COMMAND_PRIORITY_LOW,
-    )
-  }, [editor, pillsById])
-  return null
+/** Selects the whole line the caret is on, a chip at its start included. */
+function $selectCaretLine(): void {
+  const at = $selectionOffsets()
+  if (!at) return
+  const body = $getRoot().getTextContent()
+  const start = body.lastIndexOf('\n', at.anchor - 1) + 1
+  const end = body.indexOf('\n', at.anchor)
+  $selectOffsets({ anchor: at.anchor === 0 ? 0 : start, focus: end < 0 ? body.length : end })
 }
 
 /**
@@ -924,6 +911,7 @@ export const RichChatTextarea = forwardRef<RichChatTextareaHandle, RichChatTexta
       onEnter,
       onPasteFiles,
       onPasteText,
+      onPastePills,
       pillsById,
       placeholder = 'Message the agent...',
       disabled = false,
@@ -938,6 +926,13 @@ export const RichChatTextarea = forwardRef<RichChatTextareaHandle, RichChatTexta
     const isEmpty = useCallback(() => valueRef.current === '', [])
     const showSuggestion = !!suggestion && !disabled
     const lastCollapseRef = useRef<LastCollapse | null>(null)
+    /**
+     * Text the host wrote that Lexical has not committed yet. Until then the
+     * editor still reads as before the write, and its commit is not news to the
+     * host, which may hold newer text by then: a failed send clears the composer
+     * and restores it at once, and the late report of the empty editor wiped it.
+     */
+    const uncommittedRef = useRef<string | null>(null)
     const pillData = useCallback((id: string) => pillsById[id], [pillsById])
     // The host computes the right inset, so it reaches the classes as a variable.
     const insetStyle = { '--sb-rci-inset': trailingInset } as React.CSSProperties
@@ -956,10 +951,10 @@ export const RichChatTextarea = forwardRef<RichChatTextareaHandle, RichChatTexta
     )
 
     const handleChange = useCallback(
-      (editorState: EditorState, editor: LexicalEditor) => {
+      (_state: EditorState, editor: LexicalEditor) => {
         const body = serializeEditorToBody(editor)
         const caret = caretOffsetFromSelection(editor)
-        if (body !== valueRef.current) {
+        if (body !== valueRef.current && body !== uncommittedRef.current) {
           valueRef.current = body
           onChange(body, caret)
         }
@@ -972,7 +967,7 @@ export const RichChatTextarea = forwardRef<RichChatTextareaHandle, RichChatTexta
       <LexicalComposer initialConfig={initialConfig}>
         <PillDataContext.Provider value={pillData}>
           <EditableSync disabled={disabled} />
-          <HydrationPlugin value={value} pillsById={pillsById} />
+          <HydrationPlugin value={value} pillsById={pillsById} uncommittedRef={uncommittedRef} />
           <PlainTextPlugin
             contentEditable={
               <ContentEditable
@@ -1013,7 +1008,8 @@ export const RichChatTextarea = forwardRef<RichChatTextareaHandle, RichChatTexta
           <EnterKeyPlugin onEnter={onEnter} />
           <SuggestionTabPlugin active={showSuggestion} isEmpty={isEmpty} onAccept={onAcceptSuggestion} />
           <PasteFilesPlugin onPasteFiles={onPasteFiles} onPasteText={onPasteText} />
-          <PasteTextPlugin pillsById={pillsById} />
+          <PillClipboardPlugin pillOf={pillData} onPastePills={onPastePills} />
+          <PillMouseSelectPlugin $selectLine={$selectCaretLine} />
           <PillInsertPlugin />
           <PillSelectPlugin />
           <SelectionMemoryPlugin />

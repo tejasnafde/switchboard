@@ -23,7 +23,7 @@ import {
   IAP_SUBPROTOCOL,
   type IapTarget,
 } from '@shared/iap-tunnel'
-import { CLIENT_CAPABILITIES } from '@shared/client-capabilities'
+import { PHONE_CLIENT_CAPABILITIES } from '@shared/live-event-previews'
 import { encodeFrame, decodeFrame, type WsFrame } from '@shared/ws-protocol'
 import type { MachineDescriptor } from '@shared/project-anchor'
 import type { Transport } from '@shared/transport'
@@ -141,7 +141,7 @@ export class IapTransport implements Transport {
           k: 'hello',
           since: this.lastSeq,
           epoch: this.epoch ?? undefined,
-          capabilities: [...CLIENT_CAPABILITIES],
+          capabilities: [...PHONE_CLIENT_CAPABILITIES],
         }),
       )
       this.readyTimer = setTimeout(() => {

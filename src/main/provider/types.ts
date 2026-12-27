@@ -171,6 +171,9 @@ export interface ProviderAdapter {
    */
   resumeQueuedTurns?(threadId: string): Promise<boolean>
 
+  /** Another agent answered in this chat: drop what a signed-out session of it left unsent. */
+  forgetKeptMessages?(threadId: string): void
+
   /**
    * Interrupt the current turn (cancel in-progress work).
    */

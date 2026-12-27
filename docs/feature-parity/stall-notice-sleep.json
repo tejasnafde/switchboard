@@ -1,0 +1,46 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "stall-notice-sleep",
+  "summary": "The \"No response from Claude\" notice no longer counts time the computer was asleep, and quotes the agent's stderr only when it was written during the silence.",
+  "surfaces": {
+    "desktop": {
+      "status": "not_applicable",
+      "reason": "No renderer change: the desktop shows the same error row, which the backend now sends only for real silence."
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The app shows the backend's error row as before; no app code changes."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "The app shows the backend's error row as before; no app code changes."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/turn-watchdog.ts",
+        "src/main/provider/adapters/claude-adapter.ts",
+        "tests/unit/turn-watchdog-sleep.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Nothing stored changes. Notices already in a chat stay."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No packaging, channel or protocol change; it ships in the next desktop and server build."
+    }
+  },
+  "verification": {
+    "automated": [
+      "npx vitest run tests/unit/turn-watchdog-sleep.test.ts",
+      "npm run typecheck"
+    ],
+    "hardware": [],
+    "notExercised": [
+      "No real sleep and wake with this build; the test replays the sleep lengths from a Mac's power log."
+    ]
+  }
+}

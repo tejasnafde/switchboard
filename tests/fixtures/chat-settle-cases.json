@@ -25,6 +25,11 @@
       "expect": "Settled Untitled chat: PR #7 merged"
     },
     {
+      "name": "the chat's agent settled it",
+      "event": { "settledAt": 500, "title": "Fix login", "byAgent": true },
+      "expect": "Settled Fix login"
+    },
+    {
       "name": "another client settled by hand",
       "event": { "settledAt": 500, "title": "Fix login" },
       "expect": null

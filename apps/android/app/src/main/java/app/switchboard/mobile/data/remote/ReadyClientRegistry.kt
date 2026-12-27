@@ -36,6 +36,7 @@ class ReadyClientRegistry(
         }
         val existing = leases[connectionId]
         if (existing?.lease?.scope == endpoint.scope && existing.rpc === endpoint.rpc) {
+            existing.lease.client.capabilities = endpoint.capabilities
             return existing.lease.copy(capabilities = endpoint.capabilities).also {
                 leases[connectionId] = CachedLease(endpoint.rpc, it)
             }
@@ -43,7 +44,7 @@ class ReadyClientRegistry(
         return ReadyClientLease(
             scope = endpoint.scope,
             capabilities = endpoint.capabilities,
-            client = SwitchboardRemoteClient(connectionId, endpoint.rpc),
+            client = SwitchboardRemoteClient(connectionId, endpoint.rpc, endpoint.capabilities),
         ).also { leases[connectionId] = CachedLease(endpoint.rpc, it) }
     }
 

@@ -1,0 +1,47 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "parallel-pr-list",
+  "summary": "The Reviews list reads GitHub in up to four batches at a time instead of one after another, and reads GitHub and Bitbucket at the same time. The rows, their order and the error cards are the same as before. A batch that splits stays serial inside its slot, and a host-wide failure (signed out, offline, rate limit) starts no further batch.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": ["src/main/pull-requests/github.ts", "src/main/pull-requests/service.ts"]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "No app change. The Reviews tab calls pull-requests:list on the shared backend, so it gets the faster list from an updated backend."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "No app change. The Reviews tab calls pull-requests:list on the shared backend, so it gets the faster list from an updated backend."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/pull-requests/github.ts",
+        "src/main/pull-requests/service.ts",
+        "tests/unit/pull-requests-list.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Nothing is stored or read differently; only the timing of the host requests changes."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No wire, packaging or channel change. The pull-requests:list answer has the same shape and order, so older clients are unaffected."
+    }
+  },
+  "verification": {
+    "automated": [
+      "npx vitest run tests/unit/pull-requests-list.test.ts --maxWorkers=2",
+      "npm run typecheck"
+    ],
+    "hardware": [],
+    "notExercised": [
+      "The packaged desktop app and the phones were not run with this change.",
+      "Bitbucket next to GitHub was tested with fake providers only, not against the live hosts."
+    ]
+  }
+}

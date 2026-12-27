@@ -56,24 +56,48 @@ export function revealTerminalPane(paneId?: string): void {
 // A chat's saved terminals load after it opens. Until then "no terminal" is not an answer.
 const loading = new Map<string, Promise<void>>()
 
+/**
+ * Starts loading a chat's terminals the first time they are shown
+ * (`useTerminalLifecycle`), through `trackTerminalLoad`. Until then the chat
+ * runs no shell.
+ */
+let startLoad: (sessionId: string) => void = () => {}
+
+export function setTerminalLoader(load: (sessionId: string) => void): void {
+  startLoad = load
+}
+
+/**
+ * Loads the chat's terminals first when they are not loaded yet, so a new one
+ * joins the saved ones. Returns false when `then` will run later.
+ */
+function whenLoaded(sessionId: string, then: () => void): boolean {
+  startLoad(sessionId)
+  const pending = loading.get(sessionId)
+  if (!pending) return true
+  revealTerminalPane()
+  void pending.then(() => {
+    if (companionId() === sessionId && terminalsOnScreen()) then()
+  })
+  return false
+}
+
 export function trackTerminalLoad(sessionId: string, load: Promise<void>): void {
   const done = load
     .catch((err: unknown) => log.warn('loading terminals failed', { sessionId, err }))
-    .finally(() => loading.delete(sessionId))
+    .finally(() => {
+      if (loading.get(sessionId) === done) loading.delete(sessionId)
+    })
   loading.set(sessionId, done)
 }
+
+/** The load, or the end, of this chat's terminals that still runs. */
+export const pendingTerminalLoad = (sessionId: string): Promise<void> | undefined => loading.get(sessionId)
 
 /** Opens the terminals, starting the chat's first one when it has none. */
 export function openTerminals(): void {
   const sessionId = companionId()
-  const pending = sessionId ? loading.get(sessionId) : undefined
-  if (pending) {
-    revealTerminalPane()
-    void pending.then(() => {
-      if (companionId() === sessionId && terminalsOnScreen()) openTerminals()
-    })
-    return
-  }
+  if (sessionId && !whenLoaded(sessionId, openTerminals)) return
   if (sessionId && useTerminalStore.getState().getAllPaneIds(sessionId).length === 0) newTerminalWindow('row')
   else revealTerminalPane()
 }
@@ -113,6 +137,7 @@ export function newTerminalWindow(direction: 'row' | 'column'): void {
     log.warn('new terminal: no chat to open it in')
     return
   }
+  if (!whenLoaded(sessionId, () => newTerminalWindow(direction))) return
   const store = useTerminalStore.getState()
   const label = `Terminal ${store.getAllWindowIds(sessionId).length + 1}`
   const created = store.splitActiveWindow(sessionId, direction, { label, cwd: sessionExecutionRootPath(sessionId) })
@@ -123,6 +148,7 @@ export function newTerminalWindow(direction: 'row' | 'column'): void {
 export function newTerminalTab(windowId?: string): void {
   const sessionId = companionId()
   if (!sessionId) return
+  if (!whenLoaded(sessionId, () => newTerminalTab(windowId))) return
   const store = useTerminalStore.getState()
   const cwd = sessionExecutionRootPath(sessionId)
   const paneId = windowId

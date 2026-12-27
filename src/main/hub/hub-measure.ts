@@ -13,6 +13,7 @@ import { cpus } from 'node:os'
 import { promisify } from 'node:util'
 import { createMainLogger } from '../logger'
 import { perfSpan } from '../perf'
+import { windowsUsagePs } from '../windows-ps'
 
 const log = createMainLogger('hub:measure')
 const execFileP = promisify(execFile)
@@ -129,7 +130,7 @@ export class HubResourceSampler {
   constructor(private readonly deps: HubResourceSamplerDeps) {}
 
   start(intervalMs = HUB_SAMPLE_INTERVAL_MS): void {
-    if (this.timer || process.platform === 'win32') return
+    if (this.timer) return
     this.timer = setInterval(() => {
       this.tick().catch((err) => log.warn('resource sample failed', err))
     }, intervalMs)
@@ -209,5 +210,6 @@ function fields(u: TreeUsage) {
 }
 
 export async function defaultPs(): Promise<string> {
+  if (process.platform === 'win32') return windowsUsagePs()
   return (await execFileP('ps', ['-A', '-o', 'pid=,ppid=,rss=,%cpu='], { maxBuffer: 8 * MB })).stdout
 }

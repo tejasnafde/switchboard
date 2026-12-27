@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { buildSync } from 'esbuild'
 import Database from 'better-sqlite3'
-import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest'
 import { closeDb, getDb, getMessagesForConversation } from '../../src/main/db/database'
 import { isCompactDatabase } from '../../src/main/db/column-codec'
 import { backupInfo, deleteBackup } from '../../src/main/storage-reclaim/backup'
@@ -14,6 +14,13 @@ import { databaseCommand, runDatabaseCommand } from '../../src/main/storage-recl
 import { requestReclaim } from '../../src/main/storage-reclaim/run'
 import { readState } from '../../src/main/storage-reclaim/files'
 import { CHAT, CHAT_ROWS, dump, filesIn, makeDatabase, type Fixture } from './helpers/reclaim-fixture'
+
+// This process waits 50 ms for the lock, not 2 s: a stopped holder never lets go, so
+// waiting longer cannot change the answer. The driver is a bundle and keeps the real wait.
+vi.mock('../../src/main/storage-reclaim/lock', async (load) => {
+  const real = await load<typeof import('../../src/main/storage-reclaim/lock')>()
+  return { ...real, lockDatabaseFile: (dbPath: string, waitMs = 50) => real.lockDatabaseFile(dbPath, waitMs) }
+})
 
 const TIMEOUT = 60_000
 let driverDir: string

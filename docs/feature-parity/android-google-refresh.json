@@ -1,0 +1,44 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "android-google-refresh",
+  "summary": "The Android app reads the answers of Google's token and revoke endpoints up to the 256 KB limit, so a Google login can be renewed, imported and revoked.",
+  "surfaces": {
+    "desktop": {
+      "status": "not_applicable",
+      "reason": "Android only."
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The Expo app reads the answers with fetch and is not affected."
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/platform/google/GoogleTokenHttpExchange.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/platform/google/GoogleRevokeHttp.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "No backend change."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "The stored login keeps its format."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No package identity, signing or update-channel change."
+    }
+  },
+  "verification": {
+    "automated": [
+      "apps/android/app/src/test/java/app/switchboard/mobile/platform/google/GoogleHttpResponseTest.kt"
+    ],
+    "hardware": [],
+    "notExercised": [
+      "A real Google login on a phone."
+    ]
+  }
+}

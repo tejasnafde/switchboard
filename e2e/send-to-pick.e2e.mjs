@@ -23,7 +23,7 @@ const mk = (p) => {
   return d
 }
 process.on('exit', () => {
-  for (const d of scratch) rmSync(d, { recursive: true, force: true })
+  for (const d of scratch) rmSync(d, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 })
 const userData = mk('sb-sendto-ud-')
 const project = realpathSync(mk('sb-sendto-proj-'))
@@ -203,7 +203,13 @@ try {
   await win.keyboard.type(' x')
   await win.waitForTimeout(200)
   check('editing the text clears the banner', (await banner.count()) === 0)
-  await fail()
+  // The restored text used to be wiped again in about every second failure.
+  let kept = 0
+  for (let i = 0; i < 10; i++) {
+    await fail()
+    if ((await composerState()).text === `/send-to ${target}:`) kept++
+  }
+  check('ten more failures each keep the text', kept === 10, `${kept} of 10`)
   await banner.getByRole('button', { name: 'All notices' }).click()
   await win.getByRole('button', { name: 'Dismiss', exact: true }).click()
   check('the list dismisses the notice', (await banner.count()) === 0)

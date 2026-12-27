@@ -778,6 +778,7 @@ object LoadedSessionSnapshotMapper {
                                 parentToolCallId = tool.parentToolCallId,
                                 isError = tool.isError,
                                 startedAt = message.timestamp,
+                                preview = tool.preview,
                             ),
                         )
                     }

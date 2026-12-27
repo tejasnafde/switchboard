@@ -69,8 +69,10 @@ class MainActivity : FragmentActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         ensureNotificationChannel()
-        switchboardApplication.ingestRemoteNotificationIntent(intent)
-        if (savedInstanceState == null) ingestAppDeepLinkIntent(intent, coldStart = true)
+        if (!switchboardApplication.shareInbox.onIntent(intent, restored = savedInstanceState != null)) {
+            switchboardApplication.ingestRemoteNotificationIntent(intent)
+            if (savedInstanceState == null) ingestAppDeepLinkIntent(intent, coldStart = true)
+        }
         setContent {
             val startupState by switchboardApplication.startupState.collectAsState()
             val connectionSnapshot by connectionRepository.snapshots.collectAsState()
@@ -131,6 +133,7 @@ class MainActivity : FragmentActivity() {
                         }
                     },
                     phoneDemo = switchboardApplication.phoneDemo,
+                    shareInbox = switchboardApplication.shareInbox,
                 )
             }
         }
@@ -144,6 +147,7 @@ class MainActivity : FragmentActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (switchboardApplication.shareInbox.onIntent(intent, restored = false)) return
         switchboardApplication.ingestRemoteNotificationIntent(intent)
         ingestAppDeepLinkIntent(intent, coldStart = false)
         signalNotificationRoute()

@@ -108,7 +108,7 @@ describe('native Android publishing lane', () => {
     expect(workflow).toContain('ANDROID_KEYSTORE_BASE64')
     expect(workflow).toContain('SWITCHBOARD_ANDROID_KEYSTORE_PATH')
     expect(workflow).toContain(
-      './gradlew --no-daemon testDebugUnitTest lintDebug bundleRelease compileDebugAndroidTestKotlin',
+      './gradlew --no-daemon --no-build-cache testDebugUnitTest lintDebug bundleRelease compileDebugAndroidTestKotlin',
     )
     expect(workflow).not.toMatch(/assembleRelease|eas build|expo-github-action|EXPO_TOKEN/i)
   })

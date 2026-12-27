@@ -1,0 +1,68 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "add-project-tool",
+  "summary": "add_project: an agent asks to add a folder on its machine to the sidebar as a project. A card in every mode, full access included; refused in plan mode. The path is resolved first and again at the approval, and a different folder is refused. An existing project is returned with no card. Disks, home folders, system folders, Switchboard's data and key folders are refused. The bridge never gets the tool and its allowlist does not change.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/mcp/add-project-tool.ts",
+        "src/main/projects/project-folder.ts",
+        "src/main/mcp/agent-approvals.ts",
+        "src/main/provider/provider-registry.ts",
+        "src/main/ipc/app.ts",
+        "src/renderer/components/chat/ApprovalCard.tsx",
+        "tests/unit/add-project-card.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/screens/ThreadFeedItems.tsx",
+        "apps/mobile/src/screens/__tests__/feed-items.test.tsx"
+      ],
+      "reason": "The card is the ordinary approval card. This version shows its detail uncut; an older app cuts it at six lines, so the backend refuses a phone's approval of a path that may not fit. The project list updates at its next load, as for a project added on the desktop."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "No Android change. ApprovalRow already shows the whole detail of an ordinary approval card. The same backend refusal of long paths applies, and the project list updates at its next load."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/agent-add-project.ts",
+        "tests/unit/add-project-tool.test.ts",
+        "tests/unit/project-folder.test.ts",
+        "tests/unit/secret-request-registry.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "No schema change. The card is a row of the existing agent_approval_cards table with a new plan kind, and the project is an ordinary projects row."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "CHANGELOG.md"
+      ],
+      "reason": "No flag. An older desktop app connected to a newer headless server shows the card folded, with the start of the path in its summary line; the full path opens on a click."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/project-folder.test.ts: the Windows, macOS and Linux rules on made-up disks, and this host's own disk for separators, .., links, case, files and broad folders.",
+      "tests/unit/add-project-tool.test.ts: a card in every mode but plan, duplicates, a denied card, a path swapped before the approval, the bridge tool list and allowlist, and a phone's approval of a long path.",
+      "tests/unit/secret-request-registry.test.ts: the approval adds the project, refreshes clients and tells the agent.",
+      "tests/unit/add-project-card.test.ts and feed-items.test.tsx: the desktop and iOS cards show the whole path.",
+      "Built app (not packaged) on seeded data, macOS, 2026-12-26, with cards put in the store before launch: the restored card shows the folder and name in dark and light, a folder that does not exist is refused at the approval, and an approved real folder appears in the sidebar with no reload and no allowlist row."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "A packaged build that starts from existing data. It is required before the merge.",
+      "A real Windows or Linux machine: junctions, UNC shares and drive letters ran on a made-up disk only.",
+      "A folder that macOS really blocks; the message is tested with the error thrown by the test.",
+      "No phone was used, and no real agent called the tool."
+    ]
+  }
+}

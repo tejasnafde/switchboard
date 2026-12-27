@@ -188,7 +188,12 @@ data class MessageToolCall(
     val parentToolCallId: String? = null,
     /** The provider reported the result as an error. */
     val isError: Boolean = false,
+    /** Part of the call was left out; `app:load-tool-call` serves the whole. */
+    val preview: Boolean = false,
 )
+
+/** `app:load-tool-call`'s answer; null when the backend no longer has the call. */
+data class ToolOutput(val text: String?)
 
 data class MessageImage(
     val url: String,

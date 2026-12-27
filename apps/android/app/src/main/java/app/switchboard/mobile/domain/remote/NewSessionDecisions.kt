@@ -54,10 +54,6 @@ object NewSessionDecisions {
             model("gpt-5.6-luna", "GPT-5.6-Luna", "fast"),
         ),
         ProviderKind.OpenCode to listOf(
-            model("nvidia-nim/z-ai/glm-5.1", "GLM 5.1 (NVIDIA, free)", "max"),
-            model("nvidia-nim/moonshotai/kimi-k2.5", "Kimi K2.5 (NVIDIA, free)", "max"),
-            model("nvidia-nim/minimaxai/minimax-m2.7", "MiniMax M2.7 (NVIDIA, free)", "balanced"),
-            model("nvidia-nim/deepseek-ai/deepseek-v3_2", "DeepSeek V3.2 (NVIDIA, free)", "balanced"),
             model("google/gemini-4-argon", "Gemini 4 Argon", "balanced"),
             model("google/gemini-3.1-pro-preview", "Gemini 3.1 Pro (preview)", "max"),
             model("google/gemini-3.8-flash", "Gemini 3.8 Flash", "fast"),

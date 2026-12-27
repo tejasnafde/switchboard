@@ -19,6 +19,8 @@ import {
   type ContentBlock,
   type InitializeRequest,
   type InitializeResponse,
+  type LoadSessionRequest,
+  type LoadSessionResponse,
   type NewSessionRequest,
   type NewSessionResponse,
   type PromptResponse,
@@ -100,6 +102,10 @@ export class AcpConnection {
 
   resumeSession(params: ResumeSessionRequest): Promise<ResumeSessionResponse> {
     return this.connection.agent.request(methods.agent.session.resume, params)
+  }
+
+  loadSession(params: LoadSessionRequest): Promise<LoadSessionResponse> {
+    return this.connection.agent.request(methods.agent.session.load, params)
   }
 
   prompt(params: { sessionId: string; prompt: ContentBlock[] }): Promise<AcpPromptResponse> {

@@ -7,6 +7,7 @@ import app.switchboard.mobile.domain.remote.AnchoredProjectGroup
 import app.switchboard.mobile.domain.remote.AnchoredProjectMemberInput
 import app.switchboard.mobile.domain.remote.BridgeOrigin
 import app.switchboard.mobile.domain.remote.ChatMove
+import app.switchboard.mobile.domain.remote.ChatSearch
 import app.switchboard.mobile.domain.remote.ChatSettle
 import app.switchboard.mobile.domain.remote.ChatSnooze
 import app.switchboard.mobile.domain.remote.FolderLinkSuggestion
@@ -291,6 +292,14 @@ object HomePresenter {
                 ChatSnooze.compareSnoozeWake(a.snooze.snoozedUntil, b.snooze.snoozedUntil)
             },
         )
+    }
+
+    /** Every chat Recents can reach, children and snoozed ones on rows of their own, ranked for [query]. */
+    fun searchRecents(machines: List<HomeMachineSnapshot>, query: String): HomeRecentsPage {
+        val all = recents(machines, Int.MAX_VALUE)
+        val rows = all.items.flatMap { listOf(it.copy(children = emptyList())) + it.children } + all.snoozed
+        val found = ChatSearch.rank(rows, query) { ChatSearch.Item(it.title, it.projectName, it.startedAt) }
+        return HomeRecentsPage(found, found.size)
     }
 
     /**

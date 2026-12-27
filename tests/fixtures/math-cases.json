@@ -1,0 +1,374 @@
+[
+  {
+    "id": "inline-dollar",
+    "markdown": "Let $n$ be even.",
+    "math": [
+      {
+        "tex": "n",
+        "display": false
+      }
+    ],
+    "text": "Let n be even."
+  },
+  {
+    "id": "inline-paren",
+    "markdown": "Then \\(a \\le b\\) holds.",
+    "math": [
+      {
+        "tex": "a \\le b",
+        "display": false
+      }
+    ],
+    "text": "Then a ≤ b holds."
+  },
+  {
+    "id": "inline-double",
+    "markdown": "So $$x^2$$ grows.",
+    "math": [
+      {
+        "tex": "x^2",
+        "display": true
+      }
+    ],
+    "text": "So x² grows."
+  },
+  {
+    "id": "ordinal",
+    "markdown": "the $n$th term",
+    "math": [
+      {
+        "tex": "n",
+        "display": false
+      }
+    ],
+    "text": "the nth term"
+  },
+  {
+    "id": "two-on-a-line",
+    "markdown": "$a$, $b$ and ($c$)",
+    "math": [
+      {
+        "tex": "a",
+        "display": false
+      },
+      {
+        "tex": "b",
+        "display": false
+      },
+      {
+        "tex": "c",
+        "display": false
+      }
+    ],
+    "text": "a, b and (c)"
+  },
+  {
+    "id": "block-dollar",
+    "markdown": "$$\nE = mc^2\n$$",
+    "math": [
+      {
+        "tex": "E = mc^2",
+        "display": true
+      }
+    ],
+    "text": "E = mc²"
+  },
+  {
+    "id": "block-one-line",
+    "markdown": "$$ a + b $$",
+    "math": [
+      {
+        "tex": "a + b",
+        "display": true
+      }
+    ],
+    "text": "a + b"
+  },
+  {
+    "id": "block-bracket",
+    "markdown": "\\[\n\\frac{a}{b}\n\\]",
+    "math": [
+      {
+        "tex": "\\frac{a}{b}",
+        "display": true
+      }
+    ],
+    "text": "a/b"
+  },
+  {
+    "id": "block-after-text",
+    "markdown": "The sum:\n$$\nx\n=\ny\n$$\nis known.",
+    "math": [
+      {
+        "tex": "x\n=\ny",
+        "display": true
+      }
+    ],
+    "text": "The sum:\nx = y\nis known."
+  },
+  {
+    "id": "price-pair",
+    "markdown": "It is $5 and $10.",
+    "math": [],
+    "text": "It is $5 and $10."
+  },
+  {
+    "id": "price-range",
+    "markdown": "It is $5-$10 a month.",
+    "math": [],
+    "text": "It is $5-$10 a month."
+  },
+  {
+    "id": "price-country",
+    "markdown": "US$20 and US$30, or 40 US$ more",
+    "math": [],
+    "text": "US$20 and US$30, or 40 US$ more"
+  },
+  {
+    "id": "price-dollar-after",
+    "markdown": "between $5 and 10$ each",
+    "math": [],
+    "text": "between $5 and 10$ each"
+  },
+  {
+    "id": "price-bracket",
+    "markdown": "costs $20 (about 18 US$) now",
+    "math": [],
+    "text": "costs $20 (about 18 US$) now"
+  },
+  {
+    "id": "price-then-math",
+    "markdown": "For $5 you get $k$ units.",
+    "math": [
+      {
+        "tex": "k",
+        "display": false
+      }
+    ],
+    "text": "For $5 you get k units."
+  },
+  {
+    "id": "shell-variables",
+    "markdown": "Set $HOME and $PATH first.",
+    "math": [],
+    "text": "Set $HOME and $PATH first."
+  },
+  {
+    "id": "shell-path",
+    "markdown": "$HOME/$USER and $HOME:$PATH",
+    "math": [],
+    "text": "$HOME/$USER and $HOME:$PATH"
+  },
+  {
+    "id": "shell-substitution",
+    "markdown": "$(date)$(pwd) ${A}${B}",
+    "math": [],
+    "text": "$(date)$(pwd) ${A}${B}"
+  },
+  {
+    "id": "process-id",
+    "markdown": "echo $$ and $$ again",
+    "math": [],
+    "text": "echo $$ and $$ again"
+  },
+  {
+    "id": "space-inside",
+    "markdown": "a $ b$ and $c $ d",
+    "math": [],
+    "text": "a $ b$ and $c $ d"
+  },
+  {
+    "id": "two-lines",
+    "markdown": "a $x\ny$ b",
+    "math": [],
+    "text": "a $x\ny$ b"
+  },
+  {
+    "id": "not-closed",
+    "markdown": "so $x + y and \\(z",
+    "math": [],
+    "text": "so $x + y and \\(z"
+  },
+  {
+    "id": "block-not-closed",
+    "markdown": "$$\nx + y",
+    "math": [],
+    "text": "$$\nx + y"
+  },
+  {
+    "id": "block-blank-line",
+    "markdown": "$$\nx\n\ny\n$$",
+    "math": [],
+    "text": "$$\nx\ny\n$$"
+  },
+  {
+    "id": "escaped-bracket",
+    "markdown": "\\[draft\\] title",
+    "math": [],
+    "text": "\\[draft\\] title"
+  },
+  {
+    "id": "escaped-open",
+    "markdown": "\\$x$ here",
+    "math": [],
+    "text": "\\$x$ here"
+  },
+  {
+    "id": "inline-code",
+    "markdown": "run `echo $x$` now",
+    "math": [],
+    "text": "run echo $x$ now"
+  },
+  {
+    "id": "fenced-code",
+    "markdown": "```\n$x$\n$$y$$\n```",
+    "math": [],
+    "text": "$x$\n$$y$$"
+  },
+  {
+    "id": "link-text",
+    "markdown": "[cost $x$ now](https://example.com/a)",
+    "math": [],
+    "text": "cost $x$ now"
+  },
+  {
+    "id": "greek",
+    "markdown": "$\\alpha + \\beta \\ne 2\\pi r$",
+    "math": [
+      {
+        "tex": "\\alpha + \\beta \\ne 2\\pi r",
+        "display": false
+      }
+    ],
+    "text": "α + β ≠ 2πr"
+  },
+  {
+    "id": "operators",
+    "markdown": "$a \\times b \\ge c \\approx \\infty$",
+    "math": [
+      {
+        "tex": "a \\times b \\ge c \\approx \\infty",
+        "display": false
+      }
+    ],
+    "text": "a × b ≥ c ≈ ∞"
+  },
+  {
+    "id": "sum",
+    "markdown": "$\\sum_{i=1}^{n} x_i$",
+    "math": [
+      {
+        "tex": "\\sum_{i=1}^{n} x_i",
+        "display": false
+      }
+    ],
+    "text": "∑ᵢ₌₁ⁿ xᵢ"
+  },
+  {
+    "id": "script-without-unicode",
+    "markdown": "$e^{i\\pi} + x^\\infty + a_{n,k}$",
+    "math": [
+      {
+        "tex": "e^{i\\pi} + x^\\infty + a_{n,k}",
+        "display": false
+      }
+    ],
+    "text": "e^(iπ) + x^∞ + a_(n,k)"
+  },
+  {
+    "id": "fraction",
+    "markdown": "$\\frac{1}{2}mv^2$ and $\\frac{a+b}{c}$",
+    "math": [
+      {
+        "tex": "\\frac{1}{2}mv^2",
+        "display": false
+      },
+      {
+        "tex": "\\frac{a+b}{c}",
+        "display": false
+      }
+    ],
+    "text": "1/2 mv² and (a+b)/c"
+  },
+  {
+    "id": "text-and-root",
+    "markdown": "$x = \\text{rate of change} \\cdot \\sqrt{n}$",
+    "math": [
+      {
+        "tex": "x = \\text{rate of change} \\cdot \\sqrt{n}",
+        "display": false
+      }
+    ],
+    "text": "x = rate of change · √n"
+  },
+  {
+    "id": "functions",
+    "markdown": "$O(n \\log n)$ and $\\sin^2 x$",
+    "math": [
+      {
+        "tex": "O(n \\log n)",
+        "display": false
+      },
+      {
+        "tex": "\\sin^2 x",
+        "display": false
+      }
+    ],
+    "text": "O(n log n) and sin² x"
+  },
+  {
+    "id": "brackets",
+    "markdown": "$\\left( x \\in \\mathbb{R} \\right)$",
+    "math": [
+      {
+        "tex": "\\left( x \\in \\mathbb{R} \\right)",
+        "display": false
+      }
+    ],
+    "text": "(x ∈ ℝ)"
+  },
+  {
+    "id": "unknown-shows-source",
+    "markdown": "so $\\oint_C f$ here",
+    "math": [
+      {
+        "tex": "\\oint_C f",
+        "display": false
+      }
+    ],
+    "text": "so $\\oint_C f$ here"
+  },
+  {
+    "id": "matrix-shows-source",
+    "markdown": "$$\n\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}\n$$",
+    "math": [
+      {
+        "tex": "\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}",
+        "display": true
+      }
+    ],
+    "text": "$$\n\\begin{pmatrix} a & b \\\\ c & d \\end{pmatrix}\n$$"
+  },
+  {
+    "id": "object-member-name-shows-source",
+    "markdown": "so $\\constructor$ here",
+    "math": [
+      {
+        "tex": "\\constructor",
+        "display": false
+      }
+    ],
+    "text": "so $\\constructor$ here"
+  },
+  {
+    "id": "broken-shows-source",
+    "markdown": "so $\\frac{a}{b$ here",
+    "math": [
+      {
+        "tex": "\\frac{a}{b",
+        "display": false
+      }
+    ],
+    "text": "so $\\frac{a}{b$ here"
+  }
+]

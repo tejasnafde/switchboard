@@ -13,7 +13,8 @@
  */
 import { timeBackendHandler } from './perf-handler'
 import { clientAllowsEvent, eventCapability } from '@shared/client-capabilities'
-import { readyCapabilities } from './flag-capabilities'
+import { lightEventArgs } from '@shared/live-event-previews'
+import { readyCapabilities, takesLightEvents } from './flag-capabilities'
 import { currentMachineDescriptor } from './machine-descriptor'
 import { PROJECT_ANCHOR_CAPABILITY } from '@shared/project-anchor'
 import { CHAT_MOVE_CAPABILITY } from '@shared/chat-move'
@@ -123,6 +124,8 @@ interface ClientState {
    *  so, and empty for every client that predates the field, which is what
    *  keeps a gated event away from a phone that cannot handle it. */
   capabilities: readonly string[]
+  /** Long tool outputs go to this client as previews: it asked, and the Labs switch was on at its `hello`. */
+  light: boolean
   /** Challenge nonce currently valid for web ticket auth or in-place re-auth. */
   webChallenge?: string
   /** Absolute epoch ms after which a web ticket session must have re-authenticated. */
@@ -265,6 +268,7 @@ export class WsHost implements BackendHost {
         address: req.socket?.remoteAddress,
         touchedAt: 0,
         capabilities: [],
+        light: false,
         webChallenge,
       })
       log.info(`client connected (${this.clients.size} total)`)
@@ -622,7 +626,10 @@ export class WsHost implements BackendHost {
     // Recorded before the credential check, and on every hello: the list is not
     // privileged, and a hello that arrives before the auth is answered would
     // otherwise leave the connection advertising nothing for its whole life.
-    if (state) state.capabilities = frame.capabilities ?? []
+    if (state) {
+      state.capabilities = frame.capabilities ?? []
+      state.light = takesLightEvents(state.capabilities)
+    }
     if (!state?.scopes) {
       log.warn('refused a resume request from an unauthenticated client')
       return
@@ -634,6 +641,7 @@ export class WsHost implements BackendHost {
       this.epoch,
       frame,
       (channel, gate) => isChannelAllowed(scopes, channel) && clientAllowsEvent(state.capabilities, gate),
+      state.light,
     )
     // Replay BEFORE the ready marker: the client releases held frames on ready,
     // so anything after it is applied out of order and then swallowed by the
@@ -695,7 +703,9 @@ export class WsHost implements BackendHost {
     // An event an older client cannot read is gated on what it advertised, so a
     // desktop update never sends a phone something it will mishandle.
     const gate = eventCapability(channel, args)
-    if (replayable && seq !== undefined) this.replay.push(seq, encoded, channel, gate)
+    const lightArgs = lightEventArgs(channel, args)
+    const light = lightArgs ? encodeFrame({ k: 'evt', ch: channel, args: lightArgs, seq }) : undefined
+    if (replayable && seq !== undefined) this.replay.push(seq, encoded, channel, gate, light)
     // Authenticated clients only. A socket that has not presented a credential
     // must not receive chat or terminal output during its auth grace window -
     // the mobile endpoint binds 0.0.0.0, so that window is open to the LAN.
@@ -703,7 +713,7 @@ export class WsHost implements BackendHost {
       if (!state.scopes) continue
       if (!isChannelAllowed(state.scopes, channel)) continue
       if (!clientAllowsEvent(state.capabilities, gate)) continue
-      if (socket.readyState === socket.OPEN) socket.send(encoded)
+      if (socket.readyState === socket.OPEN) socket.send((state.light && light) || encoded)
     }
   }
 

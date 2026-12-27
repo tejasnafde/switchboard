@@ -139,6 +139,7 @@ describe('OpenCode first-turn acceptance', () => {
       turnStartedAt: null,
       assistantMessageText: new Map(),
       queuedTurns: [],
+      sentSteers: [],
       drainingQueue: false,
       startingPrompt: false,
     }
@@ -502,6 +503,7 @@ describe('OpenCode queued turns', () => {
       skills: [],
       availableModels: [],
       inFlightPrompt: null,
+      sentSteers: [],
       turnStartedAt: null,
       assistantMessageText: new Map(),
       firstUserMessage: 'already titled',

@@ -23,7 +23,14 @@ import { createRendererLogger } from '../../logger'
 import { confirm } from '../ui/confirm'
 import { Button } from '../ui/button'
 import { cn } from '../../lib/utils'
-import { canBatchRemove, protectedNote, pruneSelection, removeButtonLabel, visibleRows } from './worktree-list'
+import {
+  canBatchRemove,
+  missingFoldersNote,
+  protectedNote,
+  pruneSelection,
+  removeButtonLabel,
+  visibleRows,
+} from './worktree-list'
 
 const log = createRendererLogger('settings:worktrees')
 
@@ -100,6 +107,7 @@ export function WorktreesPanel({
   const counts = useMemo(() => filterCounts(rows), [rows])
   const shown = useMemo(() => visibleRows(rows, filter, showProtected), [rows, filter, showProtected])
   const note = useMemo(() => protectedNote(rows), [rows])
+  const missingFolders = missingFoldersNote(inventory?.errors ?? [])
 
   useEffect(() => {
     setSelected((prev) => pruneSelection(prev, rows))
@@ -235,11 +243,14 @@ export function WorktreesPanel({
           {actionWarning}
         </div>
       )}
-      {inventory?.errors.map((e) => (
-        <div key={e.projectPath} className="mb-2 text-[12px] text-[var(--text-warning)]">
-          Could not list {e.projectPath}: {e.message}
-        </div>
-      ))}
+      {inventory?.errors
+        .filter((e) => !e.missing)
+        .map((e) => (
+          <div key={e.projectPath} className="mb-2 text-[12px] text-[var(--text-warning)]">
+            Could not list {e.projectPath}: {e.message}
+          </div>
+        ))}
+      {missingFolders && <div className="mb-2 break-words text-[12px] text-[var(--text-muted)]">{missingFolders}</div>}
 
       <div
         className={cn(

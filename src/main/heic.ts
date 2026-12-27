@@ -1,7 +1,7 @@
 /**
  * HEIC/HEIF (iPhone photos) to JPEG for the desktop composer: Chromium cannot
- * decode them. Uses macOS `sips`; other platforms refuse, and the composer
- * then names the image as unreadable when it sends.
+ * decode them. Uses macOS `sips`; null on other platforms, where the composer
+ * uses its bundled decoder (`renderer/services/heic-decode.ts`).
  */
 import { execFile } from 'child_process'
 import { mkdtemp, readFile, rm, writeFile } from 'fs/promises'
@@ -11,8 +11,8 @@ import { promisify } from 'util'
 
 const run = promisify(execFile)
 
-export async function convertHeicToJpeg(bytes: Uint8Array): Promise<Uint8Array> {
-  if (process.platform !== 'darwin') throw new Error('HEIC conversion needs macOS')
+export async function convertHeicToJpeg(bytes: Uint8Array): Promise<Uint8Array | null> {
+  if (process.platform !== 'darwin') return null
   const dir = await mkdtemp(join(tmpdir(), 'sb-heic-'))
   try {
     const source = join(dir, 'source.heic')

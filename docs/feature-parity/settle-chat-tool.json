@@ -1,0 +1,69 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "settle-chat-tool",
+  "summary": "settle_chat: an agent settles the chat it runs in, when the user asked it to. It takes no arguments, needs no card, is refused in plan mode, for an open child, with open child chats and while a card waits. It takes effect when the turn ends and is dropped by a user message, a Stop, an error or a usage limit. A linked pull request that merges while its chat works now settles the chat when the turn ends too. The settle broadcast gains byAgent, so every client shows its notice with Undo.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/mcp/settle-chat-tool.ts",
+        "src/main/provider/provider-registry.ts",
+        "src/main/pull-requests/settle-on-merge.ts",
+        "src/main/ipc/pull-requests.ts",
+        "src/renderer/services/chat-inbox.ts",
+        "tests/unit/secret-request-registry.test.ts",
+        "tests/unit/settle-on-merge-retry.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/stores/recents.ts"
+      ],
+      "reason": "It calls the shared settleBroadcastNotice, which now answers for byAgent."
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/remote/ChatSettle.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/domain/remote/ChatSettleFixturesTest.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/chat-settle.ts",
+        "src/main/conversations/chat-settle.ts",
+        "tests/fixtures/chat-settle-cases.json"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "It writes the existing settled_at stamp through storeConversationSettled. The request before the turn end is in memory only."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "CHANGELOG.md"
+      ],
+      "reason": "byAgent is optional. A phone from before it still drops the row and shows no notice; Settle stays undoable by a new message."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/secret-request-registry.test.ts: settles at the turn end, dropped by a user message, an error, a Stop and a limit, refused with children, a card and in plan mode, checked again at the turn end.",
+      "tests/unit/settle-on-merge-retry.test.ts: a chat busy at the merge settles once at its turn end, a user message drops it, and the rule is read again.",
+      "tests/fixtures/chat-settle-cases.json (byAgent) runs in chat-settle-phones.test.ts and Android's ChatSettleFixturesTest."
+    ],
+    "hardware": [
+      "Packaged macOS arm64 app (separate app id) on an isolated copy of existing data, 2026-12-25, with the real Claude CLI 2.1.355 against a scripted Messages API on loopback: a new chat and a chat from the copied data settle at the turn end and not before, the notice offers Undo, a new message brings the chat back, plan mode refuses, and the old messages are kept."
+    ],
+    "notExercised": [
+      "Auto mode: Claude's own safety check decides there, and the scripted API does not answer it. The tool is refused when that check does not run.",
+      "The pull request that merges during a turn was tested with unit tests only.",
+      "Codex, OpenCode and the ACP agents were not run with the tool.",
+      "No phone was used."
+    ]
+  }
+}

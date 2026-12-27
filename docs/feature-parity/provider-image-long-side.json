@@ -2,7 +2,7 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "provider-image-long-side",
-  "summary": "Every image a provider gets is at most 2000 px on its long side (MAX_IMAGE_LONG_SIDE), the Claude API limit for requests with more than 20 images. Clients resize to it first; the backend shrinks any larger PNG or JPEG before the adapter (older phone builds, re-sends of stored images) and refuses a larger GIF or WebP by name. The desktop composer takes the image type from the extension when the MIME type is missing and converts HEIC/HEIF to JPEG with macOS sips.",
+  "summary": "Every image a provider gets is at most 2000 px on its long side (MAX_IMAGE_LONG_SIDE), the Claude API limit for requests with more than 20 images. Clients resize to it first; the backend shrinks any larger PNG or JPEG before the adapter (older phone builds, re-sends of stored images) and refuses a larger GIF or WebP by name. The desktop composer takes the image type from the extension when the MIME type is missing and converts HEIC/HEIF to JPEG: with sips on macOS, and with the bundled libheif decoder in a worker on Windows and Linux (or when sips fails).",
   "surfaces": {
     "desktop": {
       "status": "implemented",
@@ -12,6 +12,8 @@
         "src/renderer/components/chat/ChatInput.tsx",
         "src/renderer/components/chat/lexical/RichChatTextarea.tsx",
         "src/main/heic.ts",
+        "src/renderer/services/heic-decode.ts",
+        "src/renderer/services/heic.worker.ts",
         "src/main/ipc/app-desktop.ts",
         "src/preload/index.ts"
       ]
@@ -50,7 +52,9 @@
   "verification": {
     "automated": [
       "vitest: tests/unit/provider-image-limits.test.ts (steps at 2000 px, header sizes, PNG and JPEG shrink, GIF refusal, pixel cap before decode, mismatched type, type from extension) and tests/unit/provider-registry-image-limit.test.ts (typed submit and legacy send reach the adapter at 2000 px).",
-      "vitest: tests/unit/image-resize.test.ts with the 2000 px steps."
+      "vitest: tests/unit/image-resize.test.ts with the 2000 px steps.",
+      "vitest: tests/unit/heic-decode.test.ts (a real HEIC stored on its side decodes upright; a broken file is refused), on Windows, Linux and macOS in CI.",
+      "e2e/heic-attach.e2e.mjs: a HEIC pasted into the built app on macOS becomes a JPEG, with sips and with the bundled decoder."
     ],
     "hardware": [
       "src/main/heic.ts converted a sips-made HEIC to a JPEG on macOS 26 (2026-10-27)."
@@ -58,7 +62,7 @@
     "notExercised": [
       "Dropping a HEIC from Finder and an image with no MIME type into the running desktop app.",
       "Android ImageResizePlanTest after the 2000 px change (gradle not run here).",
-      "HEIC on Windows: no converter, so the composer refuses it at send as unreadable.",
+      "Attaching a HEIC in the running app on a real Windows or Linux desktop.",
       "Deferred: Android does not refuse a GIF over 2000 px when it is attached; the backend refuses the turn by name instead.",
       "Deferred: the backend shrink ignores EXIF orientation. Every client strips EXIF before it sends, so only a client that skips the resize is affected."
     ]

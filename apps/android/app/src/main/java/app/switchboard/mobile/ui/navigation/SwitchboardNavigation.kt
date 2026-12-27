@@ -22,6 +22,8 @@ import app.switchboard.mobile.platform.log.PerfMarks
 import app.switchboard.mobile.platform.log.SbLog
 import app.switchboard.mobile.platform.analytics.AndroidAnalytics
 import app.switchboard.mobile.platform.log.ShareLog
+import app.switchboard.mobile.platform.share.ShareInbox
+import app.switchboard.mobile.platform.share.SharedContent
 import androidx.compose.ui.platform.LocalUriHandler
 import app.switchboard.mobile.BuildConfig
 import app.switchboard.mobile.ui.demo.DemoStrip
@@ -54,6 +56,7 @@ import app.switchboard.mobile.data.remote.ChatTitleStore
 import app.switchboard.mobile.data.remote.ChatSnoozeStore
 import app.switchboard.mobile.data.remote.ProjectLinksSync
 import app.switchboard.mobile.data.remote.HtmlLiveImages
+import app.switchboard.mobile.data.remote.ToolOutputs
 import app.switchboard.mobile.data.remote.NewSessionClock
 import app.switchboard.mobile.data.remote.NewSessionCoordinator
 import app.switchboard.mobile.data.remote.NewSessionEnqueue
@@ -122,6 +125,7 @@ import app.switchboard.mobile.ui.home.HomeRecentRow
 import app.switchboard.mobile.ui.home.HomeScreen
 import app.switchboard.mobile.ui.home.HomeSnoozeItem
 import app.switchboard.mobile.ui.home.HomeSnoozeSheet
+import app.switchboard.mobile.ui.home.SharePickerScreen
 import app.switchboard.mobile.ui.thread.ThreadSnoozeLine
 import app.switchboard.mobile.ui.browse.BrowseCachedActivity
 import app.switchboard.mobile.ui.reviews.ConnectionTab
@@ -143,6 +147,7 @@ import app.switchboard.mobile.data.remote.GitContextCoordinator
 import app.switchboard.mobile.data.remote.ConversationForkWire
 import app.switchboard.mobile.ui.thread.ThreadLoadState
 import app.switchboard.mobile.ui.thread.LocalHtmlLive
+import app.switchboard.mobile.ui.thread.LocalToolOutputs
 import app.switchboard.mobile.ui.thread.LocalPhoneLiveRun
 import app.switchboard.mobile.ui.thread.ThreadScreen
 import app.switchboard.mobile.ui.thread.ThreadMoveBanner
@@ -159,6 +164,9 @@ import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.collect
 
+private const val SHARE_NEW_CHAT_NOTICE = "What you shared goes in the message box when the chat opens."
+private const val SHARE_NOT_SAVED_NOTICE = "The text could not be saved in that chat. Try again."
+private val NoShare = MutableStateFlow<SharedContent?>(null)
 private val NoPhoneDemo = MutableStateFlow<PhoneDemoNavigationRuntime?>(null)
 private val EmptyRuntimeStatuses = MutableStateFlow<Map<String, ConnectionRuntimeState>>(emptyMap())
 private val SteerFollowUp = kotlinx.coroutines.flow.MutableStateFlow(app.switchboard.mobile.domain.thread.TurnDelivery.Steer)
@@ -190,6 +198,7 @@ fun SwitchboardNavigation(
     pendingAppDeepLink: PendingAppDeepLink? = null,
     onAppDeepLinkAccepted: (PendingAppDeepLink) -> Unit = {},
     phoneDemo: PhoneDemoController? = null,
+    shareInbox: ShareInbox? = null,
 ) {
     // The demo swaps in its own machine, runtime and an empty snapshot; the
     // stored ones are left untouched and come back on Leave demo.
@@ -213,6 +222,7 @@ fun SwitchboardNavigation(
         onAppDeepLinkAccepted = onAppDeepLinkAccepted,
         demo = active,
         phoneDemo = phoneDemo,
+        shareInbox = shareInbox,
     )
 }
 
@@ -239,6 +249,7 @@ private fun SwitchboardNavigationHost(
     onAppDeepLinkAccepted: (PendingAppDeepLink) -> Unit = {},
     demo: PhoneDemoNavigationRuntime?,
     phoneDemo: PhoneDemoController?,
+    shareInbox: ShareInbox?,
 ) {
     var navigationState by rememberSaveable { mutableStateOf(NavigationState.root()) }
     val reviewsRegistry = remember { ReviewsCoordinatorRegistry() }
@@ -304,8 +315,60 @@ private fun SwitchboardNavigationHost(
         onNotificationRouteAccepted(pending)
     }
 
+    // What another app shared waits for a chat; the demo has none to offer.
+    val pendingShare by remember(shareInbox) { shareInbox?.pending ?: NoShare }.collectAsState()
+    val shared = pendingShare.takeIf { demo == null }
+    var shownShareId by rememberSaveable { mutableStateOf<String?>(null) }
+    var shareNotice by remember(shared?.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(shared?.id, navigationState.current == AppRoute.Connections) {
+        val picking = AppRoute.Share in navigationState.backStack
+        if (shared != null && (shared.id != shownShareId || !picking)) {
+            shownShareId = shared.id
+            navigationState = NavigationState.root().push(AppRoute.Share)
+        } else if (shared == null && picking) {
+            navigationState = NavigationState.root()
+        }
+    }
+
     fun navigateBack() {
+        if (navigationState.current == AppRoute.Share) shareInbox?.discard()
         navigationState = navigationState.pop()
+    }
+
+    /**
+     * Opens [route]. While the share picker is in the stack, the chat first gets
+     * the shared content in its composer; the user still presses Send.
+     */
+    fun openChat(route: AppRoute.Thread, replace: Boolean = false) {
+        if (shareInbox == null || AppRoute.Share !in navigationState.backStack) {
+            navigationState = if (replace) navigationState.replace(route) else navigationState.push(route)
+            return
+        }
+        val lease = runtime?.lease(route.connectionId)
+        val waiting = shareInbox.pending.value
+        // A new share is still being copied: its picker is up, or comes up next.
+        if (waiting?.loading == true) return
+        // Files go to the computer when they are attached, so they wait for it. A chat just created is never held back.
+        if (!replace && lease == null && waiting != null &&
+            ComposerFiles.sort(shareInbox.sources(waiting), uploads = false).refused.isNotEmpty()
+        ) {
+            shareNotice = "${route.connectionLabel} is offline. Files can be added when it is connected."
+            runtime?.retry(route.connectionId)
+            return
+        }
+        val key = ComposerDraftKey(route.connectionId, route.threadId)
+        // The share is given up only once its text is saved.
+        if (waiting?.text != null && runtime?.appendComposerTextBlocking(key, waiting.text) != true) {
+            shareNotice = SHARE_NOT_SAVED_NOTICE
+            navigationState = NavigationState.root().push(AppRoute.Share)
+            return
+        }
+        shareInbox.take()?.let { taken ->
+            if (taken.items.isNotEmpty()) {
+                runtime?.addComposerImages(key, shareInbox.sources(taken), lease?.let { composerUploader(it, shareContext) })
+            }
+        }
+        navigationState = NavigationState.root().push(route)
     }
 
     BackHandler(enabled = navigationState.canGoBack, onBack = ::navigateBack)
@@ -320,16 +383,25 @@ private fun SwitchboardNavigationHost(
             connections = (visibleConnections as? ConnectionsLoadState.Ready)?.connections.orEmpty(),
             onProjectTap = { project ->
                 navigationState = navigationState.push(
-                    AppRoute.Browse(
-                        connectionId = route.connectionId,
-                        connectionLabel = route.connectionLabel,
-                        projectPath = project.path,
-                        projectName = project.name,
-                    ),
+                    if (AppRoute.Share in navigationState.backStack) {
+                        AppRoute.NewSession(
+                            connectionId = route.connectionId,
+                            connectionLabel = route.connectionLabel,
+                            projectPath = project.path,
+                            projectName = project.name,
+                        )
+                    } else {
+                        AppRoute.Browse(
+                            connectionId = route.connectionId,
+                            connectionLabel = route.connectionLabel,
+                            projectPath = project.path,
+                            projectName = project.name,
+                        )
+                    },
                 )
             },
             onSessionTap = { conversation ->
-                navigationState = navigationState.push(
+                openChat(
                     AppRoute.Thread(
                         connectionId = route.connectionId,
                         connectionLabel = route.connectionLabel,
@@ -380,7 +452,7 @@ private fun SwitchboardNavigationHost(
             ),
     ) {
         when (val route = navigationState.current) {
-            AppRoute.Connections -> HomeRouteHost(
+            AppRoute.Connections, AppRoute.Share -> HomeRouteHost(
                 connectionsState = visibleConnections,
                 snoozeStore = snoozeStore,
                 settleStore = settleStore,
@@ -407,7 +479,7 @@ private fun SwitchboardNavigationHost(
                     )
                 },
                 onRecent = { recent ->
-                    navigationState = navigationState.push(
+                    openChat(
                         AppRoute.Thread(
                             connectionId = recent.connectionId,
                             connectionLabel = recent.connectionLabel,
@@ -429,6 +501,9 @@ private fun SwitchboardNavigationHost(
                 onRemoveMachine = { connectionId ->
                     runtime?.remove(connectionId) ?: onConnectionIntent(ConnectionIntent.Remove(connectionId))
                 },
+                shared = shared?.takeIf { route == AppRoute.Share },
+                shareNotice = shareNotice,
+                onCancelShare = ::navigateBack,
             )
 
             AppRoute.ManageConnections -> ConnectionsScreen(
@@ -620,7 +695,7 @@ private fun SwitchboardNavigationHost(
                         onQueryChange = { searchQuery = it },
                         onBack = ::navigateBack,
                         onOpenResult = { result ->
-                            navigationState = navigationState.push(
+                            openChat(
                                 AppRoute.Thread(
                                     connectionId = route.connectionId,
                                     connectionLabel = route.connectionLabel,
@@ -694,7 +769,7 @@ private fun SwitchboardNavigationHost(
                     if (pill != null) {
                         runtime?.reviewPills?.set(ComposerDraftKey(route.connectionId, chat.id), pill)
                     }
-                    navigationState = navigationState.push(
+                    openChat(
                         AppRoute.Thread(
                             connectionId = route.connectionId,
                             connectionLabel = route.connectionLabel,
@@ -734,7 +809,7 @@ private fun SwitchboardNavigationHost(
                             log = { Log.w("WorkOnPr", it) },
                         ).onStarted(started, workOnPr)
                     }
-                    navigationState = navigationState.replace(
+                    openChat(
                         AppRoute.Thread(
                             connectionId = route.connectionId,
                             connectionLabel = route.connectionLabel,
@@ -743,9 +818,11 @@ private fun SwitchboardNavigationHost(
                             worktreePath = started.worktreePath.takeIf { workOnPr != null },
                             title = started.title,
                         ),
+                        replace = true,
                     )
                 },
                 onBack = ::navigateBack,
+                notice = SHARE_NEW_CHAT_NOTICE.takeIf { AppRoute.Share in navigationState.backStack },
             )
 
             is AppRoute.Thread -> ThreadRouteHost(
@@ -804,6 +881,7 @@ private fun AppRoute.connectionIdOrNull(): String? = when (this) {
     is AppRoute.PullRequest -> connectionId
     is AppRoute.MessageSearch -> connectionId
     AppRoute.Connections,
+    AppRoute.Share,
     AppRoute.ManageConnections,
     AppRoute.Settings,
     AppRoute.GoogleAccount,
@@ -831,6 +909,10 @@ private fun HomeRouteHost(
     onRescan: (String) -> Unit,
     onUseIap: () -> Unit,
     onRemoveMachine: (String) -> Unit,
+    /** Set while the user picks a chat for what another app shared; the picker then replaces Home. */
+    shared: SharedContent?,
+    shareNotice: String?,
+    onCancelShare: () -> Unit,
 ) {
     var recentLimit by rememberSaveable { mutableStateOf(HOME_RECENT_PAGE_SIZE) }
     val heldSnoozes by snoozeStore.state.collectAsState()
@@ -1079,6 +1161,24 @@ private fun HomeRouteHost(
         snoozeStore.wake(lease.client, row.threadId) { refused -> if (refused != null) snoozeNotice = refused }
     }
     if (connectionItems.isNotEmpty()) SideEffect { PerfMarks.cold("home_painted") }
+    if (shared != null) {
+        var query by rememberSaveable(shared.id) { mutableStateOf("") }
+        SharePickerScreen(
+            shared = shared,
+            recents = if (query.isBlank()) recents else HomePresenter.searchRecents(machineSnapshots, query),
+            machines = ConnectionsPresenter.present(connectionsState, requireEncryption = !BuildConfig.DEBUG),
+            query = query,
+            onQuery = { query = it },
+            notice = shareNotice,
+            onNewChat = { onMachine(it.id) },
+            onRecent = onRecent,
+            onShowMore = { recentLimit = (recentLimit + HOME_RECENT_PAGE_SIZE).coerceAtMost(recents.total) },
+            onAddMachine = onAdd,
+            onRetryMachines = onRetry,
+            onCancel = onCancelShare,
+        )
+        return
+    }
     HomeScreen(
         recents = recents,
         machines = ConnectionsPresenter.present(connectionsState, requireEncryption = !BuildConfig.DEBUG),
@@ -1149,6 +1249,14 @@ private fun HomeRouteHost(
         },
     )
 }
+
+/** Uploads the composer's files to the machine of [lease]; null when its backend cannot take them. */
+private fun composerUploader(lease: ReadyClientLease, context: Context): RemoteComposerFileUploader? =
+    if (ComposerFiles.UPLOAD_CAPABILITY in lease.capabilities) {
+        RemoteComposerFileUploader(lease.client, AndroidContentUriSource(context.contentResolver))
+    } else {
+        null
+    }
 
 private const val PROJECT_ANCHOR_PREFS = "sb_project_anchor"
 
@@ -1388,6 +1496,7 @@ private fun NewSessionRouteHost(
     status: ConnectionRuntimeState?,
     onStarted: (app.switchboard.mobile.data.remote.NewSessionStarted) -> Unit,
     onBack: () -> Unit,
+    notice: String?,
 ) {
     val lease = remember(runtime, route.connectionId, status) {
         runtime?.lease(route.connectionId)
@@ -1422,6 +1531,7 @@ private fun NewSessionRouteHost(
             onRemoveWorktree = {},
             onStartInProject = {},
             onCancelWorktree = {},
+            notice = notice,
         )
         return
     }
@@ -1477,6 +1587,7 @@ private fun NewSessionRouteHost(
         onRemoveWorktree = coordinator::removeWorktree,
         onStartInProject = coordinator::useParentCheckout,
         onCancelWorktree = coordinator::cancelWorktreeCreation,
+        notice = notice,
     )
 }
 
@@ -1843,13 +1954,7 @@ private fun ConnectedThreadRoute(
         HtmlLiveImages(lease.capabilities, route.threadId, lease.client)
     }
     val context = LocalContext.current
-    val uploader = remember(lease.capabilities, lease.client) {
-        if (ComposerFiles.UPLOAD_CAPABILITY in lease.capabilities) {
-            RemoteComposerFileUploader(lease.client, AndroidContentUriSource(context.contentResolver))
-        } else {
-            null
-        }
-    }
+    val uploader = remember(lease.capabilities, lease.client) { composerUploader(lease, context) }
     val snoozeCapable = ChatSnooze.CAPABILITY in lease.capabilities
     val heldSnoozes by snoozeStore.state.collectAsState()
     val snooze = heldSnoozes[route.connectionId]?.get(route.threadId)?.takeIf { snoozeCapable }
@@ -1879,7 +1984,12 @@ private fun ConnectedThreadRoute(
     }
     val liveTitles by titleStore.state.collectAsState()
     val liveTitle = liveTitles[route.connectionId]?.get(route.threadId)
-    CompositionLocalProvider(LocalHtmlLive provides htmlLive, LocalPhoneLiveRun provides phoneLiveRun) {
+    val loadToolOutput = remember(route.threadId, lease.client) { ToolOutputs(route.threadId, lease.client)::load }
+    CompositionLocalProvider(
+        LocalHtmlLive provides htmlLive,
+        LocalPhoneLiveRun provides phoneLiveRun,
+        LocalToolOutputs provides loadToolOutput,
+    ) {
         ThreadSessionScreen(
             coordinator = coordinator,
             threadId = route.threadId,

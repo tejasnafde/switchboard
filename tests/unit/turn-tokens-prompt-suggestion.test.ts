@@ -100,6 +100,22 @@ describe('ClaudeAdapter turn tokens and suggestions', () => {
     active.watchdog.turnEnded()
   })
 
+  it('reports the context of the last main-thread call as usedTokens, not the uncached input or the turn total', () => {
+    const { active, feed, events } = setup()
+    const call = (cached: number, parent: string | null = null) =>
+      feed({
+        type: 'assistant',
+        parent_tool_use_id: parent,
+        message: { content: [], usage: { input_tokens: 6, cache_read_input_tokens: cached, output_tokens: 1 } },
+      })
+    call(310_000)
+    call(316_994)
+    call(20_000, 'toolu_subagent')
+    feed({ type: 'result', subtype: 'success', usage: { input_tokens: 12, cache_read_input_tokens: 626_994 } })
+    expect(events().find((e) => e.type === 'turn.completed').usedTokens).toBe(317_000)
+    active.watchdog.turnEnded()
+  })
+
   it('turns a prompt_suggestion message into a prompt.suggestion event', () => {
     const { active, feed, events } = setup()
     feed({ type: 'prompt_suggestion', suggestion: ' commit it ', uuid: 'u', session_id: 's' })

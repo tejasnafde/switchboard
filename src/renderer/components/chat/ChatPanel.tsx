@@ -38,6 +38,7 @@ import {
 import { useChatSearch } from './useChatSearch'
 import type { ChatFind } from '../../services/chat-find'
 import { toggleTerminals } from '../../services/terminal-dock'
+import { endTerminals } from '../../hooks/useTerminalLifecycle'
 import { SlashHelpOverlay } from './SlashHelpOverlay'
 import { ChatInput, type ChatSendResult } from './ChatInput'
 import { chatIdentity } from './chat-identity'
@@ -1474,7 +1475,7 @@ export function ChatPanel({
     agentType,
     instanceId,
   })
-  const signIn = useSignInNotice(sessionId, instanceId ?? defaultInstanceId(agentType), activeSession?.machineId)
+  const signInNotice = useSignInNotice(sessionId, instanceId ?? defaultInstanceId(agentType), activeSession?.machineId)
   const switchNotice = useSwitchNotice({
     sessionId,
     opening: Boolean(opening),
@@ -1491,7 +1492,7 @@ export function ChatPanel({
   })
   const notices: ComposerNotice[] = [...statusNotices]
   if (remoteAuthNotice) notices.push(remoteAuthNotice)
-  if (signIn.notice) notices.push(signIn.notice)
+  if (signInNotice) notices.push(signInNotice)
   if (switchNotice) notices.push(switchNotice)
   if (sessionId && queuedSwitch)
     notices.push({
@@ -1531,7 +1532,6 @@ export function ChatPanel({
     })
   const composer = (
     <>
-      {signIn.dialog}
       <ChatInput
         sessionId={sessionId}
         notices={notices}
@@ -1602,6 +1602,7 @@ export function ChatPanel({
             .archiveConversation(sessionId, projectPath, chatTitle)
             .then(() => {
               messageLifecycle.settleThread(sessionId)
+              void endTerminals(sessionId)
               removeSession(sessionId)
             })
             .catch((err) => {

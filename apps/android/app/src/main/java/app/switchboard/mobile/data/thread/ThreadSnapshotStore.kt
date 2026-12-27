@@ -254,6 +254,7 @@ object ThreadSnapshotCacheCodec {
             "parentToolCallId" to item.parentToolCallId.jsonString(),
             "isError" to JsonBoolean(item.isError),
             "startedAt" to item.startedAt.jsonNumber(),
+            "preview" to JsonBoolean(item.preview),
         )
 
         is FeedItem.Denial -> jsonObject(

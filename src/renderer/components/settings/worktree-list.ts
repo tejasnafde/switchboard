@@ -9,6 +9,7 @@ import {
   formatBytes,
   matchesFilter,
   type WorktreeFilter,
+  type WorktreeInventory,
   type WorktreeRow,
 } from '@shared/worktree-manager'
 
@@ -54,6 +55,13 @@ export function protectedNote(rows: readonly WorktreeRow[]): string | null {
     return `${projects[0]} is protected and hidden (${count}).`
   }
   return `${count} protected and hidden.`
+}
+
+/** One line for every project whose folder is gone, or null when there is none. */
+export function missingFoldersNote(errors: WorktreeInventory['errors']): string | null {
+  const missing = errors.filter((e) => e.missing)
+  if (missing.length < 2) return missing[0]?.message ?? null
+  return `The folders of ${missing.length} projects no longer exist: ${missing.map((e) => e.projectPath).join(', ')}`
 }
 
 /** The Archive & data summary line. */

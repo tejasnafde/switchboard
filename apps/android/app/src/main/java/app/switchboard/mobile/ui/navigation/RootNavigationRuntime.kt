@@ -117,6 +117,9 @@ interface RootNavigationRuntime {
 
     fun clearComposerDraftBlocking(key: ComposerDraftKey): Boolean = true
 
+    /** Adds [text] below what the draft holds; saved on return. */
+    fun appendComposerTextBlocking(key: ComposerDraftKey, text: String): Boolean = false
+
     fun submitSavedComposerDraft(key: ComposerDraftKey) = Unit
 
     /** Sends the saved draft of [from] as a turn in [to] and clears [from]. */

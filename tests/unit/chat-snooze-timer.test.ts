@@ -463,7 +463,7 @@ describe('ChatSnoozer', () => {
 
     it('a merge settles an idle chat through the Settle path with no push, and Undo restores the time', async () => {
       const s = withPr()
-      host.settleMerged = (id, n) => void storeConversationSettled(host, id, Date.now(), n)
+      host.settleMerged = (id, n) => void storeConversationSettled(host, id, Date.now(), { prNumber: n })
       await s.snooze('uuid-c', { until: T0 + 24 * HOUR, pr: PR })
       await s.snooze('d', { until: null, pr: PR })
       reading = { ...reading!, state: 'merged', updatedAt: 200 }
@@ -509,7 +509,7 @@ describe('ChatSnoozer', () => {
   it('a settle tells clients the snooze it ended, so its Undo can restore it', async () => {
     const s = make()
     await s.snooze('c', { until: T0 + HOUR })
-    expect(storeConversationSettled(host, 'uuid-c', T0, 512)).toBe(true)
+    expect(storeConversationSettled(host, 'uuid-c', T0, { prNumber: 512 })).toBe(true)
     const settled = host.emit.mock.calls.find(([c]) => c === AppChannels.CONVERSATION_SETTLED)?.[1]
     expect(settled).toMatchObject({
       conversationId: 'c',

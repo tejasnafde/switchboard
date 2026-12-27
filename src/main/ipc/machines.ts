@@ -95,11 +95,8 @@ function portFree(port: number): Promise<boolean> {
   })
 }
 
-// Hoisted to module scope: registerMachineHandlers runs again on macOS
-// 'activate' (window reopened after all windows closed), and a fresh
-// ConnectionManager per call would strand any live tunnels held by the old
-// instance. `currentHost` is kept mutable so the singleton's onStatus always
-// emits on whichever host is current.
+// Module scope, so registering again never strands the live tunnels an earlier
+// ConnectionManager holds.
 let connections: ConnectionManager | null = null
 let peers: PeerRuntime | null = null
 let hubClients: RemoteHubClients | null = null

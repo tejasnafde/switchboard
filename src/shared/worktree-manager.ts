@@ -56,7 +56,12 @@ export interface WorktreeRow {
 export interface WorktreeInventory {
   rows: WorktreeRow[]
   /** Projects whose worktrees could not be listed. Non-git projects are skipped silently. */
-  errors: Array<{ projectPath: string; message: string }>
+  errors: Array<{
+    projectPath: string
+    message: string
+    /** The project's folder is gone from disk. Absent from an older backend. */
+    missing?: true
+  }>
 }
 
 export interface WorktreeProtection {

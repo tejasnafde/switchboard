@@ -212,6 +212,21 @@ class DurableComposerRuntimeUploadTest {
         assertEquals("Wait for the attachments to finish uploading, then edit the queued message", runtime.errors.value[key])
     }
 
+    @Test
+    fun `shared text goes below the draft and keeps its attachments`() {
+        val image = ComposerAttachment("a", "/draft/a", "image/jpeg", "a.jpg")
+        runtime.save(ComposerDraft(key, text = "look at this", attachments = listOf(image)))
+
+        assertTrue(runtime.appendTextBlocking(key, "https://example.com"))
+        assertEquals("look at this\n\nhttps://example.com", runtime.drafts.value[key]?.text)
+        assertEquals(listOf(image), runtime.drafts.value[key]?.attachments)
+
+        val empty = ComposerDraftKey(key.connectionId, "empty")
+        assertTrue(runtime.appendTextBlocking(empty, "https://example.com"))
+        assertEquals("https://example.com", runtime.drafts.value[empty]?.text)
+        assertTrue(outboxStore.inserted.isEmpty())
+    }
+
     private fun paste(text: String) = ComposerFiles.LargePaste(inserted = text, kept = "", offset = 0)
 
     /** Runs every task queued so far, including the ones those tasks queue. */
@@ -239,7 +254,7 @@ class DurableComposerRuntimeUploadTest {
         fun refuse(index: Int, line: String) = callbacks[index](ComposerUploadResult.Refused(line))
     }
 
-    private class MemoryDraftStore : ComposerDraftStore {
+    internal class MemoryDraftStore : ComposerDraftStore {
         var failSave = false
         override fun load() = ComposerDraftLoadResult.Success(emptyList())
         override fun save(draft: ComposerDraft) =
@@ -270,7 +285,7 @@ class DurableComposerRuntimeUploadTest {
         override fun discard(attachments: List<ComposerAttachment>) = Unit
     }
 
-    private class FakeOutboxStore : OutboxStore {
+    internal class FakeOutboxStore : OutboxStore {
         val inserted = mutableListOf<QueuedTurn>()
         override fun insert(turn: QueuedTurn): OutboxStorageResult {
             inserted += turn
@@ -282,7 +297,7 @@ class DurableComposerRuntimeUploadTest {
         override fun load() = OutboxLoadResult.Success(emptyList())
     }
 
-    private object PassThroughStager : AttachmentStager {
+    internal object PassThroughStager : AttachmentStager {
         override fun stage(attachments: List<AttachmentDraft>) = AttachmentStageResult.Success(
             attachments.map { StagedAttachment(requireNotNull(it.privateSourcePath), it.mimeType) },
         )
@@ -290,12 +305,12 @@ class DurableComposerRuntimeUploadTest {
         override fun discard(attachments: List<StagedAttachment>) = Unit
     }
 
-    private object NoScheduler : OutboxRetryScheduler {
+    internal object NoScheduler : OutboxRetryScheduler {
         override fun schedule(origin: String, delayMs: Long, callback: () -> Unit) = Unit
         override fun cancel(origin: String) = Unit
     }
 
-    private object SilentObserver : OutboxObserver {
+    internal object SilentObserver : OutboxObserver {
         override fun onDurablyEnqueued(turn: QueuedTurn) = Unit
         override fun onAcknowledged(turn: QueuedTurn) = Unit
         override fun onTerminal(turn: QueuedTurn, reason: String) = Unit

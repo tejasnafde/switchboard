@@ -46,6 +46,7 @@ import { QuickPromptModal } from './components/QuickPromptModal'
 import { FeatureTourModal } from './components/onboarding/FeatureTourModal'
 import { UpdateToast } from './components/UpdateToast'
 import { DatabaseResultToast } from './components/DatabaseResultToast'
+import { SignInHost } from './components/settings/SignInDialog'
 import { hostCan } from './services/host-capabilities'
 import { LaptopPairPrompts } from './components/settings/LaptopPairPrompts'
 import { AnalyticsNotice } from './components/AnalyticsNotice'
@@ -101,6 +102,7 @@ import {
 import { toAgentProvider, type SessionSummary, type ChatMessage, type Project } from '@shared/types'
 import { SETTING_DEFAULT_RUNTIME_MODE, isRuntimeMode } from '@shared/session-defaults'
 import {
+  applyReloadedHistory,
   clearReconcileState,
   ensureFullHistory,
   FAST_NEWEST_HISTORY_WINDOW,
@@ -213,7 +215,7 @@ export function App() {
   const addSession = useAgentStore((s) => s.addSession)
   const selectChatSession = useLayoutStore((s) => s.selectChatSession)
   const setMessages = useAgentStore((s) => s.setMessages)
-  const clearMessages = useAgentStore((s) => s.clearMessages)
+  const evictMessages = useAgentStore((s) => s.evictMessages)
   const setTitle = useAgentStore((s) => s.setTitle)
   const loadSavedTheme = useThemeStore((s) => s.loadSavedTheme)
   const [settingsPage, setSettingsPage] = useState<SettingsPageId | null>(null)
@@ -1179,7 +1181,7 @@ export function App() {
             shouldEvictMessages(current) &&
             shouldEvictReplacedSession(current.id, useLayoutStore.getState().displayedChatSessionIds())
           ) {
-            clearMessages(current.id)
+            evictMessages(current.id)
           }
         }
 
@@ -1206,9 +1208,9 @@ export function App() {
               waits.settleLoad(openingTicket, session.id)
               loadDiagnostics = resp ?? null
               if (resp?.messages?.length) {
-                setLoadedMessages(session.id, resp.messages, resp.nextBeforeId)
-                if (resp.reconcile) void scheduleHistoryReconcile(session.id, resp.messages)
-                else clearReconcileState(session.id)
+                const start = performance.now()
+                applyReloadedHistory(session.id, resp)
+                storeMs += performance.now() - start
               } else if (effectiveMachineId !== 'local') {
                 // Empty reload for a remote chat means routing/scan failure, not
                 // an empty conversation.
@@ -1298,6 +1300,7 @@ export function App() {
             useAgentStore.getState().syncExecutionRootRevision(targetId, loaded.meta.executionRootRevision)
           }
           placeAndEvict(targetId)
+          if (live && needsMessageReload(live) && loaded) applyReloadedHistory(targetId, loaded)
           void recoverPendingRequests(targetId)
           readyTiming(targetId, loadDiagnostics)
           return
@@ -1428,7 +1431,7 @@ export function App() {
         waits.finishOpen(openingTicket)
       }
     },
-    [addSession, selectChatSession, setMessages, clearMessages],
+    [addSession, selectChatSession, setMessages, evictMessages],
   )
 
   // Reviews opens a linked chat through the sidebar path, reusing the session
@@ -2046,6 +2049,7 @@ export function App() {
       {hostCan('machineAdmin') && <LaptopPairPrompts />}
       {hostCan('desktopApp') && <AnalyticsNotice />}
       <ConfirmHost />
+      <SignInHost />
       {hostCan('machineAdmin') && <BrowserApprovalHost />}
       <SnoozeCustomHost />
       {hostCan('desktopApp') && <TriageAgentHost />}

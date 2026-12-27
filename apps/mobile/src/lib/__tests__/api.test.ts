@@ -145,6 +145,20 @@ it('waits for the ready capability before choosing the initial phone history con
     window: true,
     limit: 200,
     beforeId: undefined,
+    toolPreviews: true,
+  })
+})
+
+it('asks for whole tool calls while the desktop has short outputs switched off', async () => {
+  const transport = fakeTransport({
+    [AppChannels.LOAD_SESSION_BY_ID]: () => ({ messages: [], meta: null }),
+  })
+  transport.supportsCapability = (name) => name !== 'live_tool_previews_v1'
+  await new SwitchboardClient(transport).loadPhoneHistory('thread')
+  expect(transport.invoke).toHaveBeenCalledWith(AppChannels.LOAD_SESSION_BY_ID, 'thread', {
+    window: true,
+    limit: 200,
+    beforeId: undefined,
   })
 })
 

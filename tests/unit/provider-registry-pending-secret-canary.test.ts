@@ -198,4 +198,18 @@ describe('GET_PENDING_REQUESTS and live secrets', () => {
     expect(JSON.stringify(after)).not.toContain(CANARY)
     expect(JSON.stringify(after)).toContain('[secret API_KEY]')
   })
+
+  it('masks the output of a running turn that a phone loads after the value was saved', async () => {
+    const host = new FakeHost()
+    const adapter = new EmittingAdapter()
+    const registry = new ProviderRegistry(host, new Map([['claude', adapter]]), undefined, undefined, null)
+    registry.registerIpcHandlers()
+    await host.invoke(ProviderChannels.START_SESSION, { threadId: 't1', provider: 'claude', cwd: tmpdir() })
+    adapter.emit({ type: 'tool.started', threadId: 't1', toolId: 'c1', toolName: 'Bash', input: { command: 'env' } })
+    adapter.emit({ type: 'tool.completed', threadId: 't1', toolId: 'c1', output: `API_KEY=${CANARY}` })
+    expect(registry.pendingToolCall('t1', 'c1')?.output).toContain(CANARY)
+
+    secretRedactor.add('t1', 'sec1', 'API_KEY', Buffer.from(CANARY))
+    expect(registry.pendingToolCall('t1', 'c1')?.output).toBe('API_KEY=[secret API_KEY]')
+  })
 })

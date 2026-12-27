@@ -18,6 +18,7 @@ import { useProjectSettingsStore } from '../../stores/project-settings-store'
 import { onSessionRename, emitSessionRename, onSessionCreated, onSessionActivity } from '../../services/session-events'
 import { bumpSessionActivity, patchSession, updateSessionsInTrees, type LocalTrees } from './session-activity'
 import { InboxNotice } from './InboxNotice'
+import { endTerminals } from '../../hooks/useTerminalLifecycle'
 import {
   applySettledEvent,
   applySnoozedEvent,
@@ -655,17 +656,20 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
     updateSessions((prev) =>
       prev.map((p) => (p.path !== projectPath ? p : { ...p, sessions: p.sessions.filter((s) => s.id !== session.id) })),
     )
-    window.api.app.archiveConversation(session.id, projectPath, session.title).catch((err) => {
-      showArchiveRefusal(err)
-      // Rollback on error
-      updateSessions((prev) =>
-        prev.map((p) =>
-          p.path !== projectPath
-            ? p
-            : { ...p, sessions: [...p.sessions, session].sort((a, b) => b.startedAt - a.startedAt) },
-        ),
-      )
-    })
+    const archived = window.api.app.archiveConversation(session.id, projectPath, session.title)
+    archived
+      .then(() => endTerminals(session.id))
+      .catch((err) => {
+        showArchiveRefusal(err)
+        // Rollback on error
+        updateSessions((prev) =>
+          prev.map((p) =>
+            p.path !== projectPath
+              ? p
+              : { ...p, sessions: [...p.sessions, session].sort((a, b) => b.startedAt - a.startedAt) },
+          ),
+        )
+      })
   }, [])
 
   // Remote-session menu actions bind the session id to its machine first -
@@ -728,13 +732,16 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
       window.api.routing.bind(menu.session.id, menu.machineId)
       // Optimistic: drop from the snapshot; roll back if the routed archive fails.
       useMachineStore.getState().removeSnapshotSession(menu.machineId, menu.session.id)
-      window.api.app.archiveConversation(menu.session.id, menu.projectPath, menu.session.title).catch(() => {
-        useMachineStore.getState().addSnapshotSession(menu.machineId, menu.projectPath, {
-          id: menu.session.id,
-          title: menu.session.title,
-          agentType: menu.session.agentType ?? null,
+      const archived = window.api.app.archiveConversation(menu.session.id, menu.projectPath, menu.session.title)
+      archived
+        .then(() => endTerminals(menu.session.id))
+        .catch(() => {
+          useMachineStore.getState().addSnapshotSession(menu.machineId, menu.projectPath, {
+            id: menu.session.id,
+            title: menu.session.title,
+            agentType: menu.session.agentType ?? null,
+          })
         })
-      })
     },
     [],
   )

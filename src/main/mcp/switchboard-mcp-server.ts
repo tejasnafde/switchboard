@@ -234,7 +234,7 @@ export class SwitchboardMcpServer {
 
 let shared: SwitchboardMcpServer | null = null
 
-/** The backend's one server. Every registry (a reopened window makes a new one) opens chats on it. */
+/** The backend's one server. The registry opens chats on it. */
 export function switchboardMcpServer(): SwitchboardMcpServer {
   shared ??= new SwitchboardMcpServer()
   return shared

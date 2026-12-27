@@ -2,7 +2,7 @@
 /**
  * Cmd+L from a chat message into the composer, against the built app
  * (npm run build:fast first) on the seeded tour workspace with the scripted
- * demo provider: the caret lands right after the inserted chip (the focus
+ * demo provider: the first Cmd+L after launch adds its chip, the caret lands right after the inserted chip (the focus
  * that follows the insert used to put it back before the chip), and the
  * user's own messages can be quoted too, attributed to "you", with their
  * pills as their labels. Temp dirs are removed on exit.
@@ -120,12 +120,22 @@ try {
   await win.locator('.sidebar-recent-row').filter({ hasText: 'Debug auth callback' }).first().click()
   await win.locator('.chat-identity-title').filter({ hasText: 'Debug auth callback' }).waitFor({ state: 'visible' })
 
+  // First Cmd+L after launch: the composer was never focused, so it has no caret yet.
+  await selectBubble('promo-m4')
+  await win.keyboard.press('ControlOrMeta+L')
+  await win.waitForFunction(() => document.activeElement?.getAttribute('aria-label') === 'Chat message', null, {
+    timeout: 5000,
+  })
+  await win.keyboard.type('Z')
+  let text = await composerText()
+  check('the first Cmd+L after launch adds its chip', /^\s*<chip>\s*Z$/.test(text), JSON.stringify(text))
+
   // Caret at the end of the text.
   await clearComposer()
   await win.keyboard.type('hello world')
   await quoteBubble('promo-m4')
   await win.keyboard.type('Z')
-  let text = await composerText()
+  text = await composerText()
   check(
     'Cmd+L after text: typing continues after the chip',
     /^hello world\s*<chip>\s*Z$/.test(text),

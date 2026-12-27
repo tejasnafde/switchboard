@@ -84,6 +84,14 @@ export function MaximizeIcon({ restore = false }: { restore?: boolean }) {
   )
 }
 
+export function MinimizeIcon() {
+  return (
+    <svg {...common}>
+      <path d="M6 12h12" />
+    </svg>
+  )
+}
+
 export function CloseIcon() {
   return (
     <svg {...common}>

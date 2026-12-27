@@ -6,7 +6,7 @@ import { useLayoutStore } from '../stores/layout-store'
 import { useAgentStore } from '../stores/agent-store'
 import { useShallow } from 'zustand/react/shallow'
 import { useTerminalStore } from '../stores/terminal-store'
-import { sessionExecutionRootPath } from '../services/execution-root'
+import { endTerminals } from '../hooks/useTerminalLifecycle'
 import { useThemeStore, type ThemeName } from '../stores/theme-store'
 import { createRendererLogger } from '../logger'
 import { Dialog, DialogContent, DialogTitle } from './ui/dialog'
@@ -19,7 +19,7 @@ import { useSnoozeStore } from '../stores/snooze-store'
 import { snoozePresets } from '../stores/snooze-presets-store'
 import { useHubStore } from '../stores/hub-store'
 import { isDraftSessionId } from '@shared/new-chat-draft'
-import { toggleTerminals } from '../services/terminal-dock'
+import { newTerminalTab, newTerminalWindow, toggleTerminals } from '../services/terminal-dock'
 import { useTriageEnabled } from '../services/start-triage'
 
 const log = createRendererLogger('command-palette')
@@ -284,7 +284,10 @@ function buildCommands(opts: {
         const s = agents().sessions.find((x) => x.id === sid)
         window.api.app
           .archiveConversation(sid, s?.projectPath, s?.title)
-          .then(() => agents().removeSession(sid))
+          .then(() => {
+            void endTerminals(sid)
+            agents().removeSession(sid)
+          })
           .catch((err) => {
             log.warn(`archiveConversation failed for ${sid}`, err)
             showArchiveRefusal(err)
@@ -338,37 +341,31 @@ function buildCommands(opts: {
       group: 'Terminal',
       label: 'New Terminal Tab',
       shortcut: shortcutLabel('terminal.new-tab'),
-      run: withFocusedSession((sid) => {
-        const ids = terms().getAllPaneIds(sid)
-        const cwd = sessionExecutionRootPath(sid)
-        terms().addPaneToActiveWindow(sid, { label: `Terminal ${ids.length + 1}`, cwd })
-      }),
+      run: () => {
+        // Close first: the dialog holds focus until it is gone.
+        onClose()
+        newTerminalTab()
+      },
     },
     {
       id: 'term.new-window-right',
       group: 'Terminal',
       label: 'New Terminal Window (right)',
       shortcut: shortcutLabel('terminal.new-window-right'),
-      run: withFocusedSession((sid) => {
-        const ids = terms().getAllWindowIds(sid)
-        const cwd = sessionExecutionRootPath(sid)
-        const label = `Terminal ${ids.length + 1}`
-        if (ids.length === 0) terms().addWindow(sid, { label, cwd })
-        else terms().splitActiveWindow(sid, 'row', { label, cwd })
-      }),
+      run: () => {
+        onClose()
+        newTerminalWindow('row')
+      },
     },
     {
       id: 'term.new-window-below',
       group: 'Terminal',
       label: 'New Terminal Window (below)',
       shortcut: shortcutLabel('terminal.new-window-below'),
-      run: withFocusedSession((sid) => {
-        const ids = terms().getAllWindowIds(sid)
-        const cwd = sessionExecutionRootPath(sid)
-        const label = `Terminal ${ids.length + 1}`
-        if (ids.length === 0) terms().addWindow(sid, { label, cwd })
-        else terms().splitActiveWindow(sid, 'column', { label, cwd })
-      }),
+      run: () => {
+        onClose()
+        newTerminalWindow('column')
+      },
     },
     {
       id: 'term.cycle-next',

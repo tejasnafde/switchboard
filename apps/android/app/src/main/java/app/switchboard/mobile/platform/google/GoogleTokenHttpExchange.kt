@@ -77,8 +77,8 @@ object GoogleTokenHttpContract {
         val body = response.body ?: return null
         if (body.contentLength() > MaxResponseBytes) return null
         val source = body.source()
-        val value = source.readUtf8(MaxResponseBytes + 1)
-        return value.takeIf { source.exhausted() && it.toByteArray().size <= MaxResponseBytes }
+        if (source.request(MaxResponseBytes + 1)) return null
+        return source.readUtf8()
     }
 
     private fun JsonObject.string(key: String): String? =

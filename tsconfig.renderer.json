@@ -9,6 +9,8 @@
     "forceConsistentCasingInFileNames": true,
     "resolveJsonModule": true,
     "isolatedModules": true,
+    "incremental": true,
+    "tsBuildInfoFile": "./tsconfig.renderer.tsbuildinfo",
     "jsx": "react-jsx",
     "outDir": "out/renderer",
     "rootDir": "src",

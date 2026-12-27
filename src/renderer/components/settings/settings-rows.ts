@@ -274,7 +274,7 @@ const ROWS = {
     page: 'chat',
     section: 'All projects',
     label: 'Generate chat titles',
-    description: 'Names a chat after its first reply. A title you set is kept.',
+    description: 'Names a chat from its first message. A title you set is kept.',
     defaultValue: 'true',
   },
   promptSuggestions: {
@@ -667,6 +667,18 @@ const ROWS = {
     'Device tab',
     'A live phone, emulator or simulator screen beside the chat.',
     ['You control the device. Agents stay out unless you turn on Agents can use devices on the Chat page.'],
+  ),
+  labsPhoneToolPreviews: flagRow(
+    'phone_tool_previews',
+    'labs',
+    'Labs',
+    'Short tool output on phones',
+    'Send phones the first 2,000 characters of a long tool output, and the rest when you tap it.',
+    [
+      'Uses less mobile data. Images and replies are always sent in full.',
+      'Past about 32,000 characters a tap loads the start and the end, without the middle.',
+      'A phone picks up a change when it next connects. Needs a phone app that supports it.',
+    ],
   ),
   updates: {
     id: 'updates.check',

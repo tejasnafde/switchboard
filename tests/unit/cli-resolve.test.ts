@@ -1,5 +1,8 @@
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
-import { chooseCli, isSwitchboardServerCopy, parseCliVersion } from '../../src/main/provider/cli-resolve'
+import { chooseCli, cliVersion, isSwitchboardServerCopy, parseCliVersion } from '../../src/main/provider/cli-resolve'
 import { claudeMcpDelivery, claudeSettingsDelivery } from '../../src/main/provider/adapters/claude-adapter'
 import { installedText, notInstalledText } from '../../src/shared/agent-cli'
 
@@ -72,5 +75,18 @@ describe('agent CLI text', () => {
     expect(installedText('claude-code', { installed: true, version: '2.1.351', path: '/usr/local/bin/claude' })).toBe(
       'Claude Code 2.1.351 at /usr/local/bin/claude',
     )
+  })
+})
+
+describe('cliVersion', () => {
+  it.skipIf(process.platform === 'win32')('reads a script whose interpreter is only in its own folder', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'sb-cli-version-'))
+    try {
+      writeFileSync(join(dir, 'sb-fake-node'), '#!/bin/sh\necho "codex-cli 0.178.0"\n', { mode: 0o755 })
+      writeFileSync(join(dir, 'codex'), '#!/usr/bin/env sb-fake-node\n', { mode: 0o755 })
+      expect(cliVersion(join(dir, 'codex'))).toBe('0.178.0')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
   })
 })

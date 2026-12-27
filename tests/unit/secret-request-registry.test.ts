@@ -5,7 +5,7 @@
  * never the value; a failed save keeps the card open; decline, Stop, archive,
  * and a phone-style approval on the generic channel.
  */
-import { mkdtempSync, rmSync } from 'node:fs'
+import { mkdtempSync, realpathSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -38,8 +38,11 @@ vi.mock('../../src/main/analytics', () => ({
 }))
 
 const archived = new Set<string>()
+const settledChats = vi.hoisted(() => new Map<string, number | null>())
+const openChildren = vi.hoisted(() => ({ rows: [] as unknown[] }))
 /** Rotated session id to root id, as `thread_sessions` maps them. */
 const rotatedRoots = new Map<string, string>()
+const projects = vi.hoisted(() => [] as Array<{ path: string; name: string }>)
 const saved: Array<{ id: string; conversationId: string; role: string; content: string }> = []
 vi.mock('../../src/main/db/database', () => ({
   recordThreadSession: () => {},
@@ -65,6 +68,13 @@ vi.mock('../../src/main/db/database', () => ({
   commitConversationProviderSwitch: () => {},
   setConversationProviderInstanceId: () => {},
   isConversationArchived: (id: string) => archived.has(id),
+  setConversationSettled: (id: string, at: number | null) => (settledChats.set(id, at), true),
+  getConversationSnooze: () => null,
+  listHubChildren: () => openChildren.rows,
+  getProjects: () => projects,
+  addProject: (path: string, name: string) => void projects.push({ path, name }),
+  listBridgeProjectPolicies: () => [],
+  threadFamilyIds: (id: string) => [id],
 }))
 
 import { ProviderRegistry, notifyConversationArchived } from '../../src/main/provider/provider-registry'
@@ -73,7 +83,7 @@ import type { BackendHost } from '../../src/main/backend/host'
 import type { SecretStore } from '../../src/main/secrets/secret-store'
 import type { McpTool } from '../../src/main/mcp/mcp-session'
 import type { SwitchboardMcpServer } from '../../src/main/mcp/switchboard-mcp-server'
-import { AgentSecretChannels, BridgeChannels, ProviderChannels } from '../../src/shared/ipc-channels'
+import { AgentSecretChannels, AppChannels, BridgeChannels, ProviderChannels } from '../../src/shared/ipc-channels'
 import {
   AGENT_CARD_MAX_AGE_MS,
   APPROVAL_RESULT_TAG,
@@ -89,12 +99,14 @@ const VALUE = 'sb-test-not-a-secret'
 
 class FakeHost implements BackendHost {
   readonly events: RuntimeEvent[] = []
+  readonly emitted: string[] = []
   private readonly handlers = new Map<string, (...args: unknown[]) => unknown>()
   handle(channel: string, fn: (...args: unknown[]) => unknown): void {
     this.handlers.set(channel, fn)
   }
   on(): void {}
   emit(channel: string, event: unknown): void {
+    this.emitted.push(channel)
     if (channel === ProviderChannels.EVENT) this.events.push(event as RuntimeEvent)
   }
   async invoke<T>(channel: string, ...args: unknown[]): Promise<T> {
@@ -133,6 +145,9 @@ class RecordingAdapter implements ProviderAdapter {
   ): Promise<void> {
     this.turns.push({ threadId, message, ...(delivery ? { delivery } : {}) })
     if (!this.hangTurn) this.emit.get(threadId)?.({ type: 'turn.completed', threadId })
+  }
+  push(threadId: string, event: RuntimeEvent): void {
+    this.emit.get(threadId)?.(event)
   }
   async respondToRequest(): Promise<void> {}
   async interruptTurn(): Promise<void> {}
@@ -265,8 +280,8 @@ function setup() {
   saved.length = 0
   archived.clear()
   rotatedRoots.clear()
-  const start = (threadId: string) =>
-    host.invoke(ProviderChannels.START_SESSION, { threadId, provider: 'claude', cwd: PROJECT_DIR })
+  const start = (threadId: string, runtimeMode?: string) =>
+    host.invoke(ProviderChannels.START_SESSION, { threadId, provider: 'claude', cwd: PROJECT_DIR, runtimeMode })
   const tool = (name: string) => tools().find((t) => t.name === name)
   const ask = async (threadId = 'chat') => {
     const result = await tool('request_secret')!.call({
@@ -707,5 +722,127 @@ describe('secret request usage counts', () => {
       { event: 'secret_request.refused', properties: { reason: 'invalid' } },
       { event: 'secret_request.refused', properties: { reason: 'cap' } },
     ])
+  })
+})
+
+// The same registry harness: the agent settles its own chat when the user asked it to.
+describe('settle_chat in the registry', () => {
+  beforeEach(() => {
+    settledChats.clear()
+    openChildren.rows = []
+  })
+  const running = async (mode?: string) => {
+    const s = setup()
+    s.adapter.hangTurn = true
+    await s.start('chat', mode)
+    const event = (e: Record<string, unknown>) => s.adapter.push('chat', { threadId: 'chat', ...e } as RuntimeEvent)
+    event({ type: 'status', status: 'running', newTurn: true })
+    const settle = () => s.tool('settle_chat')!.call({}, { signal: new AbortController().signal })
+    const endTurn = (extra = {}) => {
+      event({ type: 'turn.completed', ...extra })
+      event({ type: 'status', status: 'idle' })
+    }
+    return { ...s, event, settle, endTurn }
+  }
+
+  it('settles when the turn ends, not at the call', async () => {
+    const s = await running()
+    expect((await s.settle()).isError).toBeFalsy()
+    expect(settledChats.size).toBe(0)
+    s.endTurn()
+    expect(settledChats.get('chat')).toEqual(expect.any(Number))
+  })
+
+  it.each([
+    ['the user writes again', { type: 'user.message', text: 'one more', at: 1 }],
+    ['the agent fails', { type: 'status', status: 'error' }],
+    ['the turn reports an error', { type: 'error', message: 'overloaded' }],
+  ])('drops the request when %s', async (_why, e) => {
+    const s = await running()
+    await s.settle()
+    s.event(e)
+    s.endTurn()
+    expect(settledChats.size).toBe(0)
+  })
+
+  it('drops the request on a Stop and on a usage limit', async () => {
+    const stopped = await running()
+    await stopped.settle()
+    await stopped.host.invoke(ProviderChannels.INTERRUPT, 'chat')
+    stopped.endTurn()
+    const limited = await running()
+    await limited.settle()
+    limited.endTurn({ limit: { limitClass: 'five_hour', resetAt: null } })
+    expect(settledChats.size).toBe(0)
+  })
+
+  it('waits for a background subagent and the turn its report starts', async () => {
+    const s = await running()
+    s.event({ type: 'tool.started', toolId: 't1', toolName: 'Agent', input: {} })
+    await s.settle()
+    s.endTurn()
+    expect(settledChats.size).toBe(0)
+    s.event({ type: 'task.notification', toolUseId: 't1', status: 'completed' })
+    s.event({ type: 'status', status: 'running', newTurn: true })
+    s.endTurn()
+    expect(settledChats.has('chat')).toBe(true)
+  })
+
+  it('refuses with open child chats, with an open card and in plan mode', async () => {
+    const s = await running()
+    openChildren.rows = [{}]
+    expect((await s.settle()).content[0].text).toContain('child chats')
+    openChildren.rows = []
+    await s.ask()
+    expect((await s.settle()).content[0].text).toContain('waits for the user')
+    const plan = await running('plan')
+    expect((await plan.settle()).isError).toBe(true)
+    s.endTurn()
+    plan.endTurn()
+    expect(settledChats.size).toBe(0)
+  })
+
+  it('checks again at the turn end: a card opened after the call keeps the chat', async () => {
+    const s = await running()
+    await s.settle()
+    await s.ask()
+    s.endTurn()
+    expect(settledChats.size).toBe(0)
+  })
+})
+
+// The same registry harness: a folder the agent asks to add as a project.
+describe('add_project in the registry', () => {
+  const folder = realpathSync.native(PROJECT_DIR)
+  const ask = async (s: ReturnType<typeof setup>) => {
+    projects.length = 0
+    await s.start('chat', 'full-access')
+    const queued = await s.tool('add_project')!.call({ path: folder, name: 'Demo' })
+    const id = /card (sbmcp_\S+)\)/.exec(queued.content[0].text)![1]
+    s.host.emitted.length = 0
+    return id
+  }
+  const row = (id: string) => parseApprovalResultMarker(saved.find((m) => m.id === `apr_${id}`)!.content)
+
+  it('adds it on the approval, refreshes every client and tells the agent', async () => {
+    const s = setup()
+    const id = await ask(s)
+    expect(projects).toEqual([])
+    await s.host.invoke(ProviderChannels.RESPOND_TO_REQUEST, 'chat', id, 'approve')
+    await resultPublished(s.host, id)
+    expect(projects).toEqual([{ path: folder, name: 'Demo' }])
+    expect(s.host.emitted).toContain(AppChannels.CONVERSATIONS_CHANGED)
+    expect(s.resultTurns('chat').at(-1)?.message).toContain('Added the project "Demo"')
+    expect(row(id)).toMatchObject({ title: 'Add a project', outcome: 'done' })
+  })
+
+  it('adds nothing on a deny', async () => {
+    const s = setup()
+    const id = await ask(s)
+    await s.host.invoke(ProviderChannels.RESPOND_TO_REQUEST, 'chat', id, 'deny')
+    await resultPublished(s.host, id)
+    expect(projects).toEqual([])
+    expect(s.host.emitted).not.toContain(AppChannels.CONVERSATIONS_CHANGED)
+    expect(row(id)).toMatchObject({ outcome: 'declined', text: 'No project was added.' })
   })
 })

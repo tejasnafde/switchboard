@@ -21,7 +21,7 @@ export function storeConversationSettled(
   host: Pick<BackendHost, 'emit'>,
   id: string,
   settledAt: number | null,
-  prNumber?: number,
+  by: Pick<ConversationSettledEvent, 'prNumber' | 'byAgent'> = {},
 ): boolean {
   const snooze = settledAt === null ? null : getConversationSnooze(id)
   if (!setConversationSettled(id, settledAt)) return false
@@ -31,7 +31,7 @@ export function storeConversationSettled(
     conversationId: resolveRootThreadId(id),
     settledAt,
     title: getConversationTitle(id) ?? undefined,
-    ...(prNumber === undefined ? {} : { prNumber }),
+    ...by,
     ...(snooze && rev !== undefined ? { endedSnooze: { until: snooze.snoozedUntil, pr: snooze.snoozePr, rev } } : {}),
   }
   host.emit(AppChannels.CONVERSATION_SETTLED, event)

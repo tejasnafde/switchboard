@@ -127,6 +127,17 @@ describe('RuntimeEventRedaction interleaved streams', () => {
     expect(JSON.stringify(out)).not.toContain(canary.slice(0, 9))
   })
 
+  it('sends a held tail before the event that says the reply is finished', () => {
+    const red = redaction()
+    const tail = canary.slice(0, 9)
+    const usage = { type: 'context_window', threadId: 'chat', usedTokens: 1, maxTokens: 2 } as const
+    const out = [...red.apply(delta(`ends in ${tail}`, 'm')).events, ...red.apply(usage).events]
+    expect(messageText(out, 'm')).toBe('ends in ')
+    const end = red.apply({ ...usage, replyEnded: true }).events
+    expect(end.map((e) => e.type)).toEqual(['content', 'context_window'])
+    expect(messageText([...out, ...end], 'm')).toBe(`ends in ${tail}`)
+  })
+
   it('masks a value split around a tool call and its output', () => {
     const red = redaction()
     const out: RuntimeEvent[] = []

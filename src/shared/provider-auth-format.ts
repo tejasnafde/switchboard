@@ -163,6 +163,23 @@ export function oauthCreateDirCommand(oauthDir: string, shell: LoginShell = 'pos
   return `mkdir -p ${shellQuotePath(dir)}`
 }
 
+/** The env keys GitHub Copilot takes a token from, in its order. */
+const COPILOT_TOKEN_KEYS = ['COPILOT_GITHUB_TOKEN', 'GH_TOKEN', 'GITHUB_TOKEN']
+
+/**
+ * The key an account keeps its own GitHub token in, or null. Copilot drops a
+ * token GitHub refuses and goes on with any other login it finds, so a new
+ * login would run that account as somebody else: the token must be replaced.
+ */
+export function accountTokenKey(agentType: AgentType, envKeys: readonly string[]): string | null {
+  if (agentType !== 'copilot') return null
+  return COPILOT_TOKEN_KEYS.find((key) => envKeys.includes(key)) ?? null
+}
+
+export function refusedTokenText(key: string): string {
+  return `GitHub did not accept the token in ${key}. Replace or remove it on this account in Settings > Accounts.`
+}
+
 /**
  * The login command for a terminal Switchboard opens: the shell exits only
  * when the login worked, so its exit says the sign-in finished and a failed
@@ -172,6 +189,8 @@ export function loginTerminalCommand(agentType: AgentType, oauthDir: string, she
   const exit = shell === 'powershell' ? '; if ($LASTEXITCODE -eq 0) { exit }' : ' && exit'
   // Every Antigravity account uses the user's own ~/.gemini.
   if (agentType === 'antigravity') return `agy acp --login${exit}`
+  // Copilot keeps its own login, shared by every account without a token of its own.
+  if (agentType === 'copilot') return `copilot login${exit}`
   const envName = oauthEnvName(agentType)
   const dir = oauthDir.trim()
   if (!envName || !dir) return ''

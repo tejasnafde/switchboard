@@ -8,6 +8,7 @@
  * (via `removeWorktree`), never a recursive delete.
  */
 
+import { stat } from 'node:fs/promises'
 import type { WorktreeInfo } from '@shared/worktree-manager'
 import {
   WORKTREE_PROTECTION_SETTING,
@@ -155,13 +156,29 @@ async function toRow(ctx: ProjectContext, wt: WorktreeInfo, runner: GitRunner | 
   }
 }
 
+/**
+ * Whether the folder is gone. A spawn in a missing folder fails with the same
+ * ENOENT as a missing git, on every system, so the folder itself is asked. A
+ * folder that cannot be read is not gone.
+ */
+async function folderIsGone(path: string): Promise<boolean> {
+  try {
+    await stat(path)
+    return false
+  } catch (err) {
+    const { code } = err as NodeJS.ErrnoException
+    if (code !== 'ENOENT') log.warn(`could not check ${path}: ${code ?? String(err)}`)
+    return code === 'ENOENT'
+  }
+}
+
 export async function buildWorktreeInventory(
   projectPaths: readonly string[] | undefined,
   deps: WorktreeManagerDeps,
 ): Promise<WorktreeInventory> {
   const rows: WorktreeRow[] = []
   const errors: WorktreeInventory['errors'] = []
-  const paths: string[] = []
+  const projects: Array<{ path: string; name: string }> = []
   const requestedPaths: readonly unknown[] =
     projectPaths === undefined
       ? deps.listProjects().map((p) => p.path)
@@ -170,18 +187,22 @@ export async function buildWorktreeInventory(
         : [projectPaths]
   for (const requested of requestedPaths) {
     const project = configuredProject(requested, deps)
-    if (project) paths.push(project.path)
+    if (project) projects.push(project)
     else errors.push({ projectPath: String(requested), message: notConfigured(requested) })
   }
   // Two projects in one repository list the same worktrees; show each once.
   const seen = new Set<string>()
-  for (const projectPath of paths) {
+  for (const { path: projectPath, name } of projects) {
     let worktrees: WorktreeInfo[]
     try {
       worktrees = await listWorktrees(projectPath, deps.runner)
     } catch (err) {
       if (isNotARepo(err)) {
         log.debug(`skipping non-git project ${projectPath}`)
+      } else if (await folderIsGone(projectPath)) {
+        log.info(`skipping project with no folder ${projectPath}`)
+        const message = `The folder of ${name || baseName(projectPath)} no longer exists: ${projectPath}`
+        errors.push({ projectPath, message, missing: true })
       } else {
         const message = err instanceof Error ? err.message : String(err)
         log.warn(`listing worktrees failed for ${projectPath}: ${message}`)

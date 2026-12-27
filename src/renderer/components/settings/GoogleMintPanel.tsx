@@ -12,6 +12,7 @@ import { createRendererLogger } from '../../logger'
 import type { GoogleClientStatus } from '../../../main/google/client-config'
 import { googleClientUpdate } from './google-mint-presentation'
 import { PanelRow } from './PanelRow'
+import { QrImage } from './QrImage'
 import { Button } from '../ui/button'
 import { Input } from '../ui/input'
 
@@ -121,13 +122,7 @@ export function GoogleMintPanel(): React.JSX.Element {
 
       {qrDataUrl && (
         <div className="mt-2.5 flex items-center gap-3.5">
-          <img
-            src={qrDataUrl}
-            alt="Google credentials QR code"
-            width={160}
-            height={160}
-            className="shrink-0 rounded-[4px] bg-white"
-          />
+          <QrImage src={qrDataUrl} alt="Google credentials QR code" size={160} />
           <div className="flex min-w-0 flex-col items-start gap-1.5 text-[11.5px] text-[var(--text-muted)]">
             <span>On the phone: Account, then Scan QR from desktop. Do not leave it on screen.</span>
             <Button

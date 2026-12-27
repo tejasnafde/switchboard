@@ -111,6 +111,7 @@ export function historyToItems(messages: ChatMessage[]): FeedItem[] {
         toolName: tool.name,
         input: tool.input,
         output: tool.output,
+        ...(tool.preview ? { preview: true } : {}),
         state: 'done',
         ...(tool.parentToolCallId ? { parentToolCallId: tool.parentToolCallId } : {}),
         ...(tool.isError ? { isError: true } : {}),

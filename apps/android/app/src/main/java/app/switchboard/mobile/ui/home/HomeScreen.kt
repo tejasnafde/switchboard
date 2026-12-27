@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -204,36 +205,7 @@ fun HomeScreen(
                     )
                 }
             } else {
-                items(recents.items, key = { "${it.connectionId}:${it.threadId}" }) { row ->
-                    val key = "${row.connectionId}:${row.threadId}"
-                    val open = childrenOpen[key] ?: row.childNeedsYou
-                    RecentRow(
-                        row = row,
-                        expanded = open,
-                        onToggleChildren = { childrenOpen[key] = !open }.takeIf { row.children.isNotEmpty() },
-                        onClick = { onRecent(row) },
-                        onSnooze = onSnooze?.takeIf { row.canSnooze || row.canSettle }?.let { sheet -> { sheet(row) } },
-                    )
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-                    if (open) {
-                        for (child in row.children) {
-                            HomeChildRow(row = child, onClick = { onRecent(child) })
-                            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
-                        }
-                    }
-                }
-                if (recents.hasMore) {
-                    item {
-                        TextButton(
-                            onClick = onShowMore,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 48.dp),
-                        ) {
-                            Text("Show more")
-                        }
-                    }
-                }
+                recentRows(recents, childrenOpen, onRecent, onSnooze, onShowMore)
                 if (recents.snoozed.isNotEmpty()) {
                     item(key = "snoozed-shelf") {
                         SnoozedShelf(
@@ -512,34 +484,14 @@ fun HomeScreen(
             }
             if (projectsExpanded && (!anchorReplacesMachines || machinesExpanded)) {
                 when (machines) {
-                    ConnectionsPresentation.Loading -> item {
-                        InlineStatus(
-                            message = "Loading machines",
-                            progress = InlineStatusProgress.Indeterminate,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                    }
-
-                    ConnectionsPresentation.Empty -> item {
-                        InlineStatus(
-                            message = "Nothing paired yet",
-                            detail = "Add a machine to reach its projects and chats.",
-                            actionLabel = "Add",
-                            onAction = onAddMachine,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
-                        onTryDemo?.let { TryDemoButton(onClick = it, modifier = Modifier.padding(top = 12.dp)) }
-                    }
-
-                    is ConnectionsPresentation.Failure -> item {
-                        InlineStatus(
-                            message = "Could not load machines",
-                            detail = machines.message,
-                            tone = StatusTone.ERROR,
-                            actionLabel = "Retry",
-                            onAction = onRetryMachines,
-                            modifier = Modifier.fillMaxWidth(),
-                        )
+                    ConnectionsPresentation.Loading,
+                    ConnectionsPresentation.Empty,
+                    is ConnectionsPresentation.Failure,
+                    -> item {
+                        MachinesStatus(machines, onAddMachine, onRetryMachines)
+                        if (machines == ConnectionsPresentation.Empty) {
+                            onTryDemo?.let { TryDemoButton(onClick = it, modifier = Modifier.padding(top = 12.dp)) }
+                        }
                     }
 
                     is ConnectionsPresentation.Content -> {
@@ -679,6 +631,71 @@ fun HomeScreen(
     }
 }
 
+/** The Recents rows with their children, and Show more. */
+internal fun LazyListScope.recentRows(
+    recents: HomeRecentsPage,
+    childrenOpen: MutableMap<String, Boolean>,
+    onRecent: (HomeRecentRow) -> Unit,
+    onSnooze: ((HomeRecentRow) -> Unit)?,
+    onShowMore: () -> Unit,
+) {
+    items(recents.items, key = { "${it.connectionId}:${it.threadId}" }) { row ->
+        val key = "${row.connectionId}:${row.threadId}"
+        val open = childrenOpen[key] ?: row.childNeedsYou
+        RecentRow(
+            row = row,
+            expanded = open,
+            onToggleChildren = { childrenOpen[key] = !open }.takeIf { row.children.isNotEmpty() },
+            onClick = { onRecent(row) },
+            onSnooze = onSnooze?.takeIf { row.canSnooze || row.canSettle }?.let { sheet -> { sheet(row) } },
+        )
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+        if (open) {
+            for (child in row.children) {
+                HomeChildRow(row = child, onClick = { onRecent(child) })
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f))
+            }
+        }
+    }
+    if (recents.hasMore) {
+        item {
+            TextButton(
+                onClick = onShowMore,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp),
+            ) {
+                Text("Show more")
+            }
+        }
+    }
+}
+
+/** Why there are no machines to list: loading, none paired, or a failed read. */
+@Composable
+internal fun MachinesStatus(machines: ConnectionsPresentation, onAddMachine: () -> Unit, onRetryMachines: () -> Unit) {
+    when (machines) {
+        ConnectionsPresentation.Loading -> InlineStatus(
+            message = "Loading machines",
+            progress = InlineStatusProgress.Indeterminate,
+        )
+        ConnectionsPresentation.Empty -> InlineStatus(
+            message = "Nothing paired yet",
+            detail = "Add a machine to reach its projects and chats.",
+            actionLabel = "Add",
+            onAction = onAddMachine,
+        )
+        is ConnectionsPresentation.Failure -> InlineStatus(
+            message = "Could not load machines",
+            detail = machines.message,
+            tone = StatusTone.ERROR,
+            actionLabel = "Retry",
+            onAction = onRetryMachines,
+        )
+        is ConnectionsPresentation.Content -> Unit
+    }
+}
+
 @Composable
 private fun HomeTopBar(
     googleAccount: GoogleAccountPresentation,
@@ -743,10 +760,10 @@ private fun HomeTopBar(
 }
 
 /** A header that folds its section: a chevron, and the count while folded. */
-private class HomeSectionFold(val expanded: Boolean, val count: Int?, val onToggle: () -> Unit)
+internal class HomeSectionFold(val expanded: Boolean, val count: Int?, val onToggle: () -> Unit)
 
 @Composable
-private fun HomeSectionHeader(
+internal fun HomeSectionHeader(
     label: String,
     action: String? = null,
     onAction: () -> Unit = {},

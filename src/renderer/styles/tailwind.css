@@ -104,6 +104,8 @@
   --spacing: 0.25rem;
   --radius-md: var(--radius);
 
+  /* There is no default theme, so `text-white` and `outline-white` need this to have any CSS. */
+  --color-white: #fff;
   --color-foreground: var(--text-primary);
   --color-muted: var(--bg-tertiary);
   --color-muted-foreground: var(--text-secondary);

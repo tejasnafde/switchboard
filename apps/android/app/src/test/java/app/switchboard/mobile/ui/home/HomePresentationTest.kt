@@ -304,6 +304,15 @@ class HomePresentationTest {
     }
 
     @Test
+    fun `the share picker's search finds a snoozed chat`() {
+        val sleeping = summary("tonight", startedAt = 300, snooze = snoozed(until = 1_000))
+        val machines = listOf(machine(projects = listOf(project("/repo", sleeping)), snooze = true))
+        val title = HomePresenter.recents(machines).snoozed.single().title
+
+        assertEquals(listOf("tonight"), HomePresenter.searchRecents(machines, title).items.map(HomeRecentRow::threadId))
+    }
+
+    @Test
     fun `a settled chat snoozed and woken since the list was read shows in Recents`() {
         val woke = ChatSnooze.State(snoozeRev = 3, wokeAt = 900, wokeReason = "time")
         val page = HomePresenter.recents(

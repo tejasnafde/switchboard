@@ -1,0 +1,47 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "cli-version-path",
+  "summary": "When an agent CLI is installed more than once, Switchboard reads each copy's version with a PATH that holds the copy's own folder and the login shell's PATH, so an npm copy (a node script) reports its version when the app itself has no node on its PATH and the newest copy runs.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/cli-resolve.ts",
+        "tests/unit/cli-resolve.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The iOS app runs no agent CLI; the backend picks the copy and its API is unchanged."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "The Android app runs no agent CLI; the backend picks the copy and its API is unchanged."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/cli-resolve.ts",
+        "tests/unit/cli-resolve.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Versions are kept in memory only."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No package identity, signing, native module or update channel change."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/cli-resolve.test.ts: a script whose interpreter is only in its own folder reports its version."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Not run in a packaged app."
+    ]
+  }
+}

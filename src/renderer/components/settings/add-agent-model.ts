@@ -110,7 +110,10 @@ export function signInMethods(kind: AgentProvider): SignInMethod[] {
     case 'cline':
       return [{ id: 'terminal', label: 'Cline account', command: 'cline auth' }]
     case 'copilot':
-      return [{ id: 'terminal', label: 'GitHub account', command: 'copilot', hint: 'Then type /login.' }]
+      return [
+        { id: 'terminal', label: 'GitHub account', command: 'copilot login' },
+        { id: 'key', label: 'GitHub token', envKey: 'COPILOT_GITHUB_TOKEN' },
+      ]
     case ACP_COMMAND_AGENT:
       return [{ id: 'env', label: 'Environment variables', hint: 'Add any keys it needs. They are stored encrypted.' }]
   }

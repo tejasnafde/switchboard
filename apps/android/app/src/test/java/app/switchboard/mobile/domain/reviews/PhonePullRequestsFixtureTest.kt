@@ -162,8 +162,13 @@ class PhonePullRequestsFixtureTest {
             val id = case.str("id")
             val sources = case.array("sources").map { PullRequestDecoders.source(it as JsonObject) }
             val expected = case.array("expected").map { it as JsonObject }
-            val actual = PhonePullRequests.hostErrors(sources)
-            assertEquals(id, expected.map { Triple(it.str("host"), it.str("title"), it.str("message")) }, actual.map { Triple(it.host, it.title, it.message) })
+            val listedHosts = case.array("listedHosts").map { (it as JsonString).value }
+            val actual = PhonePullRequests.hostErrors(sources, listedHosts)
+            assertEquals(
+                id,
+                expected.map { listOf(it.str("host"), it.str("title"), it.str("message"), (it.values.getValue("partial") as JsonBoolean).value) },
+                actual.map { listOf(it.host, it.title, it.message, it.partial) },
+            )
         }
     }
 

@@ -3,7 +3,6 @@ package app.switchboard.mobile.ui.thread
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.net.Uri
-import android.provider.OpenableColumns
 import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.activity.compose.BackHandler
@@ -75,6 +74,8 @@ import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.MoreVert
 import androidx.compose.material.icons.outlined.Info
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -125,6 +126,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import app.switchboard.mobile.data.remote.ToolOutputRef
 import app.switchboard.mobile.domain.composer.ComposerAttachment
 import app.switchboard.mobile.domain.composer.ComposerFiles
 import app.switchboard.mobile.domain.composer.ComposerImageSource
@@ -181,6 +183,7 @@ import app.switchboard.mobile.data.thread.ThreadModelState
 import app.switchboard.mobile.data.thread.ThreadProfileState
 import app.switchboard.mobile.data.thread.ThreadSessionCoordinator
 import app.switchboard.mobile.domain.usage.UsageMath
+import app.switchboard.mobile.platform.outbox.composerSource
 import app.switchboard.mobile.ui.theme.Accent
 import app.switchboard.mobile.ui.theme.StatusError
 import app.switchboard.mobile.ui.theme.StatusSuccess
@@ -1231,30 +1234,7 @@ private fun ThreadComposer(
         if (demo) binding.withStart { demoNotice = PhoneDemoCopy.NOT_IN_DEMO } else binding
     }
     fun attachUris(uris: List<Uri>) {
-        onImagesSelected(
-            uris.map { uri ->
-                val (name, size) = runCatching {
-                    context.contentResolver.query(
-                        uri,
-                        arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
-                        null,
-                        null,
-                        null,
-                    )?.use { cursor ->
-                        if (!cursor.moveToFirst()) return@use null
-                        val sizeColumn = cursor.getColumnIndex(OpenableColumns.SIZE)
-                        cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME).takeIf { it >= 0 }?.let(cursor::getString) to
-                            sizeColumn.takeIf { it >= 0 && !cursor.isNull(it) }?.let(cursor::getLong)
-                    }
-                }.getOrNull() ?: (null to null)
-                ComposerImageSource(
-                    contentUri = uri.toString(),
-                    mimeType = context.contentResolver.getType(uri),
-                    displayName = name ?: uri.lastPathSegment ?: "file",
-                    sizeBytes = size,
-                )
-            },
-        )
+        onImagesSelected(uris.map(context.contentResolver::composerSource))
     }
     val imagePicker = rememberLauncherForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments(),
@@ -2722,6 +2702,9 @@ private fun FollowUpChips(followUps: List<FollowUpSuggestion>, onFollowUp: (Stri
     }
 }
 
+/** Reads the rest of a cut tool output; null where no machine is connected. */
+val LocalToolOutputs = staticCompositionLocalOf<(suspend (ToolOutputRef) -> String?)?> { null }
+
 @Composable
 internal fun ToolRow(
     row: ThreadRowPresentation.Tool,
@@ -2877,7 +2860,19 @@ internal fun ToolRow(
             }
         }
         if (expanded && row.hasOutput) {
-            val output = row.output.orEmpty()
+            // Kept while the row is on screen; opening it again reads it again.
+            var whole by remember(row.key, row.output) { mutableStateOf<String?>(null) }
+            var attempt by remember(row.key) { mutableIntStateOf(0) }
+            val loadOutput = LocalToolOutputs.current
+            var loading by remember(row.key, row.output) { mutableStateOf(row.rest != null && loadOutput != null) }
+            LaunchedEffect(row.key, row.rest, row.output, loadOutput, attempt) {
+                if (row.rest == null || loadOutput == null || whole != null) return@LaunchedEffect
+                loading = true
+                whole = loadOutput(row.rest)
+                loading = false
+            }
+            val partial = row.rest != null && whole == null
+            val output = whole ?: row.output.orEmpty()
             val outputPages = remember(output) { ToolOutputPresenter.pages(output) }
             val context = LocalContext.current
             Column(
@@ -2907,14 +2902,29 @@ internal fun ToolRow(
                         }
                     }
                 }
-                TextButton(
-                    onClick = {
-                        context.getSystemService(ClipboardManager::class.java)
-                            .setPrimaryClip(ClipData.newPlainText("Tool output", output))
-                    },
-                    modifier = Modifier.heightIn(min = 48.dp),
-                ) {
-                    Text("Copy full output")
+                if (partial) {
+                    Text(
+                        text = if (loading) "Loading the rest..." else "Only the start is shown",
+                        color = TextDim,
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(top = 8.dp),
+                    )
+                }
+                if (partial && !loading && loadOutput != null) {
+                    TextButton(onClick = { attempt++ }, modifier = Modifier.heightIn(min = 48.dp)) {
+                        Text("Load the rest")
+                    }
+                }
+                if (!partial) {
+                    TextButton(
+                        onClick = {
+                            context.getSystemService(ClipboardManager::class.java)
+                                .setPrimaryClip(ClipData.newPlainText("Tool output", output))
+                        },
+                        modifier = Modifier.heightIn(min = 48.dp),
+                    ) {
+                        Text("Copy output")
+                    }
                 }
             }
         }

@@ -33,6 +33,7 @@ import { shownPercent } from '@shared/usage-left'
 import { planLabel, reportsUsageLimits, tightestForUsage } from '@shared/usage-view'
 import {
   loginShellFor,
+  accountTokenKey,
   loginTerminalCommand,
   oauthCreateDirCommand,
   oauthLoginCommand,
@@ -63,7 +64,7 @@ import type { ProviderInstanceUpsertInput } from '../../../preload'
 import { credentialHomeDisplay } from '../../shared/provider-instance-display'
 import { AGENT_PROVIDERS } from '@shared/types'
 import { confirm } from '../ui/confirm'
-import { SignInDialog } from './SignInDialog'
+import { startSignIn } from '../../stores/sign-in-store'
 import { onEscapeFirst } from '../ui/escape-first'
 import { Button } from '../ui/button'
 import { Popover, PopoverContent, PopoverTrigger } from '../ui/popover'
@@ -364,6 +365,9 @@ export function AccountsPanel({ Anchor }: { Anchor: ComponentType<{ def: Setting
   )
 }
 
+/** No model picked: the agent starts on its own default. */
+const AGENT_DEFAULT = 'Agent default'
+
 /**
  * The agent's default model for new chats, read from the default account's
  * catalog. It shows what the backend already knows; pointing at it asks the
@@ -393,12 +397,13 @@ function DefaultModelChip({
   // A saved model the agent no longer lists is kept and named, never swapped
   // behind the user's back; the menu is where they choose another.
   const offered = !catalog.live || !model || covering !== undefined
-  const label = `${covering?.label ?? model}${offered ? '' : ' (not offered now)'}`
+  const label = model ? `${covering?.label ?? model}${offered ? '' : ' (not offered now)'}` : AGENT_DEFAULT
+  if (!model && catalog.models.length === 0) return null
   const options = [
+    ...(defaultModelFor(instance.agentType) ? [] : [{ value: '', label: AGENT_DEFAULT }]),
     ...(covering || !model ? [] : [{ value: model, label }]),
     ...catalog.models.map((m) => ({ value: m.id, label: m.label })),
   ]
-  if (options.length === 0) return null
   return (
     <span
       className="flex items-center gap-[8px] text-[12px] text-[var(--text-secondary)]"
@@ -449,7 +454,6 @@ function AccountRow({
   const consumeReset = (creditId: string | null) => consumeResetOn(instance.id, creditId, machineId)
   const [note, setNote] = useState<{ ok: boolean; message: string } | null>(null)
   const [busy, setBusy] = useState<string | null>(null)
-  const [signInCommand, setSignInCommand] = useState<string | null>(null)
   const mounted = useRef(true)
   useEffect(() => {
     mounted.current = true
@@ -490,7 +494,7 @@ function AccountRow({
     // A remote machine's login would open a browser there, so its command is copied instead.
     if (login && isLocalMachine(machineId)) {
       setNote(null)
-      setSignInCommand(login)
+      startSignIn({ command: login, name: instance.displayName, caller: 'settings', onDone: signInEnded })
       return
     }
     const command =
@@ -502,8 +506,7 @@ function AccountRow({
     void copy(command, `Copied "${command}". Run it in a terminal, then test the sign-in.`)
   }
 
-  function endSignIn(finished: boolean) {
-    setSignInCommand(null)
+  function signInEnded(finished: boolean) {
     void loadUsage(instance.id, { force: true })
     if (finished) void handleTest()
   }
@@ -524,6 +527,8 @@ function AccountRow({
   const home = credentialHomeDisplay(instance.effectiveOauthDir, instance.effectiveOauthDirSource)
   const limited = reportsUsageLimits(instance.agentType, usage)
   const signedOut = usage?.status === 'unauthenticated'
+  // A refused token of the account's own is replaced here: a login would not repair it.
+  const refusedToken = signedOut && accountTokenKey(instance.agentType, instance.envKeys) !== null
   const failed = needsAttention(usage) && !signedOut
   // The plan of this reading, else the last one the backend kept, so the
   // badge shows before any reading. A signed-out account shows none.
@@ -531,7 +536,12 @@ function AccountRow({
   const identity = usage?.account ?? ''
 
   let detail: ReactNode
-  if (signedOut) detail = <span className="text-[var(--text-error)]">Signed out</span>
+  if (signedOut)
+    detail = (
+      <span className="text-[var(--text-error)]">
+        {refusedToken ? 'GitHub did not accept its token' : 'Signed out'}
+      </span>
+    )
   else if (failed)
     detail = <span className="text-[var(--text-error)]">{usage?.message ?? 'Usage could not be read'}</span>
   else if (!limited) detail = 'Reports no usage limits'
@@ -568,8 +578,8 @@ function AccountRow({
         </div>
         <div className="flex justify-end">
           {signedOut ? (
-            <Button variant="outline" size="sm" onClick={signIn}>
-              Sign in
+            <Button variant="outline" size="sm" onClick={refusedToken ? onEdit : signIn}>
+              {refusedToken ? 'Edit token' : 'Sign in'}
             </Button>
           ) : limited && !failed ? (
             <QuotaLink instance={instance} usage={usage} refreshing={refreshing} />
@@ -601,7 +611,6 @@ function AccountRow({
         </div>
       )}
       <CodexResetControls usage={usage} onConsume={consumeReset} />
-      {signInCommand && <SignInDialog name={instance.displayName} command={signInCommand} onClose={endSignIn} />}
     </div>
   )
 }

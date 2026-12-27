@@ -21,6 +21,7 @@ import { Checkbox } from '../ui/checkbox'
 import { confirm } from '../ui/confirm'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '../ui/dialog'
 import { Input } from '../ui/input'
+import { QrImage } from './QrImage'
 import { useMachineStore } from '../../stores/machine-store'
 import { createRendererLogger } from '../../logger'
 import {
@@ -184,7 +185,7 @@ function PairCardDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (
           </>
         ) : (
           <div className="flex flex-col items-center gap-2.5">
-            {qr && <img src={qr} alt="Pairing QR code" width={200} height={200} className="rounded-[4px] bg-white" />}
+            {qr && <QrImage src={qr} alt="Pairing QR code" size={200} />}
             <div
               className="[font-family:var(--font-mono)] text-[22px] font-[600] tracking-[0.12em]"
               aria-label="Pairing code"

@@ -98,6 +98,15 @@ describe('reduceProviderEvent (desktop)', () => {
     expect(messages()).toMatchObject([{ id: 'm1', role: 'assistant', content: 'Hello' }])
   })
 
+  it('with streaming off shows a finished reply while its turn stays open', () => {
+    const off = { streamingEnabled: false, coalescer: null }
+    reduce({ type: 'content', messageId: 'm1', text: 'Done', append: true, streamKind: 'assistant' }, off)
+    reduce({ type: 'context_window', usedTokens: 5, maxTokens: 10 }, off)
+    expect(messages()).toEqual([])
+    reduce({ type: 'context_window', usedTokens: 5, maxTokens: 10, replyEnded: true }, off)
+    expect(messages()).toMatchObject([{ id: 'm1', role: 'assistant', content: 'Done' }])
+  })
+
   it('with streaming off shows each message whole once the agent goes on, in order', () => {
     const off = { streamingEnabled: false, coalescer: null }
     const say = (messageId: string, text: string) =>

@@ -880,6 +880,35 @@ describe('a signed-out agent', () => {
   })
 })
 
+describe('a retired model', () => {
+  const gone = (detail: string) =>
+    `Internal error: Gone: ${JSON.stringify({ type: 'about:blank', title: 'Gone', status: 410, detail })}`
+
+  it('ends the turn in plain words instead of the raw 410', async () => {
+    fake.state!.promptError = {
+      code: -32603,
+      message: gone(
+        "The model 'z-ai/glm-5.1' has reached its end of life on 2026-07-02T00:00:00Z and is no longer available.",
+      ),
+    }
+    const events: RuntimeEvent[] = []
+    const adapter = await startGemini(events)
+    await adapter.sendTurn('chat-1', 'hi')
+    await vi.waitFor(() => expect(events.some((e) => e.type === 'turn.completed')).toBe(true))
+    expect(events.find((e) => e.type === 'error')).toMatchObject({
+      message: 'The model z-ai/glm-5.1 is no longer available. Pick another one in the model menu.',
+    })
+  })
+
+  it('leaves every other error as it is', async () => {
+    const { retiredModelText } = await import('../../src/main/provider/adapters/acp/acp-adapter')
+    expect(retiredModelText(gone('The file is no longer available.'))).toBeNull()
+    expect(retiredModelText(gone('The model moved.'))).toBeNull()
+    expect(retiredModelText('{"status":404,"detail":"The model \'x\' is no longer available."}')).toBeNull()
+    expect(retiredModelText('-32603: Internal error')).toBeNull()
+  })
+})
+
 describe('limit classification (tests/fixtures/limit-classification-cases.json)', () => {
   const { cases } = JSON.parse(
     readFileSync(join(__dirname, '../fixtures/limit-classification-cases.json'), 'utf8'),

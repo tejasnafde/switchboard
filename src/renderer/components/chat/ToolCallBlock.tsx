@@ -5,6 +5,7 @@ import { hubToolResultLine, type ResultLine } from '@shared/result-copy'
 import { toolResultMeta } from '@shared/tool-results'
 import { stepDurationLabel, toolCallStatus } from '@shared/work-log'
 import { createRendererLogger } from '../../logger'
+import { useStepOpen } from '../../services/step-open'
 import { cn } from '../../lib/utils'
 import { deviceStep, deviceToolOf } from './device-steps'
 import { ChatLinkButtons } from './TimelineRows'
@@ -14,6 +15,8 @@ const log = createRendererLogger('chat:tool-call')
 
 interface ToolCallBlockProps {
   toolCall: ToolCall
+  /** Where its open state is kept (`stepKey`). */
+  openKey: string
   /** A subagent's step: the quieter type of the agent row. */
   step?: boolean
   /** The step running now, or the one its agent failed on. */
@@ -402,6 +405,7 @@ function HubToolResultRow({ line, sessionId, duration }: { line: ResultLine; ses
 
 export function ToolCallBlock({
   toolCall,
+  openKey,
   step,
   emphasis,
   statusLabel,
@@ -418,6 +422,7 @@ export function ToolCallBlock({
   return (
     <ToolCallRow
       toolCall={toolCall}
+      openKey={openKey}
       step={step}
       emphasis={emphasis}
       statusLabel={statusLabel}
@@ -434,13 +439,14 @@ export function ToolCallBlock({
  */
 function ToolCallRow({
   toolCall,
+  openKey,
   step,
   emphasis,
   statusLabel,
   liveTurn = false,
   deviceLabel,
 }: Omit<ToolCallBlockProps, 'sessionId'>) {
-  const [expanded, setExpanded] = useState(false)
+  const [expanded = false, setExpanded] = useStepOpen(openKey)
   const kind = classifyTool(toolCall.name)
   const summary = useMemo<ToolSummary>(
     () =>

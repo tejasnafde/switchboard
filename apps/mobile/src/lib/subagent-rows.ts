@@ -32,6 +32,11 @@ export function feedToolId(item: ToolItem): string {
   return item.id.startsWith('t-') ? item.id.slice(2) : item.id.slice(item.id.lastIndexOf('-t-') + 3)
 }
 
+/** The message a tool row came from, '' for a live one (`SwitchboardClient.loadToolCall`). */
+export function feedToolMessageId(item: ToolItem): string {
+  return item.id.startsWith('t-') ? '' : item.id.slice(2, item.id.lastIndexOf('-t-'))
+}
+
 function facts(row: FeedRow): SubagentEntryFacts {
   if (row.kind === 'tool') {
     return { toolCalls: [{ id: feedToolId(row), name: row.toolName, parentToolCallId: row.parentToolCallId }] }

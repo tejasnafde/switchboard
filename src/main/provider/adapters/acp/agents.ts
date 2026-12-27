@@ -9,7 +9,8 @@
  *     (docs/acp-setup.md)
  *   - Cline: `cline --acp` (docs.cline.bot/usage/acp)
  *   - GitHub Copilot CLI: `copilot --acp`, stdio by default
- *     (docs.github.com, Copilot CLI ACP server reference)
+ *     (docs.github.com, Copilot CLI ACP server reference; run here on 1.0.129,
+ *     2026-12-25, see `copilot.ts`)
  *   - Antigravity: `agy acp` (run here on agy 1.5.19, 2026-12-04)
  *
  * Other generic agents are not known to name Switchboard's MCP tools in a way
@@ -34,6 +35,7 @@ import { isSwitchboardAntigravityPermissionRequest } from '../../../mcp/agent-re
 import { expandTilde, getProviderInstanceFull } from '../../../db/provider-instances'
 import { fetchAntigravityUsage } from '../../usage/antigravity-usage'
 import type { AcpLaunchConfig } from './launch-config'
+import { COPILOT_LAUNCH } from './copilot'
 import { buildAgentEnv, findAgentBinary, resolveAgentCommand } from './agent-env'
 import { crossLaunch } from '../../platform-exec'
 import { createMainLogger } from '../../../logger'
@@ -196,7 +198,8 @@ const SPECS: Record<Exclude<GenericAcpAgent, typeof ACP_COMMAND_AGENT>, GenericA
   copilot: {
     binary: 'copilot',
     args: ['--acp'],
-    signInHint: 'Run `copilot` in a terminal and sign in with /login, then try again.',
+    signInHint: 'Run `copilot login` in a terminal, then try again.',
+    launch: COPILOT_LAUNCH,
   },
 }
 

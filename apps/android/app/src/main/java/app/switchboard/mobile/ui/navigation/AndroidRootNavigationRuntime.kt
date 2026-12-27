@@ -167,6 +167,9 @@ class AndroidRootNavigationRuntime(
     override fun clearComposerDraftBlocking(key: ComposerDraftKey): Boolean =
         composer.clearBlocking(key)
 
+    override fun appendComposerTextBlocking(key: ComposerDraftKey, text: String): Boolean =
+        composer.appendTextBlocking(key, text)
+
     override fun submitSavedComposerDraft(key: ComposerDraftKey) = composer.submitSavedDraft(key)
 
     override fun submitSavedComposerDraftTo(from: ComposerDraftKey, to: ComposerDraftKey) =

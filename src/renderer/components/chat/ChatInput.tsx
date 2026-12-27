@@ -12,6 +12,7 @@ import {
   useDraftStore,
   type DraftPayload,
   type ImageAttachment,
+  type DraftPill,
 } from '../../stores/draft-store'
 import { coversFor, reconcileSelectedModel } from '@shared/model-reconcile'
 import { followUpDelivery, sendAction, waitsForIdle, type TurnDelivery } from '@shared/turn-delivery'
@@ -77,6 +78,7 @@ import {
 import { pinLinkTarget } from './link-command'
 import { fuzzyScore } from '../../services/fuzzy-score'
 import { AtMentionMenu } from './AtMentionMenu'
+import { useAtFiles } from './useAtFiles'
 import { ComposerFooter } from './ComposerFooter'
 import type { ComposerActivity } from './ComposerWorkingIndicator'
 import { QueuedFollowUps } from './QueuedFollowUps'
@@ -254,7 +256,7 @@ const COMPOSER_ACTIONS_COUNTER_INSET = `calc(${COMPOSER_ACTIONS_INSET} + ${COMPO
 // `pills` selector doesn't fabricate a new array when a session has
 // no pills yet. Without this, every render produced a fresh `[]` and
 // downstream memos invalidated.
-const EMPTY_PILLS: import('../../stores/draft-store').DraftPill[] = []
+const EMPTY_PILLS: DraftPill[] = []
 const EMPTY_IMAGES: import('../../stores/draft-store').ImageAttachment[] = []
 const EMPTY_VARIANTS: string[] = []
 
@@ -551,8 +553,7 @@ export function ChatInput({
   const sendToRangeRef = useRef<{ start: number; end: number } | null>(null)
   const sendToCommandRef = useRef<PeerPickCommand>('send-to')
   const sendToPickRef = useRef<{ sessionId: string; id: string; title: string; command: PeerPickCommand } | null>(null)
-  const [atFiles, setAtFiles] = useState<string[]>([])
-  const [atLoading, setAtLoading] = useState(false)
+  const { files: atFiles, loading: atLoading, load: loadAtFiles } = useAtFiles()
   // Read on demand, not subscribed: `sessions` changes identity on every
   // streamed token, so subscribing would re-render the composer per token.
   const sendToItems = useMemo(() => {
@@ -584,10 +585,6 @@ export function ChatInput({
   // menu's own memoized copy.
   const atMatches = useMemo(() => (atQuery !== null ? filterAtMatches(atQuery, atFiles) : []), [atQuery, atFiles])
   const atRangeRef = useRef<{ start: number; end: number } | null>(null)
-  // Per-instance file-list cache, mirroring QuickOpenModal's per-mount ref.
-  // Dies with ChatInput, so a closed-and-reopened chat picks up tree changes
-  // - and we never accumulate entries across visited projects.
-  const atFilesCacheRef = useRef<{ repoRoot: string; files: string[] } | null>(null)
 
   // Fetch the agent's slash commands/skills (Claude SDK init.commands,
   // Codex skills/list, OpenCode ACP available_commands_update) so the
@@ -1104,6 +1101,17 @@ export function ChatInput({
     [sessionId, foldLargePaste],
   )
 
+  const handlePastePills = useCallback(
+    (pasted: DraftPill[]) => {
+      if (!sessionId) return
+      for (const pill of pasted) {
+        useDraftStore.getState().addPill(sessionId, pill)
+        insertedPillsRef.current.add(pill.id)
+      }
+    },
+    [sessionId],
+  )
+
   // Long message with no inline chips: the whole typed text becomes one Pasted text chip.
   const longMessage = useMemo(() => longMessageState(value), [value])
   const makeLongMessageChip = useCallback(() => {
@@ -1482,6 +1490,10 @@ export function ChatInput({
 
   const draftOptions = useAgentStore((st) => st.sessions.find((x) => x.id === sessionId)?.draft)
   const repoRoot = repoFields.worktreePath ?? repoFields.projectPath ?? null
+  const atOpen = atQuery !== null
+  useEffect(() => {
+    if (atOpen && repoRoot) void loadAtFiles(repoRoot)
+  }, [atOpen, repoRoot, loadAtFiles])
   const driftSuggestion = repoFields.driftSuggestion ?? null
   // Only a WORKTREE pointer can be healed by falling back to the clone;
   // a missing projectPath has nowhere to fall back to. Strings, not an
@@ -1565,26 +1577,6 @@ export function ChatInput({
       (err: unknown) => log.warn('could not save the dismissed Follow notice', err),
     )
   }
-
-  // Lazy-load the file list the first time the user opens `@`. Cached on
-  // a per-mount ref so reopening this chat refreshes the listing.
-  const ensureAtFiles = useCallback(async () => {
-    if (!repoRoot) return
-    const cached = atFilesCacheRef.current
-    if (cached && cached.repoRoot === repoRoot) {
-      setAtFiles(cached.files)
-      return
-    }
-    setAtLoading(true)
-    try {
-      const res = await window.api?.files?.listAll?.(repoRoot)
-      const list = res?.files ?? []
-      atFilesCacheRef.current = { repoRoot, files: list }
-      setAtFiles(list)
-    } finally {
-      setAtLoading(false)
-    }
-  }, [repoRoot])
 
   /** Commit a picked chat title as the `/send-to` (colon included) or `/link` target. */
   const runSendToPick = useCallback(
@@ -1713,9 +1705,6 @@ export function ChatInput({
           setAtActiveIdx(0)
         }
         atRangeRef.current = { start: atTrigger.rangeStart, end: atTrigger.rangeEnd }
-        // Kick off file listing on first open. ensureAtFiles is a no-op if
-        // the cache is already warm.
-        void ensureAtFiles()
       } else if (atQuery !== null) {
         dismissAt()
       }
@@ -1756,7 +1745,6 @@ export function ChatInput({
       fetchSkills,
       atQuery,
       dismissAt,
-      ensureAtFiles,
       sendToQuery,
       skillQuery,
     ],
@@ -2142,6 +2130,7 @@ export function ChatInput({
               }}
               onPasteFiles={addAttachments}
               onPasteText={handlePasteText}
+              onPastePills={sessionId ? handlePastePills : undefined}
               pillsById={pillsById}
               placeholder={placeholder}
               disabled={disabled}

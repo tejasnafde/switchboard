@@ -12,6 +12,7 @@ describe('Claude compaction moves the context meter', () => {
       contextMax: 400_000,
       session: { threadId: 't' },
       watchdog: { activity: vi.fn() },
+      stderrTail: { clear: vi.fn() },
       taskBook: new ClaudeTaskBook(),
     }
     // eslint-disable-next-line @typescript-eslint/no-explicit-any

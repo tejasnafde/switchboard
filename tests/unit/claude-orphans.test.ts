@@ -155,6 +155,16 @@ describe.skipIf(process.platform === 'win32')('claude orphans', () => {
   })
 })
 
+// Why the ledger and the reap do nothing on Windows.
+describe.runIf(process.platform === 'win32')('claude orphans on Windows', () => {
+  it('Windows ends the CLI with the backend that started it', async () => {
+    const { backend, cli } = await startBackend()
+    expect(alive(cli)).toBe(true)
+    await killBackend(backend)
+    expect(await waitFor(() => !alive(cli))).toBe(true)
+  })
+})
+
 describe('parsePs', () => {
   it('reads macOS and Linux procps rows', () => {
     const out = [

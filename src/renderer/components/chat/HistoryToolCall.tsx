@@ -1,7 +1,8 @@
-import { useRef, useState, type ComponentProps } from 'react'
+import { useEffect, useRef, useState, type ComponentProps } from 'react'
 import type { ToolCall } from '@shared/types'
 import { createRendererLogger } from '../../logger'
 import { perfSpan } from '../../perf'
+import { isStepOpen, stepKey } from '../../services/step-open'
 import { ToolCallBlock } from './ToolCallBlock'
 
 const log = createRendererLogger('chat:history-tool-call')
@@ -31,10 +32,11 @@ export function HistoryToolCall({
   toolCall: ToolCall
   sessionId?: string
   messageId: string
-} & Omit<ComponentProps<typeof ToolCallBlock>, 'toolCall'>) {
+} & Omit<ComponentProps<typeof ToolCallBlock>, 'toolCall' | 'openKey'>) {
   const key = sessionId ? `${sessionId}\0${messageId}\0${toolCall.id}` : ''
   const [full, setFull] = useState<ToolCall | null>(() => (toolCall.preview && loaded.get(key)) || null)
   const requested = useRef(false)
+  const openKey = stepKey(messageId, toolCall.id)
 
   // A call that was still running when it loaded has finished since: load it again.
   const current = full && !(full.output === undefined && toolCall.output !== undefined) ? full : null
@@ -62,9 +64,14 @@ export function HistoryToolCall({
       })
   }
 
+  // A row that comes back open had its click before it unmounted.
+  useEffect(() => {
+    if (isStepOpen(openKey)) load()
+  }, [openKey])
+
   return (
     <div className="contents" onClickCapture={load}>
-      <ToolCallBlock toolCall={current ?? toolCall} sessionId={sessionId} {...row} />
+      <ToolCallBlock toolCall={current ?? toolCall} sessionId={sessionId} openKey={openKey} {...row} />
     </div>
   )
 }

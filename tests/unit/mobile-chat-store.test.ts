@@ -115,6 +115,15 @@ describe('coalescing', () => {
   })
 })
 
+describe('a tool output sent as a preview', () => {
+  it('is marked, so the row can load the rest', () => {
+    ingest({ type: 'tool.started', threadId: THREAD, toolId: 'a', toolName: 'Bash', input: {} } as RuntimeEvent)
+    ingest({ type: 'tool.completed', threadId: THREAD, toolId: 'a', output: 'start', preview: true } as RuntimeEvent)
+    flushQueue()
+    expect(items()[0]).toMatchObject({ id: 't-a', output: 'start', preview: true, state: 'done' })
+  })
+})
+
 describe('turn.completed settles in-flight cards', () => {
   it('stops a tool spinner even when tool.completed never arrived', () => {
     ingest({ type: 'tool.started', threadId: THREAD, toolId: 'a', toolName: 'Bash', input: {} } as RuntimeEvent)

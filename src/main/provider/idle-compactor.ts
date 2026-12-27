@@ -118,16 +118,23 @@ export class IdleCompactor {
   private timers = new Map<string, ReturnType<typeof setTimeout>>()
   private usedTokens = new Map<string, number>()
   private maxTokens = new Map<string, number>()
+  /** When the last turn ended, while the chat is idle. */
+  private idleSince = new Map<string, number>()
+  /** Chats whose next turn end is the compaction sent here. */
+  private compacting = new Set<string>()
 
   constructor(private host: IdleCompactorHost) {}
 
   onUsage(threadId: string, usedTokens: number, maxTokens?: number | null): void {
     this.usedTokens.set(threadId, usedTokens)
     if (maxTokens) this.maxTokens.set(threadId, maxTokens)
+    // Claude's exact size arrives just after the turn end, so it sets the timer again.
+    if (this.idleSince.has(threadId)) this.arm(threadId)
   }
 
   onTurnStarted(threadId: string): void {
     this.clear(threadId)
+    this.idleSince.delete(threadId)
   }
 
   /** A compaction ended: the size reported before it is stale until the next turn reports one. */
@@ -139,12 +146,21 @@ export class IdleCompactor {
   onTurnEnded(threadId: string, usedTokens?: number): void {
     if (usedTokens !== undefined) this.usedTokens.set(threadId, usedTokens)
     this.clear(threadId)
+    // One try per idle stretch: a compaction that failed, or left the chat heavy, must not repeat every hour.
+    if (this.compacting.delete(threadId)) return
+    this.idleSince.set(threadId, Date.now())
+    this.arm(threadId)
+  }
+
+  private arm(threadId: string): void {
+    this.clear(threadId)
+    const since = this.idleSince.get(threadId) ?? Date.now()
     let delay: number | null = null
     try {
       if (this.early(threadId)) delay = EARLY_DELAY_MS
       else if (this.heavy(threadId)) {
         const policy = this.host.policy(threadId)
-        if (policy?.mode === 'before-expiry') delay = autoCompactDueAt(Date.now(), policy.cacheTtlMs) - Date.now()
+        if (policy?.mode === 'before-expiry') delay = autoCompactDueAt(since, policy.cacheTtlMs) - Date.now()
       }
     } catch (err) {
       log.warn('idle compaction not armed: could not read the chat settings', { threadId, err })
@@ -159,6 +175,8 @@ export class IdleCompactor {
     this.clear(threadId)
     this.usedTokens.delete(threadId)
     this.maxTokens.delete(threadId)
+    this.idleSince.delete(threadId)
+    this.compacting.delete(threadId)
   }
 
   private early(threadId: string): boolean {
@@ -198,10 +216,13 @@ export class IdleCompactor {
       log.info('idle compaction skipped', { threadId, skip })
       return
     }
+    this.idleSince.delete(threadId)
+    this.compacting.add(threadId)
     const sent = await this.host.sendCompact(threadId).catch((err: unknown) => {
       log.warn('idle compaction was not sent', { threadId, err })
       return false
     })
+    if (!sent) this.compacting.delete(threadId)
     log.info('idle compaction', { threadId, sent })
   }
 }

@@ -17,6 +17,7 @@ import QRCode from 'qrcode'
 import { GoogleMintPanel } from './GoogleMintPanel'
 import { PairedDevices } from './PairedDevices'
 import { PanelCard, PanelFold, PanelRow } from './PanelRow'
+import { QrImage } from './QrImage'
 import { Button } from '../ui/button'
 import { Combobox } from '../ui/combobox'
 import { Input } from '../ui/input'
@@ -240,15 +241,7 @@ export function MobilePairingTab() {
           below={
             pairing && (
               <div className="mt-2.5 flex items-start gap-3.5">
-                {qrDataUrl && (
-                  <img
-                    src={qrDataUrl}
-                    alt="Pairing QR code"
-                    width={140}
-                    height={140}
-                    className="shrink-0 rounded-[4px] bg-white"
-                  />
-                )}
+                {qrDataUrl && <QrImage src={qrDataUrl} alt="Pairing QR code" size={140} />}
                 <div className="flex min-w-0 flex-col gap-1.5 text-[11.5px] leading-normal text-[var(--text-muted)]">
                   <span>Expires in {secondsLeft}s.</span>
                   {endpoint && (

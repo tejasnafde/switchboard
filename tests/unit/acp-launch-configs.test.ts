@@ -59,8 +59,8 @@ describe('generic ACP launch configs', () => {
       expect(config.args('/tmp/project')).toEqual(expected.args)
       expect(config.notFoundMessage).toContain(expected.install)
       expect(config.signInHint.length).toBeGreaterThan(0)
-      expect(config.modes).toEqual({ kind: 'advertised' })
-      if (agent === 'antigravity') {
+      expect(config.modes).toEqual({ kind: 'advertised', ...(agent === 'copilot' ? { base: 'agent' } : {}) })
+      if (agent === 'antigravity' || agent === 'copilot') {
         expect(config.prepareSession).toBeTypeOf('function')
       } else {
         // No config reading of its own and no auto-allow of our MCP tools.
@@ -70,6 +70,7 @@ describe('generic ACP launch configs', () => {
         BASE: '1',
         GEMINI_API_KEY: 'k',
         ...(agent === 'antigravity' ? { AGY_CLI_DISABLE_AUTO_UPDATE: 'true' } : {}),
+        ...(agent === 'copilot' ? { COPILOT_AUTO_UPDATE: 'false' } : {}),
       })
       expect(config.modelLabel({ modelId: 'a/b', name: 'Nice name' })).toBe('Nice name')
       expect(config.modelLabel({ modelId: 'a/b', name: '' })).toBe('a/b')

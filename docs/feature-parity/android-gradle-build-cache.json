@@ -1,0 +1,19 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "android-gradle-build-cache",
+  "summary": "Gradle reuses compiled Android code between worktrees on one machine. Test results are never reused, because tests read files Gradle does not track, and the signed release build runs without the cache. Build tooling only; no app behaviour changes.",
+  "surfaces": {
+    "desktop": { "status": "not_applicable", "reason": "Only the Android build changes." },
+    "reactNativeIos": { "status": "not_applicable", "reason": "Only the native Android build changes." },
+    "nativeAndroid": { "status": "implemented", "evidence": ["apps/android/gradle.properties", "apps/android/app/build.gradle.kts"] },
+    "sharedBackendApi": { "status": "not_applicable", "reason": "No protocol change." },
+    "storageDataMigration": { "status": "not_applicable", "reason": "No stored data change." },
+    "updateRelease": { "status": "implemented", "evidence": [".github/workflows/mobile-release.yml", "tests/unit/android-native-ci.test.ts"] }
+  },
+  "verification": {
+    "automated": ["tests/unit/android-native-ci.test.ts pins the release command with --no-build-cache.", "testDebugUnitTest from deleted build output on 2026-12-25: 258 s without the cache, 72 s with it, and the test task ran both times."],
+    "hardware": [],
+    "notExercised": ["A signed release build."]
+  }
+}

@@ -349,6 +349,25 @@ describe('BitbucketProvider', () => {
     expect([result.prs[1].mergeConflicts, result.prs[2].mergeConflicts]).toEqual([false, false])
   })
 
+  it('finds your pull request past the first 100 open ones', async () => {
+    const routes = providerRoutes()
+    const open = `${base}/pullrequests#OPEN`
+    const real = routes[open].body as { values: Array<{ id: number }> }
+    const others = Array.from({ length: 50 }, (_, i) => ({ ...real.values.find((p) => p.id === 70)!, id: 1000 + i }))
+    const { impl: answer } = fakeFetch(routes)
+    const impl: typeof answer = async (url, init) => {
+      const res = await answer(url, init)
+      const query = new URL(url).searchParams
+      if (query.get('state') !== 'OPEN') return res
+      const page = Number(query.get('page') ?? 1)
+      const next = `${BITBUCKET_API}${base}/pullrequests?state=OPEN&page=${page + 1}`
+      return { ...res, json: async () => (page < 4 ? { values: others, next } : real) as never }
+    }
+    const provider = new BitbucketProvider(new BitbucketClient(creds, impl), () => Date.parse('2026-09-27T12:00:00Z'))
+    const [result] = await provider.list([repo])
+    expect(result.prs.map((p) => p.ref.number)).toEqual([612, 88, 600])
+  })
+
   it('reads conflicts from the pull request conflicts endpoint, not the diffstat', async () => {
     const { impl, calls } = fakeFetch(providerRoutes())
     await new BitbucketProvider(new BitbucketClient(creds, impl), () => Date.parse('2026-09-27T12:00:00Z')).list([repo])

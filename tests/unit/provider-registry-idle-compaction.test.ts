@@ -195,6 +195,20 @@ describe('idle compaction in the registry', () => {
     registry.limitResumer?.dispose()
   })
 
+  it('compacts a 317k chat whose turn end reported a tiny size', async () => {
+    settings.set('compaction.idleDefault', 'before-expiry')
+    const adapter = new Adapter()
+    const { host, registry } = registryWith(adapter, 'claude')
+    await host.invoke(ProviderChannels.START_SESSION, { threadId: 't1', provider: 'claude', cwd: tmpdir() })
+    adapter.onEvent({ type: 'status', threadId: 't1', status: 'running', newTurn: true })
+    adapter.onEvent({ type: 'turn.completed', threadId: 't1', usedTokens: 6 })
+    adapter.onEvent({ type: 'status', threadId: 't1', status: 'idle' })
+    adapter.onEvent({ type: 'context_window', threadId: 't1', usedTokens: 317_000, maxTokens: 1_000_000 })
+    await vi.advanceTimersByTimeAsync(55 * 60_000)
+    expect(adapter.calls).toEqual(['send:turn:/compact'])
+    registry.limitResumer?.dispose()
+  })
+
   it('compacts an OpenCode chat right after a turn past 65% of its compaction point', async () => {
     const adapter = new Adapter('opencode')
     const { host, registry } = registryWith(adapter, 'opencode')

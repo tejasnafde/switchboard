@@ -91,11 +91,13 @@ import { storedTaskNoticeId } from '../../src/shared/synthetic-message'
 
 /** Drives `publish` directly - the mirror is a property of the event stream. */
 const emitted: string[] = []
+const events: RuntimeEvent[] = []
 function makeRegistry(): { publish: (e: RuntimeEvent) => void; registry: ProviderRegistry } {
   const host = {
     handle: () => {},
-    emit: (channel: string) => {
+    emit: (channel: string, event: RuntimeEvent) => {
       emitted.push(channel)
+      events.push(event)
     },
     on: () => {},
   }
@@ -163,10 +165,30 @@ describe('live assistant mirror', () => {
   it('keeps the stored status line when a stop flushes a half-finished turn', () => {
     const { publish, registry } = makeRegistry()
     publish(content('t1', 'm1', 'Halfway through the'))
-    ;(registry as unknown as { flushTurnMirror: (id: string, completed: boolean) => void }).flushTurnMirror('t1', false)
+    ;(registry as unknown as { flushTurnMirror: (id: string, end: 'stop') => void }).flushTurnMirror('t1', 'stop')
     expect(saved.map((m) => m.content)).toEqual(['Halfway through the'])
     expect(statusLines).toHaveLength(0)
     expect(emitted).not.toContain('app:conversations-changed')
+  })
+
+  it('stores a finished reply while its turn stays open, and its tool calls at the turn end', () => {
+    const { publish } = makeRegistry()
+    const usage = (replyEnded?: boolean) =>
+      ({ type: 'context_window', threadId: 't1', usedTokens: 5, maxTokens: 10, replyEnded }) as RuntimeEvent
+    publish({ type: 'tool.started', threadId: 't1', toolId: 'bg', toolName: 'run', input: null } as RuntimeEvent)
+    publish(content('t1', 'm1', 'Started it'))
+    publish(usage())
+    expect(saved).toHaveLength(0)
+
+    publish(usage(true))
+    expect(saved.map((m) => m.content)).toEqual(['Started it'])
+    expect(statusLines).toEqual([{ id: 't1', line: 'Started it' }])
+    expect(activity).toHaveLength(0)
+
+    publish({ type: 'tool.completed', threadId: 't1', toolId: 'bg', output: 'ok' } as RuntimeEvent)
+    publish(turnEnd('t1'))
+    expect(saved).toHaveLength(1)
+    expect(activity).toMatchObject([{ toolCalls: [{ id: 'bg', status: 'completed' }] }])
   })
 
   it('falls back to the plain-text preview when the turn has no digest', () => {
@@ -466,5 +488,19 @@ describe('reasoning mirror', () => {
     publish({ type: 'tool.completed', threadId: 't1', toolId: 'c1', output: '' } as RuntimeEvent)
     publish(turnEnd('t1'))
     expect(activity[0].toolCalls).toMatchObject([{ id: 'c1', status: 'completed', startedAt: 1_000, durationMs: 400 }])
+  })
+})
+
+describe('a long output of a running turn', () => {
+  it('is sent with its tool name, and can be read before the turn is stored', () => {
+    const { publish, registry } = makeRegistry()
+    const output = 'x'.repeat(5_000)
+    publish({ type: 'tool.started', threadId: 't1', toolId: 'live_1', toolName: 'Bash', input: { command: 'ls' } })
+    expect(registry.pendingToolCall('t1', 'live_1')).toMatchObject({ name: 'Bash', status: 'running' })
+    publish({ type: 'tool.completed', threadId: 't1', toolId: 'live_1', output })
+    expect(events.findLast((e) => e?.type === 'tool.completed')).toMatchObject({ toolName: 'Bash', output })
+    expect(registry.pendingToolCall('t1', 'live_1')).toMatchObject({ output, status: 'completed' })
+    publish({ type: 'turn.completed', threadId: 't1' } as RuntimeEvent)
+    expect(registry.pendingToolCall('t1', 'live_1')).toBeNull()
   })
 })

@@ -55,7 +55,7 @@
   "verification": {
     "automated": [
       "tests/unit/context-panel-layout.test.ts: panels per chat, maximize and restore, Cmd+J on the drawer and on the docked Terminal tab, moving the terminal both ways, id rotation, the 960 px summary placement, and hydration of layouts older builds saved ('terminal', 'files', data scientist mode, unknown values, new keys winning).",
-      "tests/unit/context-diff.test.ts: the Diff tab rows newest first with counts for kept and counted diffs, totals, and the View diff label.",
+      "tests/unit/context-diff.test.ts: the Diff tab rows newest first with counts for kept and counted diffs, totals, the View diff label, and that an unchanged diff is counted once across streaming updates.",
       "Full typecheck and vitest gate on the dock machine (see the pull request)."
     ],
     "hardware": [],

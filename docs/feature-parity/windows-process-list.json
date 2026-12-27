@@ -1,0 +1,56 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "windows-process-list",
+  "summary": "Windows gets a process list in the ps layouts the backend parses, so idle agents are stopped and child chats report memory and CPU there.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/windows-ps.ts",
+        "src/main/provider/idle-agents.ts",
+        "src/main/hub/hub-measure.ts",
+        "tests/unit/windows-ps.test.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The backend stops and restarts agents without telling clients, as on macOS and Linux."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "The backend stops and restarts agents without telling clients, as on macOS and Linux."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/windows-ps.ts",
+        "src/main/hub/hub-measure.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Nothing stored changes."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "CHANGELOG.md",
+        "tests/unit/windows-exclusions.test.ts"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/windows-ps.test.ts: parsing, a reused parent pid, helpers against running commands, CPU between two readings; on the Windows CI runner also a real process.",
+      "tests/unit/claude-orphans.test.ts: on the Windows CI runner, the Claude process ends with the backend that started it, so the orphan cleanup is not needed there.",
+      "tests/unit/windows-exclusions.test.ts: a new early return for Windows in the backend must be listed with its reason."
+    ],
+    "hardware": [
+      "A Windows 11 PC, read only: Win32_Process gave 229 processes with start times in 129 ms, and each agent's helpers were below it."
+    ],
+    "notExercised": [
+      "No agent was stopped on a Windows PC by a packaged build."
+    ]
+  }
+}

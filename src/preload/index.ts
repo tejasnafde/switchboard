@@ -493,8 +493,8 @@ const api = {
     isSignedBuild: (): Promise<boolean> => transport.invoke(AppChannels.IS_SIGNED_BUILD),
     /** The version to announce as "Updated to" once after an upgrade, else null. */
     takeUpdatedNotice: (): Promise<string | null> => transport.invoke(AppChannels.TAKE_UPDATED_NOTICE),
-    /** HEIC/HEIF bytes to JPEG bytes, on this Mac (never a remote machine). */
-    convertHeic: (bytes: Uint8Array): Promise<Uint8Array<ArrayBuffer>> =>
+    /** HEIC/HEIF bytes to JPEG bytes with this Mac's own tool (never a remote machine); null on Windows and Linux. */
+    convertHeic: (bytes: Uint8Array): Promise<Uint8Array<ArrayBuffer> | null> =>
       transport.invoke(AppChannels.CONVERT_HEIC, bytes),
     /**
      * Subscribe to update lifecycle events from the main-process
