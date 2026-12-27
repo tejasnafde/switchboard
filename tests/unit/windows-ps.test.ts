@@ -26,6 +26,14 @@ describe('the Windows process list', () => {
     ])
   })
 
+  it('keeps the links of a process whose start time cannot be read, and counts it as new', () => {
+    const rows = parseWindowsProcesses(
+      [line(10, 1, 0, 'a.exe'), [11, 10, 0, 1, 0, 'b.exe'].join('\t'), line(12, 11, 5, 'c.exe')].join('\n'),
+    )
+    expect(rows.map((r) => r.ppid)).toEqual([1, 10, 11])
+    expect(rows[1]!.startedAt).toBeGreaterThan(at(5))
+  })
+
   it('keeps a command line with spaces and its start time', () => {
     const text = formatCommands(parseWindowsProcesses(line(10, 5, 0, 'claude.exe "C:\\My Apps\\claude.exe" -p')))
     expect(parseAgentPs(text)).toEqual([

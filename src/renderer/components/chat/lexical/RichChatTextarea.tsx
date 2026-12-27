@@ -154,13 +154,6 @@ type ComposerPill = Pick<DraftPill, 'id' | 'label' | 'kind'> &
   Partial<Pick<DraftPill, 'content' | 'sourceConversationId' | 'sourceMessageId'>>
 
 export const INSERT_PILL_COMMAND: LexicalCommand<DraftPill> = createCommand('INSERT_PILL')
-/**
- * Update tag of text the host wrote. The host is not told of it: Lexical reports
- * a write a moment later, when the host may hold newer text. A failed send
- * clears the composer and restores it at once, and the late report of the empty
- * editor wiped the restored text.
- */
-const HOST_WRITE_TAG = 'sb-host-write'
 /** Update tag of a pill insert, which can arrive while the editor is not focused (⌘L). */
 const PILL_INSERT_TAG = 'sb-pill-insert'
 
@@ -516,15 +509,22 @@ function PillInsertPlugin(): null {
  * is currently showing). We compare to the editor's serialized body to
  * detect external writes - a typing-only update will already match.
  */
-function HydrationPlugin({ value, pillsById }: { value: string; pillsById: RichChatTextareaProps['pillsById'] }): null {
+function HydrationPlugin({
+  value,
+  pillsById,
+  uncommittedRef,
+}: {
+  value: string
+  pillsById: RichChatTextareaProps['pillsById']
+  uncommittedRef: React.MutableRefObject<string | null>
+}): null {
   const [editor] = useLexicalComposerContext()
   const lastValueRef = useRef<string | null>(null)
-  // The text of a write Lexical has not committed yet: until then the editor still reads as before it.
-  const uncommittedRef = useRef<string | null>(null)
 
   // First mount populate.
   useEffect(() => {
-    editor.update(() => $populateFromBody(value, pillsById), { tag: HOST_WRITE_TAG })
+    uncommittedRef.current = value
+    editor.update(() => $populateFromBody(value, pillsById), { onUpdate: () => (uncommittedRef.current = null) })
     lastValueRef.current = value
     // intentionally only on mount - subsequent syncs handled below
   }, [])
@@ -554,7 +554,7 @@ function HydrationPlugin({ value, pillsById }: { value: string; pillsById: RichC
         $populateFromBody(value, pillsById)
         if (priorCaret !== null) $selectAtOffset(current === '' ? value.length : priorCaret)
       },
-      { tag: HOST_WRITE_TAG, onUpdate: () => (uncommittedRef.current = null) },
+      { onUpdate: () => (uncommittedRef.current = null) },
     )
   }, [value, pillsById, editor])
 
@@ -926,6 +926,13 @@ export const RichChatTextarea = forwardRef<RichChatTextareaHandle, RichChatTexta
     const isEmpty = useCallback(() => valueRef.current === '', [])
     const showSuggestion = !!suggestion && !disabled
     const lastCollapseRef = useRef<LastCollapse | null>(null)
+    /**
+     * Text the host wrote that Lexical has not committed yet. Until then the
+     * editor still reads as before the write, and its commit is not news to the
+     * host, which may hold newer text by then: a failed send clears the composer
+     * and restores it at once, and the late report of the empty editor wiped it.
+     */
+    const uncommittedRef = useRef<string | null>(null)
     const pillData = useCallback((id: string) => pillsById[id], [pillsById])
     // The host computes the right inset, so it reaches the classes as a variable.
     const insetStyle = { '--sb-rci-inset': trailingInset } as React.CSSProperties
@@ -944,10 +951,10 @@ export const RichChatTextarea = forwardRef<RichChatTextareaHandle, RichChatTexta
     )
 
     const handleChange = useCallback(
-      (_state: EditorState, editor: LexicalEditor, tags: Set<string>) => {
+      (_state: EditorState, editor: LexicalEditor) => {
         const body = serializeEditorToBody(editor)
         const caret = caretOffsetFromSelection(editor)
-        if (body !== valueRef.current && !tags.has(HOST_WRITE_TAG)) {
+        if (body !== valueRef.current && body !== uncommittedRef.current) {
           valueRef.current = body
           onChange(body, caret)
         }
@@ -960,7 +967,7 @@ export const RichChatTextarea = forwardRef<RichChatTextareaHandle, RichChatTexta
       <LexicalComposer initialConfig={initialConfig}>
         <PillDataContext.Provider value={pillData}>
           <EditableSync disabled={disabled} />
-          <HydrationPlugin value={value} pillsById={pillsById} />
+          <HydrationPlugin value={value} pillsById={pillsById} uncommittedRef={uncommittedRef} />
           <PlainTextPlugin
             contentEditable={
               <ContentEditable

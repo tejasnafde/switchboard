@@ -5,10 +5,13 @@
  * of the empty state in between.
  */
 import { expect, it, vi } from 'vitest'
-import { act, createElement } from 'react'
+import { act, createElement, createRef } from 'react'
 import { createRoot } from 'react-dom/client'
 import { flushSync } from 'react-dom'
-import { RichChatTextarea } from '../../src/renderer/components/chat/lexical/RichChatTextarea'
+import {
+  RichChatTextarea,
+  type RichChatTextareaHandle,
+} from '../../src/renderer/components/chat/lexical/RichChatTextarea'
 
 vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true)
 
@@ -28,5 +31,17 @@ it('keeps text that was cleared and restored at once', async () => {
   expect(onChange).not.toHaveBeenCalled()
   await act(async () => render(''))
   expect(container.querySelector('[contenteditable]')!.textContent).toBe('')
+  act(() => root.unmount())
+})
+
+it('reports an edit made before the host text is committed', async () => {
+  const root = createRoot(document.body.appendChild(document.createElement('div')))
+  const onChange = vi.fn()
+  const ref = createRef<RichChatTextareaHandle>()
+  await act(async () => {
+    flushSync(() => root.render(createElement(RichChatTextarea, { ref, value: 'ab', onChange, pillsById: {} })))
+    ref.current!.replaceRange(0, 2, 'xyz')
+  })
+  expect(onChange.mock.lastCall?.[0]).toBe('xyz')
   act(() => root.unmount())
 })

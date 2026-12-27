@@ -204,8 +204,12 @@ try {
   await win.waitForTimeout(200)
   check('editing the text clears the banner', (await banner.count()) === 0)
   // The restored text used to be wiped again in about every second failure.
-  for (let i = 0; i < 10; i++) await fail()
-  check('ten more failures each keep the text', (await composerState()).text === `/send-to ${target}:`)
+  let kept = 0
+  for (let i = 0; i < 10; i++) {
+    await fail()
+    if ((await composerState()).text === `/send-to ${target}:`) kept++
+  }
+  check('ten more failures each keep the text', kept === 10, `${kept} of 10`)
   await banner.getByRole('button', { name: 'All notices' }).click()
   await win.getByRole('button', { name: 'Dismiss', exact: true }).click()
   check('the list dismisses the notice', (await banner.count()) === 0)

@@ -22,16 +22,14 @@ export interface WindowsProcess {
   command: string
 }
 
-// Tab separated, one process per line. One with no readable start time counts as started now, so it reads as
-// possible work and keeps its agent.
+// Tab separated, one process per line. An unreadable start time is 0.
 const SCRIPT = [
   "$ErrorActionPreference = 'Stop'",
   '[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)',
   '$epoch = [DateTime]::new(1970, 1, 1, 0, 0, 0, [DateTimeKind]::Utc)',
   '$props = "ProcessId","ParentProcessId","CreationDate","WorkingSetSize","KernelModeTime","UserModeTime","Name","CommandLine"',
   '$out = foreach ($p in Get-CimInstance Win32_Process -Property $props) {',
-  '  $created = if ($p.CreationDate) { $p.CreationDate } else { [DateTime]::Now }',
-  '  $start = [long]($created.ToUniversalTime() - $epoch).TotalMilliseconds',
+  '  $start = if ($p.CreationDate) { [long]($p.CreationDate.ToUniversalTime() - $epoch).TotalMilliseconds } else { 0 }',
   '  $cpu = [long](($p.KernelModeTime + $p.UserModeTime) / 10000)',
   '  $command = ("$($p.Name) $($p.CommandLine)" -replace "\\s+", " ").Trim()',
   '  "$($p.ProcessId)`t$($p.ParentProcessId)`t$start`t$([long]($p.WorkingSetSize / 1024))`t$cpu`t$command"',
@@ -42,6 +40,8 @@ const SCRIPT = [
 /**
  * Windows keeps the parent's pid after the parent is gone and may give that
  * pid to a new process, so a parent younger than its child is not its parent.
+ * A process with an unknown start keeps its links and counts as started now, so
+ * it reads as possible work and keeps its agent.
  */
 export function parseWindowsProcesses(out: string): WindowsProcess[] {
   const rows: WindowsProcess[] = []
@@ -52,7 +52,11 @@ export function parseWindowsProcesses(out: string): WindowsProcess[] {
     rows.push({ pid, ppid, startedAt, rssKb, cpuMs, command: m[6]! })
   }
   const started = new Map(rows.map((r) => [r.pid, r.startedAt]))
-  return rows.map((r) => ((started.get(r.ppid) ?? 0) > r.startedAt ? { ...r, ppid: 0 } : r))
+  const now = Date.now()
+  return rows.map((r) => {
+    if (!r.startedAt) return { ...r, startedAt: now }
+    return (started.get(r.ppid) ?? 0) > r.startedAt ? { ...r, ppid: 0 } : r
+  })
 }
 
 async function readWindowsProcesses(): Promise<WindowsProcess[]> {
