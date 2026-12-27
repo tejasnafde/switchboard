@@ -251,7 +251,11 @@ export class WirelessPhones {
       this.connecting.add(phone.guid)
       this.deps.onChanged()
       try {
-        await this.connectTo(found.address)
+        const connected = await this.connectTo(found.address)
+        const adb = this.deps.adb()
+        // Forgotten while it connected: `forget` saw no connection to end yet.
+        if (connected && adb && !this.known().some((p) => p.guid === phone.guid))
+          await this.deps.exec(adb, ['disconnect', found.address], { reply: true })
       } finally {
         this.connecting.delete(phone.guid)
         this.deps.onChanged()

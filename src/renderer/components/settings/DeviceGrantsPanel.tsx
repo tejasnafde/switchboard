@@ -16,14 +16,19 @@ function help(grant: DeviceGrant): string {
 
 export function DeviceGrantsPanel() {
   const [grants, setGrants] = useState<DeviceGrant[] | null>(null)
-  const [error, setError] = useState<string | null>(null)
+  const [loadError, setLoadError] = useState<string | null>(null)
+  const [takeError, setTakeError] = useState<string | null>(null)
+  const error = takeError ?? loadError
   const read = useCallback(() => {
     window.api.devices
       .grants()
-      .then(setGrants)
+      .then((next) => {
+        setGrants(next)
+        setLoadError(null)
+      })
       .catch((err: unknown) => {
         log.warn('reading the allowed devices failed', err)
-        setError(ipcErrorMessage(err))
+        setLoadError(ipcErrorMessage(err))
       })
   }, [])
   useEffect(() => {
@@ -32,12 +37,12 @@ export function DeviceGrantsPanel() {
   }, [read])
 
   const take = (grant: DeviceGrant): void => {
-    setError(null)
+    setTakeError(null)
     const done = grant.always ? window.api.devices.revoke(grant.id) : window.api.devices.stopAgents(grant.id)
     done
       .catch((err: unknown) => {
         log.warn('taking a device back failed', err)
-        setError(ipcErrorMessage(err))
+        setTakeError(ipcErrorMessage(err))
       })
       .finally(read)
   }

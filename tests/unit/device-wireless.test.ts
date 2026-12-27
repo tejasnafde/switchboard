@@ -25,6 +25,8 @@ let connectReply: string
 let devices: FoundDevice[]
 let clock: number
 let onWait: () => void
+/** Runs while `adb connect` is pending. */
+let onConnect: () => Promise<void>
 let phones: WirelessPhones
 
 const phone = (address: string): FoundDevice => ({
@@ -50,6 +52,7 @@ beforeEach(() => {
   devices = []
   clock = 0
   onWait = () => {}
+  onConnect = async () => {}
   phones = new WirelessPhones({
     adb: () => adb,
     devices: async () => devices,
@@ -66,6 +69,7 @@ beforeEach(() => {
       if (args[0] === 'pair') return Buffer.from(pairReply)
       if (args[0] === 'mdns') return Buffer.from(`List of discovered mdns services\n${mdns}`)
       if (args[0] === 'connect') {
+        await onConnect()
         if (connectReply === 'connected') devices = [phone(args[1])]
         return Buffer.from(connectReply === 'connected' ? `connected to ${args[1]}\n` : connectReply)
       }
@@ -261,6 +265,13 @@ describe('a known phone', () => {
     await phones.forget(phones.list()[0].key)
     await looking
     expect(count('connect')).toBe(0)
+  })
+
+  it('forgotten while it connects does not stay connected', async () => {
+    mdns = service(GUID, 'connect', '192.0.2.4:42000')
+    onConnect = () => phones.forget(phones.list()[0].key)
+    await phones.reconnect([])
+    expect(lines().at(-1)).toBe('disconnect 192.0.2.4:42000')
   })
 
   it('is forgotten: disconnected, and not connected again', async () => {

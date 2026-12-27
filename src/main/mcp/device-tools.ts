@@ -21,10 +21,13 @@ import {
   type DeviceAction,
   type DevicePlan,
 } from '../devices/agent-access'
+import { createMainLogger } from '../logger'
 import type { DeviceService } from '../devices/device-service'
 import type { FoundDevice } from '../devices/platform'
 import type { AgentApprovalBroker } from './agent-approvals'
 import { toolText, type McpTool, type McpToolResult } from './mcp-session'
+
+const log = createMainLogger('mcp:devices')
 
 export const DEVICE_INSTRUCTIONS =
   'The device_* tools show and control a phone, emulator or simulator the user lets you use. Call device_list, then ' +
@@ -240,6 +243,7 @@ export function buildDeviceTools(deps: DeviceToolDeps): McpTool[] {
           const shot = await deps.devices.screenshotForAgent(gate.device, deps.chatId())
           return { content: [{ type: 'image', data: shot.data.toString('base64'), mimeType: shot.mimeType }] }
         } catch (err) {
+          log.warn('a screenshot for an agent failed', err)
           return toolText(`No screenshot: ${err instanceof Error ? err.message : String(err)}`, true)
         }
       },

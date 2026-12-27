@@ -419,16 +419,19 @@ export async function takeScreenshot(tools: PlatformTools, device: FoundDevice, 
   return png
 }
 
-/** Starts a virtual device. Only the owner's Start button reaches this. `onExit`: an emulator ended. */
+/**
+ * Starts a virtual device. Only the owner's Start button reaches this. `onExit`: an emulator ended.
+ * Returns what ends it, which works before adb lists an emulator.
+ */
 export async function startVirtualDevice(
   tools: PlatformTools,
   device: FoundDevice,
   exec: Run = run,
   onExit: () => void = () => {},
-): Promise<void> {
+): Promise<() => Promise<void>> {
   if (device.kind === 'ios-simulator') {
     await exec('xcrun', ['simctl', 'boot', device.address!], { timeoutMs: 120_000 })
-    return
+    return () => shutDownVirtualDevice(tools, device, exec)
   }
   if (device.kind !== 'android-emulator' || !device.avd || !tools.emulator) throw new Error('Nothing to start.')
   // Its own process with its own window, so a crash of Switchboard does not take it along.
@@ -439,6 +442,7 @@ export async function startVirtualDevice(
   })
   child.once('exit', onExit)
   child.unref()
+  return async () => void child.kill()
 }
 
 export async function shutDownVirtualDevice(tools: PlatformTools, device: FoundDevice, exec: Run = run): Promise<void> {

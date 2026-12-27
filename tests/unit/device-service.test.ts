@@ -1,4 +1,6 @@
 /** The Device panel's service: its states, and when helper processes start and stop. */
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { dirname, join } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseDeviceInput } from '../../src/shared/device-panel'
 import { setupItems } from '../../src/main/devices/device-service'
@@ -153,6 +155,28 @@ describe('helper processes', () => {
     }
   })
 
+  it('that wait their turn do not start once the panel is off', async () => {
+    fake.dispose()
+    let started = (): void => {}
+    const hub = {
+      start: vi.fn(
+        () =>
+          new Promise<{ port: number; token: string }>((resolve) => (started = () => resolve({ port: 1, token: 't' }))),
+      ),
+      stop: async () => {},
+    }
+    fake = fakeDevices({ hub })
+    await fake.service.attach(PHONE)
+    const shows = [fake.service.show(PHONE, () => {})]
+    await vi.waitFor(() => expect(hub.start).toHaveBeenCalledTimes(1))
+    shows.push(fake.service.show(PHONE, () => {}, 2000))
+    await settle()
+    const stopping = fake.service.stopAll()
+    started()
+    await Promise.all([...shows, stopping])
+    expect(hub.start).toHaveBeenCalledTimes(1)
+  })
+
   it('stay when a listing fails: that is not an unplugged phone', async () => {
     await fake.service.state()
     await fake.service.attach(PHONE)
@@ -295,6 +319,32 @@ describe('Xcode', () => {
     expect((await fake.service.state()).devices).toHaveLength(2)
   })
 
+  it('that answers late does not take away a simulator that started since', async () => {
+    fake.dispose()
+    const listing = (state: string): Buffer =>
+      Buffer.from(
+        JSON.stringify({
+          devices: { 'com.apple.CoreSimulator.SimRuntime.iOS-26-1': [{ udid: 'U1', name: 'iPhone 17', state }] },
+        }),
+      )
+    let sims = async (): Promise<Buffer> => listing('Shutdown')
+    fake = fakeDevices({
+      simulatorWaitMs: 5,
+      findTools: async () => ({ sdk: null, adb: null, emulator: null, ffmpeg: null, simctl: true }),
+      exec: () => sims(),
+    })
+    const [{ id }] = (await fake.service.state()).devices
+    sims = async () => listing('Booted')
+    await fake.service.attach(id, 'chat-1')
+    let answer = (_: Buffer): void => {}
+    sims = () => new Promise((resolve) => (answer = resolve))
+    expect((await fake.service.state()).devices[0]).toMatchObject({ running: false, attached: true })
+    answer(listing('Shutdown'))
+    await settle()
+    sims = async () => listing('Shutdown')
+    expect((await fake.service.state()).devices[0].attached).toBe(false)
+  })
+
   it('is looked for without running xcrun, which can open an install dialog', async () => {
     const ran: string[] = []
     await findPlatformTools(async (file) => {
@@ -330,6 +380,41 @@ it('a phone on USB and Wi-Fi at once is one device, and a new address gets a new
   expect(await phones()).toMatchObject([{ id: PHONE, link: 'wifi', attached: true }])
   await show(PHONE)
   expect(fake.events.filter((e) => e.startsWith('hub start'))).toEqual(['hub start HW1', 'hub start 192.0.2.4:5555'])
+})
+
+describe('a virtual device', () => {
+  const start = (list: () => Promise<Buffer>, emulator: string) => {
+    fake.dispose()
+    fake = fakeDevices({
+      findTools: async () => ({ sdk: null, adb: '/adb', emulator, ffmpeg: null, simctl: false }),
+      exec: async (_file, args) => (args[0] === '-list-avds' ? list() : Buffer.from('List of devices attached\n')),
+    })
+  }
+
+  it('does not start when the panel went off during the lookup', async () => {
+    let answer = (_: Buffer): void => {}
+    start(() => new Promise((resolve) => (answer = resolve)), '/sdk/emulator')
+    const starting = fake.service.start(EMULATOR).catch((err: Error) => err.message)
+    await settle()
+    const stopping = fake.service.stopAll()
+    answer(Buffer.from('Pixel_9\n'))
+    expect(await starting).toBe('The Device tab was switched off.')
+    await stopping
+  })
+
+  it.skipIf(process.platform === 'win32')('that adb does not list yet ends with the app', async () => {
+    const script = join(fake.root, 'emulator')
+    start(async () => Buffer.from('Pixel_9\n'), script)
+    const pidFile = join(fake.root, 'pid')
+    mkdirSync(dirname(script), { recursive: true })
+    writeFileSync(script, `#!/bin/sh\necho $$ > ${pidFile}\nexec sleep 60\n`, { mode: 0o755 })
+    await fake.service.start(EMULATOR)
+    await vi.waitFor(() => expect(readFileSync(pidFile, 'utf8')).toMatch(/\d\n/))
+    const pid = Number(readFileSync(pidFile, 'utf8'))
+    await fake.service.stopAll()
+    await vi.waitFor(() => expect(() => process.kill(pid, 0)).toThrow())
+    rmSync(dirname(script), { recursive: true, force: true })
+  })
 })
 
 describe('one device per chat', () => {

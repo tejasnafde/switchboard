@@ -303,6 +303,7 @@ export function openDeviceStream(
       }
       throw new Error('The simulator screen ended.')
     } catch (err) {
+      log.debug(video === abort ? 'simulator video ended' : 'a closed simulator video ended', err)
       if (video === abort) retry(err instanceof Error ? err.message : String(err))
     }
   }

@@ -7,7 +7,7 @@ import { stepDurationLabel, toolCallStatus } from '@shared/work-log'
 import { createRendererLogger } from '../../logger'
 import { useStepOpen } from '../../services/step-open'
 import { cn } from '../../lib/utils'
-import { deviceStep, deviceToolOf } from './device-steps'
+import { deviceStepLabel, deviceToolOf } from './device-steps'
 import { ChatLinkButtons } from './TimelineRows'
 import { ToolResultBody } from './tool-results/ToolResultBody'
 
@@ -448,15 +448,16 @@ function ToolCallRow({
 }: Omit<ToolCallBlockProps, 'sessionId'>) {
   const [expanded = false, setExpanded] = useStepOpen(openKey)
   const kind = classifyTool(toolCall.name)
+  // A subagent's current step is live while its agent runs.
+  const status = toolCallStatus(toolCall, liveTurn || emphasis === 'current')
+  const running = status === 'running'
   const summary = useMemo<ToolSummary>(
     () =>
       kind === 'device'
-        ? { label: deviceLabel ?? deviceStep(toolCall, new Map()).done, mono: false }
+        ? { label: deviceLabel ?? deviceStepLabel(toolCall, new Map(), [], running), mono: false }
         : summarizeTool(toolCall.name, toolCall.input),
-    [kind, deviceLabel, toolCall],
+    [kind, deviceLabel, toolCall, running],
   )
-  // A subagent's current step is live while its agent runs.
-  const status = toolCallStatus(toolCall, liveTurn || emphasis === 'current')
   const meta = useMemo(
     () => toolResultMeta(toolCall.name, parsedInput(toolCall.input), toolCall.output, toolCall.isError),
     [toolCall.name, toolCall.input, toolCall.output, toolCall.isError],

@@ -124,7 +124,8 @@ export function useDeviceSync(sessionId: string | null, projectPath: string | nu
   const state = useDeviceStore((s) => (s.state?.chatId ? s.state : null))
   const ui = useDeviceStore((s) => deviceChat(s, sessionId))
   useEffect(() => {
-    if (!shown || !sessionId || !state || useDeviceStore.getState().sessionId !== sessionId) return
+    // `state` can be the chat before's: the effect above has just cleared it.
+    if (!shown || !sessionId || !state || useDeviceStore.getState().state !== state) return
     const id = autoAttach(state, ui, projectPath ? (lastUsed()[projectPath] ?? null) : null)
     if (id) void openDevice(sessionId, id, projectPath)
     else if (deviceBody(state, ui).kind === 'list' && !ui.listed && state.devices.filter((d) => d.running).length > 1)

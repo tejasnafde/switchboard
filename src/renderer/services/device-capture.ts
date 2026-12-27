@@ -13,8 +13,9 @@ export async function deviceScreenToDraft(
   const shot = await window.api.devices.capture(device.id)
   let blob = new Blob([new Uint8Array(shot.png)], { type: 'image/png' })
   if (at) {
-    const x = Math.round(at.x * shot.width)
-    const y = Math.round(at.y * shot.height)
+    // The right and bottom edges are 1, one past the last pixel.
+    const x = Math.min(Math.round(at.x * shot.width), shot.width - 1)
+    const y = Math.min(Math.round(at.y * shot.height), shot.height - 1)
     blob = await withRing(blob, x, y)
     useDraftStore.getState().appendDraft(sessionId, `On ${device.name}, at x ${x}, y ${y}: `)
   }

@@ -158,6 +158,10 @@ export class DeviceService {
   private readonly shots = new Map<string, DeviceShot>()
   /** Virtual devices this run started: they stop when it quits. */
   private readonly started = new Set<string>()
+  /** Ends a start of this run, also before the device is listed. */
+  private readonly launches = new Map<string, () => Promise<void>>()
+  /** Counts `stopAll`, so a start it overtook starts nothing. */
+  private stopped = 0
   /** Last names seen, for the rows of a device that is gone. */
   private readonly names = new Map<string, string>()
   private adbVersion: { path: string; version: string } | null = null
@@ -562,10 +566,11 @@ export class DeviceService {
     this.view = view
     view.emit({ type: 'status', status: 'connecting' })
     try {
-      const endpoint = await this.startHub(device, deviceStreamShape(this.quality(id), panelSide))
+      const endpoint = await this.startHub(view, deviceStreamShape(this.quality(id), panelSide))
       if (this.view !== view) return
       view.stream = (this.deps.openStream ?? openDeviceStream)(endpoint, device, view.emit)
     } catch (err) {
+      if (this.view !== view) return log.debug('a hidden device screen did not start', err)
       log.warn('the device screen did not start', err)
       view.emit({ type: 'status', status: 'lost', message: err instanceof Error ? err.message : String(err) })
     }
@@ -624,6 +629,8 @@ export class DeviceService {
     if (!entry) {
       const before = { auto: await read('accelerometer_rotation'), turn: await read('user_rotation') }
       entry = { turn: before.auto === '1' ? 0 : Number(before.turn), before }
+      // Kept before the first write: when the second one fails, the phone still gets its own values back.
+      this.turned.set(id, entry)
     }
     const turn = (entry.turn + 1) % 4
     await shell('settings', 'put', 'system', 'accelerometer_rotation', '0')
@@ -651,15 +658,20 @@ export class DeviceService {
   /** Only the owner's button calls this: no agent path does. */
   async start(id: string): Promise<void> {
     this.requirePanel()
+    const stoppedBefore = this.stopped
     const device = await this.find(id)
+    if (this.stopped !== stoppedBefore) throw new Error('The Device tab was switched off.')
     if (!device || device.running) throw new Error('That device is already running or gone.')
     const ended = (): void => {
+      this.launches.delete(id)
       if (this.started.delete(id)) this.deps.onChanged()
     }
     this.started.add(id)
     this.deps.onChanged()
     try {
-      await startVirtualDevice(this.platform!, device, this.exec, ended)
+      const end = await startVirtualDevice(this.platform!, device, this.exec, ended)
+      if (this.stopped !== stoppedBefore) await end()
+      else if (this.started.has(id)) this.launches.set(id, end)
     } catch (err) {
       ended()
       throw err
@@ -675,6 +687,7 @@ export class DeviceService {
       await this.detach(id)
       await shutDownVirtualDevice(this.platform!, device, this.exec)
       this.started.delete(id)
+      this.launches.delete(id)
     } finally {
       this.closing.delete(id)
     }
@@ -1009,6 +1022,7 @@ export class DeviceService {
 
   /** The panel was switched off, or the app quits. */
   async stopAll(): Promise<void> {
+    this.stopped++
     this.watch(false)
     this.wireless.cancel()
     this.hide()
@@ -1034,9 +1048,11 @@ export class DeviceService {
       try {
         const device = await this.find(id)
         if (device?.running) await shutDownVirtualDevice(this.platform!, device, this.exec)
+        else await this.launches.get(id)?.()
       } catch (err) {
         log.warn('a virtual device was not stopped', err)
       }
+      this.launches.delete(id)
     }
   }
 
@@ -1089,9 +1105,11 @@ export class DeviceService {
     this.graceTimer = setTimeout(() => void this.stopHub(), this.deps.graceMs ?? HUB_GRACE_MS)
   }
 
-  private startHub(device: FoundDevice, wanted: DeviceStreamShape): Promise<{ port: number; token: string }> {
+  private startHub(wantedBy: View, wanted: DeviceStreamShape): Promise<{ port: number; token: string }> {
+    const { device } = wantedBy
     const shape = JSON.stringify(wanted)
     return this.inHubQueue(async () => {
+      if (this.view !== wantedBy) throw new Error('Hidden while it waited.')
       // Also by address: a phone that moved from the cable to Wi-Fi needs a helper for the new one.
       const now = this.hubDevice
       if (now?.id === device.id && now.address === device.address && now.shape === shape) return now.endpoint
@@ -1165,6 +1183,7 @@ export class DeviceService {
       .then((found) => {
         const changed = JSON.stringify(found) !== JSON.stringify(this.simulators)
         this.simulators = found
+        if (late) this.dropGone(found.devices, { android: true, ios: found.problems.length > 0 })
         if (late && changed) this.deps.onChanged()
       })
       .finally(() => {
@@ -1177,7 +1196,8 @@ export class DeviceService {
       }, this.deps.simulatorWaitMs ?? SIMULATOR_WAIT_MS).unref?.()
     })
     const [android] = await Promise.all([this.listAndroid(), Promise.race([this.simulatorRead, waited])])
-    this.listingFailed = { android: android.problems.length > 0, ios: this.simulators.problems.length > 0 }
+    // Late simulators are the last ones read: one that started since is not in them.
+    this.listingFailed = { android: android.problems.length > 0, ios: late || this.simulators.problems.length > 0 }
     const devices = [...android.devices, ...this.simulators.devices]
     for (const d of devices) this.names.set(d.id, d.name)
     return {
@@ -1194,8 +1214,7 @@ export class DeviceService {
   }
 
   /** A device that was unplugged or shut down is no longer attached. */
-  private dropGone(devices: FoundDevice[]): void {
-    const unsure = this.listingFailed
+  private dropGone(devices: FoundDevice[], unsure = this.listingFailed): void {
     for (const id of new Set([...this.owned.keys(), ...this.agents.keys()])) {
       if (devices.some((d) => d.id === id && d.running)) continue
       // A listing that failed says nothing about what is still there.
