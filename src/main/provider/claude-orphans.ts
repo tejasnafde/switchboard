@@ -9,6 +9,9 @@
  * never taken for the backend or the CLI. A CLI is stopped only when its
  * command line still hashes to the recorded one. The ledger keeps only that
  * hash: the command line carries the Switchboard MCP token.
+ *
+ * Windows needs none of this: Node puts the processes it starts in a job that
+ * Windows ends with the backend, however it dies.
  */
 import { execFile } from 'child_process'
 import { createHash } from 'crypto'

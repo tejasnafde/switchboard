@@ -93,6 +93,7 @@ object LimitResume {
         "cancel" to "you cancelled it",
         "new_brief" to "the chat got a new brief",
         "moved" to "the chat moved to another account",
+        "model_changed" to "the chat moved to another provider",
         "ran" to "a newer message ran before the reset",
         "no_reset" to "the account was still limited at the reset",
         "no_reset_time" to "no reset time was found in the limit message",

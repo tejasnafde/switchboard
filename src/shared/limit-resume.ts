@@ -56,6 +56,8 @@ export type LimitDisarmReason =
   | 'cancel'
   | 'new_brief'
   | 'moved'
+  /** The user picked a model of another OpenCode provider, whose limits are its own. */
+  | 'model_changed'
   /** A turn ended normally before the reset, so the chat is no longer limited. */
   | 'ran'
   /** The probe at the reset said the window is still closed and gave no new reset. */
@@ -511,6 +513,13 @@ export function limitOutlook(input: {
   }
 }
 
+/** Whether an OpenCode model change goes to another provider ("opencode/x" to "google/y"). Unknown is no. */
+export function changesModelProvider(from: string | null | undefined, to: string): boolean {
+  const provider = (model: string) => (model.includes('/') ? model.split('/', 1)[0]! : null)
+  const [before, after] = [from ? provider(from) : null, provider(to)]
+  return before !== null && after !== null && before !== after
+}
+
 const REFUSAL_TEXT: Record<LimitRefusal, string> = {
   stop: 'the chat was stopped',
   parent_stop: 'its parent chat was stopped',
@@ -520,6 +529,7 @@ const REFUSAL_TEXT: Record<LimitRefusal, string> = {
   cancel: 'you cancelled it',
   new_brief: 'the chat got a new brief',
   moved: 'the chat moved to another account',
+  model_changed: 'the chat moved to another provider',
   ran: 'a newer message ran before the reset',
   no_reset: 'the account was still limited at the reset',
   no_reset_time: 'no reset time was found in the limit message',

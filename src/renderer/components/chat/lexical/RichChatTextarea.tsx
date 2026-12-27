@@ -509,15 +509,22 @@ function PillInsertPlugin(): null {
  * is currently showing). We compare to the editor's serialized body to
  * detect external writes - a typing-only update will already match.
  */
-function HydrationPlugin({ value, pillsById }: { value: string; pillsById: RichChatTextareaProps['pillsById'] }): null {
+function HydrationPlugin({
+  value,
+  pillsById,
+  uncommittedRef,
+}: {
+  value: string
+  pillsById: RichChatTextareaProps['pillsById']
+  uncommittedRef: React.MutableRefObject<string | null>
+}): null {
   const [editor] = useLexicalComposerContext()
   const lastValueRef = useRef<string | null>(null)
 
   // First mount populate.
   useEffect(() => {
-    editor.update(() => {
-      $populateFromBody(value, pillsById)
-    })
+    uncommittedRef.current = value
+    editor.update(() => $populateFromBody(value, pillsById), { onUpdate: () => (uncommittedRef.current = null) })
     lastValueRef.current = value
     // intentionally only on mount - subsequent syncs handled below
   }, [])
@@ -537,14 +544,18 @@ function HydrationPlugin({ value, pillsById }: { value: string; pillsById: RichC
   // the empty editor's offset 0 put it before `/send-to`.
   useEffect(() => {
     if (value === lastValueRef.current) return
-    const current = serializeEditorToBody(editor)
+    const current = uncommittedRef.current ?? serializeEditorToBody(editor)
     lastValueRef.current = value
     if (value === current) return
+    uncommittedRef.current = value
     const priorCaret = caretOffsetFromSelection(editor)
-    editor.update(() => {
-      $populateFromBody(value, pillsById)
-      if (priorCaret !== null) $selectAtOffset(current === '' ? value.length : priorCaret)
-    })
+    editor.update(
+      () => {
+        $populateFromBody(value, pillsById)
+        if (priorCaret !== null) $selectAtOffset(current === '' ? value.length : priorCaret)
+      },
+      { onUpdate: () => (uncommittedRef.current = null) },
+    )
   }, [value, pillsById, editor])
 
   return null
@@ -915,6 +926,13 @@ export const RichChatTextarea = forwardRef<RichChatTextareaHandle, RichChatTexta
     const isEmpty = useCallback(() => valueRef.current === '', [])
     const showSuggestion = !!suggestion && !disabled
     const lastCollapseRef = useRef<LastCollapse | null>(null)
+    /**
+     * Text the host wrote that Lexical has not committed yet. Until then the
+     * editor still reads as before the write, and its commit is not news to the
+     * host, which may hold newer text by then: a failed send clears the composer
+     * and restores it at once, and the late report of the empty editor wiped it.
+     */
+    const uncommittedRef = useRef<string | null>(null)
     const pillData = useCallback((id: string) => pillsById[id], [pillsById])
     // The host computes the right inset, so it reaches the classes as a variable.
     const insetStyle = { '--sb-rci-inset': trailingInset } as React.CSSProperties
@@ -933,10 +951,10 @@ export const RichChatTextarea = forwardRef<RichChatTextareaHandle, RichChatTexta
     )
 
     const handleChange = useCallback(
-      (editorState: EditorState, editor: LexicalEditor) => {
+      (_state: EditorState, editor: LexicalEditor) => {
         const body = serializeEditorToBody(editor)
         const caret = caretOffsetFromSelection(editor)
-        if (body !== valueRef.current) {
+        if (body !== valueRef.current && body !== uncommittedRef.current) {
           valueRef.current = body
           onChange(body, caret)
         }
@@ -949,7 +967,7 @@ export const RichChatTextarea = forwardRef<RichChatTextareaHandle, RichChatTexta
       <LexicalComposer initialConfig={initialConfig}>
         <PillDataContext.Provider value={pillData}>
           <EditableSync disabled={disabled} />
-          <HydrationPlugin value={value} pillsById={pillsById} />
+          <HydrationPlugin value={value} pillsById={pillsById} uncommittedRef={uncommittedRef} />
           <PlainTextPlugin
             contentEditable={
               <ContentEditable

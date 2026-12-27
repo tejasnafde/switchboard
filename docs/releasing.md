@@ -292,6 +292,17 @@ What that means day to day:
 
 ### Cutting a release (or recovery)
 
+First, on a Mac and on the exact commit to release, run the real-app checks. CI
+does not run them, and they catch what unit tests cannot see (0.13.4 shipped a
+scroll bug this way):
+
+```sh
+npm run build:fast && npm run test:e2e:release
+```
+
+Do not dispatch the release when one fails. A change to the message list, the
+composer or the terminals runs them before it merges, too.
+
 Run **Release** in GitHub Actions (`release.yml`), choose the workflow ref
 `main`, enter the version as `X.Y.Z` without `v` (or leave it empty for the
 next patch), and leave `dry_run` enabled first. The dry run checks

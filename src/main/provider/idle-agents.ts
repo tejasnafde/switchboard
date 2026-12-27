@@ -12,6 +12,7 @@ import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
 import { createMainLogger } from '../logger'
 import { perfSpan } from '../perf'
+import { windowsCommandPs } from '../windows-ps'
 
 const log = createMainLogger('provider:idle')
 const execFileP = promisify(execFile)
@@ -40,6 +41,7 @@ export function parseAgentPs(out: string): AgentProcess[] {
 }
 
 async function agentPs(): Promise<string> {
+  if (process.platform === 'win32') return windowsCommandPs()
   const { stdout } = await execFileP('ps', ['-A', '-ww', '-o', 'pid=,ppid=,lstart=,command='], {
     maxBuffer: 16 * 1024 * 1024,
     timeout: READ_TIMEOUT_MS,
@@ -62,7 +64,7 @@ const executable = (command: string): string => command.split(' ', 1)[0]!
  * Helpers known by name, since they start at any time: git's file watcher,
  * which Claude Code runs through a `sh` for most of a chat, and our own bridge.
  */
-const HELPER_COMMAND = / fsmonitor--daemon run$|\/switchboard-mcp\.cjs$/
+const HELPER_COMMAND = / fsmonitor--daemon run$|[\\/]switchboard-mcp\.cjs"?$/
 
 /**
  * The agent's process tree, and what in it may be work. Null when the agent is
@@ -130,9 +132,8 @@ export class IdleAgentReaper {
     private readonly now: () => number = Date.now,
   ) {}
 
-  /** Not on Windows: there is no `ps`, so what an agent runs cannot be read. */
   start(intervalMs = IDLE_AGENT_TICK_MS): void {
-    if (this.timer || process.platform === 'win32') return
+    if (this.timer) return
     this.timer = setInterval(() => {
       this.tick().catch((err) => log.warn('idle agent check failed', err))
     }, intervalMs)

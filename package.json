@@ -25,6 +25,7 @@
     "test:watch": "vitest",
     "test:coverage": "vitest run --coverage",
     "test:e2e": "node e2e/backend-host.e2e.mjs",
+    "test:e2e:release": "node scripts/release-e2e.mjs",
     "test:e2e:visual": "node e2e/visual-regressions.e2e.mjs",
     "test:e2e:visual:packaged:mac": "SB_PACKAGED_EXECUTABLE=\"$PWD/release/mac-arm64/Switchboard.app/Contents/MacOS/Switchboard\" node e2e/visual-regressions.e2e.mjs",
     "test:e2e:remote": "node e2e/remote-transport.e2e.mjs",
