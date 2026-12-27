@@ -95,6 +95,7 @@
       "e2e/device-panel.e2e.mjs: the built app over a fake device service: no tab and no engine call with the switch off, nothing starts from the tab alone, setup is never sent by itself, a click and keys reach the device, nothing is sent while an agent drives, the video stops while the tab is hidden, a real phone has no Always allow, and Settings removes and stops."
     ],
     "hardware": [
+      "2026-12-28, packaged macOS build with its own app id, a real Galaxy M30s (Android 11) over Wi-Fi and a real Claude agent: tools download, live video, tap, type, drag and wheel scroll, rotate and back, screenshot to chat, the three qualities, power and wake, hide and show, a lost and a restored connection, restart after a crash with nothing left running; deny, ask again, allow, a separate card for an app and for a link, take over, Stop agent access.",
       "On an Apple silicon Mac the real helper tools were downloaded, hash-checked and run by this code against a stand-in adb: both listen on 127.0.0.1 only and refuse a missing or wrong token; no phone, emulator or simulator was used."
     ],
     "notExercised": [
