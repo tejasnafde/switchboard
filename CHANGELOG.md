@@ -5,6 +5,7 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## Unreleased
 
 ### Changed
+- **iPhone photos (HEIC) can be sent from the desktop app on Windows and Linux.** They could be attached there but not sent, because only macOS had a converter. The app now brings its own, and macOS keeps using the system one.
 - **Chats use less memory: a terminal starts only when you open the terminals (desktop).** Opening a chat used to start a shell even with the terminals closed, and it ran until you quit. A chat's shells now also end when you archive it, or a few seconds after you settle it. Its terminals come back with a Start button.
 - **Idle agents are stopped on Windows too.** Stop idle agents after (Settings > Chat) did nothing there, so agents kept their memory until you closed the chat. Child chats now also show their memory and CPU use.
 - **A limited OpenCode chat you move to another provider no longer resumes by itself.** The resume belongs to the old provider's limit, but it still sent its message at the reset.

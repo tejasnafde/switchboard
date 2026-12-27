@@ -80,6 +80,9 @@ extraResources:
     to: LICENSE
   - from: THIRD_PARTY_NOTICES.md
     to: THIRD_PARTY_NOTICES.md
+  # The HEIC decoder is bundled into the renderer, so its LGPL licence ships beside it.
+  - from: node_modules/libheif-js/libheif-wasm/LICENSE
+    to: LICENSE-libheif
 # Pull in node-pty and better-sqlite3 native builds. `asarUnpack` keeps
 # their .node binaries outside the asar archive so Electron can load them.
 asarUnpack:

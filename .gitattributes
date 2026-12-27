@@ -11,6 +11,7 @@
 *.jpeg binary
 *.gif binary
 *.webp binary
+*.heic binary
 *.ico binary
 *.icns binary
 *.mp4 binary

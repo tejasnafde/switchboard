@@ -111,6 +111,7 @@
     "eslint": "^9.0.0",
     "eslint-plugin-react-hooks": "^7.1.1",
     "jsdom": "^29.1.1",
+    "libheif-js": "1.23.7",
     "lint-staged": "^16.4.0",
     "oxfmt": "0.72.0",
     "playwright": "^1.59.1",
