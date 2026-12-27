@@ -445,6 +445,8 @@ try {
 
   await event({ type: 'tool.completed', threadId: CHAT, toolId: 'd2', output: 'done' })
   await event({ type: 'status', threadId: CHAT, status: 'idle' })
+  // The last frame shows before the reopened tab asks for video: until then nobody hears the stream.
+  for (let i = 0; i < 50 && !(await app.evaluate(() => globalThis.__devices.viewId)); i++) await win.waitForTimeout(100)
   await stream({ type: 'status', status: 'lost', message: 'The screen connection closed (1006).' })
   await win.getByText('Video stopped').waitFor()
   await shot('lost')
