@@ -7,7 +7,7 @@ import { execFile, spawn } from 'node:child_process'
 import { createHash } from 'node:crypto'
 import { existsSync, readdirSync, realpathSync } from 'node:fs'
 import { freemem, homedir, totalmem } from 'node:os'
-import { delimiter, dirname, join, win32 } from 'node:path'
+import { delimiter, dirname, join, posix, win32 } from 'node:path'
 import type { DeviceKind, DeviceMemory } from '@shared/device-panel'
 import { lookupOnPath } from '../provider/platform-exec'
 import { createMainLogger } from '../logger'
@@ -71,7 +71,7 @@ export function installPlaces(
   platform: NodeJS.Platform,
   list: (dir: string) => string[],
 ): string[] {
-  if (platform === 'darwin') return ['/opt/homebrew/bin', '/usr/local/bin'].map((dir) => join(dir, tool))
+  if (platform === 'darwin') return ['/opt/homebrew/bin', '/usr/local/bin'].map((dir) => posix.join(dir, tool))
   if (platform !== 'win32')
     return [
       `/usr/bin/${tool}`,
@@ -111,6 +111,7 @@ export function findAndroidTools(
   exists: (path: string) => boolean,
   pathAdb: string | null,
 ): Pick<PlatformTools, 'sdk' | 'adb' | 'emulator'> {
+  const { dirname, join } = platform === 'win32' ? win32 : posix
   const exe = platform === 'win32' ? '.exe' : ''
   const home = homedir()
   const roots = [
