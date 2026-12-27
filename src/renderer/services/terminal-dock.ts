@@ -85,9 +85,14 @@ function whenLoaded(sessionId: string, then: () => void): boolean {
 export function trackTerminalLoad(sessionId: string, load: Promise<void>): void {
   const done = load
     .catch((err: unknown) => log.warn('loading terminals failed', { sessionId, err }))
-    .finally(() => loading.delete(sessionId))
+    .finally(() => {
+      if (loading.get(sessionId) === done) loading.delete(sessionId)
+    })
   loading.set(sessionId, done)
 }
+
+/** The load, or the end, of this chat's terminals that still runs. */
+export const pendingTerminalLoad = (sessionId: string): Promise<void> | undefined => loading.get(sessionId)
 
 /** Opens the terminals, starting the chat's first one when it has none. */
 export function openTerminals(): void {

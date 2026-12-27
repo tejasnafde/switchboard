@@ -17,7 +17,7 @@ import { recordLaunchConfigUsage } from '../services/launch-config-usage'
 import { getRecentOutputPaneLabels } from '../services/terminal-registry'
 import { launchConfigListReducer } from '../services/launch-config-list-reducer'
 import { useLayoutStore } from '../stores/layout-store'
-import { setTerminalLoader, trackTerminalLoad } from '../services/terminal-dock'
+import { pendingTerminalLoad, setTerminalLoader, trackTerminalLoad } from '../services/terminal-dock'
 import { INBOX_UNDO_MS, onSettledChange } from '../services/chat-inbox'
 import { onSessionActivity } from '../services/session-events'
 import { executionRootForSession } from '../services/execution-root'
@@ -28,9 +28,15 @@ const log = createRendererLogger('hooks:terminal-lifecycle')
 
 /** Chats whose terminals were loaded, and not ended since. */
 const loadedSessions = new Set<string>()
+const endingSessions = new Set<string>()
 
 /** Loads the open chat's terminals, once. A draft on the landing screen has none saved. */
 function loadTerminals(sessionId: string): void {
+  // Shown again while its terminals still end: load them once their layout is saved.
+  if (endingSessions.has(sessionId)) {
+    void pendingTerminalLoad(sessionId)?.then(() => loadTerminals(sessionId))
+    return
+  }
   if (loadedSessions.has(sessionId) || useLayoutStore.getState().primarySessionId !== sessionId) return
   const session = useAgentStore.getState().sessions.find((candidate) => candidate.id === sessionId)
   if (!session) return
@@ -40,7 +46,20 @@ function loadTerminals(sessionId: string): void {
 }
 
 /** Ends a chat's shells and keeps their layout: opened again, each pane offers Start. */
-export async function endTerminals(sessionId: string): Promise<void> {
+export function endTerminals(sessionId: string): Promise<void> {
+  if (endingSessions.has(sessionId)) return pendingTerminalLoad(sessionId) ?? Promise.resolve()
+  endingSessions.add(sessionId)
+  const ending = endLoaded(sessionId, pendingTerminalLoad(sessionId)).finally(() => {
+    loadedSessions.delete(sessionId)
+    endingSessions.delete(sessionId)
+  })
+  trackTerminalLoad(sessionId, ending)
+  return ending
+}
+
+/** A load still running would bring the terminals back, so it ends first. */
+async function endLoaded(sessionId: string, load: Promise<void> | undefined): Promise<void> {
+  await load
   const store = useTerminalStore.getState()
   if (store.getLayout(sessionId).rows.length > 0) {
     const layoutJson = snapshotLayoutJson(sessionId)
@@ -50,7 +69,6 @@ export async function endTerminals(sessionId: string): Promise<void> {
       log.warn(`saveSessionLayout failed for ${sessionId} while ending its terminals`, err)
     })
   }
-  loadedSessions.delete(sessionId)
 }
 
 /**

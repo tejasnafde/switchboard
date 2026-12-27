@@ -1745,7 +1745,7 @@ export class ProviderRegistry implements PeerToolHost {
   }
 
   /**
-   * A chat switched account (`move_child`, or a profile switch). For a child,
+   * A chat switched account (`move_child`, or a profile switch) or OpenCode provider. For a child,
    * a Limited update its parent has not read yet names the old account's
    * reset, so it is dropped instead of sent after the move.
    */
@@ -7302,8 +7302,10 @@ export class ProviderRegistry implements PeerToolHost {
     this.host.handle(ProviderChannels.SET_MODEL, async (threadId: string, model: string) => {
       // Before any await: the client stores the new model right after this call.
       const before = getConversationModel(threadId) ?? this.sessionDescriptors.get(threadId)?.model
-      if (getConversationAgentType(threadId) === 'opencode' && changesModelProvider(before, model))
+      if (getConversationAgentType(threadId) === 'opencode' && changesModelProvider(before, model)) {
         this.limitResumer?.accountChanged(threadId, 'model_changed')
+        this.childAccountChanged(threadId)
+      }
       const adapter = this.sessionAdapters.get(threadId)
       if (!adapter) return
       const parked = await this.parkedDescriptor(threadId)

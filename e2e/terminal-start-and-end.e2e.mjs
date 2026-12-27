@@ -34,6 +34,7 @@ async function launch() {
       SHELL: '/bin/sh',
     },
   })
+  process.on('exit', () => app.process().kill('SIGKILL'))
   const win = await app.firstWindow({ timeout: 20_000 })
   await win.waitForFunction(() => !!window.api?.settings, null, { timeout: 20_000 })
   await win.evaluate(() =>
@@ -87,7 +88,7 @@ try {
   check('it keeps running with the terminals closed and another chat open', shells().length === 1, shells())
 
   await win.evaluate(() => window.api.app.settleConversation('promo-release'))
-  await win.waitForTimeout(4000)
+  await win.waitForTimeout(7000)
   check('it still runs while Undo is offered', shells().length === 1, shells())
   check('settling the chat ends it', (await until(0, 10_000)) === 0, shells())
 

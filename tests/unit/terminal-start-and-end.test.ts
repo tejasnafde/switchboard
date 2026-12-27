@@ -151,6 +151,23 @@ describe('ending with a settle', () => {
     expect(kill).not.toHaveBeenCalled()
   })
 
+  it('ends terminals that were still loading', async () => {
+    saved.set('a', twoPanes)
+    act(() => dock.toggleTerminals())
+    act(() => dock.closeTerminals())
+    await act(async () => void (await endTerminals('a')))
+    await flush()
+    expect(panes('a')).toEqual([])
+  })
+
+  it('opened while they end, brings the saved ones back', async () => {
+    await openThenClose()
+    act(() => void endTerminals('a'))
+    act(() => dock.toggleTerminals())
+    await flush()
+    expect(panes('a').map((p) => [p.label, p.stale])).toEqual([['Terminal 1', true]])
+  })
+
   it('keeps terminals that are on screen', async () => {
     act(() => dock.toggleTerminals())
     await flush()

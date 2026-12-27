@@ -22,15 +22,16 @@ export interface WindowsProcess {
   command: string
 }
 
-// Tab separated, one process per line. A process with no start time (System Idle) is left out.
+// Tab separated, one process per line. One with no readable start time counts as started now, so it reads as
+// possible work and keeps its agent.
 const SCRIPT = [
   "$ErrorActionPreference = 'Stop'",
   '[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)',
   '$epoch = [DateTime]::new(1970, 1, 1, 0, 0, 0, [DateTimeKind]::Utc)',
   '$props = "ProcessId","ParentProcessId","CreationDate","WorkingSetSize","KernelModeTime","UserModeTime","Name","CommandLine"',
   '$out = foreach ($p in Get-CimInstance Win32_Process -Property $props) {',
-  '  if (-not $p.CreationDate) { continue }',
-  '  $start = [long]($p.CreationDate.ToUniversalTime() - $epoch).TotalMilliseconds',
+  '  $created = if ($p.CreationDate) { $p.CreationDate } else { [DateTime]::Now }',
+  '  $start = [long]($created.ToUniversalTime() - $epoch).TotalMilliseconds',
   '  $cpu = [long](($p.KernelModeTime + $p.UserModeTime) / 10000)',
   '  $command = ("$($p.Name) $($p.CommandLine)" -replace "\\s+", " ").Trim()',
   '  "$($p.ProcessId)`t$($p.ParentProcessId)`t$start`t$([long]($p.WorkingSetSize / 1024))`t$cpu`t$command"',
