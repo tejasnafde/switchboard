@@ -161,7 +161,7 @@ export function SubagentRows({
         .map((n) => (
           <NodeRow key={n.id} node={n} fromId={chatId} depth={depth} />
         ))}
-      {tasks.length > 0 && <TaskFold tasks={tasks} chatId={chatId} depth={depth} />}
+      {tasks.length > 0 && <TaskFold key={chatId} tasks={tasks} chatId={chatId} depth={depth} />}
     </ul>
   )
 }
