@@ -15,6 +15,7 @@
  * - Link suggestions collapse to one dismissible line; hidden items sit in one
  *   small footer line backed by a Radix Popover.
  */
+import { ChatTitleText } from '../chat/ChatTitleText'
 import { useEffect, useMemo, useState, type MouseEvent } from 'react'
 import { toAgentProvider, type Project, type SessionSummary } from '@shared/types'
 import type { Machine } from '@shared/machines'
@@ -531,7 +532,9 @@ export function ProjectAnchorView({
                         onClick={() => openable && onOpenSession?.(row.session, row.projectPath, row.machineId)}
                       >
                         <SessionAgentMark session={row.session} />
-                        <span className="sidebar-thread-title">{row.session.title}</span>
+                        <span className="sidebar-thread-title">
+                          <ChatTitleText title={row.session.title} pending={row.session.titlePending} />
+                        </span>
                         {machineBadge && (
                           <span
                             className="max-w-[72px] shrink-0 truncate text-[10px] text-[var(--text-muted)]"

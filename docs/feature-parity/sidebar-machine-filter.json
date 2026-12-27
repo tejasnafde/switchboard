@@ -2,13 +2,16 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "sidebar-machine-filter",
-  "summary": "A machine chip at the top of the desktop sidebar shows the chats and projects of all machines (the default) or of one machine, each listed with an icon for its kind (this computer, SSH, IAP, paired laptop). The choice persists. Phones follow behind a flag.",
+  "summary": "A machine chip at the top of the desktop sidebar shows the chats and projects of all machines (the default) or of one machine, each listed with an icon for its kind (this computer, SSH, IAP, paired laptop). The choice persists. A Recents row of a chat on another machine ends its second line with that icon and the machine's name (MachineTag; only the icon in a narrow sidebar), and the chat header shows the icon before the name. Phones follow behind a flag.",
   "surfaces": {
     "desktop": {
       "status": "implemented",
       "evidence": [
         "src/renderer/components/sidebar/MachineFilterChip.tsx",
         "src/renderer/components/sidebar/machine-filter.ts",
+        "src/renderer/components/sidebar/MachineTag.tsx",
+        "src/renderer/components/sidebar/RecentSessionsSection.tsx",
+        "src/renderer/components/chat/ChatPanel.tsx",
         "src/renderer/components/sidebar/machine-list.ts",
         "src/renderer/components/sidebar/Sidebar.tsx",
         "src/renderer/components/sidebar/MachineLayer.tsx",
@@ -54,6 +57,7 @@
     ],
     "hardware": [],
     "notExercised": [
+      "The device label in phone lists: each phone list already belongs to one paired connection.",
       "Phones: both apps keep a chat list per paired connection, so a machine filter there is a new control on each list; nothing ships there until the chat_list_machine_filter follow-up. No phone code is changed, so nothing unflagged reaches them.",
       "The chip is stored in the settings row sidebar.machineFilter ('all' when absent); no migration.",
       "The overflow path (sidebar narrower than 160 px) was not exercised in a screenshot."

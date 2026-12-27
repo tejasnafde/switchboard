@@ -2,12 +2,13 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "subagent-tree",
-  "summary": "One read-only tree per chat of the work it handed off: hub children, chats its agent started with start_chat, and Claude subagents and background tasks (from the SDK's task events), each with status, running time and Open. Desktop Hub tab and header button; the same tree on iOS and Android behind the backend capability subagent_tree_v1.",
+  "summary": "One read-only tree per chat of the work it handed off: hub children, chats its agent started with start_chat, and Claude subagents and background tasks (from the SDK's task events), each with status, running time and Open. On the desktop a chat's tasks are one closed line with the counts (running, waiting, failed) until opened. Desktop Hub tab and header button; the same tree on iOS and Android behind the backend capability subagent_tree_v1.",
   "surfaces": {
     "desktop": {
       "status": "implemented",
       "evidence": [
         "src/renderer/components/hub/SubagentRows.tsx",
+        "tests/unit/subagent-fold.test.ts",
         "src/renderer/stores/subagent-tree-store.ts",
         "src/renderer/components/context/ContextPanel.tsx",
         "src/renderer/components/chat/ChatPanel.tsx",

@@ -96,6 +96,53 @@ function NodeRow({ node, fromId, depth }: { node: SubagentTreeNode; fromId: stri
   )
 }
 
+/** "24 tasks · 2 running · 1 failed": what a closed fold still has to say. */
+export function taskFoldText(tasks: readonly SubagentTreeNode[]): string {
+  const count = (status: SubagentNodeStatus) => tasks.filter((n) => n.status === status).length
+  const parts = [
+    `${tasks.length} ${tasks.length === 1 ? 'task' : 'tasks'}`,
+    ...(['running', 'waiting', 'failed'] as const).flatMap((s) => (count(s) > 0 ? `${count(s)} ${s}` : [])),
+  ]
+  return parts.join(' · ')
+}
+
+/** A chat's subagents and background tasks, closed until asked for: one agent can run a hundred. */
+function TaskFold({ tasks, chatId, depth }: { tasks: readonly SubagentTreeNode[]; chatId: string; depth: number }) {
+  const [open, setOpen] = useState(false)
+  return (
+    <li>
+      <button
+        type="button"
+        aria-expanded={open}
+        onClick={() => setOpen(!open)}
+        className="flex w-full cursor-pointer items-center gap-[6px] border-0 border-t border-solid border-[var(--border)] bg-transparent py-[6px] pr-3 text-left [font:inherit] text-[var(--text-secondary)] hover:text-[var(--text-primary)]"
+        style={{ paddingLeft: 12 + depth * 16 }}
+      >
+        <svg
+          aria-hidden
+          width="10"
+          height="10"
+          viewBox="0 0 10 10"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="1.5"
+          className={`shrink-0 ${open ? 'rotate-90' : ''}`}
+        >
+          <path d="M3.5 1.5 7 5 3.5 8.5" />
+        </svg>
+        {taskFoldText(tasks)}
+      </button>
+      {open && (
+        <ul className="m-0 list-none p-0">
+          {tasks.map((n) => (
+            <NodeRow key={n.id} node={n} fromId={chatId} depth={depth} />
+          ))}
+        </ul>
+      )}
+    </li>
+  )
+}
+
 export function SubagentRows({
   nodes,
   chatId,
@@ -106,11 +153,15 @@ export function SubagentRows({
   depth?: number
 }) {
   if (nodes.length === 0) return null
+  const tasks = nodes.filter((n) => n.kind === 'claude_task')
   return (
     <ul className="m-0 list-none p-0 text-[12px] text-[var(--text-secondary)]">
-      {nodes.map((n) => (
-        <NodeRow key={n.id} node={n} fromId={chatId} depth={depth} />
-      ))}
+      {nodes
+        .filter((n) => n.kind !== 'claude_task')
+        .map((n) => (
+          <NodeRow key={n.id} node={n} fromId={chatId} depth={depth} />
+        ))}
+      {tasks.length > 0 && <TaskFold key={chatId} tasks={tasks} chatId={chatId} depth={depth} />}
     </ul>
   )
 }
