@@ -1,4 +1,5 @@
 import { cn } from '../../lib/utils'
+import { ChatTitleText } from './ChatTitleText'
 import { useChatWaitStore } from '../../stores/chat-wait-store'
 import { isProjectCloning, waitForProjectClone } from '../../services/project-clone'
 import { cancelHeldSends, holdSend, moveHeldSends, sendMustWait, settleHeldSends } from '../../services/held-sends'
@@ -276,6 +277,7 @@ export function ChatPanel({
         id: sess.id,
         type: sess.type,
         title: sess.title,
+        titlePending: sess.titlePending,
         status: sess.status,
         olderHistoryCursor: sess.olderHistoryCursor,
         projectPath: sess.projectPath,
@@ -1718,7 +1720,7 @@ export function ChatPanel({
                   />
                 ) : (
                   <span className="chat-identity-title" title={chatTitle}>
-                    {chatTitle}
+                    <ChatTitleText title={chatTitle} pending={activeSession?.titlePending} />
                   </span>
                 )}
                 {!editingTitle && (

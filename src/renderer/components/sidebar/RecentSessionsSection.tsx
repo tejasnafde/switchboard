@@ -1,4 +1,5 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
+import { ChatTitleText } from '../chat/ChatTitleText'
 import type { RecentSessionItem } from './recent-sessions'
 import { SessionAgentMark } from './SessionAgentMark'
 import { RelativeTimeLabel, WakeTimeLabel } from './RelativeTimeLabel'
@@ -145,11 +146,8 @@ export function RecentSessionsSection({
               title={RECENT_DOT_LABELS[dot]}
             />
             <SessionAgentMark session={item.session} />
-            <span
-              className={`sidebar-recent-title ${item.session.titlePending ? 'title-pending' : ''}`}
-              title={item.session.titlePending ? `${title} (naming this chat)` : title}
-            >
-              {title}
+            <span className="sidebar-recent-title" title={title}>
+              <ChatTitleText title={title} pending={item.session.titlePending} />
             </span>
             <span className="sidebar-recent-detail">
               {snoozed ? (

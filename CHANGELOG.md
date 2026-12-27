@@ -5,6 +5,7 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## Unreleased
 
 ### Changed
+- **You can see that a chat's title is being written (desktop).** The first words of your message shimmer in the sidebar, the chat header and the recent chats until the real title replaces them. Before, only one list showed it, slightly faded.
 - **Usage adds up all your devices (desktop).** Usage > Spend & tokens has an All devices choice in its device menu. It lists each account per device with one total, and names a device it could not count.
 - **iPhone photos (HEIC) can be sent from the desktop app on Windows and Linux.** They could be attached there but not sent, because only macOS had a converter. The app now brings its own, and macOS keeps using the system one.
 - **Chats use less memory: a terminal starts only when you open the terminals (desktop).** Opening a chat used to start a shell even with the terminals closed, and it ran until you quit. A chat's shells now also end when you archive it, or a few seconds after you settle it. Its terminals come back with a Start button.

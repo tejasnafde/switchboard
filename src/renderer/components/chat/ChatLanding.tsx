@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react'
+import { ChatTitleText } from './ChatTitleText'
 import type { Project } from '@shared/types'
 import { draftSessionId } from '@shared/new-chat-draft'
 import { shortcutLabel } from '@shared/shortcuts'
@@ -436,7 +437,9 @@ export function ChatLanding({
                     onClick={() => onOpenChat(chat)}
                   >
                     <ProjectFavicon projectPath={chat.projectPath} size={14} />
-                    <span className="chat-landing-recent-title">{chat.session.title}</span>
+                    <span className="chat-landing-recent-title">
+                      <ChatTitleText title={chat.session.title} pending={chat.session.titlePending} />
+                    </span>
                     <span className="chat-landing-recent-meta">
                       {chat.projectName} · <RelativeTimeLabel timestamp={chat.session.startedAt} />
                     </span>

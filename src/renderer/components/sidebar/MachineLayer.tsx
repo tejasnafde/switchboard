@@ -4,6 +4,7 @@
  * rows below it, drag-reorderable. Connect/provision/tunnel is live (see
  * src/main/machines/); offline remotes show a cached read-only snapshot.
  */
+import { ChatTitleText } from '../chat/ChatTitleText'
 import { useState, type MouseEvent, type ReactNode } from 'react'
 import type { Project, SessionSummary } from '@shared/types'
 import type { Machine } from '@shared/machines'
@@ -182,7 +183,9 @@ function RemoteProject({
                   onClick={() => onOpen?.(s)}
                 >
                   <SessionAgentMark session={s} />
-                  <span className="sidebar-thread-title">{s.title}</span>
+                  <span className="sidebar-thread-title">
+                    <ChatTitleText title={s.title} pending={s.titlePending} />
+                  </span>
                   <UnreadBadge sessionId={s.id} />
                   <RelativeTimeLabel className="sidebar-thread-time" timestamp={s.startedAt} />
                 </button>

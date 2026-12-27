@@ -1,4 +1,5 @@
 import { useState, useCallback, useEffect, useRef, useMemo } from 'react'
+import { ChatTitleText } from '../chat/ChatTitleText'
 import { DndContext, type DragEndEvent, PointerSensor, useSensor, useSensors } from '@dnd-kit/core'
 import { SortableContext, useSortable, verticalListSortingStrategy, arrayMove } from '@dnd-kit/sortable'
 import { CSS } from '@dnd-kit/utilities'
@@ -1184,7 +1185,9 @@ export function Sidebar({ onSessionSelect, onNewChat, onPickNewChat }: SidebarPr
                           >
                             {isChild && <ChildStateDot parentId={hubRow.id} childId={s.id} />}
                             <SessionAgentMark session={s} />
-                            <span className="sidebar-thread-title">{s.title}</span>
+                            <span className="sidebar-thread-title">
+                              <ChatTitleText title={s.title} pending={s.titlePending} />
+                            </span>
                             {s.worktreeRecovery?.cleanupDisposition === 'retained' && (
                               <span
                                 title="This worktree was retained and needs recovery before the conversation can start."
