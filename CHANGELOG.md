@@ -5,6 +5,7 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## Unreleased
 
 ### Changed
+- **Recent chats show the device they run on (desktop).** A chat on another device has its icon and name on the second line, and the chat header has the same icon. Chats on this computer show nothing extra.
 - **You can see that a chat's title is being written (desktop).** The first words of your message shimmer in the sidebar, the chat header and the recent chats until the real title replaces them. Before, only one list showed it, slightly faded.
 - **Usage adds up all your devices (desktop).** Usage > Spend & tokens has an All devices choice in its device menu. It lists each account per device with one total, and names a device it could not count.
 - **iPhone photos (HEIC) can be sent from the desktop app on Windows and Linux.** They could be attached there but not sent, because only macOS had a converter. The app now brings its own, and macOS keeps using the system one.

@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState, type MouseEvent } from 'react'
 import { ChatTitleText } from '../chat/ChatTitleText'
 import type { RecentSessionItem } from './recent-sessions'
+import { MachineTag } from './MachineTag'
 import { SessionAgentMark } from './SessionAgentMark'
 import { RelativeTimeLabel, WakeTimeLabel } from './RelativeTimeLabel'
 import { DEFAULT_RECENT_SESSION_LIMIT } from './recent-session-limit'
@@ -174,8 +175,11 @@ export function RecentSessionsSection({
               )}
             </span>
           </span>
-          <span className="sidebar-recent-status" title={item.statusLine}>
-            {item.statusLine}
+          <span className="sidebar-recent-line">
+            <span className="sidebar-recent-status" title={item.statusLine}>
+              {item.statusLine}
+            </span>
+            <MachineTag machineId={item.machineId} />
           </span>
         </button>
         {textActions.length > 0 && (

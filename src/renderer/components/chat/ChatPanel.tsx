@@ -1,5 +1,7 @@
 import { cn } from '../../lib/utils'
 import { ChatTitleText } from './ChatTitleText'
+import { MachineIcon } from '../sidebar/MachineFilterChip'
+import { machineIconKind } from '../sidebar/machine-filter'
 import { useChatWaitStore } from '../../stores/chat-wait-store'
 import { isProjectCloning, waitForProjectClone } from '../../services/project-clone'
 import { cancelHeldSends, holdSend, moveHeldSends, sendMustWait, settleHeldSends } from '../../services/held-sends'
@@ -1702,6 +1704,11 @@ export function ChatPanel({
               <div className="chat-identity" title={projectPath}>
                 {identity.breadcrumb.slice(0, -1).map((part, index) => (
                   <span className="chat-identity-parent" key={`${part}-${index}`}>
+                    {index === 0 && remoteMachine && (
+                      <MachineIcon
+                        kind={machineIconKind({ kind: 'remote', transportKind: remoteMachine.transportKind })}
+                      />
+                    )}
                     {part}
                     <span className="chat-identity-separator">/</span>
                   </span>

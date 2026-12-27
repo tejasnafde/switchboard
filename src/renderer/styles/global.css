@@ -1125,6 +1125,8 @@ html, body, #root {
 
 /* Line 2 lines up under the title, past the dot (7px), the agent mark (12px) and the two 7px gaps. */
 .sidebar-recent-status {
+  flex: 1;
+  min-width: 0;
   padding-left: 33px;
   overflow: hidden;
   color: var(--text-muted);
@@ -1132,6 +1134,32 @@ html, body, #root {
   font-weight: 400;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* The device a chat runs on, at the end of line 2 (MachineTag). */
+.sidebar-machine-tag {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 4px;
+  max-width: 45%;
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 400;
+}
+
+.sidebar-machine-tag-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* A narrow sidebar keeps the icon; its tooltip has the name. */
+@container recents (max-width: 213px) {
+  .sidebar-machine-tag-name {
+    display: none;
+  }
 }
 
 .sidebar-recents-actions {
@@ -2074,6 +2102,7 @@ html, body, #root {
 
 .chat-identity-parent {
   display: inline-flex;
+  align-items: center;
   gap: 6px;
   min-width: 0;
   /* Natural width when there is room; gives way faster than the title. */
