@@ -79,8 +79,7 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true })
 })
 
-// Windows starts a PowerShell for every read of the process list.
-describe('claude orphans', { timeout: process.platform === 'win32' ? 60_000 : 5_000 }, () => {
+describe.skipIf(process.platform === 'win32')('claude orphans', () => {
   it('stops the CLI and its tools after the backend that started it died', async () => {
     const { backend, cli, tool } = await startBackend()
     await recordClaudeChildren(dir, backend.pid!)
@@ -147,13 +146,22 @@ describe('claude orphans', { timeout: process.platform === 'win32' ? 60_000 : 5_
     await recordClaudeChildren(dir, backend.pid!)
     const file = join(dir, `${backend.pid}.json`)
 
-    // Windows has no mode bits: the ledger is private through its folder.
-    if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600)
+    expect(statSync(file).mode & 0o777).toBe(0o600)
     expect(readFileSync(file, 'utf8')).not.toContain('stream-json')
   })
 
   it('does nothing without a ledger', async () => {
     expect(await reapOrphanedClaudeChildren(join(dir, 'missing'), GRACE_MS)).toBe(0)
+  })
+})
+
+// Why the ledger and the reap do nothing on Windows.
+describe.runIf(process.platform === 'win32')('claude orphans on Windows', () => {
+  it('Windows ends the CLI with the backend that started it', async () => {
+    const { backend, cli } = await startBackend()
+    expect(alive(cli)).toBe(true)
+    await killBackend(backend)
+    expect(await waitFor(() => !alive(cli))).toBe(true)
   })
 })
 

@@ -6,7 +6,7 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 
 ### Changed
 - **Chats use less memory: a terminal starts only when you open the terminals (desktop).** Opening a chat used to start a shell even with the terminals closed, and it ran until you quit. A chat's shells now also end when you archive it, or a few seconds after you settle it. Its terminals come back with a Start button.
-- **Idle agents are stopped on Windows too.** Stop idle agents after (Settings > Chat) did nothing there, so agents kept their memory until you closed the chat. A Claude process left behind by a crash is now also ended at the next start on Windows, and child chats show their memory and CPU use.
+- **Idle agents are stopped on Windows too.** Stop idle agents after (Settings > Chat) did nothing there, so agents kept their memory until you closed the chat. Child chats now also show their memory and CPU use.
 - **A limited OpenCode chat you move to another provider no longer resumes by itself.** The resume belongs to the old provider's limit, but it still sent its message at the reset.
 - **Button and badge text is white where it should be (desktop).** On some coloured buttons, such as the browser approval and web access ones, it took the theme's text colour.
 - **A new chat gets its title in a few seconds.** The title waited for the first turn to end, or for 20 seconds. It is now written as soon as you send the first message, and only a very short opener such as "hi" waits for the reply.

@@ -2,14 +2,13 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "windows-process-list",
-  "summary": "Windows gets a process list in the ps layouts the backend parses, so idle agents are stopped, Claude processes left by a crash are ended, and child chats report memory and CPU there.",
+  "summary": "Windows gets a process list in the ps layouts the backend parses, so idle agents are stopped and child chats report memory and CPU there.",
   "surfaces": {
     "desktop": {
       "status": "implemented",
       "evidence": [
         "src/main/windows-ps.ts",
         "src/main/provider/idle-agents.ts",
-        "src/main/provider/claude-orphans.ts",
         "src/main/hub/hub-measure.ts",
         "tests/unit/windows-ps.test.ts"
       ]
@@ -31,7 +30,7 @@
     },
     "storageDataMigration": {
       "status": "not_applicable",
-      "reason": "Windows now writes the Claude process ledger that macOS and Linux already had; an older build ignores it."
+      "reason": "Nothing stored changes."
     },
     "updateRelease": {
       "status": "implemented",
@@ -44,7 +43,7 @@
   "verification": {
     "automated": [
       "tests/unit/windows-ps.test.ts: parsing, a reused parent pid, helpers against running commands, CPU between two readings; on the Windows CI runner also a real process.",
-      "tests/unit/claude-orphans.test.ts: real processes, now on the Windows CI runner too.",
+      "tests/unit/claude-orphans.test.ts: on the Windows CI runner, the Claude process ends with the backend that started it, so the orphan cleanup is not needed there.",
       "tests/unit/windows-exclusions.test.ts: a new early return for Windows in the backend must be listed with its reason."
     ],
     "hardware": [

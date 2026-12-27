@@ -9,6 +9,9 @@
  * never taken for the backend or the CLI. A CLI is stopped only when its
  * command line still hashes to the recorded one. The ledger keeps only that
  * hash: the command line carries the Switchboard MCP token.
+ *
+ * Windows needs none of this: Node puts the processes it starts in a job that
+ * Windows ends with the backend, however it dies.
  */
 import { execFile } from 'child_process'
 import { createHash } from 'crypto'
@@ -17,7 +20,6 @@ import { join } from 'path'
 import { promisify } from 'util'
 import { createMainLogger } from '../logger'
 import { userDataDir } from '../runtime'
-import { windowsCommandPs } from '../windows-ps'
 
 const log = createMainLogger('provider:claude-orphans')
 const execFileAsync = promisify(execFile)
@@ -68,7 +70,6 @@ export function parsePs(out: string): ProcessRow[] {
 }
 
 async function listProcesses(): Promise<ProcessRow[]> {
-  if (process.platform === 'win32') return parsePs(await windowsCommandPs())
   const { stdout } = await execFileAsync('ps', PS_ARGS, {
     maxBuffer: 16 * 1024 * 1024,
     timeout: PS_TIMEOUT_MS,
@@ -84,6 +85,7 @@ const running = (rows: ProcessRow[], id: Identity): boolean =>
 
 /** Writes the CLIs `ownerPid` runs now to its ledger, replacing what it held. */
 export async function recordClaudeChildren(dir: string, ownerPid = process.pid): Promise<void> {
+  if (process.platform === 'win32') return
   const rows = await listProcesses()
   const owner = rows.find((row) => row.pid === ownerPid)
   if (!owner) throw new Error(`owner ${ownerPid} not in the process list`)
@@ -125,6 +127,7 @@ function descendants(rows: ProcessRow[], root: ProcessRow): Identity[] {
  * how many CLIs it stopped.
  */
 export async function reapOrphanedClaudeChildren(dir: string, graceMs = KILL_GRACE_MS): Promise<number> {
+  if (process.platform === 'win32') return 0
   let names: string[]
   try {
     names = readdirSync(dir)

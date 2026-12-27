@@ -2,7 +2,6 @@
 import { spawn } from 'node:child_process'
 import { describe, expect, it } from 'vitest'
 import { parsePs as parseUsage, treeUsage } from '../../src/main/hub/hub-measure'
-import { parsePs as parseOrphanPs } from '../../src/main/provider/claude-orphans'
 import { parseAgentPs, unknownProcesses } from '../../src/main/provider/idle-agents'
 import {
   formatCommands,
@@ -27,12 +26,11 @@ describe('the Windows process list', () => {
     ])
   })
 
-  it('reads the same in both command parsers', () => {
+  it('keeps a command line with spaces and its start time', () => {
     const text = formatCommands(parseWindowsProcesses(line(10, 5, 0, 'claude.exe "C:\\My Apps\\claude.exe" -p')))
     expect(parseAgentPs(text)).toEqual([
       { pid: 10, ppid: 5, startedAt: T, command: 'claude.exe "C:\\My Apps\\claude.exe" -p' },
     ])
-    expect(parseOrphanPs(text)[0]).toMatchObject({ pid: 10, command: 'claude.exe "C:\\My Apps\\claude.exe" -p' })
   })
 
   it('tells a running command from the helpers of an agent', () => {
