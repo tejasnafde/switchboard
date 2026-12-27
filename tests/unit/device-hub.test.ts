@@ -1,6 +1,6 @@
 /** The video helper's process, its stream and the pinned download, against stand-ins on this machine. */
 import { createHash } from 'node:crypto'
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawn } from 'node:child_process'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import type { AddressInfo } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -58,6 +58,29 @@ describe('the helper process', () => {
     await hub.stop()
     expect(() => process.kill(pid, 0)).toThrow()
   })
+
+  it('ends the one a crashed app left, and no other process', async () => {
+    const entry = join(dir, 'hub.cjs')
+    writeFileSync(entry, STAND_IN)
+    const state = join(dir, 'state')
+    mkdirSync(state)
+    const other = join(dir, 'other.cjs')
+    writeFileSync(other, 'setInterval(() => {}, 1000)')
+    const hub = new HubProcess(state)
+    for (const [file, ends] of [
+      [entry, true],
+      [other, false],
+    ] as const) {
+      const left = spawn(process.execPath, [file], { stdio: 'ignore' })
+      const ended = new Promise((resolve) => left.once('exit', resolve))
+      writeFileSync(join(state, 'hub-process.json'), JSON.stringify({ pid: left.pid, entry }))
+      await hub.start(entry, PHONE, { PATH: process.env.PATH }, SHAPE, () => {})
+      if (ends) await ended
+      else expect(left.exitCode ?? left.signalCode).toBeNull()
+      left.kill()
+      await hub.stop()
+    }
+  }, 60_000)
 
   it('a stop ends one that is still starting, and leaves no file behind', async () => {
     const entry = join(dir, 'hub.cjs')

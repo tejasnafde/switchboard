@@ -100,11 +100,11 @@
     ],
     "notExercised": [
       "The device_agents_phone_cards work: neither phone app draws a device card, a Stop button for device access or device steps of its own. Today's apps show the consent as an ordinary approval with the device and computer named first, and can allow it for that one chat or deny it; a card to install or open an app or open a URL works the same way, for that one action, and is left to the computer when the text is too long for an iPhone card.",
-      "No real Android phone, emulator or iOS simulator: live video, input, rotate, screenshot, lock detection, agent control and taking over on a device are tested only with fakes.",
-      "Pairing over Wi-Fi with a real adb: the code on stdin, the replies and the network search are from its documented behaviour, not from a phone.",
       "The consent card on a real phone app.",
       "Not run in a packaged app that starts from existing user data, which this high-risk change needs before it merges.",
-      "Windows and Linux."
+      "Windows and Linux.",
+      "An Android emulator or iOS simulator on the real tools, and an agent waiting at a phone's lock screen.",
+      "Pairing a new phone from the tab with a real adb: the M30s was already paired."
     ]
   }
 }

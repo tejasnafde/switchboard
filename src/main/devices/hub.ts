@@ -15,6 +15,7 @@ import { promisify } from 'node:util'
 import { WebSocket } from 'ws'
 import type { DeviceInput, DeviceStreamMessage, DeviceStreamShape } from '@shared/device-panel'
 import { createMainLogger } from '../logger'
+import { windowsCommandPs } from '../windows-ps'
 import type { FoundDevice } from './platform'
 import { AvccDemuxer, androidInput, avcCodec, iosInput, parseScreenPacket, scanAccessUnit } from './stream-codec'
 
@@ -165,11 +166,13 @@ export class HubProcess {
 
   /** A crash of the app leaves its helper running. The pid counts only while it still runs our file. */
   private async reapLeftover(): Promise<void> {
-    if (process.platform === 'win32') return
     try {
       const { pid, entry } = JSON.parse(await readFile(this.pidFile, 'utf8')) as { pid: number; entry: string }
-      const { stdout } = await execFileP('ps', ['-o', 'command=', '-p', String(pid)])
-      if (!stdout.includes(entry)) return
+      const command =
+        process.platform === 'win32'
+          ? (await windowsCommandPs()).split('\n').find((line) => line.startsWith(`${pid} `))
+          : (await execFileP('ps', ['-ww', '-o', 'command=', '-p', String(pid)])).stdout
+      if (!command?.includes(entry)) return
       process.kill(pid, 'SIGTERM')
       log.info('stopped a video helper left by an earlier run', { pid })
     } catch (err) {
