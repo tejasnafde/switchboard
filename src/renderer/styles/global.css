@@ -1155,8 +1155,8 @@ html, body, #root {
   white-space: nowrap;
 }
 
-/* A narrow sidebar keeps the icon; its tooltip has the name. */
-@container recents (max-width: 213px) {
+/* A sidebar narrower than its default 220 px keeps the icon; its tooltip has the name. */
+@container recents (max-width: 180px) {
   .sidebar-machine-tag-name {
     display: none;
   }
