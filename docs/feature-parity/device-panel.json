@@ -1,0 +1,110 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "device-panel",
+  "summary": "A Device tab in the desktop side panel and its engine: list the Android phones, Android emulators and iOS simulators of this computer, download two pinned helper tools on request, stream one screen as H.264 to the app window, send touch, keys, text and buttons, rotate, and take a screenshot. With a second flag agents get device_list, device_open, device_screenshot, device_control and device_close on the Switchboard MCP server. Each device needs the owner's consent (for one chat, or always for a virtual device; a real phone is never allowed always), plan mode never gives control, app installs, launches and URLs follow the chat's permission mode, a Stop cuts agents off at once, and the owner can take a device over from an agent and hand it back. Android phones can be paired over Wi-Fi with a QR code or an address and code. The tab shows setup, the device list, Wi-Fi pairing, the live screen and who drives it; the chat shows the consent card and the agent's device steps, and Settings lists and removes what was allowed.",
+  "surfaces": {
+    "desktop": {
+      "status": "staged",
+      "flag": "device_panel",
+      "followUpRelease": "The first desktop release after a real Android phone was tested with the owner on a packaged build",
+      "evidence": [
+        "src/main/devices/device-service.ts",
+        "src/main/devices/ipc.ts",
+        "src/main/devices/hub.ts",
+        "src/main/devices/platform.ts",
+        "src/main/devices/wireless.ts",
+        "src/main/devices/tools.ts",
+        "src/preload/index.ts",
+        "tests/unit/device-service.test.ts",
+        "tests/unit/device-hub.test.ts",
+        "tests/unit/device-wireless.test.ts",
+        "src/renderer/components/device/DevicePane.tsx",
+        "src/renderer/components/device/AttachedDevice.tsx",
+        "src/renderer/components/chat/DeviceAccessCard.tsx",
+        "src/renderer/components/settings/DeviceGrantsPanel.tsx",
+        "src/renderer/services/device-view.ts",
+        "tests/unit/device-view.test.ts",
+        "tests/unit/device-steps.test.ts",
+        "e2e/device-panel.e2e.mjs"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "staged",
+      "flag": "device_agents_phone_cards",
+      "followUpRelease": "The iOS app release that follows the desktop Device tab",
+      "evidence": [
+        "src/main/mcp/agent-approvals.ts",
+        "src/main/devices/agent-access.ts",
+        "tests/unit/agent-approval-results-registry.test.ts"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "staged",
+      "flag": "device_agents_phone_cards",
+      "followUpRelease": "The Android app release that follows the desktop Device tab",
+      "evidence": [
+        "src/main/mcp/agent-approvals.ts",
+        "src/main/devices/agent-access.ts",
+        "tests/unit/agent-approval-results-registry.test.ts"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "staged",
+      "flag": "device_panel",
+      "followUpRelease": "The first desktop release after a real Android phone was tested with the owner on a packaged build",
+      "evidence": [
+        "src/shared/device-panel.ts",
+        "src/shared/ipc-channels.ts",
+        "src/shared/agent-host-writes.ts",
+        "src/main/devices/agent-access.ts",
+        "src/main/mcp/device-tools.ts",
+        "src/main/mcp/agent-approvals.ts",
+        "src/main/provider/provider-registry.ts",
+        "tests/unit/agent-approval-results-registry.test.ts",
+        "tests/unit/device-agent-access.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/db/settings.ts",
+        "tests/unit/device-agent-access.test.ts"
+      ]
+    },
+    "updateRelease": {
+      "status": "staged",
+      "flag": "device_panel",
+      "followUpRelease": "The first desktop release after a real Android phone was tested with the owner on a packaged build",
+      "evidence": [
+        "src/shared/labs.ts",
+        "tests/unit/labs-graduation.test.ts",
+        "docs/features.md"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/device-agent-access.test.ts: a call that is refused, in plan mode, without consent, after a revoke or after Stop never reaches the control tool; commands and flags outside the allowlist are refused; app commands follow the permission mode; Stop and take over end the running command, and every device tool is refused while the owner has the device; the owner's input is refused while an agent drives; a real phone is never allowed always, also not from a stored row; an answer from a paired phone counts for one chat; an app command may be approved from one for that action only, and is refused from the phone it is about, without the chat scope, or when a phone cannot show all of it.",
+      "tests/unit/device-service.test.ts: states, consent storage, helpers start only when a device is shown and stop when it is hidden, detached, unplugged or the flag goes off; a failed download and a wrong hash leave nothing installed; adb is found where installers put it and noticed when it appears; a hanging Xcode does not hold up Android; a phone on USB and Wi-Fi is one device.",
+      "tests/unit/device-wireless.test.ts: addresses, ports and codes are validated before adb runs, the code goes only to stdin and into no log, setting or state, each failure has its own error, and a known phone is connected again on a new port or forgotten.",
+      "tests/unit/agent-approval-results-registry.test.ts: a phone's answer and its stop go through the real registry with a remote request context.",
+      "tests/unit/device-hub.test.ts: helper arguments (loopback, token), token file removal, reaping a leftover helper, and H.264 parsing from recorded bytes.",
+      "tests/unit/device-view.test.ts: which view each engine state gives, what opens by itself, the band and status line, who may drive, the low-memory question and the pairing fields.",
+      "tests/unit/device-steps.test.ts: the wording of an agent's device steps, and no wording for another tool.",
+      "e2e/device-panel.e2e.mjs: the built app over a fake device service: no tab and no engine call with the switch off, nothing starts from the tab alone, setup is never sent by itself, a click and keys reach the device, nothing is sent while an agent drives, the video stops while the tab is hidden, a real phone has no Always allow, and Settings removes and stops."
+    ],
+    "hardware": [
+      "2026-12-28, packaged macOS build with its own app id, a real Galaxy M30s (Android 11) over Wi-Fi and a real Claude agent: tools download, live video, tap, type, drag and wheel scroll, rotate and back, screenshot to chat, the three qualities, power and wake, hide and show, a lost and a restored connection, restart after a crash with nothing left running; deny, ask again, allow, a separate card for an app and for a link, take over, Stop agent access.",
+      "2026-12-28, packaged macOS build over a private copy of real chats, with no network: old chats load and draw, both switches start off, no Device tab and no device folder until the switch goes on, then the setup page, and a restart keeps the switch.",
+      "On an Apple silicon Mac the real helper tools were downloaded, hash-checked and run by this code against a stand-in adb: both listen on 127.0.0.1 only and refuse a missing or wrong token; no phone, emulator or simulator was used."
+    ],
+    "notExercised": [
+      "The device_agents_phone_cards work: neither phone app draws a device card, a Stop button for device access or device steps of its own. Today's apps show the consent as an ordinary approval with the device and computer named first, and can allow it for that one chat or deny it; a card to install or open an app or open a URL works the same way, for that one action, and is left to the computer when the text is too long for an iPhone card.",
+      "The consent card on a real phone app.",
+      "Windows and Linux.",
+      "An Android emulator or iOS simulator on the real tools, and an agent waiting at a phone's lock screen.",
+      "Pairing a new phone from the tab with a real adb: the M30s was already paired."
+    ]
+  }
+}

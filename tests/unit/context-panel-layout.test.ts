@@ -83,6 +83,9 @@ describe('context panel state', () => {
     expect(panelFor(docked, 'a')).toMatchObject({ open: true, tab: 'terminal' })
     expect(visibleTabs('panel')).toContain('terminal')
     expect(visibleTabs('drawer')).not.toContain('terminal')
+    // Device stands before a docked Terminal, and only with its Labs switch on.
+    expect(visibleTabs('panel')).not.toContain('device')
+    expect(visibleTabs('panel', true).slice(-2)).toEqual(['device', 'terminal'])
     // The panel opened only for the terminals, so it closes with them, either way.
     expect(panelFor(hideTerminal(docked, 'a'), 'a')).toEqual({ open: false, tab: 'diff' })
     const back = dockTerminal(docked, 'a', 'drawer')

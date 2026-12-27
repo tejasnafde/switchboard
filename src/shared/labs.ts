@@ -31,6 +31,8 @@ export type LabsFlagId =
   | 'laptop_discovery'
   | 'multi_device_move'
   | 'web_client'
+  | 'device_panel'
+  | 'device_agents'
   | 'phone_tool_previews'
 
 /** When a change takes effect. None is read once at start. */
@@ -186,6 +188,25 @@ export const LABS_FLAGS: readonly LabsFlag[] = [
     page: 'labs',
     applies: 'at_once',
     capability: 'web_client_v1',
+  },
+  {
+    // The Device tab: a phone, emulator or simulator beside the chat.
+    id: 'device_panel',
+    setting: 'labs.device_panel',
+    defaultOn: false,
+    page: 'labs',
+    applies: 'at_once',
+    desktopOnly: true,
+  },
+  {
+    // The device_* agent tools. Each device still needs the owner's consent.
+    id: 'device_agents',
+    setting: 'labs.device_agents',
+    defaultOn: false,
+    page: 'chat',
+    applies: 'new_chats',
+    needs: 'device_panel',
+    desktopOnly: true,
   },
   {
     // Off sends phones every tool output whole again, from their next connect.

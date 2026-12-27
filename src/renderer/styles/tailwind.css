@@ -33,6 +33,8 @@
 @source '../components/chat/BranchPicker.tsx';
 @source '../components/chat/ContextSummaryCard.tsx';
 @source '../components/context';
+@source '../components/device';
+@source '../components/chat/DeviceAccessCard.tsx';
 @source '../components/chat/HostWriteApprovalCard.tsx';
 @source '../components/chat/HostWriteReviewParts.tsx';
 @source '../components/chat/TableCopyMenu.tsx';

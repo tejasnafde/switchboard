@@ -3,7 +3,7 @@
  */
 
 import { randomUUID } from 'node:crypto'
-import { homedir } from 'node:os'
+import { homedir, networkInterfaces } from 'node:os'
 import type { PerfSpan } from '@shared/perf-timing'
 import { perfSpan } from '../perf'
 import type { BackendHost } from '../backend/host'
@@ -240,6 +240,18 @@ import {
   TITLE_MODEL_SETTING,
 } from '@shared/chat-titles'
 import { HubSettler, isHubSettlePlan, remoteSettleRefusal, type HubSettleHost } from '../hub/hub-settle'
+import {
+  DEVICE_INSTRUCTIONS,
+  buildDeviceTools,
+  devicePlanSummary,
+  deviceService,
+  runDevicePlan,
+} from '../mcp/device-tools'
+import { SAME_PHONE_REFUSAL, appCardText, consentCardText, isDevicePlan } from '../devices/agent-access'
+import type { Requester } from '../devices/same-phone'
+import { listSessions } from '../backend/device-sessions'
+import { deviceRow } from '@shared/device-panel'
+import { deviceAgentsEnabled } from '@shared/device-panel'
 import { buildVisualPreviewTool, VisualPreviewTurnCounter, visualPreviewRenderer } from '../mcp/visual-preview-tool'
 import { agentVisualPreviewEnabled, VISUAL_PREVIEW_INSTRUCTIONS } from '@shared/visual-preview'
 import { HubStarter, hubWorktreeCreator, isHubBatchPlan, type HubBatchPlan } from '../hub/hub-start'
@@ -860,6 +872,16 @@ export class ProviderRegistry implements PeerToolHost {
     } catch (err) {
       log.warn('could not read the agent_secret_request flag; it counts as off', err)
       return false
+    }
+  }
+
+  /** The Device panel's service while agents may use it (flag `device_agents`), on a desktop backend. */
+  private agentDevices() {
+    try {
+      return deviceAgentsEnabled(process.env, getSetting) ? deviceService() : null
+    } catch (err) {
+      log.warn('could not read the device_agents flag; it counts as off', err)
+      return null
     }
   }
 
@@ -2178,6 +2200,85 @@ export class ProviderRegistry implements PeerToolHost {
     const live = this.liveSessionId(c.childId)
     const instanceId = (live && this.sessionDescriptors.get(live)?.instanceId) || c.providerInstanceId || c.childId
     return { providerInstanceId: instanceId, parentId: c.parentId }
+  }
+
+  /** Who a device card names: the agent, and the company that gets the screenshots. */
+  private deviceAgent(threadId: string): { label: string; provider: string } {
+    const session = this.sessionDescriptors.get(threadId)
+    const kind = session?.provider ?? 'claude'
+    const label = agentLabel(toAgentProvider(kind))
+    // OpenCode names a model "provider/model".
+    const slash = session?.model?.indexOf('/') ?? -1
+    const provider =
+      kind === 'claude'
+        ? 'Anthropic'
+        : kind === 'codex'
+          ? 'OpenAI'
+          : slash > 0
+            ? session!.model!.slice(0, slash)
+            : `${label}'s model provider`
+    return { label, provider }
+  }
+
+  /** For the Device panel (`devices/ipc.ts`): who a chat is, and a row in its timeline. */
+  deviceChat(chatId: string): { title: string | null; agent: string } {
+    return {
+      title: getConversationTitle(chatId),
+      agent: this.deviceAgent(this.liveSessionId(chatId) ?? chatId).label,
+    }
+  }
+
+  postDeviceRow(chatId: string, content: string): void {
+    this.postSystemRow(chatId, 'device', content)
+  }
+
+  /** The paired phone behind this request, to compare it with a device an agent asks for. Null for this computer. */
+  private deviceRequester(): Requester | null {
+    const context = currentBackendRequestContext()
+    if (context?.transport !== 'remote') return null
+    const session = listSessions().find((s) => s.id === context.deviceSessionId)
+    const address = session?.lastAddress
+    const fromHere =
+      address === '::1' ||
+      address?.startsWith('127.') === true ||
+      Object.values(networkInterfaces()).some((list) => list?.some((i) => i.address === address))
+    return {
+      platform: session?.identity?.platform,
+      model: session?.identity?.model,
+      ...(fromHere ? { fromHere } : { address }),
+    }
+  }
+
+  /** A phone an agent holds may be tapped by that agent, so it approves nothing. */
+  private async refuseAgentsPhone(decision: ApprovalDecision): Promise<void> {
+    if (decision === 'deny') return
+    const requester = this.deviceRequester()
+    if (requester && (await deviceService()?.isAgentsPhone(requester)))
+      throw new Error(`An agent is using this phone. ${SAME_PHONE_REFUSAL}`)
+  }
+
+  /** A paired phone gets its own words on a device card: whether the device is the phone itself. */
+  private async pendingForClient(threadId: string): Promise<PendingBlockingEvent[]> {
+    const events = this.getPendingRequests(threadId)
+    const requester = this.deviceRequester()
+    const devices = deviceService()
+    if (!requester || !devices) return events
+    const worded = await Promise.all(
+      events.map(async (event) => {
+        if (event.type !== 'request.opened') return event
+        const plan = this.agentApprovals.devicePlan(event.requestId)
+        if (!plan) return event
+        const same = await devices.sameAs(plan.deviceId, requester)
+        if (plan.kind === 'device-app') return { ...event, detail: appCardText(plan, same) }
+        return {
+          ...event,
+          detail: consentCardText(plan.access, same),
+          deviceAccess: { ...plan.access, sameAsRequester: same },
+        }
+      }),
+    )
+    // Masked again: the words are rebuilt from the plan, which keeps the real values.
+    return maskStoredValue(resolveRootThreadId(threadId), worded)
   }
 
   /** A system row stored in a chat and shown live by every client. */
@@ -4251,9 +4352,12 @@ export class ProviderRegistry implements PeerToolHost {
         ? `the ${plan.view.rows.length} child chats`
         : isHubSettlePlan(plan)
           ? 'the settle of the child chats'
-          : isAddProjectPlan(plan)
-            ? 'the add of the project'
-            : `the message to session ${plan.sessionId}`
+          : isDevicePlan(plan)
+            ? devicePlanSummary(plan)
+            : isAddProjectPlan(plan)
+              ? 'the add of the project'
+              : `the message to session ${plan.sessionId}`
+    if (plan.kind === 'device-consent' && close.kind === 'deny') deviceService()?.deny(plan.deviceId, card.chatId)
     if (isHubBatchPlan(plan) && close.kind !== 'approve')
       this.hubStarter.closed(plan.batchId, close.kind === 'withdrawn' ? 'withdrawn' : 'denied')
     let outcome: ApprovalResultOutcome
@@ -4291,24 +4395,29 @@ export class ProviderRegistry implements PeerToolHost {
       !(isHubSettlePlan(plan) && plan.view.archiveParent && isConversationArchived(card.chatId))
     const delivery = await this.deliverApprovalResult(card, text, wake)
     const messageId = `apr_${card.requestId}`
-    const content = formatApprovalResultMarker({
-      requestId: card.requestId,
-      title: card.hostWrite
-        ? hostWriteTitle(card.hostWrite)
-        : isHubBatchPlan(plan)
-          ? HUB_START_RESULT_TITLE
-          : isHubSettlePlan(plan)
-            ? 'Settle child chats'
-            : isAddProjectPlan(plan)
-              ? 'Add a project'
-              : 'Message another session',
-      outcome,
-      delivery,
-      // The agent's text went to it above; the row gets the user's words.
-      ...(isAddProjectPlan(plan) && close.kind !== 'approve'
-        ? { text: 'No project was added.' }
-        : agentResultUserCopy(outcome, text, isHubBatchPlan(plan))),
-    })
+    const plain = plan.kind === 'device-consent' ? deviceConsentRow(plan.deviceName, outcome, response) : null
+    const content =
+      plain ??
+      formatApprovalResultMarker({
+        requestId: card.requestId,
+        title: card.hostWrite
+          ? hostWriteTitle(card.hostWrite)
+          : isHubBatchPlan(plan)
+            ? HUB_START_RESULT_TITLE
+            : isHubSettlePlan(plan)
+              ? 'Settle child chats'
+              : isDevicePlan(plan)
+                ? `Use ${plan.deviceName}`
+                : isAddProjectPlan(plan)
+                  ? 'Add a project'
+                  : 'Message another session',
+        outcome,
+        delivery,
+        // The agent's text went to it above; the row gets the user's words.
+        ...(isAddProjectPlan(plan) && close.kind !== 'approve'
+          ? { text: 'No project was added.' }
+          : agentResultUserCopy(outcome, text, isHubBatchPlan(plan))),
+      })
     try {
       saveMessageIfAbsent(messageId, card.chatId, 'system', content)
     } catch (err) {
@@ -4406,6 +4515,12 @@ export class ProviderRegistry implements PeerToolHost {
       archiveConversation(plan.parentId)
       this.publishHubChange(plan.parentId, true)
       return toolText(settled.text)
+    }
+    if (isDevicePlan(plan)) {
+      const devices = this.agentDevices()
+      if (!devices) return toolText('Agents may not use devices any more, so nothing ran.', true)
+      const deps = { threadId, chatId: () => card.chatId, runtimeMode, publish, devices }
+      return runDevicePlan(deps, plan, response.deviceScope, () => this.turnInFlight(card.chatId))
     }
     // Saved only through answerAgentSecret, which reports its own result.
     if (isSecretRequestPlan(plan)) return toolText('A secret is not saved by an approval.', true)
@@ -4552,6 +4667,7 @@ export class ProviderRegistry implements PeerToolHost {
 
   /** The user's Stop on a chat: its own turn. On an open child it stops the child itself. */
   private async interruptChat(threadId: string): Promise<{ live: boolean }> {
+    deviceService()?.interruptChat(resolveRootThreadId(threadId))
     if (!this.hubChildrenOn()) return this.interruptOwnTurn(threadId)
     if (this.hubStarter.isOpenChild(threadId)) {
       if (
@@ -4596,6 +4712,9 @@ export class ProviderRegistry implements PeerToolHost {
    */
   closeAgentCards(threadId: string, opts: { archived?: boolean } = {}): void {
     const root = resolveRootThreadId(threadId)
+    deviceService()
+      ?.closeChat(root, opts.archived)
+      .catch((err: unknown) => log.warn(`could not close the devices of ${root}`, err))
     try {
       this.agentApprovals.closeChat(root, { secrets: opts.archived })
     } finally {
@@ -4878,11 +4997,13 @@ export class ProviderRegistry implements PeerToolHost {
     // An open child chat is not where the user is looking, so it gets neither the tool nor the instructions.
     const secretsOn = this.secretRequestOn() && !openChild
     const previewRender = this.visualPreviewRender()
+    const devices = this.agentDevices()
     const instructions = [
       parentTools ? HUB_INSTRUCTIONS : '',
       hubClients ? LIST_MACHINES_INSTRUCTIONS : '',
       secretsOn ? SECRET_INSTRUCTIONS : '',
       previewRender ? VISUAL_PREVIEW_INSTRUCTIONS : '',
+      devices ? DEVICE_INSTRUCTIONS : '',
     ]
       .filter(Boolean)
       .join(' ')
@@ -5053,6 +5174,17 @@ export class ProviderRegistry implements PeerToolHost {
             : []),
           ...(previewRender
             ? [buildVisualPreviewTool({ threadId, chatId, render: previewRender, counter: this.visualPreviews })]
+            : []),
+          ...(devices
+            ? buildDeviceTools({
+                threadId,
+                chatId,
+                runtimeMode,
+                publish,
+                devices,
+                approvals: this.agentApprovals,
+                agent: () => this.deviceAgent(threadId),
+              })
             : []),
           // The bridge's rename_chat names any allowed chat; this chat's own
           // rename_chat (above) holds the name here, and a second tool with it
@@ -5461,8 +5593,10 @@ export class ProviderRegistry implements PeerToolHost {
     if (
       event.type === 'turn.completed' ||
       (event.type === 'status' && (event.status === 'stopped' || event.status === 'error'))
-    )
+    ) {
       this.hubWakes.onTurnEnded(event.threadId)
+      deviceService()?.turnEnded(resolveRootThreadId(event.threadId))
+    }
     if (event.type === 'turn.completed') this.wakeStartChatCaller(event.threadId, !!event.limit)
     this.settleOnRequest(event)
     if (event.type === 'turn.completed' || (event.type === 'status' && event.status === 'idle'))
@@ -7337,7 +7471,11 @@ export class ProviderRegistry implements PeerToolHost {
     this.host.handle(
       ProviderChannels.RESPOND_TO_REQUEST,
       async (threadId: string, requestId: string, decision: ApprovalDecision, response?: unknown) => {
+        await this.refuseAgentsPhone(decision)
         if (AgentApprovalBroker.owns(requestId)) {
+          const asked = this.agentApprovals.devicePlan(requestId)?.deviceId
+          const requester = asked && decision !== 'deny' ? this.deviceRequester() : null
+          const sameDevice = asked && requester ? await deviceService()?.sameAs(asked, requester) : undefined
           // A device that may send the agent turns (the chat scope, which a
           // phone has) may approve the post it asked for: the card shows the
           // text, and a full-access turn is the larger power. Only an admin
@@ -7354,7 +7492,9 @@ export class ProviderRegistry implements PeerToolHost {
             {
               mayApproveHostWrite: remoteDeviceHasScope('chat'),
               mustProveShown: !mayEdit,
+              remote: currentBackendRequestContext()?.transport === 'remote',
               label: describeRequestClient(),
+              sameDevice,
             },
           )
           if (!answer.ok) throw new Error(answer.message)
@@ -7454,7 +7594,7 @@ export class ProviderRegistry implements PeerToolHost {
     // `getPendingRequests`. Not gated on a live adapter: the whole point is
     // recovering a card after the process that opened it may be long gone
     // from this client's view (reload, resume gap).
-    this.host.handle(ProviderChannels.GET_PENDING_REQUESTS, (threadId: string) => this.getPendingRequests(threadId))
+    this.host.handle(ProviderChannels.GET_PENDING_REQUESTS, (threadId: string) => this.pendingForClient(threadId))
 
     this.host.handle(ProviderChannels.MERGE_BACK_PREVIEW, (forkThreadId: string) =>
       this.mergeBacks.preview(forkThreadId),
@@ -7485,6 +7625,20 @@ export class ProviderRegistry implements PeerToolHost {
         throw new Error('That is not an open child of this chat.')
       await this.stopHubChild(childId, 'user')
     })
+    this.host.handle(ProviderChannels.STOP_DEVICE_ACCESS, async (threadId: string) => {
+      if (typeof threadId !== 'string') return
+      log.info(`device access of ${threadId} stopped by ${describeRequestClient()}`)
+      const context = currentBackendRequestContext()
+      const session = context?.deviceSessionId ? listSessions().find((s) => s.id === context.deviceSessionId) : null
+      const from =
+        context?.transport === 'remote'
+          ? (session?.customName ?? session?.identity?.name ?? session?.label ?? 'a phone')
+          : undefined
+      await deviceService()?.stopChat(resolveRootThreadId(threadId), from)
+    })
+    this.host.handle(ProviderChannels.LATEST_DEVICE_SHOT, (threadId: string) =>
+      typeof threadId === 'string' ? (deviceService()?.latestShot(resolveRootThreadId(threadId)) ?? null) : null,
+    )
     this.host.handle(ProviderChannels.HUB_RESUME_CHILD, async (parentId: string, childId: string) => {
       if (typeof parentId !== 'string' || typeof childId !== 'string' || !this.hubChildrenOn())
         return { ok: false, message: 'Child chats are off.' }
@@ -7634,6 +7788,12 @@ let activeRegistry: ProviderRegistry | null = null
 
 export function notifyWorktreeSwap(threadId: string, cwd: string | null): void {
   if (cwd) activeRegistry?.updateSessionCwd(threadId, cwd)
+}
+
+/** The divider of an answered device card; null when it did not end in a yes or a no. */
+function deviceConsentRow(device: string, outcome: ApprovalResultOutcome, response: HostWriteResponse): string | null {
+  if (outcome === 'done') return deviceRow.allowed(device, response.deviceScope === 'always' ? 'always' : 'once')
+  return outcome === 'declined' || outcome === 'dismissed' ? deviceRow.denied(device) : null
 }
 
 /**

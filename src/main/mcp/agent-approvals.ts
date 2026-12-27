@@ -37,6 +37,14 @@ import type { AddProjectPlan } from './add-project-tool'
 import { ADD_PROJECT_PHONE_REFUSAL, addProjectFitsPhone } from '@shared/agent-add-project'
 import type { HubBatchPlan } from '../hub/hub-start'
 import type { HubSettlePlan } from '../hub/hub-settle'
+import type { SameDevice } from '@shared/device-panel'
+import {
+  SAME_PHONE_REFUSAL,
+  TOO_LONG_FOR_PHONE,
+  isDevicePlan,
+  phoneShowsAll,
+  type DevicePlan,
+} from '../devices/agent-access'
 import {
   SECRET_CARD_ID_PREFIX,
   SECRET_REQUEST_DETAIL,
@@ -57,6 +65,7 @@ export type AgentWritePlan =
   | HubSettlePlan
   | SecretRequestPlan
   | AddProjectPlan
+  | DevicePlan
 
 export type AgentApprovalCard = StoredApprovalCard<AgentWritePlan>
 
@@ -114,6 +123,12 @@ export class AgentApprovalBroker {
     return this.book.forChat(chatId).filter((c) => isSecretRequestPlan(c.plan)).length
   }
 
+  /** What a device card asks for, to compare its device with the phone that answers. Null for any other card. */
+  devicePlan(requestId: string): DevicePlan | null {
+    const plan = this.book.get(requestId)?.plan
+    return plan && isDevicePlan(plan) ? plan : null
+  }
+
   /** Why the chat may not open another card (the cap), or null. Asked before the write budget is charged. */
   openProblem(chatId: string): string | null {
     return this.book.openProblem(chatId)
@@ -168,7 +183,8 @@ export class AgentApprovalBroker {
    * digest of the draft it showed in full (`response.shown`), so an app that
    * showed a shortened card cannot approve it; a project whose path is too
    * long for a phone card is refused there. `approver.label` names the
-   * client in the log line an approved host write leaves. `response.quiet`
+   * client in the log line an approved host write leaves. `approver.remote`:
+   * the answer did not come from this computer's own window. `response.quiet`
    * approves or denies without waking the agent.
    */
   respond(
@@ -176,7 +192,14 @@ export class AgentApprovalBroker {
     requestId: string,
     decision: ApprovalDecision,
     response: HostWriteResponse,
-    approver: { mayApproveHostWrite: boolean; mustProveShown?: boolean; label: string },
+    approver: {
+      mayApproveHostWrite: boolean
+      mustProveShown?: boolean
+      remote?: boolean
+      label: string
+      /** For a device card: whether the answer comes from that very phone. */
+      sameDevice?: SameDevice
+    },
   ): AgentApprovalAnswer {
     this.expireOld()
     const card = this.book.get(requestId)
@@ -186,6 +209,26 @@ export class AgentApprovalBroker {
     // A secret is saved only through `saveSecret`, never by an approval: this path may carry free-form arguments.
     if (decision === 'approve' && isSecretRequestPlan(card.plan))
       return { ok: false, message: 'Answer this on your computer.' }
+    if (decision === 'approve' && isDevicePlan(card.plan)) {
+      // From another device: this chat's use of the device, or one app command it could show in full. Never for good.
+      if (approver.remote) {
+        if (!approver.mayApproveHostWrite) {
+          log.warn(`refused a device approval from ${approver.label}: ${requestId}`)
+          return { ok: false, message: 'Answer this on your computer.' }
+        }
+        // The agent could tap its own next cards there.
+        if (approver.sameDevice === 'yes') {
+          log.warn(`refused a device approval from the device itself: ${requestId}`)
+          return { ok: false, message: `This is the phone in your hand. ${SAME_PHONE_REFUSAL}` }
+        }
+        if (card.plan.kind === 'device-app' && !phoneShowsAll(card.plan)) {
+          log.warn(`refused a device approval from ${approver.label}, which cannot show all of it: ${requestId}`)
+          return { ok: false, message: TOO_LONG_FOR_PHONE }
+        }
+        response = { ...response, deviceScope: 'once' }
+      }
+      log.info(`device use approved by ${approver.label}: ${requestId}`)
+    }
     // Opened before its chat saved the secret: the user saw it masked, the plan would send it in full.
     if (decision === 'approve' && this.holdsSecret(card.chatId, card)) {
       log.warn(`refused to approve card ${requestId}, which holds a live secret value`)
@@ -331,5 +374,6 @@ function openedEvent(card: AgentApprovalCard): RuntimeRequestOpenedEvent {
     ...(card.plan.kind === 'hub-batch' ? { hubBatch: card.plan.view } : {}),
     ...(card.plan.kind === 'hub-settle' ? { hubSettle: card.plan.view } : {}),
     ...(card.plan.kind === 'secret-request' ? { secretRequest: card.plan.card } : {}),
+    ...(card.plan.kind === 'device-consent' ? { deviceAccess: card.plan.access } : {}),
   }
 }

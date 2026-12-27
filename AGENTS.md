@@ -89,7 +89,7 @@ Any pull request that changes behavior-bearing product paths must add or update 
 
 `ci.yml` tests on `ubuntu-latest`, `macos-15` and `windows-latest`; the visual job and macOS release build also use `macos-15`. Scope comes from `scripts/ci-scope.mjs`: Markdown and docs changes skip code test steps on pull requests while required matrix checks still report; a push to `main` always tests everything. Pull requests, pushes to `main` and a manual CI `workflow_dispatch` run the test rows on all three systems; a release (`release.yml`) reuses main's result and tests only a commit that has none. Visual regression jobs run only on a direct CI `workflow_dispatch` or on a pull request with the `visual` label (never on push to `main` or in the release gate). Desktop releases (`release.yml`) run only on manual `workflow_dispatch` or a `v*` tag push, not on push to `main`. The shipping checklist above still requires local typecheck and tests for documentation batches.
 
-`chat_snooze` is on by default. Since 2026-12-12 `hub_children`, `agent_secret_request`, `agent_visual_preview` and `limit_auto_resume` are normal features, on by default, with switches on Settings > Chat (Child chats, Secret requests, Visual preview) and Settings > Accounts (Resume after a limit resets); their `labs.<flag>` rows stay readable, so a stored `'false'` still turns each off (`labsFlagOn` in `shared/labs.ts`). `instinct_bridge` is off by default and switched on Settings > Integrations. `hub_remote_children`, `opencode_v2_acp`, `opencode_v2_server`, `triage_issue`, `multi_device_projects` and `multi_device_routes` are the Labs page and stay off by default. `phone_tool_previews` is on the Labs page too but on by default: it is the off switch for short tool outputs on phones. Phone live-page execution (`phone_html_live_run`) is off by default on both phones. `details_sheet_v1` and `chat_settle_v1` are advertised capabilities, not disabled rollout switches. See `docs/features.md` and the area instructions for behavior and enablement.
+`chat_snooze` is on by default. Since 2026-12-12 `hub_children`, `agent_secret_request`, `agent_visual_preview` and `limit_auto_resume` are normal features, on by default, with switches on Settings > Chat (Child chats, Secret requests, Visual preview) and Settings > Accounts (Resume after a limit resets); their `labs.<flag>` rows stay readable, so a stored `'false'` still turns each off (`labsFlagOn` in `shared/labs.ts`). `instinct_bridge` is off by default and switched on Settings > Integrations. `hub_remote_children`, `opencode_v2_acp`, `opencode_v2_server`, `triage_issue`, `multi_device_projects`, `multi_device_routes`, and `device_panel` are the Labs page and stay off by default; `device_agents`, also off, is on Settings > Chat while `device_panel` is on. `phone_tool_previews` is on the Labs page too but on by default: it is the off switch for short tool outputs on phones. Phone live-page execution (`phone_html_live_run`) is off by default on both phones. `details_sheet_v1` and `chat_settle_v1` are advertised capabilities, not disabled rollout switches. See `docs/features.md` and the area instructions for behavior and enablement.
 
 ## Build gate (2026-04-20)
 
@@ -128,6 +128,7 @@ there**. Add new area detail to the nearest one, not to this file.
 | Switchboard MCP server, agent PR tools, approval cards, phone approvals | `src/main/mcp/AGENTS.md` |
 | Reviews, PR providers, chat-to-PR links, human writes | `src/main/pull-requests/AGENTS.md` |
 | Conversation forking and merge-back | `src/main/conversations/AGENTS.md` |
+| Device panel: helper downloads, screen stream, agent control and consent | `src/main/devices/AGENTS.md` |
 | Embedded IDE (code-server), HTML preview pane, inline ```html-live pages and file IPC | `src/main/ide/AGENTS.md` |
 | Reclaiming database space, the backup, packed message columns | `src/main/storage-reclaim/AGENTS.md` |
 | Expo mobile app: update lanes, push, jest setup | `apps/mobile/AGENTS.md` |
@@ -312,7 +313,7 @@ src/
 │   │   ├── ide/                       # IdePane (code-server <webview>)
 │   │   ├── sidebar/                   # Sidebar · ProjectFavicon · WorkspaceManager · dragLogic
 │   │   ├── onboarding/               # FeatureTourModal + featureRegistry
-│   │   ├── context/                   # ContextPanel (Diff/Files/Preview/Visual/Hub/Terminal tabs) · ContextDiffTab
+│   │   ├── context/                   # ContextPanel (Diff/Files/Preview/Visual/Hub/Device/Terminal tabs) · ContextDiffTab
 │   │   └── terminal/                  # TerminalDrawer · TerminalStrip · TerminalWindow · TerminalPane · TerminalHeader · TemplatePicker
 │   ├── hooks/                         # useTerminalLifecycle · useTerminal
 │   ├── services/                      # terminal-registry · session-events · contextBridge · fuzzy-score · notifications

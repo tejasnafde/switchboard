@@ -16,6 +16,7 @@ import { createRendererLogger } from '../logger'
 import { SETTINGS_CHANGED_ELSEWHERE } from '../services/settings-file-sync'
 import { useProviderInstanceStore } from '../stores/provider-instance-store'
 import { AccountsPanel } from './settings/AccountsPanel'
+import { DeviceGrantsPanel } from './settings/DeviceGrantsPanel'
 import { MobilePairingTab } from './settings/MobilePairingTab'
 import { LaptopPairingPanel } from './settings/LaptopPairing'
 import { RemotePhones } from './settings/RemotePhones'
@@ -719,7 +720,7 @@ function ScopableChatRows({ bare = false }: { bare?: boolean }) {
 }
 
 function ChatPage() {
-  const { values } = useContext(SettingsContext)
+  const { values, flags } = useContext(SettingsContext)
   return (
     <>
       <ScopeControl />
@@ -751,11 +752,14 @@ function ChatPage() {
         </SettingRow>
       </Section>
       <Section title="What agents can do" card>
-        {[SETTING_ROW.hubChildren, SETTING_ROW.secretRequest, SETTING_ROW.visualPreview].map((def) => (
-          <SettingRow key={def.id} def={def}>
-            <FlagControl def={def} />
-          </SettingRow>
-        ))}
+        {[SETTING_ROW.hubChildren, SETTING_ROW.secretRequest, SETTING_ROW.visualPreview, SETTING_ROW.deviceAgents].map(
+          (def) => (
+            <SettingRow key={def.id} def={def}>
+              <FlagControl def={def} />
+            </SettingRow>
+          ),
+        )}
+        {flags.on.has('device_agents') && <DeviceGrantsPanel />}
       </Section>
       <FoldedSection
         title="Advanced"

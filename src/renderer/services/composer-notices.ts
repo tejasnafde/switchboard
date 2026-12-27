@@ -34,6 +34,7 @@ export function blockingDecision(message: ChatMessage): 'approval' | 'question' 
     !approval.hubBatch &&
     !approval.hubSettle &&
     !approval.secretRequest &&
+    !approval.deviceAccess &&
     !isAgentApprovalCardId(message.id.replace(/^approval_/, ''))
   )
     return 'approval'

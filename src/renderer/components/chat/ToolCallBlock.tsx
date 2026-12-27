@@ -7,6 +7,7 @@ import { stepDurationLabel, toolCallStatus } from '@shared/work-log'
 import { createRendererLogger } from '../../logger'
 import { useStepOpen } from '../../services/step-open'
 import { cn } from '../../lib/utils'
+import { deviceStepLabel, deviceToolOf } from './device-steps'
 import { ChatLinkButtons } from './TimelineRows'
 import { ToolResultBody } from './tool-results/ToolResultBody'
 
@@ -26,13 +27,28 @@ interface ToolCallBlockProps {
   liveTurn?: boolean
   /** The chat the row is in, for the Open links of a hub tool's result line. */
   sessionId?: string
+  /** What a device tool did, worded with what its group knows. */
+  deviceLabel?: string
 }
 
 // ─── Per-tool metadata ────────────────────────────────────────────
 
-type ToolKind = 'bash' | 'read' | 'edit' | 'write' | 'glob' | 'grep' | 'agent' | 'web' | 'todo' | 'hub' | 'other'
+type ToolKind =
+  | 'bash'
+  | 'read'
+  | 'edit'
+  | 'write'
+  | 'glob'
+  | 'grep'
+  | 'agent'
+  | 'web'
+  | 'todo'
+  | 'hub'
+  | 'device'
+  | 'other'
 
 function classifyTool(name: string): ToolKind {
+  if (deviceToolOf({ name })) return 'device'
   const n = name.toLowerCase()
   if (n === 'bash' || n.includes('shell')) return 'bash'
   if (n === 'read') return 'read'
@@ -113,6 +129,13 @@ function Icon({ kind }: { kind: ToolKind }) {
         <svg {...props}>
           <polyline points="9 11 12 14 22 4" />
           <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11" />
+        </svg>
+      )
+    case 'device':
+      return (
+        <svg {...props}>
+          <rect x="7" y="3" width="10" height="18" rx="2.2" />
+          <path d="M11 17.5h2" />
         </svg>
       )
     case 'hub':
@@ -388,6 +411,7 @@ export function ToolCallBlock({
   statusLabel,
   liveTurn,
   sessionId,
+  deviceLabel,
 }: ToolCallBlockProps) {
   const hubLine = useMemo(
     () => hubToolResultLine(toolCall.name, toolCall.output, toolCall.isError === true),
@@ -403,6 +427,7 @@ export function ToolCallBlock({
       emphasis={emphasis}
       statusLabel={statusLabel}
       liveTurn={liveTurn}
+      deviceLabel={deviceLabel}
     />
   )
 }
@@ -419,12 +444,20 @@ function ToolCallRow({
   emphasis,
   statusLabel,
   liveTurn = false,
+  deviceLabel,
 }: Omit<ToolCallBlockProps, 'sessionId'>) {
   const [expanded = false, setExpanded] = useStepOpen(openKey)
   const kind = classifyTool(toolCall.name)
-  const summary = useMemo(() => summarizeTool(toolCall.name, toolCall.input), [toolCall.name, toolCall.input])
   // A subagent's current step is live while its agent runs.
   const status = toolCallStatus(toolCall, liveTurn || emphasis === 'current')
+  const running = status === 'running'
+  const summary = useMemo<ToolSummary>(
+    () =>
+      kind === 'device'
+        ? { label: deviceLabel ?? deviceStepLabel(toolCall, new Map(), [], running), mono: false }
+        : summarizeTool(toolCall.name, toolCall.input),
+    [kind, deviceLabel, toolCall, running],
+  )
   const meta = useMemo(
     () => toolResultMeta(toolCall.name, parsedInput(toolCall.input), toolCall.output, toolCall.isError),
     [toolCall.name, toolCall.input, toolCall.output, toolCall.isError],

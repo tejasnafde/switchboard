@@ -6,7 +6,7 @@
  * Integrations and stays off by default. Agent registry search is gone.
  */
 import { describe, expect, it } from 'vitest'
-import { LABS_FLAGS, labsFlagCapabilities, labsFlagOn, labsPageFlags, type LabsFlagId } from '@shared/labs'
+import { LABS_FLAGS, labsFlag, labsFlagCapabilities, labsFlagOn, labsPageFlags, type LabsFlagId } from '@shared/labs'
 import { hubChildrenEnabled, hubRemoteChildrenEnabled } from '@shared/hub'
 import { limitAutoResumeEnabled } from '@shared/limit-resume'
 import { agentSecretRequestEnabled } from '@shared/agent-secret-request'
@@ -88,6 +88,7 @@ describe('the Labs page', () => {
         'laptop_discovery',
         'multi_device_move',
         'web_client',
+        'device_panel',
         'phone_tool_previews',
       ].sort(),
     )
@@ -97,7 +98,8 @@ describe('the Labs page', () => {
     expect(LABS_FLAGS.map((f) => f.id)).not.toContain('acp_registry_search')
   })
 
-  it('every flag still off by default lives on Labs or Integrations', () => {
-    for (const f of LABS_FLAGS.filter((x) => !x.defaultOn)) expect(['labs', 'integrations']).toContain(f.page)
+  it('every flag still off by default lives on Labs or Integrations, or needs one that does', () => {
+    for (const f of LABS_FLAGS.filter((x) => !x.defaultOn))
+      expect([f.page, f.needs && labsFlag(f.needs).page].some((p) => p === 'labs' || p === 'integrations')).toBe(true)
   })
 })

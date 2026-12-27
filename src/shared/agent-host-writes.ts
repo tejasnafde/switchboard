@@ -155,6 +155,8 @@ export interface HostWriteResponse {
   shown?: string
   /** Approve or deny without waking the agent ("Approve quietly", "Dismiss"). Any card the server opens takes it. */
   quiet?: boolean
+  /** A device card: allow this chat now (`once`, also when absent) or every chat until the owner takes it back. */
+  deviceScope?: 'once' | 'always'
 }
 
 export type AgentToolGate = 'allow' | 'deny' | 'card'
@@ -282,5 +284,6 @@ export function parseHostWriteResponse(value: unknown): HostWriteResponse {
       : {}),
     ...(typeof r.shown === 'string' ? { shown: r.shown } : {}),
     ...(r.quiet === true ? { quiet: true } : {}),
+    ...(r.deviceScope === 'once' || r.deviceScope === 'always' ? { deviceScope: r.deviceScope } : {}),
   }
 }

@@ -65,6 +65,7 @@ describe('headless server registrars', () => {
     registerSettingsFileHandlers: 'native open and save dialogs',
     registerIdeHandlers: 'starts code-server for this Mac; a remote IDE comes from its forwarded port',
     registerHtmlPreviewHandlers: 'Electron preview window',
+    registerDeviceHandlers: 'phones and simulators of this computer, shown in the Electron window',
     registerMachineHandlers: 'the desktop dials remotes; a server is a remote',
     registerAnalyticsHandlers: 'desktop product analytics',
     registerDiagnosticsHandlers: 'Electron metrics; the server registers registerHeadlessDiagnosticsHandlers',

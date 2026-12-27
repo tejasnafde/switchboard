@@ -29,6 +29,7 @@ import {
   LocalFileChannels,
   HtmlLiveChannels,
   VisualPreviewChannels,
+  DeviceChannels,
   MachineChannels,
   PeerLinkChannels,
   PeerPairingChannels,
@@ -127,6 +128,16 @@ import type { LiveSessionSummary } from '@shared/live-sessions'
 import type { GoogleClientStatus } from '../main/google/client-config'
 import type { UpdateStatus } from '@shared/update-status'
 import type { DiagnosticsSnapshot } from '@shared/diagnostics-report'
+import type {
+  DeviceCapture,
+  DeviceGrant,
+  DeviceMemory,
+  DeviceQuality,
+  DeviceInput,
+  DevicePairing,
+  DevicePanelState,
+  DeviceStreamMessage,
+} from '@shared/device-panel'
 import type { TriageAgentChoice, TriagePrepared } from '@shared/triage'
 import { createRendererLogger } from '../renderer/logger'
 import { createWorktreeCreationApi } from './worktree-creation-api'
@@ -1338,6 +1349,56 @@ const api = {
       transport.on<[string]>(VisualPreviewChannels.CANCEL, (id) => callback(id)),
     answerVisualPreview: (id: string, result: VisualPreviewResult): Promise<void> =>
       transport.invoke(VisualPreviewChannels.RESULT, id, result),
+  },
+
+  // ─── Device panel (desktop only) ──────────────────────────────
+  devices: {
+    /** Counts as opening the Device tab: only the tab calls it first. */
+    state: (chatId: string | null): Promise<DevicePanelState> => transport.invoke(DeviceChannels.STATE, chatId),
+    installTools: (): Promise<void> => transport.invoke(DeviceChannels.INSTALL_TOOLS),
+    cancelInstall: (): Promise<void> => transport.invoke(DeviceChannels.INSTALL_CANCEL),
+    attach: (id: string, chatId: string): Promise<void> => transport.invoke(DeviceChannels.ATTACH, id, chatId),
+    detach: (id: string, chatId: string): Promise<void> => transport.invoke(DeviceChannels.DETACH, id, chatId),
+    /** Shows one device, or none (null: the tab is hidden). `viewId` comes back on every stream message. */
+    view: (id: string | null, viewId: string, panelSide = 0): Promise<void> =>
+      transport.invoke(DeviceChannels.VIEW, id, viewId, panelSide),
+    /** False when it was refused: an agent has the device. */
+    input: (input: DeviceInput): Promise<boolean> => transport.invoke(DeviceChannels.INPUT, input),
+    rotate: (id: string): Promise<void> => transport.invoke(DeviceChannels.ROTATE, id),
+    /** Puts a picture of the screen on the clipboard. */
+    screenshot: (id: string): Promise<void> => transport.invoke(DeviceChannels.SCREENSHOT, id),
+    capture: (id: string): Promise<DeviceCapture> => transport.invoke(DeviceChannels.CAPTURE, id),
+    saveScreenshot: (id: string): Promise<void> => transport.invoke(DeviceChannels.SAVE_SCREENSHOT, id),
+    setQuality: (id: string, quality: DeviceQuality): Promise<void> =>
+      transport.invoke(DeviceChannels.QUALITY, id, quality),
+    memory: (): Promise<DeviceMemory> => transport.invoke(DeviceChannels.MEMORY),
+    /** Starts an emulator or simulator. Ask first when `memory()` says low. */
+    start: (id: string): Promise<void> => transport.invoke(DeviceChannels.START, id),
+    shutDown: (id: string): Promise<void> => transport.invoke(DeviceChannels.SHUT_DOWN, id),
+    grants: (): Promise<DeviceGrant[]> => transport.invoke(DeviceChannels.GRANTS),
+    revoke: (id: string): Promise<void> => transport.invoke(DeviceChannels.REVOKE, id),
+    /** While the tab is open: finds adb and devices as they appear, and paired phones again. */
+    watch: (on: boolean): Promise<void> => transport.invoke(DeviceChannels.WATCH, on),
+    takeOver: (id: string): Promise<void> => transport.invoke(DeviceChannels.TAKE_OVER, id),
+    handBack: (id: string): Promise<void> => transport.invoke(DeviceChannels.HAND_BACK, id),
+    /** The text of the QR code; progress comes in `state().pairing`. */
+    pairQr: (): Promise<{ payload: string; expiresAt: number }> => transport.invoke(DeviceChannels.PAIR_QR),
+    pairCode: (address: string, code: string): Promise<DevicePairing> =>
+      transport.invoke(DeviceChannels.PAIR_CODE, address, code),
+    pairCancel: (): Promise<void> => transport.invoke(DeviceChannels.PAIR_CANCEL),
+    /** A paired phone, by the address on its Wireless debugging screen. */
+    connect: (address: string): Promise<DevicePairing> => transport.invoke(DeviceChannels.CONNECT, address),
+    connectKnown: (key: string): Promise<boolean> => transport.invoke(DeviceChannels.CONNECT_KNOWN, key),
+    pairingAddress: (): Promise<string | null> => transport.invoke(DeviceChannels.PAIRING_ADDRESS),
+    forget: (key: string): Promise<void> => transport.invoke(DeviceChannels.FORGET, key),
+    /** Cuts every agent off this device now. */
+    stopAgents: (id: string): Promise<void> => transport.invoke(DeviceChannels.STOP_AGENTS, id),
+    onStream: (callback: (viewId: string, message: DeviceStreamMessage) => void) =>
+      transport.on<[string, DeviceStreamMessage]>(DeviceChannels.STREAM, (viewId, message) =>
+        callback(viewId, message),
+      ),
+    onChanged: (callback: (opened: boolean) => void) =>
+      transport.on<[boolean]>(DeviceChannels.CHANGED, (opened) => callback(opened)),
   },
 
   // ─── Inline live pages: still images and Save as file, on the chat's machine ──
