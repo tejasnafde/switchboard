@@ -233,7 +233,7 @@ describe('an attached device', () => {
   })
 
   it('tells a paused picture from a broken one, and shows neither for a blink', () => {
-    expect(line({ stream: { ...live, resuming: true } }).text).toBe('Paused while hidden. Resuming...')
+    expect(line({ stream: { ...live, resuming: true } }).text).toBe('Resuming video...')
     expect(line({ stream: { ...live, status: 'connecting' } }).busy).toBeUndefined()
     const slow: StreamView = { ...live, status: 'connecting', slow: true }
     expect(line({ stream: slow }).text).toBe('Reconnecting...')

@@ -284,8 +284,7 @@ export function deviceStatus(s: DeviceStatusInput): DeviceStatus {
   if (s.pointing) return { text: 'Click what to show the agent · Esc cancels' }
   if (s.typing) return { text: `Typing goes to the device · ${s.mac ? 'Cmd' : 'Ctrl'} Esc to leave` }
   if (s.focused) return { text: 'Press Enter to type on the device' }
-  if (s.stream.hasFrame && s.stream.resuming && !s.stream.slow)
-    return { text: 'Paused while hidden. Resuming...', busy: true }
+  if (s.stream.hasFrame && s.stream.resuming && !s.stream.slow) return { text: 'Resuming video...', busy: true }
   if (isStale(s.stream)) return { text: 'Reconnecting...', busy: true }
   if (s.device.screenOn === false) return { text: 'The screen is off', action: 'wake' }
   if (s.device.locked) return { text: 'Locked. Agents wait until you unlock it.' }

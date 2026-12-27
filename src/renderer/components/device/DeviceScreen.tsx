@@ -1,5 +1,5 @@
 /** The device's screen: the picture, the owner's pointer and keys, the agent's tap ring and the point marker. */
-import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent } from 'react'
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type WheelEvent } from 'react'
 import type { DeviceInput } from '@shared/device-panel'
 import { currentPlatform } from '@shared/shortcuts'
 import { DEVICE_TYPING_ATTRIBUTE, isDeviceKey, pointIn } from '../../services/device-view'
@@ -8,6 +8,9 @@ import type { Tap } from './use-device-stream'
 
 const MAC = currentPlatform() === 'mac'
 const MOVE_MS = 16
+const WHEEL_REST_MS = 120
+/** A wheel drag starts only past this share of the height: less would lift as a tap on what is under it. */
+const WHEEL_START = 0.025
 
 export function DeviceScreen({
   name,
@@ -47,6 +50,9 @@ export function DeviceScreen({
   const ref = useRef<HTMLDivElement>(null)
   const dragging = useRef<number | null>(null)
   const lastMove = useRef(0)
+  const wheel = useRef<{ x: number; y: number; down: boolean; sent: number; timer?: ReturnType<typeof setTimeout> }>(
+    null,
+  )
   /** Keys sent down and not up yet, by code. */
   const held = useRef(new Map<string, string>())
   const [marker, setMarker] = useState({ x: 0.5, y: 0.5 })
@@ -70,6 +76,8 @@ export function DeviceScreen({
     if (!agent) return
     // The engine lifts what was held; these are its own releases.
     dragging.current = null
+    clearTimeout(wheel.current?.timer)
+    wheel.current = null
     held.current.clear()
     onTyping(false)
   }, [agent])
@@ -77,6 +85,7 @@ export function DeviceScreen({
   // A removed element gets no blur.
   useEffect(
     () => () => {
+      liftWheel()
       letGo()
       onTyping(false)
       onFocused(false)
@@ -94,6 +103,7 @@ export function DeviceScreen({
       e.preventDefault()
       return onBlocked(true)
     }
+    liftWheel()
     e.currentTarget.setPointerCapture(e.pointerId)
     dragging.current = e.pointerId
     onTyping(true)
@@ -109,6 +119,39 @@ export function DeviceScreen({
     if (dragging.current !== e.pointerId) return
     dragging.current = null
     send({ type: 'touch', phase: 'end', ...at(e) })
+  }
+
+  /** The wheel or trackpad drags a finger: it lands at the pointer and lifts when the wheel rests or an edge is near. */
+  const liftWheel = (): void => {
+    const w = wheel.current
+    if (!w) return
+    clearTimeout(w.timer)
+    wheel.current = null
+    if (w.down) send({ type: 'touch', phase: 'end', x: w.x, y: w.y })
+  }
+  const onWheel = (e: WheelEvent<HTMLDivElement>): void => {
+    if (agent || pointing || dragging.current !== null || e.ctrlKey) return
+    const rect = e.currentTarget.getBoundingClientRect()
+    const start = pointIn(rect, e.clientX, e.clientY)
+    const w = (wheel.current ??= { ...start, down: false, sent: 0 })
+    const unit = e.deltaMode === 1 ? 16 : 1
+    const clamp = (n: number): number => Math.min(0.95, Math.max(0.05, n))
+    w.x = clamp(w.x - (e.deltaX * unit) / rect.width)
+    w.y = clamp(w.y - (e.deltaY * unit) / rect.height)
+    if (
+      !w.down &&
+      Math.max(Math.abs(w.x - start.x) * (rect.width / rect.height), Math.abs(w.y - start.y)) >= WHEEL_START
+    ) {
+      w.down = true
+      send({ type: 'touch', phase: 'begin', ...start })
+    }
+    if (w.down && e.timeStamp - w.sent >= MOVE_MS) {
+      w.sent = e.timeStamp
+      send({ type: 'touch', phase: 'move', x: w.x, y: w.y })
+    }
+    clearTimeout(w.timer)
+    if (w.y === 0.05 || w.y === 0.95) return liftWheel()
+    w.timer = setTimeout(liftWheel, WHEEL_REST_MS)
   }
 
   const onKeyDown = (e: KeyboardEvent<HTMLDivElement>): void => {
@@ -187,6 +230,7 @@ export function DeviceScreen({
       onPointerMove={onPointerMove}
       onPointerUp={endTouch}
       onPointerCancel={endTouch}
+      onWheel={onWheel}
       onContextMenu={(e) => e.preventDefault()}
       onKeyDown={onKeyDown}
       onKeyUp={(e) => {

@@ -175,9 +175,9 @@ it('turns a phone, and gives auto-rotate back on detach', async () => {
   await fake.service.state()
   await fake.service.attach(PHONE)
   await fake.service.rotate(PHONE)
-  expect(fake.adb.at(-1)).toContain('user-rotation lock 1')
+  expect(fake.adb.at(-1)).toContain('user_rotation 1')
   await fake.service.detach(PHONE)
-  expect(fake.adb.at(-1)).toContain('user-rotation free')
+  expect(fake.adb.at(-1)).toContain('accelerometer_rotation 1')
 })
 
 describe('platform output', () => {

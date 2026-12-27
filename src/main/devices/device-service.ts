@@ -183,8 +183,8 @@ export class DeviceService {
   private installError: string | null = null
   private installedBytes = 0
   private controlUsed = false
-  /** Phones this panel turned: the turn, and whether auto-rotate was on before. */
-  private readonly turned = new Map<string, { turn: number; auto: boolean }>()
+  /** Phones this panel turned: the turn, and the phone's own auto-rotate and turn to put back (null: nothing to). */
+  private readonly turned = new Map<string, { turn: number; before: { auto: string; turn: string } | null }>()
 
   constructor(private readonly deps: DeviceServiceDeps) {
     this.tools = deps.tools ?? new DeviceTools(deps.root)
@@ -608,21 +608,27 @@ export class DeviceService {
     const shell = (...args: string[]): Promise<Buffer> => this.exec(adb, ['-s', device.address!, 'shell', ...args])
     if (device.kind === 'android-emulator') {
       const turn = ((this.turned.get(id)?.turn ?? 0) + 1) % 4
-      this.turned.set(id, { turn, auto: false })
+      this.turned.set(id, { turn, before: null })
       // An emulator turns by its sensor, so apps see a real rotation.
       const gravity = ['0:9.81:0', '9.81:0:0', '0:-9.81:0', '-9.81:0:0'][turn]
-      await shell('cmd', 'window', 'user-rotation', 'free')
+      await shell('settings', 'put', 'system', 'accelerometer_rotation', '1')
       await this.exec(adb, ['-s', device.address!, 'emu', 'sensor', 'set', 'acceleration', gravity])
       return
     }
+    // Settings, not `cmd window user-rotation`: Android 11 and older name that command differently.
+    const read = async (key: string): Promise<string> => {
+      const value = (await shell('settings', 'get', 'system', key)).toString('utf8').trim()
+      return /^[0-3]$/.test(value) ? value : '0'
+    }
     let entry = this.turned.get(id)
     if (!entry) {
-      const auto = (await shell('settings', 'get', 'system', 'accelerometer_rotation')).toString('utf8').trim() === '1'
-      entry = { turn: 0, auto }
+      const before = { auto: await read('accelerometer_rotation'), turn: await read('user_rotation') }
+      entry = { turn: before.auto === '1' ? 0 : Number(before.turn), before }
     }
     const turn = (entry.turn + 1) % 4
-    this.turned.set(id, { turn, auto: entry.auto })
-    await shell('cmd', 'window', 'user-rotation', 'lock', String(turn))
+    await shell('settings', 'put', 'system', 'accelerometer_rotation', '0')
+    await shell('settings', 'put', 'system', 'user_rotation', String(turn))
+    this.turned.set(id, { turn, before: entry.before })
   }
 
   /** The owner's screenshot, full size. */
@@ -1202,13 +1208,15 @@ export class DeviceService {
   private async restoreRotation(id: string): Promise<void> {
     const entry = this.turned.get(id)
     this.turned.delete(id)
-    if (!entry?.auto || !this.platform?.adb) return
+    if (!entry?.before || !this.platform?.adb) return
     try {
       const device = await this.find(id)
-      if (device?.address)
-        await this.exec(this.platform.adb, ['-s', device.address, 'shell', 'cmd', 'window', 'user-rotation', 'free'])
+      if (!device?.address) return
+      const put = ['-s', device.address, 'shell', 'settings', 'put', 'system']
+      await this.exec(this.platform.adb, [...put, 'user_rotation', entry.before.turn])
+      await this.exec(this.platform.adb, [...put, 'accelerometer_rotation', entry.before.auto])
     } catch (err) {
-      log.warn('auto-rotate was not turned back on', err)
+      log.warn('the rotation was not put back', err)
     }
   }
 
