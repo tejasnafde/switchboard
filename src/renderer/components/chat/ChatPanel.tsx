@@ -38,6 +38,7 @@ import {
 import { useChatSearch } from './useChatSearch'
 import type { ChatFind } from '../../services/chat-find'
 import { toggleTerminals } from '../../services/terminal-dock'
+import { endTerminals } from '../../hooks/useTerminalLifecycle'
 import { SlashHelpOverlay } from './SlashHelpOverlay'
 import { ChatInput, type ChatSendResult } from './ChatInput'
 import { chatIdentity } from './chat-identity'
@@ -1601,6 +1602,7 @@ export function ChatPanel({
             .archiveConversation(sessionId, projectPath, chatTitle)
             .then(() => {
               messageLifecycle.settleThread(sessionId)
+              void endTerminals(sessionId)
               removeSession(sessionId)
             })
             .catch((err) => {

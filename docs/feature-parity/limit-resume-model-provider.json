@@ -1,0 +1,51 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "limit-resume-model-provider",
+  "summary": "Picking a model of another provider in a limited OpenCode chat ends its automatic resume.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/main/provider/provider-registry.ts",
+        "src/main/provider/limit-resume.ts"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The backend decides. The app gets the existing limit-resume.changed event and reads the reason as text from shared code."
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/thread/LimitResume.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/limit-resume.ts",
+        "tests/unit/limit-resume-e2e.test.ts"
+      ]
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "disarm_reason is free text and gets one new value, which older clients show without a reason."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "CHANGELOG.md"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/limit-resume-e2e.test.ts: another provider ends the resume and keeps the queue; the same provider, or another agent, keeps it."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "A real OpenCode limit was not reached for this change."
+    ]
+  }
+}

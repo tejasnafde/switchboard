@@ -1,0 +1,55 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "terminals-start-when-shown",
+  "summary": "A chat's shells start when its terminals are first shown and end when the chat is archived or settled. White text utilities have CSS.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/hooks/useTerminalLifecycle.ts",
+        "src/renderer/services/terminal-dock.ts",
+        "src/renderer/styles/tailwind.css",
+        "tests/unit/terminal-start-and-end.test.ts",
+        "e2e/terminal-start-and-end.e2e.mjs"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The Expo app starts no terminals for a chat."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "Native Android starts no terminals for a chat."
+    },
+    "sharedBackendApi": {
+      "status": "not_applicable",
+      "reason": "No channel changed: the window starts and ends terminals through the existing terminal calls."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Saved layouts keep their format. A settled chat's layout is saved once more, as the 30 second save already did."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "CHANGELOG.md",
+        "docs/features.md",
+        "scripts/release-e2e.mjs"
+      ]
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/terminal-start-and-end.test.ts: nothing starts for a closed drawer or behind Reviews, one shell per shown chat, a new terminal joins saved ones, a settle ends them after Undo, and Undo, a new message or terminals on screen keep them.",
+      "tests/unit/terminal-dock.test.ts: opening, closing and focus as before."
+    ],
+    "hardware": [
+      "e2e/terminal-start-and-end.e2e.mjs against the built app on macOS: counts the app's real shell processes."
+    ],
+    "notExercised": [
+      "Windows was not run by hand; the same renderer code runs there.",
+      "Terminals of a chat on a remote machine."
+    ]
+  }
+}

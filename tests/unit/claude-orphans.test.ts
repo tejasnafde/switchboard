@@ -79,7 +79,8 @@ afterEach(() => {
   rmSync(dir, { recursive: true, force: true })
 })
 
-describe.skipIf(process.platform === 'win32')('claude orphans', () => {
+// Windows starts a PowerShell for every read of the process list.
+describe('claude orphans', { timeout: process.platform === 'win32' ? 60_000 : 5_000 }, () => {
   it('stops the CLI and its tools after the backend that started it died', async () => {
     const { backend, cli, tool } = await startBackend()
     await recordClaudeChildren(dir, backend.pid!)
@@ -146,7 +147,8 @@ describe.skipIf(process.platform === 'win32')('claude orphans', () => {
     await recordClaudeChildren(dir, backend.pid!)
     const file = join(dir, `${backend.pid}.json`)
 
-    expect(statSync(file).mode & 0o777).toBe(0o600)
+    // Windows has no mode bits: the ledger is private through its folder.
+    if (process.platform !== 'win32') expect(statSync(file).mode & 0o777).toBe(0o600)
     expect(readFileSync(file, 'utf8')).not.toContain('stream-json')
   })
 

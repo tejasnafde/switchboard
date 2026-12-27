@@ -121,6 +121,7 @@ import { SqliteTurnAcceptanceStore } from '../db/turn-acceptance'
 import {
   autoResumeAfterLimitOn,
   limitAutoResumeEnabled,
+  changesModelProvider,
   limitResumeMarker,
   limitResumeTurn,
   limitStateText,
@@ -7299,6 +7300,10 @@ export class ProviderRegistry implements PeerToolHost {
     })
 
     this.host.handle(ProviderChannels.SET_MODEL, async (threadId: string, model: string) => {
+      // Before any await: the client stores the new model right after this call.
+      const before = getConversationModel(threadId) ?? this.sessionDescriptors.get(threadId)?.model
+      if (getConversationAgentType(threadId) === 'opencode' && changesModelProvider(before, model))
+        this.limitResumer?.accountChanged(threadId, 'model_changed')
       const adapter = this.sessionAdapters.get(threadId)
       if (!adapter) return
       const parked = await this.parkedDescriptor(threadId)

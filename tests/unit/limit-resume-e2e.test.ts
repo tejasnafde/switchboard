@@ -69,6 +69,7 @@ import {
   addProject,
   archiveConversation,
   createConversation,
+  getDb,
   getLimitResume,
   getMessagesForConversation,
   setSetting,
@@ -530,6 +531,32 @@ describe('auto-resume end to end', () => {
     adapter.end('c1')
     expect(getLimitResume('c1')).toMatchObject({ state: 'disarmed', disarmReason: 'ran' })
 
+    await vi.advanceTimersByTimeAsync(10 * MIN + LIMIT_RESUME_FIRE_DELAY_MS)
+    expect(resumeTurns()).toBe(0)
+  })
+
+  it.each([
+    ['opencode', 'google/gemini-3.8-flash', 'disarmed'],
+    ['opencode', 'opencode/other-model', 'armed'],
+    ['claude-code', 'google/gemini-3.8-flash', 'armed'],
+  ] as const)('a limited %s chat put on %s is %s', async (agent, model, state) => {
+    const resetAt = Date.UTC(2026, 9, 27, 12, 0)
+    vi.setSystemTime(resetAt - 10 * MIN)
+    boot()
+    await startChat()
+    getDb().prepare('UPDATE conversations SET agent_type = ?, model = ?').run(agent, 'opencode/deepseek-free')
+    await limitedTurnWithQueue(claudeLimitAt(resetAt))
+    expect(getLimitResume('c1')).toMatchObject({ state: 'armed' })
+
+    await host.invoke(ProviderChannels.SET_MODEL, 'c1', model)
+    expect(getLimitResume('c1')).toMatchObject({ state })
+    expect(queued()).toEqual(['first queued', 'second queued'])
+    if (state === 'armed') return
+    expect(await limitState()).toEqual({ kind: 'none' })
+    expect(await host.invoke(ProviderChannels.LIMIT_RESUME_OUTLOOK, 'c1')).toEqual({
+      kind: 'refused',
+      reason: 'model_changed',
+    })
     await vi.advanceTimersByTimeAsync(10 * MIN + LIMIT_RESUME_FIRE_DELAY_MS)
     expect(resumeTurns()).toBe(0)
   })
