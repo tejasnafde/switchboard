@@ -7,20 +7,25 @@ import { useEffect } from 'react'
 import { localMachineLabel } from '@shared/local-os'
 import { ChipSelect } from '../ui/chip'
 import { useMachineStore } from '../../stores/machine-store'
-import { machineScopeOptions } from './machine-scope'
+import { ALL_MACHINES, machineScopeOptions } from './machine-scope'
 
 export function MachineScopeChip({
   value,
   onPick,
+  offerAll = false,
   className,
 }: {
   value: string
   onPick: (machineId: string) => void
+  /** Adds All devices, picked as `ALL_MACHINES`, while a remote is connected. */
+  offerAll?: boolean
   className?: string
 }) {
   const remotes = useMachineStore((s) => s.remotes)
   const connections = useMachineStore((s) => s.connections)
-  const options = machineScopeOptions(localMachineLabel(), remotes, connections)
+  const machines = machineScopeOptions(localMachineLabel(), remotes, connections)
+  const options =
+    offerAll && machines.length > 1 ? [{ value: ALL_MACHINES, label: 'All devices' }, ...machines] : machines
   const known = options.some((o) => o.value === value)
   useEffect(() => {
     if (!known) onPick('local')

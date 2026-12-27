@@ -6,7 +6,7 @@
  */
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import { formatCostUsd, formatTokens } from '@shared/format'
-import { spendForAgent, spendSamePeriods, type SpendPeriod, type SpendReport, type SpendRow } from '@shared/spend'
+import { mergeSpend, spendForAgent, spendSamePeriods, type SpendPeriod, type SpendRow } from '@shared/spend'
 import { formatUpdatedAgo } from '@shared/usage-left'
 import {
   accountsWithoutLimits,
@@ -19,15 +19,26 @@ import {
   type UsageAgentFilter,
 } from '@shared/usage-view'
 import { agentLabel, defaultInstanceId } from '@shared/types'
-import { loadSpend, useMachineAccounts, useProviderInstanceStore } from '../../stores/provider-instance-store'
+import { localMachineLabel } from '@shared/local-os'
+import {
+  accountsFor,
+  loadSpend,
+  useMachineAccounts,
+  useProviderInstanceStore,
+} from '../../stores/provider-instance-store'
+import { useMachineStore } from '../../stores/machine-store'
 import { LOCAL_MACHINE } from '../../services/machine-accounts'
 import { offeredAccounts, useInstalledAcpAgents } from '../../services/acp-agent-availability'
 import { MachineScopeChip } from '../settings/MachineScopeChip'
+import { ALL_MACHINES, machineScopeOptions } from '../settings/machine-scope'
 import { Dialog, DialogContent, DialogTitle } from '../ui/dialog'
 import { ToggleGroup, ToggleGroupItem } from '../ui/toggle-group'
 import { Button } from '../ui/button'
 import { UsageLimits } from './UsageLimits'
 import type { UsageTarget } from './open-usage'
+import { createRendererLogger } from '../../logger'
+
+const log = createRendererLogger('usage:spend')
 
 type Tab = 'limits' | 'spend'
 
@@ -79,6 +90,8 @@ function UsageBody({
   useEffect(() => {
     if (target?.machineId) setMachineId(target.machineId)
   }, [target])
+  // Spend only: a limit belongs to the account, so every machine would show the same one again.
+  const [allMachines, setAllMachines] = useState(false)
   const [spendReads, setSpendReads] = useState(0)
   const [spendAgents, setSpendAgents] = useState<string[]>([])
   const now = useNow()
@@ -123,10 +136,6 @@ function UsageBody({
   const shown = filterUsageGroups(groups, shownAgent)
   const noLimits = accountsWithoutLimits(inputs).filter((g) => shownAgent === 'all' || g.agentType === shownAgent)
   const { newestMs } = usageFreshness(inputs)
-  const accountName = useCallback(
-    (id: string | null) => (id && instances.find((i) => i.id === id)?.displayName) || id || 'Unknown account',
-    [instances],
-  )
   const refreshing = inputs.some((a) => usageLoading[a.instanceId])
 
   const refreshAll = useCallback(() => {
@@ -153,7 +162,14 @@ function UsageBody({
           <ToggleGroupItem value="limits">Limits</ToggleGroupItem>
           <ToggleGroupItem value="spend">Spend & tokens</ToggleGroupItem>
         </ToggleGroup>
-        <MachineScopeChip value={machineId} onPick={setMachineId} />
+        <MachineScopeChip
+          offerAll={tab === 'spend'}
+          value={tab === 'spend' && allMachines ? ALL_MACHINES : machineId}
+          onPick={(id) => {
+            setAllMachines(id === ALL_MACHINES)
+            if (id !== ALL_MACHINES) setMachineId(id)
+          }}
+        />
         <span className="flex-1" />
         {tab === 'limits' ? (
           <>
@@ -203,8 +219,7 @@ function UsageBody({
       ) : (
         <SpendTab
           agent={shownAgent}
-          machineId={machineId}
-          accountName={accountName}
+          machineId={allMachines ? ALL_MACHINES : machineId}
           reads={spendReads}
           onAgents={setSpendAgents}
         />
@@ -223,41 +238,69 @@ function useNow(): number {
   return now
 }
 
-/** Tokens and cost stored per turn on the chosen machine, by agent and account. */
+/** Tokens and cost stored per turn on the chosen machine, or on every connected one, by agent and account. */
 function SpendTab({
   agent,
   machineId,
-  accountName,
   reads,
   onAgents,
 }: {
   agent: UsageAgentFilter
+  /** `ALL_MACHINES` for every connected one. */
   machineId: string
-  accountName: (instanceId: string | null) => string
   /** Bumped by Refresh to read again. */
   reads: number
   /** The agents with stored turns in the period, so they get a tab with no account left. */
   onAgents: (agents: string[]) => void
 }) {
   const [period, setPeriod] = useState<SpendPeriod>('7d')
-  const [report, setReport] = useState<SpendReport | null>(null)
+  const remotes = useMachineStore((s) => s.remotes)
+  const connections = useMachineStore((s) => s.connections)
+  const connected = machineScopeOptions(localMachineLabel(), remotes, connections)
+  const all = machineId === ALL_MACHINES && connected.length > 1
+  const machineName = (id: string) => connected.find((m) => m.value === id)?.label ?? id
+  /** The machines read, as one string so the effect below runs again only when they change. */
+  const ids = all ? connected.map((m) => m.value).join(' ') : machineId === ALL_MACHINES ? LOCAL_MACHINE : machineId
+  const accounts = useProviderInstanceStore((s) => s.machines)
+  const accountName = (r: { machineId: string; instanceId: string | null }) =>
+    accountsFor({ machines: accounts }, r.machineId).instances.find((i) => i.id === r.instanceId)?.displayName ||
+    r.instanceId ||
+    'Unknown account'
+  const [report, setReport] = useState<ReturnType<typeof mergeSpend> | null>(null)
+  const [unread, setUnread] = useState<string[]>([])
   const [error, setError] = useState<string | null>(null)
   useEffect(() => {
     let live = true
     setReport(null)
     setError(null)
-    loadSpend(machineId, period).then(
-      (r) => {
-        if (!live) return
-        setReport(r)
-        onAgents(r.rows.map((row) => row.agentType))
-      },
-      (err: unknown) => live && setError(err instanceof Error ? err.message : String(err)),
-    )
+    setUnread([])
+    const machines = ids.split(' ')
+    if (machines.length > 1) for (const id of machines) void useProviderInstanceStore.getState().refresh(id)
+    void Promise.allSettled(machines.map((id) => loadSpend(id, period))).then((reads) => {
+      if (!live) return
+      const failed = reads.flatMap((r, i) => (r.status === 'rejected' ? [{ id: machines[i], err: r.reason }] : []))
+      if (failed.length === machines.length) {
+        const { err } = failed[0]
+        return setError(err instanceof Error ? err.message : String(err))
+      }
+      for (const { id, err } of failed) log.warn(`spend was not read on ${id}`, err)
+      const merged = mergeSpend(
+        reads.flatMap((r, i) => (r.status === 'fulfilled' ? [{ machineId: machines[i], report: r.value }] : [])),
+      )
+      setUnread(failed.map((f) => f.id))
+      setReport(merged)
+      onAgents(merged.rows.map((row) => row.agentType))
+    })
     return () => {
       live = false
     }
-  }, [machineId, period, reads, onAgents])
+  }, [ids, period, reads, onAgents])
+  const notCounted = all
+    ? [
+        ...unread.map((id) => `${machineName(id)} (could not be read)`),
+        ...remotes.filter((m) => connections[m.id] !== 'connected').map((m) => `${m.name} (not connected)`),
+      ]
+    : []
   const shown = report ? spendForAgent(report.rows, agent) : null
   /** `who` is null on the Total row. */
   const notReported = (span: number, what: string, who: string | null) => (
@@ -323,7 +366,10 @@ function SpendTab({
           <ToggleGroupItem value="7d">7d</ToggleGroupItem>
           <ToggleGroupItem value="30d">30d</ToggleGroupItem>
         </ToggleGroup>
-        <span className="text-[12px] text-[var(--text-secondary)]">{countingNote(report?.since ?? null)}</span>
+        <span className="text-[12px] text-[var(--text-secondary)]">
+          {countingNote(report?.since ?? null)}
+          {notCounted.length > 0 && ` Not counted: ${notCounted.join(', ')}.`}
+        </span>
       </div>
       {error ? (
         <p className="m-0 text-[13px] text-[var(--error)]">Could not read spend: {error}</p>
@@ -337,6 +383,7 @@ function SpendTab({
             <thead>
               <tr className="text-left text-[12px] text-[var(--text-secondary)]">
                 <th className="px-[14px] py-[8px] font-[500]">Agent</th>
+                {all && <th className="px-[14px] py-[8px] font-[500]">Device</th>}
                 <th className="px-[14px] py-[8px] font-[500]">Account</th>
                 <th className="px-[14px] py-[8px] text-right font-[500]">Turns</th>
                 <th
@@ -360,14 +407,18 @@ function SpendTab({
             </thead>
             <tbody>
               {shown.rows.map((r) => (
-                <tr key={`${r.agentType}\u0000${r.instanceId ?? ''}`} className="border-t border-[var(--border)]">
+                <tr
+                  key={`${r.machineId}\u0000${r.agentType}\u0000${r.instanceId ?? ''}`}
+                  className="border-t border-[var(--border)]"
+                >
                   <td className="px-[14px] py-[8px]">{agentLabel(r.agentType)}</td>
-                  <td className="px-[14px] py-[8px]">{accountName(r.instanceId)}</td>
+                  {all && <td className="px-[14px] py-[8px]">{machineName(r.machineId)}</td>}
+                  <td className="px-[14px] py-[8px]">{accountName(r)}</td>
                   {cells(r, agentLabel(r.agentType))}
                 </tr>
               ))}
               <tr className="border-t border-[var(--border)] font-[600]">
-                <td className="px-[14px] py-[8px]" colSpan={2}>
+                <td className="px-[14px] py-[8px]" colSpan={all ? 3 : 2}>
                   Total
                 </td>
                 {cells(shown.total, null)}

@@ -121,11 +121,33 @@ export function codexTurnTokens(
   }
 }
 
+/** A row and the machine it was counted on. */
+export interface MachineSpendRow extends SpendRow {
+  machineId: string
+}
+
+/**
+ * Several machines' reports as one, largest cost first. Accounts stay apart per
+ * machine: every machine has a `claude-code-default`, and it can be another login.
+ */
+export function mergeSpend(reports: readonly { machineId: string; report: SpendReport }[]): {
+  rows: MachineSpendRow[]
+  since: number | null
+} {
+  const starts = reports.flatMap((r) => r.report.since ?? [])
+  return {
+    rows: reports
+      .flatMap(({ machineId, report }) => report.rows.map((row) => ({ ...row, machineId })))
+      .sort((a, b) => (b.costUsd ?? 0) - (a.costUsd ?? 0) || b.turns - a.turns),
+    since: starts.length > 0 ? Math.min(...starts) : null,
+  }
+}
+
 /** The rows one agent tab shows, and their total. */
-export function spendForAgent(
-  rows: readonly SpendRow[],
+export function spendForAgent<R extends SpendRow>(
+  rows: readonly R[],
   agent: 'all' | AgentType,
-): { rows: SpendRow[]; total: Omit<SpendRow, 'agentType' | 'instanceId'> } {
+): { rows: R[]; total: Omit<SpendRow, 'agentType' | 'instanceId'> } {
   const shown = agent === 'all' ? [...rows] : rows.filter((r) => r.agentType === agent)
   const total = {
     turns: 0,
