@@ -34,7 +34,8 @@ async function launch() {
       SHELL: '/bin/sh',
     },
   })
-  process.on('exit', () => app.process().kill('SIGKILL'))
+  const child = app.process()
+  process.on('exit', () => child.kill('SIGKILL'))
   const win = await app.firstWindow({ timeout: 20_000 })
   await win.waitForFunction(() => !!window.api?.settings, null, { timeout: 20_000 })
   await win.evaluate(() =>
