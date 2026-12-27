@@ -13,6 +13,7 @@ import {
   costDelta,
   NO_TOKENS,
   SPEND_PERIOD_MS,
+  mergeSpend,
   spendForAgent,
   spendSamePeriods,
 } from '../../src/shared/spend'
@@ -203,6 +204,19 @@ describe('spendForAgent', () => {
 
 describe('spendSamePeriods', () => {
   const DAY = 24 * HOUR
+  it('puts machines side by side without joining accounts that share an id, and counts from the oldest', () => {
+    const row = { agentType: 'claude-code' as const, instanceId: 'claude-code-default', turns: 1, tokenTurns: 1 }
+    const tokens = { inputTokens: 1, outputTokens: 1, cacheReadTokens: 0, cacheWriteTokens: 0 }
+    const merged = mergeSpend([
+      { machineId: 'local', report: { rows: [{ ...row, ...tokens, costUsd: 1 }], since: 200 } },
+      { machineId: 'box', report: { rows: [{ ...row, ...tokens, costUsd: 3 }], since: 100 } },
+      { machineId: 'old', report: { rows: [{ ...row, ...tokens, costUsd: null }], since: null } },
+    ])
+    expect(merged.rows.map((r) => r.machineId)).toEqual(['box', 'local', 'old'])
+    expect(merged.since).toBe(100)
+    expect(spendForAgent(merged.rows, 'all').total).toMatchObject({ turns: 3, costUsd: 4 })
+  })
+
   it('names the longer periods that hold no turns the shorter one lacks', () => {
     expect(spendSamePeriods(NOW - 2 * HOUR, NOW)).toEqual({ base: '24h', same: ['7d', '30d'] })
     expect(spendSamePeriods(NOW - 3 * DAY, NOW)).toEqual({ base: '7d', same: ['30d'] })

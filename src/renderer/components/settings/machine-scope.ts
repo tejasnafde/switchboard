@@ -1,5 +1,8 @@
 import type { ChipOption } from '../ui/chip'
 
+/** The menu value of every connected machine together. */
+export const ALL_MACHINES = 'all'
+
 /** This Mac, then every connected remote: the machines a per-machine Settings panel can read. */
 export function machineScopeOptions(
   localName: string,
