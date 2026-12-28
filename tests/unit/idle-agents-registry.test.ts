@@ -381,6 +381,13 @@ describe('what the registry holds a chat for', () => {
     expect(hold()).toBe('subagent')
   })
 
+  it('starts the idle time again when a background task changes', async () => {
+    const { adapter, registry } = await setup()
+    const restart = vi.spyOn(registry.idleReaper, 'restartClock')
+    adapter.live.get('t1')!.emit({ type: 'subagent.tasks', threadId: 't1', tasks: [] })
+    expect(restart).toHaveBeenCalledWith('t1')
+  })
+
   it('reads the minutes from the setting on every pass', async () => {
     const { registry, park } = await setup()
     const chats = () => registry['idleAgentHost']().chats()

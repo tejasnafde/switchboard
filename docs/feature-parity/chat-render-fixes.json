@@ -68,7 +68,7 @@
       "npm run typecheck passed for main and renderer.",
       "npx vitest run --maxWorkers=2 passed (see the hub report for counts).",
       "tests/unit/codex-directives.test.ts and tests/fixtures/codex-directive-cases.json pin the directive grammar and the readable fallback, shared with the Android fixture test.",
-      "tests/unit/limit-resume-e2e.test.ts drives the real registry and limit resumer: an armed auto-resume drops the tagged error (neither emitted nor stored), the setting off keeps it, and both real adapters send the turn end before the tagged error."
+      "tests/unit/limit-resume-e2e.test.ts drives the real registry and limit resumer: an armed auto-resume drops the tagged error (neither emitted nor stored), the setting off keeps it, a limit with no reset time keeps it, and both real adapters send the turn end before the tagged error."
     ],
     "hardware": [],
     "notExercised": [

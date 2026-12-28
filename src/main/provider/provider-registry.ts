@@ -5351,11 +5351,12 @@ export class ProviderRegistry implements PeerToolHost {
 
   private publishEvent(event: RuntimeEvent): void {
     // The composer band already says the chat hit its usage limit and when it
-    // carries on, so the same news as a red error would say it twice.
+    // carries on, so the same news as a red error would say it twice. With no
+    // reset time (a spend limit) only the error says what is wrong.
     if (
       event.type === 'error' &&
       event.usageLimit &&
-      (this.limitResumer?.view(event.threadId).kind ?? 'none') !== 'none'
+      !['none', 'no_reset'].includes(this.limitResumer?.view(event.threadId).kind ?? 'none')
     ) {
       log.info('usage limit error shown by the limit band', { threadId: event.threadId })
       return
@@ -5571,7 +5572,7 @@ export class ProviderRegistry implements PeerToolHost {
     this.hubSubagents.observe(event)
     if (event.type === 'subagent.tasks') this.subagentTasks.set(event.threadId, event.tasks)
     this.onChildEvent(event, statusChanged)
-    if (event.type === 'turn.completed') this.idleReaper.onTurnEnded(event.threadId)
+    if (event.type === 'turn.completed' || event.type === 'subagent.tasks') this.idleReaper.restartClock(event.threadId)
     this.noteAgentWork(event)
     if (event.type === 'tool.started' && /report_to_hub$/.test(event.toolName))
       this.reportCalls.set(event.threadId, [...(this.reportCalls.get(event.threadId) ?? []), event.toolId])

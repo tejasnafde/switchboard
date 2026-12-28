@@ -145,8 +145,8 @@ export class IdleAgentReaper {
     this.timer = null
   }
 
-  /** A turn ended: the chat's idle time starts now. */
-  onTurnEnded(threadId: string): void {
+  /** A turn ended, or a background task changed: the chat's idle time starts now. */
+  restartClock(threadId: string): void {
     this.idleSince.set(threadId, this.now())
   }
 
@@ -188,7 +188,11 @@ export class IdleAgentReaper {
         ? found
         : (this.host.hold(threadId) ?? (this.host.activity(threadId) === before ? null : 'activity'))
     check.end({ outcome: kept ?? 'idle' })
-    if (kept !== null || typeof found === 'string') return this.skipped(threadId, kept ?? '')
+    if (kept !== null || typeof found === 'string') {
+      // The agent answers the end of its work with a new turn, so that work's end starts the clock.
+      this.idleSince.set(threadId, this.now())
+      return this.skipped(threadId, kept ?? '')
+    }
     this.lastHold.delete(threadId)
     this.idleSince.delete(threadId)
     const span = perfSpan('agent.idle-stop', { thread: threadId, idleMin: Math.round((now - since) / 60_000) })
