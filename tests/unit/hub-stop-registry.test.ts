@@ -366,6 +366,18 @@ describe("Switchboard's wakes for a child", () => {
     ])
   })
 
+  it('does not blame a turn for an error that came after the turn before it', async () => {
+    const { event, busy, task } = await setup(1)
+    task('child1')
+    event({ type: 'turn.completed', threadId: 'child1', limit: { limitClass: 'usage_limit', resetAt: null } })
+    event({ type: 'error', threadId: 'child1', message: 'Spend limit reached', usageLimit: true })
+    task('child1')
+    busy('child1')
+    event({ type: 'turn.completed', threadId: 'child1' })
+    await vi.waitFor(() => expect(db.wakes).toHaveLength(1))
+    expect(db.wakes[0]).toMatchObject({ kind: 'stopped' })
+  })
+
   it('writes nothing when a session Switchboard stops ends', async () => {
     const { host, event, task } = await setup()
     task('child1')

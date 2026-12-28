@@ -1794,6 +1794,8 @@ export class ProviderRegistry implements PeerToolHost {
       return
     }
     if (event.type === 'status' && event.status === 'running' && (statusChanged || event.newTurn)) {
+      // A limit's error arrives after its turn's end, and is not the next turn's.
+      this.turnErrors.delete(event.threadId)
       this.clearChildUpdate(event.threadId)
       return
     }
