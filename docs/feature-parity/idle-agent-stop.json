@@ -45,7 +45,7 @@
   },
   "verification": {
     "automated": [
-      "tests/unit/idle-agents.test.ts: the setting, the process tree rule, and the reaper (clock, live setting, every kept case, a race during the check).",
+      "tests/unit/idle-agents.test.ts: the setting, the process tree rule, and the reaper (clock, live setting, every kept case, a race during the check, the full idle time after background work ends).",
       "tests/unit/idle-holds.test.ts: what the Claude, Codex and ACP adapters report as holding an agent.",
       "tests/unit/idle-agents-registry.test.ts: no client event on a stop, links and skills kept, one restart with the same settings, messages during the stop and the start sent once and in order, a failed start, Stop during a start.",
       "tests/unit/hub-stop-registry.test.ts: a child whose agent was stopped starts again for its parent's message."

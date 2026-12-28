@@ -701,6 +701,16 @@ describe('the usage limit error and the composer band', () => {
     expect(storedErrors()).toEqual([])
   })
 
+  it('shows the error of a limit with no reset time, such as a spend limit', async () => {
+    boot()
+    await startChat()
+    await send('work')
+    endOnLimitWithError({ limitClass: 'usage_limit', resetAt: null })
+    expect(await limitState()).toEqual({ kind: 'no_reset' })
+    expect(host.emitted.filter((e) => e.type === 'error')).toHaveLength(1)
+    expect(storedErrors()).toHaveLength(1)
+  })
+
   it('shows the error when auto-resume is off and no band shows', async () => {
     setSetting('labs.limit_auto_resume', 'false')
     boot()

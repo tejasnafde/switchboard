@@ -119,7 +119,7 @@ describe('IdleAgentReaper', () => {
     const r = rig()
     await r.at(0)
     await r.at(20)
-    r.reaper.onTurnEnded('t')
+    r.reaper.restartClock('t')
     await r.at(49)
     expect(r.park).not.toHaveBeenCalled()
     await r.at(50)
@@ -162,6 +162,19 @@ describe('IdleAgentReaper', () => {
     await r.at(0)
     await r.at(31)
     expect(r.park).not.toHaveBeenCalled()
+  })
+
+  it('gives an agent its full idle time after its background work ends', async () => {
+    let holds = ['background_task']
+    const r = rig({ agentHolds: async () => holds })
+    await r.at(0)
+    await r.at(31)
+    holds = []
+    await r.at(32)
+    await r.at(60)
+    expect(r.park).not.toHaveBeenCalled()
+    await r.at(61)
+    expect(r.park).toHaveBeenCalledTimes(1)
   })
 
   it('keeps an agent whose tree holds a process it does not know', async () => {

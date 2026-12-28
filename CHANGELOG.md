@@ -5,6 +5,8 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## Unreleased
 
 ### Changed
+- **A chat says why its account refused a message.** An account at its spend limit gives no reset time, and the chat then showed nothing under your message. It now says the turn was rejected, names the model and says to pick another one.
+- **An agent is no longer stopped the moment its background work ends.** The idle time counted from its last reply, so a long test run used it up and the agent was stopped before it could read the result. A child chat then never reported back. The idle time now starts when the work ends.
 - **Native Android 0.6.1 (versionCode 31).** Test on internal before production promotion.
 - **Subagents and background tasks in the Hub tab start folded (desktop).** Each chat shows one line such as "24 tasks · 2 running", and a click opens the list. A busy child used to fill the tab with finished shells.
 - **Recent chats show the device they run on (desktop).** A chat on another device has its icon and name on the second line, and the chat header has the same icon. Chats on this computer show nothing extra.
