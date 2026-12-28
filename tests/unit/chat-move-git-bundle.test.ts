@@ -61,7 +61,8 @@ beforeEach(() => {
 })
 
 afterEach(() => {
-  rmSync(root, { recursive: true, force: true })
+  // Git can still be tidying a repository in the background, so a folder may refill mid-delete.
+  rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 })
 })
 
 // Real git: each test runs a dozen git commands, which takes over 5 s on Windows.
