@@ -535,7 +535,7 @@ describe('UserMessageText', () => {
 describe('holding a block of a reply', () => {
   const TABLE = '| Plan | Price |\n|---|---:|\n| Free | 0 |\n| **Pro** | 8 |'
   const reply = `Two plans:\n\n${TABLE}\n\n\`\`\`ts\nconst a = 1\n\`\`\`\n\nPick one.`
-  const item: TextRow = { kind: 'text', id: 'a', text: reply, stream: 'assistant', done: true }
+  const item: TextRow = { kind: 'text', id: 'a', text: reply, stream: 'assistant', done: true, durationMs: 4_000 }
   const blocks = (v: ReturnType<typeof renderComponent>) =>
     v.root.findAll((n) => n.props.testID === 'hold-block' && typeof n.props.onLongPress === 'function')
 
@@ -548,6 +548,7 @@ describe('holding a block of a reply', () => {
     act(() => code())
     expect(onLongPress.mock.calls[1][1]).toEqual({ name: 'Code, 1 line', source: '```ts\nconst a = 1\n```' })
     act(() => onLongPress.mock.calls[0][2]())
+    expect(v.texts().join(' ')).toContain('Worked for')
   })
 
   it('leaves blocks alone where nothing can be quoted', () => {

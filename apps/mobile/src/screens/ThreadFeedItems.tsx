@@ -81,12 +81,12 @@ export const TextItem = memo(function TextItem({
   // One function for the row's life, so a new render of the row does not redraw its blocks.
   const latest = useRef({ onLongPress, text: reply.text })
   latest.current = { onLongPress, text: reply.text }
-  const holdPart = useCallback(
-    (part: HeldPart, onClosed: () => void) => latest.current.onLongPress?.(latest.current.text, part, onClosed),
-    [],
-  )
   // A short turn's "Worked for" shows after a long press, which also offers the fork.
   const [durationShown, setDurationShown] = useState(false)
+  const holdPart = useCallback((part: HeldPart, onClosed: () => void) => {
+    setDurationShown(true)
+    latest.current.onLongPress?.(latest.current.text, part, onClosed)
+  }, [])
 
   const durationVisible = item.done && item.durationMs != null && (durationShown || showsTurnDuration(item.durationMs))
 
