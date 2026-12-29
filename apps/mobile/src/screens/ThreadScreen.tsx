@@ -120,9 +120,10 @@ import { SendMicButton } from '../components/SendMicButton'
 import { SyntheticRow } from '../components/SyntheticRow'
 import { useDictation, type VoiceNote } from '../hooks/useDictation'
 import { useEdgeSwipeBack } from '../hooks/useEdgeSwipeBack'
-import { AttachButton, AttachmentStrip, type Attachment } from '../components/ImageAttachments'
+import { AttachButton, AttachmentStrip, attachSentImage, type Attachment } from '../components/ImageAttachments'
 import { AttachRefusals, FileChips } from '../components/FileAttachments'
 import { MessageSheet, type MessageSheetTarget } from '../components/MessageSheet'
+import type { HeldPart } from '../lib/held-part'
 import { useComposerFiles } from '../hooks/useComposerFiles'
 import { quoteChip, reinsertPaste, sentAttachments, uploadsRunning } from '../lib/file-attachments'
 import { DEMO_STRIP_HEIGHT } from '../components/DemoStrip'
@@ -1323,16 +1324,30 @@ export default function ThreadScreen({ route, navigation }: Props) {
   )
 
   const openMessageSheet = useCallback(
-    (id: string, own: boolean, text: string) => {
+    (id: string, own: boolean, text: string, part?: HeldPart, onClosed?: () => void) => {
       const stored = forkMessagesRef.current.get(id)
-      if (!text.trim() && !stored) return
-      setMessageTarget({ id, own, text, ...(stored ? { onFork: () => forkFromMessage(stored) } : {}) })
+      if (!text.trim() && !stored && !part) return
+      setMessageTarget({
+        id,
+        own,
+        text,
+        part,
+        onClosed,
+        ...(stored ? { onFork: () => forkFromMessage(stored) } : {}),
+      })
     },
     [forkFromMessage],
   )
   // The sheet calls this once it is gone, so the message is read from the last one opened.
   const quotedRef = useRef(messageTarget)
   if (messageTarget) quotedRef.current = messageTarget
+  const attachHeld = (url: string) => {
+    void attachSentImage(attachments, url).then(({ added, rejected }) => {
+      addAttachments(added)
+      if (rejected.length > 0) Alert.alert('Image not attached', rejected.join('\n'))
+      composerRef.current?.focus()
+    })
+  }
   const quoteMessage = (text: string) => {
     const target = quotedRef.current
     if (!target) return
@@ -1526,7 +1541,18 @@ export default function ThreadScreen({ route, navigation }: Props) {
                 style={[styles.userBubble, held && styles.heldBubble]}
               >
                 {item.images?.map((url, i) => (
-                  <Pressable key={`${item.id}-img-${i}`} onPress={() => setLightbox(url)}>
+                  <Pressable
+                    key={`${item.id}-img-${i}`}
+                    onPress={() => setLightbox(url)}
+                    onLongPress={() =>
+                      openMessageSheet(item.id, true, pillBodyText(item.text, item.pillsMeta), {
+                        name: 'Image',
+                        imageUrl: url,
+                      })
+                    }
+                    accessibilityRole="imagebutton"
+                    accessibilityLabel="Sent image"
+                  >
                     <Image source={{ uri: url }} style={styles.sentImage} resizeMode="contain" />
                   </Pressable>
                 ))}
@@ -1561,7 +1587,7 @@ export default function ThreadScreen({ route, navigation }: Props) {
               item={item}
               thread={markdownThread}
               onFollowUp={item.id === followUpId ? takeFollowUp : undefined}
-              onLongPress={(text) => openMessageSheet(item.id, false, text)}
+              onLongPress={(text, part, onClosed) => openMessageSheet(item.id, false, text, part, onClosed)}
             />
           )
         case 'tool':
@@ -2065,7 +2091,12 @@ export default function ThreadScreen({ route, navigation }: Props) {
         <MergeBackSheet mode={mergeBackSheet} api={mergeBackApi} onClose={() => setMergeBackSheet(null)} />
       )}
 
-      <MessageSheet target={messageTarget} onQuote={quoteMessage} onClose={() => setMessageTarget(null)} />
+      <MessageSheet
+        target={messageTarget}
+        onQuote={quoteMessage}
+        onAttach={attachHeld}
+        onClose={() => setMessageTarget(null)}
+      />
       <Modal visible={lightbox !== null} transparent animationType="fade" onRequestClose={() => setLightbox(null)}>
         <Pressable style={styles.lightbox} onPress={() => setLightbox(null)}>
           {lightbox !== null && <Image source={{ uri: lightbox }} style={styles.lightboxImage} resizeMode="contain" />}

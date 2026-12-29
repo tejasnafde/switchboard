@@ -189,31 +189,34 @@ export function ChatVisual({ kind, source }: { kind: VisualKind; source: string 
       ) : html === null ? (
         <Text style={styles.pending}>{`Drawing ${noun.toLowerCase()}...`}</Text>
       ) : (
-        <WebView
-          ref={webRef}
-          source={{ html }}
-          style={{ height: state.status === 'drawn' ? state.height : 160, backgroundColor: THEME.background }}
-          originWhitelist={['*']}
-          onShouldStartLoadWithRequest={onlyTheHostPage}
-          onLoadStart={() => setWebDrawn(false)}
-          onLoadEnd={() => webRef.current?.postMessage(JSON.stringify({ kind, source, theme: THEME }))}
-          onMessage={onMessage}
-          onContentProcessDidTerminate={() => {
-            log.warn('visual web process ended', { kind })
-            setState({ status: 'error', error: 'The drawing process stopped.' })
-          }}
-          javaScriptEnabled
-          domStorageEnabled={false}
-          allowFileAccess={false}
-          allowFileAccessFromFileURLs={false}
-          allowUniversalAccessFromFileURLs={false}
-          setSupportMultipleWindows={false}
-          javaScriptCanOpenWindowsAutomatically={false}
-          mixedContentMode="never"
-          cacheEnabled={false}
-          incognito
-          scrollEnabled={false}
-        />
+        // The drawing takes no touches, so a hold on it reaches the block around it.
+        <View pointerEvents="none">
+          <WebView
+            ref={webRef}
+            source={{ html }}
+            style={{ height: state.status === 'drawn' ? state.height : 160, backgroundColor: THEME.background }}
+            originWhitelist={['*']}
+            onShouldStartLoadWithRequest={onlyTheHostPage}
+            onLoadStart={() => setWebDrawn(false)}
+            onLoadEnd={() => webRef.current?.postMessage(JSON.stringify({ kind, source, theme: THEME }))}
+            onMessage={onMessage}
+            onContentProcessDidTerminate={() => {
+              log.warn('visual web process ended', { kind })
+              setState({ status: 'error', error: 'The drawing process stopped.' })
+            }}
+            javaScriptEnabled
+            domStorageEnabled={false}
+            allowFileAccess={false}
+            allowFileAccessFromFileURLs={false}
+            allowUniversalAccessFromFileURLs={false}
+            setSupportMultipleWindows={false}
+            javaScriptCanOpenWindowsAutomatically={false}
+            mixedContentMode="never"
+            cacheEnabled={false}
+            incognito
+            scrollEnabled={false}
+          />
+        </View>
       )}
     </View>
   )

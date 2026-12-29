@@ -2,7 +2,7 @@
   "$schema": "../schemas/feature-parity.schema.json",
   "schemaVersion": 1,
   "feature": "phone-message-quotes",
-  "summary": "On Android a hold picks what is under the finger: words are selected in the message, across paragraphs, and the phone's own text menu offers Quote, Copy, Whole message and Fork; a table, code block, diagram or chart is picked whole and quoted as its source under its name ('Table, 2 rows'); a photo in your message is attached again; anywhere else opens the whole message's sheet. On iOS a long press on a user message or an agent reply opens a sheet: Quote in message, Select text, Copy and Fork from here (fork only for a message with a stored id). Select text shows the message's plain text in one selectable field and quotes only what is selected. A quote is a removable chip in the composer and can be sent without typed text. It uses the desktop's Cmd+L format: '> from <agent>: \"...\"' lines before the typed text, and a chat-message chip with the source chat and message ids, so the desktop's Go to source opens the quoted message. The format lives in src/shared/chat-quote.ts, with a Kotlin port checked by the same fixture.",
+  "summary": "On Android a hold picks what is under the finger: words are selected in the message, across paragraphs, and the phone's own text menu offers Quote, Copy, Whole message and Fork; a table, code block, diagram or chart is picked whole and quoted as its source under its name ('Table, 2 rows'); a photo in your message is attached again; anywhere else opens the whole message's sheet. On iOS a long press on a table, code block, diagram, chart or sent photo outlines it and opens a sheet for just that part, with the same names and text as Android and a Whole message row; on the rest of a user message or an agent reply it opens the message's sheet: Quote in message, Select text, Copy and Fork from here (fork only for a message with a stored id). Select text shows the message's plain text in one selectable field and quotes only what is selected. A quote is a removable chip in the composer and can be sent without typed text. It uses the desktop's Cmd+L format: '> from <agent>: \"...\"' lines before the typed text, and a chat-message chip with the source chat and message ids, so the desktop's Go to source opens the quoted message. The format lives in src/shared/chat-quote.ts, with a Kotlin port checked by the same fixture.",
   "surfaces": {
     "desktop": {
       "status": "implemented",
@@ -16,6 +16,12 @@
       "status": "implemented",
       "evidence": [
         "apps/mobile/src/components/MessageSheet.tsx",
+        "apps/mobile/src/components/HoldBlock.tsx",
+        "apps/mobile/src/components/Markdown.tsx",
+        "apps/mobile/src/components/ChatVisual.tsx",
+        "apps/mobile/src/components/ImageAttachments.tsx",
+        "apps/mobile/src/lib/held-part.ts",
+        "apps/mobile/src/screens/__tests__/feed-items.test.tsx",
         "apps/mobile/src/components/FileAttachments.tsx",
         "apps/mobile/src/hooks/useComposerFiles.ts",
         "apps/mobile/src/lib/file-attachments.ts",
@@ -76,12 +82,14 @@
       "tests/unit/chat-quote.test.ts: the format fixture, quote before text and files after, the backend's metadata parser keeps the source ids, the desktop finds the quote in the sent text, and a queued quote survives a restart.",
       "apps/mobile jest MessageSheet.test.tsx: whole message, selected part, nothing selected, copy, fork only when possible.",
       "Android MessageActionsUiTest (Robolectric): held words and a selection over two paragraphs through the phone's text menu, a table, a code block, a diagram, a sent photo, the whole message, own message as 'you', no fork without a stored id, a link in a reply still opens, and pictures of each.",
-      "Android ChatQuoteTest, OutboxRemoteSenderTest, ThreadSessionCoordinatorTest: the fixture, the wire body with source ids, no expiry, and a send with only a quote."
+      "Android ChatQuoteTest, OutboxRemoteSenderTest, ThreadSessionCoordinatorTest: the fixture, the wire body with source ids, no expiry, and a send with only a quote.",
+      "apps/mobile jest feed-items.test.tsx and MessageSheet.test.tsx: a held table and code block hand over their source, a held part is quoted under its name, its copy is only its source, Whole message goes on to the message, a held picture is attached."
     ],
     "hardware": [],
     "notExercised": [
       "Neither phone app was run on a device: dragging the selection handles, the sheet animation and the keyboard opening after a quote are untested on hardware.",
-      "Android: a hold on a drawn diagram (the WebView takes the touch), scrolling with a selection open, and the text menu on phones that add their own items."
+      "Android: a hold on a drawn diagram (the WebView takes the touch), scrolling with a selection open, and the text menu on phones that add their own items.",
+      "iOS: the long press on a block inside a horizontal scroll view and on a drawn diagram, the outline, and re-attaching a sent photo were not seen on a device or simulator."
     ]
   }
 }

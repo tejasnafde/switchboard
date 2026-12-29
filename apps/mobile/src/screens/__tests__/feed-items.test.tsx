@@ -531,3 +531,26 @@ describe('UserMessageText', () => {
     expect(v.texts().join('')).toBe('#612 · integration fix it ')
   })
 })
+
+describe('holding a block of a reply', () => {
+  const TABLE = '| Plan | Price |\n|---|---:|\n| Free | 0 |\n| **Pro** | 8 |'
+  const reply = `Two plans:\n\n${TABLE}\n\n\`\`\`ts\nconst a = 1\n\`\`\`\n\nPick one.`
+  const item: TextRow = { kind: 'text', id: 'a', text: reply, stream: 'assistant', done: true }
+  const blocks = (v: ReturnType<typeof renderComponent>) =>
+    v.root.findAll((n) => n.props.testID === 'hold-block' && typeof n.props.onLongPress === 'function')
+
+  it('hands over the block as written, with the whole reply around it', () => {
+    const onLongPress = jest.fn()
+    const v = renderComponent(<TextItem item={item} onLongPress={onLongPress} />)
+    const [table, code] = [...new Set(blocks(v).map((n) => n.props.onLongPress as () => void))]
+    act(() => table())
+    expect(onLongPress).toHaveBeenLastCalledWith(reply, { name: 'Table, 2 rows', source: TABLE }, expect.any(Function))
+    act(() => code())
+    expect(onLongPress.mock.calls[1][1]).toEqual({ name: 'Code, 1 line', source: '```ts\nconst a = 1\n```' })
+    act(() => onLongPress.mock.calls[0][2]())
+  })
+
+  it('leaves blocks alone where nothing can be quoted', () => {
+    expect(blocks(renderComponent(<TextItem item={item} />))).toEqual([])
+  })
+})

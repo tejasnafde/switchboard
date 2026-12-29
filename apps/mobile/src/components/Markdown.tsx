@@ -8,7 +8,9 @@ import { splitVisualBlocks } from '@shared/chat-visuals'
 import { codexDirectivesToMarkdown } from '@shared/codex-directives'
 import { localFileLinkPath } from '@shared/local-file-link'
 import { parseMarkdown, type Block, type Inline } from '../lib/markdown'
+import { heldCode, heldTable, heldVisual } from '../lib/held-part'
 import { ChatVisual } from './ChatVisual'
+import { HoldBlock } from './HoldBlock'
 import { HtmlLiveCard, type MarkdownThread } from './HtmlLiveCard'
 import { colors, radius, space, type } from '../theme'
 
@@ -87,12 +89,14 @@ const BlockView = memo(function BlockView({ block }: { block: Block }): React.Re
 
     case 'code':
       return (
-        <View style={styles.codeBlock}>
-          {block.lang !== null && <Text style={styles.codeLang}>{block.lang}</Text>}
-          <ScrollView horizontal showsHorizontalScrollIndicator={false}>
-            <Text style={styles.codeText}>{block.text}</Text>
-          </ScrollView>
-        </View>
+        <HoldBlock part={heldCode(block)}>
+          <View style={styles.codeBlock}>
+            {block.lang !== null && <Text style={styles.codeLang}>{block.lang}</Text>}
+            <ScrollView horizontal showsHorizontalScrollIndicator={false}>
+              <Text style={styles.codeText}>{block.text}</Text>
+            </ScrollView>
+          </View>
+        </HoldBlock>
       )
 
     case 'listItem':
@@ -115,30 +119,32 @@ const BlockView = memo(function BlockView({ block }: { block: Block }): React.Re
       const textAlign = (i: number): 'left' | 'center' | 'right' => block.align[i] ?? 'left'
       // Scrolls rather than wraps - a wrapped wide table is unreadable.
       return (
-        <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tableWrap}>
-          <View>
-            <View style={[styles.tableRow, styles.tableHeadRow]}>
-              {Array.from({ length: cols }, (_, c) => (
-                <View key={c} style={styles.tableCell}>
-                  <Text style={[styles.tableHeadText, { textAlign: textAlign(c) }]}>
-                    {block.header[c] ? renderInlines(block.header[c], `h${c}.`) : null}
-                  </Text>
-                </View>
-              ))}
-            </View>
-            {block.rows.map((row, r) => (
-              <View key={r} style={styles.tableRow}>
+        <HoldBlock part={heldTable(block)}>
+          <ScrollView horizontal showsHorizontalScrollIndicator={false} style={styles.tableWrap}>
+            <View>
+              <View style={[styles.tableRow, styles.tableHeadRow]}>
                 {Array.from({ length: cols }, (_, c) => (
                   <View key={c} style={styles.tableCell}>
-                    <Text style={[styles.tableText, { textAlign: textAlign(c) }]}>
-                      {row[c] ? renderInlines(row[c], `r${r}.${c}.`) : null}
+                    <Text style={[styles.tableHeadText, { textAlign: textAlign(c) }]}>
+                      {block.header[c] ? renderInlines(block.header[c], `h${c}.`) : null}
                     </Text>
                   </View>
                 ))}
               </View>
-            ))}
-          </View>
-        </ScrollView>
+              {block.rows.map((row, r) => (
+                <View key={r} style={styles.tableRow}>
+                  {Array.from({ length: cols }, (_, c) => (
+                    <View key={c} style={styles.tableCell}>
+                      <Text style={[styles.tableText, { textAlign: textAlign(c) }]}>
+                        {row[c] ? renderInlines(row[c], `r${r}.${c}.`) : null}
+                      </Text>
+                    </View>
+                  ))}
+                </View>
+              ))}
+            </View>
+          </ScrollView>
+        </HoldBlock>
       )
     }
 
@@ -179,12 +185,16 @@ export const Markdown = memo(function Markdown({
           segment.map((block, i) => <BlockView key={`${s}.${i}`} block={block} />)
         ) : segment.kind === 'html-live' ? (
           segment.closed ? (
-            <HtmlLiveCard key={`${s}:live`} source={segment.source} title={segment.title} thread={thread} />
+            <HoldBlock key={`${s}:live`} part={{ name: `Live page: ${segment.title ?? 'untitled'}` }}>
+              <HtmlLiveCard source={segment.source} title={segment.title} thread={thread} />
+            </HoldBlock>
           ) : (
             <BlockView key={`${s}:code`} block={{ kind: 'code', lang: 'html-live', text: segment.source }} />
           )
         ) : (
-          <ChatVisual key={`${s}:${segment.source}`} kind={segment.kind} source={segment.source} />
+          <HoldBlock key={`${s}:${segment.source}`} part={heldVisual(segment.kind, segment.source)}>
+            <ChatVisual kind={segment.kind} source={segment.source} />
+          </HoldBlock>
         ),
       )}
     </View>

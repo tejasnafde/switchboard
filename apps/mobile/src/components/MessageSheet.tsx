@@ -1,6 +1,7 @@
 /**
  * Long press on a chat message: quote it (or part of it) into the composer,
- * copy it, or fork from it. A message is drawn as Markdown blocks, which iOS
+ * copy it, or fork from it. A held block or picture (`part`) is quoted alone,
+ * and Whole message goes on to the message around it. A message is drawn as Markdown blocks, which iOS
  * cannot select across, so Select text shows its plain text in one field.
  */
 import React, { useRef, useState } from 'react'
@@ -8,12 +9,17 @@ import { Modal, Pressable, StyleSheet, Text, TextInput, View } from 'react-nativ
 import * as Clipboard from 'expo-clipboard'
 import { Ionicons } from '@expo/vector-icons'
 import { createLogger } from '@shared/logger'
+import { heldText, type HeldPart } from '../lib/held-part'
 import { chat, colors, radius, space, type } from '../theme'
 
 const log = createLogger('message-sheet')
 
 export interface MessageSheetTarget {
   text: string
+  /** The block or picture that was held, instead of the whole message. */
+  part?: HeldPart
+  /** Runs once the sheet is gone. */
+  onClosed?: () => void
   /** Absent while the message has no stored id to fork from. */
   onFork?: () => void
 }
@@ -43,13 +49,17 @@ function ActionRow({
 export function MessageSheet({
   target,
   onQuote,
+  onAttach,
   onClose,
 }: {
   target: MessageSheetTarget | null
   onQuote: (text: string) => void
+  /** Attaches a held picture again. */
+  onAttach: (imageUrl: string) => void
   onClose: () => void
 }) {
   const [selecting, setSelecting] = useState(false)
+  const [whole, setWhole] = useState(false)
   const [selection, setSelection] = useState({ start: 0, end: 0 })
   // iOS shows no alert and no keyboard over a modal that is still closing.
   const afterClose = useRef<(() => void) | undefined>(undefined)
@@ -61,6 +71,7 @@ export function MessageSheet({
   const shown = useRef(target)
   if (target) shown.current = target
   const text = shown.current?.text ?? ''
+  const part = whole ? undefined : shown.current?.part
   const selected = text.slice(selection.start, selection.end)
   const copy = (value: string) => {
     void Clipboard.setStringAsync(value).catch((err: unknown) => log.warn('copy failed', err))
@@ -73,7 +84,9 @@ export function MessageSheet({
       animationType="slide"
       onRequestClose={() => close()}
       onDismiss={() => {
+        shown.current?.onClosed?.()
         setSelecting(false)
+        setWhole(false)
         setSelection({ start: 0, end: 0 })
         const then = afterClose.current
         afterClose.current = undefined
@@ -115,15 +128,29 @@ export function MessageSheet({
           ) : (
             <>
               <Text style={styles.preview} numberOfLines={2}>
-                {text}
+                {part ? part.name : text}
               </Text>
-              <ActionRow
-                icon="chatbubble-outline"
-                label="Quote in message"
-                onPress={() => close(() => onQuote(text))}
-              />
-              <ActionRow icon="text-outline" label="Select text" onPress={() => setSelecting(true)} />
-              <ActionRow icon="copy-outline" label="Copy" onPress={() => copy(text)} />
+              {(part || text.trim() !== '') && (
+                <ActionRow
+                  icon="chatbubble-outline"
+                  label="Quote in message"
+                  onPress={() =>
+                    close(() => {
+                      if (part?.imageUrl) onAttach(part.imageUrl)
+                      else onQuote(part ? heldText(part) : text)
+                    })
+                  }
+                />
+              )}
+              {!part && text.trim() !== '' && (
+                <ActionRow icon="text-outline" label="Select text" onPress={() => setSelecting(true)} />
+              )}
+              {(part ? part.source : text.trim()) && (
+                <ActionRow icon="copy-outline" label="Copy" onPress={() => copy(part?.source ?? text)} />
+              )}
+              {part && text.trim() !== '' && (
+                <ActionRow icon="document-text-outline" label="Whole message" onPress={() => setWhole(true)} />
+              )}
               {shown.current?.onFork && (
                 <ActionRow
                   icon="git-branch-outline"

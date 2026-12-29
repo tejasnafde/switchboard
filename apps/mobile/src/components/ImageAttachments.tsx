@@ -132,6 +132,27 @@ async function shrinkAll(
   return { added, rejected }
 }
 
+/** Attaches a picture already in the chat again, within what is left of the message's budget. */
+export async function attachSentImage(
+  existing: Attachment[],
+  url: string,
+): Promise<{ added: Attachment[]; rejected: string[] }> {
+  const key = `sent-${Date.now()}`
+  const data = /^data:(image\/[a-z]+);base64,(.+)$/i.exec(url)
+  let uri = url
+  if (data) {
+    // The decoder reads files; a data URL is only sure to work in an <Image>.
+    uri = `${FileSystem.cacheDirectory}${key}.${data[1].slice('image/'.length)}`
+    try {
+      await FileSystem.writeAsStringAsync(uri, data[2], { encoding: FileSystem.EncodingType.Base64 })
+    } catch (err) {
+      log.warn('could not write a sent image', err)
+      return { added: [], rejected: [imageRefusalMessage('Image', 'unreadable')] }
+    }
+  }
+  return shrinkAll(existing, [{ key, name: 'Image', uri, sourceType: resizeSourceType({ uri, mimeType: data?.[1] }) }])
+}
+
 export const AttachButton = memo(function AttachButton({
   existing,
   onAdd,

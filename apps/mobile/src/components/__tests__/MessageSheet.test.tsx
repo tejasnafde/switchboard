@@ -3,21 +3,24 @@ import { Modal } from 'react-native'
 import { act } from 'react-test-renderer'
 import * as Clipboard from 'expo-clipboard'
 import { renderComponent } from '../../test/render'
-import { MessageSheet } from '../MessageSheet'
+import { MessageSheet, type MessageSheetTarget } from '../MessageSheet'
 import { quoteChip, sentAttachments, uploadsRunning } from '../../lib/file-attachments'
 
 jest.mock('expo-clipboard', () => ({ setStringAsync: jest.fn(async () => true) }))
 
 const TEXT = 'First line\nsecond line'
 
-function open(onFork?: () => void) {
+function open(onFork?: () => void, target: Partial<MessageSheetTarget> = {}) {
   const onQuote = jest.fn()
   const onClose = jest.fn()
-  const v = renderComponent(<MessageSheet target={{ text: TEXT, onFork }} onQuote={onQuote} onClose={onClose} />)
+  const onAttach = jest.fn()
+  const v = renderComponent(
+    <MessageSheet target={{ text: TEXT, onFork, ...target }} onQuote={onQuote} onAttach={onAttach} onClose={onClose} />,
+  )
   /** The modal is gone: iOS reports it once the slide ends. */
   const dismissed = () => act(() => v.root.findByType(Modal).props.onDismiss())
   const press = (label: string) => act(() => v.byLabel(label).props.onPress())
-  return { v, press, onQuote, onClose, dismissed }
+  return { v, press, onAttach, onQuote, onClose, dismissed }
 }
 
 describe('MessageSheet', () => {
@@ -38,6 +41,38 @@ describe('MessageSheet', () => {
     press('Quote selection')
     dismissed()
     expect(onQuote).toHaveBeenCalledWith('second')
+  })
+
+  it('quotes a held block under its name, copies only its source, and goes on to the whole message', () => {
+    const part = { name: 'Table, 1 row', source: '| a |\n|---|\n| 1 |' }
+    const onClosed = jest.fn()
+    const quote = open(undefined, { part, onClosed })
+    expect(quote.v.texts()).toContain('Table, 1 row')
+    expect(quote.v.allByLabel('Select text')).toEqual([])
+    quote.press('Quote in message')
+    expect(onClosed).not.toHaveBeenCalled()
+    quote.dismissed()
+    expect(onClosed).toHaveBeenCalled()
+    expect(quote.onQuote).toHaveBeenCalledWith('Table, 1 row\n\n| a |\n|---|\n| 1 |')
+
+    open(undefined, { part }).press('Copy')
+    expect(Clipboard.setStringAsync).toHaveBeenLastCalledWith(part.source)
+
+    const whole = open(undefined, { part })
+    whole.press('Whole message')
+    whole.press('Quote in message')
+    whole.dismissed()
+    expect(whole.onQuote).toHaveBeenCalledWith(TEXT)
+  })
+
+  it('attaches a held picture, with nothing to copy', () => {
+    const picture = open(undefined, { text: '', part: { name: 'Image', imageUrl: 'data:image/png;base64,AA==' } })
+    expect(picture.v.allByLabel('Copy')).toEqual([])
+    expect(picture.v.allByLabel('Whole message')).toEqual([])
+    picture.press('Quote in message')
+    picture.dismissed()
+    expect(picture.onAttach).toHaveBeenCalledWith('data:image/png;base64,AA==')
+    expect(picture.onQuote).not.toHaveBeenCalled()
   })
 
   it('copies the message, and offers a fork only when it can fork', () => {
