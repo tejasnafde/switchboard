@@ -8,6 +8,7 @@ import android.view.View
 import android.view.Window
 import android.widget.Magnifier
 import androidx.activity.ComponentActivity
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -20,6 +21,15 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import app.switchboard.mobile.data.remote.ReplyImageAnswer
+import app.switchboard.mobile.data.remote.ReplyImageRemote
+import app.switchboard.mobile.data.remote.ReplyImages
+import app.switchboard.mobile.domain.remote.RemoteOutcome
+import app.switchboard.mobile.domain.remote.RemoteRequestKey
+import app.switchboard.mobile.domain.remote.RemoteResponse
+import app.switchboard.mobile.platform.protocol.RequestSubmission
+import app.switchboard.mobile.platform.protocol.TransportScope
+import app.switchboard.mobile.platform.share.clearFileProviderCache
 import app.switchboard.mobile.data.thread.ThreadState
 import app.switchboard.mobile.domain.composer.ComposerAttachment
 import app.switchboard.mobile.domain.composer.ComposerFiles
@@ -137,6 +147,51 @@ class MessageActionsUiTest {
         assertEquals(emptyList<Any>(), quotes)
     }
 
+    @Test
+    fun aPictureInAReplyIsShownAndAttached() {
+        val png = ByteArrayOutputStream().also { out ->
+            val bitmap = Bitmap.createBitmap(900, 560, Bitmap.Config.ARGB_8888).apply { eraseColor(0xFFF4F5F7.toInt()) }
+            val paint = android.graphics.Paint().apply { isAntiAlias = true }
+            val canvas = Canvas(bitmap)
+            canvas.drawRoundRect(250f, 60f, 650f, 500f, 24f, 24f, paint.apply { color = 0xFFFFFFFF.toInt() })
+            canvas.drawText("Sign in", 370f, 150f, paint.apply { color = 0xFF1F2937.toInt(); textSize = 48f })
+            listOf(200f, 280f).forEach { y -> canvas.drawRoundRect(290f, y, 610f, y + 56f, 12f, 12f, paint.apply { color = 0xFFE5E7EB.toInt() }) }
+            canvas.drawRoundRect(290f, 380f, 610f, 440f, 12f, 12f, paint.apply { color = 0xFF2563EB.toInt() })
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }.toByteArray()
+        val asked = mutableListOf<String>()
+        val remote = object : ReplyImageRemote {
+            override fun loadReplyImage(
+                threadId: String,
+                path: String,
+                version: String?,
+                callback: (RemoteResponse<ReplyImageAnswer>) -> Unit,
+            ): RequestSubmission {
+                asked += path
+                val answer = if (path == "/tmp/login.png") {
+                    ReplyImageAnswer("1", "data:image/png;base64," + Base64.getEncoder().encodeToString(png), null)
+                } else {
+                    ReplyImageAnswer(null, null, "missing")
+                }
+                callback(RemoteResponse(RemoteRequestKey("c", 1, "op"), RemoteOutcome.Success(answer)))
+                return RequestSubmission.Accepted(1, TransportScope("d", "c", 1))
+            }
+        }
+        show(
+            reply = "The new sign-in page:\n\n![Login page](/tmp/login.png)\n\n![Old page](/tmp/old.png)\n\nShould I keep it?",
+            pictures = ReplyImages("t", remote),
+        )
+        compose.waitUntil(5_000) { compose.onAllNodesWithContentDescription("Login page").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Old page is not on the computer any more").assertExists()
+        assertEquals(listOf("/tmp/login.png", "/tmp/old.png"), asked.sorted())
+        shot("10-reply-picture")
+        compose.onNodeWithContentDescription("Login page").performTouchInput { longClick() }
+        shot("11-reply-picture-held")
+        compose.onNodeWithText("Quote").performClick()
+        compose.waitUntil(5_000) { attached.isNotEmpty() }
+        assertEquals("Login page" to "image/png", attached.single().let { it.displayName to it.mimeType })
+    }
+
     /** Beside the words is the whole message. */
     @Test
     fun holdingBesideTheWordsPicksTheWholeMessage() {
@@ -209,6 +264,7 @@ class MessageActionsUiTest {
 
     @Before
     fun watchTextMenu() {
+        clearFileProviderCache()
         val window = compose.activity.window
         val callback = window.callback
         window.callback = object : Window.Callback by callback {
@@ -219,8 +275,8 @@ class MessageActionsUiTest {
         }
     }
 
-    private fun show(reply: String = REPLY, images: List<MessageImage> = emptyList(), own: String = OWN, pills: Map<String, MessagePill> = emptyMap()) = compose.setContent {
-        SwitchboardTheme {
+    private fun show(reply: String = REPLY, images: List<MessageImage> = emptyList(), own: String = OWN, pills: Map<String, MessagePill> = emptyMap(), pictures: ReplyImages? = null) = compose.setContent {
+        SwitchboardTheme { CompositionLocalProvider(LocalReplyImages provides pictures) {
             ThreadScreen(
                 threadId = "t",
                 title = "Monthly recap",
@@ -255,7 +311,7 @@ class MessageActionsUiTest {
                     attachments = chips,
                 ),
             )
-        }
+        } }
     }
 
     /** Every window, so a sheet is in the picture too. */

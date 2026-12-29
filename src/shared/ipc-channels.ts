@@ -59,6 +59,8 @@ export const AppChannels = {
   SAVE_IMAGE: 'app:save-image',
   LOAD_SESSION_BY_ID: 'app:load-session-by-id',
   LOAD_HISTORY_IMAGE: 'app:load-history-image',
+  /** (conversationId, path, heldVersion?) → ReplyImageAnswer (shared/reply-images.ts). */
+  LOAD_REPLY_IMAGE: 'app:load-reply-image',
   LOAD_TOOL_CALL: 'app:load-tool-call',
   ATTACH_TO_THREAD: 'app:attach-to-thread',
   GET_CONVERSATION_RUNTIME_MODE: 'app:get-conversation-runtime-mode',

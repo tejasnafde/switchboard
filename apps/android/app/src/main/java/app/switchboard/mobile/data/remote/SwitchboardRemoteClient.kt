@@ -182,6 +182,8 @@ object BackendChannels {
     const val HubStopChildren = "provider:hub-stop-children"
     /** The chat's subagent tree (src/shared/subagent-tree.ts); gated behind `subagent_tree_v1`. */
     const val SubagentTree = "provider:subagent-tree"
+    /** Gated behind `reply_images_v1` (src/shared/reply-images.ts). */
+    const val LoadReplyImage = "app:load-reply-image"
     /** Inline live pages (src/shared/html-live.ts); gated behind `html_live_images_v1`. */
     const val HtmlLiveLoad = "html-live:load"
     const val HtmlLiveOpenOnDesktop = "html-live:open-on-desktop"
@@ -211,7 +213,7 @@ class SwitchboardRemoteClient(
     private val rpc: RemoteRpc,
     /** What the backend advertises now; the registry updates it when a reconnect keeps this client. */
     @Volatile internal var capabilities: Set<String> = emptySet(),
-) : MessageSearchRemote, GitContextRemote, HtmlLiveRemote, ChatDetailsRemote, ProjectLinksRemote {
+) : MessageSearchRemote, GitContextRemote, HtmlLiveRemote, ReplyImageRemote, ChatDetailsRemote, ProjectLinksRemote {
     fun listIapTargets(callback: (RemoteResponse<List<IapDiscoveredTarget>>) -> Unit) =
         call(BackendChannels.ListIapTargets, decoder = RemoteDecoders::iapTargets, callback = callback)
 
@@ -1155,6 +1157,18 @@ class SwitchboardRemoteClient(
             ?: "Backend did not confirm the archive"
         error(reason)
     }
+
+    override fun loadReplyImage(
+        threadId: String,
+        path: String,
+        version: String?,
+        callback: (RemoteResponse<ReplyImageAnswer>) -> Unit,
+    ) = call(
+        BackendChannels.LoadReplyImage,
+        array(*listOfNotNull(threadId, path, version).map(::JsonString).toTypedArray()),
+        ReplyImageAnswer::decode,
+        callback,
+    )
 
     override fun htmlLiveLoad(key: String, callback: (RemoteResponse<HtmlLiveState>) -> Unit) =
         call(BackendChannels.HtmlLiveLoad, array(JsonString(key)), HtmlLivePages::decodeState, callback)

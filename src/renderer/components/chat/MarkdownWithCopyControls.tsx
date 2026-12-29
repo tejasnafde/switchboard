@@ -26,6 +26,7 @@ import { fileMentionOf, type FileMention } from '@shared/tool-results'
 import { escapeHtml, findFileMention, renderFileMentionChip, splitPath } from './file-mention'
 import { FileMentionMenu } from './FileMentionMenu'
 import { localFileLinkPath } from '@shared/local-file-link'
+import { ReplyImageCache, replyImageName, replyImageProblemText, type ReplyImage } from '@shared/reply-images'
 import { fileLinkAt, openChatFileLink } from '../../services/chat-file-link'
 
 const log = createRendererLogger('chat:markdown-copy')
@@ -90,6 +91,17 @@ interface FeedbackButtonTarget {
 interface FocusRoot<T> {
   querySelector: (selector: string) => { focus: (options?: FocusOptions) => void } | null
   contains: (target: T) => boolean
+}
+
+const replyImageCache = new ReplyImageCache()
+
+function loadReplyImage(sessionId: string, path: string): Promise<ReplyImage> {
+  return replyImageCache
+    .load(sessionId, path, (held) => window.api.app.loadReplyImage(sessionId, path, held))
+    .catch((error: unknown) => {
+      log.warn('reply image load failed', { sessionId, error })
+      return { problem: 'failed' as const }
+    })
 }
 
 export const COPY_FEEDBACK_MS = 1500
@@ -467,6 +479,11 @@ export function renderMarkdownDocument(
     }
   }
   renderer.image = (token: Tokens.Image) => {
+    const path = fileLinks ? localFileLinkPath(token.href) : null
+    if (path) {
+      const name = escapeHtml(replyImageName(token.text, path))
+      return `<img data-reply-image="${escapeHtml(path)}" alt="${name}" title="${name}">`
+    }
     if (!isSafeMarkdownDestination(token.href)) return escapeHtml(token.text)
     const rendered = renderImage(token)
     return rendered.replace(/^<img src="[^"]*"/, `<img src="${escapeHtml(token.href)}"`)
@@ -704,6 +721,35 @@ export const MarkdownWithCopyControls = memo(
         button.closest('pre')?.setAttribute('data-wrap', String(wrapped))
       }
     }, [wrappedBlocks, renderKey])
+
+    // The file is read once per message; a rewrite of the rendered HTML gets the same answer.
+    const replyImagesRef = useRef(new Map<string, Promise<ReplyImage>>())
+    useLayoutEffect(() => {
+      if (!fileLinkSessionId) return
+      for (const img of rootRef.current?.querySelectorAll<HTMLImageElement>('img[data-reply-image]') ?? []) {
+        const path = img.dataset.replyImage
+        if (!path || img.hasAttribute('src')) continue
+        const kept = replyImageCache.peek(fileLinkSessionId, path)
+        if (kept) img.src = kept
+        let load = replyImagesRef.current.get(path)
+        if (!load) {
+          load = loadReplyImage(fileLinkSessionId, path)
+          replyImagesRef.current.set(path, load)
+        }
+        void load.then((image) => {
+          if ('url' in image) {
+            if (img.getAttribute('src') !== image.url) img.src = image.url
+            return
+          }
+          // Not the img's alt text: the browser puts a broken-image icon beside it.
+          const note = document.createElement('span')
+          note.style.color = 'var(--text-muted)'
+          note.textContent = replyImageProblemText(img.title, image.problem)
+          img.replaceWith(note)
+        })
+      }
+      // The model, not its key: math can redraw a finished block and drop its picture.
+    }, [renderedModel, fileLinkSessionId])
 
     // The chip a menu opened from, found by its position among the chips.
     const findMentionAnchor = useCallback(

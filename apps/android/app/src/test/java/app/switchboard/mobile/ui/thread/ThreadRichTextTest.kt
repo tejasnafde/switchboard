@@ -6,6 +6,25 @@ import org.junit.Test
 
 class ThreadRichTextTest {
     @Test
+    fun `a picture file is its own block and a web image stays a link`() {
+        val blocks = ThreadRichTextParser.parse("Before:\n![Login page](/tmp/login.png)\nafter `![x](/y.png)`")
+        assertEquals("Before:", (blocks[0] as RichTextBlock.Paragraph).inlines.plainText())
+        assertEquals(RichTextBlock.Image("Login page", "/tmp/login.png"), blocks[1])
+        assertEquals("after ![x](/y.png)", (blocks[2] as RichTextBlock.Paragraph).inlines.plainText())
+        assertEquals(
+            listOf(RichTextBlock.Image("my shot.png", "out/my shot.png")),
+            ThreadRichTextParser.parse("![](<out/my shot.png>)"),
+        )
+        val list = ThreadRichTextParser.parse("- one ![a](a.png)")
+        assertTrue(list[0] is RichTextBlock.ListItem && list[1] is RichTextBlock.Image)
+        val numbered = ThreadRichTextParser.parse("2. ![b](b(1).png)")
+        assertEquals("2.", (numbered[0] as RichTextBlock.ListItem).marker)
+        assertEquals(RichTextBlock.Image("b", "b(1).png"), numbered[1])
+        val web = ThreadRichTextParser.parse("![logo](https://example.com/a.png)").single() as RichTextBlock.Paragraph
+        assertEquals("https://example.com/a.png", (web.inlines.single() as RichInline.Link).href)
+    }
+
+    @Test
     fun `parser keeps rich inline meaning and accepts an unfinished streaming fence`() {
         val blocks = ThreadRichTextParser.parse(
             """# Result

@@ -26,6 +26,8 @@ import {
 import { historyWindow, type HistoryLoadOptions } from '@shared/phone-history-window'
 import { imagesByReference } from '@shared/history-image-refs'
 import { toolCallsByPreview } from '@shared/history-tool-previews'
+import { readReplyImage } from '../files/reply-image'
+import type { ReplyImageAnswer } from '@shared/reply-images'
 import { rememberHistoryImage, rememberedHistoryImage } from '../conversations/history-images'
 import { broadcastConversationTitle } from '../conversations/chat-title-broadcast'
 import { historyTail, toolRowId } from '@shared/turn-activity'
@@ -865,6 +867,16 @@ export function registerAppHandlers(host: BackendHost, deps: AppHandlerDependenc
         log.warn(`history image load failed for ${conversationId}: ${err}`)
         return { url: null }
       }
+    },
+  )
+
+  host.handle(
+    AppChannels.LOAD_REPLY_IMAGE,
+    async (conversationId: string, path: string, held?: string): Promise<ReplyImageAnswer> => {
+      const row = typeof path === 'string' && path ? getConversationById(conversationId) : undefined
+      if (!row) return { problem: 'missing' }
+      const root = getConversationById(resolveRootThreadId(row.id))
+      return readReplyImage(root?.worktree_path ?? row.worktree_path ?? row.project_path ?? '', path, held)
     },
   )
 

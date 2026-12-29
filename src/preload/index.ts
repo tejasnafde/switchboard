@@ -141,6 +141,7 @@ import type {
 import type { TriageAgentChoice, TriagePrepared } from '@shared/triage'
 import { createRendererLogger } from '../renderer/logger'
 import { createWorktreeCreationApi } from './worktree-creation-api'
+import type { ReplyImageAnswer } from '@shared/reply-images'
 import type { DatabaseStorageStatus, ReclaimActionResult } from '@shared/storage-reclaim'
 import { createWorktreeManagerApi } from './worktree-manager-api'
 import type { AgentProvider, SaveImageResult, ToolCall } from '@shared/types'
@@ -330,6 +331,8 @@ const api = {
       transport.invoke(AppChannels.LOAD_HISTORY_IMAGE, conversationId, messageId, index) as Promise<{
         url: string | null
       }>,
+    loadReplyImage: (conversationId: string, path: string, held?: string) =>
+      transport.invoke(AppChannels.LOAD_REPLY_IMAGE, conversationId, path, held) as Promise<ReplyImageAnswer>,
     loadToolCall: (conversationId: string, messageId: string, toolCallId: string) =>
       transport.invoke(AppChannels.LOAD_TOOL_CALL, conversationId, messageId, toolCallId) as Promise<{
         toolCall: ToolCall | null

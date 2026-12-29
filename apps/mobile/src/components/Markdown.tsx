@@ -11,6 +11,7 @@ import { parseMarkdown, type Block, type Inline } from '../lib/markdown'
 import { heldCode, heldTable, heldVisual } from '../lib/held-part'
 import { ChatVisual } from './ChatVisual'
 import { HoldBlock } from './HoldBlock'
+import { ReplyPicture } from './ReplyPicture'
 import { HtmlLiveCard, type MarkdownThread } from './HtmlLiveCard'
 import { colors, radius, space, type } from '../theme'
 
@@ -75,8 +76,17 @@ function styles_h(level: number): { fontSize: number; lineHeight: number; margin
   return { fontSize: size, lineHeight: Math.round(size * 1.35), marginTop: level <= 2 ? space.md : space.sm }
 }
 
-const BlockView = memo(function BlockView({ block }: { block: Block }): React.ReactElement | null {
+const BlockView = memo(function BlockView({
+  block,
+  thread,
+}: {
+  block: Block
+  thread?: MarkdownThread
+}): React.ReactElement | null {
   switch (block.kind) {
+    case 'image':
+      return <ReplyPicture key={block.path} name={block.name} path={block.path} thread={thread} />
+
     case 'paragraph':
       return <Text style={styles.body}>{renderInlines(block.inlines)}</Text>
 
@@ -182,7 +192,7 @@ export const Markdown = memo(function Markdown({
     <View style={styles.root}>
       {segments.map((segment, s) =>
         Array.isArray(segment) ? (
-          segment.map((block, i) => <BlockView key={`${s}.${i}`} block={block} />)
+          segment.map((block, i) => <BlockView key={`${s}.${i}`} block={block} thread={thread} />)
         ) : segment.kind === 'html-live' ? (
           segment.closed ? (
             <HoldBlock key={`${s}:live`} part={{ name: `Live page: ${segment.title ?? 'untitled'}` }}>

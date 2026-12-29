@@ -56,6 +56,7 @@ import app.switchboard.mobile.data.remote.ChatTitleStore
 import app.switchboard.mobile.data.remote.ChatSnoozeStore
 import app.switchboard.mobile.data.remote.ProjectLinksSync
 import app.switchboard.mobile.data.remote.HtmlLiveImages
+import app.switchboard.mobile.data.remote.ReplyImages
 import app.switchboard.mobile.data.remote.ToolOutputs
 import app.switchboard.mobile.data.remote.NewSessionClock
 import app.switchboard.mobile.data.remote.NewSessionCoordinator
@@ -147,6 +148,7 @@ import app.switchboard.mobile.data.remote.GitContextCoordinator
 import app.switchboard.mobile.data.remote.ConversationForkWire
 import app.switchboard.mobile.ui.thread.ThreadLoadState
 import app.switchboard.mobile.ui.thread.LocalHtmlLive
+import app.switchboard.mobile.ui.thread.LocalReplyImages
 import app.switchboard.mobile.ui.thread.LocalToolOutputs
 import app.switchboard.mobile.ui.thread.LocalPhoneLiveRun
 import app.switchboard.mobile.ui.thread.ThreadScreen
@@ -1954,6 +1956,9 @@ private fun ConnectedThreadRoute(
     val htmlLive = remember(lease.capabilities, route.threadId, lease.client) {
         HtmlLiveImages(lease.capabilities, route.threadId, lease.client)
     }
+    val replyImages = remember(lease.capabilities, route.threadId, lease.client) {
+        if (ReplyImages.CAPABILITY in lease.capabilities) ReplyImages(route.threadId, lease.client) else null
+    }
     val context = LocalContext.current
     val uploader = remember(lease.capabilities, lease.client) { composerUploader(lease, context) }
     val snoozeCapable = ChatSnooze.CAPABILITY in lease.capabilities
@@ -1988,6 +1993,7 @@ private fun ConnectedThreadRoute(
     val loadToolOutput = remember(route.threadId, lease.client) { ToolOutputs(route.threadId, lease.client)::load }
     CompositionLocalProvider(
         LocalHtmlLive provides htmlLive,
+        LocalReplyImages provides replyImages,
         LocalPhoneLiveRun provides phoneLiveRun,
         LocalToolOutputs provides loadToolOutput,
     ) {

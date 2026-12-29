@@ -1,0 +1,80 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "reply-pictures",
+  "summary": "A picture file an agent puts in a reply as ![name](path) shows in the reply on every client, instead of a broken image or a link. The client asks the backend the chat runs on for the file (app:load-reply-image); a path relative to the chat's folder, an absolute path, a file: URL and ~/ work. The backend sends only a file whose bytes are a PNG, JPEG, GIF or WebP, at most 12 MB, and refuses network paths. A client keeps the last few pictures and asks with the version it holds, so an overwritten file is shown new. On the phones a tap opens the picture and a hold quotes it as an attached image. Web images stay as they were: drawn on the desktop, a link on the phones.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/chat/MarkdownWithCopyControls.tsx",
+        "src/preload/index.ts",
+        "tests/unit/markdown-file-links.test.ts",
+        "e2e/reply-pictures.e2e.mjs"
+      ],
+      "reason": "Only in an agent's reply (fileLinkSessionId); a pull request description never loads a local file."
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/components/ReplyPicture.tsx",
+        "apps/mobile/src/components/HoldBlock.tsx",
+        "apps/mobile/src/components/Markdown.tsx",
+        "apps/mobile/src/lib/markdown.ts",
+        "apps/mobile/src/components/__tests__/ReplyPicture.test.tsx"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/data/remote/ReplyImages.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/data/remote/SwitchboardRemoteClient.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ReplyPicture.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadRichText.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadRichTextRenderer.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadScreen.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/navigation/SwitchboardNavigation.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/data/remote/ReplyImagesTest.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/ui/thread/MessageActionsUiTest.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/reply-images.ts",
+        "src/shared/ipc-channels.ts",
+        "src/shared/ws-protocol.ts",
+        "src/shared/client/api.ts",
+        "src/main/files/reply-image.ts",
+        "src/main/ipc/app.ts",
+        "tests/unit/reply-image.test.ts"
+      ],
+      "reason": "New channel app:load-reply-image behind the capability reply_images_v1, open to the chat scope. A paired phone can already run an agent that reads any file, so the channel adds no access; it is limited to picture files."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Nothing is stored: the picture is read from the file each time and kept only in memory."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "CHANGELOG.md"
+      ],
+      "reason": "Phones show pictures only after the computer runs a desktop release with reply_images_v1; before that the picture stays a link that says where the file is."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/reply-image.test.ts: a picture in the chat folder and outside it, a text file named .png, one past the cap, a folder, a missing file, a network path, an unchanged file sends no bytes, and the client cache.",
+      "tests/unit/mobile-markdown.test.ts and Android ThreadRichTextTest: a picture is its own block in order, a path with spaces, a relative path, a picture in a list, a web image stays a link.",
+      "apps/mobile jest ReplyPicture.test.tsx: loads, is handed over on a hold, says when the file is gone, stays a link without the capability.",
+      "Android ReplyImagesTest and MessageActionsUiTest (Robolectric): reuse until the file changes, a missing file, a lost call, and the picture shown, held and attached, with pictures of each.",
+      "e2e/reply-pictures.e2e.mjs: the built desktop app draws the file in a stored reply, dark and light."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Neither phone app was run on a device against a desktop with the new channel.",
+      "Large pictures over a slow mobile link."
+    ]
+  }
+}

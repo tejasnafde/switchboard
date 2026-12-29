@@ -6,6 +6,7 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 
 ### Added
 - **Monthly recap (desktop).** Usage has a third tab that shows one month as a short deck: messages, agents, models, hours, streak, tokens, child chats, merged pull requests, phone use and your longest chat. Pick any month, on one device or all connected ones. The last slide saves as an image, with no project, chat name, computer or cost on it. A month is counted only when you open it.
+- **Pictures in an agent's reply show up (all apps).** When an agent puts a screenshot or another picture file in its reply, you now see it. The desktop showed nothing and the phones only a link. On a phone, tap it to open it or hold it to quote it. Phones need the computer to be on this version.
 
 ### Changed
 - **Hold a table, code block, diagram, chart or sent photo to quote just that (iOS).** A photo is attached again. Holding the text still offers the whole message, or Select text for some of its words.
