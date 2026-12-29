@@ -67,6 +67,9 @@ data class TodoEntry(
 data class MessagePill(
     val label: String,
     val kind: String,
+    /** Where a quote came from; only a quote made on this phone sets them. */
+    val sourceConversationId: String? = null,
+    val sourceMessageId: String? = null,
 )
 
 private const val MAX_MESSAGE_PILLS = 32

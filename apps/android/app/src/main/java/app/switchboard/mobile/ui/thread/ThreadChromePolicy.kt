@@ -56,6 +56,9 @@ object ThreadChromePolicy {
         return rows.filterNot { it.key == slotKey }
     }
 
+    /** The name a quote gives the agent, the desktop's short label. */
+    fun quoteAuthor(provider: String?): String = (provider ?: "claude").removeSuffix("-code").providerLabel()
+
     private fun String.providerLabel(): String = when (lowercase(Locale.ROOT)) {
         "codex" -> "Codex"
         "claude" -> "Claude"

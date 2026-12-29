@@ -1,5 +1,5 @@
 /**
- * The composer's file chips: picked files and large pastes uploaded with
+ * The composer's file chips: quotes, and picked files and large pastes uploaded with
  * `app:upload-attachment`, and the refusal lines shown above the input.
  * Rules in lib/file-attachments.ts.
  */
@@ -103,6 +103,8 @@ export function useComposerFiles(connectionId: string, onPasteFailed: (at: numbe
 
   const remove = useCallback((id: string) => setFiles((prev) => prev.filter((f) => f.id !== id)), [setFiles])
 
+  const addQuote = useCallback((chip: ComposerFile) => setFiles((prev) => [...prev, chip]), [setFiles])
+
   /** Sent attachments back in the composer: a failed write or a returned draft. */
   const restore = useCallback(
     (sent: SentAttachment[]) => {
@@ -122,6 +124,7 @@ export function useComposerFiles(connectionId: string, onPasteFailed: (at: numbe
     refusals,
     canUpload,
     addPicked,
+    addQuote,
     foldPaste,
     remove,
     restore,

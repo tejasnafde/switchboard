@@ -64,7 +64,8 @@ export const TextItem = memo(function TextItem({
   onFollowUp,
 }: {
   item: Extract<FeedItem, { kind: 'text' }>
-  onLongPress?: () => void
+  /** Gets the text the row shows. */
+  onLongPress?: (text: string) => void
   thread?: MarkdownThread
   /** Set on the newest reply with no user message after it: a suggestion tap hands its prompt to the composer. */
   onFollowUp?: (prompt: string) => void
@@ -110,7 +111,7 @@ export const TextItem = memo(function TextItem({
       style={styles.turnBlock}
       onLongPress={() => {
         setDurationShown(true)
-        onLongPress?.()
+        onLongPress?.(reply.text)
       }}
       disabled={!onLongPress && item.durationMs == null}
       accessibilityHint={

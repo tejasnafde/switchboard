@@ -1,0 +1,82 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "phone-message-quotes",
+  "summary": "A long press on a user message or an agent reply opens a sheet on both phones: Quote in message, Select text, Copy and Fork from here (fork only for a message with a stored id; it was the only long press action before). Select text shows the message's plain text in one selectable field and quotes only what is selected. A quote is a removable chip in the composer and can be sent without typed text. It uses the desktop's Cmd+L format: '> from <agent>: \"...\"' lines before the typed text, and a chat-message chip with the source chat and message ids, so the desktop's Go to source opens the quoted message. The format lives in src/shared/chat-quote.ts, with a Kotlin port checked by the same fixture.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/chat-quote.ts",
+        "src/renderer/services/context-bridge.ts",
+        "src/renderer/services/context-formatters.ts"
+      ],
+      "reason": "Cmd+L is unchanged; its formatter moved to shared code."
+    },
+    "reactNativeIos": {
+      "status": "implemented",
+      "evidence": [
+        "apps/mobile/src/components/MessageSheet.tsx",
+        "apps/mobile/src/components/FileAttachments.tsx",
+        "apps/mobile/src/hooks/useComposerFiles.ts",
+        "apps/mobile/src/lib/file-attachments.ts",
+        "apps/mobile/src/screens/ThreadFeedItems.tsx",
+        "apps/mobile/src/screens/ThreadScreen.tsx",
+        "apps/mobile/src/components/__tests__/MessageSheet.test.tsx"
+      ]
+    },
+    "nativeAndroid": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/MessageActionsSheet.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadScreen.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/ui/thread/ThreadSessionScreen.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/data/thread/ThreadSessionCoordinator.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/data/outbox/OutboxRemoteSender.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/data/remote/SwitchboardRemoteClient.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/composer/ChatQuote.kt",
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/composer/ComposerFiles.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/ui/thread/MessageActionsUiTest.kt",
+        "apps/android/app/src/test/java/app/switchboard/mobile/domain/composer/ChatQuoteTest.kt"
+      ]
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/chat-quote.ts",
+        "src/shared/attachments.ts",
+        "src/shared/client/outbox-model.ts",
+        "tests/unit/chat-quote.test.ts",
+        "tests/fixtures/chat-quote-cases.json"
+      ],
+      "reason": "The backend already accepts chat-message chips and their source ids in pillsMeta. On a backend without atomic user turns the agent still gets the quoted lines."
+    },
+    "storageDataMigration": {
+      "status": "implemented",
+      "evidence": [
+        "apps/android/app/src/main/java/app/switchboard/mobile/domain/composer/ComposerFiles.kt",
+        "src/shared/client/outbox-model.ts"
+      ],
+      "reason": "No schema change. Android keeps a quote in the saved-file attachment JSON of a draft or queued message, with extra optional keys; iOS keeps it in the queued message's attachments. On iOS an unsent quote chip is lost when the chat screen closes, as file chips are."
+    },
+    "updateRelease": {
+      "status": "implemented",
+      "evidence": [
+        "CHANGELOG.md"
+      ],
+      "reason": "Ships with the next Android and iOS releases; no backend update is needed."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/chat-quote.test.ts: the format fixture, quote before text and files after, the backend's metadata parser keeps the source ids, the desktop finds the quote in the sent text, and a queued quote survives a restart.",
+      "apps/mobile jest MessageSheet.test.tsx: whole message, selected part, nothing selected, copy, fork only when possible.",
+      "Android MessageActionsUiTest (Robolectric): long press, whole reply, selected part, own message as 'you', no fork without a stored id, and pictures of the menu, the selection and the chip.",
+      "Android ChatQuoteTest, OutboxRemoteSenderTest, ThreadSessionCoordinatorTest: the fixture, the wire body with source ids, no expiry, and a send with only a quote."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "Neither phone app was run on a device: dragging the selection handles, the sheet animation and the keyboard opening after a quote are untested on hardware."
+    ]
+  }
+}

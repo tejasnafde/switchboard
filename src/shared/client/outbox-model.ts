@@ -8,7 +8,7 @@
 import { reconnectDelay } from '../backoff'
 import type { UserMessagePillsMeta } from '../provider-events'
 import { reviewPillTurn } from '../pull-request-phone'
-import { attachmentTurn, type SentAttachment } from '../attachments'
+import { attachmentTurn, type SentAttachment, type SentQuote } from '../attachments'
 
 /** A message the user has committed to sending, waiting for a live backend. */
 export interface QueuedMessage {
@@ -88,10 +88,24 @@ function parseAttachments(value: unknown): SentAttachment[] | undefined {
       typeof a.name === 'string' &&
       typeof a.path === 'string' &&
       typeof a.label === 'string'
-      ? [{ id: a.id, name: a.name, path: a.path, label: a.label }]
+      ? [{ id: a.id, name: a.name, path: a.path, label: a.label, ...parseQuote(a.quote) }]
       : []
   })
   return files.length > 0 ? files : undefined
+}
+
+function parseQuote(value: unknown): { quote?: SentQuote } {
+  const quote = value as Partial<SentQuote> | null | undefined
+  if (typeof quote?.content !== 'string') return {}
+  const { content, sourceConversationId, sourceMessageId } = quote
+  return {
+    quote: {
+      content,
+      ...(typeof sourceConversationId === 'string' && typeof sourceMessageId === 'string'
+        ? { sourceConversationId, sourceMessageId }
+        : {}),
+    },
+  }
 }
 
 function parseReviewPill(value: unknown): QueuedReviewPill | undefined {

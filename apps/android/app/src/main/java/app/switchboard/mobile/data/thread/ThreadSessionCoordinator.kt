@@ -1070,6 +1070,21 @@ class ThreadSessionCoordinator(
         publish()
     }
 
+    /** Puts a quote chip in the composer; [messageId] is null while the message has no stored id. */
+    @Synchronized
+    fun addQuote(agent: String, text: String, messageId: String?) {
+        if (text.isBlank()) return
+        val id = java.util.UUID.randomUUID().toString()
+        val chip = ComposerFiles.attachment(
+            id,
+            ComposerFiles.quote(id, agent, text, threadId.takeIf { messageId != null }, messageId),
+        )
+        composer = composer.copy(attachments = composer.attachments + chip, error = null)
+        composerHasUnacknowledgedLocalChanges = true
+        persistComposer(listOf(chip))
+        publish()
+    }
+
     /** Shows the pill [PendingReviewPills] holds for this chat (null removes the chip). */
     @Synchronized
     fun installReviewPill(pill: PhoneReviewPill?) {
@@ -2157,7 +2172,7 @@ class ThreadSessionCoordinator(
             id = turn.bubbleId,
             text = fileTurn.displayBody,
             pillsMeta = pillTurn?.pillsMeta?.mapValues { (_, label) -> MessagePill(label, "review") }.orEmpty() +
-                fileTurn.pillsMeta.mapValues { (_, label) -> MessagePill(label, "file") },
+                fileTurn.pillsMeta,
             at = turn.createdAtMs,
             images = turn.attachments.filterNot { ComposerFiles.isUploaded(it.mimeType) }.map { attachment ->
                 val file = File(attachment.privateUri)

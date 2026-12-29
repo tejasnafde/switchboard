@@ -254,6 +254,26 @@ class OutboxRemoteSenderTest {
     }
 
     @Test
+    fun aQuoteRidesBeforeTheTextWithItsSource() {
+        val rpc = FakeRpc(synchronousOutcome = RpcOutcome.Success(null))
+        val envelope = MutableAvailability(4, extra = setOf(ATOMIC_USER_TURN_CAPABILITY))
+        val quote = ComposerFiles.quote("1", "Claude", "Build both?", "chat-1", "m-1")
+        val staged = StagedAttachment(ComposerFiles.encode(quote), ComposerFiles.UPLOADED_FILE_MIME)
+        val noImages = OutboxImageMaterializer { OutboxImageMaterialization.Success(emptyList()) }
+        // A quote never expires, unlike a file saved on the computer.
+        val late = OutboxClock { ComposerFiles.SENDABLE_FOR_MS * 2 }
+        sender(rpc, envelope, noImages, clock = late).send(turn(attachments = listOf(staged)), {})
+
+        val body = rpc.lastArgs.values.single() as JsonObject
+        assertEquals(JsonString("> from Claude: \"Build both?\"\n\nhello"), body.values["providerText"])
+        assertEquals(JsonString("[[pill:${quote.pillId}]] hello"), body.values["displayBody"])
+        val meta = (body.values["pillsMeta"] as JsonObject).values[quote.pillId] as JsonObject
+        assertEquals(JsonString("chat-message"), meta.values["kind"])
+        assertEquals(JsonString("chat-1"), meta.values["sourceConversationId"])
+        assertEquals(JsonString("m-1"), meta.values["sourceMessageId"])
+    }
+
+    @Test
     fun aFileThatDoesNotDecodeOrWasPrunedIsRefusedBeforeSending() {
         val rpc = FakeRpc(synchronousOutcome = RpcOutcome.Success(null))
         val noImages = OutboxImageMaterializer { OutboxImageMaterialization.Success(emptyList()) }

@@ -46,6 +46,7 @@ import app.switchboard.mobile.domain.reviews.PrDetail
 import app.switchboard.mobile.domain.reviews.PrLinkChat
 import app.switchboard.mobile.domain.thread.HubChatView
 import app.switchboard.mobile.domain.thread.HubChildren
+import app.switchboard.mobile.domain.thread.MessagePill
 import app.switchboard.mobile.domain.reviews.PrListData
 import app.switchboard.mobile.domain.reviews.PrRef
 import app.switchboard.mobile.domain.reviews.PrResult
@@ -569,10 +570,10 @@ class SwitchboardRemoteClient(
         callback: (RemoteResponse<CommandBody>) -> Unit,
         /** The stored body with `[[pill:id]]` chips, when it differs from [providerText]. */
         displayBody: String? = null,
-        /** pill id to label, kind `review` (the only pill a phone sends). */
+        /** pill id to label, kind `review`. */
         reviewPillsMeta: Map<String, String>? = null,
-        /** pill id to label, kind `file` (an uploaded attachment). */
-        filePillsMeta: Map<String, String>? = null,
+        /** Uploaded files and quotes by pill id. */
+        filePillsMeta: Map<String, MessagePill>? = null,
     ) = command(
         BackendChannels.SubmitUserTurn,
         array(
@@ -610,8 +611,19 @@ class SwitchboardRemoteClient(
                                     reviewPillsMeta?.forEach { (id, label) ->
                                         put(id, obj("label" to JsonString(label), "kind" to JsonString("review")))
                                     }
-                                    filePillsMeta?.forEach { (id, label) ->
-                                        put(id, obj("label" to JsonString(label), "kind" to JsonString("file")))
+                                    filePillsMeta?.forEach { (id, pill) ->
+                                        val source = listOfNotNull(
+                                            pill.sourceConversationId?.let { "sourceConversationId" to JsonString(it) },
+                                            pill.sourceMessageId?.let { "sourceMessageId" to JsonString(it) },
+                                        )
+                                        put(
+                                            id,
+                                            obj(
+                                                "label" to JsonString(pill.label),
+                                                "kind" to JsonString(pill.kind),
+                                                *source.toTypedArray(),
+                                            ),
+                                        )
                                     }
                                 },
                             ),

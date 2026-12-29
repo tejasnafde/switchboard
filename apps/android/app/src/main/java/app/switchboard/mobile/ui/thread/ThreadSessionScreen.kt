@@ -127,6 +127,7 @@ fun ThreadSessionScreen(
         onLargePaste = onLargePaste,
         onRemoveImage = onRemoveImage,
         onRemoveReviewPill = coordinator::removeReviewPill,
+        onQuote = coordinator::addQuote.takeUnless { readOnly },
         queuedTurns = queuedTurns,
         onOutboxAction = onOutboxAction,
         forkMetadata = session.forkMetadata,

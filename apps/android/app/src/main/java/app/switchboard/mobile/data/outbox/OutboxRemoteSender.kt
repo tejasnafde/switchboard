@@ -143,7 +143,7 @@ class OutboxRemoteSender(
 
 }
 
-/** The turn's text with one line and one file chip per uploaded attachment. */
+/** The turn's text with its quotes, and one line and one file chip per uploaded attachment. */
 fun QueuedTurn.fileTurn(providerText: String = text, displayText: String = text): FileAttachmentTurn =
     ComposerFiles.turn(
         text = providerText,
@@ -161,7 +161,8 @@ fun QueuedTurn.fileProblem(nowMs: Long): String? {
         if (!ComposerFiles.isUploaded(attachment.mimeType)) continue
         val file = ComposerFiles.uploaded(attachment.privateUri, attachment.mimeType)
             ?: return "An attached file could not be read. Attach it again."
-        if (nowMs - (file.savedAtMs ?: createdAtMs) > ComposerFiles.SENDABLE_FOR_MS) {
+        // A quote is held here in full, so nothing on the computer can expire.
+        if (file.quote == null && nowMs - (file.savedAtMs ?: createdAtMs) > ComposerFiles.SENDABLE_FOR_MS) {
             return "${file.name} is no longer on the computer: it deletes saved files after 30 days. Attach it again."
         }
     }

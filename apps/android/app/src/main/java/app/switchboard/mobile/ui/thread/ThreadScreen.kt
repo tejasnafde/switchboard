@@ -260,6 +260,8 @@ fun ThreadScreen(
     onLargePaste: ((paste: ComposerFiles.LargePaste, onFailed: (String) -> Boolean) -> Unit)? = null,
     onRemoveImage: (String) -> Unit = {},
     onRemoveReviewPill: () -> Unit = {},
+    /** Puts a quote chip in the composer; null in a chat that takes no message. */
+    onQuote: ((agent: String, text: String, messageId: String?) -> Unit)? = null,
     queuedTurns: List<QueuedTurn> = emptyList(),
     onOutboxAction: (String, OutboxUiAction) -> Unit = { _, _ -> },
     forkMetadata: ForkLineageMetadata? = null,
@@ -304,6 +306,7 @@ fun ThreadScreen(
     var selections by rememberSaveable(threadId) { mutableStateOf(QuestionSelections.empty()) }
     var lightboxUrl by rememberSaveable(threadId) { mutableStateOf<String?>(null) }
     var settingsOpen by rememberSaveable(threadId) { mutableStateOf(false) }
+    var messageTarget by remember(threadId) { mutableStateOf<MessageTarget?>(null) }
     var forkMessageId by rememberSaveable(threadId) { mutableStateOf<String?>(null) }
     // Local to this screen, like the desktop's per-turn expansion.
     var expandedFileGroups by rememberSaveable(threadId) { mutableStateOf(emptySet<String>()) }
@@ -580,7 +583,7 @@ fun ThreadScreen(
                                 pendingActions = pendingActions,
                                 onAction = onAction,
                                 onImageOpen = { lightboxUrl = it },
-                                onFork = { messageId -> forkMessageId = messageId },
+                                onMessageActions = { messageTarget = it },
                                 held = held,
                                 onHeldAction = onHeldAction,
                                 onHeldResume = onHeldResume,
@@ -635,6 +638,23 @@ fun ThreadScreen(
             onTextChange = onMergeBackTextChange,
             onSubmit = onMergeBackSubmit,
             onClose = onMergeBackClose,
+        )
+    }
+    messageTarget?.let { target ->
+        MessageActionsSheet(
+            target = target,
+            onQuote = onQuote?.let { quote ->
+                { text ->
+                    quote(
+                        if (target.own) "you" else ThreadChromePolicy.quoteAuthor(metadata?.provider),
+                        text,
+                        target.messageId,
+                    )
+                    composerFocus += 1
+                }
+            },
+            onFork = target.messageId?.let { id -> { forkMessageId = id } },
+            onDismiss = { messageTarget = null },
         )
     }
     forkMessageId?.let { messageId ->
@@ -1910,7 +1930,10 @@ internal fun ComposerAttachmentPreview(
     attachment: ComposerAttachment,
     onRemove: () -> Unit,
 ) {
-    if (ComposerFiles.isUploaded(attachment.mimeType)) return ComposerFileChip(attachment.displayName, onRemove)
+    if (ComposerFiles.isUploaded(attachment.mimeType)) {
+        val quoted = remember(attachment) { ComposerFiles.uploaded(attachment.privateUri, attachment.mimeType)?.quote != null }
+        return ComposerFileChip(attachment.displayName, quoted, onRemove)
+    }
     val bitmap by produceState<androidx.compose.ui.graphics.ImageBitmap?>(
         initialValue = null,
         key1 = attachment.privateUri,
@@ -1977,9 +2000,9 @@ internal fun ComposerLoadingTile() {
     }
 }
 
-/** A file saved on the computer: the file glyph and its label, in the attachment tile's style. */
+/** A file saved on the computer, or a quote: its glyph and its label, in the attachment tile's style. */
 @Composable
-private fun ComposerFileChip(label: String, onRemove: () -> Unit) {
+private fun ComposerFileChip(label: String, quoted: Boolean, onRemove: () -> Unit) {
     Row(
         modifier = Modifier
             .height(COMPOSER_TILE)
@@ -1989,7 +2012,7 @@ private fun ComposerFileChip(label: String, onRemove: () -> Unit) {
             .padding(start = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text(toolGlyph(ToolIconKind.READ), color = TextDim, style = MaterialTheme.typography.labelMedium)
+        Text(if (quoted) "\u201C" else toolGlyph(ToolIconKind.READ), color = TextDim, style = MaterialTheme.typography.labelMedium)
         Text(
             text = label,
             maxLines = 2,
@@ -2111,7 +2134,7 @@ internal fun ThreadRow(
     pendingActions: ThreadPendingActions,
     onAction: (ThreadUiAction) -> Unit,
     onImageOpen: (String) -> Unit,
-    onFork: (String) -> Unit,
+    onMessageActions: (MessageTarget) -> Unit = {},
     held: ThreadHeldPresentation = ThreadHeldPresentation(),
     onHeldAction: (String, Boolean) -> Unit = { _, _ -> },
     onHeldResume: (String) -> Unit = {},
@@ -2133,7 +2156,7 @@ internal fun ThreadRow(
         is ThreadRowPresentation.User -> UserRow(
             row.source,
             onImageOpen,
-            onFork.takeIf { row.source.id.startsWith("h-") },
+            onMessageActions,
             heldMessageId = TurnDeliveryPolicy.heldMessageId(held.messageIds, row.source.id),
             held = held,
             onHeldAction = onHeldAction,
@@ -2141,7 +2164,7 @@ internal fun ThreadRow(
         )
         is ThreadRowPresentation.Text -> TextRow(
             row,
-            onFork.takeIf { row.source.id.startsWith("h-") },
+            onMessageActions,
             onFollowUp,
         )
         is ThreadRowPresentation.Tool -> ToolRow(row, onOpenChat = onOpenResultChat)
@@ -2271,7 +2294,7 @@ internal fun SyntheticRow(row: ThreadRowPresentation.Synthetic) {
 private fun UserRow(
     item: FeedItem.User,
     onImageOpen: (String) -> Unit,
-    onFork: ((String) -> Unit)? = null,
+    onMessageActions: (MessageTarget) -> Unit = {},
     heldMessageId: String? = null,
     held: ThreadHeldPresentation = ThreadHeldPresentation(),
     onHeldAction: (String, Boolean) -> Unit = { _, _ -> },
@@ -2281,9 +2304,15 @@ private fun UserRow(
         modifier = Modifier
             .fillMaxWidth()
             .combinedClickable(
-                enabled = onFork != null,
                 onClick = {},
-                onLongClick = { onFork?.invoke(item.id.removePrefix("h-")) },
+                onLongClickLabel = "Message actions",
+                onLongClick = {
+                    onMessageActions(MessageTarget(
+                            messageId = item.id.takeIf { it.startsWith("h-") }?.removePrefix("h-"),
+                            text = PillBodyPresenter.plainText(item.text, item.pillsMeta),
+                            own = true,
+                        ))
+                },
             )
             .padding(horizontal = 16.dp, vertical = 7.dp),
         horizontalArrangement = Arrangement.End,
@@ -2583,22 +2612,37 @@ private fun imageSampleSize(width: Int, height: Int, maxDimension: Int): Int {
 @Composable
 private fun TextRow(
     row: ThreadRowPresentation.Text,
-    onFork: ((String) -> Unit)? = null,
+    onMessageActions: (MessageTarget) -> Unit = {},
     onFollowUp: (String) -> Unit = {},
 ) {
     var expanded by rememberSaveable(row.key) { mutableStateOf(false) }
     var durationVisible by rememberSaveable(row.key) { mutableStateOf(false) }
     val reasoning = row.kind == ThreadRowKind.REASONING
+    // <agent_digest> status tags drive the conversation-list preview
+    // (see BrowseScreen.kt), not the transcript - stripped here the
+    // same way the desktop MessageBubble strips them. streaming =
+    // !done, so a finished message that merely quotes the tag
+    // literally is not chopped off.
+    // Codex's follow-up directives never show as text: the newest reply
+    // draws them as chips below (ThreadPresenter.withFollowUps).
+    val shown = remember(row.source.text, row.source.done, row.kind) {
+        if (reasoning) return@remember row.source.text
+        val text = AgentDigest.stripDigest(row.source.text, streaming = !row.source.done)
+        if (row.kind == ThreadRowKind.ASSISTANT) CodexDirectives.extractFollowUps(text).text else text
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .combinedClickable(
-                enabled = onFork != null || row.durationLabel != null,
                 onClick = {},
-                onLongClickLabel = if (onFork != null) "Fork conversation" else "Show turn time",
+                onLongClickLabel = "Message actions",
                 onLongClick = {
                     durationVisible = true
-                    onFork?.invoke(row.source.messageId)
+                    onMessageActions(MessageTarget(
+                            messageId = row.source.messageId.takeIf { row.source.id.startsWith("h-") },
+                            text = shown,
+                            own = false,
+                        ))
                 },
             )
             .padding(start = 16.dp, end = 16.dp, top = 20.dp),
@@ -2626,17 +2670,6 @@ private fun TextRow(
                 overflow = TextOverflow.Ellipsis,
             )
         } else {
-            // <agent_digest> status tags drive the conversation-list preview
-            // (see BrowseScreen.kt), not the transcript - stripped here the
-            // same way the desktop MessageBubble strips them. streaming =
-            // !done, so a finished message that merely quotes the tag
-            // literally is not chopped off.
-            // Codex's follow-up directives never show as text: the newest reply
-            // draws them as chips below (ThreadPresenter.withFollowUps).
-            val shown = remember(row.source.text, row.source.done, row.kind) {
-                val text = AgentDigest.stripDigest(row.source.text, streaming = !row.source.done)
-                if (row.kind == ThreadRowKind.ASSISTANT) CodexDirectives.extractFollowUps(text).text else text
-            }
             ThreadRichText(shown)
         }
         if (row.followUps.isNotEmpty()) {

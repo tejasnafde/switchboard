@@ -5,6 +5,8 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## Unreleased
 
 ### Changed
+- **Quote a message from the phone (Android and iOS).** Hold a message to quote it, select part of its text, copy it or fork from it. A quote is a chip above the message box, the same one Cmd+L makes on the desktop. Before, holding a message went straight to fork.
+- **Holding your own message works on iOS.** It did nothing unless the message had failed to send.
 - **Diagrams with a box named `call`, `end` or another reserved word are drawn (all apps).** One such name used to fail the whole diagram with a parse error. Flowchart labels also keep `->` and types like `Promise<void>`, which lost their `>` or their whole type.
 - **Native Android 0.6.2 (versionCode 32).** Test on internal before production promotion.
 - **Copying no longer makes chips flicker (desktop).** Pressing Cmd+C on a message could make the chips and text in the composer jump for a moment, since 0.13.3.

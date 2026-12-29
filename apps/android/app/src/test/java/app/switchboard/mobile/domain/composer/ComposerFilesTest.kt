@@ -1,5 +1,6 @@
 package app.switchboard.mobile.domain.composer
 
+import app.switchboard.mobile.domain.thread.MessagePill
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -105,7 +106,10 @@ class ComposerFilesTest {
             turn.providerText,
         )
         assertEquals("look\n\n[[pill:${a.pillId}]]\n[[pill:${b.pillId}]]", turn.displayBody)
-        assertEquals(mapOf(a.pillId to "spec.pdf (12 pages)", b.pillId to "log.txt"), turn.pillsMeta)
+        assertEquals(
+            mapOf(a.pillId to MessagePill("spec.pdf (12 pages)", "file"), b.pillId to MessagePill("log.txt", "file")),
+            turn.pillsMeta,
+        )
         assertEquals(a.pillId, UploadedFile("other", a.path, "other").pillId)
 
         val bare = ComposerFiles.turn("", listOf(a))
