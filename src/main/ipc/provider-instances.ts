@@ -7,6 +7,7 @@
  * (the wire shape only includes `envKeys`, not values).
  */
 
+import { monthStats } from '../db/month-stats'
 import { isSpendPeriod, SPEND_PERIOD_MS, type SpendReport } from '@shared/spend'
 import { spendCountingSince, spendSummary } from '../db/turn-spend'
 import type { BackendHost } from '../backend/host'
@@ -114,6 +115,8 @@ export function registerProviderInstanceHandlers(host: BackendHost): void {
     if (!isSpendPeriod(period)) throw new Error('spend needs a period of 24h, 7d or 30d')
     return { rows: spendSummary(Date.now() - SPEND_PERIOD_MS[period]), since: spendCountingSince() }
   })
+
+  host.handle(ProviderInstanceChannels.MONTH, (month: unknown) => monthStats(month))
 
   host.handle(
     ProviderInstanceChannels.CONSUME_RESET,

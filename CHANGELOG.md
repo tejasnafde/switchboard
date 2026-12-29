@@ -4,6 +4,9 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 
 ## Unreleased
 
+### Added
+- **Monthly recap (desktop).** Usage has a third tab that shows one month as a short deck: messages, agents, models, hours, streak, tokens, child chats, merged pull requests, phone use and your longest chat. Pick any month, on one device or all connected ones. The last slide saves as an image, with no project, chat name, computer or cost on it. A month is counted only when you open it.
+
 ### Changed
 - **Diagrams with a box named `call`, `end` or another reserved word are drawn (all apps).** One such name used to fail the whole diagram with a parse error. Flowchart labels also keep `->` and types like `Promise<void>`, which lost their `>` or their whole type.
 - **Native Android 0.6.2 (versionCode 32).** Test on internal before production promotion.

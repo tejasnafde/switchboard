@@ -8,6 +8,7 @@
  * never falls back to the local list, it shows loading, empty or the error.
  */
 
+import type { MonthStats } from '@shared/month-stats'
 import type { SpendPeriod, SpendReport, SpendRow } from '@shared/spend'
 import { create } from 'zustand'
 import type { ProviderInstance } from '@shared/types'
@@ -88,6 +89,8 @@ function call<T>(machineId: string, channel: string, ...args: unknown[]): Promis
         return api.usage(args[0] as string, args[1] as UsageOpts | undefined) as Promise<T>
       case ProviderInstanceChannels.SPEND:
         return api.spend(args[0] as SpendPeriod) as Promise<T>
+      case ProviderInstanceChannels.MONTH:
+        return api.month(args[0] as string) as Promise<T>
       case ProviderInstanceChannels.CONSUME_RESET:
         return api.consumeReset(args[0] as string, args[1] as string | null) as Promise<T>
     }
@@ -101,6 +104,10 @@ export async function loadSpend(machineId: string, period: SpendPeriod): Promise
   // An older remote backend answers with the rows alone.
   return Array.isArray(r) ? { rows: r, since: null } : r
 }
+
+/** One month counted on one machine. Rejects on a backend from before the recap. */
+export const loadMonth = (machineId: string, month: string): Promise<MonthStats> =>
+  call<MonthStats>(machineId, ProviderInstanceChannels.MONTH, month)
 
 const key = (machineId: string, id: string) => `${machineId}\u0000${id}`
 const usageReads = new Map<string, Promise<void>>()

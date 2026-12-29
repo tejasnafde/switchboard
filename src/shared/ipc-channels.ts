@@ -620,6 +620,8 @@ export const ProviderInstanceChannels = {
   USAGE: 'provider-instances:usage',
   /** `(period: SpendPeriod) -> SpendRow[]`: stored per-turn tokens and cost, summed per agent and account. */
   SPEND: 'provider-instances:spend',
+  /** `(month: '2026-12') -> MonthStats`: one month counted for Usage > Monthly recap. */
+  MONTH: 'provider-instances:month',
   /** Spend one banked Codex rate-limit reset: `(id, creditId?)` returns
    *  CodexResetResult. Admin-scoped (src/shared/device-auth.ts). */
   CONSUME_RESET: 'provider-instances:consume-reset',

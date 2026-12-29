@@ -34,13 +34,14 @@ import { ALL_MACHINES, machineScopeOptions } from '../settings/machine-scope'
 import { Dialog, DialogContent, DialogTitle } from '../ui/dialog'
 import { ToggleGroup, ToggleGroupItem } from '../ui/toggle-group'
 import { Button } from '../ui/button'
+import { MonthRecap } from './MonthRecap'
 import { UsageLimits } from './UsageLimits'
 import type { UsageTarget } from './open-usage'
 import { createRendererLogger } from '../../logger'
 
 const log = createRendererLogger('usage:spend')
 
-type Tab = 'limits' | 'spend'
+type Tab = 'limits' | 'spend' | 'month'
 
 export function UsageView({
   open,
@@ -90,9 +91,9 @@ function UsageBody({
   useEffect(() => {
     if (target?.machineId) setMachineId(target.machineId)
   }, [target])
-  // Spend only: a limit belongs to the account, so every machine would show the same one again.
+  // Not for Limits: a limit belongs to the account, so every machine would show the same one again.
   const [allMachines, setAllMachines] = useState(false)
-  const [spendReads, setSpendReads] = useState(0)
+  const [reads, setReads] = useState(0)
   const [spendAgents, setSpendAgents] = useState<string[]>([])
   const now = useNow()
 
@@ -161,10 +162,11 @@ function UsageBody({
         <ToggleGroup type="single" aria-label="View" value={tab} onValueChange={(v) => v && setTab(v as Tab)}>
           <ToggleGroupItem value="limits">Limits</ToggleGroupItem>
           <ToggleGroupItem value="spend">Spend & tokens</ToggleGroupItem>
+          <ToggleGroupItem value="month">Monthly recap</ToggleGroupItem>
         </ToggleGroup>
         <MachineScopeChip
-          offerAll={tab === 'spend'}
-          value={tab === 'spend' && allMachines ? ALL_MACHINES : machineId}
+          offerAll={tab !== 'limits'}
+          value={tab !== 'limits' && allMachines ? ALL_MACHINES : machineId}
           onPick={(id) => {
             setAllMachines(id === ALL_MACHINES)
             if (id !== ALL_MACHINES) setMachineId(id)
@@ -181,13 +183,13 @@ function UsageBody({
             </Button>
           </>
         ) : (
-          <Button variant="outline" size="sm" onClick={() => setSpendReads((n) => n + 1)}>
+          <Button variant="outline" size="sm" onClick={() => setReads((n) => n + 1)}>
             Refresh
           </Button>
         )}
       </div>
 
-      {filters.length > 2 && (
+      {tab !== 'month' && filters.length > 2 && (
         <div className="mb-[16px]">
           <ToggleGroup
             type="single"
@@ -216,11 +218,13 @@ function UsageBody({
           loaded={inputs.length > 0}
           onOpenAccounts={onOpenAccounts}
         />
+      ) : tab === 'month' ? (
+        <MonthRecap machineId={allMachines ? ALL_MACHINES : machineId} reads={reads} />
       ) : (
         <SpendTab
           agent={shownAgent}
           machineId={allMachines ? ALL_MACHINES : machineId}
-          reads={spendReads}
+          reads={reads}
           onAgents={setSpendAgents}
         />
       )}
