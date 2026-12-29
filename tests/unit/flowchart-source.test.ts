@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import mermaid from 'mermaid'
 import { describe, expect, it } from 'vitest'
-import { renameReservedIds } from '../../src/renderer/components/chat/visuals/diagram-ids'
+import { escapeLabelAngles, renameReservedIds } from '../../src/renderer/components/chat/visuals/flowchart-source'
 
 const parses = async (source: string): Promise<boolean> =>
   Boolean(await mermaid.parse(source, { suppressErrors: true }))
@@ -40,5 +40,22 @@ describe('renameReservedIds', () => {
       'sequenceDiagram\n  loop x\n    a-->>call: hi\n  end',
     ])
       expect(renameReservedIds(source)).toBe(source)
+  })
+})
+
+describe('escapeLabelAngles', () => {
+  it('keeps arrows and generics in labels, and leaves links, line breaks and comments', async () => {
+    const out = escapeLabelAngles(
+      'flowchart TD\n  a["f(r) -> Promise<void><br/>x"] -->|"n: Map<string, X>"| b[p -> q]\n  %% "a > b"\n  b --> c>flag]',
+    )
+    expect(out).toBe(
+      'flowchart TD\n  a["f(r) -#gt; Promise#lt;void#gt;<br/>x"] -->|"n: Map#lt;string, X#gt;"| b[p -#gt; q]\n  %% "a > b"\n  b --> c>flag]',
+    )
+    expect(await parses(out)).toBe(true)
+  })
+
+  it('leaves other diagram types alone', () => {
+    const source = 'sequenceDiagram\n  a->>b: "x > y"'
+    expect(escapeLabelAngles(source)).toBe(source)
   })
 })

@@ -9,7 +9,7 @@
  * anything outside the SVG itself survives.
  */
 import DOMPurify from 'dompurify'
-import { renameReservedIds } from './diagram-ids'
+import { escapeLabelAngles, renameReservedIds } from './flowchart-source'
 
 export interface DiagramTheme {
   dark: boolean
@@ -118,10 +118,11 @@ async function renderNow(source: string, theme: DiagramTheme): Promise<DiagramRe
         textColor: theme.text,
       },
     })
-    // Only a diagram that does not parse as written is changed.
-    const renamed = renameReservedIds(source)
-    const asWritten = renamed === source || (await mermaid.parse(source, { suppressErrors: true }))
-    const { svg } = await mermaid.render(id, asWritten ? source : renamed)
+    const escaped = escapeLabelAngles(source)
+    // Ids change only in a diagram that does not parse as written.
+    const renamed = renameReservedIds(escaped)
+    const parses = renamed === escaped || (await mermaid.parse(escaped, { suppressErrors: true }))
+    const { svg } = await mermaid.render(id, parses ? escaped : renamed)
     return { ok: true, svg: sanitizeDiagramSvg(svg) }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)

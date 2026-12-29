@@ -1,3 +1,5 @@
+/** Repairs to a flowchart's source for things agents often write and Mermaid does not take. */
+
 /**
  * Mermaid's flowchart grammar reserves plain words such as `call` and `end`, so
  * a node with one of them as its id fails the whole diagram. Agents write such
@@ -24,8 +26,27 @@ const TOKEN = new RegExp(
 )
 const STYLED = new RegExp(`^([ \\t]*(?:style|class|click)[ \\t]+)(${WORD})(?=[ \\t])`, 'gm')
 
+const isFlowchart = (source: string): boolean => /^\s*(?:flowchart|graph)\b/m.test(source)
+
+const LABEL = /%%.*|"[^"]*"|\|[^|\n]*\||\[[^\]"\n]*\]/g
+const BREAK_OR_ANGLE = /<br\s*\/?>|[<>]/gi
+
+/**
+ * With HTML labels off, Mermaid drops `>` and anything that looks like a tag
+ * from a flowchart label: `f() -> Promise<void>` was drawn as `f() - Promise`.
+ * Its own entity codes keep them. <br> stays a line break.
+ */
+export function escapeLabelAngles(source: string): string {
+  if (!isFlowchart(source)) return source
+  return source.replace(LABEL, (label) =>
+    label.startsWith('%%')
+      ? label
+      : label.replace(BREAK_OR_ANGLE, (m) => (m === '<' ? '#lt;' : m === '>' ? '#gt;' : m)),
+  )
+}
+
 export function renameReservedIds(source: string): string {
-  if (!/^\s*(?:flowchart|graph)\b/m.test(source)) return source
+  if (!isFlowchart(source)) return source
   const renamed = new Map<string, string>()
   const rename = (word: string): string => {
     let id = `${word}_`
