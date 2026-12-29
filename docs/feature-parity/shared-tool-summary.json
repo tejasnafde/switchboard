@@ -8,8 +8,6 @@
       "status": "implemented",
       "evidence": [
         "src/renderer/components/chat/ToolCallBlock.tsx",
-        "src/shared/tool-summary.ts",
-        "src/shared/work-log.ts",
         "tests/unit/tool-summary-fixtures.test.ts",
         "tests/unit/work-log.test.ts"
       ]
@@ -18,8 +16,7 @@
       "status": "implemented",
       "evidence": [
         "apps/mobile/src/screens/ThreadScreen.tsx",
-        "apps/mobile/src/screens/__tests__/feed-items.test.tsx",
-        "src/shared/tool-summary.ts"
+        "apps/mobile/src/screens/__tests__/feed-items.test.tsx"
       ]
     },
     "nativeAndroid": {

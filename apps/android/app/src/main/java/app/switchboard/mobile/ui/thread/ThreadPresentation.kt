@@ -97,7 +97,7 @@ private val LOAD_TOOLS_SELECT = Regex("^select:(.+)$")
 
 /** `LEAD_IN` in src/shared/tool-summary.ts: a small first step, or a comment, before the command that matters. */
 private val COMMAND_LEAD_IN = Regex(
-    """^\s*(?:#[^\n]*\n|(?:cd|date|echo|pwd|setopt)\b(?:[^;&|<>`$()'"\n\\]|'[^']*'|"[^"`$\\]*")*(?:;|&&|\n))\s*""",
+    """^\s*(?:#[^\n]*\n|(?:cd|date|echo|pwd|setopt)(?![^\s;&])(?:[^#;&|<>`$()'"\n\\]|'[^']*'|"[^"`$\\]*")*(?:;|&&|\n))\s*""",
 )
 
 /** Tools whose title says it all. Port of `TITLES` and `SWITCHBOARD_TOOLS` in src/shared/tool-summary.ts. */

@@ -90,7 +90,7 @@ const TITLES: Record<string, string> = {
 
 /** `echo x;`, `cd dir &&` or a comment before the command that matters. A segment with a pipe, redirect or `$` is kept. */
 const LEAD_IN =
-  /^\s*(?:#[^\n]*\n|(?:cd|date|echo|pwd|setopt)\b(?:[^;&|<>`$()'"\n\\]|'[^']*'|"[^"`$\\]*")*(?:;|&&|\n))\s*/
+  /^\s*(?:#[^\n]*\n|(?:cd|date|echo|pwd|setopt)(?![^\s;&])(?:[^#;&|<>`$()'"\n\\]|'[^']*'|"[^"`$\\]*")*(?:;|&&|\n))\s*/
 
 /** The command without its small first steps, so the row starts at the work. The opened row shows it whole. */
 function withoutLeadIn(command: string): string {

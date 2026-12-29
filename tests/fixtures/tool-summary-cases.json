@@ -801,5 +801,27 @@
       "label": "Ask for a secret",
       "detail": "Demo key"
     }
+  },
+  {
+    "id": "bash-longer-program-name-kept",
+    "toolName": "Bash",
+    "input": {
+      "command": "echo-helper --reset; npm test"
+    },
+    "expected": {
+      "label": "Terminal",
+      "detail": "echo-helper --reset; npm test"
+    }
+  },
+  {
+    "id": "bash-comment-with-semicolon-kept",
+    "toolName": "Bash",
+    "input": {
+      "command": "echo status # setup; npm test"
+    },
+    "expected": {
+      "label": "Terminal",
+      "detail": "echo status # setup; npm test"
+    }
   }
 ]
