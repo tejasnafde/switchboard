@@ -741,8 +741,11 @@ export const MarkdownWithCopyControls = memo(
             if (img.getAttribute('src') !== image.url) img.src = image.url
             return
           }
-          img.removeAttribute('src')
-          img.alt = replyImageProblemText(img.title, image.problem)
+          // Not the img's alt text: the browser puts a broken-image icon beside it.
+          const note = document.createElement('span')
+          note.style.color = 'var(--text-muted)'
+          note.textContent = replyImageProblemText(img.title, image.problem)
+          img.replaceWith(note)
         })
       }
       // The model, not its key: math can redraw a finished block and drop its picture.

@@ -97,9 +97,11 @@ try {
     timeout: 10_000,
   })
   check('the picture file is drawn', true)
-  await win.waitForTimeout(500)
-  const old = win.locator('img[data-reply-image="/tmp/sb-no-such.png"]')
-  check('a missing file says so', (await old.getAttribute('alt')) === 'Old page is not on the computer any more')
+  await win
+    .locator('.markdown-content')
+    .getByText('Old page is not on the computer any more')
+    .waitFor({ timeout: 5000 })
+  check('a missing file says so', true)
   for (const theme of ['dark', 'light']) {
     await win.evaluate((t) => (document.documentElement.className = `theme-${t}`), theme)
     await win.waitForTimeout(300)
