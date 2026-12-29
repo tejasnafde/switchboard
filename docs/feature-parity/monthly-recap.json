@@ -1,0 +1,55 @@
+{
+  "$schema": "../schemas/feature-parity.schema.json",
+  "schemaVersion": 1,
+  "feature": "monthly-recap",
+  "summary": "Usage > Monthly recap shows one calendar month as a deck of slides, counted from rows the backend already stores, on one device or every connected one. The last slide saves as a PNG with no project, chat title, computer name or cost.",
+  "surfaces": {
+    "desktop": {
+      "status": "implemented",
+      "evidence": [
+        "src/renderer/components/usage/MonthRecap.tsx",
+        "src/renderer/components/usage/recap-slides.tsx",
+        "src/renderer/components/usage/UsageView.tsx",
+        "src/renderer/stores/provider-instance-store.ts",
+        "e2e/monthly-recap.e2e.mjs"
+      ]
+    },
+    "reactNativeIos": {
+      "status": "not_applicable",
+      "reason": "The phones' Usage screens show limit bars only; they have no Spend & tokens or recap view. The month channel is a plain backend read a later phone view can call."
+    },
+    "nativeAndroid": {
+      "status": "not_applicable",
+      "reason": "The phones' Usage screens show limit bars only; they have no Spend & tokens or recap view. The month channel is a plain backend read a later phone view can call."
+    },
+    "sharedBackendApi": {
+      "status": "implemented",
+      "evidence": [
+        "src/shared/month-stats.ts",
+        "src/shared/ipc-channels.ts",
+        "src/main/ipc/provider-instances.ts",
+        "tests/unit/month-stats.test.ts"
+      ],
+      "reason": "A new read channel. A backend from before it refuses the call, and the recap names that device as not counted."
+    },
+    "storageDataMigration": {
+      "status": "not_applicable",
+      "reason": "Nothing new is stored and no table changes. The month is counted with SELECT statements. A linked pull request read as merged again now keeps its first merged time in the existing state_at column; times stored before this version can be late."
+    },
+    "updateRelease": {
+      "status": "not_applicable",
+      "reason": "No package identity, signing or update feed change; it ships with the next desktop release."
+    }
+  },
+  "verification": {
+    "automated": [
+      "tests/unit/month-stats.test.ts: month edges, which messages count, rotated chat ids, the agent at the time, tokens, merging devices, titles and left-out slides.",
+      "e2e/monthly-recap.e2e.mjs in the built app: one and all devices, every slide with no overlapping or cut text, saving the image, arrow keys, an empty month and a device that fails."
+    ],
+    "hardware": [],
+    "notExercised": [
+      "A second real computer: the all-devices sum ran against a stand-in backend.",
+      "Windows and Linux rendering of the slides."
+    ]
+  }
+}

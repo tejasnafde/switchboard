@@ -4,6 +4,9 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 
 ## Unreleased
 
+### Added
+- **Monthly recap (desktop).** Usage has a third tab that shows one month as a short deck: messages, agents, models, hours, streak, tokens, child chats, merged pull requests, phone use and your longest chat. Pick any month, on one device or all connected ones. The last slide saves as an image, with no project, chat name, computer or cost on it. A month is counted only when you open it.
+
 ### Changed
 - **Quote a message from the phone (Android and iOS).** Hold a message to quote it, select part of its text, copy it or fork from it. A quote is a chip above the message box, the same one Cmd+L makes on the desktop. Before, holding a message went straight to fork, and on Android holding the words of an agent's reply did nothing.
 - **Holding your own message works on iOS.** It did nothing unless the message had failed to send.
