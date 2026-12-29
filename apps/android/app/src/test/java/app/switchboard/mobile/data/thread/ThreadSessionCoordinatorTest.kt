@@ -835,6 +835,29 @@ class ThreadSessionCoordinatorTest {
     }
 
     @Test
+    fun `a quote is a chip that can be sent without text`() {
+        val enqueue = FakeEnqueuePort()
+        val coordinator = ThreadSessionCoordinator(
+            scope = scope,
+            threadId = "thread-1",
+            initialCached = null,
+            remote = FakeThreadSessionRemote(scope),
+            enqueue = enqueue,
+            clock = ThreadSessionClock { 123L },
+            composerPersistence = FakeComposerPersistence(),
+        )
+        coordinator.addQuote("Claude", "  ", "m-1")
+        assertEquals(ComposerSubmitResult.Empty, coordinator.submit())
+        coordinator.addQuote("Claude", "Build both?", "m-1")
+        val chip = coordinator.state.value.composer.attachments.single()
+        assertEquals("Claude: \"Build both?\"", chip.displayName)
+        enqueue.results += durable("origin-1", "")
+        assertTrue(coordinator.submit() is ComposerSubmitResult.Durable)
+        assertEquals(chip.privateUri, enqueue.drafts.single().attachments.single().privateSourcePath)
+        assertTrue(coordinator.state.value.composer.attachments.isEmpty())
+    }
+
+    @Test
     fun `a pending review pill rides the next send and is then cleared`() {
         val remote = FakeThreadSessionRemote(scope)
         val enqueue = FakeEnqueuePort()

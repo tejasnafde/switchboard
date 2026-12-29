@@ -4,9 +4,15 @@
  * the rules are testable; the picker and the upload live in the components.
  * The desktop's rules are `sortAttachments` in the renderer's attachment-intake.
  */
-import { LARGE_PASTE_BYTES, MAX_UPLOAD_ATTACHMENT_BYTES, type SentAttachment } from '@shared/attachments'
+import {
+  LARGE_PASTE_BYTES,
+  MAX_UPLOAD_ATTACHMENT_BYTES,
+  type SentAttachment,
+  type SentQuote,
+} from '@shared/attachments'
 import { imageTypeOf, isHeicType } from '@shared/image-resize'
-import { USER_MESSAGE_IMAGE_TYPES } from '@shared/provider-events'
+import { chatQuoteLabel, formatChatMessageContext } from '@shared/chat-quote'
+import { USER_MESSAGE_IMAGE_TYPES, type PillMessageSource } from '@shared/provider-events'
 
 /** A file from the document picker, as far as these rules need it. */
 export interface PickedFile {
@@ -140,21 +146,35 @@ export function reinsertPaste(current: string, at: number, inserted: string): st
   return current.slice(0, i) + inserted + current.slice(i)
 }
 
-/** A file chip in the composer. No `path` while its upload runs. */
+/** A file chip in the composer, with no `path` while its upload runs, or a quote chip. */
 export interface ComposerFile {
   id: string
   name: string
   label: string
   path?: string
+  quote?: SentQuote
 }
 
 /** The chips whose upload finished, in the shape `attachmentTurn` takes. */
 export function sentAttachments(files: readonly ComposerFile[]): SentAttachment[] {
-  return files.flatMap((f) => (f.path ? [{ id: f.id, name: f.name, path: f.path, label: f.label }] : []))
+  return files.flatMap((f) => {
+    if (f.quote) return [{ id: f.id, name: f.name, path: '', label: f.label, quote: f.quote }]
+    return f.path ? [{ id: f.id, name: f.name, path: f.path, label: f.label }] : []
+  })
 }
 
 export function uploadsRunning(files: readonly ComposerFile[]): number {
-  return files.filter((f) => !f.path).length
+  return files.filter((f) => !f.path && !f.quote).length
+}
+
+/** The chip for text quoted from a chat message. */
+export function quoteChip(agent: string, selection: string, source: PillMessageSource): ComposerFile {
+  return {
+    id: `quote-${newFileId()}`,
+    name: 'quote',
+    label: chatQuoteLabel({ agent, selection }),
+    quote: { content: formatChatMessageContext({ agent, selection }), ...source },
+  }
 }
 
 /** A pill id the `[[pill:id]]` token accepts. */

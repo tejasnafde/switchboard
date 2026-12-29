@@ -93,7 +93,6 @@ class HubUpdateTurnRenderTest {
                             pendingActions = ThreadPendingActions(),
                             onAction = {},
                             onImageOpen = {},
-                            onFork = {},
                         )
                     }
                 }

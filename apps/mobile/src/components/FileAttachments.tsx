@@ -72,13 +72,13 @@ export function FileChips({ files, onRemove }: { files: ComposerFile[]; onRemove
       {files.map((f) => (
         <ComposerChip
           key={f.id}
-          icon="document-outline"
-          kind="File"
+          icon={f.quote ? 'chatbubble-outline' : 'document-outline'}
+          kind={f.quote ? 'Quote' : 'File'}
           label={f.label}
-          busy={!f.path}
+          busy={!f.path && !f.quote}
           removeLabel={`Remove ${f.name}`}
           onRemove={() => onRemove(f.id)}
-          testID="file-chip"
+          testID={f.quote ? 'quote-chip' : 'file-chip'}
         />
       ))}
     </View>

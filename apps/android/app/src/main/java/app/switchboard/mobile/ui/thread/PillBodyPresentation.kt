@@ -14,6 +14,15 @@ sealed interface PillBodySegment {
 object PillBodyPresenter {
     private val token = Regex("\\[\\[pill:([A-Za-z0-9_-]+)]]")
 
+    /** The body with each chip as its `[label]`, as in `pillBodyText` (src/shared/pill-body-text.ts). */
+    fun plainText(body: String, pills: Map<String, MessagePill>): String =
+        parse(body, pills).joinToString("") { segment ->
+            when (segment) {
+                is PillBodySegment.Text -> segment.value
+                is PillBodySegment.Pill -> "[${segment.label}]"
+            }
+        }
+
     fun parse(body: String, pills: Map<String, MessagePill>): List<PillBodySegment> {
         if (body.isEmpty()) return emptyList()
 

@@ -4,6 +4,8 @@
  * Every provider gets this line; the agent reads the file with its own tools.
  */
 
+import type { PillMessageSource, UserMessagePillsMeta } from './provider-events'
+
 /** Largest file the composer copies into the attachments folder. */
 export const MAX_ATTACHMENT_BYTES = 50 * 1024 * 1024
 
@@ -112,22 +114,43 @@ export interface SentAttachment {
   name: string
   path: string
   label: string
+  /** Set on a quoted message instead of a file: it has no path, and goes before the text. */
+  quote?: SentQuote
+}
+
+/** A quote made on a phone: the lines the agent reads, and the message they came from. */
+export interface SentQuote extends PillMessageSource {
+  content: string
 }
 
 /**
  * The turn for typed text plus attached files, the same shape the desktop
  * sends: the provider text ends with one `attachmentPromptLine` per file, the
  * display body with one `[[pill:id]]` token per file, drawn as a file chip.
+ * Quotes go before the text, as the desktop's ⌘L puts them.
  */
 export function attachmentTurn(
   text: string,
   attachments: SentAttachment[],
-): { providerText: string; displayBody: string; pillsMeta?: Record<string, { label: string; kind: 'file' }> } {
+): { providerText: string; displayBody: string; pillsMeta?: UserMessagePillsMeta } {
   if (!attachments.length) return { providerText: text, displayBody: text }
-  const join = (tail: string[]) => [text, tail.join('\n')].filter(Boolean).join('\n\n')
+  const quotes = attachments.flatMap((a) => (a.quote ? [{ ...a.quote, id: a.id }] : []))
+  const files = attachments.filter((a) => !a.quote)
+  const paragraphs = (parts: string[]) => parts.filter(Boolean).join('\n\n')
+  const token = (a: { id: string }) => `[[pill:${a.id}]]`
   return {
-    providerText: join(attachments.map((a) => attachmentPromptLine('file', a.name, a.path))),
-    displayBody: join(attachments.map((a) => `[[pill:${a.id}]]`)),
-    pillsMeta: Object.fromEntries(attachments.map((a) => [a.id, { label: a.label, kind: 'file' as const }])),
+    providerText: paragraphs([
+      ...quotes.map((q) => q.content.trimEnd()),
+      text,
+      files.map((a) => attachmentPromptLine('file', a.name, a.path)).join('\n'),
+    ]),
+    displayBody: paragraphs([[...quotes.map(token), text].filter(Boolean).join(' '), files.map(token).join('\n')]),
+    pillsMeta: Object.fromEntries(
+      attachments.map(({ id, label, quote }) => {
+        if (!quote) return [id, { label, kind: 'file' as const }]
+        const { content: _content, ...source } = quote
+        return [id, { label, kind: 'chat-message' as const, ...source }]
+      }),
+    ),
   }
 }

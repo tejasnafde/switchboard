@@ -39,7 +39,8 @@ import {
   type ProviderInstance,
   type ProviderSkill,
 } from '@shared/types'
-import type { ChatMessage } from '@shared/types'
+import { agentShortLabel, type ChatMessage } from '@shared/types'
+import { pillBodyText } from '@shared/pill-body-text'
 import { type BranchReadAnswer, BRANCH_READ_WAIT_MS, offerForkIntoWorktree } from '@shared/conversation-fork'
 import type { ForkConversationRequest, ForkLineageMetadata } from '@shared/conversation-fork'
 import type { ModelOption } from '@shared/models'
@@ -121,8 +122,9 @@ import { useDictation, type VoiceNote } from '../hooks/useDictation'
 import { useEdgeSwipeBack } from '../hooks/useEdgeSwipeBack'
 import { AttachButton, AttachmentStrip, type Attachment } from '../components/ImageAttachments'
 import { AttachRefusals, FileChips } from '../components/FileAttachments'
+import { MessageSheet, type MessageSheetTarget } from '../components/MessageSheet'
 import { useComposerFiles } from '../hooks/useComposerFiles'
-import { reinsertPaste, sentAttachments, uploadsRunning } from '../lib/file-attachments'
+import { quoteChip, reinsertPaste, sentAttachments, uploadsRunning } from '../lib/file-attachments'
 import { DEMO_STRIP_HEIGHT } from '../components/DemoStrip'
 import { DEMO_LABEL, NOT_IN_DEMO, isDemoConnection } from '@shared/phone-demo/phone-demo'
 import { outboxPresentation, queuedTurnBody, recoverRejectedDraft, returnedDraft } from '../lib/outbox-model'
@@ -218,6 +220,8 @@ export default function ThreadScreen({ route, navigation }: Props) {
   const [composerFocused, setComposerFocused] = useState(false)
   /** Full-screen preview of a sent image, since a 180pt thumbnail hides detail. */
   const [lightbox, setLightbox] = useState<string | null>(null)
+  /** The message whose actions (quote, select, copy, fork) are open. */
+  const [messageTarget, setMessageTarget] = useState<(MessageSheetTarget & { id: string; own: boolean }) | null>(null)
   const [skills, setSkills] = useState<ProviderSkill[]>([])
   const swipeBack = useEdgeSwipeBack(useCallback(() => navigation.goBack(), [navigation]))
   // Which provider drives this thread. Only OpenCode needs the client-side
@@ -1318,6 +1322,31 @@ export default function ThreadScreen({ route, navigation }: Props) {
     [chatCwd, connectionId, navigation, reportError, threadId],
   )
 
+  const openMessageSheet = useCallback(
+    (id: string, own: boolean, text: string) => {
+      const stored = forkMessagesRef.current.get(id)
+      if (!text.trim() && !stored) return
+      setMessageTarget({ id, own, text, ...(stored ? { onFork: () => forkFromMessage(stored) } : {}) })
+    },
+    [forkFromMessage],
+  )
+  // The sheet calls this once it is gone, so the message is read from the last one opened.
+  const quotedRef = useRef(messageTarget)
+  if (messageTarget) quotedRef.current = messageTarget
+  const quoteMessage = (text: string) => {
+    const target = quotedRef.current
+    if (!target) return
+    const sourceMessageId = forkMessagesRef.current.get(target.id)?.id
+    composerFiles.addQuote(
+      quoteChip(
+        target.own ? 'you' : agentShortLabel(toAgentProvider(effectiveProvider)),
+        text,
+        sourceMessageId ? { sourceConversationId: threadId, sourceMessageId } : {},
+      ),
+    )
+    composerRef.current?.focus()
+  }
+
   // Held messages only come from a backend that can act on them, but the
   // controls check too, rather than offer buttons whose channel is missing.
   const canControlQueue = getClient(connectionId)?.supportsCapability('turn_queue_controls_v1') === true
@@ -1488,16 +1517,12 @@ export default function ThreadScreen({ route, navigation }: Props) {
           return (
             <View style={styles.userRow}>
               <Pressable
-                disabled={delivery?.state !== 'failed' && delivery?.state !== 'ambiguous'}
                 onPress={() => {
                   if (!queued || !delivery) return
                   if (delivery.state === 'failed') editRejected(queued.messageId)
                   if (delivery.state === 'ambiguous') resolveAmbiguous(queued.messageId)
                 }}
-                onLongPress={() => {
-                  const message = forkMessagesRef.current.get(item.id)
-                  if (message) forkFromMessage(message)
-                }}
+                onLongPress={() => openMessageSheet(item.id, true, pillBodyText(item.text, item.pillsMeta))}
                 style={[styles.userBubble, held && styles.heldBubble]}
               >
                 {item.images?.map((url, i) => (
@@ -1536,11 +1561,7 @@ export default function ThreadScreen({ route, navigation }: Props) {
               item={item}
               thread={markdownThread}
               onFollowUp={item.id === followUpId ? takeFollowUp : undefined}
-              onLongPress={
-                forkMessagesRef.current.has(item.id)
-                  ? () => forkFromMessage(forkMessagesRef.current.get(item.id)!)
-                  : undefined
-              }
+              onLongPress={(text) => openMessageSheet(item.id, false, text)}
             />
           )
         case 'tool':
@@ -1660,7 +1681,7 @@ export default function ThreadScreen({ route, navigation }: Props) {
       queuedByBubbleId,
       editRejected,
       resolveAmbiguous,
-      forkFromMessage,
+      openMessageSheet,
       canControlQueue,
       thread.heldTurns,
       thread.provider,
@@ -2044,6 +2065,7 @@ export default function ThreadScreen({ route, navigation }: Props) {
         <MergeBackSheet mode={mergeBackSheet} api={mergeBackApi} onClose={() => setMergeBackSheet(null)} />
       )}
 
+      <MessageSheet target={messageTarget} onQuote={quoteMessage} onClose={() => setMessageTarget(null)} />
       <Modal visible={lightbox !== null} transparent animationType="fade" onRequestClose={() => setLightbox(null)}>
         <Pressable style={styles.lightbox} onPress={() => setLightbox(null)}>
           {lightbox !== null && <Image source={{ uri: lightbox }} style={styles.lightboxImage} resizeMode="contain" />}

@@ -1,0 +1,23 @@
+[
+  {
+    "name": "one line",
+    "agent": "Claude",
+    "selection": "  Should I build both?  ",
+    "content": "> from Claude: \"Should I build both?\"\n",
+    "label": "Claude: \"Should I build both?\""
+  },
+  {
+    "name": "several lines, with an empty one",
+    "agent": "Codex",
+    "selection": "First line\n\n- a point",
+    "content": "> from Codex: \"First line\"\n> \n> - a point\n",
+    "label": "Codex: \"First line\""
+  },
+  {
+    "name": "a long first line is cut at 40 characters on the chip only",
+    "agent": "you",
+    "selection": "0123456789012345678901234567890123456789 and more",
+    "content": "> from you: \"0123456789012345678901234567890123456789 and more\"\n",
+    "label": "you: \"0123456789012345678901234567890123456789…\""
+  }
+]

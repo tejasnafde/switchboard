@@ -39,28 +39,6 @@ export function formatFileViewerContext(cap: FileViewerCapture): string {
   return `@${marker}\n${block}`
 }
 
-export interface ChatMessageCapture {
-  agent: string
-  selection: string
-}
-
-/**
- * Chat-message selection → `> from <agent>: "<line1>"` followed by `> <lineN>`
- * for any continuation lines. The blockquote prefix tells the agent this is
- * an excerpt, not a fresh question.
- */
-export function formatChatMessageContext(cap: ChatMessageCapture): string {
-  const agent = cap.agent || 'agent'
-  const text = cap.selection.trim()
-  const lines = text.split('\n')
-  const head = `> from ${agent}: "${lines[0] ?? ''}"`
-  const tail = lines
-    .slice(1)
-    .map((l) => `> ${l}`)
-    .join('\n')
-  return tail ? `${head}\n${tail}\n` : `${head}\n`
-}
-
 /**
  * Who a ⌘L quote of a chat bubble names: the agent for its replies, "you" for
  * the user's own messages. Null for any other row (system notices), which

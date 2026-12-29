@@ -1,5 +1,6 @@
 package app.switchboard.mobile.domain.composer
 
+import app.switchboard.mobile.domain.thread.MessagePill
 import app.switchboard.mobile.protocol.JsonCodec
 import app.switchboard.mobile.protocol.JsonNumber
 import app.switchboard.mobile.protocol.JsonObject
@@ -9,13 +10,15 @@ import java.text.NumberFormat
 import java.util.Locale
 import java.util.UUID
 
-/** A file saved on the backend over `app:upload-attachment`, ready to go in a turn. */
+/** A file saved on the backend over `app:upload-attachment`, or a [quote], ready to go in a turn. */
 data class UploadedFile(
     val name: String,
     val path: String,
     val label: String,
     /** When the phone got the saved path; null on a file attached before this was kept. */
     val savedAtMs: Long? = null,
+    /** Set on a quoted message instead of a file: [path] is then only a unique name. */
+    val quote: SentQuote? = null,
 ) {
     /** Stable for one saved copy, so a retried turn keeps the backend's origin fingerprint. */
     val pillId: String get() = "file-" + UUID.nameUUIDFromBytes(path.toByteArray(Charsets.UTF_8))
@@ -25,8 +28,7 @@ data class UploadedFile(
 data class FileAttachmentTurn(
     val providerText: String,
     val displayBody: String,
-    /** pill id to label; the kind is always `file`. */
-    val pillsMeta: Map<String, String>,
+    val pillsMeta: Map<String, MessagePill>,
 )
 
 /**
@@ -46,7 +48,7 @@ object ComposerFiles {
 
     /**
      * A draft or queued attachment with this MIME type is a file already saved
-     * on the backend: its `privateUri` holds [encode]'s JSON, not a phone path.
+     * on the backend, or a quote: its `privateUri` holds [encode]'s JSON, not a phone path.
      */
     const val UPLOADED_FILE_MIME = "application/x-switchboard-uploaded-file"
 
@@ -177,7 +179,14 @@ object ComposerFiles {
                 "name" to JsonString(file.name),
                 "path" to JsonString(file.path),
                 "label" to JsonString(file.label),
-            ).apply { file.savedAtMs?.let { put("savedAtMs", JsonNumber(it.toString())) } },
+            ).apply {
+                file.savedAtMs?.let { put("savedAtMs", JsonNumber(it.toString())) }
+                file.quote?.let { quote ->
+                    put("quote", JsonString(quote.content))
+                    quote.sourceConversationId?.let { put("sourceConversationId", JsonString(it)) }
+                    quote.sourceMessageId?.let { put("sourceMessageId", JsonString(it)) }
+                }
+            },
         ),
     )
 
@@ -189,8 +198,18 @@ object ComposerFiles {
         val path = field("path") ?: return null
         val name = field("name") ?: return null
         val savedAtMs = (values["savedAtMs"] as? JsonNumber)?.source?.toLongOrNull()
-        return UploadedFile(name = name, path = path, label = field("label") ?: name, savedAtMs = savedAtMs)
+        val quote = field("quote")?.let { SentQuote(it, field("sourceConversationId"), field("sourceMessageId")) }
+        return UploadedFile(name = name, path = path, label = field("label") ?: name, savedAtMs = savedAtMs, quote = quote)
     }
+
+    /** Text quoted from a chat message; [id] is unique per quote. */
+    fun quote(id: String, agent: String, text: String, sourceConversationId: String?, sourceMessageId: String?): UploadedFile =
+        UploadedFile(
+            name = "quote",
+            path = "quote:$id",
+            label = ChatQuote.label(agent, text),
+            quote = SentQuote(ChatQuote.content(agent, text), sourceConversationId, sourceMessageId),
+        )
 
     fun isUploaded(mimeType: String?): Boolean = mimeType == UPLOADED_FILE_MIME
 
@@ -198,16 +217,35 @@ object ComposerFiles {
      * The desktop's turn shape (`attachmentTurn`): the provider text ends with
      * one `[Attached file "x" is saved at: "/path"]` line per file, the display
      * body with one `[[pill:id]]` token per file. [displayText] is the body
-     * text when it differs from [text] (a review pill's chip).
+     * text when it differs from [text] (a review pill's chip). Quotes go before
+     * the text, as the desktop puts them.
      */
     fun turn(text: String, files: List<UploadedFile>, displayText: String = text): FileAttachmentTurn {
         if (files.isEmpty()) return FileAttachmentTurn(text, displayText, emptyMap())
-        fun join(head: String, tail: List<String>) =
-            listOf(head, tail.joinToString("\n")).filter(String::isNotEmpty).joinToString("\n\n")
+        val quotes = files.filter { it.quote != null }
+        val saved = files - quotes.toSet()
+        fun token(file: UploadedFile) = "[[pill:${file.pillId}]]"
+        fun paragraphs(parts: List<String>) = parts.filter(String::isNotEmpty).joinToString("\n\n")
         return FileAttachmentTurn(
-            providerText = join(text, files.map { "[Attached file \"${it.name}\" is saved at: \"${it.path}\"]" }),
-            displayBody = join(displayText, files.map { "[[pill:${it.pillId}]]" }),
-            pillsMeta = files.associate { it.pillId to it.label },
+            providerText = paragraphs(
+                quotes.mapNotNull { it.quote?.content?.trimEnd() } +
+                    text +
+                    saved.joinToString("\n") { "[Attached file \"${it.name}\" is saved at: \"${it.path}\"]" },
+            ),
+            displayBody = paragraphs(
+                listOf(
+                    (quotes.map(::token) + displayText).filter(String::isNotEmpty).joinToString(" "),
+                    saved.joinToString("\n", transform = ::token),
+                ),
+            ),
+            pillsMeta = files.associate { file ->
+                file.pillId to MessagePill(
+                    label = file.label,
+                    kind = if (file.quote == null) "file" else "chat-message",
+                    sourceConversationId = file.quote?.sourceConversationId,
+                    sourceMessageId = file.quote?.sourceMessageId,
+                )
+            },
         )
     }
 }

@@ -21,14 +21,9 @@ import { useAgentStore } from '../stores/agent-store'
 import { emitSessionActivity } from './session-events'
 import { useDraftStore } from '../stores/draft-store'
 import { canonicalMessageId } from './history-loader'
+import { chatQuoteLabel, formatChatMessageContext } from '@shared/chat-quote'
 import { agentShortLabel } from '@shared/types'
-import {
-  formatFileViewerContext,
-  formatChatMessageContext,
-  chatQuoteAuthor,
-  selectionQuoteRole,
-  textWithPillLabels,
-} from './context-formatters'
+import { formatFileViewerContext, chatQuoteAuthor, selectionQuoteRole, textWithPillLabels } from './context-formatters'
 import { useLayoutStore } from '../stores/layout-store'
 import { selectedText } from './copy-chip-text'
 import { focusComposer } from './composer-registry'
@@ -280,7 +275,6 @@ export function captureSelection(): boolean {
     const agent = chatQuoteAuthor(role, session ? agentShortLabel(session.type) : 'agent')
     if (!agent) return false
     const content = formatChatMessageContext({ agent, selection: text })
-    const preview = text.trim().split('\n')[0].slice(0, 40)
     // The bubble the selection starts in is the message the chip opens.
     const startNode = range?.startContainer
     const messageId = closestAttribute(
@@ -292,7 +286,7 @@ export function captureSelection(): boolean {
     useDraftStore.getState().addPill(sid, {
       id: pillId,
       kind: 'chat-message',
-      label: `${agent}: "${preview}${preview.length === 40 ? '…' : ''}"`,
+      label: chatQuoteLabel({ agent, selection: text }),
       content,
       ...(sourceMessageId ? { sourceConversationId: sid, sourceMessageId } : {}),
     })
