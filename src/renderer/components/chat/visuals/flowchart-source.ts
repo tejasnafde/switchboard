@@ -12,8 +12,12 @@ const LINK_END = '(?:--[->xo]|==[=>xo]|-\\.+-[>xo]?|~~~)'
 const LINK_START = '[<xo]?(?:--|==|-\\.|~~~)'
 const SHAPE = '[[({>]'
 
+/** A `---` settings block before the diagram, which is YAML and stays as written. */
+const FRONT_MATTER = '(?<![^])\\s*---[^]*?\\n[ \\t]*---'
+
 const TOKEN = new RegExp(
   [
+    FRONT_MATTER,
     '"[^"]*"',
     '\\|[^|\\n]*\\|',
     '%%.*',
@@ -24,11 +28,11 @@ const TOKEN = new RegExp(
   ].join('|'),
   'gm',
 )
-const STYLED = new RegExp(`^([ \\t]*(?:style|class|click)[ \\t]+)(${WORD})(?=[ \\t])`, 'gm')
+const STYLED = /"[^"]*"|^([ \t]*(?:style|class|click)[ \t]+)([\w-]+(?:,[ \t]*[\w-]+)*)(?=[ \t])/gm
 
 const isFlowchart = (source: string): boolean => /^\s*(?:flowchart|graph)\b/m.test(source)
 
-const LABEL = /%%.*|"[^"]*"|\|[^|\n]*\||\[[^\]"\n]*\]/g
+const LABEL = new RegExp(`(${FRONT_MATTER}|%%.*)|"[^"]*"|\\|[^|\\n]*\\||\\[[^\\]"\\n]*\\]`, 'g')
 const BREAK_OR_ANGLE = /<br\s*\/?>|[<>]/gi
 
 /**
@@ -38,16 +42,15 @@ const BREAK_OR_ANGLE = /<br\s*\/?>|[<>]/gi
  */
 export function escapeLabelAngles(source: string): string {
   if (!isFlowchart(source)) return source
-  return source.replace(LABEL, (label) =>
-    label.startsWith('%%')
-      ? label
-      : label.replace(BREAK_OR_ANGLE, (m) => (m === '<' ? '#lt;' : m === '>' ? '#gt;' : m)),
+  return source.replace(LABEL, (label: string, skipped?: string) =>
+    skipped !== undefined ? label : label.replace(BREAK_OR_ANGLE, (m) => (m === '<' ? '#lt;' : m === '>' ? '#gt;' : m)),
   )
 }
 
 export function renameReservedIds(source: string): string {
   if (!isFlowchart(source)) return source
   const renamed = new Map<string, string>()
+  const code = source.replace(/"[^"]*"|%%.*/g, '""')
   const rename = (word: string): string => {
     let id = `${word}_`
     while (source.includes(id)) id += '_'
@@ -60,10 +63,10 @@ export function renameReservedIds(source: string): string {
     const known = renamed.get(word)
     if (known) return known
     // A node that never gets a label shows its id, so keep the original word on it.
-    const labelled = new RegExp(`(?<!\\w)${word}[ \\t]*(?:${SHAPE}|@)`).test(source)
+    const labelled = new RegExp(`(?<!\\w)${word}[ \\t]*(?:${SHAPE}|@)`).test(code)
     return labelled ? rename(word) : `${rename(word)}["${word}"]`
   })
-  return out.replace(STYLED, (match, keyword: string, word: string) =>
-    renamed.has(word) ? keyword + renamed.get(word) : match,
+  return out.replace(STYLED, (match, keyword?: string, ids?: string) =>
+    ids ? keyword + ids.replace(/[\w-]+/g, (id) => renamed.get(id) ?? id) : match,
   )
 }

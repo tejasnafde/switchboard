@@ -34,6 +34,18 @@ describe('renameReservedIds', () => {
     )
   })
 
+  it('renames an id inside a class list, and looks for labels only in node declarations', async () => {
+    const out = renameReservedIds('flowchart TD\n  %% end[x]\n  a --> end\n  classDef hot fill:#f00\n  class a,end hot')
+    expect(out).toBe('flowchart TD\n  %% end[x]\n  a --> end_["end"]\n  classDef hot fill:#f00\n  class a,end_ hot')
+    expect(await parses(out)).toBe(true)
+  })
+
+  it('keeps a quoted label that holds a style line', () => {
+    expect(renameReservedIds('flowchart TD\n  a["x\nstyle end fill:red"]\n  b --> end')).toBe(
+      'flowchart TD\n  a["x\nstyle end fill:red"]\n  b --> end_["end"]',
+    )
+  })
+
   it('leaves ordinary flowcharts and other diagram types alone', () => {
     for (const source of [
       'flowchart TD\n  subgraph x\n    recall --> callNode\n  end\n  linkStyle default stroke:#fff\n  classDef hot fill:#f00\n  class recall hot',
@@ -52,6 +64,11 @@ describe('escapeLabelAngles', () => {
       'flowchart TD\n  a["f(r) -#gt; Promise#lt;void#gt;<br/>x"] -->|"n: Map#lt;string, X#gt;"| b[p -#gt; q]\n  %% "a > b"\n  b --> c>flag]',
     )
     expect(await parses(out)).toBe(true)
+  })
+
+  it('leaves the settings block before the diagram alone', () => {
+    const head = '---\ntitle: "A > B"\n---\nflowchart TD\n  '
+    expect(escapeLabelAngles(`${head}a["x > y"]`)).toBe(`${head}a["x #gt; y"]`)
   })
 
   it('leaves other diagram types alone', () => {
