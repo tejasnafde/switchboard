@@ -203,3 +203,42 @@ describe('table false positives', () => {
     expect(kinds('a | b\n--- | ---\n1 | 2')).toContain('table')
   })
 })
+
+describe('pictures', () => {
+  it('makes a picture file its own block, in the order written', () => {
+    expect(parseMarkdown('Before:\n![Login page](/tmp/login.png)\nafter `![x](/y.png)`')).toEqual([
+      { kind: 'paragraph', inlines: [{ kind: 'text', text: 'Before:' }] },
+      { kind: 'image', name: 'Login page', path: '/tmp/login.png' },
+      {
+        kind: 'paragraph',
+        inlines: [
+          { kind: 'text', text: 'after ' },
+          { kind: 'code', text: '![x](/y.png)' },
+        ],
+      },
+    ])
+  })
+
+  it('reads a path with spaces, a relative path and a picture in a list', () => {
+    expect(parseMarkdown('![](<out/my shot.png>)')).toEqual([
+      { kind: 'image', name: 'my shot.png', path: 'out/my shot.png' },
+    ])
+    expect(parseMarkdown('- one ![a](a.png)').map((block) => block.kind)).toEqual(['listItem', 'image'])
+  })
+
+  it('leaves a web image a link, so opening a chat contacts no host', () => {
+    expect(parseMarkdown('![logo](https://example.com/a.png)')).toEqual([
+      {
+        kind: 'paragraph',
+        inlines: [
+          {
+            kind: 'link',
+            href: 'https://example.com/a.png',
+            children: [{ kind: 'text', text: 'logo' }],
+            image: true,
+          },
+        ],
+      },
+    ])
+  })
+})

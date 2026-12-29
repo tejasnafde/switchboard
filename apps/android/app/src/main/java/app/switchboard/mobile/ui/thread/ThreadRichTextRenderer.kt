@@ -142,6 +142,8 @@ private fun RichBlocks(blocks: List<RichTextBlock>) {
                     .height(1.dp)
                     .background(TextDim),
             )
+            is RichTextBlock.Image -> LocalReplyImages.current?.let { ReplyPicture(it, block.name, block.path) }
+                ?: RichInlineText(listOf(RichInline.Link(block.path, listOf(RichInline.Text(block.name)))))
             is RichTextBlock.Table -> HoldablePart(HeldPart.table(block)) { RichTable(block) }
         }
     }

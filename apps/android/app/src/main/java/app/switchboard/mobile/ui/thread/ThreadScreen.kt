@@ -2554,7 +2554,7 @@ private fun ThreadHistoryImage(
 }
 
 @Composable
-private fun ThreadImageLightbox(url: String, onDismiss: () -> Unit) {
+internal fun ThreadImageLightbox(url: String, onDismiss: () -> Unit) {
     val bitmap by rememberThreadImage(url, maxDimension = 2048)
     Dialog(
         onDismissRequest = onDismiss,
@@ -2602,7 +2602,7 @@ private fun rememberThreadImage(
     }
 }
 
-private fun decodeThreadImage(url: String, maxDimension: Int): android.graphics.Bitmap? {
+internal fun decodeThreadImage(url: String, maxDimension: Int): android.graphics.Bitmap? {
     ThreadImageFile.parse(url)?.let { source ->
         val file = File(source.path)
         val size = runCatching { file.length() }.getOrNull() ?: return null

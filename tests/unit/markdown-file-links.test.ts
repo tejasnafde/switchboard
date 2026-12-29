@@ -31,6 +31,15 @@ describe('file links in chat markdown', () => {
   )
 
   it('never loads an image from a file URL', () => {
-    expect(html('![chart](file:///tmp/chart.png)')).not.toContain('<img')
+    const out = html('![chart](file:///tmp/chart.png)')
+    expect(out).toContain('<img data-reply-image="/tmp/chart.png" alt="chart" title="chart">')
+    expect(html('![chart](file:///tmp/chart.png)', false)).not.toContain('<img')
+  })
+
+  it('keeps a web image a web image, and escapes what the agent wrote', () => {
+    expect(html('![logo](https://example.com/a.png)')).toContain('src="https://example.com/a.png"')
+    expect(html('![a" onerror="x](</tmp/my shot".png>)')).toContain(
+      '<img data-reply-image="/tmp/my shot&quot;.png" alt="a&quot; onerror=&quot;x"',
+    )
   })
 })

@@ -33,7 +33,8 @@ sealed interface RichInline {
         override val plainText = children.plainText()
     }
 
-    data class Link(val href: String, val children: List<RichInline>) : RichInline {
+    /** [image] marks `![name](href)`: a picture where a block can hold one, else a link. */
+    data class Link(val href: String, val children: List<RichInline>, val image: Boolean = false) : RichInline {
         override val plainText = children.plainText()
     }
 }
@@ -56,6 +57,9 @@ sealed interface RichTextBlock {
     ) : RichTextBlock
     data class Quote(val inlines: List<RichInline>) : RichTextBlock
     data object Rule : RichTextBlock
+
+    /** A picture file on the computer. */
+    data class Image(val name: String, val path: String) : RichTextBlock
     data class Table(
         val header: List<List<RichInline>>,
         val rows: List<List<List<RichInline>>>,
@@ -74,6 +78,7 @@ object ThreadRichTextParser {
     private val quote = Regex("^\\s{0,3}>\\s?(.*)$")
     private val mathOpener = Regex("^\\s*(?:\\$\\$|\\\\\\[)")
     private val inlineCode = Regex("`+([^`]+?)`+")
+    private val inlineImage = Regex("!\\[([^]]*)]\\((?:<([^>\\n]+)>|([^)\\s]+))[^)]*\\)")
     private val inlineLink = Regex("\\[([^]]*)]\\(([^)\\s]+)[^)]*\\)")
     private val inlineStrong = Regex("\\*\\*(\\S|\\S[\\s\\S]*?\\S)\\*\\*")
     private val inlineStrike = Regex("~~(\\S|\\S[\\s\\S]*?\\S)~~")
@@ -158,23 +163,27 @@ object ThreadRichTextParser {
             }
             val bulletMatch = bullet.matchEntire(line)
             if (bulletMatch != null) {
-                blocks += RichTextBlock.ListItem(
-                    ordered = false,
-                    marker = "•",
-                    depth = bulletMatch.groupValues[1].length / 2,
-                    inlines = parseInline(bulletMatch.groupValues[2]),
-                )
+                blocks += withImages(parseInline(bulletMatch.groupValues[2])) {
+                    RichTextBlock.ListItem(
+                        ordered = false,
+                        marker = "•",
+                        depth = bulletMatch.groupValues[1].length / 2,
+                        inlines = it,
+                    )
+                }
                 index += 1
                 continue
             }
             val orderedMatch = ordered.matchEntire(line)
             if (orderedMatch != null) {
-                blocks += RichTextBlock.ListItem(
-                    ordered = true,
-                    marker = "${orderedMatch.groupValues[2]}.",
-                    depth = orderedMatch.groupValues[1].length / 2,
-                    inlines = parseInline(orderedMatch.groupValues[3]),
-                )
+                blocks += withImages(parseInline(orderedMatch.groupValues[3])) {
+                    RichTextBlock.ListItem(
+                        ordered = true,
+                        marker = "${orderedMatch.groupValues[2]}.",
+                        depth = orderedMatch.groupValues[1].length / 2,
+                        inlines = it,
+                    )
+                }
                 index += 1
                 continue
             }
@@ -185,9 +194,39 @@ object ThreadRichTextParser {
                 paragraph += lines[index]
                 index += 1
             }
-            blocks += RichTextBlock.Paragraph(parseInline(paragraph.joinToString("\n").trim()))
+            blocks += withImages(parseInline(paragraph.joinToString("\n").trim()), RichTextBlock::Paragraph)
         }
         return blocks
+    }
+
+    /** [inlines] as [block], and each picture among them as its own block, in the order written. */
+    private fun withImages(inlines: List<RichInline>, block: (List<RichInline>) -> RichTextBlock): List<RichTextBlock> {
+        if (inlines.none { it is RichInline.Link && it.image }) return listOf(block(inlines))
+        val output = mutableListOf<RichTextBlock>()
+        val run = mutableListOf<RichInline>()
+        // Only the first run keeps a list item's marker.
+        var shell = block
+        fun flush() {
+            // The line break between a picture and its text is not a line of its own.
+            (run.firstOrNull() as? RichInline.Text)?.takeIf { output.isNotEmpty() }?.let { run[0] = it.copy(text = it.text.trimStart()) }
+            (run.lastOrNull() as? RichInline.Text)?.let { run[run.lastIndex] = it.copy(text = it.text.trimEnd()) }
+            if (run.any { it !is RichInline.Text || it.text.isNotBlank() }) {
+                output += shell(run.toList())
+                shell = RichTextBlock::Paragraph
+            }
+            run.clear()
+        }
+        inlines.forEach { inline ->
+            val path = (inline as? RichInline.Link)?.takeIf { it.image }?.let { LocalFileLinks.path(it.href) }
+            if (path == null) {
+                run += inline
+            } else {
+                flush()
+                output += RichTextBlock.Image(inline.plainText, path)
+            }
+        }
+        flush()
+        return output
     }
 
     fun parseInline(source: String, depth: Int = 0, math: Boolean = true): List<RichInline> {
@@ -224,6 +263,11 @@ object ThreadRichTextParser {
     private fun inlineToken(source: String, index: Int, depth: Int, math: Boolean): Pair<RichInline, Int>? {
         inlineCode.matchAt(source, index)?.let {
             return RichInline.Code(it.groupValues[1]) to it.value.length
+        }
+        inlineImage.matchAt(source, index)?.let {
+            val href = it.groupValues[2].ifEmpty { it.groupValues[3] }
+            val name = it.groupValues[1].trim().ifEmpty { href.substringAfterLast('/').substringAfterLast('\\') }.ifEmpty { "Picture" }
+            return RichInline.Link(href, listOf(RichInline.Text(name)), image = true) to it.value.length
         }
         inlineLink.matchAt(source, index)?.let {
             return RichInline.Link(it.groupValues[2], parseInline(it.groupValues[1], depth + 1, math = false)) to

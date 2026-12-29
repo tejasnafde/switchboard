@@ -3,6 +3,8 @@
  * with plain Text/View. Not full CommonMark and no dependency - the input is
  * agent chat output. Anything unrecognised falls through as text.
  */
+import { localFileLinkPath } from '@shared/local-file-link'
+import { replyImageName } from '@shared/reply-images'
 import { mathToText, matchBlockMath, matchInlineMath } from '@shared/math-text'
 
 export type Inline =
@@ -11,7 +13,8 @@ export type Inline =
   | { kind: 'strong'; children: Inline[] }
   | { kind: 'em'; children: Inline[] }
   | { kind: 'strike'; children: Inline[] }
-  | { kind: 'link'; href: string; children: Inline[] }
+  /** `image` marks `![name](href)`: a picture where a block can hold one, else a link. */
+  | { kind: 'link'; href: string; children: Inline[]; image?: true }
 
 export type Block =
   | { kind: 'paragraph'; inlines: Inline[] }
@@ -20,6 +23,8 @@ export type Block =
   | { kind: 'listItem'; ordered: boolean; marker: string; depth: number; inlines: Inline[] }
   | { kind: 'quote'; inlines: Inline[] }
   | { kind: 'rule' }
+  /** A picture file on the computer. */
+  | { kind: 'image'; name: string; path: string }
   /** GFM table; `align` is null where the delimiter row said nothing. `source` is the table as written. */
   | {
       kind: 'table'
@@ -37,6 +42,13 @@ const INLINE_PATTERNS: Array<{
   build: (m: RegExpExecArray, recurse: (s: string, math?: boolean) => Inline[]) => Inline
 }> = [
   { re: /^`+([^`]+?)`+/, build: (m) => ({ kind: 'code', text: m[1] }) },
+  {
+    re: /^!\[([^\]]*)\]\((?:<([^>\n]+)>|([^)\s]+))[^)]*\)/,
+    build: (m) => {
+      const href = m[2] ?? m[3]
+      return { kind: 'link', href, children: [{ kind: 'text', text: replyImageName(m[1], href) }], image: true }
+    },
+  },
   {
     re: /^\[([^\]]*)\]\(([^)\s]+)[^)]*\)/,
     build: (m, recurse) => ({ kind: 'link', href: m[2], children: recurse(m[1], false) }),
@@ -107,6 +119,38 @@ export function parseInline(src: string, depth = 0, math = true): Inline[] {
   return coalesce(out)
 }
 
+/** `block` with its inlines, and each picture among them as its own block, in the order written. */
+function withImages(block: Extract<Block, { kind: 'paragraph' | 'listItem' }>): Block[] {
+  if (!block.inlines.some((node) => node.kind === 'link' && node.image)) return [block]
+  const out: Block[] = []
+  let run: Inline[] = []
+  let shell = block
+  const flush = (): void => {
+    // The line break between a picture and its text is not a line of its own.
+    const [first, last] = [run[0], run[run.length - 1]]
+    if (first?.kind === 'text' && out.length > 0) first.text = first.text.trimStart()
+    if (last?.kind === 'text') last.text = last.text.trimEnd()
+    if (run.some((node) => node.kind !== 'text' || node.text.trim() !== '')) {
+      out.push({ ...shell, inlines: run })
+      // Only the first run keeps a list item's marker.
+      shell = { kind: 'paragraph', inlines: [] }
+    }
+    run = []
+  }
+  for (const node of block.inlines) {
+    const path = node.kind === 'link' && node.image ? localFileLinkPath(node.href) : null
+    if (node.kind !== 'link' || !path) {
+      run.push(node)
+      continue
+    }
+    flush()
+    const alt = node.children[0]
+    out.push({ kind: 'image', name: alt?.kind === 'text' ? alt.text : path, path })
+  }
+  flush()
+  return out
+}
+
 // ── blocks ──────────────────────────────────────────────────────────────────
 
 const FENCE = /^\s{0,3}(`{3,}|~{3,})\s*([A-Za-z0-9_+-]*)\s*$/
@@ -156,7 +200,7 @@ export function parseMarkdown(src: string): Block[] {
 
   const flushParagraph = (): void => {
     if (para.length === 0) return
-    blocks.push({ kind: 'paragraph', inlines: parseInline(para.join('\n').trim()) })
+    blocks.push(...withImages({ kind: 'paragraph', inlines: parseInline(para.join('\n').trim()) }))
     para = []
   }
 
@@ -261,26 +305,30 @@ export function parseMarkdown(src: string): Block[] {
     const ordered = ORDERED.exec(line)
     if (ordered !== null) {
       flushParagraph()
-      blocks.push({
-        kind: 'listItem',
-        ordered: true,
-        marker: `${ordered[2]}.`,
-        depth: Math.floor(ordered[1].length / 2),
-        inlines: parseInline(ordered[3]),
-      })
+      blocks.push(
+        ...withImages({
+          kind: 'listItem',
+          ordered: true,
+          marker: `${ordered[2]}.`,
+          depth: Math.floor(ordered[1].length / 2),
+          inlines: parseInline(ordered[3]),
+        }),
+      )
       continue
     }
 
     const bullet = BULLET.exec(line)
     if (bullet !== null) {
       flushParagraph()
-      blocks.push({
-        kind: 'listItem',
-        ordered: false,
-        marker: '•',
-        depth: Math.floor(bullet[1].length / 2),
-        inlines: parseInline(bullet[2]),
-      })
+      blocks.push(
+        ...withImages({
+          kind: 'listItem',
+          ordered: false,
+          marker: '•',
+          depth: Math.floor(bullet[1].length / 2),
+          inlines: parseInline(bullet[2]),
+        }),
+      )
       continue
     }
 

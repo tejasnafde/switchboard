@@ -30,6 +30,7 @@ import {
   WorktreeCreationChannels,
 } from '../ipc-channels'
 import type { HtmlLiveOpenRequest, HtmlLiveState } from '../html-live'
+import type { ReplyImageAnswer } from '../reply-images'
 import { ATTACHMENT_UPLOAD_CAPABILITY } from '../attachments'
 import type { LimitOutlook, LimitState } from '../limit-resume'
 import type { CompactionPolicy } from '../compaction-offer'
@@ -152,6 +153,11 @@ export class SwitchboardClient {
 
   supportsCapability(capability: string): boolean | undefined {
     return this.transport.supportsCapability?.(capability)
+  }
+
+  /** Gate: `REPLY_IMAGES_CAPABILITY`. A picture file a reply points at. */
+  loadReplyImage(conversationId: string, path: string, held?: string): Promise<ReplyImageAnswer> {
+    return this.transport.invoke(AppChannels.LOAD_REPLY_IMAGE, conversationId, path, held)
   }
 
   /** Gate: `HTML_LIVE_CAPABILITY`. The still image a desktop stored for this key. */

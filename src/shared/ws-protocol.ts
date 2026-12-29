@@ -53,6 +53,9 @@ export const BACKEND_CAPABILITIES = [
   /** `load-session-by-id` with `imageRefs: true` sends `MessageImage.ref`
    *  instead of base64; `app:load-history-image` serves the bytes. */
   'history_image_refs_v1',
+  /** `app:load-reply-image` serves a picture file a reply points at
+   *  (`REPLY_IMAGES_CAPABILITY` in shared/reply-images). */
+  'reply_images_v1',
   /** `load-session-by-id` with `toolPreviews: true` shortens long tool calls
    *  (`ToolCall.preview`); `app:load-tool-call` serves one in full. */
   'history_tool_previews_v1',
