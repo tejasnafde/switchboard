@@ -3,15 +3,19 @@
  * box, and the browser puts a line break around each of its parts in the copied
  * text; a formula's text is its glyphs, not its LaTeX. While the text is read,
  * `sb-copying` (global.css) lays chips out as plain inline text without their
- * icon and count and shows a formula's source. The class is gone before the
- * next paint.
+ * icon and count and shows a formula's source. The class covers every chip in
+ * the window, so it must be gone before the next paint: an animation frame runs
+ * before that paint, a timer can run after it.
  */
 export function installChipTextCopy(doc: Document = document): () => void {
   const root = doc.documentElement
   const onCopy = (): void => {
     coverFormulas(doc.getSelection())
     root.classList.add('sb-copying')
-    setTimeout(() => root.classList.remove('sb-copying'), 0)
+    const restore = (): void => root.classList.remove('sb-copying')
+    requestAnimationFrame(restore)
+    // A hidden window runs no animation frame.
+    setTimeout(restore, 0)
   }
   doc.addEventListener('copy', onCopy, true)
   return () => doc.removeEventListener('copy', onCopy, true)

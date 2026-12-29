@@ -316,6 +316,27 @@ try {
     !(await win.evaluate(() => document.documentElement.classList.contains('sb-copying'))),
   )
 
+  // Copying elsewhere must not redraw the composer. The observer runs after a
+  // frame's layout and before its paint, so a call with a new width is a jump on screen.
+  const jumps = await win.evaluate(async () => {
+    const chip = document.querySelector('.chat-composer [data-pill-chip]')
+    const bubble = document.querySelector('.message-bubble')
+    if (!chip || !bubble) return -1
+    const width = chip.getBoundingClientRect().width
+    let seen = 0
+    const observer = new ResizeObserver(() => {
+      if (chip.getBoundingClientRect().width !== width) seen++
+    })
+    observer.observe(chip)
+    for (let i = 0; i < 200; i++) {
+      bubble.dispatchEvent(new ClipboardEvent('copy', { bubbles: true, cancelable: true }))
+      await new Promise((done) => setTimeout(done, i % 17))
+    }
+    observer.disconnect()
+    return seen
+  })
+  check('copying a message over and over leaves the composer still', jumps === 0, `${jumps} jumps`)
+
   // Another chat.
   const other = await win.evaluate(() =>
     [...document.querySelectorAll('.sidebar-recent-row')]

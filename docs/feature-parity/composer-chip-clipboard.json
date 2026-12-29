@@ -43,7 +43,8 @@
   "verification": {
     "automated": [
       "tests/unit/pill-clipboard.test.ts: labels in plain text, new ids per paste, and refusal of data that is not ours.",
-      "e2e/composer-clipboard.e2e.mjs passed on the built app (macOS), 19 checks: cut, paste, undo, one selected chip, drags from and onto chips, triple click, a click still opening the viewer, a sent message's text, and a paste into another chat."
+      "e2e/composer-clipboard.e2e.mjs passed on the built app (macOS), 19 checks: cut, paste, undo, one selected chip, drags from and onto chips, triple click, a click still opening the viewer, a sent message's text, and a paste into another chat.",
+      "e2e/composer-clipboard.e2e.mjs: 200 copies of a message at varied delays, with a ResizeObserver on a composer chip, never lay the chip out at another width before a paint (23 did before the class was removed in an animation frame)."
     ],
     "hardware": [],
     "notExercised": [
