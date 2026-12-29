@@ -7,7 +7,6 @@
     "desktop": {
       "status": "implemented",
       "evidence": [
-        "src/shared/chat-quote.ts",
         "src/renderer/services/context-bridge.ts",
         "src/renderer/services/context-formatters.ts"
       ],
@@ -55,7 +54,7 @@
       "status": "implemented",
       "evidence": [
         "apps/android/app/src/main/java/app/switchboard/mobile/domain/composer/ComposerFiles.kt",
-        "src/shared/client/outbox-model.ts"
+        "tests/unit/chat-quote.test.ts"
       ],
       "reason": "No schema change. Android keeps a quote in the saved-file attachment JSON of a draft or queued message, with extra optional keys; iOS keeps it in the queued message's attachments. On iOS an unsent quote chip is lost when the chat screen closes, as file chips are."
     },
@@ -71,7 +70,7 @@
     "automated": [
       "tests/unit/chat-quote.test.ts: the format fixture, quote before text and files after, the backend's metadata parser keeps the source ids, the desktop finds the quote in the sent text, and a queued quote survives a restart.",
       "apps/mobile jest MessageSheet.test.tsx: whole message, selected part, nothing selected, copy, fork only when possible.",
-      "Android MessageActionsUiTest (Robolectric): long press, whole reply, selected part, own message as 'you', no fork without a stored id, and pictures of the menu, the selection and the chip.",
+      "Android MessageActionsUiTest (Robolectric): long press, whole reply, selected part, own message as 'you', no fork without a stored id, a link in a reply still opens, and pictures of the menu, the selection and the chip.",
       "Android ChatQuoteTest, OutboxRemoteSenderTest, ThreadSessionCoordinatorTest: the fixture, the wire body with source ids, no expiry, and a send with only a quote."
     ],
     "hardware": [],
