@@ -5,6 +5,7 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 ## Unreleased
 
 ### Changed
+- **Diagrams with a box named `call`, `end` or another reserved word are drawn (all apps).** One such name used to fail the whole diagram with a parse error. Flowchart labels also keep `->` and types like `Promise<void>`, which lost their `>` or their whole type.
 - **Native Android 0.6.2 (versionCode 32).** Test on internal before production promotion.
 - **Copying no longer makes chips flicker (desktop).** Pressing Cmd+C on a message could make the chips and text in the composer jump for a moment, since 0.13.3.
 - **Start a chat on Antigravity or another installed agent from the phone (Android and iOS).** The new-chat screen listed only Claude, Codex and OpenCode. It now also lists Antigravity, Gemini, Vibe, Cline and Copilot when that computer has them.
