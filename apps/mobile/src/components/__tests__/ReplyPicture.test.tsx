@@ -42,6 +42,17 @@ it('says when the file is gone', async () => {
   expect(v.texts().join('')).toBe('Old page is not on the computer any more')
 })
 
+it('tries again on a tap after a lost call', async () => {
+  const fake = client(true, { version: '1', url: URL })
+  fake.loadReplyImage.mockRejectedValueOnce(new Error('offline'))
+  const v = renderComponent(<Markdown text="![Chart](/tmp/chart.png)" thread={THREAD} />)
+  await settle()
+  expect(v.texts().join('')).toBe('Chart did not load. Tap to try again.')
+  act(() => v.root.findAll((n) => typeof n.props.onPress === 'function')[0].props.onPress())
+  await settle()
+  expect(v.byLabel('Chart')).toBeTruthy()
+})
+
 it('stays a link on a computer that cannot send pictures', async () => {
   const fake = client(false, null)
   const v = renderComponent(<Markdown text="![Login page](/tmp/login.png)" thread={THREAD} />)

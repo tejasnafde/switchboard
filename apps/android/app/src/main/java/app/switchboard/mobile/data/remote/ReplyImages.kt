@@ -30,7 +30,7 @@ interface ReplyImageRemote {
 }
 
 /** A picture's data URL, or the line that says why there is none. */
-data class ReplyImage(val url: String?, val problem: String? = null)
+data class ReplyImage(val url: String?, val problem: String? = null, val canRetry: Boolean = false)
 
 /** The picture files a chat's replies point at. Keeps the last few, and shows a kept one only while it is current. */
 class ReplyImages(private val threadId: String, private val remote: ReplyImageRemote) {
@@ -48,7 +48,7 @@ class ReplyImages(private val threadId: String, private val remote: ReplyImageRe
         val url = answer?.url ?: held?.second?.takeIf { version != null && version == held.first }
         if (version == null || url == null) {
             synchronized(kept) { kept.remove(path) }
-            return ReplyImage(null, problemText(name, answer?.problem))
+            return ReplyImage(null, problemText(name, answer?.problem), canRetry = answer?.problem == null)
         }
         synchronized(kept) { kept[path] = version to url }
         return ReplyImage(url)

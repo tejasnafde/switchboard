@@ -32,6 +32,8 @@ export async function readReplyImage(folder: string, path: string, held?: string
     const version = `${stat.mtimeMs}:${stat.size}`
     if (version === held) return { version }
     const bytes = await fs.readFile(file)
+    // It may have grown since the stat.
+    if (bytes.length > REPLY_IMAGE_MAX_BYTES) return { problem: 'too-large' }
     const type = imageType(bytes)
     if (!type) return { problem: 'not-image' }
     return { version, url: `data:${type};base64,${bytes.toString('base64')}` }

@@ -17,6 +17,9 @@ class ThreadRichTextTest {
         )
         val list = ThreadRichTextParser.parse("- one ![a](a.png)")
         assertTrue(list[0] is RichTextBlock.ListItem && list[1] is RichTextBlock.Image)
+        val numbered = ThreadRichTextParser.parse("2. ![b](b(1).png)")
+        assertEquals("2.", (numbered[0] as RichTextBlock.ListItem).marker)
+        assertEquals(RichTextBlock.Image("b", "b(1).png"), numbered[1])
         val web = ThreadRichTextParser.parse("![logo](https://example.com/a.png)").single() as RichTextBlock.Paragraph
         assertEquals("https://example.com/a.png", (web.inlines.single() as RichInline.Link).href)
     }

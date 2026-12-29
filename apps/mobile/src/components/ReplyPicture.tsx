@@ -37,6 +37,7 @@ export function ReplyPicture({
   })
   const [size, setSize] = useState<{ width: number; height: number } | null>(null)
   const [open, setOpen] = useState(false)
+  const [attempt, setAttempt] = useState(0)
 
   useEffect(() => {
     if (!client || !capable) return
@@ -53,7 +54,7 @@ export function ReplyPicture({
     return () => {
       current = false
     }
-  }, [client, capable, scope, threadId, path])
+  }, [client, capable, scope, threadId, path, attempt])
 
   if (!capable) {
     return (
@@ -63,6 +64,18 @@ export function ReplyPicture({
     )
   }
   if (!image) return <Text style={styles.note}>Loading {name}...</Text>
+  // A lost connection is the usual reason, and nothing asks again by itself.
+  if ('problem' in image && image.problem === 'failed') {
+    const retry = (): void => {
+      setImage(null)
+      setAttempt((n) => n + 1)
+    }
+    return (
+      <Text style={styles.note} onPress={retry} accessibilityRole="button">
+        {`${replyImageProblemText(name, 'failed')}. Tap to try again.`}
+      </Text>
+    )
+  }
   if ('problem' in image) return <Text style={styles.note}>{replyImageProblemText(name, image.problem)}</Text>
   return (
     <>

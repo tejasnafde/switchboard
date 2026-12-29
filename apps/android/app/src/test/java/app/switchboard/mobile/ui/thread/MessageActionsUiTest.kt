@@ -29,6 +29,7 @@ import app.switchboard.mobile.domain.remote.RemoteRequestKey
 import app.switchboard.mobile.domain.remote.RemoteResponse
 import app.switchboard.mobile.platform.protocol.RequestSubmission
 import app.switchboard.mobile.platform.protocol.TransportScope
+import app.switchboard.mobile.platform.share.clearFileProviderCache
 import app.switchboard.mobile.data.thread.ThreadState
 import app.switchboard.mobile.domain.composer.ComposerAttachment
 import app.switchboard.mobile.domain.composer.ComposerFiles
@@ -263,6 +264,7 @@ class MessageActionsUiTest {
 
     @Before
     fun watchTextMenu() {
+        clearFileProviderCache()
         val window = compose.activity.window
         val callback = window.callback
         window.callback = object : Window.Callback by callback {

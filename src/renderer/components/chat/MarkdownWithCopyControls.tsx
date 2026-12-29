@@ -745,7 +745,8 @@ export const MarkdownWithCopyControls = memo(
           img.alt = replyImageProblemText(img.title, image.problem)
         })
       }
-    }, [renderKey, fileLinkSessionId])
+      // The model, not its key: math can redraw a finished block and drop its picture.
+    }, [renderedModel, fileLinkSessionId])
 
     // The chip a menu opened from, found by its position among the chips.
     const findMentionAnchor = useCallback(

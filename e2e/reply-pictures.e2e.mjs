@@ -97,6 +97,7 @@ try {
     timeout: 10_000,
   })
   check('the picture file is drawn', true)
+  await win.waitForTimeout(500)
   const old = win.locator('img[data-reply-image="/tmp/sb-no-such.png"]')
   check('a missing file says so', (await old.getAttribute('alt')) === 'Old page is not on the computer any more')
   for (const theme of ['dark', 'light']) {

@@ -43,7 +43,7 @@ const INLINE_PATTERNS: Array<{
 }> = [
   { re: /^`+([^`]+?)`+/, build: (m) => ({ kind: 'code', text: m[1] }) },
   {
-    re: /^!\[([^\]]*)\]\((?:<([^>\n]+)>|([^)\s]+))[^)]*\)/,
+    re: /^!\[([^\]]*)\]\((?:<([^>\n]+)>|((?:[^()\s]|\([^()\s]*\))+))[^)]*\)/,
     build: (m) => {
       const href = m[2] ?? m[3]
       return { kind: 'link', href, children: [{ kind: 'text', text: replyImageName(m[1], href) }], image: true }
@@ -130,7 +130,8 @@ function withImages(block: Extract<Block, { kind: 'paragraph' | 'listItem' }>): 
     const [first, last] = [run[0], run[run.length - 1]]
     if (first?.kind === 'text' && out.length > 0) first.text = first.text.trimStart()
     if (last?.kind === 'text') last.text = last.text.trimEnd()
-    if (run.some((node) => node.kind !== 'text' || node.text.trim() !== '')) {
+    const marker = block.kind === 'listItem' && out.length === 0
+    if (marker || run.some((node) => node.kind !== 'text' || node.text.trim() !== '')) {
       out.push({ ...shell, inlines: run })
       // Only the first run keeps a list item's marker.
       shell = { kind: 'paragraph', inlines: [] }

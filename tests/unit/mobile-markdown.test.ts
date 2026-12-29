@@ -224,6 +224,10 @@ describe('pictures', () => {
       { kind: 'image', name: 'my shot.png', path: 'out/my shot.png' },
     ])
     expect(parseMarkdown('- one ![a](a.png)').map((block) => block.kind)).toEqual(['listItem', 'image'])
+    expect(parseMarkdown('2. ![b](b(1).png)')).toMatchObject([
+      { kind: 'listItem', marker: '2.', inlines: [] },
+      { kind: 'image', path: 'b(1).png' },
+    ])
   })
 
   it('leaves a web image a link, so opening a chat contacts no host', () => {

@@ -1,6 +1,7 @@
 package app.switchboard.mobile.ui.thread
 
 import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -13,6 +14,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -37,7 +39,9 @@ internal fun ReplyPicture(images: ReplyImages, name: String, path: String) {
     var image by remember(images, path) { mutableStateOf(images.peek(path)?.let { ReplyImage(it) }) }
     var bitmap by remember(images, path) { mutableStateOf<ImageBitmap?>(null) }
     var open by remember { mutableStateOf(false) }
-    LaunchedEffect(images, path) { image = images.load(name, path) }
+    // A lost connection is the usual reason, and nothing asks again by itself.
+    var attempt by remember { mutableIntStateOf(0) }
+    LaunchedEffect(images, path, attempt) { image = images.load(name, path) }
     LaunchedEffect(image) {
         val url = image?.url ?: return@LaunchedEffect
         val decoded = withContext(Dispatchers.IO) { decodeThreadImage(url, maxDimension = 1024)?.asImageBitmap() }
@@ -49,10 +53,15 @@ internal fun ReplyPicture(images: ReplyImages, name: String, path: String) {
     if (url == null || shown == null) {
         DisableSelection {
             Text(
-                image?.problem ?: "Loading $name...",
+                image?.let { if (it.canRetry) "${it.problem}. Tap to try again." else it.problem } ?: "Loading $name...",
                 color = TextDim,
                 style = MaterialTheme.typography.bodySmall,
-                modifier = Modifier.padding(vertical = 8.dp),
+                modifier = Modifier
+                    .clickable(enabled = image?.canRetry == true) {
+                        image = null
+                        attempt++
+                    }
+                    .padding(vertical = 8.dp),
             )
         }
         return

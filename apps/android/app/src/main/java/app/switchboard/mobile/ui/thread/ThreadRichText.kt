@@ -78,7 +78,7 @@ object ThreadRichTextParser {
     private val quote = Regex("^\\s{0,3}>\\s?(.*)$")
     private val mathOpener = Regex("^\\s*(?:\\$\\$|\\\\\\[)")
     private val inlineCode = Regex("`+([^`]+?)`+")
-    private val inlineImage = Regex("!\\[([^]]*)]\\((?:<([^>\\n]+)>|([^)\\s]+))[^)]*\\)")
+    private val inlineImage = Regex("!\\[([^]]*)]\\((?:<([^>\\n]+)>|((?:[^()\\s]|\\([^()\\s]*\\))+))[^)]*\\)")
     private val inlineLink = Regex("\\[([^]]*)]\\(([^)\\s]+)[^)]*\\)")
     private val inlineStrong = Regex("\\*\\*(\\S|\\S[\\s\\S]*?\\S)\\*\\*")
     private val inlineStrike = Regex("~~(\\S|\\S[\\s\\S]*?\\S)~~")
@@ -210,8 +210,9 @@ object ThreadRichTextParser {
             // The line break between a picture and its text is not a line of its own.
             (run.firstOrNull() as? RichInline.Text)?.takeIf { output.isNotEmpty() }?.let { run[0] = it.copy(text = it.text.trimStart()) }
             (run.lastOrNull() as? RichInline.Text)?.let { run[run.lastIndex] = it.copy(text = it.text.trimEnd()) }
-            if (run.any { it !is RichInline.Text || it.text.isNotBlank() }) {
-                output += shell(run.toList())
+            val item = shell(run.toList())
+            if (item is RichTextBlock.ListItem || run.any { it !is RichInline.Text || it.text.isNotBlank() }) {
+                output += item
                 shell = RichTextBlock::Paragraph
             }
             run.clear()

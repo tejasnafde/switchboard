@@ -85,7 +85,7 @@ const BlockView = memo(function BlockView({
 }): React.ReactElement | null {
   switch (block.kind) {
     case 'image':
-      return <ReplyPicture name={block.name} path={block.path} thread={thread} />
+      return <ReplyPicture key={block.path} name={block.name} path={block.path} thread={thread} />
 
     case 'paragraph':
       return <Text style={styles.body}>{renderInlines(block.inlines)}</Text>
