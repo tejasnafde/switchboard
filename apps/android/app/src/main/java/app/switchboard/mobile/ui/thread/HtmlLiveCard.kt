@@ -108,6 +108,7 @@ private fun decodeImage(dataUrl: String): StillImage? {
 @Composable
 fun HtmlLiveCard(segment: MessageSegment.HtmlLive) {
     val live = LocalHtmlLive.current
+    val quote = LocalMessageHold.current?.quote
     val context = LocalContext.current
     val clipboard = LocalClipboard.current
     val scope = rememberCoroutineScope()
@@ -185,6 +186,7 @@ fun HtmlLiveCard(segment: MessageSegment.HtmlLive) {
             if (shown != null) {
                 SheetAction("View image", "pinch to zoom") { sheet = false; fullScreen = true }
             }
+            quote?.let { SheetAction("Quote", null) { sheet = false; it("Live page: $name") } }
             SheetAction("Show source", null) { sheet = false; showSource = true }
             SheetAction("Copy source", null) {
                 sheet = false

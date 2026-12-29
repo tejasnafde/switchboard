@@ -60,6 +60,8 @@ sealed interface RichTextBlock {
         val header: List<List<RichInline>>,
         val rows: List<List<List<RichInline>>>,
         val alignments: List<RichTextAlignment>,
+        /** The table as the agent wrote it. */
+        val source: String,
     ) : RichTextBlock
 }
 
@@ -128,12 +130,13 @@ object ThreadRichTextParser {
                 val headerCells = splitTableRow(line).map { parseInline(it) }
                 val alignments = splitTableRow(lines[index + 1]).map(::alignment)
                 val rows = mutableListOf<List<List<RichInline>>>()
+                val first = index
                 index += 2
                 while (index < lines.size && lines[index].contains('|') && !startsBlock(lines[index])) {
                     rows += splitTableRow(lines[index]).map { parseInline(it) }
                     index += 1
                 }
-                blocks += RichTextBlock.Table(headerCells, rows, alignments)
+                blocks += RichTextBlock.Table(headerCells, rows, alignments, lines.subList(first, index).joinToString("\n"))
                 continue
             }
             if (rule.matches(line)) {

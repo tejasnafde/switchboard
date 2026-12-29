@@ -8,6 +8,8 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 - **Monthly recap (desktop).** Usage has a third tab that shows one month as a short deck: messages, agents, models, hours, streak, tokens, child chats, merged pull requests, phone use and your longest chat. Pick any month, on one device or all connected ones. The last slide saves as an image, with no project, chat name, computer or cost on it. A month is counted only when you open it.
 
 ### Changed
+- **Hold exactly what you want to quote (Android).** Hold a word to select it right in the message and drag to take more, even across paragraphs; Quote is in the phone's own text menu. Hold a table, code block, diagram or chart to quote just that, or a photo you sent to attach it again. Hold beside the text for the whole message. The separate Select text screen is gone.
+- **A failed SSH connection always says why (desktop).** The reason could be missing when the connection closed very quickly.
 - **Quote a message from the phone (Android and iOS).** Hold a message to quote it, select part of its text, copy it or fork from it. A quote is a chip above the message box, the same one Cmd+L makes on the desktop. Before, holding a message went straight to fork, and on Android holding the words of an agent's reply did nothing.
 - **Holding your own message works on iOS.** It did nothing unless the message had failed to send.
 - **Diagrams with a box named `call`, `end` or another reserved word are drawn (all apps).** One such name used to fail the whole diagram with a parse error. Flowchart labels also keep `->` and types like `Promise<void>`, which lost their `>` or their whole type.
