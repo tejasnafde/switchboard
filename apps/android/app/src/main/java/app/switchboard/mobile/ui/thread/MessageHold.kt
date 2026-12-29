@@ -40,6 +40,7 @@ import androidx.compose.ui.platform.Clipboard
 import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
 import androidx.compose.ui.unit.IntSize
@@ -159,7 +160,7 @@ internal fun SelectableMessage(hold: MessageHold?, content: @Composable () -> Un
     }
     val real = LocalClipboard.current
     val clipboard = remember(real) { SelectionClipboard(real) }
-    val copyLabel = LocalContext.current.getString(android.R.string.copy)
+    val copyLabel = stringResource(android.R.string.copy)
     val menu = remember(hold, clipboard, copyLabel) {
         var copy: TextContextMenuItem? = null
         fun TextContextMenuSession.copySelection() = copy?.let { with(it) { onClick() } } ?: Unit
