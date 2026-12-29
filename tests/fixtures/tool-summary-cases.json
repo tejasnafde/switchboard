@@ -304,11 +304,9 @@
       "query": "Android density"
     },
     "expected": {
-      "label": "mcp__notion__search",
+      "label": "Search · notion",
       "detail": "Android density"
-    },
-    "android": false,
-    "note": "Neither desktop nor mobile ever humanized an mcp__server__tool name - both showed it raw, so that is the shared rule. Native Android already humanizes it to \"Notion · Search\" (pre-existing, tested in ThreadPresentationTest.mcpNamespaceRemainsVisibleEvenWhenTheLeafMatchesABuiltInAlias); downgrading to the raw identifier would be a readability regression, so this is a documented, intentional divergence rather than a bug."
+    }
   },
   {
     "id": "mcp-unmatched-tool",
@@ -317,11 +315,9 @@
       "description": "Track Android density"
     },
     "expected": {
-      "label": "mcp__linear__create_issue",
+      "label": "Create issue · linear",
       "detail": "Track Android density"
-    },
-    "android": false,
-    "note": "Same MCP-humanization divergence as mcp-search-tool."
+    }
   },
   {
     "id": "update-plan-codex-name",
@@ -384,11 +380,9 @@
       "command": "do the useful thing"
     },
     "expected": {
-      "label": "custom_provider_action",
+      "label": "Custom provider action",
       "detail": "do the useful thing"
-    },
-    "android": false,
-    "note": "Shared rule shows the raw tool name for an unrecognized tool. Native Android Title-Cases it (\"Custom provider action\", pre-existing, tested in ThreadPresentationTest.unknownAndMcpToolsDegradeToReadableBoundedSummaries); kept as a documented, intentional divergence rather than a regression."
+    }
   },
   {
     "id": "unknown-tool-keys-only",
@@ -398,11 +392,9 @@
       "beta": 2
     },
     "expected": {
-      "label": "WeirdTool",
-      "detail": "alpha, beta"
-    },
-    "android": false,
-    "note": "Same unknown-tool label divergence as unknown-tool-command-field; the detail (key names, joined) matches on both surfaces."
+      "label": "Weird tool",
+      "detail": ""
+    }
   },
   {
     "id": "bash-null-input",
@@ -600,6 +592,214 @@
     "expected": {
       "label": "List sessions",
       "detail": ""
+    }
+  },
+  {
+    "id": "bash-skips-first-steps",
+    "toolName": "Bash",
+    "input": {
+      "command": "cd /repo/app; echo '--- a; b'\n# look at memory\nsysctl vm.swapusage | head -3"
+    },
+    "expected": {
+      "label": "Terminal",
+      "detail": "sysctl vm.swapusage | head -3"
+    }
+  },
+  {
+    "id": "bash-only-first-steps",
+    "toolName": "Bash",
+    "input": {
+      "command": "cd /repo && date"
+    },
+    "expected": {
+      "label": "Terminal",
+      "detail": "date"
+    }
+  },
+  {
+    "id": "bash-echo-redirect-kept",
+    "toolName": "Bash",
+    "input": {
+      "command": "echo x > notes.txt; ls"
+    },
+    "expected": {
+      "label": "Terminal",
+      "detail": "echo x > notes.txt; ls"
+    }
+  },
+  {
+    "id": "bash-substitution-kept",
+    "toolName": "Bash",
+    "input": {
+      "command": "echo \"$(rm -rf build)\"; ls"
+    },
+    "expected": {
+      "label": "Terminal",
+      "detail": "echo \"$(rm -rf build)\"; ls"
+    }
+  },
+  {
+    "id": "load-tools-select",
+    "toolName": "ToolSearch",
+    "input": {
+      "query": "select:CronCreate,mcp__switchboard__list_agents,WebSearch"
+    },
+    "expected": {
+      "label": "Load tools",
+      "detail": "Schedule a prompt, Check agents and usage, Web search"
+    }
+  },
+  {
+    "id": "load-tools-search",
+    "toolName": "ToolSearch",
+    "input": {
+      "query": "notebook jupyter"
+    },
+    "expected": {
+      "label": "Load tools",
+      "detail": "notebook jupyter"
+    }
+  },
+  {
+    "id": "cron-create",
+    "toolName": "CronCreate",
+    "input": {
+      "cron": "0 4 * * *",
+      "prompt": "Publish the release"
+    },
+    "expected": {
+      "label": "Schedule a prompt",
+      "detail": "Publish the release"
+    }
+  },
+  {
+    "id": "mcp-claude-connector",
+    "toolName": "mcp__claude_ai_Google_Drive__search_files",
+    "input": {
+      "query": "plan"
+    },
+    "expected": {
+      "label": "Search files · Google Drive",
+      "detail": "plan"
+    }
+  },
+  {
+    "id": "mcp-codex-nested",
+    "toolName": "blr-events:upcoming_events",
+    "input": {
+      "server": "blr-events",
+      "tool": "upcoming_events",
+      "arguments": {
+        "query": "jazz"
+      }
+    },
+    "expected": {
+      "label": "Upcoming events · blr-events",
+      "detail": "jazz"
+    }
+  },
+  {
+    "id": "acp-title-kept",
+    "toolName": "Read src/App.tsx",
+    "input": {},
+    "expected": {
+      "label": "Read src/App.tsx",
+      "detail": ""
+    }
+  },
+  {
+    "id": "switchboard-list-agents",
+    "toolName": "mcp__switchboard__list_agents",
+    "input": {
+      "project": "demo"
+    },
+    "expected": {
+      "label": "Check agents and usage",
+      "detail": ""
+    }
+  },
+  {
+    "id": "switchboard-start-children",
+    "toolName": "mcp__switchboard__start_children",
+    "input": {
+      "tasks": [
+        {
+          "title": "A"
+        }
+      ]
+    },
+    "expected": {
+      "label": "Start child chats",
+      "detail": ""
+    }
+  },
+  {
+    "id": "switchboard-search-chats",
+    "toolName": "mcp__switchboard__search_chats",
+    "input": {
+      "query": "release"
+    },
+    "expected": {
+      "label": "Search chats",
+      "detail": "release"
+    }
+  },
+  {
+    "id": "switchboard-rename-chat",
+    "toolName": "mcp__switchboard__rename_chat",
+    "input": {
+      "title": "Release work"
+    },
+    "expected": {
+      "label": "Rename chat",
+      "detail": "Release work"
+    }
+  },
+  {
+    "id": "switchboard-add-project",
+    "toolName": "mcp__switchboard__add_project",
+    "input": {
+      "path": "/Users/t/projects/demo"
+    },
+    "expected": {
+      "label": "Add project",
+      "detail": "…/projects/demo"
+    }
+  },
+  {
+    "id": "switchboard-link-pull-request",
+    "toolName": "mcp__switchboard__link_pull_request",
+    "input": {
+      "repository": "acme/app",
+      "number": 12
+    },
+    "expected": {
+      "label": "Link pull request",
+      "detail": "#12"
+    }
+  },
+  {
+    "id": "switchboard-device-control",
+    "toolName": "mcp__switchboard__device_control",
+    "input": {
+      "device": "d1",
+      "command": "tap"
+    },
+    "expected": {
+      "label": "Control device",
+      "detail": "tap"
+    }
+  },
+  {
+    "id": "switchboard-request-secret",
+    "toolName": "mcp__switchboard__request_secret",
+    "input": {
+      "name": "API_KEY",
+      "title": "Demo key"
+    },
+    "expected": {
+      "label": "Ask for a secret",
+      "detail": "Demo key"
     }
   }
 ]

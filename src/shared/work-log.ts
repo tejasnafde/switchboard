@@ -27,7 +27,19 @@ export function toolCallStatus(call: ToolCall, liveTurn: boolean): ToolCallStatu
   return liveTurn ? 'running' : 'completed'
 }
 
-type Clause = 'search' | 'read' | 'edit' | 'command' | 'web' | 'agent' | 'child' | 'message' | 'other'
+type Clause =
+  | 'search'
+  | 'read'
+  | 'edit'
+  | 'command'
+  | 'web'
+  | 'agent'
+  | 'child'
+  | 'message'
+  | 'agents'
+  | 'chat'
+  | 'load'
+  | 'other'
 
 const SWITCHBOARD_TOOL = /^(?:mcp__switchboard__|switchboard[_:])(\w+)$/
 
@@ -61,12 +73,21 @@ function countOf(call: ToolCall): { clause: Clause; key: string; weight: number 
   const input = parsedInput(call)
   const o = record(input)
   const hub = SWITCHBOARD_TOOL.exec(call.name)?.[1]
+  const args = o.arguments !== undefined ? record(o.arguments) : o
   if (hub === 'start_children') {
-    const children = Array.isArray(o.children) ? o.children.length : 1
+    const children = Array.isArray(args.tasks) ? args.tasks.length : 1
     return { clause: 'child', key: call.id, weight: Math.max(1, children) }
   }
   if (hub === 'start_chat') return { clause: 'child', key: call.id, weight: 1 }
   if (hub === 'send_agent_message' || hub === 'send_to_chat') return { clause: 'message', key: call.id, weight: 1 }
+  if (hub === 'list_agents') return { clause: 'agents', key: hub, weight: 1 }
+  if (hub === 'read_chat' || hub === 'read_child') {
+    return { clause: 'chat', key: JSON.stringify(args.chat ?? args.childId ?? call.id), weight: 1 }
+  }
+  if (call.name === 'ToolSearch') {
+    const named = /^select:(.+)$/.exec(firstString(o, ['query']) ?? '')?.[1]
+    return { clause: 'load', key: call.id, weight: named ? named.split(',').length : 1 }
+  }
   switch (toolKindOf(call.name)) {
     case 'search':
       return {
@@ -93,7 +114,7 @@ function countOf(call: ToolCall): { clause: Clause; key: string; weight: number 
   }
 }
 
-const WORDS: Record<Clause, { verb: string; one: string; many: string }> = {
+const WORDS: Record<Exclude<Clause, 'agents'>, { verb: string; one: string; many: string }> = {
   search: { verb: 'searched', one: 'pattern', many: 'patterns' },
   read: { verb: 'read', one: 'file', many: 'files' },
   edit: { verb: 'edited', one: 'file', many: 'files' },
@@ -102,6 +123,8 @@ const WORDS: Record<Clause, { verb: string; one: string; many: string }> = {
   agent: { verb: 'ran', one: 'subagent', many: 'subagents' },
   child: { verb: 'started', one: 'child chat', many: 'child chats' },
   message: { verb: 'sent', one: 'message', many: 'messages' },
+  chat: { verb: 'read', one: 'chat', many: 'chats' },
+  load: { verb: 'loaded', one: 'tool', many: 'tools' },
   other: { verb: 'used', one: 'tool', many: 'tools' },
 }
 
@@ -178,6 +201,10 @@ export function workSummary(calls: ToolCall[]): WorkSummary {
   }
   let previousNoun: string | null = null
   const clauses = order.map((clause) => {
+    if (clause === 'agents') {
+      previousNoun = null
+      return 'checked agents'
+    }
     const count = [...(items.get(clause)?.values() ?? [])].reduce((sum, n) => sum + n, 0)
     const words = WORDS[clause]
     const noun = count === 1 ? words.one : words.many
