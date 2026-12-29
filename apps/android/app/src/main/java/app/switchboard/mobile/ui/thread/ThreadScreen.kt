@@ -2307,11 +2307,13 @@ private fun UserRow(
                 onClick = {},
                 onLongClickLabel = "Message actions",
                 onLongClick = {
-                    onMessageActions(MessageTarget(
+                    onMessageActions(
+                        MessageTarget(
                             messageId = item.id.takeIf { it.startsWith("h-") }?.removePrefix("h-"),
                             text = PillBodyPresenter.plainText(item.text, item.pillsMeta),
                             own = true,
-                        ))
+                        ),
+                    )
                 },
             )
             .padding(horizontal = 16.dp, vertical = 7.dp),
@@ -2638,11 +2640,13 @@ private fun TextRow(
                 onLongClickLabel = "Message actions",
                 onLongClick = {
                     durationVisible = true
-                    onMessageActions(MessageTarget(
+                    onMessageActions(
+                        MessageTarget(
                             messageId = row.source.messageId.takeIf { row.source.id.startsWith("h-") },
                             text = shown,
                             own = false,
-                        ))
+                        ),
+                    )
                 },
             )
             .padding(start = 16.dp, end = 16.dp, top = 20.dp),

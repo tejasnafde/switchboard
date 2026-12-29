@@ -12,7 +12,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.text.ClickableText
+import androidx.compose.foundation.text.BasicText
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
@@ -27,6 +27,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.LinkAnnotation
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -34,6 +35,7 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.withLink
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -211,8 +213,13 @@ private fun RichInlineText(
     style: TextStyle = MaterialTheme.typography.bodyMedium,
 ) {
     val uriHandler = LocalUriHandler.current
-    val annotated = remember(inlines) { richAnnotatedString(inlines) }
     var filePath by remember { mutableStateOf<String?>(null) }
+    val annotated = remember(inlines, uriHandler) {
+        richAnnotatedString(inlines) { href ->
+            val path = LocalFileLinks.path(href)
+            if (path != null) filePath = path else runCatching { uriHandler.openUri(href) }
+        }
+    }
     filePath?.let { path ->
         AlertDialog(
             onDismissRequest = { filePath = null },
@@ -221,21 +228,19 @@ private fun RichInlineText(
             confirmButton = { TextButton(onClick = { filePath = null }) { Text("OK") } },
         )
     }
-    ClickableText(
+    // Only the links take touches, so a long press on the words reaches the message row.
+    BasicText(
         text = annotated,
         style = style.copy(color = style.color.takeUnless { it == Color.Unspecified }
             ?: MaterialTheme.colorScheme.onSurface),
         modifier = modifier,
-        onClick = { offset ->
-            annotated.getStringAnnotations("URL", offset, offset).firstOrNull()?.let { annotation ->
-                val path = LocalFileLinks.path(annotation.item)
-                if (path != null) filePath = path else runCatching { uriHandler.openUri(annotation.item) }
-            }
-        },
     )
 }
 
-private fun richAnnotatedString(inlines: List<RichInline>): AnnotatedString = buildAnnotatedString {
+private fun richAnnotatedString(
+    inlines: List<RichInline>,
+    onLink: (String) -> Unit,
+): AnnotatedString = buildAnnotatedString {
     fun appendInlines(values: List<RichInline>) {
         values.forEach { inline ->
             when (inline) {
@@ -252,12 +257,10 @@ private fun richAnnotatedString(inlines: List<RichInline>): AnnotatedString = bu
                 is RichInline.Strike -> withStyle(
                     SpanStyle(textDecoration = TextDecoration.LineThrough),
                 ) { appendInlines(inline.children) }
-                is RichInline.Link -> {
-                    pushStringAnnotation("URL", inline.href)
+                is RichInline.Link -> withLink(LinkAnnotation.Clickable(inline.href) { onLink(inline.href) }) {
                     withStyle(SpanStyle(color = Accent, textDecoration = TextDecoration.Underline)) {
                         appendInlines(inline.children)
                     }
-                    pop()
                 }
             }
         }

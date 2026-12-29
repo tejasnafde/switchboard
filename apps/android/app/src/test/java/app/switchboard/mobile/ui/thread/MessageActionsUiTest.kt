@@ -7,9 +7,11 @@ import androidx.activity.ComponentActivity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.semantics.SemanticsActions
 import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
+import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithContentDescription
@@ -82,7 +84,15 @@ class MessageActionsUiTest {
         assertEquals(listOf<Triple<String, String, String?>>(Triple("you", OWN, null)), quotes)
     }
 
-    private fun show() = compose.setContent {
+    /** Links stay tappable while the words around them pass the long press on. */
+    @Test
+    fun aLinkInAReplyStillOpens() {
+        show("[notes.md](/tmp/notes.md)")
+        compose.onNodeWithText("notes.md").performTouchInput { click(centerLeft + Offset(20f, 0f)) }
+        compose.onNodeWithText("This file is on the computer").assertExists()
+    }
+
+    private fun show(reply: String = REPLY) = compose.setContent {
         SwitchboardTheme {
             ThreadScreen(
                 threadId = "t",
@@ -93,7 +103,7 @@ class MessageActionsUiTest {
                         provider = "claude",
                         feed = listOf(
                             FeedItem.User("u-live", OWN, 1L),
-                            FeedItem.Text("h-r1", "r1", REPLY, "assistant", true),
+                            FeedItem.Text("h-r1", "r1", reply, "assistant", true),
                         ),
                     ),
                 ),
