@@ -20,8 +20,14 @@ export type Block =
   | { kind: 'listItem'; ordered: boolean; marker: string; depth: number; inlines: Inline[] }
   | { kind: 'quote'; inlines: Inline[] }
   | { kind: 'rule' }
-  /** GFM table; `align` is null where the delimiter row said nothing. */
-  | { kind: 'table'; header: Inline[][]; rows: Inline[][][]; align: Array<'left' | 'center' | 'right' | null> }
+  /** GFM table; `align` is null where the delimiter row said nothing. `source` is the table as written. */
+  | {
+      kind: 'table'
+      header: Inline[][]
+      rows: Inline[][][]
+      align: Array<'left' | 'center' | 'right' | null>
+      source: string
+    }
 
 // ── inline ──────────────────────────────────────────────────────────────────
 
@@ -209,6 +215,7 @@ export function parseMarkdown(src: string): Block[] {
       })
       const header = splitRow(line).map((c) => parseInline(c))
       const rows: Inline[][][] = []
+      const first = i
       i += 2
       for (; i < lines.length; i++) {
         const row = lines[i]
@@ -217,8 +224,9 @@ export function parseMarkdown(src: string): Block[] {
         if (row.trim() === '' || !row.includes('|') || startsBlock(row)) break
         rows.push(splitRow(row).map((c) => parseInline(c)))
       }
+      const source = lines.slice(first, i).join('\n')
       i-- // the loop's own i++ consumes the terminator
-      blocks.push({ kind: 'table', header, rows, align })
+      blocks.push({ kind: 'table', header, rows, align, source })
       continue
     }
 

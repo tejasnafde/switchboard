@@ -1,4 +1,4 @@
-import { memo, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { memo, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { ActivityIndicator, Pressable, ScrollView, Text, TextInput, View } from 'react-native'
 import { Ionicons } from '@expo/vector-icons'
 import * as Clipboard from 'expo-clipboard'
@@ -13,7 +13,9 @@ import { summarizeTool, toolIcon } from '@shared/tool-summary'
 import { TOOL_OUTPUT_PREVIEW_CHARS } from '@shared/history-tool-previews'
 import { hubToolResultLine, type ResultLink } from '@shared/result-copy'
 import { colors } from '../theme'
+import { HoldPartContext } from '../components/HoldBlock'
 import { Markdown } from '../components/Markdown'
+import type { HeldPart } from '../lib/held-part'
 import type { MarkdownThread } from '../components/HtmlLiveCard'
 import type { FeedItem } from '../stores/chat'
 import { styles } from './thread-screen.styles'
@@ -64,8 +66,8 @@ export const TextItem = memo(function TextItem({
   onFollowUp,
 }: {
   item: Extract<FeedItem, { kind: 'text' }>
-  /** Gets the text the row shows. */
-  onLongPress?: (text: string) => void
+  /** Gets the text the row shows, and the part of it that was held; `onClosed` runs when its sheet is gone. */
+  onLongPress?: (text: string, part?: HeldPart, onClosed?: () => void) => void
   thread?: MarkdownThread
   /** Set on the newest reply with no user message after it: a suggestion tap hands its prompt to the composer. */
   onFollowUp?: (prompt: string) => void
@@ -76,8 +78,15 @@ export const TextItem = memo(function TextItem({
     () => extractFollowUps(stripDigest(item.text, { streaming: !item.done })),
     [item.text, item.done],
   )
+  // One function for the row's life, so a new render of the row does not redraw its blocks.
+  const latest = useRef({ onLongPress, text: reply.text })
+  latest.current = { onLongPress, text: reply.text }
   // A short turn's "Worked for" shows after a long press, which also offers the fork.
   const [durationShown, setDurationShown] = useState(false)
+  const holdPart = useCallback((part: HeldPart, onClosed: () => void) => {
+    setDurationShown(true)
+    latest.current.onLongPress?.(latest.current.text, part, onClosed)
+  }, [])
 
   const durationVisible = item.done && item.durationMs != null && (durationShown || showsTurnDuration(item.durationMs))
 
@@ -124,7 +133,9 @@ export const TextItem = memo(function TextItem({
           finished message that merely quotes the tag literally is not
           chopped off - only a message still streaming in hides a trailing
           partial/unclosed tag. */}
-      <Markdown text={reply.text} thread={thread} />
+      <HoldPartContext.Provider value={onLongPress ? holdPart : undefined}>
+        <Markdown text={reply.text} thread={thread} />
+      </HoldPartContext.Provider>
       {onFollowUp && reply.followUps.length > 0 && (
         <View style={styles.followUpRow}>
           {reply.followUps.map((followUp, i) => (
