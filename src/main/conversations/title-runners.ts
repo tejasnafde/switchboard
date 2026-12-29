@@ -183,7 +183,14 @@ function claudeRunner(instanceId: string, model: string): TitleRunner {
 async function readClaudeText(query: AsyncIterable<unknown>): Promise<string> {
   let text = ''
   for await (const message of query) {
-    const record = message as { type?: string; result?: unknown; is_error?: boolean; message?: { content?: unknown } }
+    const record = message as {
+      type?: string
+      result?: unknown
+      is_error?: boolean
+      error?: string
+      message?: { content?: unknown }
+    }
+    if (record.error === 'authentication_failed') throw new TitleSignedOutError('this Claude account is signed out')
     if (record.type === 'assistant') text += claudeAssistantText(record.message?.content)
     if (record.type === 'result') {
       // A failed turn's text is the CLI's own notice ("Please run /login"), not a title.
@@ -244,8 +251,9 @@ function codexRunner(instanceId: string, model: string): TitleRunner {
       )
       try {
         await withTimeout(started, timeoutMs, 'codex title session')
-        await withTimeout(adapter.sendTurn(threadId, prompt, 'plan'), timeoutMs, 'codex title send')
-        await withTimeout(ended, timeoutMs, 'codex title')
+        // Together, so an error reported while the send is still out is the one that counts.
+        const answered = Promise.all([adapter.sendTurn(threadId, prompt, 'plan'), ended])
+        await withTimeout(answered, timeoutMs, 'codex title')
         return [...byMessage.values()].join('')
       } finally {
         // The start is awaited again before the stop: a launch that was still

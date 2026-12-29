@@ -12,7 +12,7 @@
     },
     "reactNativeIos": {
       "status": "not_applicable",
-      "reason": "The React Native app has no usage page or effort control, so nothing here applies to it."
+      "reason": "The React Native app already shows Antigravity usage from the shared readings and has no effort control, so it needed no change here."
     },
     "nativeAndroid": {
       "status": "not_applicable",
