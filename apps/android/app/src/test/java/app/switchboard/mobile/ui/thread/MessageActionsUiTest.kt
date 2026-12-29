@@ -27,6 +27,7 @@ import app.switchboard.mobile.domain.composer.ComposerImageSource
 import app.switchboard.mobile.domain.remote.MessageImage
 import app.switchboard.mobile.domain.remote.RuntimeMode
 import app.switchboard.mobile.domain.thread.FeedItem
+import app.switchboard.mobile.domain.thread.MessagePill
 import app.switchboard.mobile.domain.thread.VisualKind
 import app.switchboard.mobile.ui.theme.SwitchboardTheme
 import java.io.ByteArrayOutputStream
@@ -66,7 +67,7 @@ class MessageActionsUiTest {
         menu("Quote")
         assertEquals(1, quotes.size)
         assertEquals("Claude" to "r1", quotes[0].first to quotes[0].third)
-        assertTrue("a word of the reply, not all of it: ${quotes[0].second}", quotes[0].second in PART && ' ' !in quotes[0].second)
+        assertTrue("a word of the reply, not all of it: ${quotes[0].second}", quotes[0].second in PART.split(' '))
         shot("2-words-chip")
     }
 
@@ -161,6 +162,21 @@ class MessageActionsUiTest {
         assertEquals(listOf<Triple<String, String, String?>>(Triple("you", OWN, null)), quotes)
     }
 
+    /** A chip in your own message is in a selection once, by its label. */
+    @Test
+    fun aSelectionOverAChipTakesItsLabelOnce() {
+        show(own = "before [[pill:p]] after", pills = mapOf("p" to MessagePill("notes.md", "file")))
+        words("before").performTouchInput {
+            down(Offset(5f, centerY))
+            advanceEventTime(800)
+            moveBy(Offset(20f, 0f))
+            moveTo(Offset(width - 5f, centerY))
+            up()
+        }
+        menu("Quote")
+        assertEquals("before notes.md after", quotes.single().second)
+    }
+
     /** Links stay tappable while the words around them pass the long press on. */
     @Test
     fun aLinkInAReplyStillOpens() {
@@ -203,7 +219,7 @@ class MessageActionsUiTest {
         }
     }
 
-    private fun show(reply: String = REPLY, images: List<MessageImage> = emptyList()) = compose.setContent {
+    private fun show(reply: String = REPLY, images: List<MessageImage> = emptyList(), own: String = OWN, pills: Map<String, MessagePill> = emptyMap()) = compose.setContent {
         SwitchboardTheme {
             ThreadScreen(
                 threadId = "t",
@@ -213,7 +229,7 @@ class MessageActionsUiTest {
                     ThreadState(
                         provider = "claude",
                         feed = listOf(
-                            FeedItem.User("u-live", OWN, 1L, images = images),
+                            FeedItem.User("u-live", own, 1L, images = images, pillsMeta = pills),
                             FeedItem.Text("h-r1", "r1", reply, "assistant", true),
                         ),
                     ),

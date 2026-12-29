@@ -5,6 +5,7 @@ import android.content.Context
 import android.graphics.BitmapFactory
 import android.util.Base64
 import android.util.Log
+import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
@@ -264,7 +265,12 @@ private fun HoldMenu(part: HeldPart, hold: MessageHold, onDismiss: () -> Unit) {
                     HoldMenuItem("Quote") {
                         // The menu, and its scope, go only after the picture is written.
                         scope.launch {
-                            attachable(context, part.name, part.imageUrl)?.let(attach)
+                            val picture = attachable(context, part.name, part.imageUrl)
+                            if (picture != null) {
+                                attach(picture)
+                            } else {
+                                Toast.makeText(context, "Could not attach the picture", Toast.LENGTH_SHORT).show()
+                            }
                             onDismiss()
                         }
                     }

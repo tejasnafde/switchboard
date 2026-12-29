@@ -15,6 +15,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.interaction.collectIsPressedAsState
+import androidx.compose.foundation.text.selection.DisableSelection
 import androidx.compose.foundation.text.selection.LocalTextSelectionColors
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.foundation.text.selection.TextSelectionColors
@@ -2496,14 +2497,17 @@ private fun UserMessageBody(item: FeedItem.User) {
                     .semantics { contentDescription = "Context: ${pill.label}" },
                 contentAlignment = Alignment.Center,
             ) {
-                Text(
-                    text = pill.label,
-                    color = MaterialTheme.colorScheme.onPrimary,
-                    style = ChipLabel,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.padding(horizontal = 7.dp),
-                )
+                // The body's own text already carries the label, so a selection takes it once.
+                DisableSelection {
+                    Text(
+                        text = pill.label,
+                        color = MaterialTheme.colorScheme.onPrimary,
+                        style = ChipLabel,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = 7.dp),
+                    )
+                }
             }
         }
     }
