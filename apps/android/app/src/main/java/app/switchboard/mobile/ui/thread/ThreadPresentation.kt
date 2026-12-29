@@ -88,6 +88,50 @@ private val UNKNOWN_TOOL_DETAIL_KEYS = listOf(
     "uri" to true,
     "description" to false,
     "prompt" to false,
+    "title" to false,
+    "name" to false,
+)
+private val CODEX_MCP_TOOL = Regex("""([\w.-]+):([\w.-]+)""")
+private val PLAIN_TOOL_NAME = Regex("""[\w-]+""")
+private val LOAD_TOOLS_SELECT = Regex("^select:(.+)$")
+
+/** `LEAD_IN` in src/shared/tool-summary.ts: a small first step, or a comment, before the command that matters. */
+private val COMMAND_LEAD_IN = Regex(
+    """^\s*(?:#[^\n]*\n|(?:cd|date|echo|pwd|setopt)(?![^\s;&])(?:[^#;&|<>`$()'"\n\\]|'[^']*'|"[^"`$\\]*")*(?:;|&&|\n))\s*""",
+)
+
+/** Tools whose title says it all. Port of `TITLES` and `SWITCHBOARD_TOOLS` in src/shared/tool-summary.ts. */
+private val PLAIN_TOOL_TITLES = mapOf(
+    "cron_create" to "Schedule a prompt",
+    "cron_list" to "List scheduled prompts",
+    "cron_delete" to "Delete a scheduled prompt",
+    "task_stop" to "Stop a background task",
+)
+private val SWITCHBOARD_TOOL_TITLES = mapOf(
+    "send_agent_message" to "Send to session",
+    "list_agent_sessions" to "List sessions",
+    "list_thread_pull_requests" to "Linked pull requests",
+    "withdraw_approval" to "Withdraw approval card",
+    "list_agents" to "Check agents and usage",
+    "list_machines" to "List devices",
+    "list_recent_chats" to "List recent chats",
+    "read_chat" to "Read chat",
+    "start_chat" to "Start chat",
+    "send_to_chat" to "Send to chat",
+    "stop_chat" to "Stop chat",
+    "settle_chat" to "Settle this chat",
+    "start_children" to "Start child chats",
+    "list_children" to "Check child chats",
+    "read_child" to "Read child chat",
+    "interrupt_child" to "Stop child chat",
+    "move_child" to "Move child chat to another account",
+    "settle_children" to "Settle child chats",
+    "report_to_hub" to "Report to parent chat",
+    "own_dependencies" to "Get own copy of dependencies",
+    "device_list" to "List phones and emulators",
+    "device_open" to "Open device",
+    "device_screenshot" to "Take device screenshot",
+    "device_close" to "Close device",
 )
 
 sealed interface ThreadLoadState {
@@ -788,7 +832,13 @@ object ThreadPresenter {
         switchboardToolSummary(toolName, toolValues(input))?.let { return it }
         val normalizedName = normalizedToolName(toolName)
         val canonical = normalizedName.canonical
-        val values = toolValues(input)
+        val raw = toolValues(input)
+        // Codex nests an MCP call's arguments (codex-adapter.ts `codexToolInput`).
+        val values = if (normalizedName.mcpServer != null && "arguments" in raw) {
+            (raw["arguments"] as? JsonObject)?.values.orEmpty()
+        } else {
+            raw
+        }
         fun string(vararg keys: String): String? = keys.firstNotNullOfOrNull { key ->
             (values[key] as? JsonString)?.value?.takeIf(String::isNotBlank)
         }
@@ -806,6 +856,7 @@ object ThreadPresenter {
                 label = "Terminal",
                 detail = listOf("command", "cmd", "args")
                     .firstNotNullOfOrNull(::command)
+                    ?.let(::withoutLeadIn)
                     .orEmpty(),
                 iconKind = ToolIconKind.SHELL,
                 monospaceDetail = true,
@@ -892,10 +943,21 @@ object ThreadPresenter {
                 )
             }
 
+            "tool_search" -> {
+                val query = string("query").orEmpty()
+                val names = LOAD_TOOLS_SELECT.matchEntire(query)?.groupValues?.get(1)?.split(',')
+                ToolSummary(
+                    "Load tools",
+                    names?.joinToString(", ") { toolSummary(it.trim(), null).label } ?: query,
+                    ToolIconKind.OTHER,
+                    false,
+                )
+            }
+
             else -> unknownToolSummary(toolName, values)
         }
         val label = normalizedName.mcpServer?.let { server ->
-            "${humanizeKey(server)} · ${humanizeKey(canonical)}"
+            "${humanizeKey(canonical)} · ${serverName(server)}"
         } ?: summary.label
         return summary.copy(
             label = label,
@@ -930,11 +992,18 @@ object ThreadPresenter {
             "get_pr_status" -> "PR status" to pr
             "list_pr_conversations" -> "PR conversations" to pr
             "get_pr_diff" -> "PR diff" to withPr(concisePath(string("path").orEmpty()))
-            "send_agent_message" -> "Send to session" to ""
-            "list_agent_sessions" -> "List sessions" to ""
-            else -> return null
+            "link_pull_request" -> "Link pull request" to prLabel(values["pr"] ?: values["number"])
+            "unlink_pull_request" -> "Unlink pull request" to prLabel(values["pr"] ?: values["number"])
+            "list_projects" -> "List projects" to condenseToolDetail(string("query").orEmpty())
+            "add_project" -> "Add project" to concisePath(string("path").orEmpty())
+            "search_chats" -> "Search chats" to condenseToolDetail(string("query").orEmpty())
+            "rename_chat" -> "Rename chat" to condenseToolDetail(string("title").orEmpty())
+            "request_secret" -> "Ask for a secret" to condenseToolDetail(string("title").orEmpty())
+            "preview_visual" -> "Preview visual" to condenseToolDetail(string("kind").orEmpty())
+            "device_control" -> "Control device" to condenseToolDetail(string("command").orEmpty())
+            else -> (SWITCHBOARD_TOOL_TITLES[name] ?: return null) to ""
         }
-        return ToolSummary(label, detail, ToolIconKind.OTHER, name == "comment_on_line")
+        return ToolSummary(label, detail, ToolIconKind.OTHER, name == "comment_on_line" || name == "add_project")
     }
 
     /** "#612" from a number, "612", "#612" or a pull request URL. */
@@ -986,15 +1055,16 @@ object ThreadPresenter {
         }
         return ToolSummary(
             label = humanizeToolName(toolName),
-            detail = best?.first ?: values.keys.joinToString(", ") {
-                humanizeKey(it).lowercase(Locale.US)
-            },
+            detail = best?.first.orEmpty(),
             iconKind = ToolIconKind.OTHER,
             monospaceDetail = best?.second ?: false,
         )
     }
 
     private fun normalizedToolName(toolName: String): NormalizedToolName {
+        CODEX_MCP_TOOL.matchEntire(toolName)?.let {
+            return NormalizedToolName(canonicalToolName(it.groupValues[2]), it.groupValues[1])
+        }
         val parts = toolName.split("__")
         val isMcp = parts.size >= 3 && parts.first().equals("mcp", ignoreCase = true)
         return NormalizedToolName(
@@ -1009,8 +1079,25 @@ object ThreadPresenter {
         .replace(TOOL_NAME_SEPARATORS, "_")
         .trim('_')
 
-    private fun humanizeToolName(toolName: String): String =
-        humanizeKey(normalizedToolName(toolName).canonical).ifBlank { "Tool" }
+    /** A name with spaces or a path is a title the agent wrote, so it stays as it is. */
+    private fun humanizeToolName(toolName: String): String {
+        if (toolName.isNotBlank() && !PLAIN_TOOL_NAME.matches(toolName)) return toolName
+        val canonical = normalizedToolName(toolName).canonical
+        return PLAIN_TOOL_TITLES[canonical] ?: humanizeKey(canonical).ifBlank { "Tool" }
+    }
+
+    /** "claude_ai_Google_Drive" -> "Google Drive"; any other server keeps its name. */
+    private fun serverName(server: String): String =
+        server.removePrefix("claude_ai_").replace(Regex("_+"), " ").trim()
+
+    private fun withoutLeadIn(command: String): String {
+        var rest = command
+        while (true) {
+            val end = COMMAND_LEAD_IN.find(rest)?.range?.last?.plus(1) ?: return rest
+            if (end >= rest.length) return rest
+            rest = rest.substring(end)
+        }
+    }
 
     private fun humanizeKey(value: String): String = value
         .replace(TOOL_CAMEL_CASE, "$1 $2")

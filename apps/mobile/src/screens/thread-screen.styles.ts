@@ -224,7 +224,7 @@ export const styles = StyleSheet.create({
     paddingVertical: 5,
   },
   toolIcon: { width: 16, alignItems: 'center' },
-  toolTitle: { color: colors.textDim, ...type.bodySm },
+  toolTitle: { color: colors.textDim, ...type.bodySm, maxWidth: '70%' },
   toolDetail: { color: colors.textFaint, ...type.bodySm, flexShrink: 1 },
   toolDetailMono: { ...type.monoSm },
   toolOutputBox: {

@@ -19,12 +19,23 @@ describe('workSummary', () => {
       call('Bash', { command: 'npm test' }, { output: 'fail', isError: true }),
       call('Edit', { file_path: 'tests/auth/callback.test.ts' }, { output: 'ok' }),
       call('Bash', { command: 'npm test' }, { output: 'ok' }),
-      call('mcp__switchboard__start_children', { children: [{ title: 'Audit' }] }, { output: 'ok' }),
+      call('mcp__switchboard__start_children', { tasks: [{ title: 'Audit' }] }, { output: 'ok' }),
     ])
     expect(summary.text).toBe('Read 2 files, edited 2, ran 2 commands, started 1 child chat')
     // npm test failed, then passed on the retry: not a failure of the group.
     expect(summary.failed).toBe(0)
     expect(summary.retried).toBe('Passed on retry')
+  })
+
+  it('names loaded tools, agent checks and read chats', () => {
+    const summary = workSummary([
+      call('ToolSearch', { query: 'select:CronCreate,CronList' }, { output: 'ok' }),
+      call('mcp__switchboard__list_agents', {}, { output: 'ok' }),
+      call('mcp__switchboard__list_agents', {}, { output: 'ok' }),
+      call('mcp__switchboard__read_child', { childId: 'a' }, { output: 'ok' }),
+      call('mcp__switchboard__read_child', { childId: 'a', offset: 9 }, { output: 'ok' }),
+    ])
+    expect(summary.text).toBe('Loaded 2 tools, checked agents, read 1 chat')
   })
 
   it('counts distinct files and patterns', () => {

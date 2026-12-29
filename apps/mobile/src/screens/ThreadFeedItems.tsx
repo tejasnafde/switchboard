@@ -237,7 +237,9 @@ export const ToolItem = memo(function ToolItem({
         ) : (
           <Ionicons name={icon as never} size={14} color={colors.textFaint} style={styles.toolIcon} />
         )}
-        <Text style={styles.toolTitle}>{summary.title}</Text>
+        <Text style={styles.toolTitle} numberOfLines={1}>
+          {summary.title}
+        </Text>
         {resultLine ? (
           <Text
             style={[styles.toolDetail, resultLine.failed && styles.toolResultFailed]}

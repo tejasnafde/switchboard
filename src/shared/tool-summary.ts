@@ -81,6 +81,51 @@ const TITLES: Record<string, string> = {
   // the same "Plan" concept with a differently-shaped payload.
   update_plan: 'Plan',
   notebookedit: 'Edit notebook',
+  toolsearch: 'Load tools',
+  croncreate: 'Schedule a prompt',
+  cronlist: 'List scheduled prompts',
+  crondelete: 'Delete a scheduled prompt',
+  taskstop: 'Stop a background task',
+}
+
+/** `echo x;`, `cd dir &&` or a comment before the command that matters. A segment with a pipe, redirect or `$` is kept. */
+const LEAD_IN =
+  /^\s*(?:#[^\n]*\n|(?:cd|date|echo|pwd|setopt)(?![^\s;&])(?:[^#;&|<>`$()'"\n\\]|'[^']*'|"[^"`$\\]*")*(?:;|&&|\n))\s*/
+
+/** The command without its small first steps, so the row starts at the work. The opened row shows it whole. */
+function withoutLeadIn(command: string): string {
+  let rest = command
+  for (let match = LEAD_IN.exec(rest); match && match[0].length < rest.length; match = LEAD_IN.exec(rest)) {
+    rest = rest.slice(match[0].length)
+  }
+  return rest
+}
+
+/** "upcoming_events" and "UpcomingEvents" -> "Upcoming events". A title with spaces or a path stays as the agent wrote it. */
+function humanizeToolName(name: string): string {
+  if (!/^[\w-]+$/.test(name)) return name
+  const words = name
+    .replace(/([a-z0-9])([A-Z])/g, '$1 $2')
+    .replace(/[_-]+/g, ' ')
+    .trim()
+    .toLowerCase()
+  return words ? words[0].toUpperCase() + words.slice(1) : name
+}
+
+/** Claude and ACP agents `mcp__server__tool`, Codex `server:tool`. */
+const MCP_TOOL = /^(?:mcp__(.+?)__(.+)|([\w.-]+):([\w.-]+))$/i
+
+/** "claude_ai_Google_Drive" -> "Google Drive"; any other server keeps its name. */
+const serverName = (server: string) =>
+  server
+    .replace(/^claude_ai_/, '')
+    .replace(/_+/g, ' ')
+    .trim()
+
+function toolTitle(toolName: string): string {
+  const mcp = MCP_TOOL.exec(toolName)
+  if (!mcp) return humanizeToolName(toolName)
+  return `${humanizeToolName(mcp[2] ?? mcp[4])} · ${serverName(mcp[1] ?? mcp[3])}`
 }
 
 /** Claude `mcp__switchboard__x`, OpenCode `switchboard_x`, Codex `switchboard:x`. */
@@ -96,6 +141,10 @@ function prLabel(v: unknown): string {
 }
 
 const withPr = (o: Record<string, unknown>, rest: string) => [prLabel(o.pr), rest].filter(Boolean).join(' · ')
+
+const none = () => ''
+const field = (key: string) => (o: Record<string, unknown>) => condense(pick(o, key) ?? '')
+const linkedPr = (o: Record<string, unknown>) => prLabel(o.pr ?? o.number)
 
 /**
  * The Switchboard MCP server's tools (src/main/mcp). Their arguments are
@@ -129,8 +178,39 @@ const SWITCHBOARD_TOOLS = new Map<
     get_pr_status: { title: 'PR status', detail: (o) => prLabel(o.pr) },
     list_pr_conversations: { title: 'PR conversations', detail: (o) => prLabel(o.pr) },
     get_pr_diff: { title: 'PR diff', detail: (o) => withPr(o, shortenPath(pick(o, 'path') ?? '')) },
-    send_agent_message: { title: 'Send to session', detail: () => '' },
-    list_agent_sessions: { title: 'List sessions', detail: () => '' },
+    send_agent_message: { title: 'Send to session', detail: none },
+    list_agent_sessions: { title: 'List sessions', detail: none },
+    link_pull_request: { title: 'Link pull request', detail: linkedPr },
+    unlink_pull_request: { title: 'Unlink pull request', detail: linkedPr },
+    list_thread_pull_requests: { title: 'Linked pull requests', detail: none },
+    withdraw_approval: { title: 'Withdraw approval card', detail: none },
+    list_agents: { title: 'Check agents and usage', detail: none },
+    list_machines: { title: 'List devices', detail: none },
+    list_projects: { title: 'List projects', detail: field('query') },
+    add_project: { title: 'Add project', detail: (o) => shortenPath(pick(o, 'path') ?? ''), mono: true },
+    list_recent_chats: { title: 'List recent chats', detail: none },
+    search_chats: { title: 'Search chats', detail: field('query') },
+    read_chat: { title: 'Read chat', detail: none },
+    start_chat: { title: 'Start chat', detail: none },
+    send_to_chat: { title: 'Send to chat', detail: none },
+    rename_chat: { title: 'Rename chat', detail: field('title') },
+    stop_chat: { title: 'Stop chat', detail: none },
+    settle_chat: { title: 'Settle this chat', detail: none },
+    start_children: { title: 'Start child chats', detail: none },
+    list_children: { title: 'Check child chats', detail: none },
+    read_child: { title: 'Read child chat', detail: none },
+    interrupt_child: { title: 'Stop child chat', detail: none },
+    move_child: { title: 'Move child chat to another account', detail: none },
+    settle_children: { title: 'Settle child chats', detail: none },
+    report_to_hub: { title: 'Report to parent chat', detail: none },
+    own_dependencies: { title: 'Get own copy of dependencies', detail: none },
+    request_secret: { title: 'Ask for a secret', detail: field('title') },
+    preview_visual: { title: 'Preview visual', detail: field('kind') },
+    device_list: { title: 'List phones and emulators', detail: none },
+    device_open: { title: 'Open device', detail: none },
+    device_screenshot: { title: 'Take device screenshot', detail: none },
+    device_control: { title: 'Control device', detail: field('command') },
+    device_close: { title: 'Close device', detail: none },
   }),
 )
 
@@ -148,7 +228,7 @@ export function summarizeTool(toolName: string, input: unknown): ToolSummary {
   if (switchboard) return switchboard
   const key = toolName.toLowerCase()
   const o = asRecord(input)
-  const title = TITLES[key] ?? toolName
+  const title = TITLES[key] ?? toolTitle(toolName)
 
   switch (key) {
     case 'bash':
@@ -156,7 +236,7 @@ export function summarizeTool(toolName: string, input: unknown): ToolSummary {
       // Codex sends argv as string[]; Claude sends a string.
       const raw = o.command
       const cmd = Array.isArray(raw) ? raw.filter((x) => typeof x === 'string').join(' ') : str(raw)
-      return { title, detail: condense(cmd ?? ''), mono: true }
+      return { title, detail: condense(withoutLeadIn(cmd ?? '')), mono: true }
     }
 
     case 'read':
@@ -231,15 +311,24 @@ export function summarizeTool(toolName: string, input: unknown): ToolSummary {
       return { title, detail: n > 0 ? `${n} ${n === 1 ? 'item' : 'items'}` : '', mono: false }
     }
 
+    case 'toolsearch': {
+      // "select:CronCreate,mcp__server__tool" names the tools; anything else is a search.
+      const query = pick(o, 'query') ?? ''
+      const names = /^select:(.+)$/.exec(query)?.[1]
+      const detail = names ? names.split(',').map((name) => summarizeTool(name.trim(), {}).title) : [query]
+      return { title, detail: condense(detail.join(', ')), mono: false }
+    }
+
     default: {
-      // Unknown tool (including MCP tools, e.g. mcp__server__tool): a
-      // plausible field beats raw JSON, and the raw tool name beats guessing
-      // at a human label neither original implementation attempted.
-      const guess = pick(o, 'command', 'file_path', 'path', 'pattern', 'query', 'url', 'description')
-      if (guess !== null) return { title, detail: condense(guess), mono: true }
-      const keys = Object.keys(o)
-      if (keys.length === 0) return { title, detail: '', mono: false }
-      return { title, detail: condense(keys.join(', '), 60), mono: false }
+      // Codex nests an MCP call's arguments (codex-adapter.ts `codexToolInput`).
+      const args = MCP_TOOL.test(toolName) && o.arguments !== undefined ? asRecord(o.arguments) : o
+      const code = pick(args, 'command', 'cmd', 'file_path', 'path', 'filePath', 'pattern')
+      if (code !== null) return { title, detail: condense(code), mono: true }
+      return {
+        title,
+        detail: condense(pick(args, 'query', 'url', 'uri', 'description', 'prompt', 'title', 'name') ?? ''),
+        mono: false,
+      }
     }
   }
 }

@@ -232,11 +232,10 @@ class ThreadPresentationTest {
         assertEquals("Custom provider action", unknown.label)
         assertEquals("do the useful thing", unknown.detail)
         assertEquals(ToolIconKind.OTHER, unknown.iconKind)
-        assertEquals("Linear · Create issue", mcp.label)
+        assertEquals("Create issue · linear", mcp.label)
         assertEquals("Track Android density", mcp.detail)
         assertEquals("Weird tool", keysOnly.label)
-        assertEquals("project id, labels", keysOnly.detail)
-        assertFalse(keysOnly.detail.startsWith("{"))
+        assertEquals("", keysOnly.detail)
     }
 
     @Test
@@ -349,7 +348,7 @@ class ThreadPresentationTest {
             obj("query" to JsonString("Android density")),
         )
 
-        assertEquals("Notion · Search", row.label)
+        assertEquals("Search · notion", row.label)
         assertEquals("Android density", row.detail)
         assertEquals(ToolIconKind.SEARCH, row.iconKind)
     }
