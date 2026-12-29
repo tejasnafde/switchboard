@@ -6,6 +6,7 @@ All notable changes across Switchboard development sessions. Reverse-chronologic
 
 ### Changed
 - **Native Android 0.6.2 (versionCode 32).** Test on internal before production promotion.
+- **Copying no longer makes chips flicker (desktop).** Pressing Cmd+C on a message could make the chips and text in the composer jump for a moment, since 0.13.3.
 - **Start a chat on Antigravity or another installed agent from the phone (Android and iOS).** The new-chat screen listed only Claude, Codex and OpenCode. It now also lists Antigravity, Gemini, Vibe, Cline and Copilot when that computer has them.
 - **A signed-out account no longer stops chats from getting a title.** Titles were tried three times on one account, for almost a minute, and then given up. The next signed-in account is now asked at once.
 - **A chat's new title shows in the Android home list as soon as it is written.** The list kept the first words of the message until it was opened again.
