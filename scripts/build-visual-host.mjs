@@ -32,6 +32,7 @@ const INPUTS = [
   'src/shared/chat-visuals.ts',
   'src/shared/html-live.ts',
   'src/renderer/components/chat/visuals/diagram-render.ts',
+  'src/renderer/components/chat/visuals/diagram-ids.ts',
   'scripts/build-visual-host.mjs',
 ]
 

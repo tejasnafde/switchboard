@@ -9,6 +9,7 @@
  * anything outside the SVG itself survives.
  */
 import DOMPurify from 'dompurify'
+import { renameReservedIds } from './diagram-ids'
 
 export interface DiagramTheme {
   dark: boolean
@@ -117,7 +118,10 @@ async function renderNow(source: string, theme: DiagramTheme): Promise<DiagramRe
         textColor: theme.text,
       },
     })
-    const { svg } = await mermaid.render(id, source)
+    // Only a diagram that does not parse as written is changed.
+    const renamed = renameReservedIds(source)
+    const asWritten = renamed === source || (await mermaid.parse(source, { suppressErrors: true }))
+    const { svg } = await mermaid.render(id, asWritten ? source : renamed)
     return { ok: true, svg: sanitizeDiagramSvg(svg) }
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
